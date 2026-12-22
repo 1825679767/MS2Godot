@@ -127,6 +127,9 @@ public sealed partial class LightningEffect : MeshInstance3D
         return ScriptKeep.Hold(new LightningEffect(path, points, mats, texs, p.AlphaMode, danger, opacityGroup, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));
     }
 
+    Viewport viewport;   // the one it is drawn in, while in the tree
+    public override void _ExitTree() => viewport = null;
+
     public override void _Process(double delta)
     {
         if (delay > 0)
@@ -137,7 +140,7 @@ public sealed partial class LightningEffect : MeshInstance3D
         life -= (float)delta;
         if (life <= 0) { QueueFree(); return; }
         if (!Visible) return;
-        var cam = EffectInstance.FrameCamera(this);   // one fetch a frame for all the field's effects
+        var cam = EffectInstance.FrameCamera(viewport ??= GetViewport());   // one fetch a frame for all the field's effects
         // CameraMgr::FUN_140af0250: the camera's world direction (the view axis), zero without a camera
         var look = cam != null ? -cam.GlobalBasis.Z : Vector3.Zero;
         if (!path.Rebuild(points.From, points.To, new System.Numerics.Vector3(look.X, -look.Z, look.Y), (uint)Time.GetTicksMsec(), Rand))

@@ -32,7 +32,7 @@ public sealed partial class RemoteLayer : PlayerOptimizer.IWorld
         foreach (var (id, r) in users)
         {
             if (r.Root == null || !IsInstanceValid(r.Root)) continue;
-            into.Add(new(id, r.Root.GlobalPosition.DistanceTo(me), party?.Find(r.CharacterId) != null, GuildMember(guild, r.Name)));
+            into.Add(new(id, r.CharacterId, r.Root.GlobalPosition.DistanceTo(me), party?.Find(r.CharacterId) != null, GuildMember(guild, r.Name)));
         }
     }
 
@@ -49,6 +49,7 @@ public sealed partial class RemoteLayer : PlayerOptimizer.IWorld
     {
         if (!users.TryGetValue(id, out var r)) return;
         r.Pc?.ApplyOptimal(hidden, model);
+        r.Ridee?.ApplyOptimal(hidden, model);   // ApplyFlagsToPlayer's ridee (optimizer.cpp:820-824): Ridee::vfunc_24, the rider's hide
         if (LiveSession.LiveCheck)
             GD.Print($"live: optimizer pc {id} hidden {hidden} model {model} flags {playerHide?.Flags} shown {r.Pc?.Visual.Visible}");
     }
@@ -59,7 +60,7 @@ public sealed partial class RemoteLayer : PlayerOptimizer.IWorld
         var o = PlayerHide;
         if (magicPlayer == null || !IsInstanceValid(magicPlayer) || r.Root == null) return;
         var party = LiveSession.Instance?.Party is { PartyId: not 0 } p ? p : null;
-        o.PlayerAdded(new PlayerOptimizer.Pc(id, r.Root.GlobalPosition.DistanceTo(magicPlayer.GlobalPosition),
+        o.PlayerAdded(new PlayerOptimizer.Pc(id, r.CharacterId, r.Root.GlobalPosition.DistanceTo(magicPlayer.GlobalPosition),
             party?.Find(r.CharacterId) != null, GuildMember(LiveSession.Instance?.Guilds.Info?.Members, r.Name)));
     }
 

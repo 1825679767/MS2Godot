@@ -136,7 +136,7 @@ public partial class HudScene
     /// </summary>
     void OnPvpKillNotice(PvpKillNotice n)
     {
-        string text = Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(n.StringId), n.Name ?? "");
+        string text = Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(n.StringId), hudModel.ShownName(n.Name));
         LastPvpKillNotice = text;
         ChatLog.ShowSystemNotice?.Invoke(text, 4, true);
         FieldAudio.Instance?.PlayUi("System_KillSlayer");
@@ -153,7 +153,7 @@ public partial class HudScene
         {
             ChatLine = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.AddSystemLine(text, kind); },
             Sound = key => FieldAudio.Instance?.PlayUi(key),
-            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
             Common = id => t.Common(id),
             MyName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
         };

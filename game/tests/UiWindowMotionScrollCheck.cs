@@ -23,6 +23,7 @@ public partial class UiWindowMotionScrollCheck : Node
 {
     public override void _Ready()
     {
+        Settings.OriginalInventory = true;   // the steps below read the bag movie's own parts
         int w = 1280, h = 720;
         string shots = null;
         var args = OS.GetCmdlineUserArgs();

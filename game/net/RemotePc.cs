@@ -1021,7 +1021,8 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>PC::vfunc_24's end (pc.cpp:2734-2752): m_unk_40 set; only in mode 0 (<paramref name="model"/>) the model
     /// follows: a hidden PC's goes, a shown one's comes back unless the PC hides itself (m_unk_b0); the equipment is tagged
     /// with the optimizer's reason (FUN_1411e8eb0) or untagged (FUN_1411e9020) with it, so its effects stop and start again
-    /// (<see cref="SetModelShown"/>). In the other modes neither the model nor the equipment changes.</summary>
+    /// (<see cref="SetModelShown"/>). In the other modes neither the model nor the equipment changes. Of a ridee it is
+    /// Ridee::vfunc_24 (@0x141705270, ridee.cpp:549-573): its rider's hide, the model the same way.</summary>
     public void ApplyOptimal(bool hidden, bool model)
     {
         OptimalHidden = hidden;

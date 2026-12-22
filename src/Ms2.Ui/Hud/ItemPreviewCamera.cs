@@ -41,6 +41,11 @@ public static class ItemPreviewCamera
         return null;
     }
 
+    /// <summary>The cube avatar's camera (itempreview.cpp:422-428): ApplyCubeCamera's preset (the UgcshopCubeCamera constants) with
+    /// m_fMinDistance 300, the eye added to the target. The same for every furnishing, whatever its size.</summary>
+    public static Shop.MeratPreviewCamera Cube(GameTables tables) =>
+        Shop.MeratPreviewCamera.For(2, null, tables, null) is { } preset ? preset with { Farthest = 300f } : null;
+
     /// <summary>FUN_1408b5f70 (ugcmapoptions.cpp:794): the item's install object is an enabled function cube of control type 0xb
     /// (IsInstallNpcControlType, objectdata.cpp:711).</summary>
     public static bool IsInstallNpcControl(ItemData data, GameTables tables) =>

@@ -5,6 +5,7 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -26,6 +27,71 @@ public sealed class MinimapCallbacksAndTooltipsTests
         ScrLeft = 0, ScrRight = 1024, ScrBottom = 1024, ScrTop = 0,
         ImgLeft = 0, ImgRight = 1024, ImgTop = 0, ImgBottom = 1024,
     };
+
+    /// <summary>RefreshQuestIconChecks (@0x141a3add0, uiminimapentity.cpp:2100-2124): the quest log's display settings show and
+    /// hide the full map's three quest layers.</summary>
+    [Test]
+    [GameData]
+    public void TheQuestDisplaySettingsSwitchTheQuestLayers()
+    {
+        var c = new MinimapController();
+        var (host, _) = OpenMinimap(c);
+        for (int i = 0; i < 5; i++) host.Player.Tick();
+        object full = host.Child("m_maxPanel") ?? host.Child("m_maxpanel");
+        Assert.That(full, Is.Not.Null);
+        (bool, bool, bool) Layers()
+        {
+            bool On(string layer) => Rt.ToBoolean(host.Invoke(full, "getLayerVisibleState", layer));
+            return (On("quest_epic"), On("quest_world"), On("quest_repeat"));
+        }
+        foreach (var want in new[] { (false, true, false), (true, false, true), (false, false, false), (true, true, true) })
+        {
+            var etc = new Ms2.Formats.Options.GameOption.Etc();
+            (etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest) = want;
+            c.RefreshQuestIconChecks(etc);
+            Assert.That(Layers(), Is.EqualTo(want));
+        }
+    }
+
+    /// <summary>A settings import with other quest display settings: the quest layers take the imported ones, and an npc whose
+    /// mark the old ones showed is read again without waiting for a quest event.</summary>
+    [Test]
+    [GameData]
+    public void AnImportSwitchesTheQuestLayersAndReadsTheNpcsAgain()
+    {
+        var etc = new Ms2.Formats.Options.GameOption.Etc { DisplayWorldQuestV2 = false };
+        var epic = new NpcQuestMarks.Minimap(new NpcQuestMarks.Mark(0, 100, 0), "quest_epic", "quest_epic", "ablenow", "can start");
+        int reads = 0;
+        var c = new MinimapController
+        {
+            ImageName = "map/minimap/02000001.dds", LocalPlayer = () => (default, 90f, false), Viewport = View, QuestDisplay = () => etc,
+            NpcQuest = _ => { reads++; return etc.DisplayEpicQuest ? epic : NpcQuestMarks.Minimap.None; },
+        };
+        var (host, _) = OpenMinimap(c);
+        for (int i = 0; i < 5; i++) host.Player.Tick();
+        object full = host.Child("m_maxPanel") ?? host.Child("m_maxpanel");
+        bool On(string layer) => Rt.ToBoolean(host.Invoke(full, "getLayerVisibleState", layer));
+        c.RefreshQuestIconChecks(etc);
+        Assert.That((On("quest_epic"), On("quest_world"), On("quest_repeat")), Is.EqualTo((true, false, true)));
+        Assert.That(c.OnCallback("onFieldLoadComplete", new object[] { c.FieldClip }), Is.True);
+        c.AddNpc(new MinimapController.Npc { ObjectId = 5, Row = new NpcRow { Id = 11000004, Friendly = 2 }, Position = () => default });
+        var npc = c.Npcs[0];
+        ulong now = 1000;
+        void Round() { for (int i = 0; i < 4; i++) { c.Process(now); now += 60; } }
+        Round();
+        Assert.That(npc.Icon, Is.EqualTo("quest"));
+        int before = reads;
+        Round();
+        Assert.That(reads, Is.EqualTo(before), "nothing changed: no new read");
+
+        etc = new Ms2.Formats.Options.GameOption.Etc { DisplayEpicQuest = false };
+        c.ReloadAfterImport();
+        Assert.That((On("quest_epic"), On("quest_world"), On("quest_repeat")), Is.EqualTo((false, true, true)));
+        Round();
+        Assert.That(reads, Is.EqualTo(before + 1), "the npc's quest state is read again");
+        Assert.That(npc.Icon, Is.Not.EqualTo("quest"));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
 
     static (UiHost Host, UiModel Model) OpenMinimap(MinimapController c)
     {

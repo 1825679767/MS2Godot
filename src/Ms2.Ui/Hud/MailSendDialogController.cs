@@ -60,6 +60,9 @@ public sealed class MailSendDialogController : UiController
     /// <summary>A reply mail is held (kept until the dialog closes).</summary>
     public bool HasReply => reply != null;
     bool closing;
+    /// <summary>The player quoted on screen: their name, the text drawn for them (a label in streamer mode) and the words before it in the
+    /// quote. Null without a player's mail.</summary>
+    string quotedName, quotedText, quotedLead;
 
 
     /// <summary>The mail being answered (SetReplyMail): null is ignored, the dialog keeps the one it has.</summary>
@@ -86,13 +89,16 @@ public sealed class MailSendDialogController : UiController
     public void SetReplyData()
     {
         if (Host?.Entity == null) return;
+        quotedName = quotedText = quotedLead = null;
         if (reply is not { } m) { Host.Invoke("setData", Host.Obj()); return; }
         // the title and content fields take html: a player's quoted text is shown as typed, so its markup draws no link
         // (the receiver field takes plain text)
         Func<string, string> quote = MailListController.IsPlayerText(m.Kind) ? MessengerController.Escape : s => s;
-        string sender = quote(m.Sender), title = quote(m.Title), content = quote(m.Content);
+        string shown = MailListController.IsPlayerText(m.Kind) ? ShownName(m.Sender) : m.Sender;
+        string sender = quote(shown), title = quote(m.Title), content = quote(m.Content);
+        if (MailListController.IsPlayerText(m.Kind) && !string.IsNullOrEmpty(m.Sender)) (quotedName, quotedText, quotedLead) = (m.Sender, shown, QuoteLead());
         Host.Invoke("setData", Host.Obj(
-            ("receiver", m.Sender),
+            ("receiver", shown),
             ("title", FormatId(0x805, new object[] { title })),
             ("content", FormatId(0x806, new object[] { sender, DateText(m.SentTime), title, content }))));
     }
@@ -153,13 +159,59 @@ public sealed class MailSendDialogController : UiController
         return FilterText(s);
     }
 
-    string ContentText() => FilterText(Convert.ToString(Host.Invoke("getContent")) ?? "");
+    string ContentText() => FilterText(RealQuote(Convert.ToString(Host.Invoke("getContent")) ?? ""));
+
+    /// <summary>The quoted sender of a reply as the receiver gets it: where the quote on screen names a label, the mail sent names the
+    /// player, whatever the mode is by now.</summary>
+    string RealQuote(string content) => quotedName == null ? content : Requote(content, quotedName);
+
+    /// <summary>The words of the quote's line before the sender's name, plain text; "" when the format has none.</summary>
+    string QuoteLead()
+    {
+        const char mark = '\u0001';
+        string s = FormatId(0x806, new object[] { mark.ToString(), "", "", "" }) ?? "";
+        int at = s.IndexOf(mark);
+        return at <= 0 ? "" : s[(s.LastIndexOfAny(LineEnds, at) + 1)..at];
+    }
+    static readonly char[] LineEnds = { '\n', '\r', '>', ';' };
+
+    /// <summary>The content with the quoted sender's drawn text replaced. The user may have written the same words themselves, so the
+    /// place after the quote's own words comes first; "Player 1" is not found in "Player 12".</summary>
+    string Requote(string content, string text)
+    {
+        if (quotedText == text) return content;
+        int at = Find(quotedLead + quotedText);
+        if (at >= 0) at += quotedLead.Length;
+        else if ((at = Find(quotedText)) < 0) return content;
+        return string.Concat(content.AsSpan(0, at), text, content.AsSpan(at + quotedText.Length));
+
+        int Find(string what)
+        {
+            for (int i = 0; (i = content.IndexOf(what, i, StringComparison.Ordinal)) >= 0; i++)
+                if (i + what.Length == content.Length || !char.IsLetterOrDigit(content[i + what.Length])) return i;
+            return -1;
+        }
+    }
+
+    /// <summary>The receiver, when it is a player the window named (not a name the user is typing), and the quoted sender are written again
+    /// for the mode; the rest the user wrote stays.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        string drawn = ReceiverText(), receiver = Host.Model.StreamerNames.RealTyped(drawn);
+        if (receiver != drawn || receiver == quotedName || Names().Contains(receiver, StringComparer.Ordinal))
+            if (ShownName(receiver) is { Length: > 0 } text && text != drawn) Host.Set(Host.Child("m_receiver"), "text", text);
+        if (quotedName == null) return;
+        string content = Convert.ToString(Host.Invoke("getContent")) ?? "", shown = ShownName(quotedName), again = Requote(content, shown);
+        quotedText = shown;
+        if (again != content) Host.Set(Host.Child("m_content"), "text", again);
+    }
 
     /// <summary>OnSend (@0x1419ed1c0, uimaillistdialog.cpp:1583): the checks in the client's order, then the send. Returns the packet sent (null when refused).</summary>
     public MailSendRequest OnSend()
     {
         if (Host?.Entity == null) return null;
-        string receiver = ReceiverText(), title = TitleText(), content = ContentText();
+        string receiver = Host.Model.StreamerNames.RealTyped(ReceiverText()), title = TitleText(), content = ContentText();
         if (title.Length == 0) { Notice(EmptyTitleNotice); return null; }
         if (content.Length == 0) { Notice(EmptyContentNotice); return null; }
         if (title.Length > TitleMax || content.Length > ContentMax) { Notice(LimitNotice); return null; }
@@ -182,7 +234,12 @@ public sealed class MailSendDialogController : UiController
         var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
         if (typed.Length > 0)
             foreach (var n in Names())
-                if (n.ToLowerInvariant().Contains(typed, StringComparison.Ordinal)) Host.Invoke(dp, "push", Host.Obj(("label", n)));
+            {
+                string shown = ShownName(n);   // a label in streamer mode: found by the name or by the label, sent as the name
+                if (n.ToLowerInvariant().Contains(typed, StringComparison.Ordinal)
+                    || !ReferenceEquals(shown, n) && shown.ToLowerInvariant().Contains(typed, StringComparison.Ordinal))
+                    Host.Invoke(dp, "push", Host.Obj(("label", shown)));
+            }
         Host.Invoke(input, "setCandidates", dp);
     }
 }

@@ -228,10 +228,17 @@ public sealed class ItemBillboardDialogController : UiController
         string created = ClientFormat.Format(Common("s_special_item_billboard_createTime"), t.Year, t.Month, t.Day, t.Hour, t.Minute, hours);
         SetText(customer, "m_title", Info.Title);
         SetText(customer, "m_desc", Info.Text);
-        SetText(customer, "m_name", Info.SecondName);
+        SetText(customer, "m_name", ShownName(Info.SecondName));
         SetText(customer, "m_charInfo", charInfo);
         SetText(customer, "m_createTime", created);
         Host.Invoke(Host.Entity, "setProfile", ProfilePath(Info.FirstId, Info.FirstName));
+    }
+
+    /// <summary>Streamer mode switched: the owner's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (!Installing && customer != null) SetText(customer, "m_name", ShownName(Info.SecondName));
     }
 
     /// <summary>The home button's enabled state and the m_homeIcon's "enable" / "disable" frame.</summary>

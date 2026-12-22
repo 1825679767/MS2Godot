@@ -17,6 +17,7 @@ namespace Ms2Godot.Tests;
 /// (D-pad Right) -> Cursor Mode (Select) -> R1 fast / L1 precise cursor speed -> steer cursor onto the bag with Left Stick ->
 /// Right Stick Y scrolls the bag down and up without zooming the 3D field camera -> exit Cursor Mode -> Right Stick Y zooms
 /// the 3D camera again. Only InputEventJoypadButton / InputEventJoypadMotion events are injected by the driver.
+/// `--bag-ui=classic|native` picks the bag window; without it the player's default.
 /// Run with `-- --options-file &lt;file&gt;` or standalone (when omitted, redirects <see cref="GameOptions.FilePathOverride"/>
 /// to a fresh per-process temp folder so nothing touches the shared user folder). Quits 0 on PASS, 1 on FAIL.
 /// </summary>
@@ -85,6 +86,15 @@ public partial class PadUiFlowDriver : Node
         var movie = (MovieDialog)typeof(HudScene).GetField("inventoryMovie", Private)?.GetValue(hud);
         if (movie?.Host?.Entity == null) return null;
         var h = movie.Host;
+        if (h.Controller is Ms2.Ui.Hud.InventoryController { Native: Ms2.Ui.Hud.BagWindow win })
+        {
+            const double size = Ms2.Ui.Hud.BagWindow.SlotSize;
+            var (x, y) = win.SlotPlace(0);
+            var (x7, y7) = win.SlotPlace(7);
+            var (right, bottom) = win.SlotPlace(Ms2.Ui.Hud.BagWindow.ShownSlots - 1);
+            var from = Screen(hud, (AsDisplayObject)h.Entity, x, y);
+            return (movie, null, new Rect2(from, Screen(hud, (AsDisplayObject)h.Entity, right + size, bottom + size) - from), hud.GetTree().Root.GetFinalTransform() * Screen(hud, (AsDisplayObject)h.Entity, x7 + size / 2, y7 + size / 2));
+        }
         var list = h.Child("m_itemBagEx") ?? h.Child("m_itemBag");
         if (list is not AsDisplayObject d) return null;
         var b = d.GetBounds(null);
@@ -106,11 +116,23 @@ public partial class PadUiFlowDriver : Node
         return (movie, list, rect, slotPoint);
     }
 
+    static Vector2 Screen(HudScene hud, AsDisplayObject window, double x, double y)
+    {
+        var (sx, sy) = window.LocalToGlobal(x, y);
+        return UiScale.MovieOrigin + new Vector2((float)sx, (float)sy) * UiScale.For(hud.GetViewport().GetVisibleRect().Size);
+    }
+
     static int BagScroll(HudScene hud)
     {
         if (InventoryBag(hud) is not { } bag) return -1;
+        if (bag.Movie.Host.Controller is Ms2.Ui.Hud.InventoryController { Native: Ms2.Ui.Hud.BagWindow win }) return win.FirstRow;
         return (int)Rt.ToNumber(bag.Movie.Host.Get(bag.List, "scrollPosition"));
     }
+
+    int quick;
+
+    /// <summary>The scene's first, slow frames are over: a press held for some frames is no hold that repeats.</summary>
+    bool Settled(double delta) => (quick = delta < 0.1 ? quick + 1 : 0) >= 10;
 
     public override void _Process(double delta)
     {
@@ -189,7 +211,7 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 7: // Wait for CharacterListScene ready
-                if (scene is not CharacterListScene { ListReady: true } list) return;
+                if (scene is not CharacterListScene { ListReady: true } list || !Settled(delta)) return;
                 int oskHidesAtLobby = FrontEndPadLayer.Instance?.VirtualKeyboardHideCount ?? 0;
                 Check(!FrontEndPadLayer.VirtualKeyboardShown && oskHidesAtLobby > oskHidesBeforeLobby,
                     $"OSK did not hide after leaving Login (shown={FrontEndPadLayer.VirtualKeyboardShown}, hides {oskHidesBeforeLobby} -> {oskHidesAtLobby})");
@@ -234,7 +256,7 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 13: // Wait for HudScene + Field loaded
-                if (scene is not HudScene hud || !hud.IsInsideTree() || !Field.LoadComplete) return;
+                if (scene is not HudScene hud || !hud.IsInsideTree() || !Field.LoadComplete || Ms2Godot.World.FieldContents.CoverUp || !Settled(delta)) return;
                 wait = 30;
                 phase = 14;
                 break;
@@ -390,7 +412,7 @@ public partial class PadUiFlowDriver : Node
                 Axis(JoyAxis.LeftY, 0f);
                 scrollBefore = BagScroll(hud3);
                 camBeforeScroll = Field.Active?.CameraDistance ?? 0f;
-                Log($"cursor steered to bag slot 7 {cur} (target {target}, bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
+                Log($"{(bag.List == null ? "native" : "original")} window: cursor steered to bag slot 7 {cur} (target {target}, bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
                 Axis(JoyAxis.RightY, 1f);
                 wait = 35;
                 phase = 26;

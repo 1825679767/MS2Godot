@@ -75,7 +75,7 @@ public partial class LiveSession
             AchievementDoneSource = id => Achieves.Find((int)id)?.State == 3,
             AchievementGradeClearedSource = (id, g) => Achieves.IsGradeCleared((int)id, g),
             MentoringRoleSource = () => Mentoring.LocalRole(), VipSource = () => Me.PremiumTime > ServerTime,   // pc.cpp:2209
-            StampSource = HasStamp, EquipmentSource = WearsAny,
+            StampSource = HasStamp, EquipmentSource = WearsAny, MetaSource = () => QuestMapGraph.SharedMeta(packs),
         };
 
     static Ms2.Ui.GameTables QuestTables(PackSet packs) => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);

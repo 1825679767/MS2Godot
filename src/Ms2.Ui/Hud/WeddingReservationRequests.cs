@@ -14,6 +14,8 @@ public sealed class WeddingReservationRequests
     public WeddingManagerState Manager = new();
     public WeddingHallTable Halls = new();
     public Func<long> CharacterId = () => 0;
+    /// <summary>The text to draw for a player's name (streamer mode); what is sent and looked up keeps the real one.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>The common string of a key, and of an id (0x987 is the merat price text).</summary>
     public Func<string, string> Str = _ => "";
     public Func<int, string> StrById = _ => "";
@@ -21,6 +23,7 @@ public sealed class WeddingReservationRequests
 
     /// <summary>GetPartnerName: the other partner of the own character.</summary>
     string PartnerName => WeddingManagerState.Self(Manager.Proxy, CharacterId()).Name ?? "";
+    string ShownPartner => ShownName(PartnerName);
 
     string Fmt(string key, params object[] a) => ClientFormat.Format(Str(key), a);
 
@@ -42,11 +45,11 @@ public sealed class WeddingReservationRequests
             {
                 var t = m.Ticket;
                 if (t == null || Halls.Find(t.PackageId, t.HallId) is not { } h) return null;
-                return (Fmt("s_wedding_reservation_request_messagebox", t.Groom, t.Bride, Hall(t), DateText(t.Time), MeratText(h.Merat)),
+                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), MeratText(h.Merat)),
                         WeddingAction.ReservationAnswer);
             }
             case WeddingAction.ReservationCancel:
-                return (Fmt("s_wedding_hall_reservation_cancel_request", PartnerName), WeddingAction.ReservationCancelAnswer);
+                return (Fmt("s_wedding_hall_reservation_cancel_request", ShownPartner), WeddingAction.ReservationCancelAnswer);
             case WeddingAction.NoRefundAnswer:   // the same mode 0x11 in both directions
             {
                 string key = m.Reason switch
@@ -55,13 +58,13 @@ public sealed class WeddingReservationRequests
                     0x22 => "s_wedding_hall_reservation_cancel_no_refund_not_find_partner",
                     _ => null,
                 };
-                return key == null ? null : (Fmt(key, PartnerName), WeddingAction.NoRefundAnswer);
+                return key == null ? null : (Fmt(key, ShownPartner), WeddingAction.NoRefundAnswer);
             }
             case WeddingAction.ReservationChange:
             {
                 var t = m.Ticket;
                 if (t == null) return null;
-                return (Fmt("s_wedding_reservation_change_request_messagebox", t.Groom, t.Bride, Hall(t), DateText(t.Time), MeratText(m.Cost)),
+                return (Fmt("s_wedding_reservation_change_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), MeratText(m.Cost)),
                         WeddingAction.ReservationChangeAnswer);
             }
         }

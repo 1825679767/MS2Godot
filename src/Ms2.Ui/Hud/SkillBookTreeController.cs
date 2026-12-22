@@ -179,7 +179,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
 
     /// <summary>vfunc_79 @0x140ec7890 (:1962), opcode 0x10C. Mode 0 loads the tabs (an empty name becomes the default tab name;
     /// none: one free tab "Build 1"), selects the one in use and shows the dialog. Mode 1 commits a tab's preview; mode 2 renames
-    /// a tab; mode 4 (a paid tab) needs the add-tab flow, which is not here.</summary>
+    /// a tab, or shows the box s_ban_check_err_any_word (0x8b9) with the refused name; mode 4 (a paid tab) needs the add-tab flow, which is not here.</summary>
     public void OnSkillBookTree(SkillBookTreePacket p)
     {
         if (p.Mode == 0)
@@ -223,7 +223,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         else if (p.Mode == 2)
         {
             if (p.Result == 0) RenameTab(p.TabId, p.Name);
-            else Button?.Invoke("renameFailed");
+            else ShowBox(MessageBoxQueue.Create(0, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0x8b9), p.Name), null, ""));   // :2040
         }
         else if (p.Mode == 4)
         {
@@ -1213,11 +1213,15 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     }
 
     /// <summary>SkillPointDown @0x140ecaab0 (:1366): the preview one level down; when a learnt skill needs it, the notice
-    /// s_msg_skillbook_require_learn_skill (raised as "requireLearnSkill:&lt;id&gt;").</summary>
+    /// s_msg_skillbook_require_learn_skill with that skill's name (string table 4), :1373.</summary>
     void SkillPointDown(uint id)
     {
         if (sim == null) return;
-        if (!sim.LevelDown(id, out uint bad)) { Button?.Invoke("requireLearnSkill:" + bad); return; }
+        if (!sim.LevelDown(id, out uint bad))
+        {
+            SystemNotice?.Invoke(Common("s_msg_skillbook_require_learn_skill", Model.Tables.SkillName(bad)));
+            return;
+        }
         RefreshTree();
         Host.Invoke("playChangeEffect", id);
         RefreshJob();

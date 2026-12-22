@@ -118,6 +118,8 @@ public sealed partial class NpcTalk : Node
     string playerName = "Player";
     /// <summary>$MyPCName: the live character's name, else the sandbox's.</summary>
     public string PlayerName { get => live?.Me.User?.Name ?? playerName; set => playerName = value; }
+    /// <summary>The player's name as drawn in the talk (streamer mode's own label).</summary>
+    string ShownPlayerName => StreamerView.ShownOwnName(PlayerName);
     public bool Open => window != null;
     /// <summary>The open talk is one without an npc (<see cref="withoutNpc"/>) and the npc it shows (<see cref="specialNpc"/>).</summary>
     public bool WithoutNpc => withoutNpc;
@@ -130,7 +132,7 @@ public sealed partial class NpcTalk : Node
     /// <summary>The npc scripts (LoadNpcTalks), the monologues included.</summary>
     public NpcScriptTable ScriptTable => Scripts(packs);
     /// <summary>A content's text with its object and value words replaced, for this character.</summary>
-    public string ResolveText(string text) => Scripts(packs).Resolve(text, PlayerName, player?.Gender);
+    public string ResolveText(string text) => Scripts(packs).Resolve(text, ShownPlayerName, player?.Gender);
     /// <summary>CEffectService::PlayVoiceAt: the voice event at a place.</summary>
     public static void PlayVoiceAt(string voice, Vector3 at) => Sound(voice, at);
     /// <summary>The page shown sends a quest packet on next: button set 6 accept (Quest 2), 7 complete (Quest 4), 8 progress (Quest 0x12).</summary>
@@ -352,8 +354,16 @@ public sealed partial class NpcTalk : Node
         return Rules.CanStart(quest, npc) == true ? 0x5d9 : 0x5d8;
     }
 
-    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language.</summary>
-    public static NpcQuestMarks QuestMarks(PackSet packs) => TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+    static readonly Func<Ms2.Formats.Options.GameOption.Etc> questDisplayOptions = static () => GameOptions.Etc;
+
+    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language. The
+    /// character's quest display options go on here, on the main thread: the table's load may run on a worker and reads no option.</summary>
+    public static NpcQuestMarks QuestMarks(PackSet packs)
+    {
+        var marks = TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+        marks.Options = questDisplayOptions;
+        return marks;
+    }
 
     /// <summary>
     /// CQuestManager::GetNpcQuestState for the npc on the character's records (the live session's, else the sandbox's): the
@@ -566,7 +576,7 @@ public sealed partial class NpcTalk : Node
     TalkCinematicController.TalkContent ContentOf(NpcScriptTable.Content c)
     {
         var st = Scripts(packs);
-        return TalkCinematicController.TalkContent.Of(c, text => st.Resolve(text, PlayerName, player?.Gender));
+        return TalkCinematicController.TalkContent.Of(c, text => st.Resolve(text, ShownPlayerName, player?.Gender));
     }
 
     /// <summary>
@@ -684,7 +694,7 @@ public sealed partial class NpcTalk : Node
             NpcName = id => Scripts(packs).NpcDisplayName(id),
             NpcIllust = id => id == row.Id ? row.Illust ?? "" : "",
             FileExists = ImageExists,
-            PlayerName = () => PlayerName ?? "",
+            PlayerName = () => ShownPlayerName ?? "",
             RewardItemNotify = (id, grade) => live?.TalkRewardSink?.Invoke(id, grade),
             PlayerIllustName = PlayerIllustName,
             ClientSize = () => UiScale.ClientSize(GetWindow()),
@@ -804,7 +814,7 @@ public sealed partial class NpcTalk : Node
         if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
         // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
         PadShotKeys();
-        var model = TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup);
+        var model = StreamerView.Model(TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup));
         window = new MovieDialog(ui, side, model, size);
         layer.AddChild(window);
         Talks++;
@@ -1069,7 +1079,7 @@ public sealed partial class NpcTalk : Node
             case NpcTalkMessage.ModifyScript ms:
                 // uitalkcinematic.cpp:1035-1045: the reserved words of the new text replaced, then the open window's ModifyScript
                 // (nothing without a shown page); the sound is the voice at the talk npc
-                side?.ModifyScript(Scripts(packs).Resolve(ms.Script, PlayerName, player?.Gender), ms.Voice, ms.Illust);
+                side?.ModifyScript(Scripts(packs).Resolve(ms.Script, ShownPlayerName, player?.Gender), ms.Voice, ms.Illust);
                 return;
             case NpcTalkMessage.Close:
                 {

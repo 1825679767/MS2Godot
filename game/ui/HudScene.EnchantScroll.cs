@@ -71,7 +71,7 @@ public partial class HudScene
             Book = book,
             FindItem = uid => live.Items.Get(uid) is { } e ? InventoryController.ToItem(e, hudModel.Tables.Items) : null,
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
-            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = t => hudModel.Tables.ReservedWords.ReplaceValueWords(t, hudModel.ShownSelfName),
         };
         c.Unloaded += () =>
         {

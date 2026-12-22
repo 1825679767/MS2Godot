@@ -440,7 +440,7 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     {
         if ((ItemOf ?? Model.Tables.Items.Get)(itemId) is not { } d) return null;
         string msg = ClientFormat.Format(Model.Tables.Common("s_msg_chat_emoticon_add_notify_message"), Model.Tables.ItemName(itemId));
-        msg = Model.Tables.ReservedWords.ReplaceValueWords(msg, Model.HasLocalPlayer ? Model.Player.Name : null);
+        msg = Model.Tables.ReservedWords.ReplaceValueWords(msg, Model.ShownSelfName);
         ShowIconNotice(d.IconPath, msg, 1);
         return msg;
     }

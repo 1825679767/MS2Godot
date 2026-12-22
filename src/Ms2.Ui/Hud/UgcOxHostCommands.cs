@@ -103,6 +103,7 @@ public sealed class UgcOxHostCommands
     /// (<c>unit_140dfef30_ugcoxevent.cpp:216-229, 302-314</c>): validates home-visit eligibility, then opens a
     /// type-<c>0x27</c> preset-1 confirmation box with <c>s_ugcox_rule_notify</c> body, <c>s_ugcox_move_home_confirm</c>
     /// title, and <paramref name="accountId"/> at arg 0; OK invokes <paramref name="sendMoveFieldMode2"/> with that account id.
+    /// <paramref name="shownName"/> gives the host's name to draw (streamer mode).
     /// </summary>
     public static MessageBoxData TryRequestMoveHome(
         in HomeVisitState state,
@@ -114,7 +115,8 @@ public sealed class UgcOxHostCommands
         Action<string> showNotice,
         Func<bool> hasLocalPlayer,
         Action<long> sendMoveFieldMode2,
-        Action<MessageBoxData> showBox = null)
+        Action<MessageBoxData> showBox = null,
+        Func<string, string> shownName = null)
     {
         int gate = HomeVisitGate.CanVisit(state, targetCharId);
         if (gate < 0) return null;
@@ -124,6 +126,7 @@ public sealed class UgcOxHostCommands
             if (!string.IsNullOrEmpty(notice)) showNotice?.Invoke(notice);
             return null;
         }
+        if (shownName != null) rules = rules with { Name = shownName(rules.Name) };
         string body = UgcOxTexts.Rules(commonByKey?.Invoke(UgcOxTexts.RuleKey), rules);
         string title = UgcOxTexts.MoveHomeConfirm(commonByKey?.Invoke(UgcOxTexts.MoveHomeConfirmKey), rules.Name);
         var box = MessageBoxQueue.CreateWithCallback(body, 0x27, (result, data) =>
@@ -156,14 +159,16 @@ public sealed class UgcOxHostCommands
         Func<long> mesos,
         Action<string> showNotice,
         Action<int, int> sendMoveFieldMode0,
-        Action<MessageBoxData> showBox = null)
+        Action<MessageBoxData> showBox = null,
+        Func<string, string> shownName = null)
     {
         if (m.HostAccount == ownAccountId)
         {
             if (hasLocalPlayer == null || hasLocalPlayer()) sendMoveFieldMode0?.Invoke(m.MapId, m.PortalId);
             return null;
         }
-        string body = UgcOxTexts.Rules(commonByKey?.Invoke(UgcOxTexts.RuleKey), m.Rules);
+        var rules = shownName != null ? m.Rules with { Name = shownName(m.Rules.Name) } : m.Rules;
+        string body = UgcOxTexts.Rules(commonByKey?.Invoke(UgcOxTexts.RuleKey), rules);
         var box = MessageBoxQueue.CreateWithCallback(body, 0x27, (result, data) =>
         {
             if (hasLocalPlayer != null && !hasLocalPlayer()) return true;

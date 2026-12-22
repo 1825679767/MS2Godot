@@ -1,3 +1,5 @@
+using Ms2.Formats.Options;
+
 namespace Ms2.Quest;
 
 /// <summary>
@@ -17,8 +19,10 @@ public sealed class NpcQuestMarks
     readonly QuestTable table;
     readonly Dictionary<int, List<int>> byNpc = new();
 
-    /// <summary>CGameOption etc DisplayEpic / DisplayWorld / DisplayRepeat (IsQuestDisplayed), all on by default.</summary>
-    public bool DisplayEpic = true, DisplayWorld = true, DisplayRepeat = true;
+    static readonly GameOption.Etc allShown = new();
+    /// <summary>CGameOption::GetEtc: the character's options with the quest kinds the quest log's display settings show
+    /// (<see cref="IsDisplayed"/>), read at every ask; all kinds without them.</summary>
+    public Func<GameOption.Etc> Options = () => allShown;
 
     /// <summary>
     /// The npc lists (m_430, questdata.cpp:2449): each quest under its start npc, and under its complete npc when that
@@ -127,16 +131,16 @@ public sealed class NpcQuestMarks
         return false;
     }
 
-    /// <summary>IsQuestDisplayed: epic by DisplayEpic, event always, repeatable by DisplayRepeat, world by DisplayWorld,
-    /// others always; a quest with no data never.</summary>
+    /// <summary>IsQuestDisplayed (@0x141261b90): epic by displayEpicQuest, event always, repeatable by displayRepeatQuest, world by
+    /// displayWorldQuestV2, others always; a quest with no data never.</summary>
     public bool IsDisplayed(int questId)
     {
         var d = table.Quest(questId);
         if (d == null) return false;
-        if (d.Type == 0) return DisplayEpic;
+        if (d.Type == 0) return Options().DisplayEpicQuest;
         if (d.Type == 2) return true;
-        if (d.Repeat != 0) return DisplayRepeat;
-        if (d.Type == 1) return DisplayWorld;
+        if (d.Repeat != 0) return Options().DisplayRepeatQuest;
+        if (d.Type == 1) return Options().DisplayWorldQuestV2;
         return true;
     }
 

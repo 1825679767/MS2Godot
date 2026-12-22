@@ -564,6 +564,8 @@ public sealed class ItemData
     /// <summary>Keeps the GMS2 file's type and subtype (<see cref="IsEmotionItem"/>, <see cref="Gms2WireTab"/>); run first on the
     /// GMS2 per-item path, before the fills that rewrite them.</summary>
     public void FillGms2File() => gms2File = (Type, Subtype);
+    /// <summary>The item was read from a GMS2 per-item file (<see cref="FillGms2File"/>): the GMS2 client's rules hold for it.</summary>
+    public bool IsGms2File => gms2File != null;
 
     /// <summary>property@survival (the GMS2 &lt;property&gt; reader @0x140351a8d keeps it at +0x38 of the block, data+0x320).</summary>
     public int Survival;

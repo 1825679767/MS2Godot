@@ -60,7 +60,7 @@ public sealed partial class CubeNoticeLayer : CanvasLayer
         try
         {
             var c = new UgcCubeNoticePopupController(p);
-            var m = new MovieDialog(assets, c, new UiModel(tables), new Vector2(1280, 720)) { Visible = false };
+            var m = new MovieDialog(assets, c, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720)) { Visible = false };
             AddChild(m);
             m.Relayout(size);
             movies[p] = (c, m);

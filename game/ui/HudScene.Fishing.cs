@@ -98,7 +98,7 @@ public partial class HudScene
                 break;
             case FishingMessage.PrizeFish pf:
             {
-                string text = Ms2.Quest.ClientFormat.Format(tables.Common("s_fishing_notice_bigfish"), pf.Name, FishName(pf.FishId));
+                string text = Ms2.Quest.ClientFormat.Format(tables.Common("s_fishing_notice_bigfish"), hudModel.ShownName(pf.Name), FishName(pf.FishId));
                 // :640-641: the count line only for a game master level of 0x32 and over (DAT_143ab2914)
                 if (pf.Count != 0 && (ChatLog?.GmLevel() ?? 0) >= 0x32)
                     text += Ms2.Quest.ClientFormat.Format(tables.Common("s_fishing_notice_bigfish_count"), pf.Count);

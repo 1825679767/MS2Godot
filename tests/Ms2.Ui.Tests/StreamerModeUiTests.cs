@@ -159,10 +159,14 @@ public class StreamerModeUiTests
         {
             MessageBoxData.CommonByKey = k => k == "s_msg_party_invite" ? "{0} invited you to party"
                 : k == "s_msg_guild_invite" ? "{0} invited you to guild {1}" : "{0} {1}";
-            var pBox = PartyInviteBox.OnInvite(new PartyInvite("SecretInviter", 0), false, false, _ => { }, streamerMode: true);
-            Assert.That(pBox.Msg, Does.Not.Contain("SecretInviter").And.Contain(StreamerMode.NeutralPlayerLabel));
-            var gBox = GuildInviteBox.Show(new GuildInviteInfo { GuildId = 1, GuildName = "SecretGuildName", Inviter = "SecretOfficer" }, streamerMode: true);
-            Assert.That(gBox.Msg, Does.Not.Contain("SecretOfficer").And.Not.Contain("SecretGuildName"));
+            // the numbered label of the other windows, so the user can tell who asks
+            var names = new StreamerNames();
+            names.Label("SomebodyElse", false, true);
+            Func<string, string> label = n => names.Label(n, false, true);
+            var pBox = PartyInviteBox.OnInvite(new PartyInvite("SecretInviter", 0), false, false, _ => { }, label);
+            Assert.That(pBox.Msg, Does.Not.Contain("SecretInviter").And.Contain(StreamerMode.NeutralPlayerLabel + " 2"));
+            var gBox = GuildInviteBox.Show(new GuildInviteInfo { GuildId = 1, GuildName = "SecretGuildName", Inviter = "SecretOfficer" }, label, streamerMode: true);
+            Assert.That(gBox.Msg, Does.Not.Contain("SecretOfficer").And.Not.Contain("SecretGuildName").And.Contain(StreamerMode.NeutralPlayerLabel + " 3"));
         }
         finally
         {

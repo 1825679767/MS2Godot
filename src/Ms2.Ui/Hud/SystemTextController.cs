@@ -338,7 +338,7 @@ public sealed class SystemTextController : UiController
     /// local player's name. STILL-OPEN: the player's gender ($male / $female) is not in this model, so those words are
     /// empty, as in the item tooltip.</summary>
     string ReplaceValueWords(string text) =>
-        Model.Tables.ReservedWords.ReplaceValueWords(text, Model.HasLocalPlayer ? Model.Player.Name : null);
+        Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
 
     /// <summary>
     /// OnLoadComplete (:155): UIObject's, then the parked message replayed: a timed one (type 0xc) only while before its

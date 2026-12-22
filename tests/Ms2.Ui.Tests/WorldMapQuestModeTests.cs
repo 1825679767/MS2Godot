@@ -280,6 +280,9 @@ public class WorldMapQuestModeTests
         options = (false, true, true);
         c.DisplaySettingsChanged();
         Assert.That((object[])c.AdditionalObject(tile)["quest"], Is.Empty, "turned off while open");
+        options = (true, true, true);
+        c.ReloadAfterImport();
+        Assert.That(((object[])c.AdditionalObject(tile)["quest"]).Cast<string>(), Does.Contain(r.Table.QuestName(quest.Id)), "turned on by a settings import");
         Assert.That(h.RT.Errors, Is.Empty);
         r.Reset();
     }

@@ -15,6 +15,8 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class PartyLinks
 {
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>The own name (MyPC vfunc_77); null without a local player.</summary>
     public Func<string> SelfName = () => null;
     /// <summary>CPartyManager::IsInParty.</summary>
@@ -109,7 +111,7 @@ public sealed class PartyLinks
             Notice(ClientFormat.Format(Key("s_party_join_only_dungeon_expert"), DungeonName(roomId) ?? "", room.DungeonHelperRequireClearCount));
             return;
         }
-        string msg = ClientFormat.Format(Key(helper ? "s_party_join_dungeon_helper_msg" : "s_party_join_dungeon_member_msg"), leader, DungeonName(roomId) ?? "");
+        string msg = ClientFormat.Format(Key(helper ? "s_party_join_dungeon_helper_msg" : "s_party_join_dungeon_member_msg"), ShownName(leader), DungeonName(roomId) ?? "");
         ShowBox(MessageBoxQueue.CreateWithCallback(msg, 1, (button, _) =>
         {
             if (button == 0 && partyId != 0 && roomId != 0)

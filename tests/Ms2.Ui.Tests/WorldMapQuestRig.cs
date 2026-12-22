@@ -44,7 +44,7 @@ sealed class WorldMapQuestRig : IQuestContext, IQuestState
         Common = id => Names.Common(id), MapName = id => Names.MapName((int)id) ?? "", FieldId = fieldId,
     };
 
-    public void Reset() => Book.Clear();
+    public void Reset() { Book.Clear(); Tags = null; }
     public void Start(int id, bool complete = false) => Book[id] = new QuestRecord(id, 1, 1, 0, 0, complete, false);
     public void Reward(int id) => Book[id] = new QuestRecord(id, 2, 1, 1, 0, false, false);
 
@@ -80,7 +80,9 @@ sealed class WorldMapQuestRig : IQuestContext, IQuestState
     public int? MentoringRole { get; set; }
     public bool? Vip { get; set; }
     public bool? HasEquipment(uint[] items) => null;
-    public (bool Known, TermTag Tag) TermTag(string name) => (false, null);
+    /// <summary>The term tags the login list registered; null = no list yet (every tag unknown).</summary>
+    public Dictionary<string, TermTag> Tags;
+    public (bool Known, TermTag Tag) TermTag(string name) => (Tags != null, Tags?.GetValueOrDefault(name));
     public bool? HasStamp(int questId) => null;
     public int? FieldId { get; set; }
     public int? ParentField(int field) => Meta.ParentFields.TryGetValue(field, out int p) ? p : null;

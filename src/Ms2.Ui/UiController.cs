@@ -31,7 +31,11 @@ public abstract class UiController
     protected bool IsStreamerMode => Host?.Model?.IsStreamerMode == true;
     /// <summary>The text to draw for a player's name: their streamer mode label with the mode on (<see cref="StreamerNames"/>).</summary>
     protected string ShownName(string name, bool isSelf) => Host?.Model is { } m ? m.StreamerNames.Label(name, isSelf, m.IsStreamerMode) : name ?? "";
-    /// <summary>The player's name behind a drawn name the movie sent back.</summary>
+    /// <summary>The same, own or not told by the local player's name.</summary>
+    protected string ShownName(string name) => Host?.Model is { } m ? m.ShownName(name) : name ?? "";
+    /// <summary>A guild's name as drawn (streamer mode's label).</summary>
+    protected string ShownGuild(string name) => Host?.Model is { } m ? m.ShownGuild(name) : name;
+    /// <summary>The real name behind a drawn one: a movie's callback hands back the text it was given.</summary>
     protected string RealName(string shown) => Host?.Model is { } m ? m.StreamerNames.Real(shown, m.IsStreamerMode) : shown ?? "";
     /// <summary>The home address to draw: none in streamer mode.</summary>
     protected string ShownAddress(string address) => Ms2.Formats.Options.StreamerMode.MemoOrAddress(address, IsStreamerMode) ?? "";
@@ -79,8 +83,16 @@ public abstract class UiController
     public virtual void Layout(double stageW, double stageH)
     {
         if (IsDialog && KeepsPlace(stageW, stageH)) return;
-        if (Host.Player.FindOwner("alignment") is { } al) { Host.Invoke(al, "alignment"); if (IsDialog) CentreByVisibleSize(stageW, stageH); }
+        if (AlignEntity(stageW, stageH) && IsDialog) CentreByVisibleSize(stageW, stageH);
         if (IsDialog && Host.Entity != null && HasDragBar) KeepTopLeftOnStage(stageW, stageH);
+    }
+
+    /// <summary>The entity's own alignment() puts it in its place; false when the movie has none.</summary>
+    protected virtual bool AlignEntity(double stageW, double stageH)
+    {
+        if (Host.Player.FindOwner("alignment") is not { } al) return false;
+        Host.Invoke(al, "alignment");
+        return true;
     }
 
     /// <summary>

@@ -447,6 +447,9 @@ public sealed partial class PartyBook {
     public event Action<PartyMember> MemberAdded;
     /// <summary>UIPartyDialog::RemoveMemberEntry.</summary>
     public event Action<PartyMember> MemberRemoved;
+    /// <summary>COptimizer::AddPreloadPlayer of a character id: a member came or went, so the hide of its player is decided
+    /// again (partymanager.cpp:428, :950, :1005, :1124, :1169).</summary>
+    public event Action<long> PreloadPlayer;
     /// <summary>UIPartyDialog::UpdateMember(member, flags).</summary>
     public event Action<PartyMember, int> MemberUpdated;
     /// <summary>UIPartyDialog::RefreshAllMembers (flags 0x180 for each).</summary>
@@ -513,7 +516,7 @@ public sealed partial class PartyBook {
     public BattleRecordManager BattleRecords { get; set; }
 
     /// <summary>ClearParty (:425), with ClearVote; ClearPartyGroups (:430).</summary>
-    void Clear() { members.Clear(); BattleRecords?.ClearPartyGroups(); PartyId = 0; ObservedName = ""; LeaderId = 0; SurvivalSquadRegistered = false; SearchBits = 0; Vote = null; }
+    void Clear() { foreach (var m in members) if (m.User != null) PreloadPlayer?.Invoke(m.CharacterId); members.Clear(); BattleRecords?.ClearPartyGroups(); PartyId = 0; ObservedName = ""; LeaderId = 0; SurvivalSquadRegistered = false; SearchBits = 0; Vote = null; }
 
     /// <summary>leaderName (partymanager.h:131): the name of the member the own camera watches, "" for none. Cleared by
     /// ClearParty (:432).</summary>
@@ -592,6 +595,7 @@ public sealed partial class PartyBook {
                 members.Clear();
                 foreach (var m in info.Members) {
                     members.Add(new PartyMember { User = m.User, Offline = m.Offline, Counters = m.Counters, Index = members.Count, Leader = m.User.CharacterId == info.LeaderId });
+                    PreloadPlayer?.Invoke(m.User.CharacterId);                  // :1124
                     BattleRecords?.AddPartyMemberRecord(m.User.CharacterId);    // :1125
                 }
                 Matchmaking = info.Matchmaking; DungeonId = info.DungeonId;
@@ -608,6 +612,7 @@ public sealed partial class PartyBook {
                 if (members.Count == MaxMembers) return;
                 var m = new PartyMember { User = join.User, Counters = join.Counters, Index = members.Count };
                 members.Add(m);
+                PreloadPlayer?.Invoke(m.CharacterId);                           // :1005
                 if (windowOpen) MemberAdded?.Invoke(m); else Opened?.Invoke();
                 ChaosMeterAsked?.Invoke();                                      // :1011-1012
                 BattleRecords?.AddPartyMemberRecord(m.CharacterId);             // :1013
@@ -666,6 +671,7 @@ public sealed partial class PartyBook {
                     if (members.Count == MaxMembers) return;
                     m = new PartyMember { User = on.User, Index = members.Count };
                     members.Add(m);
+                    PreloadPlayer?.Invoke(m.CharacterId);                       // :1169
                     BattleRecords?.AddPartyMemberRecord(m.CharacterId);         // :1170
                     MemberAdded?.Invoke(m);
                     Note(0x31c, on.User.Name);
@@ -776,6 +782,7 @@ public sealed partial class PartyBook {
         if (index < 0 || index >= members.Count) return;
         var m = members[index];
         members.RemoveAt(index);
+        PreloadPlayer?.Invoke(m.CharacterId);                                   // :950
         BattleRecords?.RemovePartyMemberRecord(m.CharacterId);                  // :949 and :953
         MemberRemoved?.Invoke(m);
         for (int i = index; i < members.Count; i++) members[i].Index = i;

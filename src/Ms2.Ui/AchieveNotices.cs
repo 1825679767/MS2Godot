@@ -46,6 +46,8 @@ public sealed class AchieveNotices
     public Func<bool> ProgressRestricted = () => false;
     /// <summary>The local player's name (PCBase::vfunc_77), null when there is no local player.</summary>
     public Func<string> PlayerName = () => null;
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>SkillDataTableCli::GetSkillData(code)'s icon, null without the skill's data. NotifyReward passes it through
     /// FUN_14016a730(m_strIcon, 0), the narrow to wide text conversion, so the path is the icon as it is.</summary>
     public Func<uint, string> SkillIcon = _ => null;
@@ -77,7 +79,7 @@ public sealed class AchieveNotices
         Toasts()?.ShowAchieve(Texts.Name(a.Id), a.Data.IconPath, a.Data.Type);
         // pData->GetGrade(nGrade)->m_reward: the grade is the trophy's own; a missing grade reads as no reward here
         if (a.Data.Grade(grade) is { Reward.Type: > 0 }) Trigger(0x17, 0);
-        string link = AchieveLink(a.Id, grade);
+        string link = AchieveLink(a.Id, grade, true);
         Line(Texts.CommonF(a.State == 3 ? 0x77d : 0x77c, link), Hud.TalkKind.SystemNotice);
         Cleared?.Invoke(a.Id);
     }
@@ -87,8 +89,10 @@ public sealed class AchieveNotices
     /// link carries s_achieve_tooltip_user_info of the player's name and s_achieve_state_complete (the last grade complete,
     /// or a grade below the current one) or s_achieve_state_progress, and the grade's recorded date. FUN_140d2d8a0 makes
     /// the href 'event:achieveTooltip,{id},4,{grade},{text},{date}' (CHATLINK_ACHIEVE) over the grade's title in white.
+    /// <paramref name="drawn"/>: the link is for an own system line, with the name as drawn (<see cref="ShownName"/>); a link the
+    /// player puts into a chat message carries the name.
     /// </summary>
-    public string AchieveLink(int id, int grade)
+    public string AchieveLink(int id, int grade, bool drawn = false)
     {
         if (Texts.Find(id) is not { } a) return "";
         string text = "", date = "";
@@ -96,7 +100,7 @@ public sealed class AchieveNotices
         {
             int kind = a.State switch { 3 => 3, 2 => a.CurGrade > grade ? 3 : 2, _ => 2 };
             date = AchieveTexts.RecordedDate(a, grade);
-            text = ClientFormat.Format(Texts.CommonByKey("s_achieve_tooltip_user_info"), name, Texts.Common(kind == 3 ? 0x780 : 0x77f));
+            text = ClientFormat.Format(Texts.CommonByKey("s_achieve_tooltip_user_info"), drawn ? ShownName(name) : name, Texts.Common(kind == 3 ? 0x780 : 0x77f));
         }
         string href = ClientFormat.Format("'event:achieveTooltip,{0},{1},{2},{3},{4}'", (ulong)(uint)id, 4, grade, text, date);
         return Hud.MessengerBrowser.LinkMarkup(href, "#ffffff", Texts.GradeTitle(id, grade));

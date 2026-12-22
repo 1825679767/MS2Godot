@@ -24,7 +24,7 @@ public class WeddingDialogTests
     static PackSet Packs() => packs ??= TestData.Packs(DataSets.Dir());
     static QuestTable Quests() => quests ??= QuestTable.Load(Packs(), new[] { "en" }, LobbyFeatures.LocaleOf(Packs()), f => LobbyFeatures.IsEnabled(Packs(), f));
 
-    sealed class FakeState : IQuestState
+    internal sealed class FakeState : IQuestState
     {
         readonly SortedDictionary<int, Ms2.Quest.QuestRecord> map = new();
         public FakeState(IEnumerable<Ms2.Quest.QuestRecord> records) { foreach (var r in records) map[r.Id] = r; }

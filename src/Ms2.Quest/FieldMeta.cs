@@ -38,6 +38,38 @@ public sealed class FieldMeta
     /// both parse, ParseTimeString); the npc stands there only while the server time is inside it (FUN_1406fbb50).
     /// </summary>
     public readonly HashSet<(int Npc, int Field)> TimedNpcFields = new();
+    /// <summary>The windows of <see cref="TimedNpcFields"/> (m_activeTimes, fieldmetatable.cpp:214-231: a later line of the same pair
+    /// replaces the earlier one), as the first and the last second in the calendar of the table (<see cref="NpcFieldOpen"/> moves them
+    /// to the server's zone).</summary>
+    public readonly Dictionary<(int Npc, int Field), (long Start, long End)> NpcFieldTimes = new();
+    long[] windowEdges;
+
+    /// <summary>
+    /// FUN_1406fbb50 (fieldmetatable.cpp:580-587): a pair without a window is always there; one with a window while the server time is
+    /// inside it, the first and the last second included (CTimeSpan's Contains @0x1402a6f60, conditionutil.cpp:94-101). The table's times
+    /// are local ones: MakeTime (_mktime64, timeutil.cpp:414 @0x14086b2a0) reads them in the server's zone.
+    /// </summary>
+    /// <param name="zoneOffset">CMsTime::CalcZoneOffset.</param>
+    public bool NpcFieldOpen(int npc, int field, long serverTime, long zoneOffset) =>
+        !NpcFieldTimes.TryGetValue((npc, field), out var w) || (Local(w.Start, zoneOffset) <= serverTime && serverTime <= Local(w.End, zoneOffset));
+
+    /// <summary>How many window starts and ends the server time has passed: while it stays the same, no npc's
+    /// <see cref="NpcFieldOpen"/> answer changes, so a kept answer is good.</summary>
+    public int NpcWindowStamp(long serverTime, long zoneOffset)
+    {
+        windowEdges ??= NpcFieldTimes.Values.SelectMany(w => new[] { w.Start, w.End == NoTime ? NoTime : w.End + 1 }).Order().ToArray();
+        int lo = 0, hi = windowEdges.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (Local(windowEdges[mid], zoneOffset) <= serverTime) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>A time _mktime64 cannot give (before 1970 or after the year 3000): it returns -1, whatever the zone.</summary>
+    const long NoTime = -1;
+    static long Local(long calendar, long zoneOffset) => calendar == NoTime ? NoTime : calendar + zoneOffset;
     /// <summary>
     /// field -> its outdoor field (GetParentField, m_reverse): for each outdoor fieldPortal (indoor="0"), every field its
     /// portalIndoor portals lead to, and on through those fields' own portalIndoor portals (FUN_1406fbdf0), has it as
@@ -110,8 +142,11 @@ public sealed class FieldMeta
                         if (!m.FieldNpcs.TryGetValue(field, out var n)) m.FieldNpcs[field] = n = new List<int>();
                         n.Add(id);
                         if (f.GetAttribute("startTime") is { } start && f.GetAttribute("endTime") is { } end
-                            && ParseTimeString(start) && ParseTimeString(end))
+                            && ParseTimeString(start, out long from) && ParseTimeString(end, out long to))
+                        {
                             m.TimedNpcFields.Add((id, field));
+                            m.NpcFieldTimes[(id, field)] = (from, to);
+                        }
                     });
                     break;
                 }
@@ -224,8 +259,13 @@ public sealed class FieldMeta
     /// CFieldMetaTable::ParseTimeString's check: sscanf "%d-%d-%d-%d-%d-%d" (the parts it does not read stay 0) and each
     /// part in range (year from 1900, month 1-12, day 1-31, hour 0-23, minute and second 0-59).
     /// </summary>
-    public static bool ParseTimeString(string s)
+    public static bool ParseTimeString(string s) => ParseTimeString(s, out _);
+
+    /// <summary><see cref="ParseTimeString(string)"/> with the time it gives (fieldmetatable.cpp:787-803): the seconds of the calendar
+    /// time, before the zone. A day the month does not have runs on into the next month, as _mktime64 has it.</summary>
+    public static bool ParseTimeString(string s, out long calendar)
     {
+        calendar = NoTime;
         var v = new int[6];
         int i = 0;
         for (int part = 0; part < 6; part++)
@@ -242,8 +282,11 @@ public sealed class FieldMeta
             v[part] = (int)(neg ? -n : n);
             i = j;
         }
-        return v[0] >= 1900 && v[1] >= 1 && v[1] <= 12 && v[2] >= 1 && v[2] <= 31 && v[3] >= 0 && v[3] <= 23
-            && v[4] >= 0 && v[4] <= 59 && v[5] >= 0 && v[5] <= 59;
+        if (!(v[0] >= 1900 && v[1] >= 1 && v[1] <= 12 && v[2] >= 1 && v[2] <= 31 && v[3] >= 0 && v[3] <= 23
+            && v[4] >= 0 && v[4] <= 59 && v[5] >= 0 && v[5] <= 59)) return false;
+        if (v[0] is >= 1970 and <= 3000)
+            calendar = new DateTimeOffset(v[0], v[1], 1, v[3], v[4], v[5], TimeSpan.Zero).ToUnixTimeSeconds() + (v[2] - 1) * 86400L;
+        return true;
     }
 
     static int Int(XmlReader e, string a) =>

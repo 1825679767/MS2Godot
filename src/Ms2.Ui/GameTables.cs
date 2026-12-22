@@ -423,9 +423,35 @@ public sealed partial class GameTables
         bool built = cache.Ensure(CachePiece, CacheConfig(packs, s.Languages), CacheBuild, () => Parse(packs, s));
         // the item descriptions: a file of their own, read by the first item tooltip (not with the tables above)
         built |= Ms2.Ui.Items.ItemDescriptionTable.BuildCache(packs, s.Languages, cache);
+        built |= BuildTooltipPieces(packs, language, s.Languages, cache);
         // the constant and random option tables a made item's first tooltip reads (ItemTooltip.MadeRecord)
         return Ms2.Ui.Items.ItemOptionTables.BuildCache(packs, cache) | built;
     }
+
+    /// <summary>
+    /// The small tables an item tooltip reads, each a piece of the install's cache: the set items, the merge options, the
+    /// extraction, enchant transform and beauty coupon tables, the housing rows and prices, and the gacha boxes. The parses
+    /// need the string and option tables (the set and merge options) and the item rows (the coupons), so they are run on one
+    /// set of tables, made only when a piece is missing.
+    /// </summary>
+    static bool BuildTooltipPieces(PackSet packs, string language, string[] languages, CacheStore cache)
+    {
+        var source = new Lazy<GameTables>(() => new GameTables(packs, language));
+        string config = PieceConfig(packs, languages);
+        bool built = cache.Ensure("setitems", config, CacheBuild, () => source.Value.ParseSetItems());
+        built |= cache.Ensure("mergeoptions", config, CacheBuild, () => source.Value.ParseMergeOptions());
+        built |= cache.Ensure("itemextraction", config, CacheBuild, () => source.Value.ParseExtraction());
+        built |= cache.Ensure("enchanttransform", config, CacheBuild, () => source.Value.ParseEnchantTransform());
+        built |= cache.Ensure("beautycoupons", config, CacheBuild, () => source.Value.ParseBeautyCoupons());
+        built |= cache.Ensure("housing", config, CacheBuild, () => HousingTable.ReadFiles(packs));
+        return Ms2.Ui.Items.GachaBoxTable.BuildCache(packs, cache) | built;
+    }
+
+    // the files are picked by the locale's table folder, the rows by the features and the locale, the option names by language
+    static string PieceConfig(PackSet packs, string[] languages) => $"{CacheConfig(packs, languages)}|{LobbyFeatures.LocaleOf(packs)}";
+
+    T Piece<T>(string name, Func<T> parse) where T : class =>
+        strings == null ? parse() : CacheStore.Load(packs, name, PieceConfig(packs, strings.Languages), CacheBuild, parse, _ => { });
 
     static ReadTables Parse(PackSet packs, GameStrings s)
     {
@@ -1688,7 +1714,8 @@ public sealed partial class GameTables
     /// <summary>CItemEnchantTransformTable (GetXmlPath("Table", "ItemEnchantTransform.xml"), the locale folder first as for
     /// smartPush above), read on first use.</summary>
     public Ms2.Ui.Items.ItemEnchantTransformTable EnchantTransform => Once(ref enchantTransform, () => packs == null ? Ms2.Ui.Items.ItemEnchantTransformTable.Empty
-        : new Ms2.Ui.Items.ItemEnchantTransformTable(Xml(TablePath.Resolve(packs, "itemenchanttransform.xml") ?? "table/itemenchanttransform.xml"), e => FeatureElements.IsAvailable(packs, e)));
+        : Piece("enchanttransform", ParseEnchantTransform));
+    Ms2.Ui.Items.ItemEnchantTransformTable ParseEnchantTransform() => new(Xml(TablePath.Resolve(packs, "itemenchanttransform.xml") ?? "table/itemenchanttransform.xml"), e => FeatureElements.IsAvailable(packs, e));
     /// <summary>Internal so a test can give a table when the data set ships no Table/enchantScrollRecipe.xml.</summary>
     internal Ms2.Ui.Items.EnchantScrollTable enchantScrolls;
     /// <summary>CEnchantScrollTable's scrolls (GetXmlPath("Table", "enchantScroll.xml"), the locale folder first), read on
@@ -1699,18 +1726,20 @@ public sealed partial class GameTables
     Ms2.Ui.Items.ItemExtractionTable extraction;
     /// <summary>CItemExtractionTable (GetXmlPath("Table", "itemExtraction.xml"), the locale folder first), read on first use.</summary>
     public Ms2.Ui.Items.ItemExtractionTable Extraction => Once(ref extraction, () => packs == null ? Ms2.Ui.Items.ItemExtractionTable.Empty
-        : new Ms2.Ui.Items.ItemExtractionTable(Xml(TablePath.Resolve(packs, "itemextraction.xml") ?? "table/itemextraction.xml")));
+        : Piece("itemextraction", ParseExtraction));
+    Ms2.Ui.Items.ItemExtractionTable ParseExtraction() => new(Xml(TablePath.Resolve(packs, "itemextraction.xml") ?? "table/itemextraction.xml"));
     Ms2.Ui.Items.SetItemTable setItems;
     /// <summary>SetItemTable (GetXmlPath("Table", "SetItemInfo.xml"), the locale folder first), read on first use, with GMS2's
     /// table/setitemoption.xml parts.</summary>
     public Ms2.Ui.Items.SetItemTable SetItems => Once(ref setItems, () => packs == null ? Ms2.Ui.Items.SetItemTable.Empty
-        : new Ms2.Ui.Items.SetItemTable(Xml(TablePath.Resolve(packs, "setiteminfo.xml") ?? "table/setiteminfo.xml"),
+        : Piece("setitems", ParseSetItems));
+    Ms2.Ui.Items.SetItemTable ParseSetItems() => new(Xml(TablePath.Resolve(packs, "setiteminfo.xml") ?? "table/setiteminfo.xml"),
             (p, c, k) => FeatureElements.Collect(packs, p, c, k), e => FeatureElements.IsAvailable(packs, e), StatOption, k => ItemOptions.SpecialOption(k),
-            Xml(TablePath.Resolve(packs, "setitemoption.xml") ?? "table/setitemoption.xml")));
+            Xml(TablePath.Resolve(packs, "setitemoption.xml") ?? "table/setitemoption.xml"));
     HousingTable housing;
     /// <summary>CItemDataTable::GetHousing: the install items' housing rows (<see cref="HousingTable"/>), read on first use;
     /// null without packs.</summary>
-    public HousingTable Housing => Once(ref housing, () => packs == null ? null : new HousingTable(packs));
+    public HousingTable Housing => Once(ref housing, () => packs == null ? null : new HousingTable(packs, () => Piece("housing", () => HousingTable.ReadFiles(packs))));
     CubeInteriorTable cubeInteriors;
     /// <summary>UGCCubeCategoryTable's interiors (GetInterior(category)->m_nRequireLevel, <see cref="CubeInteriorTable"/>),
     /// read on first use; null without packs.</summary>
@@ -1763,9 +1792,10 @@ public sealed partial class GameTables
     /// <summary>CItemMergeOptionTable (GetXmlPath("Table", "itemMergeOptionBase.xml"), the locale folder first, and the GMS2
     /// data's itemMergeOptionMaterial.xml where it has one), read on first use.</summary>
     public Ms2.Ui.Items.ItemMergeOptionTable MergeOptions => Once(ref mergeOptions, () => packs == null ? Ms2.Ui.Items.ItemMergeOptionTable.Empty
-        : new Ms2.Ui.Items.ItemMergeOptionTable(Xml(TablePath.Resolve(packs, "itemmergeoptionbase.xml") ?? "table/itemmergeoptionbase.xml"),
+        : Piece("mergeoptions", ParseMergeOptions));
+    Ms2.Ui.Items.ItemMergeOptionTable ParseMergeOptions() => new(Xml(TablePath.Resolve(packs, "itemmergeoptionbase.xml") ?? "table/itemmergeoptionbase.xml"),
             (p, c, k) => FeatureElements.Collect(packs, p, c, k), ItemOptions.FindStatByName, ItemOptions.FindSpecialByName,
-            TablePath.Resolve(packs, Ms2.Ui.Items.ItemMergeOptionTable.MaterialFile) is { } material ? Xml(material) : null));
+            TablePath.Resolve(packs, Ms2.Ui.Items.ItemMergeOptionTable.MaterialFile) is { } material ? Xml(material) : null);
     Ms2.Ui.Skills.SkillTierOptionTable skillTiers;
     /// <summary>The item skill level-up tiers (LoadItemOptionSkillTier @0x14080bc00: GetXmlPath("Table",
     /// "itemOptionSkillTier.xml"), the locale folder first), read on first use.</summary>
@@ -2079,10 +2109,12 @@ public sealed partial class GameTables
         EnchantItemGrade = ShowNameTagEnchantItemGrade, EnchantLevel = ShowNameTagEnchantLevel, MentoringShowIcon = MentoringShowIcon,
     };
     BeautyCouponTable beautyCoupons;
-    /// <summary>The beauty coupon table (Table/shop_beautyCoupon.xml), read on first use.</summary>
-    public BeautyCouponTable BeautyCoupons => beautyCoupons ??= packs == null || !packs.Exists("Xml", "table/shop_beautycoupon.xml")
-        ? BeautyCouponTable.Empty
-        : new BeautyCouponTable(Xml("table/shop_beautycoupon.xml"), e => FeatureElements.IsAvailable(packs, e), id => Items.Get((int) id) != null);
+    /// <summary>The beauty coupon table (Table/shop_beautyCoupon.xml), read on first use. A coupon box's tooltip reads it: from its
+    /// piece of the install's cache, since the parse looks every coupon up in the item files.</summary>
+    public BeautyCouponTable BeautyCoupons => Once(ref beautyCoupons, () => packs == null || !packs.Exists("Xml", "table/shop_beautycoupon.xml")
+        ? BeautyCouponTable.Empty : Piece("beautycoupons", ParseBeautyCoupons));
+    BeautyCouponTable ParseBeautyCoupons() => !packs.Exists("Xml", "table/shop_beautycoupon.xml") ? BeautyCouponTable.Empty
+        : new(Xml("table/shop_beautycoupon.xml"), e => FeatureElements.IsAvailable(packs, e), id => Items.Get((int) id) != null);
     BlackMarketTable blackMarket;
     /// <summary>CBlackMarketTable (Table/blackMarketTable.xml), read on first use.</summary>
     public BlackMarketTable BlackMarket => blackMarket ??= packs == null || !packs.Exists("Xml", "table/blackmarkettable.xml")

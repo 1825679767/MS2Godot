@@ -856,6 +856,26 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void InterfaceTabOriginalInventoryWindowDefaultsOffSavesAndResets()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.DefaultOf("original_inventory"), Is.False, "off is the window drawn without the movie");
+        Assert.That(page.Has("original_inventory"), Is.False);
+        Assert.That(iface.Value("original_inventory"), Is.False);
+        h.T.Selected["m_originalInventory"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_inventory=True" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_inventory=False" }));
+    }
+
+    [Test]
     public void ExperimentalPageIncludesMesoPickupSumInCombatGroupDefaultOff()
     {
         var store = new Store();
@@ -2621,7 +2641,8 @@ public class GameOptionDialogTests
             { gameDir = System.IO.Path.Combine(d.FullName, "game"); break; }
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size)"));
+        // UiScale.ClientSize asks for the window's size and its MovieScale at each use, so that both follow a change
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)").Or.Contain("UiScale.ClientSize(GetWindow())"));
         Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }
@@ -3380,6 +3401,7 @@ public class GameOptionDialogTests
             ["window_edge_snap"] = OwnOptionTab.Windows,
             // Game > Interface
             ["original_reward_toasts"] = OwnOptionTab.Interface,
+            ["original_inventory"] = OwnOptionTab.Interface,
             // Game > Windows
             ["world_map_zoom_glide"] = OwnOptionTab.Windows,
             ["msgbox_close_fade"] = OwnOptionTab.Windows,

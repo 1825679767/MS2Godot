@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Options;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
@@ -96,12 +97,13 @@ public class NpcQuestMarksTests
     public void HiddenKindsAreSkippedUnlessAllIsAsked()
     {
         var t = Table(Quest(2, 0, 20, 500, 500), Quest(1, 1, 10, 500, 500, repeat: 1));
-        var marks = new NpcQuestMarks(t) { DisplayEpic = false };
+        var options = new GameOption.Etc { DisplayEpicQuest = false };
+        var marks = new NpcQuestMarks(t) { Options = () => options };
         var ctx = new Ctx();
         var rules = new QuestRules(t, ctx);
         Assert.That(marks.Get(500, ctx, rules).QuestId, Is.EqualTo(1));
         Assert.That(marks.Get(500, ctx, rules, all: true).QuestId, Is.EqualTo(2));
-        marks.DisplayRepeat = false;
+        options.DisplayRepeatQuest = false;
         Assert.That(marks.Get(500, ctx, rules), Is.EqualTo(NpcQuestMarks.Mark.None));
         Assert.That(marks.IsDisplayed(99), Is.False);
     }
@@ -127,7 +129,7 @@ public class NpcQuestMarksTests
         Assert.That(marks.HasTalk(500, 1, false, ctx, rules, NoTalk), Is.True);
         Assert.That(marks.HasTalk(500, 0, true, ctx, rules, NoTalk), Is.True);
         // the hidden kinds still count (GetNpcQuestState with all = 1)
-        var hidden = new NpcQuestMarks(t) { DisplayEpic = false };
+        var hidden = new NpcQuestMarks(t) { Options = () => new GameOption.Etc { DisplayEpicQuest = false } };
         ctx.Records.Clear();
         Assert.That(hidden.HasTalk(500, 0, false, ctx, rules, NoTalk), Is.True);
         // nothing at all: no talk

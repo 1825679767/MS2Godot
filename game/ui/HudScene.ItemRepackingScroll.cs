@@ -56,7 +56,7 @@ public partial class HudScene
             FindItem = uid => ScrollItem(live, uid),
             CountItem = BagCountOf,
             ServerTime = () => live.ServerTime,
-            PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
+            PlayerName = () => hudModel.ShownSelfName ?? "",
             // the client reads into the shared CItem; here the inventory's record is replaced and redraws (FUN_141999e00)
             Store = item => { if (item?.Record is { } record && live.Items.Get(item.Uid) != null) live.Items.Apply(new ItemMessage.Update(item.Uid, record)); },
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),

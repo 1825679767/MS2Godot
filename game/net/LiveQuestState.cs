@@ -49,6 +49,23 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
 
     public QuestRecord Get(int questId) => book.Get(questId) is { } q ? Map(q) : null;
 
+    /// <summary>
+    /// The quest walk of CQuestManager::FUN_1416d3010 (@0x1416d3010, questmanager_2.cpp:2161-2172): the started quests (state 1) whose
+    /// time ran out (CQuest::IsExpired) and that were not reported yet, marked as reported. Null when there is none. A quest whose
+    /// end is not known yet (its term tag) is asked again the next time.
+    /// </summary>
+    public List<int> TakeExpired()
+    {
+        List<int> ids = null;
+        foreach (var q in book.All)
+        {
+            if (q.State != 1 || q.ExpiryReported || rules.IsExpired(table.Quest(q.Id), q.StartTime) != true) continue;
+            q.ExpiryReported = true;
+            (ids ??= new()).Add(q.Id);
+        }
+        return ids;
+    }
+
     public bool CanStart(int questId) => rules.CanStart(questId) == true;
 
     /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0); null when an input it reads is unknown.</summary>
@@ -64,8 +81,10 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     public Func<uint, int?> HelperRewardSource { get; init; }
     public int PlayerLevel => LevelSource?.Invoke() ?? playerLevel;
     public long CharacterId { get; }
-    /// <summary>The term tag windows are not in the session yet: no npc's timed field is open.</summary>
-    public bool NpcFieldOpen(int npcId, int fieldId) => false;
+    /// <summary>The field meta table (CFieldMetaTable), read when a timed npc is asked for.</summary>
+    public Func<FieldMeta> MetaSource { get; init; }
+    /// <summary>FUN_1406fbb50 at the server's time (<see cref="FieldMeta.NpcFieldOpen"/>); shut when no table is given.</summary>
+    public bool NpcFieldOpen(int npcId, int fieldId) => MetaSource?.Invoke()?.NpcFieldOpen(npcId, fieldId, ServerTime, ZoneOffset) ?? false;
 
     // ---- IQuestContext ----------------------------------------------------------------------------------------------
     public long ServerTime => session?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();

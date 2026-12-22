@@ -910,12 +910,19 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
     }
 
-    /// <summary>With <see cref="RememberState"/> the mode, zoom, size and filters read back go to the movie.</summary>
+    /// <summary>The character's options, for an import (<see cref="ReloadAfterImport"/>); null leaves the quest layers as they are.</summary>
+    public Func<Ms2.Formats.Options.GameOption.Etc> QuestDisplay;
+
+    /// <summary>With <see cref="RememberState"/> the mode, zoom, size and filters read back go to the movie; the imported quest
+    /// display settings go to the quest layers, and the npcs' quest states, which leave a type out that is off, are read again.</summary>
     public override void ReloadAfterImport()
     {
         LoadTransform();
         saveDirty = false;      // a zoom waiting to be saved is the replaced file's
         if (RememberState && uiInitialized && Host?.Entity != null) BuildUIData();
+        if (QuestDisplay == null) return;
+        questStamp++;
+        RefreshQuestIconChecks(QuestDisplay());
     }
 
     /// <summary>BuildUIData (uiminimapentity.cpp:3456): initData(obj).</summary>
@@ -1193,6 +1200,24 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// portal (RefreshPortal), the next refresh the named objects (RefreshNamed) and its tail the overlap pass.
     /// </summary>
     public void InvalidateEntities() => entitiesInvalid = namedInvalid = overlapInvalid = true;
+
+    /// <summary>
+    /// RefreshQuestIconChecks (@0x141a3add0, uiminimapentity.cpp:2100-2124), from the quest log's onOkSetting with the minimap
+    /// open: m_maxpanel.checkIcons shows or hides the layers of the epic, world and repeatable quest marks by the display
+    /// options, and m_210 is set. The npcs keep the quest state they have until the next quest event.
+    /// </summary>
+    public void RefreshQuestIconChecks(Ms2.Formats.Options.GameOption.Etc options)
+    {
+        if (maxPanel == null || options == null || IsClosed) return;
+        static Dictionary<string, object> Check(string layer, bool on) => new() { ["layer"] = layer, ["check"] = on };
+        Host.Invoke(maxPanel, "checkIcons", (object)new object[]
+        {
+            Check("quest_epic", options.DisplayEpicQuest),
+            Check("quest_world", options.DisplayWorldQuestV2),
+            Check("quest_repeat", options.DisplayRepeatQuest),
+        });
+        entitiesInvalid = true;
+    }
 
     /// <summary>
     /// UIQuestEventListener vfunc_o178_1 / _2 / _3 / _5 (@0x141a38cb0, @0x141a38de0, @0x141a38f10, @0x141a390c0,

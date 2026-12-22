@@ -124,7 +124,7 @@ public partial class HudScene
     {
         var state = BuildHomeVisitState();
         HomeVisitGate.TryRequestRankingVisit(
-            state, account, character, name,
+            state, account, character, hudModel.ShownName(name),
             code => hudModel.Tables.Common(code),
             msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0),
             acc =>
@@ -140,7 +140,7 @@ public partial class HudScene
     /// </summary>
     void RequestChatHomeVisit(string name, long account, long character) =>
         HomeVisitGate.TryRequestVisit(
-            BuildHomeVisitState(), account, character, 4, name,
+            BuildHomeVisitState(), account, character, 4, hudModel.ShownName(name),
             code => hudModel.Tables.Common(code),
             msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0),
             NewHomeVisitMove().Move);

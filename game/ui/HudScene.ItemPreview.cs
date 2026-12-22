@@ -154,7 +154,8 @@ public partial class HudScene
                 break;
             case ItemPreviewController.AvatarKind.Cube:
                 if (c.Data != null && c.AvatarControl != null)
-                    built = CubeAvatarView.Create(assets.Packs, Settings.NifXml, c.Data, c.AvatarControl, size, CubePresetModel);
+                    built = CubeAvatarView.Create(assets.Packs, Settings.NifXml, c.Data, c.AvatarControl, size,
+                        ItemPreviewCamera.Cube(hudModel.Tables), CubePresetModel);
                 break;
             case ItemPreviewController.AvatarKind.Pet:
                 if (c.PetAvatar != null)

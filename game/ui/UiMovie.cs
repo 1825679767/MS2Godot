@@ -33,6 +33,13 @@ public sealed class UiScope
         return Images.TryGetValue((int)sub["image"], out var im) ? (string)im["file"] : null;
     }
 
+    /// <summary>The atlas file and rectangle of a bitmap id without its texture, so any thread may ask; null for a whole image (its
+    /// size is the texture's) and for an id the movie does not have.</summary>
+    public (string File, Rect2 Region)? AtlasPiece(int id) =>
+        SubImages.TryGetValue(id, out var sub) && AtlasFile(id) is { Length: > 0 } file ? (file, RegionOf(sub)) : null;
+
+    static Rect2 RegionOf(JsonObject sub) => new((float)(double)sub["x"], (float)(double)sub["y"], (float)(double)sub["w"], (float)(double)sub["h"]);
+
     /// <summary>Texture region (atlas file and rectangle) of a bitmap id used by a shape fill.</summary>
     public (Texture2D Tex, Rect2 Region)? Bitmap(int id)
     {
@@ -46,7 +53,7 @@ public sealed class UiScope
         if (!Images.TryGetValue(image, out var im)) return null;
         var tex = Assets.Atlas((string)im["file"]);
         if (tex == null) return null;
-        return (tex, new Rect2((float)(double)sub["x"], (float)(double)sub["y"], (float)(double)sub["w"], (float)(double)sub["h"]));
+        return (tex, RegionOf(sub));
     }
 }
 

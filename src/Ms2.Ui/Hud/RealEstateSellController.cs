@@ -130,12 +130,18 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
     public bool SendForfeit(string name)
     {
         if (!HasPlayer()) return false;
-        if (PlayerName() != name) { ShowCommon(0x7e5); return false; }
+        if (PlayerName() != RealName(name)) { ShowCommon(0x7e5); return false; }
         if (Host?.Entity is not { } e) return false;
         Host.Invoke(e, "onSell");
         Send(new HomeForfeitRequest());
         Sold = true;
         return true;
+    }
+
+    /// <summary>Streamer mode switched: the house's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Fill();
     }
 
     /// <summary>
@@ -152,7 +158,7 @@ public sealed class RealEstateSellController : UiController, IMessageBoxListener
         if (maps?.GroupOf(info.Field20, info.Field24) == null) return;
         var members = new List<(string, object)>
         {
-            ("houseName", PlayerName() ?? ""),
+            ("houseName", ShownName(PlayerName(), true)),
             ("address", MapText(info.Field20) ?? ""),
         };
         long days = (info.HomeExpiry - ServerTime()) / 86400;   // CTimeSpan::GetDays truncates toward zero

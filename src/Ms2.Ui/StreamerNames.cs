@@ -44,6 +44,9 @@ public sealed class StreamerNames
         return enabled && self != null && shown == StreamerMode.NeutralSelfLabel ? self : shown;
     }
 
+    /// <summary>The name behind a text of a field the user can type in: only the numbered labels count, "You" may be a player's name.</summary>
+    public string RealTyped(string text) => text == null ? "" : names.TryGetValue(text, out string name) ? name : text;
+
     /// <summary>The text to draw for a club's or a group chat's name: the name with the mode off, else its own "Club N", for the
     /// same reason as a player's (the group chat bar sends the name back, uigroupmessengerbrowser.cpp:1578).</summary>
     public string GroupLabel(string name, bool enabled)

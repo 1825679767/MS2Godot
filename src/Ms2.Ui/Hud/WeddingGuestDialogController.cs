@@ -154,6 +154,16 @@ public sealed class WeddingGuestDialogController : UiController
 
     object PageList(object clip) => clip == null ? null : Host.Child("m_list", clip);
 
+    /// <summary>Streamer mode switched: the page's guests again, the same row selected.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        var list = PageList(PageClip());
+        var row = list == null ? null : Host.Get(list, "selectedIndex");
+        FillPage();
+        if (list != null) Host.Set(list, "selectedIndex", row);
+    }
+
     /// <summary>The pages' vfunc_1: the list of their guests, the first row selected.</summary>
     void FillPage()
     {
@@ -189,7 +199,7 @@ public sealed class WeddingGuestDialogController : UiController
     {
         var members = new List<(string, object)>
         {
-            ("name", name),
+            ("name", ShownName(name)),
             ("accSN", account.ToString(CultureInfo.InvariantCulture)),
             ("charSN", character.ToString(CultureInfo.InvariantCulture)),
             ("selected", IsGuestSelected(name)),
@@ -204,7 +214,7 @@ public sealed class WeddingGuestDialogController : UiController
     {
         if (!name.Equals("onSelectCheckbox", StringComparison.OrdinalIgnoreCase) || args is not { Length: > 0 }) return false;
         bool selected = BoolArg(args, 0);
-        string who = Arg(args, 1);
+        string who = RealName(Arg(args, 1));
         if (page == PageFriend)
         {
             var b = Buddies.FindByName(who);
@@ -231,7 +241,7 @@ public sealed class WeddingGuestDialogController : UiController
         if (name.Equals("onSelectCheckbox", StringComparison.OrdinalIgnoreCase) && args is { Length: > 0 })
         {
             bool selected = BoolArg(args, 0);
-            string who = Arg(args, 1);
+            string who = RealName(Arg(args, 1));
             if (strangers.TryGetValue(who, out var g))
             {
                 if (selected) AddGuest(g); else RemoveGuest(who);

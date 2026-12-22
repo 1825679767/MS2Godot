@@ -83,6 +83,7 @@ public sealed partial class RemoteLayer
         ridee.EffectKeys.Layer = () => KeptEffectScope;
         r.Ridee = ridee;
         r.Pc.Ridee = ridee;
+        ridee.ApplyOptimal(r.Pc.OptimalHidden, r.Pc.OptimalModelHidden);   // Ridee::vfunc_10's vfunc_24(0) (ridee.cpp:485, :549-573)
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)
         r.RideeObjectId = a.ObjectId;
         ApplyRideLook(r, a);

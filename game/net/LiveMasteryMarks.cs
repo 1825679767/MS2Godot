@@ -74,7 +74,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
                 ObjectName = id => tables.ReservedWords.Lookup("stringinteractobjectaction", id),
             };
             if (live != null) c.Data = live.Mastery;
-            markModel = new UiModel(tables) { HasLocalPlayer = live?.HasLocalPlayer == true };
+            markModel = StreamerView.Model(new UiModel(tables) { HasLocalPlayer = live?.HasLocalPlayer == true });
             movie = new MovieDialog(FieldContents.Ui(packs), c, markModel, new Vector2(1280, 720));
             AddChild(movie);
             controller = c;

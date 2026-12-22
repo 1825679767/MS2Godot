@@ -25,8 +25,11 @@ public sealed class QuestDialogController : UiController
     public int OpenTab = 0, OpenSubTab = 1;
     /// <summary>m_filterA / m_filterB per tab (ResetFilters): "proper level" and "progress only".</summary>
     readonly bool[] filterA = { false, false, true, false }, filterB = { true, true, true, true };
-    /// <summary>CGameOption etc m_20 / m_21 / m_22: displayEpicQuest, displayWorldQuestV2, displayRepeatQuest.</summary>
-    public bool DisplayEpic = true, DisplayWorld = true, DisplayRepeat = true;
+    readonly Ms2.Formats.Options.GameOption.Etc ownOptions = new();
+    /// <summary>CGameOption::GetEtc: the character's options, whose displayEpicQuest, displayWorldQuestV2 and displayRepeatQuest
+    /// (m_20 / m_21 / m_22) the settings pane shows and onOkSetting writes; the log's own without a host.</summary>
+    public Func<Ms2.Formats.Options.GameOption.Etc> Options;
+    Ms2.Formats.Options.GameOption.Etc Etc => Options?.Invoke() ?? ownOptions;
 
     /// <summary>GiveUpQuest / OnGiveUpConfirm's packet (uiquestdialog.cpp:1813, :1826): Quest mode 6 with the quest id.</summary>
     public event Action<int> SendGiveUp;
@@ -67,11 +70,24 @@ public sealed class QuestDialogController : UiController
         RefreshTab();
         if (focus != 0) ScrollToQuest(focus);
         if (Log != null) Log.Focus = 0;
-        Host.Invoke(Host.Entity, "initializeSetting", "epic", DisplayEpic);
-        Host.Invoke(Host.Entity, "initializeSetting", "world", DisplayWorld);
-        Host.Invoke(Host.Entity, "initializeSetting", "repeat", DisplayRepeat);
+        InitializeSettings();
         base.OnLoadComplete();
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiquestdialog.cpp:345
+    }
+
+    void InitializeSettings()
+    {
+        var etc = Etc;
+        Host.Invoke(Host.Entity, "initializeSetting", "epic", etc.DisplayEpicQuest);
+        Host.Invoke(Host.Entity, "initializeSetting", "world", etc.DisplayWorldQuestV2);
+        Host.Invoke(Host.Entity, "initializeSetting", "repeat", etc.DisplayRepeatQuest);
+    }
+
+    /// <summary>The setting boxes take the imported options: the open log would send the old ones back on its next OK.</summary>
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        if (Host?.Entity != null && !IsClosed) InitializeSettings();
     }
 
     /// <summary>vfunc_28 (uiquestdialog.cpp:349): the movie's calls.</summary>
@@ -117,7 +133,8 @@ public sealed class QuestDialogController : UiController
             case "onoksetting":
                 if (args.Length != 0)
                 {
-                    (DisplayEpic, DisplayWorld, DisplayRepeat) = (Bool(0), Bool(1), Bool(2));
+                    var etc = Etc;
+                    (etc.DisplayEpicQuest, etc.DisplayWorldQuestV2, etc.DisplayRepeatQuest) = (Bool(0), Bool(1), Bool(2));
                     SettingsChanged?.Invoke();
                 }
                 return true;
@@ -347,6 +364,7 @@ public sealed class QuestDialogController : UiController
         if (Log == null || Log.Table.Quest(id) == null) return;
         ClearOpened();
         if (Host.Child("m_questInfo") is not { } info) return;
+        Detail.EndTime ??= (d, q) => QuestCommon.EndTimeOn(d, q, Log?.State);      // CQuest::GetEndTime
         var ctx = DetailForSelect();
         var data = QuestDetail.Select(Log, id, GetSubTabFilter(), ctx);
         if (data != null) Host.Invoke(info, "setData", Info(data));

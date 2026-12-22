@@ -134,7 +134,7 @@ public partial class HudScene
         {
             var t = hud.hudModel.Tables;
             int duration = World.FieldContents.Constants(hud.assets.Packs).Int("CoupleEmotionRequestDuration", CoupleEmotionInviteBox.DefaultDuration);
-            CoupleEmotionInviteBox.Show(emotion, characterId, name, t.SkillName(unchecked((uint)emotion)), duration, Settings.StreamerMode);
+            CoupleEmotionInviteBox.Show(emotion, characterId, name, t.SkillName(unchecked((uint)emotion)), duration, StreamerView.ShownName);
         }
 
         public void EnterIdle() => Me.LeaveCouple();

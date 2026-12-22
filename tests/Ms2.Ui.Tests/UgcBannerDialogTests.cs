@@ -34,7 +34,7 @@ public class UgcBannerDialogTests
         yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
-    sealed class EmptyFiles : IUgcFiles
+    internal sealed class EmptyFiles : IUgcFiles
     {
         public IEnumerable<UgcFileEntry> List(string folder) => Array.Empty<UgcFileEntry>();
         public bool Exists(string path) => false;

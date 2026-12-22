@@ -302,8 +302,8 @@ public sealed class FittingDollDialogController : UiController, IFittingDollSlot
                 {
                     case 3: ShowBox(MessageBoxQueue.CreateWithCallback(Model?.Tables.Common(0xfc) ?? "", 0, null)); break;
                     case 2: ShowBox(MessageBoxQueue.CreateWithCallback(Model?.Tables.Common(0xdc) ?? "", 0, null)); break;
-                    case 4: text = ClientFormat.Format(Model?.Tables.Common(0xdb) ?? "", ownerName ?? ""); break;
-                    case 5: text = ClientFormat.Format(Model?.Tables.Common(0xde) ?? "", ownerName ?? ""); break;
+                    case 4: text = ClientFormat.Format(Model?.Tables.Common(0xdb) ?? "", Model?.ShownName(ownerName) ?? ""); break;
+                    case 5: text = ClientFormat.Format(Model?.Tables.Common(0xde) ?? "", Model?.ShownName(ownerName) ?? ""); break;
                 }
                 if (!string.IsNullOrEmpty(text))
                 {

@@ -987,7 +987,8 @@ public sealed class GameOption
     /// The character file's "etc" block (Unk_GsEtc, CGameOption m_etc): reset FUN_141261780 (gameoptionstruct.cpp:3250-3262), load
     /// LoadGameOptionEtc @0x141261810 (:3268), save SaveGameOptionEtc @0x1412619e0 (:3287). Only the guild championship flag
     /// (informGuildArenaMatching), the rank duel observe flag (informRankDuelMatchingObserve), the cube buy box's don't-ask time
-    /// (lastCheckDontAskCubeBuy), the auto fishing push's last money type (autoFishingLastExtendMoneyType, write-only in the client)
+    /// (lastCheckDontAskCubeBuy), the quest log's display flags (displayEpicQuest, displayWorldQuestV2, displayRepeatQuest), the auto
+    /// fishing push's last money type (autoFishingLastExtendMoneyType, write-only in the client)
     /// and the tracked quest are modelled (tracingQuestID, m_nTracingQuestID: CQuestNavigator reads it in OnCreateMyPC and SelectQuest writes it,
     /// questnavigator.cpp:247-258, :290-299); the other keys of the block stay as read from the file.
     /// </summary>
@@ -1009,6 +1010,11 @@ public sealed class GameOption
         /// <summary>m_nLastCheckDontAskCurrencyOverflow (m_n18Time), reset 0 (gameoptionstruct.cpp:3256): server time when the
         /// player ticked "do not ask again" on OpenItemBoxSingle's currency overflow box (itemfunctiondispatch.cpp:672, :758).</summary>
         public long LastCheckDontAskCurrencyOverflow;
+        /// <summary>m_bDisplayEpicQuest, m_bDisplayWorldQuestV2, m_bDisplayRepeatQuest, reset true (FUN_141261780,
+        /// gameoptionstruct.cpp:3257-3259): the quest kinds the quest log's display settings show (UIQuestDialog's onOkSetting,
+        /// uiquestdialog.cpp:443-449). The npcs' quest marks (IsQuestDisplayed @0x141261b90), the minimap's quest layers and
+        /// the world map's quest lines read them.</summary>
+        public bool DisplayEpicQuest = true, DisplayWorldQuestV2 = true, DisplayRepeatQuest = true;
         /// <summary>m_nAutoFishingLastExtendMoneyType (Unk_GsEtc +0x2c), reset -1 (FUN_141261780, gameoptionstruct.cpp:3262): the money
         /// kind of the auto fishing package the last auto fishing push result came for (CSmartPushAutoFishing::vfunc_4 @0x140dd03e0,
         /// smartpush.cpp:495-498: FUN_140dd06b0, 2 merat or 0 meso). The client never reads it back; it is kept so the file holds the same value.</summary>
@@ -1027,6 +1033,9 @@ public sealed class GameOption
             Xml.ReadInt64(d, "etc", "lastCheckDontAskCubeBuy", ref LastCheckDontAskCubeBuy);   // :3272
             Xml.ReadInt64(d, "etc", "lastCheckDontAskOpenBoxMessage", ref LastCheckDontAskOpenBoxMessage);   // :3273
             Xml.ReadInt64(d, "etc", "lastCheckDontAskCurrencyOverflow", ref LastCheckDontAskCurrencyOverflow);   // :3274
+            Xml.ReadBool(d, "etc", "displayEpicQuest", ref DisplayEpicQuest);   // :3275-3277
+            Xml.ReadBool(d, "etc", "displayWorldQuestV2", ref DisplayWorldQuestV2);
+            Xml.ReadBool(d, "etc", "displayRepeatQuest", ref DisplayRepeatQuest);
             Xml.ReadInt(d, "etc", "autoFishingLastExtendMoneyType", ref AutoFishingLastExtendMoneyType);   // :3280
             ulong v = TracingQuestId;
             Xml.ReadUInt64(d, "etc", "tracingQuestID", ref v);
@@ -1034,8 +1043,8 @@ public sealed class GameOption
         }
 
         /// <summary>SaveGameOptionEtc (@0x1412619e0): the guild championship flag first, the rank duel observe flag, the cube buy
-        /// box's and the 7-day box/overflow don't-ask times (WriteGameOptionInt64, XmlSetAttr's StringFormat("{0}")), the auto
-        /// fishing money type (WriteGameOptionInt, :3299), then the traced quest.</summary>
+        /// box's and the 7-day box/overflow don't-ask times (WriteGameOptionInt64, XmlSetAttr's StringFormat("{0}")), the
+        /// quest display flags (:3294-3296), the auto fishing money type (WriteGameOptionInt, :3299), then the traced quest.</summary>
         public void Save(XDocument d)
         {
             Xml.WriteBool(d, "etc", "informGuildArenaMatching", InformGuildArenaMatching);
@@ -1043,6 +1052,9 @@ public sealed class GameOption
             Xml.WriteString(d, "etc", "lastCheckDontAskCubeBuy", LastCheckDontAskCubeBuy.ToString(CultureInfo.InvariantCulture));
             Xml.WriteString(d, "etc", "lastCheckDontAskOpenBoxMessage", LastCheckDontAskOpenBoxMessage.ToString(CultureInfo.InvariantCulture));
             Xml.WriteString(d, "etc", "lastCheckDontAskCurrencyOverflow", LastCheckDontAskCurrencyOverflow.ToString(CultureInfo.InvariantCulture));
+            Xml.WriteBool(d, "etc", "displayEpicQuest", DisplayEpicQuest);
+            Xml.WriteBool(d, "etc", "displayWorldQuestV2", DisplayWorldQuestV2);
+            Xml.WriteBool(d, "etc", "displayRepeatQuest", DisplayRepeatQuest);
             Xml.WriteInt(d, "etc", "autoFishingLastExtendMoneyType", AutoFishingLastExtendMoneyType);
             Xml.WriteString(d, "etc", "tracingQuestID", TracingQuestId.ToString(CultureInfo.InvariantCulture));
         }

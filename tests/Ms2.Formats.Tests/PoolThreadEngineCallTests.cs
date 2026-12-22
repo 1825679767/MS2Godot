@@ -287,6 +287,11 @@ public class PoolThreadEngineCallTests
             "the stall recorder's sampler (off unless MS2_STALL is set): reads /proc and writes its TSV, no engine call; the recorder stops and joins it when it leaves the tree"),
         new("scripts/UpdateCheckHost.cs", "Task.Run(() => RunCheckOffThread(", null,
             "daily GitHub release update check: plain HTTPS GET and JSON/cache read/write in Ms2.Formats outside the gate, then stores result in a volatile holder and runs CallDeferred back to CheckCompleted under EngineCalls.Gate while EngineCalls.Closed is unset"),
+        new("ui/native/NativeWindowArt.cs", "Task.Run(() => new NativeWindowArt(assets, movie, ask))", null,
+            "a native window's pictures laid out before its first open: reads the movie's layout (UiAssets.LoadLayout: the layout " +
+            "cache's Lazy entries and the pack set's lock; the copy is the worker's own, its symbols decode by Volatile/Interlocked) " +
+            "and fills lists of rectangles, atlas file names and maths structs; textures, atlases and fonts are taken on the main " +
+            "thread after it waited for the task (Finish), no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep((int)((LimitSeconds + 60) * 1000))", null,
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,

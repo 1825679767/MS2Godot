@@ -111,13 +111,15 @@ public partial class WorldMapTests
         return new UiModel(hud.Tables, hud) { FeatureEnabledByName = hud.FeatureEnabledByName };
     }
 
-    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null, uint fieldId = Tria, Action<WorldMapController> setup = null)
+    /// <summary><paramref name="random"/>: the movie's generator from its first frame on (a tile draws its place while it is
+    /// made); null = the process's, seeded by the tick clock.</summary>
+    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null, uint fieldId = Tria, Action<WorldMapController> setup = null, AsRandom random = null)
     {
         Packs();
         var c = new WorldMapController { Table = table, Meta = meta, FieldId = (int)fieldId, PlayerName = "Tester", PlayerLevel = 1, JobGroupId = 50,
                                          VisitedFields = new[] { Tria }, Npcs = npcs, Rooms = rooms };
         setup?.Invoke(c);
-        var (rt, p) = src.Open(c.Movie, r => r.Budget = 200_000_000);
+        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 200_000_000; if (random != null) r.Random = random; });
         p.StageW = 1280; p.StageH = 720;
         var h = new UiHost(p, c, model ?? NewModel());
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));

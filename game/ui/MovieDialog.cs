@@ -65,13 +65,14 @@ public partial class MovieDialog : Node2D
     /// </summary>
     public bool OwnMovie { get; init; }
 
-    public MovieDialog(UiAssets assets, UiController controller, UiModel model, Vector2 window, ICharacterFolder folder = null)
+    public MovieDialog(UiAssets assets, UiController controller, UiModel model, Vector2 window, ICharacterFolder folder = null,
+        INativeWindowHost native = null)
     {
         var perf = PerfLog.On ? new PerfLog.Steps("open " + controller.Movie) : null;
         // the movies are parsed, and their code and layouts read, once per pack set and shared by every open (the client's
         // loader keeps a movie's definition once loaded); the runtime, player and display list are still made on each open
         var src = assets.Movies;
-        if (perf != null)
+        if (perf != null && native == null)
         {
             // the same reads and parses Open does, first, so each is timed on its own
             void Prefetch(string key, HashSet<string> seen)
@@ -86,12 +87,14 @@ public partial class MovieDialog : Node2D
             foreach (var k in keys) src.Abc(k);
             perf.Step("abc-parse");
         }
-        var (rt, p) = src.Open(controller.Movie, r => r.Budget = 20_000_000, controller.Libraries);
+        // a window without a movie brings its own player: nothing to read, parse or run
+        this.native = native;
+        var (rt, p) = native != null ? (native.Player.RT, native.Player) : src.Open(controller.Movie, r => r.Budget = 20_000_000, controller.Libraries);
         perf?.Step("layout+abc-load");
         Player = p;
         stageController = controller;
         Resize(window);
-        view = new As3View(p, assets) { Rs = As3View.RsFor(controller.Movie) };
+        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie) };
         AddChild(view);
         Place(window);
         perf?.Step("view");
@@ -108,7 +111,7 @@ public partial class MovieDialog : Node2D
         // (VisibleOnLoad) but its controller hid until its data comes (the skill book until its tab packet) names what it
         // draws once shown, kept until the first frame it shows. A dialog the load leaves hidden (a HUD part shown on an
         // event) names none: its atlases are read when it shows.
-        if (Loaded)
+        if (Loaded && native == null)
         {
             bool shown = As3View.Shows(Host.Entity);
             if (shown || controller.VisibleOnLoad && controller.LoadSetsVisibility)
@@ -313,6 +316,7 @@ public partial class MovieDialog : Node2D
         for (var n = GetParent(); n != null; n = n.GetParent())
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
+        if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
@@ -326,7 +330,13 @@ public partial class MovieDialog : Node2D
 
     /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
     /// its close; one the delay option still holds would else show over nothing.</summary>
-    void ViewHidden() => Host?.DestroyOwnedTooltips();
+    void ViewHidden()
+    {
+        native?.Reset();
+        Host?.DestroyOwnedTooltips();
+    }
+
+    readonly INativeWindowHost native;
 
     public override void _ExitTree()
     {
@@ -342,6 +352,7 @@ public partial class MovieDialog : Node2D
     {
         if (left) return;
         left = true;
+        native?.Reset();
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;

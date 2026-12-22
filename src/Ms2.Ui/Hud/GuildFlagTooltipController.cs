@@ -69,6 +69,7 @@ public sealed class GuildFlagTooltipController : UiController
         int score = image.DisplayScore(type);
         int rank = image.Rank(type);
         if (string.IsNullOrEmpty(caption)) return;
+        caption = type is 1 or 3 ? ShownGuild(caption) : ShownName(caption);   // the guild's name, or a character's
         showing = true;
         Host.SetVisible(Host.Entity, true);                     // pEntity->vfunc_3(1)
         switch (type)
@@ -79,6 +80,14 @@ public sealed class GuildFlagTooltipController : UiController
             default: Show("show", caption, score, rank); break;
         }
         PlaceEntity();
+    }
+
+    /// <summary>Streamer mode switched: the shown tooltip's caption again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!showing) return;
+        showing = false;
+        ShowTooltip(objectName);
     }
 
     /// <summary>ShowTooltip's checks without the movie: none shows yet and the object of the name is a display image with a

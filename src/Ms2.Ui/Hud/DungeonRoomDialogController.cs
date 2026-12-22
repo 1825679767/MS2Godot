@@ -311,6 +311,9 @@ public sealed class DungeonRoomDialogController : UiController
         RefreshSeasonSummary();
     }
 
+    /// <summary>The party's status tooltip has the members' names.</summary>
+    public override void OnStreamerModeChanged() => Panel?.RefreshEnterButtons();
+
     /// <summary>
     /// RefreshReward (@0x1412b9320, uidungeonroomdialog.cpp:2131): the room panel's, when it is built. GameEventDungeonExtraRewardCli calls it after
     /// an extra reward event starts or ends (OnStart @0x140ce46f0, vfunc_6 @0x140ce4730, gameeventcli.cpp:737-752).

@@ -62,6 +62,9 @@ public sealed class CommunityPopupController : UiController
     long time;          // m_time
     float lastDelta;    // GetLastGameTimeDelta, for the layout's own scroll step
     object movie, field;        // m_movie (m_popupText), m_field (its textField)
+    // the x and y last given to this field; nothing else moves it, so an unchanged one is not set again
+    object posField;
+    int posX, posY;
     object clickOn;
     Func<object[], object> click;
 
@@ -223,10 +226,14 @@ public sealed class CommunityPopupController : UiController
         Scroll(lastDelta);
     }
 
+    /// <summary>The field's SetPositionInt(x, m_y) (uicommunitypopup.cpp:141-143). The client sets both every frame; only this
+    /// popup moves the field, so a value it already holds is not set again (y once per loaded field, x when its pixel changes).</summary>
     void SetPos(int px)
     {
-        Host.Set(field, "x", (double)px);
-        Host.Set(field, "y", (double)y);
+        bool fresh = !ReferenceEquals(posField, field);
+        if (fresh || px != posX) Host.Set(field, "x", (double)px);
+        if (fresh || y != posY) Host.Set(field, "y", (double)y);
+        posField = field; posX = px; posY = y;
     }
 
     double Num(object o, string member) => o == null ? 0 : Rt.ToNumber(Host.Get(o, member));

@@ -1360,8 +1360,8 @@ public sealed class ModelBuilder
         if (!fieldShaders.TryGetValue(key, out var sh))
         {
             fieldShaders[key] = sh = NewFieldShader(forms, cull, false);
-            // the casters' form runs no light(), so it has no lamp-shadow twin
-            if (!forms.Contains("CASTER"))
+            // the casters' form and the own-lights form run no light(), so they have no lamp-shadow twin
+            if (!forms.Contains("CASTER") && !forms.Contains("OWN_LIGHTS"))
             {
                 var lamp = NewFieldShader(forms, cull, true);
                 lampTwin[sh] = lamp;
@@ -1494,6 +1494,69 @@ public sealed class ModelBuilder
             fieldCasters.Add(sm, caster);
         }
         return caster;
+    }
+
+    const string OwnLightsDefine = "#define OWN_LIGHTS\n";
+
+    /// <summary>The own-lights forms the preset furnishings draw in (none of their meshes draws only its back faces or is a
+    /// fluid; tests/PreviewFurnitureLightCheck walks them all), the ones <see cref="WarmInstanceForms"/> compiles ahead.</summary>
+    static readonly (string Forms, string Cull)[] OwnLightsForms =
+    {
+        ("", null), ("", "CULL_NONE"), ("#define BLEND\n", null), ("#define BLEND\n", "CULL_NONE"),
+        ("#define BLEND\n#define ADD\n", null), ("#define BLEND\n#define ADD\n", "CULL_NONE"),
+    };
+
+    /// <summary>The code of the own-lights forms, for the shader check.</summary>
+    internal static IEnumerable<(string Name, string Code)> OwnLightsShaderForms()
+    {
+        foreach (var (forms, cull) in OwnLightsForms)
+            yield return ($"field own lights {forms.Replace("#define ", "").Replace('\n', ' ')}{cull}", FieldVariant(forms + OwnLightsDefine, cull).Code);
+    }
+
+    /// <summary>Whether <paramref name="m"/> draws in a field form with a colour of its own (not the shimmer offset, a shadow
+    /// caster or one in the own-lights form already).</summary>
+    static bool TakesOwnLights(Material m, out string forms)
+    {
+        forms = null;
+        return m is ShaderMaterial { Shader: { } sh } && fieldForms.TryGetValue(sh, out forms)
+            && !forms.Contains("SHIMMER") && !forms.Contains("CASTER") && !forms.Contains("OWN_LIGHTS");
+    }
+
+    /// <summary>
+    /// The field meshes of a model shown in a window (a preset furnishing, World.FieldCubes.PresetGuideModel) lit by the
+    /// window's own pair of lights, as <see cref="Ui.PortraitView.OwnLights"/> does for the character meshes: each draw gets
+    /// copies of its field materials in the OWN_LIGHTS form of their shader. The other field forms leave the sun's share to the
+    /// field's DirectionalLight3D, which a window's own world has none of, and take the field's ambient, lights, fog and
+    /// occlusion. The mesh and its material are shared with the placed cubes, so the copies go on the node.
+    /// </summary>
+    internal static void UseOwnLights(GeometryInstance3D g, Vector3 sunDir, float dimmer)
+    {
+        if (g.MaterialOverride is { } o)
+        {
+            if (TakesOwnLights(o, out _)) g.MaterialOverride = OwnLightsMaterial((ShaderMaterial)o, sunDir, dimmer);
+            return;
+        }
+        if (g is MultiMeshInstance3D { Multimesh.Mesh: { } mesh } && mesh.GetSurfaceCount() == 1 && TakesOwnLights(mesh.SurfaceGetMaterial(0), out _))
+            g.MaterialOverride = OwnLightsMaterial((ShaderMaterial)mesh.SurfaceGetMaterial(0), sunDir, dimmer);
+        else if (g is MeshInstance3D { Mesh: { } own } mi)
+            for (int i = 0; i < own.GetSurfaceCount(); i++)
+                if ((mi.GetSurfaceOverrideMaterial(i) ?? own.SurfaceGetMaterial(i)) is ShaderMaterial sm && TakesOwnLights(sm, out _))
+                    mi.SetSurfaceOverrideMaterial(i, OwnLightsMaterial(sm, sunDir, dimmer));
+    }
+
+    static ShaderMaterial OwnLightsMaterial(ShaderMaterial sm, Vector3 sunDir, float dimmer)
+    {
+        var c = MaterialCopy.Of(sm);
+        // a fluid's depth pass (SHELL) draws no colour: its form stays, its next pass is the one that is lit
+        if (TakesOwnLights(sm, out var forms) && !forms.Contains("SHELL"))
+        {
+            c.Shader = FieldVariant(forms + OwnLightsDefine, fieldCull[sm.Shader]);
+            InstanceMaterialMade(c.Shader, true);
+            c.SetShaderParameter(ShaderParam.OwnSunDir, sunDir);
+            c.SetShaderParameter(ShaderParam.OwnDimmer, dimmer);
+        }
+        if (sm.NextPass is ShaderMaterial next && TakesOwnLights(next, out _)) c.NextPass = OwnLightsMaterial(next, sunDir, dimmer);
+        return c;
     }
 
     /// <summary>The cull define for a mesh's NiStencilProperty draw mode (ModelMesh.DrawMode), as NiDX9RenderState maps it
@@ -2160,6 +2223,15 @@ public sealed class ModelBuilder
             made++;
         }
         glowFadePending.Clear();
+        // the own-lights forms a furnishing's preview can take (UseOwnLights): a window opens on any field, so they do not
+        // wait for a mesh that marks them
+        foreach (var (forms, cull) in OwnLightsForms)
+        {
+            var form = FieldVariant(forms + OwnLightsDefine, cull);
+            if (!instanceMade.Add(form)) continue;
+            instanceWarm.Add(new ShaderMaterial { Shader = form });
+            made++;
+        }
         return made;
     }
 
@@ -2204,7 +2276,8 @@ public sealed class ModelBuilder
 
     static string FormName(Shader s) =>
         characterForms.TryGetValue(s, out var f) ? $"character {f.Modes} {f.Defines.Replace('\n', ' ')}"
-        : glowDefines.TryGetValue(s, out var g) ? $"glow {g.Replace('\n', ' ')}" : "?";
+        : glowDefines.TryGetValue(s, out var g) ? $"glow {g.Replace('\n', ' ')}"
+        : fieldForms.TryGetValue(s, out var fl) ? $"field {fl.Replace('\n', ' ')}{fieldCull[s]}" : "?";
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, ShaderMaterial> casterMaterials = new();
 

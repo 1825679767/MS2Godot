@@ -40,6 +40,8 @@ public partial class HudScene
         var book = Ms2Godot.Net.LiveSession.Instance is { } live ? live.Guilds : (offlineGuild ??= new GuildBook { Send = SendGuild });
         var t = hudModel.Tables;
         book.Common = t.Common;
+        book.ShownName = name => hudModel.ShownName(name);
+        book.ShownGuild = name => hudModel.ShownGuild(name);
         book.CommonByKey = key => t.Common(key) ?? "";
         book.NameLengthMin = t.GuildNameLengthMin;
         book.CreateMinLevel = t.GuildCreateMinLevel;
@@ -120,7 +122,7 @@ public partial class HudScene
         book.Sound += Sound;
         void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
         {
-            GuildInviteBox.Show(invite, Settings.StreamerMode);
+            GuildInviteBox.Show(invite, StreamerView.ShownName, Settings.StreamerMode);
             TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
         }
         void ChampionConfirm() => EnsureGuildDialog().ShowChampionGuildConfirm();   // FindGuildDialog (usercommandcli.cpp:2229) finds the dialog open or not
@@ -202,7 +204,7 @@ public partial class HudScene
                 EffectIcon = (id, lv) => t.Additional.GetLevel(id, lv)?.Icon,   // SkillDataTableCli::FUN_140aafef0, GetIcon
                 DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex()),   // FUN_14083bdc0(time, true, "/", ":")
                 TimeSpanText = sec => Ms2.Ui.Hud.BuffTooltip.FormatTimeSpan(t, sec, true, true, true, false),
-                ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+                ReplaceValueWords = s => t.ReservedWords.ReplaceValueWords(s, hudModel.ShownSelfName),
                 PlayerCharId = () => hudModel.HasLocalPlayer ? Ms2Godot.Net.LiveSession.Instance?.CharacterId : null,
                 ImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
                 GuildMarkPath = (id, code) => Ms2Godot.Net.ProfileImageService.Marks.Path(id, code, ""),   // FUN_141029590(id, code, "", "")

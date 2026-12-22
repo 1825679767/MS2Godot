@@ -134,9 +134,32 @@ public partial class GlyphShadow : Node2D
         }
         finally
         {
-            foreach (var a in atlases.Values) a.Dispose();
-            atlases.Clear();
+            EndDraw();
         }
+    }
+
+    /// <summary>Puts a glyph without a cached shadow raster in its font atlas (what a draw does for all its glyphs first).</summary>
+    internal static void Prepare(Rid font, int ramp, long glyph, float blurKey, float strength)
+    {
+        if (!cache.ContainsKey(Key(font, ramp, glyph, blurKey, strength)))
+            TextServerManager.GetPrimaryInterface().FontGetGlyphTextureIdx(font, new Vector2I(ramp, 0), glyph);
+    }
+
+    /// <summary>Draws one glyph's shadow into a canvas item made without a node, from the rasters the fields share.
+    /// <paramref name="scale"/> is canvas units per shadow raster pixel; <paramref name="pages"/> keeps the pages drawn.</summary>
+    internal static void DrawOn(Rid canvas, Rid font, int ramp, long glyph, float blurKey, float strength, Vector2 at, float scale, Color color, List<Texture2D> pages)
+    {
+        var e = Get(Key(font, ramp, glyph, blurKey, strength));
+        if (e.Texture == null) return;
+        e.Texture.DrawRectRegion(canvas, new Rect2(at + e.Origin * scale, e.Size * scale), e.Region, color);
+        if (pages.Count == 0 || pages[^1] != e.Texture) pages.Add(e.Texture);
+    }
+
+    /// <summary>Gives back the font atlas images <see cref="DrawOn"/> read.</summary>
+    internal static void EndDraw()
+    {
+        foreach (var a in atlases.Values) a.Dispose();
+        atlases.Clear();
     }
 
     /// <summary>Puts the glyphs of <paramref name="lines"/> that have no cached raster in their font atlas.</summary>

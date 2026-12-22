@@ -22,7 +22,7 @@ public sealed class ObserveDialogState
     {
         Name = name ?? "";
         CenterCamera = false;
-        Loaded?.Host.Invoke("ChangePlayerName", new object[] { Name });
+        Loaded?.Host.Invoke("ChangePlayerName", new object[] { Loaded.Drawn(Name) });
     }
 
     /// <summary>SetCenterCamera (@0x141a736c0, uiobservedialog.cpp:111): the name cleared, the flag kept, and the movie's
@@ -56,10 +56,19 @@ public class ObserveDialogController : UiController
     }
 
     public override string Movie => "uiobservedialog";
+    /// <summary>The watched player's name as drawn.</summary>
+    internal string Drawn(string name) => ShownName(name);
     /// <summary>A method only ObserveDialog has.</summary>
     protected override string EntityMethod => "ChangePlayerName";
     public override string TypeName => "ObserveDialog";
     public override bool KeysWhileTextFocused => true;
+
+    /// <summary>Streamer mode switched: the watched player's name again (a centre camera names none).</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        if (!State.CenterCamera) Host.Invoke("ChangePlayerName", new object[] { ShownName(State.Name) });
+    }
 
     /// <summary>OnLoadComplete (@0x141a733e0, uiobservedialog.cpp:57-62): UIDialog's, the movie's initData(name, center), then
     /// vfunc_47(0) (UIObject's: the move and skill keys held, <see cref="KeyInput.MoveAndSkill"/>).</summary>
@@ -67,7 +76,7 @@ public class ObserveDialogController : UiController
     {
         base.OnLoadComplete();
         State.Loaded = this;
-        Host.Invoke("initData", new object[] { State.Name, State.CenterCamera });
+        Host.Invoke("initData", new object[] { ShownName(State.Name), State.CenterCamera });
         KeyInput.MoveAndSkill(false, UiId);
     }
 
