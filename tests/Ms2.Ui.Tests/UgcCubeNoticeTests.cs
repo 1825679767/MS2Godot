@@ -108,6 +108,21 @@ public class UgcCubeNoticeTests
         Assert.That(r.Calls.Skip(1), Is.EqualTo(new[] { $"{K(0)} setText Board|news", $"{K(0)} setShow True" }));
     }
 
+    /// <summary>A home's texts come before the own FieldAddUser: the cubes are in, no viewer is, and the sign shows at the viewer's
+    /// first frame.</summary>
+    [Test]
+    public void ATextSetBeforeTheLocalPlayerComesShowsWithTheFirstViewer()
+    {
+        var r = new Rig();
+        r.Place(0, NoticeItem, null, 0);
+        r.Notices.Tick(null);
+        Assert.That(r.Map.SetNotice(K(0), "hello", 2), Is.True);
+        r.Notices.Tick(null);
+        Assert.That(r.Calls, Is.Empty, "no local player yet");
+        r.Notices.Tick(r.Map.Functions.All.Single().Position);
+        Assert.That(r.Calls, Is.EqualTo(new[] { $"{K(0)} setText Board|hello", $"{K(0)} setShow True" }));
+    }
+
     [Test]
     public void OnlyStateOneCubesWithANonEmptyTextShow()
     {

@@ -51,10 +51,11 @@ public partial class LiveSession
         if (packet is HomeActionPacket.Survey sv) { OnHomeAction(sv.Message); return; }   // the survey dialog (LiveSession.Pvp.cs)
         if (packet is HomeActionPacket.Ball ball) { UgcBallReceived?.Invoke(ball.Message); return; }   // CUGCBallObject (ugcballobject.cpp:317)
         // Kind 12 sub 0 (scenestategame.cpp:8360-8373): the notice cube's text on its placed cube, then RemoveFunctionCubeObject
-        // so its shown popup is hidden and shows the new text at the next frame (CubeNotices).
+        // so its shown popup is hidden and shows the new text at the next frame (CubeNotices). The home's texts come before the
+        // own FieldAddUser, and the client asks only the cube service, so they go to the built field's cube map.
         if (packet is HomeActionPacket.CubeNotice n)
         {
-            bool set = player != null && IsInstanceValid(player) && player.Cubes.Cells.SetNotice(n.CubeKey, n.Text, n.Type);
+            bool set = FieldCubeCells()?.SetNotice(n.CubeKey, n.Text, n.Type) ?? false;
             GD.Print($"live: home action {packet} -> {(set ? "set" : "no cube at the key")}");
         }
         // The notice and portal edit boxes (12/1, 6/0) open in the HUD; the other UGC map event kinds (PvP control's
