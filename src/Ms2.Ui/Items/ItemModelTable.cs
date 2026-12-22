@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
+using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -220,7 +221,7 @@ public sealed class ItemModelTable
                 return presetModels.GetOrAdd(preset, p => PerFileTable.ItemModel(packs, (uint)p) is { } row ? ModelOf(row) : null);
         }
         if (!files.TryGetValue(file, out var models))
-            lock (fill) models = files.GetOrAdd(file, Load);
+            lock (fill) models = files.GetOrAdd(file, CachedModels);
         return models.TryGetValue(preset, out var m) ? m : null;
     }
 
@@ -268,6 +269,31 @@ public sealed class ItemModelTable
         foreach (var e in doc.Root.Elements("ItemModel"))
             byId[ItemData.Atoi((string)e.Attribute("id") ?? "0")] = ItemCustomizeModel.Read(e);
         return byId;
+    }
+
+    /// <summary>The cache piece of itemmodel/&lt;file&gt;.xml's models.</summary>
+    internal static string Piece(int file) => $"itemmodel-{file:000}";
+
+    // a file's models from the install's cache: a tooltip asks one model of a file that holds hundreds
+    Dictionary<int, Model> CachedModels(int file) => packs == null ? new()
+        : CacheStore.Load(packs, Piece(file), LobbyFeatures.Stamp(packs), Code, () => Load(file), _ => { });
+
+    static string Code => CacheStore.Build(typeof(ItemModelTable).Assembly, typeof(PackSet).Assembly);
+
+    /// <summary>Writes the store's file of each itemmodel/&lt;n&gt;.xml's models that is missing (the setup step); true when any
+    /// was written. The GMS2 data has a file per preset (<see cref="PerFileTable.ItemModel"/>) and gets none.</summary>
+    public static bool BuildCache(PackSet packs, CacheStore store)
+    {
+        var t = new ItemModelTable(packs);
+        bool built = false;
+        foreach (var name in packs.List("Xml"))
+        {
+            if (!name.StartsWith("itemmodel/", StringComparison.Ordinal) || !name.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            if (!int.TryParse(name.AsSpan("itemmodel/".Length, name.Length - "itemmodel/".Length - 4), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int file)) continue;
+            built |= store.Ensure(Piece(file), LobbyFeatures.Stamp(packs), Code, () => t.Load(file));
+        }
+        return built;
     }
 
     Dictionary<int, Model> Load(int file)

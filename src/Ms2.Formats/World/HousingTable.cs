@@ -56,8 +56,15 @@ public sealed class HousingTable
     /// ugcHousingMoneyType and ugcHousingBuy.</summary>
     public readonly record struct Price(long DefaultPrice, int MoneyType, bool Buy = false);
 
-    readonly Dictionary<int, Row> rows = new();
-    readonly Dictionary<uint, Price> prices = new();
+    /// <summary>What the table's own files hold: the housing rows by item and the price rows by id.</summary>
+    public sealed class Files
+    {
+        public readonly Dictionary<int, Row> Rows = new();
+        public readonly Dictionary<uint, Price> Prices = new();
+    }
+
+    readonly Dictionary<int, Row> rows;
+    readonly Dictionary<uint, Price> prices;
     /// <summary>The per-item data's pack set (null with a housing table), its index (built on first use) and the rows read.</summary>
     readonly PackSet perItemPacks;
     Dictionary<int, string> perItemIndex;
@@ -74,18 +81,30 @@ public sealed class HousingTable
         return TablePath.Resolve(packs, file);
     }
 
-    public HousingTable(PackSet packs)
+    /// <param name="files">Gives <see cref="ReadFiles"/> of the packs (a caller's kept copy); null reads them here.</param>
+    public HousingTable(PackSet packs, Func<Files> files = null)
+    {
+        var f = files?.Invoke() ?? ReadFiles(packs);
+        (rows, prices) = (f.Rows, f.Prices);
+        if (EntryOf(packs, HousingFile) == null) perItemPacks = packs;
+    }
+
+    /// <summary>The housing file's rows and the price files' (no housing rows in per-item data).</summary>
+    public static Files ReadFiles(PackSet packs)
     {
         var priceDocs = new List<XDocument>();
         foreach (var file in PriceFiles)
             if (EntryOf(packs, file) is { } e) priceDocs.Add(PackXml.Parse(packs.Read("Xml", e)));
         var h = EntryOf(packs, HousingFile);
-        Load(h != null ? PackXml.Parse(packs.Read("Xml", h)) : null, priceDocs);
-        if (h == null) perItemPacks = packs;
+        return Load(h != null ? PackXml.Parse(packs.Read("Xml", h)) : null, priceDocs);
     }
 
     /// <summary>The table from the xml itself (tests): the housing file and the price files in load order.</summary>
-    public HousingTable(XDocument housing, params XDocument[] priceFiles) => Load(housing, priceFiles);
+    public HousingTable(XDocument housing, params XDocument[] priceFiles)
+    {
+        var f = Load(housing, priceFiles);
+        (rows, prices) = (f.Rows, f.Prices);
+    }
 
     /// <summary>The number of <see cref="Rows"/>.</summary>
     public int Count => perItemPacks == null ? rows.Count : Rows.Count();
@@ -113,7 +132,7 @@ public sealed class HousingTable
             if (perItemIndex.TryGetValue(itemId, out var entry)
                 && PackXml.Parse(perItemPacks.Read("Xml", entry))?.Root is { } root
                 && Ms2.Ui.FeatureElements.SelectEnvironment(perItemPacks, root)?.Element("housing") is { } e)
-                r = RowOf(itemId, e);
+                r = RowOf(itemId, e, prices);
             perItemRows[itemId] = r;
             return r;
         }
@@ -156,8 +175,9 @@ public sealed class HousingTable
     /// <summary>CPriceTable::IsHousingBuyable (@0x140738e00, pricetable.cpp:100-106): the id's price row has ugcHousingBuy.</summary>
     public bool IsHousingBuyable(uint id) => prices.TryGetValue(id, out var p) && p.Buy;
 
-    void Load(XDocument housing, IEnumerable<XDocument> priceFiles)
+    static Files Load(XDocument housing, IEnumerable<XDocument> priceFiles)
     {
+        var f = new Files();
         // CPriceTable::LoadHousing (@0x140738e60, :105-137): every <ms2><key>, CAtlMap::SetAt, so a later row wins
         foreach (var doc in priceFiles)
         {
@@ -165,23 +185,24 @@ public sealed class HousingTable
             foreach (var e in root.Elements("key"))
             {
                 uint id = UInt(e, "id", 0);
-                prices[id] = new Price(Long(e, "ugcHousingDefaultPrice", 0), (int)UInt(e, "ugcHousingMoneyType", 1),
+                f.Prices[id] = new Price(Long(e, "ugcHousingDefaultPrice", 0), (int)UInt(e, "ugcHousingMoneyType", 1),
                     Bool(e, "ugcHousingBuy", false));
             }
         }
-        if (housing?.Root is not { Name.LocalName: "ms2" } hroot) return;
+        if (housing?.Root is not { Name.LocalName: "ms2" } hroot) return f;
         foreach (var e in hroot.Elements("housing"))
         {
             int id = (int)UInt(e, "id", 0);
             // std::map::insert: the first row of an id stays
-            rows.TryAdd(id, RowOf(id, e));
+            f.Rows.TryAdd(id, RowOf(id, e, f.Prices));
         }
+        return f;
     }
 
     /// <summary>ItemHousing::LoadElement on one &lt;housing&gt; element, with the price table's money type and price.</summary>
-    Row RowOf(int id, XElement e)
+    static Row RowOf(int id, XElement e, Dictionary<uint, Price> prices)
     {
-        var p = PriceOf((uint)id);
+        Price? p = prices.TryGetValue((uint)id, out var priced) ? priced : null;
         return new Row
         {
             ItemId = id,

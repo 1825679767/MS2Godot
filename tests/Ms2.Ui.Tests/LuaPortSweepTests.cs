@@ -145,6 +145,11 @@ public class LuaPortSweepTests
         new("calcOHItemAdditionalLevel", Grid(Span(0, 6), Span(0, 6), Of(0, 1, 5, 6, 10, 15), Of(0, 1, 5, 6, 10, 15)),
             (a, l) => ItemLevels.OneHandedAdditionalLevel(U(a[0]), U(a[1]), U(a[2]), U(a[3]), l),
             (lua, a) => lua.Call("calcOHItemAdditionalLevel", Push(a)) is var r ? ((int)r.Int(1), (int)r.Int(2)) : default),
+        // the KMS client has its formulas in the exe; the limit level is the script's last argument, which the port leaves out
+        new("calcItemLevel", Grid(Span(0, 100), Span(0, 7), Of(13, 21, 30), Of(0, 10, 15), Of(59, 60, 70, 80))
+                .Concat(Grid(Of(0, 49, 50, 60, 70, 99, 100), Span(0, 7), Subtypes, Span(-1, 16), Of(60))),
+            (a, _) => ItemLevels.Script(I(a[0]), I(a[1]), I(a[2]), I(a[3])),
+            (lua, a) => lua.Call("calcItemLevel", Push(a)) is { Failed: false } r ? ((int)r.Num(1), (int)r.Num(2)) : (0, 0), OnlyGms2: true),
         Ints("calcUnlimitedEnchantItemLevel", Grid(Span(0, 40), Of(0, 10, 15, 20), Subtypes), (a, _) => ItemLevels.UnlimitedEnchantLevel(I(a[0]), I(a[1]), I(a[2]))),
         Ints("calcItemSocketMaxCount", Grid(Subtypes, Ranks, Levels, Span(0, 3)), (a, _) => ItemSocketTable.LuaMaxCount(I(a[0]), I(a[1]), W(a[2]), I(a[3]))),
         Ints("calcItemMergeRevertMeso", Grid(Ranks, Subtypes), (a, _) => ItemMergeRevertDialogController.CalcRevertMeso(I(a[0]), I(a[1]))),

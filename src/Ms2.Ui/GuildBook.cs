@@ -148,6 +148,10 @@ public sealed class GuildBook
     /// <summary>PC::vfunc_129 (the guild name over a player's head) of the player of the name: modes 0x4d (set) and 0x4e (cleared,
     /// ""), and 0x22 for the local player.</summary>
     public event Action<string, string> HeadGuildName;
+    /// <summary>COptimizer::AddPreloadPlayer of a character id: a member came or went, so the hide of its player is decided
+    /// again. Every Reset of the guild (:245, :1689), the guild info (:1537), a join (:1941) and the leaves (:1705, :1964, :1985,
+    /// :2005) raise it.</summary>
+    public event Action<long> PreloadPlayer;
     /// <summary>The buddy list's FindByName: a buddy gets the buddy's own login notice, so the guild line is not printed (modes
     /// 0x17, 0x18).</summary>
     public Func<string, bool> IsBuddy = _ => false;
@@ -888,6 +892,7 @@ public sealed class GuildBook
                 if (InGuild) ResetGuild();
                 GuildId = m.GuildId;
                 Info = m.Info;
+                PreloadMembers();                 // each member (:1537)
                 myRequests.Clear();
                 requests.Clear();
                 // the championship's attendance line, once (guildmanager.cpp:1540-1544)
@@ -1012,7 +1017,7 @@ public sealed class GuildBook
                 // FUN_141973b20 of the name and the guild skill page FUN_14196e590 (:1945).
                 if (!InGuild) break;
                 if (FindMemberByName(m.Applicant) is { } old) Info.Members.Remove(old);
-                if (m.Member is { } member) Info.Members.Add(member);
+                if (m.Member is { } member) { Info.Members.Add(member); PreloadPlayer?.Invoke(member.CharId); }   // :1941
                 if (m.Member?.Mode == 3)
                 {
                     if (m.Notify) ChatLine?.Invoke(ClientFormat.Format(Common(0x3a8), m.Name, m.Applicant), 0xd);
@@ -1028,7 +1033,7 @@ public sealed class GuildBook
                 // when such a member is; the dialog's UpdateGuildInfo, RemoveMember and the guild skill page FUN_14196e590
                 // run whatever was found.
                 if (!InGuild) break;
-                if (FindMemberByName(m.Name) is { } gone) { Info.Members.Remove(gone); ChatLine?.Invoke(ClientFormat.Format(Common(0x3a6), m.Name), 0xd); }
+                if (FindMemberByName(m.Name) is { } gone) { PreloadPlayer?.Invoke(gone.CharId); Info.Members.Remove(gone); ChatLine?.Invoke(ClientFormat.Format(Common(0x3a6), m.Name), 0xd); }
                 GuildInfoRefresh?.Invoke();
                 MemberRemoved?.Invoke(m.Name);
                 SkillsRefresh?.Invoke();
@@ -1281,7 +1286,7 @@ public sealed class GuildBook
                 // FUN_1413be670 (:1698): the member of the name is removed (vfunc_1), with no line and no dialog call. The
                 // GMS2 client's case 11 (@0x140a92589) is the same: FindMemberByName, AddPreloadPlayer, then the removal.
                 if (!InGuild) break;
-                if (FindMemberByName(m.Name) is { } gone) Info.Members.Remove(gone);
+                if (FindMemberByName(m.Name) is { } gone) { PreloadPlayer?.Invoke(gone.CharId); Info.Members.Remove(gone); }
                 break;
             }
             case 0xc:
@@ -1360,6 +1365,7 @@ public sealed class GuildBook
                 if (!InGuild) break;
                 if (FindMemberByName(m.Name) is { } gone)
                 {
+                    PreloadPlayer?.Invoke(gone.CharId);
                     Info.Members.Remove(gone);
                     ChatLine?.Invoke(m.Type == 0x14 ? ClientFormat.Format(Common(0x3a9), m.By, m.Name) : ClientFormat.Format(Common(0x3a6), m.Name), 0xd);
                 }
@@ -1693,9 +1699,15 @@ public sealed class GuildBook
         nextRefreshTime = now;
     }
 
+    void PreloadMembers()
+    {
+        if (Info != null && PreloadPlayer is { } preload) foreach (var m in Info.Members) preload(m.CharId);
+    }
+
     /// <summary>FUN_1413b5f90's Reset: the guild state is gone (the request lists are kept, as the client keeps them).</summary>
     void ResetGuild()
     {
+        PreloadMembers();         // :245
         GuildId = 0;
         Info = null;
         storageHistory.Clear();   // the history deque belongs to the guild's storage, which goes with the CGuildInfo

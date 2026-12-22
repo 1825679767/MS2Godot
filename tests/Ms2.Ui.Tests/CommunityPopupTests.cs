@@ -118,6 +118,17 @@ public class CommunityPopupTests
             c.Tick(0.1);
             Assert.That((c.IsOpen, unloads), Is.EqualTo((false, 2)), label);
 
+            // a frame that leaves the line on the same pixel sets nothing: no boxed x or y, no interop (y is the field's own)
+            c.Show("Epsilon line", "");
+            c.Tick(0.1);
+            double y0 = Field().y;
+            for (int i = 0; i < 50; i++) c.Tick(0.001);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) c.Tick(0.0001);   // 0.005 px a frame: one pixel step in 200 frames
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Assert.That(bytes, Is.LessThan(2000), $"{label}: {bytes} B over 200 frames");
+            Assert.That((Field().x, Field().y), Is.EqualTo(((double)(int)c.X, y0)), label);
+
             // vfunc_43 runs on the loaded movie
             c.Show("Delta", "");
             c.Layout(1280, 720);

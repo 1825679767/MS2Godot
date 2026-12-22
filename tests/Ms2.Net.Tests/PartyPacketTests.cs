@@ -53,6 +53,24 @@ public class PartyPacketTests {
         Assert.That((update.CharacterId, update.User.Name), Is.EqualTo((13L, "Renamed")));
     }
 
+    /// <summary>COptimizer::AddPreloadPlayer at each change of the member set (partymanager.cpp:428, :950, :1005, :1124, :1169).</summary>
+    [Test]
+    public void EachChangeOfTheMemberSetPreloadsTheMembersPlayer() {
+        var book = new PartyBook();
+        var ids = new List<long>();
+        book.PreloadPlayer += ids.Add;
+        const long self = 11;
+        long[] After(Action apply) { ids.Clear(); apply(); return ids.ToArray(); }
+        var info = new PartyInfo(false, 1, 11, new[] { new PartyInfoMember(false, User(11, "Me")), new PartyInfoMember(false, User(12, "B")) }, false, 0);
+        Assert.That(After(() => book.Apply(info, self, false)), Is.EqualTo(new long[] { 11, 12 }), "info");
+        Assert.That(After(() => book.Apply(new PartyJoin(User(13, "C")), self, true)), Is.EqualTo(new long[] { 13 }), "join");
+        Assert.That(After(() => book.Apply(new PartyOffline(13), self, true)), Is.Empty, "offline");
+        Assert.That(After(() => book.Apply(new PartyOnline(User(13, "C")), self, true)), Is.Empty, "online, a member already");
+        Assert.That(After(() => book.Apply(new PartyOnline(User(14, "D")), self, true)), Is.EqualTo(new long[] { 14 }), "online, added");
+        Assert.That(After(() => book.Apply(new PartyLeave(12, false), self, true)), Is.EqualTo(new long[] { 12 }), "leave");
+        Assert.That(After(() => book.Apply(new PartyKick(self), self, true)), Is.EqualTo(new long[] { 11, 13, 14 }), "own kick");
+    }
+
     [Test]
     public void ThePartyFollowsThePackets() {
         // CPartyManager: OnPartyInfo opens the window with more than one member; join, leader change, offline, leave, own kick

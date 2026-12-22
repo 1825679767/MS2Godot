@@ -268,6 +268,7 @@ public partial class LiveSession : Node
         CubeCraft.CurrentItemSelected += CubeSelection.CraftItemSelected;
         CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1094-1096)
         Party.BattleRecords = BattleRecords;
+        Party.PreloadPlayer += PreloadPlayer;
         WireCashMarket();
         TrafficOptimizer.MapTypeOf = id => FieldData.FindById(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), id)?.MapType;   // CFieldData::FindField
         ConstructShowItems.Table = () => Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).CubeCategories;   // UGCCubeCategoryTable, the palette's menus
@@ -1565,6 +1566,7 @@ public partial class LiveSession : Node
             if (guilds != null) return guilds;
             guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
             guilds.HeadGuildName += HeadGuildName;
+            guilds.PreloadPlayer += PreloadPlayer;
             // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
             guilds.RecallMembers = () => RecallChecks.GuildMembersOutsideTutorial(guilds.Members, TutorialField);
             guilds.CanRecall = count =>
@@ -1579,6 +1581,12 @@ public partial class LiveSession : Node
         }
     }
     Ms2.Ui.GuildBook guilds;
+
+    /// <summary>COptimizer::AddPreloadPlayer (@optimizer.cpp:536) from the party and guild managers.</summary>
+    void PreloadPlayer(long characterId)
+    {
+        if (remote != null && IsInstanceValid(remote)) remote.PlayerHide.AddPreloadPlayer(characterId);
+    }
 
     /// <summary>
     /// PC::vfunc_129 for the guild packets' name over a head (0x4d / 0x4e by name, 0x22 the local player's): the own

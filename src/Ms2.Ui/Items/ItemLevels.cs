@@ -12,13 +12,20 @@ public static class ItemLevels
     /// 1): (0, 0). Else the base (FUN_14053f0d0 of the rarity), the additional FUN_14053f390(base, enchant level) and, with a
     /// plus (unlimited enchant) level, Lua CalcUnlimitedEnchantItemLevel(plus, unlimitedEnchantMaxGrade, equip subtype) on top
     /// (<see cref="UnlimitedEnchantLevel"/> unless <paramref name="unlimitedEnchant"/> is given); the total is additional + base.
+    /// The GMS2 client's UpdateItemLevel (GMS2 exe @0x14033b4a0) has no CItemData formulas: base and additional are the two
+    /// results of the script's <see cref="Script"/>, asked with the item's own rarity (+0x64), not the data's rank.
     /// </summary>
     public static (int Total, int Additional)? Of(Item item, Func<int, int, int, int> unlimitedEnchant = null)
     {
         var d = item.Data;
         if (d.Type != 1) return (0, 0);
-        int nBase = Base(d, item.Rarity);
-        int additional = Additional(d, nBase, item.EnchantLevel);
+        int nBase, additional;
+        if (d.IsGms2File) (nBase, additional) = Script(d.GearScore, item.Rarity, d.EquipSubtype, item.EnchantLevel);
+        else
+        {
+            nBase = Base(d, item.Rarity);
+            additional = Additional(d, nBase, item.EnchantLevel);
+        }
         int plus = item.UnlimitedEnchantLevel;
         if (plus > 0)
         {
@@ -48,13 +55,64 @@ public static class ItemLevels
         return (int)(baseLevel * 2 + baseLevel * coef);
     }
 
+    /// <summary>The GMS2 script's levelScoreFactorNA: the rows that are not 0.</summary>
+    static double GearFactor(int gear) => gear switch
+    {
+        57 => 2.899, 60 => 3.4442, 67 => 12.538, 70 => 14.15, 80 => 45.91, 90 => 140.13, _ => 0.0,
+    };
+
+    /// <summary>The GMS2 script's itemLevelCoefficient: the equip subtypes' shares; null for a subtype without a row.</summary>
+    static double? ScriptSubtypeFactor(int sub) => sub switch
+    {
+        12 or 18 or 19 or 20 or 21 => 0.2,
+        13 => 0.21,
+        14 => 0.32,
+        15 => 0.3,
+        16 or 17 => 0.06,
+        22 => 0.62,
+        >= 30 and <= 34 or 40 or 41 or >= 50 and <= 56 => 1.0,
+        _ => null,
+    };
+
+    static readonly double[] ScriptRates = { 0.02, 0.04, 0.06, 0.08, 0.1, 0.14, 0.18, 0.23, 0.29, 0.44, 0.74, 1.05, 1.36, 1.68, 2.0 };
+
+    /// <summary>
+    /// The GMS2 client's CLua::CalcItemLevel (GMS2 exe @0x1403d5660): the script's calcItemLevel(gear, grade, subtype, enchant,
+    /// limit level) (Data/lua/Precompiled.m2d luapack64.o, source lines 1800-2075) as it runs for the locale NA, where the
+    /// limit level's three branches (under 60, under 70, the rest) are the same. The base: from grade 4 with gear 50 up
+    /// (2 + levelScoreFactorNA[gear]) * 1030 * rankScoreFactor[grade] * itemLevelCoefficient[subtype], else
+    /// (gear * 10 + (grade - 1) * 5) * itemLevelCoefficient[subtype], and 0 without a gear score. The additional level: the base,
+    /// not yet truncated, * additionalItemLevelCoefficientNA[enchant] from grade 4 up, else * additionalItemLevelCoefficient[enchant],
+    /// the enchant clipped to 0..15. Both truncated by the wrapper; (0, 0) where a table has no row (the call fails).
+    /// </summary>
+    public static (int Base, int Additional) Script(int gear, int grade, int subtype, int enchant)
+    {
+        double level = 0;
+        if (gear > 0)
+        {
+            if (ScriptSubtypeFactor(subtype) is not { } share) return (0, 0);
+            if (grade > 3 && gear >= 50)
+            {
+                if (gear > 99 || grade > 6) return (0, 0);
+                level = (2 + GearFactor(gear)) * 1030 * (grade switch { 4 => 0.558, 5 => 1.2, _ => 1.9 }) * share;
+            }
+            else level = (gear * 10.0 + Math.Max((grade - 1) * 5.0, 0)) * share;
+        }
+        enchant = Math.Clamp(enchant, 0, 15);
+        double rate = enchant == 0 ? 0 : (grade >= 4 ? HighRates : ScriptRates)[enchant - 1];
+        return ((int)level, (int)(level * rate));
+    }
+
     /// <summary>
     /// CItemData::FUN_14053f0d0 (itemdata.cpp:1670): the base level of a grade (the data's rank when set). gearScore 1-69:
     /// (gear * 10 + (grade - 1) * 5) * factor, and from grade 4 with gear 50 up that doubled per grade over 3 plus
     /// (gear - 50) * 100 * factor; gearScore 70 up: (2 + the gear's base) * 1030 * the grade's rate * factor. 0 for no gearScore.
+    /// A GMS2 item: <see cref="Script"/>'s base of the grade as given, without an enchant, as the GMS2 tooltip's level row
+    /// asks it when the item has no level (GMS2 exe @0x1405444f0).
     /// </summary>
     public static int Base(ItemData d, int grade)
     {
+        if (d.IsGms2File) return Script(d.GearScore, grade, d.EquipSubtype, 0).Base;
         int gear = d.GearScore;
         if (d.Rank != 0) grade = d.Rank;
         int sub = d.EquipSubtype;
