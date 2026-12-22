@@ -316,6 +316,50 @@ public class BagWindowTests
         Assert.That(b.W.Candidates, Is.Empty, "the focus goes: the list closes");
     }
 
+    /// <summary>A press on the list's scroll bar takes the focus from the field and leaves the list open: the next press beside it
+    /// closes it, on the window or not, and so does a field that is emptied.</summary>
+    [Test]
+    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened")] string how)
+    {
+        var b = new Bag();
+        b.W.SearchChanged("a");
+        b.W.SearchFocusChanged(true);
+        b.I.SetCandidates(Enumerable.Range(0, 7).Select(i => "name" + i).ToArray());
+        if (how == "emptied") { b.W.SearchChanged(""); Assert.That(b.W.Candidates, Is.Empty); return; }
+        b.W.MouseMove(BagWindow.CandidateBarX + 5, 99 + 5);
+        b.W.SearchFocusChanged(false);
+        b.Click(BagWindow.CandidateBarX + 5, 99 + 5);
+        Assert.That(b.W.Candidates.Count, Is.EqualTo(7), "its own scroll bar keeps it");
+        if (how == "window") b.W.MouseDown(BagWindow.CountX + 5, BagWindow.CountY + 5);
+        else if (how == "outside") b.W.PressedOutside();
+        else b.I.ClearSearch();
+        Assert.That(b.W.Candidates, Is.Empty);
+    }
+
+    /// <summary>The hint stands in an empty field without the focus, so a text that comes or goes then draws the field again.</summary>
+    [Test]
+    public void ATextSetWithoutTheFocusDrawsTheSearchField()
+    {
+        var b = new Bag();
+        b.W.SearchChanged("a");
+        Assert.That(b.Drawn().Parts, Is.EqualTo(BagDirty.Search));
+        b.I.ClearSearch();
+        Assert.That(b.Drawn().Parts, Is.EqualTo(BagDirty.Search));
+        b.I.ClearSearch();
+        Assert.That(b.W.Dirty, Is.False, "it was empty");
+    }
+
+    [Test]
+    public void AScrollToAFoundRowBringsTheMouseToAnotherSlot()
+    {
+        var b = new Bag(120);
+        var (x, y) = b.Mid(3);
+        b.W.MouseMove(x, y);
+        Assert.That(b.W.Hover, Is.EqualTo(new BagHit(BagPart.Slot, 3)));
+        b.W.ScrollToRow(5);
+        Assert.That(b.W.Hover, Is.EqualTo(new BagHit(BagPart.Slot, 3 + 5 * BagWindow.Columns)));
+    }
+
     [Test]
     public void TheCandidateListsThumbKeepsItsSize([Values(6, 7, 300)] int names)
     {

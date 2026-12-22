@@ -159,7 +159,7 @@ public sealed class BagWindowHost
 
     void Down(AsMouseEvent ev)
     {
-        if (!Over(ev)) return;
+        if (!Over(ev)) { Window.PressedOutside(); return; }
         HideTooltip();
         Send("OnTopMostLayer");
         var (x, y) = At();

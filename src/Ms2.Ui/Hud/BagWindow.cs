@@ -251,7 +251,7 @@ public sealed class BagWindow : IBagWindow
 
     // ---- scrolling
 
-    public void ScrollToRow(int row) => SetFirstRow(row);
+    public void ScrollToRow(int row) { if (SetFirstRow(row)) Rehover(); }
 
     bool SetFirstRow(int row)
     {
@@ -438,7 +438,7 @@ public sealed class BagWindow : IBagWindow
     public bool SearchFocused { get; private set; }
     void IBagWindow.FocusSearch(bool on) => SearchFocus?.Invoke(on);
     void IBagWindow.FocusWindow(bool on) => WindowFocus?.Invoke(on);
-    void IBagWindow.ClearSearch() { SearchText = ""; SearchTextSet?.Invoke(""); SetCandidateList(Array.Empty<string>()); }
+    void IBagWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
     void IBagWindow.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
 
     void SetCandidateList(IReadOnlyList<string> names)
@@ -451,7 +451,14 @@ public sealed class BagWindow : IBagWindow
     }
 
     /// <summary>The field's text and focus as the host's text field has them.</summary>
-    public void SearchChanged(string text) => SearchText = text ?? "";
+    public void SearchChanged(string text)
+    {
+        text ??= "";
+        if (text.Length == 0) SetCandidateList(Array.Empty<string>());
+        if (SearchText == text) return;
+        SearchText = text;
+        if (!SearchFocused) Mark(BagDirty.Search);   // the hint stands in an empty field
+    }
     public void SearchFocusChanged(bool on)
     {
         if (SearchFocused == on) return;
@@ -459,6 +466,13 @@ public sealed class BagWindow : IBagWindow
         Mark(BagDirty.Search);
         if (!on && !OnList(hover)) SetCandidateList(Array.Empty<string>());
     }
+
+    // a press on the list takes the focus from the field and keeps the list open for its release or its scroll bar: the next
+    // press elsewhere closes it
+    void LeaveList(BagHit to) { if (!SearchFocused && !OnList(to)) SetCandidateList(Array.Empty<string>()); }
+
+    /// <summary>The mouse was pressed beside the window.</summary>
+    public void PressedOutside() => LeaveList(BagHit.None);
 
     static bool OnList(BagHit h) => h.Part is >= BagPart.Candidate and <= BagPart.CandidateTrack;
     void GoSearch(string text) => Report?.Invoke("onItemSearch", new object[] { text });
@@ -585,6 +599,7 @@ public sealed class BagWindow : IBagWindow
     {
         MouseMove(x, y);
         pressX = x; pressY = y;
+        LeaveList(hover);
         SetPressed(hover);
         pressedItem = hover.Part == BagPart.Slot ? ItemAt(hover.Index) : 0;
         switch (hover.Part)
@@ -617,7 +632,7 @@ public sealed class BagWindow : IBagWindow
             case BagPart.SearchGo: GoSearch(SearchText); break;
             case BagPart.Candidate when from.Index < candidates.Length:
                 string name = candidates[from.Index];
-                SearchText = name;
+                SearchChanged(name);
                 SearchTextSet?.Invoke(name);
                 SetCandidateList(Array.Empty<string>());
                 SearchFocus?.Invoke(false);
