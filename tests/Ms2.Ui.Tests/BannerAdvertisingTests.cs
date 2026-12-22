@@ -81,16 +81,53 @@ public sealed class BannerAdvertisingTests
         Assert.That(images.InFlightCount, Is.EqualTo(BannerImages.MaxInFlight));
 
         images.Completed(0xcd, "https://cdn.example.com/b0.png", true);
-        Assert.That(images.InFlightCount, Is.EqualTo(BannerImages.MaxInFlight - 1));
+        Assert.That(images.InFlightCount, Is.EqualTo(BannerImages.MaxInFlight), "a waiting request takes the free place");
         Assert.That(ready, Has.Count.EqualTo(1));
 
         images.Clear();
-        Assert.That(images.InFlightCount, Is.EqualTo(0));
+        Assert.That((images.InFlightCount, images.WaitingCount), Is.EqualTo((0, 0)));
 
         // Stale completion after logout (Clear) must not raise Ready
         int readyBefore = ready.Count;
         images.Completed(0xcd, "https://cdn.example.com/b1.png", true);
         Assert.That(ready.Count, Is.EqualTo(readyBefore));
+    }
+
+    [Test]
+    public void EveryBannerAskedForIsDownloadedEvenOverTheLimit()
+    {
+        static string Url(int i) => $"https://cdn.example.com/w{i}.png";
+        int n = BannerImages.MaxInFlight * 2 + 1;
+        var requested = new List<string>();
+        var ready = new List<string>();
+        var images = new BannerImages();
+        images.DownloadRequested += (_, u, _) => requested.Add(u);
+        images.Ready += (_, u, _) => ready.Add(u);
+        for (int turn = 0; turn < 2; turn++)          // asked for twice: still one download each
+            for (int i = 0; i < n; i++) images.Request(0xcd, Url(i));
+        Assert.That((requested.Count, images.WaitingCount), Is.EqualTo((BannerImages.MaxInFlight, n - BannerImages.MaxInFlight)));
+        for (int i = 0; i < n; i++)
+        {
+            images.Completed(0xcd, Url(i), i != 1);   // a failed one frees its place too
+            Assert.That(images.InFlightCount, Is.LessThanOrEqualTo(BannerImages.MaxInFlight));
+        }
+        Assert.That(requested, Is.EqualTo(Enumerable.Range(0, n).Select(Url)), "each once, in the order asked");
+        Assert.That(ready, Is.EqualTo(Enumerable.Range(0, n).Where(i => i != 1).Select(Url)));
+        Assert.That((images.InFlightCount, images.WaitingCount), Is.EqualTo((0, 0)));
+
+        // logout: what still waits is dropped, a late answer starts nothing
+        for (int i = 0; i < n; i++) images.Request(0xcf, Url(i));
+        requested.Clear();
+        images.Clear();
+        images.Completed(0xcf, Url(0), true);
+        Assert.That((requested.Count, images.InFlightCount, images.WaitingCount), Is.EqualTo((0, 0, 0)));
+
+        // downloads that cannot start answer from inside the event
+        var broken = new BannerImages();
+        int asked = 0;
+        broken.DownloadRequested += (k, u, _) => { asked++; broken.Completed(k, u, false); };
+        for (int i = 0; i < n; i++) broken.Request(0xcd, Url(i));
+        Assert.That((asked, broken.InFlightCount, broken.WaitingCount), Is.EqualTo((n, 0, 0)));
     }
 
     [Test]
