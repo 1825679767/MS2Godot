@@ -79,7 +79,6 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     static NativePicture Hints(NativePictures p) => p.Part(Dialog, "hints", static (n, _) => n is "m_mouseBg" or "m_mouseRClick" or "m_mouseWheel", 0, Transform2D.Identity);
     static readonly Transform2D TabPlace = Scaled(CharacterWindow.TabWidth / 72, 1);
 
-    /// <summary>Everything the window can show, prepared before it is first opened.</summary>
     /// <summary>The buttons drawn at another size than their symbol's, for <see cref="Ask"/>. Those as wide as their text are made
     /// at the first open.</summary>
     static readonly (CharacterSpot Button, double Width, double Height)[] Sized =
@@ -88,6 +87,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     };
     /// <summary>The window's own labels and marks drawn one by one, where they stand in it.</summary>
     static readonly string[] OwnParts = { "textField", "m_name", "m_trophyIcon", "m_trophyPoint", "m_job", "m_level", "m_adventureLevelIcon", "m_adventureLevel" };
+    /// <summary>Everything the window can show, prepared before it is first opened.</summary>
     public static void Ask(NativePictures p)
     {
         BackOf(p, false); BackOf(p, true); FrontOf(p); LineOf(p); Hints(p);
