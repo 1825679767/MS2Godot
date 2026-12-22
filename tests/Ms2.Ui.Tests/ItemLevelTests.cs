@@ -82,6 +82,21 @@ public class ItemLevelTests
     }
 
     [Test]
+    public void AGms2ItemsLevelIsTheScripts()
+    {
+        ItemData Gms2(int sub, int gear, int rank = 0) { var d = Data(1, sub, gear, rank: rank); d.FillGms2File(); return d; }
+        Item Ranked(ItemData d, int rarity) { var i = Make(d, 1); i.Rarity = rarity; return i; }
+        // calcItemLevel's answers for the locale NA, run on the GMS2 data's script
+        Assert.That(ItemLevels.Of(Make(Gms2(30, 50), 4)), Is.EqualTo(((int, int)?)(1149, 0)), "2 * 1030 * 0.558");
+        Assert.That(ItemLevels.Of(Make(Gms2(30, 70), 4, enchant: 15)), Is.EqualTo(((int, int)?)(9282 + 18564, 18564)));
+        Assert.That(ItemLevels.Of(Make(Gms2(30, 30), 3, enchant: 10)), Is.EqualTo(((int, int)?)(310 + 136, 136)), "grade 3 has an enchant level");
+        Assert.That(ItemLevels.Of(Ranked(Gms2(30, 70, rank: 4), 3)), Is.EqualTo(((int, int)?)(710, 0)), "the item's rarity, not the data's rank");
+        Assert.That(ItemLevels.Base(Gms2(30, 70), 4), Is.EqualTo(9282), "the tooltip's base of an item without a level");
+        var kms = Data(1, 30, 70);
+        Assert.That(ItemLevels.Of(Make(kms, 4)), Is.EqualTo(((int, int)?)(4138, 0)), "the KMS formulas stay");
+    }
+
+    [Test]
     public void OneHandedPairFollowsTheScriptBranches()
     {
         Assert.That(ItemLevels.OneHandedAdditionalLevel(0, 300, 0, 41, "KR"), Is.EqualTo((150, 20)), "no low level: half the high");
