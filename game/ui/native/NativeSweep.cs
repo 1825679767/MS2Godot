@@ -80,14 +80,13 @@ public sealed partial class NativePictures
     readonly Dictionary<string, NativeSweep> sweeps = new();
 
     /// <summary>The symbol's moving pictures, those under a mask with its shape. A mask is taken as its outline's hull. With
-    /// <paramref name="masked"/> the symbol is refused unless all of them are added light under a mask.</summary>
-    public NativeSweep Sweep(string symbol, bool masked = false)
+    /// <paramref name="added"/> every part must be an added one: the caller draws them all into one additive layer.</summary>
+    public NativeSweep Sweep(string symbol, bool added = false)
     {
         if (!sweeps.TryGetValue(symbol, out var s)) sweeps[symbol] = s = ReadSweep(symbol);
-        foreach (var p in s.Parts)
+        if (added && s.Parts.Exists(p => !p.Add)) Fail(symbol + ": a picture that is not added");
+        if (!preparing) foreach (var p in s.Parts)
         {
-            if (masked && (p.Mask == null || !p.Add)) Fail(symbol + (p.Add ? ": no mask" : ": a picture that is not added"));
-            if (preparing) continue;
             if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
             if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
         }
