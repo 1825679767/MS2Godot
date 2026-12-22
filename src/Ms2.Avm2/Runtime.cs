@@ -207,7 +207,6 @@ public sealed partial class Runtime
 
     internal AsObject ProtoOf(AsObject o)
     {
-        if (o.HasDynamic("__proto__") && o.GetDynamic("__proto__") is AsObject p0) return p0;
         if (o.ProtoParent != null) return o.ProtoParent;
         if (o.IsPrototypeObject) return null;
         return o.Class?.Prototype;

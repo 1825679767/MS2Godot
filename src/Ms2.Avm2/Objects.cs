@@ -333,14 +333,17 @@ public abstract class AsFunction : AsObject
     public abstract object Call(object self, object[] args);
     /// <summary><see cref="Call"/> with one argument (<see cref="MethodImpl.Invoke1"/>).</summary>
     public virtual object Call1(object self, object arg) => Call(self, new[] { arg });
+    /// <summary>
+    /// new f(): the body runs on a new plain object and that object is the result, whatever the body returns
+    /// (Instances::FunctionBase::Construct @0x142407230, sfr_as3_03.cpp:2098). A prototype set on the function is linked
+    /// beside the object's own keys, so for-in and hasOwnProperty see only what the body wrote.
+    /// </summary>
     public virtual AsObject Construct(object[] args)
     {
-        var rt = Class.Runtime;
-        var o = new AsObject(rt.ObjectClass);
-        var proto = GetDynamic("prototype");
-        if (proto is AsObject p) o.SetDynamic("__proto__", p);
-        var r = Call(o, args);
-        return r as AsObject ?? o;
+        var o = new AsObject(Class.Runtime.ObjectClass);
+        if (GetDynamic("prototype") is AsObject p) o.ProtoParent = p;
+        Call(o, args);
+        return o;
     }
     public override string DefaultString() => "function Function() {}";
 }
