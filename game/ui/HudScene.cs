@@ -744,6 +744,9 @@ public partial class HudScene : Node, IUiStageHost
         }
         resizing.Clear();
         MetersAfterImport();
+        learningQuest?.LoadSeen();
+        learningQuest?.MarkDirty();
+        gameMenu?.UpdateNotifyCount(0x4f18);
 
         if (messengers.Count > 0)
         {
