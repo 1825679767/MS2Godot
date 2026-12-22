@@ -6766,8 +6766,9 @@ public partial class LiveSession : Node
                     GD.Print($"live: pinned tooltip {n}: {open} tooltip(s) shown, close button {(at is { } a0 ? $"at {a0}" : "not shown")}");
                     if (!string.IsNullOrEmpty(chatShots))
                         flow.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(chatShots, $"pintip_{n}_open.png"));
-                    if (at is { } point)
+                    if (at is { } p0)
                     {
+                        var point = flow.GetViewport().GetFinalTransform() * p0;      // the window's pixels
                         Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
                         await Frames(10);
                         Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = point, GlobalPosition = point });

@@ -71,6 +71,13 @@ public class NativeItemTooltipTests
         }
     }
 
+    [TestCase(0, 60)]
+    [TestCase(538, 251)]
+    [TestCase(1256, 251)]
+    [TestCase(1794, 191)]
+    public void AWideCompareTooltipWithRoomOnNeitherSideEndsAtTheRightEdge(double x, double wantX)
+        => Assert.That(ItemTooltipSpot.Of(1603, 659.1, false, true, (x, 282, 60, 50), 6, 1854.5, 857), Is.EqualTo((wantX, 197.0)));
+
     [Test]
     public void EveryPlaceKeepsTheTooltipOnTheStage()
     {
@@ -216,6 +223,19 @@ public class NativeItemTooltipTests
     }
 
     [Test]
+    public void ACompareTooltipWithTwoSecondColumnsIsFourColumnsWide()
+    {
+        var many = Item(("itemStatusSet", Enumerable.Range(0, 30).Select(i => (object)("Row " + i)).ToList()));
+        var made = ItemTooltipLayout.Make(new Dictionary<string, object> { ["tooltip"] = ItemTooltipLayout.Compare, ["rhsTooltip"] = many, ["lhsTooltip"] = many },
+            new Parts(), StageH);
+        Assert.That(made.Pieces.Where(p => p.Child == "m_background").Select(p => p.X).Distinct(), Is.EqualTo(new[] { 402.0, 0, 804, 1206 }));
+        Assert.That(made.Width, Is.EqualTo(799 + 2 * 402));
+        double x = ItemTooltipSpot.Of(made, (1500, 300, 40, 40), 3, 1854, StageH).X;
+        Assert.That(x, Is.GreaterThanOrEqualTo(0));
+        Assert.That(x + made.Width, Is.LessThanOrEqualTo(1854), "all four columns on a wide stage");
+    }
+
+    [Test]
     public void OnlyTheItemTooltipsAreTakenFromTheMovie()
     {
         foreach (var cls in new[] { ItemTooltipLayout.KindsItem, ItemTooltipLayout.KindsPackage, ItemTooltipLayout.Compare, ItemTooltipLayout.Package, ItemTooltipLayout.NamedPackage })
@@ -345,6 +365,54 @@ public class NativeItemTooltipTests
         m.C.NativeMouse(cx, cy, true, false);
         m.C.NativeMouse(cx, cy, false, true);
         Assert.That(tips.Shown, Has.Count.EqualTo(1), "one without the button");
+    }
+
+    /// <summary>Every way a tooltip can go, one after the other in one controller. Not inlined, so no local of it lives on.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (TooltipPlacementTests.Movie M, ItemTooltips Tips, List<(string How, WeakReference Tip, WeakReference Data)> Gone) ClosedOnes()
+    {
+        var (m, tips, _) = Open();
+        var gone = new List<(string, WeakReference, WeakReference)>();
+        void One(string how, Action<double, double> close, params (string Key, object Value)[] more)
+        {
+            m.Create(1, Item(more), Here);
+            var t = tips.Shown[^1];
+            gone.Add((how, new WeakReference(t), new WeakReference(t.Data)));
+            var b = tips.CloseBox.At(t.X, t.Y);
+            close(b.X + b.W / 2, b.Y + b.H / 2);
+        }
+        One("replaced under its id", (_, _) => { });
+        One("destroyed", (_, _) => Destroy(m, 1));
+        One("its button", (x, y) => { m.C.NativeMouse(x, y, true, false); m.C.NativeMouse(x, y, false, true); }, ("closeButton", true));
+        One("destroyed with its button held down", (x, y) => { m.C.NativeMouse(x, y, true, false); Destroy(m, 1); }, ("closeButton", true));
+        One("all destroyed with its button held down", (x, y) => { m.C.NativeMouse(x, y, true, false); m.C.DestroyTooltips(); }, ("closeButton", true));
+        One("all destroyed", (_, _) => m.C.DestroyTooltips());
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        m.P.AdvanceTime(1000);
+        One("destroyed while it waited", (_, _) => { Assert.That(m.C.Held, Is.EqualTo(1)); Destroy(m, 1); });
+        m.P.AdvanceTime(1000);
+        One("all destroyed while it waited", (_, _) => { Assert.That(m.C.Held, Is.EqualTo(1)); m.C.DestroyTooltips(); });
+        m.P.AdvanceTime(1000);
+        Assert.That(tips.Shown, Is.Empty);
+        return (m, tips, gone);
+    }
+
+    [GameData, DataCase("MS2_DATA"), DataCase("MS2_GMS2_DATA")]
+    public void TheKeptControllerKeepsNoClosedTooltip(string env)
+    {
+        // the controller and its tooltips live as long as the game
+        var (m, tips, gone) = ClosedOnes();
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            foreach (var (how, tip, data) in gone)
+            {
+                Assert.That(tip.IsAlive, Is.False, how);
+                Assert.That(data.IsAlive, Is.False, how + ": its data");
+            }
+        });
+        GC.KeepAlive(m);
+        GC.KeepAlive(tips);
     }
 
     [Test]

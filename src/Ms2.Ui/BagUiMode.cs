@@ -30,9 +30,15 @@ public static class BagUi
     /// setting; a value that names none is passed over, whichever of the two it stands in.</summary>
     public static BagUiMode Mode(System.Collections.Generic.IEnumerable<string> args, string setting)
     {
+        return Asked(args) ?? Parse(setting) ?? BagUiMode.Native;
+    }
+
+    /// <summary>The mode the launch arguments name (the last that names one), null when none does.</summary>
+    public static BagUiMode? Asked(System.Collections.Generic.IEnumerable<string> args)
+    {
         BagUiMode? asked = null;
         foreach (var a in args) asked = Parse(Value(a)) ?? asked;
-        return asked ?? Parse(setting) ?? BagUiMode.Native;
+        return asked;
     }
 
     /// <summary>The setting's text for a mode (what <see cref="Parse"/> reads).</summary>

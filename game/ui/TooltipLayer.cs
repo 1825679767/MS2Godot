@@ -78,6 +78,9 @@ public partial class TooltipLayer : CanvasLayer
             itemArtStarted ??= NativeWindowArt.Start(layerAssets, ItemMovie, ItemTooltipCanvas.Ask);
     }
 
+    /// <summary>The pictures are there or a worker is on them, for the checks.</summary>
+    public bool ItemsPrepared => itemArt != null || itemArtStarted != null;
+
     /// <summary>Asked for each new item tooltip: false when the movie is to draw it, because the player chose the original
     /// windows or because their UI packs lack something of the native ones.</summary>
     bool ItemsReady()
@@ -103,11 +106,13 @@ public partial class TooltipLayer : CanvasLayer
         itemArtBroken = true;
     }
 
-    /// <summary>The player switched between the original windows and ours: a pinned tooltip on the screen follows.</summary>
+    /// <summary>The player switched between the original windows and ours: a pinned tooltip on the screen follows, and ours get
+    /// their pictures from the worker as after a start with them.</summary>
     public static void OriginalWindowsChanged()
     {
         if (instance == null || !IsInstanceValid(instance)) return;
         if (Settings.OriginalInventory) instance.controller.NativeToMovie();
+        else instance.PrepareItems();
     }
 
     // Godot re-enables _UnhandledInput on C# nodes when they finish _Ready; disable it here after view is ready.

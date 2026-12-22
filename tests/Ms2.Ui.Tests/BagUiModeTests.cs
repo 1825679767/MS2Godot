@@ -40,6 +40,15 @@ public class BagUiModeTests
         Assert.That(BagUi.Mode(["--bag-ui=fast"], null), Is.EqualTo(BagUiMode.Native));
     }
 
+    /// <summary>The options row is locked by an argument that names a mode, not by one the choice passes over.</summary>
+    [Test]
+    public void OnlyAnArgumentThatNamesAModeAsksForOne()
+    {
+        Assert.That(BagUi.Asked(["--window-ui=fast", "--bag-ui=", "--windowed"]), Is.Null);
+        Assert.That(BagUi.Asked(["--window-ui=Classic", "--bag-ui=fast"]), Is.EqualTo(BagUiMode.Classic));
+        Assert.That(BagUi.Asked([]), Is.Null);
+    }
+
     [Test]
     public void TheStoredTextReadsBack()
     {
