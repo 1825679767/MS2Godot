@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The skill window (uiskillbooktreedialog_jobchange01) run by its own ActionScript with UISkillBookTreeDialog's C++
 /// side, for a level 1 archer as in the capture (needs MS2_DATA).</summary>
 [DataFixture]
-public class SkillBookTreeTests
+public partial class SkillBookTreeTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();

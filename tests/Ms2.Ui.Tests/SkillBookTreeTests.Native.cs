@@ -1,0 +1,313 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The skill window drawn by the client itself: the same controller, without the movie.</summary>
+public partial class SkillBookTreeTests
+{
+    const uint First = 10500001, Locked = 10500041;
+
+    static (SkillWindowHost N, SkillBookTreeController C, UiHost H, List<Ms2.Net.Wire.IOutPacket> Sent, List<string> Out) LoadNativeBook(int level = 1)
+    {
+        var model = new UiModel(Tables()) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+        model.Player.Level = (short)level;
+        var t = model.Tables.Skills;
+        var jobs = new JobSystem(t);
+        jobs.Read(1, 50, t.Jobs.GetJobData(50).Skills.Select(r => new BookSkill((int)r.SkillId, 1, false, r.IsLearn, false)));
+        var c = new SkillBookTreeController { JobChange01 = true, Jobs = jobs };
+        c.SkillTooltip = (d, id, lv) => new AsTooltip { ["tooltip"] = "export_common_tooltip_kindsSkill", ["skillID"] = id, ["level"] = lv };
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        c.Send = Sink(sent);
+        var n = new SkillWindowHost(c);
+        opened?.Add(n.Player.RT);
+        n.Player.StageW = 1280; n.Player.StageH = 720;
+        var h = new UiHost(n.Player, c, model);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", n.Player.RT.Errors));
+        c.OnSkillBookTree(NoTabs());
+        Settle(n);
+        var o = new List<string>();
+        var ext = n.Player.External;
+        n.Player.External = (id, args) => { o.Add(args.Length > 0 && args[0] is string s ? s : id); return ext(id, args); };
+        return (n, c, h, sent, o);
+    }
+
+    static void Settle(SkillWindowHost n) { for (int i = 0; i < 200 && n.Running; i++) n.Advance(0.02); }
+
+    static void MoveOn(SkillWindowHost n, double lx, double ly) { var (x, y) = n.Entity.LocalToGlobal(lx, ly); n.Player.MouseMove(x, y); }
+    static void ClickOn(SkillWindowHost n, double lx, double ly) { MoveOn(n, lx, ly); n.Player.MouseButton(true); n.Player.MouseButton(false); }
+
+    /// <summary>A place on a skill's part, in the window.</summary>
+    static (double X, double Y) On(SkillWindowHost n, uint skill, SkillPart part = SkillPart.Skill)
+    {
+        var (x, y) = SkillWindow.SkillPlace(n.Window.Skills[n.Window.IndexOf(skill)]);
+        return part switch
+        {
+            SkillPart.Next => (x + SkillWindow.NextX + 16, y + SkillWindow.StepY + 18),
+            SkillPart.Prev => (x + SkillWindow.PrevX + 16, y + SkillWindow.StepY + 18),
+            _ => (x + 37, y + 40),
+        };
+    }
+
+    [Test, GameData]
+    public void TheNativeTreeHoldsWhatTheMovieShows()
+    {
+        var (ch, cc, _) = Load();
+        cc.OnSkillBookTree(NoTabs());
+        var (n, c, _, _, _) = LoadNativeBook();
+        foreach (int level in new[] { 1, 20 })
+        {
+            foreach (var (h, book) in new[] { (ch, cc), (c.Host, c) }) { h.Model.Player.Level = (short)level; book.OnLevelChanged(level); }
+            var tree = ch.Child("m_treeSkills");
+            int count = (int)Rt.ToNumber(ch.Get(tree, "numChildren"));
+            Assert.That(n.Window.Skills.Count, Is.EqualTo(count));
+            for (int i = 0; i < count; i++)
+            {
+                var s = ch.Invoke(tree, "getChildAt", i);
+                uint id = (uint)Rt.ToNumber(ch.Get(s, "m_skillID"));
+                int at = n.Window.IndexOf(id);
+                Assert.That(at, Is.GreaterThanOrEqualTo(0), id.ToString());
+                var own = n.Window.Skills[at];
+                var (x, y) = SkillWindow.SkillPlace(own);
+                Assert.That((x - SkillWindow.TreeX, y - SkillWindow.TreeY), Is.EqualTo((Rt.ToNumber(ch.Get(s, "x")), Rt.ToNumber(ch.Get(s, "y")))), id + " place");
+                Assert.That(Rt.ToString(ch.Get(ch.Get(ch.Get(s, "m_currentLevel"), "textField"), "text")), Is.EqualTo(own.Level), id + " level");
+                Assert.That(Rt.ToBoolean(ch.Get(ch.Get(s, "m_skillSlot"), "m_disabled")), Is.EqualTo(own.Disable), id + " disabled");
+                Assert.That(Rt.ToBoolean(ch.Get(ch.Get(s, "m_nextLevel"), "enabled")), Is.EqualTo(own.CanNext), id + " plus");
+                Assert.That(Rt.ToBoolean(ch.Get(ch.Get(s, "m_prevLevel"), "enabled")), Is.EqualTo(own.CanPrev), id + " minus");
+            }
+            Assert.That(Rt.ToString(ch.Get(ch.Get(ch.Child("m_point"), "textField"), "text")), Is.EqualTo(n.Window.Remain.ToString()), "points");
+            foreach (var (button, own) in new[] { ("m_applySkill", n.Window.CanApply), ("m_skillReset", n.Window.CanReset), ("m_autoDistribute", n.Window.CanDistribute) })
+                Assert.That(Rt.ToBoolean(ch.Get(ch.Child(button), "enabled")), Is.EqualTo(own), button);
+        }
+    }
+
+    [Test, GameData]
+    public void ThePlusMinusAndSaveButtonsOfTheNativeWindowWork()
+    {
+        var (n, c, _, sent, _) = LoadNativeBook(20);
+        var w = n.Window;
+        string Level() => w.Skills[w.IndexOf(Locked)].Level;
+        int points = w.Remain;
+        Assert.That((Level(), points > 0, w.CanApply), Is.EqualTo(("0/10", true, false)));
+        var (px, py) = On(n, Locked, SkillPart.Next);
+        ClickOn(n, px, py);
+        Assert.That((Level(), w.Remain, w.CanApply, w.Effect(Locked)), Is.EqualTo(("1/10", points - 1, true, 1)));
+        Assert.That(w.Skills[w.IndexOf(Locked)].Change, Is.True);
+        var (mx, my) = On(n, Locked, SkillPart.Prev);
+        ClickOn(n, mx, my);
+        Assert.That((Level(), w.Remain, w.CanApply), Is.EqualTo(("0/10", points, false)));
+        Assert.That(sent, Is.Empty);
+        ClickOn(n, 580, 900);
+        Assert.That(sent, Is.Empty, "nothing to save: the button is off");
+        ClickOn(n, px, py);
+        ClickOn(n, 580, 900);
+        Assert.That(sent.Select(x => x.Op), Is.EqualTo(new[] { Ms2.Net.Outbound.RequestSkillBookTree, Ms2.Net.Outbound.Job }), "Save Skills");
+        Assert.That(c.WaitServer, Is.True);
+        ClickOn(n, px, py);
+        Assert.That(Level(), Is.EqualTo("1/10"), "no change while the answer is out");
+    }
+
+    [Test, GameData]
+    public void HoveringTheNativeTreeAsksForTheTooltipAndMarksTheNeededSkills()
+    {
+        var (n, c, _, _, o) = LoadNativeBook(20);
+        var w = n.Window;
+        var (x, y) = On(n, First);
+        MoveOn(n, x, y);
+        Assert.That(o, Does.Contain("createTooltip"));
+        o.Clear();
+        MoveOn(n, 700, 80);
+        Assert.That(o, Is.EqualTo(new[] { "destroyTooltip" }));
+        o.Clear();
+        (x, y) = On(n, First, SkillPart.Prev);
+        MoveOn(n, x, y);
+        Assert.That(o, Does.Not.Contain("createTooltip"), "no level under the first");
+        // a skill that needs others marks them, and only as long as the mouse is on it
+        var needy = w.Skills.FirstOrDefault(s => { c.HoverSkill(s.Id, true); bool any = w.Skills.Any(k => w.Mark(k.Id) != null); c.HoverSkill(s.Id, false); return any; });
+        Assert.That(needy.Id, Is.Not.Zero, "a skill of the tree needs another");
+        Assert.That(w.Skills.Any(k => w.Mark(k.Id) != null), Is.False);
+        (x, y) = On(n, needy.Id);
+        MoveOn(n, x, y);
+        Assert.That(w.Skills.Where(k => w.Mark(k.Id) != null).Select(k => w.Mark(k.Id)), Is.Not.Empty.And.All.Not.Empty);
+        MoveOn(n, 700, 80);
+        Assert.That(w.Skills.Any(k => w.Mark(k.Id) != null), Is.False);
+    }
+
+    [Test, GameData]
+    public void ANativeSkillIsDraggedAndRightClickedOntoTheQuickSlots()
+    {
+        var (n, c, h, _, o) = LoadNativeBook();
+        var (_, bar, sent, _) = QuickSlotBar(h.Model);
+        c.RegisterShortcut = s => bar.AddSkillFromBook(s);
+        var (x, y) = On(n, First);
+        var (gx, gy) = n.Entity.LocalToGlobal(x, y);
+        void Right(double px, double py) { n.Player.MouseMove(px, py); n.Player.MouseButton(true, 1); n.Player.MouseButton(false, 1); }
+        Right(gx, gy);
+        Assert.That(sent, Is.EqualTo(new[] { new KeyTableAddQuickSlotRequest(0, new QuickSlotEntry((int)First, 0, 0)) }));
+        var (lx, ly) = On(n, Locked);
+        Right(n.Entity.LocalToGlobal(lx, ly).Item1, n.Entity.LocalToGlobal(lx, ly).Item2);
+        Assert.That(sent, Has.Count.EqualTo(1), "not learnt");
+
+        string slot = n.SlotBindingAt(gx, gy);
+        Assert.That(c.BookSkillId(slot), Is.EqualTo(First));
+        Assert.That(c.IsDragSlot(slot), Is.True);
+        Assert.That((n.Window.CanDrag(n.Window.IndexOf(First)), n.Window.CanDrag(n.Window.IndexOf(Locked))), Is.EqualTo((true, false)));
+        bar.SlotDroppedOn(MainPlayerInfoController.SlotBag + ".3", slot, c);
+        Assert.That(sent[^1], Is.EqualTo(new KeyTableSetQuickSlotRequest(0, (int)First, 0, 0, 3)));
+    }
+
+    [Test, GameData]
+    public void ADragOutOfTheNativeTreeEndsWithTheSkillAndNotItsPlace()
+    {
+        var (n, c, _, _, _) = LoadNativeBook();
+        var stage = new UiStage();
+        n.Join(stage);
+        var (x, y) = On(n, First);
+        MoveOn(n, x, y);
+        n.Player.MouseButton(true);
+        MoveOn(n, x + 2, y);
+        Assert.That(n.DragSkill, Is.Zero, "a shaking hand");
+        MoveOn(n, x + 12, y);
+        Assert.That((n.DragSkill, n.Window.Dragged), Is.EqualTo((First, First)));
+        n.Player.MouseButton(false);
+        Assert.That((n.DragSkill, n.Window.Dragged, n.DragSprite), Is.EqualTo((0u, 0u, (AsSprite)null)));
+        // a learnt skill whose tree is filled again during the press
+        MoveOn(n, x, y);
+        n.Player.MouseButton(true);
+        c.OnLevelChanged(1);
+        n.Player.MouseButton(false);
+        Assert.That(n.Window.Pressed, Is.EqualTo(default(SkillWindowHit)));
+    }
+
+    [Test, GameData]
+    public void HoveringAndIdlingInTheNativeTreeAllocatesNothingInTheWindow()
+    {
+        var (n, c, _, _, _) = LoadNativeBook();
+        var w = n.Window;
+        w.Hovered = null;      // the tooltip is the classic one and is built for every skill
+        var (x, y) = On(n, First);
+        void Rounds(int k)
+        {
+            for (int i = 0; i < k; i++)
+            {
+                w.MouseMove(x, y); w.MouseMove(x + 23, y + 50); w.MouseMove(700, 80); w.MouseMove(60, 420); w.MouseMove(930, 25);
+                w.TakeDirty(); w.TakeSkills();
+                if (n.Running) n.Advance(0.016);
+            }
+        }
+        Rounds(300);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Rounds(500);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+}
+
+/// <summary>The skill window's own state, without data.</summary>
+public class SkillWindowTests
+{
+    static SkillSlotInfo Skill(uint id, int x, int y, int slot = 0) => new(slot, x, y, id, false, false, false, true, false, false, "1/10", true, true);
+
+    static (SkillWindow W, List<string> Sent) Window()
+    {
+        var w = new SkillWindow { LookAt = _ => new SkillSlotLook("icon.png", true, true, false) };
+        var sent = new List<string>();
+        w.Report = (name, args) => sent.Add(name + "(" + string.Join(",", args) + ")");
+        w.SetTabs(new[] { (5L, "Build 1"), (7L, "Build 2") }, 0);
+        w.SetJob(50, 1, true);
+        w.SetSkill(Skill(101, 0, 0, 0));
+        w.SetSkill(Skill(102, 1, 0, 1));
+        return (w, sent);
+    }
+
+    static (double X, double Y) Plus(int x) => (SkillWindow.TreeX + x * SkillWindow.ColumnStep + SkillWindow.NextX + 10, SkillWindow.TreeY + SkillWindow.StepY + 10);
+
+    [Test]
+    public void ATreeFilledAgainDuringAPressTakesNoClickForAnotherSkill()
+    {
+        var (w, sent) = Window();
+        var (x, y) = Plus(0);
+        w.MouseDown(x, y);
+        w.UpdateSkill(Skill(101, 0, 0, 0) with { Level = "2/10" });
+        w.MouseUp(x, y);
+        Assert.That(sent, Is.EqualTo(new[] { "onSkillPointUp(101)" }));
+        sent.Clear();
+        w.MouseDown(x, y);
+        w.ResetTree();
+        w.SetSkill(Skill(201, 0, 0, 0));
+        w.MouseUp(x, y);
+        Assert.That(sent, Is.Empty, "another skill lies there now");
+    }
+
+    [Test]
+    public void ClicksCountOnlyWhereTheyBegan()
+    {
+        var (w, sent) = Window();
+        var (x, y) = Plus(0);
+        var (x2, _) = Plus(1);
+        w.MouseDown(x, y);
+        w.MouseUp(x2, y);
+        w.MouseDown(x, y);
+        w.MouseGone();
+        w.MouseUp(x, y);
+        Assert.That(sent, Is.Empty);
+        w.MouseDown(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
+        w.MouseUp(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
+        w.SetJob(50, 1, false);
+        w.MouseDown(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
+        w.MouseUp(SkillWindow.RankX + 5, SkillWindow.RankTop(1) + 5);
+        Assert.That(sent, Is.EqualTo(new[] { "onChangeSubJob(1)" }), "no second rank, no button");
+    }
+
+    [Test]
+    public void TabsAreChosenRenamedAndAdded()
+    {
+        var (w, sent) = Window();
+        long now = 0;
+        w.Clock = () => now;
+        double y = SkillWindow.TabY + 10;
+        void Click(double x) { w.MouseDown(x, y); w.MouseUp(x, y); }
+        double second = SkillWindow.TabX + SkillWindow.TabStep + 20;
+        Click(second);
+        Assert.That((w.SelectedTab, sent[^1]), Is.EqualTo((1, "onChangeTab(7)")));
+        now += 100;
+        Click(second);
+        Assert.That(sent[^1], Is.EqualTo("onRenameTab(7,Build 2)"));
+        now += 5000;
+        Click(second);
+        Assert.That(sent, Has.Count.EqualTo(2), "the shown tab again");
+        Click(w.AddTabX + 5);
+        Assert.That(sent[^1], Is.EqualTo("onAddTab()"));
+        w.SetTabs(new[] { (5L, "a"), (7L, "b"), (9L, "c") }, -1);
+        Assert.That((w.SelectedTab, w.CanAddTab), Is.EqualTo((1, false)));
+        int count = sent.Count;
+        Click(w.AddTabX + 5);
+        Assert.That(sent, Has.Count.EqualTo(count));
+        w.SetTabs(new[] { (5L, "a") }, -1);
+        Assert.That(w.SelectedTab, Is.Zero, "the shown tab is gone");
+    }
+
+    [Test]
+    public void OnlyWhatChangedIsDrawnAgain()
+    {
+        var (w, _) = Window();
+        w.TakeDirty(); w.TakeSkills();
+        int woken = 0;
+        w.Changed = () => woken++;
+        w.UpdateSkill(Skill(102, 1, 0, 1));
+        w.SetRemainPoint(w.Remain, w.RemainChanged);
+        w.SetJob(50, 1, true);
+        w.SetButtons(w.CanApply, w.CanReset, null, w.CanDistribute);
+        Assert.That((w.Dirty, woken), Is.EqualTo((false, 0)), "the same values");
+        w.UpdateSkill(Skill(102, 1, 0, 1) with { Level = "2/10" });
+        w.SetRemainPoint(4, true);
+        Assert.That((w.TakeDirty(), w.TakeSkills(), woken), Is.EqualTo((SkillDirty.Points, 2ul, 1)));
+        w.PlayChangeEffect(999);
+        w.RequireEffect(999, true, "x");
+        w.RequireEffect(101, false, "");
+        Assert.That(w.Dirty, Is.False, "skills that are not there");
+    }
+}
