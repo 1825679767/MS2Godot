@@ -40,7 +40,7 @@ public partial class BuffBarGuardTests
             };
         }
 
-        static string Show(object o) => o is AsObject a
+        internal static string Show(object o) => o is AsObject a
             ? string.Join(",", new[] { "x", "y", "width", "height", "tooltip", "text", "onDelay", "offDelay", "tooltipAlign", "maxWidth" }
                 .Select(k => k + "=" + Rt.ToString(a.GetDynamic(k))))
             : Rt.ToString(o);
@@ -289,6 +289,62 @@ public partial class BuffBarGuardTests
         Take();
         Assert.That(marked, Is.Zero);
         Assert.That(strip.Dirty, Is.False);
+    }
+
+    [Test]
+    [GameData]
+    public void AStripTellsItsTooltipsWithoutTheMouse()
+    {
+        var p = new Pair();
+        p.Do(b => { b.Add(1, Ring(), 1000, 100000); b.Add(2, Ring(debuff: true), 1000, 50000); b.Run(30); });
+        var strip = p.Native.C.BuffStrip;
+        foreach (var (row, x) in new[] { (strip.Buffs, -375), (strip.Debuffs, 92) })
+        {
+            var hit = strip.At(x, 8);
+            Assert.That(hit, Is.SameAs(row[0]));
+            p.NativeTips.Clear();
+            string told = Pair.Show(p.Native.H.ToAs(strip.TooltipOf(hit)));
+            Assert.That(p.NativeTips, Is.Empty, "asking shows nothing");
+            p.Mouse(x, 8);
+            Assert.That(p.NativeTips[^1].What, Does.StartWith(told + " | "), "what the mouse shows there");
+        }
+        Assert.That(strip.At(-375, -200), Is.Null);
+    }
+
+    /// <summary>A part with one button of 20 x 10 at (100, -250), over the bar.</summary>
+    sealed class ButtonPart : NativeHudPart
+    {
+        public readonly List<object> Pressed = new();
+        protected override int TooltipId => -99;
+        public ButtonPart(UiHost host, object clip) : base(host, clip) => HitsChanged();
+        protected override void AddHits(AsGraphics g) => g.drawRect(100, -250, 20, 10);
+        public override object At(double x, double y) => x >= 100 && x < 120 && y >= -250 && y < -240 ? "button" : null;
+        public override void Press(object hit) => Pressed.Add(hit);
+        public override AsTooltip TooltipOf(object hit) => null;
+        public override RectD PlaceOf(object hit) => new(100, -250, 20, 10);
+        public override void MarkAll() => Mark();
+    }
+
+    [Test]
+    [GameData]
+    public void AClickOnAPartPressesWhatIsThere()
+    {
+        var b = new Bar();
+        var part = new ButtonPart(b.H, b.H.Child("m_effectManager"));
+        void Click(double x, double y)
+        {
+            var (gx, gy) = part.Root.LocalToGlobal(x, y);
+            b.P.MouseMove(gx, gy);
+            b.P.MouseButton(true);
+            b.P.MouseButton(false);
+        }
+        Click(110, -245);
+        Assert.That(part.Pressed, Is.EqualTo(new object[] { "button" }));
+        Click(130, -245);
+        Assert.That(part.Pressed, Has.Count.EqualTo(1), "beside it");
+        part.Remove();
+        Click(110, -245);
+        Assert.That(part.Pressed, Has.Count.EqualTo(1), "taken off");
     }
 
     static void Collect()

@@ -279,12 +279,14 @@ public sealed class BuffStrip : NativeHudPart
             if (row[i] is { Visible: true } c) g.drawRect(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size);
     }
 
-    protected override object At(double x, double y) => Debuffs.At(x, y) ?? Buffs.At(x, y);
+    public override object At(double x, double y) => Debuffs.At(x, y) ?? Buffs.At(x, y);
 
-    protected override (AsTooltip Tip, RectD Of) Tip(object at)
+    public override AsTooltip TooltipOf(object hit) => ((BuffIcon)hit).Tooltip();
+
+    public override RectD PlaceOf(object hit)
     {
-        var c = (BuffIcon)at;
+        var c = (BuffIcon)hit;
         var row = c.Debuff ? Debuffs : Buffs;
-        return (c.Tooltip(), new RectD(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size));
+        return new RectD(row.X + c.X, row.Y + c.Y, BuffIcon.Size, BuffIcon.Size);
     }
 }

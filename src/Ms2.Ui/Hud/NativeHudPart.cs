@@ -35,6 +35,7 @@ public abstract class NativeHudPart : IDrawn
         Listen("rollOver", () => { inside = true; Over(); });
         Listen("mouseMove", () => { inside = true; Over(); });
         Listen("rollOut", () => { inside = false; HideTip(); });
+        Listen("click", () => { if (UnderMouse() is { } hit) Press(hit); });
     }
 
     void Listen(string type, Action then) =>
@@ -63,11 +64,17 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>Adds the rectangles the part takes the mouse in.</summary>
     protected abstract void AddHits(AsGraphics g);
 
-    /// <summary>What is under the point of the part's own space, null for nothing with a tooltip.</summary>
-    protected abstract object At(double x, double y);
+    /// <summary>What is under the point of the part's own space (an icon, a slot, a button), null for nothing.</summary>
+    public abstract object At(double x, double y);
 
-    /// <summary>The tooltip of what <see cref="At"/> found, and the rectangle it belongs to.</summary>
-    protected abstract (AsTooltip Tip, RectD Of) Tip(object at);
+    /// <summary>What a click on <paramref name="hit"/> does; a view without a mouse calls it too. Nothing, unless the part says so.</summary>
+    public virtual void Press(object hit) { }
+
+    /// <summary>The tooltip the mouse shows over <paramref name="hit"/>, null for none; a view without a mouse shows it its own way.</summary>
+    public abstract AsTooltip TooltipOf(object hit);
+
+    /// <summary>The rectangle <paramref name="hit"/> takes in the part's own space; its tooltip stands beside it.</summary>
+    public abstract RectD PlaceOf(object hit);
 
     /// <summary>What is shown moved, came or went: a new hit area, and the tooltip follows a mouse that stands still.</summary>
     protected void HitsChanged()
@@ -79,16 +86,21 @@ public abstract class NativeHudPart : IDrawn
         if (inside) Over();
     }
 
-    void Over()
+    object UnderMouse()
     {
         var (x, y) = Root.GlobalToLocal(Host.Player.MouseX, Host.Player.MouseY);
-        var at = At(x, y);
+        return At(x, y);
+    }
+
+    void Over()
+    {
+        var at = UnderMouse();
         if (ReferenceEquals(at, tipOf)) return;
         HideTip();
         if (at == null) return;
         tipOf = at;
-        var (tip, of) = Tip(at);
-        if (tip == null) return;
+        if (TooltipOf(at) is not { } tip) return;
+        var of = PlaceOf(at);
         var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
         Host.Player.External?.Invoke("Tooltip", new[] { "createTooltip", Rt.Box(TooltipId), Host.ToAs(tip),
             Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
