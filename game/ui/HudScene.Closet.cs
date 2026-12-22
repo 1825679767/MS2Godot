@@ -6,16 +6,35 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// UIClosetDialog (0x4f76), the wardrobe of saved looks, with its C++ side as <see cref="ClosetDialogController"/>. The character
-/// window's closet button toggles it (CUIService::ToggleDialog, shown with feature 0xe3); the live session feeds it the server's tabs
-/// (Wardrobe) and the own item events, and it sends the closet's requests.
+/// window's closet button toggles it (CUIService::ToggleDialog, shown with feature 0xe3); the live session holds its tabs
+/// (<see cref="ClosetTabStore"/>, the server's Wardrobe tabs with the player's edits) and gives it the own item events, and it
+/// sends the closet's requests.
 /// </summary>
 public partial class HudScene
 {
     ClosetDialogController closet;                   // from open until the close
     MovieDialog closetMovie;                         // the movie, from open until the unload
-    Action unwatchCloset;                            // live subscriptions + ClosetTabName cleared on unload or HUD teardown
+    Action unwatchCloset;                            // live subscriptions, cleared on unload or HUD teardown
 
     bool ClosetOpen => closet != null && !closet.IsClosed;
+
+    /// <summary>The session's closet tabs for this HUD, window open or not: their number is the table's MaxClosetMaxCount, and the
+    /// key labels of the closet actions carry their names (UIClosetDialog::TabName, keytable.cpp:1404 and stringtable.cpp:820).</summary>
+    void WireClosetTabs()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        live.ClosetTabs.Limit = hudModel.Tables.MaxClosetMaxCount;
+        if (hudModel.Keys != null) hudModel.Keys.ClosetTabName = live.ClosetTabs.NameOf;
+    }
+
+    /// <summary>UIClosetDialog::RequestById (@0x140be1910) from the scene's shortcut row (uiscenegame.cpp:1590-1599), the window
+    /// open or closed: the tab with the shortcut is put on.</summary>
+    void ClosetShortcut(long keyId)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || !hudModel.HasLocalPlayer) return;
+        live.ClosetTabs.RequestById(keyId, live.SelfInBattle,
+            () => SystemNoticeText(hudModel.Tables.Common("s_closet_msg_cant_use_when_battle_state") ?? ""), live.SendWardrobe);
+    }
 
     /// <summary>ToggleDialog(0x4f76): an open window closes, a closed one opens (not in the battle state: vfunc_73).</summary>
     void ToggleCloset()
@@ -44,30 +63,25 @@ public partial class HudScene
                 var e = live.Items.Get(uid) ?? live.Me.EquipByUid(uid);
                 return e == null ? null : InventoryController.ToItem(e, hudModel.Tables.Items);
             };
-            foreach (var t in live.ClosetTabs.Values.OrderBy(t => t.Index)) c.OnWardrobe(new WardrobeMessage(WardrobeMessage.TabType, t));
-            Action<WardrobeMessage> onTab = c.OnWardrobe;
+            c.Store = live.ClosetTabs;
+            Action<int> onTab = c.OnTabReceived;
             Action<long> invalidate = c.InvalidateItem;
             Action<EquipItem> put = e => c.InvalidateItem(e.Uid);
-            live.WardrobeReceived += onTab;
+            live.ClosetTabReceived += onTab;
             live.OwnSkinChanged += invalidate;
             live.Me.OwnItemPutOn += put;
             live.Me.OwnItemPutOff += put;
             live.Me.OwnItemTakenOff += invalidate;
             unwatchLive = () =>
             {
-                live.WardrobeReceived -= onTab;
+                live.ClosetTabReceived -= onTab;
                 live.OwnSkinChanged -= invalidate;
                 live.Me.OwnItemPutOn -= put;
                 live.Me.OwnItemPutOff -= put;
                 live.Me.OwnItemTakenOff -= invalidate;
             };
         }
-        if (hudModel.Keys != null) hudModel.Keys.ClosetTabName = c.TabNameForKeyId;
-        Action unwatch = () =>
-        {
-            unwatchLive?.Invoke();
-            if (hudModel?.Keys != null && hudModel.Keys.ClosetTabName == c.TabNameForKeyId) hudModel.Keys.ClosetTabName = null;
-        };
+        Action unwatch = () => unwatchLive?.Invoke();
         unwatchCloset = unwatch;
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
@@ -93,6 +107,8 @@ public partial class HudScene
         {
             case "save": closet.OnSave(); return true;
             case "puton": closet.OnPutOn(); return true;
+            case "rename": closet.OnTabMenu(); return true;
+            case "inputkey": closet.OnInputKey(); return true;
             default: return true;
         }
     }

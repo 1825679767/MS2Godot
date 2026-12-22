@@ -5308,6 +5308,7 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(playerInfoMovie);
         EnsureQuickSlotFeedback();
         WatchQuickSlotState();
+        WireClosetTabs();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)

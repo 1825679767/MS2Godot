@@ -29,6 +29,21 @@ public static class FieldShortcuts
     /// ExecuteActionKey path, so no ride gate.</summary>
     public static bool IsHudToggleKey(KeyTable keys, int dik) => dik > 0 && keys != null && keys.IsKeyBoundToAction(dik, HudToggleAction);
 
+    /// <summary>
+    /// The closet shortcut <paramref name="dik"/> is bound to, 0 for none: the last row of UISceneGame::vfunc_13
+    /// (uiscenegame.cpp:1590-1599), with feature 0xe3 the actions 0xdbba1 to 0xdbbaa by IsActionKeyPressed. The key is taken
+    /// whatever UIClosetDialog::RequestById answers, and it is not an ExecuteActionKey row, so no ride gate.
+    /// </summary>
+    public static long ClosetTabOfKey(KeyTable keys, int dik, Func<int, bool> featureEnabled)
+    {
+        if (dik <= 0 || keys == null) return 0;
+        long action = keys.GetKeyAction(dik);
+        return action >= Hud.ClosetDialogController.FirstKeyId
+            && action < Hud.ClosetDialogController.FirstKeyId + Hud.ClosetDialogController.KeyIdCount
+            && keys.IsKeyBoundToAction(dik, action)
+            && featureEnabled?.Invoke(Hud.ClosetDialogController.ClosetFeature) == true ? action : 0;
+    }
+
     /// <summary>Outcome of <see cref="ResolveInstallKey"/> for UISceneGame::vfunc_13 (uiscenegame.cpp:1442-1450).</summary>
     public enum InstallKeyAction { None, Blocked, Enter, Exit }
 
