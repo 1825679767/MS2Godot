@@ -80,7 +80,7 @@ public class RuntimeOpenAllocTests
         int reads = 0;
         byte[] Read(string k) { Interlocked.Increment(ref reads); return packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null; }
         const string movie = "uirevivaldialog";
-        if (Read(movie) == null) Assert.Ignore("no " + movie);
+        Assert.That(Read(movie), Is.Not.Null, "both data sets have " + movie);
         var src = new MovieSource(Read);
         System.Threading.Tasks.Task.Run(() => src.Warm(movie)).Wait();
         int warmed = reads;
@@ -106,7 +106,7 @@ public class RuntimeOpenAllocTests
         byte[] Read(string k) { Interlocked.Increment(ref reads); return packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null; }
         const string movie = "uimyinfodialog";
         var m = Read(movie) is { } b ? Ms2.Swf.SwfMovie.ParseLight(b) : null;
-        if (m == null) Assert.Ignore("no " + movie);
+        Assert.That(m, Is.Not.Null, "both data sets have " + movie);
         var libs = m.Imports.Select(g => System.IO.Path.GetFileNameWithoutExtension(g.Url)).ToList();
         var src = new MovieSource(Read);
         System.Threading.Tasks.Task.Run(() => { foreach (var k in libs) src.WarmLibrary(k); }).Wait();

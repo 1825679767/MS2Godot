@@ -177,8 +177,8 @@ public class DialogDepthLayerTests
             catch (Exception) { continue; }
             if (string.IsNullOrEmpty(movie) || c.IsDialogEntity || c.LoadLayer < 0) continue;
             Player p;
-            try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
-            catch (System.IO.FileNotFoundException) { continue; }
+            if (!DataMovies.Held(packs, movie)) continue;
+            (_, p) = src.Open(movie, r => r.Budget = 20_000_000);
             try { _ = new UiHost(p, c, m); }
             catch (Exception) { continue; }
             int want = c.MovieGroup == UiController.MainGroup ? c.LoadLayer : -1;
@@ -229,8 +229,8 @@ public class DialogDepthLayerTests
             catch (Exception) { continue; }
             if (string.IsNullOrEmpty(movie) || !c.IsDialogEntity) continue;
             Player p;
-            try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
-            catch (System.IO.FileNotFoundException) when (!DataSets.HoldsKmsData) { continue; } // a KMS-only movie (e.g. uilongtermattendgiftdialog)
+            if (!DataMovies.Held(packs, movie)) continue;
+            (_, p) = src.Open(movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
             p.HostLayer = c.LoadLayer;
             var calls = new List<string>();

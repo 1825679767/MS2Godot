@@ -73,7 +73,7 @@ public class ClosetDialogTests
         c.WornCount = _ => e.Worn;
         c.InBattle = () => e.Battle;
         setup?.Invoke(e);
-        if (packs.FindByFileName("Resource/Gfx", c.Movie + ".gfx") == null) Assert.Ignore("no " + c.Movie + " in this data");
+        if (!DataMovies.Held(packs, c.Movie)) Assert.Ignore("no " + c.Movie + " in this data");
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');

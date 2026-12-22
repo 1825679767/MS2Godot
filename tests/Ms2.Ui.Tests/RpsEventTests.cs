@@ -109,7 +109,7 @@ public class RpsEventTests
         public List<MessageBoxData> Boxes = new(); public List<string> Notices = new();
     }
 
-    /// <summary>Loads the dialog on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
+    /// <summary>Loads the dialog on the data set; both data sets have the movie.</summary>
     static Opened Open(string set, Rig r)
     {
         var (packs, src) = SetData();
@@ -119,11 +119,6 @@ public class RpsEventTests
         var c = new RpsEventDialogController(r.Board);
         c.ShowBox = o.Boxes.Add;
         c.Notice = o.Notices.Add;
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
@@ -133,15 +128,12 @@ public class RpsEventTests
         return o;
     }
 
-    const string NoMovie = "the GMS2 data has no uirpseventdialog movie";
-
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheMovieIsInitWithTheRowsAndAValueChangeAndTheDailyResetUpdateIt(string set)
     {
         var r = new Rig(Event(3, 10, 20));
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uirpseventdialog"));
         Assert.That(c.RowCount, Is.EqualTo(3), "init sent a row per reward");
@@ -165,7 +157,6 @@ public class RpsEventTests
     {
         var r = new Rig(Event(3, 10)) { Banner = true };
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         int closedBanner = 0;
         o.C.CloseInBannerState = () => closedBanner++;
         o.C.Close();
@@ -179,7 +170,6 @@ public class RpsEventTests
     {
         var r = new Rig(Event(3, 10));
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         r.Set(RpsBoard.PlayCountType, "4");
         Assert.That(c.OnCallback("onReward", new object[] { 0u }), Is.True);
@@ -212,7 +202,6 @@ public class RpsEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.RequestClose(), Is.False, "no banner: the window just closes");
         r.Banner = true;
@@ -234,7 +223,6 @@ public class RpsEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.GetUserData("getTooltipItem", new object[] { (uint)Potion, 1u }), Is.Not.Null);
         Assert.That(c.GetUserData("getTooltipItem", new object[] { 999999999u, 1u }), Is.Null, "an unknown item has none");
@@ -248,7 +236,6 @@ public class RpsEventTests
         var r = new Rig(Event());
         var (packs, src) = SetData();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c2 = new RpsEventDialogController(r.Board);
         var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = false };
         var (rt, p) = src.Open(c2.Movie, x => x.Budget = 40_000_000);

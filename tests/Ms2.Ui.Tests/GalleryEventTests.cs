@@ -156,7 +156,7 @@ public class GalleryEventTests
         public List<string> Notices = new(), Boxes = new();
     }
 
-    /// <summary>Loads the dialog on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
+    /// <summary>Loads the dialog on the data set; both data sets have the movie.</summary>
     static Opened Open(string set, Rig r)
     {
         var (packs, src) = SetData();
@@ -172,11 +172,6 @@ public class GalleryEventTests
             Notice = o.Notices.Add,
             ShowText = o.Boxes.Add,
         };
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
@@ -186,8 +181,6 @@ public class GalleryEventTests
         return o;
     }
 
-    const string NoMovie = "the GMS2 data has no uigalleryeventdialog movie";
-
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheWindowOpensWithItsCardsAndTheCardClickSendsModeSevenUntilTheLimit(string set)
@@ -195,7 +188,6 @@ public class GalleryEventTests
         var r = new Rig(Event(2));
         r.Quests[Cards[0]] = Rec(Cards[0], 1, complete: true);
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uigalleryeventdialog"));
         Assert.That(c.OnCallback("onCardOpen", new object[] { 1u }), Is.True);
@@ -234,7 +226,6 @@ public class GalleryEventTests
         var r = new Rig(Event(2));
         r.Quests[Cards[0]] = Rec(Cards[0], 1, complete: true);
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         r.Value(GalleryBoard.OpenedType, 1);
         c.OnGrant(7, 0);
@@ -258,7 +249,6 @@ public class GalleryEventTests
     {
         var r = new Rig();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         Assert.That(o.C.OnCallback("onCardOpen", new object[] { 0u }), Is.True);
         Assert.That(o.Notices, Is.EqualTo(new[] { "s_galleryevent_invalid_event" }));
         Assert.That(r.Sent, Is.Empty);

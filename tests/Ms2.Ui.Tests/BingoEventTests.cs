@@ -142,11 +142,6 @@ public class BingoEventTests
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
         var c = r.Controller();
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model) { Folder = folder, ClientStageW = 1280, ClientStageH = 720 };
@@ -155,7 +150,6 @@ public class BingoEventTests
         return new Opened { C = c, Host = host, Rt = rt, P = p };
     }
 
-    const string NoMovie = "the GMS2 data has no uibingoeventdialog movie";
     const int Stage = 4242;
 
     static BingoStateMessage Open14(IEnumerable<int> chk, string received, params int[] called) =>
@@ -167,7 +161,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uibingoeventdialog"));
         Assert.That(c.TypeName, Is.EqualTo("BingoEventDialog"));
@@ -192,7 +185,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var board = BingoBoard.MakeBoard(Stage);
         c.OnState(Open14(new[] { board[0] }, "", board[1]));
@@ -244,7 +236,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event()) { FreeCount = 0 };
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var board = BingoBoard.MakeBoard(Stage);
         c.OnState(Open14(Array.Empty<int>(), "", board[1]));
@@ -265,7 +256,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var board = BingoBoard.MakeBoard(Stage);
         var all = BingoBoard.LineCells(5).Select(i => board[i]).ToList();
@@ -283,7 +273,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) return (r, null, null);
         var c = o.C;
         var board = BingoBoard.MakeBoard(Stage);
         var pre = Enumerable.Range(0, 4).SelectMany(BingoBoard.LineCells).Concat(extra).Select(i => board[i]).ToList();
@@ -301,7 +290,6 @@ public class BingoEventTests
     public void TwoLinesAtOnceAreAnnouncedOncePerLine(string set)
     {
         var (r, c, o) = MarkOver(set, new[] { 9 }, 4, 5);              // columns 0-3 and the second row; cell 4 adds the first row and the anti diagonal
-        if (c == null) { Assert.Pass(NoMovie); return; }
         Assert.That(c.LineDone.Count(d => d), Is.EqualTo(7));
         Assert.That(r.Notices, Has.Count.EqualTo(2), "FUN_140bb4150 per changed line, with 6 then 7 (:1081)");
         Assert.That(o.Rt.Errors, Is.Empty);
@@ -312,7 +300,6 @@ public class BingoEventTests
     public void ALineCountAtTheRewardCountIsNotAnnounced(string set)
     {
         var (r, c, o) = MarkOver(set, new[] { 4, 9 }, 14, 7);           // cell 14 adds the third row: 8 lines, the 8 rewards
-        if (c == null) { Assert.Pass(NoMovie); return; }
         Assert.That(c.LineDone.Count(d => d), Is.EqualTo(8));
         Assert.That(r.Notices, Is.Empty, "FUN_140bb4150 notifies only below the reward count (nLines < rewards)");
         Assert.That(o.Rt.Errors, Is.Empty);
@@ -324,7 +311,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         var board = BingoBoard.MakeBoard(Stage);
         var all = BingoBoard.LineCells(5).Select(i => board[i]).ToList();
@@ -348,7 +334,6 @@ public class BingoEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         c.Open();
         c.OnState(Open14(Array.Empty<int>(), "", 3));
@@ -390,7 +375,6 @@ public class BingoEventTests
         foreach (var f in new[] { null, folder })
         {
             var o = Open(set, new Rig(Event()), f);
-            if (o == null) Assert.Ignore(NoMovie);
             foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
             {
                 o.P.StageW = w; o.P.StageH = h;

@@ -149,18 +149,13 @@ public class DtEventTests
         public DtEventDialogController C; public UiHost Host; public Runtime Rt; public Player P; public UiModel Model;
     }
 
-    /// <summary>Loads the dialog on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
+    /// <summary>Loads the dialog on the data set; both data sets have the movie.</summary>
     static Opened Open(string set, Rig r)
     {
         var (packs, src) = SetData();
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
         var c = new DtEventDialogController(r.Board);
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
@@ -175,7 +170,6 @@ public class DtEventTests
     {
         var r = new Rig(Event(level: 20)) { Level = 5 };
         var o = Open(set, r);
-        if (o == null) { Assert.Pass("the GMS2 data has no uidteventdialog movie"); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uidteventdialog"));
         Assert.That((c.ActiveCount, c.PendingCount, c.WaitingCount), Is.EqualTo((0, 0, 1)), "below the event's level: waiting");
@@ -219,7 +213,6 @@ public class DtEventTests
     {
         var r = new Rig(Event(level: 1));
         var o = Open(set, r);
-        if (o == null) { Assert.Pass("the GMS2 data has no uidteventdialog movie"); return; }
         var c = o.C;
         Assert.That(c.ActiveCount, Is.EqualTo(1));
         Assert.That(c.GetTooltip(new object[] { 12u }), Is.Not.Null, "the active event has an item tooltip");
@@ -234,7 +227,6 @@ public class DtEventTests
     {
         var r = new Rig(Event(level: 1));
         var o = Open(set, r);
-        if (o == null) { Assert.Pass("the GMS2 data has no uidteventdialog movie"); return; }
         var c = o.C;
         Assert.That(c.ActiveCount, Is.EqualTo(1));
         var later = Event(id: 13, level: 1);
@@ -259,7 +251,6 @@ public class DtEventTests
         var r = new Rig(Event(level: 1));
         var (packs, src) = SetData();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass("the GMS2 data has no uidteventdialog movie"); return; }
         // the controller's maps were filled on load with a local player; a fresh load without one keeps all three empty
         var c2 = new DtEventDialogController(r.Board);
         var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = false };

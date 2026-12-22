@@ -325,8 +325,8 @@ public class ItemSlotUnregisterSweepTests
             var c = s.Owner != null ? s.Owner(o) : (UiController)o;
             Player player;
             Runtime rt;
-            try { (rt, player) = src.Open(c.Movie, x => x.Budget = 50_000_000); }
-            catch (FileNotFoundException) { skipped++; TestContext.Out.WriteLine($"{s.Where}: {c.Movie} not in this data set"); continue; }
+            if (!DataMovies.Held(packs, c.Movie)) { skipped++; TestContext.Out.WriteLine($"{s.Where}: {c.Movie} not in this data set"); continue; }
+            (rt, player) = src.Open(c.Movie, x => x.Budget = 50_000_000);
             player.StageW = 1280; player.StageH = 720;
             var h = new UiHost(player, c, m);
             if (!h.Load()) { failures.Add($"{s.Where}: {c.Movie} did not load: {string.Join("; ", rt.Errors.Take(3))}"); continue; }

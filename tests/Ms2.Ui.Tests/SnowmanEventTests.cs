@@ -110,7 +110,7 @@ public class SnowmanEventTests
         public SnowmanEventDialogController C; public UiHost Host; public Runtime Rt; public Player P;
     }
 
-    /// <summary>Loads the widget on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
+    /// <summary>Loads the widget on the data set; both data sets have the movie.</summary>
     static Opened Open(string set, Rig r, bool localPlayer = true, string layout = null, ICharacterFolder folder = null)
     {
         var (packs, src) = SetData();
@@ -118,11 +118,6 @@ public class SnowmanEventTests
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = localPlayer };
         var c = new SnowmanEventDialogController(r.Board);
         if (layout != null) c.ReadLayout(layout);
-        if (set == "gms2")
-        {
-            try { src.Open(c.Movie); }
-            catch (FileNotFoundException) { return null; }
-        }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model) { Folder = folder, ClientStageW = 1280, ClientStageH = 720 };
@@ -130,8 +125,6 @@ public class SnowmanEventTests
         for (int i = 0; i < 30; i++) p.Tick();
         return new Opened { C = c, Host = host, Rt = rt, P = p };
     }
-
-    const string NoMovie = "the GMS2 data has no uisnowmaneventdialog movie";
 
     // ---- the place: CAlignmentInfo and the event's layout (FUN_140e96a90, vfunc_43, vfunc_53, vfunc_54) ----
 
@@ -216,7 +209,6 @@ public class SnowmanEventTests
     public void TheWidgetIsPlacedByTheEventsLayout(string set)
     {
         var o = Open(set, new Rig(Event()));
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var p = Place(o);
         Assert.That(p.W, Is.GreaterThan(0), "the movie answers getWindowWidth");
         Assert.That((p.X, p.Y), Is.EqualTo((1280 - p.W, 0)), "no layout: top right");
@@ -245,7 +237,6 @@ public class SnowmanEventTests
         var r = new Rig(Event());
         r.Value(SnowmanBoard.SnowflakeType, "4,5");
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         Assert.That(c.Movie, Is.EqualTo("uisnowmaneventdialog"));
         Assert.That(c.TypeName, Is.EqualTo("SnowmanEventDialog"));
@@ -265,7 +256,6 @@ public class SnowmanEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         var c = o.C;
         int before = c.UpdateCount;
         r.Value(SnowmanBoard.DailyType, "1,2");
@@ -295,7 +285,6 @@ public class SnowmanEventTests
     {
         var r = new Rig();
         var o = Open(set, r);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         Assert.That(o.C.RowCount, Is.EqualTo(0));
         Assert.That(o.C.OnCallback("OnDailyCompleteReward", new object[] { 0u }), Is.False, "vfunc_28 returns 0 without the event");
         Assert.That(r.Sent, Is.Empty);
@@ -308,7 +297,6 @@ public class SnowmanEventTests
     {
         var r = new Rig(Event());
         var o = Open(set, r, localPlayer: false);
-        if (o == null) { Assert.Pass(NoMovie); return; }
         Assert.That(o.C.RowCount, Is.EqualTo(2), "init has no local player check");
         o.C.UpdateInfo();
         Assert.That(o.C.UpdateCount, Is.EqualTo(1));
