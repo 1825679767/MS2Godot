@@ -21,6 +21,8 @@ public sealed class QuestNavigator
     public QuestNavigationMap Map;
 
     public Func<int> FieldId = () => 0;
+    /// <summary>CFieldMetaTable::GetParentField: a field quest is tracked in the rooms of its field too.</summary>
+    public Func<int, int?> ParentField;
     /// <summary>The local player's position (PCBase vfunc_18), null when there is none.</summary>
     public Func<(double X, double Y, double Z)?> PlayerPosition = () => null;
     public FindNearest NearestNpc = _ => null;
@@ -75,9 +77,7 @@ public sealed class QuestNavigator
         this.quests = quests;
     }
 
-    /// <summary>CQuest::GetTrackingState (questmanager_1.cpp:203-207, questdata.cpp:1693-1701): a forced quest or a field quest (type 8) is
-    /// always tracked, else the record's flag.</summary>
-    int TrackingState(QuestRecord r) => table.ForceRegist(r.Id) ? 1 : r.Tracking;
+    int TrackingState(QuestRecord r) => QuestCommon.TrackingState(table, r, FieldId(), ParentField);
 
     bool UseNavi(int questId) => table.Quest(questId) is { UseNavi: true };
 

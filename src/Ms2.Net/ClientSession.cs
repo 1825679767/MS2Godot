@@ -13,11 +13,19 @@ namespace Ms2.Net;
 /// </summary>
 public sealed class ClientSession {
     readonly MapleChannel channel;
-    readonly Stopwatch clock = Stopwatch.StartNew();
+    Stopwatch clock = Stopwatch.StartNew();
     public readonly Dictionary<ushort, int> OpcodeCounts = new();
 
     /// <summary>Runs on the read loop's thread. Marshal to the game thread there (a ConcurrentQueue drained in the frame update).</summary>
     public event Action<RawPacket> PacketReceived;
+
+    /// <summary>Frames read on this connection: it only grows, unlike <see cref="ReceivedCount"/>. The resume's silence watch compares it.</summary>
+    public int FramesRead => Volatile.Read(ref framesRead);
+    int framesRead;
+
+    /// <summary>The keys of the SessionResume extension are exchanged (<see cref="SessionResumeKey"/>): from now on the server holds the
+    /// character when this connection breaks. Raised on the network thread.</summary>
+    public event Action ResumeReady;
 
     /// <summary>Frames received on this connection, the handshake included: what the client answers to a Ping (CGameSocket m_sequence).</summary>
     public int ReceivedCount { get; private set; }
@@ -85,7 +93,7 @@ public sealed class ClientSession {
     /// CNetworkService::m_latency: the time sync round trips. Its average is the m_i74 that SetServerTickBase keeps
     /// (CMainSystem::FUN_141473460), the frame rate dialog's number in parentheses; 0 before the first answer.
     /// </summary>
-    public readonly TimeSyncLatency Latency = new();
+    public TimeSyncLatency Latency { get; private set; } = new();
 
     /// <summary>SendTimeSyncRequest (networkservice.cpp:750): the next sequence, noted in m_latency.Sent, then RequestTimeSync.</summary>
     public RequestTimeSync NextTimeSyncRequest() {
@@ -132,6 +140,19 @@ public sealed class ClientSession {
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// The clocks of the connection this one replaces after a reconnect go on: CMainSystem and m_latency belong to the client, not to the
+    /// socket, so the elapsed time, the server tick and time, the day start and the time sync numbers do not jump. Before the first read.
+    /// </summary>
+    public void ContinueFrom(ClientSession old) {
+        clock = old.clock; Latency = old.Latency;
+        serverTickOffset = old.serverTickOffset; timeSyncSeq = old.timeSyncSeq;
+        serverTimeOffset = Interlocked.Read(ref old.serverTimeOffset);
+        setTime = old.SetTime; versionTime = old.VersionTime;
+        VersionTimeReceived = old.VersionTimeReceived;
+        hasServerTick = old.hasServerTick;   // last: it publishes the offset
     }
 
     public ClientSession(MapleChannel channel) {
@@ -181,7 +202,8 @@ public sealed class ClientSession {
         while (!ct.IsCancellationRequested) {
             var p = await channel.ReadPacketAsync(ct);
             ReceivedCount++;
-            bool answered = false;   // a RequestKey the reconnect request answered does not reach the owner
+            Interlocked.Increment(ref framesRead);
+            bool answered = false;   // a RequestKey the reconnect request answered does not reach the owner, nor does a resume key
             lock (OpcodeCounts) OpcodeCounts[p.Opcode] = OpcodeCounts.GetValueOrDefault(p.Opcode) + 1;
             if (channel.Profile.TryInbound(p.Opcode, out var op)) switch (op) {
                 case Inbound.Ping:
@@ -205,7 +227,23 @@ public sealed class ClientSession {
                     break;
                 case Inbound.RequestKey:
                     // OnRequestKey (networkservice.cpp:859): while reconnecting the answer is the reconnect request, not a ResponseKey
-                    if (Manager is { IsReconnecting: true }) { Manager.SendRequest(); answered = true; }
+                    if (Manager is { IsReconnecting: true }) { Manager.SendRequest(Extensions.Has(ServerExtension.SessionResume) ? hs : null); answered = true; }
+                    break;
+                case Inbound.GameToGame:
+                case Inbound.GameToLogin:
+                    // the server let this session go: it closes the connection next, and that is no loss to resume from
+                    if (Manager is { Secret: not null } && p.Body is [0, ..]) Manager.Reset();
+                    break;
+                case Inbound.Extension:
+                    if (Manager == null || !SessionResumeKey.Is(Extensions, p)) break;
+                    answered = true;
+                    // the same key again changes nothing: the server took the first answer. One that does not work (or a system without
+                    // the curve) is a packet that does not read: no answer, and a loss ends as on a server without the extension
+                    if (!TryRead(p, SessionResumeKey.Read, out byte[] key) || Manager.Secret?.ServerKey.AsSpan().SequenceEqual(key) == true
+                        || !TryRead(p, _ => ResumeSecret.With(key), out var secret)) break;
+                    Manager.Secret = secret;
+                    await Send(new SessionResumeKey(secret.ClientKey), ct);
+                    ResumeReady?.Invoke();
                     break;
                 case Inbound.RequestHeartbeat:
                     if (TryRead(p, TickRequest.Read, out var beat)) await Send(new ResponseHeartbeat(beat.Tick, ElapsedMs), ct);

@@ -2186,6 +2186,28 @@ public class RemotePcStatesTests {
         Assert.That((rider.Cur, ridee.Cur), Is.EqualTo((RemotePcStates.StateRide, RemotePcStates.StateWalk)));
     }
 
+    [Test] public void AMountsWalkSentAsTheRidersStateStillWalks() {
+        // a server that writes a mount's walk (2) as 0x21 before it passes the record on: the mount plays the walk as from the
+        // record itself, also from an early copy, and a rider's own 0x21 record stays what it is
+        (int, int, Vector3, int) Play(int state, bool early) {
+            var body = new Body();
+            var ridee = new RemotePcStates(body, ridee: true);
+            ridee.Spawn(); ridee.ChangeState(RemotePcStates.StateIdle);
+            var rec = Rec(state, 0x18, new Vector3(30, 0, 0), new Vector2(0, -1), 0.1f);
+            if (early) ridee.ReceiveEarly(rec); else ridee.Receive(rec);
+            for (int i = 0; i < 3; i++) ridee.Update(1 / 60f);
+            return (ridee.Cur, ridee.Sub, body.Position, ridee.Snaps);
+        }
+        foreach (bool early in new[] { false, true }) {
+            var walk = Play(RemotePcStates.StateWalk, early);
+            Assert.That((walk.Item1, walk.Item2, walk.Item4), Is.EqualTo((RemotePcStates.StateWalk, 0x18, 0)));
+            Assert.That(Play(RemotePcStates.StateRide, early), Is.EqualTo(walk), $"early {early}");
+        }
+        var rider = Rec(RemotePcStates.StateRide, 0, default, default, 0.1f);
+        new RemotePcStates(new Body()).Receive(rider);
+        Assert.That(rider.State, Is.EqualTo(RemotePcStates.StateRide));
+    }
+
     [Test] public void ARideesRunXWalkMovesAtItsRideSpeedAndPlaysTheRowsRunXMotion() {
         // StateWalk::vfunc_3 sub 0x17: a ridee's FUN_141671960(Ridee::GetRideSpeed) (statewalk.cpp:178-203), not the run speed
         // of sub 0x18; StateWalk::vfunc_9 sub 0x17: key 0x1f (statewalk.cpp:355-356), Ridee::vfunc_123 the row's runXMotion

@@ -108,7 +108,7 @@ public partial class LiveSession
     public bool PollPortal(Ms2.Formats.Model.Vec3 at) => PortalAction.Poll(at);
 
     /// <summary>PortalAction::vfunc_4, asked when the poll would make the portal the current action: false without a picked
-    /// portal, and for a kind 1 portal, which enters at once.</summary>
+    /// portal, and for a kind 1 portal, which enters at once (not in the own house's first seconds).</summary>
     public bool AcceptPortal() => PortalAction.Accept();
 
     /// <summary>The action key's poll left the portal (Unk_ActionKeyManager::Update, actionkeyobject.cpp:577: the old action's vfunc_3).</summary>
@@ -200,6 +200,7 @@ public partial class LiveSession
             var info = s.Home.Info;
             return info.Field20 == s.FieldId && s.UgcMaps()?.HasPortalPrivilege(info.Field20, info.Field24, portalId) == true;
         }
+        public bool OwnHouseTimerHolds(int ms) => s.OwnsHome && !s.fieldEntry.HasTimerExpired(ms);
         /// <summary>The own pc's (or its ridee's) point and facing, as the cube craft reads them (GetCellInFrontOfActor's actor).</summary>
         public bool TryOwnPose(out System.Numerics.Vector3 point, out float rotZ)
         {

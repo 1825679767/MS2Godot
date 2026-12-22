@@ -54,7 +54,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 2 | Smoother other players: a movement record goes out when it is made, not up to 100 ms later (see below) | Client sends the early copy and plays it; fork passes it on to capable clients | Retail sends and movement |
 | 3 | Own movement correction by the server (reserved, see below) | Fork | Retail movement sends, no corrections |
 | 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
-| 5 | Session resume (~60 s hold, rejoin into the field) | Fork holds the session; client rejoins with a resume token | Retail reconnect path |
+| 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
 | 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
@@ -63,8 +63,6 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 
 Notes for the later items:
 
-- **Session resume (bit 5)** sits beside the retail reconnect (ReconnectionOptions, which the server can already turn on). The
-  extension carries the resume token; without it the retail path stays.
 - **Compression (bit 6)** must be agreed before the first compressed packet: the fork only compresses after it has read the
   request block, which comes before any game packet.
 - **Balance tables (bit 9).** The client checks a table version so a stock server or an older fork leaves the client's data alone.
@@ -113,6 +111,53 @@ one-use ticket, and only the ticket goes into the login packet.
     when the account needs a code.
   - **TLS on the game connection.** An `ok` answer can add `"game": {"tls": true, "fingerprints": [...]}`: the game servers
     use TLS and these are their certificate fingerprints. A client that does not read it ignores the field and stays plain.
+
+## Session resume (bit 5)
+
+A player whose connection breaks comes back in the same field, at the same place, without the login screen, and the players
+around them saw them stand still. It is the original client's own reconnect (ReconnectionOptions, Reconnect 0x05, 0x07, 0x08)
+plus a proof of who comes back. Offered on game connections only, and not at all when the server's hold time is 0.
+
+**Wire** (extension command 5; everything else is a retail packet):
+
+- Server to client: 64 bytes, a P-256 public key made for this session (X, then Y, 32 bytes each, big endian). Sent once, with
+  the ReconnectionOptions and the reconnect context after the entry into the server.
+- Client to server, 64 bytes: the client's own public key, the answer to the server's. The first one counts. Without it, or
+  with bytes that are no point of the curve, the server does not hold the session.
+- Client to server, no body: "I am leaving". Sent when the player closes the game or logs out, so no hold starts.
+- Both sides then have the secret `K = SHA-256("M2EX resume secret" || Z || server key || client key)`, where `Z` is the X
+  coordinate of the shared point (32 bytes, big endian) and the texts are ASCII without an end mark.
+- The client's Reconnect request ends with 32 more bytes when it has the secret: `HMAC-SHA-256(K, "M2EX resume request" ||
+  u32 receive IV || u32 send IV || i64 account || i64 character || i32 packet sequence)`, little endian. The IVs are the first
+  two of the new connection's hello, in its order; the rest are the request's own fields. A resumed connection must agree on
+  the same bits as the lost one.
+- A taken resume is answered with the retransmit request 0x08, the Reconnect result, then the server's missed
+  packets by number. The client sends 0x07, its own unacknowledged packets by number, then 0x08.
+
+**Rules:**
+
+- The secret never goes over the connection and neither side logs it, so reading the connection does not give the session away,
+  and a request copied from it does not work on another connection. The keys belong to one session (account, character and
+  channel) and end with it. The server compares in constant time. Every refusal looks the same (session ended), leads to the
+  ordinary login and changes nothing for the held session.
+- Only a lost connection is held. A logout, a kick, a ban, a duplicate login, a channel or server move and a server stop are not.
+- The character is saved at the loss as always, and again when the hold runs out. A normal login during a hold ends it, saves,
+  then logs in: there is one live copy at any time.
+- A held character stands idle in the field. Damage, death, buffs, dungeon and match timers go on, so pulling the plug saves
+  nobody. An open trade is cancelled at the loss.
+- The missed packets are kept up to 2 MB; past that the hold ends and the player logs in as today. Movement and other packets
+  that only the newest matters of are folded while held.
+
+**What the client keeps and what is sent again.** The client keeps the field, the actors, the windows, buffs and cooldowns as they
+are; the missed packets bring them up to date in order, so nothing is cleared and nothing flashes. A cut during a loading
+screen is taken up the same way: the field entry packets are among the missed ones.
+
+**During the gap** the reconnect notice is up with its Cancel. The player's input, the windows' clicks and an open message box wait
+(the box of the window's close button still answers), and a request made anyway is dropped, not queued: no buy, trade or item move can
+happen twice. A request sent just before the cut and not acknowledged goes out again once, under its old number. When the
+hold time is over today's disconnect notice comes up; when the server refuses, the login screen says the session ended.
+
+**Without the bit** nothing of this is on the wire and a lost connection reads as today.
 
 ## Design Lab scripts (bit 10)
 

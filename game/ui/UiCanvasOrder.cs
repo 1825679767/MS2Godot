@@ -45,6 +45,10 @@ public static class UiCanvasOrder
     public const int Tooltip = 21;
     /// <summary>The top layer notice (TopLayerNotify, 38): over the tooltip, under the cursor.</summary>
     public const int TopLayerNotify = 22;
-    /// <summary>The mouse cursor (MouseCursor, 39) and the loading cover: over everything above.</summary>
-    public const int MouseCursor = 100;
+    /// <summary>The loading cover: over everything above.</summary>
+    public const int LoadingCover = 100;
+    /// <summary>The reconnect notice while the loading cover is up: its Cancel must be seen and reached there too.</summary>
+    public const int OverLoadingCover = 101;
+    /// <summary>The mouse cursor (MouseCursor, 39): over everything else.</summary>
+    public const int MouseCursor = 102;
 }

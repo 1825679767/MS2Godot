@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -67,6 +68,25 @@ public class MasteryControllerTests
         c.ShowBox = boxes.Add;
         c.Notice = notices.Add;
         return c;
+    }
+
+    /// <summary>CStringTable's numbered tables (FUN_141814310, stringtable.cpp:1104): a written \n in a text is a line break,
+    /// so no recipe description (table 0x30) shows the two characters.</summary>
+    [Test]
+    [GameData]
+    public void RecipeDescriptionsBreakTheirLines()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var tables = new GameTables(packs, "en");
+        var doc = XDocument.Parse(PackXml.Text(packs.Read("Xml", "string/en/stringmasteryreceipedesc.xml")));
+        var written = doc.Descendants("key").Where(k => ((string)k.Attribute("name") ?? "").Contains("\\n"))
+            .Select(k => (long)k.Attribute("id")).Distinct().ToList();
+        Assert.That(written, Is.Not.Empty, "the data has descriptions of more than one line");
+        Assert.Multiple(() =>
+        {
+            foreach (long id in written)
+                Assert.That(tables.StringTableText(0x30, id), Does.Contain("\n").And.Not.Contain("\\n"), $"recipe {id}");
+        });
     }
 
     /// <summary>GetRecipeStateText (uimasterydialog.cpp:1605-1617): in a house field a production recipe's text is the home word and

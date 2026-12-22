@@ -43,6 +43,23 @@ public sealed class FieldEntry
     /// false and no field load resets it.</summary>
     public bool TimerEnabled { get; private set; }
 
+    /// <summary>GetTickCountMs2, milliseconds.</summary>
+    readonly Func<uint> tick;
+    /// <summary>f24c: the tick the timer flag was last set at.</summary>
+    uint timerStart;
+
+    /// <summary>CubeMapInformationService::SetTimerEnabled @0x1410cb8b0 (cubemapinformationservice_3.cpp:1137): the flag, and when
+    /// it is set the current tick, also when it was set before.</summary>
+    void SetTimerEnabled(bool on)
+    {
+        TimerEnabled = on;
+        if (on) timerStart = tick();
+    }
+
+    /// <summary>CubeMapInformationService::HasTimerExpired @0x1410cb920 (cubemapinformationservice_3.cpp:1144): false while the
+    /// flag is clear, else whether more than <paramref name="ms"/> have passed since it was set (unsigned, strict).</summary>
+    public bool HasTimerExpired(int ms) => TimerEnabled && tick() > unchecked(timerStart + (uint)ms);
+
     /// <summary>What OnLoadUgcMap stores in CubeMapInformationService for this field (<see cref="CubeMapInfo"/>): set by every
     /// LoadUgcMap in the loaded field, cleared by a new field load (<see cref="Enter"/>).</summary>
     public CubeMapInfo CubeMap { get; } = new();
@@ -51,7 +68,11 @@ public sealed class FieldEntry
     /// the home option rows, cubemapinformationservice_3.cpp:5455-5475). Raised at each field teardown, after <see cref="CubeMap"/> is cleared.</summary>
     public event Action CubeServiceCleared;
 
-    public FieldEntry(RequestFieldEnter first = null) { if (first != null) Enter(first); }
+    public FieldEntry(RequestFieldEnter first = null, Func<uint> tick = null)
+    {
+        this.tick = tick ?? WorldIdleTimer.SystemTick;
+        if (first != null) Enter(first);
+    }
 
     /// <summary>True when the last taken entry was the map still loading (<see cref="Enter"/>): its load goes on.</summary>
     public bool LoadingAlready { get; private set; }
@@ -120,7 +141,7 @@ public sealed class FieldEntry
     {
         if (m == null || !Loaded) return null;
         CubeMap.Apply(m);   // both modes call the same setters (:2248-2281, :2294-2327); SetTimerEnabled is among them
-        TimerEnabled = m.Mode == 0;
+        SetTimerEnabled(m.Mode == 0);
         return m.Mode == 0 ? Answer(send) : null;
     }
 
@@ -133,7 +154,7 @@ public sealed class FieldEntry
     public ResponseFieldEnter CubesMade(int made, Action<Wire.IOutPacket> send)
     {
         if (made <= 0 || !Loaded || TimerEnabled) return null;
-        TimerEnabled = true;
+        SetTimerEnabled(true);
         return Answer(send);
     }
 

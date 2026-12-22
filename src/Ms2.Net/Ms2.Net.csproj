@@ -8,5 +8,6 @@
   <ItemGroup>
     <!-- Frame cipher and ByteReader/ByteWriter (GPL-3.0, compatible with AGPL-3.0). -->
     <PackageReference Include="Maple2.PacketLib" Version="1.0.2" />
+    <InternalsVisibleTo Include="Ms2.Net.Tests" />
   </ItemGroup>
 </Project>

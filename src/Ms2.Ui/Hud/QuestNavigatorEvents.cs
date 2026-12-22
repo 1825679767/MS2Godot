@@ -48,4 +48,24 @@ public static class QuestNavigatorEvents
             book.Changed -= onChanged;
         };
     }
+
+    /// <summary>
+    /// The navigator from the field change to the moment the field's contents are up. The client's CQuestNavigator is registered
+    /// once and hears every quest packet; ours that traces is made with the field's contents, and a quest the server starts in
+    /// between (the auto start asked for at the field entry) was selected by none. This one has no map and no beam: it restores
+    /// the tracked quest (OnCreateMyPC), again when the whole book comes, and selects and drops through
+    /// <see cref="QuestNavigator.SaveTracked"/>, from which the field's own navigator restores it. The result unsubscribes.
+    /// </summary>
+    public static Action WatchUntilFieldIsUp(QuestBook book, QuestNavigator nav, Func<int, Ms2.Quest.QuestRecord> record)
+    {
+        nav.OnCreateMyPc();
+        var unwatch = Watch(book, nav, record);
+        Action reloaded = nav.OnCreateMyPc;
+        book.Reloaded += reloaded;
+        return () =>
+        {
+            unwatch();
+            book.Reloaded -= reloaded;
+        };
+    }
 }

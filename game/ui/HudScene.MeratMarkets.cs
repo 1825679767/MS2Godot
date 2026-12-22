@@ -109,7 +109,7 @@ public partial class HudScene
             StarShop = () => ToggleShopTab(8),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
-            InventoryTabName = bag => inventory?.Tabs.FirstOrDefault(x => x.Tab == bag).Name is { } n ? t.Common("s_inventory_tab_" + n) ?? "" : "",
+            InventoryTabName = bag => InventoryController.InventoryTabName(t, bag),
             TaggedAchieveTitle = (id, grade, fmt) => live != null ? AchieveTextsFor(live.Achieves).TaggedTitle(id, grade, fmt) : "",
             RequireAchieveTooltipText = (id, grade) => live != null ? AchieveTextsFor(live.Achieves).RequireText(id, grade) : "",
             PcBangGrade = () => live?.Me.User?.PcBangGrade ?? 0,
@@ -455,7 +455,7 @@ public partial class HudScene
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
-            InventoryTabName = bag => inventory?.Tabs.FirstOrDefault(x => x.Tab == bag).Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "",
+            InventoryTabName = InventoryTabName,
             DefaultUgcIconPath = Net.ProfileImageService.ProductIcons.DefaultIconPath,
         };
         var bpIcons = Net.ProfileImageService.ProductIcons;

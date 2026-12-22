@@ -43,7 +43,7 @@ public partial class HudScene
             ItemUseError = itemUse.Error,
             EmptySlotCount = tab => live?.Inventory?.Cells(tab).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
-            InventoryTabName = tab => inventory?.Tabs.FirstOrDefault(t => t.Tab == tab).Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "",
+            InventoryTabName = InventoryTabName,
             FindInventorySlotItem = key => inventory?.FindSlotItem(key),
             SellInventoryItem = item => inventory?.TrySellItem(item),
             Wearer = () => live != null ? live.Me.ToPcInfo(Now()) : OfflineMe().ToPcInfo(Now()),

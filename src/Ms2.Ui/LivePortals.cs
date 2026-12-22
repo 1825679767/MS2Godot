@@ -62,6 +62,9 @@ public interface IPortalHost
     /// <summary>CHomePrivilege::FUN_14050d6f0 (@0x14050d6f0, homeprivilege.cpp:63-83): true when the local player's own house
     /// is on the current field and its UGC group's privilegePortal list contains <paramref name="portalId"/>.</summary>
     bool HasHomePortalPrivilege(int portalId) => false;
+    /// <summary>The touch portals' hold in the own house: the house service's owner (FUN_1410c3180, m_18) is the own account
+    /// (DAT_143ab2820) and its timer has not run out for <paramref name="ms"/> (HasTimerExpired @0x1410cb920).</summary>
+    bool OwnHouseTimerHolds(int ms) => false;
     /// <summary>The local player's point and facing (the actor GetCellInFrontOfActor reads); false without one.</summary>
     bool TryOwnPose(out System.Numerics.Vector3 point, out float rotZ)
     {
@@ -475,17 +478,25 @@ public sealed class PortalAction
     }
 
     /// <summary>
-    /// PortalAction::vfunc_4 (the action object's auto step when it is picked): an action kind of 1 enters at once (unless the
-    /// house service's timer holds it, STILL-OPEN: not ported, taken as not holding); another kind waits for the key. The
-    /// kind is the packet's for the spawned types 4 and 0xb, the xblock entity's ActionType for a bound portal, and 0 (the
-    /// template default) for the other spawned types. Returns whether the action stays on the key.
+    /// PortalAction::vfunc_4 @0x1409559d0 (the action object's auto step when it is picked, actionkeyobject.cpp:950-966): an
+    /// action kind of 1 enters at once, but in the own house it stays on the key until the house timer has run for
+    /// <see cref="OwnHouseHoldMs"/> (<see cref="IPortalHost.OwnHouseTimerHolds"/>); another kind waits for the key. An
+    /// action that stays is the current one and is not asked again (Unk_ActionKeyManager::Update @0x140952ef0, :550-615), so
+    /// a held portal does not enter by itself when the time is over: the key uses it, or a new step into it. The kind is the
+    /// packet's for the spawned types 4 and 0xb, the xblock entity's ActionType for a bound portal, and 0 (the template
+    /// default) for the other spawned types. Returns whether the action stays on the key.
     /// </summary>
     public bool Accept()
     {
         if (Current == null) return false;
-        if (Current.Kind == 1) { Use(); return false; }
-        return true;
+        if (Current.Kind != 1 || host.OwnHouseTimerHolds(OwnHouseHoldMs)) return true;
+        Use();
+        return false;
     }
+
+    /// <summary>The time a touch portal in the own house waits after the house has loaded (HasTimerExpired(5000),
+    /// actionkeyobject.cpp:958).</summary>
+    public const int OwnHouseHoldMs = 5000;
 
     /// <summary>
     /// PortalAction::vfunc_2 (the action key, actionkeyobject.cpp:905): the portal becomes the last used; a house portal

@@ -36,7 +36,7 @@ public partial class HudScene
     /// <summary>OnRightMouseDown at a window position; true when a menu was opened.</summary>
     bool OnFieldRightMouseDown(Vector2 at)
     {
-        if (hudModel == null || Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.PhotoModeActive) return false;
+        if (hudModel == null || Ms2.Ui.InputBlock.SceneHeld || Ms2.Ui.InputBlock.PhotoModeActive) return false;
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
         // FUN_141a8b910 (:3923): not in states 0x3f and 0xe
         if (me.ClientStateId is 0x3f or 0xe) return false;

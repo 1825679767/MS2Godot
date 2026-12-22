@@ -14,7 +14,7 @@ public partial class MeratMarketDialogTests
     static AdBannerData LinkBanner(string kind, string target) =>
         new(AdBannerStore.Merat, "home_link", "merat", kind, target, "url", -1, Now - 10, Now + 10);
 
-    static (MeratMarketDialogController, List<IOutPacket>, List<string>, Action) LoadWithBanner(AdBannerData banner)
+    static (MeratMarketDialogController, List<IOutPacket>, List<string>, Action) LoadWithBanner(AdBannerData banner, int gender = 0)
     {
         var (_, model) = Tables();
         var sent = new List<IOutPacket>();
@@ -22,7 +22,7 @@ public partial class MeratMarketDialogTests
         var c = new MeratMarketDialogController
         {
             Categories = ShopCategoryTable.Of(packs), Send = sent.Add, OpenUrl = opened.Add,
-            MeratBanners = () => new[] { banner }, Buyer = new MeratBuyer { ServerTime = () => Now },
+            MeratBanners = () => new[] { banner }, PlayerGender = () => gender, Buyer = new MeratBuyer { ServerTime = () => Now },
         };
         var (_, errs, tick) = Load(c, model);
         tick();
@@ -67,6 +67,22 @@ public partial class MeratMarketDialogTests
         var req = sent.OfType<MeretMarketSearchRequest>().Single();
         Assert.That((req.Mode, req.Cond.A), Is.EqualTo(((byte)0x1b, 40600)));
         Assert.That(opened, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ATabsGenderButtonStartsOnThePlayersOwnGender([Values(0, 1)] int gender)
+    {
+        // SetGenderData (@0x1412fd0c0) names the start value "selectGender", which the item page's initGender reads
+        var (c, _, _, step) = LoadWithBanner(LinkBanner("link", ""), gender);
+        c.Host.Invoke(c.Host.Entity, "changeTab", 1);
+        step();
+        var page = c.Host.Get(c.Page(1), "m_itemPage");
+        Assert.That(Ms2.Avm2.Rt.IsNullish(page), Is.False, "item page");
+        var group = c.Host.Get(page, "m_groupGender");
+        Assert.That(Ms2.Avm2.Rt.IsNullish(group), Is.False, "gender group");
+        var button = c.Host.Get(group, "selectedButton");
+        Assert.That(Ms2.Avm2.Rt.IsNullish(button), Is.False, "a gender is selected");
+        Assert.That(Ms2.Avm2.Rt.ToNumber(c.Host.Get(button, "data")), Is.EqualTo(gender));
     }
 
     [Test, GameData]

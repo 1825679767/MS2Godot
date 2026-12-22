@@ -79,7 +79,7 @@ public partial class HudScene
     /// typing, pad menu, message box, cut scene keys or state observer), the HUD shown, the window focused and the own player there.</summary>
     bool PadRadialAllowed(PadInput pad) =>
         hudModel?.Keys != null && hudModel.Tables != null && pad.AppActive && MoveInput.IsAppActive && !pad.CursorMode
-        && !Ms2.Ui.InputBlock.PhotoModeActive && !FieldMoveCover.Up && !GamePadMenuShown && !UiFocus.IsTyping
+        && !Ms2.Ui.InputBlock.PhotoModeActive && !Ms2.Ui.InputBlock.SceneHeld && !GamePadMenuShown && !UiFocus.IsTyping
         && MessageBoxLayer.Instance is not { Drawn: true } && Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled
         && !stateObserver.Active && MovieLayerHost.Layers.InFieldScene && !MovieLayerHost.Layers.HudHidden
         && MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden && IsInsideTree()

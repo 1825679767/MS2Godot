@@ -23,6 +23,7 @@ public partial class Player
     /// <summary>The climb skill PCBase::FUN_1416788d0 casts (0x1312d0b, pcbase.cpp:4107).</summary>
     public const int ClimbSkillId = 20000011;
     int climbSkill = ClimbSkillId;   // StateMoveSkill m_spData->m_nSkill
+    short climbLevel = 1;            // m_spData->m_nLevel; an auto climb is level 1
     long climbEp;                    // m_spRec->m_nEp (FUN_1417df430); 0 for the climb skill's level 1 in the data
     Func<bool> ownClimbUsableFn;     // OwnClimbUsable once, so a frame allocates no delegate
     bool OwnClimbUsable() => OwnSkillUse(climbSkill);
@@ -35,7 +36,7 @@ public partial class Player
     {
         // dead: StateFall::vfunc_8 runs no climb (FUN_1416788d0 refuses while IsDead, statefall.cpp:188), and the snap must not move the body
         if (DeadFlag || !CheckClimb || !wallHit || Mount != null || !SnapToWall()) return false;
-        climbSkill = ClimbSkillId; climbEp = 0;
+        climbSkill = ClimbSkillId; climbLevel = 1; climbEp = 0;
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
         return true;
@@ -69,7 +70,7 @@ public partial class Player
     public bool TryAutoClimbAfterRideOff()
     {
         if (DeadFlag || !CheckClimb || Mount != null || !SnapToWall()) return false;
-        climbSkill = ClimbSkillId; climbEp = 0;
+        climbSkill = ClimbSkillId; climbLevel = 1; climbEp = 0;
         CancelSkillSequence();   // vfunc_59 leaves a running StateSkill (its vfunc_5, stateskill.cpp:502-571)
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
@@ -102,10 +103,10 @@ public partial class Player
     /// Dead: the state entry refuses while IsDead (PC::vfunc_124 in PC::vfunc_59, pc.cpp:1189-1205), so ours refuses before the snap.
     /// </summary>
     /// <returns>false (nothing changed) when dead or when neither test passes here.</returns>
-    public bool StartClimbSkill(int skill = ClimbSkillId, long ep = 0)
+    public bool StartClimbSkill(int skill = ClimbSkillId, long ep = 0, short level = 1)
     {
         if (DeadFlag || (!ClimbWallAhead(true) && !ClimbDownEdge(true))) return false;
-        climbSkill = skill; climbEp = ep;
+        climbSkill = skill; climbLevel = level; climbEp = ep;
         CancelSkillSequence();   // vfunc_59 leaves a running StateSkill (its vfunc_5, stateskill.cpp:502-571)
         Enter(MoveState.Climb);
         ClimbEnter(ClimbWallAhead(true) ? ClimbSub.TakeUp : ClimbSub.TakeDown);

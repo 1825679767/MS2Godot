@@ -748,8 +748,9 @@ public partial class HudScene : Node, IUiStageHost
         }
         resizing.Clear();
         MetersAfterImport();
+        // the seen marks only: the client looks for a new learning quest on a completed quest, a level and a server change
+        // (@0x140ea1da0, @0x140ea1c00), so an import opens no guide
         learningQuest?.LoadSeen();
-        learningQuest?.MarkDirty();
         gameMenu?.UpdateNotifyCount(0x4f18);
 
         if (messengers.Count > 0)
@@ -2735,6 +2736,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questGuideSide != null)
         {
             questGuideSide.FieldId = xblockFieldId;
+            WaitQuestNavigation();
             // the client's tracker movie loads again in the new field, and OnLoadComplete (uiquesteventlistener.cpp:409)
             // runs BuildAll: the field mission panel, forceRegistGuide and the recommended quest's "Find <npc> ..." line
             // are read for the new field; the movie stays loaded here, so its bars go back to their loaded place and the
@@ -3389,9 +3391,9 @@ public partial class HudScene : Node, IUiStageHost
             return;
         }
 #endif
-        // under a field move's loading screen no hotkey opens a dialog (Ms2.Ui.FieldMoveCover); the message box's keys are
+        // under a field move's loading screen (Ms2.Ui.FieldMoveCover) or without a connection no hotkey opens a dialog; the message box's keys are
         // its own layer's (MessageBoxLayer), which saw them first
-        if (Ms2.Ui.FieldMoveCover.Up)
+        if (Ms2.Ui.InputBlock.SceneHeld)
         {
             if (e is InputEventKey) vp.SetInputAsHandled();
             return;
@@ -3600,9 +3602,9 @@ public partial class HudScene : Node, IUiStageHost
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
             MaxCount = constants.Int("QuestGuideMaxCount", 40),
-            // GetQuestNavigator(): the field's navigator once its contents are up, before that the tracked id it restores
-            IsTraced = id => questNavigator?.IsSelected(id) ?? (id != 0 && questNavigationTracked == id),
-            SelectTraced = id => { if (questNavigator != null) questNavigator.SelectQuest(id); else questNavigationTracked = id; },
+            HasMultiUserRoom = (d, q) => QuestCommon.HasMultiUserRoom(d, q, xblockFieldId, QuestInputs(), hudModel.Tables.DungeonRooms),
+            IsTraced = QuestTraced,
+            SelectTraced = SelectTracedQuest,
             TraceQuest = r => questNavigator is { } n && n.PlayerPosition() != null ? n.TraceQuestTarget(r) : null,
             CameraHAngle = QuestGuideCameraHAngle,
             Clock = () => (long)Time.GetTicksMsec(),
@@ -3627,6 +3629,7 @@ public partial class HudScene : Node, IUiStageHost
         questGuide = new MovieDialog(assets, questGuideSide, model, ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(questGuide);
         WatchQuestGuide(questGuideSide);
+        WaitQuestNavigation();
     }
 
     Action unwatchQuestGuide;
@@ -3673,8 +3676,12 @@ public partial class HudScene : Node, IUiStageHost
         // NotifyChangeMyLevel (UIQuestGuideDialog::OnChangeMyLevel, uiquesteventlistener.cpp:692): the status change of the level
         Action<StatusEvent> level = e => { if (e == StatusEvent.Level) c.OnChangeMyLevel(); };
         hudModel.Changed += level;
+        // RegisterHandler(0x53) (OnLoadComplete): the party packet, after the party has taken it
+        Action<Ms2.Net.Packets.PartyMessage> party = m => c.OnParty(m.Mode);
+        live.Party.Applied += party;
         unwatchQuestGuide = () =>
         {
+            live.Party.Applied -= party;
             hudModel.Changed -= level;
             quests.Started -= started;
             quests.ProgressUpdated -= progress;
@@ -3811,7 +3818,7 @@ public partial class HudScene : Node, IUiStageHost
                 : live?.GameSession != null
                     ? live.QuestStartState(assets.Packs, questTable)   // kept by the quest tracker across level-ups and job changes: asked again at each use
                     : new NoQuestState(data.Player.Level);
-            return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes };
+            return new QuestLog(questTable, state) { Meta = fieldMeta, FieldCodes = fieldCodes, CurrentField = () => xblockFieldId };
         }
         catch (Exception e) { GD.PushWarning("quest log: " + e.Message); return null; }
     }
@@ -6116,15 +6123,8 @@ public partial class HudScene : Node, IUiStageHost
         return n;
     }
 
-    /// <summary>The bag tab's name for the full-bag box 0xa01: common string "s_inventory_tab_" + the tab's name, "" when none.</summary>
-    string InventoryTabName(int tab)
-    {
-        if (inventory == null) return "";
-        var tabs = inventory.Tabs;
-        for (int i = 0; i < tabs.Count; i++)
-            if (tabs[i].Tab == tab) return tabs[i].Name is { } n ? hudModel.Tables.Common("s_inventory_tab_" + n) ?? "" : "";
-        return "";
-    }
+    /// <summary>The bag tab's name for the full-bag box 0xa01 (CStringTable::GetInventoryTabName): no open bag window is needed.</summary>
+    string InventoryTabName(int tab) => InventoryController.InventoryTabName(hudModel.Tables, tab);
 
     /// <summary>
     /// CUIService::ToggleDialog(0x4e69) after CUgcManager::OpenEquipUpload: the item design dialog's movie over the HUD, for the bag item of
@@ -7836,6 +7836,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickReconnectNotify();                                // over the loading cover while that is up
         TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
         if (CommunityPopup is { IsOpen: true }) CommunityPopup.Tick(delta);   // UICommunityPopup::vfunc_15

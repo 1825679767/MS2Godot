@@ -3082,7 +3082,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Ms2.Ui.FieldMoveCover.Up) return;       // no field under a move's loading screen
+        if (Ms2.Ui.InputBlock.SceneHeld) return;       // no field under a move's loading screen or a lost connection
         if (e is InputEventMouseButton mb && mb.Pressed)
         {
             if (Ui.HudScene.PadWheelSending) return;   // cursor-mode right-stick scroll drives UI only, never zooms the 3D camera
@@ -3172,7 +3172,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 // the digit keys 4 / 5 (scan codes 5 / 6) gives z +1 / -1, with 6 / 7 (7 / 8) y -1 / +1 (both debug-only keys,
                 // as above), the held zoom in / out actions x +1 / -1; FUN_140a38d90 hands it to the manager for the mode's frame
                 var move = System.Numerics.Vector3.Zero;
-                if (Ms2.Ui.FieldMoveCover.TakesInput && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))
+                if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))
                 {
                     if (Input.IsKeyPressed(Key.Key4)) move.Z = 1f;
                     else if (Input.IsKeyPressed(Key.Key5)) move.Z = -1f;
@@ -3183,7 +3183,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 else if (zoomOutHeld) move.X = -1f;
                 TriggerCamera.SetMove(move);
             }
-            else if (Ms2.Ui.FieldMoveCover.TakesInput && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))   // vfunc_8: about one radian a second
+            else if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))   // vfunc_8: about one radian a second
             {
                 float step = (float)Math.Min(delta, 1.0 / 15);
                 if (Input.IsKeyPressed(Key.Left)) camYaw += step;
