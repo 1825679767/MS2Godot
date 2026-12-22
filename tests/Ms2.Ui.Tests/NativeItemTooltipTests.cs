@@ -27,7 +27,7 @@ public class NativeItemTooltipTests
         public bool Has(string symbol) => true;
         public string Class(string symbol, string child) => symbol + "/" + child;
         public (double W, double H) Measure(string symbol, string child, string html, double width, bool wrap = false)
-            => (100, Line * html.Split('\n').Length * (wrap ? 2 : 1));
+            => (100, System.Text.RegularExpressions.Regex.Replace(html, "<[^>]*>", "").Length == 0 ? 5 : Line * html.Split('\n').Length * (wrap ? 2 : 1));
     }
 
     static Dictionary<string, object> Item(params (string Key, object Value)[] more)
@@ -137,6 +137,7 @@ public class NativeItemTooltipTests
 
     [TestCase("")]
     [TestCase("Name")]
+    [TestCase("</font>")]
     public void TheEnchantGaugeLiesOnItsOwnRow(string name)
     {
         TipPiece Gauge(string text) => ItemTooltipLayout.Make(Item(("itemStatus", text)), new Parts(), StageH).Pieces.Single(p => p.Kind == TipKind.Gauge);

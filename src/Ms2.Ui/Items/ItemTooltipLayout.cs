@@ -409,12 +409,23 @@ public sealed class ItemTooltipLayout
         if (label != null)
         {
             var row = parts.Measure(KindsItem, C, label, f.W, true);
-            string line = label.Length == 0 ? "0" : label;      // a row without a name is as tall as one with
+            string line = Shows(label) ? label : label + "0";   // a row without a name, or with tags only, is as tall as one with
             double top = above.Length == 0 ? 0 : parts.Measure(KindsItem, C, above + "\n" + line, f.W, true).H - parts.Measure(KindsItem, C, line, f.W, true).H;
             Add(new TipPiece(TipKind.Gauge, f.X + 4 + row.W, at + 2 + top)
                 { Symbol = Gauge, Text = Str(d, "itemEnchantExpString"), Value = Num(d, "itemEnchantExpPercent") });
         }
         return at + h;
+    }
+
+    /// <summary>Whether anything of a text is left without its tags.</summary>
+    static bool Shows(string html)
+    {
+        bool tag = false;
+        foreach (char c in html)
+            if (c == '<') tag = true;
+            else if (c == '>') tag = false;
+            else if (!tag) return true;
+        return false;
     }
 
     /// <summary>Splits a text at its gauge: the text without the mark, the name in the gauge's row and what stands above it.</summary>
