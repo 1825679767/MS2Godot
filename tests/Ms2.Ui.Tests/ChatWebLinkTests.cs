@@ -84,6 +84,125 @@ public class ChatWebLinkTests
         Assert.That(text, Does.EndWith("https://example.com/a?b=1&amp;c=&lt;2&gt;"));
     }
 
+    // the address the box shows and the browser gets for a typed one, null when the line keeps it as text
+    static string Linked(string typed) => Addresses(ChatWebLinks.Linkify("a " + typed + " b")).SingleOrDefault();
+
+    /// <summary>A host written in another alphabet is shown and opened in its ASCII form, so a Cyrillic "a" cannot pass for
+    /// a Latin one.</summary>
+    [TestCase("https://\u0430pple.com/login", "https://xn--pple-43d.com/login", "xn--pple-43d.com")]
+    [TestCase("https://\uFF45xample.com/", "https://example.com/", "example.com")]
+    [TestCase("https://example\u3002com/", "https://example.com/", "example.com")]
+    [TestCase("https://XN--pple-43d.com/", "https://xn--pple-43d.com/", "xn--pple-43d.com")]
+    public void ALookAlikeHostIsShownInItsAsciiForm(string typed, string opens, string site)
+    {
+        string target = Linked(typed);
+        Assert.That(target, Is.EqualTo(opens));
+        Assert.That(ChatWebLinks.ConfirmText(target), Does.Contain("Site: " + site + "\n").And.EndWith(opens));
+        Assert.That(WebPage.Target(target), Is.EqualTo(target), "the browser gets exactly what the box shows");
+    }
+
+    /// <summary>A character that looks like '/', ':', '?', '#' or '.' inside the host does not end the site early: the line
+    /// stays text, or the box shows the whole host in ASCII.</summary>
+    [Test]
+    public void ALookAlikeSeparatorDoesNotCutTheSiteShort()
+    {
+        foreach (char look in "\uFF0F\u2215\u2044\u29F8\uFF1A\u2236\uA789\uFF1F\uFF03\u2024\uFF3C")
+        {
+            string target = Linked("https://www.google.com" + look + "login.evil.example/x");
+            if (target == null) continue;
+            string site = ChatWebLinks.ConfirmText(target).Split('\n').Single(l => l.StartsWith("Site: "));
+            Assert.That(target.All(c => c is > ' ' and <= '~'), $"U+{(int)look:X4}: {target}");
+            Assert.That(site, Does.EndWith(".evil.example"), $"U+{(int)look:X4}");
+            Assert.That(site, Does.Not.StartWith("Site: www.google.com/").And.Not.Contain(":443").And.Not.Contain("?").And.Not.Contain("#"));
+        }
+    }
+
+    [Test]
+    public void AnAddressWithUserInfoStaysText()
+    {
+        foreach (var typed in new[]
+                 {
+                     "https://www.google.com@evil.example/x", "https://www.google.com&#64;evil.example/x", "https://www.google.com&#x40;evil.example/x",
+                     "https://www.google.com:443@evil.example/x", "https://@evil.example/x", "https://www.google.com%40evil.example/x",
+                     "https://www.google.com%2F@evil.example/x", "https://www.google.com\uFF20evil.example/x",
+                 })
+        {
+            string line = "a " + typed + " b";
+            Assert.That(ChatWebLinks.Linkify(line), Is.EqualTo(line), typed);
+            Assert.That(ChatWebLinks.Address(ChatWebLinks.Encode(System.Net.WebUtility.HtmlDecode(typed))), Is.Null, typed);
+        }
+        Assert.That(Linked("https://video.example/@name?to=a@b.example"), Is.EqualTo("https://video.example/@name?to=a@b.example"),
+            "an @ after the host is part of the page");
+    }
+
+    [Test]
+    public void ControlDirectionAndHiddenCharactersKeepTheRunAsText()
+    {
+        foreach (var typed in new[]
+                 {
+                     "https://example.com/\u202Egnp.exe", "https://example.com/&#8238;gnp.exe", "https://exam\u200Bple.com/", "https://exam\u00ADple.com/",
+                     "https://example.com/\u2066a\u2069", "https://example.com/\uFEFF", "https://example.com/&#10;Site:x", "https://example.com/&#0;",
+                     "https://example.com/\uE000", "https://example.com/\uD800", "https:\\\\example.com\\@evil.example", "https://example.com\\@evil.example/",
+                 })
+        {
+            string line = "a " + typed + " b";
+            Assert.That(ChatWebLinks.Linkify(line), Is.EqualTo(line), typed);
+        }
+        foreach (var bad in new[] { "https://example.com/\u202Egnp.exe", "https://example.com/\n", " https://example.com/", "https://example.com/a b", "https://example.com\\x" })
+            Assert.That(ChatWebLinks.Address(Uri.EscapeDataString(bad)), Is.Null, bad);
+    }
+
+    [Test]
+    public void TheSiteLineShowsThePortAndANumericHostAsItIs()
+    {
+        Assert.That(ChatWebLinks.ConfirmText(Linked("https://example.com:8443/a")), Does.Contain("Site: example.com:8443\n"));
+        Assert.That(ChatWebLinks.ConfirmText(Linked("https://www.google.com.evil.example/a")), Does.Contain("Site: www.google.com.evil.example\n"));
+        foreach (var number in new[] { "http://3232235777/", "http://0xC0A80101/", "http://192.168.257/", "http://0300.0250.1.1/" })
+            Assert.That(Linked(number), Is.EqualTo("http://192.168.1.1/").Or.Null, number);
+        Assert.That(ChatWebLinks.ConfirmText(Linked("http://[2001:db8::1]:81/")), Does.Contain("Site: [2001:db8::1]:81\n"));
+    }
+
+    [Test]
+    public void AnAddressTooLongForTheBoxStaysText()
+    {
+        string host = "https://" + string.Join(".", Enumerable.Repeat(new string('a', 60), 5)) + ".example/";
+        Assert.That(ChatWebLinks.Linkify(host), Is.EqualTo(host), "longer than a host name can be");
+        // each letter becomes nine characters in the address the box shows
+        string path = "https://example.com/" + new string('\uAC00', ChatWebLinks.MaxLength / 9 + 1);
+        Assert.That(ChatWebLinks.Linkify(path), Is.EqualTo(path));
+        string longest = "https://example.com/" + new string('a', ChatWebLinks.MaxLength - 20);
+        Assert.That(Linked(longest), Is.EqualTo(longest));
+        Assert.That(Linked(longest + "a"), Is.Null);
+        // the rest of a run that is too long does not start a link of its own
+        string two = longest + "/https://evil.example/";
+        Assert.That(ChatWebLinks.Linkify(two), Is.EqualTo(two));
+    }
+
+    /// <summary>A line of brackets or of repeated schemes is read in one pass.</summary>
+    [TestCase("https://example.com/?a&amp;")]
+    [TestCase("https://example.com/?a&amp;.")]
+    [TestCase("https://example.com/&#33;")]
+    public void AnEntityAtTheEndOfAnAddressStaysWhole(string text)
+    {
+        string html = ChatWebLinks.Linkify(text);
+        Assert.That(html, Does.Contain("<u>"));
+        Assert.That(html, Does.Contain(text.TrimEnd('.') + "</u></a>"), "the line reads as it was written");
+    }
+
+    [Test]
+    public void ALongRunOfPunctuationIsReadInOnePass()
+    {
+        foreach (var run in new[] { "https://a.example/" + new string(')', 40000), "https://" + new string(')', 40000), string.Concat(Enumerable.Repeat("http://)", 5000)) })
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string html = ChatWebLinks.Linkify(run);
+            Assert.That(watch.ElapsedMilliseconds, Is.LessThan(100));
+            Assert.That(html, Is.EqualTo(run));
+        }
+        Assert.That(Linked("https://example.com/a_(b)))"), Is.EqualTo("https://example.com/a_(b)"));
+        Assert.That(Linked("https://example.com/a_(b).)"), Is.EqualTo("https://example.com/a_(b)"));
+    }
+
     /// <summary>A chat line without an address costs nothing: no copy, no allocation (Release).</summary>
     [Test]
     public void ALineWithoutAnAddressAllocatesNothing()
