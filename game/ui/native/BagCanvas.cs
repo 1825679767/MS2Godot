@@ -338,7 +338,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         var at = new Vector2((float)x, (float)y);
         var pic = pics.Get(p.Symbol, p.Frame);
         DrawPicture(p.Layer, pic, at);
-        if (pic.Texts.Count > 0) DrawText(p.Layer, pic.Texts[0], assets.Str("$" + b.Label), at);
+        if (pic.Texts.Count > 0) DrawText(p.Layer, pic.Texts[0], win.ButtonText(b), at);
     }
 
     void DrawTabs()

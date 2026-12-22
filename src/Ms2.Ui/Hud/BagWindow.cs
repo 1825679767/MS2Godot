@@ -226,14 +226,20 @@ public sealed class BagWindow : IBagWindow
         SetFirstRow(FirstRow);
         MarkSlots();
         Mark(BagDirty.Scroll);
+        var was = hover;
         Rehover();
+        if (hover == was) HoverAgain(was.Index);
     }
 
     void IBagWindow.SlotChanged(int slot)
     {
         cooldowns.Remove(slot);
         MarkShown(ShownOf(slot));
+        HoverAgain(slot);
     }
+
+    // the tooltip of a slot that is filled again under the mouse follows what is in it now
+    void HoverAgain(int slot) { if (hover.Part == BagPart.Slot && hover.Index == slot) Hovered?.Invoke(hover, hover); }
 
     // ---- scrolling
 
@@ -341,7 +347,7 @@ public sealed class BagWindow : IBagWindow
         tabs = list.ToArray();
         tabNew = new bool[tabs.Length];
         if (selectedTab >= tabs.Length) selectedTab = -1;
-        Mark(BagDirty.Tabs);
+        Mark(BagDirty.Tabs | BagDirty.Buttons);
         Rehover();
     }
 
@@ -353,7 +359,7 @@ public sealed class BagWindow : IBagWindow
     {
         if (index < 0 || index >= tabs.Length || index == selectedTab) return;
         selectedTab = index;
-        Mark(BagDirty.Tabs);
+        Mark(BagDirty.Tabs | BagDirty.Buttons);
         SetFirstRow(0);
         TabSelected?.Invoke(index);
     }
@@ -613,7 +619,18 @@ public sealed class BagWindow : IBagWindow
     }
 
     // the slot expansion callback takes the tab it is for
-    object[] ButtonArgs(int button) => Buttons[button].Name == "m_slotExpand" ? new object[] { selectedTab >= 0 ? tabs[selectedTab].Label : "" } : Array.Empty<object>();
+    object[] ButtonArgs(int button) => Buttons[button].Name == "m_slotExpand" ? new object[] { TabText } : Array.Empty<object>();
+
+    /// <summary>Gives the text of a "$key" in the player's language.</summary>
+    public Func<string, string> Translate = static k => k;
+    string TabText => selectedTab >= 0 ? Translate(tabs[selectedTab].Label) : "";
+
+    /// <summary>What a button says: the slot expansion's text has the open tab's name in it.</summary>
+    public string ButtonText(BagButton b)
+    {
+        string s = Translate("$" + b.Label) ?? "";
+        return b.Name == "m_slotExpand" ? s.Replace("{0}", TabText) : s;
+    }
 
     /// <summary>Two clicks on a slot within this time are a double click.</summary>
     public const long DoubleClickMs = 300;

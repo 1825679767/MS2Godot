@@ -100,6 +100,92 @@ public partial class InventoryTests
         n.Player.MouseButton(false);
     }
 
+    /// <summary>Opens the bag as the movie or as the native window and says, step by step, whether an item's tooltip is up.</summary>
+    static List<string> TooltipSteps(bool native)
+    {
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 3);
+        var book = new ItemBook { TabOf = i => i / 10000000, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(2, new[] { Bag(ids[0], 60, 0, 5), Bag(ids[1], 61, 1, 5), Bag(ids[2], 62, 2, 1) }));
+        Player p; AsDisplayObject e; InventoryController c; BagWindowHost n = null;
+        if (native) { (n, _, c) = LoadNative(model, book); p = n.Player; e = n.Entity; }
+        else { (var h, c, _) = Load(model, book); p = h.Player; e = (AsDisplayObject)h.Entity; }
+        c.ShowTab(2);
+        void Tick(int k) { for (int i = 0; i < k; i++) { p.Tick(); c.Process(); n?.Advance(0.033); } }
+        Tick(30);
+        string shown = "none"; int made = 0;
+        var ext = p.External;
+        p.External = (id, args) =>
+        {
+            if (id == "Tooltip") { shown = (string)args[0] == "createTooltip" ? "shown" : "none"; if (shown == "shown") made++; }
+            return ext(id, args);
+        };
+        var steps = new List<string>();
+        void On(int s) { var (x, y) = new BagWindow().SlotPlace(s); var (gx, gy) = e.LocalToGlobal(x + 30, y + 30); p.MouseMove(gx, gy); }
+        void Say(string what) { Tick(15); steps.Add($"{what}: {shown}, made {(made > 0 ? "again" : "not")}"); made = 0; }
+        void Anew(int s) { On(20); Tick(5); made = 0; On(s); }
+        void Click() { p.MouseButton(true); p.MouseButton(false); }
+        On(0); Say("on an item");
+        book.Apply(new ItemMessage.Amount(60, 4)); Say("its count changes");
+        book.Apply(new ItemMessage.Amount(60, 3)); Say("its count changes again");
+        Click(); Say("a click");
+        book.Apply(new ItemMessage.Amount(60, 2)); Say("the count changes after the click");
+        book.Apply(new ItemMessage.Amount(60, 1)); Say("and again");
+        Anew(0); Say("on it anew");
+        Click(); Click(); Say("a double click");
+        book.Apply(new ItemMessage.Amount(60, 2)); Say("the count changes after the double click");
+        Anew(0); Say("on it anew");
+        book.Apply(new ItemMessage.Move(60, 1, 61, 0)); Say("another item takes its place");
+        book.Apply(new ItemMessage.Amount(61, 4)); Say("the count of that one changes");
+        book.Apply(new ItemMessage.Amount(61, 3)); Say("once more");
+        Click(); Say("a click on it");
+        book.Apply(new ItemMessage.Amount(61, 2)); Say("the count changes after that click");
+        On(1); Say("the next item");
+        book.Apply(new ItemMessage.Remove(60)); Say("it is gone");
+        book.Apply(new ItemMessage.Add(Bag(ids[1], 65, 1, 1))); Say("another one comes");
+        On(2); Say("the last item");
+        book.Apply(new ItemMessage.Remove(62));
+        book.Apply(new ItemMessage.Add(Bag(ids[0], 63, 2, 1))); Say("replaced at once");
+        On(3); Say("an empty slot");
+        book.Apply(new ItemMessage.Add(Bag(ids[0], 64, 3, 1))); Say("filled under the mouse");
+        Click(); Say("a click on it");
+        book.Apply(new ItemMessage.Remove(64)); Say("it goes after the click");
+        book.Apply(new ItemMessage.Add(Bag(ids[0], 66, 3, 1))); Say("filled again");
+        return steps;
+    }
+
+    [Test, GameData]
+    public void TheNativeBagsTooltipFollowsTheSlotUnderTheMouseAsTheMoviesDoes()
+    {
+        Packs();
+        Assert.That(TooltipSteps(true), Is.EqualTo(TooltipSteps(false)));
+    }
+
+    [Test, GameData]
+    public void TheNativeBagsExpandButtonNamesTheOpenTab()
+    {
+        Packs();
+        var (n, c, _, o) = NativeDragBag(48, _ => Array.Empty<EquipItem>());
+        n.Player.Translate = k => k switch { "$s_inventory_slot_expand" => "More {0} room", _ => "T:" + k };
+        var b = n.Window.Buttons.First(x => x.Name == "m_slotExpand");
+        n.Window.TakeDirty();
+        for (int i = 0; i < 3; i++)
+        {
+            var (x, y) = (BagWindow.TabX + 20, BagWindow.TabY + i * BagWindow.TabStep + 10);
+            ClickAt(n, x, y);
+            if (n.Window.SelectedTab != i) continue;
+            Assert.That(n.Window.ButtonText(b), Is.EqualTo("More T:" + n.Window.Tabs[i].Label + " room"));
+            Assert.That(n.Window.TakeDirty() & BagDirty.Buttons, Is.Not.EqualTo(BagDirty.None), "drawn again with the tab's name");
+        }
+        object[] sent = null;
+        var ext = n.Player.External;
+        n.Player.External = (id, args) => { if (args.Length > 1 && args[0] as string == "onClickSlotExpand") sent = args; return ext(id, args); };
+        var (bx, by) = n.Window.ButtonPlace(b);
+        ClickAt(n, bx + 10, by + 10);
+        Assert.That(sent?[1], Is.EqualTo("T:" + n.Window.Tabs[n.Window.SelectedTab].Label), "the question names the tab as the player reads it");
+    }
+
     [Test, GameData]
     public void TheNativeBagClosesAfterItsMotion()
     {

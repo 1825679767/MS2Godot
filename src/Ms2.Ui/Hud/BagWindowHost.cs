@@ -50,6 +50,7 @@ public sealed class BagWindowHost
         Window.TabSelected = controller.SelectTabButton;
         Window.SlotMembers = (slot, list) => controller.BuildSlotMembers(slot, true, list);
         Window.Hovered = OnHover;
+        Window.Translate = key => Player.Translate?.Invoke(key) ?? key;
         Window.SlotDrag = StartSlotDrag;
         Window.ScrollSpeed = () => host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
         Window.WindowDrag = () => { if (motion == Motion.Open) StopMotion(); Entity.startDrag(); Send("onStartDrag"); };
@@ -231,10 +232,16 @@ public sealed class BagWindowHost
     // the host gives every tooltip its own number, so the window needs one only
     const int TooltipId = 1;
     bool tooltipShown;
+    long hoverUid;   // the item the mouse came to
 
     void OnHover(BagHit from, BagHit to)
     {
         HideTooltip();
+        // a slot filled again under the mouse shows its tooltip anew, but not for another item that took the place of the one the
+        // mouse came to
+        long uid = to.Part == BagPart.Slot ? controller.FindSlotItem(InventoryController.SlotName(to.Index))?.Uid ?? 0 : 0;
+        if (from == to && uid != 0 && hoverUid != 0 && uid != hoverUid) return;
+        hoverUid = uid;
         if (host == null || DragSlot >= 0 || Window.Pressed.Part != BagPart.None) return;
         if (to.Part == BagPart.Slot)
         {
