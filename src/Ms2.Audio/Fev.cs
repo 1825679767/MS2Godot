@@ -343,6 +343,9 @@ public sealed class FevProject
         return n;
     }
 
+    /// <summary>The length of a text that counts its closing zero, so it is never 0.</summary>
+    int TextSize(int o) => Size(o, 1) is > 0 and var n ? n : throw new InvalidDataException($"FEV: bad size 0 at {o}");
+
     /// <summary>The deepest category or group nesting read (the projects of both data sets load under it); a damaged
     /// file's must not run the thread out of stack, which no catch would stop.</summary>
     const int DeepestNesting = 64;
@@ -467,7 +470,7 @@ public sealed class FevProject
     int ReadBanks()
     {
         int o = lgcy + 8;
-        int len = Size(o, 1);
+        int len = TextSize(o);
         projName = Encoding.ASCII.GetString(d, o + 4, len - 1);
         o += 4 + len;
         int count = Size(o, 12);
@@ -485,7 +488,7 @@ public sealed class FevProject
                 suffixes[l] = suffixIdx >= 0 && suffixIdx < strr.Length ? strr[suffixIdx] : "";
                 p += 12;
             }
-            int nlen = Size(p, 1);
+            int nlen = TextSize(p);
             string name = Encoding.ASCII.GetString(d, p + 4, nlen - 1);
             p += 4 + nlen;
             var fb = new FevBank { Name = name, Flags = flags, MaxStreams = maxStreams, LanguageSuffixes = suffixes };
@@ -1007,7 +1010,7 @@ public sealed class FevProject
                 int k = IndexOf("smp ", p + 8, p + sz);
                 if (k > 0)
                 {
-                    int l = U32(k + 4);
+                    int l = TextSize(k + 4);
                     var seg = new MusicSegment
                     {
                         Id = segId,

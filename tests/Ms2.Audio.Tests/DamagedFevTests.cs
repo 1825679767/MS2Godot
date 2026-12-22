@@ -68,6 +68,8 @@ public class DamagedFevTests
         lgcy.I(0, "event properties").I(1, "categories").Text("master/sfx", "event category");
         // the sound definitions: one, silent
         lgcy.I(1).I(3).I(0).I(1).I(2).I(100);
+        // the music: one segment with its sound bank (these sizes count their own 8 byte heads)
+        lgcy.I(56).Raw("comp").I(48).Raw("sgms").I(40).Raw("sgmd").I(1).I(1).Raw("smp ").Text("segment", "segment bank name").I(0).I(0);
 
         var p = new Project().Raw("RIFF").I(0).Raw("FEV ").Raw("FMT ").I(4).I(0).Raw("LIST").I(0).Raw("PROJ");
         p.Chunk("OBCT", new Project().I(1, "objects").I(17).I(1));
@@ -124,6 +126,21 @@ public class DamagedFevTests
         Assert.That(fev, Is.Null, "a damaged project is not used");
         Assert.That(err, Is.InstanceOf<InvalidDataException>());
         Assert.That(err.Message, Does.StartWith("FEV: bad size"));
+    }
+
+    /// <summary>The length of these texts counts their closing zero, so there is none of 0.</summary>
+    [TestCase("project name")]
+    [TestCase("bank name")]
+    [TestCase("segment bank name")]
+    public void ANameWithNoLengthIsRefused(string size)
+    {
+        var p = Whole();
+        var b = p.Bytes;
+        BitConverter.GetBytes(0).CopyTo(b, p.At[size]);
+        var (fev, err) = Load(b);
+        Assert.That(fev, Is.Null, "a damaged project is not used");
+        Assert.That(err, Is.InstanceOf<InvalidDataException>());
+        Assert.That(err.Message, Is.EqualTo($"FEV: bad size 0 at {p.At[size]}"));
     }
 
     /// <summary>Groups nested without an end: refused, as no catch stops a thread that is out of stack.</summary>
