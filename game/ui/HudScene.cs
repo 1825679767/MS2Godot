@@ -1960,6 +1960,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"chat: send kind {chat.Kind} ({chat.Message.Length} chars)");
             live.SendChat(chat);
+            if (GameMakerOpen) gameMaker.ChatSent(chat.Message);
         };
         ChatLog.SendSticker = sticker =>       // the chat window's emoticon sends (ChatSticker 0xB7)
         {

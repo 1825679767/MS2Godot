@@ -390,6 +390,15 @@ public sealed class GameMakerMainDialogController : UiController
         if (quiet) quietLists++;
     }
 
+    /// <summary>A chat line of the player's went out. The server's own /designlab command loads, saves and deletes projects too and sends
+    /// no project answer, so the console asks which project the room holds now: with the old id its next save would put the new
+    /// project's cubes and script into the project before it.</summary>
+    public void ChatSent(string line)
+    {
+        const string command = "/designlab ";
+        if (line != null && line.TrimStart().StartsWith(command, StringComparison.OrdinalIgnoreCase)) RequestList(quiet: true);
+    }
+
     void ToggleList()
     {
         if (ListOpen) { ListOpen = false; publishing = null; Rebuild(); return; }

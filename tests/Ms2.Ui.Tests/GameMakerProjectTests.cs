@@ -818,6 +818,27 @@ public class GameMakerProjectTests
         Assert.That(rig.Sent.OfType<UgdSaveRequest>().Single().Id, Is.EqualTo(7), "a refused load gives the save back");
     }
 
+    /// <summary>The chat command loads a project and the server sends no project answer: the console asks for the list, so the next
+    /// save names the project the room holds. A line of ordinary chat asks nothing.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AProjectLoadedByChatCommandIsTheOneTheNextSaveNames(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(9, "Cave")));
+        rig.Sent.Clear();
+        rig.C.ChatSent("hello /designlab load 9");
+        rig.C.ChatSent("/designlabs");
+        Assert.That(rig.Sent, Is.Empty);
+        rig.C.ChatSent("/designlab load 9");
+        Assert.That(rig.Sent.OfType<UgdListRequest>().Count(), Is.EqualTo(1));
+        rig.C.OnReply(List(9, false, Info(7, "Hall"), Info(9, "Cave")));
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Save"));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>().Single().Id, Is.EqualTo(9));
+        Assert.That(rig.Chat, Is.Empty);
+    }
+
     /// <summary>The server answers a field's cube edits and saves in the order they came, and the host marks the cubes unsaved at the
     /// cube's own answer: one placed between a Save and its answer is answered after it and stays unsaved.</summary>
     [TestCaseSource(nameof(Sets))]
