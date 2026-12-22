@@ -109,6 +109,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// CGuideActionEquipWeaponTutorial's isUse while that guide action runs (guideaction.cpp:1078-1090); 0 = UIDialog's own place.</summary>
     public Func<int> AlignMode = static () => 0;
 
+    /// <summary>The window that shows the bag in place of the movie (<see cref="BagUiMode.Native"/>); null = the movie.</summary>
+    public IBagWindow Native { get; set; }
+
     /// <summary>
     /// UIInventoryDialog::vfunc_43 (@0x1419974e0, uiinventorydialog.cpp:564-576): in the tutorial align mode the bag goes right of
     /// centre, ASDisplayObject::vfunc_2(4 = CENTERRIGHT, -200, 0), and loses its drag, FUN_141923710(0) = ASWindow::SetCanDrag(0)
@@ -118,7 +121,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (AlignMode() == 0) { base.Layout(stageW, stageH); return; }
         AlignTo(4, -200, 0);
-        Host.Invoke("setCanDrag", false);
+        if (Native != null) Native.SetCanDrag(false);
+        else Host.Invoke("setCanDrag", false);
     }
 
     /// <summary>CUIService::ToggleDialog(id) of a button: item break 0x4e8d, item lock 0x4f08, socket and gem 0x4f0a, enchant 0x4e91.</summary>
@@ -150,7 +154,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         base.OnLoadComplete();
         // FUN_1409c34e0 asks the inventory dialog (0x4e2d) of every flag-0x8000 slot, in this movie and the others of the model
         if (Model != null) (Model.ItemSlotSources ??= new()).Sealed = Sealed;
-        if (SlotList() == null) { Host.RT.NoteMissing("inventory: m_itemBagEx"); return; }
+        if (Native == null && SlotList() == null) { Host.RT.NoteMissing("inventory: m_itemBagEx"); return; }
         UpdateButtonState();
         BindSearchInput();
         BuildTabs();
@@ -167,11 +171,21 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// 0x2e, merge 0x6f, open bank 0x75, enchant transform 0xa6, unlimited enchant 0x10d), then updateButtonPos.</summary>
     void RefreshFeatureButtons()
     {
+        if (Native != null)
+        {
+            Native.SetBreakTooltip(GetItemBreakTooltip());
+            foreach (var (feature, name) in FeatureButtons) if (!Feature(feature)) Native.HideButton(name);
+            Native.LayoutButtons();
+            return;
+        }
         if (Host.Child("m_itemBreak") is { } brk) Host.SetTooltipText(brk, GetItemBreakTooltip());   // ASUIComponent::SetTooltipText
-        foreach (var (feature, name) in new[] { (0x2e, "m_itemSocketAndGem"), (0x6f, "m_itemMerge"), (0x75, "m_openBank"), (0xa6, "m_itemEnchantTransform"), (0x10d, "m_unlimitedEnchant") })
+        foreach (var (feature, name) in FeatureButtons)
             if (!Feature(feature) && Host.Child(name) is { } b) Host.SetVisible(b, false);
         Host.Invoke("updateButtonPos");
     }
+
+    static readonly (int Feature, string Name)[] FeatureButtons =
+        { (0x2e, "m_itemSocketAndGem"), (0x6f, "m_itemMerge"), (0x75, "m_openBank"), (0xa6, "m_itemEnchantTransform"), (0x10d, "m_unlimitedEnchant") };
 
     /// <summary>vfunc_67 @0x141997330: SetNew(0) on every item of all 15 tabs (FUN_14199be00), the bag dropped, UIDialog's
     /// close, m_19c = 0.</summary>
@@ -207,7 +221,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         {
             // the refresh only changes the quest mark of the slot, so a slot whose mark is as drawn is left alone
             int mark = ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item ? ItemSlot.QuestMarkOf(item, Model, Model.ItemSlotSources) : NoMark;
-            if (i >= questMarks.Length || questMarks[i] != mark) Host.Push(SlotName(i));
+            if (i >= questMarks.Length || questMarks[i] != mark) PushSlot(i);
         }
     }
 
@@ -227,16 +241,25 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     const int NoMark = -1;
     int[] questMarks = Array.Empty<int>();    // the quest mark each slot was built with (GetBinding), NoMark for an empty cell
 
+    /// <summary>The slot drawn again from its binding (BindData::PushBinding), or by the native window.</summary>
+    void PushSlot(int i)
+    {
+        if (Native != null) Native.SlotChanged(i);
+        else Host.Push(SlotName(i));
+    }
+
     void PushAllSlots()
     {
         if (Host?.Entity == null) return;
-        for (int i = 0; i < slotCount; i++) Host.Push(SlotName(i));
+        for (int i = 0; i < slotCount; i++) PushSlot(i);
     }
 
     /// <summary>vfunc_oa0_11 @0x1419976e0: m_meso's text, the amount with separators (FUN_1409404f0).</summary>
     public void SetMesos(long mesos)
     {
-        if (Host.Child("m_meso") is { } t) Host.Set(t, "text", NumberText.Group(mesos.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        string text = NumberText.Group(mesos.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (Native != null) Native.SetMesos(text);
+        else if (Host.Child("m_meso") is { } t) Host.Set(t, "text", text);
     }
 
     /// <summary>The GMS2 client's tab list (@0x140d87010) only, null on the KMS2 client: the current field's mapType is 15 or 16
@@ -321,6 +344,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     void BuildTabs()
     {
+        if (Native != null)
+        {
+            BuildTabList();
+            Native.SetTabs(tabs.Select(t => new BagTab(TabLabel(t.Name, Localize), "$s_tooltip_inven_" + t.Name, t.Tab)).ToArray());
+            return;
+        }
         var bar = Host.Child("m_tab");
         if (bar == null) return;
         BuildTabList();
@@ -342,8 +371,10 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         int index = -1;
         for (int i = 0; i < tabs.Count; i++) if (tabs[i].Tab == tab) { index = i; break; }
-        if (index < 0 || Host.Child("m_tab") is not { } bar) return false;
-        Host.Set(bar, "selectedIndex", index);
+        if (index < 0) return false;
+        if (Native != null) Native.SelectTab(index);
+        else if (Host.Child("m_tab") is { } bar) Host.Set(bar, "selectedIndex", index);
+        else return false;
         return View?.Tab == tab;
     }
 
@@ -353,9 +384,17 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (ev == null || Rt.ToNumber(Host.Get(ev, "index")) < 0) return;
         var data = Host.Get(ev, "data");
         if (Rt.IsNullish(data)) return;
-        View?.SelectTab((int)Rt.ToNumber(Host.Get(data, "tabIndex")));
+        SelectTabData((int)Rt.ToNumber(Host.Get(data, "tabIndex")));
+    }
+
+    void SelectTabData(int tab)
+    {
+        View?.SelectTab(tab);
         UpdateButtonState();
     }
+
+    /// <summary>OnTabChanged from the native window's tab bar: the button's index.</summary>
+    public void SelectTabButton(int index) { if (index >= 0 && index < tabs.Count) SelectTabData(tabs[index].Tab); }
 
     /// <summary>The item lock dialog (0x4f08) / the item break dialog (0x4e8d) / the donation dialog (0x4e8e) is open
     /// (UIDialog::vfunc_55 == 0 of each in UpdateButtonState). Set by the host; closed when unset.</summary>
@@ -409,6 +448,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (DonationDialogOpen()) { ButtonMode = 2; itemLock = 0; }
         if (IsDialogOpen(ItemExtractionScrollDialogController.UiId)) { ButtonMode = 4; itemBreak = 0; itemLock = 0; }
         if (IsDialogOpen(PetExtractionScrollDialogController.UiId)) { ButtonMode = 5; itemBreak = 0; itemLock = 0; }
+        if (Native != null)
+        {
+            Native.SetButtons(new InventoryButtonState(Pc.Level >= 1, true, itemBreak != 0, GetItemBreakTooltip(), itemLock != 0, true, true, true,
+                GetExpandTooltip(), bank, GetOpenBankTooltip(bank)));
+            return;
+        }
         Host.Invoke("updateButtonState", Host.Obj(
             ("bAutoPickup", Pc.Level >= 1 ? 1 : 0),
             ("bItemEchant", true),
@@ -442,15 +487,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (IsClosed || View == null || View.FindByUid(uid) == null) return;
         int n = View.Cells(View.Tab).Count;
         for (int i = 0; i < n; i++)
-            if (ShownItemAt(i) is { } e && e.Uid == uid) { Host.Push(SlotName(i)); return; }
+            if (ShownItemAt(i) is { } e && e.Uid == uid) { PushSlot(i); return; }
     }
 
     /// <summary>GetItemBreakTooltip @0x14199d9c0: with m_itemBreak enabled or level &gt;= 20 the break tooltip (+ the skin line
     /// with feature 0x3a, the socket line with 0x2e), else the disabled one.</summary>
     string GetItemBreakTooltip()
     {
-        if (Host.Child("m_itemBreak") is not { } b) return "";
-        if (Rt.ToBoolean(Host.Get(b, "enabled")) || (ushort)Pc.Level >= 0x14)
+        object b = Native == null ? Host.Child("m_itemBreak") : null;
+        if (Native == null && b == null) return "";
+        if ((Native?.BreakEnabled ?? Rt.ToBoolean(Host.Get(b, "enabled"))) || (ushort)Pc.Level >= 0x14)
         {
             string s = Localize("$s_inventory_item_break_tooltip");
             if (Feature(0x3a)) s += "\n" + Localize("$s_itembreak_tooltip_skin");
@@ -471,7 +517,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// VIP line with 0x4a).</summary>
     string GetOpenBankTooltip(bool bank)
     {
-        if (Host.Child("m_openBank") == null) return "";
+        if (Native == null && Host.Child("m_openBank") == null) return "";
         if (bank) return Localize("$s_inventory_open_bank_tooltip");
         string s = Localize("$s_inventory_open_bank_disable_tooltip");
         if (Feature(0x3c)) s += "\n" + Localize("$s_inventory_open_bank_tooltip_pcbang");
@@ -600,13 +646,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public void OnCooldownStarted(ulong key)
     {
-        if (Model == null || slotObjects.Length == 0) return;
+        int n = Native != null ? slotCount : slotObjects.Length;
+        if (Model == null || n == 0) return;
         Skills.SlotWorld w = null;
-        for (int i = 0; i < slotObjects.Length; i++)
+        for (int i = 0; i < n; i++)
         {
-            if (slotObjects[i] is not { } o || ItemSkillId(i) is not uint id) continue;
+            object o = Native == null ? slotObjects[i] : null;
+            if ((Native == null && o == null) || ItemSkillId(i) is not uint id) continue;
             if (!Skills.SkillSlotState.NotifyCooldownStart(w ??= World(), id, key, out float remain, out float total)) continue;
-            Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
+            if (Native != null) Native.CooldownStart(i, remain, total);
+            else Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
         }
     }
 
@@ -616,13 +665,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public void OnCooldownEnded(ulong key)
     {
-        if (Model == null || slotObjects.Length == 0) return;
+        int n = Native != null ? slotCount : slotObjects.Length;
+        if (Model == null || n == 0) return;
         Skills.SlotWorld w = null;
-        for (int i = 0; i < slotObjects.Length; i++)
+        for (int i = 0; i < n; i++)
         {
-            if (slotObjects[i] is not { } o || ItemSkillId(i) is not uint id) continue;
+            object o = Native == null ? slotObjects[i] : null;
+            if ((Native == null && o == null) || ItemSkillId(i) is not uint id) continue;
             if (!Skills.SkillSlotState.NotifyCooldownEnd(w ??= World(), id, key)) continue;
-            Host?.Invoke(o, "onCooldownEnd");
+            if (Native != null) Native.CooldownEnd(i);
+            else Host?.Invoke(o, "onCooldownEnd");
         }
     }
 
@@ -649,13 +701,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public bool IsDragSlot(string name) => SlotIndexOf(name) >= 0;
 
     /// <summary>DragSlot::vfunc_10: the slot pushed again.</summary>
-    public void RefreshSlot(string name) { if (SlotIndexOf(name) is int i and >= 0) Host.Push(SlotName(i)); }
+    public void RefreshSlot(string name) { if (SlotIndexOf(name) is int i and >= 0) PushSlot(i); }
 
     BagMovePrediction moves;
     /// <summary>The bag moves sent and not yet answered, drawn over the shown tab's cells (ours, see the class).</summary>
     BagMovePrediction Moves => moves ??= new BagMovePrediction((tab, slot) =>
     {
-        if (View != null && tab == View.Tab && slot < slotCount) Host.Push(SlotName(slot));
+        if (View != null && tab == View.Tab && slot < slotCount) PushSlot(slot);
     });
     /// <summary>The clock of the waiting moves' timeout, in ms.</summary>
     public Func<long> NowMs = () => Environment.TickCount64;
@@ -732,7 +784,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             View?.RequestMove?.Invoke(uid, (short)to);
             if (FindItem(uid) is { } moved) ItemSound?.Invoke(moved);      // PlayItemSoundByUid, :1150
             RefreshSlot(source);
-            if (shown) Host.Push(SlotName(to));
+            if (shown) PushSlot(to);
         }
         else if (sourceOwner is IEquipSlotOwner equips && equips.IsEquipSlot(source))
         {
@@ -1723,7 +1775,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public void PlayExpandEffect()
     {
         View?.MarkAllPending();
-        if (Host?.Child("m_expandEff") is { } eff) Host.Invoke(eff, "gotoAndPlay", 1);
+        if (Native != null) Native.PlayExpandEffect();
+        else if (Host?.Child("m_expandEff") is { } eff) Host.Invoke(eff, "gotoAndPlay", 1);
     }
 
     // ---- trade (InvenSlot::TryAddToTrade, invenslot.cpp:1678) -------------------------------------------------------------
@@ -2105,16 +2158,25 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     // ---- IInventoryBinding: the view's calls into the movie -------------------------------------------------------------
 
-    void IInventoryBinding.initData(int tabButtonIndex, bool devMode) => Host.Invoke("initData", tabButtonIndex, devMode);
+    void IInventoryBinding.initData(int tabButtonIndex, bool devMode)
+    {
+        if (Native != null) Native.Start(tabButtonIndex, devMode);
+        else Host.Invoke("initData", tabButtonIndex, devMode);
+    }
 
     void IInventoryBinding.updateButtonState(InventoryButtonState state) => UpdateButtonState();
 
     /// <summary>FUN_14199bc00: setNew(button, bNew).</summary>
-    void IInventoryBinding.setNew(int buttonIndex, bool bNew) => Host.Invoke("setNew", buttonIndex, bNew);
+    void IInventoryBinding.setNew(int buttonIndex, bool bNew)
+    {
+        if (Native != null) Native.SetTabNew(buttonIndex, bNew);
+        else Host.Invoke("setNew", buttonIndex, bNew);
+    }
 
     /// <summary>UpdateExpandLabel @0x14199c0d0: m_expand's text (ASLabel FUN_1422e4a50), then vfunc_24(true): invalidate, validateNow.</summary>
     void IInventoryBinding.m_expand(string text)
     {
+        if (Native != null) { Native.SetExpandText(text); return; }
         if (Host.Child("m_expand") is not { } l) return;
         Host.Set(l, "text", text);
         Host.Invoke(l, "invalidate");
@@ -2126,9 +2188,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void IInventoryBinding.bindSlotBag(int tab, IReadOnlyList<BagCell> cells)
     {
         moves?.Reconcile(View);
-        if (SlotList() is not { } list) return;
+        object list = Native == null ? SlotList() : null;
+        if (Native == null && list == null) return;
         if (!keepSearchOnRebuild) searchText = "";
         slotCount = cells.Count;
+        if (Native != null) { Native.SetSlots(slotCount); return; }
         if (Host.Child("m_itemBagEx") == null)
         {
             // GMS2 movie (uiinventorydialog.gfx): m_itemBag is an ItemBag (TileCacheList) whose bagId setter runs update(), i.e.
@@ -2152,7 +2216,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void IInventoryBinding.refreshSlot(int tab, int slot, BagCell cell)
     {
         moves?.Reconcile(View);
-        Host.Push(SlotName(slot));
+        PushSlot(slot);
     }
 
     public static string SlotName(int i) => BagName + "." + i;
@@ -2179,16 +2243,22 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public object BuildSlot(int i, bool record)
     {
-        if (i < 0 || i >= slotCount) return null;
-        if (record) SetQuestMark(i, NoMark);
-        if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
-        var item = ToItem(e, Model.Tables.Items);
-        if (item == null) return null;
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources, out int mark)) return null;
+        return BuildSlotMembers(i, record, slot) ? Host.Obj(slot.ToArray()) : null;
+    }
+
+    /// <summary>The members of <see cref="BuildSlot"/>'s object added to <paramref name="slot"/>; false = the slot shows no item.</summary>
+    public bool BuildSlotMembers(int i, bool record, List<(string, object)> slot)
+    {
+        if (i < 0 || i >= slotCount) return false;
+        if (record) SetQuestMark(i, NoMark);
+        if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return false;
+        var item = ToItem(e, Model.Tables.Items);
+        if (item == null) return false;
+        if (!ItemSlot.Build(slot, item, true, SlotFlags, Model, Model.ItemSlotSources, out int mark)) return false;
         if (record) SetQuestMark(i, mark);
         slot.Add(("updateIconSearchOn", SearchOn(item)));
-        return Host.Obj(slot.ToArray());
+        return true;
     }
 
     /// <summary>
