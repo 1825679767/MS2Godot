@@ -85,7 +85,7 @@ public partial class LeaveCharacterCheck : Node
     /// <summary>A closet tab the next character may not have, a skin item on a PC of the field, a summoned pet with its options.</summary>
     static void WearAndSummon(LiveSession s)
     {
-        s.ClosetTabs.Put(new ClosetTab { Index = 3 });
+        s.ClosetTabs.Put(new Ms2.Ui.Hud.ClosetTab { Index = 3 });
         s.SkinItems[1] = new();
         typeof(PetManager).GetProperty(nameof(PetManager.SummonUid))!.SetValue(s.Pets, 77L);
         typeof(PetManager).GetProperty(nameof(PetManager.Options))!.SetValue(s.Pets, new[] { new PetOption(1, 10f, 1) });
