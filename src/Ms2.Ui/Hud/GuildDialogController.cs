@@ -165,7 +165,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SetCharacterCard(MessageBoxData box, GuildMember m)
     {
         if (box == null || m == null) return;
-        box.SetCharacterInfo(m.Name, ClientFormat.Format(Common(0xaa0), m.Level, JobName(m.JobCode)), ProfileImagePath(m.CharId, m.Code));
+        box.SetCharacterInfo(MemberLabel(m.Name), ClientFormat.Format(Common(0xaa0), m.Level, JobName(m.JobCode)), ProfileImagePath(m.CharId, m.Code));
     }
 
     /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342): the popup 0x4e39 at (x, y) for the master's name
@@ -620,11 +620,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             var t = Ms2.Net.MsTime.LocalTm(h.Time);
             string date = ClientFormat.Format(CommonByKey("s_common_date_month_min"), t.Year, t.Month, t.Day, t.Hour, t.Minute);
             string item = "<FONT color='#" + ItemTextColor(h.Item.Rank).ToString("x", System.Globalization.CultureInfo.InvariantCulture) + "'>" + StringTableText(1, h.Item.ItemId) + "</FONT>";
-            bool sm = IsStreamerMode;
             string line = ClientFormat.Format(CommonByKey("s_guild_storage_history_gift"),
-                PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(h.From.Name, false, sm)),
+                PlayerText.Escape(MemberLabel(h.From.Name)),
                 item, (uint)h.Item.Count,
-                PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(h.To.Name, false, sm)), date);
+                PlayerText.Escape(MemberLabel(h.To.Name)), date);
             if (sb.Length > 0) sb.Append('\n');
             sb.Append(line);
         }
@@ -762,7 +761,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public void UpdateBelongGuildText()
     {
         if (championshipPage == null) return;
-        string guild = TargetGuildName() ?? "";
+        string guild = Ms2.Formats.Options.StreamerMode.GuildName(TargetGuildName(), IsStreamerMode);
         SetChildText(championshipPage, "m_belongGuildText", guild.Length < 1 ? "" : ClientFormat.Format(Common(0x3fb), guild));
     }
 
@@ -1454,7 +1453,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (r == null) continue;
             rows.Add(Host.Obj(
                 ("charSn", MailTexts.IdText(r.CharId)),
-                ("charname", r.Name),
+                ("charname", MemberLabel(r.Name)),
                 ("memberInfo", ClientFormat.Format(Common(0x402), r.Level, JobName(r.Job))),
                 ("trophy", r.TrophyTotal),
                 ("requestSn", MailTexts.IdText(r.Id)),
@@ -1590,9 +1589,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void OnMemberRemoved(string name)
     {
         if (IsClosed || NoMovie) return;
-        Host.Invoke(Host.Entity, "removeMember", name);
-        if (memberPage != null) Host.Invoke(memberPage, "removeMember", name);
-        if (managePage != null) Host.Invoke(managePage, "removeMember", name);
+        string shown = MemberLabel(name);                   // the pages keep their rows by the drawn name
+        Host.Invoke(Host.Entity, "removeMember", shown);
+        if (memberPage != null) Host.Invoke(memberPage, "removeMember", shown);
+        if (managePage != null) Host.Invoke(managePage, "removeMember", shown);
     }
 
     void SetChildText(object page, string name, string text)
@@ -1658,7 +1658,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             }
             case "member_memo":
             {
-                if (args.Length < 2 || Book.FindMemberByName(Rt.ToString(args[1])) is not { } member || member.Memo.Length < 1) return null;
+                if (args.Length < 2 || Book.FindMemberByName(RealName(Rt.ToString(args[1]))) is not { } member || member.Memo.Length < 1) return null;
+                if (IsStreamerMode) return null;            // the memo is not drawn on the row either
                 return TextTooltip(member.Memo, 5);
             }
             case "m_expInfo":
@@ -1750,7 +1751,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SetPlayer()
     {
         if (NoMovie || PlayerName() is not { } name) return;
-        Host.Invoke(Host.Entity, "setPlayer", name);
+        Host.Invoke(Host.Entity, "setPlayer", MemberLabel(name));    // the root reads the rights of the row with this name (haveAuth)
         if (infoPage != null)
             Host.Invoke(infoPage, "setPlayer", Book.IsMaster(name), Book.HasMemberPermission(name, 8), Book.HasMemberPermission(name, 0x40));
     }
@@ -1763,8 +1764,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (Book.GetGrade(master.Grade) is { } g)
             grade = ClientFormat.Format(Common(0x3d9), (ushort)master.Level, JobName(master.JobCode), g.Name);
         string mark = ImagePath(master.CharId, master.Code);
-        Host.Invoke(Host.Entity, "setMasterInfo", master.Name);
-        if (infoPage != null) Host.Invoke(infoPage, "setMasterInfo", master.Name, grade, mark);
+        Host.Invoke(Host.Entity, "setMasterInfo", MemberLabel(master.Name));
+        if (infoPage != null) Host.Invoke(infoPage, "setMasterInfo", MemberLabel(master.Name), grade, mark);
     }
 
     /// <summary>SetGradeInfo (@0x14196cd30): the grades 0..5 to the root and the Manager page.</summary>
@@ -1818,7 +1819,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         bool master = Book.IsMaster(m.Name);
         bool me = PlayerCharId() is { } id && id == m.CharId;
         return Host.Obj(
-            ("charname", Ms2.Formats.Options.StreamerMode.PlayerName(m.Name, me, sm)), ("location", location), ("memberInfo", info), ("trophy", m.TrophyTotal), ("level", (int)(ushort)m.Level),
+            ("charname", MemberLabel(m.Name)), ("location", location), ("memberInfo", info), ("trophy", m.TrophyTotal), ("level", (int)(ushort)m.Level),
             ("jobCode", m.JobCode), ("contribution", m.Contribution), ("totalContribution", (uint)m.TotalContribution),
             ("itemLevel", (uint)m.ItemLevel), ("memo", Ms2.Formats.Options.StreamerMode.MemoOrAddress(m.Memo, sm)), ("imgpath", ImagePath(m.CharId, m.Code)),
             ("master", master), ("isMe", me), ("grade", m.Grade), ("raid", m.RaidTotal), ("offline", m.Offline));
@@ -1830,9 +1831,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         UpdateGuildInfo();
         UpdateStorageHistory();
         UpdateRaidHistory();
-        if (Book.Info != null)
-            foreach (var m in Book.Info.Members.ToArray()) OnMemberRefresh(m.Name);
+        // the rows are kept by the drawn name: the list is built again (a refresh of a row would add it a second time)
+        BuildMembers();
+        SetMasterInfo();
+        SetPlayer();
+        OnRequestsForGuild();
+        BuildSearchGuild(0);
+        BuildSearchMy();
+        UpdateBelongGuildText();
+        UpdatePvpHistory();
     }
+
+    /// <summary>A guild player's name as the pages draw it and send it back (<see cref="UiController.RealName"/>).</summary>
+    string MemberLabel(string name) => ShownName(name, PlayerName() is { } own && own == name);
 
     /// <summary>SetPageVisible (@0x141969870): vfunc_4.</summary>
     void SetPageVisible(object page, bool visible)
@@ -1895,10 +1906,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (g == null) continue;
             var row = new List<(string, object)>
             {
-                ("guildName", g.Name),
+                ("guildName", Ms2.Formats.Options.StreamerMode.GuildName(g.Name, IsStreamerMode)),
                 ("guildSn", MailTexts.IdText(g.GuildId)),
                 ("guildLevel", LevelByExp(g.Exp)),
-                ("masterName", g.MasterName),
+                ("masterName", MemberLabel(g.MasterName)),
                 ("trophy", g.TrophyTotal),
                 ("capacityText", ClientFormat.Format("{0} / {1}", g.MemberCount, g.Capacity)),
             };
@@ -1922,11 +1933,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         {
             if (r == null) continue;
             rows.Add(Host.Obj(
-                ("guildName", r.GuildName),
+                ("guildName", Ms2.Formats.Options.StreamerMode.GuildName(r.GuildName, IsStreamerMode)),
                 ("guildSn", MailTexts.IdText(r.GuildId)),
                 ("guildLevel", LevelByExp(r.Exp)),
                 ("requestSn", MailTexts.IdText(r.Id)),
-                ("masterName", r.MasterName),
+                ("masterName", MemberLabel(r.MasterName)),
                 ("state", 1),
                 ("trophy", r.TrophyTotal),
                 ("capacityText", ClientFormat.Format("{0} / {1}", r.MemberCount, r.Capacity))));
@@ -2016,15 +2027,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return false;                   // the client's chain ends without a return 1
             case "onguildmemberpopupmenu":
                 // :811: x, y, the name; FindMemberByName, then PopUpMenuFromGuildMember on the 0x4e39 menu
-                if (args.Length > 2 && Book.FindMemberByName(Str(2)) is { } clicked) MemberPopupRequested?.Invoke(Float(0), Float(1), clicked);
+                if (args.Length > 2 && Book.FindMemberByName(RealName(Str(2))) is { } clicked) MemberPopupRequested?.Invoke(Float(0), Float(1), clicked);
                 return true;
             case "onacceptguildmemeberpopupmenu":
                 // :1379: x, y, ParseUInt64W(the id text), the name; FindPopupMenu(0x4e39), CopyOwnGuild, FUN_141a7f090(info, name, id, account, 0xd, 1)
-                if (args.Length > 0) RequestPopupRequested?.Invoke(Float(0), Float(1), unchecked((long)ReservedWords.ParseUInt64(Str(2))), Str(3));
+                if (args.Length > 0) RequestPopupRequested?.Invoke(Float(0), Float(1), unchecked((long)ReservedWords.ParseUInt64(Str(2))), RealName(Str(3)));
                 return true;
             case "onsearchguildmasterpopupmenu":
                 // :1313: x, y, the name; FindSearchResultByName(name) gives the master's id (0 without a result)
-                if (args.Length > 0) PopupRequested?.Invoke(Float(0), Float(1), Book.FindSearchResultByName(Str(2))?.MasterId ?? 0, Str(2));
+                if (args.Length > 0)
+                {
+                    string masterName = RealName(Str(2));
+                    PopupRequested?.Invoke(Float(0), Float(1), Book.FindSearchResultByName(masterName)?.MasterId ?? 0, masterName);
+                }
                 return true;
             case "onopendungeondialog":
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);
@@ -2117,7 +2132,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // :1210: the receiver, the item id, the rank and the count; the gift sent (all checks passed) and the page made: onGiftPopDown
                 if (args.Length == 0) return true;
                 var item = new GuildStorageItem(Int(1), (ushort)Int(2), Int(3), false, false, false, false);
-                if (Book.SendStorageGift(item, Str(0)) && storagePage != null && !NoMovie) Host.Invoke(storagePage, "onGiftPopDown");
+                if (Book.SendStorageGift(item, RealName(Str(0))) && storagePage != null && !NoMovie) Host.Invoke(storagePage, "onGiftPopDown");
                 return true;
             }
             case "requeststoragehistory":
@@ -2130,7 +2145,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             {
                 // :766: CreateMessageBox(0xb, BlockFormat(0x3dc), "changeNotify"), SetInput(0, GetNotice(), 300, 1, 0x14)
                 var box = MessageBoxQueue.Create(0xb, Common(0x3dc), this, "changeNotify");
-                box.SetInput(0, Book.GuildNotice, 300, 1, 0x14);
+                // streamer mode: the notice is not drawn, so the box starts empty (an empty answer sends nothing)
+                box.SetInput(0, IsStreamerMode ? "" : Book.GuildNotice, 300, 1, 0x14);
                 AskInGuild(box);
                 return true;
             }
@@ -2146,7 +2162,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // :829: only the local player's own row (CStringW !=, case-sensitive) opens the memo box; the client then
                 // falls through to its return 0
                 if (args.Length == 0) return false;
-                if (PlayerName() is not { } me || me != Str(0)) return true;
+                if (PlayerName() is not { } me || me != RealName(Str(0))) return true;
                 var box = MessageBoxQueue.Create(5, CommonByKey("s_guild_ui_memo"), this, "changeMemo");
                 box.SetInput(0, "", 0x14, 0, 0);
                 AskInGuild(box);
@@ -2156,26 +2172,26 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             {
                 // :848: not the master; a member of the name; m_strName, then the box 0x14 FormatStringId(0x3e2, name)
                 if (args.Length == 0) return true;
-                string target = Str(0);
+                string target = RealName(Str(0));
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 masterTarget = target;
-                var masterBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster");
+                var masterBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), MemberLabel(masterTarget)), this, "changeMaster");
                 SetCharacterCard(masterBox, Book.FindMemberByName(target));       // :858
                 AskInGuild(masterBox);
                 return true;
             }
             case "onchangemembergrade":
                 // :874: not the master, then SendGuildMode10(name, grade)
-                if (args.Length > 0 && !IsMasterName(Str(0))) Book.SetMemberGrade(Str(0), Int(1));
+                if (args.Length > 0 && RealName(Str(0)) is var graded && !IsMasterName(graded)) Book.SetMemberGrade(graded, Int(1));
                 return true;
             case "onexpelmember":
             {
                 // :890: as onChangeMaster with m_strDesc, 0x3e3 and the tag expelMember
                 if (args.Length == 0) return true;
-                string target = Str(0);
+                string target = RealName(Str(0));
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 expelTarget = target;
-                var expelBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember");
+                var expelBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), MemberLabel(expelTarget)), this, "expelMember");
                 SetCharacterCard(expelBox, Book.FindMemberByName(target));        // :910
                 AskInGuild(expelBox);
                 return true;
@@ -2335,7 +2351,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// 0x1f box tagged checkChampionGuild, button preset 2, check box common 0x9d0 set, no agreement.</summary>
     public void ShowChampionGuildConfirm()
     {
-        var box = MessageBoxQueue.Create(0x1f, ClientFormat.Format(Common(0x3fa), Book.GetSeason().Name ?? "", Book.GuildName), this, "checkChampionGuild");
+        var box = MessageBoxQueue.Create(0x1f, ClientFormat.Format(Common(0x3fa), Book.GetSeason().Name ?? "", Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, IsStreamerMode)), this, "checkChampionGuild");
         box.SetButtonPreset(2);
         box.SetCheckbox0(Common(0x9d0), true);
         box.SetAgreement(false);

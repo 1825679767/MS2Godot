@@ -129,6 +129,8 @@ public sealed class TradeBook
     public Action<IOutPacket> Send = _ => { };
     /// <summary>CGameOption's refuse trade option (m_bRefuseTrade).</summary>
     public Func<bool> RefuseTrade = () => false;
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>CBlockManager::FindBlockedAction(0x20) with GetBlockActionMessage(.., 0x20): the block's message, or null
     /// when trade is not blocked (the host's <see cref="BlockBook.BlockedMessage"/>).</summary>
     public Func<string> BlockedMessage = () => null;
@@ -307,7 +309,7 @@ public sealed class TradeBook
             Send(TradeRequest.Busy(id));
             return;
         }
-        var box = MessageBoxQueue.Create(1, F(0x823, name), null, "requestTradeEx");
+        var box = MessageBoxQueue.Create(1, F(0x823, ShownName(name)), null, "requestTradeEx");
         box.Append(id);
         box.SetTimer(RequestDuration(), 1, Common(0x2b8));
         box.NoInputBlock = true;            // FUN_141a02460(true)
@@ -356,7 +358,7 @@ public sealed class TradeBook
     /// (ShowSystemNotice(text, 1, 0)), then the open dialog's FUN_141b297e0(result).</summary>
     void OnTradeRequestFailed(int code, string name, int itemId, ushort level)
     {
-        string text = RequestFailedText(code, name, itemId, level);
+        string text = RequestFailedText(code, ShownName(name), itemId, level);
         if (text.Length > 0)
         {
             Chat(text);
@@ -368,7 +370,7 @@ public sealed class TradeBook
     /// <summary>FUN_14185cc60: the partner declined: 0x824 with the name to the chat log and Unk_AkoMessage(0x824, 1, 0).</summary>
     void OnTradeDeclined(string name)
     {
-        string text = F(0x824, name);
+        string text = F(0x824, ShownName(name));
         Chat(text);
         Notice?.Invoke(text, 1, false);
     }
@@ -385,7 +387,7 @@ public sealed class TradeBook
         CloseDialog?.Invoke(0x4e47);
         LastMesoSent = 0;
         OpenDialog?.Invoke(DialogId);
-        Chat(F(0x846, p.Name));
+        Chat(F(0x846, ShownName(p.Name)));
     }
 
     /// <summary>OnTradeFinished @0x14185cee0: with the dialog open: close it, chat 0x826 (done) or 0x825 with the partner;
@@ -396,7 +398,7 @@ public sealed class TradeBook
         {
             string partner = dlg.Partner;
             CloseDialog?.Invoke(DialogId);
-            Chat(F(accepted ? 0x826 : 0x825, partner));
+            Chat(F(accepted ? 0x826 : 0x825, ShownName(partner)));
         }
         LastMesoSent = 0;
     }

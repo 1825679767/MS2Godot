@@ -173,6 +173,7 @@ public sealed class RpsEventDialogController : UiController
             if (!board.BannerOpen()) return false;
             if (CloseBannerBox != null) { CloseBannerBox(); return true; }
             var box = MessageBoxQueue.Create(1, Model.Tables.Common(BannerCloseText) ?? "", null, "bannerClose");
+            box.EnterAllowed = false;   // FUN_141a024a0(0), uirpseventdialog.cpp:246
             ShowBox(box);
             return true;
         }

@@ -265,6 +265,7 @@ public class MicrogameDialogsTests
         Assert.That(c.RequestClose(), Is.True);
         Assert.That(boxes, Has.Count.EqualTo(1));
         Assert.That(boxes[0].Extra, Is.EqualTo("askClose"));
+        Assert.That(boxes[0].EnterAllowed, Is.True, "the client leaves Enter on for this one");
         Assert.That(boxes[0].Msg, Is.EqualTo(tables.Common("s_microgame_couple_dance_event_ask_close") ?? ""));
         Assert.That(c.IsClosed, Is.False, "the box asks first");
     }

@@ -2745,6 +2745,51 @@ public partial class InventoryTests
         Assert.That(InventoryController.InventoryTabName(model.Tables, 13), Is.EqualTo(model.Tables.Common("s_inventory_tab_lapenshard") ?? ""));
     }
 
+    /// <summary>The extended dialect's instrument and score tabs count in the expand item's check; without the dialect (or on the
+    /// KMS2 numbers) the 15 stock tabs decide alone, whatever the other two answer.</summary>
+    [Test]
+    [GameData]
+    public void AnInventoryExpandItemCountsTheInstrumentAndScoreTabsOnlyInTheExtendedDialect()
+    {
+        var (c, model, item, sent, boxes, raised) = UseSetup("ExpandInven", 20300247);
+        string plain = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0x29c)), allMaxed = model.Tables.Common(0x2a3);
+        string Named(params int[] tabs) => Ms2.Quest.ClientFormat.Format(model.Tables.Common(0x2a6),
+            string.Join(", ", tabs.Select(t => InventoryController.InventoryTabName(model.Tables, t))));
+        (bool, int, string) Use(params int[] open)
+        {
+            c.MaxSlots = t => open.Contains(t) ? 36 : 0;
+            int before = boxes.Count;
+            bool used = c.UseItem(item, true);
+            Assert.That(boxes.Count, Is.EqualTo(before + 1));
+            return (used, boxes.Last().Type, boxes.Last().Msg);
+        }
+        var stock = Enumerable.Range(0, 15).ToArray();
+        var d = item.Data;
+        var saved = d.FunctionArgs.ToList();
+        try
+        {
+            d.FunctionArgs.Clear(); d.FunctionArgs.Add("6");     // one argument: the tabs at their maximum are named
+            c.Gms2TabIds = true; c.ExtendedTabs = () => true;
+            Assert.That(Use(ItemBook.InstrumentTab, ItemBook.ScoreTab), Is.EqualTo((true, 0x11, Named(stock))), "both can still grow");
+            Assert.That(Use(ItemBook.InstrumentTab), Is.EqualTo((true, 0x11, Named([.. stock, ItemBook.ScoreTab]))));
+            Assert.That(Use(ItemBook.ScoreTab), Is.EqualTo((true, 0x11, Named([.. stock, ItemBook.InstrumentTab]))));
+            Assert.That(Use(stock), Is.EqualTo((true, 0x11, Named(ItemBook.InstrumentTab, ItemBook.ScoreTab))));
+            Assert.That(Use(), Is.EqualTo((false, 0, allMaxed)), "all 17 at their maximum");
+            Assert.That(InventoryController.InventoryTabName(model.Tables, ItemBook.InstrumentTab), Is.Not.Empty);
+            Assert.That(InventoryController.InventoryTabName(model.Tables, ItemBook.ScoreTab), Is.Not.Empty);
+
+            foreach (var (gms2Ids, extended) in new (bool, Func<bool>)[] { (true, () => false), (true, null), (false, () => true), (false, null) })
+            {
+                c.Gms2TabIds = gms2Ids; c.ExtendedTabs = extended;
+                Assert.That(Use(ItemBook.InstrumentTab, ItemBook.ScoreTab), Is.EqualTo((false, 0, allMaxed)), $"stock, gms2 ids {gms2Ids}: the 15 decide");
+                Assert.That(Use(), Is.EqualTo((false, 0, allMaxed)));
+                Assert.That(Use(stock), Is.EqualTo((true, 0x11, plain)), "the other two are not named");
+            }
+        }
+        finally { d.FunctionArgs.Clear(); d.FunctionArgs.AddRange(saved); }
+        Assert.That((sent.Count, raised.Count), Is.EqualTo((0, 0)), "nothing is sent before the box's yes");
+    }
+
     [Test]
     [GameData]
     public void AGenderChangeAsksByNameUnlessAGenderedItemIsWornOrAWeddingIsUnderWay()

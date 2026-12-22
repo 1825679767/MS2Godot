@@ -1457,7 +1457,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         Purchases.Start(pa.SourceKind);
     }
 
-    /// <summary>FUN_140ebcc20: the items of the rows counted per inventory tab against the empty slots; the first tab short shows 0xa01.</summary>
+    /// <summary>FUN_140ebcc20: the items of the rows counted per inventory tab against the empty slots (0-14, and the extended
+    /// dialect's instrument and score tabs: <see cref="Ms2.Net.Packets.ItemBook.IsCategory"/>); the first tab short shows 0xa01.</summary>
     bool HasBagRoom(List<MarketBillRow> rows)
     {
         var need = new Dictionary<int, int>();
@@ -1465,9 +1466,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             if (r.ItemId == 0) continue;
             int tab = ItemTab(r.ItemId);
-            if (tab >= 0 && tab < 15) need[tab] = need.GetValueOrDefault(tab) + 1;
+            if (Ms2.Net.Packets.ItemBook.IsCategory(tab)) need[tab] = need.GetValueOrDefault(tab) + 1;
         }
-        for (int tab = 0; tab < 15; tab++)
+        for (int tab = 0; tab < Ms2.Net.Packets.ItemBook.Tabs; tab++)
         {
             if (!need.TryGetValue(tab, out int n) || n <= 0 || EmptySlotCount(tab) >= n) continue;
             ShowSimpleBox(Common(0xa01, InventoryTabName(tab), n));

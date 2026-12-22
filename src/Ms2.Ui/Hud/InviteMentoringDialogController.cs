@@ -130,6 +130,7 @@ public sealed class InviteMentoringDialogController : UiController
         base.Close();
         MentorPage = true;
         page = null;
+        requests = null;
     }
 
     /// <summary>
@@ -157,7 +158,7 @@ public sealed class InviteMentoringDialogController : UiController
                 return true;
             case "onInviteMenteeBySN":
                 if (args.Length >= 2)
-                    InviteMentor((long)ReservedWords.ParseUInt64(Rt.ToString(args[0])), Rt.ToString(args[1]));      // FUN_140718350
+                    InviteMentor((long)ReservedWords.ParseUInt64(Rt.ToString(args[0])), RealName(Rt.ToString(args[1])));      // FUN_140718350
                 return false;
             case "onInviteMentee":
                 if (args.Length >= 1) InviteMentor(0, Rt.ToString(args[0]));
@@ -170,14 +171,14 @@ public sealed class InviteMentoringDialogController : UiController
                 if (args.Length >= 1) Send(MentoringRequest.Decline((long)ReservedWords.ParseUInt64(Rt.ToString(args[0]))));
                 return true;
             case "onBuddy":
-                if (args.Length >= 1) OnBuddy(Rt.ToString(args[0]));
+                if (args.Length >= 1) OnBuddy(RealName(Rt.ToString(args[0])));
                 return true;
             case "onWhisper":
-                if (args.Length >= 1) Whisper(Rt.ToString(args[0]));
+                if (args.Length >= 1) Whisper(RealName(Rt.ToString(args[0])));
                 return true;
             case "OnPopupMenu":
                 if (args.Length >= 4)
-                    PopupMenu((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), Rt.ToString(args[2]),
+                    PopupMenu((float)Rt.ToNumber(args[0]), (float)Rt.ToNumber(args[1]), RealName(Rt.ToString(args[2])),
                         (long)ReservedWords.ParseUInt64(Rt.ToString(args[3])));
                 return true;
         }
@@ -195,7 +196,7 @@ public sealed class InviteMentoringDialogController : UiController
         if (IsShutdown(ShutdownAnswer)) { Notice(Str(0x2f7)); return; }
         if (args.Length < 2) return;
         long serial = (long)ReservedWords.ParseUInt64(Rt.ToString(args[0]));
-        string who = Rt.ToString(args[1]);
+        string who = ShownName(RealName(Rt.ToString(args[1])), false);
         var end = MsTime.LocalTm(Event?.EndTime ?? 0);                                    // CMsTime(GetEndTime())
         string msg = ClientFormat.Format(Str("s_mentoring_mentor_accept_warn"), end.Year, end.Month, end.Day, who);
         var box = MessageBoxQueue.CreateWithCallback(msg, 1, (button, _) =>
@@ -252,7 +253,17 @@ public sealed class InviteMentoringDialogController : UiController
     {
         if (MentorPage) return;
         if (page == null) return;
+        requests = list;
         Build(list);
+    }
+
+    /// <summary>The list the mentee frame shows.</summary>
+    IReadOnlyList<MentorEntry> requests;
+
+    /// <summary>The frame's rows again with the names for the mode as it now is; buildCandidate replaces the rows.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (page != null && (MentorPage ? mentors : requests) is { } list) Build(list);
     }
 
     /// <summary>SetMentorList (@0x140c2f440): m_mentors becomes a copy of the list, then <see cref="BuildMentorRows"/>.</summary>
@@ -277,7 +288,7 @@ public sealed class InviteMentoringDialogController : UiController
         {
             if (m == null) continue;
             string info = ClientFormat.Format(Str("s_mentoring_invite_info"), Model?.Tables.JobNameOrEmpty(m.Y) ?? "", m.Level);
-            rows.Add(Host.Obj(("isOnline", m.Online), ("charName", m.Name ?? ""), ("mentorSN", Dec(m.A)), ("charSN", Dec(m.C)),
+            rows.Add(Host.Obj(("isOnline", m.Online), ("charName", ShownName(m.Name, false)), ("mentorSN", Dec(m.A)), ("charSN", Dec(m.C)),
                 ("charInfo", info)));
         }
         Host.Invoke(page, "buildCandidate", new AsArray(Host.RT, rows));                  // InvokeWithArray

@@ -888,7 +888,7 @@ public sealed class MessengerController : UiController
         if (!Browser.GetHistoryEntry(up, out var entry)) return;
         inputLinks.Clear();
         inputLinks.AddRange(entry.Links);
-        SetInputText(entry.Text, true);
+        SetInputText(Browser.IsStreamerMode ? HideTarget(entry.Text) : entry.Text, true);
     }
 
     /// <summary>FUN_141a17700 (:2446): an open emoticon preview takes Return while typing; else FUN_141a11e30.</summary>
@@ -1041,6 +1041,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     public void SubmitLine(string text, string html, bool history = false)
     {
+        RealTarget(ref text, ref html);
         bool links = HasChatLink(html);
         string send = links ? html : text;
         if (text.Length > 0 && text[0] == '/')
@@ -1325,15 +1326,93 @@ public sealed class MessengerController : UiController
 
     /// <summary>BeginWhisper (@0x141a17900, :2482): "{whisper command} " or "{whisper command} {target} " (common 0xaa5).</summary>
     void BeginWhisper(string target) =>
-        BeginLine(0xaa5, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
+        BeginLine(0xaa5, target, Model.StreamerNames.Label(target, false, Browser.IsStreamerMode));
     /// <summary>BeginTalk (@0x141a17a60): the same with the club command (common 0xaa6).</summary>
     void BeginTalk(string target) =>
-        BeginLine(0xaa6, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
+        BeginLine(0xaa6, target, Model.StreamerNames.GroupLabel(target, Browser.IsStreamerMode));
 
-    void BeginLine(int id, string target)
+    void BeginLine(int id, string target, string shown)
     {
         string command = Model.Tables.Common(id);
-        SetInputText(string.IsNullOrEmpty(target) ? command + " " : command + " " + target + " ", true);
+        placedLabel = shown != target ? shown : "";      // a club may be named like a label ("Club 1")
+        SetInputText(string.IsNullOrEmpty(shown) ? command + " " : command + " " + shown + " ", true);
+    }
+
+    // Streamer mode: the input shows a whisper's or club line's target as its label (StreamerNames); the line goes out, and into
+    // the history, with the name. placedLabel is the label the window put in the input itself: with the mode off only that one
+    // counts, so a name typed then is never taken for a label.
+    string placedLabel = "";
+
+    /// <summary>The start of a whisper or club line's target (after the command and its spaces), or -1 for any other line.</summary>
+    int TargetStart(string line, out bool club)
+    {
+        club = false;
+        if (string.IsNullOrEmpty(line) || line[0] != '/' || Model == null) return -1;
+        int at = line.IndexOf(' ');
+        if (at < 0) return -1;
+        int type = Commands.ChatType(line.Substring(0, at));
+        club = type == Talk;
+        if (type != 4 && !club) return -1;
+        while (at < line.Length && line[at] == ' ') at++;
+        return at < line.Length ? at : -1;
+    }
+
+    /// <summary>A line whose target is a label gets the real name in its text and its html.</summary>
+    void RealTarget(ref string text, ref string html)
+    {
+        int at = TargetStart(text, out bool club);
+        if (at < 0 || !Model.StreamerNames.TryTarget(text.Substring(at), club, out string label, out string name)) return;
+        if (!Browser.IsStreamerMode && label != placedLabel) return;
+        text = text.Substring(0, at) + name + text.Substring(at + label.Length);
+        html = ReplaceTarget(html, text, label, name);
+    }
+
+    /// <summary>A whisper or club line with its target's label in the place of the name.</summary>
+    string HideTarget(string line)
+    {
+        int at = TargetStart(line, out bool club);
+        if (at < 0) return line;
+        var names = Model.StreamerNames;
+        if (names.TryTarget(line.Substring(at), club, out string known, out _)) { placedLabel = known; return line; }
+        int end = line.IndexOf(' ', at);
+        if (end < 0) end = line.Length;
+        string name = line.Substring(at, end - at).Trim('"');
+        if (name.Length == 0) return line;
+        placedLabel = club ? names.GroupLabel(name, true) : names.Label(name, false, true);
+        return line.Substring(0, at) + placedLabel + line.Substring(end);
+    }
+
+    /// <summary>The line's html with its target changed: the first <paramref name="part"/> after the line's command, so a name that is
+    /// also a word of the markup before it changes nothing there.</summary>
+    static string ReplaceTarget(string html, string line, string part, string with)
+    {
+        int at = html?.IndexOf(line.Substring(0, line.IndexOf(' ')), StringComparison.Ordinal) ?? -1;
+        if (at >= 0) at = html.IndexOf(part, at, StringComparison.Ordinal);
+        return at < 0 ? html : html.Substring(0, at) + with + html.Substring(at + part.Length);
+    }
+
+    /// <summary>The mode was turned on or off: a whisper or club line being typed shows its target the new way.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (textInput == null || Host?.Entity == null || Model == null) return;
+        string text = Rt.ToString(Host.Get(textInput, "text")), html = Rt.ToString(Host.Get(textInput, "htmlText"));
+        int at = TargetStart(text, out _);
+        if (at < 0) { placedLabel = ""; return; }
+        string shown = text;
+        if (Browser.IsStreamerMode)
+        {
+            shown = HideTarget(text);
+            if (shown == text) return;
+            int end = text.IndexOf(' ', at);
+            html = ReplaceTarget(html, text, text.Substring(at, (end < 0 ? text.Length : end) - at), placedLabel);
+        }
+        else
+        {
+            RealTarget(ref shown, ref html);
+            placedLabel = "";       // the input shows the name again: what is typed from here on is no label
+            if (shown == text) return;
+        }
+        SetInputText(html, false);
     }
 
     /// <summary>FUN_141a14bb0 (:2025): a whisper to anyone but the local player (MyPC vfunc_77, its name); none without

@@ -228,7 +228,7 @@ public sealed class RecallScrollNotifyController : UiController
     /// vfunc_28 (@0x14129c170): UIDialog's calls first; nothing without the field data; "OnNotify"(slot): a slot out of 0-2 is
     /// taken and does nothing; a field the data lacks is not taken; else the yes / no box (type 1) of common string 0xb62 with
     /// the caller's name and the map's name, tag <see cref="ConfirmTag"/>, the arguments slot, name and field, not blocking
-    /// (FUN_141a02460(1)), modaless, not answered by Enter (FUN_141a024a0(0)), buttons 0x477 / 0x478, shown now.
+    /// (FUN_141a02460(1)), modaless, not answered by Enter (FUN_141a024a0(0)), buttons 0x477 / 0x478, shown now. In streamer mode the text has the caller's label; the argument stays the name.
     /// </summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -243,7 +243,7 @@ public sealed class RecallScrollNotifyController : UiController
         };
         if (slot < 0 || slot >= Slots) return true;
         if (!FieldExists(fields[slot])) return false;
-        string text = ClientFormat.Format(CommonById?.Invoke(0xb62) ?? "", names[slot], MapName?.Invoke(fields[slot]) ?? "");
+        string text = ClientFormat.Format(CommonById?.Invoke(0xb62) ?? "", ShownName(names[slot], false), MapName?.Invoke(fields[slot]) ?? "");
         var box = MessageBoxQueue.Create(1, text, null, ConfirmTag);
         box.Append(slot);
         box.Args.Add(names[slot]);                   // AddStringArg

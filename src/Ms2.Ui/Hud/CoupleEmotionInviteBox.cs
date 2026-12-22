@@ -19,9 +19,10 @@ public static class CoupleEmotionInviteBox
     /// <summary>The constant's default when the table lacks it.</summary>
     public const int DefaultDuration = 20;
 
-    public static MessageBoxData Show(int emotion, long characterId, string name, string emotionName, int duration)
+    public static MessageBoxData Show(int emotion, long characterId, string name, string emotionName, int duration, bool streamerMode = false)
     {
-        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0xce5), name ?? "", emotionName ?? ""), null, Tag);
+        string shown = Ms2.Formats.Options.StreamerMode.PlayerName(name, false, streamerMode);     // the text only: the argument is the name
+        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0xce5), shown, emotionName ?? ""), null, Tag);
         box.Append(unchecked((uint)emotion));
         box.Append(characterId);
         box.AddStringArg(name ?? "");

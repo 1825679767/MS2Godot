@@ -656,6 +656,52 @@ public class CharacterListTests
 
     [Test]
     [GameData]
+    public void InStreamerModeTheListDrawsLabelsAndStillWorksWithTheRealNames()
+    {
+        // the rows keep the real names (the scene used to put the label in them): the delete box takes the typed name, the saved name
+        // selects its row and the rename check sees the long name, while the rows, the boxes and a new name are drawn as labels
+        var rig = LoadDelete(Row("Ara", "11", "d.png"), Row("Bra", "12", "d.png"), Row("Abcdefghijklm", "13", "d.png"));
+        var (c, h) = (rig.C, rig.H);
+        var rename = new List<Ms2.Ui.Hud.MessageBoxData>();
+        c.CheckNames = true;
+        c.CheckName = n => n.Length > 12 ? InvalidNameRename.TooLong : 0;
+        c.ShowRenameBox = rename.Add;
+        c.Model.StreamerMode = () => true;
+        c.RefreshLobby();
+        h.Player.Tick();
+        string Drawn(int i) => Rt.ToString(h.Get(h.Get(rig.Renderer(i), "m_name"), "text"));
+        Assert.That(new[] { Drawn(0), Drawn(1), Drawn(2) }, Is.EqualTo(new[] { "Player 1", "Player 2", "Player 3" }));
+        Assert.That(c.ShownCharacterName("Bra"), Is.EqualTo("Player 2"), "the name in the delete box's text");
+        Assert.That(c.Characters.Select(r => r.CharName), Is.EqualTo(new[] { "Ara", "Bra", "Abcdefghijklm" }));
+
+        // the delete: the real name or the label the box asks with, never another row's
+        c.Previewed("12");
+        foreach (string typed in new[] { "Ara", "Player 1", "Player" }) c.OnMessageBox(null, 0, "deletePC," + typed);
+        Assert.That(rig.Deletes, Is.Empty);
+        foreach (string typed in new[] { "bra", "Player 2" })
+        {
+            c.OnMessageBox(null, 0, "deletePC," + typed);
+            c.OnDeleteEntry(7, "12");
+        }
+        Assert.That(rig.Deletes, Is.EqualTo(new[] { "12", "12" }));
+
+        // the final delete and the restore ask with the label
+        rig.Boxes.Clear();
+        c.OnCallback("onClickFinalDelete", new object[] { "12" });
+        c.OnCallback("onClickRevivalChar", new object[] { "12" });
+        Assert.That(rig.Boxes, Is.EqualTo(new[] { ("<s_char_ask_delete_final>Player 2", 1, "finalDelete,12"), ("<s_char_ask_revival_char>Player 2", 1, "revivalChar,12") }));
+
+        // the start's check sees the long name; the new name goes in the row and is not drawn
+        c.OnCallback("OnGameStart", new object[] { "13" });
+        Assert.That(rename, Has.Count.EqualTo(1));
+        c.OnNameChanged(1, "13", "Neu");
+        Assert.That(c.Characters[2].CharName, Is.EqualTo("Neu"));
+        Assert.That(Drawn(2), Does.StartWith("Player "));
+        Assert.That(h.Player.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void ADeleteGoesFromTheListAndTheMovie()
     {
         // mode 2 error 0 (:944-950): EraseCharacter, then CharacterRemoved: the movie's deleteCharacter(index), the input on; no box

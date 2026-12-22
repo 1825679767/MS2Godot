@@ -44,6 +44,55 @@ public class MessageBoxTests
         public void OnTimerComplete(MessageBoxController sender, string extra) => Timed.Add(extra);
     }
 
+    static IEnumerable<TestCaseData> ClickOnlyBoxes()
+    {
+        yield return new TestCaseData("club create", (Func<Action<int>, MessageBoxData>)(a => ClubAnswerBox.Create("Create?", a)));
+        yield return new TestCaseData("club invite", (Func<Action<int>, MessageBoxData>)(a => ClubAnswerBox.Create("Join?", a)));
+        foreach (var tag in new[] { MicrogameManager.RpsRequestTag, MicrogameManager.DanceRequestTag })
+            yield return new TestCaseData(tag, (Func<Action<int>, MessageBoxData>)(a => new MicrogameBox(tag, "Play?", "p", 0, 9, 20, 0).Create(a, "")));
+        yield return new TestCaseData(MicrogameManager.BannerCloseTag,
+            (Func<Action<int>, MessageBoxData>)(a => new MicrogameBox(MicrogameManager.BannerCloseTag, "Close?", "", 0, 0, 0, 0).Create(a, "")));
+        foreach (int type in new[] { 1, 0x1a })   // the enchant, merge, gem and screenshot boxes' types
+            yield return new TestCaseData("type " + type, (Func<Action<int>, MessageBoxData>)(a =>
+            {
+                var b = MessageBoxQueue.Create(type, "Sure?", null, "");
+                b.Callback = (button, _) => { a(button); return true; };
+                b.EnterAllowed = false;
+                return b;
+            }));
+    }
+
+    /// <summary>vfunc_13 @0x1419f7560 (uimessagebox.cpp:435-480): with Enter off the enter key, and so the pad's confirm button, is used
+    /// up without an answer; the buttons (a mouse click, or the pad's cursor) and the cancel key still answer.</summary>
+    [TestCaseSource(nameof(ClickOnlyBoxes))]
+    [GameData]
+    public void ABoxWithEnterOffIsAnsweredByItsButtonsAndByCancelOnly(string name, Func<Action<int>, MessageBoxData> make)
+    {
+        var (h, c) = Load();
+        var got = new List<int>();
+        void Answer(int button) { got.Add(button); MessageBoxQueue.Next(); }
+        void Ticks(int n) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+
+        MessageBoxQueue.Show(make(Answer));
+        Ticks(3);
+        Assert.That(c.ProcessKey("enter"), Is.True, name);
+        Assert.That(c.ProcessAction(KeyTable.ConfirmAction), Is.True, name);
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, name);
+        Ticks(3);
+        Assert.That(got, Is.Empty, name + ": no confirm key answers");
+        Assert.That(c.IsIdle, Is.False);
+        Click(h, "m_button0");
+        Ticks(3);
+        Assert.That(got, Is.EqualTo(new[] { 0 }), name + ": the click on yes");
+
+        got.Clear();
+        MessageBoxQueue.Show(make(Answer));
+        Ticks(3);
+        Assert.That(c.ProcessAction(KeyTable.CancelAction), Is.True, name);
+        Ticks(5);
+        Assert.That(got, Is.EqualTo(new[] { 1 }), name + ": cancel is no");
+    }
+
     [Test]
     [GameData]
     public void ThePopupTimerCompleteGoesToATimerListenerWithTheExtraText()
@@ -222,6 +271,76 @@ public class MessageBoxTests
         Click(h, "m_button1");
         Assert.That(sent, Is.Empty, "a cancel sends nothing");
         Assert.That(MessageBoxQueue.Current(), Is.Null, "and closes the box");
+        Assert.That(errors, Is.Empty);
+    }
+
+    /// <summary>A group chat's name is free text, so one chat may be named like another one's streamer mode label ("Club 1"): the
+    /// rename, the chosen row of the groupList box and the chat bar's toggle still mean the chat that was drawn.</summary>
+    [Test]
+    [GameData]
+    public void AChatNamedLikeAnotherChatsLabelIsStillItself()
+    {
+        var (h, c) = Load();
+        bool on = true;
+        var sent = new List<IOutPacket>();
+        var b = new GroupMessengerBrowserController
+        {
+            Common = id => $"c{id:x}", LocalName = () => "Me", LocalCharacterId = () => PartyFixture.SelfCharacterId,
+        };
+        b.Book.Common = b.Common;
+        b.Book.Send = sent.Add;
+        b.Book.LocalName = b.LocalName;
+        b.Book.Messenger = () => b;
+        b.OpenWindow = _ => true;
+        b.Names.Model = new UiModel(null) { HasLocalPlayer = true, StreamerMode = () => on };
+        b.Book.AddChat(new GroupChat { Oid = 7 }.With(PartyFixture.SelfCharacterId));
+        b.Book.AddChat(new GroupChat { Oid = 9 }.With(PartyFixture.SelfCharacterId));
+        b.OpenJoinedChatWindows();
+        var first = b.FindWindowByGroupId(7);
+        var second = b.FindWindowByGroupId(9);
+        string firstName = first.Name, label = b.Names.Model.StreamerNames.GroupLabel(first.Name, true);
+
+        void Edit(string text)
+        {
+            second.OnCallback("onShowConfigDialog", System.Array.Empty<object>());
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            if (text != null) Assert.That(c.SetInputText(MessageBoxQueue.Current(), text), Is.True);
+            Click(h, "m_button0");
+            Assert.That(MessageBoxQueue.Current(), Is.Null, "OK closes the edit box");
+        }
+        void InviteTo(int row, bool toggle)
+        {
+            sent.Clear();
+            b.InviteOrCreate("Bo");
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            h.Set(h.Get(Box(h), "m_dropdown"), "selectedIndex", row);
+            if (toggle) on = !on;
+            Click(h, "m_button0");
+        }
+
+        string secondName = second.Name;
+        Edit(null);
+        Assert.That(second.Name, Is.EqualTo(secondName), "the drawn label left as it is keeps the name");
+        Edit(label);
+        Assert.That(second.Name, Is.EqualTo(label), "a typed name is that name");
+
+        foreach (bool mode in new[] { false, true })
+            foreach (bool toggle in new[] { false, true })
+                foreach (var (row, gid) in new[] { (1, 7), (2, 9) })
+                {
+                    on = mode;
+                    InviteTo(row, toggle);
+                    Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Bo", gid) }), $"row {row}, mode {mode}, switched {toggle}");
+                }
+
+        on = false;
+        bool was = first.Minimized;
+        b.OnCallback("OnToggleDialog", new object[] { second.Name });
+        Assert.That((first.Minimized, second.Minimized), Is.EqualTo((was, true)), "the bar's toggle");
+        on = true;
+        b.OnCallback("OnToggleDialog", new object[] { label });
+        Assert.That((first.Minimized, second.Minimized), Is.EqualTo((!was, true)), "the same text is the other chat's label with the mode on");
+        Assert.That(first.Name, Is.EqualTo(firstName));
         Assert.That(errors, Is.Empty);
     }
 
@@ -1074,6 +1193,27 @@ public class MessageBoxTests
         Assert.That(notices, Has.Count.EqualTo(3), "result 9 of mode 5 shows nothing");
         Assert.That(notices[0], Does.Contain("A")); Assert.That(notices[1], Does.Contain("B")); Assert.That(notices[2], Does.Contain("C"));
         TestContext.WriteLine("recall: " + box.Msg + " | " + string.Join(" | ", notices));
+    }
+
+    [Test]
+    [GameData]
+    public void InStreamerModeTheRecallAndCoupleEmotionBoxesDrawNoNameAndSendIt()
+    {
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        var notices = new List<string>();
+        var recall = new RecallUserBox { Send = sent.Add, Notice = notices.Add, StreamerMode = () => true };
+        Load();
+        var box = recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Caller", 77));
+        Assert.That(box.Msg, Does.Not.Contain("Caller").And.Contain("Player"));
+        recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Invite(1, "Other", 78));
+        Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new Ms2.Net.Packets.RecallUserText("Other", 4) }), "the refusal goes to the name");
+        recall.Apply(new Ms2.Net.Packets.RecallUserPacket.Recalled("Caller"));
+        Assert.That(notices, Has.Count.EqualTo(1));
+        Assert.That(notices[0], Does.Not.Contain("Caller").And.Contain("Player"));
+
+        var couple = CoupleEmotionInviteBox.Show(90220001, 4002, "Asker", "Hug", 20, streamerMode: true);
+        Assert.That(couple.Msg, Does.Not.Contain("Asker").And.Contain("Player"));
+        Assert.That(couple.Args, Does.Contain("Asker"), "the answer's argument stays the name");
     }
 
     [Test]

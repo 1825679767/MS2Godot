@@ -668,7 +668,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             });
         var obj = new Dictionary<string, object>
         {
-            ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y, ["name"] = name, ["dirx"] = 1.0f, ["diry"] = 1,
+            ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y, ["name"] = MenuName(name), ["dirx"] = 1.0f, ["diry"] = 1,
         };
         var result = Host.Invoke(Host.Entity, "open", obj);
         if (result is not Avm2.AsObject) return false;
@@ -840,7 +840,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             menu.Add(new Dictionary<string, object> { ["id"] = (uint)id, ["label"] = Model.Tables.PopupMenuName(id) });
         var obj = new Dictionary<string, object>
         {
-            ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y - offset, ["name"] = t.Name,
+            ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y - offset, ["name"] = MenuKind == PetMenuKind ? t.Name : MenuName(t.Name),
             ["dirx"] = dirX, ["diry"] = dirY, ["level"] = t.Level, ["imgpath"] = t.Image, ["trophy"] = t.Trophy, ["jobcode"] = t.JobCode,
         };
         var result = Host.Invoke(Host.Entity, "open", obj);
@@ -1086,7 +1086,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 {
                     // ShowYesNoMessageBox with FUN_14028dfa0 (the key's text formatted with the name); the box keeps the
                     // character id (Append<__int64>, read back by OnVoteKickMsgBox with FUN_141a02f10): captured here
-                    string text = ClientFormat.Format(Model?.Tables.Common("s_party_vote_kick_user_confirm") ?? "", name);
+                    string text = ClientFormat.Format(Model?.Tables.Common("s_party_vote_kick_user_confirm") ?? "", MenuName(name));
                     ShowBox(MessageBoxQueue.CreateWithCallback(text, 1, (button, _) => OnVoteKickAnswer(button, charId)));
                 }
                 break;
@@ -1242,11 +1242,14 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         Send(new CharacterInfoRequest(charId));
     }
 
+    /// <summary>The player's name as the menu and its boxes draw it; the target and the box tags keep the name itself.</summary>
+    string MenuName(string name) => ShownName(name, Model?.HasLocalPlayer == true && Model.Player.Name == name);
+
     /// <summary>ShowMessageBox(FormatStringId(id, name), 1, this, "<paramref name="tag"/>:name"); the ids 0x33f and 0x340
     /// are the common strings s_party_check_change_chief and s_party_check_expel_member (commonstringtable.cpp:2432-2433).</summary>
     void Confirm(string key, string tag, string name)
     {
-        string text = ClientFormat.Format(Model?.Tables.Common(key) ?? "", name);
+        string text = ClientFormat.Format(Model?.Tables.Common(key) ?? "", MenuName(name));
         ShowBox(MessageBoxQueue.Create(1, text, this, $"{tag}:{name}"));
     }
 

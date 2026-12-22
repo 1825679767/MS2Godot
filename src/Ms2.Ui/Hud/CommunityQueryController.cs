@@ -37,6 +37,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     long id;                 // m_190: the entry id
     long homeId;             // m_198
     string memo = "";        // m_1a0
+    string hiddenMemo;       // the memo initData would have drawn, kept back in streamer mode; an empty box then means it is unchanged
 
     /// <summary>GetStringCommon.</summary>
     public Func<int, string> Common = _ => "";
@@ -100,11 +101,35 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     void InitData()
     {
         if (NoMovie) return;
-        string text = "";
-        if (mode == 1) text = Common(0x60a);
-        else if (mode == 4) { if (id > 0 && Book.FindById(id) is { } b) text = b.Memo; }
-        else if (mode == 5) { if (id > 0 && HomeBlocks?.FindById(id) is { } h) text = h.Memo ?? ""; }
-        Host.Invoke(Host.Entity, "initData", mode == BlockMemoMode && IsGms2() ? Gms2BlockMemoMode : mode, name, text);
+        string text = mode == 1 ? Common(0x60a) : StoredMemo();
+        // in streamer mode the player's label and no memo are drawn; OnOk puts the name and an untouched memo back
+        hiddenMemo = mode is 4 or 5 && IsStreamerMode ? text : null;
+        Host.Invoke(Host.Entity, "initData", mode == BlockMemoMode && IsGms2() ? Gms2BlockMemoMode : mode, ShownName(name, false), hiddenMemo != null ? "" : text);
+    }
+
+    /// <summary>The memo modes 4 and 5 edit; "" for the others.</summary>
+    string StoredMemo() =>
+        mode == 4 && id > 0 && Book.FindById(id) is { } b ? b.Memo ?? ""
+        : mode == 5 && id > 0 && HomeBlocks?.FindById(id) is { } h ? h.Memo ?? "" : "";
+
+    /// <summary>The open dialog's name and an untouched memo drawn again for the mode; what the user typed stays.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || NoMovie) return;
+        bool sm = IsStreamerMode;
+        if (Host.Child("m_inputID") is AsObject inputId && !Rt.ToBoolean(Host.Get(inputId, "enabled")))
+        {
+            string real = Model.StreamerNames.Real(Rt.ToString(Host.Get(inputId, "text")), false);
+            Host.Set(inputId, "text", ShownName(real, false));
+        }
+        if (mode is not (4 or 5) || Host.Child("m_inputMemo") is not AsObject inputMemo) return;
+        string shown = Rt.ToString(Host.Get(inputMemo, "text")) ?? "", stored = StoredMemo();
+        if (sm && shown == stored) { hiddenMemo = stored; Host.Set(inputMemo, "text", ""); }
+        else if (!sm && hiddenMemo != null)
+        {
+            if (shown.Length == 0) Host.Set(inputMemo, "text", hiddenMemo);
+            hiddenMemo = null;
+        }
     }
 
     /// <summary>
@@ -138,7 +163,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     }
 
     void Box(int textId, int type, string tag) =>
-        ShowBox(MessageBoxQueue.Create(type, ClientFormat.Format(Common(textId), name), this, tag));
+        ShowBox(MessageBoxQueue.Create(type, ClientFormat.Format(Common(textId), ShownName(name, false)), this, tag));
 
     void ShowText(string text) => ShowBox(MessageBoxQueue.Create(0, text, null, ""));
 
@@ -188,6 +213,8 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
             if (IsGms2() && m >= Gms2BlockMemoMode) m = m == Gms2BlockMemoMode ? BlockMemoMode : 0;   // above 3 the GMS2 dialog closes
             name = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
             memo = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
+            name = Host?.Model?.StreamerNames.Real(name, false) ?? name;     // the box is also typed in: only a numbered label is one
+            if (hiddenMemo != null && memo.Length == 0) memo = hiddenMemo;
             RunMode(m);
             return true;
         }
@@ -243,7 +270,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     }
 
     void Notice(int textId) => SystemNotice?.Invoke(Common(textId));
-    void Notice(int textId, string who) => SystemNotice?.Invoke(ClientFormat.Format(Common(textId), who ?? ""));
+    void Notice(int textId, string who) => SystemNotice?.Invoke(ClientFormat.Format(Common(textId), ShownName(who, false)));
 
     /// <summary>FUN_1418dbcb0: OnOk's mode. The memo is trimmed (m_1a0.Trim(), in place) before each check.</summary>
     void RunMode(int m)

@@ -188,6 +188,21 @@ public class RecallScrollNotifyTests
     }
 
     [Test]
+    [GameData]
+    public void InStreamerModeTheBoxDrawsTheCallersLabelAndTheYesSendsTheName()
+    {
+        var g = New();
+        Load(g);
+        g.H.Model.StreamerMode = () => true;
+        g.C.CommonById = _ => "{0} opened a gate to {1}";
+        g.C.OnPacket(Open(1, g.Now + 100, "Caller", 2000001));
+        Assert.That(g.C.ClickNotice(1), Is.True);
+        var box = g.Boxes[0];
+        Assert.That(box.Msg, Is.EqualTo("Player 1 opened a gate to " + tables.MapName(2000001)));
+        Assert.That(RecallScrollConfirm.Accept(box), Is.EqualTo(new RecallScrollAccept(1, "Caller", 2000001)));
+    }
+
+    [Test]
     public void TheConfirmBoxsYesSendsAndItsNoSendsNothing()
     {
         var c = new MessageBoxController();
