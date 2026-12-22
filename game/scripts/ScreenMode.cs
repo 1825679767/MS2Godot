@@ -113,7 +113,9 @@ public static class ScreenMode
         var g = GameOptions.Current.GraphicOption;
         var desk = Desktop();
         var (benchQuality, qualityTable) = GameOptions.FromDefault ? FirstStartQuality() : default;
+        bool followed = Settings.Phone && !GameOptions.FromDefault && Modes.FollowScreen(g, desk.Width, desk.Height);
         var req = Modes.Startup(g, GameOptions.FromDefault, desk.Width, desk.Height, out bool save, benchQuality, qualityTable);
+        save |= followed;
         bool embedded = Engine.IsEmbeddedInEditor();
         var winSize = PixelSize(Root);
         int targetW = embedded ? winSize.X : req.Width;
