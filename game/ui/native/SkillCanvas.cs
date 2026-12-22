@@ -165,7 +165,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
         if ((d & SkillDirty.Ranks) != 0) DrawRanks();
         if ((d & SkillDirty.Tabs) != 0) DrawTabs();
         if ((d & SkillDirty.Close) != 0) Show(close, StateOf(new(SkillPart.Close)));
-        int count = Math.Min(win.Skills.Count, MaxSkills);
+        int count = Math.Min(win.SkillCount, MaxSkills);
         if ((d & SkillDirty.Tree) != 0)
         {
             for (int i = count; i < MaxSkills; i++) HideSkill(i);
@@ -340,7 +340,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
         for (int i = 0; i < tabs.Length; i++)
         {
             var hit = new SkillWindowHit(SkillPart.Tab, i);
-            if (i >= win.Tabs.Count) Hide(tabs[i]);
+            if (i >= win.TabCount) Hide(tabs[i]);
             else Show(tabs[i], i == win.SelectedTab ? SelectedStateOf(hit) : StateOf(hit));
         }
         if (win.CanAddTab) Show(addTab, StateOf(new(SkillPart.AddTab))); else Hide(addTab);
@@ -353,7 +353,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
         var own = pics.Get(TabButton, p.Frame);      // the name is not stretched with its button
         if (own.Texts.Count == 0) return;
         var t = own.Texts[0];
-        DrawText(p.Layer, t with { Rect = new Rect2(t.Rect.Position, t.Rect.Size + new Vector2((float)(SkillWindow.TabWidth - SkillWindow.AddWidth), 0)) }, win.Tabs[p.Index].Name, at);
+        DrawText(p.Layer, t with { Rect = new Rect2(t.Rect.Position, t.Rect.Size + new Vector2((float)(SkillWindow.TabWidth - SkillWindow.AddWidth), 0)) }, win.TabName(p.Index), at);
     }
 
     void DrawAddTab(Part p) => DrawPicture(p.Layer, pics.Get(AddButton, p.Frame), new Vector2((float)win.AddTabX, (float)SkillWindow.TabY));
@@ -363,7 +363,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     Vector2 PlaceOf(int i)
     {
-        var (x, y) = SkillWindow.SkillPlace(win.Skills[i]);
+        var (x, y) = SkillWindow.SkillPlace(win.Skill(i));
         return new Vector2((float)x, (float)y);
     }
 
@@ -376,7 +376,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     void DrawSkill(int i)
     {
-        var s = win.Skills[i];
+        var s = win.Skill(i);
         Show(slots[i], StateOf(new(SkillPart.Skill, i)));
         Show(prevs[i], StateOf(new(SkillPart.Prev, i), s.CanPrev));
         Show(nexts[i], StateOf(new(SkillPart.Next, i), s.CanNext));
@@ -392,14 +392,14 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
     void DrawMarks(int count)
     {
         marks.Clear();
-        for (int i = 0; i < count; i++) if (win.Skills[i].Highlight) pics.Sweep(Highlight).Draw(marks, PlaceOf(i) + HighlightAt, false);
+        for (int i = 0; i < count; i++) if (win.Skill(i).Highlight) pics.Sweep(Highlight).Draw(marks, PlaceOf(i) + HighlightAt, false);
     }
 
     static readonly Color DraggedMul = new(0.5f, 0.5f, 0.5f);
 
     void DrawFace(Part p)
     {
-        var s = win.Skills[p.Index];
+        var s = win.Skill(p.Index);
         var (l, at) = (p.Layer, PlaceOf(p.Index));
         var plate = pics.Get(Level, pics.State(Level, s.Change ? "change" : "normal").End);
         DrawPicture(l, plate, at + LevelAt);

@@ -38,9 +38,11 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     /// <summary>The tree and its left column, that the slots stand on.</summary>
     static readonly double[] RankY = { 114, 251 };
 
-    readonly List<(long Id, string Name)> tabs = new();
-    readonly List<SkillSlotInfo> skills = new();
-    readonly Dictionary<uint, (bool On, string Text)> marks = new();
+    // plain arrays and no lists of own structs: a release build does not hold those lists' code and would compile it at the first open
+    long[] tabIds = [];
+    string[] tabNames = [];
+    SkillSlotInfo[] skills = new SkillSlotInfo[32];
+    readonly Dictionary<uint, string> marks = new();                // only the ones that are on
     readonly Dictionary<uint, int> effects = new();
     SkillDirty dirty;
     ulong dirtySkills;
@@ -65,10 +67,12 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     // ---- what is shown
 
-    public IReadOnlyList<(long Id, string Name)> Tabs => tabs;
+    public int TabCount => tabIds.Length;
+    public string TabName(int i) => tabNames[i];
     public int SelectedTab { get; private set; }
     /// <summary>The skills of the shown tree.</summary>
-    public IReadOnlyList<SkillSlotInfo> Skills => skills;
+    public int SkillCount { get; private set; }
+    public ref readonly SkillSlotInfo Skill(int i) => ref skills[i];
     public int Job { get; private set; }
     public int Rank { get; private set; } = 1;
     public bool RankButtons { get; private set; }
@@ -79,7 +83,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public bool CanDistribute { get; private set; }
     /// <summary>The shown tab is the one in use.</summary>
     public bool Current { get; private set; } = true;
-    public bool CanAddTab => tabs.Count is > 0 and < MaxTabs;
+    public bool CanAddTab => TabCount is > 0 and < MaxTabs;
     /// <summary>The skill whose picture hangs at the mouse, 0 for none.</summary>
     public uint Dragged { get; private set; }
     public SkillWindowHit Hover { get; private set; }
@@ -92,21 +96,21 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     public static (double X, double Y) SkillPlace(in SkillSlotInfo s) => (TreeX + s.X * ColumnStep, TreeY + s.Y * RowStep);
     public static double RankTop(int i) => RankY[i];
-    public double AddTabX => TabX + TabStep * tabs.Count;
+    public double AddTabX => TabX + TabStep * TabCount;
     public SkillSlotLook Look(int i) => LookAt?.Invoke(skills[i].Index) ?? default;
     /// <summary>The needed-skill mark's text, null without one.</summary>
-    public string Mark(uint skill) => marks.TryGetValue(skill, out var m) && m.On ? m.Text : null;
+    public string Mark(uint skill) => marks.GetValueOrDefault(skill);
     /// <summary>How often the level change light of a skill played.</summary>
     public int Effect(uint skill) => effects.GetValueOrDefault(skill);
 
     public int IndexOf(uint skill)
     {
-        for (int i = 0; i < skills.Count; i++) if (skills[i].Id == skill) return i;
+        for (int i = 0; i < SkillCount; i++) if (skills[i].Id == skill) return i;
         return -1;
     }
 
     /// <summary>The skill can be put on the quick slots by the mouse.</summary>
-    public bool CanDrag(int i) => i >= 0 && i < skills.Count && !skills[i].Disable && !skills[i].Passive && !skills[i].Change && Look(i) is { Learned: true, NoDrag: false, Icon: not null };
+    public bool CanDrag(int i) => i >= 0 && i < SkillCount && !skills[i].Disable && !skills[i].Passive && !skills[i].Change && Look(i) is { Learned: true, NoDrag: false, Icon: not null };
 
     // ---- drawing again
 
@@ -136,7 +140,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public void Advance(double dt) { }
     public bool Wheel(double x, double y, int notches) => false;
     public void Wake() => Mark(SkillDirty.Motion);
-    public void MarkAll() { Mark(SkillDirty.All); for (int i = 0; i < skills.Count; i++) MarkSkill(i); }
+    public void MarkAll() { Mark(SkillDirty.All); for (int i = 0; i < SkillCount; i++) MarkSkill(i); }
 
     void MarkHit(SkillWindowHit h)
     {
@@ -152,12 +156,11 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     // ---- the controller's side
 
-    public void SetTabs(IReadOnlyList<(long Id, string Name)> list, int selected)
+    public void SetTabs(long[] ids, string[] names, int selected)
     {
-        tabs.Clear();
-        tabs.AddRange(list);
+        (tabIds, tabNames) = (ids, names);
         if (selected >= 0) SelectedTab = selected;
-        SelectedTab = Math.Clamp(SelectedTab, 0, Math.Max(0, tabs.Count - 1));
+        SelectedTab = Math.Clamp(SelectedTab, 0, Math.Max(0, TabCount - 1));
         if (Pressed.Part is SkillPart.Tab or SkillPart.AddTab) SetPressed(default);
         Mark(SkillDirty.Tabs);
         Rehover();
@@ -165,7 +168,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     public void RenameTab(long id, string name)
     {
-        for (int i = 0; i < tabs.Count; i++) if (tabs[i].Id == id) tabs[i] = (id, name);
+        for (int i = 0; i < TabCount; i++) if (tabIds[i] == id) tabNames[i] = name;
         Mark(SkillDirty.Tabs);
     }
 
@@ -195,7 +198,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     public void ResetTree()
     {
-        skills.Clear();
+        SkillCount = 0;
         marks.Clear();
         effects.Clear();
         dirtySkills = 0;
@@ -219,9 +222,15 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     {
         int i = IndexOf(skill.Id);
         if (i >= 0) { UpdateSkill(skill); return; }
-        skills.Add(Read(skill));
+        if (SkillCount == skills.Length)
+        {
+            var more = new SkillSlotInfo[SkillCount * 2];
+            for (int n = 0; n < SkillCount; n++) more[n] = skills[n];
+            skills = more;
+        }
+        skills[SkillCount++] = Read(skill);
         Mark(SkillDirty.Tree);
-        MarkSkill(skills.Count - 1);
+        MarkSkill(SkillCount - 1);
         Rehover();
     }
 
@@ -238,7 +247,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
 
     public void SlotChanged(int slot)
     {
-        for (int i = 0; i < skills.Count; i++) if (skills[i].Index == slot) { MarkSkill(i); return; }
+        for (int i = 0; i < SkillCount; i++) if (skills[i].Index == slot) { MarkSkill(i); return; }
     }
 
     public void PlayChangeEffect(uint skill)
@@ -253,7 +262,8 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     {
         int i = IndexOf(skill);
         if (i < 0 || !on && Mark(skill) == null) return;
-        marks[skill] = (on, Ms2.Formats.Options.OptionSearch.PlainText(text) ?? "");
+        if (on) marks[skill] = Ms2.Formats.Options.OptionSearch.PlainText(text) ?? "";
+        else marks.Remove(skill);
         MarkSkill(i);
     }
 
@@ -262,10 +272,10 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public SkillWindowHit HitTest(double x, double y)
     {
         if (In(x, y, CloseX, CloseY, CloseWidth, CloseHeight)) return new(SkillPart.Close);
-        for (int i = 0; i < tabs.Count; i++) if (In(x, y, TabX + i * TabStep, TabY, TabWidth, TabHeight)) return new(SkillPart.Tab, i);
+        for (int i = 0; i < TabCount; i++) if (In(x, y, TabX + i * TabStep, TabY, TabWidth, TabHeight)) return new(SkillPart.Tab, i);
         if (CanAddTab && In(x, y, AddTabX, TabY, AddWidth, TabHeight)) return new(SkillPart.AddTab);
         // a later skill lies over an earlier one, its buttons over its slot
-        for (int i = skills.Count - 1; i >= 0; i--)
+        for (int i = SkillCount - 1; i >= 0; i--)
         {
             var (sx, sy) = SkillPlace(skills[i]);
             double lx = x - sx, ly = y - sy;
@@ -290,8 +300,8 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     /// <summary>The part answers a press.</summary>
     public bool Enabled(SkillWindowHit h) => h.Part switch
     {
-        SkillPart.Prev => h.Index < skills.Count && skills[h.Index].CanPrev,
-        SkillPart.Next => h.Index < skills.Count && skills[h.Index].CanNext,
+        SkillPart.Prev => h.Index < SkillCount && skills[h.Index].CanPrev,
+        SkillPart.Next => h.Index < SkillCount && skills[h.Index].CanNext,
         SkillPart.Apply => CanApply,
         SkillPart.Reset => CanReset,
         SkillPart.Distribute => CanDistribute,
@@ -315,7 +325,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         Hovered?.Invoke(from, to);
     }
 
-    uint SkillOf(SkillWindowHit h) => h.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next && h.Index < skills.Count ? skills[h.Index].Id : 0;
+    uint SkillOf(SkillWindowHit h) => h.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next && h.Index < SkillCount ? skills[h.Index].Id : 0;
 
     void SetPressed(SkillWindowHit to)
     {
@@ -394,7 +404,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         if (i == SelectedTab) return;
         SelectedTab = i;
         Mark(SkillDirty.Tabs);
-        Send("onChangeTab", ((ulong)tabs[i].Id).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Send("onChangeTab", ((ulong)tabIds[i]).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     uint rightSkill;

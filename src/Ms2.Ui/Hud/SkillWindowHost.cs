@@ -27,7 +27,7 @@ public sealed class SkillWindowHost : NativeWindowHost
         Window.LookAt = i => controller.SlotLook(i) ?? default;
         Window.Hovered = OnHover;
         Window.NeedsOf = controller.HoverSkill;
-        Window.SkillDrag = skill => { if (Window.IndexOf(skill) is >= 0 and var i) StartSlotDrag(SkillBookTreeController.SlotName(Window.Skills[i].Index)); };
+        Window.SkillDrag = skill => { if (Window.IndexOf(skill) is >= 0 and var i) StartSlotDrag(SkillBookTreeController.SlotName(Window.Skill(i).Index)); };
         Window.WindowDrag = StartWindowDrag;
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");
@@ -40,7 +40,7 @@ public sealed class SkillWindowHost : NativeWindowHost
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == SkillPart.DragBar;
 
     protected override string SlotAt(double x, double y) =>
-        Window.HitTest(x, y) is { Part: SkillPart.Skill } h ? SkillBookTreeController.SlotName(Window.Skills[h.Index].Index) : null;
+        Window.HitTest(x, y) is { Part: SkillPart.Skill } h ? SkillBookTreeController.SlotName(Window.Skill(h.Index).Index) : null;
 
     protected override long ItemIn(string binding) => controller.BookSkillId(binding);
 
@@ -48,7 +48,7 @@ public sealed class SkillWindowHost : NativeWindowHost
 
     void OnHover(SkillWindowHit from, SkillWindowHit to)
     {
-        var s = to.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next ? Window.Skills[to.Index] : default;
+        var s = to.Part is SkillPart.Skill or SkillPart.Prev or SkillPart.Next ? Window.Skill(to.Index) : default;
         if (!NextTooltip(from == to, s.Id)) return;
         if (to.Part == SkillPart.Point)
             Tooltip(Host.ToAs(controller.PointTooltip()), SkillWindow.PointX, SkillWindow.PointY, SkillWindow.PointWidth, SkillWindow.PointTipHeight);

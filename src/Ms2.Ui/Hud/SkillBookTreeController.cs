@@ -328,9 +328,9 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         if (tabs.Count == 0) return;
         if (Native != null)
         {
-            var list = new List<(long, string)>(tabs.Count);
-            foreach (var t in tabs) list.Add((t.Id, t.Name));
-            Native.SetTabs(list, keepSelection ? -1 : Math.Max(0, tabs.FindIndex(t => t.Id == tabId)));
+            var (ids, names) = (new long[tabs.Count], new string[tabs.Count]);
+            for (int i = 0; i < ids.Length; i++) (ids[i], names[i]) = (tabs[i].Id, tabs[i].Name);
+            Native.SetTabs(ids, names, keepSelection ? -1 : Math.Max(0, tabs.FindIndex(t => t.Id == tabId)));
             return;
         }
         var bar = Host.Child("m_buttonBar");

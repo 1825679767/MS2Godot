@@ -34,7 +34,7 @@ public interface ISkillWindow
     (double Width, double Height) CentredSize { get; }
 
     /// <summary>The preset tabs; <paramref name="selected"/> -1 keeps the button that is selected.</summary>
-    void SetTabs(IReadOnlyList<(long Id, string Name)> tabs, int selected);
+    void SetTabs(long[] ids, string[] names, int selected);
     void RenameTab(long id, string name);
     /// <summary>The job whose tree is shown, its rank (1 or 2) and whether the rank buttons are there.</summary>
     void SetJob(int job, int rank, bool rankButtons);

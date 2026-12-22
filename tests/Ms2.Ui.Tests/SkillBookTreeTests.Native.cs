@@ -42,9 +42,11 @@ public partial class SkillBookTreeTests
     static void ClickOn(SkillWindowHost n, double lx, double ly) { MoveOn(n, lx, ly); n.Player.MouseButton(true); n.Player.MouseButton(false); }
 
     /// <summary>A place on a skill's part, in the window.</summary>
+    static SkillSlotInfo[] Shown(SkillWindow w) => Enumerable.Range(0, w.SkillCount).Select(i => w.Skill(i)).ToArray();
+
     internal static (double X, double Y) On(SkillWindowHost n, uint skill, SkillPart part = SkillPart.Skill)
     {
-        var (x, y) = SkillWindow.SkillPlace(n.Window.Skills[n.Window.IndexOf(skill)]);
+        var (x, y) = SkillWindow.SkillPlace(n.Window.Skill(n.Window.IndexOf(skill)));
         return part switch
         {
             SkillPart.Next => (x + SkillWindow.NextX + 16, y + SkillWindow.StepY + 18),
@@ -64,14 +66,14 @@ public partial class SkillBookTreeTests
             foreach (var (h, book) in new[] { (ch, cc), (c.Host, c) }) { h.Model.Player.Level = (short)level; book.OnLevelChanged(level); }
             var tree = ch.Child("m_treeSkills");
             int count = (int)Rt.ToNumber(ch.Get(tree, "numChildren"));
-            Assert.That(n.Window.Skills.Count, Is.EqualTo(count));
+            Assert.That(n.Window.SkillCount, Is.EqualTo(count));
             for (int i = 0; i < count; i++)
             {
                 var s = ch.Invoke(tree, "getChildAt", i);
                 uint id = (uint)Rt.ToNumber(ch.Get(s, "m_skillID"));
                 int at = n.Window.IndexOf(id);
                 Assert.That(at, Is.GreaterThanOrEqualTo(0), id.ToString());
-                var own = n.Window.Skills[at];
+                var own = n.Window.Skill(at);
                 var (x, y) = SkillWindow.SkillPlace(own);
                 Assert.That((x - SkillWindow.TreeX, y - SkillWindow.TreeY), Is.EqualTo((Rt.ToNumber(ch.Get(s, "x")), Rt.ToNumber(ch.Get(s, "y")))), id + " place");
                 Assert.That(Rt.ToString(ch.Get(ch.Get(ch.Get(s, "m_currentLevel"), "textField"), "text")), Is.EqualTo(own.Level), id + " level");
@@ -90,13 +92,13 @@ public partial class SkillBookTreeTests
     {
         var (n, c, _, sent, _) = LoadNativeBook(20);
         var w = n.Window;
-        string Level() => w.Skills[w.IndexOf(Locked)].Level;
+        string Level() => w.Skill(w.IndexOf(Locked)).Level;
         int points = w.Remain;
         Assert.That((Level(), points > 0, w.CanApply), Is.EqualTo(("0/10", true, false)));
         var (px, py) = On(n, Locked, SkillPart.Next);
         ClickOn(n, px, py);
         Assert.That((Level(), w.Remain, w.CanApply, w.Effect(Locked)), Is.EqualTo(("1/10", points - 1, true, 1)));
-        Assert.That(w.Skills[w.IndexOf(Locked)].Change, Is.True);
+        Assert.That(w.Skill(w.IndexOf(Locked)).Change, Is.True);
         var (mx, my) = On(n, Locked, SkillPart.Prev);
         ClickOn(n, mx, my);
         Assert.That((Level(), w.Remain, w.CanApply), Is.EqualTo(("0/10", points, false)));
@@ -127,14 +129,14 @@ public partial class SkillBookTreeTests
         MoveOn(n, x, y);
         Assert.That(o, Does.Not.Contain("createTooltip"), "no level under the first");
         // a skill that needs others marks them, and only as long as the mouse is on it
-        var needy = w.Skills.FirstOrDefault(s => { c.HoverSkill(s.Id, true); bool any = w.Skills.Any(k => w.Mark(k.Id) != null); c.HoverSkill(s.Id, false); return any; });
+        var needy = Shown(w).FirstOrDefault(s => { c.HoverSkill(s.Id, true); bool any = Shown(w).Any(k => w.Mark(k.Id) != null); c.HoverSkill(s.Id, false); return any; });
         Assert.That(needy.Id, Is.Not.Zero, "a skill of the tree needs another");
-        Assert.That(w.Skills.Any(k => w.Mark(k.Id) != null), Is.False);
+        Assert.That(Shown(w).Any(k => w.Mark(k.Id) != null), Is.False);
         (x, y) = On(n, needy.Id);
         MoveOn(n, x, y);
-        Assert.That(w.Skills.Where(k => w.Mark(k.Id) != null).Select(k => w.Mark(k.Id)), Is.Not.Empty.And.All.Not.Empty);
+        Assert.That(Shown(w).Where(k => w.Mark(k.Id) != null).Select(k => w.Mark(k.Id)), Is.Not.Empty.And.All.Not.Empty);
         MoveOn(n, 700, 80);
-        Assert.That(w.Skills.Any(k => w.Mark(k.Id) != null), Is.False);
+        Assert.That(Shown(w).Any(k => w.Mark(k.Id) != null), Is.False);
     }
 
     /// <summary>Beside what the tooltips stand: measured on the movie's window, whose skill is wider than its icon with the glow
@@ -155,7 +157,7 @@ public partial class SkillBookTreeTests
             double Of(string side) => Rt.ToNumber(h.Get(last, side));
             return (Math.Round(Of("x") - x, 3), Math.Round(Of("y") - y, 3), Of("width"), Of("height"));
         }
-        var (sx, sy) = SkillWindow.SkillPlace(n.Window.Skills[n.Window.IndexOf(First)]);
+        var (sx, sy) = SkillWindow.SkillPlace(n.Window.Skill(n.Window.IndexOf(First)));
         var (hx, hy) = On(n, First);
         Assert.That(Beside(hx, hy), Is.EqualTo((sx, sy, 199.9, 208.7)));
         (hx, hy) = On(n, First, SkillPart.Next);
@@ -242,7 +244,7 @@ public class SkillWindowTests
         var w = new SkillWindow { LookAt = _ => new SkillSlotLook("icon.png", true, true, false) };
         var sent = new List<string>();
         w.Report = (name, args) => sent.Add(name + "(" + string.Join(",", args) + ")");
-        w.SetTabs(new[] { (5L, "Build 1"), (7L, "Build 2") }, 0);
+        w.SetTabs([5, 7], ["Build 1", "Build 2"], 0);
         w.SetJob(50, 1, true);
         w.SetSkill(Skill(101, 0, 0, 0));
         w.SetSkill(Skill(102, 1, 0, 1));
@@ -309,12 +311,12 @@ public class SkillWindowTests
         Assert.That(sent, Has.Count.EqualTo(1), "the shown tab again: the movie sends nothing for a second click");
         Click(w.AddTabX + 5);
         Assert.That(sent[^1], Is.EqualTo("onAddTab()"));
-        w.SetTabs(new[] { (5L, "a"), (7L, "b"), (9L, "c") }, -1);
+        w.SetTabs([5, 7, 9], ["a", "b", "c"], -1);
         Assert.That((w.SelectedTab, w.CanAddTab), Is.EqualTo((1, false)));
         int count = sent.Count;
         Click(w.AddTabX + 5);
         Assert.That(sent, Has.Count.EqualTo(count));
-        w.SetTabs(new[] { (5L, "a") }, -1);
+        w.SetTabs([5], ["a"], -1);
         Assert.That(w.SelectedTab, Is.Zero, "the shown tab is gone");
     }
 

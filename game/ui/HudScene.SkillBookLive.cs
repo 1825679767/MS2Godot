@@ -26,7 +26,7 @@ public partial class HudScene
     /// <summary>The window's own drawing, null while the movie shows it.</summary>
     Ms2.Ui.Hud.SkillWindow NativeSkills => skillBook?.Native as Ms2.Ui.Hud.SkillWindow;
 
-    int SkillBookSlotCount => NativeSkills is { } own ? own.Skills.Count : skillBook?.Host?.Child("m_treeSkills") is { } tree ? (int)Rt.ToNumber(skillBook.Host.Get(tree, "numChildren")) : 0;
+    int SkillBookSlotCount => NativeSkills is { } own ? own.SkillCount : skillBook?.Host?.Child("m_treeSkills") is { } tree ? (int)Rt.ToNumber(skillBook.Host.Get(tree, "numChildren")) : 0;
 
     object SkillBookSlot(uint id)
     {
@@ -48,7 +48,7 @@ public partial class HudScene
         if (NativeSkills is { } own)
         {
             if (own.IndexOf(id) is not (>= 0 and var at)) return null;
-            disabled = own.Skills[at].Disable;
+            disabled = own.Skill(at).Disable;
         }
         else
         {
@@ -125,7 +125,7 @@ public partial class HudScene
         if (NativeSkills is { } own)
         {
             if (own.IndexOf(id) is not (>= 0 and var at)) return false;
-            var (x, y) = Ms2.Ui.Hud.SkillWindow.SkillPlace(own.Skills[at]);
+            var (x, y) = Ms2.Ui.Hud.SkillWindow.SkillPlace(own.Skill(at));
             (x, y) = (x + Ms2.Ui.Hud.SkillWindow.SlotWidth / 2, y + Ms2.Ui.Hud.SkillWindow.SlotHeight / 2);
             own.RightDown(x, y);
             own.RightUp(x, y);
@@ -187,8 +187,8 @@ public partial class HudScene
         var ranks = new System.Collections.Generic.SortedSet<int>();
         if (NativeSkills is { } own)
         {
-            foreach (var s in own.Skills) if (c.Jobs?.Job?.FindSkill(s.Id) is { } row) ranks.Add(row.JobLevel);
-            return $"rank {c.JobLevel}, tree {own.Skills.Count} skills of ranks {string.Join(",", ranks)}";
+            for (int i = 0; i < own.SkillCount; i++) if (c.Jobs?.Job?.FindSkill(own.Skill(i).Id) is { } row) ranks.Add(row.JobLevel);
+            return $"rank {c.JobLevel}, tree {own.SkillCount} skills of ranks {string.Join(",", ranks)}";
         }
         if (c.Host?.Child("m_treeSkills") is not { } tree) return null;
         var h = c.Host;
