@@ -86,6 +86,20 @@ public static class InteractKey
         return left;
     }
 
+    /// <summary>A skill that starts puts the own pc into StateSkill (vfunc_59(0x10)): CStateManager::ChangeState runs the old
+    /// state's vfunc_5, which cancels the casting bar and sends nothing. The casting states take a pressed skill from their
+    /// own vfunc_8 (State::FUN_1417b9460, state.cpp:984): StateInteraction (stateinteractdata.cpp:401), StateInteractionNpc
+    /// (:659), StateReact (statereact.cpp:252), StateSummon (statesummon.cpp:371) and StateRecall (:573).</summary>
+    public static void LeaveForSkill(LiveInteractObjects objects, LiveInteractNpc npcs, ReactState react, SummonCast summon,
+        RecallCast recall)
+    {
+        objects?.CancelCast();
+        npcs?.CancelCast();
+        react?.End();
+        summon?.Cancel();
+        recall?.Cancel();
+    }
+
     /// <summary>CSceneStateGame::OnReactor mode 5 (scenestategame.cpp:6756-6767): the own pc's vfunc_59(0x3d, .., 0x9e, 1).
     /// MyPC::vfunc_59 runs PC::vfunc_124 first (pc.cpp:1189), which refuses 0x3d for a dead pc
     /// (<see cref="Ms2.Net.Packets.MyCharacter.DeathOnlyStates"/>); else ChangeState leaves a running StateInteraction or

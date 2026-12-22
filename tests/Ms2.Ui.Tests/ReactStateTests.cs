@@ -356,6 +356,53 @@ public class ReactStateTests
     }
 
     [Test]
+    public void ASkillLeavesTheReactAndTheInteractionCastsWithoutASend()
+    {
+        // State::FUN_1417b9460 (state.cpp:984) from vfunc_8 of StateReact, StateInteraction and StateInteractionNpc: the skill
+        // changes the state, whose vfunc_5 cancels the bar and sends nothing
+        var (st, host, _, r) = Start();
+        var objHost = new LiveInteractObjectsTests.Host();
+        var objects = new LiveInteractObjects(objHost, new InteractObjectTable(new Dictionary<int, InteractObjectRow>
+        {
+            [301] = new() { Id = 301, Type = 1, InteractionDistance = 150, ReactTimeMs = 2000 },
+        }));
+        objects.Attach(new[] { InteractEntity("box-1", 301) });
+        objects.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "box-1", State = 1, Kind = 1 });
+        var npcHost = new LiveInteractNpcTests.Host();
+        var npcs = new LiveInteractNpc(npcHost);
+        npcs.Add(7, LiveInteractNpcTests.Row(), talkable: true, new Ms2.Formats.Model.Vec3(100, 0, 0));
+        var at = new Ms2.Formats.Model.Vec3(0, 0, 0);
+
+        InteractKey.LeaveForSkill(objects, npcs, st, null, null);
+        Assert.That((objHost.CastCancels, npcHost.Cancels, host.Cancels), Is.EqualTo((0, 0, 0)), "nothing runs, no bar is cancelled");
+        InteractKey.LeaveForSkill(null, null, null, null, null);
+
+        objects.Poll(at);
+        Assert.That(objects.Use(at), Is.True);
+        InteractKey.LeaveForSkill(objects, npcs, st, null, null);
+        Assert.That((objects.IsCasting, objHost.CastCancels), Is.EqualTo((false, 1)), "StateInteraction");
+
+        npcs.Poll(at);
+        Assert.That(npcs.Use(), Is.True);
+        InteractKey.LeaveForSkill(objects, npcs, st, null, null);
+        Assert.That((npcs.IsCasting, npcHost.Cancels), Is.EqualTo((false, 1)), "StateInteractionNpc");
+
+        st.Begin(ReactState.KindReact, r.Data, "box");
+        InteractKey.LeaveForSkill(objects, npcs, st, null, null);
+        Assert.That((st.Active, host.Cancels), Is.EqualTo((false, 1)), "StateReact");
+
+        npcHost.NowMs += 10_000;
+        objHost.NowMs += 10_000;
+        npcs.Tick(at, false);
+        objects.Tick(at, false);
+        st.OnCastingFinished();
+        st.Tick(new Vector3(100, 0, 0), false);
+        Assert.That(npcHost.Sent, Is.Empty);
+        Assert.That(objHost.Sent, Has.Count.EqualTo(1), "only the start request, never the complete");
+        Assert.That(host.Sent, Is.Empty);
+    }
+
+    [Test]
     public void ADamageHitLeavesTheReactAndTheInteractionCastsWithoutASend()
     {
         // GitHub issue #100. PC::vfunc_33/35 (pc.cpp:921-952): a damage record changes the state or runs the kept state's

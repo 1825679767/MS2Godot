@@ -1565,7 +1565,7 @@ public partial class HudScene
     bool ExitOwnStateForCast(CastRecord next)
     {
         Net.LiveSession.Instance?.CancelAutoInteraction();   // vfunc_59(0x10) runs StateAutoInteraction::vfunc_5
-        Net.LiveSession.Instance?.CancelInteractForCast();   // vfunc_59(0x10) runs StateInteraction::vfunc_5
+        Net.LiveSession.Instance?.CancelInteractForCast();   // vfunc_59(0x10) runs the casting state's vfunc_5
         bool running = OwnSkillStateRuns();
         if (ownCast != null && !running) EndOwnState();
         else ExitOwnSkillState(next);

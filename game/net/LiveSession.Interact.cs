@@ -1942,9 +1942,10 @@ public partial class LiveSession
         return outcome is RideOff.Outcome.Sent or RideOff.Outcome.NotRiding;
     }
 
-    /// <summary>StateInteraction::vfunc_5 (@0x1417d1780, stateinteractdata.cpp:330-350): cancels active interaction cast,
-    /// result, or Auto-Gathering Badge respawn wait when a skill cast enters StateSkill (0x10).</summary>
-    public void CancelInteractForCast() => InteractObjects?.CancelCast();
+    /// <summary>The casting state a skill leaves as it enters StateSkill (0x10): the interaction with an object (its cast,
+    /// result or Auto-Gathering Badge respawn wait) or an npc, the reactor, the summon and the recall
+    /// (<see cref="InteractKey.LeaveForSkill"/>).</summary>
+    public void CancelInteractForCast() => InteractKey.LeaveForSkill(InteractObjects, InteractNpcs, reactState, summonCast, recallCast);
 
     /// <summary>Per-frame tick for gathering respawns and active StateInteraction cast (0 B/frame).</summary>
     public void TickInteract(Vec3 at, bool playerMoved)
