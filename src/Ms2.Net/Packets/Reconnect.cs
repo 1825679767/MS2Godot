@@ -36,12 +36,16 @@ public sealed record ReconnectionContext(int Mode, string Host, int Port) {
 /// <summary>
 /// Outbound 0x05 (CReconnectionManagerCli::SendReconnectRequest @0x140aad7f0): u8 1, i64 account id, i64 the second session id (DAT_143ab2828), i32 attempt number, i32 the
 /// socket sequence at the start of the reconnect, unicode machine id text, then the context as the server last sent it.
+/// <paramref name="Token"/>: the resume token (<see cref="SessionResumeToken"/>) at the end, only on a connection that agreed on the
+/// SessionResume extension; null writes the original packet.
 /// </summary>
-public sealed record ReconnectRequest(long Account, long Session, int Attempt, int SocketSequence, string MachineId, ReconnectionContext Context) : IOutPacket {
+public sealed record ReconnectRequest(long Account, long Session, int Attempt, int SocketSequence, string MachineId, ReconnectionContext Context,
+    byte[] Token = null) : IOutPacket {
     public Outbound Op => Outbound.Reconnect;
     public void Write(ByteWriter w) {
         w.WriteByte(1); w.WriteLong(Account); w.WriteLong(Session); w.WriteInt(Attempt); w.WriteInt(SocketSequence);
         w.WriteUnicodeString(MachineId); Context.Write(w);
+        if (Token != null) w.WriteBytes(Token);
     }
 }
 

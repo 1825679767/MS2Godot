@@ -13,6 +13,8 @@ public enum ExtensionCommand : byte {
     DesignLabScript = 3,
     /// <summary>Extension bit RemoteMotion: the early copy of a movement record, from its player and on to the others.</summary>
     RemoteMotion = 4,
+    /// <summary>Extension bit SessionResume: the server's token for the next resume, and the client's word that it leaves (no body).</summary>
+    SessionResume = 5,
 }
 
 /// <summary>
@@ -134,4 +136,33 @@ public sealed record RemoteMotionIn(int ObjectId, StateSync Record, bool Ride) {
         r.ExpectEnd("Extension RemoteMotion");
         return new RemoteMotionIn(id, rec, ride);
     }
+}
+
+/// <summary>
+/// Inbound Extension SessionResume: the 32 random bytes that take this character back after a lost connection. Each is good for one
+/// resume; the server sends the first after the entry and a new one with every resume. The bytes are a secret: they are never logged.
+/// </summary>
+public static class SessionResumeToken {
+    public const int Size = 32;
+
+    /// <summary>True for the SessionResume command on a connection that agreed on it.</summary>
+    public static bool Is(ExtensionSet agreed, RawPacket p) =>
+        agreed.Has(ServerExtension.SessionResume) && ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.SessionResume;
+
+    /// <summary>Reads an Extension packet body that starts with the SessionResume command.</summary>
+    public static byte[] Read(ByteReader r) {
+        if (r.ReadByte() != (byte) ExtensionCommand.SessionResume) throw new InvalidDataException("not an extension SessionResume");
+        // checked here: the reader's own errors quote the packet's bytes, and a fault line must not hold a part of the secret
+        if (r.Available != Size) throw new InvalidDataException($"a resume token of {r.Available} bytes");
+        return r.ReadBytes(Size);
+    }
+}
+
+/// <summary>
+/// Outbound Extension SessionResume: the player leaves on purpose (the window closes, the game goes back to the login), so the server
+/// does not hold the character when the connection ends. Only on a connection that agreed on <see cref="ServerExtension.SessionResume"/>.
+/// </summary>
+public sealed record SessionLeave : IOutPacket {
+    public Outbound Op => Outbound.Extension;
+    public void Write(ByteWriter w) => w.WriteByte((byte) ExtensionCommand.SessionResume);
 }
