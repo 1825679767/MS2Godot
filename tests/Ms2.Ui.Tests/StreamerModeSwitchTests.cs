@@ -85,4 +85,47 @@ public class StreamerModeSwitchTests
         Tick(h);
         SwitchOpen("mail list", c, h, mode, () => Fields(h, h.Get(h.Child("m_list"), "dataProvider"), "sender"), First, Second);
     }
+
+    /// <summary>The banner's reserved hours keep their caption ("reserved", "pending") when only the name in it changes: by a switch, and by
+    /// the next day's page with another player at the same hour. The switch slides no page, so no old name is seen going out.</summary>
+    [Test, GameData]
+    public void TheHoursOfAnOpenBannerWindow()
+    {
+        var model = Switched(out var mode);
+        long now = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var mgr = new UgcManager(new UgcBannerDialogTests.EmptyFiles(), model.Tables)
+        {
+            HasLocalPlayer = () => true, InField = () => true, PlayerName = () => Own, Box = (_, _, _) => { }, ToggleDialog = _ => { }, ServerTime = () => now,
+        };
+        var ad = model.Tables.FieldBanners.All.First(b => b.Ad == 1);
+        int today = UgcReserveDate.FromUnixSeconds(now, 0).Date;
+        // the same hours each day, in turn by the one and the other
+        mgr.ApplyBannerPacket(new UgcReserveBannerList(ad.Id, Enumerable.Range(0, 4).SelectMany(d => Enumerable.Range(0, 24).Where(hour => hour % 3 < 2)
+            .Select(hour => new UgcReserveBannerEntry(UgcReserveDate.PackKey(today + d, hour), (hour + d) % 2 == 0 ? First : Second, (byte)(hour % 3)))).ToArray()));
+        Assert.That(mgr.OpenBannerUpload(ad.Id, ad.Field, playerLevel: 50), Is.True);
+        var c = new UgcBannerDialogController(mgr);
+        const string caption = "s_ugc_banner_lb_slot_icon";
+        var h = Load(c, model, ticks: 30, translate: k => k.StartsWith("$" + caption) ? k[1..] + " {0}" : k.TrimStart('$'));
+        object list = h.Get(h.Get(h.Entity, "m_reserveList"), "m_list");
+        List<string> Captions(string page) => Texts(h.Get(list, page)).Where(t => t.StartsWith(caption + "_reserved") || t.StartsWith(caption + "_pending")).ToList();
+        void NextDay()
+        {
+            h.Invoke(h.Get(h.Entity, "m_btnDateNext"), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            Tick(h, 60);
+        }
+        string Page() => Rt.ToBoolean(h.GetSlot(h.Entity, "m_next")) ? "m_right" : "m_left";
+
+        double at = Rt.ToNumber(h.Get(h.Get(list, Page()), "x"));
+        SwitchOpen("the banner's hours", c, h, mode, () => Captions(Page()), First, Second);
+        Assert.That(Rt.ToNumber(h.Get(h.Get(list, Page()), "x")), Is.EqualTo(at), "the page stays in place");
+        int hours = Captions(Page()).Count;
+        Assert.That(hours, Is.GreaterThan(4));
+        NextDay();
+        Assert.That(Captions("m_right"), Has.Count.EqualTo(Captions("m_left").Count).And.Count.GreaterThanOrEqualTo(hours), "both pages after the next day");
+        mode(true);
+        c.OnStreamerModeChanged();
+        Tick(h);
+        Assert.That(Captions(Page()).Where(Real), Is.Empty);
+        mode(false);
+    }
 }

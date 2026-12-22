@@ -75,6 +75,7 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
         selectedDate = UgcReserveDate.FromUnixSeconds(now, 0);
         dayOffset = checkTime >= 24 ? 1 : 0;
         RefreshFileList();
+        drawnRows = null;
         RefreshTimeReserve();
         SetDateText();
         SetUploadFolder();
@@ -272,7 +273,18 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
         Host.Invoke(Host.Entity, "buildUGCFiles", Manager.FileCount, (object)Manager.Rows(16, 0));
     }
 
-    public override void OnStreamerModeChanged() => RefreshTimeReserve();
+    /// <summary>The same day drawn again with the other names, in place: without the last page's rows the movie does not slide it in, so
+    /// the page with the old names is not seen on its way out.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        Host.SetSlot(Host.Entity, "m_prevData", null);
+        drawnRows = null;
+        RefreshTimeReserve();
+    }
+
+    /// <summary>The rows of the page on screen, which the movie writes into the page that slides out.</summary>
+    List<Dictionary<string, object>> drawnRows;
 
     /// <summary>RefreshTimeReserve (@0x141b359b0, uiugcbannerdialog.cpp:557-568). With streamer mode on the hours' owners are labels.</summary>
     public void RefreshTimeReserve()
@@ -281,8 +293,30 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
         selectedDate = openDate.AddHours(dayOffset * 24 + checkTime);
         var arr = Manager.BuildTimeReserveRows(BannerId, selectedDate.Date, pickedHours);
         if (IsStreamerMode) foreach (var row in arr) row["name"] = ShownName((string)row["name"]);
+        if (Host.Child("m_reserveList") is { } reserve && Host.Get(reserve, "m_list") is { } pages)
+        {
+            bool next = Rt.ToBoolean(Host.GetSlot(Host.Entity, "m_next"));
+            KeepCaptions(Host.Get(pages, next ? "m_right" : "m_left"), arr);
+            KeepCaptions(Host.Get(pages, next ? "m_left" : "m_right"), drawnRows);
+        }
+        drawnRows = arr;
         Host.Invoke(Host.Entity, "buildTimeReserve", dayOffset, (object)arr, MinDayOffset, MaxDayOffset);
     }
+
+    /// <summary>A slot that gets another name writes the bare name, and its "reserved" or "pending" caption only when its state changes too
+    /// (UGCBannerTimeSlot.setPostName, setState). So a slot that keeps its state and changes its name forgets the state first.</summary>
+    void KeepCaptions(object page, List<Dictionary<string, object>> rows)
+    {
+        if (Rt.IsNullish(page) || rows == null) return;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if ((int)rows[i]["state"] == 0 || Host.Child(SlotNames[i], page) is not { } slot) continue;
+            if (Rt.ToInt32(Host.GetSlot(slot, "m_stateNum")) == (int)rows[i]["state"] && Rt.ToString(Host.GetSlot(slot, "m_postName")) != (string)rows[i]["name"])
+                Host.SetSlot(slot, "m_stateNum", -1);
+        }
+    }
+
+    static readonly string[] SlotNames = Enumerable.Range(0, 24).Select(i => "m_timeSlot" + i.ToString("00")).ToArray();
 
     /// <summary>SetUploadFolder (@0x141b35b80, uiugcbannerdialog.cpp:571-583). Neither the KMS2 nor the GMS2 movie declares
     /// setFolder, so the client's Invoke finds no member and does nothing; the call is kept for a movie that has it.</summary>
