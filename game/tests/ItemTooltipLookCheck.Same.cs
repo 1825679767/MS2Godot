@@ -36,7 +36,7 @@ public partial class ItemTooltipLookCheck
     {
         if (Lies(id) is not { } b) return null;
         // the click point in the window's pixels
-        var stage = tips.Items.GetGlobalTransformWithCanvas();
+        var stage = tips.GetViewport().GetFinalTransform() * tips.Items.GetGlobalTransformWithCanvas();
         Vector2 from = stage * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
         for (int i = 0; i <= 6; i++)
         {
@@ -77,6 +77,18 @@ public partial class ItemTooltipLookCheck
     static bool Near((double X, double Y, double W, double H)? a, (double X, double Y, double W, double H)? b, double by) =>
         a is { } p && b is { } q && Math.Abs(p.X - q.X) <= by && Math.Abs(p.Y - q.Y) <= by && Math.Abs(p.W - q.W) <= by && Math.Abs(p.H - q.H) <= by;
 
+    /// <summary>The differences that are meant: ours keeps the top of a tall tooltip on the stage; the original loses the last box
+    /// under a long panel; its readable font breaks a text a line earlier or later than it measures it.</summary>
+    static bool Known(string sample, (double X, double Y, double W, double H)? theirs, (double X, double Y, double W, double H)? ours)
+    {
+        if (theirs is not { } t || ours is not { } o) return false;
+        const double HintBox = 81.8, Line = 25;
+        if (t.Y < 0 && o.Y == 0 && Near(t with { Y = 0 }, o, 1.01)) return true;
+        if (sample.StartsWith("fill_") || sample == "compare_many")
+            return Math.Abs(o.H - t.H - HintBox) < 1.01 && Math.Abs(o.W - t.W) < 1.01 || Math.Abs(o.H - t.H) < 1.01 && o.W > t.W;
+        return Settings.ReadableFont && Math.Abs(o.H - t.H) <= Line && Math.Abs(o.Y - t.Y) <= Line && Math.Abs(o.X - t.X) < 1.01 && Math.Abs(o.W - t.W) < 1.01;
+    }
+
     static string Text((double X, double Y, double W, double H)? r) => r is { } b
         ? string.Create(CultureInfo.InvariantCulture, $"{b.X:0.#},{b.Y:0.#} {b.W:0.#}x{b.H:0.#}") : "none";
 
@@ -88,7 +100,7 @@ public partial class ItemTooltipLookCheck
         tips = layer;
         bool original = Settings.OriginalInventory;
         var stage = layer.Controller.Host.Player;
-        int cases = 0, bad = 0;
+        int cases = 0, bad = 0, known = 0;
         void Pair(Sample s, int align, (double X, double Y, double W, double H) owner)
         {
             (double X, double Y, double W, double H)? At(bool movie)
@@ -103,6 +115,7 @@ public partial class ItemTooltipLookCheck
             var (theirs, ours) = (At(true), At(false));
             cases++;
             if (Near(theirs, ours, 1.01)) return;
+            if (Known(s.Name, theirs, ours)) { known++; return; }
             bad++;
             Expect(false, $"{s.Name} align {align} owner {Text(owner)}: original {Text(theirs)}, ours {Text(ours)}");
         }
@@ -115,8 +128,8 @@ public partial class ItemTooltipLookCheck
             Pair(s, 3, (300, 200, 40, 40));
             if (cases % 8 == 0) await Frames(1);
         }
-        GD.Print($"item tooltip same: {cases} samples, {bad} apart");
-        (cases, bad) = (0, 0);
+        GD.Print($"item tooltip same: {cases} samples, {bad} apart, {known} apart as known");
+        (cases, bad, known) = (0, 0, 0);
         double[] xs = { 0, 0.3, 0.5, 0.7, 1 }, ys = { 0, 0.35, 0.7, 1 };
         foreach (var name in new[] { "bare", "bag_gear", "all_parts", "box_many", "compare", "item_package" })
         {
@@ -128,7 +141,7 @@ public partial class ItemTooltipLookCheck
                 await Frames(1);
             }
         }
-        GD.Print($"item tooltip same: {cases} places, {bad} apart");
+        GD.Print($"item tooltip same: {cases} places, {bad} apart, {known} apart as known");
 
         // an open one follows what changes under it
         Settings.OriginalInventory = false;
@@ -163,6 +176,7 @@ public partial class ItemTooltipLookCheck
         // more screen pixels per unit while one is open, as a larger window gives: the texts are drawn again with finer glyphs, as the movie's
         var root = GetViewport();
         float before = root.OversamplingOverride;
+        float twice = Math.Max(2, root.GetFinalTransform().Scale.X * 1.5f);      // finer than this window draws by itself
         async Task<Image> Look(bool movie, float finer)
         {
             root.OversamplingOverride = before;
@@ -178,12 +192,13 @@ public partial class ItemTooltipLookCheck
             return seen;
         }
         using (var coarse = await Look(false, before))
-        using (var fine = await Look(false, 2))
-        using (var theirs = await Look(true, 2))
+        using (var fine = await Look(false, twice))
+        using (var theirs = await Look(true, twice))
         {
             int changed = Apart(coarse, fine), left = Apart(fine, theirs);
             Expect(changed > 200, $"finer glyphs changed only {changed} pixels of an open tooltip");
-            Expect(left * 4 < changed, $"with finer glyphs {left} pixels differ from the movie's, {changed} from the coarse ones");
+            // a window that is fine already has little left to change
+            if (GetViewport().GetFinalTransform().Scale.X < 1.25f) Expect(left * 4 < changed, $"with finer glyphs {left} pixels differ from the movie's, {changed} from the coarse ones");
             GD.Print($"item tooltip same: finer glyphs change {changed} pixels, {left} differ from the movie's");
         }
         root.OversamplingOverride = before;
@@ -222,8 +237,9 @@ public partial class ItemTooltipLookCheck
         await Frames(2);
         var moved = await Dragged(pin);
         Expect(Near(classicMoved, moved, 1), $"a drag on a pinned tooltip leaves it at {Text(moved)}, the movie's at {Text(classicMoved)}");
-        if (layer.CloseButtonPoint() is { } at)
+        if (layer.CloseButtonPoint() is { } point)
         {
+            var at = GetViewport().GetFinalTransform() * point;
             foreach (bool down in new[] { true, false })
             {
                 Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
