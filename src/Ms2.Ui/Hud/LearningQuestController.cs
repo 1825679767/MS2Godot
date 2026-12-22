@@ -16,8 +16,8 @@ namespace Ms2.Ui.Hud;
 /// quest or level change when a learning quest not seen before can start (vfunc_72).
 /// </summary>
 /// <remarks>
-/// STILL-OPEN: the status listener's vfunc_12 and which status events reach vfunc_oa0_9 are not traced; the HUD calls
-/// <see cref="MarkDirty"/> on a level change and a quest record change.
+/// STILL-OPEN: what calls the entity's slot 12 (vfunc_12) and which status events reach vfunc_oa0_9 are not traced; the HUD
+/// calls <see cref="MarkDirty"/> on a level change and a completed quest (<see cref="ListenToQuests"/>).
 /// </remarks>
 public sealed class LearningQuestController : UiController
 {
@@ -190,6 +190,19 @@ public sealed class LearningQuestController : UiController
     {
         if (!HasLocalPlayer() || !InFieldScene() || seen.Count == 0) return;
         dirty = true;
+    }
+
+    /// <summary>
+    /// The dialog as a UIQuestEventListener: of its slots it has only slot 2 (vfunc_o178_2 @0x140ea1da0), which
+    /// UIQuestEventDispatcher::vfunc_2 (@0x141aa8a30) calls for a completed quest (mode 4) of a type other than 3, 4, 5, 7 and 10.
+    /// A quest that starts, moves on, is given up or runs out of time (slots 1, 3 and 5) does not mark it.
+    /// <paramref name="typeOf"/> gives a quest's type. Returns the detach.
+    /// </summary>
+    public Action ListenToQuests(Ms2.Net.Packets.QuestBook quests, Func<int, int> typeOf)
+    {
+        Action<int> completed = id => { if (!QuestSlotListener.SkipsStartAndComplete(typeOf(id))) MarkDirty(); };
+        quests.Rewarded += completed;
+        return () => quests.Rewarded -= completed;
     }
 
     /// <summary>vfunc_72 (@0x140ea1580), each frame: after a <see cref="MarkDirty"/>, <see cref="PickFirst"/>(1).</summary>

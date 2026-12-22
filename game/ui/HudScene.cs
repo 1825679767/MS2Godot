@@ -4401,7 +4401,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The dialog object, made at field entry (the client builds it with the UI and keeps it): the seen files read, and for
     /// the first field of a character the game start's new marks (NotifyGameStart) and OnChangeServer's
-    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A quest record change (vfunc_o178_2) and a level change
+    /// <see cref="Ms2.Ui.Hud.LearningQuestController.MarkDirty"/>. A completed quest (vfunc_o178_2) and a level change
     /// (vfunc_oa0_9) mark it again; <see cref="_Process"/> runs its vfunc_72, which opens it on a new learning quest.
     /// </summary>
     void LearningQuest()
@@ -4457,16 +4457,15 @@ public partial class HudScene : Node, IUiStageHost
         c.LoadSeen();
         if (gameStart) { c.OnGameStart(); c.MarkDirty(); }
         gameMenu?.UpdateNotifyCount(0x4f18);   // if GameMenu opened synchronously before LearningQuest(), refresh 0x4f18 now
-        Action<int> onQuest = _ => c.MarkDirty();
         Action<Ms2.Ui.StatusEvent> onStatus = e => { if (e == Ms2.Ui.StatusEvent.Level) c.MarkDirty(); };
         hudModel.Changed += onStatus;
-        if (live != null) live.Quests.Changed += onQuest;
+        var unlistenQuests = live == null ? null : c.ListenToQuests(live.Quests, id => questTable?.Quest(id)?.Type ?? -1);
         Action onChangeMyPc = c.OnChangeMyPc;   // NotifyChangeMyPC (FUN_140ea1d70): the seen marks dropped
         Ms2.Ui.NotifyChangeMyPc.Posted += onChangeMyPc;
         unwatchLearningQuest = () =>
         {
             hudModel.Changed -= onStatus;
-            if (live != null) live.Quests.Changed -= onQuest;
+            unlistenQuests?.Invoke();
             Ms2.Ui.NotifyChangeMyPc.Posted -= onChangeMyPc;
         };
     }
