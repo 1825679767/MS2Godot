@@ -51,10 +51,12 @@ public partial class PadUiFlowDriver : Node
     double dtNormal, dtFast, dtSlow;
     int speedPhaseFrames;
     Vector2I speedStart;
-    ulong speedStartMsec;
+    double speedSeconds;   // the frame times the cursor moved by, not the clock: a frame that takes long counts in both the same
     int scrollBefore, scrollDown, scrollBack;
     float camBeforeScroll, camAfterScroll, camAfterZoom;
     bool prevUse;
+
+    public PadUiFlowDriver() => ProcessPriority = 1000;   // after the pad has moved the cursor in the same frame
 
     void Check(bool ok, string what) { if (!ok) { fails.Add(what); GD.PrintErr("pad ui flow: FAIL " + what); } }
     static void Log(string msg) => GD.Print("pad ui flow: " + msg);
@@ -99,6 +101,8 @@ public partial class PadUiFlowDriver : Node
             if (rb.W > 2 && rb.H > 2)
                 slotPoint = UiScale.MovieOrigin + new Vector2((float)(rb.X + rb.W * 0.5), (float)(rb.Y + rb.H * 0.5)) * s;
         }
+        // the scene may draw larger than the window (content 1920x1080 in a 1280x720 window); the cursor counts window pixels
+        slotPoint = hud.GetTree().Root.GetFinalTransform() * slotPoint;
         return (movie, list, rect, slotPoint);
     }
 
@@ -191,8 +195,7 @@ public partial class PadUiFlowDriver : Node
                     $"OSK did not hide after leaving Login (shown={FrontEndPadLayer.VirtualKeyboardShown}, hides {oskHidesBeforeLobby} -> {oskHidesAtLobby})");
                 rowBefore = list.ListIndex;
                 Log($"at CharacterListScene row {rowBefore} (OSK hid cleanly); pressing D-pad Down");
-                Button(JoyButton.DpadDown, true);
-                wait = 3;
+                Button(JoyButton.DpadDown, true);   // a tap of one frame: the step loads the other field, and a button still down after that long frame repeats
                 phase = 8;
                 break;
 
@@ -207,7 +210,6 @@ public partial class PadUiFlowDriver : Node
                 Check(list2.ListIndex == rowBefore + 1, $"D-pad Down did not step character row ({rowBefore} -> {list2.ListIndex})");
                 Log($"character row stepped {rowBefore} -> {list2.ListIndex}; pressing D-pad Up");
                 Button(JoyButton.DpadUp, true);
-                wait = 3;
                 phase = 10;
                 break;
 
@@ -283,16 +285,17 @@ public partial class PadUiFlowDriver : Node
 
             case 19:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedSeconds = 0;
                 speedPhaseFrames = 10;
                 Axis(JoyAxis.LeftX, 0.5f);
                 phase = 20;
                 break;
 
             case 20:
-                if (--speedPhaseFrames > 0) return;
+                speedSeconds += delta;
+                if (--speedPhaseFrames > 0 && Math.Abs(MousePos().X - speedStart.X) < 600) return;
                 dxNormal = Math.Abs(MousePos().X - speedStart.X);
-                dtNormal = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtNormal = Math.Max(0.001, speedSeconds);
                 Axis(JoyAxis.LeftX, 0f);
                 // Fast speed (R1 held): LeftX = +0.5 for 10 frames
                 Input.WarpMouse(new Vector2(80, 360));
@@ -302,7 +305,7 @@ public partial class PadUiFlowDriver : Node
 
             case 21:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedSeconds = 0;
                 speedPhaseFrames = 10;
                 Button(JoyButton.RightShoulder, true);
                 Axis(JoyAxis.LeftX, 0.5f);
@@ -310,9 +313,10 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 22:
-                if (--speedPhaseFrames > 0) return;
+                speedSeconds += delta;
+                if (--speedPhaseFrames > 0 && Math.Abs(MousePos().X - speedStart.X) < 600) return;
                 dxFast = Math.Abs(MousePos().X - speedStart.X);
-                dtFast = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtFast = Math.Max(0.001, speedSeconds);
                 Axis(JoyAxis.LeftX, 0f);
                 Button(JoyButton.RightShoulder, false);
                 // Precise speed (L1 held): LeftX = +0.5 for 10 frames
@@ -323,7 +327,7 @@ public partial class PadUiFlowDriver : Node
 
             case 23:
                 speedStart = MousePos();
-                speedStartMsec = Time.GetTicksMsec();
+                speedSeconds = 0;
                 speedPhaseFrames = 10;
                 Button(JoyButton.LeftShoulder, true);
                 Axis(JoyAxis.LeftX, 0.5f);
@@ -331,9 +335,10 @@ public partial class PadUiFlowDriver : Node
                 break;
 
             case 24:
-                if (--speedPhaseFrames > 0) return;
+                speedSeconds += delta;
+                if (--speedPhaseFrames > 0 && Math.Abs(MousePos().X - speedStart.X) < 600) return;
                 dxSlow = Math.Abs(MousePos().X - speedStart.X);
-                dtSlow = Math.Max(0.001, (Time.GetTicksMsec() - speedStartMsec) / 1000.0);
+                dtSlow = Math.Max(0.001, speedSeconds);
                 Axis(JoyAxis.LeftX, 0f);
                 Button(JoyButton.LeftShoulder, false);
                 double rateNormal = dxNormal / dtNormal, rateFast = dxFast / dtFast, rateSlow = dxSlow / dtSlow;
