@@ -12,7 +12,8 @@ namespace Ms2Godot;
 /// and nothing runs per frame). It writes one row per long frame (MS2_STALL_MS, default 50) that says where the frame's time went:
 /// <list type="bullet">
 /// <item>by engine phase: before physics (window events, input, frame pacing), physics steps, _Process, after _Process (deferred calls,
-///   message queue), draw;</item>
+///   message queue), draw. The six add up to the frame. With the render thread the draw is handed over, so its phase runs on to the
+///   next iteration's first step, and a frame can hold parts of two iterations;</item>
 /// <item>by main-thread state, from the kernel's per-thread schedstat: on a CPU, runnable but waiting for a CPU (another process or
 ///   thread had it), or blocked (lock, I/O, page fault, the GPU driver or the X server);</item>
 /// <item>page faults (minor, major = read from disk or swap), .NET GC count and pause, managed bytes the main thread allocated, the main
@@ -44,7 +45,8 @@ public sealed partial class StallRecorder : Node
         double.TryParse(TestHooks.Env(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : fallback;
 
     // Main-thread frame state. The sampler reads frameStart, frameNo and phase without a lock (single writer, torn reads are harmless).
-    long frameStart, physStart, physSum, procStart, procEnd, preDraw;
+    long frameStart, phaseStart;
+    readonly long[] phaseTicks = new long[(int)Phase.Count];   // the frame's time by phase
     int physSteps;
     volatile int phase, frameNo;
     long frameStartShared;
@@ -109,7 +111,7 @@ public sealed partial class StallRecorder : Node
         alloc = GC.GetAllocatedBytesForCurrentThread();
         jitN = System.Runtime.JitInfo.GetCompiledMethodCount(true); jitTime = System.Runtime.JitInfo.GetCompilationTime(true);
         for (int k = 0; k < PipeKinds.Length; k++) pipes[k] = RenderingServer.GetRenderingInfo(PipeKinds[k]);
-        frameStart = minute.Start = stepCounts.Start = Stopwatch.GetTimestamp();
+        frameStart = phaseStart = minute.Start = stepCounts.Start = Stopwatch.GetTimestamp();
         Volatile.Write(ref frameStartShared, frameStart);
         sampler = new Sampler(this, OutPath, mainStats);
         samplerThread = new Thread(sampler.Run) { IsBackground = true, Name = "stall-sampler" };
@@ -129,27 +131,37 @@ public sealed partial class StallRecorder : Node
         if (samplerThread == null || samplerThread.Join(500)) mainStats?.Dispose();
     }
 
-    void OnPhysicsFirst() { EndHeadlessFrame(); long now = Stopwatch.GetTimestamp(); if (physSteps++ == 0) physStart = now; physStepStart = now; phase = (int)Phase.Physics; }
-    long physStepStart;
-    void OnPhysicsLast() { physSum += Stopwatch.GetTimestamp() - physStepStart; phase = (int)Phase.Gap; }
-    void OnProcessFirst() { EndHeadlessFrame(); procStart = Stopwatch.GetTimestamp(); phase = (int)Phase.Process; }
+    /// <summary>Charges the time since the last change to the phase that ended. With the render thread FramePostDraw comes through
+    /// the message queue, often in the middle of the next iteration: a frame then holds parts of two iterations, so each phase's
+    /// time is added up (the start and end of the last one alone lost the first's _Process and gave negative columns).</summary>
+    void Enter(Phase next)
+    {
+        long now = Stopwatch.GetTimestamp();
+        phaseTicks[phase] += now - phaseStart;
+        phaseStart = now;
+        phase = (int)next;
+    }
+
+    void OnPhysicsFirst() { EndHeadlessFrame(); physSteps++; Enter(Phase.Physics); }
+    void OnPhysicsLast() => Enter(Phase.Gap);
+    void OnProcessFirst() { EndHeadlessFrame(); Enter(Phase.Process); }
 
     /// <summary>A headless run draws nothing, so FramePostDraw never comes: there the frame ends where the next one's first hook
     /// runs (its first physics step, else its _Process), and its post column holds everything after _Process up to that point
     /// (deferred calls, the message queue, the main loop's own work); draw is 0.</summary>
     void EndHeadlessFrame()
     {
-        if (!headless || phase != (int)Phase.Post) return;
-        preDraw = Stopwatch.GetTimestamp();
-        OnPostDraw();
+        if (headless && phase == (int)Phase.Post) OnPostDraw();
     }
     readonly bool headless = DisplayServer.GetName() == "headless";
-    void OnProcessLast() { procEnd = Stopwatch.GetTimestamp(); phase = (int)Phase.Post; }
-    void OnPreDraw() { preDraw = Stopwatch.GetTimestamp(); phase = (int)Phase.Draw; }
+    void OnProcessLast() => Enter(Phase.Post);
+    void OnPreDraw() => Enter(Phase.Draw);
 
     void OnPostDraw()
     {
-        long now = Stopwatch.GetTimestamp();
+        // a late FramePostDraw (render thread) leaves the phase the next iteration is in
+        Enter(phase == (int)Phase.Draw ? Phase.Input : (Phase)phase);
+        long now = phaseStart;
         double frameMs = Ms(now - frameStart);
         // the counts take every frame; a step's row is written when the next step starts (the frame goes to the step it ran in)
         if (!ReferenceEquals(Step, countedStep))
@@ -165,16 +177,11 @@ public sealed partial class StallRecorder : Node
         var main = mainStats?.Read() ?? default;
         if (frameMs > thresholdMs)
         {
-            long firstStart = physSteps > 0 ? physStart : procStart;
             var r = new Row
             {
                 Frame = frameNo, StartNs = Ns(frameStart), EndNs = Ns(now), Step = Step, FrameMs = frameMs, PhysSteps = physSteps, Covered = covered,
-                InputMs = Ms(Clamp(firstStart, frameStart, now) - frameStart),
-                PhysMs = Ms(physSum),
-                GapMs = physSteps > 0 ? Ms(Clamp(procStart, frameStart, now) - Clamp(physStart, frameStart, now)) - Ms(physSum) : 0,
-                ProcMs = Ms(Clamp(procEnd, frameStart, now) - Clamp(procStart, frameStart, now)),
-                PostMs = Ms(Clamp(preDraw, frameStart, now) - Clamp(procEnd, frameStart, now)),
-                DrawMs = Ms(now - Clamp(preDraw, frameStart, now)),
+                InputMs = Ms(phaseTicks[(int)Phase.Input]), PhysMs = Ms(phaseTicks[(int)Phase.Physics]), GapMs = Ms(phaseTicks[(int)Phase.Gap]),
+                ProcMs = Ms(phaseTicks[(int)Phase.Process]), PostMs = Ms(phaseTicks[(int)Phase.Post]), DrawMs = Ms(phaseTicks[(int)Phase.Draw]),
                 CpuMs = (main.CpuNs - lastMain.CpuNs) / 1e6, RunqMs = (main.RunqNs - lastMain.RunqNs) / 1e6, Slices = main.Slices - lastMain.Slices,
                 MinFlt = main.MinFlt - lastMain.MinFlt, MajFlt = main.MajFlt - lastMain.MajFlt,
                 Gc0 = GC.CollectionCount(0) - gc0, Gc1 = GC.CollectionCount(1) - gc1, Gc2 = GC.CollectionCount(2) - gc2,
@@ -197,15 +204,13 @@ public sealed partial class StallRecorder : Node
         alloc = GC.GetAllocatedBytesForCurrentThread();
         jitN = System.Runtime.JitInfo.GetCompiledMethodCount(true); jitTime = System.Runtime.JitInfo.GetCompilationTime(true);
         for (int k = 0; k < PipeKinds.Length; k++) pipes[k] = RenderingServer.GetRenderingInfo(PipeKinds[k]);
-        physSteps = 0; physSum = 0; procStart = procEnd = preDraw = physStart = now;
-        frameStart = Stopwatch.GetTimestamp();
-        phase = (int)Phase.Input;
+        physSteps = 0;
+        Array.Clear(phaseTicks);
+        frameStart = phaseStart = Stopwatch.GetTimestamp();
         frameNo++;
         CurrentFrame = frameNo;
         Volatile.Write(ref frameStartShared, frameStart);
     }
-
-    static long Clamp(long t, long lo, long hi) => t < lo ? lo : t > hi ? hi : t;
 
     void Enqueue(in Row r)
     {

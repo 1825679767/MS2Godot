@@ -41,7 +41,7 @@ symbols names Godot's own frames.
 
 | Column | Meaning |
 | --- | --- |
-| `input`, `phys`, `gap`, `proc`, `post`, `draw` | Milliseconds per phase. `input` covers what runs before the first physics step: window events, input, frame pacing. `gap` is between physics and `_Process`. `post` covers deferred calls and the message queue after `_Process`. |
+| `input`, `phys`, `gap`, `proc`, `post`, `draw` | Milliseconds per phase. `input` covers what runs before the first physics step: window events, input, frame pacing. `gap` is between physics and `_Process`. `post` covers deferred calls and the message queue after `_Process`. They add up to `frame_ms`. With the render thread `draw` runs on to the next iteration's first step, and a frame can hold parts of two iterations. |
 | `cpu_ms`, `runq_ms`, `blocked_ms` | From the kernel's per-thread schedstat. High `runq_ms` means another thread or process had the CPU. High `blocked_ms` means a lock, I/O, a page fault, or a wait on the GPU driver or the X server. |
 | `wchan`, `syscall` | Counts over the sampler's samples, for example `folio_wait_bit_common=13` with `pread64:Model.m2d=13`. That pair means a page-cache miss in a file read on the main thread. |
 | `psi_*_ms`, `other_cpus_busy` | How busy the rest of the machine was during the stall. They tell a stall caused by the test machine apart from our own cost. |

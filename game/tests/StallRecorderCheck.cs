@@ -13,7 +13,8 @@ namespace Ms2Godot.Tests;
 /// no recorder. A recorder this check makes writes the rows its two forced long frames should give:
 /// - a 150 ms sleep in _Process: a stall row of the step "sleep", its time in the proc phase, the main thread blocked (not on a
 ///   CPU), and the sampler's syscall column naming the wait (.NET's Thread.Sleep waits on a futex);
-/// - a 150 ms busy loop: the step "spin", its time on a CPU;
+/// - a 150 ms busy loop: the step "spin", its time on a CPU or waiting for one (another process may hold it), not blocked;
+/// - in every stall row the six phase columns are not negative and add up to the frame's time;
 /// - no loading screen up (covered 0), and one step count row each, counting the stall over 100 ms;
 /// - a step row for the step still open when the recorder leaves the tree ("after").
 /// Needs a display (a headless run draws no frames, so FramePostDraw never comes). MS2_STALL_CHECK_OUT: the TSV path (default
@@ -79,12 +80,20 @@ public partial class StallRecorderCheck : Node
         if (lines.Length < 2) { fails.Add($"{path}: {lines.Length} lines"); return; }
         var head = lines[0].Split('\t');
         int Col(string name) { int i = Array.IndexOf(head, name); if (i < 0) fails.Add($"no column {name}"); return i; }
-        int kind = Col("kind"), step = Col("step"), ms = Col("frame_ms"), proc = Col("proc"), cpu = Col("cpu_ms"),
+        int kind = Col("kind"), runq = Col("runq_ms"), step = Col("step"), ms = Col("frame_ms"), proc = Col("proc"), cpu = Col("cpu_ms"),
             blocked = Col("blocked_ms"), samples = Col("samples"), syscall = Col("syscall"), over100 = Col("gap"), covered = Col("covered");
         if (fails.Count > 0) return;
         var rows = lines.Skip(1).Select(l => l.Split('\t')).Where(r => r.Length == head.Length).ToList();
         if (rows.Count != lines.Length - 1) fails.Add($"{lines.Length - 1 - rows.Count} rows without {head.Length} columns");
         double D(string[] r, int c) => double.TryParse(r[c], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
+
+        int[] phases = new[] { "input", "phys", "gap", "proc", "post", "draw" }.Select(Col).ToArray();
+        foreach (var row in rows.Where(r => r[kind] == "stall"))
+        {
+            var parts = phases.Select(c => D(row, c)).ToArray();
+            if (!(parts.Min() >= 0) || !(Math.Abs(parts.Sum() - D(row, ms)) <= 1))
+                fails.Add($"{row[step]}: the phases {string.Join(" / ", phases.Select(c => row[c]))} do not add up to the frame's {row[ms]} ms");
+        }
 
         foreach (var name in new[] { "sleep", "spin" })
         {
@@ -101,7 +110,7 @@ public partial class StallRecorderCheck : Node
                 if (!(D(stall, blocked) >= StallMs * 0.8)) fails.Add($"sleep: blocked {stall[blocked]} ms");
                 if (!stall[syscall].Contains("futex") && !stall[syscall].Contains("sleep")) fails.Add($"sleep: syscall {stall[syscall]}");
             }
-            else if (!(D(stall, cpu) >= StallMs * 0.8)) fails.Add($"spin: on a CPU {stall[cpu]} ms");
+            else if (!(D(stall, cpu) + D(stall, runq) >= StallMs * 0.8)) fails.Add($"spin: on a CPU {stall[cpu]} ms, waiting for one {stall[runq]} ms");
             var count = rows.FirstOrDefault(r => r[kind] == "step" && r[step] == name);
             if (count == null) fails.Add($"no step row for {name}");
             else if (!(D(count, over100) >= 1)) fails.Add($"{name}: step row counts {count[over100]} frames over 100 ms");
