@@ -111,6 +111,7 @@ public partial class SettingsBackupDriver : Node
         if (GameOptions.LanguagePickNeeded) GameOptions.ConfirmLanguage(GameOptions.PreselectedLanguage);
         int runLanguage = GameOptions.Language;
         int otherLanguage = GameOptions.OfferedLanguages.Where(l => l != runLanguage).DefaultIfEmpty(-1).First();
+        bool runPathTracing = Settings.PathTracing;   // read once: the run keeps it
 
         // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live in their own section
         //     on Graphics (the page the lobby opens on), not on Experimental.
@@ -183,6 +184,7 @@ public partial class SettingsBackupDriver : Node
         cfg.Load(Settings.UserConfig);
         cfg.SetValue("alerts", "alert_desktop", true);
         cfg.SetValue("render", "day_night", true);
+        cfg.SetValue("render", "path_tracing", !runPathTracing);
         bool updateCheck = !Ms2.Formats.Options.ExperimentalOptionPage.DefaultOf("update_check");
         cfg.SetValue("updates", "update_check", updateCheck);
         cfg.SetValue("ui", "original_reward_toasts", true);
@@ -269,6 +271,7 @@ public partial class SettingsBackupDriver : Node
         Settings.ReloadFromDisk();
         GameOptions.ReloadAfterImport();
         if (GameOptions.LanguagePickNeeded || GameOptions.Language != runLanguage) GameOptions.ConfirmLanguage(runLanguage);
+        if (Settings.PathTracingNextStart != runPathTracing) Fail("path tracing for the next start stayed on after wipe");
         KeyTable.Game.ClearAllBindings();
         MoveTo(inv, 40f, 40f);
         hud.ReloadLayoutAfterImport();
@@ -322,6 +325,8 @@ public partial class SettingsBackupDriver : Node
         GD.Print($"settings-backup-check: waits={imported.Waits} language={GameOptions.Language} waiting={GameOptions.PendingLanguage} saved={GameOptions.Current.LanguageOption.LanguageIndex} run={runLanguage} other={otherLanguage} pathTracing={Settings.PathTracing} next={Settings.PathTracingNextStart}");
         if (Settings.UpdateCheck != updateCheck || !imported.Waits.HasFlag(SettingsWait.Restart)) Fail("the update check option is not restored with a restart notice");
         if (!imported.Waits.HasFlag(SettingsWait.NextMap)) Fail("day and night came back without the next map notice");
+        if (Settings.PathTracing != runPathTracing || Settings.PathTracingNextStart == runPathTracing)
+            Fail("path tracing is not kept for the next start");
         if (GameOptions.Language != runLanguage) Fail("the language changed under the strings in use");
         if (imported.Waits.HasFlag(SettingsWait.NextScene) != (otherLanguage >= 0)) Fail("the language notice does not follow the imported language");
         if (otherLanguage >= 0 && (GameOptions.PendingLanguage != otherLanguage || GameOptions.Current.LanguageOption.LanguageIndex != otherLanguage))
