@@ -367,6 +367,54 @@ public class NativeItemTooltipTests
         Assert.That(tips.Shown, Has.Count.EqualTo(1), "one without the button");
     }
 
+    /// <summary>Every way a tooltip can go, one after the other in one controller. Not inlined, so no local of it lives on.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (TooltipPlacementTests.Movie M, ItemTooltips Tips, List<(string How, WeakReference Tip, WeakReference Data)> Gone) ClosedOnes()
+    {
+        var (m, tips, _) = Open();
+        var gone = new List<(string, WeakReference, WeakReference)>();
+        void One(string how, Action<double, double> close, params (string Key, object Value)[] more)
+        {
+            m.Create(1, Item(more), Here);
+            var t = tips.Shown[^1];
+            gone.Add((how, new WeakReference(t), new WeakReference(t.Data)));
+            var b = tips.CloseBox.At(t.X, t.Y);
+            close(b.X + b.W / 2, b.Y + b.H / 2);
+        }
+        One("replaced under its id", (_, _) => { });
+        One("destroyed", (_, _) => Destroy(m, 1));
+        One("its button", (x, y) => { m.C.NativeMouse(x, y, true, false); m.C.NativeMouse(x, y, false, true); }, ("closeButton", true));
+        One("destroyed with its button held down", (x, y) => { m.C.NativeMouse(x, y, true, false); Destroy(m, 1); }, ("closeButton", true));
+        One("all destroyed with its button held down", (x, y) => { m.C.NativeMouse(x, y, true, false); m.C.DestroyTooltips(); }, ("closeButton", true));
+        One("all destroyed", (_, _) => m.C.DestroyTooltips());
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        m.P.AdvanceTime(1000);
+        One("destroyed while it waited", (_, _) => { Assert.That(m.C.Held, Is.EqualTo(1)); Destroy(m, 1); });
+        m.P.AdvanceTime(1000);
+        One("all destroyed while it waited", (_, _) => { Assert.That(m.C.Held, Is.EqualTo(1)); m.C.DestroyTooltips(); });
+        m.P.AdvanceTime(1000);
+        Assert.That(tips.Shown, Is.Empty);
+        return (m, tips, gone);
+    }
+
+    [GameData, DataCase("MS2_DATA"), DataCase("MS2_GMS2_DATA")]
+    public void TheKeptControllerKeepsNoClosedTooltip(string env)
+    {
+        // the controller and its tooltips live as long as the game
+        var (m, tips, gone) = ClosedOnes();
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            foreach (var (how, tip, data) in gone)
+            {
+                Assert.That(tip.IsAlive, Is.False, how);
+                Assert.That(data.IsAlive, Is.False, how + ": its data");
+            }
+        });
+        GC.KeepAlive(m);
+        GC.KeepAlive(tips);
+    }
+
     [Test]
     public void ANewStageOrTextSizeLaysTheOpenOnesOutAgain()
     {

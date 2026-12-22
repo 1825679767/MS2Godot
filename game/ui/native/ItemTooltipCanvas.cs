@@ -154,7 +154,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Tip.Visible && Contains(d.Tip)) continue;
             RenderingServer.CanvasItemSetVisible(d.Root, false);
             Empty(d);
-            d.Tip = null;
+            (d.Tip, d.Layout) = (null, null);
             drawn.RemoveAt(i);
             free.Add(d);
         }
