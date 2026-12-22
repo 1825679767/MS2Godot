@@ -85,7 +85,7 @@ public sealed class UiHost
     // ---- load -------------------------------------------------------------------------------------------------
 
     /// <summary>What sets the mouse cursor over this dialog, null where its movie does that itself or has none.</summary>
-    public CursorDelegate Cursor { get; private set; }
+    public CursorDelegate Cursor { get; internal set; }
 
     /// <summary>Timing marks of <see cref="Load"/>'s steps (null: none).</summary>
     public Action<string> Mark;
@@ -206,6 +206,7 @@ public sealed class UiHost
         Entity = null;
         bindings.Clear();
         tooltipIds?.Clear();
+        Cursor = null;               // it holds the player
         Runtime.Release(Player.RT);
         Player = null;
     }
