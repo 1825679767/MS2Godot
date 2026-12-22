@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Godot;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui;
@@ -370,6 +371,39 @@ public partial class TouchControlsDriver : Node
         Call("ToggleInventory");
         yield return 20;
 
+        // a lost connection lets go of everything and leaves the finger to the notice's Cancel; connected again, all is back
+        Finger(0, stick, true);
+        Drag(0, stick + new Vector2(0f, -8f * Mm));
+        Finger(1, At(TouchButton.Attack), true);
+        yield return 3;
+        Check(KeyIdDown(attack) && MoveInput.Read().Move != Vector2.Zero, "the stick and the attack are not held before the connection is lost");
+        var held = InputBlock.ConnectionHeld;
+        InputBlock.ConnectionHeld = static () => true;
+        yield return 6;
+        Check(!(bool)Get("touchUp") && !KeyIdDown(attack) && !reader.StickHeld, "the connection is lost and the controls, the attack or the stick stay");
+        Clear();
+        Finger(2, At(TouchButton.Slot1), true);
+        yield return 3;
+        Finger(2, At(TouchButton.Slot1), false);
+        yield return 3;
+        Check(Pressed == 0, "a finger where a skill was casts while the connection is lost");
+        Call("ShowReconnectNotify", 1, 3);
+        yield return 20;
+        foreach (var at in NoticeButtons())
+        {
+            Finger(2, at, true);
+            yield return 6;
+            Finger(2, at, false);
+            yield return 8;
+            if (Get("reconnectNotify") == null) break;
+        }
+        Check(Get("reconnectNotify") == null, "a finger on the reconnect notice's Cancel does nothing");
+        InputBlock.ConnectionHeld = held;
+        Finger(0, stick, false);
+        Finger(1, At(TouchButton.Attack), false);
+        yield return 20;
+        Check((bool)Get("touchUp") && !KeyIdDown(attack) && !reader.StickHeld, "connected again, the controls are not back or hold something");
+
         // a key hides them, a finger brings them back
         KeyPress(Key.F13, true);
         KeyPress(Key.F13, false);
@@ -391,6 +425,27 @@ public partial class TouchControlsDriver : Node
         Check(Get("touchView") == null && !(bool)Get("touchUp"), "off, the controls stay");
         Check(!BarHidden(bar), "off, the original slots stay hidden");
         Check(Input.EmulateMouseFromTouch, "off, the engine's mouse from touch stays off");
+    }
+
+    /// <summary>The middle of each of the reconnect notice's buttons, the smallest first.</summary>
+    List<Vector2> NoticeButtons()
+    {
+        var found = new List<(Vector2 At, double Area)>();
+        if (Get("reconnectNotify") is not MovieDialog { View: { } view } notice) return new();
+        var xf = view.GetGlobalTransformWithCanvas();
+        void Walk(AsDisplayObject o)
+        {
+            if (o == null || !o.IsVisible) return;
+            if (o is AsInteractiveObject)
+            {
+                var b = o.GetBounds(null);
+                var at = xf * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+                if (b.W >= 6 && b.H >= 6 && view.HitsShapesAt(at)) found.Add((at, b.W * b.H));
+            }
+            if (o is AsContainer c) foreach (var child in c.Children) Walk(child);
+        }
+        Walk(notice.Host.Entity as AsDisplayObject);
+        return found.OrderBy(f => f.Area).Select(f => f.At).ToList();
     }
 
     void FillSp() { model.Player.SpCur = model.Player.SpMax; model.Player.EpCur = model.Player.EpMax; }
