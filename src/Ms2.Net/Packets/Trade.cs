@@ -43,8 +43,8 @@ public sealed record TradeMessage(byte Code) {
     public EquipItem Item { get; init; }
 
     /// <summary>OnTrade's read: every known code is read to its end (ExpectEnd), except code 8 with an item the item data
-    /// does not know, whose body is left unread as the client leaves it (it returns at :577), and code 13, whose handler reads
-    /// nothing of what the server adds (:654); other codes are not read past the code.</summary>
+    /// does not know, whose body is left unread as the client leaves it (it returns at :577); code 13 may have one byte
+    /// more, which is dropped (:654); other codes are not read past the code.</summary>
     public static TradeMessage Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
     /// <summary>Code 8's item body is read in the profile's layout.</summary>
@@ -55,7 +55,8 @@ public sealed record TradeMessage(byte Code) {
             case 0: m = new(c) { Name = r.ReadUnicodeString(), Id = r.ReadLong() }; break;
             case 1: m = new(c) { Flag = r.ReadByte(), Name = r.ReadUnicodeString(), ItemId = r.ReadInt(), Level = (ushort)r.ReadInt() }; break;
             case 2: case 14: m = new(c); break;
-            case 13: return new(c);                        // FUN_14185d720 (:654) reads nothing: the server's side byte stays unread
+            // FUN_14185d720 (:654) reads nothing; the server adds the side that confirmed, which is read and dropped.
+            case 13: m = new(c); if (r.Available > 0) r.ReadByte(); break;
             case 4: m = new(c) { Name = r.ReadUnicodeString() }; break;
             case 5: m = new(c) { Id = r.ReadLong() }; break;
             case 6: m = new(c) { Flag = r.ReadByte() }; break;

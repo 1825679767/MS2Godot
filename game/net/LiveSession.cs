@@ -3784,22 +3784,25 @@ public partial class LiveSession : Node
         player.IdleBusy = () => Ui.MovieLayerHost.Layers.CurrentSubScene is 0x6200041 or 0x620007f || Movie.IsPlaying;
         // their state effects (StateEffectMgr::GetEffects): kept on the own PC (FUN_1411a49c0, SetActor) in this field's layer
         player.StateEffects.Table = () => remote?.StateEffects;
+        // the body reads these until its field is freed, some frames after DropOwnPc or OnConnectionLost cleared the session's
+        // player: a dropped body keeps no new effect (~PC took the MyPC with the field)
+        int KeepOnBody(string fx) => player == found && found.Visual != null ? SpawnKeptEffect(fx, found.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
         player.StateEffects.Spawn = fx =>
         {
-            int h = player.Visual != null ? SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
+            int h = KeepOnBody(fx);
             if (LiveCheck) GD.Print($"live: own state effect {fx} -> {(h != 0 ? h.ToString() : "none")}");
             return h;
         };
         player.StateEffects.Stop = StopKeptEffect;
         player.StateEffects.Scope = () => KeptEffectScope;
-        player.StartFurnitureEffect = fx => player.Visual != null ? SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
+        player.StartFurnitureEffect = KeepOnBody;
         player.StopFurnitureEffect = StopKeptEffect;
         player.FurnitureBone = FurnitureBoneOf;
         player.FurnitureCubeTime = FurnitureSequenceTimeOf;
         // StateUseFurniture::vfunc_5 InsertEffect (stateusefurnituredata.cpp:331): the end effect plays once
-        player.InsertFurnitureEffect = fx => { if (player.Visual != null) ReleaseKeptEffect(SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc)); };
+        player.InsertFurnitureEffect = fx => { if (KeepOnBody(fx) is var h and not 0) ReleaseKeptEffect(h); };
         player.FurnitureExited += key => { if (game != null && !string.IsNullOrEmpty(key)) Send(new FunctionCubeUseRequest(key)); };
-        player.MoveStateEntered += BodyStateEntered;     // ChangeState: the body's own state replaces the server's
+        player.MoveStateEntered += id => { if (player == found) BodyStateEntered(id); };   // ChangeState: the body's own state replaces the server's (a dropped body's does not)
         player.HoldLookup = (id, node) => remote?.FindHoldTarget(selfObject, id, node) ?? default;
         player.GrabLookup = (id, node) => remote?.FindGrabTarget(id, node) ?? default;
         player.HoldRideeCarry = id => remote?.RideeOf(id)?.Carry;
@@ -3825,8 +3828,8 @@ public partial class LiveSession : Node
             int left = 3;
             void Entry(int id)
             {
-                GD.Print($"live: field entry body {player.State} (state {id:x})");
-                if (--left == 0) player.MoveStateEntered -= Entry;
+                GD.Print($"live: field entry body {found.State} (state {id:x})");   // found: a fast field change drops this body before its third state
+                if (--left == 0) found.MoveStateEntered -= Entry;
             }
             player.MoveStateEntered += Entry;
         }

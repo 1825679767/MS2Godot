@@ -1254,7 +1254,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         string error = play.AddScoreError(item);
         if (error == null) play.AddScore(item);
-        else SystemNotice?.Invoke(Model.Tables.Common(error) ?? error);
+        else NoticeText?.Invoke(Model.Tables.Common(error) ?? error);
     }
 
     /// <summary>FUN_1414056b0 (invenslot.cpp:601), the right click's layer for putting <paramref name="item"/> on: 0 for a non-skin
@@ -1868,16 +1868,18 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (item == null || Model == null) return false;
         if (!LockAllows(item)) return false;
         if (ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out int reason)) return true;
-        SystemNotice?.Invoke(reason == 2 ? Model.Tables.Common("s_blackmarket_error_disable_registitem_by_gemstone") ?? "" : Model.Tables.Common(0x92c));
+        NoticeText?.Invoke(reason == 2 ? Model.Tables.Common("s_blackmarket_error_disable_registitem_by_gemstone") ?? "" : Model.Tables.Common(0x92c));
         return false;
     }
 
-    /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.</summary>
+    /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.
+    /// The items it passes over raise no notice and no lock box: nobody clicked them.</summary>
     public int FirstRegisterableItemId()
     {
         if (View == null || Model == null) return 0;
         for (int i = 0; i < slotCount; i++)
-            if (ShownItemAt(i) is { } e && CanRegisterToBlackMarket(ToItem(e, Model.Tables.Items))) return e.Id;
+            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && ItemTradeRules.NotLocked(item, Now, out _)
+                && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _)) return e.Id;
         return 0;
     }
 
@@ -1980,14 +1982,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The sell boxes' tags (invenslot.cpp:348, uimessagebox.cpp:84-85), answered by UIMessageBox::HandlePlainTag / HandleArgTag.</summary>
     public const string SellBox = "sell", SellConfirmBox = "sellconfirm";
 
-    /// <summary>CItem::GetSellPrice (item.cpp:1235 -> ItemProperty::GetSellPrice * equipmentSellPrice factor when equip).</summary>
-    public long SellPriceOf(Item item)
-    {
-        if (item?.Data == null || Model == null) return 0;
-        long price = item.Data.PropertySellPrice(item.Rarity);
-        if (item.Data.Type == 1) price = (long)(price * Model.Tables.EquipmentSellRate(item.Rarity));
-        return price;
-    }
+    /// <summary>CItem::GetSellPrice (item.cpp:1235), <see cref="GameTables.SellPrice"/> at the item's rarity.</summary>
+    public long SellPriceOf(Item item) => Model == null ? 0 : Model.Tables.SellPrice(item?.Data, item?.Rarity ?? 0);
 
     /// <summary>Resolves an inventory slot binding name ("InventoryDialog.&lt;i&gt;") to its item, or null.</summary>
     public Item FindSlotItem(string slotKey)

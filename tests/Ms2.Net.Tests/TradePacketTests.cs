@@ -60,6 +60,14 @@ public class TradePacketTests {
     }
 
     [Test]
+    public void AConfirmIsTakenWithAndWithoutItsSideByte() {
+        var r = R(w => { w.WriteByte(13); w.WriteByte(1); });
+        Assert.That((TradeMessage.Read(r), r.Available), Is.EqualTo((new TradeMessage(13), 0)));
+        r = R(w => w.WriteByte(13));
+        Assert.That((TradeMessage.Read(r), r.Available), Is.EqualTo((new TradeMessage(13), 0)));
+    }
+
+    [Test]
     public void AnUnknownItemIdLeavesTheBodyUnread() {
         var keep = ItemReader.Known;
         try {
@@ -104,12 +112,6 @@ public class TradePacketTests {
         } finally { ItemReader.Known = keep; }
         Assert.That(TradeMessage.Read(R(w => { w.WriteByte(0x30); w.WriteByte(0); })).Code, Is.EqualTo((byte)0x30), "another code is not read on");
     }
-
-    /// <summary>The server sends code 13 with the side as one more byte; the client's handler reads nothing (trademanagerex_1.cpp:654).</summary>
-    [TestCase((byte)0)]
-    [TestCase((byte)1)]
-    public void TheCompletedCodeLeavesTheSideByteUnread(byte side) =>
-        Assert.That(TradeMessage.Read(R(w => { w.WriteByte(13); w.WriteByte(side); })), Is.EqualTo(new TradeMessage(13)));
 
     [Test]
     public void MesoChecksItsEnd() {
