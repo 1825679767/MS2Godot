@@ -293,6 +293,7 @@ public class SessionResetTests
         ["liftLimits"] = "field-scoped cube lift limits replaced on field entry",
         ["CubeKeys"] = "field-scoped UgcKeyController cleared on field leave",
         ["removeConfirm"] = "field-scoped RemoveConfirmListener",
+        ["ugcLeft"] = "the live harness's design step (MS2_TESTHOOKS): what it saw before its make button",
         ["CubeCraft"] = "field-scoped CubeCraftState cleared on cube service reset",
         ["cubeCraftOwner"] = "field-scoped CubeCraftOwner adapter",
         ["craftHolder"] = "field-scoped CubeHolder cleared on cube service reset",
