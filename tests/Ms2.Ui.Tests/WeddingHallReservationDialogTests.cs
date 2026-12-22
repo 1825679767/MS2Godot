@@ -205,6 +205,27 @@ public class WeddingHallReservationDialogTests
         Assert.That(q.Notice(new WeddingPacket(0xD) { Ticket = t }), Is.Null);
     }
 
+    /// <summary>The notice of a changed reservation names the hall of its hour, the day or the night one, as the request does.</summary>
+    [Test]
+    public void TheNoticeOfAChangeNamesTheHallOfItsHour()
+    {
+        var q = Requests(Manager());
+        q.HallName = f => "map" + f;
+        var fields = new List<int>();
+        q.HallName = f => { fields.Add(f); return "map" + f; };
+        long day = Enumerable.Range(0, 24).Select(h => Now + h * 3600L).First(x => !WeddingHallTable.IsNight(x));
+        long night = Enumerable.Range(0, 24).Select(h => Now + h * 3600L).First(WeddingHallTable.IsNight);
+        foreach (long time in new[] { day, night })
+        {
+            var t = new WeddingHallTicket(0, 1, 3, time, true, 4, Partner, "Gro", "Bri", default, 0);
+            q.Request(new WeddingPacket(0x14) { Ticket = t, Cost = 5 });
+            q.Notice(new WeddingPacket(0x16) { Ticket = t, Cost = 5 });
+        }
+        Assert.That(fields, Has.Count.EqualTo(4));
+        Assert.That((fields[1], fields[3]), Is.EqualTo((fields[0], fields[2])));
+        Assert.That(fields[0], Is.Not.EqualTo(fields[2]), "the day and the night hall are two fields");
+    }
+
     // ---- the movie
 
     sealed class Run
