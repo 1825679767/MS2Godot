@@ -78,6 +78,13 @@ public class MeratMarketHudSiteTests
         Assert.That(Body(Text("ui/HudScene.cs"), "bool UgcCanPay(int payType, long amount)"), Does.Contain("ShowLackMeratAsk()"));
     }
 
+    /// <summary>FUN_140ec0b50 asks through SendRequestCubeMode66 (@0x140ee86f0), which closes the bill first: both markets go
+    /// through the session's bill.</summary>
+    [TestCase("new MeratMarketDialogController")]
+    [TestCase("new BlueprintMarketDialogController")]
+    public void TheMarketsAskForABlueprintsBillThroughTheSessionsBill(string creation) =>
+        Assert.That(Body(Text("ui/HudScene.MeratMarkets.cs"), creation), Does.Contain("live.Bill.RequestBlueprintBill(uid)"));
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

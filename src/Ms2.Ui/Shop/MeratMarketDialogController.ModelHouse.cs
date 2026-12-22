@@ -52,6 +52,11 @@ public sealed partial class MeratMarketDialogController
         CalculateBlueprint(p);
     }
 
+    /// <summary>SendRequestCubeMode66 (@0x140ee86f0, uiugccubebilldialog.cpp:311-320), the session's
+    /// <see cref="Hud.CubeBill.RequestBlueprintBill"/>: an open bill closes and the pending cost goes before the ask. Unset
+    /// (no session bill), only the ask is sent.</summary>
+    public Action<long> RequestBlueprintBill;
+
     /// <summary>FUN_140ec0b50 (@0x140ec0b50, uimeratmarketcommon.cpp:1119): a UGC product without a blueprint gets the type 0
     /// box of s_meratmarket_error_ugc_calculate_invalid_blueprint_item (FUN_140d73ff0); else RequestCube 0x42 of the blueprint.</summary>
     public void CalculateBlueprint(MeratProduct p)
@@ -62,7 +67,8 @@ public sealed partial class MeratMarketDialogController
             ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_ugc_calculate_invalid_blueprint_item"), null, ""));
             return;
         }
-        Send(new BlueprintBillAskRequest(bp.Uid));
+        if (RequestBlueprintBill != null) RequestBlueprintBill(bp.Uid);
+        else Send(new BlueprintBillAskRequest(bp.Uid));
         Calculate?.Invoke(p);
     }
 

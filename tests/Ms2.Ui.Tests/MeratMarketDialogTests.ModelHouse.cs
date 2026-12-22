@@ -130,6 +130,25 @@ public partial class MeratMarketDialogTests
         Assert.That(r.Sent, Has.Count.EqualTo(1));
     }
 
+    /// <summary>SendRequestCubeMode66 (@0x140ee86f0): calculate in either market closes the open bill and drops the pending
+    /// cost before the ask, so the answer is not taken for the cube bill asked before.</summary>
+    [Test]
+    public void CalculateDropsTheCubeBillAskedBefore()
+    {
+        foreach (bool blueprintMarket in new[] { false, true })
+        {
+            var steps = new List<string>();
+            var bill = new CubeBill { CloseBill = () => steps.Add("close"), Send = p => steps.Add(p.GetType().Name) };
+            bill.RequestCubeBill(5);
+            steps.Clear();
+            void Direct(IOutPacket p) => steps.Add("direct " + p.GetType().Name);
+            if (blueprintMarket) new BlueprintMarketDialogController { Send = Direct, RequestBlueprintBill = bill.RequestBlueprintBill }.CalculateBlueprint(Blueprint(7));
+            else new MeratMarketDialogController { Send = Direct, RequestBlueprintBill = bill.RequestBlueprintBill }.CalculateBlueprint(Blueprint(7));
+            Assert.That(steps, Is.EqualTo(new[] { "close", nameof(BlueprintBillAskRequest) }));
+            Assert.That((bill.Pending.Kind, bill.Pending.CubeId), Is.EqualTo((0, 0)));
+        }
+    }
+
     [Test, GameData]
     public void ThePreviewsModelHouseButtonAsksForThePreviewedBlueprintWithTheBlueprintMarketOn()
     {

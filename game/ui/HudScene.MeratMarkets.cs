@@ -80,6 +80,7 @@ public partial class HudScene
         var c = new MeratMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            RequestBlueprintBill = live == null ? null : uid => live.Bill.RequestBlueprintBill(uid),
             BlockedAction = a => live?.Blocks.Blocked(a) == true,    // ShowBlockNotice(block, a, 0)
             IsBlindProduct = BlindProduct,
             Gms2 = live?.GameProfile.IsGms2 == true,
@@ -438,6 +439,7 @@ public partial class HudScene
         var c = new BlueprintMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            RequestBlueprintBill = live == null ? null : uid => live.Bill.RequestBlueprintBill(uid),
             IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
             // UIBlueprintMarketDialog (uiblueprintmarketdialog.cpp:565, :571): FUN_1412752d0(key, 1) -> common string lookup + ShowSystemNotice(text, 1, 1)
