@@ -78,7 +78,7 @@ public partial class NButton : Control
         if (!pressed) return;
         pressed = false;
         AcceptEvent();
-        if (!hover) { SetState("out"); return; }
+        if (!hover || mb.Canceled) { SetState("out"); return; }
         SetState("release");
         HandleClick();
     }

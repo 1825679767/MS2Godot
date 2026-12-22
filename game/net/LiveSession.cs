@@ -189,6 +189,9 @@ public partial class LiveSession : Node
     DropLayer drops;         // the dropped items and meso, once the field is built
     /// <summary>The "get" action key is held (set by the HUD's key tracking); the drop layer asks it each frame.</summary>
     public bool PickupKeyHeld;
+
+    /// <summary>A drop the pickup key would take now lies in reach (<see cref="DropLayer.KeyPickInReach"/>).</summary>
+    public bool DropInReach => drops?.KeyPickInReach() == true;
     readonly FieldEntry fieldEntry = new();   // RequestFieldEnter: the current entry and its one ResponseFieldEnter
     public bool Busy { get; private set; }
     /// <summary>The last create the server refused (null after a create that went through).</summary>

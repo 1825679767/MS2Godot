@@ -1909,6 +1909,7 @@ public static class Settings
             or "pad_dead_zone" or "pad_rumble_strength" => "game",
         "tooltip_delay" or "cursor_size" => "ui",
         "audio_device" or "audio_mono" => "sound",
+        var k when Ms2.Formats.Options.TouchOptions.IsKey(k) => Ms2.Formats.Options.TouchOptions.Section,
         _ => "render",
     };
 
@@ -2143,6 +2144,7 @@ public static class Settings
         responsiveRope = null;
         voidFallFade = null;
         padRadial = null;
+        ReloadTouchOptions();
         alertFlash = null;
         alertDesktop = null;
         alertWhisper = null;
@@ -2738,6 +2740,97 @@ public static class Settings
         set => padRadial = value;
     }
     static bool? padRadial;
+
+    // ---- [touch] the on-screen controls (HudScene.Touch; not in the client) -
+
+    /// <summary>Goes up on every change of a [touch] option, so the controls read them again.</summary>
+    public static int TouchRevision { get; private set; }
+
+    /// <summary>When the on-screen controls show ([touch] touch_mode): auto (a touch device), on or off.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchMode
+    {
+        get => touchMode ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_mode"));
+        set { touchMode = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
+
+    /// <summary>The buttons' size in percent ([touch] touch_size).</summary>
+    public static int TouchSize
+    {
+        get => touchSize ??= TouchNumber("touch_size", Ms2.Formats.Options.TouchOptions.SizeDefault, Ms2.Formats.Options.TouchOptions.SizeMin, Ms2.Formats.Options.TouchOptions.SizeMax);
+        set { touchSize = Ms2.Formats.Options.TouchOptions.Snap(value, Ms2.Formats.Options.TouchOptions.SizeMin, Ms2.Formats.Options.TouchOptions.SizeMax, Ms2.Formats.Options.TouchOptions.SizeStep); TouchRevision++; }
+    }
+    static int? touchSize;
+
+    /// <summary>The buttons' opacity in percent ([touch] touch_opacity).</summary>
+    public static int TouchOpacity
+    {
+        get => touchOpacity ??= TouchNumber("touch_opacity", Ms2.Formats.Options.TouchOptions.OpacityDefault, Ms2.Formats.Options.TouchOptions.OpacityMin, Ms2.Formats.Options.TouchOptions.OpacityMax);
+        set { touchOpacity = Ms2.Formats.Options.TouchOptions.Snap(value, Ms2.Formats.Options.TouchOptions.OpacityMin, Ms2.Formats.Options.TouchOptions.OpacityMax, Ms2.Formats.Options.TouchOptions.OpacityStep); TouchRevision++; }
+    }
+    static int? touchOpacity;
+
+    /// <summary>The stick on the right and the skills on the left ([touch] touch_left_handed).</summary>
+    public static bool TouchLeftHanded
+    {
+        get => touchLeftHanded ??= CfgBool("touch", "touch_left_handed", false);
+        set { touchLeftHanded = value; TouchRevision++; }
+    }
+    static bool? touchLeftHanded;
+
+    /// <summary>The skill page stays after a cast instead of going back to the first ([touch] touch_keep_page).</summary>
+    public static bool TouchKeepPage
+    {
+        get => touchKeepPage ??= CfgBool("touch", "touch_keep_page", false);
+        set { touchKeepPage = value; TouchRevision++; }
+    }
+    static bool? touchKeepPage;
+
+    /// <summary>A drag on the free field turns the follow camera ([touch] touch_camera_drag); the original's has a fixed direction.</summary>
+    public static bool TouchCameraDrag
+    {
+        get => touchCameraDrag ??= CfgBool("touch", "touch_camera_drag", true);
+        set { touchCameraDrag = value; TouchRevision++; }
+    }
+    static bool? touchCameraDrag;
+
+    /// <summary>The quick slot of small button 0 or 1 ([touch] touch_item1, item2): -1 none, 0 the next slot with an item, else the slot.</summary>
+    public static int TouchItem(int i) =>
+        touchItem[i] ??= TouchNumber(TouchItemKeys[i], Ms2.Formats.Options.TouchOptions.ItemAuto, Ms2.Formats.Options.TouchOptions.ItemOff, Ms2.Formats.Options.TouchOptions.Slots);
+    public static void SetTouchItem(int i, int slot) { touchItem[i] = slot; TouchRevision++; }
+    static readonly string[] TouchItemKeys = { "touch_item1", "touch_item2" };
+    static readonly int?[] touchItem = new int?[2];
+
+    /// <summary>The place of the chain button ([touch] touch_chain_place): 0 none, else 1 .. 8.</summary>
+    public static int TouchChainPlace
+    {
+        get => touchChainPlace ??= TouchNumber("touch_chain_place", 0, 0, Ms2.Formats.Options.TouchOptions.Places);
+        set { touchChainPlace = value; TouchRevision++; }
+    }
+    static int? touchChainPlace;
+
+    /// <summary>The quick slot of the chain's step 0 .. 3 ([touch] touch_chain1 .. chain4): 0 none.</summary>
+    public static int TouchChain(int i) => touchChain[i] ??= TouchNumber(TouchChainKeys[i], 0, 0, Ms2.Formats.Options.TouchOptions.Slots);
+    public static void SetTouchChain(int i, int slot) { touchChain[i] = slot; TouchRevision++; }
+    static readonly string[] TouchChainKeys = { "touch_chain1", "touch_chain2", "touch_chain3", "touch_chain4" };
+    static readonly int?[] touchChain = new int?[Ms2.Formats.Options.TouchOptions.ChainSteps];
+
+    static int TouchNumber(string key, int otherwise, int min, int max) =>
+        Ms2.Formats.Options.TouchOptions.ParseNumber(CfgText("touch", key), otherwise, min, max);
+
+    static void ReloadTouchOptions()
+    {
+        touchMode = null;
+        touchSize = null;
+        touchOpacity = null;
+        touchChainPlace = null;
+        touchLeftHanded = null;
+        touchKeepPage = null;
+        touchCameraDrag = null;
+        System.Array.Clear(touchItem);
+        System.Array.Clear(touchChain);
+        TouchRevision++;
+    }
 
     /// <summary>Void fall fade ([movement] void_fall_fade in local.cfg or user://settings.cfg; off by default): a fall off
     /// the map darkens the picture over the last 0.3 s before the fall return's line and clears it after the return warp
