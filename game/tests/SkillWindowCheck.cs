@@ -256,9 +256,9 @@ public partial class SkillWindowDriver : Node
             await Hover("refused", SkillAt(refused, 40, 43));
             Move(SkillAt(refused, 76, 94)); await Seconds(0.4); await Shot("refused-plus");
         }
+        int LevelOf(uint id) => c.Simulator.GetEditSkill(id) is { Learned: true } s ? s.Level : 0;
         if (up != null)
         {
-            int LevelOf(uint id) => c.Simulator.GetEditSkill(id) is { Learned: true } s ? s.Level : 0;
             int before = LevelOf(up.Id);
             await Hover("plus", SkillAt(up, 76, 94), true);
             Check(LevelOf(up.Id) == before, "a button let go outside does nothing");
@@ -279,7 +279,7 @@ public partial class SkillWindowDriver : Node
         await Click(At(100, 310)); await Seconds(1.2); Move(new Vector2(3, 3)); await Seconds(0.6); await Shot("rank-2");
         if (layout) PrintLayout((AsDisplayObject)Dialog.Host.Entity, "", 2);
         if (args.Contains("--more")) await More(up, shown.FirstOrDefault(s => s.Learned && !s.Changed && model.Tables.Skills.GetSkillData(s.Id) is { IsPassive: false } && s.Id != up?.Id));
-        if (args.Contains("--pad")) await Pad(up);
+        if (args.Contains("--pad")) await Pad(up, LevelOf);
         GD.Print("skill window: movie errors: " + string.Join("; ", Dialog.Host.Player.RT.Errors.Take(5)));
     }
 
@@ -307,9 +307,9 @@ public partial class SkillWindowDriver : Node
         await Seconds(0.5); await Shot("tab-twice");
     }
 
-    /// <summary>--pad: the select button turns the pad's cursor mode on, the left stick moves the cursor onto a plus button and A
-    /// presses it. The pad is a connect signal and its events, no device.</summary>
-    async Task Pad(JobSkill up)
+    /// <summary>--pad: the select button turns the pad's cursor mode on, the left stick moves the cursor onto a plus button and pressing that
+    /// stick (the default left click) raises the skill. The pad is a connect signal and its events, no device.</summary>
+    async Task Pad(JobSkill up, Func<uint, int> LevelOf)
     {
         if (up == null) { Check(false, "no skill to raise with the pad"); return; }
         await Click(At(98, 76)); await Seconds(0.6);
@@ -324,18 +324,21 @@ public partial class SkillWindowDriver : Node
             Check(PadInput.Shared.CursorMode, "the select button turns the cursor mode on");
             var plus = SkillAt(up, 76, 94);
             Move(plus - new Vector2(90, 0)); await Frames(4);
-            for (int i = 0; i < 400 && plus.X - GetViewport().GetMousePosition().X > 3; i++)
+            // short pushes, the place read once each has arrived: the longer the way left, the further the stick
+            for (int i = 0; i < 200; i++)
             {
-                PadStick(plus.X - GetViewport().GetMousePosition().X > 40 ? 0.8f : 0.45f);
-                await Frames(1);
+                float left = plus.X - GetViewport().GetMousePosition().X;
+                if (Math.Abs(left) <= 5) break;
+                PadStick(Math.Sign(left) * Math.Clamp(Math.Abs(left) / 100f, 0.3f, 0.8f)); await Frames(1);
+                PadStick(0); await Frames(4);
             }
-            PadStick(0); await Seconds(0.4); await Shot("pad-over");
+            await Seconds(0.4); await Shot("pad-over");
             float off = GetViewport().GetMousePosition().X - plus.X;
             Check(Math.Abs(off) < 10, $"the stick moves the cursor onto the plus button ({off:0.#} px off)");
             int before = LevelOf(up.Id);
-            await PadPress(JoyButton.A);
+            await PadPress(JoyButton.LeftStick);
             await Shot("pad-raised");
-            Check(LevelOf(up.Id) == before + 1, $"the pad's A raises the skill by one ({before} -> {LevelOf(up.Id)})");
+            Check(LevelOf(up.Id) == before + 1, $"the pad's click raises the skill by one ({before} -> {LevelOf(up.Id)})");
             await PadPress(JoyButton.Back);
             Check(!PadInput.Shared.CursorMode, "the select button turns the cursor mode off");
         }
