@@ -375,6 +375,7 @@ public partial class HudScene
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
                 InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
+                IsGms2 = Gms2Community,
                 GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
             c.Send = PartySend;

@@ -96,6 +96,29 @@ public class SocialAndMenuGapTests
         Assert.That(notices, Is.Empty);
     }
 
+    /// <summary>The block memo's edit on both sets' movies: the movie shows its memo frame with the memo, and its enter key sends
+    /// the edit.</summary>
+    [Test, GameData]
+    public void TheBlockMemosEditShowsTheMemoOnEachSetsMovie()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var model = new UiModel(GameTables.Shared(packs, "en"));
+        var book = new BuddyBook();
+        book.Add(new BuddyInfo { Id = 6, CharacterId = 4, Name = "Blocked", Blocked = true, Memo = "spam" });
+        var sent = new List<IOutPacket>();
+        var q = new CommunityQueryController(book)
+        {
+            Common = model.Tables.Common, ShowBox = _ => { }, NextBox = () => { }, IsGms2 = () => !DataSets.HoldsKmsData, Send = sent.Add,
+        };
+        q.OnQuery(0, 4, "Blocked", "6");
+        var host = OpenMovie(q, packs, model);
+        Assert.That(host.Entity, Is.Not.Null);
+        Assert.That(Ms2.Avm2.Rt.ToString(host.Get(host.Entity, "currentLabel")), Is.EqualTo("editMemo"));
+        Assert.That(Ms2.Avm2.Rt.ToString(host.Get(host.Get(host.Entity, "m_inputMemo"), "text")), Is.EqualTo("spam"));
+        q.OnKey(true, false);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.EditMemo(6, "Blocked", "spam") }));
+    }
+
     [Test, GameData]
     public void CommunityQueryMode5LoadsHomeBlockMemo()
     {
