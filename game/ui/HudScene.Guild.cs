@@ -60,13 +60,13 @@ public partial class HudScene
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;
-        var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set
-        book.SkillTable ??= g.Skills;   // CGuildXmlData::LoadGuildBuff
-        book.Events ??= g.Events;   // CGuildXmlData::LoadGuildEvent
-        book.Houses ??= g.Houses;   // CGuildXmlData::LoadGuildHouse
-        book.Npcs ??= g.Npcs;   // CGuildXmlData::LoadGuildNpc
-        book.Raids ??= g.Raids;   // CGuildXmlData::LoadGuildRaid
-        book.Seasons ??= g.Seasons;   // CSeasonDataTable::Load for the guild PvP category
+        var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set and language (the seasons' names): the session's book takes this scene's
+        book.SkillTable = g.Skills;   // CGuildXmlData::LoadGuildBuff
+        book.Events = g.Events;   // CGuildXmlData::LoadGuildEvent
+        book.Houses = g.Houses;   // CGuildXmlData::LoadGuildHouse
+        book.Npcs = g.Npcs;   // CGuildXmlData::LoadGuildNpc
+        book.Raids = g.Raids;   // CGuildXmlData::LoadGuildRaid
+        book.Seasons = g.Seasons;   // CSeasonDataTable::Load for the guild PvP category
         book.StringTableText = t.StringTableText;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest;    // m_refuseGuildInvite, flag 5

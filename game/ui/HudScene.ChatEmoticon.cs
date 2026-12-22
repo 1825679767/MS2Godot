@@ -30,7 +30,12 @@ public partial class HudScene
     ChatEmoticonState ChatEmoticonStateOf()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
-        if (live != null) return live.ChatEmoticons;
+        if (live != null)
+        {
+            // the session's state lives on over a language switch: its table is the one of this scene's language
+            live.ChatEmoticons.Table = hudModel.Tables.ChatEmoticonData;
+            return live.ChatEmoticons;
+        }
         if (offlineChatEmoticons != null) return offlineChatEmoticons;
         var s = offlineChatEmoticons = new ChatEmoticonState(hudModel.Tables.ChatEmoticonData);
         if (chatEmoticonFixture)

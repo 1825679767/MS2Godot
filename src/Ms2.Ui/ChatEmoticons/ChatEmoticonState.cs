@@ -16,7 +16,8 @@ public sealed class ChatEmoticonState
 
     public ChatEmoticonState(ChatEmoticonTable table) { Table = table; }
 
-    public ChatEmoticonTable Table { get; }
+    /// <summary>The emoticons and packs; their names and commands are text, so each scene gives the table of its language.</summary>
+    public ChatEmoticonTable Table { get; set; }
     /// <summary>The server time the expiry is tested against.</summary>
     public Func<long> Now = () => 0;
 
