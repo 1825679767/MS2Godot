@@ -255,6 +255,52 @@ public partial class MyInfoTests
             Assert.That(() => c.Close(), Throws.Nothing);
         });
     }
+
+    /// <summary>Another player's window (UIPCInfoDialog) is for looking: nothing worn there can be dragged, and a drop from or onto
+    /// it sends nothing. The client does not check it: a dragged badge took the local player's own off its slot.</summary>
+    [Test, GameData]
+    public void AnotherPlayersThingsCannotBeMoved()
+    {
+        Packs();
+        var sent = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        var view = new InventoryView(new ItemBook { TabOf = id => id / 10000000, BaseSlots = _ => 4 });
+        view.RequestEquip = (_, _, _) => sent.Add("equip");
+        view.RequestUnequip = _ => sent.Add("unequip");
+        view.RequestSwapEquip = (_, _) => sent.Add("swap");
+        view.RequestEquipGem = (_, _) => sent.Add("gem on");
+        view.RequestUnequipGem = _ => sent.Add("gem off");
+        var me = UiFixture.Character();
+        void Set(MyInfoController c)
+        {
+            c.Inventory = view; c.ShowBox = boxes.Add; c.LocalPlayerDead = () => true;
+            c.Record = () => { var r = me.ToPcInfo(0); r.IsLocal = false; return r; };
+        }
+        var (n, _, native, _) = LoadNative(Set, true);
+        var (_, movie, _, _) = Load(Set, x => new MyInfoController { PcInfoDialog = true, StatPoints = x.StatPoints });
+        var bag = new InventoryController { View = view, ShowBox = boxes.Add };
+        foreach (var c in new[] { native, movie })
+            foreach (int tab in new[] { 0, 2 })
+            {
+                c.OnCallback("onChangeTab", new object[] { tab });
+                var worn = c.GetBagSlotBindings(c.ShownBag).Where(b => c.ItemIn(b) != 0).ToList();
+                Assert.That(worn, Is.Not.Empty, "something worn on tab " + tab);
+                foreach (var name in worn)
+                {
+                    var members = new List<(string, object)>();
+                    Assert.That(c.SlotMembers(name, members), Is.True);
+                    Assert.That(members, Has.Some.EqualTo(("disableDrag", (object)1)), name);
+                    c.OnCallback("notifySlotUse", new object[] { name, 1 });
+                    c.SlotDroppedOn(name, name, c);
+                    bag.SlotDroppedOn(InventoryController.SlotName(0), name, c);
+                }
+            }
+        native.OnCallback("onChangeTab", new object[] { 0 });
+        Assert.That(Enumerable.Range(0, n.Window.SlotCount).Where(i => !n.Window.LookOf(i).Item.Empty).Select(i => n.Window.LookOf(i).Item.NoDrag), Is.Not.Empty.And.All.True);
+        Assert.That(sent, Is.Empty);
+        Assert.That(boxes, Is.Empty, "a dead player is told nothing about gear that is not theirs");
+    }
+
     /// <summary>A title without a name has no row: the shown title stays the selected one.</summary>
     [Test, GameData]
     public void ATitleWithoutANameDoesNotMoveTheSelection()

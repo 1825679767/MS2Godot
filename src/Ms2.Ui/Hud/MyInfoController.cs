@@ -305,6 +305,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         dirty = false; bagDirty = false; statsDueMs = -1;
         avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
         pendingPoints = 0; heldPointsSent = false;   // m_250, m_254 (uimyinfodialog.cpp:266-267)
+        holdRefused = false;
         base.Close();
     }
 
@@ -974,14 +975,23 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// (PCBase::vfunc_65) the box s_msg_skillbook_set_disable_battle; not without the field's data; in a field whose
     /// limitContent has 0x10 (HasLimitContent(0x10)) the box s_msg_skillbook_set_disable_field. Each refusal is false.
     /// </summary>
-    bool CanChangeStatPoints()
+    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button.</remarks>
+    bool CanChangeStatPoints(bool told = false)
     {
         if (Model == null || !Model.HasLocalPlayer) return false;
-        if (InBattle()) { ShowBox(MessageBoxQueue.Create(0, Common("s_msg_skillbook_set_disable_battle"), null, "")); return false; }
+        if (InBattle()) return Refuse("s_msg_skillbook_set_disable_battle");
         if (!FieldKnown()) return false;
-        if (FieldLimitsStatPoints()) { ShowBox(MessageBoxQueue.Create(0, Common("s_msg_skillbook_set_disable_field"), null, "")); return false; }
+        if (FieldLimitsStatPoints()) return Refuse("s_msg_skillbook_set_disable_field");
         return true;
+
+        bool Refuse(string key)
+        {
+            if (!told) ShowBox(MessageBoxQueue.Create(0, Common(key), null, ""));
+            return false;
+        }
     }
+
+    bool holdRefused;       // the held plus button was refused, and the player told so
 
     /// <summary>The stat key of row <paramref name="row"/> (GetCostIds); null outside the list.</summary>
     static int? CostId(int row) => row >= 0 && row < StatPointBook.CostIds.Length ? StatPointBook.CostIds[row] : null;
@@ -1017,7 +1027,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     void AddStatPointRepeat(int row)
     {
         if (Model == null || !Model.HasLocalPlayer || info == null || Host.Entity == null || StatPoints == null) return;
-        if (!CanChangeStatPoints()) return;
+        holdRefused = !CanChangeStatPoints(holdRefused);
+        if (holdRefused) return;
         if (CostId(row) is not int stat) return;
         uint total = (uint)(StatPoints.GetStatPoints(stat) + pendingPoints);
         uint remaining = (uint)StatPoints.Remaining;
@@ -1651,6 +1662,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
                 if (args.Length > 0) AddStatPointRepeat(Arg(0) - 1);
                 break;
             case "onaddstatpointstop":                                              // (uimyinfodialog.cpp:429)
+                holdRefused = false;
                 if (args.Length > 0) SendHeldPoints(Arg(0) - 1);
                 break;
             case "onchangeprofile":                                                 // CUgcManager::OpenProfileUpload
