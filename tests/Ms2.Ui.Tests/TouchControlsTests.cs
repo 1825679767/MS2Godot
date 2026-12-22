@@ -462,6 +462,22 @@ public class TouchControlsTests
     }
 
     [Test]
+    public void AThirdCameraFingerDoesNotZoom()
+    {
+        reader.Down(1, 1300, 400, 0);
+        reader.Down(2, 1400, 400, 0);
+        reader.Down(3, 1300, 900, 0);
+        reader.Move(3, 1301, 900, 10);
+        Assert.That(reader.TakePinch(), Is.EqualTo(0f).Within(0.1f), "the third finger is no part of the pinch");
+        reader.Move(1, 1301, 400, 20);
+        reader.Move(2, 1401, 400, 30);
+        Assert.That(reader.TakePinch(), Is.EqualTo(0f).Within(0.1f), "the first two stay as far apart as they were");
+        reader.Up(1, 1301, 400, 40);
+        reader.Move(2, 1402, 400, 50);
+        Assert.That(MathF.Abs(reader.TakePinch()), Is.LessThan(0.5f), "the two left start from where they are");
+    }
+
+    [Test]
     public void ShortTapsOnTheFieldAreClicks()
     {
         reader.Down(1, 1300, 300, 0);

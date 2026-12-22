@@ -208,10 +208,10 @@ public sealed class TouchReader
         {
             case Role.Stick: MoveStick(x, y); break;
             case Role.Look:
-                int other = OtherLook(at);
-                if (other >= 0)
+                if (LookPair(out int a, out int b))
                 {
-                    float d = Distance(f, fingers[other]);
+                    if (at != a && at != b) break;      // a third finger turns and zooms nothing
+                    float d = Distance(fingers[a], fingers[b]);
                     pinch += (d - pinchLast) / Layout.PxPerMm;
                     pinchLast = d;
                 }
@@ -427,24 +427,25 @@ public sealed class TouchReader
         StickVersion++;
     }
 
-    int OtherLook(int at)
+    /// <summary>The first two camera fingers, the pinch's; false with fewer.</summary>
+    bool LookPair(out int a, out int b)
     {
-        for (int i = 0; i < MaxFingers; i++) if (i != at && fingers[i].Role == Role.Look) return i;
-        return -1;
-    }
-
-    /// <summary>With two camera fingers down the pinch starts from where they are, and neither is a tap any more.</summary>
-    void StartPinch()
-    {
+        a = b = -1;
         for (int i = 0; i < MaxFingers; i++)
         {
             if (fingers[i].Role != Role.Look) continue;
-            int o = OtherLook(i);
-            if (o < 0) return;
-            fingers[i].Moved = fingers[o].Moved = true;
-            pinchLast = Distance(fingers[i], fingers[o]);
-            return;
+            if (a >= 0) { b = i; return true; }
+            a = i;
         }
+        return false;
+    }
+
+    /// <summary>With two camera fingers down the pinch starts from where they are, and none of them is a tap any more.</summary>
+    void StartPinch()
+    {
+        if (!LookPair(out int a, out int b)) return;
+        for (int i = 0; i < MaxFingers; i++) if (fingers[i].Role == Role.Look) fingers[i].Moved = true;
+        pinchLast = Distance(fingers[a], fingers[b]);
     }
 
     static float Travel(in Finger f) => MathF.Sqrt((f.X - f.X0) * (f.X - f.X0) + (f.Y - f.Y0) * (f.Y - f.Y0));
