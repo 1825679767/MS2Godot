@@ -310,6 +310,17 @@ public class BlackMarketBookTests
         Assert.That(r.Book.CostRatePermyriad(), Is.EqualTo(500));
     }
 
+    [TestCase(9L, 0L), TestCase(10L, 1L), TestCase(19L, 1L), TestCase(12345L, 1234L), TestCase(9900000000L, 990000000L)]
+    public void BuyFeeIsTheGms2LuaFeeOnGms2Data(long price, long fee)
+    {
+        var r = new Rig();
+        r.Book.Locale = "NA";
+        Assert.That(r.Book.BuyFee(Item.Create(new ItemData(), 3), price), Is.EqualTo(fee));
+        Assert.That(r.Book.CostRatePermyriad(), Is.EqualTo(1000));
+        r.Book.FeeDiscountRate = () => 250;
+        Assert.That(r.Book.CostRatePermyriad(), Is.EqualTo(250), "a discount rate replaces it");
+    }
+
     [Test]
     public void BuyFeeUsesTheDiscountRateAsAFloat()
     {

@@ -33,6 +33,7 @@ public partial class HudScene
         book.CommonKey = t.Common;
         book.ItemName = t.ItemName;
         book.ItemData = t.Items;
+        book.Locale = t.Locale;
         book.SellMinPrice = t.BlackMarketSellMinPrice;
         book.SellMaxPrice = t.BlackMarketSellMaxPrice;
         book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;

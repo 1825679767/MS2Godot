@@ -130,6 +130,8 @@ public sealed class BlackMarketBook
     /// <summary>Client::Constants BlackMarketSellMinPrice / BlackMarketSellMaxPrice (<see cref="GameTables"/>), set by the
     /// HUD.</summary>
     public long SellMinPrice = 10, SellMaxPrice = 9900000000;
+    /// <summary>The data's locale (<see cref="GameTables.Locale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
+    public string Locale = "KR";
     /// <summary>g_143ab2a90.FindItemByUid: the inventory item of a uid, or null.</summary>
     public Func<long, Item> FindItem = _ => null;
     /// <summary>DAT_143ab2898: the mesos held.</summary>
@@ -161,12 +163,16 @@ public sealed class BlackMarketBook
     public static int RegisterDepositPercent => DepositPercent;
 
     /// <summary>GetBlackMarketCostRate (@0x1401bcd60): a discount rate (&gt;= 0) over 10000f; else CLua::
-    /// CalcBlackMarketCostRate(1), the Lua calc_blackMarketCostRate(x) = 0.05 (x unused) read back as a float.</summary>
+    /// CalcBlackMarketCostRate(1), <see cref="LuaCostRate"/> read back as a float.</summary>
     public float CostRate()
     {
         int rate = FeeDiscountRate();
-        return rate >= 0 ? rate / 10000.0f : (float)0.05;
+        return rate >= 0 ? rate / 10000.0f : (float)LuaCostRate(Locale);
     }
+
+    /// <summary>The Lua calc_blackMarketCostRate(x), x unused: 0.05 in the KMS chunk; the GMS2 chunk has 0.1 when its g_locale
+    /// (set_locale) is NA.</summary>
+    public static double LuaCostRate(string locale) => locale == "NA" ? 0.1 : 0.05;
     /// <summary>FUN_1401bcd30 (@0x1401bcd30): the cost rate in ten-thousandths, (int)(rate * 10000f), for FormatPercent.</summary>
     public int CostRatePermyriad() => (int)(CostRate() * 10000.0f);
 
@@ -180,7 +186,7 @@ public sealed class BlackMarketBook
         if (item == null) return 0;
         if (FeeDiscountRate() >= 0) return (long)((float)price * CostRate());
         if (item.Data == null) return 0;
-        return (long)Math.Floor(0.05 * (double)price);
+        return (long)Math.Floor(LuaCostRate(Locale) * (double)price);
     }
 
     /// <summary>What <see cref="CheckRegister"/> found, in OnClickRegister's order.</summary>
