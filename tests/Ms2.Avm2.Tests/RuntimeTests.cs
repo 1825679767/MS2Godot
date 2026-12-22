@@ -38,7 +38,7 @@ public class RuntimeTests
     [Test]
     public void Conversions()
     {
-        Assert.That(Rt.ToString(0.1 + 0.2), Is.EqualTo("0.30000000000000004"));
+        Assert.That(Rt.ToString(0.1 + 0.2), Is.EqualTo("0.3"), "the client prints 16 digits (%.16g), not the shortest text that reads back");
         Assert.That(Rt.ToString(1e21), Is.EqualTo("1e+21"));
         Assert.That(Rt.Add("a", 1), Is.EqualTo("a1"));
         Assert.That(Rt.Add(int.MaxValue, 1), Is.EqualTo(2147483648.0));
