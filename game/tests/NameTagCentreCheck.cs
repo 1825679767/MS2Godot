@@ -16,9 +16,9 @@ namespace Ms2Godot.Tests;
 /// The movie's setData gives the name field VALIGN_CENTER, and the alignment belongs to the field's document
 /// (TextFieldEx::setVerticalAlign @0x1424cbf60), so whatever changes afterwards the line sits where a tag built at that moment
 /// has it. Another player's tag, an npc's and the own one take every ordered choice of three of: a title, a guild, a skin, a
-/// symbol, a new name, another window, another interface size, the readable font, a larger text; for a short, a wide and a
-/// fallback-font name. After each step the name line's height is compared with the centred place in its field and with a tag
-/// built new for the same text. Run once per data set (MS2_DATA). Quits with 0 when all hold, else 1.
+/// symbol, a new name, another window, another interface size, the readable font, a larger text; for a short, a wide,
+/// an accented (marks above, tails below) and a fallback-font name. After each step the name line's height is compared with the
+/// centred place in its field and with a tag built new for the same text. Run once per data set (MS2_DATA). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class NameTagCentreCheck : Node3D
 {
@@ -84,7 +84,7 @@ public partial class NameTagCentreCheck : Node3D
                 fresh.Free();
             }
         }
-        foreach (var n in new[] { "Alice", "WWWWWWWWWWWW", new string((char)0xAC00, 5) })
+        foreach (var n in new[] { "Alice", "WWWWWWWWWWWW", "\u00c5\u00c9\u00d1\u00fc\u00e7gjpq", new string((char)0xAC00, 5) })
             for (int a = 0; a < events.Length; a++)
                 for (int b = 0; b < events.Length; b++)
                     for (int c = 0; c < events.Length; c++)
