@@ -6956,7 +6956,6 @@ public partial class HudScene : Node, IUiStageHost
         c.BreakSlotDropped = (uid, mine) => itemBreak?.DroppedOnInventory(uid, mine);
         c.ItemSound += item => PlayItemSound(item?.Data);
         c.DestroySound += PlayDestroySound;
-        c.NoticeText += SystemNoticeText;
         // an item dragged off the bag (InvenSlot::vfunc_17 / vfunc_26) and the bag expand (RequestExpandSlots)
         c.CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport());
         c.IsSummoned = uid => live?.Me?.Pet is { } pet && pet.Uid == uid;
