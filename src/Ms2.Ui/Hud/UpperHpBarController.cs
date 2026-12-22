@@ -217,8 +217,31 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public override void OnLoadComplete()
     {
         if (!Drawn) Host.Invoke("initData", Host.Obj(("displayHpValue", DisplayHpValue)));
+        int shown = Shown;
         current = null;
+        LetGo();
         SetBuffFilter(BuffFilter);
+        if (shown != 0 && FindActor(shown) is { Dead: false } target) Hit(target, LocalTargetId);
+    }
+
+    /// <summary>Loaded again in the other form while it runs (<see cref="UiController.PartHost"/>): what the slots hold belongs to
+    /// the host that is gone. Each starts empty, with the effects of the actors still there waiting for its next clip.</summary>
+    void LetGo()
+    {
+        foreach (var e in entities)
+        {
+            if (e.Clip == null) continue;
+            foreach (var (owner, s) in e.Buffs)
+                if (!s.Out && FindActor(owner) != null)
+                    foreach (var b in s.Manager.Held) e.Pending[b.Key] = b;
+            e.Buffs.Clear();
+            e.Bar = null;
+            e.Clip = e.Gauge = e.HpField = e.NameField = e.TypeField = e.TagField = null;
+            e.HpBaseX = e.HpBaseW = e.HpCurW = e.TypeBaseW = e.TypeCurW = 0;
+            (e.Id, e.Hp, e.Visible) = (0, 0, false);
+        }
+        barTicks = false;
+        BossLayoutVersion++;
     }
 
     /// <summary>FUN_141b4ceb0 (uiupperhpbar.cpp:361) through UpperHpBarEntity::FUN_141b4b950 (:206): every strip of an actor that
@@ -823,7 +846,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         if (e.Gauge == null) return;
         foreach (var s in e.Buffs.Values)
         {
-            if (e.Bar != null) { s.Out = true; s.Manager.SetStrip(null); }
+            s.Out = true;
+            if (e.Bar != null) s.Manager.SetStrip(null);
             Host.Invoke(e.Gauge, "removeChild", s.Clip);
         }
         BossLayoutVersion++;
@@ -848,6 +872,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>FUN_141b4ce20 (:315): the HP number on every slot (the option changed).</summary>
     public void SetHpTextVisible(bool show)
     {
+        DisplayHpValue = show;
         foreach (var e in entities)
             if (e.Bar != null) e.Bar.ShowHp(show);
             else if (e.Clip != null && Host.Child("m_gauge", e.Clip) is { } g && Host.Child("m_hp", g) is { } hp) Host.SetVisible(hp, show);
