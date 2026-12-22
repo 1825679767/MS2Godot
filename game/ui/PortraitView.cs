@@ -273,6 +273,8 @@ public sealed partial class PortraitView : Node
             g.SetInstanceShaderParameter("own_sun_ambient", Vector3.Zero);
             g.SetInstanceShaderParameter("own_sun_specular", new Vector3(dim, dim, dim));
         }
+        else if (n is GeometryInstance3D f && f.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            ModelBuilder.UseOwnLights(f, sunDir, dim);   // a preset furnishing's field meshes
         foreach (var c in n.GetChildren()) OwnLights(c, sunDir);
     }
 

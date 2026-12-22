@@ -17,6 +17,7 @@
 // (src alpha / one); both blended forms skip the depth write. alpha_boost (MS2AlphaBoostMaterial) scales and saturates
 // the final colour and opacity in every form but FADE. A fourth form, SHELL (with BLEND), is the depth-only
 // first pass of a fluid cube: colour unchanged (alpha 0 = blend ZERO / ONE), depth written (ModelBuilder.MakeFluidShell).
+// A fifth, OWN_LIGHTS, is each of the first three lit by a window's own light pair (ModelBuilder.OwnLightsMaterial).
 // The field's point and spot lights are added to the
 // diffuse term (ms2_lights.gdshaderinc), but for those the instance's ms2_light_off masks out (FieldLightSet.Unlit). The lit forms take the sun's shadow from Godot's DirectionalLight3D (Field.cs)
 // and nothing else: light() scales the sun's share of the colour above by the shadow, so the sun is counted once. The
@@ -63,6 +64,16 @@ render_mode unshaded, blend_mix, depth_draw_never, fog_disabled, MS2_CULL;
 // the path tracer draws a mesh's first material pass only, so under RT the fluid shell is the lit blended pass itself
 #elif defined(SHELL) && !defined(RT)
 render_mode unshaded, blend_mix, depth_draw_always, MS2_CULL;
+// a mesh shown alone in a window (ModelBuilder.OwnLightsMaterial): lit by the window's own two lights, which have no shadow, so
+// no light() and no Godot light: the colour below is the output
+#elif defined(OWN_LIGHTS)
+#if defined(ADD)
+render_mode unshaded, blend_add, depth_draw_never, MS2_CULL;
+#elif defined(BLEND)
+render_mode unshaded, blend_mix, depth_draw_never, MS2_CULL;
+#else
+render_mode unshaded, MS2_CULL;
+#endif
 #else
 #ifdef FADE
 // a prop faded out by BGTransparencyMgr (world/FieldFade): TransparencyMaterial::FUN_141860140 turns blending on (the
@@ -92,6 +103,10 @@ render_mode ambient_light_disabled, specular_disabled, MS2_CULL;
 #define LAMP_TERM
 #endif
 #endif
+// the forms that light: per vertex or per pixel (per_vertex() below)
+#if defined(LIT) || (defined(OWN_LIGHTS) && !defined(SHIMMER) && !defined(SHELL))
+#define LIGHTS
+#endif
 
 global uniform vec3 ms2_ambient;     // ambient light colour * dimmer
 global uniform vec3 ms2_sun_color;   // directional light colour * dimmer
@@ -100,6 +115,14 @@ global uniform vec3 ms2_hfog_color; // height fog colour (gamma space)
 global uniform vec3 ms2_hfog;       // height fog: upper height, lower height, density at and below the lower height (0 = none)
 global uniform vec3 ms2_sun_dir;     // world direction the light travels
 global uniform vec3 ms2_sun_specular; // directional light specular colour * dimmer
+
+#ifdef OWN_LIGHTS
+// UIModelView::vfunc_14 (uimodelview.cpp:292-316) @0x140e67f80: a model view attaches its own white directional light
+// (ambient 0, diffuse and specular 1) and its own white ambient light to the model, both times the view's dimmer, and
+// nothing of the field's: no field sun, ambient, point light, lamp, height fog, sky or occlusion term here
+uniform vec3 own_sun_dir = vec3(0.0, -1.0, 0.0);   // world direction the light travels
+uniform float own_dimmer = 0.9;
+#endif
 
 uniform sampler2D base_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dark_tex : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -225,7 +248,8 @@ varying vec3 env_v_world;
 // The CASTER form (ModelBuilder.FieldCaster: the field's shadow-only cells) declares no instance uniform: Godot gives every
 // instance whose materials declare one a block of the instance uniform buffer (buffer_size / 16 blocks in all), and the
 // shadow cells never set either, so the constants are the values they drew with.
-#ifdef CASTER
+// The OWN_LIGHTS form takes no field light and no shadow, so it declares neither.
+#if defined(CASTER) || defined(OWN_LIGHTS)
 const float ms2_light_off = 0.0;
 #else
 instance uniform float ms2_light_off = 0.0;
@@ -239,6 +263,8 @@ const float ms2_receive = 1.0;
 #else
 instance uniform float ms2_receive = 1.0;
 #endif
+#endif
+#ifdef LIGHTS
 // the per-vertex form: the lit colour and the same in the sun's full shadow, from the vertex shader
 varying vec3 vert_lit;
 varying vec3 vert_lit0;
@@ -253,7 +279,11 @@ varying vec3 lamp_alb;
 
 // The lights are evaluated per vertex (PERVERTEXFORLIGHTS 1, see the top).
 bool per_vertex() {
+#ifdef OWN_LIGHTS
+	return !pixel_lit;   // no light of a model view has a shadow map
+#else
 	return !pixel_lit && (ms2_sun_shadow < 0.5 || ms2_receive < 0.5);
+#endif
 }
 #endif
 
@@ -272,10 +302,15 @@ void amb_dif(vec4 inst, vec4 vc, out vec3 amb, out vec3 dif) {
 
 // MS2Light's sum for normal n at p (see fragment()): lit, and unsun / lit0 without the sun's direct share.
 void ms2_light(vec3 p, vec3 n, vec3 amb, vec3 dif, out vec3 lit, out vec3 lit0) {
+#ifdef OWN_LIGHTS
+	lit0 = emissive + own_dimmer * amb;
+	lit = lit0 + dif * (own_dimmer * max(dot(n, -own_sun_dir), 0.0));
+#else
 	float ndl = max(dot(n, -ms2_sun_dir), 0.0);
 	vec3 unsun = emissive + ms2_ambient * amb + dif * (ms2_point_lights(p, n, int(ms2_light_off)) + ms2_own_light_at(p, n));
 	lit = unsun + dif * (ms2_sun_color * ndl + ms2_sun_ambient * (1.0 - ndl));
 	lit0 = unsun + dif * ms2_sun_ambient;
+#endif
 }
 
 // The SPHERICAL texture effect uv (NiStandardMaterial::HandleTextureEffectUVSetGen): the world reflection
@@ -316,7 +351,7 @@ void vertex() {
 #ifdef SHIMMER
 	shimmer_far = ms2_shimmer_far(MODEL_MATRIX[3].xyz);
 #endif
-#ifdef LIT
+#ifdef LIGHTS
 	vert_lit = vec3(0.0);
 	vert_lit0 = vec3(0.0);
 	if (per_vertex()) {
@@ -389,7 +424,7 @@ void fragment() {
 	vec3 spec = vec3(0.0);
 	if (has_env) {
 		vec2 euv = env_sphere_uv(world_pos, world_normal, INV_VIEW_MATRIX[3].xyz, normalize(env_u_world), normalize(env_v_world));
-#ifdef LIT
+#ifdef LIGHTS
 		if (per_vertex()) {
 			euv = env_uv;   // per-vertex lighting: the uv from the vertex shader
 		}
@@ -400,9 +435,13 @@ void fragment() {
 		if (has_gloss) {
 			spec *= clamp(filter_sample(gloss_tex, 6, UV).rgb, 0.0, 1.0);
 		}
-#ifdef LIT
+#ifdef LIGHTS
 		if (!per_vertex()) {
+#ifdef OWN_LIGHTS
+			spec *= own_dimmer;
+#else
 			spec *= ms2_sun_specular;
+#endif
 		}
 #endif
 	}
@@ -480,7 +519,7 @@ void fragment() {
 #endif
 #else
 	vec3 lit, lit0;
-#ifdef LIT
+#ifdef LIGHTS
 	if (per_vertex()) {
 		lit = vert_lit;
 		lit0 = vert_lit0;
@@ -513,7 +552,7 @@ void fragment() {
 	}
 #endif
 #endif
-#if !defined(CASTER) && !defined(ADD)
+#if !defined(CASTER) && !defined(ADD) && !defined(OWN_LIGHTS)
 	// the night's sky visibility (our addition; the client has no night): the night ambient reaches a surface only from the
 	// share of the sky it sees (SkyVisibility.Facing: the probe's open share plus 2/3 of its open direction along the
 	// normal), as the path tracer's sky does, so a street between houses or under a canopy loses what its sky does not give.
@@ -564,6 +603,7 @@ void fragment() {
 		c += g;
 		c0 += g;
 	}
+#ifndef OWN_LIGHTS
 	if (night_glow.x > 0.0 && ms2_night_glow > 0.0) {
 		float nm = night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b));
 		vec3 ng = t.rgb * (night_glow.x * ms2_night_glow * nm);
@@ -579,6 +619,7 @@ void fragment() {
 #else
 	spec *= ms2_env_tone;
 #endif
+#endif
 	c += spec;
 	c0 += spec;
 	// Height fog (mapxblock heightfog), the engine's CalculateHeightFog fragment (NiStandardMaterialNodeLibrary, MS2 patch):
@@ -588,7 +629,11 @@ void fragment() {
 	// Not on additive meshes (dest blend ONE): the engine's descriptor sets HEIGHTFOG only for those that are not
 	// (NiStandardMaterial.cpp:687-697). The depth fog (ms2_fog.gdshaderinc) follows, for every blend mode; a fog-off mesh
 	// (no_fog) has a zero share.
+#ifdef OWN_LIGHTS
+	float hf = 0.0;
+#else
 	float hf = ms2_hfog_share(world_pos.y, ms2_hfog);
+#endif
 #ifndef ADD
 	c = mix(c, ms2_hfog_color, hf);
 	c0 = mix(c0, ms2_hfog_color, hf);
