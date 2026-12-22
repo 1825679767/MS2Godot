@@ -21,6 +21,9 @@ public interface IBeautyCustomize
     bool HasStyleChanges { get; }
     bool IsEditItemAdded { get; }
     bool IsEditItemColorChanged { get; }
+    /// <summary>Customize::HasSelectedChangeFlag2 (@0x140cd3000, customize.cpp:1995): the edit item's shape was changed
+    /// (position, size or angle).</summary>
+    bool IsEditItemAppearanceChanged => false;
     bool IsDragging { get; }
     void UpdateEditItems();
     void CommitSlot(int slot);
@@ -748,10 +751,12 @@ public sealed class BeautyShopDialogController : UiController
             }
             else
             {
-                // nothing changed: the "none" row (the crop row needs Customize::HasSelectedChangeFlag2, step 3)
+                // BuildBillRows (@0x1418ca510, uibeautyshopdialog.cpp:1960-1970): a changed shape alone is the crop row at price
+                // 0, nothing changed the "none" row; neither goes through s_bill_list_row
+                bool crop = c.IsEditItemAppearanceChanged;
                 price = 0;
-                detail = Host.Player.Translate?.Invoke("$s_beauty_none") ?? "";
-                cost = Model.Tables.Common("s_beauty_fee_default");
+                detail = Host.Player.Translate?.Invoke(crop ? "$s_beauty_crop" : "$s_beauty_none") ?? "";
+                cost = crop ? FeePriceText(fee, price) : Model.Tables.Common("s_beauty_fee_default");
             }
         }
         return new BeautyBill(category, detail, cost, price);

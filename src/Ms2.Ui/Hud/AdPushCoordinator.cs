@@ -32,6 +32,28 @@ public sealed class AdPushCoordinator
     /// <summary>Resolves a pending purchase's <see cref="MeratProduct"/> by queue index (CPendingBuyBase::m_spItem, :2633).</summary>
     public Func<int, MeratProduct> FindPendingProduct;
 
+    /// <summary>SendMeretMarketMode103(1) (@0x140e3f340, unit_140e3efd0_uiadpushdialog.cpp:236).</summary>
+    public Action RequestAds;
+    bool entryPending;
+
+    /// <summary>CUIService::FUN_141ad9e50 (@0x141ad9e50, uiservice.cpp:714-776): at every entry of a field with a local player
+    /// UIAdPushDialog (0x4f34) opens, and each open asks for the limited offers again (UIAdPushDialog::vfunc_65 @0x140e3f340,
+    /// unit_140e3efd0_uiadpushdialog.cpp:230-238); the field left closed the dialog, its bundles and the held products. The
+    /// field can be loaded before the own player is in: the request waits for it (<see cref="Tick"/>), once per entry.</summary>
+    public void OnFieldEntry()
+    {
+        entryPending = true;
+        Tick();
+    }
+
+    /// <summary>Sends an entry's waiting request once the local player is in.</summary>
+    public void Tick()
+    {
+        if (!entryPending || !Buyer.HasPlayer()) return;
+        entryPending = false;
+        RequestAds?.Invoke();
+    }
+
     /// <summary>CMeratMarketMan::OnAdProducts (@0x140d5c2f0, meratmarketman.cpp:2145-2176): runs on mode 0x67 answer.</summary>
     public int OnAdProducts(int flags)
     {

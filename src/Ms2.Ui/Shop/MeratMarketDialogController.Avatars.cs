@@ -215,9 +215,20 @@ public sealed partial class MeratMarketDialogController
         if (ItemPackagePreview.IsPackageItem(d)) { PreviewBoxProduct(product, d, item); return; }
         if (OpenProductSlot(d) is not { } at) return;
         Item shown = item;
+        int slot = ShopController.IconClass(d);
+        var pieces = new List<Item>();
+        MakeRoomFor(at.Kind);
         if (at.Index == 2) CubeItem = d;
-        else if (PcPreview(at.Index) is { } pc) shown = pc.TryOnItem(item, out var worn) ? worn ?? item : WornOrSelf(pc, item);
-        PreviewEquip[d.IsEquipItem ? d.EquipSubtype : 0] = (shown, product, CurrentSearchId());
+        else if (PcPreview(at.Index) is { } pc)
+        {
+            int hand = 0;
+            if (slot == 0 && !pc.IsItemWorn(item) && IconsOf(at.Kind) is { } icons)
+                hand = ShopAvatarPreview.HandSlot(d, icons.ContainsKey(4), icons.ContainsKey(5), lastHand[at.Kind]);
+            shown = PutOn(pc, item, hand);
+            pieces.Add(shown);
+            if (slot == 0) slot = shown.Slot;
+        }
+        SetIcon(at.Kind, slot, shown, product, CurrentSearchId(), pieces);
         ShowPreviewSlot(at.Index, at.Kind, product, d);
     }
 
@@ -242,6 +253,7 @@ public sealed partial class MeratMarketDialogController
         SplitEquipItems(box, first, equip, other);
         ItemData pick;
         int index;
+        var pieces = new List<Item>();
         if (equip.Count != 0 || other.Count != 0)
         {
             if (!Model.HasLocalPlayer) return;
@@ -250,25 +262,22 @@ public sealed partial class MeratMarketDialogController
             var pc = PcPreview(index);
             if (pc == null) return;
             var items = main ? equip : other;
-            bool dressed = false;
-            foreach (var d in items)
-                if (pc.TryOnItem(Item.Create(d, 1), out _)) dressed = true;
-            if (!dressed) return;
             pick = items[0];
-            if (second.Count != 0 && main && ItemPackagePreview.FindPreviewable(second, true) is { } o)
-            {
-                pick = o;
-                CreateItemAvatar(o, out _);
-            }
+            if (second.Count != 0 && main && ItemPackagePreview.FindPreviewable(second, true) is { } o) pick = o;
+            MakeRoomForBox(SlotKindOf(index, pick));
+            foreach (var d in items) pieces.Add(PutOn(pc, Item.Create(d, 1)));
+            if (!ReferenceEquals(pick, items[0]) && CreateItemAvatar(pick, out var plain) != null) pieces.Add(plain);
         }
         else
         {
             pick = ItemPackagePreview.FindPreviewable(second, false);
-            if (pick == null || AvatarIndexForItem(pick) == null) return;
-            if (CreateItemAvatar(pick, out _) is not { } made) return;
+            if (pick == null || AvatarIndexForItem(pick) is not { } at) return;
+            MakeRoomForBox(SlotKindOf(at, pick));
+            if (CreateItemAvatar(pick, out var plain) is not { } made) return;
             index = made;
+            pieces.Add(plain);
         }
-        PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (boxItem, product, CurrentSearchId());
+        SetIcon(SlotKindOf(index, pick), IconBox, boxItem, product, CurrentSearchId(), pieces);
         ShowPreviewSlot(index, SlotKindOf(index, pick), product, pick);
     }
 }

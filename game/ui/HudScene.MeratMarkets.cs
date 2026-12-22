@@ -80,6 +80,7 @@ public partial class HudScene
         var c = new MeratMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            RequestBlueprintBill = live == null ? null : uid => live.Bill.RequestBlueprintBill(uid),
             BlockedAction = a => live?.Blocks.Blocked(a) == true,    // ShowBlockNotice(block, a, 0)
             IsBlindProduct = BlindProduct,
             Gms2 = live?.GameProfile.IsGms2 == true,
@@ -176,7 +177,7 @@ public partial class HudScene
             // 0x15 OnProductSaleStateChanged -> OnProductStateChanged (meratmarketman.cpp:2379)
             stateChanged = p => { if (!c.IsClosed) c.OnProductStateChanged(p); };
             myShopLoaded = () => { if (!c.IsClosed) { c.RefreshMyShopPage(); c.InitMarketData(); } };
-            sellerHistory = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
+            sellerHistory = () => { if (!c.IsClosed) c.OnSellerHistory(); };
             sellerSettled = (id, res, amt) => { if (!c.IsClosed) c.OnSellerSettled(id, res, amt); };
             errorReceived = err => { if (!c.IsClosed) c.OnMarketError(err); };
             bmLoaded = () => { if (!c.IsClosed) c.UpdateSellerList(); };
@@ -341,7 +342,9 @@ public partial class HudScene
             CostTable = () => live?.MeratHeld.CostTable,
             BanDescription = BanMarketDescOrNull,
             BanName = BanMarketNameOrNull,
-            HasFunds = fee => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= fee,
+            // UIMeratMarketRegisterDialog::FUN_14131ae60 (@0x14131ae60, uimeratmarketregisterdialog.cpp:848-867) returns
+            // FUN_1418ff110(3, nFee, true): a shortfall also asks to charge merets (ShowLackMeratAsk)
+            HasFunds = fee => UgcCanPay(3, fee),
             Mode = mode,
             ResaleKey = resaleKey,
             PlayerGender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : 2,
@@ -436,6 +439,7 @@ public partial class HudScene
         var c = new BlueprintMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            RequestBlueprintBill = live == null ? null : uid => live.Bill.RequestBlueprintBill(uid),
             IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
             // UIBlueprintMarketDialog (uiblueprintmarketdialog.cpp:565, :571): FUN_1412752d0(key, 1) -> common string lookup + ShowSystemNotice(text, 1, 1)

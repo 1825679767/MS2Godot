@@ -39,9 +39,8 @@ public sealed class CubeBillCost : CubeBillPending
 /// :264-273), the server's bills (FUN_140ee8190 @0x140ee8190 for ResponseCube 0x24, FUN_140ee83f0 @0x140ee83f0 for 0x43) and the buy
 /// (UIUGCCubeBillDialog::SendRequestCube @0x140ee80a0). The dialog itself is <see cref="CubeBillDialogController"/>.
 /// The blueprint ask (SendRequestCubeMode66 @0x140ee86f0, :311-320) and the blueprint open box's answer (FUN_140ee8000 @0x140ee8000 with FUN_140ee8610 @0x140ee8610,
-/// :180-205) are here too.
-/// STILL-OPEN: their callers. The ask is called by the meret market's UGC product open (FUN_140ec0b50 @0x140ec0b50, uimeratmarketcommon.cpp:1119-1135; needs
-/// the product's FUN_140896350 check and its blueprint at +0x418) and no meret market dialog is ported yet; the box that FUN_140ee8000 answers is BlueprintImport's
+/// :180-205) are here too. The ask is called by the meret and blueprint markets' calculate button (FUN_140ec0b50 @0x140ec0b50,
+/// uimeratmarketcommon.cpp:1119-1135); the box that FUN_140ee8000 answers is BlueprintImport's
 /// (@0x140d1f6d0, unit_140d1ae30_itemfunctiondispatch.cpp:982-1022), ported for a blueprint with a ugc uid in
 /// <see cref="InventoryController.BlueprintImport"/>; its uid 0 paths (FUN_141405440, UIItemBlueprintCreateDialog 0x4f7b) are STILL-OPEN.
 /// </summary>

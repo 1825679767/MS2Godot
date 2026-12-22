@@ -322,7 +322,7 @@ public partial class MeratMarketDialogTests
         Assume.That(Rt.IsNullish(View(r, "m_musicControl")), Is.False, "the preview's music control in this movie");
         r.C.PreviewProduct(MusicProduct(ScoreItem(r)));
         Assume.That(Shown(r, "m_musicControl"), Is.True);
-        Assert.That(r.C.OnCallback("OnUnEquip", new object[] { 0 }), Is.True);
+        Assert.That(r.C.OnCallback("OnUnEquip", new object[] { 0x7c }), Is.True);
         Assert.That(Shown(r, "m_musicControl"), Is.False, "ChangeModel(0, 0, none)");
         Assert.That(Shown(r, "m_myChar"), Is.True, "kind 0 shows the model radio");
     }

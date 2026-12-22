@@ -169,6 +169,28 @@ public class ItemColoringDialogTests
         Assert.That((r.Sent.Count, r.NotEnoughCalls), Is.EqualTo((1, 0)));
     }
 
+    // The basket goes out as one request and a refusal answers all of it (uiitemcoloringdialog.cpp:852-860).
+    [GameData]
+    [Test] public void ARefusedBasketOfTwoCanBePaidAgain([Values(BeautyResult.NotEnough, 5)] int result) {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open());
+        r.C.AddCurrentItemToBasket(11100000);
+        (r.Cu.EditItemUid, r.Cu.EditItemId) = (901, 11200000);
+        r.C.AddCurrentItemToBasket(11200000);
+        Assert.That(r.C.Basket.Count, Is.EqualTo(2));
+        r.C.TryPay();
+        r.C.TryPay();
+        Assert.That((r.Sent.Count, r.C.Pending), Is.EqualTo((1, 2)), "a second click while the request is out pays nothing");
+
+        r.C.OnPacket(new BeautyColoringPacket(8) { Result = result });
+        Assert.That((r.C.Pending, r.C.Dyeing, r.C.InputLocked), Is.EqualTo((0, false, false)));
+        Assert.That((r.C.Basket.Count, r.Money, r.Sent.Count), Is.EqualTo((2, 100_000L, 1)), "the refusal changes and sends nothing");
+
+        r.C.TryPay();
+        Assert.That((r.Sent.Count, r.C.Pending), Is.EqualTo((2, 2)), "buy works again without a reopen");
+        Assert.That(Bytes(r.Sent[1]), Is.EqualTo(Bytes(r.Sent[0])));
+    }
+
     [GameData]
     [Test] public void WithoutAShopTheBasketCannotBePaid() {
         var r = new Rig();

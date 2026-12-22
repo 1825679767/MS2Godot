@@ -391,7 +391,7 @@ public sealed class MeratHeldProducts
     public void Clear()
     {
         products.Clear(); bookMarks.Clear(); bookMarkEntries.Clear(); SalesTotal = 0; SettledTotal = 0; EarliestSaleEnd = 0;
-        ClearAdProducts(); AdFlags = 0; SellerState = 0;
+        ClearAdProducts(); AdFlags = 0; SellerState = 0; settlement = null;
         sellers.Clear(); basket.Clear(); hasBoughtBasketLines = false; SettleSettings = Array.Empty<int>();
         ClearLists();
     }
@@ -510,6 +510,35 @@ public sealed class MeratHeldProducts
         return changed;
     }
 
+    /// <summary>What a settlement run needs besides the answers: the server's time (m_nf0), the 0x14 request of a seller id
+    /// (SendMeretMarketMode20), the box of the settled sum (0xa36) and the box of a refused request (0xa04).</summary>
+    public sealed record Settlement(Func<long> ServerTime, Action<long> Ask, Action<long> ShowTotal, Action ShowFailed);
+
+    /// <summary>The run whose 0x14 request is not answered yet. It is the manager's, not the dialog's: OnDialogClosed(0x4ec1)
+    /// (@0x140d5a1f0, meratmarketman.cpp:1600) leaves the state as it is, so the run goes on with the market closed.</summary>
+    Settlement settlement;
+
+    /// <summary>FUN_140d54ac0 (@0x140d54ac0, meratmarketman.cpp:538-552): asks for the first settled seller. A run that is on
+    /// is not started again (a second click must not ask twice). True when it started.</summary>
+    public bool StartSettlement(Settlement run)
+    {
+        if (NextSettleable(run.ServerTime()) is not { } next || !SetSellerState(1)) return false;
+        ResetSettledTotal();
+        settlement = run;
+        run.Ask(next.Id);
+        return true;
+    }
+
+    /// <summary>ShowSettlementResult (@0x140d56840, meratmarketman.cpp:984-998): the state 0, and the settled sum's box when a
+    /// run was on and settled something.</summary>
+    void ShowSettlementResult()
+    {
+        long total = SettledTotal;
+        bool ran = SetSellerState(0);
+        ResetSettledTotal();
+        if (ran && total > 0) settlement?.ShowTotal(total);
+    }
+
     /// <summary>One MeretMarket answer; the modes of other lists change nothing.</summary>
     public void Apply(MeretMarketBrowse m)
     {
@@ -519,9 +548,14 @@ public sealed class MeratHeldProducts
             case 0x00:                                       // OnErrorReply / HandleErrorByRequestKind (@0x140d5fea0, meratmarketman.cpp:2749, 2804)
                 if (m.Error != null)
                 {
-                    if (m.Error.Kind == 0x14) SetSellerState(0);
+                    if (m.Error.Kind == 0x14)
+                    {
+                        ShowSettlementResult();
+                        var failed = settlement;
+                        settlement = null;
+                        failed?.ShowFailed();
+                    }
                     ErrorReceived?.Invoke(m.Error);
-                    if (m.Error.Kind == 0x14 && SellerState == 0) ResetSettledTotal();
                 }
                 break;
             case 0x0b:
@@ -534,6 +568,7 @@ public sealed class MeratHeldProducts
             case 0x0c:                                       // OnSellerList (meratmarketman.cpp:2250)
                 sellers.Clear();
                 if (m.Sellers != null) sellers.AddRange(m.Sellers);
+                SetSellerState(0);                           // RecalcSalesSums (@0x140d56190, :865)
                 SellerHistoryLoaded?.Invoke();
                 break;
             case 0x0d:
@@ -554,10 +589,20 @@ public sealed class MeratHeldProducts
                 int idx = sellers.FindIndex(s => s != null && s.Id == m.Id);
                 if (idx < 0) break;
                 sellers.RemoveAt(idx);
-                if (m.Result == 0x3fa) SettledTotal += m.Amount;
-                else SetSellerState(0);
+                if (m.Result == 0x3fa && SellerState != 0)
+                {
+                    SettledTotal += m.Amount;
+                    if (settlement != null && NextSettleable(settlement.ServerTime()) is { } next) settlement.Ask(next.Id);
+                    else { ShowSettlementResult(); settlement = null; }
+                }
+                else
+                {
+                    // the client leaves the state on after any other result, which would keep the button dead
+                    SetSellerState(0);
+                    ResetSettledTotal();
+                    settlement = null;
+                }
                 SellerSettled?.Invoke(m.Id, m.Result, m.Amount);
-                if (m.Result != 0x3fa && SellerState == 0) ResetSettledTotal();
                 break;
             }
             case 0x65:                                       // OnMainPageProducts (meratmarketman.cpp:2043-2128)

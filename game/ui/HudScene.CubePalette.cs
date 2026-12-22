@@ -212,6 +212,7 @@ public partial class HudScene
         live.Furnishing.Removed += OnCubePaletteRemoved;
         live.Furnishing.Changed += OnCubePaletteCountChanged;
         live.ConstructShowItems.Changed += OnCubePaletteMenusChanged;
+        Net.ProfileImageService.Looks.Ready += OnCubePaletteLookReady;
         live.PaletteSelectUid = c.SelectCubeByUid;
         live.PaletteHotKey = c.HotKey;
         live.PalettePlace = c.PlaceOrBuySelected;
@@ -247,6 +248,9 @@ public partial class HudScene
     void OnCubePaletteRemoved(long uid) => cubePalette?.OnItemRemoved();
     void OnCubePaletteCountChanged(long uid) => cubePalette?.OnItemCountChanged();
     void OnCubePaletteMenusChanged() => cubePalette?.OnMenusChanged();
+    /// <summary>CUgcDownloadCube::ProcessResult's end (ugcmanager_2.cpp:555-557). The loads of mount looks come here too: they
+    /// only show the selected row's preview again.</summary>
+    void OnCubePaletteLookReady(string key, System.Collections.Generic.IReadOnlyList<long> ids) => cubePalette?.OnCubeLookDownloaded();
 
     /// <summary>The session's hooks into the palette go; also from the scene's leave, where the movie goes with the tree but the
     /// session (kept across a warp that builds a new hud) would otherwise keep calling this hud's palette.</summary>
@@ -258,6 +262,7 @@ public partial class HudScene
         live.Furnishing.Removed -= OnCubePaletteRemoved;
         live.Furnishing.Changed -= OnCubePaletteCountChanged;
         live.ConstructShowItems.Changed -= OnCubePaletteMenusChanged;
+        Net.ProfileImageService.Looks.Ready -= OnCubePaletteLookReady;
         live.PaletteSelectUid = null;
         live.PaletteHotKey = null;
         live.PalettePlace = null;

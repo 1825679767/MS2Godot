@@ -17,8 +17,8 @@ public partial class HudScene
 {
     AdPushDialogController adPush;
     MovieDialog adPushMovie;
-    AdPushLimitedDialogController adPushLimited;
-    MovieDialog adPushLimitedMovie;
+    /// <summary>One offer window per bundle on screen (<see cref="AdPushLimitedWindows"/>).</summary>
+    AdPushLimitedWindows adPushOffers;
     BannerAdvertisingDialogController bannerAdvertising;
     MovieDialog bannerAdvertisingMovie;
     AdPushCoordinator adPushFlow;
@@ -70,8 +70,8 @@ public partial class HudScene
     /// <summary>
     /// Subscribes CMeratMarketMan's four server-driven push paths into <see cref="EnsureAdPush"/>:
     /// mode 0x67 (meratmarketman.cpp:2160), mode 0x1e buy update (:2652), achievement clear (:2977, achievemanager.cpp:569),
-    /// and level change (:2999, :1569); sends the field-entry mode 0x67 request (flag 1, unit_140e3efd0_uiadpushdialog.cpp:236)
-    /// once the local player is ready (uiservice.cpp:776).
+    /// and level change (:2999, :1569); sends the mode 0x67 request (flag 1, unit_140e3efd0_uiadpushdialog.cpp:236) of the first
+    /// field once the local player is ready (uiservice.cpp:776), <see cref="AdPushOnFieldEntry"/> those of the later ones.
     /// </summary>
     void WatchAdPush()
     {
@@ -83,6 +83,7 @@ public partial class HudScene
             FieldLimitsAdPush = () => live.FieldHasLimitContent(0x80),
             EnsureDialog = EnsureAdPush,
             ActiveDialog = () => adPush,
+            RequestAds = () => live.SendTalk(live.MeratHeld.RequestAds(1)),
             LimitedBought = p => MeratMarketDialog?.OnProductSelected(p),
             FindPendingProduct = idx => liveShop?.Purchases is { Items: var items } && idx >= 0 && idx < items.Count ? items[idx].Product : null,
         };
@@ -109,9 +110,12 @@ public partial class HudScene
         HudOpen().Open(() =>
         {
             if (adPushFlow != flow) return;
-            live.SendTalk(live.MeratHeld.RequestAds(1));
+            flow.OnFieldEntry();
         });
     }
+
+    /// <summary>A move's field is loaded: the dialog's open of this entry (<see cref="AdPushCoordinator.OnFieldEntry"/>).</summary>
+    void AdPushOnFieldEntry() => adPushFlow?.OnFieldEntry();
 
     /// <summary>
     /// Opens or refreshes the floating ad-push badge stack (UIAdPushDialog 0x4f34), driven by
@@ -119,7 +123,8 @@ public partial class HudScene
     /// </summary>
     internal AdPushDialogController EnsureAdPush()
     {
-        if (adPush != null) return adPush;
+        if (adPush != null && (adPushMovie == null || !adPush.IsClosed)) return adPush;
+        DropAdPush();   // the field unload closed it (CloseClosableDialogs): the client opens it again at each entry
         menuModel ??= NewModel();
         var live = Net.LiveSession.Instance;
         var buyer = adPushFlow?.Buyer ?? (live != null ? BuildAdPushBuyer(live) : null);
@@ -129,16 +134,7 @@ public partial class HudScene
             LocalPlayerReady = () => live == null || live.SelfObjectId >= 0,
             CanPush = buyer != null ? p => MeratProductRules.IsPushable(p, buyer) : null,
         };
-        c.BundleActivated += bundle =>
-        {
-            bundle.MinimizedChanged += OnAdPushBundleMinimizedChanged;
-            if (!bundle.Minimized) OpenAdPushLimited(bundle);
-        };
-        c.BundleRemoved += bundle =>
-        {
-            bundle.MinimizedChanged -= OnAdPushBundleMinimizedChanged;
-            if (adPushLimited?.Owner == bundle) CloseAdPushLimited();
-        };
+        (adPushOffers ??= new AdPushLimitedWindows { Create = OpenAdPushLimited }).Follow(c);
         adPush = c;
         if (uiRoot != null)
         {
@@ -179,14 +175,13 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// Opens the maximized limited bundle window (UIAdPushLimitedDialog 0x4f35) for <paramref name="bundle"/>, wiring
+    /// Makes the maximized limited bundle window (UIAdPushLimitedDialog 0x4f35) of <paramref name="bundle"/>, wiring
     /// <see cref="AdPushLimitedDialogController.BuyClick"/> (UIAdPushLimitedDialog::OnClickBuy,
     /// uiadpushlimiteddialog.cpp:416-487) into <see cref="AdPushLimitedBuyFlow"/> when live (offline stays fail-safe).
     /// </summary>
-    internal void OpenAdPushLimited(AdPushEntityLimitedBundle bundle)
+    (AdPushLimitedDialogController Window, Action Unload)? OpenAdPushLimited(AdPushEntityLimitedBundle bundle)
     {
-        if (bundle == null || uiRoot == null) return;
-        CloseAdPushLimited();
+        if (bundle == null || uiRoot == null) return null;
         menuModel ??= NewModel();
         var live = Net.LiveSession.Instance;
         var c = new AdPushLimitedDialogController
@@ -196,41 +191,20 @@ public partial class HudScene
         };
         c.SetOwner(bundle, live?.AdBanners, Net.BannerImageService.Images, ClientLanguageIndex(),
             live?.ServerTime ?? System.DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        c.MinimizeToggled += (_, minimized) => { if (minimized) CloseAdPushLimited(); };
         if (live != null)
             c.BuyClick += (b, oid, priceType) => EnsureAdPushBuyFlow(live)?.OnClickBuy(b, oid, priceType);
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
-        c.Unloaded += () =>
+        bool gone = false;
+        void Unload()
         {
+            if (gone) return;
+            gone = true;
             m.Host.Unload();
             m.QueueFree();
-            if (adPushLimitedMovie == m) { adPushLimitedMovie = null; adPushLimited = null; }
-        };
-        adPushLimited = c;
-        adPushLimitedMovie = m;
+        }
+        c.Unloaded += () => { Unload(); adPushOffers?.Forget(bundle, c); };
         uiRoot.AddChild(m);
-    }
-
-    void OnAdPushBundleMinimizedChanged(AdPushEntityLimitedBundle bundle, bool minimized)
-    {
-        if (bundle == null || bundle.Removed) return;
-        if (minimized)
-        {
-            if (adPushLimited?.Owner == bundle) CloseAdPushLimited();
-        }
-        else OpenAdPushLimited(bundle);
-    }
-
-    void CloseAdPushLimited()
-    {
-        if (adPushLimited != null && !adPushLimited.IsClosed) adPushLimited.Close();
-        if (adPushLimitedMovie != null)
-        {
-            adPushLimitedMovie.Host.Unload();
-            adPushLimitedMovie.QueueFree();
-            adPushLimitedMovie = null;
-        }
-        adPushLimited = null;
+        return (c, Unload);
     }
 
     /// <summary>
@@ -276,15 +250,15 @@ public partial class HudScene
         bannerAdvertisingMovie = null;
     }
 
-    void TickAdPush() => adPush?.Tick((long)Time.GetTicksMsec());
-
-    void CleanupAdPush()
+    void TickAdPush()
     {
-        unwatchAdPush?.Invoke();
-        adPushBuyFlow = null;
-        CloseAdPushLimited();
-        bannerAdvertising?.Close();
-        CloseBannerAdvertisingMovie();
+        adPushFlow?.Tick();
+        adPush?.Tick((long)Time.GetTicksMsec());
+    }
+
+    /// <summary>Closes the badge stack with its bundles and unloads its movie.</summary>
+    void DropAdPush()
+    {
         if (adPush != null)
         {
             if (!adPush.IsClosed) adPush.Close();
@@ -297,6 +271,16 @@ public partial class HudScene
             adPushMovie = null;
         }
         adPush = null;
+    }
+
+    void CleanupAdPush()
+    {
+        unwatchAdPush?.Invoke();
+        adPushBuyFlow = null;
+        adPushOffers?.CloseAll();
+        bannerAdvertising?.Close();
+        CloseBannerAdvertisingMovie();
+        DropAdPush();
         bannerAdvertising = null;
     }
 }

@@ -704,10 +704,13 @@ public sealed class ItemColoringDialogController : UiController
         Dyeing = Pending > 0;
     }
 
-    /// <summary>OnDyeFailed (@0x1419af8d0): one request less; the edit is put back and the movie takes input again.</summary>
+    /// <summary>OnDyeFailed (@0x1419af8d0, uiitemcoloringdialog.cpp:852-860): nothing is out any more; the edit is put back and
+    /// the movie takes input again. The basket goes out as one request and a refusal answers all of it at once, so every item
+    /// counted for it is dropped. The client takes one off here, but its send (@0x1419b0700, :1044) never asks for the count;
+    /// <see cref="SendBasket"/> does, against paying twice, and a rest of the count would keep the pay button dead.</summary>
     public void OnDyeFailed()
     {
-        AddPendingRequests(-1);
+        AddPendingRequests(-Pending);
         var c = Customize;
         if (c == null) return;
         c.RestoreAll();

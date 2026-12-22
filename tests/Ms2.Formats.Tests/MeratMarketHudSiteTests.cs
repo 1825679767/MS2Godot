@@ -69,6 +69,33 @@ public class MeratMarketHudSiteTests
         Assert.That(market, Does.Contain("gameMenu?.SetEventMark(on)"), "ShowHelper's menu mark");
     }
 
+    /// <summary>UIMeratMarketRegisterDialog::FUN_14131ae60 (@0x14131ae60) pays through FUN_1418ff110(3, nFee, true), whose
+    /// shortfall opens the ask to charge merets; a plain balance test refuses the registration without a word.</summary>
+    [Test]
+    public void TheRegisterFeeGoesThroughTheCheckThatOffersToChargeMerets()
+    {
+        string init = Body(Text("ui/HudScene.MeratMarkets.cs"), "new MeratMarketRegisterDialogController");
+        Assert.That(init, Does.Match(@"HasFunds\s*=\s*fee\s*=>\s*UgcCanPay\(3,\s*fee\)"));
+        Assert.That(Body(Text("ui/HudScene.cs"), "bool UgcCanPay(int payType, long amount)"), Does.Contain("ShowLackMeratAsk()"));
+    }
+
+    /// <summary>FUN_140ec0b50 asks through SendRequestCubeMode66 (@0x140ee86f0), which closes the bill first: both markets go
+    /// through the session's bill.</summary>
+    [TestCase("new MeratMarketDialogController")]
+    [TestCase("new BlueprintMarketDialogController")]
+    public void TheMarketsAskForABlueprintsBillThroughTheSessionsBill(string creation) =>
+        Assert.That(Body(Text("ui/HudScene.MeratMarkets.cs"), creation), Does.Contain("live.Bill.RequestBlueprintBill(uid)"));
+
+    /// <summary>CUgcDownloadCube::ProcessResult (@0x141870220) refreshes the open build palette; the hook goes with the palette.</summary>
+    [Test]
+    public void TheBuildPaletteHearsADownloadedCubeLookWhileItIsOpen()
+    {
+        string palette = Text("ui/HudScene.CubePalette.cs");
+        Assert.That(palette, Does.Contain("Looks.Ready += OnCubePaletteLookReady;"));
+        Assert.That(Body(palette, "void UnhookCubePalette()"), Does.Contain("Looks.Ready -= OnCubePaletteLookReady;"));
+        Assert.That(palette, Does.Contain("cubePalette?.OnCubeLookDownloaded()"));
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

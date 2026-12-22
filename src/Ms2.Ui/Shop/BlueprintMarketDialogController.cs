@@ -20,7 +20,7 @@ namespace Ms2.Ui.Shop;
 /// blueprint uid (<see cref="BlueprintPreviewRequest"/>).</item>
 /// </list>
 /// The opener checks feature 0xec (vfunc_75 @0x140bbb150); Enter in the focused search input searches (vfunc_13 @0x140bbad70).
-/// Calculate sends RequestCube 0x42 (<see cref="BlueprintBillRequest"/>, FUN_140ec0b50), Buy validates UGC state/ownership/funds
+/// Calculate sends RequestCube 0x42 (<see cref="BlueprintBillAskRequest"/>, FUN_140ec0b50), Buy validates UGC state/ownership/funds
 /// and opens MarketBillDialog 0x4f17 (FUN_140ec0c70), Report refuses self-reports with notice 0x8ae (ReportProduct, uimeratmarketcommon.cpp:1254), SavedId sends MeretMarketFindRequest
 /// 0x1d, GetTooltip implements vfunc_49, and OnBlindTarget refreshes a reported row.
 /// </summary>
@@ -84,7 +84,7 @@ public sealed class BlueprintMarketDialogController : UiController
     /// <summary>OnClickReport (uiblueprintmarketdialog.cpp:255, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
     /// sellerName); the key is the row's productOID (args[0], ParseOid). Own-seller rows show notice 0x8ae instead.</summary>
     public Action<MeratKey, long, string, string> Report;
-    /// <summary>OnClickCalculate observer (FUN_140ec0b50 sends BlueprintBillRequest 0x42 first).</summary>
+    /// <summary>OnClickCalculate observer (FUN_140ec0b50 sends BlueprintBillAskRequest 0x42 first).</summary>
     public Action<MeratProduct> Calculate = _ => { };
     /// <summary>Host hooks for bill opening, ownership check, affordability, bag room and self-report check.</summary>
     public Action<MarketBillParam> OpenMarketBill;
@@ -373,6 +373,11 @@ public sealed class BlueprintMarketDialogController : UiController
         Send(new BlueprintPreviewRequest(bp.Uid));
     }
 
+    /// <summary>SendRequestCubeMode66 (@0x140ee86f0, uiugccubebilldialog.cpp:311-320), the session's
+    /// <see cref="Hud.CubeBill.RequestBlueprintBill"/>: an open bill closes and the pending cost goes before the ask. Unset
+    /// (no session bill), only the ask is sent.</summary>
+    public Action<long> RequestBlueprintBill;
+
     /// <summary>FUN_140ec0b50 (@0x140ec0b50, uimeratmarketcommon.cpp:1119): validates blueprint and sends RequestCube 0x42.</summary>
     public void CalculateBlueprint(MeratProduct p)
     {
@@ -382,7 +387,8 @@ public sealed class BlueprintMarketDialogController : UiController
             ShowData(MessageBoxQueue.Create(0, Key("s_meratmarket_error_ugc_calculate_invalid_blueprint_item"), null, ""));
             return;
         }
-        Send(new BlueprintBillAskRequest(bp.Uid));
+        if (RequestBlueprintBill != null) RequestBlueprintBill(bp.Uid);
+        else Send(new BlueprintBillAskRequest(bp.Uid));
         Calculate?.Invoke(p);
     }
 

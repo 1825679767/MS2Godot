@@ -64,7 +64,7 @@ public partial class MeratMarketDialogTests
         Assert.That(shown, Is.EqualTo(1), "one switch per selection");
         Assert.That(r.C.Camera.AvatarKind, Is.EqualTo(1));
 
-        r.C.OnCallback("OnUnEquip", new object[] { r.Model.Tables.Items.Get(id).EquipSubtype });
+        r.C.OnCallback("OnUnEquip", new object[] { r.C.PreviewEquip.Keys.Single() });
         Assert.That(Wears(r.C.MyAvatarPreview, id), Is.False, "the icon takes it off the body that wore it");
         Assert.That(r.Host.RT.Errors, Is.Empty);
     }
@@ -82,7 +82,7 @@ public partial class MeratMarketDialogTests
         Assert.That((r.C.Camera.AvatarKind, r.C.Camera.Angle, r.C.Camera.Steps), Is.EqualTo((2, 135f, 1)));
         Assert.That(r.C.Camera.Closest, Is.EqualTo(r.Model.Tables.CubeCameraMinDistance));
 
-        r.C.OnCallback("OnUnEquip", new object[] { 0 });
+        r.C.OnCallback("OnUnEquip", new object[] { 0x7f });
         Assert.That((r.C.ModelIndex, r.C.Camera.AvatarKind), Is.EqualTo((0, 1)), "the last icon gone: back to the player's avatar");
         Assert.That(r.Host.RT.Errors, Is.Empty);
     }

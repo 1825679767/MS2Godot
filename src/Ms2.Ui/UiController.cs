@@ -298,7 +298,9 @@ public abstract class UiController
     /// <summary>
     /// UIDialog::vfunc_68 @0x141924df0 (uidialog.cpp:620-633), the close at once: when the dialog is open (m_68 0), or its close
     /// tween still runs (m_c4 set and m_c0 not 2), stopTweens (with the tween on), then vfunc_67 with the tween turned off for the
-    /// call (m_c4 0, restored after): the movie unloads now. A closed dialog is left.
+    /// call (m_c4 0, restored after): the movie unloads now. A closed dialog is left. While the close tween runs, a
+    /// controller's own Close may return early (its guard against closing twice): its close steps have run already, so the
+    /// dialog's own part runs here.
     /// </summary>
     public void CloseAtOnce()
     {
@@ -306,8 +308,13 @@ public abstract class UiController
         bool tween = TweenEnabled;
         if (closed && !(tween && closeState != 2)) return;
         if (tween) StopTweens();
+        bool closing = closeState == 1;
         closeAtOnce = true;
-        try { Close(); }
+        try
+        {
+            Close();
+            if (closing && closeState == 1) CloseDialog();
+        }
         finally { closeAtOnce = false; }
     }
 
@@ -1088,7 +1095,9 @@ public abstract class UiController
     /// startClose; the movie's OnEndClose unloads it. With it off (or Instant window animation): FUN_1422dc080, the file
     /// saved and the movie unloaded now, closed (m_c0 2).
     /// </summary>
-    public virtual void Close()
+    public virtual void Close() => CloseDialog();
+
+    void CloseDialog()
     {
         if (!IsDialog) return;
         if (!closed)

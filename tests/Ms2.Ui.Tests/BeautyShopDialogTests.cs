@@ -1915,7 +1915,9 @@ public class BeautyShopDialogTests
         var option = (IDictionary<string, object>)shown["option"];
         Assert.That(((List<object>)option["posdata"]).Count, Is.EqualTo(part.Positions.Count));
 
+        AssertShapeRow(r, changed: false);
         Assert.That(r.C.OnCallback("OnChangePosition", new object[] { 1 }), Is.True);
+        AssertShapeRow(r, changed: true);
         var app = me.Equips.Single(e => e.Slot == EquipSlot.HR).Appearance;
         var p = part.PonyCustoms[0][1];
         Assert.That(new[] { app[1], app[2], app[3], app[4], app[5], app[6] },
@@ -1973,6 +1975,21 @@ public class BeautyShopDialogTests
             Assert.That(App()[2], Is.EqualTo(range.Reverse ? range.Max - v + range.Min : v).Within(1e-4));
         }
         Assert.That(cust.IsEditItemAppearanceChanged, Is.True);
+        AssertShapeRow(r, changed: true);
+    }
+
+    /// <summary>The bill of an edit item with the same style and colour (BuildBillRows @0x1418ca510,
+    /// uibeautyshopdialog.cpp:1960-1970): a changed shape is the crop row with the fee's text of 0, else the "none" row with
+    /// the common default text. Both are free.</summary>
+    static void AssertShapeRow(Rig r, bool changed)
+    {
+        r.C.FeePriceText = (_, amount) => "p" + amount;
+        string Text(string key) => r.Host.Player.Translate?.Invoke(key) ?? "";
+        var bill = r.C.BuildBill();
+        Assert.That(bill, Is.Not.Null);
+        Assert.That((bill.Detail, bill.PriceText, bill.Total), Is.EqualTo(changed
+            ? (Text("$s_beauty_crop"), "p0", 0u)
+            : (Text("$s_beauty_none"), r.Model.Tables.Common("s_beauty_fee_default"), 0u)));
     }
 
     static ItemCustomizeModel Hair(string customize, string scale = "<scale min=\"0.5\" max=\"1.5\" />") =>

@@ -16,13 +16,11 @@ namespace Ms2.Ui.Shop;
 /// <c>MeratMarketDialogController.Music.cs</c>.
 /// STILL-OPEN, named:
 /// <list type="bullet">
-/// <item>The icons: the client keeps one icon container per slot kind (SetSlotKind; ShowEquipIcons clears the other kinds');
-/// here one <see cref="PreviewEquip"/> list holds the icons of every avatar, keyed by equip slot.</item>
 /// <item>The ridee avatar (3): only ShowRideeItem gives it data and nothing in this client calls it (nor ShowPetItem), so
 /// index 3 never has an object; its EquipPreview scale (the riding table's collision depth x 0.018) is ported in
 /// <see cref="MeratPreviewCamera"/> with the depth injected (<see cref="RideeCollisionDepth"/>), no table reads it here.</item>
-/// <item>A placeable item's icon marking of the dressed keys (FUN_1418bd510) and the package icon (EquipPackageIcon): the
-/// box's one icon is added, the per-key marks are not drawn.</item>
+/// <item>The movie's equip icons, a box's package icon (EquipPackageIcon) with them: the containers are held
+/// (<c>MeratMarketDialogController.Icons.cs</c>), the clip is not told of them.</item>
 /// <item>The movie's shift key handling of a selection (FUN_140d2ce40) and the UGC look's same-look early return.</item>
 /// <item>The cube's camera: <see cref="MeratPreviewCamera"/> keeps the m_camCube preset; the cube view frames the cube by its
 /// bounds.</item>
@@ -225,16 +223,16 @@ public sealed partial class MeratMarketDialogController
     void ResetPreviewSlot()
     {
         previewItemData = null;
+        shownIcon = null;
         PreviewIndex = 5;
         PreviewKind = 7;
     }
 
-    /// <summary>OnUnEquip's tail (:3670-3674): with no icon left, a shown product on another avatar than the player's two
+    /// <summary>OnUnEquip's tail (:3670-3674), with no icon left in the container: a shown product on another avatar than the player's two
     /// (index 2..4) or of a non-zero kind goes back to the player's model (ChangeModel(0, 0, none)).</summary>
     void ChangeModelAfterUnequip()
     {
-        if (PreviewEquip.Count != 0) return;
-        if (PreviewIndex is not (0 or 1) || PreviewKind != 0)
+        if (ModelIndex is not (0 or 1) || PreviewKind != 0)
         {
             ChangeModel(0, 0, null);   // the movie's OnChangeModel shows the player's avatar
             FlushAvatar();

@@ -775,8 +775,9 @@ public sealed class UgcCubePaletteDialogController : UiController
     /// <summary>vfunc_16 (@0x140eeb4c0), the item hub's vfunc_15: an item's count changed (the storage's mode 7, :2794).</summary>
     public void OnItemCountChanged() => Refresh(4);
 
-    /// <summary>FUN_140eec480 (@0x140eec480): the stock changed while the palette may act.</summary>
-    public void OnStockChanged()
+    /// <summary>FUN_140eec480 (@0x140eec480), from CUgcDownloadCube::ProcessResult (@0x141870220, ugcmanager_2.cpp:555-557): a
+    /// cube look's file came, so a palette that may act shows its selected row's preview again.</summary>
+    public void OnCubeLookDownloaded()
     {
         if (CanAct) Refresh(4);
     }

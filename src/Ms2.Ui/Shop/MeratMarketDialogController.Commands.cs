@@ -72,8 +72,6 @@ public sealed partial class MeratMarketDialogController
     public bool PreviewColoring { get; private set; }
     /// <summary>Currently selected product in the preview pane (m_spProduct).</summary>
     public MeratProduct SelectedProduct { get; private set; }
-    /// <summary>Previewed items equipped on the active preview model, keyed by slot index (uimeratmarketdialog.cpp:2487).</summary>
-    public readonly Dictionary<int, (Item Item, MeratProduct Product, long SellerId)> PreviewEquip = new();
     /// <summary>Optional avatar preview helper (same ItemPreview dressing used by ShopController.Avatar.cs).</summary>
     public ShopAvatarPreview AvatarPreview { get; private set; }
     /// <summary>UIAvatarPC::vfunc_1's CLimitCharRotate; null: no limit.</summary>
@@ -402,7 +400,7 @@ public sealed partial class MeratMarketDialogController
         ResetPreviewSlot();
         PreviewColoring = false;
         SelectedProduct = null;
-        PreviewEquip.Clear();
+        ClearAllIcons();
         AvatarPreview?.ShowMyEquip();
         AvatarPreview = null;
         ResetAvatarSet();
@@ -472,33 +470,47 @@ public sealed partial class MeratMarketDialogController
         PreviewChanged?.Invoke();
     }
 
+    /// <summary>OnClickShowMyEquip (@0x1412ff7f0, :3770): the shown avatar's own items again, no shown item, its icons gone.</summary>
     void OnClickShowMyEquip()
     {
-        PreviewEquip.Clear();
         PcPreview(ModelIndex)?.ShowMyEquip();
+        ResetPreviewSlot();
+        DropIconsOf(ModelIndex);
         PreviewChanged?.Invoke();
     }
 
+    /// <summary>OnClickUnequipAll (@0x1412ff9a0, :3795): the shown avatar bare, no shown item, its icons gone.</summary>
     void OnClickUnequipAll()
     {
-        PreviewEquip.Clear();
         PcPreview(ModelIndex)?.ResetAvatarOutfit();
+        ResetPreviewSlot();
+        DropIconsOf(ModelIndex);
         PreviewChanged?.Invoke();
     }
 
+    /// <summary>
+    /// OnUnEquip (@0x1412fe760, :3585-3674): the icon of the slot leaves the shown avatar's container and what it put on leaves the
+    /// avatar. A set or a score always ends the shown item (ResetPreview), any other icon when it is the shown one; a playing score
+    /// or instrument preview is wound back with it. The container is the one shown before that.
+    /// </summary>
     void OnUnEquip(object[] args)
     {
         if (args.Length == 0) return;
         int slot = (int)Rt.ToNumber(args[0]);
-        if (PreviewEquip.Remove(slot, out var entry) && entry.Item != null)
+        int kind = ShownIconKind;
+        var icons = IconsOf(kind);
+        if (icons != null && icons.Remove(slot, out var icon))
         {
-            // the icon's avatar: the PC preview that wears this very item (both count their uids from the same start)
-            var pc = Contains(AvatarPreview, entry.Item) ? AvatarPreview : Contains(MyAvatarPreview, entry.Item) ? MyAvatarPreview : null;
-            pc?.Unequip(entry.Item.Uid);
-            // :3646-3659: the previewed score or instrument's icon winds a playing preview back
-            if (MusicPlaying && previewItemData is { } d && (d.IsScoreItem || d.Type == 0x17) && entry.Item.ItemId == d.Id) RefreshMusic(false);
+            Undress(kind, icon);
+            bool always = slot is IconSet or IconScore;
+            if (always || ReferenceEquals(icon, shownIcon))
+            {
+                bool music = always || previewItemData is { } d && (d.IsScoreItem || d.Type == 0x17);
+                if (MusicPlaying && music) RefreshMusic(false);
+                ResetPreviewSlot();
+            }
         }
-        ChangeModelAfterUnequip();
+        if (icons is not { Count: > 0 }) ChangeModelAfterUnequip();
         PreviewChanged?.Invoke();
     }
 
@@ -563,7 +575,9 @@ public sealed partial class MeratMarketDialogController
         if (first.Count == 0 && second.Count == 0) return;
         ItemData pick;
         Item shown = null;
+        var pieces = new List<Item>();
         int index = 0;   // FindPreview of the dressed avatar: the player's own (others) is index 1
+        ClearIcons(PreviewKind);   // ShowEquipIcons with bClear (:1858)
         if (first.Count != 0)
         {
             var equip = new List<ItemData>();
@@ -573,30 +587,30 @@ public sealed partial class MeratMarketDialogController
             bool main = equip.Count != 0;
             if (!main) index = 1;
             var items = main ? equip : other;
-            bool dressed = false;
-            foreach (var d in items)
-                if (PcPreview(index) is { } av && av.TryOnItem(Item.Create(d, 1), out var worn))
-                {
-                    dressed = true;
-                    shown ??= worn;
-                }
-            if (!dressed) return;
+            if (PcPreview(index) is not { } av) return;
             pick = items[0];
-            if (second.Count != 0 && main && Hud.ItemPackagePreview.FindPreviewable(second, true) is { } o
-                && CreateItemAvatar(o, out var oShown) != null)
+            var plain = second.Count != 0 && main ? Hud.ItemPackagePreview.FindPreviewable(second, true) : null;
+            ClearIcons(SlotKindOf(index, plain ?? pick));
+            foreach (var d in items) pieces.Add(PutOn(av, Item.Create(d, 1)));
+            shown = pieces[0];
+            if (plain != null && CreateItemAvatar(plain, out var oShown) != null)
             {
-                pick = o;
+                pick = plain;
                 shown = oShown;
+                pieces.Add(oShown);
             }
         }
         else
         {
             pick = Hud.ItemPackagePreview.FindPreviewable(second, false);
-            if (pick == null || AvatarIndexForItem(pick) == null || CreateItemAvatar(pick, out shown) is not { } made) return;
+            if (pick == null || AvatarIndexForItem(pick) is not { } at) return;
+            ClearIcons(SlotKindOf(at, pick));
+            if (CreateItemAvatar(pick, out shown) is not { } made) return;
             index = made;
+            pieces.Add(shown);
         }
         SelectedProduct = product;
-        PreviewEquip[pick.IsEquipItem ? pick.EquipSubtype : 0] = (shown, product, 0);
+        SetIcon(SlotKindOf(index, pick), IconSet, shown, product, 0, pieces);
         ShowPreviewSlot(index, SlotKindOf(index, pick), product, pick);
         PreviewChanged?.Invoke();
     }
@@ -827,20 +841,31 @@ public sealed partial class MeratMarketDialogController
         ShowData(box);
     }
 
+    /// <summary>meratmarketman.cpp:129-130: the sound of the settled sum's box (SetSound) and the system sound played with it.</summary>
+    public const string CalculateSound = "Market_Caculate", EndSaleSound = "PC_ugc_endsale";
+
+    /// <summary>PlaySystemSound(name, "") (@0x141276180).</summary>
+    public Action<string> PlaySystemSound = UiSound.PlayName;
+
     void OnClickCalculateSales(object[] args)
     {
         if (BlockedAction(0x23)) return;
         bool start = args.Length > 0 && Rt.ToBoolean(args[0]);
         if (start)
         {
-            long now = Buyer.ServerTime();
-            // CMeratMarketMan::FUN_140d54ac0 (meratmarketman.cpp:538-552): guard against double-click via SetSellerState(1).
-            if (Held.NextSettleable(now) is { } next && Held.SetSellerState(1))
-            {
-                Held.ResetSettledTotal();
-                SetCollectState(1, Held.SettleableAmount(now));
-                Send(new MeretMarketIdRequest(0x14, next.Id));
-            }
+            // the run belongs to the manager and outlives this dialog, so its hooks are the session's, not the page's
+            var send = Send; var show = ShowData; var time = Buyer.ServerTime; var play = PlaySystemSound;
+            if (Held.StartSettlement(new MeratHeldProducts.Settlement(time,
+                    id => send(new MeretMarketIdRequest(0x14, id)),
+                    total =>
+                    {
+                        var box = MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, "");
+                        box.Sound = CalculateSound;
+                        show(box);
+                        play?.Invoke(EndSaleSound);
+                    },
+                    () => show(MessageBoxQueue.Create(0, Common(0xa04), null, "")))))
+                SetCollectState(1, Held.SettleableAmount(time()));
         }
         else if (Held.SetSellerState(0))
         {
@@ -850,46 +875,24 @@ public sealed partial class MeratMarketDialogController
         }
     }
 
-    /// <summary>CMeratMarketMan::OnSellerSettled (@0x140d5d500, meratmarketman.cpp:2334-2360) and ShowSettlementResult
-    /// (@0x140d56840, :984-998): chains the next settled seller (mode 0x14) while collecting, or finishes and shows 0xa36.</summary>
-    public void OnSellerSettled(long id, int result, long amount)
-    {
-        long now = Buyer.ServerTime();
-        if (result == 0x3fa && Held.SellerState != 0)
-        {
-            if (Held.NextSettleable(now) is { } next)
-            {
-                SetCollectState(1, Held.SettleableAmount(now));
-                Send(new MeretMarketIdRequest(0x14, next.Id));
-                RefreshSellerInfo();
-                return;
-            }
-            long total = Held.SettledTotal;
-            Held.SetSellerState(0);
-            Held.ResetSettledTotal();
-            SetCollectState(0, 0);
-            if (total > 0) ShowData(MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, ""));
-            RefreshSellerInfo();
-            return;
-        }
-        Held.SetSellerState(0);
-        Held.ResetSettledTotal();
-        SetCollectState(0, 0);
-        RefreshSellerInfo();
-    }
+    /// <summary>My shop after an answered 0x14 (CMeratMarketMan::OnSellerSettled @0x140d5d500, meratmarketman.cpp:2334-2360): the
+    /// button follows the run's state (SetSellerState :955 tells the open market). The next request and the box of the sum are
+    /// <see cref="MeratHeldProducts"/>'s: they come with the market closed too.</summary>
+    public void OnSellerSettled(long id, int result, long amount) => ShowSettlementState();
 
-    /// <summary>CMeratMarketMan::HandleErrorByRequestKind (@0x140d5fea0, meratmarketman.cpp:2749-2757) and
-    /// ShowSettlementResult (@0x140d56840, :984-998): on kind 0x14, finishes the collect run, shows 0xa36 when
-    /// earlier sales in the run settled, shows 0xa04 (settle failed), and resets MyShop collect state for retry.</summary>
+    /// <summary>My shop after a refused 0x14 (HandleErrorByRequestKind @0x140d5fea0, meratmarketman.cpp:2749-2757); the boxes are
+    /// <see cref="MeratHeldProducts"/>'s.</summary>
     public void OnMarketError(MeratMarketError err)
     {
-        if (err is not { Kind: 0x14 }) return;
-        long total = Held.SettledTotal;
-        Held.SetSellerState(0);
-        Held.ResetSettledTotal();
-        SetCollectState(0, 0);
-        if (total > 0) ShowData(MessageBoxQueue.Create(0, Common(0xa36, Money(total)), null, ""));
-        ShowData(MessageBoxQueue.Create(0, Common(0xa04), null, ""));
+        if (err is { Kind: 0x14 }) ShowSettlementState();
+    }
+
+    /// <summary>My shop after OnSellerList (@0x140d5cf10, meratmarketman.cpp:2250), whose RecalcSalesSums ends a run.</summary>
+    public void OnSellerHistory() => ShowSettlementState();
+
+    void ShowSettlementState()
+    {
+        SetCollectState(Held.SellerState, Held.SellerState != 0 ? Held.SettleableAmount(Buyer.ServerTime()) : 0);
         RefreshSellerInfo();
     }
 
@@ -1149,20 +1152,6 @@ public sealed partial class MeratMarketDialogController
         int currency = ExtractPriceType(args[0], product);
         OpenBuyBill(new[] { (product, seller, currency) }, 1, 1);
         ShowProduct(product);
-    }
-
-    void OnClickBuyEquipAll()
-    {
-        if (PreviewEquip.Count == 0) return;
-        var items = new List<(MeratProduct, long, int)>();
-        foreach (var (_, (_, p, seller)) in PreviewEquip)
-        {
-            if (p == null) continue;
-            if (p.Kind == 0 && p.Premium is { Type: 6 }) continue;
-            items.Add((p, seller, ProductCurrency(p)));
-        }
-        if (items.Count == 0) return;
-        OpenBuyBill(items, 1, 3);
     }
 
     /// <summary>OnClickRandomSalePick (@0x1413000d0, uimeratmarketdialog.cpp:3867): sends mode 0x72 for type 7 / 8.</summary>
@@ -1445,9 +1434,10 @@ public sealed partial class MeratMarketDialogController
         : (Model?.Tables.ItemName(p.Premium?.ItemId ?? 0) is { Length: > 0 } n ? n : (p.Premium?.Name ?? ""));
 
     /// <summary>FUN_140ec0c70 (uimeratmarketcommon.cpp:1139) + CreateBillParam (uimeratmarketdialog.cpp:5015):
-    /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).</summary>
+    /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).
+    /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).</summary>
     public bool OpenBuyBill(IReadOnlyList<(MeratProduct Product, long SellerId, int Currency)> entries, int billType, int sourceKind,
-        IReadOnlyList<int> basketIndices = null)
+        IReadOnlyList<int> basketIndices = null, bool validate = true)
     {
         if (entries == null || entries.Count == 0 || OpenMarketBill == null) return false;
         var param = new MarketBillParam
@@ -1463,7 +1453,7 @@ public sealed partial class MeratMarketDialogController
         {
             var (p, seller, currency) = entries[entryIndex];
             if (p == null) continue;
-            if (!ValidateCanBuyProduct(p, currency)) return false;
+            if (validate && !ValidateCanBuyProduct(p, currency)) return false;
             int payType = MeratProductRules.PayTypeOfCurrency(currency);
             long price = p.Kind == 1 ? (p.Ugc?.Price ?? 0) : SalePrice(p.Premium);
             int itemId = p.Kind == 1 ? (p.Ugc?.ItemId ?? 0) : (p.Premium?.ItemId ?? 0);
