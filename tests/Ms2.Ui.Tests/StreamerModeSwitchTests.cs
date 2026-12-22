@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Ms2.Avm2;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -84,6 +85,53 @@ public class StreamerModeSwitchTests
         c.OnCallback("onSelectMail", new object[] { "10" });
         Tick(h);
         SwitchOpen("mail list", c, h, mode, () => Fields(h, h.Get(h.Child("m_list"), "dataProvider"), "sender"), First, Second);
+    }
+
+    /// <summary>A mail being written when the mode is switched, either way: the window follows, the text typed stays, and the mail goes to the
+    /// player and quotes the player. The user's own "Player 1" above the quote stays as typed.</summary>
+    [Test, GameData]
+    public void AMailBeingWritten([Values] bool on)
+    {
+        var model = Switched(out var mode);
+        mode(on);
+        model.StreamerNames.Label(Second, false, true);
+        string label = StreamerMode.LobbyCharacterName(First, 1, true);
+        var c = new MailSendDialogController { FormatId = (id, a) => id == 0x805 ? "Re: " + a[0] : "<br>-----<br>From: " + a[0] + "<br>" + a[3], Names = () => new[] { First } };
+        MailSendRequest sent = null;
+        c.Send = p => sent = (MailSendRequest)p;
+        c.SetReplyMail(new MailInfo { Kind = 1, Id = 5, Sender = First, Title = "Hi", Content = "How are you", SentTime = 77 });
+        var h = Load(c, model);
+        string typed = label + " & " + label + "2 <b>\n";
+        h.Set(h.Child("m_content"), "text", typed + h.Invoke("getContent"));
+        Tick(h, 5);
+        for (int i = 0; i < 3; i++)
+        {
+            bool now = on ^ i % 2 == 1;
+            mode(now);
+            if (i > 0) c.OnStreamerModeChanged();
+            Tick(h, 5);
+            string content = Convert.ToString(h.Invoke("getContent")), receiver = Convert.ToString(h.Get(h.Child("m_receiver"), "text"));
+            c.OnSend();
+            Assert.Multiple(() =>
+            {
+                Assert.That(receiver, Is.EqualTo(now ? label : First), "receiver drawn, step " + i);
+                Assert.That(content, Does.Contain("From: " + (now ? label : First)).And.Contain("How are you"), "quote drawn, step " + i);
+                Assert.That(content, Does.StartWith(label + " & " + label + "2 <b>"), "typed text, step " + i);
+                Assert.That((sent.Receiver, sent.Content.Contains("From: " + First), sent.Content.StartsWith(label + " & " + label + "2 <b>")), Is.EqualTo((First, true, true)), "sent, step " + i);
+            });
+        }
+        // switched while writing, and sent before the window was told
+        mode(!on);
+        c.OnSend();
+        Assert.That((sent.Receiver, sent.Content.Contains("From: " + First)), Is.EqualTo((First, true)));
+        // a name the user types stays: a player may be called as the own label
+        mode(true);
+        model.StreamerNames.Label(Own, true, true);
+        h.Set(h.Child("m_receiver"), "text", StreamerMode.NeutralSelfLabel);
+        c.OnStreamerModeChanged();
+        c.OnSend();
+        Assert.That(sent.Receiver, Is.EqualTo(StreamerMode.NeutralSelfLabel));
+        mode(false);
     }
 
     /// <summary>The banner's reserved hours keep their caption ("reserved", "pending") when only the name in it changes: by a switch, and by
