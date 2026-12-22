@@ -27,6 +27,14 @@ public class QuestPacketTests {
         Assert.That(seen, Is.EqualTo(new[] { 0, 1003, 1003, 1003, 1002, 1002, 0 }));
     }
 
+    /// <summary>Modes 0x22 and 0x23 (questmanager_2.cpp:1159-1171): u16 alliance, told to the hud; the records stay.</summary>
+    [TestCase(0x22, false)] [TestCase(0x23, true)]
+    public void AllianceAcceptAllAndCompleteAllAreTold(int mode, bool complete) {
+        var book = new QuestBook(); var told = new List<(bool, int)>(); book.AllianceAllDone += (c, a) => told.Add((c, a));
+        book.Apply(Read(w => { w.WriteByte((byte) mode); w.WriteShort(3); }));
+        Assert.That(told, Is.EqualTo(new[] { (complete, 3) }));
+    }
+
     [Test] public void UpdateOfUnknownQuestIsIgnoredAndResetClears() {
         var book = new QuestBook();
         book.Apply(Read(w => { w.WriteByte(3); w.WriteInt(77); w.WriteInt(0); })); Assert.That(book.All, Is.Empty);

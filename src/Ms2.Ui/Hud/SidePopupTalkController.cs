@@ -181,6 +181,18 @@ public sealed class SidePopupTalkController : UiController
         };
     }
 
+    /// <summary>
+    /// CQuestManager::OnQuest modes 0x22 and 0x23 (@0x1416cbd90, questmanager_2.cpp:1159-1171): kind 0, the alliance's picture
+    /// (CommonResource +0x5b8, commonresource.cpp:255; "allinace" is the client's spelling), 3000 in the npc slot and the common
+    /// string s_quest_alliance_accept_all_{name} or s_quest_alliance_complete_all_{name}.
+    /// </summary>
+    public static SidePopupTalkParam AllianceAllParam(GameTables tables, bool complete, int alliance)
+    {
+        string name = FameTable.AllianceName(alliance);
+        return new SidePopupTalkParam(0, "", tables.CommonResource("allinace_sidepopup_illust_" + name) ?? "", 3000, "", "",
+            tables.Common((complete ? "s_quest_alliance_complete_all_" : "s_quest_alliance_accept_all_") + name) ?? "");
+    }
+
     /// <summary>ShowPopup (@0x140e879a0): without the movie the popup waits and the load is asked for, else it is added.</summary>
     public void ShowPopup(SidePopupTalkParam p)
     {

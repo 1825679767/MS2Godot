@@ -79,10 +79,18 @@ public partial class HudScene
             live.Quests.Started += started;
             live.Quests.ProgressUpdated += progress;
             live.Quests.Rewarded += rewarded;
+            // CQuestManager::OnQuest modes 0x22 / 0x23 (questmanager_2.cpp:1159-1171): the alliance dialog closes and the popup tells it
+            Action<bool, int> allianceAll = (complete, alliance) =>
+            {
+                if (AllianceQuestOpen) allianceQuest.Close();
+                sidePopup.ShowPopup(SidePopupTalkController.AllianceAllParam(hudModel.Tables, complete, alliance));
+            };
+            live.Quests.AllianceAllDone += allianceAll;
             unwatchSidePopup = () =>
             {
                 live.SidePopupReceived -= on; live.NpcNoticeReceived -= notice; live.WorldShareInfoReceived -= share; live.FieldWarReceived -= fieldWar; live.GuideSideTalkRequested -= guideTalk;
                 live.Quests.Started -= started; live.Quests.ProgressUpdated -= progress; live.Quests.Rewarded -= rewarded;
+                live.Quests.AllianceAllDone -= allianceAll;
             };
         }
     }
