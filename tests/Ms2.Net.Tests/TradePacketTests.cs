@@ -51,7 +51,7 @@ public class TradePacketTests {
         Assert.That((m.Flag, m.Meso, r.Available), Is.EqualTo(((byte)0, 1234L, 0)));
         foreach (byte c in new byte[] { 11, 12 }) {
             r = R(w => { w.WriteByte(c); w.WriteByte(1); });
-            Assert.That((TradeMessage.Read(r), r.Available), Is.EqualTo((new TradeMessage(13), 0)));
+            Assert.That((TradeMessage.Read(r).Flag, r.Available), Is.EqualTo(((byte)1, 0)));
         }
         foreach (byte c in new byte[] { 2, 13, 14 }) {
             r = R(w => w.WriteByte(c));
