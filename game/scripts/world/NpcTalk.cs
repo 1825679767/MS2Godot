@@ -336,8 +336,16 @@ public sealed partial class NpcTalk : Node
         return Rules.CanStart(quest, npc) == true ? 0x5d9 : 0x5d8;
     }
 
-    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language.</summary>
-    public static NpcQuestMarks QuestMarks(PackSet packs) => TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+    static readonly Func<Ms2.Formats.Options.GameOption.Etc> questDisplayOptions = static () => GameOptions.Etc;
+
+    /// <summary>The npcs' quest lists over the client's quest data (QuestDataTable m_430), built once per string language. The
+    /// character's quest display options go on here, on the main thread: the table's load may run on a worker and reads no option.</summary>
+    public static NpcQuestMarks QuestMarks(PackSet packs)
+    {
+        var marks = TextTables.QuestMarks.Get(packs, GameOptions.StringLanguage);
+        marks.Options = questDisplayOptions;
+        return marks;
+    }
 
     /// <summary>
     /// CQuestManager::GetNpcQuestState for the npc on the character's records (the live session's, else the sandbox's): the
