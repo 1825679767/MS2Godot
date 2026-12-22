@@ -26,6 +26,8 @@ public sealed class PartyNotices
     public Func<string, bool> IsBlindBlocked = _ => false;
     /// <summary>NoticeController.Text: the string-id text (StringIdInterface::FUN_141024e60).</summary>
     public Func<StringIdText, string> StringIdText = t => t.Text ?? "";
+    /// <summary>The text to draw for a player's name (streamer mode's label, <see cref="UiModel.ShownName"/>).</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_1412751b0(text, kind): a chat line.</summary>
     public Action<string, int> ChatLine = (_, _) => { };
     /// <summary>ShowSystemNotice(text, 1, 1): the centre notice and its chat copy.</summary>
@@ -52,7 +54,7 @@ public sealed class PartyNotices
         switch (note)
         {
             case PartyChatNote c:
-                ChatLine(c.Name == null ? Id(c.CommonId) : Id(c.CommonId, c.Name), PartyNoticeKind);
+                ChatLine(c.Name == null ? Id(c.CommonId) : Id(c.CommonId, ShownName(c.Name)), PartyNoticeKind);
                 break;
             case PartyDungeonChangeNote d:
                 // OnPartyMatchDungeonChange (:1300).
@@ -157,7 +159,7 @@ public sealed class PartyNotices
             case 6: Box("s_dungeonMatch_error_isNotChief"); break;
             case 7: Box("s_dungeonMatch_error_hasOfflineUser"); break;
             case 8: Box("s_dungeonMatch_error_hasDungeonMatchCooldown"); break;
-            case 9: ShowBox(MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_dungeonMatch_error_hasDungeonMatchCooldownParty"), e.Name ?? ""), 0, null)); break;
+            case 9: ShowBox(MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_dungeonMatch_error_hasDungeonMatchCooldownParty"), ShownName(e.Name ?? "")), 0, null)); break;
         }
     }
 
@@ -216,6 +218,7 @@ public sealed class PartyNotices
     /// <summary>OnPartyResultMessage @0x14162f030 (:1372), the table by result code.</summary>
     void OnResult(int result, string name)
     {
+        if (result != 0x24) name = ShownName(name);      // 0x24 carries dungeon groups
         switch (result)
         {
             case 0xa: Notice(Id(0x32a)); break; // STILL-OPEN: BlockFormat(0x32a)
