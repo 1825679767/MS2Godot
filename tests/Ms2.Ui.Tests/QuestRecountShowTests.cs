@@ -147,6 +147,52 @@ public class QuestRecountShowTests
         Assert.That(rises, Is.GreaterThan(0), "the data has quests the client counts itself");
     }
 
+    /// <summary>One pickup for a condition the client counts, on a server that also sends its own count of it: the packet and the
+    /// recount together play one sound per raised condition, whichever comes first (GitHub issue #247). A packet that raises a
+    /// server-counted condition of such a quest still sounds.</summary>
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void AServerCountOfAnOwnConditionAddsNoSecondSound(string variable, string region)
+    {
+        var table = Table(region);
+        int quests = 0, mixed = 0;
+        var bad = new List<string>();
+        foreach (var d in table.Quests)
+        {
+            var own = Enumerable.Range(0, d.Conditions.Count)
+                .Where(i => !QuestBook.IsConditionTypeCounted(d.Conditions[i].Type) && d.Conditions[i].Goal >= 1).ToList();
+            if (own.Count == 0) continue;
+            quests++;
+            var sent = new long[d.Conditions.Count];
+            foreach (int i in own) sent[i] = 1;
+            foreach (bool packetFirst in new[] { true, false })
+            {
+                var r = new Rig(table);
+                r.Book.Apply(new QuestMessage.Start(d.Id, 1, false, new long[d.Conditions.Count]));
+                r.Log.Clear();
+                if (packetFirst) r.Book.Apply(new QuestMessage.Update(d.Id, sent));
+                r.Book.Recount(c => 1, silent: false);
+                if (!packetFirst) r.Book.Apply(new QuestMessage.Update(d.Id, sent));
+                int sounds = r.Log.Count(l => l.StartsWith("sound "));
+                if (sounds != own.Count) bad.Add($"{d.Id} packet {(packetFirst ? "first" : "last")}: {sounds} sounds for {own.Count} raised");
+            }
+            int other = d.Conditions.FindIndex(c => QuestBook.IsConditionTypeCounted(c.Type));
+            if (other < 0 || QuestSounds.Silent(d.Type)) continue;
+            mixed++;
+            var m = new Rig(table);
+            m.Book.Apply(new QuestMessage.Start(d.Id, 1, false, new long[d.Conditions.Count]));
+            m.Log.Clear();
+            var raised = new long[d.Conditions.Count];
+            raised[other] = 1;
+            m.Book.Apply(new QuestMessage.Update(d.Id, raised));
+            if (m.Log.Count(l => l.StartsWith("sound ")) != 1) bad.Add($"{d.Id} server-counted condition {other}: {string.Join("|", m.Log)}");
+        }
+        TestContext.Out.WriteLine($"{region}: sweep: {quests} quests with an own condition, {mixed} with a server-counted one too, {bad.Count} wrong");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
+        Assert.That(quests, Is.GreaterThan(0));
+    }
+
     /// <summary>The recount plays its sound from the manager (s_completeSound / s_progressSound), so the daily and event missions,
     /// silent on a count packet, sound on a recount; the complete sound once every condition reaches its goal.</summary>
     [Test]

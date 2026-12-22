@@ -40,9 +40,23 @@ public sealed class QuestSounds
     public Action Watch(QuestBook book)
     {
         Action<int> started = Started, rewarded = Rewarded;
-        Action<int, long[]> decoded = (id, _) => Progress(id);
+        Action<int, long[]> decoded = Decoded;
         book.Started += started; book.ProgressDecoded += decoded; book.Rewarded += rewarded;
         return () => { book.Started -= started; book.ProgressDecoded -= decoded; book.Rewarded -= rewarded; };
+    }
+
+    /// <summary>
+    /// The count packet's sound. <paramref name="before"/> is the quest's counts before the packet.
+    /// Differs from the client on purpose (GitHub issue #247): DecodeProgress always ends with PlayProgressSound, but a packet
+    /// that changed no count of a quest with a condition the client counts itself (<see cref="QuestBook.IsConditionTypeCounted"/>)
+    /// plays nothing here. The Maple2 servers send such a packet for an item_exist condition on every pickup; its count is
+    /// ignored and the client's own recount of the same pickup plays the sound, so the two were heard as one sound twice as loud.
+    /// </summary>
+    public void Decoded(int id, long[] before)
+    {
+        if (Data(id) is { } d && Record(id)?.Progress is { } now && d.Conditions.Any(c => !QuestBook.IsConditionTypeCounted(c.Type))
+            && now.AsSpan().SequenceEqual(before)) return;
+        Progress(id);
     }
 
     QuestData Sounding(int id) => Data(id) is { } d && !Silent(d.Type) ? d : null;

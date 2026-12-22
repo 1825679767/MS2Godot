@@ -68,6 +68,21 @@ public class QuestSoundsTests
             Is.EqualTo(new[] { "quest_accept", "quest_complete" }));
     }
 
+    /// <summary>A quest whose conditions the server counts sounds on every count packet, also one that changes no count
+    /// (DecodeProgress ends with PlayProgressSound either way).</summary>
+    [Test]
+    public void ACountPacketWithoutAChangeStillSoundsForServerCountedQuests()
+    {
+        var d = Goal(0, 3);
+        var book = new QuestBook();
+        var sounds = new QuestSounds { Data = _ => d, Record = book.Get };
+        Assert.That(Run(book, sounds,
+            new QuestMessage.Start(1, 0, true, new long[] { 0 }),
+            new QuestMessage.Update(1, new long[] { 1 }),
+            new QuestMessage.Update(1, new long[] { 1 })),
+            Is.EqualTo(new[] { "quest_accept", "quest_progress", "quest_progress" }));
+    }
+
     static QuestTable quests { get => questsBySet.Value; set => questsBySet.Value = value; }
     static readonly PerDataSet<QuestTable> questsBySet = new();
     static SystemSoundTable system { get => systemBySet.Value; set => systemBySet.Value = value; }
