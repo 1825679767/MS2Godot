@@ -1117,6 +1117,11 @@ public static class ExperimentalOptionPage
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
         }),
+        (OwnOptionTab.Sound, "Music", new[]
+        {
+            B("music_short_pause", "m_musicShortPause", "Shorter pause between songs",
+                "Skips the long silence between songs. Applies at once."),
+        }),
         (OwnOptionTab.SoundOutput, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
@@ -1257,6 +1262,8 @@ public static class ExperimentalOptionPage
                 "Right-click chat lines or names to copy. Applies at once."),
             B("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
+            B("chat_web_links", "m_chatWebLinks", "Clickable web links",
+                "Chat URLs ask before opening. Applies at once.", def: true),
         }),
         (OwnOptionTab.Notifications, "Notifications", new[]
         {

@@ -86,7 +86,24 @@ public static class CameraMath
     /// The view directions and the up vectors of the two matrices are each moved linearly and normalised; right = dir x up,
     /// up = right x dir, both normalised, and the new matrix (dir, up, right) goes back to degrees.
     /// </summary>
-    public static (float X, float Y, float Z) RotationLerp(float t, (float X, float Y, float Z) a, (float X, float Y, float Z) b)
+    public static (float X, float Y, float Z) RotationLerp(float t, (float X, float Y, float Z) a, (float X, float Y, float Z) b) =>
+        Lerp(t, a, b, false);
+
+    /// <summary>
+    /// <see cref="RotationLerp"/> for the eases that feed the shown camera back in every frame (CTargetCameraMode::vfunc_39 and
+    /// the modes after it), with the horizon kept. Not in the original: between two cameras that look opposite ways the view
+    /// passes straight down, and from there the original's up vector points down; each next step normalises it back, so the
+    /// picture stays upside down for as long as the target moves. When neither camera is upside down the result is not either:
+    /// it is rolled half a turn about its view direction. Every other step is the original's.
+    /// </summary>
+    public static (float X, float Y, float Z) RotationEase(float t, (float X, float Y, float Z) a, (float X, float Y, float Z) b) =>
+        Lerp(t, a, b, true);
+
+    /// <summary>Whether a step from up vector heights <paramref name="fromUp"/> to <paramref name="toUp"/> turned the picture
+    /// upside down (<see cref="RotationEase"/>): both ends upright, the result not.</summary>
+    public static bool LostHorizon(double fromUp, double toUp, double up) => up < 0 && fromUp >= -1e-6 && toUp >= -1e-6;
+
+    static (float X, float Y, float Z) Lerp(float t, (float X, float Y, float Z) a, (float X, float Y, float Z) b, bool keepHorizon)
     {
         // the trigger, local-target and boss cameras run this every frame, so the matrices stay on the stack
         Span<double> ma = stackalloc double[9];
@@ -103,6 +120,7 @@ public static class CameraMath
         // up = right x dir
         u0 = r1 * d2 - r2 * d1; u1 = r2 * d0 - r0 * d2; u2 = r0 * d1 - r1 * d0;
         Unitize(ref u0, ref u1, ref u2);
+        if (keepHorizon && LostHorizon(ma[7], mb[7], u2)) { u0 = -u0; u1 = -u1; r0 = -r0; r1 = -r1; r2 = -r2; }
         return ToEuler(d0, u0, r0, d1, u1, r1, r2);
     }
 

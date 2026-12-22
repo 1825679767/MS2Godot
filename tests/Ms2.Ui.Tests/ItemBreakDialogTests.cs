@@ -50,6 +50,7 @@ public class ItemBreakDialogTests
             M.Send = Sent.Add;
             M.Find = u => Inv.GetValueOrDefault(u);
             M.ShowBox = Boxes.Add;
+            M.Sound = Sounds.Add;       // as the HUD wires it: the manager and the dialog play through the same sink
             C = new ItemBreakDialogController(donation) { Mgr = M, ShowData = Boxes.Add };
             C.Sound += Sounds.Add;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
@@ -494,6 +495,24 @@ public class ItemBreakDialogTests
         Assert.That(r.C.RowText(id, 3, 3), Is.EqualTo(ClientFormat.Format(fixedText ?? "", name, 3u)));
         Assert.That(r.C.RowText(id, 1, 4), Is.EqualTo(ClientFormat.Format(random ?? "", name, 1u, 4u)));
         Assert.That(r.C.RowText(id, 1, 4), Does.Not.Contain("s_itembreak"));
+    }
+
+    /// <summary>OnItemDismantlePacket plays "Extract_ItemChoice" once for an added item (mode 1, itembreakmanager.cpp:379) and once for
+    /// a whole list (mode 6, :405). The open dialog passed the manager's sound on to its own as well, so each played twice at once.</summary>
+    [GameData]
+    [TestCase(1, false)]
+    [TestCase(6, false)]
+    [TestCase(1, true)]
+    [TestCase(6, true)]
+    public void AnAddedItemPlaysItsSoundOnce(int mode, bool donation)
+    {
+        var r = new Rig(donation);
+        r.Add(5); r.Add(6);
+        r.Sounds.Clear();
+        r.M.OnPacket(new ItemDismantlePacket((byte)mode) { Uid = 5, Slots = mode == 1
+            ? new[] { new DismantleSlot(0, 5, 1) } : new[] { new DismantleSlot(0, 5, 1), new DismantleSlot(1, 6, 1) } });
+        Assert.That(r.M.Contains(5), Is.True);
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_ItemChoice" }));
     }
 
     /// <summary>The dialog's and the manager's sounds are the client's system sound keys (s_strExtractProgress "Extract_Progress",

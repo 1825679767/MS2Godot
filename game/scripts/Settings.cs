@@ -1554,6 +1554,17 @@ public static class Settings
     }
     static bool? nightMode;
 
+    /// <summary>Port extension, the Sound tab's shorter pause between songs: a field cue's long silent segment
+    /// (<see cref="Ms2.Audio.MusicLongPause"/>) is passed over, so the song starts again after its own end
+    /// (<see cref="FieldAudio"/> reads it every frame). Off by default (the client's 33 to 40 s of silence);
+    /// [render] music_short_pause=true or MS2_MUSIC_SHORT_PAUSE=1 turns it on.</summary>
+    public static bool MusicShortPause
+    {
+        get => musicShortPause ??= RenderFlag("music_short_pause", false);
+        set => musicShortPause = value;
+    }
+    static bool? musicShortPause;
+
     /// <summary>
     /// The volume percentage (0..100) of the sounds other players make (<see cref="SoundMix.OtherPlayersPercent"/>).
     /// Default 100 (the client's mix); [render] other_volume or MS2_OTHER_VOLUME overrides.
@@ -1840,6 +1851,7 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "music_short_pause" => "MS2_MUSIC_SHORT_PAUSE",
         "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
@@ -2030,6 +2042,7 @@ public static class Settings
         bgVolume = null;
         combatVolume = null;
         nightMode = null;
+        musicShortPause = null;
         headphoneSpatialAudio = null;
         otherVolume = null;
         uiScale = null;
@@ -2268,13 +2281,21 @@ public static class Settings
         : ChatTimestampSeconds ? Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
         : Ms2.Formats.Options.ChatTimestampMode.HourMinute;
 
-    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy, chatLogFile;
+    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy, chatLogFile, chatWebLinks;
 
     /// <summary>Whether right-clicking a chat line or player name offers a Copy entry ([chat] copy; off by default).</summary>
     public static bool ChatCopy
     {
         get => chatCopy ??= CfgBool("chat", "copy", false);
         set => chatCopy = value;
+    }
+
+    /// <summary>Whether http and https addresses in players' chat lines are links that ask before opening the system
+    /// browser (Ms2.Ui.Hud.ChatWebLinks; [chat] web_links; on by default, off draws them as the client does: plain text).</summary>
+    public static bool ChatWebLinks
+    {
+        get => chatWebLinks ??= CfgBool("chat", "web_links", true);
+        set => chatWebLinks = value;
     }
 
     /// <summary>Whether shown chat lines are logged as plain text under user://chatlogs/ ([chat] log_to_file; off by default).</summary>
@@ -2313,6 +2334,7 @@ public static class Settings
         chatTimestampSeconds = null;
         chatCopy = null;
         chatLogFile = null;
+        chatWebLinks = null;
     }
 
     /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -2327,6 +2349,7 @@ public static class Settings
                 ? Source.LocalCfg : Source.Player,
             "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
+            "chat_web_links" => local.HasSectionKey("chat", "web_links") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }
