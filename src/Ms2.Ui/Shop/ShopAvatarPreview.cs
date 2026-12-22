@@ -219,7 +219,11 @@ public sealed class ShopAvatarPreview
     /// item can be made of it: the client returns true after the IsItemWorn check then (itempreview.cpp:685-720) and
     /// PreviewGachaItem adds the product's icon with nothing on the avatar.
     /// </summary>
-    public bool TryOnItem(Item item, out Item shown)
+    public bool TryOnItem(Item item, out Item shown) => TryOnItem(item, 0, out shown);
+
+    /// <summary>TryOnItem on a given hand (4 or 5) for a dual-wield item (<see cref="HandSlot"/>; UIMeratMarketDialog::
+    /// PreviewEquipProduct @0x1412f2210 sets it on the item, uimeratmarketdialog.cpp:1921-1928); 0: the item's own slot.</summary>
+    public bool TryOnItem(Item item, int hand, out Item shown)
     {
         shown = null;
         if (item?.Data == null || IsItemWorn(item)) return false;
@@ -228,6 +232,7 @@ public sealed class ShopAvatarPreview
         preview = CreatePreviewItem(item);
         if (preview == null) { shown = item; return true; }
         preview.Uid = nextUid++;
+        if (hand != 0) preview.Slot = hand;
         AddWornItem(preview);
         KeepPackage(preview, package);
         shown = preview;
@@ -339,7 +344,7 @@ public sealed class ShopAvatarPreview
             yield break;
         }
         if (!IsDressed(item.Data)) yield break;
-        foreach (int t in models.ForItem(item.Data).SlotTypes) yield return t == 0x13 ? 5 : t;
+        foreach (int t in models.ForItem(item.Data).SlotTypes) yield return t == 0x13 ? item.Slot == 4 ? 4 : 5 : t;
     }
 
     /// <summary>The merat market's preview colour palette (UIMeratMarketDialog::PreviewColorCode @0x141310e10,
