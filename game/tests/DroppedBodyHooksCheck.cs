@@ -41,10 +41,9 @@ public partial class DroppedBodyHooksCheck : Node3D
         typeof(LiveSession).GetProperty(nameof(LiveSession.Instance)).SetValue(null, session);
         var field = new FieldStub(packs);
         AddChild(field);
-        // the layer finds its effect service beside it in the field
+        // the layer adds itself to the field and finds its effect service beside it there
         var layer = new RemoteLayer(field, builder, 1) { ProcessMode = ProcessModeEnum.Disabled };
         field.AddChild(new RegionSkills(packs, builder) { Name = "RegionSkills", ProcessMode = ProcessModeEnum.Disabled });
-        field.AddChild(layer);
         typeof(LiveSession).GetField("remote", Any).SetValue(session, layer);
         var bind = typeof(LiveSession).GetMethod("BindPlayer", Any);
         var drop = typeof(LiveSession).GetMethod("DropOwnPc", Any);

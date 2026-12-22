@@ -476,9 +476,12 @@ public partial class DialogReopenDriver : Node
             // paused: the queue still drains
             case 50:
                 if (++wait < 40 || SpreadFree.Pending > 0) return;
-                Call("ToggleInventory"); wait = 0; stage = 51;
+                Call("ToggleWorldMap"); wait = 0; stage = 51;
                 return;
-            case 51:   // the close runs a tween first, which a pause holds: the game pauses once the bag is released
+            // the world map, whose nodes take the queue many frames (the native bag has few nodes: they are freed in the frame it is
+            // released, before a pause can start). The close runs a tween first, which a pause holds: the game pauses once
+            // the map is released
+            case 51:
                 if (++wait < 40) return;
                 Call("CloseAllDialogs"); TraceStart(); stage = 52;
                 return;

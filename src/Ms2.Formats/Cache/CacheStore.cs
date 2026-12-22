@@ -207,7 +207,7 @@ public sealed class CacheStore
 
     /// <summary>A temporary file of process <paramref name="pid"/> is a write that will not finish: the process is gone, or the
     /// file is older than <see cref="TmpMaxAge"/>.</summary>
-    static bool Leftover(string f, int pid)
+    internal static bool Leftover(string f, int pid)
     {
         if (!Running(pid)) return true;
         try { return File.GetLastWriteTimeUtc(f) < DateTime.UtcNow - TmpMaxAge; }
