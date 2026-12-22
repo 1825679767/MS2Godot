@@ -456,7 +456,7 @@ public partial class HudScene
     static readonly object MiniGameSceneSource = new();
 
     string ReplaceWords(string s) =>
-        hudModel.Tables.ReservedWords.ReplaceValueWords(hudModel.Tables.ReservedWords.ReplaceObjectWords(s), hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+        hudModel.Tables.ReservedWords.ReplaceValueWords(hudModel.Tables.ReservedWords.ReplaceObjectWords(s), hudModel.ShownSelfName);
 
     bool MinigameDialogClosed(int id) => id switch
     {

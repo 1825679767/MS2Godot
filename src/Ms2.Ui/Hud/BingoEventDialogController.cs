@@ -456,7 +456,7 @@ public sealed class BingoEventDialogController : UiController, IMessageBoxListen
         ShowBox(box);
     }
 
-    string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.HasLocalPlayer ? Model.Player.Name : null) ?? text;
+    string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.ShownSelfName) ?? text;
 
     /// <summary>OnMessage (@0x140baf990): yes (button 0) on a number not yet checked sends EventReward 0x16 and starts the mark's animation.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)

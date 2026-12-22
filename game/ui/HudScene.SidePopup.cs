@@ -55,7 +55,7 @@ public partial class HudScene
         {
             Action<Ms2.Net.Packets.TriggerSidePopup> on = p =>
             {
-                string text = hudModel.Tables.ServerText(hudModel.Tables.TriggerStrings, p.Text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+                string text = hudModel.Tables.ServerText(hudModel.Tables.TriggerStrings, p.Text, hudModel.ShownSelfName);
                 sidePopup.ShowPopup(new SidePopupTalkParam(p.Kind, p.Name, p.Icon, p.NpcOrDuration, p.Sound, p.Script, text));
                 LastTriggerSidePopupText = text;
             };
@@ -109,14 +109,14 @@ public partial class HudScene
         var strings = hudModel.Tables.NpcAiStrings;
         if (n.Mode == Ms2.Net.Packets.NpcNotice.Announce)
         {
-            string text = hudModel.Tables.ServerText(strings, n.Text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+            string text = hudModel.Tables.ServerText(strings, n.Text, hudModel.ShownSelfName);
             SystemText?.ShowTimedMessage(text, SystemTextController.AiWarning, n.Duration);
             ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
             LastNpcNoticeShown = $"announce '{text}' for {n.Duration} ms";
         }
         else if (n.Mode == Ms2.Net.Packets.NpcNotice.SidePopup && sidePopup != null)
         {
-            string text = hudModel.Tables.ServerText(strings, n.Text, hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+            string text = hudModel.Tables.ServerText(strings, n.Text, hudModel.ShownSelfName);
             sidePopup.ShowPopup(new SidePopupTalkParam(n.Kind, n.Name, n.Icon, n.NpcId, n.Sound, n.Script, text));
             LastNpcNoticeShown = $"side popup {n.Kind} illustration '{n.Icon}' '{text}'";
         }
@@ -173,7 +173,7 @@ public partial class HudScene
             NpcDisplayName = words.NpcDisplayName,
             Portrait = id => npcs.Find(id) is { } row ? row.Portrait ?? "" : null,
             QuestTitle = id => QuestLogSource()?.Table is { } t && t.Quest(id) != null ? t.QuestTitle(id, true) : null,
-            ReplaceValueWords = t => words.ReplaceValueWords(t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
+            ReplaceValueWords = t => words.ReplaceValueWords(t, hudModel.ShownSelfName),
             Common = hudModel.Tables.Common,
             Loaded = () => whisperNotify is { Loaded: true },
             AddSystemWhisper = (id, portrait, text) => whisperNotify?.AddSystemWhisper(id, portrait, text),
@@ -194,7 +194,7 @@ public partial class HudScene
     {
         var words = SessionQuestTable().Words;
         var reserved = hudModel.Tables.ReservedWords;
-        return t => reserved.ReplaceValueWords(words.ReplaceObjectWords(t), hudModel.HasLocalPlayer ? hudModel.Player.Name : null);
+        return t => reserved.ReplaceValueWords(words.ReplaceObjectWords(t), hudModel.ShownSelfName);
     }
 
     /// <summary>UIHeadUpDisplay::vfunc_2: the movie loaded (its load complete adds the waiting popups).</summary>

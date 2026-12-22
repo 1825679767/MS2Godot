@@ -1534,7 +1534,9 @@ public sealed class MessengerController : UiController
             string groom = args.Length > 3 ? Rt.ToString(args[3]) ?? "" : "";
             string bride = args.Length > 4 ? Rt.ToString(args[4]) ?? "" : "";
             long weddingId = idText.Length > 0 ? NumberText.ParseInt64W(idText) : 0;
-            string text = Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xbfb), groom, bride);
+            // the link keeps the server's names; the box draws them as the chat line does
+            string Drawn(string who) => Ms2.Formats.Options.StreamerMode.PlayerName(who, false, Browser.IsStreamerMode);
+            string text = Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xbfb), Drawn(groom), Drawn(bride));
             if (Browser.Wedding == null || !Browser.CanStartWedding(weddingId)) return null;
             var box = MessageBoxQueue.Create(1, text, null, "");
             box.SetButtonPreset(1);
@@ -1616,10 +1618,31 @@ public sealed class MessengerController : UiController
         var tip = Browser.AchieveTooltip(Formats.World.ReservedWords.Atoi(Arg(0)), Formats.World.ReservedWords.Atoi(Arg(1)));
         if (tip == null) return null;
         tip["closeButton"] = true;
-        string state = Arg(2), date = Arg(3);
+        string state = ShownAchiever(Arg(2)), date = Arg(3);
         if (date.Length != 0) state = Quest.ClientFormat.Format("{0} ({1})", state, date);
         tip["state"] = state;
         return tip;
+    }
+
+    /// <summary>
+    /// A trophy link's text as drawn in streamer mode. The link carries s_achieve_tooltip_user_info of its sender's name and
+    /// s_achieve_state_complete or _progress (AchieveNotices.AchieveLink), so the name is what stands in the place of {0}. A text that is
+    /// not of that form (a sender with another language) cannot be told from its name and is left out.
+    /// </summary>
+    string ShownAchiever(string text)
+    {
+        if (text.Length == 0 || !IsStreamerMode) return text;
+        const string mark = "\u0001";
+        foreach (int id in new[] { 0x780, 0x77f })
+        {
+            string whole = Quest.ClientFormat.Format(Model.Tables.Common("s_achieve_tooltip_user_info") ?? "", mark, Model.Tables.Common(id) ?? "");
+            int at = whole.IndexOf(mark, StringComparison.Ordinal);
+            if (at < 0) continue;
+            string before = whole[..at], after = whole[(at + 1)..];
+            if (text.Length > before.Length + after.Length && text.StartsWith(before, StringComparison.Ordinal) && text.EndsWith(after, StringComparison.Ordinal))
+                return before + ShownName(text[before.Length..^after.Length]) + after;
+        }
+        return "";
     }
 
     /// <summary>vfunc_28 (:3943), the window's calls after UIDialog's.</summary>

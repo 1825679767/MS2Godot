@@ -26,6 +26,11 @@ public sealed class GuildBook
 
     /// <summary>GetStringCommon: the common string of an id.</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
+    /// <summary>The text to draw for a guild's name (<see cref="UiModel.ShownGuild"/>).</summary>
+    public Func<string, string> ShownGuild = name => name;
     /// <summary>GetStringCommonByKey: the common string of a key.</summary>
     public Func<string, string> CommonByKey = _ => "";
     /// <summary>FUN_140710590: the send (SendOp::Guild 0x4B).</summary>
@@ -915,7 +920,7 @@ public sealed class GuildBook
                 // FormatStringId(0x389, name) and CloseDialog(0x4e4f).
                 if (m.Result != 0) { ShowGuildError(1, m.Result, 0); break; }
                 Sound?.Invoke("PC_GuildMake");
-                Box?.Invoke(ClientFormat.Format(Common(0x389), m.Name));
+                Box?.Invoke(ClientFormat.Format(Common(0x389), ShownGuild(m.Name)));
                 DialogClose?.Invoke();
                 break;
             case 0x52:
@@ -925,7 +930,7 @@ public sealed class GuildBook
                 if (InGuild) break;
                 if (m.GuildId != 0)                 // unsigned > 0
                 {
-                    ChatLine?.Invoke(ClientFormat.Format(Common(m.Type == 0x52 ? 0x3ce : 0x3cf), m.Name), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(Common(m.Type == 0x52 ? 0x3ce : 0x3cf), ShownGuild(m.Name)), 0xd);
                     SendMyRequests();
                 }
                 break;
@@ -966,8 +971,8 @@ public sealed class GuildBook
                 DialogClose?.Invoke();
                 break;
             case 3:
-                // FUN_1413bdaf0 (@0x1413bdaf0): the invite went out, the box FormatStringId(0x38b, guild name).
-                Box?.Invoke(ClientFormat.Format(Common(0x38b), m.Name));
+                // FUN_1413bdaf0 (@0x1413bdaf0): the invite went out, the box FormatStringId(0x38b, the invited player's name).
+                Box?.Invoke(ClientFormat.Format(Common(0x38b), ShownName(m.Name)));
                 break;
             case 4:
             {
@@ -986,10 +991,10 @@ public sealed class GuildBook
                 // 0x390, both of the invite's guild name; then ClearGuildInvite.
                 if (m.Result == 1)
                 {
-                    ChatLine?.Invoke(ClientFormat.Format(Common(0x38f), m.Invite.GuildName), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(Common(0x38f), ShownGuild(m.Invite.GuildName)), 0xd);
                     DialogClose?.Invoke();
                 }
-                else ChatLine?.Invoke(ClientFormat.Format(Common(0x390), m.Invite.GuildName), 0xd);
+                else ChatLine?.Invoke(ClientFormat.Format(Common(0x390), ShownGuild(m.Invite.GuildName)), 0xd);
                 ClearInvite();
                 break;
             case 6:
@@ -998,7 +1003,7 @@ public sealed class GuildBook
                 if (!m.Accepted)
                 {
                     int id = m.Reason switch { 1 => 0x392, 2 => 0x393, 3 => 0x394, _ => 0 };
-                    ChatLine?.Invoke(id == 0 ? "" : ClientFormat.Format(Common(id), m.Name), 0xd);
+                    ChatLine?.Invoke(id == 0 ? "" : ClientFormat.Format(Common(id), ShownName(m.Name)), 0xd);
                 }
                 break;
             case 7:
@@ -1008,7 +1013,7 @@ public sealed class GuildBook
                 string left = GuildName;
                 ResetGuild();
                 DialogClose?.Invoke();
-                ChatLine?.Invoke(ClientFormat.Format(Common(0x395), left), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(0x395), ShownGuild(left)), 0xd);
                 break;
             case 0x12:
             {
@@ -1020,7 +1025,7 @@ public sealed class GuildBook
                 if (m.Member is { } member) { Info.Members.Add(member); PreloadPlayer?.Invoke(member.CharId); }   // :1941
                 if (m.Member?.Mode == 3)
                 {
-                    if (m.Notify) ChatLine?.Invoke(ClientFormat.Format(Common(0x3a8), m.Name, m.Applicant), 0xd);
+                    if (m.Notify) ChatLine?.Invoke(ClientFormat.Format(Common(0x3a8), ShownName(m.Name), ShownName(m.Applicant)), 0xd);
                     GuildInfoRefresh?.Invoke();
                     MemberRefresh?.Invoke(m.Applicant);
                     SkillsRefresh?.Invoke();
@@ -1033,7 +1038,7 @@ public sealed class GuildBook
                 // when such a member is; the dialog's UpdateGuildInfo, RemoveMember and the guild skill page FUN_14196e590
                 // run whatever was found.
                 if (!InGuild) break;
-                if (FindMemberByName(m.Name) is { } gone) { PreloadPlayer?.Invoke(gone.CharId); Info.Members.Remove(gone); ChatLine?.Invoke(ClientFormat.Format(Common(0x3a6), m.Name), 0xd); }
+                if (FindMemberByName(m.Name) is { } gone) { PreloadPlayer?.Invoke(gone.CharId); Info.Members.Remove(gone); ChatLine?.Invoke(ClientFormat.Format(Common(0x3a6), ShownName(m.Name)), 0xd); }
                 GuildInfoRefresh?.Invoke();
                 MemberRemoved?.Invoke(m.Name);
                 SkillsRefresh?.Invoke();
@@ -1043,7 +1048,7 @@ public sealed class GuildBook
                 // OnPacketJoinRequestAnswer (@0x1413c5520): the line 0x3d0 (accepted) or 0x3d1 (rejected) of the name.
                 if (!InGuild) break;
                 if (m.GuildId != 0)       // unsigned > 0
-                    ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3d0 : 0x3d1), m.Applicant), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3d0 : 0x3d1), ShownName(m.Applicant)), 0xd);
                 break;
             case 0x55:
                 // OnPacketJoinRequestsForGuild (@0x1413c5690, :2909): the list replaced, then the dialog's FUN_14196da70 and
@@ -1127,7 +1132,7 @@ public sealed class GuildBook
                 Info.CustomEvents[i] = (m.EventId, m.EventTime);
                 EventsRefresh?.Invoke();
                 if (Events?.Get(m.EventId) is not { } ev) break;
-                ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_open_event_user"), m.Name, StringTableText(3, ev.MapCode)), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_open_event_user"), ShownName(m.Name), StringTableText(3, ev.MapCode)), 0xd);
                 break;
             }
             case 0x39:
@@ -1140,7 +1145,7 @@ public sealed class GuildBook
                 NpcRefresh?.Invoke();
                 HouseUpgradeRefresh?.Invoke();
                 if (Houses?.Get(m.HouseLevel, m.HouseTheme) is { } house)
-                    ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_house_upgrade"), m.Name, m.HouseLevel, StringTableText(0x36, house.StringKey)), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_house_upgrade"), ShownName(m.Name), m.HouseLevel, StringTableText(0x36, house.StringKey)), 0xd);
                 break;
             case 0x3b:
             {
@@ -1154,7 +1159,7 @@ public sealed class GuildBook
                 }
                 NpcRefresh?.Invoke();
                 if (Npcs?.Get(m.NpcKind, m.NpcLevel) is { } npc)
-                    ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_upgrade_npc"), m.Name, StringTableText(0x3f, npc.StringKey), m.NpcLevel), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_upgrade_npc"), ShownName(m.Name), StringTableText(0x3f, npc.StringKey), m.NpcLevel), 0xd);
                 break;
             }
             case 0x25:
@@ -1217,7 +1222,7 @@ public sealed class GuildBook
                 // OnPacketStorageGiftResult (@0x1413c5c00): in a guild, result 0 the line s_guild_storage_gift of the receiver (type 0xd);
                 // result 0x36 the notice s_guild_storage_not_enough_gift_need_period of the constant guildStorageGiftNeedPeriod.
                 if (!InGuild) break;
-                if (m.Result == 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_storage_gift"), m.Name), 0xd);
+                if (m.Result == 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_storage_gift"), ShownName(m.Name)), 0xd);
                 else if (m.Result == 0x36) Notice?.Invoke(ClientFormat.Format(CommonByKey("s_guild_storage_not_enough_gift_need_period"), GuildStorageGiftNeedPeriod()), 1, true);
                 break;
             case 0x70:
@@ -1263,7 +1268,7 @@ public sealed class GuildBook
                 if (i >= 0) requests.RemoveAt(i);
                 RequestsForGuildRefresh?.Invoke();
                 GameMenuGuildRefresh?.Invoke();
-                ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3bd : 0x3be), m.Name, m.Applicant), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3bd : 0x3be), ShownName(m.Name), ShownName(m.Applicant)), 0xd);
                 break;
             }
             case 0x8:
@@ -1277,7 +1282,7 @@ public sealed class GuildBook
                 // FUN_1413be460 (:1676): the guild is gone; an empty name is the line 0x3aa, else FormatStringId(0x3ab, name),
                 // kind 0xd; then Reset and CloseDialog(0x4e4f).
                 if (!InGuild) break;
-                ChatLine?.Invoke(m.Name.Length == 0 ? Common(0x3aa) : ClientFormat.Format(Common(0x3ab), m.Name), 0xd);
+                ChatLine?.Invoke(m.Name.Length == 0 ? Common(0x3aa) : ClientFormat.Format(Common(0x3ab), ShownName(m.Name)), 0xd);
                 ResetGuild();
                 DialogClose?.Invoke();
                 break;
@@ -1367,7 +1372,7 @@ public sealed class GuildBook
                 {
                     PreloadPlayer?.Invoke(gone.CharId);
                     Info.Members.Remove(gone);
-                    ChatLine?.Invoke(m.Type == 0x14 ? ClientFormat.Format(Common(0x3a9), m.By, m.Name) : ClientFormat.Format(Common(0x3a6), m.Name), 0xd);
+                    ChatLine?.Invoke(m.Type == 0x14 ? ClientFormat.Format(Common(0x3a9), ShownName(m.By), ShownName(m.Name)) : ClientFormat.Format(Common(0x3a6), ShownName(m.Name)), 0xd);
                 }
                 GuildInfoRefresh?.Invoke();
                 MemberRemoved?.Invoke(m.Name);
@@ -1382,7 +1387,7 @@ public sealed class GuildBook
                 if (!InGuild || FindMemberByName(m.Name) is not { } member) break;
                 member.Offline = m.Type == 0x17 ? 0 : 1;
                 if (m.Type == 0x18) member.LastSeen = m.Time;
-                if (!IsBuddy(m.Name)) ChatLine?.Invoke(ClientFormat.Format(Common(m.Type == 0x17 ? 0x3ac : 0x3ad), m.Name), 0xd);
+                if (!IsBuddy(m.Name)) ChatLine?.Invoke(ClientFormat.Format(Common(m.Type == 0x17 ? 0x3ac : 0x3ad), ShownName(m.Name)), 0xd);
                 MemberRefresh?.Invoke(m.Name);
                 break;
             }
@@ -1401,7 +1406,7 @@ public sealed class GuildBook
                             ChatLine?.Invoke(ClientFormat.Format(Common(0x3af), grade.Name), 0xd);
                             if (HasMemberPermission(PlayerName(), 2) && requests.Count == 0) ListRequests();
                         }
-                        else ChatLine?.Invoke(ClientFormat.Format(Common(0x3ae), m.Name, grade.Name), 0xd);
+                        else ChatLine?.Invoke(ClientFormat.Format(Common(0x3ae), ShownName(m.Name), grade.Name), 0xd);
                     }
                 }
                 MemberRefresh?.Invoke(m.Name);
@@ -1433,7 +1438,7 @@ public sealed class GuildBook
                 oldMaster.Grade = 1;
                 newMaster.Grade = 0;
                 Info.MasterFirstId = newMaster.FirstId; Info.MasterCharId = newMaster.CharId; Info.MasterName = newMaster.Name;
-                ChatLine?.Invoke(string.Equals(m.NewName, PlayerName(), StringComparison.OrdinalIgnoreCase) ? Common(0x3b1) : ClientFormat.Format(Common(0x3b0), m.NewName), 0xd);
+                ChatLine?.Invoke(string.Equals(m.NewName, PlayerName(), StringComparison.OrdinalIgnoreCase) ? Common(0x3b1) : ClientFormat.Format(Common(0x3b0), ShownName(m.NewName)), 0xd);
                 GuildInfoRefresh?.Invoke();
                 MemberRefresh?.Invoke(m.NewName);
                 MemberRefresh?.Invoke(m.Name);
@@ -1448,7 +1453,7 @@ public sealed class GuildBook
                 {
                     Info.Notice = m.Text;
                     GuildInfoRefresh?.Invoke();
-                    ChatLine?.Invoke(ClientFormat.Format(Common(0x3b2), m.Name), 0xd);
+                    ChatLine?.Invoke(ClientFormat.Format(Common(0x3b2), ShownName(m.Name)), 0xd);
                 }
                 break;
             case 0x22:
@@ -1456,7 +1461,7 @@ public sealed class GuildBook
                 // name over the local player's head (PC::vfunc_129).
                 if (!InGuild || Info == null) break;
                 Info.Name = m.Name;
-                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b4), m.Name), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b4), ShownGuild(m.Name)), 0xd);
                 GuildNameRefresh?.Invoke(m.Name);
                 if (PlayerName() is { } own) HeadGuildName?.Invoke(own, m.Name);
                 break;
@@ -1478,7 +1483,7 @@ public sealed class GuildBook
                 if (i < 0 || m.GradeEntry == null) break;
                 Info.Grades[i] = m.GradeEntry;
                 GradeRefresh?.Invoke(m.Grade);
-                if (Me is { } me && me.Grade == m.Grade) ChatLine?.Invoke(ClientFormat.Format(Common(0x3a7), me.Name), 0xd);
+                if (Me is { } me && me.Grade == m.Grade) ChatLine?.Invoke(ClientFormat.Format(Common(0x3a7), ShownName(me.Name)), 0xd);
                 break;
             }
             case 0x1e:
@@ -1491,7 +1496,7 @@ public sealed class GuildBook
                 // FUN_1413c15b0 (:2185): the mark code (f48), FormatStringId(0x3b3, changer's StringIdInterface text) and the dialog's SetGuildMarkFromCode.
                 if (!InGuild || Info == null) break;
                 Info.Code = m.Code;
-                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b3), m.Changer == null ? "" : IdText(m.Changer)), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b3), m.Changer == null ? "" : ShownName(IdText(m.Changer))), 0xd);
                 MarkRefresh?.Invoke(m.Code);
                 break;
             case 0x6b:
@@ -1547,16 +1552,16 @@ public sealed class GuildBook
             }
             case 0x2a:
                 // OnPacketBattleResult (:2441): FormatStringId(0x3bb won / 0x3bc lost, guild), an empty name "Unknown".
-                ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3bb : 0x3bc), m.Name.Length < 1 ? "Unknown" : m.Name), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(m.Accepted ? 0x3bb : 0x3bc), m.Name.Length < 1 ? "Unknown" : ShownGuild(m.Name)), 0xd);
                 break;
             case 0x2b:
                 // OnPacketBattleApplied (:2457): FormatStringId(0x3b9, guild) and the apply sound.
-                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b9), m.Name), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(0x3b9), ShownGuild(m.Name)), 0xd);
                 Sound?.Invoke("guildBattle_Apply");
                 break;
             case 0x2c:
                 // OnPacketGuildBattleNotice (:2467): FormatStringId(0x3ba, guild).
-                ChatLine?.Invoke(ClientFormat.Format(Common(0x3ba), m.Name), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(Common(0x3ba), ShownGuild(m.Name)), 0xd);
                 break;
             case 0x36:
             case 0x37:
@@ -1574,13 +1579,13 @@ public sealed class GuildBook
                 {
                     SkillsRefresh?.Invoke();
                     if (m.Name.Length > 0 && row != null)
-                        ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_use_skill_user"), m.Name, EffectName((uint) row.AdditionalEffectId, (ushort) row.AdditionalEffectLevel)), 0xd);
+                        ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_use_skill_user"), ShownName(m.Name), EffectName((uint) row.AdditionalEffectId, (ushort) row.AdditionalEffectLevel)), 0xd);
                     break;
                 }
                 if (row == null) break;
                 if (row.IsGuild) SkillsRefresh?.Invoke();
                 else if (row.IsPersonal) PersonalSkillsRefresh?.Invoke();
-                ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_upgrade_skill"), m.Name, EffectName((uint) row.AdditionalEffectId, (ushort) row.AdditionalEffectLevel), m.Skill.Level), 0xd);
+                ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_upgrade_skill"), ShownName(m.Name), EffectName((uint) row.AdditionalEffectId, (ushort) row.AdditionalEffectLevel), m.Skill.Level), 0xd);
                 break;
             }
             case 0x7a:
@@ -1595,7 +1600,7 @@ public sealed class GuildBook
             case 0x4c:
                 // OnPacketExpelledOfflineMembers (:2758): each entry of the reason "expeled" is FormatStringId(0x3ab, name).
                 foreach (var e in m.Expelled)
-                    if (e.Reason == "expeled") ChatLine?.Invoke(ClientFormat.Format(Common(0x3ab), e.Name), 0xd);
+                    if (e.Reason == "expeled") ChatLine?.Invoke(ClientFormat.Format(Common(0x3ab), ShownName(e.Name)), 0xd);
                 break;
             case 0x47:
                 // FUN_1413c4dd0 (:2773): FUN_140d73bc0(0x228), the box of the common string 0x228.
@@ -1631,7 +1636,7 @@ public sealed class GuildBook
                 // is the line s_guild_notify_change_poster, kind 0xd, and UpdateGuildPoster(poster, 1) draws the guild house's
                 // poster (PosterChanged). No in-guild check.
                 Info?.SetRecord(m.Value, m.Text, m.GuildId, m.Name);
-                if (m.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_change_poster"), m.Name), 0xd);
+                if (m.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_change_poster"), ShownName(m.Name)), 0xd);
                 UpdateGuildPoster(m.Value, true);
                 break;
             case 0x23:

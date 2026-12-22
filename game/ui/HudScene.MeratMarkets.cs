@@ -83,6 +83,7 @@ public partial class HudScene
             RequestBlueprintBill = live == null ? null : uid => live.Bill.RequestBlueprintBill(uid),
             BlockedAction = a => live?.Blocks.Blocked(a) == true,    // ShowBlockNotice(block, a, 0)
             IsBlindProduct = BlindProduct,
+            ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, false),
             Gms2 = live?.GameProfile.IsGms2 == true,
             Feature = MarketFeature,
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),

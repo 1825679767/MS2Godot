@@ -132,7 +132,7 @@ public sealed partial class CubeUgcHeadLayer : CanvasLayer
         try
         {
             var c = new CubeUgcHeadController(h);
-            var m = new MovieDialog(assets, c, new UiModel(tables), new Vector2(1280, 720)) { Visible = false };
+            var m = new MovieDialog(assets, c, StreamerView.Model(new UiModel(tables)), new Vector2(1280, 720)) { Visible = false };
             AddChild(m);
             m.Relayout(size);
             entries.Add(new Entry { Head = h, Controller = c, Movie = m });

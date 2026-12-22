@@ -1056,7 +1056,7 @@ public sealed partial class RemoteLayer : Node3D
     void SyncTargetBar(Remote r)
     {
         if (TargetBar()?.Tracked(r.ObjectId) is not { } a) return;
-        a.IsPc = true; a.IsNpc = false; a.Name = TargetNameOf(r.Name, r.Ridee?.Mount?.Data, Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage)); a.Level = r.Level; a.SubJob = r.Job;
+        a.IsPc = true; a.IsNpc = false; a.NameOfMount = r.Ridee?.Mount?.Data is { ShowRideeNameTag: true }; a.Name = TargetNameOf(r.Name, r.Ridee?.Mount?.Data, Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage)); a.Level = r.Level; a.SubJob = r.Job;
         a.Hp = r.HpCur; a.MaxHp = r.HpMax; a.PrevHp = r.HpPrev;
         a.Dead = r.Pc?.States.Dead ?? false;
     }

@@ -38,7 +38,7 @@ public sealed partial class ItemTooltip
         SetItemBox(itemId);                                                       // FUN_1409d5920
         SetItemFunctionPackage(itemId);                                           // FUN_1409d7900
         Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(           // SetItemDescription(int) (:2916)
-            Tables.ItemDescription(itemId, "tooltipDescription"), model.HasLocalPlayer ? model.Player.Name : null);
+            Tables.ItemDescription(itemId, "tooltipDescription"), model.ShownSelfName);
         SetGuideDescriptionById(d);                                               // FUN_1409d5b70
         SetStatDescriptionById(d);                                                // FUN_1409d6120
         SetExtraDescription(d, rank, 0, 0);                                       // FUN_1409d64a0

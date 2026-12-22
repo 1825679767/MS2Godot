@@ -98,6 +98,22 @@ public sealed class HideAndSeekResultDialogController : UiController
         return true;
     }
 
+    /// <summary>Streamer mode switched: the rows again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || Host?.Entity == null) return;
+        for (int i = 0; i < drawn.Count; i++) Host.Set(drawn[i], "charName", ShownName(Shown[i].Name, Shown[i].IsMe));
+        foreach (string name in new[] { "m_winnerList", "m_loserList" })
+        {
+            if (Host.Child(name) is not { } list) continue;
+            Host.Invoke(Host.Get(list, "dataProvider"), "invalidate");
+            Host.Invoke(list, "validateNow");
+        }
+    }
+
+    /// <summary>The rows the movie holds, in the order of <see cref="Shown"/>: its setData adds to its lists, so a drawn row is changed in place.</summary>
+    readonly List<object> drawn = new();
+
     /// <summary>FUN_140c1eb20 @0x140c1eb20: with the movie, one row per PC of the field with a record (a team of 0 skipped); the own
     /// row also gets the winner reward; then setData(round, own row, rows).</summary>
     void Fill()
@@ -110,11 +126,13 @@ public sealed class HideAndSeekResultDialogController : UiController
         {
             if (r.Team == 0) continue;
             if (r.IsMe) Reward(mine);
-            rows.Add(Host.Obj(("team", r.Team), ("job", r.Job), ("charName", r.Name), ("kill", (uint)r.Kills),
+            rows.Add(Host.Obj(("team", r.Team), ("job", r.Job), ("charName", ShownName(r.Name, r.IsMe)), ("kill", (uint)r.Kills),
                 ("death", r.Caught ? 1 : 0), ("exp", r.Exp), ("isMe", r.IsMe)));
             shown.Add(r);
         }
         Shown = shown;
+        drawn.Clear();
+        drawn.AddRange(rows);
         Host.Invoke(Host.Entity, "setData", Round, Host.Obj(mine.ToArray()), rows);
     }
 

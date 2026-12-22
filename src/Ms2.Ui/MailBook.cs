@@ -45,6 +45,8 @@ public sealed class MailBook
     /// <summary>FUN_141275260(id, type, bLog) and ShowSystemNotice: a system notice of a text, its type, and whether it also
     /// goes to the chat log (FUN_1412751b0 kind 0x14).</summary>
     public event Action<string, int, bool> Notice;
+    /// <summary>The text to draw for a player's name (streamer mode); what is sent and looked up keeps the real one.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_1412751b0(text, 0x14): a chat log line alone.</summary>
     public event Action<string> ChatLine;
     /// <summary>FUN_140d73bc0(id, 0, 0, ""): a message box of a text.</summary>
@@ -78,6 +80,14 @@ public sealed class MailBook
 
     /// <summary>FUN_1408e3030 / ClearMails.</summary>
     public void Clear() { map.Clear(); mails.Clear(); }
+
+    /// <summary>The streamer mode changed: the texts that name the player are made again from what the server sent (the texts
+    /// are resolved once, as each mail is read). A mail that did not come from a list packet has none and stays.</summary>
+    public void ResolveAgain()
+    {
+        foreach (var m in mails)
+            if (m.AsSent != null) Texts.Resolve(m);
+    }
 
     /// <summary>AddMailIfNew (@0x1408e3a60): a known id is left as it is.</summary>
     public void AddIfNew(MailInfo m)
@@ -211,7 +221,7 @@ public sealed class MailBook
             case MailMessage.Gift g:
                 if (!HasTutorial())
                 {
-                    Notice?.Invoke(Texts.CommonKeyF("s_mail_notify_recieve_gift", g.Sender), 8, true);
+                    Notice?.Invoke(Texts.CommonKeyF("s_mail_notify_recieve_gift", ShownName(g.Sender)), 8, true);
                     GiftReceived?.Invoke(g);
                 }
                 break;

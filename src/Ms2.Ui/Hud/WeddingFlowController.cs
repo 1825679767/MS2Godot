@@ -107,6 +107,8 @@ public sealed class WeddingFlowController
     public WeddingManagerState Manager { get; init; }
     public Func<bool> HasLocalPlayer = () => true;
     public Func<long> CharacterId = () => 0;
+    /// <summary>The text to draw for a player's name (streamer mode); what is sent and looked up keeps the real one.</summary>
+    public Func<string, string> ShownName = name => name;
     public Func<byte> LocalGender = () => 0;
     /// <summary>Feature 0x105 (same-gender proposal block, IsGenderPairAllowed @0x1409005d0).</summary>
     public Func<bool> BlockSameGender = () => false;
@@ -209,9 +211,9 @@ public sealed class WeddingFlowController
         switch (result)
         {
             case 3: ShowProposeAnswer(Manager.Target); break;
-            case 2: SystemNotice(Fmt("s_wedding_result_decline_propose", Manager.Target)); break;
+            case 2: SystemNotice(Fmt("s_wedding_result_decline_propose", ShownName(Manager.Target))); break;
             case 4: SystemNotice(Str("s_wedding_result_cancel_propose_to")); break;
-            case 5: SystemNotice(Fmt("s_wedding_result_cancel_propose_from", Manager.Target)); break;
+            case 5: SystemNotice(Fmt("s_wedding_result_cancel_propose_from", ShownName(Manager.Target))); break;
             case 6: SystemNotice(Str("s_wedding_result_cancel_propose_expire")); break;
             case 0x0f: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation")); break;
             case 0x10: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_change")); break;
@@ -228,7 +230,7 @@ public sealed class WeddingFlowController
     void OnPropose(long proposerId, string proposerName)
     {
         string name = proposerName ?? "";
-        string message = Fmt("s_wedding_msg_box_propose_from", name);
+        string message = Fmt("s_wedding_msg_box_propose_from", ShownName(name));
         var box = MessageBoxQueue.Create(1, message, null, "");
         box.SetTimer(ProposeTimeoutSeconds, 1, StrById(0x2b8));
         box.EnterAllowed = false;       // FUN_141a024a0(0)
@@ -252,7 +254,7 @@ public sealed class WeddingFlowController
         var target = FindFieldUserByName(name ?? "");
         if (target == null) return;
         PlayEmotion(1);
-        string message = Fmt("s_wedding_msg_box_propose_to", Manager.Target);
+        string message = Fmt("s_wedding_msg_box_propose_to", ShownName(Manager.Target));
         var box = MessageBoxQueue.Create(0, message, null, "");
         box.SetTimer(ProposeTimeoutSeconds, 1, StrById(0x2b8));
         box.SetButtonPreset(4);         // Cancel only
@@ -277,13 +279,13 @@ public sealed class WeddingFlowController
     {
         NextBox();
         PlayEmotion(3);
-        ChatNotice(Fmt("s_wedding_propose_ok", Manager.PartnerName(CharacterId())), 0x14);
+        ChatNotice(Fmt("s_wedding_propose_ok", ShownName(Manager.PartnerName(CharacterId()))), 0x14);
     }
 
     /// <summary>WeddingManager::OnDivorceRequest (@0x141b85710, weddingmanager.cpp:317-321).</summary>
     void OnDivorceRequest()
     {
-        string message = Fmt("s_wedding_divorce_mutual_msgbox", Manager.PartnerName(CharacterId()));
+        string message = Fmt("s_wedding_divorce_mutual_msgbox", ShownName(Manager.PartnerName(CharacterId())));
         ShowBox(MessageBoxQueue.CreateWithCallback(message, 1, OnDivorceAnswer));
     }
 
@@ -348,7 +350,7 @@ public sealed class WeddingFlowController
     void ShowStep()
     {
         if (!HasLocalPlayer()) return;
-        string message = Fmt("s_wedding_enter_nickname", StepPartnerName());
+        string message = Fmt("s_wedding_enter_nickname", ShownName(StepPartnerName()));
         var box = MessageBoxQueue.Create(0x0e, message, null, "");
         box.SetInput(2, "", 0, 0, 0);
         box.SetCheckbox0(Str("s_wedding_enter_nickname_confirm_checkbox"), false);
@@ -362,7 +364,8 @@ public sealed class WeddingFlowController
         if (!HasLocalPlayer()) return true;
         string expected = StepPartnerName();
         string typed = (ReadBoxInput(box) ?? "").Trim(',');
-        if (string.Equals(typed, expected, StringComparison.Ordinal))
+        // the box asks for the text it shows, so the drawn label is right as well
+        if (string.Equals(typed, expected, StringComparison.Ordinal) || string.Equals(typed, ShownName(expected), StringComparison.Ordinal))
         {
             Send(WeddingAction.ReplyMutualAgree(3, true));
             return true;
@@ -386,7 +389,7 @@ public sealed class WeddingFlowController
     void ShowLastStep()
     {
         if (!HasLocalPlayer()) return;
-        string message = Fmt("s_wedding_enter_nickname_confirm_final", StepPartnerName());
+        string message = Fmt("s_wedding_enter_nickname_confirm_final", ShownName(StepPartnerName()));
         var box = MessageBoxQueue.Create(0, message, null, "");
         box.Callback = OnLastStepAnswer;
         ShowBox(box);

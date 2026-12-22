@@ -244,7 +244,7 @@ public sealed class InventoryEquip
     /// </summary>
     internal static MessageBoxData BindBox(UiModel model, Item item, string key, string tag)
     {
-        string text = Ms2.Quest.ClientFormat.Format(model.Tables.Common(key) ?? "", model.Player.Name);
+        string text = Ms2.Quest.ClientFormat.Format(model.Tables.Common(key) ?? "", model.ShownName(model.Player.Name));
         var box = MessageBoxQueue.Create(0x11, text, null, tag);
         box.ItemUid = item.Uid;
         box.SetItemEntry(item, new ItemTooltip(model, 0).Name(item), 1, 0, -1, -1, 1, model.Tables.Items.TextColor);

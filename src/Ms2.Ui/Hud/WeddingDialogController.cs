@@ -88,6 +88,12 @@ public sealed class WeddingDialogController : UiController
         base.Close();
     }
 
+    /// <summary>Streamer mode switched: the couple's names again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ShowCouple();
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x140fc7480): UIDialog's, the tabs (FUN_140fc8470), then with a local player setData: coupleName
     /// (s_wedding_dialog_couple_name of the own and the partner's name), anniversary (the marriage time N30), counter (the local
@@ -97,6 +103,11 @@ public sealed class WeddingDialogController : UiController
     {
         base.OnLoadComplete();
         RebuildTabs();
+        ShowCouple();
+    }
+
+    void ShowCouple()
+    {
         if (!Model.HasLocalPlayer) return;
         var p = ProxyOf();
         if (p == null) return;
@@ -104,7 +115,7 @@ public sealed class WeddingDialogController : UiController
         bool divorce = p.State is 3 or 4 && !WeddingManagerState.IsPartner(p, CharacterId);
         long now = Now();
         Host.Invoke("setData", Host.Obj(
-            ("coupleName", Fmt("s_wedding_dialog_couple_name", Pc.Name, partner.Name ?? "")),
+            ("coupleName", Fmt("s_wedding_dialog_couple_name", ShownName(Pc.Name, true), ShownName(partner.Name, false))),
             ("anniversary", Fmt("s_wedding_dialog_anniversary", YearMonthDayHour(p.N30))),
             ("counter", Fmt("s_wedding_dialog_counter", WeddingTable.DayNumberDifference(p.N30, now))),
             ("profile", ProfileOf(p)),
@@ -229,14 +240,14 @@ public sealed class WeddingDialogController : UiController
     {
         var p = ProxyOf();
         if (p == null || WeddingManagerState.IsPartner(p, CharacterId)) return;
-        string partner = WeddingManagerState.Self(p, CharacterId).Name ?? "";
+        string partner = ShownName(WeddingManagerState.Self(p, CharacterId).Name);
         ShowBox(MessageBoxQueue.CreateWithCallback(Fmt("s_wedding_divorce_confirm", partner), 1, (button, _) =>
         {
             if (button != 0)
             {
                 var now = ProxyOf();
                 string date = YearMonthDayHour(WeddingManagerState.DivorceTime(now, Model.Tables?.WeddingCoolingOffDay ?? 7));
-                ShowBox(MessageBoxQueue.CreateWithCallback(Fmt("s_wedding_divorce_warn", date, WeddingManagerState.Self(now, CharacterId).Name ?? ""), 0, (_, _) => true));
+                ShowBox(MessageBoxQueue.CreateWithCallback(Fmt("s_wedding_divorce_warn", date, ShownName(WeddingManagerState.Self(now, CharacterId).Name)), 0, (_, _) => true));
             }
             else SendDivorce?.Invoke();
             return true;

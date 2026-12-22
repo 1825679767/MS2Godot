@@ -2042,7 +2042,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     long MeratTotal() => CurrencyWallet.Merat(Pc);
 
-    string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.HasLocalPlayer ? Model.Player.Name : null) ?? text;
+    string ReplaceWords(string text) => Model?.Tables.ReplaceObjectAndValueWords(text, Model.ShownSelfName) ?? text;
 
     /// <summary>ShowLackCurrencyMessage (@0x1418ff710, uicommon.cpp:1068) via FUN_14134a120 (unit_141347b10.cpp:594).</summary>
     public void ShowLackCurrency(int shopKind, int itemId, long amount)

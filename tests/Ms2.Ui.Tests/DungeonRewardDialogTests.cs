@@ -24,7 +24,7 @@ public class DungeonRewardDialogTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GameTables Tables()
+    internal static GameTables Tables()
     {
         var d = DataSets.Dir();
         packs ??= new PackSet(d);
@@ -42,7 +42,7 @@ public class DungeonRewardDialogTests
         public UiModel Model;
     }
 
-    static DungeonRoomData RoomOf(Func<DungeonRoomData, bool> pick, string what)
+    internal static DungeonRoomData RoomOf(Func<DungeonRoomData, bool> pick, string what)
     {
         var list = Tables().DungeonRooms.RoomList;
         if (list.Count == 0) Assert.Ignore("the data has no dungeon room table");
@@ -67,7 +67,7 @@ public class DungeonRewardDialogTests
         foreach (var (id, count, rank) in items) { w.WriteInt(id); w.WriteInt(count); w.WriteInt(rank); w.WriteBool(false); w.WriteBool(false); w.WriteBool(false); }
     }
 
-    static DungeonRewardPacket Result(int roomId, bool win, bool party, int seconds, byte bits, (byte, int)[] main, (int, int, int)[] mainItems,
+    internal static DungeonRewardPacket Result(int roomId, bool win, bool party, int seconds, byte bits, (byte, int)[] main, (int, int, int)[] mainItems,
         (byte, int)[] bonus, (int, int, int)[] bonusItems)
     {
         var w = new ByteWriter();

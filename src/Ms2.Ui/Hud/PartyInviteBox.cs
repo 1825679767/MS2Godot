@@ -18,8 +18,9 @@ public static class PartyInviteBox
 
     /// <summary>The invite's answer or its box; <paramref name="refuseParty"/> is the community option's 4th flag
     /// (Unk_PartyOptionPrefix::refuseParty, disablePartyRequest), <paramref name="pvpPoint"/> the local player's
-    /// GetPvPInfo()->HasPoint(), <paramref name="answer"/> SendPartyMode2. Null when the invite was answered at once.</summary>
-    public static MessageBoxData OnInvite(PartyInvite invite, bool refuseParty, bool pvpPoint, Action<int> answer, bool streamerMode = false)
+    /// GetPvPInfo()->HasPoint(), <paramref name="answer"/> SendPartyMode2. <paramref name="shownName"/> gives the text
+    /// drawn for the inviter (null: the name). Null when the invite was answered at once.</summary>
+    public static MessageBoxData OnInvite(PartyInvite invite, bool refuseParty, bool pvpPoint, Action<int> answer, Func<string, string> shownName = null)
     {
         if (refuseParty)
         {
@@ -32,7 +33,7 @@ public static class PartyInviteBox
             return null;
         }
         string key = $"{Tag}_{unchecked((uint)invite.Kind)}";
-        string shown = Ms2.Formats.Options.StreamerMode.PlayerName(invite.PartyName, false, streamerMode);
+        string shown = (shownName ?? (name => name))(invite.PartyName ?? "");
         var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x2b7), PlayerText.Escape(shown)), null, key);
         box.SetTimer(0x14, 1, MessageBoxData.Common(0x2b8));    // 20 s, the countdown line s_msg_popup_time
         box.NoInputBlock = true;

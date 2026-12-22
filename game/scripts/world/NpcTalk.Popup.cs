@@ -77,7 +77,7 @@ public sealed partial class NpcTalk
     {
         if (popupModel != null) return popupModel;
         tables ??= GameTables.Shared(packs, GameOptions.StringLanguage);
-        popupModel = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
+        popupModel = StreamerView.Model(new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) });
         popupModel.Keys = TextTables.PopupKeys.Get(packs, GameOptions.StringLanguage);
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         popupModel.ServerKeys = live?.KeyTable is { Loaded: true } k ? k : UiFixture.NewCharacterKeyTable();
@@ -97,7 +97,7 @@ public sealed partial class NpcTalk
                 ? s.Contents.Select(x => new PopupNpcTalkController.Line(x.Text, x.SpeakerIllust)).ToList() : null,
             QuestOf = q => ClientQuests(packs).Quest(q),
             RecordOf = q => QuestContext.Get(q),
-            ReplaceWords = s => Scripts(packs).Resolve(s, PlayerName, player?.Gender),
+            ReplaceWords = s => Scripts(packs).Resolve(s, ShownPlayerName, player?.Gender),
             NpcName = id => Scripts(packs).NpcDisplayName(id),
             FieldId = () => CurrentField,
             FeatureEnabled = id => PopupModel().IsFeatureEnabled(id),

@@ -26,6 +26,11 @@ public static class MeratMarketRows
         return default;
     }
 
+    /// <summary>The seller a report names: the name the movie's row handed back. A row built in streamer mode keeps its label after the mode is
+    /// off (the movie's updateData passes over the seller), and the user's own label names nobody then: the held product tells.</summary>
+    internal static string ReportedSeller(string seller, MeratProduct held) =>
+        seller == Ms2.Formats.Options.StreamerMode.NeutralSelfLabel && held?.Ugc?.SellerName is { Length: > 0 } name ? name : seller;
+
     /// <summary>FUN_140222b90 (@0x140222b90): the packet's gender as the movie's (3 to 2, 1 to 0, 2 to 1, else 3).</summary>
     public static int Gender(int g) => g switch { 3 => 2, 1 => 0, 2 => 1, _ => 3 };
 
@@ -68,7 +73,7 @@ public static class MeratMarketRows
             ["itemName"] = ProductName(p, model) is { Length: > 0 } pn ? pn : (u.Title ?? ""),
             ["iconPath"] = data?.IconPath ?? "",
             ["saleState"] = (int)u.State,
-            ["seller"] = u.SellerName ?? "",
+            ["seller"] = model.ShownName(u.SellerName),
             ["sellerCharSN"] = u.User?.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0",
             ["soldOut"] = u.State == 3,
             ["saleCount"] = u.SalesCount,
@@ -159,16 +164,18 @@ public static class MeratMarketRows
         return row;
     }
 
-    /// <summary>BuildSellerRow (@0x1412ef5b0, uimeratmarketdialog.cpp:1648): one row of the bookmarked sellers list.</summary>
-    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption)
+    /// <summary>BuildSellerRow (@0x1412ef960, uimeratmarketdialog.cpp:1647): one row of the bookmarked sellers list. The movie knows a row by its
+    /// charSN: rows without one count as the same seller.</summary>
+    public static Dictionary<string, object> SellerRow(MeratBookMark bm, string tooltipCaption, UiModel model, Func<long, string, string> profileImagePath = null)
     {
         if (bm == null) return null;
+        string shown = model.ShownName(bm.Name);
         return new Dictionary<string, object>
         {
-            ["id"] = bm.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["name"] = bm.Name ?? "",
-            ["url"] = bm.Url ?? "",
-            ["tooltip"] = tooltipCaption ?? "",
+            ["name"] = shown,
+            ["charSN"] = bm.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["tooltip"] = Ms2.Quest.ClientFormat.Format(tooltipCaption ?? "", shown),
+            ["imgpath"] = profileImagePath?.Invoke(bm.Id, bm.Url) ?? "",
         };
     }
 

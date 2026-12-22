@@ -54,6 +54,9 @@ public sealed class GroupChatBook
 
     /// <summary>GetStringCommon: the common string of an id.</summary>
     public Func<int, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>FUN_140710590: the send.</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>The game state's m_messenger (UIGroupMessengerBrowser), or null.</summary>
@@ -110,7 +113,7 @@ public sealed class GroupChatBook
     public void Create(string name)
     {
         name ??= "";
-        if (ChatCount >= MaxChats) { Box(F(0x818, LocalName())); return; }
+        if (ChatCount >= MaxChats) { Box(F(0x818, ShownName(LocalName()))); return; }
         if (name.Length > MaxNameLength) return;
         Send(new GroupChatCreateRequest(name));
     }
@@ -224,8 +227,8 @@ public sealed class GroupChatBook
                 break;
             case GroupChatResult res:                               // OnPacketResult (:768)
                 if (res.Code == 3) Box(Common(0x815));              // FUN_140d73bc0(0x815)
-                else if (res.Code == 10) Box(F(0x818, res.Second));
-                else if (res.Code == 8) Box(F(0x819, res.Second));
+                else if (res.Code == 10) Box(F(0x818, ShownName(res.Second)));
+                else if (res.Code == 8) Box(F(0x819, ShownName(res.Second)));
                 else if (res.Code == 0xd) Box(F(0x29, res.Second));
                 break;
         }

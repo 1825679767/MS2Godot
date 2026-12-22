@@ -153,8 +153,14 @@ public sealed class PvPGuildTeamResultDialogController : UiController
         // FUN_1413420e0(own id, true): the guild that is not the own one
         var other = A.Id == OwnGuildId() ? B : A;
         string key = other.Result switch { "win" => VsGameLoseKey, "lose" => VsGameWinKey, "draw" => VsGameDrawKey, _ => null };
+        (vsRewardKey, vsRewardGuild) = (key, other.Name);
         if (key != null) Reward = ClientFormat.Format(CommonKey(key), other.Name);
     }
+
+    /// <summary>The vs game's reward line: its key and the other guild's name; the text to draw is made when the movie shows it.</summary>
+    string vsRewardKey, vsRewardGuild;
+
+    string ShownReward() => Mode == 1 && vsRewardKey != null && IsStreamerMode ? ClientFormat.Format(CommonKey(vsRewardKey), ShownGuild(vsRewardGuild)) : Reward;
 
     static Guild FromVsGame((long GuildId, string Name, string Mark, int Score) g) => new()
     {
@@ -164,22 +170,33 @@ public sealed class PvPGuildTeamResultDialogController : UiController
     /// <summary>GetGuildBySide: with the swap the left is A, else B.</summary>
     Guild Side(bool left) => Swap == left ? A : B;
 
+    /// <summary>Streamer mode switched: the names again, without the sounds.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Draw();
+    }
+
     /// <summary>FUN_1413418a0 (Show): with the movie, m_msg the title; setLeftData / setRightData (result, score, name, time);
     /// setRewardText (text, "item" or "text"); both marks; the reward item's setRewardIcon; the sounds.</summary>
     public void Show()
     {
         if (Host?.Entity == null) return;
+        Draw();
+        PlayResultSounds();
+    }
+
+    void Draw()
+    {
         Host.SetChildText("m_msg", Title);
         var left = Side(true);
         var right = Side(false);
-        Host.Invoke(Host.Entity, "setLeftData", left.Result, left.Score, left.Name, left.Time);
-        Host.Invoke(Host.Entity, "setRightData", right.Result, right.Score, right.Name, right.Time);
-        Host.Invoke(Host.Entity, "setRewardText", Reward, RewardItemId != 0 ? "item" : "text");
+        Host.Invoke(Host.Entity, "setLeftData", left.Result, left.Score, ShownGuild(left.Name), left.Time);
+        Host.Invoke(Host.Entity, "setRightData", right.Result, right.Score, ShownGuild(right.Name), right.Time);
+        Host.Invoke(Host.Entity, "setRewardText", ShownReward(), RewardItemId != 0 ? "item" : "text");
         SetGuildMark(left.Id, left.Mark);
         SetGuildMark(right.Id, right.Mark);
         if (RewardItemId != 0 && T?.Items.Get(RewardItemId) is { } item)
             Host.Invoke(Host.Entity, "setRewardIcon", item.IconPath);
-        PlayResultSounds();
     }
 
     /// <summary>SetGuildMark: with the movie, an id not 0 that is A's or B's: the mark's path on setLeftGuildMark when it is the

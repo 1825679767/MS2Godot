@@ -172,13 +172,21 @@ public sealed class AllianceQuestDialogController : UiController
             ("alliance", Fame.AllianceSymbol(a) ?? "")));
     }
 
+    /// <summary>Streamer mode switched: the npc's words name the player, said again without the voice.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) SetNpc(false);
+    }
+
     /// <summary>
     /// FUN_140bf70f0 (@0x140bf70f0): the npc's select talk; with a limit text its "limitFameGrade" talk; with a requirement text the
     /// season's LimitNpcScriptTag talk (no season: nothing is set). The talk's first page gives the line (its voice plays at the
     /// local player). setNpc {imgPath (FUN_140cc2c70: ILLUST_PATH + illust + ".dds", "" for none), npcName (with the title),
     /// npcScript}.
     /// </summary>
-    public void SetNpc()
+    public void SetNpc() => SetNpc(true);
+
+    void SetNpc(bool voice)
     {
         if (Host?.Entity == null) return;
         var script = NpcScripts?.Select;
@@ -195,9 +203,9 @@ public sealed class AllianceQuestDialogController : UiController
             text = page.Text == null ? "" : ScriptText?.Invoke(page.Text) ?? page.Text;
             if (text.Length > 0 && Model?.Tables is { } tables)
                 text = tables.ReservedWords.ReplaceValueWords(text,
-                    Model.HasLocalPlayer ? Model.Player.Name : null,
+                    Model.ShownSelfName,
                     Model.HasLocalPlayer ? Model.Player.Gender : null);
-            if (!string.IsNullOrEmpty(page.VoiceId) && Model.HasLocalPlayer) PlayVoice?.Invoke(page.VoiceId);
+            if (voice && !string.IsNullOrEmpty(page.VoiceId) && Model.HasLocalPlayer) PlayVoice?.Invoke(page.VoiceId);
         }
         Host.Invoke("setNpc", Host.Obj(
             ("imgPath", IllustPath(NpcIllust(NpcId))),

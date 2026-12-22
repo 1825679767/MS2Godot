@@ -81,7 +81,7 @@ public sealed class SurvivalObserverDialogController : UiController
     {
         base.OnLoadComplete();
         if (!Loaded) return;
-        Host.Invoke(Host.Entity, "initData", name);
+        Host.Invoke(Host.Entity, "initData", ShownName(name));
         if (message.Length != 0) Host.Invoke(Host.Entity, "setGameMessage", message);
     }
 
@@ -121,11 +121,17 @@ public sealed class SurvivalObserverDialogController : UiController
         if (FieldId() != fieldId || !Observing()) Close();
     }
 
+    /// <summary>Streamer mode switched: the watched player's name again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) ChangePlayerName(name);
+    }
+
     /// <summary>ChangePlayerName (GMS 0x89cb90): kept, then "changePlayerName".</summary>
     public void ChangePlayerName(string watched)
     {
         name = watched ?? "";
-        if (Loaded) Host.Invoke(Host.Entity, "changePlayerName", name);
+        if (Loaded) Host.Invoke(Host.Entity, "changePlayerName", ShownName(name));
     }
 
     /// <summary>SetGameMessage (GMS 0x89cc30): kept, then "setGameMessage".</summary>
@@ -149,7 +155,7 @@ public sealed class SurvivalObserverDialogController : UiController
         leaveAt = NowMs() + LeaveDelayMs;
         if (leaveAt == 0) leaveAt = 1;
         var squad = localIn && SquadGame() ? CommonByKey(SquadFinishKey) ?? "" : "";
-        if (squad.Length == 0) Notice(ClientFormat.Format(CommonByKey(FinishKey) ?? "", name));
-        else SetGameMessage(ClientFormat.Format(squad, name));
+        if (squad.Length == 0) Notice(ClientFormat.Format(CommonByKey(FinishKey) ?? "", ShownName(name)));
+        else SetGameMessage(ClientFormat.Format(squad, ShownName(name)));
     }
 }

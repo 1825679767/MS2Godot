@@ -48,6 +48,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         /// <summary>vfunc_77 the name, vfunc_79 the level (0 for an npc with property tag 3, CNpc::vfunc_79); the type text
         /// (FUN_141b4d710, uiupperhpbar.cpp:412) is string table 6 by <see cref="SubJob"/> for a PC, 17 by <see cref="Race"/> for an npc.</summary>
         public string Name = "";
+        /// <summary>The name is not a player's: vfunc_77 of a PC on a mount that shows its own name (PC::vfunc_77, pc.cpp:1527-1535).</summary>
+        public bool NameOfMount;
         public int Level, SubJob, NpcId, Race;
         /// <summary>CNpc IsClass4Or6 &amp;&amp; vfunc_65 (the m_delayHide case of UpdateHp). vfunc_65 reads PCBase m_unk_160
         /// (pcbase.cpp:1284), the battle emotion; the field sets it from the npc's stance events.</summary>
@@ -71,6 +73,17 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
 
     /// <summary>WorldService::FindObjectById: the tracked actors unless a test hands its own.</summary>
     public Func<int, Actor> FindActor;
+
+    /// <summary>Streamer mode switched: the players on the bars again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            if (e.NameField != null && FindActor(e.Id) is { IsPc: true } a) Host.Set(e.NameField, "text", DrawnName(a));
+    }
+
+    /// <summary>A player's name as streamer mode draws it; an npc's and a mount's stay.</summary>
+    string DrawnName(Actor a) => a.IsPc && !a.NameOfMount ? ShownName(a.Name) : a.Name;
 
     public UpperHpBarController() => FindActor = id => actors.TryGetValue(id, out var a) ? a : null;
 
@@ -483,7 +496,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         var (stage, cur, max, hp, shield) = Values(e, a);
         bool timer = !(a.IsNpc && a.Tag4);
         var args = Host.Obj(("id", IdText(a.ObjectId)), ("prev", (double)max), ("cur", (double)cur), ("max", (double)a.MaxHp),
-            ("strName", a.Name), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
+            ("strName", DrawnName(a)), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
             ("tagName", shield), ("jobCode", (uint)(a.IsPc ? a.SubJob : 0)), ("step", stage), ("hpText", hp));
         e.Id = a.ObjectId;
         e.Hp = cur;

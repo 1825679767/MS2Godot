@@ -39,6 +39,9 @@ public sealed class MentoringBook
 
     /// <summary>GetStringCommonByKey: the common string of a key.</summary>
     public Func<string, string> Common = _ => "";
+    /// <summary>The text to draw for a player's name in a line, notice or box (streamer mode's label, <see cref="UiModel.ShownName"/>).
+    /// The book, its answers and the dialogs' refreshes keep the name.</summary>
+    public Func<string, string> ShownName = name => name;
     /// <summary>GetServerTime, in seconds.</summary>
     public Func<long> ServerTime = () => 0;
     /// <summary>WorldService::FindPCById: whether the field holds a player of that object id (the own one included).</summary>
@@ -160,7 +163,7 @@ public sealed class MentoringBook
                 ChatLine?.Invoke(Common("s_mentoring_register_mentor"), ChatType);
                 break;
             case 5:     // OnInviteMentee
-                ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_invite_mentee"), m.Name), ChatType);
+                ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_invite_mentee"), ShownName(m.Name)), ChatType);
                 break;
             case 6:     // OnMentorApproved: the request of that id becomes a mentee and the other requests are dropped
             {
@@ -173,7 +176,7 @@ public sealed class MentoringBook
                     break;
                 }
                 mentors = new();
-                if (name.Length != 0) ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_approve_mentor"), name), ChatType);
+                if (name.Length != 0) ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_approve_mentor"), ShownName(name)), ChatType);
                 Dialog?.Invoke(MentoringDialogAction.CloseMentoring);
                 break;
             }
@@ -184,7 +187,7 @@ public sealed class MentoringBook
                 {
                     var mentor = mentors[at];
                     mentors.RemoveAt(at);
-                    if (mentor.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_decline_mentor"), mentor.Name), ChatType);
+                    if (mentor.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_invite_decline_mentor"), ShownName(mentor.Name)), ChatType);
                 }
                 if (DialogOpen(InviteDialogId)) Dialog?.Invoke(MentoringDialogAction.RefreshInviteList);
                 break;
@@ -208,7 +211,7 @@ public sealed class MentoringBook
             case 14:    // OnMentorRequest: the entry joins the requests; its name is the packet's own (a string before the entry)
                 mentors.Add(m.Entries[0]);
                 if (DialogOpen(InviteDialogId)) Dialog?.Invoke(MentoringDialogAction.RefreshInviteList);
-                ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_notify_mentor_request"), m.Name), ChatType);
+                ChatLine?.Invoke(ClientFormat.Format(Common("s_mentoring_notify_mentor_request"), ShownName(m.Name)), ChatType);
                 break;
             case 16:    // OnError
                 if (ErrorKey(m.Result) is { } key) Notice?.Invoke(Common(key));

@@ -100,7 +100,7 @@ public partial class MouseCursorLayer : CanvasLayer
         this.assets = assets;
         controller = new MouseCursorController { Scale = CursorSizeOptions.Factor(Settings.CursorSize) };
         controller.CursorReady += ApplySystemCursor;
-        movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
+        movie = new MovieDialog(assets, controller, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), root.Size) { OwnMovie = true };
         movie.LaidOut += MovieLaidOut;
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys or clicks

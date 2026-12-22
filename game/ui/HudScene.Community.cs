@@ -76,6 +76,7 @@ public partial class HudScene
         buddiesWatched = true;
         var book = live.Buddies;
         book.Common = hudModel.Tables.Common;
+        book.ShownName = name => hudModel.ShownName(name);
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
@@ -110,6 +111,7 @@ public partial class HudScene
         // UICommunityQueryDialog::vfunc_79 on a HomeBlock packet.
         var blocks = live.HomeBlocks;
         blocks.Common = hudModel.Tables.Common;
+        blocks.ShownName = name => hudModel.ShownName(name);
         void BlockNotice(string text) => SystemNoticeText(text);
         void BlockAdded(long id) { if (CommunityOpen) community.OnHomeBlockAdded(id); }
         void BlockMemo(long id) { if (CommunityOpen) community.OnHomeBlockMemo(id); }
@@ -186,6 +188,7 @@ public partial class HudScene
         var live = Ms2Godot.Net.LiveSession.Instance;
         var book = CommunityBook();
         book.Common = hudModel.Tables.Common;
+        book.ShownName = name => hudModel.ShownName(name);
         if (community == null || community.Book != book)
         {
             var t = hudModel.Tables;

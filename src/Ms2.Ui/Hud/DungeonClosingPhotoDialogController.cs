@@ -88,6 +88,12 @@ public sealed class DungeonClosingPhotoDialogController : UiController
         Window.StartCloseTimer(n);
     }
 
+    /// <summary>Streamer mode switched: the members' names again.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) FillEntries();
+    }
+
     /// <summary>FUN_140e0f790 (@0x140e0f790): per member the name, the job movie's frame, the rank frame and the record text.</summary>
     void FillEntries()
     {
@@ -99,7 +105,7 @@ public sealed class DungeonClosingPhotoDialogController : UiController
             var charInfo = Host.Child("m_charInfo", info);
             if (charInfo != null)
             {
-                SetText(Host.Child("m_charName", charInfo), e.Actor.Name);
+                SetText(Host.Child("m_charName", charInfo), ShownName(e.Actor.Name));
                 SetFrame(Host.Child("m_jobMovie", charInfo), "_" + e.Actor.SubJob.ToString(CultureInfo.InvariantCulture));
             }
             var rank = Host.Child("m_rank", info);
