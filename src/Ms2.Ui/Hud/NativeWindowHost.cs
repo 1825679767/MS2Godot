@@ -151,6 +151,7 @@ public abstract class NativeWindowHost : INativeWindowHost
             window.RightUp(x, y);
         });
         Listen(e, "rollOut", _ => { if (!window.Pressing) window.MouseGone(); });
+        Listen(e, "rollOver", Move);   // a window over the resting mouse closed: no mouse move says so
         return e;
     }
 

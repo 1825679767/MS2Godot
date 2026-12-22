@@ -55,6 +55,22 @@ public partial class SkillBookTreeTests
         };
     }
 
+    /// <summary>A window opens over the resting mouse and closes again: the skill under the mouse has its light and its tooltip
+    /// back, though the mouse did not move.</summary>
+    [Test, GameData]
+    public void TheHoverComesBackWhenAWindowOverTheMouseCloses()
+    {
+        var (n, _, _, _, o) = LoadNativeBook();
+        var (x, y) = On(n, n.Window.Skill(0).Id);
+        MoveOn(n, x, y); n.Player.Tick();
+        var on = n.Window.Hover;
+        Assert.That((on.Part, o.Count(s => s == "createTooltip")), Is.EqualTo((SkillPart.Skill, 1)));
+        n.Player.MouseRetest(true); n.Player.Tick();
+        Assert.That(n.Window.Hover, Is.EqualTo(default(SkillWindowHit)));
+        n.Player.MouseRetest(false); n.Player.Tick();
+        Assert.That((n.Window.Hover, o.Count(s => s == "createTooltip")), Is.EqualTo((on, 2)));
+    }
+
     [Test, GameData]
     public void TheNativeTreeHoldsWhatTheMovieShows()
     {
