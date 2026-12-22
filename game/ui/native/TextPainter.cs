@@ -57,7 +57,7 @@ public sealed class TextPainter
 {
     /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
     const float Gutter = 2;
-    /// <summary>Shaped lines kept: a bag's texts, counts and cooldown seconds fit several times over.</summary>
+    /// <summary>Shaped lines kept: a window's texts, counts and running seconds fit several times over.</summary>
     const int MaxRuns = 512;
 
     sealed class Run
@@ -76,7 +76,7 @@ public sealed class TextPainter
         public readonly Dictionary<string, Run> Runs = new();
     }
     readonly List<Lines> fonts = new();
-    int kept;
+    int kept, fontRevision = Settings.UiFontRevision;
 
     public TextPainter(UiAssets assets) { this.assets = assets; }
 
@@ -90,8 +90,7 @@ public sealed class TextPainter
         return true;
     }
 
-    /// <summary>Forgets the shaped lines (another font was chosen).</summary>
-    public void Clear() { fonts.Clear(); kept = 0; }
+    void Clear() { fonts.Clear(); kept = 0; }
 
     Run Shape(string text, string fontClass, int ramp, Font font)
     {
@@ -103,6 +102,8 @@ public sealed class TextPainter
         if (lines == null) fonts.Add(lines = new Lines { FontClass = fontClass, Ramp = ramp });
         run = new Run { Baseline = TextNode.GodotBaseline(font, ramp) };
         using (var line = new TextLine())
+        // another font may have been chosen since, also while no window was open
+        if (fontRevision != Settings.UiFontRevision) { fontRevision = Settings.UiFontRevision; Clear(); }
         {
             line.AddString(text, font, ramp);
             run.Glyphs = ShapedGlyphs.Read(TextServerManager.GetPrimaryInterface(), line.GetRid()).ToArray();
@@ -183,7 +184,6 @@ public sealed class TextPainter
                         new Vector2(pen + g.Offset.X, MathF.Floor(g.Offset.Y)) + offset, k, style.ShadowColor, pages);
     }
 
-    /// <summary>Ends a batch of <see cref="Draw"/> calls: the font
-    /// atlas images read for new shadow glyphs are given back.</summary>
+    /// <summary>Ends a batch of <see cref="Draw"/> calls: the font atlas images read for new shadow glyphs are given back.</summary>
     public static void End() => GlyphShadow.EndDraw();
 }

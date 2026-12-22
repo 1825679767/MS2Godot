@@ -18,7 +18,7 @@ public readonly record struct BagHit(BagPart Part, int Index = 0)
 
 /// <summary>The parts of the window whose picture changed since it was last drawn.</summary>
 [Flags]
-public enum BagDirty { None = 0, Tabs = 1, Buttons = 2, Scroll = 4, Texts = 8, Search = 16, Candidates = 32, Close = 64, Motion = 128, Clocks = 256, All = 511 }
+public enum BagDirty { None = 0, Tabs = 1, Buttons = 2, Scroll = 4, Texts = 8, Search = 16, Candidates = 32, Close = 64, Motion = 128, Clocks = 256, Title = 512, All = 1023 }
 
 /// <summary>One of the bag's twelve function buttons.</summary>
 public sealed class BagButton

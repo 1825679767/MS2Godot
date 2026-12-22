@@ -205,8 +205,70 @@ public partial class BagWindowDriver : Node
             compared++; quads += want.Quads.Count;
             Check(got.Quads.SequenceEqual(want.Quads) && got.Texts.Count == want.Texts.Count && got.Left.SequenceEqual(want.Left) && got.Cut == want.Cut, "prepared picture differs: " + name);
         }
+        GD.Print("bag window: left out: " + string.Join("; ", pics.Missing));
         GD.Print($"bag window: {compared} prepared pictures ({quads} pieces) equal the main thread's, {pics.Late.Count} made at the open");
         Check(compared > 100 && quads > 100, $"few pictures compared: {compared}");
+    }
+
+    /// <summary>The pixels of a part of the window (its own coordinates), read back from the screen.</summary>
+    async Task<byte[]> Pixels(double x, double y, double w, double h)
+    {
+        await Frames(3);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetViewport().GetTexture().GetImage();
+        Vector2 a = At(x, y), b = At(x + w, y + h);
+        using var part = image.GetRegion(new Rect2I((Vector2I)a, (Vector2I)(b - a)));
+        return part.GetData();
+    }
+
+    /// <summary>The native window redraws its texts when the interface font or the text size changes: while it is open with the
+    /// mouse away (nothing else wakes it), and at the next open when it was closed.</summary>
+    async Task CheckFontChange()
+    {
+        var open = typeof(HudScene).GetMethod("OpenInventory", Private)!;
+        void HideLight()    // the light that runs along the title is never the same twice
+        {
+            var canvas = typeof(As3View).GetField("NativeContent", Private)!.GetValue(Field<MovieDialog>("inventoryMovie").View);
+            var layer = canvas!.GetType().GetField("sweep", Private)!.GetValue(canvas);
+            RenderingServer.CanvasItemSetVisible((Rid)layer!.GetType().GetField("Id")!.GetValue(layer)!, false);
+        }
+        async Task<(byte[] Title, byte[] Buttons, byte[] Hint)> Look() => (await Pixels(60, 8, 300, 26),
+            await Pixels(14, BagWindow.ButtonY, 540, 4 * BagWindow.ButtonStep), await Pixels(BagWindow.SearchX, BagWindow.SearchY, BagWindow.SearchWidth, 28));
+        bool Same((byte[] Title, byte[] Buttons, byte[] Hint) a, (byte[] Title, byte[] Buttons, byte[] Hint) b) =>
+            a.Title.SequenceEqual(b.Title) && a.Buttons.SequenceEqual(b.Buttons) && a.Hint.SequenceEqual(b.Hint);
+        async Task Reopen()
+        {
+            open.Invoke(hud, null);
+            Move(new Vector2(5, 5));
+            await Seconds(1);
+            HideLight();
+        }
+        bool font = Settings.ReadableFont;
+        int size = Settings.TextSize;
+        foreach (var (name, change, back) in new (string, Action, Action)[]
+        {
+            ("font", () => Settings.ReadableFont = !font, () => Settings.ReadableFont = font),
+            ("text size", () => Settings.TextSize = size == 125 ? 100 : 125, () => Settings.TextSize = size),
+        })
+        {
+            await Reopen();
+            var before = await Look();
+            change(); await Seconds(0.5);
+            var idle = await Look();
+            await Shot(name.Replace(' ', '-'));
+            // the boxes of these texts are too low for a larger text, so the text size leaves them as they are, as in the movie
+            if (name == "font") Check(!before.Title.SequenceEqual(idle.Title) && !before.Buttons.SequenceEqual(idle.Buttons) && !before.Hint.SequenceEqual(idle.Hint),
+                "another font: the title, the button texts and the search hint of the open window change");
+            await Reopen();
+            var fresh = await Look();
+            Check(Same(fresh, idle), $"another {name}: the open window looks as a newly opened one");
+            Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
+            back();
+            await Reopen();
+            var again = await Look();
+            Check(Same(again, before), $"the {name} set back while the window was closed counts at its next open");
+        }
+        Field<InventoryController>("inventory").CloseAtOnce(); await Frames(3);
     }
 
     async Task Run()
@@ -324,6 +386,8 @@ public partial class BagWindowDriver : Node
         await Seconds(0.6); await Shot("closed");
         Check(Field<MovieDialog>("inventoryMovie") == null, "the close button closes the window");
         GD.Print("bag window: asked " + string.Join(", ", asked));
+
+        if (!Settings.OriginalInventory) await CheckFontChange();
 
         // the option row "Original inventory window" counts from the next open, either way round
         bool original = Settings.OriginalInventory;

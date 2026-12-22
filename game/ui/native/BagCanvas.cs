@@ -67,7 +67,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     Part[] rows;
     Part candidateUp, candidateDown, candidateThumb;
     CanvasItemMaterial add;
-    int glowSlot = -1, groundsShown = -1, expandPlays, expandFrame = -1, glowFrame = -1, fontRevision, textPercent;
+    int glowSlot = -1, groundsShown = -1, expandPlays, expandFrame = -1, glowFrame = -1, textPercent;
     double glowTime, expandTime;
     bool filled;
 
@@ -108,7 +108,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         win.Changed = Wake;
         SetNotifyTransform(true);
         expandPlays = win.ExpandPlays;
-        fontRevision = Settings.UiFontRevision; textPercent = Settings.TextSize;
+        textPercent = Settings.TextSize;
         text.SetScale(ScreenScale());
         win.MarkAll();
         Flush();
@@ -147,12 +147,6 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if (host.Running) host.Advance(delta);
         if (IsVisibleInTree())
         {
-            if (fontRevision != Settings.UiFontRevision || textPercent != Settings.TextSize)
-            {
-                (fontRevision, textPercent) = (Settings.UiFontRevision, Settings.TextSize);
-                text.Clear(); grown.Clear();
-                win.MarkAll();
-            }
             Flush();
             Animate(delta);
             LookForLatePictures(delta);
@@ -164,6 +158,16 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     const int TabLayers = 20;
     int tabLayerAt;
+
+    /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
+    public void TextChanged()
+    {
+        if (!filled) return;
+        textPercent = Settings.TextSize;
+        grown.Clear();
+        text.SetScale(ScreenScale());
+        win.MarkAll();
+    }
 
     Layer NewLayer(bool additive = false)
     {
@@ -268,6 +272,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t);
         text.Draw(l.Id, style, s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+        if ((d & BagDirty.Title) != 0) DrawTitle();
     }
 
     PaintStyle StyleOf(PictureText t)
@@ -327,11 +332,11 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         }
     }
 
-    /// <summary>What never changes: the panels, the lines and icons of the window's own symbol, its title and the light that
-    /// runs along the title. The light is the rendering server's own flip book, so it costs no frame here.</summary>
+    /// <summary>What never changes: the panels, the lines and icons of the window's own symbol and the light that runs along the
+    /// title. The light is the rendering server's own flip book, so it costs no frame here.</summary>
     void DrawBack()
     {
-        back.Clear(); sweep.Clear(); front.Clear();
+        back.Clear(); sweep.Clear();
         DrawPicture(back, Back(pics), Vector2.Zero);
         int frames = pics.Timeline(Efc).Frames;
         Rect2? cut = null;
@@ -378,6 +383,11 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     void DrawTab(Part p)
     {
+    }
+
+    void DrawTitle()
+    {
+        front.Clear();
         var at = new Vector2((float)BagWindow.TabX, (float)(BagWindow.TabY + p.Index * BagWindow.TabStep));
         var pic = TabFace(pics, p.Frame, TabPlace);
         DrawPicture(p.Layer, pic, at);

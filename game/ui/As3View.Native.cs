@@ -10,6 +10,8 @@ public interface INativeContent
     Node2D ContentOf(AsDisplayObject o);
     /// <summary>The object is there for the mouse only: nothing is made to show it.</summary>
     bool ForMouseOnly(AsDisplayObject o);
+    /// <summary>The interface font, its size or the raster scale changed (<see cref="Settings.UiFontRevision"/>): every text is drawn again.</summary>
+    void TextChanged();
 }
 
 /// <summary>A window drawn natively in the view of a player without a movie: the view keeps the display tree, the drag, the
