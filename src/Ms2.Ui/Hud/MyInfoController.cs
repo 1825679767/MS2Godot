@@ -905,7 +905,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>BuildShieldRow (@0x1413369a0, uipcinfodialog.cpp:1741-1762): "s_pc_info_name_shield", the local player's
-    /// shield total ("{0}", 0 without a local player), detail "-".</summary>
+    /// shield total ("{0}", 0 without a local player), detail "-". Ours: another player's record says nothing of a shield, so its
+    /// value is "-" too; the client shows the own one there.</summary>
     CharacterStat ShieldRow(int container, int label) =>
         Row(container, label, Common("s_pc_info_name_shield"), (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture), "-");
 
@@ -1296,7 +1297,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (r == null || Model == null || !Model.HasLocalPlayer) return false;
         var item = EquipSlotItem(r, equipBagKind, slot);
         if (item == null) return false;
-        int flags = 0x49 | (r.IsLocal ? 4 : 0);
+        int flags = 0x49 | (r.IsLocal ? 4 : 0x400);
         if (!ItemSlot.Build(o, item, true, flags, Model, Model.ItemSlotSources)) return false;
         var m = EquipMaps(r);
         bool both = item.Data.HasSkinType ? m[0].ContainsKey(slot) : m[1].ContainsKey(slot);
@@ -1343,7 +1344,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>
     /// GemSlot::vfunc_8: null without a record or a local player, or for a valid gem type without an item; else "lock" (not a
     /// valid gem type) and, for a gem item (PCInfo::FindItemByGemType, pcinfo.cpp:113: the first with that gem type),
-    /// FUN_1409c3860 with flags 0x49 (| 4 for the local record), "config" (the local record and subtype 1) and "gemSystem".
+    /// FUN_1409c3860 with flags 0x49 (| 4 for the local record, | 0x400 for another as in <see cref="EquipBinding"/>), "config" (the local record and subtype 1) and "gemSystem".
     /// </summary>
     object GemBinding(int index)
     {
@@ -1363,7 +1364,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         o.Add(("lock", locked));
         if (item != null && item.Data.IsGemItem)
         {
-            int flags = 0x49 | (r.IsLocal ? 4 : 0);
+            int flags = 0x49 | (r.IsLocal ? 4 : 0x400);
             if (ItemSlot.Build(o, item, true, flags, Model, Model.ItemSlotSources))
             {
                 o.Add(("config", r.IsLocal && item.Data.Subtype == 1));
@@ -1737,16 +1738,15 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>Unk_Inventory::RequestUnequipItem's part after the slot (see <see cref="Unequip"/>) for a worn item of the shown
-    /// equip bag's record.</summary>
+    /// equip bag's record. Another player's record: nothing, also none of the notices the client shows before it looks.</summary>
     public void RequestUnequip(Item item)
     {
-        var r = equipBagRecord;
-        if (item == null || r == null || Model == null) return;
+        if (item == null || equipBagRecord is not { IsLocal: true } || Model == null) return;
         if (Guide.GuideManager.Current?.IsRestricted(Guide.GuideLimit.ItemPutOff) == true)
         { SystemNotice?.Invoke(Guide.GuideManager.ItemPutOnOffNotice); return; }
         if (!Model.HasLocalPlayer) return;
         if (LocalPlayerDead()) { ShowCommonBox(DeadKey); return; }       // inventory.cpp:1282
-        if (!r.IsLocal || Inventory == null) return;
+        if (Inventory == null) return;
         var model = Model.Tables.ItemModels.Get(item.Data.ItemPreset);
         if (model != null && FixedPartGroups.Any(model.HasSlotType))
         {
@@ -1768,6 +1768,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         var item = EquipSlotItem(equipBagRecord, equipBagKind, slot);
         return item == null ? null : (item, (int)(item.Record?.Slot ?? 0), equipBagKind);
     }
+
+    /// <summary>What a drop takes from the slot: nothing of another player's.</summary>
+    (Item Item, int Slot, int Kind)? IEquipSlotOwner.WornSlot(string name) => equipBagRecord is { IsLocal: true } ? WornSlot(name) : null;
 
     // ---- the drag slots (EquipSlot, GemSlot), through NotifyDragSlot -----------------------------------------------
 
@@ -1799,12 +1802,13 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// EquipSlot::vfunc_18 (equipslot.cpp:151). A bag slot (InvenSlot, <see cref="IInvenSlotOwner"/>): FindItemByUid of its
     /// item uid; found and <see cref="CanPutOn"/>: RequestEquipItem(item, m_nSlot, m_nKind, 0). Another equip slot
     /// (FUN_14120d560): its item (vfunc_25) and this slot's; when <see cref="CanSwapEquippedItems"/> over this bag's record
-    /// (m_spPC): the swap request (ItemEquip mode 2: the dragged item's uid, this slot). Any other source: nothing.
+    /// (m_spPC): the swap request (ItemEquip mode 2: the dragged item's uid, this slot). Any other source: nothing. Another
+    /// player's slot takes nothing (the client swaps there too).
     /// </summary>
     void DroppedOnEquipSlot(int slot, string source, IDragSlotOwner sourceOwner)
     {
         var r = equipBagRecord;
-        if (r == null || Model == null) return;
+        if (r is not { IsLocal: true } || Model == null) return;
         if (sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid)
         {
             if (bag.FindItem(uid) is { } item && CanPutOn(item, slot, bag)) bag.RequestEquipItem(item, slot, equipBagKind);
@@ -2011,13 +2015,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// The bag slot's item a gem (CItem::IsGem): of another kind (<see cref="GemKind"/>) than the worn gem,
     /// <see cref="UnequipGem"/> of the worn one; the same kind and that kind the slot's gem type (GetGemType),
     /// <see cref="EquipGem"/>(the bag's gem, the worn gem's slot, 0). Any other bag item or an empty cell: UnequipGem. Then
-    /// the gem slot's vfunc_10 (pushed again). The client does not check the record is the local player's here.
+    /// the gem slot's vfunc_10 (pushed again). The client does not check the record is the local player's here, and takes the own
+    /// gem off for another's; here nothing but the push is done for that one.
     /// </summary>
     public bool GemSlotDroppedOnBag(string source, Item mine)
     {
         int index = GemIndexOf(source);
         if (index < 0) return false;
-        if (GemSlotItem(index) is { } gem)
+        if (gemBagRecord.IsLocal && GemSlotItem(index) is { } gem)
         {
             if (mine != null && mine.Data.IsGemItem)
             {
