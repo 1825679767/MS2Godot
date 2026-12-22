@@ -69,7 +69,6 @@ public class StreamerModeTests
         Assert.That(StreamerMode.GuildNotice("Discord invite xyz", enabled: true), Is.EqualTo(StreamerMode.HiddenNoticeText));
         Assert.That(StreamerMode.ClubName("PrivateClub", enabled: true), Is.EqualTo(StreamerMode.HiddenClubLabel));
         Assert.That(StreamerMode.MemoOrAddress("123 Maple St", enabled: true), Is.EqualTo(""));
-        Assert.That(StreamerMode.WhisperReplyTarget("SecretBuddy", enabled: true), Is.EqualTo(""));
     }
 
     [Test]

@@ -91,10 +91,6 @@ public static class StreamerMode
     public static string GroupMessage(string text, bool enabled) =>
         enabled ? HiddenGroupChatText : (text ?? "");
 
-    /// <summary>Whisper/talk quick-reply prefill target: omitted in streamer mode so input bar does not reveal prior target.</summary>
-    public static string WhisperReplyTarget(string target, bool enabled) =>
-        enabled ? "" : (target ?? "");
-
     /// <summary>Whisper notify toast text: hidden in streamer mode.</summary>
     public static string WhisperNotifyText(string text, bool enabled) =>
         enabled ? HiddenWhisperText : (text ?? "");
