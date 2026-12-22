@@ -168,7 +168,7 @@ src/Ms2.Ui/Hud/InventoryController.UseFunctions.cs	name	1	the name the user type
 src/Ms2.Ui/Hud/InventoryController.cs	"$s_tooltip_inven_" + name	-	game data
 src/Ms2.Ui/Hud/InventoryController.cs	TabLabel(name, Localize)	-	game data
 src/Ms2.Ui/Hud/InventoryController.cs	name	-	game data
-src/Ms2.Ui/Hud/InviteMentoringDialogController.cs	who	2	masked where it is drawn: the value is the shown name
+src/Ms2.Ui/Hud/InviteMentoringDialogController.cs	who	2	the accept box has the shown name; the buddy request keeps the real one
 src/Ms2.Ui/Hud/ItemBillboardDialogController.cs	ProfilePath(Info.FirstId, Info.FirstName)	1	not drawn: the portrait's path
 src/Ms2.Ui/Hud/ItemBreakDialogController.cs	Loc("s_inventory_tab_" + name)	-	game data
 src/Ms2.Ui/Hud/ItemBreakDialogController.cs	object> { ["type"] = t, ["label"] = Loc("s_inventory_tab_" + name) }	-	game data
@@ -243,25 +243,25 @@ src/Ms2.Ui/Hud/NpcDuelHpBarController.cs	name	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	chName	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	m.Leader ? 1 : 0	1	not drawn: the leader mark
 src/Ms2.Ui/Hud/PartyDpsController.cs	PlayerText.Escape(m.User.Name)	1	stays real: the line is sent to the party as chat
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x329, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32a, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32b, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32d, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32e, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x330, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x331, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x332, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x333, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x336, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x337, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x338, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33c, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33e, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x35, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x979, name)	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	name	4	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	name ?? ""	1	masked where it is drawn: Id puts ShownName on it
-src/Ms2.Ui/Hud/PartyNotices.cs	s.Name	2	masked where it is drawn: Id puts ShownName on it
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x329, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32a, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32b, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32d, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x32e, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x330, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x331, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x332, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x333, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x336, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x337, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x338, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33c, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x33e, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x35, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	Id(0x979, name)	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	name	4	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	name ?? ""	1	masked where it is drawn: OnResult puts ShownName on it before the text
+src/Ms2.Ui/Hud/PartyNotices.cs	s.Name	2	masked where it is drawn: the messenger puts ShownName on its invite line
 src/Ms2.Ui/Hud/PartyObserving.cs	target	-	game data
 src/Ms2.Ui/Hud/PartySearchRegisterDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts ShownName on it

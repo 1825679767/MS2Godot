@@ -966,7 +966,7 @@ public sealed class GuildBook
                 DialogClose?.Invoke();
                 break;
             case 3:
-                // FUN_1413bdaf0 (@0x1413bdaf0): the invite went out, the box FormatStringId(0x38b, guild name).
+                // FUN_1413bdaf0 (@0x1413bdaf0): the invite went out, the box FormatStringId(0x38b, the invited player's name).
                 Box?.Invoke(ClientFormat.Format(Common(0x38b), ShownName(m.Name)));
                 break;
             case 4:
