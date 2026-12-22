@@ -393,8 +393,11 @@ public sealed class FieldAddUser {
         foreach (var sk in f.Book.Skills) f.Skills.Add((sk.SkillId, sk.Level, sk.Changed, sk.Learned));
         f.Position = r.ReadVec3(); f.Rotation = r.ReadVec3();
         r.ReadByte();
-        if (r.ReadByte() != 0x23) throw new PacketLayoutException("player stats count");
-        for (int i = 0; i < 3; i++) f.Stats[i] = (r.ReadLong(), r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadInt());
+        var stats = PcStat.ReadRows(r, r.ReadByte());   // PC::vfunc_91, the same body as the Stat packet's
+        for (int i = 0; i < 3; i++) {
+            long Of(byte stat) => stats.TryGetValue(stat, out var v) ? v[i] : 0;
+            f.Stats[i] = (Of(PcStat.Health), (int) Of(PcStat.AttackSpeed), (int) Of(PcStat.MovementSpeed), (int) Of(PcStat.MountSpeed), (int) Of(PcStat.JumpHeight));
+        }
         f.InBattle = r.ReadBool();
         f.CubeMode = r.ReadByte();
         f.CubeItem = CubeItemInfo.Read(r);

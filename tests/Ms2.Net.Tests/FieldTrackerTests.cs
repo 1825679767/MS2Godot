@@ -18,7 +18,7 @@ public class FieldTrackerTests {
 
     /// <summary>A FieldAddUser in the client's layout (the reader of Field.cs decodes to its last byte), a member of the
     /// field with no equips, no buffs and no pet, so the tracker's actor table has the id the stat packets name.</summary>
-    static void AddUser(FieldTracker t, int objectId, long characterId, byte[] held = null) {
+    static void AddUser(FieldTracker t, int objectId, long characterId, byte[] held = null, byte[] stats = null) {
         var w = new ByteWriter();
         w.WriteInt(objectId);
         // UserBlock (locale KR)
@@ -44,8 +44,9 @@ public class FieldTrackerTests {
         w.WriteInt(1); w.WriteInt(100); w.WriteByte(0);
         w.WriteFloat(-900); w.WriteFloat(-900); w.WriteFloat(3175);     // position
         w.WriteFloat(0); w.WriteFloat(0); w.WriteFloat(135);            // rotation
-        w.WriteByte(0); w.WriteByte(0x23);                              // the stats block
-        for (int i = 0; i < 3; i++) { w.WriteLong(2100); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0); }
+        w.WriteByte(0);
+        if (stats != null) w.WriteBytes(stats);                         // the stats block
+        else { w.WriteByte(0x23); for (int i = 0; i < 3; i++) { w.WriteLong(2100); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0); w.WriteInt(0); } }
         w.WriteBool(false);                                            // in battle
         w.WriteByte(0);
         w.WriteInt(0); w.WriteLong(0); w.WriteLong(0); w.WriteBool(false);   // held cube
@@ -63,6 +64,20 @@ public class FieldTrackerTests {
         w.WriteInt(0); w.WriteBool(false);
         w.WriteLong(0); w.WriteInt(0); w.WriteByte(0); w.WriteShort(0);
         t.Inbound(Packet(Inbound.FieldAddUser, Bytes(w)));
+    }
+
+    [Test]
+    public void AUsersStatBlockMayListItsStats() {
+        // PC::vfunc_91 (pc.cpp): a count other than 0x23 is that many (u8 stat, 3 values: i64 for health, i32 for the others)
+        var w = new ByteWriter();
+        w.WriteByte(2);
+        w.WriteByte(PcStat.Health); w.WriteLong(500); w.WriteLong(400); w.WriteLong(300);
+        w.WriteByte(PcStat.MovementSpeed); w.WriteInt(130); w.WriteInt(100); w.WriteInt(120);
+        var t = new FieldTracker();
+        AddUser(t, 77, 2, stats: Bytes(w));
+        var user = t.Events.OfType<UserAddedEvent>().Single().User;
+        Assert.That(user.Stats, Is.EqualTo(new[] { (500L, 0, 130, 0, 0), (400L, 0, 100, 0, 0), (300L, 0, 120, 0, 0) }));
+        Assert.That(user.HeldItems, Is.Not.Null, "the records after the block are read");
     }
 
     [Test]
