@@ -70,7 +70,7 @@ files=()
 for i in $(seq $n); do
   c=session; [ $i = 1 ] && c=install
   MS2_PERF_GATE=$scratch/s$i.json MS2_PERF_GATE_CASE=$c timeout 300 "$godot" --headless --audio-driver Dummy --fixed-fps 60 \
-    --path . res://ui/hud.tscn > "$scratch/s$i.log" 2>&1
+    --path . res://ui/hud.tscn -- ${PERFGATE_ARGS-} > "$scratch/s$i.log" 2>&1
   [ -s "$scratch/s$i.json" ] || { echo "perfgate: session $i wrote no result ($scratch/s$i.log)" >&2; exit 2; }
   got=$(grep -o -m1 'libraries: [0-9]* precompiled' "$scratch/s$i.log" | tr -dc 0-9)
   [ "$got" = "$libs" ] || { echo "perfgate: session $i loaded ${got:-no} libraries precompiled, not $libs ($scratch/s$i.log: libraries:)" >&2; exit 2; }
@@ -96,7 +96,7 @@ if [ "${PERFGATE_GPU-1}" != 0 ]; then
   MS2_PERF_GATE=$scratch/gpu.json MS2_PERF_GATE_CASE=gpu MS2_PERF_GATE_GPU=1 timeout 300 \
     env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=x11 DISPLAY=:$d "$godot" --display-driver x11 \
     --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --position 0,0 --fixed-fps 60 --disable-vsync \
-    --path . res://ui/hud.tscn > "$scratch/gpu.log" 2>&1
+    --path . res://ui/hud.tscn -- ${PERFGATE_ARGS-} > "$scratch/gpu.log" 2>&1
   kill $xp 2> /dev/null; wait $xp 2> /dev/null; trap - EXIT
   [ -s "$scratch/gpu.json" ] || { echo "perfgate: the gpu session wrote no result ($scratch/gpu.log)" >&2; exit 2; }
   got=$(grep -o -m1 'libraries: [0-9]* precompiled' "$scratch/gpu.log" | tr -dc 0-9)

@@ -141,9 +141,11 @@ static JsonObject Summarize(List<JsonObject> sessions)
         // remotes_spawn: the other players' spawn (HudScene.PerfGateRemotes.cs), counts as the field load's; absent from
         // sessions recorded before it, as the remotes window is
         if (s["remotes_spawn"] is JsonObject rs) AddAll("remotes_spawn." + c, rs);
-        foreach (var idleKey in new[] { "idle", "idle_3_open", "idle_live", "move", "remotes" })
+        // hover_first and hover: the item tooltips (HudScene.PerfGateHover.cs), absent from sessions recorded before them
+        if (s["hover_first"] is JsonObject hf) AddAll("hover_first." + c, hf);
+        foreach (var idleKey in new[] { "idle", "idle_3_open", "idle_live", "move", "remotes", "hover" })
         {
-            if (idleKey == "remotes" && s[idleKey] == null) continue;
+            if (idleKey is "remotes" or "hover" && s[idleKey] == null) continue;
             // per case: the install session's background work (the per-install cache) still runs in its idle
             var o = s[idleKey].AsObject();
             string idle = idleKey + "." + c;
@@ -194,7 +196,7 @@ static JsonObject Summarize(List<JsonObject> sessions)
     return res;
 }
 
-// The gpu session's render rows (HudScene.PerfGate.cs GateGpu): per window gpu.<idle|idle_3_open|idle_live|move|remotes>.*
+// The gpu session's render rows (HudScene.PerfGate.cs GateGpu): per window gpu.<idle|idle_3_open|idle_live|move|remotes|hover>.*
 // and per dialog's first open gpu.open.<dialog>.*. Its CPU-side numbers are not taken: a windowed session's differ from
 // the headless ones the other rows hold (the renderer's own objects, the window's frames).
 static void GpuRows(JsonObject s, Action<string, JsonNode> add)
@@ -204,7 +206,7 @@ static void GpuRows(JsonObject s, Action<string, JsonNode> add)
         foreach (var (k, v) in g)
             if (k != "frames" && v is JsonValue jv && jv.TryGetValue<double>(out _)) add(prefix + "." + k, v);
     }
-    foreach (var w in new[] { "idle", "idle_3_open", "idle_live", "move", "remotes" })
+    foreach (var w in new[] { "idle", "idle_3_open", "idle_live", "move", "remotes", "hover" })
         if (s[w]?["gpu"] is JsonObject g) Rows("gpu." + w, g);
     foreach (var e in s["opens"].AsArray())
         if ((string)e["kind"] == "first" && e["gpu"] is JsonObject g) Rows($"gpu.open.{(string)e["dialog"]}", g);
