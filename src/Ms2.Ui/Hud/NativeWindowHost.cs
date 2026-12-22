@@ -59,6 +59,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     public UiStage Stage { get; private set; }
 
     readonly INativeWindow window;
+    AsSprite panel, bar;
     readonly Runtime rt;
     protected UiHost Host { get; private set; }
 
@@ -79,6 +80,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected abstract (double Width, double Height, double BarWidth, double BarHeight) Sizes { get; }
     /// <summary>Where the window and its title bar begin: a panel may reach above or left of the point the window is placed by.</summary>
     protected virtual (double X, double Y, double BarX, double BarY) Places => default;
+    /// <summary>The size the window gives when it is put beside another one or kept on the stage, for a window that counts more than
+    /// its panel; null: the panel's.</summary>
+    protected virtual (double Width, double Height)? OuterSize => null;
     /// <summary>Puts further objects on the window's clip (a text field).</summary>
     protected virtual void Built(AsMovieClip entity) { }
     /// <summary>The binding of the slot at a place of the window, null where there is none.</summary>
@@ -126,11 +130,16 @@ public abstract class NativeWindowHost : INativeWindowHost
         var e = Entity = Make<AsMovieClip>("flash.display.MovieClip");
         ((AsContainer)Player.Root).addChild(e);
         var (width, height, barWidth, barHeight) = Sizes;
-        var panel = Box(e, "m_panel", width, height);
-        var bar = Box(e, DragBarName, barWidth, barHeight);
+        panel = Box(e, "m_panel", width, height);
+        bar = Box(e, DragBarName, barWidth, barHeight);
         bar.mouseEnabled = false;
         (panel.x, panel.y, bar.x, bar.y) = Places;
-        e.SetDynamic("m_panel", panel);
+        if (OuterSize == null) e.SetDynamic("m_panel", panel);
+        else
+        {
+            Answer(e, "getWindowWidth", () => OuterSize?.Width);
+            Answer(e, "getWindowHeight", () => OuterSize?.Height);
+        }
         e.SetDynamic(DragBarName, bar);
         Function(e, "setDragBar", _ => { });
         Function(e, "startOpen", _ => StartMotion(true));
@@ -163,13 +172,16 @@ public abstract class NativeWindowHost : INativeWindowHost
         if (Entity == null) return;
         var (width, height, barWidth, barHeight) = Sizes;
         var (x, y, barX, barY) = Places;
-        void Set(string name, double x, double y, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.x = x; s.y = y; s.width = w; s.height = h; } }
-        Set("m_panel", x, y, width, height);
-        Set(DragBarName, barX, barY, barWidth, barHeight);
+        static void Set(AsSprite s, double x, double y, double w, double h) => (s.x, s.y, s.width, s.height) = (x, y, w, h);
+        Set(panel, x, y, width, height);
+        Set(bar, barX, barY, barWidth, barHeight);
     }
 
     protected void Function(AsObject on, string name, Action<object[]> f) =>
         on.SetDynamic(name, new AsPlainFunction(rt, new NativeMethod(name, (_, a) => { f(a); return Rt.Undef; })));
+
+    void Answer(AsObject on, string name, Func<object> f) =>
+        on.SetDynamic(name, new AsPlainFunction(rt, new NativeMethod(name, (_, _) => f())));
 
     protected void Listen(AsObject on, string type, Action<AsMouseEvent> f) =>
         Player.Call(on, "addEventListener", new object[]
