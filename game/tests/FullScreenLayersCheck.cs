@@ -144,22 +144,25 @@ public partial class FullScreenLayersDriver : Node
             Root.Size = c.Window;
             var layer = new CanvasLayer { Layer = 100, Name = "Loading" };
             var movie = new LoadingMovie(assets, Root.Size);
+            layer.AddChild(movie);
+            movie.Start(null, null, "", false, true);          // FieldContents.CoverLoad starts it before its layer joins the tree
             UiScale.SetOptionScale(c.Option);
             UiScale.SetExtraScale(c.Extra);
-            layer.AddChild(movie);
             Root.AddChild(layer);
-            movie.Start(null, null, "", false, true);
             await Frames(1);
             Movie(movie.Dialog, "loading, size set before it shows", c);
+            await Bands(movie.Dialog, "loading, size set before it shows", c);
             // changed while it is up
             UiScale.SetExtraScale(100);
             UiScale.SetOptionScale(1f);
             await Frames(2);
             Movie(movie.Dialog, "loading, back to the default size while up", c);
+            await Bands(movie.Dialog, "loading, back to the default size while up", c);
             UiScale.SetOptionScale(c.Option);
             UiScale.SetExtraScale(c.Extra);
             await Frames(2);
             Movie(movie.Dialog, "loading, size changed while up", c);
+            await Bands(movie.Dialog, "loading, size changed while up", c);
             // the field's overlay takes the running screen over
             UiScale.SetExtraScale(100);
             UiScale.SetOptionScale(c.Option == 1f ? 1.1f : 1f);
@@ -169,10 +172,26 @@ public partial class FullScreenLayersDriver : Node
             other.AddChild(movie);
             await Frames(1);
             Movie(movie.Dialog, "loading, moved to another parent", c);
+            await Bands(movie.Dialog, "loading, moved to another parent", c);
             layer.Free();
             other.Free();
         }
         await Apply(Base);
+    }
+
+    /// <summary>The loading screen's bands are on the edges of the stage it has now, and its progress is inside it
+    /// (LoadingProgress.onStageResize: setClearScreen, then the progress).</summary>
+    async Task Bands(MovieDialog m, string where, Case c)
+    {
+        await Frames(2);                  // the stage's Event.RESIZE comes with the movie's next advance
+        checks++;
+        var h = m.Host;
+        double Of(string part, string value) => Convert.ToDouble(h.Get(h.GetSlot(h.Entity, part), value) ?? double.NaN);
+        double w = Of("m_progressBgBottom", "width"), bottom = Of("m_progressBgBottom", "y") + Of("m_progressBgBottom", "height");
+        double top = Of("m_progressBgTop", "y");
+        if (!(Math.Abs(w - m.Player.StageW) <= 1.5 && Math.Abs(bottom - m.Player.StageH) <= 1.5 && Math.Abs(top) <= 1.5))   // a missing band is NaN
+            Fail($"{where}: the loading screen's bands are not on the stage's edges",
+                $"{c}: bottom band {w:0} wide ends at {bottom:0}, top band at {top:0}, stage {m.Player.StageW}x{m.Player.StageH}");
     }
 
     // ---- the HUD -----------------------------------------------------------------------------------------------------

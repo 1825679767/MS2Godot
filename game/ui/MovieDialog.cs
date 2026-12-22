@@ -131,7 +131,7 @@ public partial class MovieDialog : Node2D
     // processed only while an open is being timed (MS2_PERF), its atlases read ahead wait (the first two shown frames) or the
     // read-ahead of its play-time clips' atlases waits for the loading screen to go or counts the frames after their first
     // show: no per-frame call otherwise
-    public override void _Ready() => SetProcess(openPerf != null || atlasReads != null || readAheadClasses != null);
+    public override void _Ready() => SetProcess(resizePending || openPerf != null || atlasReads != null || readAheadClasses != null);
 
     // the atlases the open reads ahead; the ones the first sync of the shown dialog (the view, a child, processes after
     // this node) did not take are let go at the next frame, or when the dialog leaves the tree first. A dialog shown later
@@ -318,7 +318,10 @@ public partial class MovieDialog : Node2D
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
-        if (!fits) Relayout(window);
+        if (fits) return;
+        Relayout(window);
+        resizePending = true;            // Place above already took the new scale, so the relayout may not see a change
+        SetProcess(true);
     }
 
     /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
@@ -498,16 +501,15 @@ public partial class MovieDialog : Node2D
     }
 
     /// <summary>
-    /// The window was resized: the new stage, then the controller's vfunc_18 with the stage before and after (UIDialog keeps
-    /// its position's ratio, then the layout).
+    /// The window was resized: the new viewport with its queued Event.RESIZE (<see cref="ResizeViewport"/>; the loading screen
+    /// puts its bands, picture and progress on the new stage from it), then the controller's vfunc_18 with the stage before
+    /// and after (UIDialog keeps its position's ratio, then the layout).
     /// </summary>
     public void Relayout(Vector2 window)
     {
-        double oldW = Player.StageW, oldH = Player.StageH;
-        Resize(window);
-        Place(window);
-        SetClientStage(window);
-        Host.Controller.Resize(oldW, oldH, Player.StageW, Player.StageH);
+        if (released) return;            // closed: no stage left to resize
+        var before = ResizeViewport(window);
+        Host.Controller.Resize(before.W, before.H, Player.StageW, Player.StageH);
     }
 
     /// <summary>
