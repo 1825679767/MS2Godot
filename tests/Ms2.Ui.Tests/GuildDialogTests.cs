@@ -90,6 +90,46 @@ public class GuildDialogTests
         Assert.That(Rt.ToInt32(kept.Host.Get(kept.Host.Child("m_category"), "selectedIndex")), Is.EqualTo(0), "an unreadable value keeps the ctor's 0");
     }
 
+    /// <summary>The file replaced while the dialog is up (a settings import): the close keeps the imported tab and sort, a pick made
+    /// after the import is saved.</summary>
+    [Test]
+    [GameData]
+    public void AnImportedTabAndSortAreNotOverwrittenByTheOpenDialog()
+    {
+        (int, int) Saved(MemoryFolder f)
+        {
+            var s = DialogSettings.Parse("GuildDialog", f.Read("GuildDialog.xml"));
+            int tab = -1, sort = -1;
+            s.Get("Histroy", "lastTabIndex", ref tab);
+            s.Get("History", "lastMemberSortindex", ref sort);
+            return (tab, sort);
+        }
+        const string imported = "<GuildDialog><Histroy lastTabIndex=\"2\"/><History lastMemberSortindex=\"1\"/></GuildDialog>";
+        var folder = new MemoryFolder();
+        var c = Load(InGuild(), folder: folder);
+        c.OpenCategoryPage("Member");
+        folder.Files["GuildDialog.xml"] = imported;
+        c.ReloadAfterImport();
+        c.SaveTransform();
+        Assert.That(Saved(folder), Is.EqualTo((2, 1)), "a drag keeps them");
+        c.Close();
+        Assert.That(Saved(folder), Is.EqualTo((2, 1)), "and so does the close");
+
+        folder = new MemoryFolder();
+        c = Load(InGuild(), folder: folder);
+        folder.Files["GuildDialog.xml"] = imported;
+        c.ReloadAfterImport();
+        c.OpenCategoryPage("Member");
+        Assert.That(Rt.ToInt32(c.Host.Get(c.Host.Child("m_sortDropdown", c.MemberPage), "selectedIndex")), Is.EqualTo(1), "a member page made after the import has its sort");
+        c.Host.Set(c.Host.Child("m_category"), "selectedIndex", 3);
+        c.Host.Set(c.Host.Child("m_sortDropdown", c.MemberPage), "selectedIndex", 2);
+        c.SaveTransform();
+        Assert.That(Saved(folder), Is.EqualTo((3, 2)), "the player's own picks after the import");
+        c.Host.Set(c.Host.Child("m_category"), "selectedIndex", 0);
+        c.Close();
+        Assert.That(Saved(folder), Is.EqualTo((0, 2)), "back on the tab of the import: a pick too");
+    }
+
     /// <summary>InitializeGuildDialog outside a guild on each data set: the KMS client calls setupCategory(false) (@0x14196b2b9), the
     /// GMS2 client does not (its movie's configUI calls setupCategory() itself); the open leaves no runtime error and the category bar
     /// holds its tabs. On the GMS2 movie the KMS call is the "setupCategory is not a function" error.</summary>

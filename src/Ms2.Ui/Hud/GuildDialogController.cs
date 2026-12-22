@@ -39,6 +39,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public GuildBook Book { get; }
 
     int tab;                    // m_nTab (0 in the ctor)
+    ImportedIndex importedTab, importedSort;    // ours: indices of a file replaced while the dialog is up
     int searchPage = 1;         // m_nSearchPage (1 in the ctor)
     int acceptPage = 1;         // m_nAcceptPage (1 in the ctor)
     object createPage;          // m_createPage
@@ -325,6 +326,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// keeps the values.</summary>
     protected override void LoadSettings(DialogSettings s)
     {
+        importedTab.Clear();
+        importedSort.Clear();
         s.Get("Histroy", "lastTabIndex", ref tab);
         s.Get("History", "lastMemberSortindex", ref memberSort);
     }
@@ -334,10 +337,20 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <see cref="LoadSettings"/> reads. The file is written when the dialog is dragged or closed (UIDialog::vfunc_4).</summary>
     protected override void SaveSettings(DialogSettings s)
     {
-        if (Host.Child("m_category") is { } bar) tab = Rt.ToInt32(Host.Get(bar, "selectedIndex"));
-        if (memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort) memberSort = Rt.ToInt32(Host.Get(sort, "selectedIndex"));
+        if (ShownTab() is { } shownTab) tab = importedTab.Save(tab, shownTab);
+        if (ShownSort() is { } shownSort) memberSort = importedSort.Save(memberSort, shownSort);
         s.Set("Histroy", "lastTabIndex", tab);
         s.Set("History", "lastMemberSortindex", memberSort);
+    }
+
+    int? ShownTab() => Host.Child("m_category") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : null;
+    int? ShownSort() => memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort ? Rt.ToInt32(Host.Get(sort, "selectedIndex")) : null;
+
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        importedTab.Hold(ShownTab());
+        importedSort.Hold(ShownSort());
     }
 
     /// <summary>vfunc_67 (:297): ClosePopup on the root, UIDialog's close, ClearSearchResults. The pages stay
