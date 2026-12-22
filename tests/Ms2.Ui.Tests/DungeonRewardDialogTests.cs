@@ -19,16 +19,15 @@ public class DungeonRewardDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
+    // the calling fixture's source (others open windows through this class too)
+    static MovieSource src => TestData.Movies(packs);
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
     internal static GameTables Tables()
     {
         var d = DataSets.Dir();
-        packs ??= new PackSet(d);
-        src ??= new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        packs ??= TestData.Packs(d);
         return tables ??= GameTables.Shared(packs, "en");
     }
 
