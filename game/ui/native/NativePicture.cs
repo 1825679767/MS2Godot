@@ -150,6 +150,16 @@ public sealed class NativePictures
         finally { preparing = false; }
     }
 
+    /// <summary>The atlas files the pictures made so far lie in.</summary>
+    public List<string> AtlasFiles()
+    {
+        var files = new List<string>();
+        foreach (var p in cache.Values)
+            foreach (var q in p.Quads)
+                if (!string.IsNullOrEmpty(q.File) && !files.Contains(q.File)) files.Add(q.File);
+        return files;
+    }
+
     // the pages the pictures lie in; a picture keeps its page's texture as long as this one does
     readonly Dictionary<string, Texture2D> pages = new();
     Texture2D Page(string file)

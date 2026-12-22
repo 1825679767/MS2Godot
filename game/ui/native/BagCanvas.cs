@@ -702,8 +702,9 @@ public sealed class NativeWindowArt
         var layouts = new NativeArt(assets);
         Pictures = new NativePictures(layouts, movie);
         Text = new TextPainter(assets);
-        files = layouts.AtlasFiles(movie);
-        if (ask != null) Pictures.Prepare(ask);
+        if (ask == null) { files = layouts.AtlasFiles(movie); return; }
+        Pictures.Prepare(ask);
+        files = Pictures.AtlasFiles();      // the pictures of the shared symbols lie in other movies' atlases
     }
 
     /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>

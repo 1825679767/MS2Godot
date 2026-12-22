@@ -240,9 +240,11 @@ public partial class BagWindowDriver : Node
         for (int i = 0; i < 3; i++)
         {
             ulong t = Time.GetTicksUsec();
+            int unasked = UiAssets.AtlasMainUnnamed;
             open.Invoke(hud, null);
             GD.Print($"bag window: open {i} call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
             await Seconds(0.6);
+            Check(Settings.OriginalInventory || UiAssets.AtlasMainUnnamed == unasked, $"open {i}: the main thread read {UiAssets.AtlasMainUnnamed - unasked} atlases itself that were not asked for ahead");
         }
         var movie = Field<MovieDialog>("inventoryMovie");
         Check(movie != null, "the window is open");
