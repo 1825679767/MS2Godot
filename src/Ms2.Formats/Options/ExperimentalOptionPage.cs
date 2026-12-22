@@ -45,6 +45,8 @@ public enum OwnOptionTab
     Performance = 29,
     HdrMonitor = 30,
     Lighting = 31,
+    /// <summary>32 is <see cref="OwnPages.GamePadKey"/>.</summary>
+    Touch = 33,
 }
 
 /// <summary>A page the client does not have, added to the options dialog as one more entry of its page list with one
@@ -911,6 +913,7 @@ public static class ExperimentalOptionPage
         OwnOptionTab.Performance,
         OwnOptionTab.HdrMonitor,
         OwnOptionTab.Lighting,
+        OwnOptionTab.Touch,
     };
 
     /// <summary>When a saved change takes effect: at once, on the next map (the field reads it when it builds), or after a
@@ -1357,6 +1360,45 @@ public static class ExperimentalOptionPage
                 PadOptions.RumbleDefaultPercent, PadOptions.RumbleMinPercent, PadOptions.RumbleMaxPercent, PadOptions.RumbleStepPercent, "%"),
             B("pad_radial", "m_padRadial", "Pad radial menu",
                 "Hold L stick: slots, emotes, calls. Applies at once.", true),
+        }),
+        // ---- Controls: Touch (own entry) ----
+        (OwnOptionTab.Touch, "Touch", new[]
+        {
+            Drop(TouchOptions.ModeKey, "m_touchMode", "On-screen controls",
+                "Auto shows them on a touch device. Applies at once.",
+                (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
+            Slide(TouchOptions.SizeKey, "m_touchSize", "Button size",
+                "Size of the stick and the buttons. Applies at once.",
+                TouchOptions.SizeDefault, TouchOptions.SizeMin, TouchOptions.SizeMax, TouchOptions.SizeStep, "%"),
+            Slide(TouchOptions.OpacityKey, "m_touchOpacity", "Button opacity",
+                "How solid the controls are drawn. Applies at once.",
+                TouchOptions.OpacityDefault, TouchOptions.OpacityMin, TouchOptions.OpacityMax, TouchOptions.OpacityStep, "%"),
+            B(TouchOptions.LeftHandedKey, "m_touchLeftHanded", "Left-handed layout",
+                "Skills on the left, stick on the right. Applies at once."),
+            B(TouchOptions.KeepPageKey, "m_touchKeepPage", "Stay on the skill page",
+                "Off = back to page 1 after a cast or 3 s. Applies at once."),
+            B(TouchOptions.CameraDragKey, "m_touchCameraDrag", "Drag turns the camera",
+                "Off = the map's own camera direction. Applies at once.", def: true),
+            Drop(TouchOptions.Item1Key, "m_touchItem1", "Item button 1",
+                "The quick slot this small button uses. Applies at once.",
+                TouchOptions.ItemAuto, TouchOptions.ItemLabels, TouchOptions.ItemValues),
+            Drop(TouchOptions.Item2Key, "m_touchItem2", "Item button 2",
+                "The quick slot this small button uses. Applies at once.",
+                TouchOptions.ItemAuto, TouchOptions.ItemLabels, TouchOptions.ItemValues),
+        }),
+        (OwnOptionTab.Touch, "Chain Button", new[]
+        {
+            Drop(TouchOptions.ChainPlaceKey, "m_touchChainPlace", "Chain button",
+                "Each press uses the first ready slot. Applies at once.",
+                0, TouchOptions.ChainPlaceLabels, TouchOptions.ChainPlaceValues),
+            Drop(TouchOptions.Chain1Key, "m_touchChain1", "Chain: first",
+                "The quick slot tried first. Applies at once.", 0, TouchOptions.ChainLabels, TouchOptions.ChainValues),
+            Drop(TouchOptions.Chain2Key, "m_touchChain2", "Chain: second",
+                "The quick slot tried second. Applies at once.", 0, TouchOptions.ChainLabels, TouchOptions.ChainValues),
+            Drop(TouchOptions.Chain3Key, "m_touchChain3", "Chain: third",
+                "The quick slot tried third. Applies at once.", 0, TouchOptions.ChainLabels, TouchOptions.ChainValues),
+            Drop(TouchOptions.Chain4Key, "m_touchChain4", "Chain: fourth",
+                "The quick slot tried last. Applies at once.", 0, TouchOptions.ChainLabels, TouchOptions.ChainValues),
         }),
         // ---- Accessibility ----
         (OwnOptionTab.Accessibility, "Text", new[]

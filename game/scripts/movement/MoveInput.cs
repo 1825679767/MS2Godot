@@ -163,6 +163,7 @@ public static class MoveInput
         if (!IsAppActive || blocked) { order.Clear(); return s; }
         s.Crawl = ActionDown(CrawlAction);   // DefaultKey.xml binds it to period (keyCode 52), the pad to nothing
         if (PadPoll.Enabled && ReadPad(ref s)) { order.Clear(); return Hold(s); }
+        if (ReadTouch(ref s)) { order.Clear(); return Hold(s); }
         // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
         var (x, y) = KeyTable.MoveDirection(ActionDown, ref order, Settings.OppositeKeysLastWins);
         s.Move = new Vector2(x, y);
@@ -207,6 +208,17 @@ public static class MoveInput
         int pct = pad.LeftStickPercent(round);
         s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
         s.Jump = keyJump || PadJump(pad);
+        return true;
+    }
+
+    /// <summary>The touch controls' stick (<see cref="TouchInput"/>, not in the client), read as the pad's left stick: its unit
+    /// direction, and at the left stick option's percent of lean or less it walks.</summary>
+    static bool ReadTouch(ref State s)
+    {
+        if (!TouchInput.Active || TouchInput.Move == Vector2.Zero) return false;
+        s.Move = TouchInput.Move;
+        s.Walk = (StickWalks && TouchInput.Percent <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
+        s.Jump = ActionDown(JumpAction);
         return true;
     }
 

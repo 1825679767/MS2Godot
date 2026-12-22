@@ -244,6 +244,20 @@ public sealed partial class DropLayer : Node3D
             ? (d.Packet.ItemId, d.Requested, (me - d.Motion.Position).Length(), d.Set.MaxLength) : null;
 #endif
 
+    /// <summary>The pickup key would take something now: a drop at rest that the player may take lies within its reach
+    /// (the touch controls show their button then). 0 B.</summary>
+    public bool KeyPickInReach()
+    {
+        if (drops.Count == 0 || PlayerPosition() is not { } me || PickupBlocked()) return false;
+        foreach (var d in drops.Values)
+        {
+            if (d.Motion.State != DropMotion.Rest || !d.Packet.IsPickupAllowed(ownCharacterId)) continue;
+            float reach = DropPickup.Range(d.Set, d.Packet.IsMeso);
+            if ((me - d.Motion.Position).LengthSquared() <= reach * reach) return true;
+        }
+        return false;
+    }
+
     public (Vector3 At, int State, bool Glow, bool BeEffect)? Shown(int objectId) =>
         drops.TryGetValue(objectId, out var d) && IsInstanceValid(d.Root)
             ? (d.Root.GlobalPosition, d.Motion.State, d.Effects.EffectA != 0, d.Effects.EffectB != 0) : null;
