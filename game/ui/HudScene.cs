@@ -3527,6 +3527,7 @@ public partial class HudScene : Node, IUiStageHost
             CharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0,
             SavedPages = questGuidePages,
             GotoButtons = (d, q) => QuestCommon.Buttons(d, q, QuestInputs(), meta, log.State, hudModel.Tables.DungeonRooms),
+            LocalTm = Ms2.Net.MsTime.LocalTm,
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
             MaxCount = constants.Int("QuestGuideMaxCount", 40),

@@ -347,6 +347,7 @@ public sealed class QuestDialogController : UiController
         if (Log == null || Log.Table.Quest(id) == null) return;
         ClearOpened();
         if (Host.Child("m_questInfo") is not { } info) return;
+        Detail.EndTime ??= (d, q) => QuestCommon.EndTimeOn(d, q, Log?.State);      // CQuest::GetEndTime
         var ctx = DetailForSelect();
         var data = QuestDetail.Select(Log, id, GetSubTabFilter(), ctx);
         if (data != null) Host.Invoke(info, "setData", Info(data));
