@@ -43,8 +43,7 @@ public partial class HudScene
         if (allianceQuestMovie != null) { allianceQuestMovie.Host.Unload(); allianceQuestMovie.QueueFree(); allianceQuestMovie = null; }
         var npc = live.TalkNpcRow;
         var table = World.NpcTalk.ClientQuests(assets.Packs);
-        var state = new Ms2Godot.Net.LiveQuestState(live.Quests, table, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job, StampSource = live.HasStamp };
+        var state = live.QuestStartState(assets.Packs, table);
         var c = new AllianceQuestDialogController
         {
             Quests = table,

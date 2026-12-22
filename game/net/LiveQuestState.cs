@@ -10,13 +10,13 @@ namespace Ms2Godot.Net;
 /// CQuest::IsComplete and CQuestCommon::IsExpired worked out from the quest data, and CanStart as CQuestManager::vfunc_1
 /// (questmanager_2.cpp @0x1416c9e10) through <see cref="QuestRules"/>. The time is the server's
 /// (<see cref="ClientSession.ServerTime"/>, CMainSystem::GetServerTime) on the zone it sent (<see cref="MsTime"/>).
-/// What the session does not carry yet (gear score, job group, sub job, guild, achievements, fame, mastery, dungeon records,
-/// mentoring, vip, equipment without <see cref="EquipmentSource"/>, the term tags, the stamp event, the character and guild member times)
-/// is unknown, so a quest whose rules read it is not offered (CanStart false), never guessed. A quest of a term tag
-/// counts as not expired while the tags are unknown.
-/// The character's level and job are the session's at the time of each question (<see cref="LevelSource"/>,
-/// <see cref="JobSource"/>): a state kept across a quest completion that raised the level still offers the next quest
-/// (CQuestManager::MarkLevelAndAvailableDirty, questmanager_2.cpp:727, drops the client's cached level on every level change).
+/// The rest of the inputs (the vfunc_o10_ row of CQuestManager, questmanager_2.cpp:398-560) are functions of the session's books,
+/// given by its one builder, LiveSession.QuestStartState; the game makes no other. An input without its source is unknown, so a
+/// quest whose rules read it is not offered (CanStart false), never guessed. A quest of a term tag counts as not expired while the
+/// tags are unknown.
+/// Every input is the session's at the time of each question (<see cref="LevelSource"/>, <see cref="JobSource"/>,
+/// <see cref="FieldSource"/> and the others): a state kept across a quest completion that raised the level still offers the next
+/// quest (CQuestManager::MarkLevelAndAvailableDirty, questmanager_2.cpp:727, drops the client's cached level on every level change).
 /// </summary>
 public sealed class LiveQuestState : IQuestState, IQuestContext
 {
@@ -26,14 +26,14 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     readonly QuestRules rules;
     readonly Func<int, int?> parentField;
     readonly int playerLevel;
-    readonly int? jobGroup;
+    readonly int? jobGroup, fieldId;
 
     /// <param name="parentField">CFieldMetaTable::GetParentField: a field's outdoor field, null when it has none.</param>
     public LiveQuestState(QuestBook book, QuestTable table, ClientSession session, long characterId, int playerLevel, int? fieldId,
                           Func<int, int?> parentField)
     {
         this.book = book; this.table = table; this.session = session; this.parentField = parentField;
-        CharacterId = characterId; this.playerLevel = playerLevel; FieldId = fieldId;
+        CharacterId = characterId; this.playerLevel = playerLevel; this.fieldId = fieldId;
         rules = new QuestRules(table, this);
     }
 
@@ -122,7 +122,10 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
     public Func<int, bool> StampSource { get; init; }
     /// <summary>Null when no stamp source is given.</summary>
     public bool? HasStamp(int questId) => StampSource?.Invoke(questId);
-    public int? FieldId { get; }
+    /// <summary>WorldService::GetFieldId, read at the time of the question, for a state that is kept across a field move; without it the
+    /// field given to the constructor stays.</summary>
+    public Func<int?> FieldSource { get; init; }
+    public int? FieldId => FieldSource != null ? FieldSource() : fieldId;
     public int? ParentField(int field) => parentField?.Invoke(field);
     /// <summary>OnQuest 0x1f / 0x20 put an id in the daily or weekly counts with the value 1.</summary>
     public int? DailyCount(int questId) => book.DailyCounts.Contains(questId) ? 1 : 0;

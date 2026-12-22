@@ -29,8 +29,7 @@ public partial class HudScene
     {
         if (galleryBoard != null) return galleryBoard;
         galleryQuestTable = World.NpcTalk.ClientQuests(assets.Packs);
-        galleryQuestState = new Ms2Godot.Net.LiveQuestState(live.Quests, galleryQuestTable, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
-        { LevelSource = () => PlayerLevel, JobSource = () => live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job, StampSource = live.HasStamp };
+        galleryQuestState = live.QuestStartState(assets.Packs, galleryQuestTable);
         return galleryBoard = new GalleryBoard
         {
             Event = () => live.Galleries.Current,
