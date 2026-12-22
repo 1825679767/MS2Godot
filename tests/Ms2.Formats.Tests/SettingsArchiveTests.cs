@@ -616,4 +616,26 @@ public sealed class SettingsArchiveTests
         var export = SettingsArchive.Export(Path.Combine(workDir, "b.zip"), new SettingsExportOptions(cfg, gameOpt, configRoot, 1, 2));
         Assert.That(export.Skipped, Is.EqualTo(new[] { Path.GetFileName(file) }));
     }
+
+    /// <summary>A zip that breaks inside an entry, one that is cut off and one with an entry the reader has no method for.</summary>
+    [Test]
+    public void ABrokenArchiveIsAnAnswerNotAnError()
+    {
+        string good = Archive("good.zip", ("settings.cfg", "[ui]\n" + string.Concat(Enumerable.Range(0, 200).Select(i => $"k{i}={i * 7919}\n"))));
+        byte[] bytes = File.ReadAllBytes(good);
+        int central = bytes.AsSpan().LastIndexOf("PK\x01\x02"u8);
+        for (int kind = 0; kind < 4; kind++)
+        {
+            byte[] bad = (byte[])bytes.Clone();
+            if (kind == 0) bad = bad[..(bad.Length / 2)];
+            else if (kind == 1) bad.AsSpan(central - 60, 40).Fill(0xff);
+            else if (kind == 2) bad[central + 10] = 99;
+            else bad[central + 8] |= 1;
+            string path = Path.Combine(workDir, $"bad{kind}.zip");
+            File.WriteAllBytes(path, bad);
+            SettingsArchiveSummary summary = null;
+            Assert.DoesNotThrow(() => summary = SettingsArchive.Inspect(path), $"kind {kind}");
+            if (kind < 3) Assert.That(summary.Valid, Is.False, $"kind {kind}");
+        }
+    }
 }
