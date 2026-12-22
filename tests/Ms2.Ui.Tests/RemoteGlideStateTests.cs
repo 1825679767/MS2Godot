@@ -264,6 +264,20 @@ public class RemoteGlideStateTests
         Assert.That(glide.Motion.StartZ, Is.EqualTo(3000f));
     }
 
+    /// <summary>StateGlide::vfunc_4 (stateglide.cpp:118-120) reads the cell without a test for the unset one (0x7fffffff,
+    /// pcbase.cpp:789), whose height byte is -1: the limit counts from -150, as for the own glide, and is not left out.</summary>
+    [Test]
+    public void AnUnsetCellCountsTheLimitFromBelowTheField()
+    {
+        var row = Row("heightLimit=\"100\" verticalVelocity=\"4\"");
+        var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
+        Assert.That(glide.Load(Skill, Level, GlideId), Is.True);
+        glide.Start(0x7fffffff, false, 3000f);
+        Assert.That(glide.Motion.StartZ, Is.EqualTo(-150f));
+        Assert.That(glide.Step(0.1f, Vector3.Zero, 3000f, out _).Z, Is.EqualTo(0f), "over the limit: no climb");
+        Assert.That(glide.Motion.HeightErr, Is.True);
+    }
+
     [Test]
     public void TheGlideRecordsSkillLevelAndGlideIdAreRead()
     {
