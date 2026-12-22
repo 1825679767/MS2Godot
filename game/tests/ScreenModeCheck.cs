@@ -96,6 +96,7 @@ public partial class ScreenModeCheck : Node
             {
                 skipped = steps.Count(s => s.Req.Borderless);
                 steps = steps.Where(s => !s.Req.Borderless).ToArray();
+                if (probe.Missing) { failures++; GD.Print("screen mode: FAIL the display has a window manager and gives no full screen"); }
                 if (skipped > 0) GD.Print($"screen mode: {skipped} full screen steps {FullScreenProbe.SkipText}");
             }
         }

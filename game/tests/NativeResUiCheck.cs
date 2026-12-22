@@ -65,9 +65,10 @@ public partial class NativeResUiCheck : Node
             if (!display.Done) return;
             if (!display.Works)
             {
-                GD.Print("native res ui: " + FullScreenProbe.SkipText);
+                if (display.Missing) Fail("the display has a window manager and gives no full screen");
+                else GD.Print("native res ui: " + FullScreenProbe.SkipText);
                 SetProcess(false);
-                GetTree().Quit(0);
+                GetTree().Quit(failures == 0 ? 0 : 1);
                 return;
             }
             Begin();

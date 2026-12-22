@@ -29,6 +29,12 @@ dw=${size%x*}; dh=${size#*x}; [ -n "$size" ] || { dw=0; dh=0; size=unknown; }
 echo "run-all: display $DISPLAY $size, data $MS2_DATA, out $out"
 : > "$out/results.tsv"
 
+# with a window manager on the display, full screen must work: the checks then fail where they would skip its steps
+unset MS2_SCENES_WM
+if command -v xprop >/dev/null && xprop -display "$DISPLAY" -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+  export MS2_SCENES_WM=1
+fi
+
 # the scenes.tsv row of a scene: sets need, env, args, limit, engine (empty when the scene has no row)
 row() {
   need=-; env=; args=; limit=; engine=
