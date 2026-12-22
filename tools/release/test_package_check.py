@@ -706,5 +706,21 @@ class PredictTest(unittest.TestCase):
         self.assertIn(", OK", out.getvalue())
 
 
+class WorkflowTest(unittest.TestCase):
+    """The build server's jobs run with the rights they name, not with the repository's default ones."""
+
+    def test_every_workflow_names_its_permissions(self):
+        folder = os.path.join(REPO, ".github", "workflows")
+        files = sorted(f for f in os.listdir(folder) if f.endswith((".yml", ".yaml")))
+        self.assertGreaterEqual(len(files), 3, files)
+        for name in files:
+            with self.subTest(name):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                block = re.search(r"^permissions:\n((?:  \S.*\n)+)", text, re.M)
+                self.assertIsNotNone(block, name + " has no top level permissions block")
+                self.assertEqual(["contents: read"], [l.strip() for l in block.group(1).splitlines()], name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# the job only reads the repository: it builds, tests and scans, and uploads nothing
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
