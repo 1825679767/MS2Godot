@@ -33,8 +33,11 @@ public sealed class QuestRewards
 
     public const int MultiQuestRewardMeso = 5;                          // CGloabalFactor::MULTI_QUEST_REWARD_MESO
 
-    public QuestRewards()
+    readonly string locale;                                            // what set_locale of the client Lua is called with
+
+    public QuestRewards(string locale = "KR")
     {
+        this.locale = locale;
         // LoadNextExp: levels 0 .. 98 start at the int64 maximum (the 100th slot is never set by the loop)
         for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
     }
@@ -43,7 +46,7 @@ public sealed class QuestRewards
     /// RewardContentMesoTable, RewardContentMesoStaticTable, RewardContent, GuildQuestRewardFactor and multicontrol.</summary>
     public static QuestRewards Load(PackSet packs, string locale, Func<XElement, bool> available, bool withItems = false)
     {
-        var r = new QuestRewards();
+        var r = new QuestRewards(locale);
         XDocument Doc(string file)
         {
             // the locale's table folder first (as the field metadata table), then the shared one
@@ -374,16 +377,22 @@ public sealed class QuestRewards
     // ---- the client Lua ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The Lua calcQuestRewardExpFactorRateByRank(type, rank, extra, alliance): a rate by rank for quest types 8 and 9
-    /// (alliances up to 5 have their own type 9 rates); other types index a missing table, the call fails and
-    /// CLua::CalcQuestRewardExpFactorRateByRank returns 0.
+    /// Whether the two functions below use the numbers of the alliances up to 5: the KMS chunk always does, the GMS2 chunk
+    /// only when its g_locale (set_locale) is KR or CN, so under NA every alliance has the common numbers.
     /// </summary>
-    public static float LuaExpFactorRateByRank(int type, int rank, int extra, int alliance)
+    static bool OwnAllianceNumbers(int alliance, string locale) => alliance <= 5 && locale is ("KR" or "CN");
+
+    /// <summary>
+    /// The Lua calcQuestRewardExpFactorRateByRank(type, rank, extra, alliance): a rate by rank for quest types 8 and 9
+    /// (alliances up to 5 have their own type 9 rates, <see cref="OwnAllianceNumbers"/>); other types index a missing table,
+    /// the call fails and CLua::CalcQuestRewardExpFactorRateByRank returns 0. The GMS2 chunk also multiplies by 1 for every extra.
+    /// </summary>
+    public static float LuaExpFactorRateByRank(int type, int rank, int extra, int alliance, string locale)
     {
         double[] rates = type switch
         {
             8 => new[] { 0.32, 0.32, 0.32, 0.32, 0.32 },
-            9 => alliance <= 5 ? new[] { 5, 4, 1.2, 0.426, 0.32 } : new[] { 1.4, 1.3, 1.2, 1.1, 1 },
+            9 => OwnAllianceNumbers(alliance, locale) ? new[] { 5, 4, 1.2, 0.426, 0.32 } : new[] { 1.4, 1.3, 1.2, 1.1, 1 },
             _ => null,
         };
         if (rates == null) return 0;
@@ -392,12 +401,14 @@ public sealed class QuestRewards
 
     /// <summary>
     /// The Lua calcQuestRewardFamePoint(rank, grade, useMainFamePoint, alliance): the points of the rank (0 for none) times
-    /// the multiplier of useMainFamePoint; alliances up to 5 have their own points. The grade is not used.
+    /// the multiplier of useMainFamePoint; alliances up to 5 have their own points (<see cref="OwnAllianceNumbers"/>). The
+    /// grade is not used.
     /// </summary>
-    public static int LuaFamePoint(int rank, int grade, int useMainFamePoint, int alliance)
+    public static int LuaFamePoint(int rank, int grade, int useMainFamePoint, int alliance, string locale)
     {
-        double[] points = alliance <= 5 ? new double[] { 2000, 1500, 1000, 800, 700, 0 } : new double[] { 230, 200, 140, 100, 90, 0 };
-        double[] mul = alliance <= 5 ? new double[] { 1, 2 } : new double[] { 1, 10 };
+        bool own = OwnAllianceNumbers(alliance, locale);
+        double[] points = own ? new double[] { 2000, 1500, 1000, 800, 700, 0 } : new double[] { 230, 200, 140, 100, 90, 0 };
+        double[] mul = own ? new double[] { 1, 2 } : new double[] { 1, 10 };
         double v = points[Math.Max(Math.Min(rank + 1, points.Length), 1) - 1] * mul[Math.Max(Math.Min(useMainFamePoint, mul.Length), 1) - 1];
         return (int)v;
     }
@@ -468,7 +479,7 @@ public sealed class QuestRewards
         long exp = Math.Max((long)r.Exp, relative);
         if (d.Rank != 5)
         {
-            float add = LuaExpFactorRateByRank(d.Type, d.Rank, r.RewardExpExtra, d.Alliance);
+            float add = LuaExpFactorRateByRank(d.Type, d.Rank, r.RewardExpExtra, d.Alliance, locale);
             if (!IsNearlyEqual(add, 0)) exp = ScaleValue(exp, add);
         }
         return Total(exp, GuildBonus(d, c, 1));
@@ -497,7 +508,7 @@ public sealed class QuestRewards
     /// alliance (the alliance's grade it passes is not used by the Lua).
     /// </summary>
     public int FamePoint(QuestData d) =>
-        d.Complete.UseMainFamePoint == 0 ? 0 : LuaFamePoint(d.Rank, 0, d.Complete.UseMainFamePoint, d.Alliance);
+        d.Complete.UseMainFamePoint == 0 ? 0 : LuaFamePoint(d.Rank, 0, d.Complete.UseMainFamePoint, d.Alliance, locale);
 
     // ---- the enum parsers (commonenum.cpp) --------------------------------------------------------------------------
 
