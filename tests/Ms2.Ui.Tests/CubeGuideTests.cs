@@ -257,7 +257,7 @@ public class CubeGuideTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { failed++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { failed++; continue; }
             maps++;
             int n = 0;
             foreach (var e in map.Entities)

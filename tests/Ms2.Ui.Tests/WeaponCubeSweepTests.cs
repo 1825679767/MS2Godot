@@ -28,7 +28,7 @@ public class WeaponCubeSweepTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { unreadable++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { unreadable++; continue; }
             maps++;
             var cells = new CubeCellMap();
             var cubes = new List<(int Key, Vector3 At, CubeTraits Traits)>();
@@ -140,7 +140,7 @@ public class WeaponCubeSweepTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             var cells = new CubeCellMap();
             var owner = new Dictionary<int, FieldEntity>();
             foreach (var e in map.Entities)

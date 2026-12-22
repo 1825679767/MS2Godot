@@ -53,7 +53,7 @@ public class PlotGroundCubeSweepTests
             string xb = fd == null ? null : FieldData.XBlockOf(packs, id);
             if (string.IsNullOrEmpty(xb)) continue;
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, xb); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, xb, out map)) { continue; }
             fields++;
             var cells = new CubeCellMap();
             // each cell's map cube (its first MS2CubeProp, AddMapCube) and its group

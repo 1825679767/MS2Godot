@@ -29,7 +29,7 @@ public class InteractMeshAssetDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             var live = new LiveInteractObjects(new LiveInteractObjectsTests.Host(), table);
             live.Attach(map.Entities);
             var models = LiveInteractObjects.ReactableModels(map.Entities, table);

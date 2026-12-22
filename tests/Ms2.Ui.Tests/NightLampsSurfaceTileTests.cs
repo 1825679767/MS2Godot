@@ -58,7 +58,7 @@ public class NightLampsSurfaceTileTests
             catch (Exception) { continue; }
             if (!DayNightFields.Applies(fd, bg) || !seen.Add(fd.XBlock)) continue;
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, fd.XBlock); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, fd.XBlock, out map)) { continue; }
             foreach (var e in map.Entities)
             {
                 if (!e.Bool("IsVisible", true) || FieldCollision.NifLlid(e) is not { } llid) continue;

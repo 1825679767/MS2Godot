@@ -120,7 +120,7 @@ public class CameraMoveRelativeSweepTests
         foreach (var (xb, flist) in byXBlock)
         {
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, xb); } catch { continue; }
+            if (!SweepMap.TryLoad(packs, flats, xb, out map)) { continue; }
             if (map == null) continue;
 
             var f0 = flist[0];

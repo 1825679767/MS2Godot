@@ -43,7 +43,7 @@ public class FieldCollisionDataTests
         {
             string name = entry["xblock/".Length..^".xblock".Length];
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { continue; }
             maps++;
             foreach (var e in map.Entities)
             {

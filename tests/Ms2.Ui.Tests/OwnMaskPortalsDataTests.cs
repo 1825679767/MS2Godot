@@ -97,7 +97,7 @@ public class OwnMaskPortalsDataTests
             string name = entry["xblock/".Length..^".xblock".Length];
             if (name.Length < 8 || !int.TryParse(name[..8], out int field)) continue;
             FieldMap map;
-            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { failedMaps++; continue; }
+            if (!SweepMap.TryLoad(packs, flats, name, out map)) { failedMaps++; continue; }
             maps++;
             var portals = map.Entities.Where(e => e.HasMixin("Portal") && !string.IsNullOrEmpty(e.Get("MaskQuestID"))).ToList();
             if (portals.Count == 0) continue;
