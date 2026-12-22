@@ -37,8 +37,9 @@ public readonly record struct TouchEvent(TouchAct Act, TouchButton Button, int S
 public sealed class TouchReader
 {
     public const int MaxFingers = 10;
-    /// <summary>A still finger holds the slot's key after this long; a drag still down after <see cref="FlickMs"/> aims.</summary>
-    public const double HoldMs = 150, FlickMs = 220, FieldTapMs = 300, PageMs = 3000;
+    /// <summary>A still finger holds the slot's key after this long, on a slot that aims after <see cref="AimHoldMs"/> (time to
+    /// start the drag); a drag still down after <see cref="FlickMs"/> aims.</summary>
+    public const double HoldMs = 150, AimHoldMs = 250, FlickMs = 220, FieldTapMs = 300, PageMs = 3000;
     /// <summary>Millimetres: a finger that moved less is still, a flick is at least this long, an aim nearer than this has no direction.</summary>
     public const float SlipMm = 2.5f, FlickMm = 5f, AimMm = 4f;
     /// <summary>The part of the stick's radius that reads as centred.</summary>
@@ -266,7 +267,7 @@ public sealed class TouchReader
     /// <summary>Ends the undecided moment of a slot press when its time is over.</summary>
     void Decide(ref Finger f, double now)
     {
-        if (f.Phase == Phase.Wait && now - f.Down >= HoldMs) StartHold(ref f);
+        if (f.Phase == Phase.Wait && now - f.Down >= (UseOf(f.Slot, f.Button) == TouchUse.Aim ? AimHoldMs : HoldMs)) StartHold(ref f);
         else if (f.Phase == Phase.Drag && now - f.Down >= FlickMs)
         {
             var use = UseOf(f.Slot, f.Button);

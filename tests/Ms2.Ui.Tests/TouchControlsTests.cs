@@ -57,6 +57,8 @@ public class TouchControlsTests
     [TestCase(2400, 1080, 405, 90)]
     [TestCase(2400, 1080, 405, 100)]
     [TestCase(2400, 1080, 405, 150)]
+    [TestCase(3120, 1440, 512, 100)]
+    [TestCase(3120, 1440, 512, 150)]
     [TestCase(1920, 1080, 400, 100)]
     [TestCase(1280, 720, 267, 100)]
     [TestCase(1280, 720, 267, 90)]
@@ -94,6 +96,25 @@ public class TouchControlsTests
         layout.Resolve(2400, 1080, 405, 100, false, 80, 0, 90, 40);
         Assert.That(layout.X(TouchButton.Slot1), Is.EqualTo(x - 90).Within(0.01));
         Assert.That(layout.Y(TouchButton.Slot1), Is.EqualTo(y - 40).Within(0.01));
+    }
+
+    [TestCase(145f, 0f)]
+    [TestCase(0f, 145f)]
+    public void ACameraHoleOnEitherSideCoversNoButton(float left, float right)
+    {
+        // 6.7 inch, 3120x1440, 512 dpi, the hole at the end the phone is turned to
+        foreach (int size in new[] { TouchLayout.SizeDefault, TouchLayout.SizeMax })
+            foreach (bool mirrored in new[] { false, true })
+            {
+                layout.Resolve(3120, 1440, 512, size, mirrored, left, 0, right, 0);
+                for (var b = TouchButton.Slot1; b <= TouchButton.Cancel; b++)
+                {
+                    Assert.That(layout.X(b) - layout.Radius(b), Is.GreaterThanOrEqualTo(left - 0.5f), $"{b} left");
+                    Assert.That(layout.X(b) + layout.Radius(b), Is.LessThanOrEqualTo(3120 - right + 0.5f), $"{b} right");
+                    Assert.That(layout.Y(b) - layout.Radius(b), Is.GreaterThanOrEqualTo(-0.5f), $"{b} top");
+                    Assert.That(layout.InStickZone(layout.X(b)), Is.False, $"{b} in the stick's third");
+                }
+            }
     }
 
     [Test]
@@ -221,13 +242,25 @@ public class TouchControlsTests
     // ---- hold, aim, cancel ----
 
     [Test]
-    public void AStillFingerHoldsTheKeyUntilItLifts()
+    public void ASlotThatDoesNotAimHoldsSooner()
     {
+        reader.Uses[0] = TouchUse.Held;
         var (x, y) = At(TouchButton.Slot1);
         reader.Down(1, x, y, 0);
         reader.Tick(TouchReader.HoldMs - 1);
         Assert.That(Events(), Is.Empty);
         reader.Tick(TouchReader.HoldMs);
+        Assert.That(Events(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AStillFingerHoldsTheKeyUntilItLifts()
+    {
+        var (x, y) = At(TouchButton.Slot1);
+        reader.Down(1, x, y, 0);
+        reader.Tick(TouchReader.AimHoldMs - 1);
+        Assert.That(Events(), Is.Empty);
+        reader.Tick(TouchReader.AimHoldMs);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot1, 0, 0, 0) }));
         reader.Tick(4000);
         Assert.That(Events(), Is.Empty);
@@ -323,7 +356,7 @@ public class TouchControlsTests
         reader.TurnPage(1, 200);
         var (x, y) = At(TouchButton.Slot2);
         reader.Down(1, x, y, 300);
-        reader.Tick(300 + TouchReader.HoldMs);
+        reader.Tick(300 + TouchReader.AimHoldMs);
         Assert.That(Events(), Is.EqualTo(new[] { new TouchEvent(TouchAct.SlotDown, TouchButton.Slot2, TouchReader.SlotOf(1, 1), 0, 0) }));
     }
 
@@ -339,7 +372,7 @@ public class TouchControlsTests
         reader.Move(1, 1300 + Mm(9), 300, 50);
         var (x, y) = At(TouchButton.Slot1);
         reader.Down(2, x, y, 60);
-        reader.Tick(60 + TouchReader.HoldMs);
+        reader.Tick(60 + TouchReader.AimHoldMs);
         Assert.That((reader.StickX, reader.StickY, reader.StickLean), Is.EqualTo((0f, 1f, 1f)));
         reader.TakeLook(out float lx, out float ly);
         Assert.That(lx, Is.EqualTo(Mm(4)).Within(0.01));

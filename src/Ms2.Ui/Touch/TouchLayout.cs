@@ -30,7 +30,7 @@ public sealed class TouchLayout
     /// <summary>The size setting's range in percent; its low end gives the smallest sizes.</summary>
     public const int SizeMin = 90, SizeMax = 150, SizeDefault = 100, SizeStep = 10;
 
-    const float PivotX = 12.5f, PivotY = 11.5f;   // the large button's centre from the corner, mm
+    const float PivotX = 16.5f, PivotY = 15.5f;   // the large button's centre from the corner, mm: clear of the menu's icons
     const float StickMm = 11f;                    // the stick's radius
 
     /// <summary>The standard layout.</summary>
@@ -38,12 +38,12 @@ public sealed class TouchLayout
     {
         new(TouchButton.Slot1, 0f, 0f, 15f),
         At(TouchButton.Slot2, 176f, 14.6f, 10f), At(TouchButton.Slot3, 131f, 14.6f, 10f), At(TouchButton.Slot4, 86f, 14.6f, 10f),
-        At(TouchButton.Slot5, 177f, 25.8f, 10f), At(TouchButton.Slot6, 150f, 25.8f, 10f), At(TouchButton.Slot7, 123f, 25.8f, 10f),
-        At(TouchButton.Slot8, 96f, 25.8f, 10f),
+        At(TouchButton.Slot5, 177f, 25.8f, 10f), At(TouchButton.Slot6, 153.3f, 25.8f, 10f), At(TouchButton.Slot7, 129.6f, 25.8f, 10f),
+        At(TouchButton.Slot8, 106f, 25.8f, 10f),   // the ring ends below the quest guide
         At(TouchButton.Attack, 177.5f, 36.8f, 9f), At(TouchButton.Jump, 162.8f, 36.8f, 9f), At(TouchButton.Dash, 149f, 36.2f, 8f),
-        At(TouchButton.Interact, 135.5f, 36f, 8f), At(TouchButton.NextTarget, 122.3f, 36f, 8f), At(TouchButton.Item2, 109f, 36f, 8f),
-        At(TouchButton.Item1, 95.7f, 36f, 8f),
-        At(TouchButton.Page, 73f, 25.4f, 8f), At(TouchButton.Cancel, 120f, 47f, 10f),
+        At(TouchButton.Interact, 135.5f, 36f, 8f), At(TouchButton.NextTarget, 122.3f, 36f, 8f),
+        At(TouchButton.Item1, 134f, 45f, 8f), At(TouchButton.Item2, 146f, 45f, 8f),   // left of the quest guide
+        At(TouchButton.Page, 53f, 18.1f, 8f), At(TouchButton.Cancel, 120f, 47f, 10f),
     };
 
     static TouchPlace At(TouchButton b, float degrees, float radius, float size)

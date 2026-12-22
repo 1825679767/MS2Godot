@@ -29,7 +29,7 @@ public partial class HudScene
     readonly TouchLayout touchLayout = new();
     readonly TouchSlot[] touchSlots = NewTouchSlots();
     readonly int[] touchSlotKey = new int[TouchLayout.Slots], touchButtonKey = new int[TouchLayout.Buttons];
-    readonly double[] touchSlotKeyAt = new double[TouchLayout.Slots];
+    readonly double[] touchSlotKeyAt = new double[TouchLayout.Slots], touchButtonKeyAt = new double[TouchLayout.Buttons];
     readonly ulong[] touchPressFrame = new ulong[TouchKeys.Sources], touchPressStep = new ulong[TouchKeys.Sources];
     readonly TouchOwner[] touchOwner = new TouchOwner[TouchFingers];
     readonly Vector2[] touchFrom = new Vector2[TouchFingers];
@@ -406,7 +406,7 @@ public partial class HudScene
         touchAreaWait = TouchAreaSeconds;
         float scale = Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X);
         float dpi = (TouchTestDpi > 0f ? TouchTestDpi : Mathf.Max(96f, DisplayServer.ScreenGetDpi())) / scale;
-        Vector4 insets = default;
+        Vector4 insets = TouchTestSafe / scale;
         if (OS.HasFeature("mobile"))
         {
             var safe = DisplayServer.GetDisplaySafeArea();
@@ -427,6 +427,18 @@ public partial class HudScene
     /// <summary>A screen density for tests at a desktop (MS2_TOUCH_DPI), 0 for the screen's own.</summary>
     static readonly float TouchTestDpi =
         float.TryParse(System.Environment.GetEnvironmentVariable("MS2_TOUCH_DPI"), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
+
+    /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
+    static readonly Vector4 TouchTestSafe = TestSafe(System.Environment.GetEnvironmentVariable("MS2_TOUCH_SAFE"));
+
+    static Vector4 TestSafe(string s)
+    {
+        var at = Vector4.Zero;
+        if (s?.Split(',') is not { Length: 4 } parts) return at;
+        for (int i = 0; i < 4; i++)
+            if (float.TryParse(parts[i], System.Globalization.CultureInfo.InvariantCulture, out float v) && v > 0f) at[i] = v;
+        return at;
+    }
 
     // ---- the slots and buttons ----
 
@@ -451,11 +463,12 @@ public partial class HudScene
             uint id = item || empty ? 0 : SkillSlotState.EffectiveSkillIdOf(w, (uint)e.SkillId);
             int level = id == 0 ? 0 : w.Jobs.SkillLevel(id);
             if (t.Empty != empty || t.SkillId != e.SkillId || t.ItemId != e.ItemId || t.ItemUid != e.ItemUid || t.Effective != id || t.Level != level
-                || (t.Icon == null && !empty))
+                || !t.IconAsked)
             {
                 changed |= t.Icon != null || t.SkillId != e.SkillId || t.ItemId != e.ItemId || t.Effective != id;
                 (t.Empty, t.IsItem, t.SkillId, t.ItemId, t.ItemUid, t.Effective, t.Level) = (empty, item, e.SkillId, e.ItemId, e.ItemUid, id, level);
                 var had = t.Icon;
+                t.IconAsked = true;
                 t.Icon = empty ? null : touchView.IconOf(playerInfo.SlotIconName(i));
                 changed |= had != t.Icon;
                 t.Skill = id == 0 ? default : TouchSkills.Of(w.Tables.GetSkillData(id), level, hudModel.Tables.MagicPaths);
@@ -466,6 +479,7 @@ public partial class HudScene
             if (item)
             {
                 count = SkillSlotState.ItemCountOf(w, (uint)e.SkillId, e.ItemId, e.ItemUid, false);
+                if (count > 0 && t.Count <= 0) t.IconAsked = false;   // the bag's own item may have a look of its own
                 if (SkillSlotState.ItemSlotCooldown(w, (uint)e.SkillId) is { } c) (cool, total) = c;
             }
             else if (id != 0 && w.Tables.GetSkillData(id) is { } s)
@@ -557,6 +571,9 @@ public partial class HudScene
     {
         int had = touchButtonKey[(int)b];
         if (had != 0 && hudModel.Keys.IsKeyBoundToAction(had, action)) return;
+        double now = Time.GetTicksMsec();
+        if (had == 0 && now < touchButtonKeyAt[(int)b]) return;
+        touchButtonKeyAt[(int)b] = now + TouchKeySeconds * 1000;
         touchButtonKey[(int)b] = FindTouchKey(action, true);
     }
 

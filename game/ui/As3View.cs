@@ -1226,7 +1226,7 @@ public partial class As3View : Node2D
         foreach (var v in inTree)
         {
             if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
-            int layer = v.GetParent() is MovieDialog d ? d.DepthLayer : int.MaxValue;
+            int layer = v.GetParent() is MovieDialog d ? d.TouchLayer : int.MaxValue;
             if (layer > top && v.HitsShapesAt(at)) top = layer;
         }
         return top;
@@ -1238,7 +1238,7 @@ public partial class As3View : Node2D
     {
         int n = 0;
         foreach (var v in inTree)
-            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.DepthLayer) && v.GetViewport() == vp) n++;
+            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
         return n;
     }
 

@@ -21,6 +21,10 @@ public static class TouchRoute
         layer == CommonDepth.Scene || (layer >= CommonDepth.Dialog && layer is not (CommonDepth.HeadUpDisplay or CommonDepth.SystemText
             or CommonDepth.Tooltip or CommonDepth.TopLayerNotify));
 
+    /// <summary>The layer a movie counts as for a finger. The chat, the minimap and the like are always on and open again with every
+    /// field, but the client loads them in the windows' layer: they are HUD pieces here.</summary>
+    public static int LayerOf(int layer, bool standing) => standing && layer == CommonDepth.Dialog ? CommonDepth.BuiltinDialog : layer;
+
     /// <param name="topLayer">The topmost movie's layer under the finger, -1 with none.</param>
     /// <param name="control">An engine control (a text field, a native window) lies under it.</param>
     /// <param name="button">A shown button of the controls lies under it.</param>

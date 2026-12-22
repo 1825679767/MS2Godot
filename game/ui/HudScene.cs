@@ -6991,6 +6991,7 @@ public partial class HudScene : Node, IUiStageHost
 
     Ms2.Ui.Skills.JobSystem slotJobs;
     object slotJobsBook;
+    int slotJobsSubJob;
     Ms2.Ui.Hud.MainPlayerInfoController playerInfo;
     Ms2.Ui.Skills.SlotWorld slotRefreshWorld;
     Ms2.Ui.Skills.SlotWorldStamp slotRefreshStamp;
@@ -7337,15 +7338,16 @@ public partial class HudScene : Node, IUiStageHost
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         var tables = hudModel.Tables.Skills;
-        object book = live != null ? live.SkillBook : (object)hudModel.Player.SubJob;
-        if (slotJobs == null || !Equals(slotJobsBook, book))
+        object book = live?.SkillBook;
+        int subJob = live != null ? 0 : hudModel.Player.SubJob;
+        if (slotJobs == null || !Equals(slotJobsBook, book) || slotJobsSubJob != subJob)
         {
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
-            slotJobsBook = book;
+            (slotJobsBook, slotJobsSubJob) = (book, subJob);
         }
         return slotJobs;
     }
@@ -7463,6 +7465,11 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Net.Packets.InventoryView OfflineInventory()
     {
         if (offlineInventory != null) return offlineInventory;
+        return MakeOfflineInventory();          // apart: its closures would be made on every call of this one
+    }
+
+    Ms2.Net.Packets.InventoryView MakeOfflineInventory()
+    {
         var kinds = new Ms2Godot.Net.ItemKinds(assets.Packs);
         var book = new Ms2.Net.Packets.ItemBook { TabOf = kinds.TabOf, BaseSlots = Ms2Godot.Net.BagSlotTable.Load(assets.Packs) };
         foreach (var g in UiFixture.InventoryItems().GroupBy(i => kinds.TabOf(i.Id)))

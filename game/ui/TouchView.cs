@@ -15,7 +15,7 @@ public sealed class TouchSlot
     public long ItemUid;
     public uint Effective;
     public int Level;
-    public bool Empty = true, IsItem;
+    public bool Empty = true, IsItem, IconAsked;
     public TouchSkill Skill;
     public Texture2D Icon;
     /// <summary>The item count or the charges left, -1 for neither.</summary>
