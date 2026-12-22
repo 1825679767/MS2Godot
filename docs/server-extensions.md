@@ -170,11 +170,12 @@ server that works out the move itself and finds a small difference. The fork doe
 players, and only checks that a position is not more than 1,800 units (at walking speed 350 a second) from one of a second before.
 Whatever fails that check is far off, so there is nothing small to ease out, and a player put back that far has to be shown there at once.
 
-Measured on a fork that puts players back (`MS2_MOVE_CHECKS=enforce`): walking, turning and jumping on foot,
-40 s each at 0 ms, at 200 ms with 12 ms jitter, the same with 2 % loss, and at 300 ms with 40 ms jitter and 6 % loss. No position was
-refused and the player was never put back; a mount ride and a glide in the same four conditions gave the same. The delay does not move the player away from the server's position either, since the
-server's position is the client's own, only later. So this step adds no code: bit 3 stays reserved, nothing sends or reads it. It
-becomes useful once the server simulates player movement.
+Measured on a fork that puts players back (`MS2_MOVE_CHECKS=enforce`): walking, turning and jumping on foot, 40 s each at 0 ms, at
+200 ms with 12 ms jitter, the same with 2 % loss, and at 300 ms with 40 ms jitter and 6 % loss. No position was refused and the
+player was never put back. A second run over the same conditions with a mount and four glides had no fast move either (a mount's
+moves are only logged, never refused). The delay does not move the player away from the server's position, since the server's
+position is the client's own, only later. So this step adds no code: bit 3 stays reserved, nothing sends or reads it. It becomes
+useful once the server simulates player movement.
 
 ## Channel load (bit 0)
 
