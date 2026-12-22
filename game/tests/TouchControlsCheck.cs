@@ -83,10 +83,10 @@ public partial class TouchControlsDriver : Node
     object Call(string method, params object[] a) => typeof(HudScene).GetMethod(method, Private)!.Invoke(hud, a);
     static bool KeyIdDown(int id) => (bool)typeof(HudScene).GetMethod("KeyIdDown", PrivateStatic)!.Invoke(null, new object[] { id })!;
 
-    void Finger(int id, Vector2 at, bool down)
+    void Finger(int id, Vector2 at, bool down, bool lost = false)
     {
         var p = GetViewport().GetFinalTransform() * at;
-        Input.ParseInputEvent(new InputEventScreenTouch { Index = id, Position = p, Pressed = down });
+        Input.ParseInputEvent(new InputEventScreenTouch { Index = id, Position = p, Pressed = down, Canceled = lost });
     }
 
     void Drag(int id, Vector2 at)
@@ -389,6 +389,22 @@ public partial class TouchControlsDriver : Node
         Check(Pressed == 0, "a finger where a skill was casts while the connection is lost");
         Call("ShowReconnectNotify", 1, 3);
         yield return 20;
+        // a finger the system takes away (a call, a system gesture) or one down when the focus goes lets go and clicks nothing
+        foreach (var at in NoticeButtons().ToArray())
+        {
+            Finger(2, at, true);
+            yield return 6;
+            Finger(2, at, false, lost: true);
+            yield return 8;
+            Finger(2, at, true);
+            yield return 6;
+            Call("ForgetTouchFingers", GetViewport());
+            yield return 8;
+            Finger(2, at, false);
+            yield return 2;
+        }
+        Check(Get("reconnectNotify") != null, "a lost finger clicked the reconnect notice's Cancel");
+        Check(!Input.IsMouseButtonPressed(MouseButton.Left), "a lost finger leaves the mouse button down");
         foreach (var at in NoticeButtons())
         {
             Finger(2, at, true);

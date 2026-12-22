@@ -82,6 +82,7 @@ public partial class MouseMove : Node
         if (TouchInput.Active && TouchInput.OwnsMouse?.Invoke(e) == true) return;   // the test mouse as a finger on the touch controls, not a click
         if (!MoveInput.IsAppActive || Ms2.Ui.InputBlock.PhotoModeActive || Ms2.Ui.InputBlock.ConnectionHeld()) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
+        if (mb.Canceled && !mb.Pressed) { gate.Reset(); return; }       // a lost finger is no click
         var vp = GetViewport();
         var (over, control) = TakesMouse(vp, mb.Position);
         if (mb.Pressed) { gate.Press(over); return; }

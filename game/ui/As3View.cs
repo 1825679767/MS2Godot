@@ -1825,6 +1825,7 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
+                if (mb.Canceled && !mb.Pressed) { ReleaseIfHeldCovered(mb); return; }    // a lost finger: let go, no click
                 bool shown = ViewShown();
                 bool inClip = InClip(mb.Position);
                 bool occluded = shown && inClip && CoveredAt(vp, mb.Position, higherLayerOnly: true);

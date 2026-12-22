@@ -185,7 +185,7 @@ public partial class HudScene
                 break;
             case TouchOwner.Ui:
                 if (f == TouchMouse) return false;
-                if (f == touchUiFinger) { touchUiFinger = -1; SendTouchButton(vp, at, false); }
+                if (f == touchUiFinger) { touchUiFinger = -1; SendTouchButton(vp, lost ? touchFrom[f] : at, false, lost); }
                 break;
         }
         vp.SetInputAsHandled();
@@ -221,11 +221,12 @@ public partial class HudScene
         Input.ParseInputEvent(m);
     }
 
-    static void SendTouchButton(Viewport vp, Vector2 at, bool down)
+    /// <summary><paramref name="canceled"/>: the finger was lost, not lifted. The button goes up and nothing is clicked.</summary>
+    static void SendTouchButton(Viewport vp, Vector2 at, bool down, bool canceled = false)
     {
         var p = vp.GetFinalTransform() * at;
         using var b = new InputEventMouseButton { Device = (int)InputEvent.DeviceIdEmulation, Position = p, GlobalPosition = p,
-            ButtonIndex = MouseButton.Left, ButtonMask = down ? MouseButtonMask.Left : 0, Pressed = down };
+            ButtonIndex = MouseButton.Left, ButtonMask = down ? MouseButtonMask.Left : 0, Pressed = down, Canceled = canceled };
         Input.ParseInputEvent(b);
     }
 
@@ -370,17 +371,18 @@ public partial class HudScene
     {
         if (touchUp) StopTouch();
         touchKeys.Clear();
-        touchDown = 0;
-        touchUiFinger = -1;
+        var vp = GetViewport();
+        if (touchClickDown) SendTouchButton(vp, touchClickAt, false, true);
         touchClickDown = false;
+        ForgetTouchFingers(vp);
         if (touchMouseOff) { touchMouseOff = false; Input.EmulateMouseFromTouch = true; }
     }
 
-    /// <summary>The app lost the focus: the lifts may never come.</summary>
+    /// <summary>The app lost the focus or the scene ends: the lifts may never come.</summary>
     void ForgetTouchFingers(Viewport vp)
     {
         if (touchDown == 0) return;
-        if (touchUiFinger >= 0) SendTouchButton(vp, touchFrom[touchUiFinger], false);
+        if (touchUiFinger >= 0) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
         touchUiFinger = -1;
         touchDown = 0;
         touchMouseSeen = false;
