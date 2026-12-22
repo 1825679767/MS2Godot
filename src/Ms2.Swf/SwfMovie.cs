@@ -160,9 +160,11 @@ public sealed class SwfMovie
             int h = r.U16();
             int code = h >> 6, len = h & 63;
             if (len == 63) len = (int)r.U32();
-            int start = r.Position, end = start + len;
-            if (end > r.End) { Problems.Add($"tag {code} at {start} overruns the movie"); Stat(code, 2); break; }
+            int start = r.Position;
+            // A damaged file's length can read as negative: its end lies before the tag and the loop would never leave it.
+            if (len < 0 || len > r.End - start) { Problems.Add($"tag {code} at {start} overruns the movie"); Stat(code, 2); break; }
             if (code == 0) { Stat(0, 0); break; }
+            int end = start + len;
             var tr = new SwfReader(r.Buffer, start, end);
             int kind;
             try { kind = HandleTag(code, tr, tl, ops, top); }
@@ -343,6 +345,7 @@ public sealed class SwfMovie
 
     void ReadSprite(SwfReader r)
     {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();   // a damaged movie can nest sprites as deep as it is long
         int id = r.U16();
         var c = Register(id, CharKind.Sprite, 39);
         c.Timeline = new Timeline { FrameCount = r.U16() };

@@ -333,6 +333,27 @@ public sealed class FevProject
     ushort U16(int o) => BitConverter.ToUInt16(d, o);
     float F32(int o) => BitConverter.ToSingle(d, o);
 
+    /// <summary>The count or byte length at <paramref name="o"/>, of things of at least <paramref name="each"/> bytes that lie
+    /// after it. A damaged file's value that is negative or more than the rest of the file can hold is refused: taken as it is,
+    /// it moves the reader back (or past the largest position) and the parse reads the same bytes for ever.</summary>
+    int Size(int o, int each)
+    {
+        int n = U32(o);
+        if (n < 0 || n > (d.Length - o - 4) / each) throw new InvalidDataException($"FEV: bad size {n} at {o}");
+        return n;
+    }
+
+    /// <summary>The length of a text that counts its closing zero, so it is never 0.</summary>
+    int TextSize(int o) => Size(o, 1) is > 0 and var n ? n : throw new InvalidDataException($"FEV: bad size 0 at {o}");
+
+    /// <summary>The deepest category or group nesting read (the projects of both data sets load under it); a damaged
+    /// file's must not run the thread out of stack, which no catch would stop.</summary>
+    const int DeepestNesting = 64;
+    static void CheckNesting(int depth)
+    {
+        if (depth > DeepestNesting) throw new InvalidDataException($"FEV: nested more than {DeepestNesting} deep");
+    }
+
     void Parse()
     {
         if (Encoding.ASCII.GetString(d, 0, 4) != "RIFF" || Encoding.ASCII.GetString(d, 8, 4) != "FEV ")
@@ -343,7 +364,7 @@ public sealed class FevProject
         while (o + 8 <= end)
         {
             string tag = Encoding.ASCII.GetString(d, o, 4);
-            int size = U32(o + 4);
+            int size = Size(o + 4, 1);
             if (tag == "LGCY") { lgcy = o + 8; lgcyEnd = o + 8 + size; }
             else if (tag == "STRR") strrOff = o + 8;
             else if (tag == "OBCT") obct = o + 8;
@@ -376,7 +397,7 @@ public sealed class FevProject
     // segment's curve, DistanceRolloff.PointCurve / PointLinear).
     void ReadEnvelopePoints(int o)
     {
-        int n = U32(o);
+        int n = Size(o, 12);
         envX = new float[n];
         envY = new float[n];
         envShape = new int[n];
@@ -390,7 +411,7 @@ public sealed class FevProject
         dist = value = null;
         shape = null;
         if (env < 0 || envX == null || !(max > min)) return false;
-        int n = U32(env + 20);
+        int n = Size(env + 20, 4);
         var dd = new float[n];
         var vv = new float[n];
         var ss = new int[n];
@@ -410,7 +431,7 @@ public sealed class FevProject
 
     void ReadStrings(int o)
     {
-        int n = U32(o);
+        int n = Size(o, 4);
         strr = new string[n];
         int bas = o + 4 + 4 * n;
         for (int i = 0; i < n; i++)
@@ -424,11 +445,11 @@ public sealed class FevProject
     // LANG: u32 count, count x (u32 len, ascii+NUL), u32 defaultLanguageIndex.
     void ReadLanguages(int o)
     {
-        int n = U32(o);
+        int n = Size(o, 4);
         int p = o + 4;
         for (int i = 0; i < n; i++)
         {
-            int len = U32(p);
+            int len = Size(p, 1);
             languages.Add(len > 1 ? Encoding.ASCII.GetString(d, p + 4, len - 1) : "");
             p += 4 + len;
         }
@@ -438,7 +459,7 @@ public sealed class FevProject
     // OBCT: object count, then (kind, count) pairs; kind 17 counts the sound definitions.
     int ObjectCount(int obct, int kind)
     {
-        int n = U32(obct);
+        int n = Size(obct, 8);
         for (int i = 0; i < n; i++)
             if (U32(obct + 4 + i * 8) == kind) return U32(obct + 8 + i * 8);
         throw new InvalidDataException("FEV: no sound definition count");
@@ -449,11 +470,11 @@ public sealed class FevProject
     int ReadBanks()
     {
         int o = lgcy + 8;
-        int len = U32(o);
+        int len = TextSize(o);
         projName = Encoding.ASCII.GetString(d, o + 4, len - 1);
         o += 4 + len;
-        int count = U32(o);
-        int langCount = U32(o + 4);
+        int count = Size(o, 12);
+        int langCount = Size(o + 4, 12);
         int p = o + 8;
         for (int i = 0; i < count; i++)
         {
@@ -467,7 +488,7 @@ public sealed class FevProject
                 suffixes[l] = suffixIdx >= 0 && suffixIdx < strr.Length ? strr[suffixIdx] : "";
                 p += 12;
             }
-            int nlen = U32(p);
+            int nlen = TextSize(p);
             string name = Encoding.ASCII.GetString(d, p + 4, nlen - 1);
             p += 4 + nlen;
             var fb = new FevBank { Name = name, Flags = flags, MaxStreams = maxStreams, LanguageSuffixes = suffixes };
@@ -479,9 +500,10 @@ public sealed class FevProject
     }
 
     // Category tree immediately after the bank table: len-prefixed name, f32 volume, f32 pitch, u32 maxPlay, u32 steal, u32 nSub, sub...
-    int ReadCategoryTree(int p, FevCategory parent)
+    int ReadCategoryTree(int p, FevCategory parent, int depth = 0)
     {
-        int len = U32(p);
+        CheckNesting(depth);
+        int len = Size(p, 1);
         var c = new FevCategory
         {
             Name = len > 1 ? Encoding.UTF8.GetString(d, p + 4, len - 1) : "",
@@ -491,24 +513,24 @@ public sealed class FevProject
         };
         if (parent == null) rootCategory = c; else parent.Children.Add(c);
         p += 4 + len + 16;
-        int nSub = U32(p);
+        int nSub = Size(p, 24);
         p += 4;
-        for (int i = 0; i < nSub; i++) p = ReadCategoryTree(p, c);
+        for (int i = 0; i < nSub; i++) p = ReadCategoryTree(p, c, depth + 1);
         return p;
     }
 
     int SkipUserProps(int p)
     {
-        int n = U32(p);
+        int n = Size(p, 12);
         p += 4;
         for (int i = 0; i < n; i++)
         {
-            int len = U32(p);
+            int len = Size(p, 1);
             p += 4 + len;
             int type = U32(p);
             p += 4;
             if (type == 0 || type == 1) p += 4;
-            else if (type == 2) { int slen = U32(p); p += 4 + slen; }
+            else if (type == 2) { int slen = Size(p, 1); p += 4 + slen; }
             else throw new InvalidDataException($"FEV: unknown user property type {type}");
         }
         return p;
@@ -518,27 +540,28 @@ public sealed class FevProject
     // u32 nameIdx, userProps, u32 numSubGroups, u32 numEvents, subGroups[], events[].
     void ReadEventGroups(int p)
     {
-        int topCount = U32(p);
+        int topCount = Size(p, 16);
         p += 4;
         for (int i = 0; i < topCount; i++)
             p = ParseGroup(p, projName);
     }
 
-    int ParseGroup(int p, string prefix)
+    int ParseGroup(int p, string prefix, int depth = 0)
     {
+        CheckNesting(depth);
         int nameIdx = U32(p);
         p += 4;
         string gname = strr[nameIdx];
         string gpath = string.IsNullOrEmpty(prefix) ? gname : prefix + "/" + gname;
         p = SkipUserProps(p);
-        int nSub = U32(p);
-        int nEv = U32(p + 4);
+        int nSub = Size(p, 16);
+        int nEv = Size(p + 4, EventHead);
         p += 8;
         groups.Add(gpath);
         var groupList = new List<FevEvent>(nEv);
         eventsByGroup[gpath] = groupList;
         for (int i = 0; i < nSub; i++)
-            p = ParseGroup(p, gpath);
+            p = ParseGroup(p, gpath, depth + 1);
         for (int i = 0; i < nEv; i++)
             p = ParseEvent(p, gpath, groupList);
         return p;
@@ -583,6 +606,9 @@ public sealed class FevProject
         ev.DefStartDistances = evStarts.ToArray();
     }
 
+    /// <summary>The bytes of an event record before what its type adds.</summary>
+    const int EventHead = 0xa8;
+
     int ParseEvent(int p, string groupPath, List<FevEvent> groupList)
     {
         int start = p;
@@ -612,7 +638,7 @@ public sealed class FevProject
         }
         float pan = F32(p + 0x9c);
         if (pan >= 0 && pan <= 1) ev.PanLevel = pan;   // set3DPanLevel takes 0..1 only
-        p = start + 0xa8;
+        p = start + EventHead;
         evDefs.Clear();
         evLoops.Clear();
         evStarts.Clear();
@@ -633,7 +659,7 @@ public sealed class FevProject
             defPlaces.Clear();
             panEnvs.Clear();
             occlusionEnvs.Clear();
-            int nLayers = U32(p);
+            int nLayers = Size(p, 10);
             p += 4;
             for (int l = 0; l < nLayers; l++)
             {
@@ -651,7 +677,7 @@ public sealed class FevProject
                 }
                 for (int e = 0; e < nEnv; e++)
                 {
-                    int nPts = U32(p + 20);
+                    int nPts = Size(p + 20, 4);
                     // u32 unit (-1 built-in, else a DSP unit), u32 name length (0 here), u32 sub-index (the occlusion's
                     // direct 0 / reverb 1), u32 effect, u32, u32 point count, the points; the envelope's parameter is its layer's
                     if (ev.Is3D && U32(p) == -1 && U32(p + 12) == EnvelopeVolume && nPts > 0) volumeEnvs.Add((p, layerParam));
@@ -664,7 +690,7 @@ public sealed class FevProject
                     p += 24 + 4 * nPts + 8;
                 }
             }
-            int nParams = U32(p);
+            int nParams = Size(p, 32);
             // 32-byte parameters: u32 name (STRR), u32, f32 min, f32 max, ...
             // the curve is the first volume envelope of a layer driven by the "(distance)" parameter
             // and the pan level and direct occlusion the first 3D Pan Level / Occlusion envelope of such a layer
@@ -717,12 +743,12 @@ public sealed class FevProject
             throw new InvalidDataException($"FEV: unknown event type 0x{etype:x} in {groupPath}");
         }
         p = SkipUserProps(p);
-        int nCats = U32(p);
+        int nCats = Size(p, 4);
         p += 4;
         string cat = "";
         for (int c = 0; c < nCats; c++)
         {
-            int clen = U32(p);
+            int clen = Size(p, 1);
             if (c == 0 && clen > 1) cat = Pooled(Encoding.UTF8.GetString(d, p + 4, clen - 1));
             p += 4 + clen;
         }
@@ -852,7 +878,7 @@ public sealed class FevProject
         while (p + 8 <= compEnd)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > compEnd) break;
+            if (sz < 8 || sz > compEnd - p) break;
             string tag = Encoding.ASCII.GetString(d, p + 4, 4);
             int subEnd = p + sz;
             if (tag == "cues") ReadMusicEntityListSection(p + 8, subEnd, (id, name) => cueNames[id] = name);
@@ -894,7 +920,7 @@ public sealed class FevProject
         while (p + 8 <= end)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > end) break;
+            if (sz < 8 || sz > end - p) break;
             if (Encoding.ASCII.GetString(d, p + 4, 4) == "entl")
             {
                 int q = p + 8;
@@ -919,7 +945,7 @@ public sealed class FevProject
         while (p + 8 <= end)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > end) break;
+            if (sz < 8 || sz > end - p) break;
             string tag = Encoding.ASCII.GetString(d, p + 4, 4);
             if (tag == "lnk ")
             {
@@ -928,7 +954,7 @@ public sealed class FevProject
                 while (q + 8 <= qEnd)
                 {
                     int csz = U32(q);
-                    if (csz < 8 || q + csz > qEnd) break;
+                    if (csz < 8 || csz > qEnd - q) break;
                     string ctag = Encoding.ASCII.GetString(d, q + 4, 4);
                     if (ctag == "lnkd" && csz >= 20)
                     {
@@ -940,7 +966,7 @@ public sealed class FevProject
                         while (r + 8 <= rEnd)
                         {
                             int rsz = U32(r);
-                            if (rsz < 8 || r + rsz > rEnd) break;
+                            if (rsz < 8 || rsz > rEnd - r) break;
                             if (Encoding.ASCII.GetString(d, r + 4, 4) == "cprm" && rsz >= 22)
                             {
                                 link.Condition = new MusicCondition
@@ -976,7 +1002,7 @@ public sealed class FevProject
         while (p + 8 <= end)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > end) break;
+            if (sz < 8 || sz > end - p) break;
             if (Encoding.ASCII.GetString(d, p + 4, 4) == "sgmd" && sz >= 16)
             {
                 int segId = U32(p + 8);
@@ -984,7 +1010,7 @@ public sealed class FevProject
                 int k = IndexOf("smp ", p + 8, p + sz);
                 if (k > 0)
                 {
-                    int l = U32(k + 4);
+                    int l = TextSize(k + 4);
                     var seg = new MusicSegment
                     {
                         Id = segId,
@@ -1006,14 +1032,14 @@ public sealed class FevProject
         while (p + 8 <= end)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > end) break;
+            if (sz < 8 || sz > end - p) break;
             if (Encoding.ASCII.GetString(d, p + 4, 4) == "thm ")
             {
                 int q = p + 8, qEnd = p + sz;
                 while (q + 8 <= qEnd)
                 {
                     int csz = U32(q);
-                    if (csz < 8 || q + csz > qEnd) break;
+                    if (csz < 8 || csz > qEnd - q) break;
                     if (Encoding.ASCII.GetString(d, q + 4, 4) == "thmd" && csz >= 27)
                     {
                         int tid = U32(q + 8);
@@ -1034,7 +1060,7 @@ public sealed class FevProject
         while (p + 8 <= end)
         {
             int sz = U32(p);
-            if (sz < 8 || p + sz > end) break;
+            if (sz < 8 || sz > end - p) break;
             if (Encoding.ASCII.GetString(d, p + 4, 4) == "scnd" && sz >= 14)
             {
                 int n = U16(p + 12);

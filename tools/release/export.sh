@@ -6,8 +6,8 @@
 # <engine dir> is what engine/fetch.sh unpacked (editor, release template, GodotSharp, ._sc_). The export preset of the
 # platform gets the release template for the run (game/export_presets.cfg is put back afterwards), the editor imports
 # the project and exports the release build into <out dir>, which must be empty or missing. The logs (Godot's, and the
-# MSBuild log of the C# publish) go to <log dir> (default: <out dir>.logs). Fails when the C# build failed, when the
-# executable is missing, or when the publish did not name the GC asked for (Satori unless MS2_GC=stock; docs/satori-gc.md).
+# MSBuild log of the C# publish) go to <log dir> (default: <out dir>.logs). Fails when the import or the C# build failed, when
+# the executable is missing, or when the publish did not name the GC asked for (Satori unless MS2_GC=stock; docs/satori-gc.md).
 # Run the Windows export on Windows (Git Bash): the per-install UI code compiler the export ships (crossgen2/) is the
 # one of the machine that exports.
 #
@@ -68,7 +68,10 @@ PY
 godot=("$eng/$editor" --headless --path "$(native "$root/game")")
 echo "export.sh: importing the project"
 "${godot[@]}" --log-file "$(native "$logs/import.log")" --import > "$logs/import.out" 2>&1
-echo "export.sh: import rc $?"
+rc=$?
+echo "export.sh: import rc $rc"
+# an export after a failed import leaves out what was not imported, and can still exit 0
+[ "$rc" = 0 ] || { echo "export.sh: import failed (rc $rc; $logs/import.out)" >&2; tail -n 30 "$logs/import.out" >&2; exit 1; }
 echo "export.sh: exporting $preset ($mode) to $out"
 "${godot[@]}" --log-file "$(native "$logs/export.log")" --export-$mode "$preset" "$(native "$out/$exe")" > "$logs/export.out" 2>&1
 rc=$?

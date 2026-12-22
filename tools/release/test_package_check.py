@@ -7,6 +7,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -71,17 +72,19 @@ def export(root, platform="linux", extra=None, pck_files=None, package=False):
     """Writes a minimal export of <platform> under root, plus {relative path: bytes} of extra. The deps.json names the
     .NET folder files of the base export, not those of extra."""
     d = pc.DATA_DIR[platform]
-    files = {f"{d}/MS2Godot.dll": PE, f"{d}/GodotSharp.dll": PE, f"{d}/System.Private.CoreLib.dll": PE,
-             f"{d}/MS2Godot.deps.json": b"{}", "MS2Godot.pck": pck(pck_files or GOOD_PCK)}
+    files = {**{f"{d}/{n}": b"{}" if n.endswith(".json") else PE for n in pc.OURS}, f"{d}/System.Private.CoreLib.dll": PE,
+             "MS2Godot.pck": pck(GOOD_PCK if pck_files is None else pck_files)}
     if platform == "linux":
         files.update({"MS2Godot.x86_64": ELF, f"{d}/libcoreclr.so": ELF, f"{d}/crossgen2/crossgen2": ELF,
-                      f"{d}/crossgen2/libjitinterface_x64.so": ELF})
+                      f"{d}/crossgen2/libjitinterface_x64.so": ELF, f"{d}/crossgen2/libclrjit_unix_x64_x64.so": ELF})
     else:
         files.update({"MS2Godot.exe": PE, "MS2Godot.console.exe": PE, f"{d}/coreclr.dll": PE,
-                      f"{d}/crossgen2/crossgen2.exe": PE, f"{d}/crossgen2/jitinterface_x64.dll": PE})
+                      f"{d}/crossgen2/crossgen2.exe": PE, f"{d}/crossgen2/jitinterface_x64.dll": PE,
+                      f"{d}/crossgen2/clrjit_win_x64_x64.dll": PE})
     files[f"{d}/cs/Microsoft.CodeAnalysis.resources.dll"] = PE
     files[f"{d}/MS2Godot.deps.json"] = deps(
-        [p[len(d) + 1:] for p in files if p.startswith(d + "/") and "/crossgen2/" not in p and not p.endswith(".json")])
+        [p[len(d) + 1:] for p in files if p.startswith(d + "/") and "/crossgen2/" not in p and not p.endswith(".json")
+         and not p.endswith("/" + pc.COMPOSITE)])
     if package:
         files.update({n: b"text\n" for n in pc.LICENCES})
         files["THIRD-PARTY-NOTICES.txt"] = NIFXML_NOTICE_BYTES
@@ -105,9 +108,9 @@ class PackageCheckTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_check(self, path, platform="linux", package=False, tracked=None):
+    def run_check(self, path, platform="linux", package=False, tracked=None, expected=None):
         with redirect_stdout(io.StringIO()):
-            bad, _ = pc.check(path, platform, package, tracked)
+            bad, _ = pc.check(path, platform, package, tracked, expected)
         return bad
 
     def assert_fails(self, bad, text):
@@ -149,6 +152,41 @@ class PackageCheckTest(unittest.TestCase):
     def test_pack_with_game_file_under_an_allowed_name_fails(self):
         bad = self.run_check(export(self.root, pck_files={**GOOD_PCK, "ui/look.tres": b"CWS\x0a" + b"\0" * 60}))
         self.assert_fails(bad, "ui/look.tres: starts like a game file")
+
+    def test_any_file_left_out_is_reported(self):
+        for platform in ("linux", "windows"):
+            root = export(os.path.join(self.root, platform), platform, package=True)
+            for e in pc.entries(root):
+                if e.path == "MS2Godot.console.exe":
+                    continue   # the export makes one only when the preset asks for it
+                full = os.path.join(root, e.path)
+                os.rename(full, os.path.join(self.root, "away"))
+                self.assertIn(f"{e.path}: missing", self.run_check(root, platform, package=True))
+                os.rename(os.path.join(self.root, "away"), full)
+            self.assertEqual([], self.run_check(root, platform, package=True))
+
+    def test_a_file_the_deps_name_must_be_there(self):
+        for platform, left_out in (("linux", None), ("windows", "mscordaccore_amd64_amd64_10.0.1426.52326.dll")):
+            d = pc.DATA_DIR[platform]
+            root = export(os.path.join(self.root, platform), platform)
+            with open(os.path.join(root, d, "MS2Godot.deps.json"), "rb") as f:
+                named = pc.deps_assets(pc.Entry("deps", 0, lambda n, b=f.read(): b))
+            more = sorted(named) + ["System.Linq.dll", "de/Microsoft.CodeAnalysis.CSharp.resources.dll"] + ([left_out] if left_out else [])
+            with open(os.path.join(root, d, "MS2Godot.deps.json"), "wb") as f:
+                f.write(deps(more))
+            # the publish names the debugger's versioned copy on Windows and does not ship it: no finding
+            self.assertEqual([f"{d}/System.Linq.dll: missing", f"{d}/de/Microsoft.CodeAnalysis.CSharp.resources.dll: missing"],
+                             self.run_check(root, platform))
+
+    def test_pack_entries_left_out_are_reported(self):
+        # the names of the exported scenes are the prediction's but for the folder, which is the export's own
+        expected = {"project.binary", "scripts/Main.cs", "scenes/main.tscn.remap", ".godot/exported/0/export-0-main.scn"}
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "ok")), expected=expected))
+        for i, n in enumerate(GOOD_PCK):
+            root = export(os.path.join(self.root, str(i)), pck_files={k: v for k, v in GOOD_PCK.items() if k != n})
+            name = n.replace("/exported/1/", "/exported/0/")
+            self.assertEqual([f"MS2Godot.pck:{name}: missing"], self.run_check(root, expected=expected))
+        self.assertEqual(["MS2Godot.pck:project.binary: missing"], self.run_check(export(os.path.join(self.root, "empty"), pck_files={})))
 
     def test_pack_with_generated_code_fails(self):
         files = {**GOOD_PCK, "generated/Ui.cs": b"class A {}", "ui/Dialog.cs": b"// <ms2-generated>\nclass B {}"}
@@ -236,7 +274,7 @@ class PackageCheckTest(unittest.TestCase):
 
     def test_composite_image_outside_deps_passes(self):
         d = pc.DATA_DIR["linux"]
-        self.assertEqual([], self.run_check(export(self.root, extra={f"{d}/MS2Godot.r2r.dll": PE})))
+        self.assertEqual([], self.run_check(export(self.root)))
         bad = self.run_check(export(os.path.join(self.root, "b"), extra={f"{d}/MS2Godot.r2r.dll": b"text\n"}))
         self.assert_fails(bad, "MS2Godot.r2r.dll: not a PE image")
 
@@ -414,6 +452,34 @@ class PackageCheckTest(unittest.TestCase):
             pub = f.read()
         self.assertNotIn("which it can download", pub)
         self.assertIn("nifxml/", pub)
+
+    def test_readme_names_the_web_pages_setup_only_when_it_is_in_the_package(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        host = os.path.join(self.root, "ms2-webhost")
+        with open(host, "wb") as f:
+            f.write(ELF)
+        for platform, webhost, packed in (("linux", host, True), ("linux", "", False), ("windows", "", False),
+                                          ("windows", host, False)):
+            with self.subTest(platform=platform, webhost=bool(webhost)):
+                out = tempfile.mkdtemp(dir=self.root)
+                exp = os.path.join(out, "export")
+                os.mkdir(exp)
+                with open(os.path.join(exp, "MS2Godot.exe" if platform == "windows" else "MS2Godot.x86_64"), "wb") as f:
+                    f.write(PE if platform == "windows" else ELF)
+                r = subprocess.run([sys.executable, "-I", os.path.join(here, "package.py"), platform, exp, out, "abc123456"],
+                                   capture_output=True, text=True, env={**os.environ, "MS2_WEBHOST": webhost})
+                self.assertEqual(0, r.returncode, r.stderr)
+                path = r.stdout.strip()
+                if platform == "windows":
+                    with zipfile.ZipFile(path) as z:
+                        names, readme = z.namelist(), z.read(f"MS2Godot-abc123456-{platform}-x86_64/README.txt")
+                else:
+                    with tarfile.open(path) as a:
+                        names, readme = a.getnames(), a.extractfile(f"MS2Godot-abc123456-{platform}-x86_64/README.txt").read()
+                self.assertEqual(packed, any(n.endswith("/webview/setup-webview.sh") for n in names))
+                self.assertEqual(packed, b"webview" in readme)
+                self.assertIn(b"the web browser, notice and visitors book windows", readme)
+                self.assertNotRegex(readme, rb"@[A-Z]+@")
 
     def test_package_needs_nifxml(self):
         root = export(self.root, package=True)
@@ -678,6 +744,30 @@ class PredictTest(unittest.TestCase):
         bad, _ = self.predict(files)
         self.assertTrue(any(b.startswith("scripts/X.cs: generated UI code") for b in bad), bad)
         self.assertTrue(any(b.startswith("movies/hud.swf: a .swf file") for b in bad), bad)
+
+    def test_the_command_line_reports_what_the_repository_has_and_the_pack_has_not(self):
+        with tempfile.TemporaryDirectory(prefix="package-check-") as tmp:
+            repo = os.path.join(tmp, "repo")
+            for p, b in FILES.items():
+                full = os.path.join(repo, "game", p)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "wb") as f:
+                    f.write(b)
+            for a in (["init", "-q"], ["add", "-A", "-f"]):
+                subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)
+            whole = {n.replace("/exported/0/", "/exported/77/"): h or b"\n" for n, h, _ in pc.repo_pack(repo, "linux")[1]}
+            left = [n for n in whole if n.endswith("-main.scn") or n.endswith(".ctex") or n == "scripts/Main.cs"]
+            self.assertEqual(6, len(left), left)   # the scene, the script, four textures
+
+            def run(name, files):
+                r = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "release", "package-check.py"), "--platform", "linux",
+                                    "--repo", repo, export(os.path.join(tmp, name), pck_files=files)], capture_output=True, text=True)
+                return r.returncode, [ln for ln in r.stdout.splitlines() if ln.startswith("FAIL")]
+            self.assertEqual((0, []), run("whole", whole))
+            rc, bad = run("part", {n: b for n, b in whole.items() if n not in left})
+            self.assertEqual(1, rc)
+            self.assertEqual(sorted(n.replace("/exported/77/", "/exported/0/") for n in left),
+                             sorted(b.split("MS2Godot.pck:", 1)[1][:-len(": missing")] for b in bad))
 
     def test_the_preset_must_exist(self):
         with self.assertRaises(SystemExit):
