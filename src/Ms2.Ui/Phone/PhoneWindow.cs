@@ -511,7 +511,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     string note = "";
     double noteLeft;
 
-    /// <summary>Says something for a moment, over the window's lower part.</summary>
+    /// <summary>Says something for a moment, over the window's lower part, or beside an open popup.</summary>
     public void Say(string text)
     {
         (note, noteLeft, Note.Hidden) = (text ?? "", NoteTime, false);
@@ -532,12 +532,34 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (Note.Hidden || note.Length == 0) return;
         int size = M.Text(44), side = 2 * M.Gap;
-        var lines = Kit.Wrap(new[] { new PhoneRun(note, PhoneKit.White) }, size, Inside.W * 0.6);
-        double widest = 0;
-        foreach (var l in lines) widest = Math.Max(widest, Kit.Width(l[0].Text, size));
-        int pitch = PhoneKit.LinePitch(size), w = (int)Math.Ceiling(widest) + 2 * side;
-        int h = Math.Max(M.Button, (lines.Count - 1) * pitch + (int)Math.Ceiling(Kit.Font.Cap(size)) + 2 * side);
+        List<PhoneRun[]> lines;
+        int pitch = PhoneKit.LinePitch(size), w, h;
+        void Wrap(double room)
+        {
+            lines = Kit.Wrap(new[] { new PhoneRun(note, PhoneKit.White) }, size, room);
+            double widest = 0;
+            foreach (var l in lines) widest = Math.Max(widest, Kit.Width(l[0].Text, size));
+            w = (int)Math.Ceiling(widest) + 2 * side;
+            h = Math.Max(M.Button, (lines.Count - 1) * pitch + (int)Math.Ceiling(Kit.Font.Cap(size)) + 2 * side);
+        }
+        Wrap(Inside.W * 0.6);
         Note.Box = new PhoneRect(M.Screen.Width / 2 - w / 2, FootTop - M.Gap - h, w, h);
+        if (!Popup.Hidden && Note.Box.Meets(Popup.Box))
+        {
+            // the popup's own parts are what it is about: above it, else at the side with more room
+            var b = Popup.Box;
+            if (b.Y - M.Gap - h >= M.SafeTop) Note.Box = Note.Box with { Y = b.Y - M.Gap - h };
+            else
+            {
+                bool right = M.SafeRight - b.Right >= b.X - M.SafeLeft;
+                int x = right ? b.Right + M.Gap : M.SafeLeft, room = (right ? M.SafeRight - x : b.X - M.Gap - x) - 2 * side;
+                if (room >= M.S(300))
+                {
+                    Wrap(room);
+                    Note.Box = new PhoneRect(right ? x : b.X - M.Gap - w, Math.Max(M.SafeTop, b.Y + (b.H - h) / 2), w, h);
+                }
+            }
+        }
         var p = new PhonePart { Name = "note", Kind = PhoneKind.Panel, Look = PhoneLook.Clear, Box = Note.Box, Label = note, LabelSize = size };
         double first = Note.Box.Y + (h - (lines.Count - 1) * pitch) / 2.0;
         for (int i = 0; i < lines.Count; i++)

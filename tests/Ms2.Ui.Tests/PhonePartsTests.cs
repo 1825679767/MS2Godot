@@ -340,6 +340,24 @@ public class PhonePartsTests
         Assert.That(w.Popup.Find("value").Label, Is.EqualTo("7"));
     }
 
+    /// <summary>A reason that is told while a box is open stands beside the box, on the screen.</summary>
+    [Test]
+    public void ANoteDoesNotLieOverAnOpenBox([Values("menu", "number", "question")] string box, [Values(1, 1.5)] double text)
+    {
+        foreach (var screen in new[] { Phone, new PhoneScreen(1280, 720, 210, Left: 60), new PhoneScreen(2560, 1600, 276) })
+        {
+            var w = Open(screen, text);
+            if (box == "menu") w.Menu(Enumerable.Range(0, 4).Select(i => new PhoneKit.Cell("c" + i, "C" + i, null)).ToArray());
+            else if (box == "number") w.Number(new("How many", 1, 250, 1, "OK", "Cancel", _ => { }));
+            else w.Question(new("Title", "A text that is as long as those of the questions are.", "Yes", "No", null));
+            w.Say("This cannot be done with an item that is locked, bound or in use.");
+            w.Settle();
+            Assert.That(w.Note.Box.Meets(w.Popup.Box), Is.False, $"{screen}: {w.Note.Box} over {w.Popup.Box}");
+            var safe = new PhoneRect(w.M.SafeLeft, w.M.SafeTop, w.M.SafeRight - w.M.SafeLeft, w.M.SafeBottom - w.M.SafeTop);
+            Assert.That(safe.Has(w.Note.Box), $"{screen}: {w.Note.Box} in {safe}");
+        }
+    }
+
     [Test]
     public void AnUnusableButtonSaysWhy()
     {
