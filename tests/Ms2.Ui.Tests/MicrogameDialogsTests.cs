@@ -98,6 +98,40 @@ public class MicrogameDialogsTests
         Assert.That(c.Selected, Is.EqualTo(-1));
     }
 
+    static (double, double) At(UiHost h) => (Rt.ToNumber(h.Get(h.Entity, "x")), Rt.ToNumber(h.Get(h.Entity, "y")));
+
+    [TestCase(0)] [TestCase(1)] [GameData]
+    public void TheDancePickStandsBesideTheStageCentre(int mode)
+    {
+        // UpdatePosition @0x140e648d0: half the stage plus OffsetActionTooltipX/Y (defaults 50, -30), the Y one less 0x32
+        var c = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        var h = Load(c);
+        c.Show(mode, 9);
+        Assert.That(At(h), Is.EqualTo((1010d, 460d)));
+        h.Player.StageW = 1280; h.Player.StageH = 720;
+        c.Process();    // vfunc_15, every frame
+        Assert.That(At(h), Is.EqualTo((690d, 280d)));
+        c.OffsetX = 10; c.OffsetY = 0;
+        c.Process();
+        Assert.That(At(h), Is.EqualTo((650d, 310d)), "the constants' values");
+        Assert.That(c.Place, Is.EqualTo((650, 310)));
+    }
+
+    [Test, GameData]
+    public void APickShownBeforeItsMovieIsPlacedInEveryMovie()
+    {
+        // the scene shows the pick first and loads its movie after that; a movie freed and loaded again starts at 0, 0
+        var dance = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        dance.Show(1, 9);
+        var rps = new MicroGameRpsController();
+        rps.PopUp();
+        for (int load = 0; load < 2; load++)
+        {
+            Assert.That(At(Load(dance)), Is.EqualTo((1010d, 460d)), $"dance, load {load}");
+            Assert.That(At(Load(rps)), Is.EqualTo((1010d, 460d)), $"rock paper scissors, load {load}");
+        }
+    }
+
     [Test, GameData]
     public void ADanceOutsideTheShownThreeIsNotKept()
     {

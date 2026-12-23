@@ -203,6 +203,7 @@ public partial class HudScene
         if (microRps != null && microgame.State != MicrogameManager.StateRps) microRps.Hide();
         else microRps?.Process();
         if (microDance != null && microDance.Mode == 0 && microgame.State != MicrogameManager.StateDance) microDance.Hide();
+        else microDance?.Process();
         if (coupleDanceEventMovie != null) coupleDanceEvent?.RefreshBannerButton();
     }
 
@@ -437,6 +438,8 @@ public partial class HudScene
             Round = () => player != null && IsInstanceValid(player) && player.Dance.Active
                 ? player.Dance.Stage
                 : microgame?.State == MicrogameManager.StateDance ? microgame.DanceRound : null,
+            OffsetX = ActionTooltip?.OffsetX ?? ActionTooltipController.DefaultOffsetX,
+            OffsetY = ActionTooltip?.OffsetY ?? ActionTooltipController.DefaultOffsetY,
             UnloadMovie = () => FreeMovie(ref microDanceMovie),
         };
         c.Unloaded += () => FreeMovie(ref microDanceMovie);
