@@ -1622,9 +1622,10 @@ public sealed class GuildBook
                 Box?.Invoke(Common(0x228));
                 break;
             case 0x50:
-                // OnRemainTimeNotice (:2791): the system notice 0x421 (FUN_141275260(0x421, 1, 1)); the remaining time line
-                // (FUN_140a2fcd0(begin, end)) is STILL-OPEN, its body is not in the source.
+                // OnRemainTimeNotice (:2791): the system notice 0x421 (FUN_141275260(0x421, 1, 1)), then the penalty's span
+                // (FUN_140a2fcd0(begin, end), blockmanager.cpp:150) as a chat line.
                 Notice?.Invoke(Common(0x421), 1, true);
+                ChatLine?.Invoke(BlockBook.SpanText(Common(0x450), m.Begin, m.End, ZoneOffset()), 0xd);
                 break;
             case 0x4d:
             case 0x4e:

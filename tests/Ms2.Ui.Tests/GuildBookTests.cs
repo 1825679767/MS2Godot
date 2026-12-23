@@ -1317,14 +1317,15 @@ public class GuildBookTests {
         r.Apply(0x2a, m => m with { Accepted = false });
         r.Apply(0x2b, m => m with { Name = "Ga" });
         r.Apply(0x2c, m => m with { Name = "Ga" });
-        r.Apply(0x50);
+        r.B.ZoneOffset = () => 0;
+        r.Apply(0x50, m => m with { Begin = 0, End = 86400 });
         r.Apply(0x4d, m => m with { Name = "bo", Text = "Gd" });
         r.Apply(0x4e, m => m with { Name = "bo" });
         Assert.That(r.Calls, Is.EqualTo(new[] {
             "sound guildBattle_MatchingSuccess", "sound system_notice_GuildBattleMatching01", "notice c3bf({0},{1}) 1 True",
             "sound guildBattle_MatchingFail", "notice c3c0({0},{1}) 1 True", "sound guildBattle_Apply", "notice c421({0},{1}) 1 True",
             "head bo Gd", "head bo " }));
-        Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd) }));
+        Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd), ("c450(1970,1)", 0xd) }));
     }
 
     /// <summary>NotifyGuildNoticeIfChanged (guildmanager.cpp:1394): the notice is one chat line per character entering, kept
