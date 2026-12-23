@@ -194,7 +194,10 @@ comes. It keeps the field only while all of this holds; anything else is a loadi
 - No photo mode, observer view, minigame, popup menu or message box, and only windows of the own character are open.
 
 From the move to the new server's own entry of the character the input is held. If that server's entry has not come 3 seconds after
-the move, or the connection fails, the field is torn down and the loading screen comes, late but as always. The character stays
+the move, or the connection fails, the field is torn down and the loading screen comes, late but as always. The same happens when the
+new server's entry came but the character itself (FieldAddUser) did not within 5 seconds: the client loads the field and answers the
+entry a second time, which the server drops when it has the first answer. What the server sends for the field in between is kept and
+applied to the loaded field. The character stays
 where it stands when the new server's place is within 150 units of it, else it is put there.
 
 **What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs, trigger

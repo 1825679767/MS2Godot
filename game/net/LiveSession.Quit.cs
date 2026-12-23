@@ -152,6 +152,7 @@ public partial class LiveSession
         moveCts = null;
         keptMap = 0;
         channelBody = null;
+        entryHold.Clear();
         seamless.Clear();
     }
 

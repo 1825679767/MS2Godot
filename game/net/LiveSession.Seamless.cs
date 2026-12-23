@@ -23,6 +23,11 @@ public partial class LiveSession
 
     /// <summary>How long the old field stays without the next server's entry; then the loading screen comes.</summary>
     const double KeptMoveSeconds = 3;
+    /// <summary>How long the own body waits after the swap for the new server's FieldAddUser; then the field is loaded after all.</summary>
+    const double KeptEntrySeconds = 5;
+
+    /// <summary>The new server's packets that wait for the own body, or for the field loaded instead.</summary>
+    readonly ChannelEntryHold entryHold = new();
 
     /// <summary>The HUD's say: nothing is open or running in it that a channel change ends. Without a HUD no field is kept.</summary>
     internal Func<bool> HudKeepsField;
@@ -113,6 +118,59 @@ public partial class LiveSession
         keptMap = 0;
         Migrating = false;
         FieldLoaded();
+        LimitKeptEntry(moveTicket);
+    }
+
+    /// <summary>The own body waits for its FieldAddUser no longer than <see cref="KeptEntrySeconds"/>.</summary>
+    void LimitKeptEntry(int ticket)
+    {
+        GetTree().CreateTimer(KeptEntrySeconds, processAlways: true, ignoreTimeScale: true).Timeout +=
+            () => { if (ticket == moveTicket && IsInsideTree()) LoadKeptEntry(); };
+    }
+
+    /// <summary>The new server does not have the own character in the field yet: the entry it sent loads the field as any other does,
+    /// behind the loading screen. The loaded field asks for its cubes and answers the entry again (a server that has the first answer
+    /// drops the second); what the server sends meanwhile waits for the loaded field.</summary>
+    void LoadKeptEntry()
+    {
+        if (!ChannelBodyWaits || game is not { IsClosed: false }) return;
+        GD.Print($"live: no own character on the channel after {KeptEntrySeconds:0} s, the field of map {entry.Field.MapId} loads");
+        entryHold.Loads(AskedByTheLoad);
+        fieldEntry.TornDown();
+        guide?.StopAndUpdate();
+        PortalAction.Current = null;
+        Ms2.Ui.Hud.SceneChange.StateChanged();
+        OnRequestFieldEnter(entry.Field);
+    }
+
+    /// <summary>The answers to a loaded field's RequestLoadUgcMap.</summary>
+    bool AskedByTheLoad(Ms2.Net.Wire.RawPacket p) => game.Is(p, Inbound.LoadUgcMap) || game.Is(p, Inbound.LoadCubes);
+
+    /// <summary>One packet off the game connection: handled, or kept while <see cref="entryHold"/> waits.</summary>
+    void TakePacket(Ms2.Net.Wire.RawPacket p)
+    {
+        if (!entryHold.Holds) { Handle(p); SyncDeadFlag(); return; }
+        entryHold.Keep(p, IsOwnAddUser(p), game.Is(p, Inbound.RequestFieldEnter) || game.Is(p, Inbound.GameToGame), AskedByTheLoad(p));
+        TakeHeldPackets();
+    }
+
+    /// <summary>The kept packets that are due, in arrival order; a move to another server among them is the last.</summary>
+    void TakeHeldPackets()
+    {
+        if (game is { IsDrained: true }) entryHold.Ended();
+        var from = game;
+        while (entryHold.TryTake(out var p))
+        {
+            if (!ReferenceEquals(from, game)) { entryHold.Clear(); return; }
+            Handle(p); SyncDeadFlag();
+        }
+    }
+
+    bool IsOwnAddUser(Ms2.Net.Wire.RawPacket p)
+    {
+        if (!game.Is(p, Inbound.FieldAddUser)) return false;
+        try { return FieldAddUser.Read(p.Reader(), game.Profile).User.CharacterId == entry.Enter.CharacterId; }
+        catch (System.Exception) { return false; }   // its handling reports the packet
     }
 
     /// <summary>How far the server's place for the own PC may be from the body for it to stay where it stands.</summary>

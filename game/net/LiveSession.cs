@@ -3601,6 +3601,7 @@ public partial class LiveSession : Node
     {
         if (entry == null) return;
         fieldEntry.FieldLoaded(Send);
+        entryHold.Loaded();
     }
 
     /// <summary>ResponseFieldEnter went out (from LoadUgcMap or the cube drain); <paramref name="first"/> when the entry had
@@ -3608,6 +3609,7 @@ public partial class LiveSession : Node
     void FieldAnswered(ResponseFieldEnter answer, bool first)
     {
         if (answer == null || !first) return;
+        if (ChannelBodyWaits) entryHold.Answered();
         // MyPC::FUN_1415302e0's tables, loaded with the field rather than at the first placement, after the answer so the
         // field entry does not wait on them; a failed load stays null (ConfirmPlacement stops at InventoryCheckOpen) and is
         // tried again at the next field
