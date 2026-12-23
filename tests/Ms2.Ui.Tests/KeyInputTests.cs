@@ -139,6 +139,25 @@ public class KeyInputTests
     }
 
     [Test]
+    public void TheCameraEditWindowReadsTheMouseOverAWindowAndTheHold()
+    {
+        // CUIService::FUN_141adbd10 (uiservice.cpp:1163-1166): the movie's sampled flag, or m_n124
+        Assert.That(InputBlock.MouseHeld(false, null), Is.False);
+        Assert.That(InputBlock.MouseHeld(true, null), Is.True);
+        var c = new CameraEditDialogController
+        {
+            HasTarget = () => true, HasCamera = () => true, TargetRotZ = () => 0f,
+            MouseOverUi = () => InputBlock.MouseHeld(false, null),
+        };
+        KeyInput.MoveAndSkill(false, StoreDialogController.UiId);
+        c.RightDown(10);
+        Assert.That(c.Dragging, Is.False, "a window with the skill channel is up");
+        KeyInput.MoveAndSkill(true, StoreDialogController.UiId);
+        c.RightDown(10);
+        Assert.That(c.Dragging, Is.True);
+    }
+
+    [Test]
     public void ReadingTheWheelHoldMakesNothing()
     {
         var palette = new UgcKeyController();

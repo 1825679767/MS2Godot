@@ -44,6 +44,10 @@ public static class InputBlock
     /// palette in its mode 1 (<paramref name="palette"/>, null without a session). The mouse over a window is the caller's.</summary>
     public static bool WheelHeld(UgcKeyController palette) => KeyInput.WheelHeld || palette?.WheelHeld == true;
 
+    /// <summary>The whole of CUIService::FUN_141adbd10: the mouse is over a window (<paramref name="overUi"/>), or a window or
+    /// the palette holds the wheel (<see cref="WheelHeld"/>, m_n124).</summary>
+    public static bool MouseHeld(bool overUi, UgcKeyController palette) => overUi || WheelHeld(palette);
+
     /// <summary>The own pc's PCBase m_unk_158 (AddStateFlags), 0 without a pc; the game sets it.</summary>
     public static Func<uint> OwnStateFlags = () => 0;
 

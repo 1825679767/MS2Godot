@@ -58,7 +58,8 @@ public sealed class CameraEditDialogController : UiController
     public Func<float> TargetRotZ;
     /// <summary>The target turned to a rotation z: vfunc_21 and, for a PC, SetTargetYaw with the same z.</summary>
     public Action<float> TurnTarget;
-    /// <summary>CUIService::FUN_141adbd10: the pointer is over the UI movie, or the UI is blocked.</summary>
+    /// <summary>CUIService::FUN_141adbd10: the pointer is over the UI movie, or the UI holds the wheel
+    /// (<see cref="InputBlock.MouseHeld"/>).</summary>
     public Func<bool> MouseOverUi;
     /// <summary>GetMouseCursor(6)->ChangeType(type).</summary>
     public Action<int> SetCursor;

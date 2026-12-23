@@ -13,6 +13,12 @@ public class GameMenuEventHudSiteTests
     public void TheMenuFollowsTheHeldEvents(string file, string pattern) =>
         Assert.That(Regex.IsMatch(File.ReadAllText(Path.Combine(GameDir(), file)), pattern), Is.True, file + ": " + pattern);
 
+    /// <summary>The camera edit window's flag is the whole of CUIService::FUN_141adbd10 (uiservice.cpp:1163-1166): the mouse
+    /// over a window, or a window's hold of the wheel.</summary>
+    [Test]
+    public void TheCameraEditWindowReadsTheWheelHold() =>
+        TheMenuFollowsTheHeldEvents("ui/HudScene.CameraEdit.cs", @"MouseOverUi = \(\) => InputBlock\.MouseHeld\(As3View\.AnyMouseOverUi\(GetViewport\(\)\), [^;]*CubeKeys\)");
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

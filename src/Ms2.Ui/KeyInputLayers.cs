@@ -12,8 +12,9 @@ namespace Ms2.Ui;
 /// off while the mode is 0 (<see cref="InputBlock.ActionKeys"/>);</item>
 /// <item>skill (FUN_141900f70): CUIService::FUN_141adbdc0 (@0x141adbdc0, uiservice.cpp:1184), the UI service holds the
 /// mouse wheel: MS2InputService::GetMouseDelta (@0x140d8b130, ms2inputservice.cpp:372-386) then reads it as 0, so the field
-/// does not zoom (<see cref="WheelHeld"/>). STILL-OPEN: the flag's other readers, the character and item customizing cameras
-/// (customize.cpp:327, itemcustomizecontroller_1b.cpp:195) and the camera edit window (uicameraeditdialog.cpp:436).</item>
+/// does not zoom (<see cref="WheelHeld"/>), and the camera edit window starts no turn (uicameraeditdialog.cpp:436,
+/// <see cref="InputBlock.MouseHeld"/>). The flag's last two readers (customize.cpp:327, itemcustomizecontroller_1b.cpp:195)
+/// gate the dragging of an item's 3D handles, which this client does not have.</item>
 /// </list>
 /// The callers: UIModalDialog::vfunc_47 (@0x141a556d0, uimodaldialog.cpp:84) is FUN_141901470 (move and attack), UIObject
 /// vfunc_47 (@0x14131edb0) FUN_141901420 (move and skill), UIMessageBox::vfunc_47 (@0x1419f7f00) the move and the attack
