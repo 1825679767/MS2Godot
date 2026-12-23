@@ -195,6 +195,52 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>UIPopUpMenu::vfunc_15, vfunc_o70_2 and vfunc_4 (uipartydialog.cpp:1845-1926): the menu closes when its player leaves the
+    /// screen past the right or lower edge, when the object goes, and when the character's proxy goes.</summary>
+    [Test]
+    [GameData]
+    public void TheFieldPlayersMenuClosesWhenThePlayerLeaves()
+    {
+        var m = Model();
+        (bool, float, float)? at = (true, 0.5f, 0.5f);
+        var c = new PopupMenuController
+        {
+            SelfCharacterId = PartyFixture.SelfCharacterId, ProfileImagePath = (_, _) => "", WorldToMovie = w => (w.X, w.Y),
+            MenuHeightOffset = () => 0, ScreenPlace = key => key == 99 ? at : null,
+        };
+        var h = Load(c, m);
+        void Open() => c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "Other", CharacterId = 4002, Alive = true, World = new(100, 200, 0) });
+
+        Open();
+        foreach (var stay in new (bool, float, float)?[] { (true, 0.5f, 0.5f), (false, 1.05f, 0.5f), (false, -0.4f, 0.5f), (false, 0.5f, -0.4f), null })
+        {
+            at = stay;
+            c.Update();
+            Assert.That(c.IsClosed, Is.False, $"{stay}");
+        }
+        foreach (var gone in new (bool, float, float)?[] { (false, 1.2f, 0.5f), (false, 0.5f, 1.2f) })
+        {
+            Open();
+            at = gone;
+            c.Update();
+            Assert.That(c.IsClosed, Is.True, $"{gone}");
+        }
+
+        at = (true, 0.5f, 0.5f);
+        Open();
+        c.OnEntityRemoved(98);
+        c.OnProxyRemoved(4003);
+        c.OnProxyRemoved(0);
+        Assert.That(c.IsClosed, Is.False, "another player's removal");
+        c.OnEntityRemoved(99);
+        Assert.That(c.IsClosed, Is.True);
+        Open();
+        c.OnProxyRemoved(4002);
+        Assert.That(c.IsClosed, Is.True);
+        c.OnEntityRemoved(0);
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void PopupVisitHouseAsksThenMovesByTheMenuKind()

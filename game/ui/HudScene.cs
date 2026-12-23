@@ -437,6 +437,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchQuestGuide = null;
         unwatchMinimapPcs?.Invoke();
         unwatchMinimapPcs = null;
+        unwatchFieldPopup?.Invoke();
+        unwatchFieldPopup = null;
         UnwatchObserving();
         unwatchMinimapNpcs?.Invoke();
         unwatchMinimapNpcs = null;

@@ -122,6 +122,40 @@ public partial class HudScene
             out bannerId);
     }
 
+    /// <summary>The menu's target on the screen (UIPopUpMenu::vfunc_15, uipartydialog.cpp:1854-1857) by its entity key: the own player's
+    /// instance id, else the object id of another player or a pet. A place behind the camera has no screen place in the client's
+    /// projection; it counts as past the lower edge, where the camera's own side of the field is.</summary>
+    (bool Shown, float X, float Y)? FieldPopupPlace(long key)
+    {
+        if (GetViewport()?.GetCamera3D() is not { } camera) return null;
+        System.Numerics.Vector3? place = null;
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is Player me && (long)me.GetInstanceId() == key)
+            place = new System.Numerics.Vector3(me.GlobalPosition.X, -me.GlobalPosition.Z, me.GlobalPosition.Y);
+        else if (key is > 0 and <= int.MaxValue)
+            place = Ms2Godot.Net.LiveSession.Instance?.PopupTargetPlace((int)key);
+        if (place is not { } w) return null;
+        var g = new Vector3(w.X, w.Z, -w.Y);
+        if (camera.IsPositionBehind(g)) return (false, 0.5f, 2f);
+        var at = camera.UnprojectPosition(g);
+        var size = GetViewport().GetVisibleRect().Size;
+        float x = at.X / size.X, y = at.Y / size.Y;
+        return (x is >= 0 and <= 1 && y is >= 0 and <= 1, x, y);
+    }
+
+    System.Action unwatchFieldPopup;
+
+    /// <summary>The removals that close the menu: another player's or a pet's object (vfunc_o70_2, uipartydialog.cpp:1864) and a player's
+    /// proxy (vfunc_4, :1920).</summary>
+    void WatchFieldPopup(Ms2Godot.Net.LiveSession live)
+    {
+        System.Action<int> gone = id => popupMenu?.OnEntityRemoved(id);
+        System.Action<long> proxyGone = id => popupMenu?.OnProxyRemoved(id);
+        live.FieldPcLeft += gone;
+        live.NpcRemoved += gone;
+        live.PlayerProxyRemoved += proxyGone;
+        unwatchFieldPopup = () => { live.FieldPcLeft -= gone; live.NpcRemoved -= gone; live.PlayerProxyRemoved -= proxyGone; };
+    }
+
     /// <summary>Open's mode 1 inputs: CameraMgr::FUN_140af0700 at the movie's stage units, GetCameraHeightOffset of the
     /// field camera (nearest m_58, farthest m_54, distance m_50) in stage units, and OffsetPcPopupMenu.</summary>
     void PlaceFieldPopup(PopupMenuController menu, Camera3D camera)
@@ -135,6 +169,7 @@ public partial class HudScene
             var p = camera.UnprojectPosition(g);
             return (p.X / u, p.Y / u);
         };
+        menu.ScreenPlace = FieldPopupPlace;
         menu.MenuHeightOffset = () =>
         {
             if (GetTree().GetFirstNodeInGroup(Field.Group) is not Field f) return 0;

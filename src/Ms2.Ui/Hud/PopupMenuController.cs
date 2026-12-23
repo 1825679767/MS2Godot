@@ -710,7 +710,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(m.Name)) return;                       // "UIPopUpMenu::PopUpMenuFromGuildMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
         MenuKind = GuildMenuKind;                                       // m_110 = 3
-        AccountId = m.AccountId;                                        // m_a0 (:2173)
+        AccountId = m.FirstId;                                          // m_a0 = f00 (:2173)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = m.Name, CharacterId = m.CharId, Level = (ushort)m.Level,
@@ -1022,11 +1022,35 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         items.Clear();
     }
 
-    /// <summary>vfunc_15 (:1845), each frame: closed when the movie hid its list (a click, a click outside, a key, the wheel).</summary>
+    /// <summary>vfunc_15 (:1845), each frame: closed when the movie hid its list (a click, a click outside, a key, the wheel), and in
+    /// mode 1 when the player or pet it is open on left the screen (<see cref="LeftScreen"/>).</summary>
     public void Update()
     {
         if (closed) return;
-        if (list == null || !Avm2.Rt.ToBoolean(Host.Get(list, "visible"))) ClosePopup();
+        if (list == null || !Avm2.Rt.ToBoolean(Host.Get(list, "visible"))) { ClosePopup(); return; }
+        if (mode == FieldPcMode && ScreenPlace(entityKey) is { } at && LeftScreen(at.Shown, at.X, at.Y)) ClosePopup();
+    }
+
+    /// <summary>Where the player or pet of a mode 1 menu (its entity key) is on the screen: whether its place projects, and the
+    /// place in parts of the screen, x from the left and y from the top; null when it is not found (FindObjectByKey(m_98),
+    /// uipartydialog.cpp:1854).</summary>
+    public Func<long, (bool Shown, float X, float Y)?> ScreenPlace = _ => null;
+
+    /// <summary>vfunc_15's test (:1857): the place does not project and is more than a tenth of the screen past the right or the
+    /// lower edge (the client measures y from below and tests 1 - y). A target past the left or the upper edge keeps its menu.</summary>
+    public static bool LeftScreen(bool shown, float x, float y) => !shown && (1.1f < x || 1.1f < y);
+
+    /// <summary>vfunc_o70_2 (:1864): the object the menu is open on was removed from the field.</summary>
+    public void OnEntityRemoved(long entityKey)
+    {
+        if (!closed && this.entityKey != 0 && this.entityKey == entityKey) ClosePopup();
+    }
+
+    /// <summary>vfunc_4 (:1920): the proxy of a player went (ProxyGameObj command 4). A menu on that character closes, also one
+    /// opened from the party, the guild or a list.</summary>
+    public void OnProxyRemoved(long characterId)
+    {
+        if (!closed && characterId != 0 && target?.CharacterId == characterId) ClosePopup();
     }
 
     /// <summary>vfunc_13 (:1874): Esc with the list shown closes the menu and takes the key. The menu joins the key walk's

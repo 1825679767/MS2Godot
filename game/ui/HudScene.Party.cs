@@ -414,6 +414,7 @@ public partial class HudScene
             // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
             var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
             popupMenu = c; popupMovie = m;
+            if (live != null) WatchFieldPopup(live);
             popupLayer.AddChild(m);
         }
         popupMenu.Field = SlotFieldData();

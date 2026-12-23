@@ -1710,8 +1710,16 @@ public partial class LiveSession : Node
             proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
             proxyCharacters[p.ObjectId] = p.CharacterId;
         }
-        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id)) proxyHomes.Remove(id);
+        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id))
+        {
+            proxyHomes.Remove(id);
+            PlayerProxyRemoved?.Invoke(id);
+        }
     }
+
+    /// <summary>A player's proxy was removed (ProxyGameObj command 4), by character id: the windows' vfunc_4
+    /// (UIEntityEventDispatcher, uientityeventlistener.cpp:159).</summary>
+    public event Action<long> PlayerProxyRemoved;
 
     /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
     /// map holds only the field's players).</summary>
@@ -1986,6 +1994,9 @@ public partial class LiveSession : Node
     /// <summary>The other player whose PC body the ray hit (<see cref="RemoteLayer.PopupTargetOf"/>); null without the field.</summary>
     public (int ObjectId, Ms2.Ui.Hud.PopupMenuTarget Target)? PopupTargetOf(ulong colliderId, Func<long, string, string> profileImage) =>
         remote?.PopupTargetOf(colliderId, profileImage);
+
+    /// <summary>The place (vfunc_18) of the player or pet the field menu is open on, by object id; null when it is not in the field.</summary>
+    public System.Numerics.Vector3? PopupTargetPlace(int objectId) => remote?.PositionOf(objectId) ?? remote?.NpcPositionOf(objectId);
 
     /// <summary>The other player of a character id as the couple cast reads it (<see cref="RemoteLayer.CouplePeerOf"/>).</summary>
     public Ms2.Ui.Skills.CouplePeer CouplePeerOf(long characterId) => remote?.CouplePeerOf(characterId);
