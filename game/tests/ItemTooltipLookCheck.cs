@@ -125,6 +125,13 @@ public partial class ItemTooltipLookCheck : Node
         Add("sell_and_lines", With(Bare(), ("notExchange", "Cannot be traded\nCannot be sold\nBound"), ("itemSellPrice", "120")));
         Add("movie_and_hints", With(Bare(), ("itemMovie", First(d => d.Movie.Length != 0) is > 0 and int mh ? model.Tables.Items.Get(mh).Movie : ""),
             ("enablePuton", "Put on"), ("extraComment", shortText), ("enableUseDbClick", "Use"), ("itemMerge", "Merge")));
+        Dictionary<string, object> Market(string desc, string tag) => new()
+            { ["seller"] = "Seller", ["desc"] = desc, ["tag"] = tag, ["sellcount"] = "12", ["selldate"] = "-", ["sellprice"] = "1,200<img src = 'export_common_icon_merat' vspace = '-4'>< / img>" };
+        Add("market", With(Bare(), ("marketDesc", Market("Text", "tag"))));
+        Add("market_long", With(Bare(), ("marketDesc", Market(longText, longText))));
+        Add("market_bare", With(Bare(), ("marketDesc", Market("", ""))));
+        Add("text_boxes", With(Bare(), ("textBgArr", new List<object> { longText, "Two\nrows", "One" })));
+        Add("extra_texts_long_last", With(Bare(), ("textBgArr", new List<object> { "One", "Two\nrows", longText })));
         // the order of the boxes, from both ends of the member list, and with some of them only
         var boxes = new List<(string, object)>
         {
@@ -133,6 +140,7 @@ public partial class ItemTooltipLookCheck : Node
             ("itemStatusSet", new List<object> { "Set" }), ("itemCompare", new List<object> { Change("HP", "statValue", 120, true) }), ("itemMerge", "Merge"), ("itemQuestInfo", "Quest"),
             ("extraComment", "Comment"), ("customizeColorData", new Dictionary<string, object> { ["color"] = Colour(0xffff8040), ["desc"] = "Colour" }), ("enablePuton", "Put on"),
             ("ugcItemLimitRegister", "Limit"), ("petEvolution", "Evolution"), ("itemLockInfo", "Lock"),
+            ("marketDesc", Market("Text", "")), ("textBgArr", new List<object> { "Extra" }),
         };
         Add("order_a", With(Bare(), boxes.ToArray()));
         Add("order_b", With(Bare(), Enumerable.Reverse(boxes).ToArray()));

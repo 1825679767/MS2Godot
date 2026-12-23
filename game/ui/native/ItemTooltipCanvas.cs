@@ -464,6 +464,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     (double X, double Y) ITooltipParts.Place(string symbol, string child) => pics.PlaceOf(symbol, child) is { } p ? (p.X, p.Y) : default;
 
+    string ITooltipParts.Label(string symbol, string child) => FieldOf(symbol, child, 0) is { } t ? assets.Str(t.Initial) : "";
+
     int ITooltipParts.Frame(string symbol, string label) => pics.FrameOf(symbol, label);
 
     bool ITooltipParts.Has(string symbol) => pics.Has(symbol);
