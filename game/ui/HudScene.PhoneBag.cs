@@ -15,6 +15,7 @@ public partial class HudScene
     bool phoneBagBroken;                 // the player's UI packs lack a picture that it draws
     PhoneWorn phoneWorn;                 // for the character controller being opened as the bag's other half
     Func<Texture2D> phoneFigure;         // the figure of that controller, as large as the bag shows it
+    bool phoneBagAside;                  // the desktop's bag stands in for it until the windows that take items are closed
     int phoneRevision = -1;              // of Settings.TouchRevision, when the pictures were asked for
 
     /// <summary>The character's half has nothing of its own on the screen.</summary>
@@ -26,8 +27,35 @@ public partial class HudScene
     }
 
     /// <summary>What the phone bag is made of when it is the one to open now, else null.</summary>
-    PhoneSet PhoneBagSet() => !phoneBagBroken && assets != null && PhoneUi.Chosen(GetWindow())
+    PhoneSet PhoneBagSet() => !phoneBagBroken && assets != null && PhoneUi.Chosen(GetWindow()) && !BagTakerOpen()
         ? PhoneUi.For(assets, GetWindow(), PhoneBagWindow.LayoutWidth) : null;
+
+    /// <summary>A window that takes items from the bag is open (<see cref="BagPartners"/>): the two are used side by side.</summary>
+    static bool BagTakerOpen()
+    {
+        foreach (var d in MovieDialog.Open)
+            if (!d.Released && d.Host?.Controller is { IsDialogEntity: true, IsClosed: false } c && BagPartners.Has(c.GetType())) return true;
+        return false;
+    }
+
+    /// <summary>The bag that covers the screen gives way to the desktop's beside a window that takes its items, and comes back
+    /// after it, at the same tab.</summary>
+    void WatchPhoneBag()
+    {
+        if (phoneBag == null && !phoneBagAside) return;
+        if (inventory is not { IsClosed: false }) { phoneBagAside = false; return; }
+        bool taker = BagTakerOpen();
+        if (phoneBag != null)
+        {
+            if (!taker) { phoneBag.Watch(inventory.Pc); return; }
+            phoneBagAside = true;
+        }
+        else if (taker) return;
+        else phoneBagAside = false;
+        int tab = inventory.View?.Tab ?? 0;
+        ShowInventory();
+        if (inventory is { IsClosed: false } c) c.ShowTab(tab);
+    }
 
     /// <summary>The bag's button and each field entry find the pictures ready; asked again when a touch option or the window changed.</summary>
     void PreparePhoneUi()

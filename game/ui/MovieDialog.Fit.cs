@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using Godot;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
@@ -30,6 +32,12 @@ public partial class MovieDialog
 
     /// <summary>The window is drawn by the game itself, not by its movie.</summary>
     internal bool IsNative => native != null;
+
+    /// <summary>The window is made for a phone and finds its own place, or shows nothing: it is not drawn larger.</summary>
+    internal bool PlacesItself => native is PhoneWindowHost or PhoneWornHost;
+
+    /// <summary>One of them that darkens the whole screen behind it.</summary>
+    internal bool TakesScreen => native is PhoneWindowHost { Shown.Dims: true };
 
     /// <summary>The units of <paramref name="c"/>'s stage to a pixel; <paramref name="scale"/> is the client's own scale.</summary>
     internal static float UnitsPerPixel(UiController c, float scale)

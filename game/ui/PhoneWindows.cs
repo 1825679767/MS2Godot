@@ -2,6 +2,7 @@ using System;
 using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
@@ -43,6 +44,8 @@ public partial class PhoneWindows : Node
         public bool Whole;
         /// <summary>Its movie is laid out over the whole stage (<see cref="WindowMovies.OnWholeStage"/>).</summary>
         public bool Spread;
+        /// <summary>It is made for a phone (<see cref="MovieDialog.TakesScreen"/>): it covers the screen and is neither placed nor darkened here.</summary>
+        public bool Own;
         /// <summary>The window that stands right of this one, and the one this stands right of.</summary>
         public MovieDialog Right, Left;
         /// <summary>What stands or stood right and left of this one: closed and opened again while this window is open, it stands
@@ -143,7 +146,7 @@ public partial class PhoneWindows : Node
         {
             if (!ShownNow(d)) continue;
             var i = d.Phone ??= new Info();
-            (i.Shown, i.Form) = (true, WindowForm.Pc);
+            (i.Shown, i.Form, i.Own, i.Canvas) = (true, WindowForm.Pc, d.TakesScreen, CanvasOf(d));
         }
     }
 
@@ -182,15 +185,16 @@ public partial class PhoneWindows : Node
         i.Whole = kind == WindowKind.Screen;
         i.Spread = WindowMovies.OnWholeStage(c.Movie);
         i.What = c.ShownPart;
-        i.Form = kind switch
+        i.Own = d.TakesScreen;
+        i.Form = d.PlacesItself ? WindowForm.Pc : kind switch
         {
             WindowKind.Window or WindowKind.Screen => form,
             WindowKind.Side => form == WindowForm.Phone ? WindowForm.Side : form,
             _ => WindowForm.Pc,
         };
         (i.Age, i.Still, i.Box, i.Moved, i.Full, i.Marks, i.Over) = (0, false, default, null, false, -1, default);
-        if (i.Form == WindowForm.Pc) { d.SetStageScale(0f); d.SetClientPart(default); return; }
         i.Canvas = CanvasOf(d);
+        if (i.Form == WindowForm.Pc) { d.SetStageScale(0f); d.SetClientPart(default); return; }
         if (Partner(i.Left) == null && Partner(i.Right) == null) BesideAgain(d, c.GetType());
         c.DragTaken = i.DragTaken ??= () => TakeDrag(d);
         Measure(d, i, true);
@@ -267,9 +271,14 @@ public partial class PhoneWindows : Node
         for (int n = 0; n < open.Count; n++)
         {
             var d = open[n];
-            if (d.Phone is not { Shown: true, Form: not WindowForm.Pc } i || i.Box.W <= 0f || d == menuDialog) continue;
-            PlaceOne(d, i);
-            if (i.Form == WindowForm.Phone && !i.Whole && (front == null || InFront(d, front))) front = d;
+            if (d.Phone is not { Shown: true } i || d == menuDialog) continue;
+            if (!i.Own)
+            {
+                if (i.Form == WindowForm.Pc || i.Box.W <= 0f) continue;
+                PlaceOne(d, i);
+                if (i.Form != WindowForm.Phone || i.Whole) continue;
+            }
+            if (front == null || InFront(d, front)) front = d;
         }
         under = front;
         if (front?.Phone is { } f)
@@ -277,7 +286,7 @@ public partial class PhoneWindows : Node
             if (Partner(f.Right) is { } r && InFront(under, r)) under = r;
             if (Partner(f.Left) is { } l && InFront(under, l)) under = l;
         }
-        var dark = under is { Phone.Full: false } ? under : null;       // a full screen covers what it wants covered itself
+        var dark = under is { Phone: { Full: false, Own: false } } ? under : null;      // a full screen covers what it wants covered itself
         for (int n = 0; n < open.Count; n++) if (open[n] == dark || open[n].Dimmed) open[n].SetDim(open[n] == dark);
         if (front != before) FrontChanged();
     }
@@ -331,7 +340,8 @@ public partial class PhoneWindows : Node
         (b.Left, b.RightKind, b.LeftKind) = (l, null, left.GetType());
     }
 
-    /// <summary>A bag closed beside a shop and opened again comes back beside it, not over it.</summary>
+    /// <summary>A bag closed beside a shop and opened again comes back beside it, not over it; so does one that was open before
+    /// the shop.</summary>
     static void BesideAgain(MovieDialog d, Type kind)
     {
         foreach (var o in MovieDialog.Open)
@@ -340,6 +350,12 @@ public partial class PhoneWindows : Node
             if (i.RightKind == kind && Partner(i.Right) == null) { Beside(o.Host.Controller, d.Host.Controller); return; }
             if (i.LeftKind == kind && Partner(i.Left) == null) { Beside(d.Host.Controller, o.Host.Controller); return; }
         }
+        if (d.Phone.Form != WindowForm.Phone || kind != typeof(InventoryController)) return;
+        MovieDialog taker = null;
+        foreach (var o in MovieDialog.Open)
+            if (o != d && o.Phone is { Shown: true, Form: WindowForm.Phone } i && BagPartners.Has(o.Host?.Controller?.GetType())
+                && Partner(o) == o && Partner(i.Left) == null && Partner(i.Right) == null && (taker == null || InFront(o, taker))) taker = o;
+        if (taker != null) Beside(taker.Host.Controller, d.Host.Controller);
     }
 
     static void Unlink(MovieDialog d, Info i)

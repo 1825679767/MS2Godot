@@ -104,7 +104,7 @@ public partial class PhoneWindows
         if (height > 0f)
         {
             (keyboardUp, keyboardGone) = (true, 0);
-            if (As3View.FocusedInputField(out var view) is { } field && view.GetParent() is MovieDialog { Released: false } owner)
+            if (As3View.FocusedInputField(out var view) is { } field && view.GetParent() is MovieDialog { Released: false, TakesScreen: false } owner)
             {
                 var r = view.FieldScreenRect(field);
                 float now = Raise(owner);
@@ -157,7 +157,7 @@ public partial class PhoneWindows
         if (GetTree().CurrentScene is LauncherScene { DialogOpen: false }) return;
         if (As3View.FocusedInputField(out var view) != null)
         {
-            bool window = view.GetParent() is MovieDialog { Phone.Form: not WindowForm.Pc };
+            bool window = view.GetParent() is MovieDialog { Phone: { Form: not WindowForm.Pc } or { Own: true } };
             view.Player.SetFocus(null, "mouse");
             if (!window) return;
         }
