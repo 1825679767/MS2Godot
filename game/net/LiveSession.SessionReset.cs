@@ -197,6 +197,7 @@ public partial class LiveSession
         r.Register(nameof(ContentShutdown), () => ContentShutdown.Clear());
         r.Register(nameof(LoginNotice), () => LoginNotice.Clear());
         r.Register(nameof(LobbyMap), () => LobbyMap.Clear());
+        r.Register(nameof(CharacterCount), () => CharacterCount.Clear());
         r.Register(nameof(TrafficOptimizer), () => TrafficOptimizer.Clear());
         r.Register(nameof(ConstructShowItems), () => ConstructShowItems.Clear());
         r.Register(nameof(Vip), () => Vip.Reset());

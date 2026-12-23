@@ -90,6 +90,8 @@ public partial class LiveSession
                 foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
                 LobbyMap.Clear();
                 foreach (var ge in o.GameEvents) LobbyMap.Apply(ge);
+                CharacterCount.Clear();
+                foreach (var ge in o.GameEvents) CharacterCount.Apply(ge);
                 ApplyLobbyBurning(o);
                 GD.Print($"live: back at character select, {o.Characters.Count} character(s)");
                 CharacterListReturned?.Invoke();

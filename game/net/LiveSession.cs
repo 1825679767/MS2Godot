@@ -209,6 +209,8 @@ public partial class LiveSession : Node
     /// <summary>The lobby map (CGameRule m_lobbyMap and CSceneStateMulti m_nServerTime): the GameEvent packets of the login connection,
     /// fed like <see cref="LoginNotice"/>, and the SyncWorld time the lobby pump reads. The select and create scenes take its map.</summary>
     public readonly Ms2.Ui.LobbyMapEvents LobbyMap = new();
+    /// <summary>The character limit of a running game event, fed like <see cref="LoginNotice"/>; the list's Create button asks it.</summary>
+    public readonly Ms2.Ui.CharacterCountEvents CharacterCount = new();
     /// <summary>CTrafficOptimizer: the record limits a TrafficOptimizer game event sets (the own pc, mount and guide syncs).</summary>
     public readonly Ms2.Ui.TrafficOptimizerEvents TrafficOptimizer = new();
     /// <summary>GameEventConstructShowItem: the cube palette boxes (menus) the events hold.</summary>
@@ -2352,6 +2354,8 @@ public partial class LiveSession : Node
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
             LobbyMap.Clear();
             foreach (var ge in o.GameEvents) LobbyMap.Apply(ge);
+            CharacterCount.Clear();
+            foreach (var ge in o.GameEvents) CharacterCount.Apply(ge);
             ApplyLobbyBurning(o);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
@@ -5416,6 +5420,7 @@ public partial class LiveSession : Node
                     LobbyMap.Apply(ge);   // GameEventLobbyMap::OnStart / vfunc_6, then OnGameEventChanged
                 }
                 continue;
+                    CharacterCount.Apply(ge);
             }
             if (login.Is(p, Inbound.GameEventUserValue))
             {
