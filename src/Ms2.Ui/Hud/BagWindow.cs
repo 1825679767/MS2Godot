@@ -606,6 +606,8 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         switch (hover.Part)
         {
             case BagPart.DragBar when CanDrag: barTaken = true; WindowDrag?.Invoke(); break;
+            // the whole box takes the cursor, also its edge around the text field
+            case BagPart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case BagPart.ScrollUp or BagPart.ScrollDown or BagPart.CandidateUp or BagPart.CandidateDown: StepArrow(hover.Part); HoldArrow(); Wake(); break;
             case BagPart.Thumb: thumbGrab = y - ThumbY; break;
             case BagPart.Track: SetFirstRow(FirstRow + (y < ThumbY ? -1 : 1)); Rehover(); break;

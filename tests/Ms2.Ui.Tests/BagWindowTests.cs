@@ -316,6 +316,19 @@ public class BagWindowTests
         Assert.That(b.W.Candidates, Is.Empty, "the focus goes: the list closes");
     }
 
+    [Test]
+    public void TheSearchBoxsEdgeTakesTheCursorToo()
+    {
+        var b = new Bag();
+        b.W.MouseDown(BagWindow.SearchX + 3, BagWindow.SearchY + 3);
+        Assert.That(b.Sent, Does.Contain("focus True"));
+        b.W.MouseUp(BagWindow.SearchX + 3, BagWindow.SearchY + 3, false);
+        b.W.SearchFocusChanged(true);
+        b.Sent.Clear();
+        b.W.MouseDown(BagWindow.SearchX + 3, BagWindow.SearchY + 3);
+        Assert.That(b.Sent, Is.Empty, "it has the cursor already");
+    }
+
     /// <summary>A press on the list's scroll bar takes the focus from the field and leaves the list open: the next press beside it
     /// closes it, on the window or not, and so does a field that is emptied.</summary>
     [Test]
