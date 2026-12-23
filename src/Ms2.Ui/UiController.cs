@@ -470,6 +470,15 @@ public abstract class UiController
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
 
+    /// <summary>Raises <see cref="Unloaded"/>; a close inside the load of a host that subscribes after it is held
+    /// (<see cref="UiHost.HoldUnloadedInLoad"/>).</summary>
+    void RaiseUnloaded()
+    {
+        if (Host?.HoldUnloaded() != true) Unloaded?.Invoke();
+    }
+
+    internal void RaiseHeldUnloaded() => Unloaded?.Invoke();
+
     internal bool IsDialogEntity => IsDialog;
 
     /// <summary>vfunc_55 (uidialog.cpp:487): closed (m_68) with the close finished (m_c0 2), not while the close tween runs.</summary>
@@ -805,7 +814,7 @@ public abstract class UiController
             case "onstopdrag": StopDrag(); return true;           // vfunc_77
             case "ontopmostlayer": BringToFront(); return true;   // vfunc_78
             case "onendclose":      // m_c0 not 2: closed, the guide's dialog occurrence (3), Unload
-                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); Unloaded?.Invoke(); }
+                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); RaiseUnloaded(); }
                 return true;
         }
         return false;
@@ -1144,7 +1153,7 @@ public abstract class UiController
             SaveTransform();
             openPos = default; hasOpenPos = false;    // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
             closed = true;
-            if (closeState != 2) { closeState = 2; RunUnload(); Unloaded?.Invoke(); }
+            if (closeState != 2) { closeState = 2; RunUnload(); RaiseUnloaded(); }
             return;
         }
         if (closeState == 1) return;                  // already playing the close tween: do not restart from alpha 0
