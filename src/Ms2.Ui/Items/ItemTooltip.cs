@@ -258,10 +258,10 @@ public sealed partial class ItemTooltip
     /// (the full layout stops for any pet, the compact one after the size-up row of a type 1 pet); the full layout then
     /// stops for a ChatEmoticonAdd item (<see cref="ChatEmoticonStatText"/>, FUN_1409daff0) and a QuestStart item
     /// (CItemData::HasQuestStartFunction, itemdata.cpp:1093); both then take the constant-stat rows
-    /// (<see cref="SetConstantStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
+    /// (<see cref="SetConstantStat"/>; a GMS2 item the stat its file names, <see cref="SetGms2MainStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
     /// A type 1 (taming) pet's row is s_word_petlevel_sizeup with the pet level (FUN_1409d1d80 :2398-2410, FUN_1409d26d0 :2466-2480).
     /// A QuestStart item's row is the name of the quest its first argument names, set even when empty; an argument of 0
-    /// (FUN_1408d1fd0) goes on.
+    /// (FUN_1408d1fd0) goes on. The GMS2 client has no such row (@0x140538520).
     /// </summary>
     public void SetStatDescription(Item item)
     {
@@ -271,13 +271,15 @@ public sealed partial class ItemTooltip
         if (d.IsPetItem)
         {
             // CPetData m_nType 1: the size-up row (CItem::GetPetLevel, item.cpp:455, returns 0 when unset); any pet stops here in the full layout (the compact one stops after the row too)
-            if (Tables.Pets.Find((uint)d.PetId) is { Type: 1 })
+            bool sizeUp = Tables.Pets.Find((uint)d.PetId) is { Type: 1 };
+            if (sizeUp)
                 Data["statDescription"] = new Dictionary<string, object>
                 {
                     ["type"] = 0,
                     ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), (ushort)(item.Record?.PetLevel ?? 0)),
                 };
-            return;
+            // the GMS2 client's compact layout goes on for a pet of another type (@0x140538fa0)
+            if (sizeUp || d.Gms2 == null || (Flags & 0x800) == 0) return;
         }
         if ((Flags & 0x800) == 0)
         {
@@ -286,13 +288,13 @@ public sealed partial class ItemTooltip
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = ChatEmoticonStatText(d) };
                 return;
             }
-            if (d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
+            if (d.Gms2 == null && d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
             {
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = model.Quests?.QuestName(quest) ?? "" };
                 return;
             }
         }
-        if (SetConstantStat(item)) return;
+        if (d.Gms2 != null ? SetGms2MainStat(item) : SetConstantStat(item)) return;
         if (d.IsScoreItem)
         {
             string scoreText = ScoreStatText(item);

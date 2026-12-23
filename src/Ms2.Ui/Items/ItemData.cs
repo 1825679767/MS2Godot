@@ -771,9 +771,11 @@ public sealed class ItemData
     /// CItemData::HasStat (itemdata.cpp:1849): the stat is the part's own base stat, which the tooltip's constant rows
     /// leave out: 0x1b and 0x1c for a weapon (FUN_14053d760 :999, equip subtype 0x1e-0x22 or 0x32-0x38), else the
     /// subtype's one (FUN_14053f7c0): 0xc / 0x14 0x1a, 0x12 / 0x13 0x19, 0xd-0x11 / 0x15 / 0x16 / 0x29 0x14, 0x28 0x18.
+    /// A GMS2 item's is the one its file names (<see cref="Gms2ItemRules.IsMainStat"/>).
     /// </summary>
     public bool HasStat(int stat)
     {
+        if (Gms2 != null) return Gms2.IsMainStat(stat);
         int sub = EquipSubtype;
         if ((stat == 0x1b || stat == 0x1c) && Type == 1 && (sub >= 0x1e && sub <= 0x22 || sub >= 0x32 && sub <= 0x38)) return true;
         int own = sub switch

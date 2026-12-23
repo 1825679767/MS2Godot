@@ -415,7 +415,8 @@ public class ItemTooltipLinesTests
         Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a4, product, C(0x7b8))));
     }
 
-    /// <summary>FUN_1409d1d80 (:2422): a quest book's row is the name of its quest, in the full layout only.</summary>
+    /// <summary>FUN_1409d1d80 (:2422): a quest book's row is the name of its quest, in the full layout only; the GMS2
+    /// client (@0x140538520) looks up no quest and has no such row.</summary>
     [Test]
     [GameData]
     public void AQuestBookNamesItsQuest()
@@ -435,6 +436,11 @@ public class ItemTooltipLinesTests
             int quest = d.FunctionArgInt(0, 0);
             var full = Tip(m, Item.Create(d, 1));
             if (quest == 0) continue;
+            if (d.Gms2 != null)
+            {
+                Assert.That(full.TryGetValue("statDescription", out var row) && row is Dictionary<string, object> shown && shown.ContainsKey("text"), Is.False, d.Id.ToString());
+                continue;
+            }
             string text = (string)((Dictionary<string, object>)full["statDescription"])["text"];
             Assert.That(text, Is.EqualTo(m.Quests.QuestName(quest)), d.Id.ToString());
             if (text.Length != 0) named++;

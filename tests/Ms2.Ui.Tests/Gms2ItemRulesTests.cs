@@ -208,4 +208,179 @@ public class Gms2ItemRulesTests
         Assert.That(Text(0, true), Does.StartWith(left));
         Assert.That(Text(1, true), Does.Not.Contain(left));
     }
+
+    static Dictionary<string, object> MainStat(UiModel m, Item item, int flags)
+    {
+        var tip = new ItemTooltip(m, flags);
+        tip.SetStatDescription(item);
+        return tip.Data.TryGetValue("statDescription", out var row) ? (Dictionary<string, object>) row : null;
+    }
+
+    /// <summary>The main stat of a server record: the full layout adds the static group, the attack and stat 0x14 grow by the enchant's
+    /// and the limit break's rates, another stat has them added to its own rate, and the option rows leave the stat out.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheMainStatCountsTheStaticGroupAndTheRates()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        Item With(int stat, Action<EquipItem> fill)
+        {
+            var it = Item.Create(Gms2Item($"<property type=\"1\" representOption=\"{stat}\"/>"), 4);
+            it.Record = new EquipItem { Id = 1, Rarity = 4, Options = ItemOptions.ForGms2() };
+            fill(it.Record);
+            return it;
+        }
+        (object, object, object) Shown(Item it, int flags) => MainStat(m, it, flags) is { } r ? (r["title"], r["min"], r["max"]) : default;
+
+        foreach (int named in new[] { 0x1b, 0x1c })
+        {
+            var weapon = With(named, r =>
+            {
+                r.Options.Stat[0][0x1b] = 100; r.Options.Stat[0][0x1c] = 200; r.Options.Stat[1][0x1b] = 11; r.Options.Stat[1][0x1c] = 22;
+                r.Options.Stat[0][4] = 7;
+                r.Enchant.Options[0x1b] = 5; r.Enchant.OptionRates[0x1b] = 0.25f; r.Enchant.OptionRates[0x1c] = 0.25f;
+                r.LimitBreak.StatRate[0x1c] = 0.25f;
+            });
+            Assert.That(Shown(weapon, 0), Is.EqualTo(((object) t.StatName(named), (object) "139", (object) "333")));
+            Assert.That(Shown(weapon, 0x800), Is.EqualTo(((object) t.StatName(named), (object) "125", (object) "300")));
+            Assert.That((weapon.Data.HasStat(0x1b), weapon.Data.HasStat(0x1c), weapon.Data.HasStat(4)), Is.EqualTo((true, true, false)));
+        }
+        var armor = With(0x14, r => { r.Options.Stat[0][0x14] = 100; r.Options.Stat[1][0x14] = 10; r.Enchant.OptionRates[0x14] = 0.5f; });
+        Assert.That(Shown(armor, 0), Is.EqualTo(((object) t.StatName(0x14), (object) "165", (object) "165")));
+        Assert.That(Shown(armor, 0x800), Is.EqualTo(((object) t.StatName(0x14), (object) "150", (object) "150")));
+        var health = With(4, r => { r.Options.Stat[0][4] = 300; r.Enchant.Options[4] = 50; });
+        Assert.That(Shown(health, 0), Is.EqualTo(((object) t.StatName(4), (object) "300", (object) "300")), "the enchant's flat value is not added");
+        var rated = With(4, r => { r.Options.Stat[0][4] = 300; r.Options.StatRate[0][4] = 0.125f; r.LimitBreak.StatRate[4] = 0.125f; });
+        Assert.That(Shown(rated, 0), Is.EqualTo(((object) t.StatName(4), (object) "25.0%", (object) "25.0%")));
+        Assert.That(MainStat(m, With(4, _ => { }), 0), Is.Null, "a stat without a value has no row");
+        Assert.That(MainStat(m, With(-1, r => r.Options.Stat[0][0x14] = 9), 0), Is.Null, "no stat named");
+    }
+
+    /// <summary>The KMS client's stat by equip subtype (FUN_14053f7c0 and FUN_14053d760, itemdata.cpp), 0x1b for a weapon.</summary>
+    static int KmsMainStat(ItemData d)
+    {
+        int s = d.EquipSubtype;
+        if (d.Type == 1 && s is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38) return 0x1b;
+        return s switch
+        {
+            0xc or 0x14 => 0x1a, 0x12 or 0x13 => 0x19, 0x28 => 0x18,
+            0xd or 0xe or 0xf or 0x10 or 0x11 or 0x15 or 0x16 or 0x29 => 0x14, _ => -1,
+        };
+    }
+
+    static int KmsRule(int type) => type switch { 0 => 4, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
+
+    /// <summary>
+    /// Every GMS2 item file, against its own attributes: the transfer type, the trade count and the rule bits of rarities 1 to 6 (the
+    /// original's table above), what a new item starts with, and for the equipment (item/1/) the stat the main row names and its value
+    /// from the constant options.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void EveryGms2ItemFollowsItsFile()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        Assert.That(LobbyFeatures.IsEnabled(packs, "GlobalTransferType") && LobbyFeatures.IsEnabled(packs, "GlobalTransferTypeNA"), Is.True);
+        int files = 0, equip = 0, naType = 0, naCount = 0, typeThreeNone = 0, typeTwo = 0, counted = 0, ruleDiffers = 0, countDiffers = 0, rows = 0, statDiffers = 0, noRow = 0;
+        var bad = new List<string>();
+        foreach (var (id, entry) in ItemDataTable.PerItemIndex(packs.List("Xml")).OrderBy(p => p.Key))
+        {
+            if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is not { } root || FeatureElements.SelectEnvironment(packs, root) is not { } env) continue;
+            var d = t.Items.Get(id);
+            files++;
+            int? At(string element, string name) => (string) env.Element(element)?.Attribute(name) is { Length: > 0 } s ? int.Parse(s) : null;
+            int type = At("limit", "globalTransferTypeNA") ?? At("limit", "globalTransferType") ?? At("limit", "transferType") ?? 0;
+            int count = At("property", "globalTradableCountNA") ?? At("property", "globalTradableCount") ?? At("property", "tradableCount") ?? 0;
+            int limitRank = At("limit", "tradeLimitRank") ?? 4;
+            int stat = At("property", "representOption") ?? -1;
+            if (d.Gms2 == null || (d.TransferType, d.Gms2.TradableCount) != (type, count)) bad.Add($"{id}: read type {d.TransferType} count {d.Gms2?.TradableCount}, file {type} {count}");
+            else
+                for (int rarity = 1; rarity <= 6; rarity++)
+                    if (ItemTradeRules.RuleOf(d, rarity) != TableRule(type, count, rarity, limitRank))
+                        bad.Add($"{id}: rarity {rarity} rule {ItemTradeRules.RuleOf(d, rarity):x}, table {TableRule(type, count, rarity, limitRank):x}");
+            for (int s = 0; s < 0x23; s++)
+                if (d.HasStat(s) != (s == stat || (s is 0x1b or 0x1c && stat is 0x1b or 0x1c && s is 0x1b or 0x1c))) bad.Add($"{id}: stat {s} hidden {d.HasStat(s)}, file {stat}");
+            if (!entry.StartsWith("item/1/")) continue;
+
+            equip++;
+            if (At("limit", "globalTransferTypeNA") == 1) naType++;
+            if (At("property", "globalTradableCountNA") != null) naCount++;
+            if (type == 3 && count == 0) typeThreeNone++;
+            if (type == 2) typeTwo++;
+            if (type is 0 or 1 && count == 1) counted++;
+            if (Enumerable.Range(1, 6).Any(r => TableRule(type, count, r, limitRank) != KmsRule(type))) ruleDiffers++;
+            if (count != (type is 3 or 5 ? 1 : 0)) countDiffers++;
+
+            int rank = d.Rank != 0 ? d.Rank : 1;
+            var item = Item.Create(d, rank);
+            var made = new ItemTooltip(m, 0).MadeRecord(item);
+            if ((made.Transfer.Rule, made.Transfer.Count) != (TableRule(type, count, rank, limitRank), count)) bad.Add($"{id}: new item rule {made.Transfer.Rule:x} count {made.Transfer.Count}");
+            if (t.ItemDescription(id, "mainDescription").Length != 0 || d.IsPetItem || d.IsScoreItem || d.FunctionName == "ChatEmoticonAdd") continue;
+            var row = MainStat(m, item, 0);
+            var options = made.Options.Stat[0];
+            int min = 0, max = 0;
+            if (stat is 0x1b or 0x1c) (min, max) = (options.GetValueOrDefault(0x1b), options.GetValueOrDefault(0x1c));
+            else if (stat != -1) min = max = options.GetValueOrDefault(stat);
+            string Text(int v) => t.ItemOptions.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format("{0:0.1f}", v / 1000.0f * 100.0f) + "%" : v.ToString();
+            string want = min == 0 && max == 0 ? "" : $"{t.StatName(stat)} {Text(min)} {Text(max)}";
+            string got = row == null ? "" : $"{row["title"]} {row["min"]} {row["max"]}";
+            if (got != want) bad.Add($"{id}: main stat \"{got}\", file \"{want}\"");
+            int kms = KmsMainStat(d);
+            if (want.Length == 0)
+            {
+                if (options.GetValueOrDefault(kms) != 0) noRow++;
+                continue;
+            }
+            rows++;
+            if (kms != stat && !(kms is 0x1b && stat is 0x1b or 0x1c)) statDiffers++;
+        }
+        TestContext.Out.WriteLine($"{files} files, {equip} equipment: {naType} NA type 1, {naCount} NA count, {typeThreeNone} type 3 without a count, {typeTwo} type 2, {counted} type 0 or 1 with a count");
+        TestContext.Out.WriteLine($"equipment whose rule is not the KMS one {ruleDiffers}, whose count is not {countDiffers}; main stat rows {rows}, another stat than the KMS rule's {statDiffers}, no row for a stat of the KMS rule {noRow}");
+        TestContext.Out.WriteLine($"{bad.Count} differences");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
+        Assert.That(equip, Is.GreaterThan(19000));
+        Assert.That(new[] { naType, typeThreeNone, typeTwo, counted, statDiffers }, Has.All.GreaterThan(50));
+    }
+
+    /// <summary>Every KMS item keeps the KMS client's rules: no GMS2 block, the rule and the count by the transfer type alone, and the
+    /// main stat by the equip subtype.</summary>
+    [Test]
+    [GameData("kms")]
+    public void EveryKmsItemKeepsTheKmsRules()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS itemdata files");
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        int items = 0, equip = 0, rows = 0;
+        var bad = new List<string>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            if (t.Items.Get(id) is not { } d) continue;
+            items++;
+            if (d.Gms2 != null) bad.Add($"{id}: has GMS2 rules");
+            int count = d.TransferType is 3 or 5 ? 1 : 0;
+            for (int rarity = 1; rarity <= 6; rarity++)
+                if (ItemTradeRules.RuleOf(d, rarity) != KmsRule(d.TransferType)) bad.Add($"{id}: rule at rarity {rarity}");
+            if (ItemTradeRules.NewTradeCount(d) != count) bad.Add($"{id}: count {ItemTradeRules.NewTradeCount(d)}");
+            if (ItemTradeRules.Binds(d) != d.TransferType is 2 or 3 or 4) bad.Add($"{id}: binds");
+            int stat = KmsMainStat(d);
+            for (int s = 0; s < 0x23; s++)
+                if (d.HasStat(s) != (s == stat || (s == 0x1c && stat == 0x1b))) bad.Add($"{id}: stat {s} hidden {d.HasStat(s)}");
+            if (!d.IsEquip) continue;
+            equip++;
+            var item = Item.Create(d, d.Rank != 0 ? d.Rank : 1);
+            var made = new ItemTooltip(m, 0).MadeRecord(item);
+            if ((made.Transfer.Rule, made.Transfer.Count) != (KmsRule(d.TransferType), count)) bad.Add($"{id}: new item rule {made.Transfer.Rule:x} count {made.Transfer.Count}");
+            if (stat == -1 || d.ConstantId == 0 || t.ItemDescription(id, "mainDescription").Length != 0) continue;
+            var row = MainStat(m, item, 0);
+            if (stat != 0x1b && made.Options.Stat[0].GetValueOrDefault(stat) == 0) { if (row != null) bad.Add($"{id}: a row without a value"); continue; }
+            if (row == null || (string) row["title"] != t.StatName(stat)) bad.Add($"{id}: main stat {row?["title"]}, subtype {t.StatName(stat)}");
+            else rows++;
+        }
+        TestContext.Out.WriteLine($"{items} items, {equip} equipment, {rows} main stat rows, {bad.Count} differences");
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
+        Assert.That(rows, Is.GreaterThan(1000));
+    }
 }
