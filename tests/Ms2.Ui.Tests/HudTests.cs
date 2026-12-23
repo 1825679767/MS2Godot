@@ -267,6 +267,75 @@ public partial class HudTests
         Assert.That(Rt.ToNumber(h.Get(h.Obj(("curHP", unchecked((uint)6_000_000_000L))), "curHP")), Is.Not.EqualTo(6_000_000_000d), "the old (uint) cast cut it");
     }
 
+    /// <summary>UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662) and FUN_1419f2b60 (:1320-1354): the keys bound to 300046
+    /// to 300049 change the page, from the keyboard and from a pad, and are listed in the key options.</summary>
+    [Test]
+    [GameData]
+    public void TheQuickSlotPageKeysChangeThePage()
+    {
+        var m = Model();
+        m.HasLocalPlayer = true;
+        var pages = Enumerable.Repeat<IReadOnlyList<(int, QuickSlotEntry)>>(Array.Empty<(int, QuickSlotEntry)>(), 3).ToArray();
+        ServerKeyTable Pages(int count)
+        {
+            var table = new ServerKeyTable();
+            table.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0, pages.Take(count).ToArray())));
+            return table;
+        }
+        var t = Pages(3);
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+
+        long[] actions = { 300046, 300047, 300048, 300049 };
+        var listed = Enumerable.Range(0, 40).SelectMany(n => m.Keys.GetSettingList(n) ?? Array.Empty<Ms2.Formats.Options.KeySetting>()).ToList();
+        foreach (long a in actions)
+        {
+            Assert.That(listed.Single(s => s.Action == a).Type, Is.EqualTo(2), $"{a} is a row of the key options");
+            Assert.That(m.Keys.KeysOfAction(a), Is.Empty, $"{a} has no default key");
+        }
+
+        bool Free(int k) => KeyTable.IsKeyRebindable(k) && m.Keys.TryGetBinding(k, out var b) && b.Code == 0;
+        int[] keyboard = Enumerable.Range(1, 0x91).Where(Free).Take(4).ToArray();
+        int[] pad = Enumerable.Range(0xf00001, 0x10810).Where(k => KeyTable.IsGamepadKey(k) && Free(k)).Take(4).ToArray();
+        Assert.That((keyboard.Length, pad.Length), Is.EqualTo((4, 4)));
+
+        var c = new MainPlayerInfoController();
+        var sent = new List<int>();
+        var notices = new List<string>();
+        c.QuickSlotPageChanged += sent.Add;
+        c.NoticeText = notices.Add;
+        Load(c, m);
+        foreach (int[] set in new[] { keyboard, pad })
+        {
+            for (int i = 0; i < 4; i++) Assert.That(m.Keys.SetBinding(set[i], 2, actions[i], 0, 0), Is.True, $"key {set[i]:x} takes {actions[i]}");
+            bool Press(int i, bool lift = false, bool build = false) => c.PageKey(m.Keys, set[i], lift, build);
+
+            sent.Clear();
+            foreach (int i in new[] { 2, 0, 1, 1, 3, 3 }) Assert.That(Press(i), Is.True);
+            Assert.That(sent, Is.EqualTo(new[] { 2, 0, 1, 1, 2, 0 }), "the page of the key, also the shown one; the last key goes round");
+            Assert.That((t.CurrentPage, c.ShortkeyPage), Is.EqualTo((0, 1)));
+
+            sent.Clear();
+            Assert.That((Press(1, lift: true), Press(1, build: true)), Is.EqualTo((false, false)), "left to the scene");
+            m.HasLocalPlayer = false;
+            Assert.That(Press(1), Is.False);
+            m.HasLocalPlayer = true;
+
+            c.HasSkillSet = () => true;
+            Assert.That((Press(1), Press(3)), Is.EqualTo((true, true)));
+            Assert.That(notices, Is.EqualTo(new[] { "s_err_cannot_change_shortkey_page", "s_err_cannot_change_shortkey_page" }));
+            c.HasSkillSet = null;
+            notices.Clear();
+
+            m.ServerKeys = Pages(1);
+            Assert.That(Press(2), Is.True, "a page the table lacks: the key is taken");
+            m.ServerKeys = t;
+            Assert.That(sent, Is.Empty);
+            Assert.That(t.CurrentPage, Is.Zero);
+        }
+        Assert.That(tables.Common("s_err_cannot_change_shortkey_page"), Is.Not.Null.And.Not.Empty);
+        Assert.That(c.PageKey(m.Keys, Enumerable.Range(1, 0x91).First(Free), false, false), Is.False, "a free key is not the bar's");
+    }
+
     [Test]
     [GameData]
     public void MainPlayerInfoPageNavigationWrapsAndEmitsSetPage()

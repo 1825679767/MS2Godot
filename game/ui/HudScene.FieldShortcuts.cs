@@ -22,6 +22,12 @@ public partial class HudScene
     /// <summary><see cref="FieldShortcutKey"/> for a key table id: a keyboard key's, or a pad button's (<see cref="GamePadKeys"/>).</summary>
     bool FieldShortcutKeyId(int key)
     {
+        // the dialogs' key walk (uiswfentitymanager.cpp:294-332) comes before the scene: UIMainPlayerInfo::vfunc_13's page keys
+        if (playerInfo != null && ViewShown(playerInfoMovie))
+        {
+            var craft = player != null && IsInstanceValid(player) ? player.Craft : default;
+            if (playerInfo.PageKey(hudModel.Keys, key, craft.HoldsLift, craft.CubeMode1)) return true;
+        }
         int id = FieldShortcuts.DialogOfKey(hudModel.Keys, key, hudModel.IsFeatureEnabled, out long action);
         if (action != 0 && SpecialShortcutKey(action)) return true;
         if (id == 0)

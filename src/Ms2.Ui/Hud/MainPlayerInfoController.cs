@@ -1574,6 +1574,69 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;
 
+    /// <summary>The quick slot page keys (key options, category 11): 300046 to 300048 show page 1 to 3, 300049 the next one. Neither
+    /// data set's default table binds them.</summary>
+    public const long FirstPageAction = 0x4940e, NextPageAction = 0x49411;
+
+    /// <summary>The page action <paramref name="dik"/> is bound to, 0 for none.</summary>
+    public static long PageActionOfKey(KeyTable keys, int dik)
+    {
+        if (dik <= 0 || keys == null) return 0;
+        for (long a = FirstPageAction; a <= NextPageAction; a++)
+            if (keys.IsKeyBoundToAction(dik, a)) return a;
+        return 0;
+    }
+
+    /// <summary>The page change is refused while the local player has a skill set.</summary>
+    public const string PageLockedKey = "s_err_cannot_change_shortkey_page";
+
+    /// <summary>
+    /// UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662), a key press on the shown bar: true when it takes the key. No
+    /// local player, a held lift and build mode leave it to the scene; then FUN_1419f2b60 (:1320-1354): with a skill set any page
+    /// key shows <see cref="PageLockedKey"/>, else 300046 to 300048 set that page and 300049 is the bar's next page button.
+    /// </summary>
+    public bool PageKey(KeyTable keys, int dik, bool holdsLift, bool buildMode)
+    {
+        long action = PageActionOfKey(keys, dik);
+        if (action == 0 || !Model.HasLocalPlayer || holdsLift || buildMode) return false;
+        if (InSkillSet()) NoticeText(PageLockedKey);
+        else if (action == NextPageAction) NextPage();
+        else if (Model.ServerKeys is { Loaded: true } t) SetQuickSlotPage(t, (int)(action - FirstPageAction));
+        return true;
+    }
+
+    /// <summary>CKeyTable::SetQuickSlotPage(page, true) (@0x141431ae0, keytable.cpp:2546-2558): a page the table lacks changes
+    /// nothing; else it posts NotifyShortkeyPage and sends mode 8, also for the page already shown.</summary>
+    void SetQuickSlotPage(Ms2.Net.Packets.ServerKeyTable t, int page)
+    {
+        int was = t.CurrentPage;
+        if (!t.SetCurrentPage(page)) return;
+        OnShortkeyPageNotify(was, page);
+        QuickSlotPageChanged?.Invoke(page);
+    }
+
+    /// <summary>UIMainPlayerInfo::OnNextPage (@0x1419f36c0, uimainplayerinfo.cpp:1502-1513).</summary>
+    void NextPage()
+    {
+        if (InSkillSet()) return;
+        if (Model.ServerKeys is { Loaded: true } t)
+        {
+            if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + 1) % t.PageCount);
+        }
+        else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+    }
+
+    /// <summary>UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499).</summary>
+    void PrevPage()
+    {
+        if (InSkillSet()) return;
+        if (Model.ServerKeys is { Loaded: true } t)
+        {
+            if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + t.PageCount - 1) % t.PageCount);
+        }
+        else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+    }
+
     /// <summary>Syncs the displayed 1-based page number from <see cref="UiModel.ServerKeys"/> (SetShortkeyPageNumber, uimainplayerinfo.cpp:1202).</summary>
     public void SyncQuickSlotPage()
     {
@@ -1586,35 +1649,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         switch (name)
         {
             case "notifySlotUse": return SlotUse(args);
-            case "onNextPage":
-                // UIMainPlayerInfo::OnNextPage (@0x1419f36c0, uimainplayerinfo.cpp:1502-1513)
-                if (InSkillSet()) return true;
-                if (Model.ServerKeys is { Loaded: true } nextTable)
-                {
-                    if (nextTable.PageCount == 0) return true;
-                    int next = (nextTable.CurrentPage + 1) % nextTable.PageCount;
-                    int was = nextTable.CurrentPage;
-                    nextTable.SetCurrentPage(next);
-                    OnShortkeyPageNotify(was, next);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
-                    QuickSlotPageChanged?.Invoke(next);
-                }
-                else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
-                return true;
-            case "onPrevPage":
-                // UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499)
-                if (InSkillSet()) return true;
-                if (Model.ServerKeys is { Loaded: true } prevTable)
-                {
-                    if (prevTable.PageCount == 0) return true;
-                    int prev = prevTable.CurrentPage - 1;
-                    if (prev < 0) prev += prevTable.PageCount;
-                    int was = prevTable.CurrentPage;
-                    prevTable.SetCurrentPage(prev);
-                    OnShortkeyPageNotify(was, prev);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
-                    QuickSlotPageChanged?.Invoke(prev);
-                }
-                else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
-                return true;
+            case "onNextPage": NextPage(); return true;
+            case "onPrevPage": PrevPage(); return true;
             case "onRideOff": RideOffRequested?.Invoke(); return true;   // UIMainPlayerInfo::OnRideOff (@0x1419f3370, :1446-1452)
             case "OnToggleSkillExpansionSlot": SkillMinimize = !SkillMinimize; return true;
             case "OnToggleCommonExpansionSlot": CommonMinimize = !CommonMinimize; return true;
