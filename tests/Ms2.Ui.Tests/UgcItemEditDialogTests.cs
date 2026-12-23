@@ -284,6 +284,128 @@ public class UgcItemEditDialogTests
         Assert.That((rows > 0, equips > 0), Is.EqualTo((true, true)), "design rows with item data");
     }
 
+    /// <summary>The picture frame's place in the movie (m_camera), and the place setCameraPosition gives for x and y: each clamped
+    /// so that the frame stays in the view (m_mouseArea).</summary>
+    static (double X, double Y) FrameAt(Rig r)
+    {
+        var cam = r.C.Host.Child("m_camera");
+        return (Rt.ToNumber(r.C.Host.Get(cam, "x")), Rt.ToNumber(r.C.Host.Get(cam, "y")));
+    }
+
+    static (double X, double Y) FramePlace(Rig r, (int X, int Y)? at)
+    {
+        AsObject cam = (AsObject)r.C.Host.Child("m_camera"), area = (AsObject)r.C.Host.Child("m_mouseArea");
+        double N(AsObject o, string k) => Rt.ToNumber(r.C.Host.Get(o, k));
+        double w = N(area, "width") - N(cam, "actualWidth"), h = N(area, "height") - N(cam, "actualHeight");
+        double left = N(area, "x"), top = N(area, "y");
+        return at is { } p ? (Math.Clamp(p.X, left, left + w), Math.Clamp(p.Y, top, top + h)) : (left + w / 2, top + h / 2);
+    }
+
+    /// <summary>GetCameraFrame's table (@0x141b3ea70, uiugcitemeditdialog.cpp:826-910), written out: x for a male and a female body,
+    /// y for both; <paramref name="slot"/> is the slot the design is worn on.</summary>
+    static (int X, int Y) FrameOf(int slot, bool twoHanded, bool male, bool defaultBody) => slot switch
+    {
+        8 => (male ? 140 : 150, 300),
+        6 or 12 => male ? (137, 165) : (142, 180),
+        9 => (male ? 145 : 155, 375),
+        11 => (male ? 145 : 160, 440),
+        4 or 5 or 10 when twoHanded => (male ? 140 : 150, 300),
+        4 or 5 or 10 => (male && defaultBody ? 95 : 115, 380),
+        7 => (male && defaultBody ? 115 : 140, 335),
+        _ => (150, 230),
+    };
+
+    /// <summary>Every design of the table, for a male and a female player, on the model the pick switches to: the picture frame is at
+    /// the design's place, and a cleared design puts it back in the middle of the view.</summary>
+    [GameData]
+    [TestCase(0)]
+    [TestCase(1)]
+    public void EveryDesignPutsThePictureFrameAtItsPlace(int gender) {
+        var r = new Rig();
+        var t = r.C.Model.Tables;
+        r.C.Gender = () => gender;
+        r.C.Design = id => t.UgcDesigns.Get(id)?.Info;
+        r.C.ContentKind = id => t.Items.Get(id) is not { } d ? 0 : d.IsEquip ? 1 : d.IsInstallItem ? 2 : d.IsRideItem ? 7 : 0;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        var middle = FramePlace(r, null);
+        var wrong = new List<string>();
+        var places = new HashSet<(double, double)>();
+        var models = new HashSet<int>();
+        int rows = 0;
+        foreach (var row in t.UgcDesigns.All)
+        {
+            if (t.Items.Get(row.ItemId) is not { } d) continue;
+            Assert.That(r.C.OnChangeIndexDesign(r.Row(row.ItemId)), Is.True, "design " + row.ItemId);
+            int m = r.C.ModelIndex, slot = t.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+            bool male = r.C.ModelGender(m) == 0;
+            var want = FramePlace(r, m >= 3 ? (145, 270)
+                : FrameOf(slot == 0x13 ? 5 : slot, Ms2.Ui.Items.WornEquipment.IsTwoHanded(d, t.ItemModels), male, m is 0 or 2));
+            var got = FrameAt(r);
+            if (got != want) wrong.Add($"design {row.ItemId} model {m} slot {slot}: {got}, not {want}");
+            places.Add(got); models.Add(m); rows++;
+        }
+        Assert.That(wrong, Is.Empty, wrong.Count + " of " + rows);
+        Assert.That((rows > 100, places.Count >= 4, models.Contains(3)), Is.EqualTo((true, true, true)), $"{rows} rows, {places.Count} places, models {string.Join(",", models)}");
+        r.C.OnCallback("onChangeIndexDropDownGender", new object[] { 0 });
+        var back = FrameAt(r);
+        Assert.That((back.X, back.Y), Is.EqualTo(middle).Within(1.0), "no design: the middle of the view");
+        TestContext.Out.WriteLine($"{rows} designs, {places.Count} places, models {string.Join(",", models.Order())}");
+    }
+
+    /// <summary>A design cleared on the player's own model (no model change) centres the frame, as does the restart after a make; the
+    /// CN region leaves the frame of a design with a place alone.</summary>
+    [GameData]
+    [Test] public void AClearedDesignCentresThePictureFrame() {
+        var r = new Rig();
+        r.C.Gender = () => 0;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        var t = r.C.Model.Tables;
+        r.C.Design = x => t.UgcDesigns.Get(x)?.Info;
+        int id = t.UgcDesigns.All.First(x => t.Items.Get(x.ItemId) is { IsEquip: true } d && d.IsGenderAllowed(0)).ItemId;
+        var middle = FramePlace(r, null);
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That((r.C.ModelIndex, r.C.CameraFrame() != null), Is.EqualTo((1, true)));
+        Assert.That(FrameAt(r), Is.EqualTo(FramePlace(r, r.C.CameraFrame())));
+        r.C.OnCallback("onChangeIndexDropDownGender", new object[] { 0 });
+        Assert.That(r.C.CameraFrame(), Is.Null);
+        var at = FrameAt(r);
+        Assert.That((at.X, at.Y), Is.EqualTo(middle).Within(1.0));
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That(FrameAt(r), Is.Not.EqualTo(at), "the design's place");
+        r.C.OnCallback("onChangeIndexImage", new object[] { 0 });
+        r.PickFile();
+        r.C.ShowRenameBox(r.MadeItem());
+        r.Boxes[^1].InvokeCallback(0, null);
+        Assert.That((r.C.ItemId, FrameAt(r)), Is.EqualTo((0, at)), "the restart after a make");
+        r.M.IsRegionCn = () => true;
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That(FrameAt(r), Is.EqualTo(at), "the CN region moves no frame");
+    }
+
+    /// <summary>The model's load answer (@0x141b3d7e0) previews the picked image again on the viewer of the new design; without an image
+    /// the viewer's own look comes back (RefreshUploadPreview @0x141b417e0).</summary>
+    [GameData]
+    [Test] public void TheNextDesignOfAKindShowsThePickedImage() {
+        var r = new Rig();
+        var shown = new List<string>();
+        int restored = 0;
+        r.C.Gender = () => 0;
+        r.C.PreviewTexture = f => { shown.Add(f.Path); return true; };
+        r.C.RestoreTexture = () => restored++;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That((shown.Count, restored > 0), Is.EqualTo((0, true)), "no image yet: the own look");
+        r.C.OnCallback("onChangeIndexImage", new object[] { 0 });
+        Assert.That(shown, Has.Count.EqualTo(1));
+        restored = 0;
+        var first = r.M.Current.Viewer;
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(shown, Has.Count.EqualTo(2), "the image again on the new design");
+        Assert.That(shown[1], Is.EqualTo(shown[0]));
+        Assert.That(r.M.Current.Viewer, Is.Not.SameAs(first), "on the new design's viewer");
+        Assert.That(restored, Is.EqualTo(0));
+    }
+
     [GameData]
     [Test] public void ThePlayersModelWearsTheDesignOverItsOwnSlot() {
         var r = new Rig();

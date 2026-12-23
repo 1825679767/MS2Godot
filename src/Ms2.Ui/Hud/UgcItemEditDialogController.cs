@@ -72,7 +72,7 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the screenshot (SaveScreenshot has no host), the
+/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the
 /// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
 /// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
@@ -436,12 +436,15 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ModelChanged?.Invoke(model);
             return;
         }
+        var shown = Avatar;
         bool made = avatars[model] == null;
         var limit = AvatarKind(model) == 1 && RotateLimit is { } pc ? pc : new AvatarRotateLimit(0, 360);
         Avatar = avatars[model] ??= new AvatarControl(limit, 0, 0, AvatarControl.PlayerStartZ);
         avatarModel = model;
         // ShowAvatar before SetItem: the host shows the new model first, so the worn call dresses that model, not the old one.
         ModelChanged?.Invoke(model);
+        if (!ReferenceEquals(shown, Avatar)) SetCameraPosition();   // ShowAvatar, uiugcitemeditdialog.cpp:752-762
+        AttachViewer();                                             // ShowAvatar's tail (:767)
         if (ItemId != 0) ItemWorn?.Invoke(ItemId);
         if (made || ItemId != 0) OnAvatarLoaded(model);
         if (made) LoadRenderTarget();
@@ -584,8 +587,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     /// <summary>
     /// vfunc_o178_0 (@0x141b3d7e0), a model's avatar loaded: ResetAvatarPose(avatar, true, true) (@0x141b3e640): the camera back
-    /// (ResetCamera) and the model faced to <see cref="StartAngle"/> (vfunc_19(angle, 0)). STILL-OPEN: SetCameraPosition's frame
-    /// and the image preview refresh that follow.
+    /// (ResetCamera) and the model faced to <see cref="StartAngle"/> (vfunc_19(angle, 0)); then the picture frame
+    /// (<see cref="SetCameraPosition"/>), and the picked image previewed again on the new model (FUN_141b43660), or without one the
+    /// viewer's own look back (RefreshUploadPreview @0x141b417e0).
     /// </summary>
     public void OnAvatarLoaded(int model)
     {
@@ -593,12 +597,59 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (a == null) return;
         a.ResetCamera();
         a.Face(StartAngle(model));
+        SetCameraPosition();
+        if (Image != -1) PreviewImage(Image);
+        else Manager.Current?.Viewer?.Restore();
+    }
+
+    /// <summary>
+    /// SetCameraPosition (@0x141b3e990, uiugcitemeditdialog.cpp:812-824): the movie's setCameraPosition with the picture frame's
+    /// x and y (<see cref="CameraFrame"/>), or its third argument true (the frame in the middle of the view) when there is none.
+    /// The CN region keeps the frame where it is for an item that has one.
+    /// </summary>
+    void SetCameraPosition()
+    {
+        if (Host?.Entity == null) return;
+        var frame = CameraFrame();
+        if (frame != null && Manager.IsRegionCn()) return;
+        Host.Invoke(Host.Entity, "setCameraPosition", frame?.X ?? 0, frame?.Y ?? 0, frame == null);
+    }
+
+    /// <summary>
+    /// GetCameraFrame (@0x141b3ea70, uiugcitemeditdialog.cpp:826-910): where the picture frame goes for the picked design on the
+    /// model of the radio, null without a design or a model. The cube and the mount have one place. A PC model has one per equip
+    /// slot (the slot the design is worn on, else its model's first group), most of them lower or wider for a female body; a
+    /// one-slot weapon and slot 7 ask for the male body of models 0 and 2 only.
+    /// </summary>
+    public (int X, int Y)? CameraFrame()
+    {
+        if (ItemId == 0 || ModelAvatar(ModelIndex) == null) return null;
+        var d = Model.Tables.Items.Get(ItemId);
+        if (d == null) return null;
+        if (AvatarKind(ModelIndex) != 1) return (0x91, 0x10e);
+        int gender = ModelGender(ModelIndex);
+        bool male = gender == 0, maleBody = male && ModelIndex is 0 or 2;
+        int slot = Model.Tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+        // GetEquipByUid: the worn design's own slot, which is 5 for the group 0x13 (DressPc)
+        if (slot == 0x13 && d.IsEquip && (gender < 0 || d.IsGenderAllowed(gender))) slot = 5;
+        switch (slot)
+        {
+            case 8: return (male ? 0x8c : 0x96, 300);
+            case 6: case 0xc: return (male ? 0x89 : 0x8e, male ? 0xa5 : 0xb4);
+            case 9: return (male ? 0x91 : 0x9b, 0x177);
+            case 0xb: return (male ? 0x91 : 0xa0, 0x1b8);
+            case 10: case 4: case 5:
+                return Ms2.Ui.Items.WornEquipment.IsTwoHanded(d, Model.Tables.ItemModels)
+                    ? (male ? 0x8c : 0x96, 300) : (maleBody ? 0x5f : 0x73, 0x17c);
+            case 7: return (maleBody ? 0x73 : 0x8c, 0x14f);
+            default: return (0x96, 0xe6);
+        }
     }
 
     /// <summary>
     /// OnChangeIndexDesign (@0x141b437c0): the row's itemID (0 stops), its design (none stops); a new item with a new uid;
     /// SetContentKind; FUN_141b3fb60 (switches model radio via ChangeModel when GetModelIndexForItem differs, else dresses
-    /// or rebuilds the active model and faces it) and attaches the viewer.
+    /// or rebuilds the active model and faces it) and attaches the viewer (a switched model's ShowAvatar has attached it already).
     /// </summary>
     public bool OnChangeIndexDesign(object row)
     {
@@ -615,9 +666,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (ModelIndex == prevModel)
         {
             ItemWorn?.Invoke(id);
+            AttachViewer();   // before the load answer, which previews the picked image on this viewer
             OnAvatarLoaded(avatarModel);
         }
-        AttachViewer();
         return true;
     }
 
@@ -724,13 +775,18 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         ClearDesign();
     }
 
-    /// <summary>ClearDesign (@0x141b40220): no image, no item (FUN_141b3fb60: PC model back to own items, and ChangeModel(1) if not on model 1).</summary>
+    /// <summary>ClearDesign (@0x141b40220): no image, no item (FUN_141b3fb60: PC model back to own items, and ChangeModel(1) if not on
+    /// model 1). Model 1 undressed is a changed model, whose load answer (<see cref="OnAvatarLoaded"/>) puts the picture frame back
+    /// in the middle (inferred from UIAvatarPC::vfunc_2 @0x1418baab0 and AvatarPC::UpdateModelViewNodes @0x1409f5d20, the
+    /// answer's one caller).</summary>
     void ClearDesign()
     {
         SelectImage(-1);
+        bool worn = ItemId != 0;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
         if (ModelIndex != -1 && ModelIndex != 1) ChangeModel(1);
+        else if (worn) OnAvatarLoaded(avatarModel);
     }
 
     /// <summary>SelectKindAndImage (@0x141b40ab0): RefreshLocalFiles(kind), the first page, the image selected.</summary>
@@ -964,9 +1020,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     void Restart()
     {
         if (Host?.Entity == null) return;
+        bool worn = ItemId != 0;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
+        // SetItem(0) goes back to model 1 as well (uiugcitemeditdialog.cpp:1076-1080)
+        if (ModelIndex != -1 && ModelIndex != 1) ChangeModel(1);
         Host.Invoke(Host.Entity, "restart");
+        if (worn && ModelIndex == 1) OnAvatarLoaded(1);
     }
 
     /// <summary>vfunc_49 (@0x141b3d370): "design" the row's item tooltip (<see cref="DesignTooltip"/>); "image" the renderer's data.tooltip
