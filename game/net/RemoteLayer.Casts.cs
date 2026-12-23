@@ -71,6 +71,10 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         r.WornAbilities = null;   // CEquipment::FUN_1411e7660 (petmanager.cpp:800, :826): the pet term is taken again
     }
 
+    /// <summary>The player's pet object id and pet item (<see cref="SetPcPet"/>); (0, null) for a player not here.</summary>
+    public (int PetObjectId, Ms2.Net.Packets.EquipItem Item) PcPet(int objectId) =>
+        TakeUser(objectId, out var r) ? (r.PetObjectId, r.PetItem) : (0, null);
+
     /// <summary>
     /// OnSkillSync @0x141718150 (:3361): another cast than the actor's running one is started as OnSkillUse starts it (serial 0,
     /// the packet's float speed in the new record's +0x74, :3391); the

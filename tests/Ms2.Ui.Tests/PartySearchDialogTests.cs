@@ -69,6 +69,17 @@ public class PartySearchDialogTests
         return c;
     }
 
+    /// <summary>UIPartySearchDialog::vfunc_73 (uipartysearchdialog.cpp:333).</summary>
+    [Test]
+    public void AShutDownPartySearchDoesNotOpenAndShowsItsNotice()
+    {
+        var notices = new List<int>();
+        Assert.That(PartySearchDialogController.CanOpen(id => id == 0x1b, notices.Add), Is.False);
+        Assert.That(notices, Is.EqualTo(new[] { 0x2f7 }));
+        Assert.That(PartySearchDialogController.CanOpen(id => id != 0x1b, notices.Add), Is.True);
+        Assert.That(notices.Count, Is.EqualTo(1));
+    }
+
     static PartyRecruit Recruit(long id, string leader = "Lead", long leaderChar = 11) => new()
     {
         Id = id, PartyId = 9, Category = 3, Kind = 4, Title = "t" + id, AutoJoin = true, MemberCount = 2, MaxMembers = 4,

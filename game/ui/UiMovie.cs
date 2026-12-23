@@ -15,6 +15,9 @@ public sealed class UiScope
     /// <summary>The movie the scope's symbols are defined in (a library's own movie) and the root movie that loads it: where an
     /// IMG tag's export name is looked up (UiAssets.ExportedImage).</summary>
     public string MovieKey, RootKey;
+    /// <summary>Holds every atlas <see cref="Bitmap"/> gave, while the scope's owner lives (<see cref="As3View.KeepAtlases"/>);
+    /// null: only what draws an atlas holds it.</summary>
+    public HashSet<Texture2D> Held;
 
     public UiScope(JsonObject layout, UiAssets assets)
     {
@@ -47,12 +50,14 @@ public sealed class UiScope
         {
             // a whole image (DefineBits with its file) rather than an atlas rectangle
             if (!Images.TryGetValue(id, out var whole) || (string)whole["file"] is not string wf || Assets.Atlas(wf) is not { } wt) return null;
+            Held?.Add(wt);
             return (wt, new Rect2(Vector2.Zero, wt.GetSize()));
         }
         int image = (int)sub["image"];
         if (!Images.TryGetValue(image, out var im)) return null;
         var tex = Assets.Atlas((string)im["file"]);
         if (tex == null) return null;
+        Held?.Add(tex);
         return (tex, RegionOf(sub));
     }
 }
@@ -86,7 +91,8 @@ public sealed class UiMovie
         return m;
     }
 
-    public double Fps => Scope.Layout["fps"] == null ? 30 : (double)Scope.Layout["fps"];
+    /// <summary>The rate its timelines play at: its root movie's, not its own header's.</summary>
+    public double Fps => Ms2.Ui.UiController.MovieFrameRate(Name, Scope.Layout["fps"] == null ? 30 : (double)Scope.Layout["fps"]);
     public double StageWidth => (double)Scope.Layout["stage"]["width"];
     public double StageHeight => (double)Scope.Layout["stage"]["height"];
 

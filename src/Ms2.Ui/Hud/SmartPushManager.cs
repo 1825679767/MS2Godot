@@ -74,6 +74,9 @@ public sealed class SmartPushField
     public Func<uint> GetAutoInstrumentCount = () => 0;
     public Action<uint> SetAutoInstrumentCount;
     public Func<uint> ExtendAutoInstrumentMaxCount = () => 10;
+    /// <summary>The confirmed package's index (from 0) into the character's etc options, before the price check (smartpush.cpp:595, :848).</summary>
+    public Action<int> SaveAutoFishingPackage;
+    public Action<int> SaveAutoInstrumentPackage;
     /// <summary>UISystemShopDialog (0x4f07) open state &amp; transitions for CSmartPushAutoPlayInstrument::vfunc_2 (:685-702).</summary>
     public Func<bool> IsSystemShopOpen = () => false;
     public Action OpenSystemShopMode5;
@@ -490,6 +493,7 @@ public sealed class SmartPushManager
                 (pkgIdx, extendChecked) =>
                 {
                     p.N1c = pkgIdx;
+                    field.SaveAutoFishingPackage?.Invoke(pkgIdx);
                     var pkg = table.GetPackage(field.AutoFishingPackageName(), pkgIdx);
                     if (!CanPayPackage(pkg, p.Id, field.Sale("AutoFishing")))
                     {
@@ -512,6 +516,7 @@ public sealed class SmartPushManager
                 (pkgIdx, extendChecked) =>
                 {
                     p.N1c = pkgIdx;
+                    field.SaveAutoInstrumentPackage?.Invoke(pkgIdx);
                     var pkg = table.GetPackage(field.AutoInstrumentPackageName(), pkgIdx);
                     if (!CanPayPackage(pkg, p.Id, field.Sale("AutoPlayInstrument")))
                     {
@@ -645,10 +650,36 @@ public sealed class SmartPushManager
         string msg = ReplaceWords(ClientFormat.Format(common("s_mastery_autointeraction_buff_use"), itemName));
         var box = MessageBoxQueue.CreateWithCallback(msg, 1, (result, _) =>
         {
-            if (result == 0) field.UseBuffItem?.Invoke(itemId);
+            // FUN_140dd4b70 / FUN_140dd4ff0 (:1407, :1448): the yes searches the bag again and uses what it finds then
+            if (result == 0 && field.FindBestBuffItemId(BuffAbilityOf(p.Data.Content)) is var now and not 0) field.UseBuffItem?.Invoke(now);
             return true;
         });
         notices.ShowBox?.Invoke(box);
+    }
+
+    /// <summary>The bag category FindBestBuffItemId searches.</summary>
+    public const int BuffItemCategory = 10;
+
+    /// <summary>FindBestBuffItemId (@0x140dd5340, smartpush.cpp:1507): of the category 10 items, the id of the one whose skill gives
+    /// an effect with the special ability for the longest time; the first of equals, 0 for none. An effect without a duration never counts.</summary>
+    public static int BestBuffItemId(IEnumerable<Ms2.Ui.Items.Item> items, Ms2.Ui.Skills.SkillDataTable skills, Ms2.Ui.Skills.AdditionalTable effects, int ability)
+    {
+        uint best = 0;
+        int itemId = 0;
+        foreach (var item in items)
+        {
+            if (item?.Data is not { SkillId: not 0 } data) continue;
+            if (skills.GetSkillLevelData((uint)data.SkillId, data.SkillLevel) is not { } level) continue;
+            foreach (var (id, lv) in level.Additional)
+            {
+                if (effects.GetLevel(id, lv) is not { SpecialAbilities: { } has } effect) continue;
+                if (!has.ContainsKey(ability) || best >= effect.DurationTick) continue;
+                itemId = item.ItemId;
+                best = effect.DurationTick;
+                break;
+            }
+        }
+        return itemId;
     }
 
     string ReplaceWords(string text) => field.ReplaceObjectAndValueWords != null ? field.ReplaceObjectAndValueWords(text) : text;

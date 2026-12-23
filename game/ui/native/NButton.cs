@@ -25,6 +25,11 @@ public partial class NButton : Control
     [Export] public string TextField = "textField";
     /// <summary>Children the component's code hides (visible = false), comma separated.</summary>
     [Export] public string Hide = "";
+    /// <summary>
+    /// What a press asks for: every CLIK button (check box, list row, arrow, thumb, tab) names it in its movie's sound map and
+    /// asks as its down state starts (notifyswfentity.cpp:60 NotifySwfEntity::playSound). Empty only where the movie's part is silent.
+    /// </summary>
+    [Export] public string Sound = Ms2.Ui.UiSound.ButtonClick;
 
     [Signal] public delegate void ClickEventHandler();
     [Signal] public delegate void SelectEventHandler(bool selected);
@@ -74,7 +79,7 @@ public partial class NButton : Control
     public override void _GuiInput(InputEvent e)
     {
         if (disabled || e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
-        if (mb.Pressed) { pressed = true; SetState("down"); AcceptEvent(); return; }
+        if (mb.Pressed) { pressed = true; Ms2.Ui.UiSound.Play(Sound); SetState("down"); AcceptEvent(); return; }
         if (!pressed) return;
         pressed = false;
         AcceptEvent();

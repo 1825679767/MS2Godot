@@ -11,7 +11,8 @@ public partial class HudTests
 {
     /// <summary>
     /// The bytes one steady frame of the field minimap allocates, run by its translated code as the game runs it: five portal
-    /// guides on the map edge (MinimapDialogMax.onUpdateGuide places each one every few frames), the player standing still.
+    /// guides on the map edge and the player standing still. MinimapDialogMax's timer has nothing new to place then, so no
+    /// script runs at all; and the same frames with every run of it sent, which place each guide every few frames.
     /// </summary>
     [Test]
     [GameData]
@@ -37,23 +38,35 @@ public partial class HudTests
             Assert.That(c.OnCallback("onFieldLoadComplete", new object[] { c.FieldClip }), Is.True);
             ulong now = 1000;
             void Frame() { now += 16; c.Process(now); h.Player.Tick(); }
-            for (int i = 0; i < 240; i++) Frame();
             long calls0 = Interp.CompiledCalls;
+            for (int i = 0; i < 240; i++) Frame();
+            Assert.That(Interp.CompiledCalls, Is.GreaterThan(calls0), "the frames ran the translated code");
             const int n = 3000;
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < n; i++) Frame();
-            double perFrame = (GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n;
-            Assert.That(Interp.CompiledCalls - calls0, Is.GreaterThan(n), "the frames ran the translated code");
+            (double Bytes, long Touches) Measure()
+            {
+                long touches = h.RT.Touches, a0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < n; i++) Frame();
+                return ((GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n, h.RT.Touches - touches);
+            }
+            var still = Measure();
+            ((Ms2.Avm2.Flash.AsTimer)h.Get(h.Child("m_maxpanel") as AsObject, "m_timer")).Inputs = null;
+            var sent = Measure();
             Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
-            TestContext.Progress.WriteLine($"minimap guide tick alloc: {perFrame:F0} B/frame");
-            Assert.That(perFrame, Is.LessThan(MinimapTickBudget), "bytes per frame");
+            TestContext.Progress.WriteLine($"minimap guide tick alloc: {still.Bytes:F1} B/frame, {still.Touches} touches; every run sent {sent.Bytes:F0} B/frame, {sent.Touches} touches");
+            Assert.That(still.Touches, Is.Zero, "no script runs and nothing is set while nothing moves");
+            Assert.That(still.Bytes, Is.LessThan(MinimapStillBudget), "bytes per still frame");
+            Assert.That(sent.Touches, Is.GreaterThan(n), "every run sent runs the script");
+            Assert.That(sent.Bytes, Is.LessThan(MinimapTickBudget), "bytes per frame with every run sent");
         }
         finally { foreach (var a in blocks) GeneratedCode.Remove(a.Hash); }
     }
 
-    /// <summary>Bytes per frame the minimap tick may allocate: 1662 before, 1402 with typed Number locals in the translated
+    /// <summary>Bytes per frame the minimap tick may allocate with its timer always sent: 1662 before, 1402 with typed Number locals in the translated
     /// code alone, 1520 with the array-free Math and two-argument native calls alone, 1260 with both (two data sets). What is
     /// left is the objects and values the movie asks for: the Rectangles getRect returns, the bounds walk of width and height,
     /// the component events a visible change sends, and the fractional Numbers native getters return boxed.</summary>
     const double MinimapTickBudget = 1350;
+
+    /// <summary>Bytes per frame while nothing moves: the runs that would repeat the last one are not sent.</summary>
+    const double MinimapStillBudget = 100;
 }

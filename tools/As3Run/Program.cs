@@ -74,7 +74,7 @@ Ms2.Ui.UiController[] ArgControllers()
     mails.Apply(new Ms2.Net.Packets.MailMessage.Listed(new[] {
         new Ms2.Net.Packets.MailInfo { Kind = 1, Id = 10, Sender = "s10", Title = "t10", SentTime = 5, ExpireTime = 100000, Meso = new Ms2.Net.Packets.MailRange { Begin = 100 } },
         new Ms2.Net.Packets.MailInfo { Kind = 1, Id = 11, Sender = "s11", Title = "t11", SentTime = 6, ExpireTime = 100000, ReadTime = 7 } }), false, 0);
-    var guild = new Ms2.Ui.GuildBook { Common = id => "", CommonByKey = k => k, Send = _ => { }, Level = () => 10, CreateMinLevel = 5 };
+    var guild = new Ms2.Ui.GuildBook { Common = id => "", CommonByKey = k => k, Send = _ => { }, Level = () => 10, CreateMinLevel = () => 5 };
     var book = new Ms2.Ui.AchieveBook(new Dictionary<int, Ms2.Ui.AchieveData>());
     book.Apply(new Ms2.Net.Packets.AchieveMessage.Reload());
     var texts = new Ms2.Ui.AchieveTexts(new(), new()) { Data = book.DataOf, Find = book.Find };

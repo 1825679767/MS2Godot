@@ -54,7 +54,7 @@ public partial class SceneLeaveHandlersDriver : Node
         new("meratRegister", "OpenMeratMarketRegister", new object[] { 0, default(Ms2.Net.Packets.MeratKey) }),
         new("blueprintMarket", "OpenBlueprintMarket", Array.Empty<object>()),
         new("skillCompact", "OpenSkillCompact", Array.Empty<object>()),
-        new("ugcItemEdit", "OpenUgcItemEdit", new object[] { 0L }),
+        new("ugcItemEdit", "OpenUgcItemEdit", new object[] { null }),
         new("skillBook", "OpenSkillBook", Array.Empty<object>()),
         new("housingPoint", "OpenHousingPointOnEntry", Array.Empty<object>()),
         new("store", "OpenStore", Array.Empty<object>()),

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
@@ -32,13 +31,20 @@ public sealed class BlueMarbleGameDialogController : UiController
     /// <summary>The ctor: SetTweenEnabled(1), SetFlag(0, 1).</summary>
     protected override bool TweenEnabled => true;
     public override bool AlwaysOn => true;
+    /// <summary>The ctor's m_58 = 0 (uibluemarblegamedialog.cpp:140; GMS2 @0x14083596d): the movie stays hidden until the board
+    /// message has filled it (vfunc_8(1), :209).</summary>
+    public override bool VisibleOnLoad => false;
+    protected override bool ShownByDialogLoad => false;
     /// <summary>
-    /// The movie is one 1920 x 1200 dialog (its background is the stage's full 1920 x 1200) that alignment() centers on
-    /// the stage, with the lap reward panel 20 units from its left edge and the exit button at its right edge. On a stage
-    /// narrower than 1880 (a 1280 x 720 window gives 1837) the panel starts left of the window, so the movie is drawn
-    /// with a stage at least 1920 wide.
+    /// The movie is one 1920 x 1200 dialog (its cover m_bg is all of it) that alignment() centers on the stage, with the lap
+    /// reward panel 20 units from its left edge and the exit button at its right edge. The client draws it at UI scale option 1
+    /// (FUN_141276490 outside the sub scene 0x620001d), a 1922 x 1082 stage in a 1920 x 1080 window; every window gets that
+    /// view here (<see cref="UiController.StageScale"/>), and the cover is made as large as the stage (<see cref="Layout"/>).
     /// </summary>
-    public override float MinStageWidth => 1920f;
+    public override (float W, float H) MinStage => (1920f, 1080f);
+    public override bool FillsStage => true;
+    /// <summary>The cover hides the whole field, the sides of an ultrawide window too.</summary>
+    public override bool FullViewportOverlay => true;
 
     int position, freeDice, consumeItemId, consumeItemCount;   // m_nPosition, m_nFreeDice, m_nConsumeItemId, m_nConsumeItemCount
     bool idle = true;                                           // m_bIdle
@@ -58,6 +64,9 @@ public sealed class BlueMarbleGameDialogController : UiController
     public Func<IReadOnlyList<BlueMarbleReward>> Rewards = () => Array.Empty<BlueMarbleReward>();
     /// <summary>CInputKeyHandler::IsDebugMode.</summary>
     public Func<bool> IsDebugMode = () => InputKeyHandler.DebugMode;
+    /// <summary>The GMS2 client's dialog: a reward has the rank the server or the event gives it (GMS2 items have no rank of their
+    /// own), and every result shows its reward.</summary>
+    public bool IsGms2;
     /// <summary>The mini game sub scene: true for SetSubScene(0x6200022) + CUIService FUN_141ad9e50 / FUN_141ada6f0(0x6200022),
     /// false for vfunc_67's FUN_141ada610 / FUN_141adad20(0x6200022) + SetSubScene(0x620001d) (the HUD drives MovieLayers).</summary>
     public Action<bool> MiniGameScene = _ => { };
@@ -99,6 +108,20 @@ public sealed class BlueMarbleGameDialogController : UiController
         Send(new MapleopolyRequest(MapleopolyRequest.LoadCommand));
     }
 
+    /// <summary>The load message has filled the board.</summary>
+    public bool Filled { get; private set; }
+
+    /// <summary>
+    /// The dialog is opened again while it is up: a board still without its message asks for it again. A server without the event
+    /// answers nothing, and the board then stays hidden, where neither Esc nor its exit button reaches it. The client leaves it so
+    /// (CUIService::OpenDialog keeps an open dialog), and the board does not come up before the next map even when the event has
+    /// begun since (deviation).
+    /// </summary>
+    public void OpenAgain()
+    {
+        if (Loaded && !Filled) Send(new MapleopolyRequest(MapleopolyRequest.LoadCommand));
+    }
+
     /// <summary>vfunc_26 (@0x140f216f0): every bound slot is destroyed (it runs on the unload; the close reaches it as well).</summary>
     public override void Close()
     {
@@ -114,17 +137,71 @@ public sealed class BlueMarbleGameDialogController : UiController
         boundIds.Clear();
     }
 
+    /// <summary>Name_140218290 (@0x140218290, commonenum.cpp:296; GMS2 @0x14020c1c0): the name of a cell kind and of a result's
+    /// action. The movie's frame labels and the string keys use it; "" for any other number.</summary>
+    public static string KindName(int kind) => kind switch
+    {
+        1 => "fail",
+        2 => "backward",
+        3 => "forward",
+        4 => "gotostarting",
+        5 => "dicemore",
+        6 => "starting",
+        7 => "trap",
+        8 => "worldtour",
+        9 => "paradise",
+        MapleopolyCell.ItemKind => "item",
+        _ => "",
+    };
+
+    object cover;                       // m_bg, once laid out
+    double coverX, coverY, coverW, coverH;
+
+    /// <summary>
+    /// The cover (m_bg, a scale9 clip of one plain fill) is made as large as the stage where the stage is larger than the authored
+    /// 1920 x 1200: the sides of an ultrawide window, the top and bottom of a 4:3 one. The client leaves the field bright there.
+    /// alignment() centers by the dialog's size, so the cover has its authored size while the dialog is placed.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (cover == null && Host.Child("m_bg") is { } bg)
+        {
+            cover = bg;
+            coverX = Rt.ToNumber(Host.Get(bg, "x"));
+            coverY = Rt.ToNumber(Host.Get(bg, "y"));
+            coverW = Rt.ToNumber(Host.Get(bg, "width"));
+            coverH = Rt.ToNumber(Host.Get(bg, "height"));
+        }
+        PlaceCover(coverX, coverY, coverW, coverH);
+        base.Layout(stageW, stageH);
+        var (x, y) = Position();
+        double left = Math.Min(coverX, -x), top = Math.Min(coverY, -y);
+        PlaceCover(left, top, Math.Max(coverX + coverW, stageW + 1 - x) - left, Math.Max(coverY + coverH, stageH + 1 - y) - top);
+    }
+
+    void PlaceCover(double x, double y, double w, double h)
+    {
+        if (cover == null) return;
+        Host.Set(cover, "x", x);
+        Host.Set(cover, "y", y);
+        Host.Set(cover, "width", w);
+        Host.Set(cover, "height", h);
+    }
+
     /// <summary>BindRewardItem (@0x140f23f10, :526): the slot "{TypeName}_{count}" of the item at its data's rank and the count;
-    /// "" for an unknown item.</summary>
-    string BindRewardItem(ItemData data, int count)
+    /// "" for an unknown item. GMS2 (@0x1408385f0) gets the rank as a third argument.</summary>
+    string BindRewardItem(ItemData data, int count, int rank)
     {
         string key = $"{TypeName}_{boundIds.Count}";
-        if (Item.Create(data, data.Rank) is not { } item) return "";
+        if (Item.Create(data, RankOf(data, rank)) is not { } item) return "";
         item.SetCountClamped(count);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, 0, 0);
         boundIds.Add(key);
         return key;
     }
+
+    /// <summary>GMS2 shows the rank the server or the event gives; a message in the KMS layout has none (0), then the data's.</summary>
+    int RankOf(ItemData data, int rank) => IsGms2 && rank > 0 ? rank : data.Rank;
 
     ItemData DataOf(int itemId) => Model.Tables.Items.Get(itemId);
 
@@ -151,6 +228,7 @@ public sealed class BlueMarbleGameDialogController : UiController
         consumeItemId = m.ConsumeItemId;
         consumeItemCount = m.ConsumeItemCount;
         if (!Loaded) return;
+        Filled = true;
         string name = Model.Tables.StringTableText(1, consumeItemId) ?? "";
         // a Flash key: FUN_140f24320("$s_bluemarble_warning", ...) (uibluemarblegamedialog.cpp:201)
         Host.SetChildText("m_warning", ClientFormat.Format(Loc("s_bluemarble_warning"), name, consumeItemCount));
@@ -181,17 +259,25 @@ public sealed class BlueMarbleGameDialogController : UiController
         Send(new MapleopolyRequest(MapleopolyRequest.ShownCommand));
     }
 
+    /// <summary>
+    /// vfunc_79 kind 4 (uibluemarblegamedialog.cpp:228). A move back or forward asks for the next result (kind 3), the one of the
+    /// cell it ends on. A server that has not kept the move answers with the same one again: the walk is then from a cell to
+    /// itself, and the movie's onActionWalk never ends one (move() with no steps calls nothing back), so the client's queue stands,
+    /// the dice button stays off and the two sides send to each other without end. Here such a result ends the turn (deviation).
+    /// </summary>
     void OnResult(MapleopolyMessage m)
     {
         int prev = position;
         int action = m.Action & 0xffff;
         position = m.Position;
         freeDice = m.FreeDice;
-        bool reset = action != 2 && action != 3;
+        bool walk = action == 2 || action == 3, stands = walk && position == prev;
+        bool reset = !walk || stands;
         if (!Loaded) return;
-        ActionNotify(action, m.Arg, prev);
+        if (!stands) ActionNotify(action, m.Arg, prev);
         LapRewards(prev, position);
-        if (action == 10 || action == 9) RewardNotify(m.Arg, m.Arg2, 0);
+        if (IsGms2) RewardNotify(m.ItemId, m.Rarity, false);   // @0x140836034: always; an unknown item shows nothing
+        else if (action == 10 || action == 9) RewardNotify(m.Arg, m.Arg2, false);
         if (reset)
         {
             Host.Invoke("onResetDice");
@@ -215,20 +301,19 @@ public sealed class BlueMarbleGameDialogController : UiController
     // ---- the movie calls -------------------------------------------------------------------------------------------
 
     /// <summary>FUN_140f227a0 (@0x140f227a0, :228): one setBoard row per cell; a kind 10 cell binds its reward item, any other
-    /// non-zero kind carries its action text and tooltip text.</summary>
+    /// non-zero kind carries its action name (the cell's frame), its text and its tooltip text. A GMS2 cell (@0x140836760) has its
+    /// reward apart from the kind, so it can have both.</summary>
     void SetBoard(IReadOnlyList<MapleopolyCell> cells)
     {
         uint i = 0;
         foreach (var c in cells ?? Array.Empty<MapleopolyCell>())
         {
             var row = new List<(string, object)> { ("idx", i) };
-            if (c.Kind == 10)
+            int itemId = c.Kind == MapleopolyCell.ItemKind ? c.Arg : c.ItemId;
+            if (itemId != 0 && DataOf(itemId) is { } data) row.Add(("binding", BindRewardItem(data, c.Count, c.Rarity)));
+            if (c.Kind != 0 && c.Kind != MapleopolyCell.ItemKind)
             {
-                if (DataOf(c.Arg) is { } data) row.Add(("binding", BindRewardItem(data, c.Count)));
-            }
-            else if (c.Kind != 0)
-            {
-                string kind = c.Kind.ToString(CultureInfo.InvariantCulture);
+                string kind = KindName(c.Kind);
                 row.Add(("action", kind));
                 row.Add(("actionStr", ClientFormat.Format(T("s_bluemarble_action_" + kind), c.Arg)));
                 row.Add(("tooltipStr", T("s_bluemarble_action_tooltip_" + kind)));
@@ -246,7 +331,7 @@ public sealed class BlueMarbleGameDialogController : UiController
         foreach (var r in Rewards())
         {
             if (DataOf(r.ItemId) is not { } data) continue;
-            string binding = BindRewardItem(data, r.Count);
+            string binding = BindRewardItem(data, r.Count, r.Rank);
             bool receive = pos >= r.Round * LapCells && r.Round != 0;
             string round = r.Round == 0 ? T("s_bluemarble_reward_default") : ClientFormat.Format(T("s_bluemarble_reward_repeat"), r.Round);
             rows.Add(Host.Obj(("binding", binding), ("receive", receive), ("round", round)));
@@ -272,7 +357,7 @@ public sealed class BlueMarbleGameDialogController : UiController
             case 8: Host.Invoke("onActionNotifyTour", arg); break;
             case 9: Host.Invoke("onActionNotifyParadise", arg); break;
             default:
-                string text = ClientFormat.Format(T("s_bluemarble_action_" + action.ToString(CultureInfo.InvariantCulture)), arg);
+                string text = ClientFormat.Format(T("s_bluemarble_action_" + KindName(action)), arg);
                 if (text.Length > 0) Host.Invoke(Host.Entity, "onActionNotify", text);
                 break;
         }
@@ -285,12 +370,13 @@ public sealed class BlueMarbleGameDialogController : UiController
         }
     }
 
-    /// <summary>FUN_140f23590 (@0x140f23590, :402): "onRewardNotify"(text, icon path, the data's rank, count).</summary>
-    void RewardNotify(int itemId, int rarity, int count)
+    /// <summary>FUN_140f23590 (@0x140f23590, :402): "onRewardNotify"(text, icon path, the data's rank, whether it is a lap reward: the
+    /// movie's jackpot effect). GMS2 (@0x140837af0) shows the given rank.</summary>
+    void RewardNotify(int itemId, int rank, bool lap)
     {
         if (!Loaded || DataOf(itemId) is not { } data) return;
         string text = ClientFormat.Format(T("s_bluemarble_get_item"), Model.Tables.StringTableText(1, itemId) ?? "");
-        Host.Invoke(Host.Entity, "onRewardNotify", text, data.IconPath ?? "", data.Rank, count);
+        Host.Invoke(Host.Entity, "onRewardNotify", text, data.IconPath ?? "", RankOf(data, rank), lap ? 1 : 0);
     }
 
     /// <summary>FUN_140f237e0 (@0x140f237e0, :451): a move over a lap line shows the default reward (round 0) and the reward of the
@@ -303,7 +389,7 @@ public sealed class BlueMarbleGameDialogController : UiController
             foreach (var r in Rewards())
                 if (r.Round == round)
                 {
-                    RewardNotify(r.ItemId, r.Count, 1);
+                    RewardNotify(r.ItemId, r.Rank, true);
                     break;
                 }
     }

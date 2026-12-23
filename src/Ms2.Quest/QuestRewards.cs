@@ -2,6 +2,7 @@ using System.Text;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
+using Ms2.Formats.World;
 
 namespace Ms2.Quest;
 
@@ -20,6 +21,7 @@ public sealed class QuestRewards
 {
     // CExpTable
     readonly long[] nextExp = new long[100];                            // m_nextExp
+    [NonSerialized] BalanceView<long[]> nextExpInUse;                   // the same with the connected server's numbers
     readonly Dictionary<uint, ExpCurve> curves = new();                 // m_curves
     readonly ExpCurve[] typeCurves = Enumerable.Range(0, 0x30).Select(_ => new ExpCurve()).ToArray();
     // RewardContentsTable
@@ -33,20 +35,38 @@ public sealed class QuestRewards
 
     public const int MultiQuestRewardMeso = 5;                          // CGloabalFactor::MULTI_QUEST_REWARD_MESO
 
+    [NonSerialized] BalanceOverlay balance;                             // the session's, not the table's: never in its cache file
     readonly string locale;                                            // what set_locale of the client Lua is called with
 
-    public QuestRewards(string locale = "KR")
+    public QuestRewards(string locale = "KR", BalanceOverlay balance = null)
     {
+        Follow(balance);
         this.locale = locale;
         // LoadNextExp: levels 0 .. 98 start at the int64 maximum (the 100th slot is never set by the loop)
         for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
+    }
+
+    /// <summary>The connected server's numbers these tables give when it sent some: set by the constructor, and again on
+    /// tables read from a cache.</summary>
+    internal void Follow(BalanceOverlay balance)
+    {
+        this.balance = balance;
+        nextExpInUse = new(balance, set =>
+        {
+            var levels = set.Section(BalanceSection.NextExp);
+            if (levels.Count == 0) return nextExp;
+            var now = (long[])nextExp.Clone();
+            foreach (var (level, exp) in levels)
+                if (level is >= 1 and <= 99 && exp.Length > 0) now[level] = exp[0];
+            return now;
+        });
     }
 
     /// <summary>The client tables from the packs: Table/nextExp, ExpBaseTable, RewardContentExpStaticTable, commonExpTable,
     /// RewardContentMesoTable, RewardContentMesoStaticTable, RewardContent, GuildQuestRewardFactor and multicontrol.</summary>
     public static QuestRewards Load(PackSet packs, string locale, Func<XElement, bool> available, bool withItems = false)
     {
-        var r = new QuestRewards(locale);
+        var r = new QuestRewards(locale, BalanceOverlay.Of(packs));
         XDocument Doc(string file)
         {
             // the locale's table folder first (as the field metadata table), then the shared one
@@ -151,7 +171,7 @@ public sealed class QuestRewards
     }
 
     /// <summary>CExpTable::GetNextExp: the exp of a level, the int64 maximum outside 1 .. 99.</summary>
-    public long GetNextExp(int level) => level < 1 || level > 99 ? long.MaxValue : nextExp[level];
+    public long GetNextExp(int level) => level < 1 || level > 99 ? long.MaxValue : nextExpInUse.Value[level];
 
     /// <summary>
     /// CExpTable::GetTypeValue: the exp type's curve at the level; type 8 reads GetBaseValue(level, 6), whose m_base no loader
@@ -358,9 +378,13 @@ public sealed class QuestRewards
         }
     }
 
-    /// <summary>CGloabalFactor::GetMultiControlFactor: the factor of a type and key, 1 when it has none.</summary>
-    public float GetMultiControlFactor(int type, int key) =>
-        type == 0 || type >= 6 || !multi[type].TryGetValue(key, out var v) ? 1.0f : v;
+    /// <summary>CGloabalFactor::GetMultiControlFactor: the factor of a type and key, 1 when it has none; the connected server's
+    /// (<see cref="BalanceSet.Factor"/>) when it sent one.</summary>
+    public float GetMultiControlFactor(int type, int key)
+    {
+        float own = type == 0 || type >= 6 || !multi[type].TryGetValue(key, out var v) ? 1.0f : v;
+        return balance?.Current.Factor(type, key, own) ?? own;
+    }
 
     // ReadMultiType (gloabalfactor.cpp)
     static int ParseMultiType(string s)

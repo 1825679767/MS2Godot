@@ -71,7 +71,11 @@ public sealed class InviteGroupDialogController : ModalDialogController
     {
         if (!TakesKeys()) return false;
         if (!enter) return false;
-        if (Child("m_textInput") is { } input) browser.Book.Invite(GroupId, Rt.ToString(Host.Get(input, "text")));
+        if (Child("m_textInput") is { } input)
+        {
+            string text = Rt.ToString(Host.Get(input, "text"));
+            browser.Book.Invite(GroupId, Host.Model?.StreamerNames.RealTyped(text) ?? text);   // a label picked from the list is its player
+        }
         return true;
     }
 

@@ -495,7 +495,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             AddChild(weather);
         }
         if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField, fb.TaxiEnabledDraws, fb.TaxiDisabledDraws, Fade));
-        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models };   // WorldService's region skill objects (OnRegionSkill 0x4C)
+        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models, Fog = new Ms2.Formats.World.FogEffects(() => FogNow, ShowEffectFog) };   // WorldService's region skill objects (OnRegionSkill 0x4C)
         AddChild(regionSkills);
         effectService = regionSkills;   // and the click mark of click to move
         if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
@@ -521,6 +521,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
         cameraPlanes = CameraFrustum.Gameplay(flats);
         BuildEnvironment(map, fieldName, hdrOn);
+        regionSkills.Fog.Open();   // the fog effects of the field entry's packets run from the field's own fog
         await Budget();
         GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
         FieldLights.SetLamps(lampGrid);
@@ -698,6 +699,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         catch (Exception ex) { GD.PushWarning("local camera file: " + ex.Message); }
         TriggerCamera.Bind(this, this);
         TriggerCamera.LooseConstants = (looseFinalConst, looseNowConst, looseUpdateConst);
+        TriggerCamera.LookCenterBlocked = NearPlaneBlocked;
         TriggerCamera.SoftSwitches = static () => Settings.SmoothCameraSwitch;   // an option, not in the original
         TriggerCamera.ObjectPosition = id => ObjectPosition?.Invoke(id);   // made once a field: the boss mode reads its boss per frame
         TriggerCamera.ObjectPose = id => ObjectPose?.Invoke(id);
@@ -1256,6 +1258,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // The client's depth fog for field_lit and character_lit (ms2_fog.gdshaderinc): the colour as its gamma value, and the
         // bias the camera distance, set each frame by UpdateCamera; a view without a target camera mode (the lobby) keeps the
         // CCameraMode default m_50 = 1200 (cameramode.cpp:284, :297). The environment fog below serves the other materials.
+        fogSet = new Ms2.Formats.World.FogState(ff.FogNear, ff.FogFar, ff.FogColor);
         RenderingServer.GlobalShaderParameterSet("ms2_fog_color", fogColorShown = new Vector3(fog.R, fog.G, fog.B));
         fogParams = new Vector4(fogNear, fogFar, DefaultFogBias, fogOn ? 0f : 1f);
         RenderingServer.GlobalShaderParameterSet("ms2_fog", fogParams);
@@ -1511,11 +1514,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov, baseFov);
     }
 
-    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local mode's, or the lock, fly-by or
+    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local, boss target or look-center mode's, or the lock, fly-by or
     /// action mode's while it runs.</summary>
     float CurrentModeFov => TriggerCamera switch
     {
         { Local: { } local } => local.Fov,
+        { Boss: { } boss } => boss.Setting.Fov,
+        { LookCenterMode: { } lookCenter } => lookCenter.Setting.Fov,
         { RunsModeSetting: true } tc => tc.Current.Fov,
         _ => modeFov,
     };
@@ -1528,9 +1533,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov, float unoffsetFov)
     {
-        // the local mode's vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
-        if (TriggerCamera?.Local is { } local) local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov));
-        else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
+        // the local, boss target and look-center modes' vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
+        if (TriggerCamera is { } tc && !tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov)) && tc.RunsModeSetting) tc.SetActiveFov(fov);
         SetFollowFov(fov, unoffsetFov);
     }
 
@@ -1587,10 +1591,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             float fov = Ms2.Formats.Options.CameraOptions.ApplyExtraFov(baseFov, Settings.CameraFovOffset);
             float scale = Ms2.Formats.Options.CameraOptions.LooseScale(option);
             SetLoose(scale);
-            if (TriggerCamera?.Local is { } local)
+            if (TriggerCamera is { } tc)
             {
-                local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
-                if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
+                tc.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+                if (cameraAngleOn) tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
             }
             SetFollowFov(fov, baseFov);
         }
@@ -1819,20 +1823,47 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public void SetFogRange(bool on, float near, float far, uint color)
     {
         // the day and night cycle leaves a fog the server or a trigger sets, and takes the field's own back (the telescope's skip)
+        fogSet = new Ms2.Formats.World.FogState(near, far, color);
         serverFog = loadedFog is not { } own || on != own.Fog || near != own.FogNear || far != own.FogFar || color != own.FogColor;
         var c = Unpacked(color);
         (near, far) = cameraPlanes.ShaderFogRange(near, far);
-        RenderingServer.GlobalShaderParameterSet("ms2_fog_color", fogColorShown = new Vector3(c.R, c.G, c.B));
+        RenderingServer.GlobalShaderParameterSet(FogColourName, fogColorShown = new Vector3(c.R, c.G, c.B));
         fogParams = new Vector4(near, far, fogParams.Z, on ? 0f : 1f);
-        RenderingServer.GlobalShaderParameterSet("ms2_fog", fogParams);
+        RenderingServer.GlobalShaderParameterSet(FogRangeName, fogParams);
         if (environment != null)
         {
-            environment.FogEnabled = on;
+            environment.FogEnabled = on && pt == null;   // the traced picture draws the fog itself (PtEncode), from fogParams
             environment.FogLightColor = c.LinearToSrgb();
             environment.FogDepthBegin = near;
             environment.FogDepthEnd = far;
         }
         if (dayNightOn && !serverFog) ApplyDayNight(dayNightState);
+    }
+
+    static readonly StringName FogRangeName = "ms2_fog";
+    Ms2.Formats.World.FogState fogSet;   // the depth fog as last set, before the shaders' range (ApplyEffect's m_fFogNear, m_fFogFar, m_uiFogColor)
+
+    /// <summary>ApplyEffect::GetFog (applyeffect.cpp:304-309): the depth fog a fog effect starts from. While the day and night cycle
+    /// colours the field's own fog it is that colour, so the effect starts from what is seen.</summary>
+    public Ms2.Formats.World.FogState FogNow => !dayNightOn || serverFog ? fogSet : fogSet with
+    {
+        Color = Ms2.Formats.World.FogState.Rgb(Mathf.RoundToInt(fogColorShown.X * 255f), Mathf.RoundToInt(fogColorShown.Y * 255f), Mathf.RoundToInt(fogColorShown.Z * 255f)),
+    };
+
+    /// <summary>A fog effect's SetFogRange (fogeffectparam.cpp:148-151, :158-170): on only where the field has a fog of its own
+    /// (IsFogEnabled), so on a map without one the effect is not seen. A fog that is already set is left alone.</summary>
+    void ShowEffectFog(Ms2.Formats.World.FogState s)
+    {
+        bool on = Ms2.Formats.Options.GraphicGates.IsFogEnabled(LoadedFog.Fog);
+        if (s != fogSet || on != (fogParams.W == 0f)) SetFogRange(on, s.Near, s.Far, s.Color);
+    }
+
+    /// <summary>ApplyEffect::ApplyFieldFog (@0x1409a49b0, applyeffect.cpp:497-514): the field's own depth fog and height fog again.</summary>
+    public void ApplyFieldFog()
+    {
+        var f = LoadedFog;
+        SetFogRange(Ms2.Formats.Options.GraphicGates.IsFogEnabled(f.Fog), f.FogNear, f.FogFar, f.FogColor);
+        SetFogEffect(f.HeightFog, f.HeightFogColor, f.HeightFogUpper, f.HeightFogLower, f.HeightFogPercentage);
     }
 
     /// <summary>ApplyEffect::SetFogEffect (@0x1409a46a0, applyeffect.cpp:625): the height fog's colour, upper and lower heights
@@ -2469,6 +2500,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         wheelScale = Ms2.Formats.Options.CameraSensitivity.Scale(Settings.CameraMouseSensitivity);
         heldScale = Ms2.Formats.Options.CameraSensitivity.HeldZoomScale(zoomPadOnly, Settings.CameraPadSensitivity);
     }
+    /// <summary>The camera turn of CTargetCameraMode::vfunc_9 (@0x14183b270, targetcameramode.cpp:310-331): Ctrl with the digit keys
+    /// 4 / 5 gives z +1 / -1, with 6 / 7 y -1 / +1, all debug-only keys.</summary>
+    static System.Numerics.Vector3 DebugTurnKeys()
+    {
+        var move = System.Numerics.Vector3.Zero;
+        if (Ms2.Ui.InputBlock.SceneHeld || !Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true)) return move;
+        if (Input.IsKeyPressed(Key.Key4)) move.Z = 1f;
+        else if (Input.IsKeyPressed(Key.Key5)) move.Z = -1f;
+        if (Input.IsKeyPressed(Key.Key6)) move.Y = -1f;
+        else if (Input.IsKeyPressed(Key.Key7)) move.Y = 1f;
+        return move;
+    }
     int ZoomAxis() => Ms2.Formats.World.CameraZoomInput.Axis(zoomInput, zoomInHeld, zoomOutHeld);
     /// <summary>The frame's wheel notches (+ in, - out; zoom in wins), 0 once the frame's wheel was taken (zoomInput 0).</summary>
     int WheelNotches() => Ms2.Formats.World.CameraZoomInput.Notches(zoomInput, wheelIn, wheelOut, zoomInHeld);
@@ -2749,11 +2792,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
                 Nearest = TargetCameraZoom.Nearest, Farthest = zoom.MaxZoom,
                 ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset, ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
+                VAngleDeg = zoom.Setting.VAngleDeg, ExtraDistance = zoom.ExtraDistance,
             };
         }
     }
 
     float World.ILocalCameraFollow.FollowDistance => zoom.Distance;
+    (float Yaw, float PlayerHeight) World.ILocalCameraFollow.FieldView => (Mathf.DegToRad(cam.HAngleDeg + 180f), ExtraDistance());
 
     void World.ILocalCameraFollow.TakeShown(Ms2.Ui.CameraPose shown)
     {
@@ -2984,7 +3029,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             else if ((TriggerCamera?.ModeType ?? World.TriggerCamera.Target) == World.TriggerCamera.Target)
                 ((World.ILocalCameraFollow)this).Retarget(null);
-            else TriggerCamera?.RetargetBoss();   // the boss mode's vfunc_24 (bosstargetcamera.cpp:305-311): vfunc_6(0)
+            else TriggerCamera?.RetargetMode();   // the boss and the look-center mode's vfunc_24
         }
         other?.SetCameraMode(CameraModeType);
     }
@@ -3205,17 +3250,20 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 // the boss mode's vfunc_9 is CTargetCameraMode's (@0x14183b270, targetcameramode.cpp:310-331): Ctrl with
                 // the digit keys 4 / 5 (scan codes 5 / 6) gives z +1 / -1, with 6 / 7 (7 / 8) y -1 / +1 (both debug-only keys,
                 // as above), the held zoom in / out actions x +1 / -1; FUN_140a38d90 hands it to the manager for the mode's frame
-                var move = System.Numerics.Vector3.Zero;
-                if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))
-                {
-                    if (Input.IsKeyPressed(Key.Key4)) move.Z = 1f;
-                    else if (Input.IsKeyPressed(Key.Key5)) move.Z = -1f;
-                    if (Input.IsKeyPressed(Key.Key6)) move.Y = -1f;
-                    else if (Input.IsKeyPressed(Key.Key7)) move.Y = 1f;
-                }
+                var move = DebugTurnKeys();
                 if (zoomInHeld) move.X = 1f;
                 else if (zoomOutHeld) move.X = -1f;
                 TriggerCamera.SetMove(move);
+            }
+            else if (TriggerCamera?.LookCenterMode != null)
+            {
+                // the look-center mode has CTargetCameraMode's vfunc_9 too, and its vfunc_8 zooms and turns as the follow mode's
+                // (targetlookcentercameramode.cpp:97-190)
+                var move = DebugTurnKeys();
+                float wheelScale = 1f, heldScale = 1f;
+                SetZoomScales(ref wheelScale, ref heldScale);
+                TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(ZoomAxis(), WheelNotches(), wheelScale, heldScale, move.Y, move.Z,
+                    Settings.CameraZoomNoStop, zoom.ZoomOutScale);
             }
             else if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))   // vfunc_8: about one radian a second
             {
@@ -3228,7 +3276,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             TriggerCamera?.Update((float)delta, zoomInput);
             bool triggerCameraYaw = UsesTriggerCameraYaw(TriggerCamera);
-            // non-follow trigger modes either consume the wheel (LocalTarget) or ignore it (Lock/FlyBy/Action/Boss/LookCenter)
+            // non-follow trigger modes either consume the wheel (LocalTarget, LookCenter) or ignore it (Lock/FlyBy/Action/Boss)
             if (triggerCameraYaw) zoomInput = 0;
             Basis? modeShown = null;   // the mode's shown rotation (m_setting.m_18), before a cameraMove path takes the camera
             if (TriggerCamera?.Shown is { } s)
@@ -3241,12 +3289,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 if (camera.Fov != s.Fov) { camera.Fov = s.Fov; RasterOrigin(); }
                 triggerCameraShown = true;
                 CameraAtPlacedView = false;   // the follow view is not shown; Show sets it again when the follow mode places the camera
+                if (TriggerCamera.ModeDistance is { } bias) SetFogBias(bias);   // CameraMgr::Update: the mode's m_50 (camera.cpp:828-829)
                 if (TriggerCamera.Boss is { } boss)
                 {
-                    // the boss mode is a CTargetCameraMode: CameraMgr::Update's fog bias is its m_50 (camera.cpp:828-829), the
-                    // sync record's camera field its placed rotation, and the shake its inherited vfunc_3, which takes the
-                    // moved eye and clears m_f0 (the next vfunc_39 takes the placed camera)
-                    SetFogBias(boss.Distance);
+                    // the boss mode is a CTargetCameraMode: the sync record's camera field is its placed rotation, and the shake
+                    // its inherited vfunc_3, which takes the moved eye and clears m_f0 (the next vfunc_39 takes the placed camera)
                     var r = boss.Placed.Rotation;
                     if (player != null) player.CameraEuler = new Vector3(r.X, r.Y, r.Z);
                     if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) boss.PlaceNext();

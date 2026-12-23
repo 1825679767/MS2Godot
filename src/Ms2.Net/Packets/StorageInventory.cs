@@ -142,7 +142,7 @@ public sealed class StorageBook {
     /// <summary>CStore::Allowed (@0x140de2490) with m_type 0: every item is storable.</summary>
     public Func<int, bool> Allowed { get; set; }
     /// <summary>The client constant behind CStore::CurrentCapacity (m_44a8) added to 0x24: the most slots the bank can have. Null = unknown.</summary>
-    public int? MaxExtended { get; set; }
+    public Func<int?> MaxExtended { get; set; } = () => null;
 
     // CItemEventDispatcher vfunc_8..12 as the store raises them (store.cpp), numbered by what the slot bag does with them.
     public event Action<EquipItem> ItemAdded;        // ReadItem
@@ -198,7 +198,7 @@ public sealed class StorageBook {
     }
 
     /// <summary>CStore::CurrentCapacity (@0x140de29b0) for the bank: the constant plus 0x24. Null while the constant is unknown.</summary>
-    public int? CurrentCapacity => MaxExtended + BaseCapacity;
+    public int? CurrentCapacity => MaxExtended() + BaseCapacity;
 
     /// <summary>CStore::WithinCapacity (@0x140de2970): Capacity &gt;= CurrentCapacity. True while the limit is unknown, so no expand is offered.</summary>
     public bool WithinCapacity => CurrentCapacity is not int max || Capacity >= max;

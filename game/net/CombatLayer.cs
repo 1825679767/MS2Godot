@@ -50,6 +50,8 @@ public sealed class CombatLayer
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal System.Func<System.Numerics.Vector3?> ViewerOf;
+    /// <summary>The field's running fog effects (its effect service's); a check sets its own.</summary>
+    internal System.Func<Ms2.Formats.World.FogEffects> FogOf = static () => LiveSession.Instance?.FieldEffects?.Fog;
     public readonly HashSet<string> MissingEffects = new();
     public readonly HashSet<string> ParticleEffects = new();
     public bool ShowEffects = true;
@@ -206,6 +208,12 @@ void fragment() {
                 if (eye != null && Skip.PartOutOfView(part, casterKind, EffectView.Client(actor != null ? actor.GlobalPosition : at), eye))
                 { PartsOutOfView++; continue; }
                 if (!CameraShakes.Play(parts, part, owner)) EffectsNotNif++;   // the camera shake (CVibrateEffect::vfunc_3)
+                continue;
+            }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog)
+            {
+                // the field's depth fog (CFogEffect::vfunc_3 @0x141220d90), run by the field's effect service
+                if (FogOf()?.Start(part, 0) != true) EffectsNotNif++;
                 continue;
             }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight)

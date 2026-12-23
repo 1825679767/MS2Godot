@@ -261,6 +261,23 @@ public class ItemEnchantBookTests {
         Assert.That(t.Notices, Is.EqualTo(new[] { (0, 0), (0, 0) }));
     }
 
+    /// <summary>scenestategame.cpp:6178-6204: the refund's box and the error notices do not ask for the window.</summary>
+    [Test] public void NoticesWithoutAWindowGoToTheHud() {
+        var b = new ItemEnchantBook();
+        var hud = new List<(int, int)>(); var window = new List<(int, int)>();
+        b.NoticeWithoutWindow = (id, arg) => hud.Add((id, arg));
+        b.Apply(new ItemEnchantMessage.Refunded());
+        b.Apply(new ItemEnchantMessage.Error(9));
+        Assert.That(hud, Is.EqualTo(new[] { (0, 0), (ItemEnchantBook.NoticeOther, 9) }));
+        System.Action<int, int> shown = (id, arg) => window.Add((id, arg));
+        b.Notice += shown;                                  // the window is up: it alone shows them
+        b.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That((hud.Count, window.Count), Is.EqualTo((2, 1)));
+        b.Notice -= shown;
+        b.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That((hud.Count, window.Count), Is.EqualTo((3, 1)));
+    }
+
     [Test] public void ChargeChangeClearsTheFailStackUids() {
         var t = Selected(1, out var it);
         t.B.Apply(new ItemEnchantMessage.FailStackList(3, new long[] { 1, 2 }));

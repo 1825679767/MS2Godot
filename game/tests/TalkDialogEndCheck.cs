@@ -20,6 +20,8 @@ namespace Ms2Godot.Tests;
 /// - a talk without an npc (the inventory's limit break button: script 10 of npc 0xa7eb82 and UnlimitedEnchantDialog 0x4f97): its
 ///   end runs ResetTalk as well (cinematiccomponent.cpp:474), so the dialog closes with the talk. A talk that ends at its own load
 ///   (data without the npc's row) closes the dialogs before the queued one opens, so that one stays.
+/// Every one of these ends, and the field's end in a talk, empties the talk's reward list (ResetTalk's m_reward, uitalkcinematic.cpp:1537),
+/// although no talk window is up: the next npc's reward page does not show it.
 /// The talk without an npc runs first, on the field's NpcTalk; the wedding steps then use this check's own NpcTalk.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -69,6 +71,10 @@ public partial class TalkDialogEndDriver : Node
     UiController InvitationDialog() => (UiController)typeof(HudScene).GetField("weddingInvitation", Private)!.GetValue(hud);
     bool InvitationOpen() => InvitationDialog() is { IsClosed: false };
 
+    /// <summary>The talk hands out exp and an affinity; <see cref="RewardLeft"/>: some of it is still on the list.</summary>
+    void GiveReward() { session.TalkRewards.OnRewardMerat(450); session.TalkRewards.OnRewardAffinity(5, true); }
+    bool RewardLeft() => session.TalkRewards.Reward is { } r && (r.Merat != 0 || r.Affinity != 0 || r.Jackpot);
+
     /// <summary>A live talk with the npc (m_nTalking and the talk npc's object id) and the talk's open-dialog action for the card.</summary>
     async Task<bool> TalkWithInvitation()
     {
@@ -90,6 +96,9 @@ public partial class TalkDialogEndDriver : Node
         overs = 0;
         hud.UnlimitedEnchantInventoryScripted();
         if (!fieldTalk.WithoutNpc) { noNpc = "no talk script 10 of npc 0xa7eb82 in the data, the talk without an npc is not checked"; return null; }
+        // the window's notices and its reward page read the session's list, which the exp and meso packets fill
+        if (typeof(NpcTalk).GetField("side", Private)!.GetValue(fieldTalk) is not TalkCinematicController window) return "the talk without an npc has no window";
+        if (!ReferenceEquals(window.Rewards, session.TalkRewards)) return "the talk window does not read the session's talk rewards";
         if (!await Until(() => (fieldTalk.CinematicLoaded && hud.UnlimitedEnchantOpenScripted()) || !fieldTalk.Open, 1800))
             return $"the limit break talk: window loaded {fieldTalk.CinematicLoaded}, dialog open {hud.UnlimitedEnchantOpenScripted()}";
         await Frames(30);
@@ -133,8 +142,10 @@ public partial class TalkDialogEndDriver : Node
         // 2. the server's end of the talk (NpcTalk mode 0: m_nTalking 0, ResetTalk) with the card open
         if (!await TalkWithInvitation()) { Finish(false, "the talk's open-dialog action did not open the wedding invitation"); return; }
         overs = 0; ended = 0;
+        GiveReward();
         talk.LiveTalkingForCheck = null;
         session.TalkNpcId = 0;
+        if (RewardLeft()) { Finish(false, "the server's talk end kept the talk's rewards for the next npc"); return; }
         if (overs != 1) { Finish(false, $"the server's talk end raised TalkOver {overs} times"); return; }
         if (!await Until(() => !InvitationOpen(), 90)) { Finish(false, "the wedding invitation stayed open after the server ended the talk"); return; }
         if (ended != 0) { Finish(false, $"the server's talk end with the card open sent {ended} NpcTalk 0 of our own (the client sends none)"); return; }
@@ -143,7 +154,9 @@ public partial class TalkDialogEndDriver : Node
         // 3. the player's end (Esc: one NpcTalk 0, then ResetTalk) with the card open: the card's close adds none
         if (!await TalkWithInvitation()) { Finish(false, "the second open-dialog action did not open the wedding invitation"); return; }
         overs = 0; ended = 0;
+        GiveReward();
         talk.End();
+        if (RewardLeft()) { Finish(false, "the player's talk end kept the talk's rewards for the next npc"); return; }
         if (overs != 1) { Finish(false, $"the player's talk end raised TalkOver {overs} times"); return; }
         if (!await Until(() => !InvitationOpen(), 90)) { Finish(false, "the wedding invitation stayed open after the player ended the talk"); return; }
         if (ended != 0) { Finish(false, $"the player's talk end with the card open sent {ended} more NpcTalk 0 (the client sends one, the end's own)"); return; }
@@ -152,10 +165,19 @@ public partial class TalkDialogEndDriver : Node
         // 4. the player's own close of the card in a live talk still ends the talk (SendNpcTalkMode0 with m_nTalking set)
         if (!await TalkWithInvitation()) { Finish(false, "the third open-dialog action did not open the wedding invitation"); return; }
         overs = 0; ended = 0;
+        GiveReward();
         InvitationDialog().Close();
+        if (RewardLeft()) { Finish(false, "the card's own close ended the talk and kept its rewards for the next npc"); return; }
         if (ended != 1 || overs != 1 || session.IsTalking()) { Finish(false, $"the card's own close in a live talk: {ended} NpcTalk 0, TalkOver {overs}, talking {session.IsTalking()} (want 1, 1, false)"); return; }
         if (!await Until(() => !InvitationOpen(), 90)) { Finish(false, "the wedding invitation stayed open after its own close"); return; }
-        Finish(true, $"{noNpc}; the wedding invitation closed at the server's and the player's talk end with no NpcTalk 0 of its own, its own close in a live talk ended the talk");
+
+        // 5. the field goes in a talk (UISceneGame::vfunc_56, uiscenegame.cpp:300-306: ResetTalk)
+        talk.LiveTalkingForCheck = npc;
+        GiveReward();
+        RemoveChild(talk);
+        if (RewardLeft()) { Finish(false, "the field's end in a talk kept its rewards for the next npc"); return; }
+        talk.QueueFree();
+        Finish(true, $"{noNpc}; each talk end emptied the reward list; the wedding invitation closed at the server's and the player's talk end with no NpcTalk 0 of its own, its own close in a live talk ended the talk");
     }
 
     async Task RunChecked()

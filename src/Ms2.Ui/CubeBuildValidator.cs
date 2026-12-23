@@ -331,7 +331,7 @@ public static class CubeBuildValidator
     /// vfunc_13 (@0x140882a00, :764-839), replace only: the item's kind (FUN_1408a0190 of its subtype) must be the cube's
     /// (0x1d); an unchangeable cube or item refuses (0x3a); a wall cube with cubes attached needs a wall item that every
     /// attached cube can attach to (0x1e); a player's attachable cube is not replaced (0x1d); the cube above must stack on the
-    /// item (0x1f). The craft mode 2 test between (placeable / FUN_1408b4e90) never runs here.
+    /// item (0x1f; <see cref="ItemData.InstallStackableIn"/>). The craft mode 2 test between (placeable / FUN_1408b4e90) never runs here.
     /// </summary>
     static int Changeable(CubeBuildContext c, (int X, int Y, int Z) cell, CubeTraits cube, ItemData data)
     {
@@ -349,7 +349,7 @@ public static class CubeBuildValidator
         if (cube.Placed && c.Cubes.TryCubeItemAtKey(key, out var at)
             && c.ItemDataOf?.Invoke(at.ItemId) is { InstallAttachable: not 0 })
             return 0x1d;
-        if (c.Cubes.TryCubeAtCell((cell.X, cell.Y, cell.Z + 1), out var above) && (data.InstallStackable & above.Kind) == 0)
+        if (c.Cubes.TryCubeAtCell((cell.X, cell.Y, cell.Z + 1), out var above) && (data.InstallStackableIn(c.IndoorMask) & above.Kind) == 0)
             return 0x1f;
         return 0;
     }
