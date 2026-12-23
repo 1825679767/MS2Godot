@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -299,6 +300,47 @@ public partial class MyInfoTests
         Assert.That(Enumerable.Range(0, n.Window.SlotCount).Where(i => !n.Window.LookOf(i).Item.Empty).Select(i => n.Window.LookOf(i).Item.NoDrag), Is.Not.Empty.And.All.True);
         Assert.That(sent, Is.Empty);
         Assert.That(boxes, Is.Empty, "a dead player is told nothing about gear that is not theirs");
+    }
+
+    /// <summary>Streamer mode hides name, guild and home the same way as the original window, and an open window follows the switch,
+    /// another player's and the own one.</summary>
+    [Test, GameData]
+    public void StreamerModeHidesWhoItIs([Values] bool other)
+    {
+        Packs();
+        const string name = "Somebody", guild = "Lanterns", home = "Lakeside 7";
+        var me = UiFixture.Character();
+        void Set(MyInfoController c) => c.Record = () =>
+        {
+            var r = me.ToPcInfo(0);
+            r.IsLocal = !other; r.Name = name; r.GuildName = guild; r.HomeAddress = home;
+            return r;
+        };
+        var (n, nh, native, _) = LoadNative(Set, other);
+        var (mh, movie, _, _) = Load(Set, x => new MyInfoController { PcInfoDialog = other, StatPoints = x.StatPoints });
+        string Movie(string child) => Rt.ToString(mh.Get(mh.Child(child), "text"));
+        void Switch(bool on)
+        {
+            foreach (var (h, c) in new[] { (nh, native), (mh, movie) })
+            {
+                h.Model.StreamerMode = () => on;
+                c.OnStreamerModeChanged();
+            }
+        }
+        var w = n.Window;
+        foreach (bool on in new[] { false, true, false })
+        {
+            Switch(on);
+            string all = string.Join("|", w.Name, w.Guild, w.Home);
+            Assert.Multiple(() =>
+            {
+                Assert.That(w.Guild, Is.EqualTo(Movie("m_guild")), $"guild, on={on}");
+                Assert.That(w.Home, Is.EqualTo(Movie("m_address")), $"home, on={on}");
+                foreach (var real in new[] { name, guild, home })
+                    Assert.That(all, on ? Does.Not.Contain(real) : Does.Contain(real), $"on={on}");
+                if (on) Assert.That(w.Name, Does.StartWith(other ? StreamerMode.NeutralPlayerLabel : StreamerMode.NeutralSelfLabel));
+            });
+        }
     }
 
     /// <summary>A title without a name has no row: the shown title stays the selected one.</summary>
