@@ -96,9 +96,16 @@ public class ExportedImagePlacementTests
             if (o is AsBitmap { bitmapData: { ImageName: { } n } d }) seen[n] = (d.width, d.height);
             if (o is AsContainer c) foreach (var k in c.Children) Walk(k);
         }
-        for (int i = 0; i < 60; i++) { p.Tick(); Walk(p.Root); }
+        for (int i = 0; i < 5; i++) { p.Tick(); Walk(p.Root); }
+        // the hot time's sparks: their clip is hidden and stopped on its first frame until the hot time starts
+        AsMovieClip Clip(AsDisplayObject o, string name) => o is AsMovieClip m && m.name == name ? m
+            : (o as AsContainer)?.Children.Select(k => Clip(k, name)).FirstOrDefault(k => k != null);
+        var hot = Clip(p.Root, "m_effectHotTime");
+        hot.visible = true;
+        Clip(hot, "eff").gotoAndPlay(1);
+        for (int i = 0; i < 100; i++) { p.Tick(); Walk(p.Root); }
         foreach (var (n, size) in seen) TestContext.Out.WriteLine($"{n} {size}");
-        Assert.That(seen, Is.Not.Empty);
+        Assert.That(seen.Keys.Count(n => n.StartsWith("Spark_F_")), Is.EqualTo(named.Count(n => n.StartsWith("Spark_F_"))));
         foreach (var (n, size) in seen)
         {
             var f = Find(movie, n);
