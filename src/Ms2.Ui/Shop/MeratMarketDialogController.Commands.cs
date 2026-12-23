@@ -896,6 +896,10 @@ public sealed partial class MeratMarketDialogController
     /// <summary>My shop after OnSellerList (@0x140d5cf10, meratmarketman.cpp:2250), whose RecalcSalesSums ends a run.</summary>
     public void OnSellerHistory() => ShowSettlementState();
 
+    /// <summary>My shop after changed settlement days (OnSettleSettings, meratmarketman.cpp:2476-2494, and OnSellerVisible,
+    /// uimeratmarketdialog.cpp:6454): a run ends and the collectable sum is counted again.</summary>
+    public void OnSettleDaysChanged() => ShowSettlementState();
+
     void ShowSettlementState()
     {
         SetCollectState(Held.SellerState, Held.SellerState != 0 ? Held.SettleableAmount(Buyer.ServerTime()) : 0);
