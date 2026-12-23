@@ -49,6 +49,16 @@ public sealed class RouletteDialogController : UiController
     public Action<Item, string, string> ShowSpinPage = (_, _, _) => { };
     /// <summary>FindTalkCinematic(0x4e40)->GetLowerCutGlobalY (uitalkcinematic.cpp:731): -1 without the talk window or its entity.</summary>
     public Func<int> LowerCutGlobalY = () => -1;
+    /// <summary>The height of the stage that line is on, the talk window's; 0 without the window.</summary>
+    public Func<double> TalkStageH = () => 0;
+
+    /// <summary>
+    /// The dialog hangs from the talk window's cut line, 801 units up; on the client's smallest stage at the full UI option
+    /// (1280 x 720 at GetMovieScale 1.43, 1032 high) the title is just inside. On the smaller stages of a UI scale above 100 % the
+    /// title and the top of the wheel are off the window, so the dialog is drawn smaller there (deviation, see
+    /// <see cref="UiController.StageScale"/>); its curtains are cut at the sides, as in the client.
+    /// </summary>
+    public override (float W, float H) MinStage => (700f, 1030f);
     /// <summary>UITalkManager::GetCurrentPageName.</summary>
     public Func<string> CurrentPageName = () => "";
     /// <summary>ReplaceObjectAndValueWords (the reserved words of a page text and a title).</summary>
@@ -74,13 +84,16 @@ public sealed class RouletteDialogController : UiController
     /// <summary>
     /// vfunc_43 (@0x141ac4d70, uirewardnotify.cpp:905-921): with the talk window's lower cut line (not -1) the entity is aligned
     /// (vfunc_2(1, 0, y)) with y = line - GetHeightCeil - 2, so the wheel sits right under the talk window's picture; without
-    /// the window it is aligned at (1, 0, 0).
+    /// the window it is aligned at (1, 0, 0). The line is on the talk window's stage: where this dialog is drawn at another scale
+    /// (<see cref="MinStage"/>) it is taken to this one's.
     /// </summary>
     public override void Layout(double stageW, double stageH)
     {
         if (Host?.Entity == null) return;
         int line = LowerCutGlobalY();
         int y = 0;
+        double talkH = TalkStageH();
+        if (line != -1 && talkH > 0 && talkH != stageH) line = (int)(line * stageH / talkH);
         if (line != -1) y = line - (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height"))) - 2;
         Host.Align(Host.Entity, 1, 0, y);
     }

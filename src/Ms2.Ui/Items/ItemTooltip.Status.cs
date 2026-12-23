@@ -87,7 +87,7 @@ public sealed partial class ItemTooltip
     /// <summary>FUN_140631830 (itemsocketsystemutil.cpp:2227): a special value in its value text; a rate special
     /// (FUN_14081dcd0) in tenths; a skill level-up tier (IsSkillLevelUpTier, 0x4d-0x5a) its job lines
     /// (<see cref="SkillTierText"/>) for the item data.</summary>
-    string SpecialValue(int special, int value, ItemData data)
+    internal string SpecialValue(int special, int value, ItemData data)
     {
         var o = Tables.ItemOptions;
         if (o.IsSpecialRate(special)) return ClientFormat.Format(o.SpecialValueText(special), value / 10.0f);

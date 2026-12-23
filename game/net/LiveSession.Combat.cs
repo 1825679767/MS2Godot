@@ -445,6 +445,7 @@ public partial class LiveSession
             if (await live.PvpStep(step, hud, frames, until, Shot, Check)) continue;     // the field PvP steps (LiveSession.PvpRuns.cs)
             if (await live.MinigamesStep(step, hud, frames, until, Shot, Check)) continue;     // the minigame steps (LiveSession.MinigamesRuns.cs)
             if (await live.PetStep(step, hud, frames, until, Shot, Check)) continue;     // the own pet steps (LiveSession.PetRuns.cs)
+            if (await live.SocialSessionStep(step, hud, frames, until, Shot, Check)) continue;     // the social windows with two clients (LiveSession.SocialSessionRuns.cs)
             if (await live.ClosetDollStep(step, hud, frames, until, Shot, Check)) continue;     // the closet's name and key, the fitting doll (LiveSession.ClosetDollRuns.cs)
             if (await live.BirthdayStep(step, hud, frames, until, Shot, Check)) continue;     // the birthday card and wedding billboard steps (LiveSession.BirthdayRuns.cs)
             if (await live.TalkUiStep(step, hud, frames, until, Shot, Check)) continue;     // an npc's talk ui (LiveSession.TalkUiRuns.cs)
@@ -8764,6 +8765,23 @@ public partial class LiveSession
                         Check("minigames: blue marble opened", hud.BlueMarbleOpenScripted()); await frames(150);
                         GD.Print($"live: minigames marble: {hud.MinigameState}; sent {live.MinigamePacketsSent - sent0} last {live.LastMinigameOut} in {live.LastMinigameIn}");
                         Shot("minigames_marble.png");
+                        break;
+                    case "roll":      // the open board's dice button, then a picture every 20 frames until the piece stands
+                    case "rollclose":      // the same, but the board is closed while the piece moves (the question answered with OK) and opened again
+                        Check($"minigames: {w} pressed", hud.BlueMarbleRollScripted());
+                        for (int i = 0; i < (w == "roll" ? 30 : 6); i++)
+                        {
+                            await frames(20);
+                            GD.Print($"live: minigames {w} {i}: notice {hud.BlueMarbleNoticeScripted()}; {hud.MinigameState}; in {live.LastMinigameIn}");
+                            Shot($"minigames_{w}_{i:00}.png");
+                        }
+                        if (w == "roll") break;
+                        hud.MinigameCloseAllScripted(); await frames(30);
+                        GD.Print($"live: minigames rollclose: box {hud.ConfirmBoxOkScripted()}");
+                        await frames(60);
+                        Check("minigames: the board opens again", hud.BlueMarbleOpenScripted()); await frames(150);
+                        GD.Print($"live: minigames rollclose: {hud.MinigameState}; in {live.LastMinigameIn}");
+                        Shot("minigames_rollclose_again.png");
                         break;
                     case "cards":
                         Check("minigames: card reverse opened", hud.CardReverseOpenScripted()); await frames(150);

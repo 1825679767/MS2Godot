@@ -25,7 +25,8 @@ public partial class HudTests
     public void FieldHudUnloadHidesKillCountAndActionTooltipAndPopupMenu()
     {
         // 0x4e51 UIKillCount (uiservice.cpp:875, uikillcount.cpp:88)
-        var kill = new KillCountController(1) { TickMs = () => 1000 };
+        int released = 0;
+        var kill = new KillCountController(1) { TickMs = () => 1000, ReleaseAtlases = () => released++ };
         var killHost = LoadWithLibraries(kill, Model());
         kill.OnNpcKilled(isNpc: true, prevHp: 100, curHp: 0, dead: false, playerLevel: 50, mobLevel: 50);
         Assert.That(kill.Shown, Is.EqualTo(1));
@@ -55,6 +56,7 @@ public partial class HudTests
         });
 
         Assert.That(kill.Shown, Is.Zero, "0x4e51 UIKillCount hides and resets m_nShown on field unload");
+        Assert.That(released, Is.EqualTo(1), "the kill counter's kept atlases go with the field");
         Assert.That(tip.ShownAction, Is.EqualTo(-1), "0x4e5c UIActionTooltip hides on field unload");
         Assert.That(popup.IsClosed, Is.True, "0x4e39 UIPopUpMenu closes on field unload");
         Assert.That(killHost.RT.Errors, Is.Empty);

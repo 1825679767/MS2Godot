@@ -71,7 +71,7 @@ public sealed class ClubDialogController : UiController
     /// <summary>Client::Constants ClubNameLengthMax (+0x9e68, the "m_nameChange" onNameChange reads; Define default 12,
     /// unit_1402ab440_constantsblocks.cpp:1196): the rename box's text length, half of it the first number of its text.
     /// The scene passes <see cref="GameTables.ClubNameLengthMax"/>.</summary>
-    public int NameLimit = 12;
+    public Func<int> NameLimit = () => 12;
     /// <summary>The box's typed text (CMsgBoxData::GetInputText).</summary>
     public Func<MessageBoxData, string> InputText = box => MessageBoxQueue.Layer?.InputText(box) ?? "";
     /// <summary>ShowMessageBox (FUN_140d73c60).</summary>
@@ -159,10 +159,10 @@ public sealed class ClubDialogController : UiController
         }
         if (Is(callback, "onNameChange"))
         {
-            string text = ClientFormat.Format(CommonKey("s_party_change_name"), NameLimit / 2, NameLimit);
+            string text = ClientFormat.Format(CommonKey("s_party_change_name"), NameLimit() / 2, NameLimit());
             long club = clubId;
             var box = MessageBoxQueue.CreateWithCallback(text, 10, (b, x) => RenameAnswer(club, b, x));
-            box.SetInput(2, "", NameLimit, 0, 0);
+            box.SetInput(2, "", NameLimit(), 0, 0);
             ShowBox(box);
             return false;
         }

@@ -12,6 +12,7 @@ public sealed class PopupMenuTarget
     public System.Numerics.Vector3 World;   // m_pos for mode 1: the PC's position (vfunc_18, MS2 axes)
     public string Name = "";        // m_strName
     public long CharacterId;        // m_nCharId
+    public long AccountId;          // the PC's GetAccountId (PopUpMenu's m_a0), for mode 1
     public int Level;               // m_nLevel
     public string Image = "";       // m_strImage
     public bool Alive;              // m_b38
@@ -218,10 +219,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public FieldData Field;
     /// <summary>WorldService::FUN_141bd1530: the character's PC is in the field (the trade item's test).</summary>
     public Func<long, bool> PlayerInField = _ => false;
-    /// <summary>WorldService::FindProxyObjectByOwner (uipartysearchdialog.cpp:808): the field's user (FieldAddUser) with this
-    /// character id, whose proxy object FUN_141a7eb60 reads; null = none in the field.</summary>
+    /// <summary>WorldService::FindProxyObjectByOwner (uipartysearchdialog.cpp:808): what FUN_141a7eb60 reads of the
+    /// proxy of this character id, the own one included; null = none in the field.</summary>
     public Func<long, UserBlock> FieldUser = _ => null;
-    /// <summary>FindProxyObjectByName over the other players of the field: the user block of that name, null when none.</summary>
+    /// <summary>FindProxyObjectByName: the same by name, null when none.</summary>
     public Func<string, UserBlock> FieldUserByName = _ => null;
     /// <summary>FUN_1418fd280 (uicommon.cpp:353): the current house is the own home (the furnishing rights item): the house
     /// owner (CubeMapInformationService FUN_1410c3180, set by CSceneStateGame::OnLoadUgcMap, scenestategame.cpp:2252) is the own
@@ -231,9 +232,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public Func<GroupMessengerBrowserController> GroupMessenger = () => null;
     /// <summary>FUN_141028be0 (ugcimagepath.cpp:417) with no download: the character's profile image path for its picture.</summary>
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
-    /// <summary>CAchieveManager::GetTally (the own PC's proxy tally, proxygameobject.cpp:354), summed. STILL-OPEN: the tally
-    /// is RebuildTally over the started achievements (achievemanager.cpp:756) of RecvOp Achieve 0x5E, which is not decoded,
-    /// so 0 (the own party record's trophy is not what the client reads).</summary>
+    /// <summary>CAchieveManager::GetTally (the own PC's proxy tally, proxygameobject.cpp:354), summed: the
+    /// tally is RebuildTally over the started achievements (achievemanager.cpp:756); the own party record's trophy is not what
+    /// the client reads.</summary>
     public Func<int> OwnTrophy = () => 0;
     /// <summary>PCBase::IsDead of the local player (the live MyCharacter.Dead); null: no live state, the current health stands in.</summary>
     public Func<bool?> LocalPlayerDead = () => null;
@@ -362,11 +363,11 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// PC and 2 for another. STILL-OPEN: GetTally is RebuildTally over the achievements (RecvOp Achieve 0x5E, not decoded),
     /// so the three achievement counts of the FieldAddUser block stand in for the trophy.
     /// </summary>
-    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0)
+    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0, int type = PartySlotType)
     {
         ClosePopup();
         if (string.IsNullOrEmpty(proxy.Name)) return;
-        ApplyMenuInfo(PartySlotMode, PartySlotType, infoString);
+        ApplyMenuInfo(PartySlotMode, type, infoString);
         MenuKind = menuKind;                                            // m_110 = nType
         AccountId = proxy.AccountId;                                    // m_a0
         if (HomeBlocks?.FindByCharacterId(proxy.CharacterId) is { } home) HomeBlockId = home.Id;   // m_d8 (m_18)
@@ -380,6 +381,27 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (Buddies.FindBuddy(0, proxy.CharacterId, proxy.Name) is { } buddy) BuddyId = buddy.Id;
         int kind = proxy.CharacterId == SelfCharacterId ? 1 : 2;
         if (!Open(t, flags, kind)) ResetState();
+    }
+
+    /// <summary>m_110 of the meret market's seller menu (uimeratmarketdialog.cpp:4413, :4415).</summary>
+    public const int MarketSellerMenuKind = 5;
+    /// <summary>m_110 of the minimap's player menu (uiminimapentity.cpp:2589) and of the guild team window's member menu.</summary>
+    public const int MinimapMenuKind = 9, PvpGuildTeamMenuKind = 0xb;
+
+    /// <summary>
+    /// UIMeratMarketDialog::OnRightClickSeller (@0x141304060, uimeratmarketdialog.cpp:4399-4419): the info (mode 3,
+    /// <see cref="FieldPcFlags"/>, type 0, ""); a seller in the field, the own character too, opens
+    /// <see cref="OpenForFieldPlayer"/>'s menu, another one the menu of the name alone (FUN_141a7f090 with the ids 0). No character id, nothing.
+    /// </summary>
+    public void OpenForMarketSeller(float x, float y, long characterId, string name, PlayerState self)
+    {
+        if (characterId <= 0 || self == null) return;
+        if (FieldUser(characterId) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", MarketSellerMenuKind, 0); return; }
+        ClosePopup();
+        if (string.IsNullOrEmpty(name)) return;
+        ApplyMenuInfo(PartySlotMode, 0, "");
+        MenuKind = MarketSellerMenuKind;
+        if (!OpenFromCharName(x, y, 0, 0, name, FieldPcFlags)) ResetState();
     }
 
     /// <summary>
@@ -445,8 +467,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public void OpenForFieldPlayerByName(float x, float y, string name, PlayerState self)
     {
         if (string.IsNullOrEmpty(name)) return;
-        if (self != null && SelfCharacterId != 0 && self.Name == name) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
-        if (FieldUserByName(name) is { } proxy) OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "");
+        if (FieldUserByName(name) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", PvpGuildTeamMenuKind); return; }
+        if (self != null && SelfCharacterId != 0 && self.Name == name) OpenForSelf(x, y, self, FieldPcFlags, "");   // offline: no proxies
     }
 
     /// <summary>
@@ -457,8 +479,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public void OpenForFieldPlayerById(float x, float y, long characterId, PlayerState self)
     {
         if (characterId == 0) return;
-        if (self != null && SelfCharacterId != 0 && characterId == SelfCharacterId) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
-        if (FieldUser(characterId) is { } proxy) OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "");
+        if (FieldUser(characterId) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", MinimapMenuKind); return; }
+        if (self != null && SelfCharacterId != 0 && characterId == SelfCharacterId) OpenForSelf(x, y, self, FieldPcFlags, "");   // offline: no proxies
     }
 
     /// <summary>
@@ -688,6 +710,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(u.Name)) return;
         ApplyMenuInfo(PartySlotMode, PartySlotType, PartySlotInfo);
         MenuKind = PartyMenuKind;                                       // m_110 = 2
+        AccountId = u.AccountId;                                        // m_a0 (:2141)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = u.Name, CharacterId = u.CharacterId, Level = (ushort)u.Level,
@@ -708,6 +731,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(m.Name)) return;                       // "UIPopUpMenu::PopUpMenuFromGuildMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
         MenuKind = GuildMenuKind;                                       // m_110 = 3
+        AccountId = m.FirstId;                                          // m_a0 = f00 (:2173)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = m.Name, CharacterId = m.CharId, Level = (ushort)m.Level,
@@ -731,6 +755,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(info.Name)) return;                    // "UIPopUpMenu::PopUpMenuFromClubMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
         MenuKind = ClubMenuKind;                                        // m_110 = 0xe
+        AccountId = info.AccountId;                                     // m_a0 (:2306)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = info.Name, CharacterId = info.CharacterId, Level = (ushort)info.Level,
@@ -746,7 +771,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// already open in mode 1 on that PC (<paramref name="entityKey"/>, GetEntityIDValue); else the open menu closes, and
     /// with the target's kind (GetTargetKind: 1 the own PC or the own mount, 2 another PC) and a name the target is
     /// opened in mode 1 with <see cref="FieldPcFlags"/>. The target is the PC's: its position, level, character id,
-    /// profile image, name, alive, online, job group, job code and trophy sum.
+    /// profile image, name, alive, online, job group, job code and trophy sum. The menu keeps the PC's account (m_a0) and the ids
+    /// of its buddy entry (m_d0) and home block (m_d8), which Unfriend, Unblock, the memo items and Unblock Home read
+    /// (uipartydialog.cpp:2010-2020).
     /// </summary>
     public void OpenOnFieldPc(long entityKey, int kind, PopupMenuTarget t)
     {
@@ -757,6 +784,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         ApplyMenuInfo(FieldPcMode, FieldPcType, "");
         MenuKind = FieldPcMenuKind;                                     // m_110 = 10 (FUN_141a8ab90, :3778)
         this.entityKey = entityKey;
+        AccountId = t.AccountId;                                        // m_a0 (:2010)
+        if (Buddies?.FindBuddy(0, t.CharacterId, t.Name) is { } buddy) BuddyId = buddy.Id;              // m_d0 (:2014-2017)
+        if (HomeBlocks?.FindByCharacterId(t.CharacterId) is { } home) HomeBlockId = home.Id;             // m_d8 (:2018-2020)
         t.Online = true;
         if (!Open(t, FieldPcFlags, kind)) ResetState();
     }
@@ -1013,11 +1043,35 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         items.Clear();
     }
 
-    /// <summary>vfunc_15 (:1845), each frame: closed when the movie hid its list (a click, a click outside, a key, the wheel).</summary>
+    /// <summary>vfunc_15 (:1845), each frame: closed when the movie hid its list (a click, a click outside, a key, the wheel), and in
+    /// mode 1 when the player or pet it is open on left the screen (<see cref="LeftScreen"/>).</summary>
     public void Update()
     {
         if (closed) return;
-        if (list == null || !Avm2.Rt.ToBoolean(Host.Get(list, "visible"))) ClosePopup();
+        if (list == null || !Avm2.Rt.ToBoolean(Host.Get(list, "visible"))) { ClosePopup(); return; }
+        if (mode == FieldPcMode && ScreenPlace(entityKey) is { } at && LeftScreen(at.Shown, at.X, at.Y)) ClosePopup();
+    }
+
+    /// <summary>Where the player or pet of a mode 1 menu (its entity key) is on the screen: whether its place projects, and the
+    /// place in parts of the screen, x from the left and y from the top; null when it is not found (FindObjectByKey(m_98),
+    /// uipartydialog.cpp:1854).</summary>
+    public Func<long, (bool Shown, float X, float Y)?> ScreenPlace = _ => null;
+
+    /// <summary>vfunc_15's test (:1857): the place does not project and is more than a tenth of the screen past the right or the
+    /// lower edge (the client measures y from below and tests 1 - y). A target past the left or the upper edge keeps its menu.</summary>
+    public static bool LeftScreen(bool shown, float x, float y) => !shown && (1.1f < x || 1.1f < y);
+
+    /// <summary>vfunc_o70_2 (:1864): the object the menu is open on was removed from the field.</summary>
+    public void OnEntityRemoved(long entityKey)
+    {
+        if (!closed && this.entityKey != 0 && this.entityKey == entityKey) ClosePopup();
+    }
+
+    /// <summary>vfunc_4 (:1920): the proxy of a player went (ProxyGameObj command 4). A menu on that character closes, also one
+    /// opened from the party, the guild or a list.</summary>
+    public void OnProxyRemoved(long characterId)
+    {
+        if (!closed && characterId != 0 && target?.CharacterId == characterId) ClosePopup();
     }
 
     /// <summary>vfunc_13 (:1874): Esc with the list shown closes the menu and takes the key. The menu joins the key walk's

@@ -213,4 +213,24 @@ public class UgcBannerUploadFlowTests
     }
 
     static void UploadError(UgcManager m, byte kind, byte error) => m.OnUploadError(kind, error);
+
+    /// <summary>CUgcViewerBanner::vfunc_3 (ugcviewerequip.cpp:574-591): a file no texture comes from is refused, and the upload keeps the
+    /// picture it had.</summary>
+    [Test]
+    public void APickedFileThatIsNoPictureLeavesTheUploadAsItWas()
+    {
+        var h = new Harness();
+        var ctrl = h.Open();
+        var kept = ctrl.File;
+        var viewer = ctrl.Viewer;
+        var broken = new UgcUploadFile();
+        broken.Set(Source, "broken.png", 1, 1);
+        bool loads = false;
+        h.Mgr.BannerPreview = (_, _) => loads;
+        Assert.That(viewer.Preview(broken), Is.False);
+        Assert.That(ctrl.File, Is.SameAs(kept));
+        loads = true;
+        Assert.That(viewer.Preview(broken), Is.True);
+        Assert.That(ctrl.File, Is.SameAs(broken));
+    }
 }

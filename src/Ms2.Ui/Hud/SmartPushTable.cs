@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.World;
 
 namespace Ms2.Ui.Hud;
 
@@ -29,11 +30,13 @@ public sealed class SmartPushTable
 
     readonly Dictionary<int, Data> rows = new();
     readonly Dictionary<string, List<PricePackage>> packages = new(StringComparer.Ordinal);
+    readonly BalanceView<Dictionary<string, List<PricePackage>>> pricesInUse;
 
     public static readonly SmartPushTable Empty = new(null, _ => true);
 
-    public SmartPushTable(XDocument xml, Func<XElement, bool> available, XDocument packageXml = null)
+    public SmartPushTable(XDocument xml, Func<XElement, bool> available, XDocument packageXml = null, BalanceOverlay balance = null)
     {
+        pricesInUse = new(balance, WithNumbers);
         if (xml?.Root is { Name.LocalName: "ms2" } root)
         {
             foreach (var e in root.Elements("push"))
@@ -83,6 +86,15 @@ public sealed class SmartPushTable
         }
     }
 
+    Dictionary<string, List<PricePackage>> WithNumbers(BalanceSet set)
+    {
+        if (set.IsEmpty) return packages;
+        var rows = packages.ToDictionary(p => p.Key, p => p.Value.ConvertAll(own => own == null || set.AutoAction(own.Content, own.Id) is not { } n ? own
+            : own with { DurationMinutes = (uint)Math.Max(0, n[0]), Merat = n[1], Meso = n[2] }), StringComparer.Ordinal);
+        set.Compare("AutoAction", packages.SelectMany(p => p.Value.Zip(rows[p.Key], (a, b) => (a != null && set.AutoAction(a.Content, a.Id) != null, a, b))));
+        return rows;
+    }
+
     public int Count => rows.Count;
 
     /// <summary>GetData (@0x140810ca0): the row, null without one.</summary>
@@ -90,18 +102,27 @@ public sealed class SmartPushTable
 
     public IEnumerable<Data> All => rows.Values;
 
+    /// <summary>The m_nActionValue of the row whose push is <paramref name="content"/> (Unk_SsPushMgr::FUN_FindPush, then its m_data,
+    /// uisystemshopdialog.cpp:275, :327); 0 without one.</summary>
+    public int ActionValueOf(string content)
+    {
+        foreach (var row in rows.Values)
+            if (row.Content == content) return row.ActionValue;
+        return 0;
+    }
+
     /// <summary>GetPackageCount (@0x1408115a0, smartpushtable.cpp:253): count of packages for <paramref name="content"/>.</summary>
     public int GetPackageCount(string content) =>
         !string.IsNullOrEmpty(content) && packages.TryGetValue(content, out var list) ? list.Count : 0;
 
     /// <summary>GetPackage (@0x140811110, smartpushtable.cpp:203): package at index <paramref name="index"/>, or null.</summary>
     public PricePackage GetPackage(string content, int index) =>
-        !string.IsNullOrEmpty(content) && index >= 0 && packages.TryGetValue(content, out var list) && index < list.Count ? list[index] : null;
+        !string.IsNullOrEmpty(content) && index >= 0 && pricesInUse.Value.TryGetValue(content, out var list) && index < list.Count ? list[index] : null;
 
     /// <summary>All non-null packages for <paramref name="content"/> in index order.</summary>
     public IReadOnlyList<PricePackage> GetPackages(string content)
     {
-        if (string.IsNullOrEmpty(content) || !packages.TryGetValue(content, out var list) || list.Count == 0)
+        if (string.IsNullOrEmpty(content) || !pricesInUse.Value.TryGetValue(content, out var list) || list.Count == 0)
             return Array.Empty<PricePackage>();
         var result = new List<PricePackage>(list.Count);
         foreach (var p in list) if (p != null) result.Add(p);

@@ -137,6 +137,34 @@ public class GroupMessengerTests
         Assert.That(b.LinesOf(1).Last(), Does.Match(@"^\[[ \d]{2}:[ \d]{2}:[ \d]{2}\]\[Group\]\[a\] m59\n$"));
     }
 
+    /// <summary>FUN_14194ce40 (uigroupmessenger.cpp:1287): a refused name is the checker's message in an OK box, before the test
+    /// for another window of the name.</summary>
+    [Test, NonParallelizable]
+    [GameData]
+    public void ARefusedWindowNameShowsTheCheckersMessage()
+    {
+        var before = MessageBoxQueue.Layer;
+        MessageBoxQueue.Clear(0);
+        var layer = new MessageBoxController();
+        Load(layer, Model());
+        MessageBoxQueue.Layer = layer;
+        try { RefusedName(); }
+        finally { MessageBoxQueue.Clear(0); MessageBoxQueue.Layer = before; }
+    }
+
+    void RefusedName()
+    {
+        var b = Browser(new UiModel(null) { HasLocalPlayer = true });
+        b.CheckName = name => name == "bad" ? "refused" : null;
+        b.Book.AddChat(Chat(7));
+        b.OpenJoinedChatWindows();
+        var w = b.FindWindowByGroupId(7);
+        Assert.That(w.NameTaken("good"), Is.False);
+        Assert.That(MessageBoxQueue.Current(), Is.Null);
+        Assert.That(w.NameTaken("bad"), Is.True);
+        Assert.That((MessageBoxQueue.Current()?.Type, MessageBoxQueue.Current()?.Msg), Is.EqualTo(((int?)0, "refused")));
+    }
+
     [Test]
     public void TheLeaveBoxSendsTheLeaveOnlyOnItsFirstButton()
     {
@@ -559,6 +587,12 @@ public class GroupMessengerTests
         h.Set(h.Child("m_textInput"), "text", "Fay");
         Assert.That(d.OnKey(true), Is.True);
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Fay", 1) }));
+        // a player's streamer mode label in the field invites that player; "You" is a name someone may have
+        sent.Clear();
+        h.Set(h.Child("m_textInput"), "text", h.Model.StreamerNames.Label("Fay", false, true));
+        Assert.That(d.OnKey(true), Is.True);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Fay", 1) }));
+        h.Set(h.Child("m_textInput"), "text", "Fay");
         d.BoxShown = () => true;
         Assert.That(d.OnKey(true), Is.True, "the input is focused");
         h.Set(h.Child("m_textInput"), "focused", false);

@@ -289,8 +289,9 @@ public sealed class BannerUploadViewer : IUgcViewer
         var ctrl = manager.Current;
         if (file == null || ctrl == null || !manager.HasLocalPlayer()) return false;
         if (!manager.Files.Exists(file.Path) || file.ThumbnailPath.Length == 0) return false;
+        // CUgcViewerBanner::vfunc_3 (@0x1418a0580, ugcviewerequip.cpp:574-591): no texture gives 0 and leaves the upload's file as it was
+        if (manager.BannerPreview?.Invoke(BannerId, file.Path) != true) return false;
         ctrl.File = file;
-        manager.BannerPreview?.Invoke(BannerId, file.Path);
         return true;
     }
 
@@ -317,7 +318,7 @@ public sealed class UgcUploadCtrl
     public string Path { get; set; } = "";
     /// <summary>m_strResult: the file to post.</summary>
     public string Result { get; set; } = "";
-    /// <summary>m_itemId: the item a blueprint upload edits (0 for a new blueprint).</summary>
+    /// <summary>m_itemUid: the item this upload edits, an item's or a blueprint's (0 for a new one).</summary>
     public long ItemUid { get; set; }
     /// <summary>m_spImage (CUgcUploadCtrl::GetImage @0x1418a4100): chained 48x48 icon upload (kind 0xc9 item, 0xd1 blueprint)
     /// built by FUN_1418a3db0 (ugcviewerequip.cpp:1528) and posted before this upload by UploadPendingUgc (soapclient.cpp:108).</summary>
@@ -637,8 +638,9 @@ public sealed class UgcManager
     /// <summary>SaveBufferToFileW(path, D3DXIFF_PNG, target, rect, 0): the back buffer's left, top, right, bottom written as a
     /// PNG at the client path; false when it is not written.</summary>
     public Func<string, int, int, int, int, bool> SaveBuffer = (_, _, _, _, _) => false;
-    /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture).</summary>
-    public Action<int, string> BannerPreview;
+    /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture). The preview answers
+    /// whether the picked file is a picture that loads.</summary>
+    public Func<int, string, bool> BannerPreview;
     public Action<int> BannerRestore;
     /// <summary>Opens a banner web URL (OpenBannerUpload rolling banner or ad == 2 webOpenURL, ugcmanager_4.cpp:693, 712).</summary>
     public Action<string> OpenWebUrl;
@@ -1572,6 +1574,7 @@ public sealed class UgcManager
                 ctrl.Viewer.Preview(ctrl.File);
                 UploadDialog()?.ThumbnailChanged(ctrl.Dialog);
                 BannerDialog()?.ThumbnailChanged(ctrl.Dialog);
+                ItemEditDialog()?.ThumbnailChanged(ctrl.Dialog);
             }
         }
         if (initialized && DialogOpen(ctrl.Dialog)) CloseDialog?.Invoke(ctrl.Dialog);

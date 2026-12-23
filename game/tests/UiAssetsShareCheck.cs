@@ -13,6 +13,8 @@ namespace Ms2Godot.Tests;
 /// <item>the fonts: two UiAssets get the same font of a class, plain and readable; a readable font is the class's outlines
 /// with light hinting at the asked oversampling; the class's TTF bytes are let go once the engine holds them;</item>
 /// <item><see cref="UiAssets.Shared"/> is one object per pack set, and the string table is read once per language;</item>
+/// <item><see cref="UiAssets.ReadLayout"/>: the native windows' pictures of every UiAssets read one copy of a movie's layout,
+/// which goes with its last reader; a dialog's <see cref="UiAssets.LoadLayout"/> is never that copy;</item>
 /// <item>the atlases: a texture something draws stays the one every UiAssets gets; one nothing draws any more stays kept
 /// through collections while the most recent atlases fit <see cref="UiAssets.AtlasKeepBudget"/> (a closed dialog opened
 /// again takes the same texture; the former shape made it again after any collection); one past
@@ -67,6 +69,18 @@ public partial class UiAssetsShareCheck : Node
 
         Is(ReferenceEquals(UiAssets.Shared(packs), UiAssets.Shared(packs)), "UiAssets.Shared made two instances");
         Is(a.Str("$") == "" && a.Str("$") == b.Str("$"), "the string table's \"$\" entry");
+
+        // the layouts the native windows' pictures read: one copy for readers on several workers, none of them a dialog's
+        // own copy, and let go with its readers
+        foreach (var m in new[] { "component_v1", "commonresource" })
+        {
+            var (one, same, own, gone) = ReadLayouts(packs, m);
+            Is(one, $"{m}: a symbol for the native pictures to read");
+            Is(same, $"{m}: the native windows' pictures read copies of their own");
+            Is(own, $"{m}: a dialog got the layout the native pictures read");
+            for (int i = 0; i < 3 && gone.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            Is(!gone.IsAlive, $"{m}: the layout stays after its last reader");
+        }
 
         string file = null, other = null;
         foreach (var m in new[] { "commonresource", "MessageBoxLayer", "Tooltip" })
@@ -145,6 +159,21 @@ public partial class UiAssetsShareCheck : Node
 
         GD.Print($"ui assets share: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    // four readers of a movie's first named symbol at once, each with its own UiAssets: whether there is one, whether all got
+    // the same, whether a dialog's layout has another, and the symbol. Not inlined, so no local of the caller holds it.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static (bool One, bool Same, bool Own, WeakReference Symbol) ReadLayouts(PackSet packs, string movie)
+    {
+        var dialog = Ms2.Swf.LayoutSymbols.Of(new UiAssets(packs).LoadLayout(movie)["symbols"]);
+        int id = dialog.Named[0].Id;
+        var arts = new Ui.Native.NativeArt[4];
+        var got = new System.Text.Json.Nodes.JsonObject[arts.Length];
+        System.Threading.Tasks.Task.WaitAll(Enumerable.Range(0, arts.Length).Select(i => System.Threading.Tasks.Task.Run(() =>
+            got[i] = (arts[i] = new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie, "#" + id))).ToArray());
+        GC.KeepAlive(arts);
+        return (got[0] != null, got.All(g => ReferenceEquals(g, got[0])), !ReferenceEquals(dialog.Get(id), got[0]), new WeakReference(got[0]));
     }
 
     // the glyph raster of the printable ASCII range at a size: the same textures, byte for byte

@@ -21,8 +21,11 @@ public sealed class GuideEntity
     public string Desc = "";
     /// <summary>m_nForce: "isForce"; a forced event runs while the guide option is off.</summary>
     public int Force;
-    /// <summary>m_nSaveId and m_nSaveStep: the saved progress the event sets when it closes.</summary>
-    public int SaveId, SaveStep;
+    /// <summary>m_nSaveId and m_nSaveStep: the saved progress the event sets when it closes. An event without a "saveStep" saves
+    /// step 1 (the ctor @0x1413a2a50, guideentity_8.cpp:120).</summary>
+    public int SaveId, SaveStep = 1;
+    /// <summary>The event names no "saveStep".</summary>
+    public bool DefaultSaveStep;
     /// <summary>m_nNoSave: "isNoSave".</summary>
     public int NoSave;
 
@@ -94,6 +97,7 @@ public sealed class GuideEntity
         GuideXml.UInt(e, "id", ref Id);
         GuideXml.UInt(e, "saveId", ref SaveId);
         GuideXml.UInt(e, "saveStep", ref SaveStep);
+        DefaultSaveStep = e.Attribute("saveStep") == null;
         GuideXml.Int(e, "isForce", ref Force);
         GuideXml.Int(e, "isNoSave", ref NoSave);
         GuideXml.String(e, "desc", ref Desc);

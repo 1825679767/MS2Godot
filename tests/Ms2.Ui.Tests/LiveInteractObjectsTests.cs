@@ -79,6 +79,8 @@ public class LiveInteractObjectsTests
 
         public readonly List<(string text, int style)> Notices = new();
         public void SystemNotice(string text, int style = 1) => Notices.Add((text, style));
+        public readonly List<string> Sounds = new();
+        public void PlaySystemSound(string name) => Sounds.Add(name);
         public readonly List<string> ChatNotices = new();
         public void ChatNotice(string text) => ChatNotices.Add(text);
 
@@ -911,6 +913,7 @@ public class LiveInteractObjectsTests
         live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeResult, Result = 0, Name = "tel-1", Kind = 2 });
         live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeResult, Result = 0, Name = "tel-1", Kind = 2 });
         Assert.That(host.Notices, Is.EqualTo(new[] { ("common:897", 3) }));
+        Assert.That(host.Sounds, Is.EqualTo(new[] { "Telescope_Find" }), "with the notice (scenestategame.cpp:6261)");
 
         // mode 13 result 4 -> missing item notice; 6 & 12 silent
         live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeResult, Result = 4, Name = "dyn-1", Kind = 1 });

@@ -166,9 +166,11 @@ public sealed class BlockBook
     }
 
     /// <summary>The six CMsTime parts (year, month, day, hour, minute, second) of a server time.</summary>
-    object[] DateParts(long t)
+    object[] DateParts(long t) => DateParts(t, ZoneOffset());
+
+    static object[] DateParts(long t, long zone)
     {
-        var d = Quest.QuestTime.LocalTm(t, ZoneOffset());
+        var d = Quest.QuestTime.LocalTm(t, zone);
         return new object[] { d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second };
     }
 
@@ -180,8 +182,11 @@ public sealed class BlockBook
     }
 
     /// <summary>FUN_140a2fcd0 @0x140a2fcd0: string 0x450 with the start's and the expiry's date parts (the block's span).</summary>
-    public string SpanText(AccountBlock r) =>
-        Quest.ClientFormat.Format(Common(0x450), DateParts(r.Start).Concat(DateParts(r.Expiry)).ToArray());
+    public string SpanText(AccountBlock r) => SpanText(Common(0x450), r.Start, r.Expiry, ZoneOffset());
+
+    /// <summary>FUN_140a2fcd0 of two server times: <paramref name="format"/> is the common string 0x450.</summary>
+    public static string SpanText(string format, long from, long to, long zone) =>
+        Quest.ClientFormat.Format(format, DateParts(from, zone).Concat(DateParts(to, zone)).ToArray());
 
     /// <summary>FindBlockedAction, then GetStringCommon(0x446) + FUN_140a2fcd0: the blocked upload's chat line
     /// (ugcmanager_4.cpp:1332), or null.</summary>
