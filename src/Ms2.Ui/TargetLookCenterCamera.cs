@@ -11,7 +11,7 @@ namespace Ms2.Ui;
 /// Driven by Trigger type 6 (<see cref="TriggerLookCenterCamera"/>, triggerservice.cpp:451-492).
 /// Its vfunc_8 (:89-206) is CTargetCameraMode's (targetcameramode.cpp:186-306) with the yaw step added, so the zoom coast, the
 /// passes of a blocked view and the distance limits are the follow camera's own class (<see cref="TargetCameraZoom"/>).
-/// STILL-OPEN: a frame of more than one pass turns the yaw once here, once a pass in the client.
+/// Every pass turns the yaw (<see cref="ITargetCameraView.Turn"/>), as the client's does: a blocked view turns faster.
 /// </summary>
 public sealed class TargetLookCenterCamera : ITargetCameraView
 {
@@ -39,6 +39,8 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
     readonly TargetCameraZoom zoom = new();   // m_50, m_54, m_60, m_64, m_6c, m_84, m_88, m_f4
     Vector3 lookPoint;                    // m_78
     uint frameMs;
+    Vector3 at;                           // the target of the frame's passes
+    float keyYaw, keyPitch;               // the turn keys' step, until a pass has taken it
     CameraPose shown, placed;             // m_c0, m_d8
     float looseFinal, looseNow, looseUpdate;
     bool eased, blending;                 // m_f0, m_fc
@@ -170,30 +172,54 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
 
     /// <summary>CTargetLookCenterCameraMode::vfunc_8 (@0x140a4c660) + FUN_140a4d5f0 (@0x140a4d5f0) + vfunc_39 (@0x140a4da10).
     /// The turn keys' step is clamp(dt, 0, 1/15) (:164-170); the yaw one only lasts inside the allowed ring, as the yaw step
-    /// that follows sets the yaw everywhere else (:196).</summary>
+    /// that follows sets the yaw everywhere else (:196). The passes run in <see cref="TargetCameraZoom.Update"/>.</summary>
     public void Frame(float dt, Vector3? targetPos, uint nowMs, in Input input = default)
     {
         if (targetPos is not { } tp) return;
         frameMs = nowMs;
         float step = Math.Clamp(dt, 0f, 1f / 15f);
-        if (input.Yaw != 0f) yaw += input.Yaw * step;
-        if (input.Pitch != 0f) zoom.Pitch = Math.Clamp(zoom.PlacedPitch - input.Pitch * step, 0.15f, 1.57f);
-        TurnYaw(dt, tp, nowMs);
+        at = tp;
+        keyYaw = input.Yaw * step;
+        keyPitch = input.Pitch * step;
         zoom.WheelScale = input.WheelScale;
         zoom.HeldScale = input.HeldScale;
         zoom.Update(new Vector3(tp.X, tp.Z, -tp.Y), yaw, dt, input.Zoom, this, input.Wheel);   // Godot axes (y up)
     }
 
+    /// <summary>One pass's turn (vfunc_8 :162-198): the yaw step, then in the frame's first pass the turn keys and the yaw step
+    /// again. Deviation: at the nearest or the farthest distance the client shows the keys' turn a pass later (:189); ours at once.</summary>
+    bool ITargetCameraView.Turn(ref float passYaw, float dt)
+    {
+        TurnYaw(dt, at, frameMs);
+        bool keys = keyYaw != 0f || keyPitch != 0f;
+        if (keys)
+        {
+            yaw += keyYaw;
+            zoom.Pitch = Math.Clamp(zoom.PlacedPitch - keyPitch, 0.15f, 1.57f);
+            keyYaw = keyPitch = 0f;   // FUN_140a38d90(0)
+            TurnYaw(dt, at, frameMs);
+        }
+        if (!keys && yaw == passYaw) return false;
+        passYaw = yaw;
+        return true;
+    }
+
     /// <summary>One pass's shown camera (vfunc_39): the placed camera of the zoom's pass in MS2 axes, the ease, the near plane.</summary>
     bool ITargetCameraView.Show(Vector3 eye, Vector3 look, Vector3 offset, float dt)
+    {
+        PlaceAt(eye, look);
+        bool first = !eased;
+        UpdateShown(dt, frameMs);
+        return !first && Blocked != null && Blocked(shown, lookPoint);   // the first frame sets m_f4 0 (:358-363)
+    }
+
+    // m_78 and m_d8 from the zoom's eye and look point (Godot axes)
+    void PlaceAt(Vector3 eye, Vector3 look)
     {
         lookPoint = new Vector3(look.X, -look.Z, look.Y);
         var e = new Vector3(eye.X, -eye.Z, eye.Y);
         var (rx, ry, rz) = CameraMath.Euler(e.X, e.Y, e.Z, lookPoint.X, lookPoint.Y, lookPoint.Z);
         placed = new CameraPose(e, new Vector3(rx, ry, rz));
-        bool first = !eased;
-        UpdateShown(dt, frameMs);
-        return !first && Blocked != null && Blocked(shown, lookPoint);   // the first frame sets m_f4 0 (:358-363)
     }
 
     /// <summary>The yaw part of FUN_140a4d5f0 (@0x140a4d5f0, :240-277). FUN_1409f25a0 is sinf and FUN_1409f2310 cosf (their calls

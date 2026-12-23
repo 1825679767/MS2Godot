@@ -212,6 +212,26 @@ public class TargetLookCenterCameraTests
         Assert.That(Ground(cam.Shown, Vector3.Zero), Is.InRange(699f, 760f));
     }
 
+    /// <summary>FUN_140a4d5f0 runs in every pass of vfunc_8 (targetlookcentercameramode.cpp:162, inside the loop of :103): in the 1500 ms
+    /// window the yaw turns 3 radians a second in each, so a frame that pushes a blocked eye out in many passes turns as many steps.</summary>
+    [Test]
+    public void EveryPassOfAFrameTurnsTheYaw()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, new Vector3(0, 100, 0), OuterRadius: 5000f, InnerRadius: 200f), 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(2, Flag: true, Radian: 3f), 10000);
+        cam.Frame(1f / 60f, Vector3.Zero, 10010);
+        Assert.That(cam.Yaw, Is.EqualTo(1f + 0.05f).Within(1e-3f), "one pass, one step");
+        int shows = 0;
+        cam.Blocked = (_, _) => ++shows <= 4;
+        cam.Frame(1f / 60f, Vector3.Zero, 10020);
+        Assert.That(shows, Is.EqualTo(5), "passes");
+        Assert.That(cam.Yaw, Is.EqualTo(1f + 6 * 0.05f).Within(1e-3f), "a step a pass");
+        var flat = new Vector2(cam.Placed.Position.X, cam.Placed.Position.Y);
+        Assert.That(MathF.Atan2(flat.X, flat.Y), Is.EqualTo(cam.Yaw).Within(1e-3f), "the eye stands at the last pass's yaw");
+    }
+
     /// <summary>The turn keys (vfunc_9, vfunc_8 :164-190): the yaw and the angle go by the input times the frame's time.</summary>
     [Test]
     public void TheTurnKeysTurnTheCamera()
