@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
 

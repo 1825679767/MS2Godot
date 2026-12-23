@@ -123,7 +123,7 @@ public partial class StoreWindowDriver : Node
     {
         if (Store is { IsClosed: false }) { Store.Close(); await Seconds(0.6); }
         var tables = Field<Ms2.Ui.UiModel>("hudModel").Tables;
-        book = new StorageBook { MaxExtended = tables.StoreExpandMaxSlotCount, MaxStackOf = _ => 1000 };
+        book = new StorageBook { MaxExtended = () => tables.StoreExpandMaxSlotCount, MaxStackOf = _ => 1000 };
         StoreDialogController c;
         if (cube)
         {
@@ -150,7 +150,7 @@ public partial class StoreWindowDriver : Node
             Send = p => asked.Add($"sent {p}"),
             Notify = t => asked.Add($"notice {t}"), InventoryMeso = () => 5000, CanMove = _ => true,
             FindInventoryItem = uid => Field<InventoryView>("offlineInventory")?.FindByUid(uid),
-            DepositMax = tables.StoreDepositMax, WithdrawMax = tables.StoreWithdrawMax,
+            DepositMax = () => tables.StoreDepositMax, WithdrawMax = () => tables.StoreWithdrawMax,
         };
         c.InventoryBag = () => Field<InventoryView>("offlineInventory");
         c.ShowData = d => asked.Add($"box {d.Type} \"{d.Msg}\"");
