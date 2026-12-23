@@ -21,6 +21,8 @@ public sealed class Gms2ItemRules
     public int TradableCountDeduction;
     /// <summary>property@representOption: the stat of the tooltip's main row, <see cref="NoStat"/> for none.</summary>
     public int RepresentOption = NoStat;
+    /// <summary>property@disableDrop: the item is not dragged out of the bag, not even to be destroyed.</summary>
+    public bool DisableDrop;
     /// <summary>limit@enableSocketTransfer, on when the file does not write it.</summary>
     public bool SocketTransfer = true;
 
@@ -45,6 +47,7 @@ public sealed class Gms2ItemRules
             if (r.RepresentOption == -1) r.RepresentOption = NoStat;
             ItemData.Int(p, "tradableCount", ref r.TradableCount);
             ItemData.Int(p, "tradableCountDeduction", ref r.TradableCountDeduction);
+            ItemData.Bool(p, "disableDrop", ref r.DisableDrop);
             if (globalTransferType)
             {
                 ItemData.Int(p, "globalTradableCount", ref r.TradableCount);
