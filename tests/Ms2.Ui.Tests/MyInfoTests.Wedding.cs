@@ -47,6 +47,7 @@ public partial class MyInfoTests
             Assert.That(Shown(), Is.True, $"state {state}");
             Assert.That(Rt.ToString(h.Get(ring, "currentFrameLabel")), Is.EqualTo(frame));
             var tip = (h.Get(ring, "externalTooltipFunction") as AsFunction)?.Call(ring, Array.Empty<object>());
+            if (text.Length == 0) { Assert.That(tip, Is.Null.Or.EqualTo(Undefined.Value), "a data set without the sentence: no empty box"); continue; }
             Assert.That(tip, Is.Not.Null, "a tooltip");
             Assert.That(Rt.ToString(h.Get(tip, "tooltip")), Is.EqualTo("export_common_tooltip_tooltipText"));
             Assert.That(Rt.ToString(h.Get(tip, "text")), Is.EqualTo(text));
@@ -55,7 +56,7 @@ public partial class MyInfoTests
             c.Model.StreamerMode = () => true;
             string hidden = c.WeddingTooltipText();
             Assert.That(hidden, Does.Not.Contain("Partner"), "streamer mode hides the partner's name");
-            Assert.That(hidden.Length > 0, Is.EqualTo(text.Length > 0), "the rest of the text stays");
+            Assert.That(hidden, Is.Not.Empty, "the rest of the text stays");
             c.Model.StreamerMode = () => false;
         }
         proxy = Wedding(5);

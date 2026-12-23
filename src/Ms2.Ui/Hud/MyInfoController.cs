@@ -487,7 +487,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_106 (@0x141334550): the wedding state's frame (1 promise, 2 marriage, 3 / 4 coolingoff), shown; 0 and 5
-    /// hide it. Its tooltip is <see cref="WeddingTooltipText"/>.</summary>
+    /// hide it. Its tooltip is <see cref="WeddingTooltipText"/>. Ours: none when the text is empty, where the client draws an empty
+    /// box; the GMS2 tables have the feature on without its sentences.</summary>
     void Wedding()
     {
         int s = info.Wedding;
@@ -505,7 +506,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (frame != null) Host.Invoke(w, "gotoAndStop", frame);
         Host.SetVisible(w, true);
         if (!registered.Add(w)) return;                                     // the tooltip reads the record at the time it shows
-        SetExternalTooltipFunction(w, () => WeddingTooltipText() is { } text ? TextTooltip(text) : null);
+        SetExternalTooltipFunction(w, () => WeddingTooltipText() is { Length: > 0 } text ? TextTooltip(text) : null);
         RegisterMouseEvent(w);
     }
 
