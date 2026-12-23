@@ -47,7 +47,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public override int ListedType => PcInfoDialog ? 0x4ec8 : 0x2711;
 
     public override string Movie => "uimyinfodialog";
-    protected override bool TweenEnabled => true;   // UIMyInfoDialog: its base UIPCInfoDialog ctor SetTweenEnabled(1) (uipcinfodialog.cpp:237)
+    /// <summary>UIMyInfoDialog: its base UIPCInfoDialog ctor SetTweenEnabled(1) (uipcinfodialog.cpp:237). As the other half of the
+    /// phone's bag it draws nothing of its own that could move, so it opens and closes at once.</summary>
+    protected override bool TweenEnabled => !FillsStage;
     protected override string EntityMethod => "setTodayMemo";
     public override string TypeName => "MyInfoDialog";
     /// <summary>m_5c: UIPCInfoDialog's ctor sets it (FUN_1422dc3b0(1), uipcinfodialog.cpp:238) and UIMyInfoDialog inherits UIPCInfoDialog (uimyinfodialog.h:32).</summary>
@@ -73,9 +75,12 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
+    protected override bool FillsStage => Native is { FillsStage: true };
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (FillsStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -1247,6 +1252,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index)
             && GemMembers(index, members);
     }
+
+    /// <summary>The item in an equipment or badge slot, null for none.</summary>
+    public Item ShownItem(string name) => WornSlot(name)?.Item
+        ?? (name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index) ? GemSlotItem(index) : null);
 
     /// <summary>The item in an equipment or badge slot (its uid), 0 for none.</summary>
     public long ItemIn(string name)

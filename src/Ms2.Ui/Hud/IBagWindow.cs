@@ -19,6 +19,8 @@ public interface IBagWindow
     void SetCanDrag(bool on);
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
+    /// <summary>The window covers the whole screen and stays at its corner.</summary>
+    bool FillsStage => false;
 
     void SetTabs(IReadOnlyList<BagTab> tabs);
     /// <summary>The bag opened on the tab button (initData).</summary>
@@ -42,6 +44,8 @@ public interface IBagWindow
     void SetSlots(int count);
     void SlotChanged(int slot);
     void ScrollToRow(int row);
+    /// <summary>The search found a slot: it comes into the view.</summary>
+    void ShowSlot(int slot) => ScrollToRow(slot / BagWindow.Columns);
     void CooldownStart(int slot, float remain, float total);
     void CooldownEnd(int slot);
 
