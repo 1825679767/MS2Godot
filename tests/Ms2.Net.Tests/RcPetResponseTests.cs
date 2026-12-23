@@ -125,6 +125,17 @@ public class RcPetResponseTests {
         Assert.That((held.Rarity, held.Amount, m.Item.Rarity), Is.EqualTo((4, 2, 4)));
     }
 
+    /// <summary>A body that ends too early or has bytes left changes nothing of the bag's item.</summary>
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void ItemDataUpdateWithABadBodyLeavesTheHeldItem(int extra) {
+        var body = R(w => { w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(4); ItemReader.WriteEmptyBody(w, 2); }).Buffer;
+        var held = new EquipItem { Id = 61000001, Uid = 5, Rarity = 3, Amount = 1 };
+        System.Array.Resize(ref body, body.Length + extra);
+        Assert.Catch(() => PetResponse.Read(new ByteReader(body), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null));
+        Assert.That((held.Rarity, held.Amount), Is.EqualTo((3, 1)));
+    }
+
     [Test] public void ItemDataUpdateWithoutAnItemFoundReadsNoBody() {
         var m = Read(R(w => { w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(1); w.WriteInt(123); }));
         Assert.That(m.Uid, Is.EqualTo(5));
