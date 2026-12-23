@@ -24,10 +24,10 @@ public partial class TalkCinematicTests
 
     internal static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
                                                                    Action<TalkCinematicController> setup = null, int jobGroup = 0,
-                                                                   bool open = true)
+                                                                   bool open = true, Func<IReadOnlyList<string>> pick = null)
     {
         Packs();
-        var c = NewController(first, buttons);
+        var c = NewController(first, buttons, pick);
         setup?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         var h = NewHost(p, c, jobGroup);
@@ -37,14 +37,14 @@ public partial class TalkCinematicTests
         return (h, c, p, rt);
     }
 
-    internal static TalkCinematicController NewController(TalkCinematicController.TalkContent first, int buttons) =>
+    internal static TalkCinematicController NewController(TalkCinematicController.TalkContent first, int buttons, Func<IReadOnlyList<string>> pick = null) =>
         new()
         {
             Talking = true, TalkNpcId = Guard, Content = first, ButtonSet = buttons,
             NpcName = id => id == Guard ? "Royal Guard" : "?",
             NpcIllust = id => id == Guard ? "guard_normal" : "",
             FileExists = p => p.EndsWith("guard_normal.dds"),
-            ClientWidth = 1280, ClientHeight = 720, MovieScale = 1.43,
+            ClientWidth = 1280, ClientHeight = 720, MovieScale = 1.43, PickTalkChoices = pick,
         };
 
     internal static UiHost NewHost(Player p, TalkCinematicController c, int jobGroup = 0)
@@ -840,6 +840,25 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>Flag 0x20: the pick talk's own choices stand first (cinematiccomponent.cpp:861-880), so the server's index counts them.</summary>
+    [Test]
+    [GameData]
+    public void ThePickTalksChoicesStandBeforeTheQuestsAndTheTalk()
+    {
+        var (h, c, p, rt) = Load(new() { Script = "Hello there." }, 5, x =>
+        {
+            x.Flags = 2 | 4 | 8 | 0x20;
+            x.QuestIds.Add(Quest);
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestStateString = q => 0x5d9;
+        }, pick: () => new[] { "First pick", "Second pick" });
+        Assert.That(c.ShownChoices, Has.Count.EqualTo(4));
+        Assert.That(c.ShownChoices[0], Does.Contain("First pick"));
+        Assert.That(c.ShownChoices[1], Does.Contain("Second pick"));
+        Assert.That(c.ShownChoices[2], Does.Contain("A New Path"));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheSelectListsTheQuestsThenTheTalk()
@@ -931,6 +950,27 @@ public partial class TalkCinematicTests
         Assert.That(h.FindNamed("m_rewardItem1"), Is.Not.Null, "FillTalkReward put the item on the page");
         Assert.That(toasts.Select(t => t.Item1), Is.EqualTo(new[] { 20000451 }), "only the non-currency item gets a toast");
         Assert.That(c.Model.ItemSlots.Keys, Has.Some.StartsWith("TalkCinematic_"), "the item has its slot");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>FillTalkReward's affinity line (cinematiccomponent.cpp:382-399): the talking maid's gain, with the maid's level after a
+    /// jackpot; an npc that is no maid has an empty line.</summary>
+    [Test]
+    [GameData]
+    public void AMaidsRewardPageHasItsAffinityLine([Values(0, 1, 2)] int maidCase)
+    {
+        var maid = new Ms2.Net.Packets.MaidRecord(0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, Array.Empty<int>(), Ms2.Net.Packets.MaidProfile.Empty);
+        var (_, c, p, rt) = Load(new() { Script = "Here you go.", OpenTalkReward = true }, 4, x =>
+        {
+            if (maidCase != 0) x.TalkMaid = () => maid;
+            x.Rewards.OnRewardAffinity(35, maidCase == 2);
+        });
+        var t = GameTables.Shared(Packs(), "en");
+        string gain = Ms2.Quest.ClientFormat.Format(t.Common("s_manufacture_cinematic_affinity"), 35);
+        string level = Ms2.Quest.ClientFormat.Format(t.Common("s_manufacture_cinematic_affinity_grade_up"), 6);
+        Assert.That((gain, level), Is.Not.EqualTo(("", "")));
+        Assert.That(c.AffinityLine(35, maidCase == 2), Is.EqualTo(maidCase switch { 0 => "", 1 => gain, _ => gain + " " + level }));
+        Assert.That(TooltipTests.TextFields(p.Stage).Any(f => f.Text?.Contains(gain) == true), Is.EqualTo(maidCase != 0), "the page shows it");
         Assert.That(rt.Errors, Is.Empty);
     }
 

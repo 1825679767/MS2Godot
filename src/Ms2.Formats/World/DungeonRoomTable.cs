@@ -408,6 +408,9 @@ public sealed class DungeonRoomData
     public ushort LimitPlayerLevel;
     /// <summary>limitDayOfWeeks: the listed indices as bits (Unk_Bitset8::Set).</summary>
     public byte LimitDayOfWeeks;
+    /// <summary>MapTile::FUN_141b94b90 (wireframemanager.cpp:117-131): no day listed, or the bit of the day (GetDayOfWeek, 1 Sunday
+    /// to 7 Saturday) is set.</summary>
+    public bool OpenOn(System.DayOfWeek day) => LimitDayOfWeeks == 0 || (LimitDayOfWeeks >> ((int)day + 1) & 1) != 0;
     public bool LimitVip, IsLimitTime, LimitMesoRevival, LimitMeratRevival, LimitRecommendWeapon;
     public List<uint> LimitClearDungeon = new(), LimitAdditionalEffects = new();
     public uint DefaultRevivalLimitCount;

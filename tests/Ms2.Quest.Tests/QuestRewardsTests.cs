@@ -174,4 +174,24 @@ public class QuestRewardsTests
         Assert.That(new QuestRewards("KR").Exp(quest, new(50, 0)), Is.EqualTo(5000));
         Assert.That(new QuestRewards("NA").Exp(quest, new(50, 0)), Is.EqualTo(1399));   // ScaleValue truncates 1000 * 1.4f
     }
+
+    /// <summary>QuestDataTable::FUN_14074ee30 (questdata.cpp:2349-2382) after the global factor packet: exp and money times the rates of
+    /// the quest's type and level, cut to an int; the rates also scale the relative rewards. Applied again or taken back, the files'
+    /// values are the base.</summary>
+    [Test]
+    public void TheGlobalRatesScaleEveryQuestsRewardFromTheFilesValues()
+    {
+        var t = new QuestTable("KR", _ => true);
+        t.AddQuests(XDocument.Parse(@"<ms2>
+            <quest id=""1""><basic questType=""0"" standardLevel=""10"" /><completeReward exp=""101"" money=""33"" /></quest>
+            <quest id=""2""><basic questType=""2"" /><completeReward exp=""100"" money=""50"" /></quest></ms2>"));
+        t.ApplyRates((type, level) => type == 0 && level == 10 ? (1.5f, 2.5f) : (1f, 1f));
+        var q = t.Quest(1).Complete;
+        Assert.That((q.Exp, q.Money, q.ExpRate, q.MesoRate), Is.EqualTo((151, 82, 1.5f, 2.5f)));
+        Assert.That((t.Quest(2).Complete.Exp, t.Quest(2).Complete.Money), Is.EqualTo((100, 50)));
+        t.ApplyRates((type, level) => (2f, 2f));
+        Assert.That((q.Exp, q.Money), Is.EqualTo((202, 66)), "over the files' values, not the scaled ones");
+        t.ApplyRates(null);
+        Assert.That((q.Exp, q.Money, q.ExpRate, q.MesoRate), Is.EqualTo((101, 33, 1f, 1f)));
+    }
 }

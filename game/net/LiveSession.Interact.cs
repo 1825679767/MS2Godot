@@ -1610,6 +1610,7 @@ public partial class LiveSession
         UserConditions.Apply(m);
         ItemBoxes.Apply(m);
         Snowmen.Apply(m);
+        ItemBuffs.Apply(m);
         Bingos.Apply(m);
         FinishPaybacks.Apply(m);
         MapleSurvivalPassBundle.Apply(m);
@@ -1625,6 +1626,8 @@ public partial class LiveSession
         SaleHousings.Apply(m);
         WorldmapEventIcons.Apply(m);
         CustomTriggerStrings.Apply(m);
+        StringUpdates.Apply(m);
+        Ontime.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);
