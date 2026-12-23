@@ -135,6 +135,16 @@ public sealed class ReservedWords
         ["$roulettePrev"] = (_, _, _) => Int(Roulette?.Invoke()?.Index),
     });
 
+    /// <summary>The text with only its $male and $female words in the local player's form, the male one while there is no
+    /// player; every other word stays. For the names and descriptions the client shows without ReplaceValueWords: its
+    /// German and Portuguese texts have the words in them ("Titel: $male:Fischer,female:Fischerin$"), and the original
+    /// shows them as written.</summary>
+    public string ReplaceGenderForms(string s) =>
+        string.IsNullOrEmpty(s) || !s.Contains("$male:", StringComparison.Ordinal) && !s.Contains("$female:", StringComparison.Ordinal)
+            ? s : Replace(s, genderForms ??= new(StringComparer.Ordinal) { ["$male"] = LocalForm, ["$female"] = LocalForm });
+    Dictionary<string, Word> genderForms;
+    string LocalForm(string token, string argument, string whole) => Gender(token, LocalPlayerGender?.Invoke() ?? 0);
+
     static string Int(int? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>
