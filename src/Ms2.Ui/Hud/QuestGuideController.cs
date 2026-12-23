@@ -165,6 +165,16 @@ public sealed class QuestGuideController : UiController
         if (Collapsed && Host.Get(Host.Entity, "m_pageBar") is { } bar && !Rt.IsNullish(bar)) Host.SetVisible(bar, false);
     }
 
+    /// <summary>The movie's getTracingEntity, which is protected: the entity of the quest row in the top container.</summary>
+    Ms2.Avm2.Flash.AsDisplayObject TracingEntity()
+    {
+        if (!Loaded || Host.GetSlot(Host.Entity, "m_topContainer") is not Ms2.Avm2.Flash.AsContainer top) return null;
+        foreach (var row in top.Children)
+            if (row?.Class?.Name == "qg_movie_guide_entity")
+                return Host.GetSlot(row, "instance") is Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } inner ? inner.Children[0] : null;
+        return null;
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x141aa9f60, uiquesteventlistener.cpp:391): UIDialog's, setMaxEntity(QuestGuidePageCount,
     /// QuestGuideMaxCount), the per-character saved page (m_pageIndex.Lookup(DAT_143ab2828), none: 0); with feature 0x77
@@ -550,7 +560,7 @@ public sealed class QuestGuideController : UiController
     /// <summary>Whether the tracker shows the quest: the page list (hasEntity) or the traced row in the top container
     /// (getTracingEntity); null while the tracker is not loaded.</summary>
     public bool? TrackerHasQuest(int id) => Loaded
-        ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (Host.Invoke("getTracingEntity") is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
+        ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (TracingEntity() is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
         : null;
 
     /// <summary>RemoveQuestEntity (@0x141aac360): the movie's removeEntity with the id.</summary>
