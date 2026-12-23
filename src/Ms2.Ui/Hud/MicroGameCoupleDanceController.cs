@@ -51,6 +51,7 @@ public sealed class MicroGameCoupleDanceController : UiController
     public IReadOnlyList<int> Dances => dances;
     /// <summary>The dance of the last time-up send (mode 0).</summary>
     public int LastSent { get; private set; } = -1;
+    int seconds;    // the arcade popUp's countdown, for a movie that loads after the show
 
     /// <summary>The Client::Constants offsets +0xc768 / +0xc7c0 (<see cref="MicroGameRpsController.OffsetX"/>).</summary>
     public int OffsetX = ActionTooltipController.DefaultOffsetX, OffsetY = ActionTooltipController.DefaultOffsetY;
@@ -82,6 +83,7 @@ public sealed class MicroGameCoupleDanceController : UiController
         Shown = true;
         PlaceEntity();
         Mode = mode;
+        seconds = time;
         if (mode == 0) ShowMicroGame();
         else ShowArcade(time);
     }
@@ -138,7 +140,7 @@ public sealed class MicroGameCoupleDanceController : UiController
         placed = false;     // another movie
         if (!Shown || Host?.Entity == null) return;
         PlaceEntity();
-        Host.Invoke(Host.Entity, "popUp", dances[0], dances[1], dances[2], Mode == 0 ? MicroGameSeconds : 0);
+        Host.Invoke(Host.Entity, "popUp", dances[0], dances[1], dances[2], Mode == 0 ? MicroGameSeconds : seconds);
     }
 
     /// <summary>SelectDance: the pick is kept only when it is one of the three shown.</summary>

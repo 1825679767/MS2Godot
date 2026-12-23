@@ -28,12 +28,12 @@ public class MicrogameDialogsTests
         tables ??= GameTables.Shared(packs, "en");
     }
 
-    static UiHost Load(UiController c)
+    static UiHost Load(UiController c, Action<object, string, object[]> invoked = null)
     {
         Setup();
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
-        var h = new UiHost(p, c, new UiModel(tables)) { ClientStageW = 1920, ClientStageH = 1080 };
+        var h = new UiHost(p, c, new UiModel(tables)) { ClientStageW = 1920, ClientStageH = 1080, Invoked = invoked };
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 3; i++) p.Tick();
         return h;
@@ -130,6 +130,17 @@ public class MicrogameDialogsTests
             Assert.That(At(Load(dance)), Is.EqualTo((1010d, 460d)), $"dance, load {load}");
             Assert.That(At(Load(rps)), Is.EqualTo((1010d, 460d)), $"rock paper scissors, load {load}");
         }
+    }
+
+    [Test, GameData]
+    public void AnArcadePickShownBeforeItsMovieGetsThePacketsSeconds()
+    {
+        // FUN_140e64590 gives the movie's popUp the packet's time; the scene shows the pick first and loads its movie after that
+        var c = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        c.Show(1, 9);
+        var popUps = new List<object[]>();
+        Load(c, (_, method, args) => { if (method == "popUp") popUps.Add(args); });
+        Assert.That(popUps, Is.EqualTo(new[] { new object[] { 1, 2, 3, 9 } }));
     }
 
     [Test, GameData]
