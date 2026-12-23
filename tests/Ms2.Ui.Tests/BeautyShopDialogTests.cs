@@ -347,7 +347,7 @@ public class BeautyShopDialogTests
             for (int i = 0; i < 5; i++) r.Host.Player.Tick();
             r.Sent.Clear();
 
-            void Change(bool on)
+            void Change(bool on, bool refresh = true)
             {
                 if (slot == 0) a.Skin[0] = on ? 77 : 10;
                 else
@@ -356,7 +356,7 @@ public class BeautyShopDialogTests
                     item.Appearance = new[] { on ? 1.2f : 1f, 1f };
                     a.Equip(item);
                 }
-                r.C.RefreshButtons();
+                if (refresh) r.C.RefreshButtons();
             }
             bool SaveOn()
             {
@@ -383,11 +383,18 @@ public class BeautyShopDialogTests
             Assert.That(SaveOn(), Is.False, why + ": changed and put back");
 
             Change(true);
+            Change(false, refresh: false);   // the change goes without a word to the shop
+            Assert.That(SaveOn(), Is.True, why + ": the button is still lit");
+            ClickSave();
+            Assert.That((bills.Count, SaveOn()), Is.EqualTo((0, false)), why + ": no bill, and the button goes off instead of doing nothing for ever");
+
+            Change(true);
             ClickSave();
             Assert.That(bills, Has.Count.EqualTo(1), why + ": the click opens the bill");
-            Change(false);   // a server update puts the slot back behind the bill
+            Change(false, refresh: false);   // a server update puts the slot back behind the bill
             bills[0].Answer(0, false);
             Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((false, false, 0)), why + ": the change is gone, the shop stays open");
+            Assert.That(SaveOn(), Is.False, why + ": with nothing left to save the button is off");
 
             Change(true);
             Assert.That(SaveOn(), Is.True, why + ": changed again");

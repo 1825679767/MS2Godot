@@ -865,7 +865,9 @@ public sealed class BeautyShopDialogController : UiController
     /// icon tag, the price) goes to the dialog. The check box's line, warning and state are set only for a shop with a display coupon (m_1d0.m_20).</summary>
     public void ClickSave()
     {
-        if (OpenBill == null || !ButtonStates().Save) return;   // a button that is off gives no click (SetSaveButtonEnabled, :1431)
+        if (OpenBill == null) return;
+        // a button that is off gives no click (SetSaveButtonEnabled, :1431); one still lit though the change is gone goes off with it
+        if (!ButtonStates().Save) { RefreshButtons(); return; }
         var bill = BuildBill();
         if (bill == null) return;
         int kind = ShopKind;
@@ -919,7 +921,7 @@ public sealed class BeautyShopDialogController : UiController
         }
         // Ours: a commit with nothing to send (the item event of a server update can put the slot back while the bill is open) gets no
         // answer, so the shop stays open to input. The client locks it here all the same and never opens it again.
-        else if (!c.CommitSlot(slot)) return false;
+        else if (!c.CommitSlot(slot)) { RefreshButtons(); return false; }
         InputOff = true;   // FUN_1412761e0(m_30, 0) (:1860)
         Waiting = true;
         return true;
