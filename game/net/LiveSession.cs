@@ -2646,7 +2646,7 @@ public partial class LiveSession : Node
     static Ms2.Quest.QuestKinds.Background questKinds;
     static string questKindsDir;
 
-    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID), read once per data folder from the quest
+    /// <summary>The quest table columns for QuestBook (questType, repeatable, groupID, guideType), read once per data folder from the quest
     /// XML on a pool thread, started here (entering the game server, behind the loading screen); no lookup when the data is missing.</summary>
     static Func<int, QuestBook.QuestInfoRow?> QuestTable() {
         string dir = Settings.DataDir;
@@ -2660,7 +2660,7 @@ public partial class LiveSession : Node
                 e => GD.Print($"live: quest table unavailable ({e.Message})"));
         }
         var kinds = questKinds;
-        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId) : null;
+        return id => kinds.Get(id) is { } r ? new QuestBook.QuestInfoRow(r.Type, r.Repeatable, r.GroupId, r.GuideType) : null;
     }
 
     /// <summary>
@@ -2710,6 +2710,7 @@ public partial class LiveSession : Node
             NoteGameEndpoint(GameClient.HostOf(go.Address, host), go.Port);
             AttachGameReconnect(game);
             Quests.QuestInfo = QuestTable();
+            Quests.NextWeekdayStart = (weekday, t) => Ms2.Quest.QuestTime.NextWeekdayStart(weekday, t, MsTime.CalcZoneOffset);
             TrophyData();
             WireQuestRecount();
             ItemReader.SlotOf ??= ItemSlotTable();
