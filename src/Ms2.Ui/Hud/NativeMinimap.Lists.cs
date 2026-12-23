@@ -76,7 +76,9 @@ public sealed partial class NativeMinimap
     public List<MinimapRow> IconRows { get; } = new();
     /// <summary>The chosen channel's place in the list.</summary>
     public int SelectedRow { get; private set; }
-    public ListScroll Channels { get; } = new();
+    /// <summary>The bar of the channel list; its thumb is half the track, however long the list is.</summary>
+    public ListScroll Channels { get; } = new() { MinThumb = ChannelTrack / 2, MaxThumb = ChannelTrack / 2 };
+    const double ChannelTrack = MostChannels * RowHeight + 2 - 2 * ScrollArrow;
 
     public const int MostChannels = 10;
     public const double RowHeight = 26, IconRowStep = 28, ScrollArrow = 25, ScrollWidth = 24;

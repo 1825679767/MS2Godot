@@ -192,8 +192,11 @@ public sealed partial class NativeMinimap
             }
         }
         else if (hit is MinimapRow { Scroll: not ScrollPart.None } bar) { drag = DragOf.Scroll; Channels.Press(bar.Scroll, y); }
-        if (drag != DragOf.None) QuietTip(hit);
+        if (drag != DragOf.None && !IsSlider(hit)) QuietTip(hit);
     }
+
+    /// <summary>A slider keeps its tooltip while it is moved.</summary>
+    static bool IsSlider(object hit) => hit == (object)MapSlider || hit == (object)BackSlider;
 
     void Drag()
     {
@@ -255,7 +258,7 @@ public sealed partial class NativeMinimap
             case MinimapRow r: Pick(r); return;
             case not Part: return;
         }
-        QuietTip(hit);
+        if (!IsSlider(hit)) QuietTip(hit);
         if (hit == Channel) Toggle(Channel);
         else if (hit == Search) Toggle(Search);
         else if (hit == Report) Send("OnReport");

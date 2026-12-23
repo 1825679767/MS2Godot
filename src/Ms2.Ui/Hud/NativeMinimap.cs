@@ -142,8 +142,8 @@ public sealed partial class NativeMinimap : NativeHudPart
     public RectD MapCut => new(MapX, PanelTop + MapY, Width - LessWidth, Height - LessHeight);
 
     double MaxHeight => Math.Max(BaseHeight, StageShare * Host.Player.StageH - PanelBelowPlayersY);
-    /// <summary>The width that belongs to a height, in twentieths as a display object keeps it.</summary>
-    static double WidthOf(double height) => Math.Floor(Ratio * (height + PanelBelowPlayersY) * 20) / 20;
+    /// <summary>The width that belongs to a height.</summary>
+    static double WidthOf(double height) => Ratio * (height + PanelBelowPlayersY);
 
     void Mark(Marks what)
     {
@@ -198,7 +198,6 @@ public sealed partial class NativeMinimap : NativeHudPart
 
     internal void PlaceField(double x, double y)
     {
-        (x, y) = (Math.Truncate(x * 20) / 20, Math.Truncate(y * 20) / 20);
         if (x == FieldX && y == FieldY) return;
         (FieldX, FieldY) = (x, y);
         hoverStale = true;
@@ -218,7 +217,11 @@ public sealed partial class NativeMinimap : NativeHudPart
         double w = Width - LessWidth, h = Height - LessHeight, fit = w / (BaseWidth - LessWidth);
         double scale = WholeMap && Picture is { Width: > 0, Height: > 0 } p ? Math.Min(w / p.Width, h / p.Height) : fit * Zoom;
         if (scale != Scale) { Scale = scale; hoverStale = true; Mark(Marks.Field); }
-        if (WholeMap && Picture is { } whole) PlaceField(MapX + (w - Up(whole.Width * Scale)) / 2, MapY + (h - Up(whole.Height * Scale)) / 2);
+        if (WholeMap && Picture is { } whole)
+        {
+            double wide = whole.Width * Scale, high = whole.Height * Scale;
+            PlaceField(MapX + (w - Up(wide)) / 2, MapY + (h > high + 1e-6 ? (h - Up(high)) / 2 : 0));
+        }
         Send("OnUpdateCenter", MapX + w / 2, MapY + h / 2, fit * Zoom);
         owner.Recentre();
     }
@@ -295,9 +298,9 @@ public sealed partial class NativeMinimap : NativeHudPart
     public void StepSize(int way)
     {
         if (Large || Minimized || View != null) return;
-        double max = MaxHeight, height = Math.Clamp(Math.Round(Height + way * (max - BaseHeight) / WheelSteps), BaseHeight, max);
+        double max = MaxHeight, next = Math.Clamp(Math.Round(Height + way * (max - BaseHeight) / WheelSteps), BaseHeight, max), height = Math.Round(next);
         if (height == Height) return;
-        SetSize(height, Math.Round(WidthOf(height)));
+        SetSize(height, Math.Round(WidthOf(next)));
         Refit();
         Send("OnWheelStepChange");
     }

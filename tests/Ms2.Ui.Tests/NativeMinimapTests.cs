@@ -341,6 +341,26 @@ public partial class HudTests
         Assert.That(n.ChannelRows.Select(r => r.Text), Is.EqualTo(theirs));
     }
 
+    /// <summary>The scroll bar of a long channel list: its thumb is as long and stands where the movie's does.</summary>
+    [Test, GameData]
+    public void TheChannelRowsScrollAsTheMoviesDo([Values(11, 12, 15, 25, 60)] int count)
+    {
+        static AsDisplayObject Find(AsDisplayObject d, string name) =>
+            d.name == name && d.visible ? d : d is AsContainer c ? c.Children.Select(o => Find(o, name)).FirstOrDefault(o => o != null) : null;
+        void Many(MinimapController c, UiModel m) => m.Field.Channels = Enumerable.Range(1, count).ToArray();
+        var (movie, ours) = (new MapRig(false, Many), new MapRig(true, Many));
+        foreach (var r in new[] { movie, ours }) { r.Click(40, 15); r.Run(30); r.Move(60, 73); r.Run(5); }
+        var n = ours.C.Native;
+        var list = ((AsContainer)movie.E).Children.Select(c => Find(c, "downArrow")).First(c => c != null).Parent;
+        for (int turn = 0; turn < 3; turn++)
+        {
+            var thumb = Find(list, "thumb").GetBounds((AsDisplayObject)movie.E);
+            Assert.That(n.Channels.ThumbHeight, Is.EqualTo(thumb.H).Within(.6), "length");
+            Assert.That(n.Channels.ThumbY, Is.EqualTo(thumb.Y).Within(1), "place");
+            foreach (var r in new[] { movie, ours }) { r.H.Player.Wheel(-3); r.Run(5); }
+        }
+    }
+
     [Test, GameData]
     public void AChannelPickedInTheNativeListIsAskedForAndTheListGoes()
     {
