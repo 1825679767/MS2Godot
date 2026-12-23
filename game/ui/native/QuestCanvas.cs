@@ -292,6 +292,9 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         }
     }
 
+    /// <summary>From the end of a new quest's name to its mark.</summary>
+    const float NewGap = 8;
+
     void DrawRow(Part p)
     {
         int row = win.List.First + p.Index;
@@ -304,10 +307,24 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         switch (p.Symbol)
         {
             case QuestRow:
-                DrawText(l, Named(pics.Get(Name_), "textField"), n.Label, at + (pics.PlaceOf(QuestRow, "m_name") ?? default));
-                if (n.IsNew != 0) DrawPicture(l, pics.Get(New), at + (pics.PlaceOf(QuestRow, "m_new") ?? default));
+                var name = Named(pics.Get(Name_), "textField");
+                var nameAt = pics.PlaceOf(QuestRow, "m_name") ?? default;
+                float end = (float)QuestWindow.RowWidth;
                 if (QuestWindowState.StateOf(n) is { Length: > 0 } state && pics.Timeline(State).Labels.TryGetValue(state, out int frame))
-                    DrawPicture(l, pics.Get(State, frame), at + (pics.PlaceOf(QuestRow, "m_stateIcon") ?? default));
+                {
+                    var stateAt = pics.PlaceOf(QuestRow, "m_stateIcon") ?? default;
+                    var sign = pics.Get(State, frame);
+                    DrawPicture(l, sign, at + stateAt);
+                    if (sign.Bounds.Size.X > 0) end = stateAt.X + sign.Bounds.Position.X;     // some states have none
+                }
+                if (n.IsNew == 0) { DrawText(l, name, n.Label, at + nameAt); break; }
+                // the mark stands after the name, which leaves it the room before the state's sign
+                var mark = pics.Get(New);
+                var newAt = pics.PlaceOf(QuestRow, "m_new") ?? default;
+                float left = nameAt.X + name.Rect.Position.X, room = end - left - 4 - 2 * NewGap - mark.Bounds.Size.X;
+                if (name.Rect.Size.X - 4 > room) name = name with { Rect = new Rect2(name.Rect.Position, new Vector2(room + 4, name.Rect.Size.Y)) };
+                float width = DrawText(l, name, n.Label, at + nameAt);
+                DrawPicture(l, mark, at + new Vector2(left + 2 + width + NewGap - mark.Bounds.Position.X, newAt.Y));
                 break;
             case ChapterRow:
                 // the texts and the sign go down together with the pressed row

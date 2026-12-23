@@ -260,13 +260,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies.
     /// A caption the movie loses words of, too wide for its field in some languages, is drawn smaller; what still has no room is
-    /// cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
-    protected internal void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
+    /// cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it. Gives the width the line takes, 0 for
+    /// a text of more lines.</summary>
+    protected internal float DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
     {
-        if (string.IsNullOrEmpty(s)) return;
+        if (string.IsNullOrEmpty(s)) return 0;
         var style = StyleOf(t);
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
-        if (!whole && t.Scale == Vector2.One && s.Contains('\n')) { DrawLines(l, t, style, s, field, color ?? style.Color); return; }
+        if (!whole && t.Scale == Vector2.One && s.Contains('\n')) { DrawLines(l, t, style, s, field, color ?? style.Color); return 0; }
         if (!whole && !text.Fits(style, s, field, t.Scale) && text.Width(t.Style, s, t.Scale.Y) is var width
             && TextPainter.TextRect(field, t.Scale).Size.X is var room && width > room)
         {
@@ -277,8 +278,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             // the smaller line stays in the middle of the one it would have been
             field.Position += new Vector2(0, (1 - style.Grown) / 2 * assets.LineRatios(style.FontClass).Height * t.Style.Size * t.Scale.Y);
         }
-        var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
-        text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
+        bool fits = whole || text.Fits(style, s, field, t.Scale);
+        text.Draw(fits ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale)), style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
+        float drawn = text.Width(style, s, t.Scale.Y);
+        return whole ? drawn : Math.Min(drawn, TextPainter.TextRect(field, t.Scale).Size.X);
     }
 
     /// <summary><see cref="DrawText"/> for a field that breaks long lines: the words that find no room go to the next line, and only
