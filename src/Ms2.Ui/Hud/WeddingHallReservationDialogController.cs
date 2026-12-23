@@ -397,6 +397,7 @@ public sealed class WeddingHallReservationDialogController : UiController
 
     // ---- shared text
 
+    /// <summary>The bill's hall (uiweddinghallreservationdialog.cpp:349), asked only after a time is picked (CanVisit).</summary>
     int HallFieldId() => Halls.FieldId(Package, Hall, WeddingHallTable.IsNight(Time));
     string MeratText(long merat) => ClientFormat.Format(Model.Tables.Common(0x987) ?? "", Thousands(merat));
     string Str(string key) => Model.Tables?.Common(key) ?? "";
@@ -435,6 +436,9 @@ public sealed class WeddingHallReservationDialogController : UiController
 
     // ---- PageSelect
 
+    /// <summary>Whether the page names the night halls: only with a time picked (uiweddinghallreservationpageselect.cpp:113-116, :256-259).</summary>
+    bool PageNight => Time != 0 && WeddingHallTable.IsNight(Time);
+
     /// <summary>The select page's vfunc_1: the package's halls as {id, label, enabled} rows (the change mode takes only a class at least the
     /// booking's), the kept hall or, with none kept, the first enabled one selected.</summary>
     void SetupSelect()
@@ -443,7 +447,7 @@ public sealed class WeddingHallReservationDialogController : UiController
         if (clip == null || Host.Child("m_list", clip) is not { } list) return;
         var dp = Host.Get(list, "dataProvider");
         if (Rt.IsNullish(dp)) return;
-        bool night = WeddingHallTable.IsNight(Time);
+        bool night = PageNight;
         int floor = Mode == ModeChange ? TicketGrade() : 0;
         Host.Invoke(dp, "cleanUp");
         int selected = -1, index = 0;
@@ -469,7 +473,7 @@ public sealed class WeddingHallReservationDialogController : UiController
         Hall = id;
         var clip = PageClip();
         if (clip == null) return;
-        bool night = WeddingHallTable.IsNight(Time);
+        bool night = PageNight;
         var item = new List<(string, object)> { ("price", MeratText(SlotPrice(h))) };
         binder?.Clear();
         binder ??= new ItemSlotBinder(Model, "UIWeddingHallReservationPageSelect");

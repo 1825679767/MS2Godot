@@ -124,6 +124,9 @@ public class PoolThreadEngineCallTests
             "a failed send: the warning goes through EngineCalls"),
         new("net/LiveSession.cs", "live: login send {pk.GetType().Name} failed", null,
             "a failed login send: the warning goes through EngineCalls"),
+        new("net/LiveSession.Balance.cs", "GameTables.Shared(packs, language).CompareBalance()", null,
+            "the packet log's count of the server's other balance numbers: the shared tables (GameTables, WindowTables.GuildTables, " +
+            "loaded on a worker by the window tables too) and BalanceSet.Compared (Ms2.Formats, no engine); the lines go through EngineCalls"),
         new("net/LiveSession.cs", "ContinueWith(_ => active.Dispose()", null,
             "closes the socket (Ms2.Net, no engine)"),
         new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,
@@ -139,8 +142,8 @@ public class PoolThreadEngineCallTests
             "an npc model's bake at its first use: the cache read (CacheStore, AnimBake.Deserialize: no engine) or the bake " +
             "below; AnimBake.Prepare builds the texture's Image and the meshes' arrays, under EngineCalls.Gate while the quit has " +
             "not closed it; the texture and meshes are made on the main thread (AnimBake.Finish)"),
-        new("scripts/NpcBakes.cs", "tcs.SetResult(BakeNow(kfmEntry, md, seqs, idle, folder))", null,
-            "an npc model baked at its first use, one at a time: kf reads (PackSet, KfAnimation), AnimBake.Compute and Serialize " +
+        new("scripts/NpcBakes.cs", "tcs.SetResult(BakeNow(kfmEntry, md, kfm, seqs, idle, folder))", null,
+            "an npc model baked at its first use, one at a time: kf and nif reads (PackSet, KfAnimation, its FreeControllers), AnimBake.Compute and Serialize " +
             "(structs and arrays, no engine objects) and the cache write (CacheStore); the lines go through EngineCalls"),
         new("net/RemoteBakes.cs", "Cached(b.Gender, g, md) ?? BakeNow(", "EngineCalls.Gate",
             "an other player's body bake, one per body at a time: the cache read (CacheStore, AnimBake.Deserialize: no engine) or " +

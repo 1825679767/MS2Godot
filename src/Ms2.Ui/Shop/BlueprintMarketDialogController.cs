@@ -401,7 +401,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (OpenMarketBill != null)
         {
             var data = Model?.Tables.Items.Get(u.ItemId);
-            var preview = data != null ? Ms2.Ui.Items.Item.Create(data, data.Rank) : null;
+            var preview = data != null ? Ms2.Ui.Items.Item.Create(data, MeratProductTooltip.ItemGrade(Model.Tables, u.ItemId)) : null;
             var icon = new List<(string, object)>();
             if (preview != null && Model != null) Ms2.Ui.Items.ItemSlot.Build(icon, preview, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources);
             var row = new MarketBillRow
@@ -414,11 +414,14 @@ public sealed class BlueprintMarketDialogController : UiController
                 PayType = 3,
                 SerialId = (int)p.Key.UgcId,
                 MarketProduct = p,
-                EnableGift = true,
+                // ASMeratMarketBuyBillData::SetProductInfo (asbilldata.cpp:391); an own product was refused above
+                EnableGift = Model != null && MeratProductRules.IsUgcGiftable(false, Model.IsFeatureEnabled, Model.IsContentShutdown),
             };
-            var param = new MarketBillParam { Type = 1, DialogId = UiId, Currency = 3, SourceKind = 1, Gift = true };
+            var param = new MarketBillParam { Type = 1, DialogId = UiId, Currency = 3, SourceKind = 1 };
+            param.Gift = row.EnableGift && Model.IsFeatureEnabled(0x45);   // FUN_140eab940(IsChecked()) (uimeratmarketcommon.cpp:1201)
             param.Rows.Add(row);
             param.Buy = (pa, _) => QueueBlueprintBuy(pa, false, "", "");
+            param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate);
             param.GiftBuy = (pa, _, name, msg) => QueueBlueprintBuy(pa, true, name, msg);
             OpenMarketBill(param);
         }
@@ -447,6 +450,7 @@ public sealed class BlueprintMarketDialogController : UiController
     {
         if (pa == null || pa.Rows.Count == 0) return;
         var row = pa.Rows[0];
+        if (gift && !row.EnableGift) return;                                   // FUN_140ebef60's IsChecked (uimeratmarketcommon.cpp:712)
         if (row.MarketProduct?.Ugc is not { } u || !ValidateBlueprintBuy(u)) return;
         if (!gift && row.ItemId != 0)
         {
@@ -506,7 +510,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (args == null || args.Length == 0 || Model == null) return null;
         var key = MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? "");
         var p = Products.Find(x => x != null && x.Key.Equals(key));
-        return MeratMarketDialogController.BuildProductTooltip(p, Model, Host?.Player?.Translate);
+        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate);
     }
 
     /// <summary>vfunc_28: the movie's callbacks (case-insensitive).</summary>

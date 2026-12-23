@@ -42,6 +42,9 @@ public partial class LiveSession
     };
     Ms2.Ui.SnowmanBoard snowmanBoard;
 
+    /// <summary>The running item buff events (GameEventItemBuff), kept across fields.</summary>
+    public readonly HeldEventContexts<ItemBuffEvent> ItemBuffs = new(e => e.Id);
+
     /// <summary>The running FinishPayback events (GameEventManagerCli::IsEnabled(L"FinishPayback")), kept across fields.</summary>
     public readonly HeldEventContexts<FinishPaybackEvent> FinishPaybacks = new(e => e.Id);
     /// <summary>GameEventManagerCli's held events per type name (IsEnabled), kept across fields.</summary>
@@ -79,6 +82,12 @@ public partial class LiveSession
     public readonly Ms2.Ui.WorldmapEventIcons WorldmapEventIcons = new();
     /// <summary>The running custom trigger string events (GameEventCustomTriggerString); the HUD attaches the trigger string group.</summary>
     public readonly Ms2.Ui.CustomTriggerStrings CustomTriggerStrings = new();
+    /// <summary>The string update events (GameEventUpdateString) and the rows they wrote; the HUD attaches its tables.</summary>
+    public readonly Ms2.Ui.StringUpdates StringUpdates = new();
+    /// <summary>The running on-time events (GameEventOntime) and their notice on the system mail popup.</summary>
+    public Ms2.Ui.OntimeNotice Ontime => ontime ??= new Ms2.Ui.OntimeNotice(SystemMailNotify,
+        () => UserValues.Has(0, Ms2.Ui.Hud.SystemMailNotifyDialogController.OnTimeValue), () => ServerTime);
+    Ms2.Ui.OntimeNotice ontime;
 
     /// <summary>
     /// GameEventFieldEffect OnStart (@0x1403d37f0, gameevent.cpp:6262): when the event dresses the current field, SetAreaEffectName(its

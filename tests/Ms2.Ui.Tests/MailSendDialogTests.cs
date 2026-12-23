@@ -285,6 +285,14 @@ public class MailSendDialogTests
         Assert.That(Candidates(r), Is.Empty);
     }
 
+    /// <summary>FUN_1418fccc0 (uichatballoon.cpp:557): Backspace and Escape change the text as a printable character does.</summary>
+    [Test]
+    public void BackspaceAndEscapeRebuildTheCandidatesToo()
+    {
+        Assert.That(new[] { 'a', ' ', 8, 0x1b, 0xac00 }.All(c => MailSendDialogController.CharChangesText(c)), Is.True);
+        Assert.That(new[] { 0, 9, 0xd }.Any(c => MailSendDialogController.CharChangesText(c)), Is.False);
+    }
+
     static string[] Candidates(Rig r)
     {
         var dp = r.Host.Get(r.Host.Child("m_receiver"), "m_candidate");

@@ -164,7 +164,22 @@ public sealed partial class TextureOverrideEffect : Node3D
         started = true;
         // a null texture still makes the layers (the client's layer takes a null base texture): the mesh shows no texture
         if (owner != null && IsInstanceValid(owner)) { RemoteBakes.Leave(owner); Walk(owner); }
-        if (swaps.Count > 0) { Active.Add(this); BoostMaterials.Swapped(owner); }   // a running colour boost writes our copies now
+        if (swaps.Count > 0) { Active.Add(this); ReportSwaps(); }   // a running colour boost writes our copies now
+    }
+
+    /// <summary>Tells the colour boosts of the swaps by the meshes they are on: the owner may be the node above the body a
+    /// boost watches (a buff on an npc goes on its root, the boost is on the model below it), and
+    /// <see cref="BoostMaterials.Swapped(Node)"/> looks upward only. The owner too, for meshes freed meanwhile.</summary>
+    void ReportSwaps()
+    {
+        MeshInstance3D last = null;
+        for (int i = 0; i < swaps.Count; i++)
+        {
+            var mesh = swaps[i].Mesh;
+            if (!ReferenceEquals(mesh, last)) BoostMaterials.Swapped(mesh);
+            last = mesh;
+        }
+        BoostMaterials.Swapped(owner);
     }
 
     void Walk(Node n)
@@ -286,7 +301,7 @@ public sealed partial class TextureOverrideEffect : Node3D
             if (disposeMine) s.Mine?.Dispose();
         }
         // a colour boost gathered our copies: it gathers what is drawn now before its next write
-        if (swaps.Count > 0) BoostMaterials.Swapped(owner);
+        if (swaps.Count > 0) ReportSwaps();
         swaps.Clear();
         // the face frames that went under this override: the new top layer is applied (LayerEntry::RemoveLayer :101-103)
         if (under != null)
