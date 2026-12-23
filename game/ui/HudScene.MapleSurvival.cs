@@ -136,6 +136,9 @@ public partial class HudScene
         UnwatchSurvivalGame();           // already run by the lobby's unwatch above; named here so the teardown reaches it plainly
     }
 
+    /// <summary>The menu entry, for the live check.</summary>
+    internal void MapleSurvivalMenuScripted() => GameMenuToggle(MapleSurvivalDialogController.UiId);
+
     void ToggleMapleSurvival()
     {
         if (MapleSurvivalLobby is { } open) { open.Close(); return; }
