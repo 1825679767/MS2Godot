@@ -1231,6 +1231,125 @@ public class BlackMarketDialogTests
         }
     }
 
+    /// <summary>The search page driven through the movie, with its one-second gate on a clock of the test.</summary>
+    sealed class SearchRig
+    {
+        public readonly Rig R = new();
+        public readonly object Page;
+        readonly object category, low;
+        long ms = 10_000;
+
+        public SearchRig()
+        {
+            R.C.Milliseconds = () => ms;
+            R.C.Model.HasLocalPlayer = true;                            // FUN_140f14ce0 fills a row only with a player
+            R.C.OnCallback("onChangeTab", new object[] { 0 });
+            Page = R.H.Child("m_searchPage");
+            category = R.H.Get(Page, "m_category");
+            low = R.H.Get(Page, "m_lowCategory");
+            R.H.Set(Page, "visible", true);
+            Settle();
+        }
+
+        public UiHost H => R.H;
+        public void Settle() { for (int i = 0; i < 3; i++) H.Player.Tick(); }
+        /// <summary>A second passes: the page's own gate, and the buttons' ButtonDelayTimer, which drops a quicker second click.</summary>
+        public void Wait() { ms += 1000; for (int i = 0; i < 40; i++) H.Player.Tick(); }
+
+        List<int> Ids(object menu)
+        {
+            var dp = H.Get(menu, "dataProvider");
+            return Enumerable.Range(0, Rt.ToInt32(H.Get(dp, "length"))).Select(i => Rt.ToInt32(H.Get(H.Invoke(dp, "requestItemAt", i), "id"))).ToList();
+        }
+        public List<int> Main => Ids(category);
+        public List<int> Low => Ids(low);
+        public bool LowOn => Rt.ToBoolean(H.Get(low, "enabled"));
+        public int LowIndex => Rt.ToInt32(H.Get(low, "selectedIndex"));
+        public void PickMain(int i) => Pick(category, i);
+        public void PickLow(int i) => Pick(low, i);
+
+        /// <summary>An entry picked in an open list: the index and, when it is another one, the INDEX_CHANGE event with its item.</summary>
+        void Pick(object menu, int i)
+        {
+            if (Rt.ToInt32(H.Get(menu, "selectedIndex")) == i) return;
+            H.Set(menu, "selectedIndex", i);
+            H.Invoke(menu, "dispatchEvent", H.RT.Construct(H.RT.GetClass("scaleform.clik.events.ListEvent"),
+                new object[] { "listIndexChange", true, false, i, -1, -1, null, H.Invoke(H.Get(menu, "dataProvider"), "requestItemAt", i) }));
+        }
+
+        /// <summary>The search button: the requests it sent, after the gate.</summary>
+        public List<BlackMarketSearch> PressSearch()
+        {
+            int n = R.Sent.Count;
+            Wait();
+            H.Invoke(Page, "onClickSearch", new object[] { null });
+            R.C.Process();
+            return Requests(n);
+        }
+        public List<BlackMarketSearch> Requests(int from) => R.Sent.Skip(from).OfType<BlackMarketSearchRequest>().Select(q => q.Condition).ToList();
+        public void Answer(params BlackMarketProduct[] rows)
+        {
+            Wait();
+            R.Book.OnBlackMarket(new BlackMarketMessage.SearchResult(rows));
+            Settle();
+        }
+    }
+
+    /// <summary>
+    /// Every main tab and every entry of its second list, picked in the movie and searched. FillSubTabArray (@0x140f0efe0)
+    /// always answers a list, and its AppendTabs puts the entries, with the children they show, into m_tabs, where
+    /// ReadSearchCondition (@0x140f0f310) looks the picked id up. The major category is that id, the minor one @0x1401bd010.
+    /// </summary>
+    [GameData]
+    [Test]
+    public void EveryEntryOfTheSecondCategoryListSearches()
+    {
+        var s = new SearchRig();
+        static List<BlackMarketTable.Tab> Shown(IEnumerable<BlackMarketTable.Tab> from) =>
+            from.SelectMany(t => t.ShowIncludeLowTab ? Shown(t.Children).Prepend(t) : new[] { t }.AsEnumerable()).ToList();
+        var main = Shown(tables.BlackMarket.Tabs);
+        Assert.That(s.Main, Is.EqualTo(main.Select(t => t.Id)), "the first list");
+        var searched = new HashSet<int>();
+        var wrong = new List<string>();
+        int entries = 0, lists = 0;
+        void Search(BlackMarketTable.Tab t, string at)
+        {
+            entries++;
+            var q = s.PressSearch();
+            int minor = t.Id == 30000 ? 99999 : t.Id % 100 == 0 ? t.Id + 99 : t.Id;
+            if (q.Count != 1 || (q[0].MajorCategory, q[0].MinorCategory, q[0].Page) != (t.Id, minor, 1))
+                wrong.Add($"{at}: " + (q.Count == 0 ? "nothing sent" : string.Join(", ", q.Select(c => $"{c.MajorCategory}..{c.MinorCategory} page {c.Page}"))));
+            searched.Add(t.Id);
+            s.Answer();
+        }
+        // twice, the second time backwards: a tab without a second list follows one that has it, and an entry picked again
+        for (int pass = 0; pass < 2; pass++)
+            for (int k = 0; k < main.Count; k++)
+            {
+                int i = pass == 0 ? k : main.Count - 1 - k;
+                var tab = main[i];
+                s.PickMain(i);
+                var low = tab.ShowIncludeLowTab ? new() : Shown(tab.Children);
+                if (!s.Low.SequenceEqual(low.Select(t => t.Id)) || s.LowOn != low.Count > 0)
+                    wrong.Add($"tab {tab.Id}: second list {string.Join(",", s.Low)} on {s.LowOn}, expected {string.Join(",", low.Select(t => t.Id))}");
+                if (low.Count == 0) { Search(tab, $"tab {tab.Id}"); continue; }
+                lists++;
+                if (s.LowIndex != 0) wrong.Add($"tab {tab.Id}: second list at {s.LowIndex}");
+                for (int j = 0; j < low.Count; j++)
+                {
+                    s.PickLow(j);
+                    Search(low[j], $"tab {tab.Id} entry {j} ({low[j].Id})");
+                }
+            }
+        var tables_ = AllTabs(tables.BlackMarket.Tabs).Select(t => t.Id).ToHashSet();
+        TestContext.WriteLine($"{DataSets.Name}: {main.Count} main tabs, {lists / 2} with a second list, {entries / 2} searches, {tables_.Count} tabs in the table, third level in second lists: "
+            + main.Where(t => !t.ShowIncludeLowTab).Sum(t => Shown(t.Children).Count - t.Children.Count));
+        TestContext.WriteLine("not reachable: " + string.Join(",", tables_.Except(searched).Order()));
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(40)));
+        Assert.That(lists, Is.GreaterThan(0));
+        Assert.That(s.H.RT.Errors, Is.Empty);
+    }
+
     /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
     /// m_inputName.setCandidates gets {label, id} of the matching names, an empty list for an empty text; nothing changes
     /// without the input's focus. Nothing is sent.</summary>

@@ -1219,7 +1219,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         readonly BlackMarketDialogController d;
         readonly Request request = new();
-        readonly List<BlackMarketTable.Tab> tabs = new();
+        /// <summary>m_tabs: the tabs shown so far by id. The second list's tabs join when their main tab is picked.</summary>
+        readonly Dictionary<int, BlackMarketTable.Tab> tabs = new();
         object page, itemList, inputName;
         BlackMarketSearch cond;
         int pending, optionId = -1;
@@ -1352,13 +1353,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return false;
         }
 
-        /// <summary>AppendTabs: each tab as {label, id, priority} into the list and m_tabs, with its children when it shows them.</summary>
+        /// <summary>AppendTabs (@0x140f0e7b0, uiblackmarketpage.cpp:700): each tab as {label, id, priority} into the list and
+        /// by its id into m_tabs, with its children when it shows them.</summary>
         void AppendTabs(List<object> list, IEnumerable<BlackMarketTable.Tab> from)
         {
             foreach (var t in from)
             {
                 list.Add(new Dictionary<string, object> { ["label"] = t.Name, ["id"] = t.Id, ["priority"] = t.Priority });
-                tabs.Add(t);
+                tabs[t.Id] = t;
                 if (t.ShowIncludeLowTab) AppendTabs(list, t.Children);
             }
         }
@@ -1380,22 +1382,25 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             });
         }
 
-        BlackMarketTable.Tab FindTab(int id) => tabs.FirstOrDefault(t => t.Id == id);
+        BlackMarketTable.Tab FindTab(int id) => tabs.GetValueOrDefault(id);
 
-        /// <summary>FillSubTabArray: ret.array = the tab's children when the tab is found and does not show them itself.</summary>
+        /// <summary>
+        /// FillSubTabArray (@0x140f0efe0, uiblackmarketpage.cpp:784): ret.array = the tab's children through
+        /// <see cref="AppendTabs"/>, so a search finds the picked one in m_tabs (@0x140f0f310 looks it up there and sends
+        /// nothing without it). The array is always set: an empty one for a tab that shows its children itself or has none
+        /// turns the second list off, without one the movie keeps the last tab's list and searches by it.
+        /// </summary>
         void FillSubTabArray(object ret, int id)
         {
-            if (FindTab(id) is not { } t || t.ShowIncludeLowTab) return;
             var list = new List<object>();
-            foreach (var c in t.Children)
-                list.Add(new Dictionary<string, object> { ["label"] = c.Name, ["id"] = c.Id, ["priority"] = c.Priority });
+            if (FindTab(id) is { ShowIncludeLowTab: false } t) AppendTabs(list, t.Children);
             Host.Set(ret, "array", list);
         }
 
-        /// <summary>BuildOptionLists: the tab's option stat lists when its option is new, then autoCompleteName, optionId, result.</summary>
+        /// <summary>BuildOptionLists (@0x140f0e940, uiblackmarketpage.cpp:719): the tab's option stat lists when its option is new, then autoCompleteName, optionId, result.</summary>
         void BuildOptionLists(object ret, int id)
         {
-            var t = d.Table.GetTab(id) ?? FindTab(id);
+            var t = FindTab(id);
             if (t == null) return;
             int opt = t.OptionId;
             if (opt >= 0 && optionId != opt && d.Table.OptionStats((uint)opt) is { Length: > 0 } stats)
