@@ -106,7 +106,7 @@ public partial class ItemTooltipLookCheck : Node
         // each text part
         string shortText = Common("s_msg_dclick_usable"), longText = string.Join(" ", Enumerable.Repeat(shortText, 6));
         foreach (var key in new[] { "itemKinds", "itemDescription", "itemGuideDescription", "itemDamage", "notExchange", "extraComment", "customizeColor", "itemSellPrice", "itemCreateTime",
-                     "designOrgItemName", "itemUsePeriod", "ugcItemLimitRegister", "itemLockInfo", "itemEquip", "enableUseDbClick", "enablePreview", "enableCompareSwap", "enablePuton",
+                     "designOrgItemName", "itemUsePeriod", "itemManufacture", "ugcItemLimitRegister", "itemLockInfo", "itemEquip", "enableUseDbClick", "enablePreview", "enableCompareSwap", "enablePuton",
                      "itemStatus", "itemSocket", "itemMerge" })
         {
             Add("text_" + key, With(Bare(), (key, shortText)));
@@ -216,6 +216,7 @@ public partial class ItemTooltipLookCheck : Node
             foreach (var (k, v) in s.Data)
                 if (k is not ("tooltip" or "itemName" or "itemGrade" or "iconPath")) all[k] = v is string t && s.Name.StartsWith("text_") ? k + ": " + t : v;
         Add("all_parts", all);
+        MakeLineSamples();
     }
 
     async Task Run()
