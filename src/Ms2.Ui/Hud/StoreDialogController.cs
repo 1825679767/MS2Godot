@@ -609,8 +609,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item != null && ItemTradeRules.AsksCount(item, Now()))                   // :1192-1199
             ShowSwapStoreOutCountInput(rec.Uid, rec.Amount, (int)item.Data.SlotMax, targetInvenSlot);
-        else
-            Sender.Withdraw(rec.Uid, targetInvenSlot, rec.Amount);
+        else if (!Sender.Withdraw(rec.Uid, targetInvenSlot, rec.Amount)) item = null;   // refused: silent
         if (item != null) itemSound?.Invoke(item);                                   // PlayItemSoundByUid :1201
         RefreshSlot(source);
         return true;

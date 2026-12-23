@@ -914,6 +914,18 @@ public class StoreDialogTests
         Assert.That((wd1.Uid, wd1.Slot, wd1.Count), Is.EqualTo((71L, (short)1, 1)));
         w.Sent.Clear();
 
+        // A withdraw the sender refuses is silent
+        var sounds = new List<long>();
+        inv.ItemSound += i => sounds.Add(i.Uid);
+        var allows = w.Sender.CanMove;
+        w.Sender.CanMove = _ => false;
+        inv.SlotDroppedOn(InventoryController.SlotName(1), StoreDialogController.SlotName(0), w.C);
+        Assert.That((w.Sent.Count, sounds.Count), Is.EqualTo((0, 0)), "refused: nothing sent, no sound");
+        w.Sender.CanMove = allows;
+        inv.SlotDroppedOn(InventoryController.SlotName(1), StoreDialogController.SlotName(0), w.C);
+        Assert.That((w.Sent.Count, sounds.Single()), Is.EqualTo((1, 71L)), "sent: one sound");
+        w.Sent.Clear();
+
         // Stack dropped on inventory slot 2 opens swapstoreout- box, sends nothing until confirmed
         inv.SlotDroppedOn(InventoryController.SlotName(2), StoreDialogController.SlotName(1), w.C);
         Assert.That(w.Sent, Is.Empty, "swapstoreout- waits for count box answer");
