@@ -472,6 +472,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         var l = Layout;
         if (GuideShown && l.Guide.Has(x, y)) return new(ShopPart.Guide);
+        if (l.UsableInFront && UsableBox.Has(x, y)) return new(ShopPart.Usable);
         for (int i = 0; i < Tabs.Count; i++) if (l.TabAt(i).Has(x, y)) return new(ShopPart.Tab, i);
         if (UsableBox.Has(x, y)) return new(ShopPart.Usable);
         if (l.SearchGo.Has(x, y)) return new(ShopPart.SearchGo);

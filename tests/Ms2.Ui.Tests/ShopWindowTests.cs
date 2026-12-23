@@ -55,6 +55,19 @@ public class ShopWindowTests
 
     static readonly ShopForm[] Forms = Enum.GetValues<ShopForm>();
 
+    // a long text brings the check box over the last tab: the movie has it in front of the tabs in the wooden and star shops, behind them in the plain one
+    [TestCase(ShopForm.Plain, false)]
+    [TestCase(ShopForm.Wander, true)]
+    [TestCase(ShopForm.Star, true)]
+    [TestCase(ShopForm.Pssb, true)]
+    public void ALongCheckBoxAndTheLastTab(ShopForm form, bool box)
+    {
+        var s = new Shop(form: form);
+        var tab = s.L.TabAt(2);
+        s.W.UsableWidth = s.L.Usable.Right - tab.X - tab.Width / 2;
+        Assert.That(s.At((tab.X + tab.Width - 5, s.L.Usable.Y + 15)), Is.EqualTo(box ? ShopPart.Usable : ShopPart.Tab));
+    }
+
     [TestCaseSource(nameof(Forms))]
     public void EveryPartIsFoundAtItsPlace(ShopForm form)
     {

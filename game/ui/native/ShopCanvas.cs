@@ -224,6 +224,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         usable = NewPart(pics.ClassOf(skin.Dialog, "m_checkEnableItems"), 0, DrawUsable);
         search = NewLayer(); searchAdd = NewLayer(true);
         go = NewPart("export_btn_search", 0, DrawGo);
+        if (at.UsableInFront) RenderingServer.CanvasItemSetDrawIndex(usable.Layer.Id, 1000);
         for (int i = 0; i < cells.Length; i++) cells[i] = new Cell { Ground = NewLayer() };
         string buy = pics.ClassOf(skin.Cell, "m_buy"), preview = pics.ClassOf(skin.NewCell, "m_preview");
         for (int i = 0; i < cells.Length; i++)
