@@ -26,7 +26,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  core/os/os.h                                      |    1 +
  core/os/thread.cpp                                |    5 +
  core/os/thread.h                                  |    2 +
- main/main.cpp                                     |    5 +
+ main/main.cpp                                     |    7 +
  platform/linuxbsd/SCsub                           |    1 +
  platform/linuxbsd/crash_handler_linuxbsd.cpp      |   22 +
  platform/linuxbsd/crash_handler_linuxbsd.h        |    3 +
@@ -42,7 +42,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  platform/windows/crash_record_windows.h           |   57 ++
  platform/windows/os_windows.cpp                   |    9 +
  platform/windows/os_windows.h                     |    1 +
- 20 files changed, 2216 insertions(+)
+ 20 files changed, 2218 insertions(+)
  create mode 100644 core/os/crash_record_text.h
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.cpp
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.h
@@ -241,16 +241,18 @@ index f395e1e..efe1ab2 100644
  	_FORCE_INLINE_ ID get_id() const { return 0; }
  	_FORCE_INLINE_ static ID get_caller_id() { return MAIN_ID; }
 diff --git a/main/main.cpp b/main/main.cpp
-index 31b70bd..e9f72d7 100644
+index 31b70bd..6c04771 100644
 --- a/main/main.cpp
 +++ b/main/main.cpp
-@@ -2356,6 +2356,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+@@ -2356,6 +2356,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
  		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files, timestamp_lines)));
  	}
  
 +	if (!project_manager && !editor && GLOBAL_GET("debug/file_logging/enable_file_logging")) {
 +		const String log_path = GLOBAL_GET("debug/file_logging/log_path");
-+		OS::get_singleton()->set_crash_record_folder(ProjectSettings::get_singleton()->globalize_path(log_path.get_base_dir()));
++		const String folder = ProjectSettings::get_singleton()->globalize_path(log_path.get_base_dir());
++		DirAccess::make_dir_recursive_absolute(folder); // With --log-file, no log has made it.
++		OS::get_singleton()->set_crash_record_folder(folder);
 +	}
 +
  	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
