@@ -167,7 +167,6 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         }
         bool late = false;        // something still to come: a download, the rest of a glow
         int order = 0;
-        VideoPlayerNode plays = null;
         for (int i = 0; i < tips.Shown.Count; i++)
         {
             var tip = tips.Shown[i];
@@ -183,11 +182,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Order != order) RenderingServer.CanvasItemSetDrawIndex(d.Root, d.Order = order);
             order++;
             late |= d.Late != null || d.Glows;
-            if (d.Films.Count > 0) plays = d.Films[0];
         }
-        // one film runs at a time, the hovered item's of the tooltip on top; any other shows its first picture
-        if (plays != null)
-            foreach (var d in drawn) foreach (var f in d.Films) f.Hold = f != plays;
+        HoldFilms();
         SetProcess(late);
         if (pics.Broken is { } what && !told)
         {
@@ -195,6 +191,20 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             Callable.From(() => broken(what)).CallDeferred();
         }
     }
+
+    /// <summary>One film runs at a time, the hovered item's of the tooltip on top, and none while the tooltips are not seen; any other
+    /// shows its first picture.</summary>
+    void HoldFilms()
+    {
+        VideoPlayerNode plays = null;
+        int top = -1;
+        foreach (var d in drawn) if (d.Films.Count > 0 && d.Order > top) (plays, top) = (d.Films[0], d.Order);
+        foreach (var d in drawn) foreach (var f in d.Films) f.Hold = unseen || f != plays;
+    }
+
+    /// <summary>The player hid the whole UI, the tooltips with it.</summary>
+    public bool Unseen { set { if (unseen != value) { unseen = value; HoldFilms(); } } }
+    bool unseen;
 
     bool Contains(ItemTip tip)
     {

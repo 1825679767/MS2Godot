@@ -94,7 +94,7 @@ public partial class TooltipLayer : CanvasLayer
         while (films.Count < videos.Count)
         {
             int n = films.Count;
-            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null);
+            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null) { InPlace = true, OnlyWhileSeen = true };
             film.Player.Hold = n > 0;
             film.Player.ReadsInTurn = true;
             films.Add(film);
@@ -168,14 +168,18 @@ public partial class TooltipLayer : CanvasLayer
         MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
         GameOptions.LanguageSwitched += FollowLanguage;
         FollowLanguage();   // a switch between Build and the deferred add
-        Visible = !MovieLayerHost.Layers.MoviesHidden;
+        MoviesHiddenChanged(MovieLayerHost.Layers.MoviesHidden);
         Relayout();
     }
 
     /// <summary>The hide-UI key hid or showed every movie (<see cref="MovieLayers.MoviesHiddenChanged"/>), the tooltip movie with
     /// them: GFxManager::FUN_1422aed30 (gfxmanager.cpp:418-428) walks the map LoadTooltipMovie put it in. The layer's visible is
     /// the movie's own, apart from the tooltip's shown state.</summary>
-    void MoviesHiddenChanged(bool hidden) => Visible = !hidden;
+    void MoviesHiddenChanged(bool hidden)
+    {
+        Visible = !hidden;
+        if (items != null) items.Unseen = hidden;
+    }
 
     /// <summary>Ours: after our language switch the tooltips read the new language's tables (item, skill and buff text), as
     /// the message box layer does (<see cref="MessageBoxLayer"/>); the movie's own text reads the shared assets' language.</summary>

@@ -27,6 +27,9 @@ public partial class MovieVideo : Node2D
     /// transform and alpha it takes; the player stays this node's child, so a page that goes takes nothing of it along.
     /// </summary>
     public bool InPlace { get; init; }
+    /// <summary>The Video plays only while it is seen (an item tooltip's: one the delay option holds back, or the hidden UI's, reads and
+    /// decodes nothing). Any other plays on while hidden, as its stream does.</summary>
+    public bool OnlyWhileSeen { get; init; }
     Node2D slot;     // the view's node the picture is drawn in now, null while there is none
 
     /// <summary>Whether the picture is drawn in the view's node for the Video, inside the masks over it (checks).</summary>
@@ -130,7 +133,10 @@ public partial class MovieVideo : Node2D
     public void Sync()
     {
         var v = find() as AsVideo;
-        bool playing = v != null && v.OnStage && !Rt.ToBoolean(Field(v, "m_stop"));
+        // the video is the dialog's child, not its view's: a hidden depth layer (CommonDepth.setVisibleLayer hides the layer
+        // sprite, Video included) hides it too
+        bool seen = v != null && v.EffectivelyVisible && MovieLayerHost.Layers.IsVisible(dialog.DepthLayer);
+        bool playing = v != null && v.OnStage && (seen || !OnlyWhileSeen) && !Rt.ToBoolean(Field(v, "m_stop"));
         string next = playing ? Rt.ToString(Field(v, "m_url")) : null;
         if (next != url)
         {
@@ -142,9 +148,7 @@ public partial class MovieVideo : Node2D
                 player.Play(packs, url, Rt.ToBoolean(Field(v, "m_loop")));
             }
         }
-        // the video is the dialog's child, not its view's: a hidden depth layer (CommonDepth.setVisibleLayer hides the layer
-        // sprite, Video included) hides it too
-        if (!playing || !v.EffectivelyVisible || !MovieLayerHost.Layers.IsVisible(dialog.DepthLayer)) { Visible = false; return; }
+        if (!playing || !seen) { Visible = false; return; }
         var b = v.LocalBounds();
         player.Position = new Vector2((float)b.X, (float)b.Y);
         player.Size = new Vector2((float)b.W, (float)b.H);
