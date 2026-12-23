@@ -1383,6 +1383,7 @@ public class ShopTests
         var sounds = new List<string>();
         c.Send = p => { sent.Add(p); sounds.Add("send"); };
         c.Sound = sounds.Add;
+        c.SoldLine = (i, n) => sounds.Add($"line {i.Uid} x{n}");       // FUN_1412750f0 (:1106)
         c.SystemNotice = _ => { };
         var item = Item.Create(model.Tables.Items, 11300001, 1);
         item.Uid = 5001; item.Count = 3;
@@ -1395,7 +1396,7 @@ public class ShopTests
 
         Assert.That(c.RequestSellItem(item, 3), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { new ShopSellRequest(5001, 3) }));
-        Assert.That(sounds, Is.EqualTo(new[] { "send", ShopController.SellSound }));
+        Assert.That(sounds, Is.EqualTo(new[] { "send", ShopController.SellSound, "line 5001 x3" }));
         Assert.That(ShopController.SellSound, Is.EqualTo("shop_itemsell"));
     }
 

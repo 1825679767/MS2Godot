@@ -99,6 +99,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<Hud.MessageBoxData> CurrentBox = Hud.MessageBoxQueue.Current;
     /// <summary>PlaySystemSound (shop_itembuy, shop_itemsell, shop_reset, system_notice_error_warningBag).</summary>
     public Action<string> Sound;
+    /// <summary>The chat line of a sale: FUN_1412750f0(item, count, 0x28b, 0x28a) (itemugcmesh.cpp:1106).</summary>
+    public Action<Item, uint> SoldLine;
     /// <summary>The local player's equipment record (MyPC) for compare tooltips (vfunc_49, uishopdialog.cpp:1303).</summary>
     public Func<PcInfo> Wearer;
     /// <summary>Shift key held (compare tooltip secondary slot).</summary>
@@ -2536,7 +2538,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1084-1107): checks count &gt; 0 and summoned pet (notice
     /// s_err_cannot_sell_petitem_summon), then sends Outbound 0x28 mode 5 (itemUid, count) and plays shop_itemsell
-    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send.</summary>
+    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send; the sold
+    /// item's chat line ends it (:1106, <see cref="SoldLine"/>).</summary>
     public bool RequestSellItem(Item item, int count)
     {
         if (item == null || count <= 0) return false;
@@ -2547,6 +2550,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         Send?.Invoke(new ShopSellRequest(item.Uid, count));
         Sound?.Invoke(SellSound);
+        SoldLine?.Invoke(item, (uint)count);
         return true;
     }
 

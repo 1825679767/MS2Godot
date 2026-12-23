@@ -28,6 +28,11 @@ public class DialogLoadOrderSiteTests
         Assert.That(At(body, "c.Beside = mentoring;"), Is.LessThan(At(body, "new MovieDialog(")));
     }
 
+    /// <summary>The sale's chat line (itemugcmesh.cpp:1106) goes to the chat log.</summary>
+    [Test]
+    public void TheShopWritesTheSoldLine() =>
+        Assert.That(File.ReadAllText(Path.Combine(GameDir(), "ui", "HudScene.Shop.cs")), Does.Match(@"SoldLine = .*AddSoldItemLine\("));
+
     static int At(string text, string part)
     {
         int at = text.IndexOf(part, StringComparison.Ordinal);
