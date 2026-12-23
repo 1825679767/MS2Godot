@@ -5367,6 +5367,7 @@ public partial class HudScene : Node, IUiStageHost
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
             TickMs = () => (uint)Time.GetTicksMsec(),
+            RideOffRequested = static () => Ms2Godot.Net.LiveSession.Instance?.SendRideOffFromUi(),
         };
         playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
         playerInfo.SkillSetModeChanged += mode =>

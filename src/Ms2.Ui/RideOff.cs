@@ -49,6 +49,15 @@ public static class RideOff
         return Outcome.Sent;
     }
 
+    /// <summary>
+    /// UIMainPlayerInfo::OnRideOff (@0x1419f3370, uimainplayerinfo.cpp:1446-1452), the dismount button of a mount with its own
+    /// bar: SendRequestRideMode1 with RideOffActionRidingUI(0) (rideonaction.cpp:627-632: m_nType 15, m_n20 1, so a battle or
+    /// object mount does not refuse it): u8 1, u8 15, u8 0. No follow-up runs after the answer (MyPC::vfunc_121 has no case 15).
+    /// </summary>
+    public static Outcome RequestFromUi(bool riding, bool hasRideeData, int rideeType, bool enableRideOffUI, Action<IOutPacket> send) =>
+        Request(riding, hasRideeData, rideeType, enableRideOffUI, ActionTypeUi, allowsBattleMount: true,
+            new Ms2.Net.Packets.RideOffSkillRequest(new Ms2.Net.Packets.RideOffAction(ActionTypeUi, 0)), send);
+
     /// <summary>MyPC::TryUseChairOrBed (@0x1415248d0, mypc.cpp:1734-1759) type constants for ladder and rope (RideOffTakeLR m_n2c).</summary>
     public const int LadderType = unchecked((int)0xbadf0a13), RopeType = unchecked((int)0xc13e30c8);
     /// <summary>RideOffActionAutoClimb m_nType (0x12 = 18, commonfiles/rideonaction.cpp:470, mypc.cpp:3522-3528).</summary>

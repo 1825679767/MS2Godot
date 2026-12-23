@@ -37,6 +37,14 @@ public partial class LiveSession
         return true;
     }
 
+    /// <summary>The dismount button of the main player info (<see cref="RideOff.RequestFromUi"/>); false when nothing was sent.</summary>
+    public bool SendRideOffFromUi()
+    {
+        if (game == null || player == null || !IsInstanceValid(player)) return false;
+        var ride = player.Mount?.Data;
+        return RideOff.RequestFromUi(player.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false, Send) == RideOff.Outcome.Sent;
+    }
+
     /// <summary>The attack key (action 0x49401) as held state, which the HUD's key events set (Unk_PCMove::IsActionKeyDown).</summary>
     public bool AttackKeyHeld;
 

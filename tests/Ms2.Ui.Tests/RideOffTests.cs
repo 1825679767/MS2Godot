@@ -53,6 +53,27 @@ public class RideOffTests
         Assert.That(Run(true, true, 0, true, RideOff.ActionTypeUi, false).Item1, Is.EqualTo(RideOff.Outcome.Sent));
     }
 
+    /// <summary>UIMainPlayerInfo::OnRideOff (uimainplayerinfo.cpp:1446-1452): RideOffActionRidingUI(0) has m_n20 1, so the bar's
+    /// button gets a battle or object mount off, which every other ride off refuses; the row's enableRideOffUI decides.</summary>
+    [TestCase(RideOff.TypeBattle)]
+    [TestCase(RideOff.TypeObject)]
+    [TestCase(RideOff.TypeDefault)]
+    public void TheBarsDismountButtonGetsOffAnyMountWithEnableRideOffUi(int type)
+    {
+        var sent = new List<IOutPacket>();
+        Assert.That(RideOff.RequestFromUi(true, true, type, true, sent.Add), Is.EqualTo(RideOff.Outcome.Sent));
+        Assert.That(sent, Has.Count.EqualTo(1));
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        sent[0].Write(w);
+        Assert.That(sent[0].Op, Is.EqualTo(new RideOffReactRequest(40, "box").Op));
+        Assert.That(w.ToArray(), Is.EqualTo(new byte[] { 1, 15, 0 }));
+
+        sent.Clear();
+        Assert.That(RideOff.RequestFromUi(true, true, type, false, sent.Add), Is.EqualTo(RideOff.Outcome.Refused), "no enableRideOffUI");
+        Assert.That(RideOff.RequestFromUi(false, true, type, true, sent.Add), Is.EqualTo(RideOff.Outcome.NotRiding));
+        Assert.That(sent, Is.Empty);
+    }
+
     [Test]
     public void BasicTypeNames()
     {

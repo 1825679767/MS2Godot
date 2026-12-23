@@ -1561,6 +1561,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         return true;
     }
 
+    /// <summary>The dismount button of the riding slots (shown for a mount with useRidingUI and enableRideOffUI): the host sends
+    /// <see cref="RideOff.RequestFromUi"/>.</summary>
+    public Action RideOffRequested;
+
     /// <summary>Raised when the player switches quick slot pages (onNextPage / onPrevPage -> CKeyTable::SetQuickSlotPage -> SendKeyTableMode8, keytable.cpp:2558).</summary>
     public event Action<int> QuickSlotPageChanged;
 
@@ -1611,7 +1615,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 }
                 else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
                 return true;
-            case "onRideOff": return true;
+            case "onRideOff": RideOffRequested?.Invoke(); return true;   // UIMainPlayerInfo::OnRideOff (@0x1419f3370, :1446-1452)
             case "OnToggleSkillExpansionSlot": SkillMinimize = !SkillMinimize; return true;
             case "OnToggleCommonExpansionSlot": CommonMinimize = !CommonMinimize; return true;
         }
