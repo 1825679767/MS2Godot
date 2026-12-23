@@ -79,8 +79,18 @@ public partial class VideoPlayerNode : Node2D
 
     /// <summary>A picture is up: the first frame of the movie is uploaded (not while the file is read, nor after a stop).</summary>
     public bool HasFrame => picW > 0;
-    /// <summary>The movie stands still on its first picture (or the one it has come to). Its decoder waits once it is a few frames ahead.</summary>
-    public bool Hold { get; set; }
+    /// <summary>The movie stands still on its first picture (or the one it has come to), without its sound. Its decoder waits once it is a few frames ahead.</summary>
+    public bool Hold
+    {
+        get => hold;
+        set
+        {
+            if (hold == value) return;
+            hold = value;
+            if (soundPlayer != null && GodotObject.IsInstanceValid(soundPlayer)) soundPlayer.StreamPaused = value;
+        }
+    }
+    bool hold;
     /// <summary>The running read of the movie's file, null when none (checks: a second Play of the same movie keeps it).</summary>
     internal Task<UsmVideo> LoadingTask => loading;
     /// <summary>Seconds since the movie started (keeps counting across loops).</summary>
@@ -211,6 +221,7 @@ public partial class VideoPlayerNode : Node2D
         if (SoundBus != null) soundPlayer.Bus = SoundBus;
         AddChild(soundPlayer);
         soundPlayer.Play();
+        if (hold) soundPlayer.StreamPaused = true;
         soundOut = (AudioStreamGeneratorPlayback)soundPlayer.GetStreamPlayback();
         FeedSound();
         SoundStarted?.Invoke($"ADX {stream.Rate} Hz x{stream.Channels} {stream.Seconds:F2}s streamed, volume {SoundVolume:F2}");

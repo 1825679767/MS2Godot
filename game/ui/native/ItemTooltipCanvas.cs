@@ -266,7 +266,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     }
 
     /// <summary>The tooltip's film of this number, from its start; one that plays already goes on (the tooltip was only laid out again).
-    /// Its file is read and decoded on workers, its sound stays off.</summary>
+    /// Its file is read and decoded on workers. Its sound plays at the movie volume: the VideoPlayer the original's tooltip makes sets its
+    /// stream's volume to 1.</summary>
     void PlaceFilm(Drawn d, TipPiece p, int index)
     {
         VideoPlayerNode film;
@@ -274,7 +275,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         else
         {
             if (idleFilms.Count > 0) { film = idleFilms[^1]; idleFilms.RemoveAt(idleFilms.Count - 1); }
-            else AddChild(film = new VideoPlayerNode { ReadsInTurn = true });
+            else AddChild(film = new VideoPlayerNode { ReadsInTurn = true, SoundVolume = 1, SoundBus = SoundBuses.Movie });
             d.Films.Add(film);
             film.SetProcess(true);
             // drawn with the tooltip it is in: over its box, under its close button and under the tooltips on top of it

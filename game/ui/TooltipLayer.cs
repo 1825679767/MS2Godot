@@ -84,7 +84,8 @@ public partial class TooltipLayer : CanvasLayer
     internal IReadOnlyList<MovieVideo> Films => films;
 
     /// <summary>The films of the movie's own tooltips (a VideoTooltip plays its film as it is made, so its Video is there once the
-    /// tooltip is). One film runs, the hovered item's of the newest tooltip; any other shows its first picture.</summary>
+    /// tooltip is). One film runs, the hovered item's of the newest tooltip; any other shows its first picture. Its sound is its stream's
+    /// (VideoPlayer.createVideo sets a volume of 1), here under the movie volume.</summary>
     void FollowFilms()
     {
         videos.Clear();
@@ -94,7 +95,7 @@ public partial class TooltipLayer : CanvasLayer
         while (films.Count < videos.Count)
         {
             int n = films.Count;
-            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null) { InPlace = true, OnlyWhileSeen = true };
+            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null, SoundBuses.Movie, followStream: true) { InPlace = true, OnlyWhileSeen = true };
             film.Player.Hold = n > 0;
             film.Player.ReadsInTurn = true;
             films.Add(film);
