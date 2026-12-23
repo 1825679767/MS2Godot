@@ -394,6 +394,24 @@ public sealed class SkillCooltimes
         SlotRefresh?.Invoke(RefreshFlags);
     }
 
+    /// <summary>
+    /// CSceneStateGame::FUN_14173fc40 @0x14173fc40 (scenestategame.cpp:8964-8980, KMS 0x139): the used count of the skill's row drops by the
+    /// charges given back, not below the floor; from there on the skill is the row's recharge id (GetRechargeId, when it has one): at 0 used
+    /// that id's cooldown ends (<see cref="ClearSkill"/>), and the count is set under it. A skill the table does not know is left alone.
+    /// The client asks for no slot refresh here (the buff that gives the charges back brings one); ours does, so that the slot shows the
+    /// charges on a server that sends the packet alone.
+    /// </summary>
+    public void GiveBack(Ms2.Net.Packets.RechargeRefund r)
+    {
+        uint skillId = (uint)r.SkillId;
+        if (skills(skillId) is not { } s) return;
+        int used = r.UsedAfter(RechargeUses(s));
+        if (s.RechargeId != 0) skillId = s.RechargeId;
+        if (used == 0) ClearSkill(skillId);
+        SetRechargeUses(skillId, used);
+        SlotRefresh?.Invoke(RefreshFlags);
+    }
+
     /// <summary>SetRechargeUsesById @0x141768530 / SetRechargeUses @0x1417685c0 (:2645): under the skill's recharge id.</summary>
     public void SetRechargeUses(uint skillId, int count)
     {
