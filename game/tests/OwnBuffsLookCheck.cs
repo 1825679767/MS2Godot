@@ -486,6 +486,33 @@ public partial class OwnBuffsLookDriver : Node
 
     static int Tooltips => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
 
+    /// <summary>Buffs that come, go and run on while the HUD is hidden (a cutscene, or the movie's own clip) are right in the first picture after it.</summary>
+    async Task Hidden()
+    {
+        if (!Asked("hidden")) return;
+        var clip = (AsDisplayObject)info.Host.Child("m_effectManager");
+        foreach (var (name, show) in new (string, Action<bool>)[] { ("hidden-hud", on => movie.View.Visible = on), ("hidden-clip", on => clip.visible = on) })
+        {
+            var seen = new List<Image>();
+            foreach (bool away in new[] { false, true })
+            {
+                await Fresh(false);
+                await At(300);
+                await Frames(3);
+                if (away) show(false);
+                await Frames(3);
+                foreach (int k in new[] { 1, 4, 9 }) Remove(k);
+                await At(3000);
+                await Frames(20);
+                if (away) show(true);
+                await Frames(20);
+                seen.Add(await Shot());
+            }
+            Judge(name, seen[0], seen[1]);
+            foreach (var s in seen) s.Dispose();
+        }
+    }
+
     async Task Run()
     {
         movie = (MovieDialog)Get(hud, "playerInfoMovie");
@@ -514,6 +541,7 @@ public partial class OwnBuffsLookDriver : Node
         await Case("normal", null, 0, 100, 300, 480, 600, 3000, 7400, 40000);
         await Case("leave", [1, 4, 9], 2000, 3000);
         await Live();
+        await Hidden();
         await Broken();
         await Packless();
         await Swap();
