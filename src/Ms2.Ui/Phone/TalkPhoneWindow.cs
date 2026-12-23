@@ -413,7 +413,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             // the last card of a row ends where the area's content does
             int column = i % CardColumns, x = column * (w + g);
             var card = new PhoneRect(x, i / CardColumns * (h + g), column == CardColumns - 1 ? list.View.W - x : w, h);
-            var p = new PhonePart { Name = "choice " + i, Kind = PhoneKind.Field, Look = PhoneLook.Cell, Box = card, Row = "choices " + i / CardColumns, Tap = () => Pick(at), Chosen = keys && i == focus };
+            var p = new PhonePart { Name = "choice " + i, Kind = PhoneKind.Field, Look = PhoneLook.Cell, Box = card, Row = "choices " + i / CardColumns, Tap = () => { Click?.Invoke(); Pick(at); }, Chosen = keys && i == focus };
             int text = card.X + 2 * g;
             string sign = string.IsNullOrEmpty(c.Icon) ? null : TalkMovie + c.Icon;
             if (sign != null && Kit.Font.Shape(sign) is > 0 and var shape)

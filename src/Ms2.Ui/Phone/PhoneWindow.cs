@@ -358,6 +358,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (list != null && list.Scroll.Drag(y, Clock())) ListMoved?.Invoke(pressedArea);
     }
 
+    /// <summary>The click of a used button. It comes with the tap and not with the press, for a press may begin a swipe; items and
+    /// text fields have none, as on the desktop.</summary>
+    public Action Click = () => UiSound.Play("button_click");
+
     public void MouseUp(double x, double y, bool shift)
     {
         if (!down) return;
@@ -381,6 +385,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (placing != null && !area.Popup) { Placed(area, p); return; }
         if (p == null || p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
+        if (p.Tap != null && p.Kind is not (PhoneKind.Slot or PhoneKind.Field)) Click?.Invoke();
         p.Tap?.Invoke();
     }
 
