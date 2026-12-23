@@ -20,14 +20,18 @@ public sealed record MapleopolyCell(short Kind, int Arg, int Count, int ItemId =
 /// 2 roll: u8 action, i32 position, i32 dice 1, i32 dice 2, i32 free dice;
 /// 4 result: i16 action, i32 position, i32 free dice, i32 arg, i32 arg 2;
 /// 6 error: u8 result (1 consume fail, 4 dice complete, 5 not complete).
-/// Other kinds read nothing. GMS2 (vfunc_79 @0x140835b90) has the reward apart in the cells and in the result, which ends in
-/// i32 arg, i32 item id, u8 rarity, i32 count; the other kinds are the same.
+/// Other kinds read nothing. GMS2 (vfunc_79 @0x140835b90) has the reward apart in the cells and in the result, and the result
+/// has the arg first (@0x14083603d): i16 action, i32 arg, i32 position, i32 free dice, i32 item id, u8 rarity, i32 count; the
+/// other kinds are the same.
+/// A server that runs on GMS2 data but writes the KMS layout is known by the length: its cells are 10 bytes instead of 15, its
+/// result is 16 bytes after the action instead of 21. The GMS2 client would read past the end there.
 /// </summary>
 public sealed record MapleopolyMessage(
     byte Kind, int Position, int FreeDice, int ConsumeItemId, int ConsumeItemCount, IReadOnlyList<MapleopolyCell> Cells,
     int Action, int Dice1, int Dice2, int Arg, int Arg2, byte Result, int ItemId = 0, byte Rarity = 0, int ItemCount = 0)
 {
     public const byte Load = 0, Roll = 2, ResultKind = 4, Error = 6;
+    const int ShortCellBytes = 10, ShortResultBytes = 16;
 
     public static MapleopolyMessage Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
@@ -41,12 +45,13 @@ public sealed record MapleopolyMessage(
             {
                 int pos = r.ReadInt(), free = r.ReadInt(), item = r.ReadInt(), itemCount = r.ReadInt();
                 int n = r.ReadInt();
+                bool rewardApart = profile.IsGms2 && r.Available != (long)n * ShortCellBytes;
                 var cells = new List<MapleopolyCell>(Math.Max(0, Math.Min(n, 256)));
                 for (int i = 0; i < n; i++)
                 {
                     short cell = r.ReadShort();
                     int arg = r.ReadInt();
-                    if (!profile.IsGms2) { cells.Add(new MapleopolyCell(cell, arg, r.ReadInt())); continue; }
+                    if (!rewardApart) { cells.Add(new MapleopolyCell(cell, arg, r.ReadInt())); continue; }
                     int itemId = r.ReadInt();
                     byte rarity = r.ReadByte();
                     cells.Add(new MapleopolyCell(cell, arg, r.ReadInt(), itemId, rarity));
@@ -62,12 +67,16 @@ public sealed record MapleopolyMessage(
             case ResultKind:
             {
                 int action = r.ReadShort();
-                int pos = r.ReadInt(), free = r.ReadInt(), a = r.ReadInt();
-                m = m with { Action = action, Position = pos, FreeDice = free, Arg = a };
-                if (!profile.IsGms2) return m with { Arg2 = r.ReadInt() };
-                int itemId = r.ReadInt();
+                if (!profile.IsGms2 || r.Available == ShortResultBytes)
+                {
+                    int pos = r.ReadInt(), free = r.ReadInt(), a = r.ReadInt(), b = r.ReadInt();
+                    m = m with { Action = action, Position = pos, FreeDice = free, Arg = a, Arg2 = b };
+                    // the KMS reward kinds: the item id and its rank (a GMS2 board reads the reward from its own fields)
+                    return profile.IsGms2 && (action == 9 || action == MapleopolyCell.ItemKind) ? m with { ItemId = a } : m;
+                }
+                int arg = r.ReadInt(), position = r.ReadInt(), freeDice = r.ReadInt(), itemId = r.ReadInt();
                 byte rarity = r.ReadByte();
-                return m with { ItemId = itemId, Rarity = rarity, ItemCount = r.ReadInt() };
+                return m with { Action = action, Position = position, FreeDice = freeDice, Arg = arg, ItemId = itemId, Rarity = rarity, ItemCount = r.ReadInt() };
             }
             case Error: return m with { Result = r.ReadByte() };
             default: return m;
