@@ -69,6 +69,16 @@ public partial class MovieVideo : Node2D
         return new(dialog, packs, () => last is { OnStage: true } ? last : last = FirstVideo(dialog.Host.Entity as AsContainer)) { InPlace = true };
     }
 
+    /// <summary>Every Video under <paramref name="c"/>, in display list order.</summary>
+    internal static void Videos(AsContainer c, List<AsVideo> into)
+    {
+        foreach (var child in c.Children)
+        {
+            if (child is AsVideo v) into.Add(v);
+            else if (child is AsContainer sub) Videos(sub, into);
+        }
+    }
+
     static AsVideo FirstVideo(AsContainer c)
     {
         if (c == null) return null;

@@ -33,6 +33,7 @@ public partial class VideoPlayerNode : Node2D
     VideoPlayback playback;
     Task<UsmVideo> loading;
     bool loadingLoop;
+    bool ownMovie;      // the movie was opened here: nobody else reads it
     ImageTexture yTex, cbTex, crTex;
     ShaderMaterial material;
     double clock;
@@ -77,6 +78,8 @@ public partial class VideoPlayerNode : Node2D
 
     /// <summary>A picture is up: the first frame of the movie is uploaded (not while the file is read, nor after a stop).</summary>
     public bool HasFrame => picW > 0;
+    /// <summary>The movie stands still on its first picture (or the one it has come to). Its decoder waits once it is a few frames ahead.</summary>
+    public bool Hold { get; set; }
     /// <summary>The running read of the movie's file, null when none (checks: a second Play of the same movie keeps it).</summary>
     internal Task<UsmVideo> LoadingTask => loading;
     /// <summary>Seconds since the movie started (keeps counting across loops).</summary>
@@ -142,6 +145,7 @@ public partial class VideoPlayerNode : Node2D
             return;
         }
         Play(v, loadingLoop);
+        ownMovie = true;
     }
 
     /// <summary>Starts an opened movie.</summary>
@@ -240,8 +244,11 @@ public partial class VideoPlayerNode : Node2D
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         loading = null;
         StopSound();
-        playback?.Dispose();
+        // the wait for the decoder's frame is only for a movie its owner may read again
+        if (ownMovie) playback?.End();
+        else playback?.Dispose();
         playback = null;
+        ownMovie = false;
         clock = 0;              // the next movie's time stands at 0 while its file is read
         picW = picH = 0;
         // the last frame's planes (a luma texture of the movie's size and two chroma ones) are let go with the picture;
@@ -275,7 +282,7 @@ public partial class VideoPlayerNode : Node2D
             if (!loading.IsCompleted) return;
             StartLoaded();      // and its first frame now, as for a movie started by this frame's Play
         }
-        if (playback == null) return;
+        if (playback == null || Hold && HasFrame) return;
         clock += delta;
         FeedSound();
         var f = playback.Update(clock);

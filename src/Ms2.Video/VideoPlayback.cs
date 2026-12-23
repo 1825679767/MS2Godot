@@ -112,10 +112,17 @@ public sealed class VideoPlayback : IDisposable
         }
     }
 
-    public void Dispose()
+    /// <summary>Ends the decoding without waiting for it: the worker leaves after the frame it is on. For a movie nobody else reads.</summary>
+    public void End()
     {
         stop = true;
         lock (gate) Monitor.PulseAll(gate);
+    }
+
+    /// <summary>Ends the decoding and waits for the worker, so the movie can be read by another.</summary>
+    public void Dispose()
+    {
+        End();
         worker.Join(2000);
     }
 }

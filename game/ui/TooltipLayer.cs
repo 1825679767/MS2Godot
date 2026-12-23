@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui;
@@ -59,6 +60,7 @@ public partial class TooltipLayer : CanvasLayer
         view?.SetProcessUnhandledInput(false);      // no keys; the mouse comes through _Input
         AddChild(movie);
         UiHost.Tooltips = controller;
+        controller.MovieTooltipsChanged += FollowFilms;
         if (view == null) return;
         previews = new MoviePreviews(view.Player, controller, layerAssets);
         items = new ItemTooltipCanvas(view, assets, ItemMovie, what => { RefuseItemArt(what); controller.NativeToMovie(); });
@@ -74,6 +76,37 @@ public partial class TooltipLayer : CanvasLayer
 
     /// <summary>The pictures of the movie's own tooltips still on their way, for the checks.</summary>
     internal int PicturesWaiting => previews?.Waiting ?? 0;
+
+    readonly List<AsVideo> videos = new();              // the Videos of the movie's tooltips, the one to play first
+    readonly List<MovieVideo> films = new();            // what draws them, made when needed and kept
+
+    /// <summary>The players of the films in the movie's own tooltips, for the checks.</summary>
+    internal IReadOnlyList<MovieVideo> Films => films;
+
+    /// <summary>The films of the movie's own tooltips (a VideoTooltip plays its film as it is made, so its Video is there once the
+    /// tooltip is). One film runs, the hovered item's of the newest tooltip; any other shows its first picture.</summary>
+    void FollowFilms()
+    {
+        videos.Clear();
+        if (controller.Root is { } root)
+            for (int i = root.numChildren - 1; i >= 0; i--)
+                if (root.getChildAt(i) is AsContainer tip) MovieVideo.Videos(tip, videos);
+        while (films.Count < videos.Count)
+        {
+            int n = films.Count;
+            var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null);
+            film.Player.Hold = n > 0;
+            films.Add(film);
+            movie.AddChild(film);
+        }
+        for (int i = 0; i < films.Count; i++)
+        {
+            bool on = i < videos.Count;
+            if (!on) films[i].Sync();       // stops the film that was there
+            films[i].SetProcess(on);
+            films[i].Player.SetProcess(on);
+        }
+    }
 
     /// <summary>The item tooltips the client draws, for the checks.</summary>
     public ItemTooltipCanvas Items => items;

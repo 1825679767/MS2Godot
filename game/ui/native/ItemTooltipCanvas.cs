@@ -20,12 +20,16 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     static readonly StringName NodeName = "ItemTooltipCanvas";
     /// <summary>How often a picture a player made is looked for again until its download is there.</summary>
     const double DownloadPoll = 0.5;
+    /// <summary>The order of a tooltip's canvas items. A film's player is a node of this one, and the engine numbers those from 0 on, so
+    /// what lies under the films is below 0 and what lies over them far above.</summary>
+    const int UnderFilms = -1, OverFilms = 1000;
 
     /// <summary>The canvas items of one tooltip.</summary>
     sealed class Drawn
     {
         public Rid Root;
         public DrawLayer Body, Shine, Glow, CloseButton;
+        public readonly List<VideoPlayerNode> Films = new();    // the hovered item's first, then the one's it is compared with
         public Vector2? GlowAt;       // where a gauge's glow plays
         public double GlowTime = -1;  // how long it has played, -1 once it is over
         public ItemTip Tip;
@@ -47,6 +51,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     TextPainter text;
     readonly Action<string> broken;
     readonly List<Drawn> drawn = new(), free = new();
+    readonly List<VideoPlayerNode> idleFilms = new();               // stopped: they hold no film and no texture
     readonly Dictionary<string, Field> fields = new();              // by symbol, one behind the other
 
     /// <summary>A text field of a symbol. Found by its symbol's name: a key of several values would make the release build compile the
@@ -155,12 +160,14 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Tip.Visible && Contains(d.Tip)) continue;
             RenderingServer.CanvasItemSetVisible(d.Root, false);
             Empty(d);
+            StopFilms(d, 0);
             (d.Tip, d.Layout) = (null, null);
             drawn.RemoveAt(i);
             free.Add(d);
         }
         bool late = false;        // something still to come: a download, the rest of a glow
         int order = 0;
+        VideoPlayerNode plays = null;
         for (int i = 0; i < tips.Shown.Count; i++)
         {
             var tip = tips.Shown[i];
@@ -176,7 +183,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Order != order) RenderingServer.CanvasItemSetDrawIndex(d.Root, d.Order = order);
             order++;
             late |= d.Late != null || d.Glows;
+            if (d.Films.Count > 0) plays = d.Films[0];
         }
+        // one film runs at a time, the hovered item's of the tooltip on top; any other shows its first picture
+        if (plays != null)
+            foreach (var d in drawn) foreach (var f in d.Films) f.Hold = f != plays;
         SetProcess(late);
         if (pics.Broken is { } what && !told)
         {
@@ -200,10 +211,10 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         {
             d = new Drawn { Root = RenderingServer.CanvasItemCreate() };
             RenderingServer.CanvasItemSetParent(d.Root, GetCanvasItem());
-            d.Body = new DrawLayer(d.Root, 0);
-            d.Shine = new DrawLayer(d.Root, 1, add ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add });
-            d.Glow = new DrawLayer(d.Root, 2, add);
-            d.CloseButton = new DrawLayer(d.Root, 3);
+            d.Body = new DrawLayer(d.Root, UnderFilms);
+            d.Shine = new DrawLayer(d.Root, OverFilms, add ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add });
+            d.Glow = new DrawLayer(d.Root, OverFilms + 1, add);
+            d.CloseButton = new DrawLayer(d.Root, OverFilms + 2);
             RenderingServer.CanvasItemSetVisible(d.Shine.Id, false);
         }
         (d.Tip, d.Layout, d.Close, d.X, d.Order, d.GlowTime) = (tip, null, -1, double.NaN, -1, 0);
@@ -230,16 +241,55 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         d.Close = -1;
         Fills++;
         bool shines = false;
+        int films = 0;
         foreach (var p in d.Layout.Pieces)
         {
             if (p.Kind == TipKind.Shine) { shines = true; PlaceShine(d, p); }
+            else if (p.Kind == TipKind.Movie) PlaceFilm(d, p, films++);
             else Draw(d, p);
         }
+        StopFilms(d, films);
         TextPainter.End();
         if (d.GlowAt != null) DrawGlow(d);
         if (d.Shines != shines) RenderingServer.CanvasItemSetVisible(d.Shine.Id, d.Shines = shines);
         art.EndReads();
     }
+
+    /// <summary>The tooltip's film of this number, from its start; one that plays already goes on (the tooltip was only laid out again).
+    /// Its file is read and decoded on workers, its sound stays off.</summary>
+    void PlaceFilm(Drawn d, TipPiece p, int index)
+    {
+        VideoPlayerNode film;
+        if (index < d.Films.Count) film = d.Films[index];
+        else
+        {
+            if (idleFilms.Count > 0) { film = idleFilms[^1]; idleFilms.RemoveAt(idleFilms.Count - 1); }
+            else AddChild(film = new VideoPlayerNode());
+            d.Films.Add(film);
+            film.SetProcess(true);
+            // drawn with the tooltip it is in: over its box, under its close button and under the tooltips on top of it
+            RenderingServer.CanvasItemSetParent(film.GetCanvasItem(), d.Root);
+        }
+        film.Position = new Vector2((float)p.X, (float)p.Y);
+        film.Size = new Vector2((float)p.W, (float)p.H);
+        film.Play(assets.Packs, p.Text, loop: true);
+    }
+
+    /// <summary>The tooltip's films from this number on are let go, with their textures; their players wait for the next ones.</summary>
+    void StopFilms(Drawn d, int from)
+    {
+        for (int i = d.Films.Count - 1; i >= from; i--)
+        {
+            var film = d.Films[i];
+            film.Stop();
+            film.SetProcess(false);
+            d.Films.RemoveAt(i);
+            idleFilms.Add(film);
+        }
+    }
+
+    /// <summary>The players of the films on the screen, for the checks.</summary>
+    internal IEnumerable<VideoPlayerNode> Films => drawn.SelectMany(d => d.Films);
 
     void FreeAll()
     {

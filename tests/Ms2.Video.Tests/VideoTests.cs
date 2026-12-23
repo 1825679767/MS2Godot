@@ -202,6 +202,18 @@ public class VideoTests
         Assert.That(playback.Finished, Is.True);
     }
 
+    /// <summary>End lets the worker go without the caller waiting for the frame it decodes; a loop would run on for ever.</summary>
+    [Test]
+    public void EndLetsTheWorkerGo()
+    {
+        var es = MakeMpeg1(8, 8, new Picture(100, 90, 200), new Picture(50, 128, 128));
+        var playback = new VideoPlayback(UsmVideo.Open(MakeUsm(es, VideoHeader(16, 16, 10, 1, 2, 8))), loop: true);
+        Assert.That(playback.WaitFirstFrame(5000), Is.True);
+        playback.End();
+        var worker = (Thread)typeof(VideoPlayback).GetField("worker", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(playback)!;
+        Assert.That(worker.Join(5000), Is.True);
+    }
+
     [Test]
     public void PlaybackFollowsTheClockAndLoops()
     {
