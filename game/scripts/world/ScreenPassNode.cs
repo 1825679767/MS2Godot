@@ -19,7 +19,7 @@ namespace Ms2Godot.World;
 /// tracing mode, so none of those matters here.</item>
 /// <item>Cost: the node is made when an effect starts and freed when it ends. The engine copies the screen only for a canvas
 /// layer that shows an item reading it, so with no effect there is no copy, no draw and no script call; a pass is hidden, and
-/// takes no copy, until its start delay is over.</item>
+/// takes no copy, until its start delay is over and while its strength changes nothing.</item>
 /// <item>The client's picture is 8 bit in gamma space. With HDR 2D the engine's screen picture is linear: the shaders then turn
 /// each sample to gamma, do the same sums and turn the result back.</item>
 /// </list>
@@ -230,6 +230,11 @@ void fragment() {
             float t = (float)(clock - startedAt);
             first.SetShaderParameter(ScrollParam, new Vector2(Mathf.PosMod(t * param.MoveX, 1f), Mathf.PosMod(t * param.MoveY, 1f)));
         }
-        if (!layer.Visible) layer.Visible = true;
+        bool draws = ChangesPicture(param.Kind, a);
+        if (layer.Visible != draws) layer.Visible = draws;
     }
+
+    /// <summary>Whether a pass of this strength changes the picture at all: the full colour and a blur or shimmer of 0 give each
+    /// pixel back as it was, so the layer is hidden and the screen is not copied for them.</summary>
+    internal static bool ChangesPicture(int kind, float amount) => amount != (kind == EffectSkipTable.TypeMonochrome ? 1f : 0f);
 }

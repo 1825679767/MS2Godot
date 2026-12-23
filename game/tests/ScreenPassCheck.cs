@@ -250,6 +250,22 @@ public partial class ScreenPassCheck : Node
             foreach (int k in AllKinds) ScreenEffects.Current.Running(k)?._Process(0.05);
     }
 
+    /// <summary>A pass that changes nothing is not drawn.</summary>
+    void NothingToDraw()
+    {
+        foreach (int kind in ScreenPassNode.Kinds)
+        {
+            string name = kind == EffectSkipTable.TypeMonochrome ? "saturation" : kind == EffectSkipTable.TypeRadialBlur ? "dist" : kind == EffectSkipTable.TypeGaussianBlur ? "offset" : "blending";
+            string none = kind == EffectSkipTable.TypeMonochrome ? "1" : "0", some = "0.5";
+            var n = ScreenEffects.Current.Play(Part(kind, $"{name}Min=\"{none}\" {name}Max=\"{some}\" useFade=\"true\" fadeStartDuration=\"1\""), EffectOwner.OfKind(1)) as ScreenPassNode;
+            n._Process(0.05);
+            if (n.Drawing) fails.Add($"kind {kind}: the first frame of its fade changes nothing and is drawn");
+            Step(0.5);
+            if (!n.Drawing) fails.Add($"kind {kind}: not drawn in its fade");
+            n.QueueFree();
+        }
+    }
+
     void Data()
     {
         var actor = new Node3D();
@@ -284,6 +300,8 @@ public partial class ScreenPassCheck : Node
         if (Names(Running()) != Names(new[] { EffectSkipTable.TypeRadialBlur })) fails.Add($"the own cast runs {Names(Running())}, not the radial blur");
         Step(2);
         if (Running().Any()) fails.Add("the cast's blur does not end by itself");
+
+        NothingToDraw();
 
         // the area effects: every map's and the seven weathers'
         var ids = FieldData.Document(packs).Root.Descendants().Select(e => (string)e.Attribute("mapEffectId")).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
