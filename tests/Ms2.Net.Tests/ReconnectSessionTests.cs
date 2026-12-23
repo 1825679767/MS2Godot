@@ -274,6 +274,45 @@ public class ReconnectSessionTests {
         Assert.That(t.IsClosed && t.ReconnectEnded, "the close is the gave-up's: its 0x465 code went out with ReconnectGaveUp");
     }
 
+    /// <summary>ShouldReconnect is false while g_socketClosing is 1 (reconnectionmanagercli.cpp:63): once the client closes on the server's
+    /// ShutdownNotice, the server's close is a plain end, with no attempt and no give-up code.</summary>
+    [Test] public async Task ADropWhileTheClientIsClosingStartsNoReconnect([Values] bool closing) {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint) listener.LocalEndpoint).Port;
+        var srv = new FakeServer(5, 6);
+        var accept = listener.AcceptTcpClientAsync();
+        int gaveUp = 0, progress = 0;
+        using var t = new TcpTransport { InGame = () => true };
+        t.ReconnectGaveUp += _ => gaveUp++;
+        t.ReconnectProgress += (_, _) => progress++;
+        await t.ConnectAsync("127.0.0.1", port);
+        var first = await accept;
+        var s = first.GetStream();
+        await s.WriteAsync(srv.HelloFrame);
+        await ReadFrame(s, srv);
+        await s.WriteAsync(srv.Frame(Inbound.Gvg, w => {
+            w.WriteInt(1); w.WriteInt(43);
+            var o = new int[ReconnectionOptions.Count];
+            o[ReconnectionOptions.Enabled] = 1; o[ReconnectionOptions.GiveUpSeconds] = 30;
+            o[ReconnectionOptions.MaxAttempts] = 5; o[ReconnectionOptions.RetryDelaySeconds] = 1;
+            foreach (var v in o) w.WriteInt(v);
+        }));
+        await s.WriteAsync(srv.Frame(Inbound.Reconnect, w => { w.WriteByte(ReconnectNotice.KindContext); w.WriteInt(1); w.WriteString("127.0.0.1"); w.WriteInt(port); }));
+        await WaitFor(() => t.Reconnection.Context.Mode == 1);
+
+        listener.Stop();
+        t.ClientClosing = closing;
+        first.Close();
+        await WaitFor(() => closing ? t.IsClosed : t.Reconnection.Attempt >= 1);
+        Assert.Multiple(() => {
+            Assert.That(t.Reconnection.IsReconnecting, Is.EqualTo(!closing));
+            Assert.That(progress > 0, Is.EqualTo(!closing));
+            Assert.That(t.ReconnectEnded, Is.False);
+            Assert.That(gaveUp, Is.Zero);
+        });
+    }
+
     [Test] public void MachineIdTextFormatsSixteenBytesAsUppercaseDashedHex() {
         var bytes = new byte[] { 0x00, 0x0A, 0x1B, 0x2C, 0x3D, 0x4E, 0x5F, 0x60, 0x71, 0x82, 0x93, 0xA4, 0xB5, 0xC6, 0xD7, 0xFF };
         Assert.That(MachineIdText.Format(bytes), Is.EqualTo("00-0A-1B-2C-3D-4E-5F-60-71-82-93-A4-B5-C6-D7-FF"));

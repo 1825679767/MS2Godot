@@ -61,6 +61,7 @@ public sealed partial class RideeAvatarView : Node
                 Size = size, TransparentBg = true, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             };
             v.AddChild(v.view);
+            AlphaSortGuard.Attach(v.view);
             var mount = v.mount = Mount.Load(packs, ModelBuilder.Ui(packs, nifXml), row.Id, 1);
             var model = mount.Visual;
             // UIAvatarBase::vfunc_20: the root's rotation FromEulerAnglesXYZ(0, 0, angle); the client's z is Godot's Y, and

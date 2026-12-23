@@ -752,6 +752,9 @@ public partial class HudScene
 
     static Vector3 TouchWorld(System.Numerics.Vector3 p) => new(p.X, p.Z, -p.Y);
 
+    /// <summary>The point on the ground under a monster's body box: where the mark is drawn and the aim goes.</summary>
+    static Vector3 TouchSpot(in HitCandidate c) => TouchWorld(new(c.Body.Center.X, c.Body.Center.Y, c.Position.Z));
+
     /// <summary>The monster nearest to the finger, no more than <see cref="TouchPickMm"/> beside its body, else 0;
     /// <paramref name="under"/>: the finger is on the body.</summary>
     int TouchEnemyAt(Vector2 at, out bool under)
@@ -764,7 +767,8 @@ public partial class HudScene
         foreach (ref readonly var c in TouchEnemies())
         {
             if (c.Hidden || c.Dead) continue;
-            Vector3 foot = TouchWorld(c.Position), head = foot + new Vector3(0f, Mathf.Max(50f, c.Body.MaxZ - c.Body.MinZ), 0f);
+            SkillHit.BodyLine(c, out var low, out var high);
+            Vector3 foot = TouchWorld(low), head = TouchWorld(high);
             if (cam.IsPositionBehind(foot) || cam.IsPositionBehind(head)) continue;
             Vector2 a = cam.UnprojectPosition(foot), b = cam.UnprojectPosition(head);
             float wide = a.DistanceTo(cam.UnprojectPosition(foot + side * Mathf.Max(c.Body.Extents.X, c.Body.Extents.Y)));
@@ -786,7 +790,7 @@ public partial class HudScene
         foreach (ref readonly var c in TouchEnemies())
         {
             if (c.Hidden || c.Dead) continue;
-            var p = TouchWorld(c.Position);
+            var p = TouchSpot(c);
             if (cam.IsPositionBehind(p)) continue;
             var s = cam.UnprojectPosition(p);
             if (s.X < 0f || s.Y < 0f || s.X > touchLayout.Width || s.Y > touchLayout.Height) continue;
@@ -805,7 +809,7 @@ public partial class HudScene
         {
             if (c.Id != touchTarget) continue;
             if (c.Dead || c.Hidden) break;
-            touchTargetAt = TouchWorld(c.Position);
+            touchTargetAt = TouchSpot(c);
             touchView.HasTarget = true;
             touchView.TargetAt = touchTargetAt;
             touchView.TargetRadius = Mathf.Max(40f, Mathf.Max(c.Body.Extents.X, c.Body.Extents.Y) * 1.2f);

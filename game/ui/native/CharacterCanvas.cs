@@ -75,11 +75,11 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     static NativePicture TitleFace(NativePictures p, int frame, Transform2D place) => p.Part(Title, "bar", static (_, _) => true, frame, place, null, int.MinValue, 1);
     static NativePicture TitleArrow(NativePictures p, int frame) => p.Part(Title, "arrow", static (n, _) => n == null, frame, Transform2D.Identity, null, 2);
     static NativePicture TabFace(NativePictures p, int frame, Transform2D place) => p.Part(Tab, "tab", static (n, _) => n == null || n == "textField", frame, place);
+    static NativePicture Mark(NativePictures p, string mark, bool off) => p.Get(mark, p.State(mark, off ? "disabled" : "normal").End);
     static NativePicture InsigniaFace(NativePictures p, int frame, Transform2D place) => p.Part(Insignia, "face", static (n, _) => n != "m_icon", frame, place);
     static NativePicture Hints(NativePictures p) => p.Part(Dialog, "hints", static (n, _) => n is "m_mouseBg" or "m_mouseRClick" or "m_mouseWheel", 0, Transform2D.Identity);
     static readonly Transform2D TabPlace = Scaled(CharacterWindow.TabWidth / 72, 1);
 
-    /// <summary>Everything the window can show, prepared before it is first opened.</summary>
     /// <summary>The buttons drawn at another size than their symbol's, for <see cref="Ask"/>. Those as wide as their text are made
     /// at the first open.</summary>
     static readonly (CharacterSpot Button, double Width, double Height)[] Sized =
@@ -88,6 +88,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     };
     /// <summary>The window's own labels and marks drawn one by one, where they stand in it.</summary>
     static readonly string[] OwnParts = { "textField", "m_name", "m_trophyIcon", "m_trophyPoint", "m_job", "m_level", "m_adventureLevelIcon", "m_adventureLevel" };
+    /// <summary>Everything the window can show, prepared before it is first opened.</summary>
     public static void Ask(NativePictures p)
     {
         BackOf(p, false); BackOf(p, true); FrontOf(p); LineOf(p); Hints(p);
@@ -103,7 +104,8 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         Rests(p, Tab, f => { TabFace(p, f, TabPlace); TabFace(p, f, Transform2D.Identity); });
         Rests(p, Title, f => { p.Get(Title, f); TitleFace(p, f, Transform2D.Identity); TitleArrow(p, f); });
         foreach (string s in new[] { Plus, Config, BarThumb, Row, Up, Down, Thumb }) Rests(p, s);
-        foreach (string s in new[] { Score, Point, Left, Stat, List, Bar, Title, Insignia, FaceOf(CharacterSpot.Detail).Symbol, NoInsignia }) p.Get(s);
+        foreach (string s in new[] { Score, Point, Left, Stat, List, Bar, Title, Insignia, FaceOf(CharacterSpot.Detail).Symbol }) p.Get(s);
+        Mark(p, NoInsignia, false); Mark(p, NoInsignia, true);
         foreach (string s in new[] { GuildLabel, HomeLabel }) { p.Get(s, p.FrameOf(s, "default")); p.Get(s, p.FrameOf(s, "disabled")); }
         foreach (int f in p.Timeline(Jobs).Labels.Values) p.Get(Jobs, f);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);
@@ -258,7 +260,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
             CharacterSpot.Detail => win.DetailText,
             _ => face.Label == null ? null : assets.Str(face.Label),
         };
-        if (b == CharacterSpot.Symbol) DrawInsignia(p.Layer, at + At(113 * k, 7), k);
+        if (b == CharacterSpot.Symbol) DrawInsignia(p.Layer, at + At(w - 37, 7));
         if (string.IsNullOrEmpty(label)) return;
         var t = Named(pics.Get(face.Symbol, p.Frame), "textField") with { Scale = Vector2.One };
         if (b == CharacterSpot.Symbol) DrawText(p.Layer, Within(Kept(t), 10, 9, w - 62), label, at, whole: true);
@@ -266,11 +268,11 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         else DrawText(p.Layer, Within(t, 1, 5, w - 2), label, at);
     }
 
-    void DrawInsignia(DrawLayer l, Vector2 at, double k)
+    // the mark keeps its size and its distance to the button's right edge
+    void DrawInsignia(DrawLayer l, Vector2 at)
     {
-        string icon = win.SymbolOff || string.IsNullOrEmpty(win.SymbolIcon) ? NoInsignia : win.SymbolIcon;
-        if (!pics.Has(icon)) icon = icon.Replace("nametag_mark_", "nametag_small_mark_");
-        if (pics.Has(icon)) DrawPicture(l, pics.Get(icon, 0, Scaled(k, 1)), at);
+        if (!pics.Has(win.SymbolMark)) return;
+        DrawPicture(l, Mark(pics, win.SymbolMark, win.SymbolOff), at);
     }
 
     // ---- the head

@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -254,5 +255,212 @@ public partial class MyInfoTests
             Assert.That(() => c.TodayMemoChanged("a"), Throws.Nothing);
             Assert.That(() => c.Close(), Throws.Nothing);
         });
+    }
+
+    /// <summary>Another player's window (UIPCInfoDialog) is for looking: nothing worn there can be dragged, and a drop from or onto
+    /// it sends nothing. The client does not check it: a dragged badge took the local player's own off its slot.</summary>
+    [Test, GameData]
+    public void AnotherPlayersThingsCannotBeMoved()
+    {
+        Packs();
+        var sent = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        var view = new InventoryView(new ItemBook { TabOf = id => id / 10000000, BaseSlots = _ => 4 });
+        view.RequestEquip = (_, _, _) => sent.Add("equip");
+        view.RequestUnequip = _ => sent.Add("unequip");
+        view.RequestSwapEquip = (_, _) => sent.Add("swap");
+        view.RequestEquipGem = (_, _) => sent.Add("gem on");
+        view.RequestUnequipGem = _ => sent.Add("gem off");
+        var me = UiFixture.Character();
+        void Set(MyInfoController c)
+        {
+            c.Inventory = view; c.ShowBox = boxes.Add; c.LocalPlayerDead = () => true;
+            c.Record = () => { var r = me.ToPcInfo(0); r.IsLocal = false; return r; };
+        }
+        var (n, _, native, _) = LoadNative(Set, true);
+        var (_, movie, _, _) = Load(Set, x => new MyInfoController { PcInfoDialog = true, StatPoints = x.StatPoints });
+        var bag = new InventoryController { View = view, ShowBox = boxes.Add };
+        foreach (var c in new[] { native, movie })
+            foreach (int tab in new[] { 0, 2 })
+            {
+                c.OnCallback("onChangeTab", new object[] { tab });
+                var worn = c.GetBagSlotBindings(c.ShownBag).Where(b => c.ItemIn(b) != 0).ToList();
+                Assert.That(worn, Is.Not.Empty, "something worn on tab " + tab);
+                foreach (var name in worn)
+                {
+                    var members = new List<(string, object)>();
+                    Assert.That(c.SlotMembers(name, members), Is.True);
+                    Assert.That(members, Has.Some.EqualTo(("disableDrag", (object)1)), name);
+                    c.OnCallback("notifySlotUse", new object[] { name, 1 });
+                    c.SlotDroppedOn(name, name, c);
+                    bag.SlotDroppedOn(InventoryController.SlotName(0), name, c);
+                }
+            }
+        native.OnCallback("onChangeTab", new object[] { 0 });
+        Assert.That(Enumerable.Range(0, n.Window.SlotCount).Where(i => !n.Window.LookOf(i).Item.Empty).Select(i => n.Window.LookOf(i).Item.NoDrag), Is.Not.Empty.And.All.True);
+        Assert.That(sent, Is.Empty);
+        Assert.That(boxes, Is.Empty, "a dead player is told nothing about gear that is not theirs");
+    }
+
+    /// <summary>Streamer mode hides name, guild and home the same way as the original window, and an open window follows the switch,
+    /// another player's and the own one.</summary>
+    [Test, GameData]
+    public void StreamerModeHidesWhoItIs([Values] bool other)
+    {
+        Packs();
+        const string name = "Somebody", guild = "Lanterns", home = "Lakeside 7";
+        var me = UiFixture.Character();
+        void Set(MyInfoController c) => c.Record = () =>
+        {
+            var r = me.ToPcInfo(0);
+            r.IsLocal = !other; r.Name = name; r.GuildName = guild; r.HomeAddress = home;
+            return r;
+        };
+        var (n, nh, native, _) = LoadNative(Set, other);
+        var (mh, movie, _, _) = Load(Set, x => new MyInfoController { PcInfoDialog = other, StatPoints = x.StatPoints });
+        string Movie(string child) => Rt.ToString(mh.Get(mh.Child(child), "text"));
+        void Switch(bool on)
+        {
+            foreach (var (h, c) in new[] { (nh, native), (mh, movie) })
+            {
+                h.Model.StreamerMode = () => on;
+                c.OnStreamerModeChanged();
+            }
+        }
+        var w = n.Window;
+        foreach (bool on in new[] { false, true, false })
+        {
+            Switch(on);
+            string all = string.Join("|", w.Name, w.Guild, w.Home);
+            Assert.Multiple(() =>
+            {
+                Assert.That(w.Guild, Is.EqualTo(Movie("m_guild")), $"guild, on={on}");
+                Assert.That(w.Home, Is.EqualTo(Movie("m_address")), $"home, on={on}");
+                foreach (var real in new[] { name, guild, home })
+                    Assert.That(all, on ? Does.Not.Contain(real) : Does.Contain(real), $"on={on}");
+                if (on) Assert.That(w.Name, Does.StartWith(other ? StreamerMode.NeutralPlayerLabel : StreamerMode.NeutralSelfLabel));
+            });
+        }
+    }
+
+    /// <summary>A title without a name has no row: the shown title stays the selected one.</summary>
+    [Test, GameData]
+    public void ATitleWithoutANameDoesNotMoveTheSelection()
+    {
+        Packs();
+        var tables = NewModel().Tables;
+        uint nameless = (uint)Enumerable.Range(90000000, 1000).First(i => tables.TitleName(i, 0).Length == 0);
+        uint[] named = Enumerable.Range(10000001, 5000).Where(i => tables.TitleName(i, 0).Length > 0).Take(3).Select(i => (uint)i).ToArray();
+        var me = UiFixture.Character();
+        me.Titles.Clear(); me.Titles.Add(nameless); foreach (var id in named) me.Titles.Add(id);
+        foreach (uint shown in named)
+        {
+            me.Title = (int)shown;
+            string name = tables.TitleName((int)shown, 0);
+            var (n, _, _, _) = LoadNative(c => c.Record = () => me.ToPcInfo(0));
+            Assert.That(n.Window.TitleText, Is.EqualTo(name));
+            var (h, _, _, _) = Load(c => c.Record = () => me.ToPcInfo(0));
+            var menu = h.Child("m_title");
+            Assert.That(Rt.ToString(h.Get(h.Invoke(h.Get(menu, "dataProvider"), "requestItemAt", h.Get(menu, "selectedIndex")), "label")), Is.EqualTo(name), "movie");
+        }
+    }
+
+    /// <summary>A fight starts while the plus button is held: one box says so, not one per repeat; the next press asks again.</summary>
+    [Test, GameData]
+    public void AHeldPlusButtonIsRefusedOnce()
+    {
+        Packs();
+        var probe = new StatPointProbe();
+        var (_, _, c, _) = LoadNative(probe.Hook);
+        probe.Battle = true;
+        for (int i = 0; i < 5; i++) c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        Assert.That(probe.Boxes, Has.Count.EqualTo(1));
+        c.OnCallback("onAddStatPointStop", new object[] { 1 });
+        c.OnCallback("onAddStatPointRepeat", new object[] { 1 });
+        Assert.That(probe.Boxes, Has.Count.EqualTo(2));
+        Assert.That(probe.Sent, Is.Empty);
+    }
+
+    /// <summary>The server tells nothing of another player's shield: their row has no value. The client put the own one there.</summary>
+    [Test, GameData("kms")]
+    public void AnotherPlayersShieldRowDoesNotShowTheOwnShield()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no shield row");
+        Packs();
+        var me = UiFixture.Character();
+        string Shown(bool own)
+        {
+            var (n, _, c, _) = LoadNative(x => { x.Shield = () => 1234; x.Record = () => { var r = me.ToPcInfo(0); r.IsLocal = own; return r; }; }, !own);
+            return n.Window.Stats.Single(s => s.Name == c.Model.Tables.Common("s_pc_info_name_shield")).Value;
+        }
+        Assert.That((Shown(true), Shown(false)), Is.EqualTo(("1234", "-")));
+    }
+
+    /// <summary>Every row of the stat page, the stat points and the scores of every job read the same in both windows.</summary>
+    [Test, GameData]
+    public void EveryStatOfEveryJobReadsAsInTheMovie()
+    {
+        Packs();
+        foreach (int job in new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120 })
+        {
+            var me = UiFixture.Character();
+            me.User.JobCode = job; me.User.Job = job * 10;
+            var stats = Enumerable.Range(0, PlayerStat.Total).ToDictionary(i => (byte)i, i => new long[] { 1000 + 37 * i, i % 3 == 0 ? 1200 : 900, 1000 + 41 * i });
+            me.Apply(new PlayerStat(1, stats));
+            var (h, _, _, _) = Load(c => c.Record = () => me.ToPcInfo(0));
+            var (n, _, _, _) = LoadNative(c => { c.Record = () => me.ToPcInfo(0); c.StatPoints = me.StatPoints; });
+            var w = n.Window;
+            string Text(object of, string field) => Rt.ToString(h.Get(h.Get(of, field), "text"));
+            Assert.Multiple(() =>
+            {
+                var manager = h.Child("m_statLabelManager");
+                int cells = 0;
+                for (int g = 0; g < 3; g++)
+                {
+                    var group = h.Invoke(manager, "getChildAt", g);
+                    for (int i = 0; i < (int)Rt.ToNumber(h.Get(group, "numChildren")) - 1; i++, cells++)
+                    {
+                        var cell = h.Invoke(group, "getChildAt", i + 1);
+                        var row = w.Stats.Single(s => s.Group == g && s.Index == i);
+                        Assert.That((row.Name, row.Value), Is.EqualTo((Text(cell, "m_statName"), Text(cell, "m_statValue"))), $"job {job} row {g}.{i}");
+                    }
+                }
+                Assert.That(w.Stats, Has.Count.EqualTo(cells));
+                for (int i = 0; i < CharacterWindow.PointRows; i++)
+                {
+                    var row = h.Child("m_statPoint" + (i + 1));
+                    Assert.That((w.Point(i).Name, w.Point(i).Value), Is.EqualTo((Text(row, "m_Label"), Text(row, "m_point"))), $"job {job} point {i}");
+                }
+                Assert.That((w.Attack.Value, w.Defense.Value, w.ItemLevel.Value),
+                    Is.EqualTo((Text(h.Child("m_attackInfo"), "value"), Text(h.Child("m_defenseInfo"), "value"), Text(h.Child("m_itemLevelInfo"), "value"))), $"job {job} scores");
+                Assert.That(w.JobName, Is.EqualTo(Rt.ToString(h.Get(h.Child("m_job"), "text"))), $"job {job}");
+            });
+        }
+    }
+
+    /// <summary>The right button turns the character by the way of the mouse, inside the window or beside it; letting go beside the
+    /// window, or a second press after a release nobody heard, leaves the character as it was turned.</summary>
+    [Test, GameData]
+    public void TheTurnedCharacterStaysWhereTheButtonIsLetGo([Values("inside", "beside", "unheard")] string how)
+    {
+        Packs();
+        var (n, _, c, _) = LoadNative();
+        var p = n.Player;
+        var (x, y) = n.Entity.LocalToGlobal(CharacterWindow.AvatarX + CharacterWindow.AvatarWidth / 2, CharacterWindow.AvatarY + CharacterWindow.AvatarHeight / 2);
+        var (left, _) = n.Entity.LocalToGlobal(0, 0);
+        double to = how == "inside" ? x - 50 : left - 40;
+        Assert.That(c.Avatar, Is.Not.Null);
+        p.MouseMove(x, y);
+        p.MouseButton(true, Player.RightButton);
+        Assert.That(c.Avatar.Mode, Is.EqualTo(1), "the press takes the character");
+        float start = c.Avatar.Angle.Z;
+        p.MouseMove(to, y);
+        float turned = c.Avatar.Angle.Z;
+        Assert.That(turned, Is.Not.EqualTo(start), "the move turns it");
+        p.MouseButton(how == "unheard", Player.RightButton);
+        Assert.That(c.Avatar.Angle.Z, Is.EqualTo(turned), "after the release");
+        p.MouseMove(x, y);
+        Assert.That(c.Avatar.Angle.Z, Is.EqualTo(turned), "the turning is over");
+        Assert.That(p.RT.Errors, Is.Empty);
     }
 }

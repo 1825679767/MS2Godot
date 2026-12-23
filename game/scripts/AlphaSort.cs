@@ -76,8 +76,17 @@ public partial class AlphaSort : Node
                 e.Ready = true;
             }
             float key = (e.KeyPoint - cam).Dot(fwd) - e.Radius;
-            e.Node.SortingOffset = cam.DistanceTo(e.GodotCenter) - key + e.Extra;
+            e.Node.SortingOffset = Finite(cam.DistanceTo(e.GodotCenter) - key + e.Extra, e.Node);
         }
+    }
+
+    /// <summary>The offset, or 0 when it is not a number (a broken bound or transform): the engine's sort takes no NaN
+    /// (<see cref="AlphaSortGuard"/>). The log names the first such mesh of each name.</summary>
+    internal static float Finite(float offset, GeometryInstance3D node)
+    {
+        if (float.IsFinite(offset)) return offset;
+        EngineCalls.WarnOnce("alpha sort " + node.Name, $"alpha sort: {node.GetPath()} has no finite distance ({offset}); its transform is {node.GlobalTransform}");
+        return 0f;
     }
 
     /// <summary>
@@ -578,7 +587,7 @@ public static class CharacterAlphaSort
             var (c, r) = WorldBound(it);
             var box = it.Skin != null ? PosedBox(it.Skin, it.Poses, it.Box) : it.Box;
             var godotCenter = (it.Node.GlobalTransform * box).GetCenter();
-            float offset = cam.DistanceTo(godotCenter) - ((c - cam).Dot(fwd) - r);
+            float offset = AlphaSort.Finite(cam.DistanceTo(godotCenter) - ((c - cam).Dot(fwd) - r), it.Node);
             if (offset != it.Offset) { it.Node.SortingOffset = offset; it.Offset = offset; OffsetWrites++; }
         }
         cameraViewport = null; camera = null;

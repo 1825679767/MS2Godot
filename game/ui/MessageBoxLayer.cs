@@ -78,7 +78,7 @@ public partial class MessageBoxLayer : CanvasLayer
         layerRoot = root;
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the message box runs interpreted");
         builtLanguage = assets.Language;
-        MessageBoxData.CommonByKey = new GameStrings(assets.Packs, assets.Language).Common();
+        MessageBoxData.CommonByKey = GameTables.Shared(assets.Packs, assets.Language).Common;
         controller = new MessageBoxController { PlaySound = Ms2.Ui.UiSound.PlayName };   // PlaySystemSound (the box's sound, dialog_close)
         controller.ShowBannerAdvertising = () => OpenBannerAdvertising();   // UIMessageBox::FUN_1419f8ec0 (uimessagebox.cpp:747)
         controller.HideBannerAdvertising = ReleaseBannerAdvertising;        // UIMessageBox::ResetAfterClose (uimessagebox.cpp:775)
@@ -179,7 +179,7 @@ public partial class MessageBoxLayer : CanvasLayer
     {
         if (layerAssets == null || layerAssets.Language == builtLanguage) return;
         builtLanguage = layerAssets.Language;
-        MessageBoxData.CommonByKey = new GameStrings(layerAssets.Packs, builtLanguage).Common();
+        MessageBoxData.CommonByKey = GameTables.Shared(layerAssets.Packs, builtLanguage).Common;
         names = null;
         layerModel?.UseTables(GameTables.Shared(layerAssets.Packs, builtLanguage));
     }

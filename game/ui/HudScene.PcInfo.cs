@@ -78,7 +78,6 @@ public partial class HudScene
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 0),
             LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead ?? false,
-            Shield = () => ownBuffs?.TotalShieldValue() ?? 0,   // BuildShieldRow reads the local player's shield here too
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),
         };
         c.SystemNotice += SystemNotice;

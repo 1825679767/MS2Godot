@@ -42,7 +42,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
     int textPercent;
-    bool made;
+    bool made, closed;
     Action<string> missing;
 
     /// <summary>The window has been drawn once.</summary>
@@ -54,6 +54,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
         art.Script ??= GetScript().AsGodotObject();
+        art.Opened();
     }
 
     // ---- what a window's canvas does itself
@@ -90,7 +91,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         drawn.MarkAll();
         Flush();
         Filled = true;
-        art.EndReads();
+        art.Drawn();
         TellMissing();
     }
 
@@ -114,7 +115,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     void Free_()
     {
         if (drawn != null && drawn.Changed == Wake) drawn.Changed = null;
-        art?.EndReads();
+        if (!closed) art?.Closed();
+        closed = true;
         foreach (var l in layers) l.Free();
         layers.Clear();
         running.Clear();
@@ -144,7 +146,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             LookForLatePictures(delta);
             TellMissing();
         }
-        if (late == 0 && !shell.Running && running.Count == 0 && glowFrame < 0 && !Moves) SetProcess(false);
+        // a hidden window's animations wait: being shown wakes it
+        if (!shell.Running && (!IsVisibleInTree() || late == 0 && running.Count == 0 && glowFrame < 0 && !Moves)) SetProcess(false);
     }
 
     void Flush()
@@ -213,13 +216,25 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary><paramref name="add"/>: the pieces that are added to what is under them, for a layer that adds; else the others.</summary>
     protected static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
 
-    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
-    /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
+    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies.
+    /// A caption the movie loses words of, too wide for its field in some languages, is drawn smaller; what still has no room is
+    /// cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
     protected void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t);
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        if (!whole && t.Scale == Vector2.One && s.Contains('\n')) { DrawLines(l, t, style, s, field, color ?? style.Color); return; }
+        if (!whole && !text.Fits(style, s, field, t.Scale) && text.Width(t.Style, s, t.Scale.Y) is var width
+            && TextPainter.TextRect(field, t.Scale).Size.X is var room && width > room)
+        {
+            // the letters of a small size are not in proportion to those of a large one: the second step is what is still missing
+            float part = room / width;
+            style = t.Style.Sized(Math.Max(part, LeastCaption));
+            if (text.Width(style, s, t.Scale.Y) is var small && small > room) style = t.Style.Sized(Math.Max(part * room / small, LeastCaption));
+            // the smaller line stays in the middle of the one it would have been
+            field.Position += new Vector2(0, (1 - style.Grown) / 2 * assets.LineRatios(style.FontClass).Height * t.Style.Size * t.Scale.Y);
+        }
         var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
         text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
@@ -285,6 +300,18 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>Whether a layer shows its pictures darkened.</summary>
     protected static void SetDark(DrawLayer l, bool dark) =>
         RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
+
+    /// <summary>The least part of the movie's size a caption is drawn at so that none of it is lost.</summary>
+    const float LeastCaption = 0.6f;
+
+    // a caption with line breaks of its own
+    void DrawLines(DrawLayer l, PictureText t, PaintStyle style, string s, Rect2 field, Color color)
+    {
+        var room = TextPainter.TextRect(field, Vector2.One);
+        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), field.Size.X, null);
+        float fits = Math.Min(1, Math.Min(room.Size.X / block.Width, room.Size.Y / block.Height)), size = Math.Max(fits, LeastCaption / style.Grown);
+        text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
+    }
 
     PaintStyle StyleOf(PictureText t)
     {

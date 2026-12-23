@@ -267,6 +267,35 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void HealthPointsAnsweredLetTheRowsGoOnAgain()
+    {
+        // m_254 is cleared by a changed stat other than health, spirit and stamina only, so points held into health would stop
+        // the rows and the held button until the window is opened again: the server's answer to the points ends the wait too
+        Packs();
+        var probe = new StatPointProbe();
+        var (h, c, me, errors) = Load(probe.Hook);
+        Assert.That(errors, Is.Empty);
+        long now = 0;
+        var unwatch = c.WatchRecord(me, () => now);
+        var remain = h.FindNamed("m_remainStatPoint", (AsDisplayObject)h.Child("m_remainPoint"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Is.EqualTo(new[] { new AttributePointAddRequest(4, 1) }));
+        int total = me.StatPoints.Total, spent = me.StatPoints.GetStatPoints(4);
+        var points = StatPointBook.CostIds.Select(id => ((byte)id, me.StatPoints.GetStatPoints(id) + (id == 4 ? 1 : 0))).ToArray();
+        me.StatPoints.Apply(new AttributePointMessage.Stats(total, points));
+        Assert.That(me.StatPoints.GetStatPoints(4), Is.EqualTo(spent + 1));
+        c.Process(0); now = 1000; c.Process(now);
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("2"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("1"), "the next held point counts");
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Has.Count.EqualTo(2));
+        unwatch();
+    }
+
+    [Test]
+    [GameData]
     public void PlusButtonOverTheStatsCapSendsNothing()
     {
         // CStatPointManager::RequestAdd (statpointmanager.cpp:128-131): past StatPointLimit[stat] the system notice

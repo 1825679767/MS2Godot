@@ -18,12 +18,13 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/character_window.tscn; args after `--`: --part open|drag|keys|look, --window-ui=classic|native,
+/// Display check (res://tests/character_window.tscn; args after `--`: --part open|drag|keys|look|release, --window-ui=classic|native,
 /// --size WxH, --shot-dir DIR): the character window of a HudScene without a session, driven with real mouse, key and pad events.
 /// The steps are the same in either window and check what the controllers were asked, so both kinds have to pass them.
 /// open: its opens, tabs, title list, stat list, points, bar and close button. drag: items between it and the inventory, with
 /// either kind of both windows. keys: shortcut, Esc, the window order, the place kept and the pad's cursor. look: font, text and
-/// interface size, window size, late pictures, worn skins, damaged UI packs and the option. Quits with 0 when every step holds.
+/// interface size, window size, late pictures, worn skins, damaged UI packs and the option. release: fifty opens leave nothing and an
+/// open window at rest allocates nothing. Quits with 0 when every step holds.
 /// </summary>
 public partial class CharacterWindowCheck : Node
 {
@@ -259,6 +260,7 @@ public partial class CharacterWindowDriver : Node
             case "drag": await PartDrag(); break;
             case "keys": await PartKeys(); break;
             case "look": await PartLook(); break;
+            case "release": await PartRelease(); break;
             default: Check(false, "no part " + part); break;
         }
     }
@@ -285,7 +287,7 @@ public partial class CharacterWindowDriver : Node
             Call("OpenMyInfo");
             GD.Print($"character window: open {i} call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
             await Seconds(0.6);
-            Check(Settings.OriginalInventory || UiAssets.AtlasMainUnnamed == unasked, $"open {i}: the main thread read {UiAssets.AtlasMainUnnamed - unasked} atlases itself that were not asked for ahead");
+            Check(Settings.OriginalInventory || UiAssets.AtlasMainUnnamed == unasked, $"open {i}: the main thread read {UiAssets.AtlasMainUnnamed - unasked} atlases itself that were not asked for ahead ({UiAssets.AtlasMainUnnamedLast})");
         }
         Check(IsOpen(Me), "the window is open");
         if (!Settings.OriginalInventory) CheckPreparedArt();
@@ -311,6 +313,93 @@ public partial class CharacterWindowDriver : Node
         await Shot("closed");
     }
 
+    // ---- release: what fifty opens leave, and what an open window costs at rest
+
+    static (long Objects, long Nodes, long Orphans, long Resources) Kept()
+    {
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        long Of(Performance.Monitor m) => (long)Performance.GetMonitor(m);
+        return (Of(Performance.Monitor.ObjectCount), Of(Performance.Monitor.ObjectNodeCount), Of(Performance.Monitor.ObjectOrphanNodeCount),
+            Of(Performance.Monitor.ObjectResourceCount));
+    }
+
+    const string Balloons = "speech balloons";
+
+    /// <summary>The nodes in the tree and out of it, counted by class and by the class of their parent, and the text fields by name;
+    /// the npcs' speech balloons, which the field makes as they talk, only as a number.</summary>
+    Dictionary<string, int> NodeKinds()
+    {
+        var kinds = new Dictionary<string, int>();
+        void Add(string kind) => kinds[kind] = kinds.GetValueOrDefault(kind) + 1;
+        static string Of(Node n) => n.GetType().Name + (n.GetScript().VariantType == Variant.Type.Nil ? "" : "*");
+        static string Path(AsDisplayObject o) => o == null ? "" : Path(o.Parent) + "." + (string.IsNullOrEmpty(o.InstanceName) ? o.Class?.Name ?? o.GetType().Name : o.InstanceName);
+        void Walk(Node n, string parent)
+        {
+            if (parent == Balloons) { kinds[Balloons] = kinds.GetValueOrDefault(Balloons) + 1; foreach (var c in n.GetChildren(true)) Walk(c, Balloons); return; }
+            Add($"{parent}/{Of(n)}");
+            if (n is FieldText { Field: { } f }) Add($"text of {Path(f)}");
+            foreach (var c in n.GetChildren(true)) Walk(c, n is Ms2Godot.World.NpcEmoticons ? Balloons : Of(n));
+        }
+        Walk(GetTree().Root, "");
+        foreach (long id in Node.GetOrphanNodeIds())
+            if (GodotObject.InstanceFromId((ulong)id) is Node n) Add($"no tree: {(n.GetParent() is { } p ? Of(p) : "")}/{Of(n)} {n.Name}");
+        return kinds;
+    }
+
+    /// <summary>One open and close: at rest, in the frame of the open, before the figure is drawn, or with the stat list open.</summary>
+    async Task OpenAndClose(int i)
+    {
+        Call("OpenMyInfo");
+        await Frames((i % 4) switch { 0 => 12, 1 => 0, 2 => 1, _ => 6 });
+        if (i % 4 == 3 && Movie(Me) != null) { await Click(At(610, 240)); await Frames(4); }
+        await CloseAll();
+        Check(Movie(Me) == null, $"open {i}: the window is gone after its close");
+    }
+
+    /// <summary>What a frame allocates in which the field does nothing of its own: the lowest tenth of single frames.</summary>
+    async Task<long> BytesAFrame(int frames)
+    {
+        await Seconds(1.5);
+        var each = new long[frames];
+        for (int i = 0; i < frames; i++)
+        {
+            long at = GC.GetAllocatedBytesForCurrentThread();
+            await Frames(1);
+            each[i] = GC.GetAllocatedBytesForCurrentThread() - at;
+        }
+        Array.Sort(each);
+        return each[frames / 10];
+    }
+
+    async Task PartRelease()
+    {
+        for (int i = 0; i < 8; i++) await OpenAndClose(i);   // the caches the first opens fill are kept on purpose
+        await Frames(10);
+        var was = Kept(); await Frames(5); was = Kept();
+        int figures = hud.GetChildren().Count(c => c is AvatarView);
+        var kinds = NodeKinds();
+        for (int i = 0; i < 50; i++) await OpenAndClose(i);
+        await Frames(10);
+        Kept(); await Frames(5);
+        var now = Kept();
+        var after = NodeKinds();
+        int talk = after.GetValueOrDefault(Balloons) - kinds.GetValueOrDefault(Balloons);
+        GD.Print($"character window: fifty opens ({Kind}): objects {was.Objects} -> {now.Objects}, nodes {was.Nodes} -> {now.Nodes}, orphans {was.Orphans} -> {now.Orphans}, resources {was.Resources} -> {now.Resources}, speech balloon nodes {talk:+0;-0;0}");
+        var more = after.Where(k => k.Key != Balloons).Select(k => (k.Key, N: k.Value - kinds.GetValueOrDefault(k.Key))).Where(k => k.N != 0).Select(k => $"{k.Key} {k.N:+0;-0}");
+        Check(now.Nodes - talk <= was.Nodes && now.Orphans <= was.Orphans, "fifty opens leave nodes: " + string.Join(", ", more));
+        // a balloon's node has less than one object more
+        Check(now.Objects - was.Objects - 2 * Math.Max(0, talk) < 50 && now.Resources - was.Resources < 50, "fifty opens leave objects");
+        Check(hud.GetChildren().Count(c => c is AvatarView) == figures, "fifty opens leave a figure");
+
+        Move(new Vector2(5, 5));
+        long closed = await BytesAFrame(240);
+        await Open(Me);
+        long open = await BytesAFrame(240);
+        GD.Print($"character window: at rest ({Kind}): {closed} bytes a frame closed, {open} open");
+        if (!Settings.OriginalInventory) Check(open - closed < 64, $"an open window at rest allocates {open - closed} bytes a frame");
+        await CloseAll();
+    }
+
     /// <summary>The window's pictures were flattened on the worker before its first open, and they are the pictures the main thread
     /// makes from the same movie.</summary>
     void CheckPreparedArt()
@@ -321,7 +410,7 @@ public partial class CharacterWindowDriver : Node
         var made = pics.Made.ToDictionary(p => p.Name, p => p.Picture);
         var asked = fresh.Made.Select(p => p.Name).ToHashSet();
 // a face as wide as its text is made when the text is known
-        bool ByText(string symbol) => symbol is "myinfo_button_symbol" or "myinfo_button_detail" or "myinfo_dropdown_title" or "nametag_small_mark_disabled";
+        bool ByText(string symbol) => symbol is "myinfo_button_symbol" or "myinfo_button_detail" or "myinfo_dropdown_title" || symbol.StartsWith("nametag_small_mark_", StringComparison.Ordinal);
         Check(pics.Late.Count <= 5 && pics.Late.All(ByText), "pictures flattened at the open: " + string.Join("; ", made.Keys.Where(k => !asked.Contains(k))) + " / " + string.Join(", ", pics.Late));
         int compared = 0, quads = 0;
         foreach (var (name, want) in fresh.Made)
@@ -561,6 +650,7 @@ public partial class CharacterWindowDriver : Node
 
     async Task PartLook()
     {
+        await CheckInsignia();
         await CheckTextChange();
         await CheckSizes();
         await CheckLatePicture();
@@ -576,6 +666,23 @@ public partial class CharacterWindowDriver : Node
             Settings.OriginalInventory = on;
             await CloseAll();
         }
+    }
+
+    /// <summary>The mark beside the insignia button: in colour, gray while its condition is not met, none for an unknown icon.</summary>
+    async Task CheckInsignia()
+    {
+        await Reopen();
+        async Task<byte[]> Mark(string icon, bool off)
+        {
+            if (Info.Native != null) Info.Native.SetSymbol("I", icon, off); else Info.Host.Invoke("setSymbol", new object[] { "I", icon, off });
+            await Seconds(0.5);
+            return await Pixels(530, 66, 30, 32);
+        }
+        static int Differ(byte[] a, byte[] b) => a.Zip(b).Count(v => Math.Abs(v.First - v.Second) > 40);
+        byte[] none = await Mark("no_such_icon", false), guild = await Mark("guild", false), seller = await Mark("seller", false), gray = await Mark("seller", true);
+        GD.Print($"character window: insignia bytes against none: {Differ(none, guild)}, {Differ(none, seller)}, gray {Differ(none, gray)}; one to the other {Differ(guild, seller)}, to gray {Differ(seller, gray)}");
+        Check(Differ(none, guild) > 100 && Differ(none, seller) > 100 && Differ(none, gray) > 100, "a worn insignia shows its mark");
+        Check(Differ(guild, seller) > 100 && Differ(seller, gray) > 100, "each insignia has its own mark, gray while its condition is not met");
     }
 
     /// <summary>The window draws its texts again when the interface font or the text size changes: while it is open with the mouse

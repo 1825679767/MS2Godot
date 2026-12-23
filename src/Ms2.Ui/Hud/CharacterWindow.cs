@@ -155,7 +155,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public bool HomeOn { get; private set; }
     public bool GuildOn { get; private set; }
     public WeddingMark Wedding { get; private set; }
-    public string SymbolIcon { get; private set; }
+    /// <summary>The mark beside the insignia button: the icon's small name tag mark. An icon without one shows nothing.</summary>
+    public string SymbolMark { get; private set; } = "";
     public string PicturePath { get; private set; }
     public string Period { get; private set; } = "";
     string symbolName = "", pictureLabel = "$s_myInfo_menu_select_profile_disable";
@@ -195,12 +196,12 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     void ICharacterWindow.SetSymbol(string name, string icon, bool disabled)
     {
-        symbolName = name ?? ""; SymbolIcon = icon;
+        symbolName = name ?? ""; SymbolMark = "nametag_small_mark_" + icon;
         SymbolOff = disabled;
         parts[(int)CharacterPart.Symbol] = true;
         Placed(0);
     }
-    /// <summary>No insignia is worn: its icon is the gray one.</summary>
+    /// <summary>The insignia's condition is not met: its mark is the gray one.</summary>
     public bool SymbolOff { get; private set; }
 
     void ICharacterWindow.SetMotto(bool own)
@@ -529,10 +530,12 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     void ICharacterWindow.SetTitles(IReadOnlyList<CharacterTitle> list, int selected, int rows, bool on)
     {
+        bool same = TitlesOpen && on && titleRows == Math.Max(1, rows) && titles.SequenceEqual(list);
         titles = list.ToArray();
         SelectedTitle = selected >= 0 && selected < titles.Length ? selected : -1;
         titleRows = Math.Max(1, rows);
         titlesOn = on;
+        if (same) { Mark(CharacterDirty.Title | CharacterDirty.TitleList); return; }     // the player is choosing: the list stays where it is
         CloseTitles();
         TitleBar.Place(ListX + ListWidth - ListBar, ListY, ListBar, ListArrow, TitleListHeight - 2 * ListArrow);
         TitleBar.SetRows(titles.Length, ShownTitles);
@@ -603,6 +606,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         bool plus = pressed.Part == CharacterSpot.StatPlus;
         while (repeatIn <= 0)
         {
+            if (plus) repeatIn = 0;     // one point a frame at most: a standstill of the game adds none
             if (hover == pressed)
             {
                 if (!plus) StepStats();
@@ -938,8 +942,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         rightPressed = null;
         if (turning)
         {
-            MouseMove(x, y);
-            turning = false;
+            turning = false;   // it stays as the last mouse move left it, also when let go beside the window
             MouseMove(x, y);
             Mark(CharacterDirty.Avatar);
             return;

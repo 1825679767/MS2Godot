@@ -726,6 +726,9 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
+        // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
+        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+            ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -1964,7 +1967,7 @@ public partial class HudScene : Node, IUiStageHost
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
-            unwatchNotices = () => live.Notice -= onNotice;
+            unwatchNotices = () => { live.Notice -= onNotice; live.ShutdownNotices.Notice = null; };
             WireUserChat(live);
             liveHome = live;
             live.HomeOptions = HomeOptionData;
@@ -2036,6 +2039,7 @@ public partial class HudScene : Node, IUiStageHost
             SystemText.ShowMessage(text, type, 0);
             if (log) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice);
         };
+        live.ShutdownNotices.Notice = (text, type) => ChatLog.ShowSystemNotice?.Invoke(text, type, true);
         ChatLog.SystemSound = Ms2.Ui.UiSound.PlayName;      // PlaySystemSound (a whisper's, a megaphone's)
         ChatLog.FieldStringNotice = () => SmartPushNotices.ShowLackMeratAsk();   // a type 0xd / 0xe line of string id 0x35: CUIService::FUN_141add1f0
         ChatLog.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());   // FUN_14083bdc0 with the client language (a wedding line's time)
@@ -3103,6 +3107,7 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                live.GameRuleSales.ChatSaleChanged += ChatLog.RebuildSubjectLists;     // UIMessenger::FUN_141a0f550
                 // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
                 var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
@@ -3138,6 +3143,7 @@ public partial class HudScene : Node, IUiStageHost
                     unwatchAutoEquip();
                     unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
+                    live.GameRuleSales.ChatSaleChanged -= ChatLog.RebuildSubjectLists;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;
                     live.Items.ErrorReceived -= onError;
@@ -7621,7 +7627,7 @@ public partial class HudScene : Node, IUiStageHost
             live.SkillPointsChanged += onPoints;
         }
         else c.RequestTree += () => Callable.From(() => c.OnSkillBookTree(UiFixture.NoSkillTabs())).CallDeferred();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewSkillBookView(c);
         c.Unloaded += () =>
         {
             hudModel.Changed -= onStatus;
@@ -7927,6 +7933,7 @@ public partial class HudScene : Node, IUiStageHost
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
         PreparePhoneUi();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
+        if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)

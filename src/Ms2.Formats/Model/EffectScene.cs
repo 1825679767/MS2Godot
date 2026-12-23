@@ -1338,6 +1338,59 @@ public sealed class EffectScene
         }
     }
 
+    /// <summary>
+    /// The nodes with a transform part that is not finite, in the file (<see cref="Xform.Collapsed"/>) or in the keys. A stored
+    /// part the node's controller drives is replaced each frame, so only the scale the file gives has to come back. A part
+    /// that has no finite value at any time of the effect (no controller drives it, or its keys are NaN too: the snoring
+    /// sleep, the pink bean guitar) makes the node NaN in the client throughout: here the node is collapsed, and the
+    /// triangles of a skinned mesh with a vertex on it (or on a node under it) go, as the client draws none of them but the
+    /// mesh's others.
+    /// </summary>
+    void DropInvalidNodes(ModelData model, List<NifStruct> blocks)
+    {
+        HashSet<int> gone = null;
+        for (int i = 0; i < Nodes.Count; i++)
+        {
+            var nd = Nodes[i];
+            var file = XformOf(blocks[nd.Block]);
+            var a = nd.Anim;
+            if (a == null && file.IsFinite) continue;
+            Func<double, Vec3> t = a?.T; Func<double, Quat> r = a?.R; Func<double, double> s = a?.S;
+            if (t != null && !EverFinite(nd, u => { var v = t(u); return v.X + v.Y + v.Z; })) t = null;
+            if (r != null && !EverFinite(nd, u => { var q = r(u); return q.W + q.X + q.Y + q.Z; })) r = null;
+            if (s != null && !EverFinite(nd, s)) s = null;
+            if ((a?.T == null ? file.FiniteMove : t != null) && (a?.R == null ? file.FiniteTurn : r != null) && (a?.S == null ? double.IsFinite(file.S) : s != null))
+            {
+                if (double.IsFinite(file.S)) nd.Local = nd.Local with { S = file.S };
+                continue;
+            }
+            if (a != null) nd.Anim = t == null && r == null ? null : new KfChannel { T = t, R = r, KeyBytes = a.KeyBytes };
+            nd.Local = nd.Local with { S = 0 };
+            (gone ??= new()).Add(i);
+        }
+        if (gone == null) return;
+        bool Gone(int i) { for (; i >= 0; i = Nodes[i].Parent) if (gone.Contains(i)) return true; return false; }
+        for (int e = Meshes.Count - 1; e >= 0; e--)
+        {
+            var m = Meshes[e].Mesh;
+            if (!m.Skinned || m.Joints == null) continue;
+            var bone = new bool[model.Bones.Count];
+            for (int b = 0; b < bone.Length; b++) bone[b] = NodeOfBlock.TryGetValue(model.Bones[b].Block, out int nd) && Gone(nd);
+            var bad = new bool[m.Positions.Length / 3];
+            for (int k = 0; k < m.Joints.Length; k++)
+                if (m.Weights[k] > 0 && bone[m.Joints[k]]) bad[k / 4] = true;
+            if (Array.IndexOf(bad, true) >= 0 && !ModelData.DropFacesOf(m, bad)) Meshes.RemoveAt(e);
+        }
+    }
+
+    /// <summary>Whether a node's curve has a finite value at some time of the effect (1/30 s steps; nearly every curve has at the first).</summary>
+    bool EverFinite(EffectNode nd, Func<double, double> curve)
+    {
+        for (int k = 0; k <= Math.Max(Duration, 0.1) * 30; k++)
+            if (double.IsFinite(curve(nd.AnimCtl?.Local(k / 30.0) ?? k / 30.0))) return true;
+        return false;
+    }
+
     /// <summary>Node i's world in the file's pose (its parents' file locals), relative to the effect's point.</summary>
     static Xform FileWorld(EffectScene sc, int i) => i < 0 ? Xform.Identity : FileWorld(sc, sc.Nodes[i].Parent).Compose(sc.Nodes[i].Local);
 
@@ -1384,7 +1437,7 @@ public sealed class EffectScene
             sc.NodeOfBlock[i] = sc.Nodes.Count;
             sc.Nodes.Add(new EffectNode
             {
-                Block = i, Name = n.Name(i), Local = XformOf(B[i]), Billboard = B[i].Type == "NiBillboardNode",
+                Block = i, Name = n.Name(i), Local = XformOf(B[i]).Collapsed(), Billboard = B[i].Type == "NiBillboardNode",
                 BillboardMode = B[i].Type == "NiBillboardNode" ? BillboardFace.ModeOf(B[i].IntOr("Billboard Mode", BillboardFace.RotateAboutUp)) : -1,
                 Culled = (B[i].IntOr("Flags", 0) & 1) != 0,
                 Lod = ModelData.EffLod(n, i),
@@ -1443,6 +1496,7 @@ public sealed class EffectScene
                 ci = c.IntOr("Next Controller", -1);
             }
         }
+        sc.DropInvalidNodes(model, B);
         foreach (var s in systems.Values) sc.Systems.Add(s);
         foreach (var (blk, s) in systems) if (B[blk].Type == "NiPSMeshParticleSystem") sc.ReadMasters(n, blk, s, meshOf);
         // the Eff_LOD walk (CNifEffect::FUN_14154cf20, nifeffectparam.cpp:1231-1257) goes down the scene graph from the root;

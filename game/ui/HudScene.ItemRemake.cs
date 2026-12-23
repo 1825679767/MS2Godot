@@ -11,7 +11,7 @@ namespace Ms2Godot.Ui;
 /// The Change Attributes window: UIItemRemakeOptionDialog (0x4eeb) as <see cref="ItemRemakeOptionDialogController"/>, fed by the
 /// ChangeAttributes packets. The inventory's onClickItemRemakeOption (MyPC::FUN_141528970) and the NPC talk's open-dialog action
 /// ("ItemRemakeOptionDialog") open it; the inventory's begins the talk script of npc 0xa7dabc kind 0x1e without the npc first
-/// (BeginTalkWithoutNpc). Live only. STILL-OPEN: the equipment refresh after a worn item is stored (FUN_1411dd280, FUN_1411e7660).
+/// (BeginTalkWithoutNpc). Live only.
 /// </summary>
 public partial class HudScene
 {
@@ -49,7 +49,7 @@ public partial class HudScene
             Meso = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             AbilityRate = () => live.OwnAbilityRate(0xa9),                                                        // GetAbilityRate(0xa9)
             SaleRate = live.GameRuleSales.RemakeRateOf,                                                          // CGameRule::FUN_140478cd0
-            Store = item => StoreRemade(live, item),
+            Store = item => { if (StoreRemade(live, item)) RefreshOwnWorn(); },                                  // FUN_1411e7660 (:889)
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             IllustGlobalX = () => World.NpcTalk.Current?.IllustGlobalX ?? -1,
         };
@@ -74,13 +74,13 @@ public partial class HudScene
     }
 
     /// <summary>FUN_1412a1650: an inventory item goes back through ReplaceItem (the inventory redraws); a worn one takes the
-    /// worn slot's place. STILL-OPEN: the equipment refresh after a worn store.</summary>
-    static void StoreRemade(Ms2Godot.Net.LiveSession live, Item item)
+    /// worn slot's place. True for a worn one: the change of a record in the same list raises nothing, so the attribute windows take
+    /// the worn abilities again themselves.</summary>
+    static bool StoreRemade(Ms2Godot.Net.LiveSession live, Item item)
     {
-        if (item?.Record is not { } record) return;
-        if (live.Items.Get(item.Uid) != null) { live.Items.Apply(new ItemMessage.Update(item.Uid, record)); return; }
-        if (Replace(live.Me.Equips as List<EquipItem>)) return;
-        Replace(live.Me.Outfit2 as List<EquipItem>);
+        if (item?.Record is not { } record) return false;
+        if (live.Items.Get(item.Uid) != null) { live.Items.Apply(new ItemMessage.Update(item.Uid, record)); return false; }
+        return Replace(live.Me.Equips as List<EquipItem>) || Replace(live.Me.Outfit2 as List<EquipItem>);
         bool Replace(List<EquipItem> list)
         {
             if (list == null) return false;

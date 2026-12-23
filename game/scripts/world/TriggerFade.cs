@@ -96,8 +96,8 @@ public sealed partial class TriggerFade : Node
         public float Get(float delta)
         {
             Elapsed += delta;
+            if (Elapsed >= Duration) return To;      // also a fade of no time at no time (0 / 0)
             float ratio = Elapsed / Duration;
-            if (ratio > 1f) return To;
             return From * (1f - ratio) + To * ratio;
         }
     }
