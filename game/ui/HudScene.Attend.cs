@@ -66,6 +66,15 @@ public partial class HudScene
         OpenAttendGift();
     }
 
+    /// <summary>The talk's action on this window (<see cref="AttendGiftState.OpenFromTalk"/>).</summary>
+    void OpenAttendGiftFromTalk(string argument)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        WatchAttend();
+        live.AttendDialog.OpenFromTalk(argument, () => attendGift?.CloseAtOnce(),
+            key => MessageBoxQueue.ShowMessageBox(hudModel.Tables.Common(key) ?? "", 0, null, ""), live.EndTalkMode0);
+    }
+
     void OpenAttendGift()
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;

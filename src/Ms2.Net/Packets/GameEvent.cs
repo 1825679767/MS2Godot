@@ -451,6 +451,9 @@ public sealed record IgnoreConstructionLockEvent(int Id, IReadOnlyList<long> Acc
 /// sets as the game rule's lobby map.</summary>
 public sealed record LobbyMapEvent(int Id, int MapId);
 
+/// <summary>One GameEventItemBuff (commonfiles/gameevent.cpp:961): the event id and the user value type (m_d0) its xml names.</summary>
+public sealed record ItemBuffEvent(int Id, int ValueType);
+
 /// <summary>GameEventTrafficOptimizerCli (gameeventcli.cpp:665-695): the event's id and its m_values, the 7 parts of the
 /// CTrafficOptimizer map (0 guide object, 1-2 mount idle / moving, 3-4 pc field part, 5-6 pc idle / moving).</summary>
 public sealed record TrafficOptimizerEvent(int Id, IReadOnlyList<int> Values);
@@ -941,7 +944,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new LobbyMapEvent(id, map));
                 return true;
             }
-            case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
+            case "ItemBuff":   // GameEventItemBuff::vfunc_4 (@0x1403bcee0, gameevent.cpp:961)
+            {
+                int id = r.ReadInt(), type = r.ReadInt();
+                contexts?.Add(new ItemBuffEvent(id, type));
+                return true;
+            }
+            case "CharacterCountRestricted": case "UGCMapSaleCoupon":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":

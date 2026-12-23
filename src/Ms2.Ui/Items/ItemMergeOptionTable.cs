@@ -145,6 +145,9 @@ public sealed class ItemMergeOptionTable
     /// <summary>The GMS2 data's merge material subtypes (INFERRED, see the class notes).</summary>
     const int Gms2PartSubtype = 21, Gms2MaterialSubtype = 22;
 
+    /// <summary>A GMS2 material with one slot of its own, as the KMS data's subtype 2 (INFERRED, see the class notes).</summary>
+    public static bool IsGms2Stone(ItemData d) => d.Type == 0x13 && d.Param1 == 0 && d.Subtype == Gms2MaterialSubtype;
+
     /// <summary>IsRangeSet (:704): min &lt;= max and not both 0.</summary>
     public static bool IsSet(int min, int max) => min <= max && !(min == 0 && max == 0);
 

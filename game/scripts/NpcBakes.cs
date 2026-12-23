@@ -179,7 +179,7 @@ public sealed class NpcBakes
                     if (packs.Exists(Archive, nif))
                     {
                         var md = ModelData.Load(NifFile.Load(spec, packs.Read(Archive, nif)));
-                        var b = AnimBake.Compute(md, Clips(packs, spec, kfm.Sequences, folder), kfm.ByName("Idle_A")?.Id ?? -1);
+                        var b = AnimBake.Compute(md, Clips(packs, spec, md, e, kfm, kfm.Sequences, folder), kfm.ByName("Idle_A")?.Id ?? -1);
                         var body = b.Serialize();
                         store.Write(Piece(e), CacheStore.Key(Piece(e), config, build), body, onlyConfig: true);
                         System.Threading.Interlocked.Increment(ref baked);
@@ -210,8 +210,10 @@ public sealed class NpcBakes
         return new Report(baked, current, refused, failed, bytes, sw.Elapsed.TotalSeconds, threads);
     }
 
-    /// <summary>The kfm's sequences that load (a kf the skeleton route cannot load either is missing on both routes).</summary>
-    static List<(int, KfAnimation, int)> Clips(PackSet packs, Ms2.Formats.Nif.NifSpec spec, IEnumerable<KfmFile.Sequence> seqs, string folder)
+    /// <summary>The kfm's sequences that load (a kf the skeleton route cannot load either is missing on both routes), each moving
+    /// what lies under the kfm's model root (<see cref="KfAnimation.On"/>), as the skeleton route's, and the nif's own controllers
+    /// that go on beside them (<see cref="FreeControllers"/>) as <see cref="AnimBake.FreeSeq"/>.</summary>
+    static List<(int, KfAnimation, int)> Clips(PackSet packs, Ms2.Formats.Nif.NifSpec spec, ModelData md, string kfmEntry, KfmFile kfm, IEnumerable<KfmFile.Sequence> seqs, string folder)
     {
         var clips = new List<(int, KfAnimation, int)>();
         foreach (var seq in seqs)
@@ -220,13 +222,17 @@ public sealed class NpcBakes
             if (!packs.Exists(Archive, entry)) continue;
             try
             {
-                var kf = KfAnimation.Read(spec, packs.Read(Archive, entry), seq.Name);
+                var kf = KfAnimation.Read(spec, packs.Read(Archive, entry), seq.Name).On(md, kfm.Root);
                 clips.Add((seq.Id, kf, AnimBake.LoopOf(kf.Cycle)));
             }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or IndexOutOfRangeException or NotSupportedException)
             {
             }
         }
+        var bodies = new List<KfAnimation>(clips.Count);
+        foreach (var (_, kf, _) in clips) bodies.Add(kf);
+        if (KfAnimation.FreeControllers(packs, spec, Archive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies) is { } free)
+            clips.Add((AnimBake.FreeSeq, free, AnimBake.LoopOf(free.Cycle)));
         return clips;
     }
 
@@ -278,7 +284,7 @@ public sealed class NpcBakes
         int idle = kfm.ByName("Idle_A")?.Id ?? -1;
         return Task.Run(async () =>
         {
-            var r = Cached(kfmEntry, md) ?? await Bake(kfmEntry, md, seqs, idle, folder);
+            var r = Cached(kfmEntry, md) ?? await Bake(kfmEntry, md, kfm, seqs, idle, folder);
             // the texture's image and the meshes' arrays (engine objects), here rather than on the main thread, while the
             // engine is up: a read finishing after the quit leaves them to Finish
             lock (EngineCalls.Gate) if (!EngineCalls.Closed) r?.Prepare();
@@ -343,24 +349,24 @@ public sealed class NpcBakes
     }
 
     /// <summary>The model baked now (its cache file is missing or not current) and written there; one at a time.</summary>
-    Task<AnimBake> Bake(string kfmEntry, ModelData md, KfmFile.Sequence[] seqs, int idle, string folder)
+    Task<AnimBake> Bake(string kfmEntry, ModelData md, KfmFile kfm, KfmFile.Sequence[] seqs, int idle, string folder)
     {
         var tcs = new TaskCompletionSource<AnimBake>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (chainLock)
             chain = chain.ContinueWith(_ =>
             {
-                try { tcs.SetResult(BakeNow(kfmEntry, md, seqs, idle, folder)); }
+                try { tcs.SetResult(BakeNow(kfmEntry, md, kfm, seqs, idle, folder)); }
                 catch (Exception e) { EngineCalls.Warn($"npc bake {kfmEntry}: {e.Message}"); tcs.SetResult(null); }
             }, TaskScheduler.Default);
         return tcs.Task;
     }
 
-    AnimBake BakeNow(string kfmEntry, ModelData md, KfmFile.Sequence[] seqs, int idle, string folder)
+    AnimBake BakeNow(string kfmEntry, ModelData md, KfmFile kfm, KfmFile.Sequence[] seqs, int idle, string folder)
     {
         if (Cached(kfmEntry, md) is { } c) return c;
         string piece = Piece(kfmEntry), key = CacheStore.Key(piece, config ?? "", build);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var b = AnimBake.Compute(md, Clips(packs, spec, seqs, folder), idle);
+        var b = AnimBake.Compute(md, Clips(packs, spec, md, kfmEntry, kfm, seqs, folder), idle);
         lock (sets) BakeMs += sw.Elapsed.TotalMilliseconds;
         System.Threading.Interlocked.Increment(ref Baked);
         EngineCalls.Print($"npc bake: {kfmEntry}: no current cache file, baked at first use in {sw.Elapsed.TotalMilliseconds:F0} ms");

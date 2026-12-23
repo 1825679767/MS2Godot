@@ -133,8 +133,10 @@ public sealed partial class NpcTalk : Node
     public NpcScriptTable ScriptTable => Scripts(packs);
     /// <summary>A content's text with its object and value words replaced, for this character.</summary>
     public string ResolveText(string text) => Scripts(packs).Resolve(text, ShownPlayerName, player?.Gender);
-    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place.</summary>
-    public static void PlayVoiceAt(string voice, Vector3 at) => Sound(voice, at);
+    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place, and its id for CEffectService's stop (0 when nothing plays).
+    /// With "mute all" on nothing plays (CSoundEventEffect::vfunc_3 @0x141776760, soundeventmgr.cpp:460): a voice does not come in when the option goes off.</summary>
+    public static int PlayVoiceAt(string voice, Vector3 at) =>
+        string.IsNullOrEmpty(voice) || GameOptions.Current.SoundOption.MuteAll ? 0 : FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null) ?? 0;
     /// <summary>The page shown sends a quest packet on next: button set 6 accept (Quest 2), 7 complete (Quest 4), 8 progress (Quest 0x12).</summary>
     public bool OnQuestPage => side != null && side.ButtonSet is 6 or 7 or 8;
     public int Talks;
@@ -167,8 +169,11 @@ public sealed partial class NpcTalk : Node
     /// the HUD that opens it; false without the dialog.</summary>
     public Func<bool> JobChangeHard = () => false;
 
-    /// <summary>The talk's reward list (UITalkManager's CTalkRewardData, FUN_141082d60); null without the window.</summary>
-    public Ms2.Ui.Hud.TalkCinematicController.TalkReward TalkRewardData => side?.Reward;
+    /// <summary>The talk's reward list (UITalkManager's CTalkRewardData, FUN_141082d60); with or without the window.</summary>
+    public Ms2.Ui.Hud.TalkCinematicController.TalkReward TalkRewardData => Rewards.Reward;
+    /// <summary>The talk manager's rewards: the session's, or this field's own offline.</summary>
+    TalkRewardIntake Rewards => live?.TalkRewards ?? (offlineRewards ??= new());
+    TalkRewardIntake offlineRewards;
     /// <summary>The talk window's side (UITalkCinematic), for the dialogs that change its script or page while open.</summary>
     public TalkCinematicController Cinematic => side;
 
@@ -672,7 +677,8 @@ public sealed partial class NpcTalk : Node
         var size = (Vector2)ScreenMode.PixelSize(GetWindow());
         side = new TalkCinematicController
         {
-            GambleDialogOpen = () => GambleDialogOpen(),
+            Rewards = Rewards,
+            TalkMaid = () => npc is { MaidUid: not 0 } ? live?.Maids.Find(npc.MaidUid) : null,
             SingleClickChoices = () => Settings.TalkSingleClick,
             FastTalk = () => Settings.TalkFast,
             Talking = true,
@@ -682,6 +688,8 @@ public sealed partial class NpcTalk : Node
             ScriptId = script.Id,
             Page = page,
             Flags = flags,
+            AutoPressSeconds = FieldContents.Constants(packs).UInt("AutoPressActionKeyDuration", 500) / 1000.0,
+            PickTalkChoices = () => Scripts(packs).Find(row.Id)?.Select?.Contents.FirstOrDefault()?.Distractors.Select(d => d.Text ?? "").ToList(),
             QuestOf = q => ClientQuests(packs).Quest(q) is { } d ? new(ClientQuests(packs).QuestName(q), d.Level, NpcQuestMarks.Suffix(d)) : null,
             QuestStateString = q => StateString(q, row.Id),
             IsQuestActive = q => QuestState(q) == 1,
@@ -695,7 +703,6 @@ public sealed partial class NpcTalk : Node
             NpcIllust = id => id == row.Id ? row.Illust ?? "" : "",
             FileExists = ImageExists,
             PlayerName = () => ShownPlayerName ?? "",
-            RewardItemNotify = (id, grade) => live?.TalkRewardSink?.Invoke(id, grade),
             PlayerIllustName = PlayerIllustName,
             ClientSize = () => UiScale.ClientSize(GetWindow()),
             ReduceFlashing = () => Settings.ReduceFlashing,
@@ -1088,7 +1095,7 @@ public sealed partial class NpcTalk : Node
                     liveRequested = null; liveTalking = null; live.TalkNpcId = 0; keepTalkingAfterTeardown = false;
                     if (closeUi != 0) live.RaiseTalkUiClose(closeUi);
                 }
-                side?.OnServerEnd();
+                if (side != null) side.OnServerEnd(); else Rewards.Reward.Clear();     // ResetTalk (:1537)
                 return;
             case NpcTalkMessage.MovePlayer mv:
                 // UITalkCinematic mode 3 sub 3 (uitalkcinematic.cpp:1083-1093): sends "moveMyPC" (portalId, talkNpcObjectId) to beauty shop scene 0x620001f
@@ -1142,11 +1149,11 @@ public sealed partial class NpcTalk : Node
                             return;
                     }
                 }
-            case NpcTalkMessage.RewardItems x: { tables ??= GameTables.Shared(packs, GameOptions.StringLanguage); side?.OnRewardItems(x.Items, tables.Items); return; }
-            case NpcTalkMessage.RewardMeso x: side?.OnRewardMeso(x.Amount); return;
-            case NpcTalkMessage.RewardMerat x: side?.OnRewardMerat(x.Amount); return;
-            case NpcTalkMessage.RewardExp x: side?.OnRewardExp(x.Amount); return;
-            case NpcTalkMessage.RewardAffinity x: side?.OnRewardAffinity(x.Amount, x.Jackpot); return;
+            case NpcTalkMessage.RewardItems or NpcTalkMessage.RewardMeso or NpcTalkMessage.RewardMerat or NpcTalkMessage.RewardExp or NpcTalkMessage.RewardAffinity:
+                // the manager keeps them (and shows their notices) with or without a window
+                Rewards.GambleDialogOpen = () => GambleDialogOpen();
+                Rewards.Take(m, () => (tables ??= GameTables.Shared(packs, GameOptions.StringLanguage)).Items);
+                return;
             case NpcTalkMessage.Cutscene c:
                 // UITalkManager::PlayCutSceneMovie (@0x141b1f840, uitalkcinematic.cpp:1317-1324): the cut scene pane's PlayScene with the
                 // scene's field id and the movie path (the wide text made narrow, FUN_14016a600); it plays at once in that field, else at
@@ -1307,8 +1314,8 @@ public sealed partial class NpcTalk : Node
     int StartTalkVoice(string voice)
     {
         if (string.IsNullOrEmpty(voice)) return 0;
-        if (TalkNpcNow() is { } npc) return FieldAudio.Instance?.PlayEventVoice(voice, npc.Position, 0, 1, null) ?? 0;
-        if (withoutNpc && player != null && IsInstanceValid(player)) return FieldAudio.Instance?.PlayEventVoice(voice, player.GlobalPosition, 0, 1, null) ?? 0;
+        if (TalkNpcNow() is { } npc) return PlayVoiceAt(voice, npc.Position);
+        if (withoutNpc && player != null && IsInstanceValid(player)) return PlayVoiceAt(voice, player.GlobalPosition);
         return 0;
     }
 
@@ -1472,15 +1479,13 @@ public sealed partial class NpcTalk : Node
         EndTalkIfNpcGone();
     }
 
-    /// <summary>The fast talk option (Settings.TalkFast): the movie's open and close speed (TalkCinematicController.FrameSpeed)
-    /// and the held action key (TalkCinematicController.Hold), the key the field gives the talk's press (FieldContents'
-    /// action key, keyboard or pad), never while text is typed.</summary>
+    /// <summary>The held action key (TalkCinematicController.Hold: the client's repeat, or the fast talk option's), the key the field
+    /// gives the talk's press (FieldContents' action key, keyboard or pad), never while text is typed; and the fast talk option's
+    /// (Settings.TalkFast) open and close speed of the movie (TalkCinematicController.FrameSpeed).</summary>
     void FastTalk(double delta)
     {
-        // off: the original timing and no key read (an option turned off mid-hold lets the hold go)
-        if (!Settings.TalkFast) { window.FrameSpeed = 1; side.ReleaseHold(); return; }
-        window.FrameSpeed = side.FrameSpeed;
-        bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
+        window.FrameSpeed = side.FrameSpeed;       // 1 with the option off
+        bool down = TalkCinematicController.HoldKeyDown(MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
             Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.InputBlock.SceneHeld,
             MoveInput.ActionDown(Ms2.Ui.KeyTable.InteractAction) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(Ms2.Ui.KeyTable.InteractAction));
         side.Hold(down, Ms2Godot.GameClock.Real(delta));
