@@ -58,7 +58,7 @@ public class UgcItemEditDialogTests
         public List<int> Common = new(), BoxIds = new();
         public List<string> Notices = new();
         public List<(int Kind, int Count, string Name, long Price, int Meret)> Sent = new();
-        public int Sounds; public IEnumerable<string> Errs; Action tick;
+        public int Sounds; public List<int> Triggers = new(); public IEnumerable<string> Errs; Action tick;
         public List<string> Urls = new();
 
         public readonly List<string> Pages = new();
@@ -90,6 +90,7 @@ public class UgcItemEditDialogTests
                 ContentKind = _ => 1,
                 SendItemUpload = (k, c, n, p, m) => { Sent.Add((k, c, n, p, m)); return 1; },
                 MadeSound = () => Sounds++,
+                AddGuideTrigger = t => Triggers.Add((int)t),
             };
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -486,6 +487,7 @@ public class UgcItemEditDialogTests
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Is.EqualTo(new[] { (1, count, "", 100L * count, 0) }));
         Assert.That(r.Sounds, Is.EqualTo(1));
+        Assert.That(r.Triggers, Is.EqualTo(new[] { 11 }), "the guide's item design trigger");
     }
 
     /// <summary>The design sale event (GameEventSaleUGCDesign, CGameRule::GetSaleUgcDesignRate): every visible design row of the
@@ -646,6 +648,7 @@ public class UgcItemEditDialogTests
         r.C.HasFunds = (_, _) => false;
         Assert.That(r.C.Send(total, 0), Is.False, "no money");
         Assert.That(r.C.Send(total, 1), Is.False, "the meret flag without a voucher");
+        Assert.That((r.Sounds, r.Triggers.Count), Is.EqualTo((0, 0)), "no sound and no guide trigger for a refused make");
         r.C.VoucherCount = () => 1;
         r.C.HasFunds = (_, _) => true;
         Assert.That(r.C.Send(total, 1), Is.True);
@@ -697,6 +700,7 @@ public class UgcItemEditDialogTests
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Has.Count.EqualTo(1));
         Assert.That(r.Sent[0].Meret, Is.EqualTo(1));
+        Assert.That(r.Triggers, Is.EqualTo(new[] { 11 }));
     }
 
     [GameData]

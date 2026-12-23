@@ -72,7 +72,7 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
+/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the voucher box's layout (FUN_140d74b20).
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
 /// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
@@ -143,8 +143,12 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>The screenshot mode (FUN_140d86260 vfunc_2 is 1) and SaveScreenshot(kind).</summary>
     public Func<bool> ScreenshotMode = () => false;
     public Action<int> SaveScreenshot;
-    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload.</summary>
+    /// <summary>s_strPCMakeUgcItem (uiugcitemeditdialog.cpp:57), a table/systemsound.xml key.</summary>
+    public const string MakeSound = "PC_make_ugcItem";
+    /// <summary>PlaySystemSound(<see cref="MakeSound"/>) after a sent upload.</summary>
     public Action MadeSound;
+    /// <summary>CGuideManager::AddTrigger(type, 0, 0): 11 after a sent upload.</summary>
+    public Action<Ms2.Ui.Guide.GuideTrigger> AddGuideTrigger;
     /// <summary>ShowSystemNotice(text).</summary>
     public Action<string> Notice = _ => { };
     /// <summary>The design row's item tooltip (ASTooltip FUN_1409e1770(item id, grade) on the local player): null without one.</summary>
@@ -965,7 +969,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>
     /// FUN_141b40300 (@0x141b40300): no design, an unknown design or a price other than the design's total gives its box; with the
     /// meret flag at least one voucher, and the rest of the count paid; else the money for the total; then SendItemUpload.
-    /// A sent upload plays the make sound.
+    /// A sent upload plays the make sound, then adds the guide trigger 11 (OnMesoPriceBox @0x141b459d0, OnMeratPriceBox @0x141b45cc0
+    /// and the screenshot answers @0x141b461b0, @0x141b462a0; uiugcitemeditdialog.cpp:2064-2165).
     /// </summary>
     public bool Send(long price, int meret)
     {
@@ -984,6 +989,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         else if (!CanPay(design.PriceType, total)) return false;
         if (SendItemUpload(Kind, count, ItemName(), total, meret) != 1) return false;
         MadeSound?.Invoke();
+        AddGuideTrigger?.Invoke(Ms2.Ui.Guide.GuideTrigger.DesignItemCreate);
         return true;
     }
 
