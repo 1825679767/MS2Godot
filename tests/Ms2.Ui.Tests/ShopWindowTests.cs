@@ -105,6 +105,29 @@ public class ShopWindowTests
         Assert.That(s.Take(), Is.EqualTo(new[] { "onBuyItem(serial 5,4)" }), "a row further down");
     }
 
+    /// <summary>The wooden cells' frames stand out over the gaps between them; the original has no place between two of them where a press is lost.</summary>
+    [TestCase(ShopForm.Wander), TestCase(ShopForm.Pssb), TestCase(ShopForm.Gacha)]
+    public void TheFrameOfAWoodenCellTakesThePress(ShopForm form)
+    {
+        var s = new Shop(form: form);
+        var (a, b, below) = (s.L.CellAt(0), s.L.CellAt(1), s.L.CellAt(ShopLayout.Columns));
+        Assert.That(s.W.HitTest(a.X - 3, a.Y + 60).Index, Is.EqualTo(0), "left of the first");
+        Assert.That(s.At((a.X - 3, a.Y + 60)), Is.EqualTo(s.At((a.X + 3, a.Y + 60))), "the frame is the cell's own");
+        Assert.That(s.W.HitTest(b.X - 3, b.Y + 60).Index, Is.EqualTo(1), "between two columns");
+        Assert.That(s.W.HitTest(below.X + 60, below.Y - 3).Index, Is.EqualTo(ShopLayout.Columns), "between two rows");
+    }
+
+    /// <summary>A tab's box begins above its picture, where the original's tab takes no press.</summary>
+    [Test]
+    public void ATabTakesThePressFromItsPictureOn([Values] ShopForm form)
+    {
+        var s = new Shop(form: form);
+        var t = s.L.TabAt(1);
+        Assert.That(s.At((t.X + 40, t.Y + 3)), Is.Not.EqualTo(ShopPart.Tab));
+        Assert.That(s.At((t.X + 40, t.Y + s.L.TabTipDrop + 1)), Is.EqualTo(ShopPart.Tab));
+        Assert.That(s.At((t.X + 40, t.Bottom - 1)), Is.EqualTo(ShopPart.Tab));
+    }
+
     /// <summary>The original answers Shift on a price with both: it asks for the purchase and puts the link into the chat.</summary>
     [Test]
     public void ShiftOnAPriceBuysAndLinks()

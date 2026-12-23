@@ -477,13 +477,13 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         var l = Layout;
         if (GuideShown && l.Guide.Has(x, y)) return new(ShopPart.Guide);
         if (l.UsableInFront && UsableBox.Has(x, y)) return new(ShopPart.Usable);
-        for (int i = 0; i < Tabs.Count; i++) if (l.TabAt(i).Has(x, y)) return new(ShopPart.Tab, i);
+        for (int i = 0; i < Tabs.Count; i++) if (l.TabMouse(i).Has(x, y)) return new(ShopPart.Tab, i);
         if (UsableBox.Has(x, y)) return new(ShopPart.Usable);
         if (l.SearchGo.Has(x, y)) return new(ShopPart.SearchGo);
         if (l.Search.Has(x, y)) return new(ShopPart.Search);
         if (Scroll.PartAt(x, y) is not ScrollPart.None and var bar) return new(ScrollHit(bar));
-        for (int i = 0; i < ShopLayout.Cells; i++)
-            if (l.CellAt(i) is var cell && cell.Has(x, y) && Shown(i) is { } row) return new(CellPart(row, x - cell.X, y - cell.Y), FirstCell + i);
+        for (int i = ShopLayout.Cells - 1; i >= 0; i--)
+            if (l.CellMouse(i).Has(x, y) && l.CellAt(i) is var cell && Shown(i) is { } row) return new(CellPart(row, x - cell.X, y - cell.Y), FirstCell + i);
         for (int i = 0; i < lines.Length; i++) if (l.CategoryAt(i).Has(x, y)) return new(ShopPart.Category, i);
         if (ResetButtonShown && l.Reset.Has(x, y)) return new(ShopPart.Reset);
         if (GaugeShown && !TimerOver && interval > 0 && l.TruckAt(GaugeAt).Has(x, y)) return new(ShopPart.Truck);

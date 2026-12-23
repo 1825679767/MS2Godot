@@ -77,6 +77,18 @@ public sealed class ShopLayout
         new(Cell.X + CellStep * (shown % Columns), Cell.Y + RowStep * (shown / Columns), CellWidth, CellHeight);
     public ShopBox CategoryAt(int line) => Category with { Y = Category.Y + CategoryStep * line };
 
+    /// <summary>Where a tab takes the mouse: as far down as its picture begins.</summary>
+    public ShopBox TabMouse(int i)
+    {
+        var t = TabAt(i);
+        return t with { Y = t.Y + TabTipDrop, Height = t.Height - TabTipDrop };
+    }
+    /// <summary>Where a cell takes the mouse: a wooden one's frame stands out by four pixels, over the cell before it.</summary>
+    public ShopBox CellMouse(int shown)
+    {
+        var c = CellAt(shown);
+        return Wood ? new(c.X - 4, c.Y - 4, c.Width + 8, c.Height + 8) : c;
+    }
     /// <summary>The restock truck, which rides on the edge of the gauge's open part.</summary>
     public ShopBox TruckAt(double at) => Wood ? new(Gauge.X + at - 34, Gauge.Y - 10.5, 88, 48) : new(Gauge.X + at - 32.4, Gauge.Y - 9.7, 71, 48);
     /// <summary>The whole product list with its scroll bar.</summary>
