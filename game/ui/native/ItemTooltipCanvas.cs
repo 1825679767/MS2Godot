@@ -31,6 +31,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         public ItemTip Tip;
         public ItemTooltipLayout Layout;
         public bool Shines;
+        public readonly List<UiAssets.ImageLoad> Pictures = new();      // the previews a worker still reads
         public string Late;     // the path of a player's picture still on its way
         public int Close = -1, Order = -1;
         public double X = double.NaN, Y = double.NaN;
@@ -213,6 +214,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     static void Empty(Drawn d)
     {
+        foreach (var load in d.Pictures) UiAssets.DropImage(load);
+        d.Pictures.Clear();
         d.Body.Clear();
         d.CloseButton.Clear();
         d.Glow.Clear();
@@ -243,6 +246,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         tips.Changed -= Reconcile;
         foreach (var d in drawn.Concat(free))
         {
+            Empty(d);
             d.Body.Free();
             d.Shine.Free();
             d.Glow.Free();
@@ -302,15 +306,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                 break;
             }
             case TipKind.Text: DrawText(l, p, at); break;
+            case TipKind.Image when p.OwnSize && As3View.PackImage(p.Text) is { } entry:
+                DrawPreview(d, p, at, entry);
+                break;
             case TipKind.Image:
-                if (view.ResolveImage(p.Text) is { } tex)
-                {
-                    var size = tex.GetSize();
-                    var (px, py, pw, ph) = p.PictureRect(size.X, size.Y);
-                    var place = at + new Vector2((float)(px - p.X), (float)(py - p.Y));
-                    RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(place, (float)pw, (float)ph), tex.GetRid());
-                    l.Pages.Add(tex);
-                }
+                if (view.ResolveImage(p.Text) is { } tex) DrawPicture(l, p, at, tex);
                 else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late ??= p.Text;
                 break;
             case TipKind.Gauge: DrawGauge(d, p, at); break;
@@ -319,6 +319,32 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                 break;
         }
     }
+
+    static void DrawPicture(DrawLayer l, TipPiece p, Vector2 at, Texture2D tex)
+    {
+        var size = tex.GetSize();
+        var (px, py, pw, ph) = p.PictureRect(size.X, size.Y);
+        var place = at + new Vector2((float)(px - p.X), (float)(py - p.Y));
+        RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(place, (float)pw, (float)ph), tex.GetRid());
+        l.Pages.Add(tex);
+    }
+
+    /// <summary>The picture in the film box: at once when it was shown a short while ago, else as soon as a worker has read and decoded
+    /// it. Nothing lies over the box, so a late one is only added.</summary>
+    void DrawPreview(Drawn d, TipPiece p, Vector2 at, string entry)
+    {
+        UiAssets.ImageLoad load = null;
+        var known = assets.ImageSoon(entry, tex =>
+        {
+            d.Pictures.Remove(load);
+            if (tex != null) DrawPicture(d.Body, p, at, tex);
+        }, out load);
+        if (load != null) d.Pictures.Add(load);
+        else if (known != null) DrawPicture(d.Body, p, at, known);
+    }
+
+    /// <summary>The previews still on their way, for the checks.</summary>
+    internal int PicturesWaiting => drawn.Sum(d => d.Pictures.Count);
 
     static void Put(DrawLayer l, NativePicture pic, Vector2 at, Color tint)
     {

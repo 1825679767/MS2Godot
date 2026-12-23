@@ -105,6 +105,11 @@ public class PoolThreadEngineCallTests
         new("ui/UiAssets.cs", "prefetched.TryAdd(name, bytes)", null,
             "PrefetchImages, the npc balloon portraits read ahead: the archive lookup and read (PackSet, no engine) into a " +
             "concurrent map; the texture cache is checked on the main thread first, and the decode and texture stay there"),
+        new("ui/UiAssets.cs", "DecodeSoon(made, region, language)", null,
+            "ImageSoon, an item preview's picture: the archive lookup and read (PackSet, no engine) outside the gate, then the Image " +
+            "decode and the CallDeferred back to the main thread under EngineCalls.Gate while EngineCalls.Closed is unset; the " +
+            "region and language are taken on the main thread first, the texture is made there (Arrive), a load let go meanwhile " +
+            "disposes its Image under the load's lock, and the warnings go through EngineCalls"),
         new("ui/UiAssets.cs", "Task.Run(RunReads)", null,
             "RunReads, one of the AtlasReaders shared readers of the dialogs' read-ahead queue (ReadAtlases): AtlasCache.ReadPixels " +
             "(the CacheStore read and the ImageBlob LZ4 decode into ImageCache.Buffers, no engine; the store and its config are made " +

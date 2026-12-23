@@ -60,6 +60,7 @@ public partial class TooltipLayer : CanvasLayer
         AddChild(movie);
         UiHost.Tooltips = controller;
         if (view == null) return;
+        previews = new MoviePreviews(view.Player, controller, layerAssets);
         items = new ItemTooltipCanvas(view, assets, ItemMovie, what => { RefuseItemArt(what); controller.NativeToMovie(); });
         items.Tips.On = ItemsReady;
         view.AddChild(items, false, InternalMode.Back);      // over everything the movie shows; the view numbers its own children
@@ -68,6 +69,11 @@ public partial class TooltipLayer : CanvasLayer
     }
 
     const string ItemMovie = "CommonTooltip";
+
+    MoviePreviews previews;       // the pictures of the movie's own tooltips
+
+    /// <summary>The pictures of the movie's own tooltips still on their way, for the checks.</summary>
+    internal int PicturesWaiting => previews?.Waiting ?? 0;
 
     /// <summary>The item tooltips the client draws, for the checks.</summary>
     public ItemTooltipCanvas Items => items;
@@ -151,6 +157,7 @@ public partial class TooltipLayer : CanvasLayer
         MovieLayerHost.Layers.MoviesHiddenChanged -= MoviesHiddenChanged;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         UiScale.Changed -= Relayout;
+        previews?.Drop();
         if (UiHost.Tooltips == controller) UiHost.Tooltips = null;
         if (instance == this) instance = null;
     }
