@@ -1287,6 +1287,38 @@ public class BlackMarketDialogTests
             return Requests(n);
         }
         public List<BlackMarketSearch> Requests(int from) => R.Sent.Skip(from).OfType<BlackMarketSearchRequest>().Select(q => q.Condition).ToList();
+        public int PageNo => Rt.ToInt32(H.Get(Page, "m_curPage"));
+        public string PageText => (string)H.Get(H.Get(Page, "m_page"), "text");
+        public bool Can(string button) => Rt.ToBoolean(H.Get(H.Get(Page, button), "enabled"));
+
+        /// <summary>A click on m_nextPage or m_prevPage, refused by a button that is off; the requests it sent.</summary>
+        public List<BlackMarketSearch> Turn(string button)
+        {
+            Assert.That(Can(button), Is.True, $"{button} is off on page {PageText}");
+            int n = R.Sent.Count;
+            Wait();
+            H.Invoke(H.Get(Page, button), "dispatchEvent",
+                H.RT.Construct(H.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            Settle();
+            R.C.Process();
+            return Requests(n);
+        }
+
+        /// <summary>The market ids of the rows on screen.</summary>
+        public List<long> Shown()
+        {
+            var list = H.Get(Page, "m_itemList");
+            var ids = new List<long>();
+            for (int i = 0; i < Rt.ToInt32(H.Invoke(list, "getRendererCount")); i++)
+                if (H.Get(H.Invoke(list, "getRendererAt", i), "data") is { } data && H.Get(data, "marketSN") is string sn)
+                    ids.Add(long.Parse(sn, System.Globalization.CultureInfo.InvariantCulture));
+            return ids;
+        }
+
+        /// <summary>One batch of a search with <paramref name="total"/> results, as the server cuts it: 70 rows from the page asked.</summary>
+        public BlackMarketProduct[] Batch(int page, int total, long idBase = 0) =>
+            Enumerable.Range((page - 1) * 7, 70).Where(i => i < total).Select(i => R.Product(idBase + i + 1)).ToArray();
+
         public void Answer(params BlackMarketProduct[] rows)
         {
             Wait();
@@ -1348,6 +1380,110 @@ public class BlackMarketDialogTests
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(40)));
         Assert.That(lists, Is.GreaterThan(0));
         Assert.That(s.H.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// The pages of a search, turned with the movie's own buttons to the last one and back: every result is shown once and in order,
+    /// the next batch is asked for after the pages 10, 20, ... and only then. The movie makes its page count from the total that
+    /// buildItemList and buildPage get (@0x140f0d990 and @0x140f0f0f0: the length of the whole list).
+    /// </summary>
+    [GameData]
+    [TestCase(0), TestCase(1), TestCase(7), TestCase(8), TestCase(14), TestCase(69), TestCase(70), TestCase(71), TestCase(140), TestCase(200)]
+    public void TheSearchPagesShowEveryResult(int total)
+    {
+        var s = new SearchRig();
+        Assert.That(s.PressSearch().Select(q => q.Page), Is.EqualTo(new[] { 1 }));
+        s.Answer(s.Batch(1, total));
+        int last = Math.Max(1, (total + 6) / 7);
+        List<long> Expected(int page) => Enumerable.Range((page - 1) * 7 + 1, 7).Where(i => i <= total).Select(i => (long)i).ToList();
+        void Check(int page, string how)
+        {
+            Assert.That((s.PageNo, s.PageText), Is.EqualTo((page, page.ToString())), $"{how}: page number");
+            Assert.That(s.Shown(), Is.EqualTo(Expected(page)), $"{how}: rows of page {page}");
+            Assert.That(s.Can("m_prevPage"), Is.EqualTo(page > 1), $"{how}: previous on page {page}");
+        }
+        Check(1, "search");
+        for (int page = 2; page <= last; page++)
+        {
+            var asked = s.Turn("m_nextPage");
+            bool batch = page % 10 == 1;
+            Assert.That(asked.Select(q => q.Page), Is.EqualTo(batch ? new[] { page } : Array.Empty<int>()), $"asked when page {page} opens");
+            if (batch) s.Answer(s.Batch(page, total));
+            Check(page, "next");
+        }
+        // results that end exactly with a batch: the movie cannot know, asks once more, and stays on the last page
+        bool full = total > 0 && total % 70 == 0;
+        Assert.That(s.Can("m_nextPage"), Is.EqualTo(full), "next on the last page");
+        if (full)
+        {
+            Assert.That(s.Turn("m_nextPage").Select(q => q.Page), Is.EqualTo(new[] { last + 1 }));
+            s.Answer();
+            Check(last, "empty batch");
+            Assert.That(s.Can("m_nextPage"), Is.False, "next after the empty batch");
+        }
+        for (int page = last - 1; page >= 1; page--)
+        {
+            Assert.That(s.Turn("m_prevPage"), Is.Empty);
+            Check(page, "previous");
+        }
+        if (last > 1)
+        {
+            Assert.That(s.Turn("m_nextPage"), Is.Empty);
+            Check(2, "next again");
+        }
+        Assert.That(s.H.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A new search on page 3 starts at page 1 with its own rows and its own page count.</summary>
+    [GameData]
+    [Test]
+    public void ANewSearchOnALaterPageStartsAtTheFirst()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 21));
+        s.Turn("m_nextPage");
+        s.Turn("m_nextPage");
+        Assert.That((s.PageText, s.Can("m_nextPage")), Is.EqualTo(("3", false)));
+        Assert.That(s.PressSearch().Select(q => q.Page), Is.EqualTo(new[] { 1 }));
+        s.Answer(s.Batch(1, 9, idBase: 100));
+        Assert.That(s.PageText, Is.EqualTo("1"));
+        Assert.That(s.Shown(), Is.EqualTo(Enumerable.Range(101, 7).Select(i => (long)i)));
+        Assert.That(s.Turn("m_nextPage"), Is.Empty);
+        Assert.That(s.Shown(), Is.EqualTo(new[] { 108L, 109L }));
+        Assert.That(s.Can("m_nextPage"), Is.False);
+    }
+
+    /// <summary>
+    /// The buy button of a row on page 2 buys that row: the box names its listing and the packet carries its id. The row bought
+    /// on the last page stays, marked sold, and the pages stay as they were.
+    /// </summary>
+    [GameData]
+    [Test]
+    public void BuyingFromALaterPageBuysTheRowShown()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 10));
+        s.Turn("m_nextPage");
+        Assert.That(s.Shown(), Is.EqualTo(new[] { 8L, 9L, 10L }));
+        var list = s.H.Get(s.Page, "m_itemList");
+        for (int i = 0; i < 3; i++)
+        {
+            var data = s.H.Get(s.H.Invoke(list, "getRendererAt", i), "data");
+            s.R.C.OnCallback("OnClickBuy", new[] { s.H.Get(data, "marketSN"), s.H.Get(data, "saleState") });
+            Assert.That(s.R.Boxes, Has.Count.EqualTo(i + 1));
+            s.R.Answer(i, 0);
+            Assert.That(s.R.Buys.Select(b => (b.Id, b.Count)).Last(), Is.EqualTo((8L + i, 1)), $"row {i} of page 2");
+            s.R.Book.OnBlackMarket(new BlackMarketMessage.Bought(8 + i, 1));
+            s.Settle();
+            s.Wait();
+        }
+        Assert.That(s.R.Buys.Count(), Is.EqualTo(3));
+        Assert.That((s.PageText, s.Can("m_nextPage"), s.Can("m_prevPage")), Is.EqualTo(("2", false, true)));
+        Assert.That(s.Shown(), Is.EqualTo(new[] { 8L, 9L, 10L }));
+        Assert.That(s.Turn("m_prevPage"), Is.Empty);
+        Assert.That(s.Shown(), Is.EqualTo(Enumerable.Range(1, 7).Select(i => (long)i)));
     }
 
     /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
