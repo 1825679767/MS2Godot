@@ -13,13 +13,13 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
 {
     public const string Movie = "uitalkcinematic";
     const string Body = "talk_entity_body", Typing = "talk_label_typing", ScriptPart = "talk_entity_script";
-    const string EndButton = "talk_button_esc", NextButton = "talk_button_next", Row = "talk_button_distractor", Mask = "UITalkCinematic_screeneffect_";
+    const string EndButton = "talk_button_esc", NextButton = "talk_button_next", Row = "talk_button_distractor";
     const string Gift = "talk_movie_reward", MaidGift = "talk_movie_reward_maid", LuckyGift = "talk_movie_reward_maid_jackpot";
-    const string Spark = "export_effect_particle1", LuckySpark = "export_effect_particle3", BurstA = "export_effect_particle5", BurstB = "export_effect_particle2", BurstC = "UiFireWorks_B";
+    const string Spark = "export_effect_particle1", LuckySpark = "export_effect_particle3";
     const string Bar = "export_scroll", Text = "textField";
     static readonly StringName NodeName = "TalkCanvas";
     /// <summary>Frames of the movie's clips at which their parts have come to rest.</summary>
-    const int BarsIn = 30, PlateIn = 10, GiftIn = 58, MaidGiftIn = 48;
+    const int BarsIn = 30, GiftIn = 58, MaidGiftIn = 48;
     static readonly string[] Icons =
     {
         "talk_icon_distractor", "talk_icon_job", "talk_icon_quest_accept", "talk_icon_quest_accept_epic", "talk_icon_quest_accept_event", "talk_icon_quest_accept_repeat",
@@ -27,51 +27,35 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         "talk_icon_quest_complete", "talk_icon_quest_complete_epic", "talk_icon_quest_complete_event", "talk_icon_quest_complete_repeat", "talk_icon_epic_quest_complete",
     };
 
-    /// <summary>A clip that plays once from its first frame and then stays as it ends.</summary>
-    sealed class Clip(DrawLayer layer, string symbol, int times = 1)
-    {
-        public readonly DrawLayer Layer = layer;
-        public readonly string Symbol = symbol;
-        /// <summary>The movie has it this many times in one place: it shines brighter.</summary>
-        public readonly int Times = times;
-        public int Frame = -1;
-    }
-
     readonly TalkWindowHost host;
     readonly TalkWindow win;
     readonly Func<HtmlImage, TextNode.ImageBox> box;
     readonly List<Part> rows = new();
     readonly DrawLayer[] items = new DrawLayer[TalkPageReward.MaxItems], itemGrounds = new DrawLayer[TalkPageReward.MaxItems], itemLooks = new DrawLayer[TalkPageReward.MaxItems];
-    readonly Clip[] itemShines = new Clip[TalkPageReward.MaxItems], itemSparks = new Clip[TalkPageReward.MaxItems];
+    readonly TalkClip[] itemShines = new TalkClip[TalkPageReward.MaxItems], itemSparks = new TalkClip[TalkPageReward.MaxItems];
     readonly BagSlotLook[] looks = new BagSlotLook[TalkPageReward.MaxItems];
-    readonly Clip[] sparks = new Clip[2], bursts = new Clip[Bursts.Length];
-    readonly string container, plateClass, itemClass;
-    Clip luckySpark;
-    DrawLayer fade, lower, panel, plate, page, name, view, content, body, choices, gift, giftLine, giftTitle, values, valuesLight, track, upper, firework;
-    readonly DrawLayer[] faces = new DrawLayer[2];
-    readonly ColorMapState[] grey = { new(), new() };
-    readonly double[] greyed = { 1, 1 };
+    readonly TalkClip[] sparks = new TalkClip[2];
+    readonly string container, itemClass;
+    readonly TalkScenery scenery;
+    TalkClip luckySpark;
+    DrawLayer lower, panel, page, name, view, content, body, choices, gift, giftLine, giftTitle, values, valuesLight, track, upper;
     Part end, next, up, down, thumb;
     int itemsDrawn;
     (double X, double Width) barsFor;
-    string maskDrawn;
 
     public TalkCanvas(TalkWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
         : base(Movie, host, host.Window, assets, art, image, missing)
     {
         (this.host, win) = (host, host.Window);
         Name = NodeName;
-        (container, plateClass, itemClass) = Classes(pics);
+        (container, itemClass) = Classes(pics);
+        scenery = new TalkScenery(win, pics, image, NewLayer);
         box = im => TextNode.BoxOf(assets, Movie, Movie, im);
         for (int i = 0; i < looks.Length; i++) looks[i] = new BagSlotLook();
         win.Measure = html => Laid(BodyField(), html, box).Count;
     }
 
-    static (string Container, string Plate, string Item) Classes(NativePictures p)
-    {
-        string container = p.ClassOf(Body, "m_container");
-        return (container, p.ClassOf(container, "m_imagePlate"), p.ClassOf(Gift, "m_rewardItem1"));
-    }
+    static (string Container, string Item) Classes(NativePictures p) => (p.ClassOf(Body, "m_container"), p.ClassOf(Gift, "m_rewardItem1"));
 
     static Vector2 At(double x, double y) => new((float)x, (float)y);
 
@@ -93,11 +77,10 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
     /// <summary>Everything the window can show, prepared before it is first opened.</summary>
     public static void Ask(NativePictures p)
     {
-        var (container, plate, item) = Classes(p);
+        var (container, item) = Classes(p);
+        TalkScenery.Ask(p);
         CutOf(p, container, "m_lowerCut", TalkWindow.Width); CutOf(p, container, "m_upperCut", TalkWindow.Width);
         PanelOf(p, container);
-        p.Get(plate, PlateIn);
-        foreach (string s in new[] { "mask_black", "mask_white" }) p.Get(Mask + s);
         OneOf(p, ScriptPart, "m_npc", 0);
         p.Get(Typing);
         foreach (string s in new[] { EndButton, NextButton, Up, Down, Thumb })
@@ -114,7 +97,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         GroundOf(p, item);
         GroundOf(p, p.ClassOf(LuckyGift, "m_rewardItem1"));
         for (int f = 0; f < ShineFrames; f++) ShineOf(p, item, f);
-        foreach (string s in new[] { Spark, LuckySpark, BurstA, BurstB, BurstC })
+        foreach (string s in new[] { Spark, LuckySpark })
             for (int f = p.Timeline(s).Frames - 1; f >= 0; f--) p.Get(s, f);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);
     }
@@ -145,12 +128,10 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
 
     protected override void Make()
     {
-        fade = NewLayer();
+        scenery.MakeFade();
         lower = NewLayer();
         panel = NewLayer();
-        faces[0] = NewLayer();
-        faces[1] = NewLayer();
-        plate = NewLayer();
+        scenery.MakePortraits();
         page = NewLayer();
         end = NewPart(EndButton, 0, DrawButton, NewLayer(inside: page));
         next = NewPart(NextButton, 1, DrawButton, NewLayer(inside: page));
@@ -166,16 +147,16 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         giftTitle = NewLayer(inside: gift);
         values = NewLayer(inside: gift);
         valuesLight = NewLayer(true, gift);
-        for (int i = 0; i < sparks.Length; i++) sparks[i] = new Clip(NewLayer(true, gift), Spark, 2);
+        for (int i = 0; i < sparks.Length; i++) sparks[i] = new TalkClip(NewLayer(true, gift), Spark, 2);
         for (int i = 0; i < items.Length; i++)
         {
             items[i] = NewLayer(inside: gift);
             itemGrounds[i] = NewLayer(inside: items[i]);
             itemLooks[i] = NewLayer(inside: itemGrounds[i]);
             Place(itemLooks[i], TalkWindow.SlotX, TalkWindow.SlotY);
-            itemShines[i] = new Clip(NewLayer(true, items[i]), null);
-            if (i == 0) luckySpark = new Clip(NewLayer(true, items[i]), LuckySpark);
-            itemSparks[i] = new Clip(NewLayer(true, items[i]), Spark);
+            itemShines[i] = new TalkClip(NewLayer(true, items[i]), null);
+            if (i == 0) luckySpark = new TalkClip(NewLayer(true, items[i]), LuckySpark);
+            itemSparks[i] = new TalkClip(NewLayer(true, items[i]), Spark);
             Place(itemSparks[i].Layer, 166, 83.6, 1, -1.2, -1.2);
         }
         track = NewLayer(inside: page);
@@ -184,33 +165,13 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         thumb = NewPart(Thumb, 2, DrawBar, NewLayer(inside: page));
         name = NewLayer(inside: page);
         upper = NewLayer();
-        firework = NewLayer();
-        Place(firework, 90, 110);
-        for (int i = 0; i < bursts.Length; i++)
-        {
-            var b = Bursts[i];
-            Place((bursts[i] = new Clip(NewLayer(true, firework), b.Symbol)).Layer, b.X, b.Y, 1, b.ScaleX, b.ScaleY);
-        }
+        scenery.MakeFirework();
     }
 
-    /// <summary>The firework's bursts from the back to the front, and the frame each starts at.</summary>
-    static readonly (string Symbol, int From, double X, double Y, double ScaleX, double ScaleY)[] Bursts =
-    {
-        (BurstC, 30, 1431, 232, 2.344, 2.344), (BurstA, 30, 363, 418, -2.031, 2.031), (BurstA, 15, 1560, 28, -2.187, 2.188), (BurstB, 15, 500, 298, 1.875, 1.875),
-        (BurstA, 0, 571, 0, 2.344, 2.344), (BurstB, 0, 1400, 430, 1.875, 1.875), (BurstC, 0, -40, 148, 2.656, 2.656),
-    };
-
-    static void Place(DrawLayer l, double x, double y, double alpha = 1, double scaleX = 1, double? scaleY = null)
-    {
-        RenderingServer.CanvasItemSetTransform(l.Id, new Transform2D(new Vector2((float)scaleX, 0), new Vector2(0, (float)(scaleY ?? scaleX)), At(x, y)));
-        Fade(l, alpha);
-    }
-
-    static void Fade(DrawLayer l, double alpha)
-    {
-        RenderingServer.CanvasItemSetVisible(l.Id, alpha > 0);
-        RenderingServer.CanvasItemSetModulate(l.Id, new Color(1, 1, 1, (float)alpha));
-    }
+    static void Place(DrawLayer l, double x, double y, double alpha = 1, double scaleX = 1, double? scaleY = null) => TalkScenery.Place(l, x, y, alpha, scaleX, scaleY);
+    static void Fade(DrawLayer l, double alpha) => TalkScenery.Fade(l, alpha);
+    void Play(TalkClip c, double at) => c.Play(pics, at);
+    static void DrawAll(DrawLayer l, NativePicture p) => TalkClip.DrawAll(l, p);
 
     protected override void Fill()
     {
@@ -221,16 +182,14 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         if ((d & TalkDirty.Page) != 0) DrawPage();
         if ((d & TalkDirty.Choices) != 0) DrawChoices();
         if ((d & TalkDirty.Buttons) != 0) { ShowButton(end, win.EndText, TalkSpot.End, true); ShowButton(next, win.NextText, TalkSpot.Next, true); }
-        if ((d & TalkDirty.Faces) != 0) { DrawFace(faces[0], win.Left); DrawFace(faces[1], win.Right); }
-        if ((d & TalkDirty.Plate) != 0) DrawPlate();
-        if ((d & TalkDirty.Fade) != 0) DrawMask();
+        scenery.Draw(d);
         if ((d & (TalkDirty.Items | TalkDirty.Page)) != 0) DrawItems((d & TalkDirty.Page) != 0);
         if ((d & (TalkDirty.Scroll | TalkDirty.Page)) != 0) DrawScroll();
         if ((d & TalkDirty.Hover) != 0) LightUp();
         if ((d & (TalkDirty.Motion | TalkDirty.Page)) != 0) Pose();
     }
 
-    // ---- the bars, the portraits, the picture between them and the fade
+    // ---- the bars
 
     void DrawCuts()
     {
@@ -240,40 +199,6 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         lower.Clear(); upper.Clear();
         DrawPicture(lower, CutOf(pics, container, "m_lowerCut", win.ScreenWidth), At(win.ScreenX, 0));
         DrawPicture(upper, CutOf(pics, container, "m_upperCut", win.ScreenWidth), At(win.ScreenX, 0));
-    }
-
-    void DrawFace(DrawLayer l, TalkWindow.Face face)
-    {
-        l.Clear();
-        if (face.Shown) DrawImage(l, face.Picture, Vector2.Zero);
-    }
-
-    void DrawImage(DrawLayer l, string path, Vector2 at, Vector2? size = null)
-    {
-        if (image(path) is not { } tex) return;
-        l.Pages.Add(tex);
-        RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, size ?? tex.GetSize()), tex.GetRid());
-    }
-
-    void DrawPlate()
-    {
-        plate.Clear();
-        if (win.PlateImage == null) return;
-        DrawImage(plate, win.PlateImage, At(69, 53), new Vector2(480, 335));   // the size the original gives any picture
-        DrawPicture(plate, pics.Get(plateClass, PlateIn), Vector2.Zero);
-    }
-
-    void DrawMask()
-    {
-        if (win.FadeMask != maskDrawn)
-        {
-            fade.Clear();
-            if ((maskDrawn = win.FadeMask) != null && pics.Has(Mask + maskDrawn)) DrawPicture(fade, pics.Get(Mask + maskDrawn), Vector2.Zero);
-        }
-        // one pixel over the screen's right and lower edge: the picture's own last pixels are clear
-        double more = 1 / win.Scale;
-        RenderingServer.CanvasItemSetTransform(fade.Id, new Transform2D(new Vector2((float)((win.ScreenWidth + more) / TalkWindow.Width), 0),
-            new Vector2(0, (float)((win.ScreenHeight + more) / TalkWindow.Height)), At(win.ScreenX, win.ScreenY)));
     }
 
     // ---- the page
@@ -394,8 +319,10 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
     void DrawValues(DrawLayer l, TalkPageReward r, string symbol)
     {
         var fields = OneOf(pics, symbol, r.ByMaid ? "m_maidDummy" : "m_defaultDummy", RestOf(symbol));
-        foreach (var (gain, text, y) in win.Values)
+        for (int i = 0; i < win.Values.Count; i++)
         {
+            var (gain, text) = win.Values[i];
+            double y = win.LineY(i);
             var t = Named(fields, r.ByMaid ? gain == TalkGain.Exp ? "tfExp" : "tfMood" : GainFields[(int)gain]);
             t = t with { Rect = new Rect2(At(0, y), t.Rect.Size) };
             var (icon, iconY, under) = r.ByMaid ? default : GainIcons[(int)gain];
@@ -434,30 +361,11 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
 
     void Pose()
     {
-        Fade(fade, win.FadeAlpha);
         Place(lower, 0, win.LowerShift, win.LowerAlpha);
         Place(upper, 0, win.UpperShift, win.UpperAlpha);
-        Place(faces[0], 100 + win.Left.Shift, 121, win.Left.Alpha);
-        Place(faces[1], 1060 + win.Right.Shift, 121, win.Right.Alpha);
-        Colour(0, win.Left.Colour);
-        Colour(1, win.Right.Colour);
-        Place(plate, 651, 300, win.PlateAlpha);
         Fade(page, win.ScriptAlpha);
         PoseGift();
-        for (int i = 0; i < bursts.Length; i++) Play(bursts[i], Age(win.FireworkFrame, Bursts[i].From));
-    }
-
-    void Colour(int face, double share)
-    {
-        if (greyed[face] == share) return;
-        greyed[face] = share;
-        Material map = null;
-        if (share < 1)
-        {
-            grey[face].Set(ColorMap.Saturation((float)share));
-            map = grey[face].Material(0);
-        }
-        RenderingServer.CanvasItemSetMaterial(faces[face].Id, map?.GetRid() ?? default);
+        scenery.Pose();
     }
 
     void PoseGift()
@@ -478,7 +386,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         Place(valuesLight, x, 0, f < TalkWindow.ShineFrom ? came : Math.Max(0, 1 - (f - TalkWindow.ShineFrom) / TalkWindow.ShineTime));
         if (r.ByMaid) { Place(sparks[0].Layer, 289.2, 110.6, 1, -1.44); Place(sparks[1].Layer, 30, -16.1, 1, 1.44); }
         else { Place(sparks[0].Layer, 199.2, 153.6, 1, -1.44); Place(sparks[1].Layer, -60, 26.9, 1, 1.44); }
-        foreach (var s in sparks) Play(s, Age(f, TalkWindow.FirstItemAt));
+        foreach (var s in sparks) Play(s, TalkClip.Age(f, TalkWindow.FirstItemAt));
         for (int i = 0; i < items.Length; i++)
         {
             double at = f - win.ItemAt(i);
@@ -494,19 +402,6 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         Play(luckySpark, win.Lucky && win.ItemShown(0) ? win.LuckyFrame % pics.Timeline(LuckySpark).Frames : -1);
     }
 
-    /// <summary>The frame of a clip its parent places at a frame of its own: it moves on in that same step, so only one that is
-    /// there from the parent's start shows its first frame. Negative before it is there.</summary>
-    static double Age(double parent, double from) => parent < from ? -1 : from > 0 ? parent - from + 1 : parent;
-
-    void Play(Clip c, double at)
-    {
-        int f = at < 0 ? -1 : (int)Math.Min(at, pics.Timeline(c.Symbol).Frames - 1);
-        if (f == c.Frame) return;
-        c.Frame = f;
-        c.Layer.Clear();
-        if (f >= 0) for (int i = 0; i < c.Times; i++) DrawAll(c.Layer, pics.Get(c.Symbol, f));
-    }
-
     void PlayShine(int item, double at)
     {
         var c = itemShines[item];
@@ -515,12 +410,5 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         c.Frame = f;
         c.Layer.Clear();
         if (f >= 0) DrawAll(c.Layer, ShineOf(pics, itemClass, f));
-    }
-
-    /// <summary>All of a picture into a layer that adds.</summary>
-    static void DrawAll(DrawLayer l, NativePicture p)
-    {
-        DrawPicture(l, p, Vector2.Zero);
-        if (p.HasAdd) DrawPicture(l, p, Vector2.Zero, true);
     }
 }

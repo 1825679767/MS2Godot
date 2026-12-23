@@ -173,7 +173,7 @@ public partial class TalkWindowTests
                 t.C.ShowMaidRewardPage(new[] { Item.Create(GameTables.Shared(TalkCinematicTests.Packs(), "en").Items, 20000001, 1) }, "Reward", mood, affinity, false);
                 t.C.ModifyScript("Two", null);
                 t.Run(90);
-                if (native) return t.Window.Values.Select(v => FormattableString.Invariant($"{v.Text} {v.Y - TalkWindow.MaidY:0.#}")).ToArray();
+                if (native) return t.Window.Values.Select((v, i) => FormattableString.Invariant($"{v.Text} {t.Window.LineY(i) - TalkWindow.MaidY:0.#}")).ToArray();
                 var box = (AsContainer)Named(t, "m_maidDummy");
                 return Enumerable.Range(0, box.numChildren).Select(box.getChildAt).OfType<AsTextField>().Where(f => f.visible && f.text.Length > 0).OrderBy(f => f.y)
                     .Select(f => FormattableString.Invariant($"{f.text} {f.y:0.#}")).ToArray();
