@@ -689,6 +689,7 @@ public sealed partial class NpcTalk : Node
             Page = page,
             Flags = flags,
             AutoPressSeconds = FieldContents.Constants(packs).UInt("AutoPressActionKeyDuration", 500) / 1000.0,
+            PickTalkChoices = () => Scripts(packs).Find(row.Id)?.Select?.Contents.FirstOrDefault()?.Distractors.Select(d => d.Text ?? "").ToList(),
             QuestOf = q => ClientQuests(packs).Quest(q) is { } d ? new(ClientQuests(packs).QuestName(q), d.Level, NpcQuestMarks.Suffix(d)) : null,
             QuestStateString = q => StateString(q, row.Id),
             IsQuestActive = q => QuestState(q) == 1,

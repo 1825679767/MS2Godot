@@ -35,7 +35,7 @@ public partial class TalkCinematicTests
 
     internal static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
                                                                    Action<TalkCinematicController> setup = null, int jobGroup = 0,
-                                                                   bool open = true)
+                                                                   bool open = true, Func<IReadOnlyList<string>> pick = null)
     {
         Packs();
         var c = new TalkCinematicController
@@ -44,7 +44,7 @@ public partial class TalkCinematicTests
             NpcName = id => id == Guard ? "Royal Guard" : "?",
             NpcIllust = id => id == Guard ? "guard_normal" : "",
             FileExists = p => p.EndsWith("guard_normal.dds"),
-            ClientWidth = 1280, ClientHeight = 720, MovieScale = 1.43,
+            ClientWidth = 1280, ClientHeight = 720, MovieScale = 1.43, PickTalkChoices = pick,
         };
         setup?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
@@ -840,6 +840,25 @@ public partial class TalkCinematicTests
         Assert.That(done, Is.Empty, "the skip press sends nothing");
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(done, Is.EqualTo(new[] { (Quest, Guard, 0) }), "the next press completes");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Flag 0x20: the pick talk's own choices stand first (cinematiccomponent.cpp:861-880), so the server's index counts them.</summary>
+    [Test]
+    [GameData]
+    public void ThePickTalksChoicesStandBeforeTheQuestsAndTheTalk()
+    {
+        var (h, c, p, rt) = Load(new() { Script = "Hello there." }, 5, x =>
+        {
+            x.Flags = 2 | 4 | 8 | 0x20;
+            x.QuestIds.Add(Quest);
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestStateString = q => 0x5d9;
+        }, pick: () => new[] { "First pick", "Second pick" });
+        Assert.That(c.ShownChoices, Has.Count.EqualTo(4));
+        Assert.That(c.ShownChoices[0], Does.Contain("First pick"));
+        Assert.That(c.ShownChoices[1], Does.Contain("Second pick"));
+        Assert.That(c.ShownChoices[2], Does.Contain("A New Path"));
         Assert.That(rt.Errors, Is.Empty);
     }
 

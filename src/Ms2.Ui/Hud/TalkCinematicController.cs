@@ -1308,11 +1308,12 @@ public sealed class TalkCinematicController : UiController
     public IReadOnlyList<string> ShownChoices { get; private set; } = Array.Empty<string>();
 
     /// <summary>
-    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 4 each quest of the talk with its
+    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 0x20 the choices of the npc's pick talk
+    /// (<see cref="PickTalkChoices"/>, talk_icon_distractor, :861-880); with flag 4 each quest of the talk with its
     /// state's icon (talk_icon_quest_complete / _progress / _accept, plus the kind suffix) and s_quest_distactor_quest_name
     /// (name, state string, level); with flag 1 the job choice (talk_icon_job, the npc's action name from string table 0xe,
     /// common 0x62d when it has none; this is the shop / bank / function entry, :912-920); with flag 2 the talk choice
-    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e). The pick talk's choices (flag 0x20) are not offered here.
+    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e).
     /// </summary>
     void FillTalkChoices(AsObject page)
     {
@@ -1321,7 +1322,15 @@ public sealed class TalkCinematicController : UiController
         var texts = new List<string>();
         foreach (var kind in ChoiceOrder(Flags))
         {
-            if (kind == ChoiceKind.Quest)
+            if (kind == ChoiceKind.Pick)
+            {
+                foreach (string t in PickTalkChoices?.Invoke() ?? Array.Empty<string>())
+                {
+                    list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t)));
+                    texts.Add(t);
+                }
+            }
+            else if (kind == ChoiceKind.Quest)
             {
                 foreach (int q in QuestIds)
                 {
@@ -1349,12 +1358,16 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>The kinds of entry in the select list (CSelectableTalkCinematicComponent::vfunc_5).</summary>
-    public enum ChoiceKind { Quest, Job, Talk }
+    public enum ChoiceKind { Pick, Quest, Job, Talk }
 
-    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
+    /// <summary>The choices of the talk npc's pick talk (GetNpcPickTalk(npc, 0), its first content's m_distractors), for flag 0x20.</summary>
+    public Func<IReadOnlyList<string>> PickTalkChoices { get; init; }
+
+    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the pick talk's choices (flag 0x20), the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
     public static IReadOnlyList<ChoiceKind> ChoiceOrder(int flags)
     {
-        var order = new List<ChoiceKind>(3);
+        var order = new List<ChoiceKind>(4);
+        if ((flags & 0x20) != 0) order.Add(ChoiceKind.Pick);
         if ((flags & 4) != 0) order.Add(ChoiceKind.Quest);
         if ((flags & 1) != 0) order.Add(ChoiceKind.Job);
         if ((flags & 2) != 0) order.Add(ChoiceKind.Talk);
