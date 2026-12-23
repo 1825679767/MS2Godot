@@ -187,6 +187,14 @@ public class SkillHitTests
     }
 
     [Test]
+    public void AScaledRideesBoxIsScaled()
+    {
+        // Ridee's GetScale is its riding row's (ridee.cpp:434) times the buff list's
+        var b = SkillHit.RideeBody(100, 60, 80, new Vector3(10, 0, 5), 0, 1.5f);
+        Assert.That((b.Extents, b.MinZ, b.MaxZ), Is.EqualTo((new Vector3(75, 45, 60), 5f, 125f)));
+    }
+
+    [Test]
     public void SideSortAndFacingSortOrderTheHits()
     {
         string wide = "<range rangeType=\"box\" distance=\"300\" height=\"100\" width=\"600\"/>";

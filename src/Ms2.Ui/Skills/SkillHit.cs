@@ -990,10 +990,12 @@ public static class SkillHit
     /// <summary>
     /// The body box of a riding player: PCBase::vfunc_26 (@0x14166bd70, pcbase.cpp:969-974) answers the ridee's box, which
     /// Ridee::vfunc_10 (@0x141704750, ridee.cpp:455-457) builds from the riding row's collision the way an npc's is built
-    /// (<see cref="NpcBody"/>): size (width, depth / 2, height), add (0, depth / 2, 0), at the ridee's position and facing.
+    /// (NpcBody): size (width, depth / 2, height), add (0, depth / 2, 0),
+    /// at the ridee's position, facing and <paramref name="scale"/> (GetScale: the riding row's scale, ridee.cpp:434, times
+    /// its buff list's).
     /// </summary>
-    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees) =>
-        NpcBody(width, depth, height, pos, rotZDegrees);
+    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees, float scale = 1f) =>
+        NpcBody(width, depth, height, pos, rotZDegrees, scale);
 
     /// <summary>
     /// The body box of an npc with a box collision (CNpc::BuildCollision, unit_14108e1e0_npcactorandvibrate.cpp:1648): size

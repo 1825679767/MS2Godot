@@ -829,8 +829,8 @@ public sealed partial class RemoteLayer
         var own = live?.OwnPvp ?? default;   // PC::vfunc_116 and HasPvPPoint of the own CPvPInfo
         int ownTeam = live?.OwnPcTeam ?? 1;
         float above = OwnGroundDistance();
-        var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.Mount?.Data is { } rd
-                ? SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, magicPlayer.FacingRotZ)   // PCBase::vfunc_26: the ridee's box
+        var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.Mount is { Data: { } rd } mount
+                ? SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, magicPlayer.FacingRotZ, mount.BodyScale)   // PCBase::vfunc_26: the ridee's box
                 : SkillHit.PlayerBody(pos, magicPlayer.FacingRotZ),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
             PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
