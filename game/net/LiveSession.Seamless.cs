@@ -122,6 +122,7 @@ public partial class LiveSession
         var field = triggerField;
         var builder = fieldBuilder;
         var (xblock, entities) = attachedField;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         HudChannelLeft?.Invoke();
         LeaveField();
         fieldEntry.TornDown();
@@ -132,20 +133,48 @@ public partial class LiveSession
         OwnBuffList?.ClearAll();
         OnFieldTreeExiting(remote);
         foreach (var layer in channelLayers)
-            if (IsInstanceValid(layer) && layer.GetParent() == field) { field.RemoveChild(layer); layer.QueueFree(); }
+            if (IsInstanceValid(layer) && layer.GetParent() == field) { field.RemoveChild(layer); oldLayers.Enqueue(layer); }
         channelLayers.Clear();
+        PickupKeyHeld = false;   // the old channel's drops; its key up may come while the input is held
         field.ResetForChannel();
+        double left = clock.Elapsed.TotalMilliseconds;
         TakeEntry();
         FieldMoveStarted?.Invoke(entry.Field);
         AttachPortals(xblock, entities);
         AttachInteractObjects(xblock, entities);
         field.BindServerObjects();
+        double entered = clock.Elapsed.TotalMilliseconds;
         OnFieldBuilt(field, builder);
+        double built = clock.Elapsed.TotalMilliseconds;
         HudChannelEntered?.Invoke();
+        GD.Print($"live: the field stayed for the channel: leave {left:0.0}, entry {entered - left:0.0}, layers {built - entered:0.0}, hud {clock.Elapsed.TotalMilliseconds - built:0.0} ms");
         keptMap = 0;
         Migrating = false;
         FieldLoaded();
         LimitKeptEntry(moveTicket);
+    }
+
+    /// <summary>The old channel's layers, out of the tree and freed over the next frames.</summary>
+    readonly Queue<Node> oldLayers = new();
+    /// <summary>The time of one frame that goes to them.</summary>
+    const double FreeMs = 3;
+
+    /// <summary>Each frame: the old channel's bodies (a town's hundred npcs) are freed one by one, <see cref="FreeMs"/> a frame, then
+    /// their layer. A field that is loaded frees them in one frame, behind its loading screen. <paramref name="all"/>: the session ends.</summary>
+    void FreeOldLayers(bool all = false)
+    {
+        if (oldLayers.Count == 0) return;
+        long end = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(FreeMs * System.Diagnostics.Stopwatch.Frequency / 1000);
+        while (oldLayers.TryPeek(out var layer))
+        {
+            if (!IsInstanceValid(layer) || layer.GetChildCount() == 0)
+            {
+                oldLayers.Dequeue();
+                if (IsInstanceValid(layer)) layer.Free();
+            }
+            else layer.GetChild(layer.GetChildCount() - 1).Free();
+            if (!all && System.Diagnostics.Stopwatch.GetTimestamp() >= end) return;
+        }
     }
 
     /// <summary>The own body waits for its FieldAddUser no longer than <see cref="KeptEntrySeconds"/>.</summary>
@@ -203,6 +232,9 @@ public partial class LiveSession
     /// <summary>How far the server's place for the own PC may be from the body for it to stay where it stands.</summary>
     const float KeptBodyReach = 150;
 
+    /// <summary>The longest the new channel's players and npcs are spread over the frames (<see cref="RemoteLayer.SpreadAdds"/>).</summary>
+    const ulong SpreadAddsMs = 1500;
+
     /// <summary>The own FieldAddUser of the new channel on the body that stayed. It is a new MyPC to the client, so what the "added
     /// again" and the bind set is set here; the handlers the first bind put on the body stay as they are.</summary>
     void RebindChannelBody(Player body)
@@ -234,6 +266,7 @@ public partial class LiveSession
         AutoFindOwnPcIn();
         SyncCarriedModel();
         OwnPlayerBound?.Invoke();
+        remote?.SpreadAdds(SpreadAddsMs);
         GD.Print($"live: the own body stayed for the channel, {(stays ? "in place" : "moved to the server's place")}");
     }
 

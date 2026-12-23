@@ -2085,6 +2085,7 @@ public partial class LiveSession : Node
         ClearOwnRideLook();
         displayRanking?.Clear();
         exitCts.Cancel();
+        FreeOldLayers(all: true);
         CancelPendingMove();
         StopGuide();
         Ms2Godot.FieldAudio.EndCutSceneHold();   // nor a cut scene's sound fade out
@@ -3211,6 +3212,17 @@ public partial class LiveSession : Node
         return triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes is { } cubes && cubes.FurnitureSequenceTime(key, out seconds);
     }
 
+    (Field Field, Action Do) leavesTree;   // what the last built field's TreeExiting does here
+
+    /// <summary>One handler for each field, the last one: a field that stayed for another channel is built again, and the old channel's
+    /// layers are gone by then.</summary>
+    void WhenLeavesTree(Field field, Action act)
+    {
+        if (leavesTree.Field == field) field.TreeExiting -= leavesTree.Do;
+        leavesTree = (field, act);
+        field.TreeExiting += act;
+    }
+
     void OnFieldBuilt(Field field, ModelBuilder builder)
     {
         if (entry == null || game == null) return;   // a field with no game connection (the login and select scenes) has no game layers
@@ -3341,12 +3353,15 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: drop system sound {key}: {(played ? "played" : "not played")}");
             DropSystemSound?.Invoke(key, played);
         };
-        field.TreeExiting += () => { if (drops == dropLayer) { drops = null; PickupKeyHeld = false; } };
         // the field is freed: its tracker stops filling Events (a newer field's layer is left alone); the guide stops and
         // updates on the map's unload (worldservice_1.cpp:10021)
         // the field's effects go with it: the own buffs' keep effect ids are forgotten, kept anew in the next field; the own
         // removes still queued play their held stop effects first, in this field (its effect ids are its own)
-        field.TreeExiting += () => OnFieldTreeExiting(layer);
+        WhenLeavesTree(field, () =>
+        {
+            if (drops == dropLayer) { drops = null; PickupKeyHeld = false; }
+            OnFieldTreeExiting(layer);
+        });
         AddReactorLayer(field, builder);
         // the field is whole: the entry's answer (the login's comes through the flow as well; only one goes out)
         field.Loaded -= FieldLoaded;   // a field that stayed for another channel has it already
@@ -3941,6 +3956,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Update((uint)Time.GetTicksMsec());   // CRandomTargetEffectController::Update (worldservice_1.cpp:9918)
         TickTimeScale();   // before the game check: a ramp started in the game still ends when the link is gone
         if (game == null) { PumpLogin(); return; }
+        FreeOldLayers();
         DrainGame();   // each packet on its own: one that throws is warned and the next is handled (LiveSession.PacketFault.cs)
         if (game == null) return;   // a GameToGame let the connection go: the next server's comes with the migration
         ShutdownNotices.Tick((uint)Time.GetTicksMsec());   // the client platform's update @0x140c77e80
