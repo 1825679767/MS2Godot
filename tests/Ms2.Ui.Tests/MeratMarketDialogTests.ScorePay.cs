@@ -32,4 +32,22 @@ public partial class MeratMarketDialogTests
         run.BuyAll();
         Assert.That(run.Bills, Has.Count.EqualTo(1));
     }
+
+    /// <summary>The same for a score bought from its row (ValidateCanBuyProduct).</summary>
+    [Test, GameData]
+    public void AScoreBoughtAloneIsNotPaidWithTheFourthKindOfMerat()
+    {
+        var run = LoadBuyAll();
+        var score = MusicProduct(ScoreItem(run.R));
+        var c = run.R.C;
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 1, Total = 1, Products = new List<MeratProduct> { score } });
+        void Buy() => c.OnCallback("OnClickBuy", new object[] { run.R.Host.Obj(("productOID", MeratMarketRows.Key(score.Key))) });
+        c.BlueBalance = () => score.Ugc.Price + 4;
+        c.ScoreBalance = () => score.Ugc.Price - 1;
+        Buy();
+        Assert.That(run.Bills, Is.Empty, "three kinds are too few");
+        c.ScoreBalance = () => score.Ugc.Price;
+        Buy();
+        Assert.That(run.Bills, Has.Count.EqualTo(1));
+    }
 }
