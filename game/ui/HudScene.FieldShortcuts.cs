@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui;
 
@@ -36,6 +37,19 @@ public partial class HudScene
             if (FieldShortcuts.IsHudToggleKey(hudModel.Keys, key))
             {
                 MovieLayerHost.Layers.ToggleHudHidden();
+                return true;
+            }
+            // UISceneGame::vfunc_13 (uiscenegame.cpp:1471-1489): "My Home" (default T) and the three beauty shop keys click the
+            // game menu's entries, without the ride gate
+            if (FieldShortcuts.MenuEntryOfKey(hudModel.Keys, key) is var entry && entry != FieldShortcuts.MenuEntry.None)
+            {
+                switch (entry)
+                {
+                    case FieldShortcuts.MenuEntry.Home: HomeReturnMenu(); break;
+                    case FieldShortcuts.MenuEntry.BeautyHair: BeautyGotoMenu(GameMenuGoto.BeautyHair); break;
+                    case FieldShortcuts.MenuEntry.BeautyItem: BeautyGotoMenu(GameMenuGoto.BeautyItem); break;
+                    case FieldShortcuts.MenuEntry.BeautySkin: BeautyGotoMenu(GameMenuGoto.BeautySkin); break;
+                }
                 return true;
             }
             // UISceneGame::vfunc_13 (uiscenegame.cpp:1455-1461): action 0x493f6 ("changeCameraAngle", no default key) flips the

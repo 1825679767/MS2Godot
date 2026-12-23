@@ -123,6 +123,35 @@ public class FieldShortcutsTests
         Assert.That(FieldShortcuts.ClosetTabOfKey(null, free[1], Closet), Is.Zero);
     }
 
+    /// <summary>uiscenegame.cpp:1471-1489: "My Home" is on T in both default tables; the three beauty shop keys have no default
+    /// key and answer from the key they are bound to. No other key clicks a menu entry, and none of the four is a dialog toggle.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheHomeAndBeautyKeysClickTheGameMenusEntries(string variable)
+    {
+        const int keyT = 0x14;
+        var keys = Table(variable);
+        Assert.That(FieldShortcuts.MenuEntryOfKey(keys, keyT), Is.EqualTo(FieldShortcuts.MenuEntry.Home));
+        for (int i = 0; i < 0xd0; i++)
+            if (i != keyT) Assert.That(FieldShortcuts.MenuEntryOfKey(keys, i), Is.EqualTo(FieldShortcuts.MenuEntry.None), $"key {i}");
+        int free = Enumerable.Range(1, 0xcf).First(k => KeyTable.IsKeyRebindable(k) && keys.TryGetBinding(k, out var b) && b.Code == 0);
+        foreach (var (action, entry) in new[]
+        {
+            (300035L, FieldShortcuts.MenuEntry.Home), (300042L, FieldShortcuts.MenuEntry.BeautyHair),
+            (300043L, FieldShortcuts.MenuEntry.BeautyItem), (300044L, FieldShortcuts.MenuEntry.BeautySkin),
+        })
+        {
+            Assert.That(keys.SetBinding(free, 2, action, 0, 0), Is.True, $"{action}");
+            Assert.That(FieldShortcuts.MenuEntryOfKey(keys, free), Is.EqualTo(entry), $"{action}");
+            Assert.That(FieldShortcuts.DialogOfKey(keys, free, AllFeatures, out _), Is.Zero, $"{action}");
+            Assert.That(Special(action, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None), $"{action}");
+        }
+        keys.SetBinding(keyT, 0, 0, 0, 0);
+        Assert.That(FieldShortcuts.MenuEntryOfKey(keys, keyT), Is.EqualTo(FieldShortcuts.MenuEntry.None), "T unbound");
+        Assert.That(FieldShortcuts.MenuEntryOfKey(null, keyT), Is.EqualTo(FieldShortcuts.MenuEntry.None));
+    }
+
     [Test]
     public void FeatureGatedRowsOpenOnlyWithTheirFeature()
     {

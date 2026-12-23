@@ -29,6 +29,35 @@ public static class FieldShortcuts
     /// ExecuteActionKey path, so no ride gate.</summary>
     public static bool IsHudToggleKey(KeyTable keys, int dik) => dik > 0 && keys != null && keys.IsKeyBoundToAction(dik, HudToggleAction);
 
+    /// <summary>The four actions UISceneGame::vfunc_13 (uiscenegame.cpp:1471-1489) gives to the game menu dialog itself: 300035
+    /// "My Home" (default T) and 300042 / 300043 / 300044, the hair, dye and plastic surgery shops (no default key).</summary>
+    public const long HomeAction = 0x49403, BeautyHairAction = 0x4940a, BeautyItemAction = 0x4940b, BeautySkinAction = 0x4940c;
+
+    /// <summary>The game menu entry a scene key clicks (<see cref="MenuEntryOfKey"/>).</summary>
+    public enum MenuEntry
+    {
+        None,
+        /// <summary>UIGameMenuDialog::FUN_14193b750, the home entry.</summary>
+        Home,
+        /// <summary>UIGameMenuDialog::FUN_14193bf70 (map type 1).</summary>
+        BeautyHair,
+        /// <summary>UIGameMenuDialog::FUN_14193bfd0 (map type 5).</summary>
+        BeautyItem,
+        /// <summary>UIGameMenuDialog::FUN_14193bfa0 (map type 3).</summary>
+        BeautySkin,
+    }
+
+    /// <summary>The game menu entry <paramref name="dik"/> clicks (uiscenegame.cpp:1471-1489); the key is taken. Like the hide-UI
+    /// key these rows ask IsActionKeyPressed and call the dialog directly, so ExecuteActionKey's ride gate does not apply.</summary>
+    public static MenuEntry MenuEntryOfKey(KeyTable keys, int dik)
+    {
+        if (dik <= 0 || keys == null) return MenuEntry.None;
+        if (keys.IsKeyBoundToAction(dik, HomeAction)) return MenuEntry.Home;
+        if (keys.IsKeyBoundToAction(dik, BeautyHairAction)) return MenuEntry.BeautyHair;
+        if (keys.IsKeyBoundToAction(dik, BeautyItemAction)) return MenuEntry.BeautyItem;
+        return keys.IsKeyBoundToAction(dik, BeautySkinAction) ? MenuEntry.BeautySkin : MenuEntry.None;
+    }
+
     /// <summary>
     /// The closet shortcut <paramref name="dik"/> is bound to, 0 for none: the last row of UISceneGame::vfunc_13
     /// (uiscenegame.cpp:1590-1599), with feature 0xe3 the actions 0xdbba1 to 0xdbbaa by IsActionKeyPressed. The key is taken
