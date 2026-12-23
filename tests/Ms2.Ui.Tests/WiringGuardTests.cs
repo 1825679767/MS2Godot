@@ -43,6 +43,15 @@ public class WiringGuardTests
     public void ThePetExtractionsNoticeWritesNoChatLine() =>
         Assert.That(Source("game/ui/HudScene.PetExtraction.cs"), Does.Contain("SystemNoticeText(t, SystemTextController.Warning, false)"));
 
+    /// <summary>The cooldown events reach the pet's auto-use rows (uiitemautouseoptiondialog.cpp:566-582).</summary>
+    [Test]
+    public void CooldownsReachTheAutoUseRows()
+    {
+        var cast = Source("game/ui/HudScene.Cast.cs");
+        Assert.That(cast, Does.Contain("itemAutoUse?.OnCooldownStarted(key);"));
+        Assert.That(cast, Does.Contain("itemAutoUse?.OnCooldownEnded(key);"));
+    }
+
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()
     {

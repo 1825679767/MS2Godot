@@ -2662,9 +2662,19 @@ public partial class HudScene
         }
     }
 
-    /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open.</summary>
-    void BagCooldownStarted(ulong key) => inventory?.OnCooldownStarted(key);
-    void BagCooldownEnded(ulong key) => inventory?.OnCooldownEnded(key);
+    /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open, and the pet's
+    /// auto-use rows (UIItemAutoUseOptionDialog vfunc_oa0_25 / 26, uiitemautouseoptiondialog.cpp:566-582).</summary>
+    void BagCooldownStarted(ulong key)
+    {
+        inventory?.OnCooldownStarted(key);
+        itemAutoUse?.OnCooldownStarted(key);
+    }
+
+    void BagCooldownEnded(ulong key)
+    {
+        inventory?.OnCooldownEnded(key);
+        itemAutoUse?.OnCooldownEnded(key);
+    }
 
     Ms2.Ui.Skills.SlotWorld bagCooldownWorld;
     ulong bagCooldownFrame = ulong.MaxValue;
