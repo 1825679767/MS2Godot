@@ -73,7 +73,11 @@ namespace Ms2.Avm2.Flash
         /// here, so a shared one shows each reader the same label. One entry per labelled layout timeline read, bounded by
         /// the movie's symbols, however many clips of it are made.</summary>
         internal readonly Dictionary<List<(int Frame, string Name)>, AsFrameLabel[]> FrameLabels = new(ReferenceEqualityComparer.Instance);
+        /// <summary><c>FrameRate</c>: the rate the timelines run at (Stage.frameRate): the root movie's, which the host sets for a
+        /// movie the client loads into another one.</summary>
         public double StageW, StageH, FrameRate = 30;
+        /// <summary>The rate in the movie's own header (LoaderInfo.frameRate, sfr_as3_07.cpp:4494).</summary>
+        public readonly double HeaderFrameRate;
         public double MouseX, MouseY;
         /// <summary>
         /// The stage this movie shares with other movies, or null. In the client every dialog is loaded into main.gfx's one
@@ -170,7 +174,7 @@ namespace Ms2.Avm2.Flash
             if (rt.GetClass("flash.display.Stage") == null) InstallFlash(rt);
             var st = layout["stage"] as JsonObject;
             StageW = J.D(st?["width"]) ?? 1024; StageH = J.D(st?["height"]) ?? 768;
-            FrameRate = J.D(layout["fps"]) ?? 30;
+            FrameRate = HeaderFrameRate = J.D(layout["fps"]) ?? 30;
             Main = new SymbolScope { Key = (string)layout["movie"], Symbols = Ms2.Swf.LayoutSymbols.Of(layout["symbols"]), Layout = layout };
             if (layout["library"] is JsonObject lib)
                 foreach (var (key, node) in lib)

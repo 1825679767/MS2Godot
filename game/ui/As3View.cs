@@ -32,7 +32,8 @@ public partial class As3View : Node2D
     bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
-    double frameTime, caretTime;
+    FramePacer pacer;
+    double caretTime;
 
     /// <summary>The movie frames per second over the movie's own rate (the fast talk's open and close,
     /// TalkCinematicController.FrameSpeed); 1 for every other movie. Interval timers keep the real time.</summary>
@@ -296,11 +297,7 @@ public partial class As3View : Node2D
     {
         if (AutoPlay)
         {
-            frameTime += delta * FrameSpeed;
-            double step = 1.0 / Math.Max(1, Player.FrameRate);
-            int n = 0;
-            while (frameTime >= step && n < 4) { frameTime -= step; n++; }
-            if (frameTime > step) frameTime = 0;
+            int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             bool tweenStep = false;
             if (tweenLeft > 0)
