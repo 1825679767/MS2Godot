@@ -567,6 +567,9 @@ public sealed class GameOption
         public bool DisablePartyRequest, DisableBuddyRequest, DisableGuildRequest, DisableGroupRequest, DisableWhisperNotify;
         public bool DisableTradeRequest, DisableHomeRequest, DisableCouplemotionRequest;
 
+        /// <summary>The paid chat lines ask before they are sent again.</summary>
+        public void AskChatsAgain() => DisplayChatComfirmSuper = DisplayChatComfirmWorld = DisplayChatComfirmChannel = true;
+
         static readonly string[] Keys =
         {
             "displayChatComfirmSuper", "displayChatComfirmWorld", "displayChatComfirmChannel", "disablePartyRequest",

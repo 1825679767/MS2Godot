@@ -341,6 +341,7 @@ public partial class GameFlow : Node
             case State.Lobby:
                 DiscordPresence.SetMenus();
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
+                GameOptions.AskAgainAtCharacterSelect();     // :354-361
                 if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
                 else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
                 else Change(LobbyScene);
