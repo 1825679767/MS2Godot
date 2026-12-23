@@ -109,7 +109,7 @@ public sealed class PhoneWorn : ICharacterWindow
     Ms2.Avm2.AsObject ICharacterWindow.Open(UiHost host) => Opening?.Invoke(host);
     void ICharacterWindow.SetCanDrag(bool on) { }
     (double Width, double Height) ICharacterWindow.CentredSize => default;
-    bool ICharacterWindow.FillsStage => true;
+    bool ICharacterWindow.CoversStage => true;
 
     void ICharacterWindow.SetTabs(IReadOnlyList<CharacterTab> tabs)
     {
