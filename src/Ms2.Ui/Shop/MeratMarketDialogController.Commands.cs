@@ -180,6 +180,12 @@ public sealed partial class MeratMarketDialogController
         Host.Invoke(page, "buildPage", ToArray(rows));
     }
 
+    /// <summary>ClearSearchInput (@0x141310970, uimeratmarketdialog.cpp:6727): a refused word leaves the search input.</summary>
+    public void ClearSearchInput()
+    {
+        if (Host?.Child("m_inputSearchAll") is { } input) Host.Set(input, "text", "");
+    }
+
     /// <summary>ShowSearchPage (@0x14130d390, uimeratmarketdialog.cpp:6101): renders a 0x1b / 0x20 / 0x21 search page.</summary>
     public void ShowSearchPage(int page, int first, int last, int total, bool endPage)
     {

@@ -245,7 +245,10 @@ public sealed class BlueprintMarketDialogController : UiController
     /// (<see cref="MeratHeldProducts.Apply(MeretMarketBrowse)"/>, before this), the page shows.</summary>
     public void OnBrowse(MeretMarketBrowse b)
     {
-        if (b == null || b.Mode != 0x1c || Host?.Entity == null) return;
+        if (b == null || Host?.Entity == null) return;
+        // a refused search of this window: ClearSearchResults(0x4f7f) (meratmarketman.cpp:2788-2799)
+        if (b.Mode == 0x00 && b.Error is { BlueprintDialog: 1 } && MeratHeldProducts.ClearsSearch(b.Error)) { ShowSearchResult(1, 0, 0, 0, false); return; }
+        if (b.Mode != 0x1c) return;
         int page = b.Page;
         bool more = false;
         if (page > 1 && b.Count == 0) { page--; more = true; }

@@ -539,6 +539,10 @@ public sealed class MeratHeldProducts
         if (ran && total > 0) settlement?.ShowTotal(total);
     }
 
+    /// <summary>The refused requests whose window empties its result list (HandleErrorByRequestKind, meratmarketman.cpp:2755): every
+    /// search and product lookup.</summary>
+    public static bool ClearsSearch(MeratMarketError error) => error is { Kind: 0x1b or 0x1c or 0x1d or 0x20 or 0x21 or 0x68 or 0x69 };
+
     /// <summary>One MeretMarket answer; the modes of other lists change nothing.</summary>
     public void Apply(MeretMarketBrowse m)
     {
@@ -554,6 +558,12 @@ public sealed class MeratHeldProducts
                         var failed = settlement;
                         settlement = null;
                         failed?.ShowFailed();
+                    }
+                    if (ClearsSearch(m.Error))               // ClearSearchResults (@0x140d60050, :2775-2801)
+                    {
+                        // the blueprint market reads its emptied list in OnBrowse
+                        if (m.Error.BlueprintDialog == 1) blueprintProducts.Clear();
+                        else { searchProducts.Clear(); SearchResultArrived?.Invoke(1, 0, 0, 0, false); }
                     }
                     ErrorReceived?.Invoke(m.Error);
                 }

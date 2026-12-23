@@ -199,6 +199,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchItemExtractionScroll();
         WatchUnlimitedEnchant();
         WatchEnchantTransform();
+        WatchMeratMarketErrors();
         // the portal and interact actions' notices & casting bar, the channel notices
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
@@ -481,6 +482,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchBlackMarket = null;
         unwatchShop?.Invoke();
         unwatchShop = null;
+        UnwatchMeratMarketErrors();
         unbindMeratQueue?.Invoke();
         unbindMeratQueue = null;
         unwatchBeauty?.Invoke();
