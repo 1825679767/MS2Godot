@@ -21,15 +21,17 @@ public class BackgroundEffectKeyTests
     }
 
     /// <summary>Both plain tombs have one key, at the start of the regen; its effect has one shake, 0.3 s after the key. Each
-    /// graphics quality has a distance to the map's origin past which it is not made.</summary>
+    /// graphics quality has a distance to the tomb past which it is not made, wherever on the map the tomb stands (the original
+    /// measures from the map's origin).</summary>
     [Test, GameData]
-    public void ALandingTombShakesTheCameraNearTheMapsOrigin()
+    public void ALandingTombShakesTheCameraNearIt()
     {
         using var packs = NifEnv.Open().Item1;
         var table = new EffectTable(packs);
         string option = Encoding.UTF8.GetString(packs.Read("Xml", "table/effectoption.xml"));
         var into = new List<EffectPart>();
         int tombs = 0;
+        var at = new Vector3(4050, -12300, 900);   // a tomb far from the origin
         foreach (string kfm in packs.List("Resource/Model/Map").Where(e => e.Contains("/breakable/tomb/") && e.EndsWith("_ani.kfm")).ToList())
         {
             string xml = KfCompanionKeys.XmlEntry(kfm);
@@ -44,11 +46,12 @@ public class BackgroundEffectKeyTests
             {
                 var skip = EffectSkipTable.Parse(option, quality);
                 float view = skip.ViewDistance(EffectSkipTable.RowVibrate, BackgroundEffectKey.Kind);
-                Assert.That(view, Is.InRange(1000f, 5000f), $"quality {quality}");
-                BackgroundEffectKey.Shakes(parts, skip, new Vector3(0, view - 1, 0), 1, into);
+                Assert.That(view, Is.InRange(1500f, 3000f), $"quality {quality}");
+                BackgroundEffectKey.Shakes(parts, skip, at, at + new Vector3(0, view - 1, 0), 1, into);
                 Assert.That(into.Select(p => (p.TypeId, p.StartDelay, p.Duration, p.VibrateAmplitude)),
                     Is.EqualTo(new[] { (EffectSkipTable.TypeVibrate, 0.3f, 0.3f, 12f) }), $"{xml} quality {quality}, near");
-                Assert.That(BackgroundEffectKey.Shakes(parts, skip, new Vector3(view + 1, 0, 0), 1, into), Is.Empty, $"{xml} quality {quality}, far");
+                Assert.That(BackgroundEffectKey.Shakes(parts, skip, at, at + new Vector3(view + 1, 0, 0), 1, into), Is.Empty, $"{xml} quality {quality}, far");
+                Assert.That(BackgroundEffectKey.Shakes(parts, skip, at, Vector3.Zero, 1, into), Is.Empty, $"{xml} quality {quality}, a player at the map's origin");
             }
             tombs++;
         }

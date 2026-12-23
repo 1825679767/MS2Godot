@@ -284,7 +284,8 @@ public sealed partial class PlayerTombstone : Node3D
     /// The xml's text keys the playing sequence passed since the last frame (NiActorManager's text key events, on its update:
     /// a sequence replaced before that fires none, as the initial one at the entity add). A "bgEffect_" key plays its effect
     /// (<see cref="BackgroundEffectKey"/>), here the camera shakes only: what the effect draws has no node and lands at the
-    /// map's origin, not at the tomb. No tomb has such a key in a looping sequence, so each fires once per play.
+    /// map's origin, not at the tomb. The shake reaches the players near the tomb (our own choice, see
+    /// <see cref="BackgroundEffectKey.Shakes"/>). No tomb has such a key in a looping sequence, so each fires once per play.
     /// </summary>
     void FireKeys()
     {
@@ -297,7 +298,7 @@ public sealed partial class PlayerTombstone : Node3D
             if (BackgroundEffectKey.File(text) is not { } file) continue;
             var parts = EffectTable.For(packs).Get(file);
             if (parts == null) continue;
-            foreach (var part in BackgroundEffectKey.Shakes(parts, FieldAudio.EffectSkip(packs), Ms2Godot.Net.EffectView.Viewer, EffectRandom.Tick, shakes))
+            foreach (var part in BackgroundEffectKey.Shakes(parts, FieldAudio.EffectSkip(packs), Ms2Godot.Net.EffectView.Client(GlobalPosition), Ms2Godot.Net.EffectView.Viewer, EffectRandom.Tick, shakes))
                 Ms2Godot.Net.CameraShakes.Play(parts, part, EffectOwner.OfKind(BackgroundEffectKey.Kind));
         }
         keys = null;
