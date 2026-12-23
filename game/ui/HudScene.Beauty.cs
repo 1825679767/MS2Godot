@@ -217,6 +217,8 @@ public partial class HudScene
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
             NotEnough = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                          // FUN_14134a2e0 @0x14134a2e0
             Unavailable = () => ColoringShop(live).ShowLackCurrency(4, 0, 0),                                          // FUN_14134a120(4, 0, 0) (result 0x14)
+            // packet mode 9 (uibeautyshopdialog.cpp:1538-1543): the item's name in the common string 0x996
+            ItemNoticeText = id => hudModel.Tables.Common(0x996) is { Length: > 0 } t ? Ms2.Quest.ClientFormat.Format(t, hudModel.Tables.ItemName(id)) : null,
             // CanPayFee @0x14134a1d0 (unit_141347b10.cpp:574-620): the wallet of the fee's currency against the unsigned price
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),
             IsEquipCap = () => live.Me.User != null
