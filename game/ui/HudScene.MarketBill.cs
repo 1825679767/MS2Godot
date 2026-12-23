@@ -74,7 +74,6 @@ public partial class HudScene
         {
             Text = key => tables.Common(key) ?? key,
             TextId = id => tables.Common(id) ?? "",
-            Notice = SystemNoticeText,
             BuyBlocked = () => Ms2Godot.Net.LiveSession.Instance?.Blocks.Blocked(0x26) == true,   // ShowBlockNotice(block, 0x26, 0)
             PriceText = (kind, amount) => ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), kind, amount),
             CurrencyName = kind => ShopController.FormatCurrencyName(tables, kind),

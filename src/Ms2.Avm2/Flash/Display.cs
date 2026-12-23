@@ -1599,7 +1599,7 @@ public class AsLoaderInfo : AsEventDispatcher
     [As] public double bytesTotal { get; set; }
     [As] public AsDisplayObject content { get; set; }
     [As] public AsObject loader { get; set; }
-    [As] public double frameRate => P?.FrameRate ?? 30;
+    [As] public double frameRate => P?.HeaderFrameRate ?? 30;
     [As] public double width => P?.StageW ?? 0;
     [As] public double height => P?.StageH ?? 0;
     [As] public int swfVersion => 10;

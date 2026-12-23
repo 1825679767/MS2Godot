@@ -286,7 +286,7 @@ public sealed partial class NativePictures
     /// <summary>The frame rate of the window's own movie: everything on its stage runs at it.</summary>
     public double Rate => art.Fps(movie);
 
-    /// <summary>The frame rate of the movie the symbol is found through.</summary>
+    /// <summary>The rate a symbol plays at in this movie (<see cref="NativeArt.Fps"/>).</summary>
     public double Fps(string symbol) => art.Fps(movie, symbol);
 
     /// <summary>The frame of a label, 0 when the symbol has none of that name.</summary>

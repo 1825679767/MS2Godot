@@ -400,6 +400,23 @@ public abstract class UiController
     /// <summary><see cref="MovieGroup"/>'s main.gfx and CommonPostDisplay.</summary>
     public const int MainGroup = 2, PostDisplayGroup = 3;
 
+    /// <summary>
+    /// The frame rate of the root movies the entities' movies are loaded into (main.gfx, CommonHeadUpDisplay, CommonDamageText,
+    /// CommonPostDisplay and Background: every <see cref="MovieGroup"/> used has 60 in its header). A loaded movie plays at its
+    /// root's rate, whatever its own header says: MovieImpl has one FrameTime, set from the level-0 movie only
+    /// (sfr_gfx_01i.cpp:3177), and Advance runs every timeline on it (:4061-4104).
+    /// </summary>
+    public const double RootFrameRate = 60;
+
+    /// <summary>The rate this controller's movie plays at: its root's, or its own header's for a movie that is a root itself
+    /// (<see cref="LoadLayer"/> -1: the tooltip and mouse cursor movies, 24).</summary>
+    public double MovieFrameRate(double headerRate) => LoadLayer < 0 ? headerRate : RootFrameRate;
+
+    /// <summary><see cref="MovieFrameRate(double)"/> by the movie's name, for the windows drawn without a movie.</summary>
+    public static double MovieFrameRate(string movie, double headerRate) =>
+        string.Equals(movie, "commontooltip", StringComparison.OrdinalIgnoreCase) || string.Equals(movie, "commonmousecursor", StringComparison.OrdinalIgnoreCase)
+            ? headerRate : RootFrameRate;
+
     static long layerClock;
 
     /// <summary>The dialog's place in m_listLayers[m_e0]: 0 while it is not in the list; a larger one is nearer the tail.</summary>
