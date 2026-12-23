@@ -77,6 +77,9 @@ public sealed class Item
     /// <summary>The item of loaded data, as <see cref="Create(ItemDataTable, int, int)"/> makes it.</summary>
     public static Item Create(ItemData data, int rarity) => new(data) { Rarity = data.Rank == 0 ? rarity : data.Rank };
 
+    /// <summary>CItem +0x188 (FUN_14052b8c0): how long the item of a shop product lasts once bought; null for any other item.</summary>
+    public Ms2.Net.Packets.ShopItemLife? ShopLife;
+
     public int ItemId => Data.Id;
 
     /// <summary>SetCountClamped (:1171): at most the slot maximum.</summary>

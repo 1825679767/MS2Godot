@@ -212,13 +212,19 @@ public abstract class UiController
     protected bool BindWebGuideButton(string name, int n = 0, object root = null)
     {
         if (Host.Child(name, root) is not { } button) return false;
-        string url = Model.IsFeatureEnabled(WebGuideFeature) ? Model.Tables.WebGuides.Find(TypeNameWithIndex(n)) : null;
-        if (url == null) { Host.SetVisible(button, false); return false; }
+        if (!HasWebGuide(n)) { Host.SetVisible(button, false); return false; }
         Host.SetVisible(button, true);
         Func<object[], object> click = _ => { NavigateToGuide(TypeNameWithIndex(n)); return null; };
         Host.Invoke(button, "addEventListener", "buttonClick", click, false, 0, false);   // ASButton::AddClickHandler
         return true;
     }
+
+    /// <summary>Whether <see cref="BindWebGuideButton"/> shows its button; for windows that are not their movie.</summary>
+    protected bool HasWebGuide(int n = 0) =>
+        Model.IsFeatureEnabled(WebGuideFeature) && Model.Tables.WebGuides.Find(TypeNameWithIndex(n)) != null;
+
+    /// <summary>A click on that button.</summary>
+    protected void OpenWebGuide(int n = 0) => NavigateToGuide(TypeNameWithIndex(n));
 
     /// <summary>FUN_140d01960 (@0x140d01960) and UIWebBrowser::NavigateToGuide (@0x141b50490): the page of the guide row
     /// <paramref name="key"/> in the web browser (0x4e6a, Navigate(url, true)); nothing without a row or a browser.</summary>

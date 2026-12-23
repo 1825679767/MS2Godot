@@ -80,6 +80,8 @@ public abstract class NativeWindowHost : INativeWindowHost
 
     /// <summary>The sizes of the window and of its title bar.</summary>
     protected abstract (double Width, double Height, double BarWidth, double BarHeight) Sizes { get; }
+    /// <summary>Where the window and its title bar begin: a panel may reach above or left of the point the window is placed by.</summary>
+    protected virtual (double X, double Y, double BarX, double BarY) Places => default;
     /// <summary>Puts further objects on the window's clip (a text field).</summary>
     protected virtual void Built(AsMovieClip entity) { }
     /// <summary>The binding of the slot at a place of the window, null where there is none.</summary>
@@ -130,6 +132,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         var panel = Box(e, "m_panel", width, height);
         var bar = Box(e, DragBarName, barWidth, barHeight);
         bar.mouseEnabled = false;
+        (panel.x, panel.y, bar.x, bar.y) = Places;
         e.SetDynamic("m_panel", panel);
         e.SetDynamic(DragBarName, bar);
         Function(e, "setDragBar", _ => { });
@@ -145,7 +148,11 @@ public abstract class NativeWindowHost : INativeWindowHost
         Listen(stage, "mouseDown", Down);
         Listen(stage, "mouseUp", Up);
         Listen(stage, "mouseWheel", ev => { if (Over(ev)) { var (x, y) = At(); window.Wheel(x, y, Math.Sign(ev.delta)); } });
-        Listen(stage, "rightMouseDown", ev => { if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightDown(x, y); } });
+        Listen(stage, "rightMouseDown", ev =>
+        {
+            if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightDown(x, y); }
+            else window.RightUp(-1, -1);   // an earlier press whose release was never heard is over
+        });
         Listen(stage, "rightMouseUp", ev =>
         {
             if (DragBinding != null) return;
@@ -154,6 +161,7 @@ public abstract class NativeWindowHost : INativeWindowHost
             window.RightUp(x, y);
         });
         Listen(e, "rollOut", _ => { if (!window.Pressing) window.MouseGone(); });
+        Listen(e, "rollOver", Move);   // a window over the resting mouse closed: no mouse move says so
         return e;
     }
 
@@ -162,9 +170,10 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (Entity == null) return;
         var (width, height, barWidth, barHeight) = Sizes;
-        void Set(string name, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.width = w; s.height = h; } }
-        Set("m_panel", width, height);
-        Set(DragBarName, barWidth, barHeight);
+        var (x, y, barX, barY) = Places;
+        void Set(string name, double x, double y, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.x = x; s.y = y; s.width = w; s.height = h; } }
+        Set("m_panel", x, y, width, height);
+        Set(DragBarName, barX, barY, barWidth, barHeight);
     }
 
     protected void Function(AsObject on, string name, Action<object[]> f) =>

@@ -255,6 +255,28 @@ public class ItemMergeOptionDialogTests
 
     [GameData]
     [Test]
+    public void ABagItemThatComesOrChangesCountsTheIngredientsAgain()
+    {
+        var r = new Rig();
+        r.Add(1); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        var ready = new List<bool>();
+        r.Host.Invoked += (_, method, args) => { if (method == "setStaticIngredient") ready.Add(Rt.ToBoolean(r.Host.Get(args[0], "ready"))); };
+        r.C.OnBagItemAddedOrUpdated();
+        Assert.That(ready, Is.Empty, "no item picked");
+        r.Picked(1, 2, 500, new MergeIngredient(20000001, 0, 3));
+        Assert.That(ready, Is.EqualTo(new[] { false }), "the preview, none held");
+        r.ById[20000001] = 3;
+        r.C.OnBagItemAddedOrUpdated();
+        Assert.That(ready, Is.EqualTo(new[] { false, true }), "three came into the bag");
+        r.Inv.Remove(1);
+        r.C.OnBagItemAddedOrUpdated();
+        Assert.That(ready, Has.Count.EqualTo(2), "the picked item is gone");
+        Assert.That(r.Sent, Is.Empty);
+    }
+
+    [GameData]
+    [Test]
     public void IngredientWithATagCountsByTag()
     {
         var r = new Rig();

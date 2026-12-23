@@ -33,7 +33,7 @@ public interface ISkillWindow
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
 
-    /// <summary>The preset tabs; <paramref name="selected"/> -1 keeps the button that is selected.</summary>
+    /// <summary>The preset tabs and which of them is shown.</summary>
     void SetTabs(long[] ids, string[] names, int selected);
     void RenameTab(long id, string name);
     /// <summary>The job whose tree is shown, its rank (1 or 2) and whether the rank buttons are there.</summary>

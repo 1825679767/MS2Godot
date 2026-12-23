@@ -189,7 +189,7 @@ public partial class HudScene
         achieveTexts.Find = book.Find;
         achieveTexts.CommonByKey = hudModel.Tables.Common;
         achieveTexts.TableString = hudModel.Tables.StringTableText;
-        achieveTexts.TitleName = hudModel.Tables.TitleName;
+        achieveTexts.TitleName = id => hudModel.Tables.TitleName(id);
         achieveTexts.FeatureOn = hudModel.IsFeatureEnabled;
         achieveTexts.PaletteColors = hudModel.Tables.ColorPalettes.Rows;
         achieveTexts.Gender = () => Ms2Godot.Net.LiveSession.Instance is { } live ? live.Me.User?.Gender : hudModel.HasLocalPlayer ? 0 : null;

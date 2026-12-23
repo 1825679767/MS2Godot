@@ -78,6 +78,9 @@ public partial class As3View : Node2D
         {
             if (IsInstanceValid(caret) && caret.GetParent() == null) caret.Free();
             if (Rs) RsPredelete();
+            // a window closed in the frame of its open: its canvas was never put on a holder
+            if (NativeContent is Node canvas && IsInstanceValid(canvas) && canvas.GetParent() == null) canvas.Free();
+            NativeContent = null;
             // a parked holder (or the mask node over it) is out of the tree, so it does not go with the view
             foreach (var e in parked)
             {

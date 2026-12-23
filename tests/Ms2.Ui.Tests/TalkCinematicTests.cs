@@ -12,8 +12,8 @@ public partial class TalkCinematicTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
+    // the calling fixture's source (others open windows through this class too)
+    static MovieSource src => TestData.Movies(packs);
 
     static PackSet Packs()
     {
@@ -21,7 +21,6 @@ public partial class TalkCinematicTests
         {
             var d = DataSets.Dir();
             packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
         }
         return packs;
     }

@@ -35,14 +35,17 @@ public partial class HudScene
         skillArtBroken = true;
     }
 
+    /// <summary>The one place that picks the native skill window.</summary>
+    static Ms2.Ui.INativeWindowHost NewSkillWindow(Ms2.Ui.Hud.SkillBookTreeController c) => new Ms2.Ui.Hud.SkillWindowHost(c);
+
     /// <summary>The skill book's view: drawn natively, else the movie.</summary>
     MovieDialog NewSkillBookView(Ms2.Ui.Hud.SkillBookTreeController c)
     {
         var art = c.JobChange01 ? SkillArt() : null;
-        var native = art == null ? null : new Ms2.Ui.Hud.SkillWindowHost(c);
+        var native = art == null ? null : NewSkillWindow(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
-        if (native != null)
-            m.View.ShowNative(new Native.SkillCanvas(native, assets, art, m.View.ResolveImage, what =>
+        if (native is Ms2.Ui.Hud.SkillWindowHost window)
+            m.View.ShowNative(new Native.SkillCanvas(window, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseSkillArt(what);
                 if (skillBookMovie == m && IsInsideTree()) OpenSkillBook();

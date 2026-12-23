@@ -13,7 +13,7 @@ namespace Ms2Godot.Ui;
 /// the result (or the error), as CSceneStateGame::OnItemFusion does. The npc talk's open-dialog action ("ItemMergeOptionDialog",
 /// OpenOrQueueDialog uitalkcinematic.cpp:1250) and the inventory's onClickItemMerge (the merge smith's talk without the npc, then the
 /// same action, uiinventorydialog.cpp:920-943) open it. Live only. STILL-OPEN: the revert dialog 0x4f3d (mode 6 only refreshes the
-/// item), the equipment refresh after a result.
+/// item).
 /// </summary>
 public partial class HudScene
 {
@@ -81,7 +81,8 @@ public partial class HudScene
     /// CSceneStateGame::OnItemFusion (scenestategame.cpp:5906), for the session: the packets are applied whether or not a dialog is
     /// open. Modes 0, 1, 2 and 4 go to the open merge dialog; mode 5 reads the item body into the inventory or equipped item and
     /// shows the result (or the error); mode 6 reads it into the inventory item and tells the revert dialog.
-    /// STILL-OPEN: the equipment refresh (FUN_1411e7660) after a mode 5 on an equipped item.
+    /// A mode 5 on a worn item also takes the worn abilities again (FUN_1411e7660, :5961-5966). The bag's added and updated items go
+    /// to the open dialog, which is an item event listener (<see cref="ItemMergeOptionDialogController.OnBagItemAddedOrUpdated"/>).
     /// </summary>
     void WatchItemMerge()
     {
@@ -96,6 +97,7 @@ public partial class HudScene
                 {
                     ItemReader.ReadBodyInto(r, e, live.GameProfile);
                     if (ItemMergeOpen) itemMerge.ShowMergeResult(InventoryController.ToItem(e, items));
+                    if (live.Items.Get(p.Uid) == null) RefreshOwnWorn();
                 }
                 return;
             }
@@ -110,8 +112,16 @@ public partial class HudScene
             }
             if (ItemMergeOpen) itemMerge.OnPacket(p);
         }
+        void OnBagItem(EquipItem _) { if (ItemMergeOpen) itemMerge.OnBagItemAddedOrUpdated(); }
         live.ItemMergeReceived += On;
-        unwatchItemMerge = () => live.ItemMergeReceived -= On;
+        live.Items.Added += OnBagItem;
+        live.Items.Updated += OnBagItem;
+        unwatchItemMerge = () =>
+        {
+            live.ItemMergeReceived -= On;
+            live.Items.Added -= OnBagItem;
+            live.Items.Updated -= OnBagItem;
+        };
     }
     // ---- the scripted live run's hooks ----------------------------------------------------------------------------------
 

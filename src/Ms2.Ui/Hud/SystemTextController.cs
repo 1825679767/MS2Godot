@@ -335,8 +335,7 @@ public sealed class SystemTextController : UiController
     bool Loaded => Host?.Entity != null;     // MS2Ptr<ASGameEntity>(dynamic_cast(m_30)).get()
 
     /// <summary>TSingleton&lt;CReservedWordTable&gt;::ReplaceValueWords, run on every text before the movie gets it, with the
-    /// local player's name. STILL-OPEN: the player's gender ($male / $female) is not in this model, so those words are
-    /// empty, as in the item tooltip.</summary>
+    /// local player's name; $male / $female take the local player's gender (ReservedWords.LocalPlayerGender).</summary>
     string ReplaceValueWords(string text) =>
         Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
 

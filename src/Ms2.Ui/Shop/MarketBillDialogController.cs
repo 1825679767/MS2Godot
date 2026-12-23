@@ -63,9 +63,7 @@ public sealed class MarketBillParam
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
 /// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
-/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4) and the per-row tooltip
-/// callbacks (m_dgTooltip) of the other callers: the cash shop, the merat market (:5035), the blueprint market, the ad-push limited
-/// dialog and the payback bill. VipGoodsShop and MailList already wire theirs.</para>
+/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {

@@ -332,6 +332,64 @@ public class ItemSocketSystemDialogTests
         Assert.That(probe.NeedUnlock(690, skin), Is.EqualTo(690));
     }
 
+    /// <summary>The entries of the movie's own list (its data provider): what the player sees as tiles.</summary>
+    static int Tiles(Rig r, params string[] path)
+    {
+        object at = r.Host.Entity;
+        foreach (string child in path) at = r.Host.Child(child, at);
+        Assert.That(at, Is.Not.Null, string.Join(".", path));
+        var provider = r.Host.Get(at, "dataProvider");
+        return Rt.IsNullish(provider) ? 0 : Convert.ToInt32(r.Host.Get(provider, "length"));
+    }
+
+    [GameData]
+    [TestCase(1, new[] { "m_gemStoneManagePage", "m_slots1", "m_itemBag" })]
+    [TestCase(0, new[] { "m_gemStoneUpgradePage", "m_itemBag" })]
+    public void AGemThatComesOrGoesWhileThePageIsOpenChangesTheMoviesList(int tab, string[] list)
+    {
+        var r = new Rig(tab);
+        r.Equip(41);
+        r.Show(tab);
+        IReadOnlyList<Item> Gems() => r.C.Page is GemStoneManagePage m ? m.Gems : ((GemStoneUpgradePage)r.C.Page).Gems;
+        void Same(int count, string when)
+        {
+            r.Player.Tick();
+            Assert.That((Gems().Count, Tiles(r, list)), Is.EqualTo((count, count)), when);
+        }
+        Same(0, "no gem held");
+        var first = r.Gem(51);
+        r.C.ItemAdded(first);
+        Same(1, "a gem taken off into an empty list");
+        var second = r.Gem(52);
+        r.C.ItemAdded(second);
+        Same(2, "a second gem");
+        r.C.ItemAdded(second);
+        Same(2, "the same gem again");
+        r.C.ItemRemoved(first, false);
+        Same(1, "a gem put on");
+        Assert.That(Gems()[0].Uid, Is.EqualTo(52));
+        r.C.ItemRemoved(second, false);
+        Same(0, "the last gem put on");
+        r.C.ItemAdded(first);
+        Same(1, "and off again");
+    }
+
+    [GameData]
+    [Test]
+    public void AnItemThatGoesLeavesTheUnlockPagesList()
+    {
+        var r = new Rig(2);
+        var gone = r.Equip(41, max: 3, open: 1); r.Equip(42, max: 3, open: 1);
+        r.Show(2);
+        var page = (SocketUnlockPage)r.C.Page;
+        string[] list = { "m_socketUnlockPage", "m_slots0", "m_itemBag" };
+        r.Player.Tick();
+        Assert.That((page.SourceItems.Count, Tiles(r, list)), Is.EqualTo((2, 2)));
+        r.C.ItemRemoved(gone, false);
+        r.Player.Tick();
+        Assert.That((page.SourceItems.Count, Tiles(r, list)), Is.EqualTo((1, 1)));
+    }
+
     [GameData]
     [Test]
     public void UpgradeStagesABagGemWithoutAnEquipment()
