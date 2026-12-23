@@ -361,11 +361,21 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     {
         MouseMove(x, y);
         (pressX, pressY) = (x, y);
-        SetPressed(Enabled(Hover) ? Hover : default);
+        SetPressed(Enabled(Hover) && !Resting(Hover.Part) ? Hover : default);
         if (Hover.Part != SkillPart.DragBar) return;
         barTaken = true;
         WindowDrag?.Invoke();
     }
+
+    /// <summary>The buttons in the bottom row take no press for this long after a click, as long as the movie's play their click.</summary>
+    public const long ButtonRestMs = 500;
+    /// <summary>The clock of the clicks, in milliseconds.</summary>
+    public Func<long> Clock = static () => Environment.TickCount64;
+    const int RestingParts = SkillPart.UseTab - SkillPart.Apply + 1;
+    readonly long[] restUntil = new long[RestingParts];
+
+    static bool Rests(SkillPart p) => p is >= SkillPart.Apply and <= SkillPart.UseTab;
+    bool Resting(SkillPart p) => Rests(p) && Clock() < restUntil[p - SkillPart.Apply];
 
     void DropBar()
     {
@@ -384,6 +394,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         MouseMove(x, y);
         // the tree may have been filled again since the press: the skill counts, not its place
         if (from.Part == SkillPart.None || Hover.Part != from.Part || SkillOf(Hover) != skill || skill == 0 && Hover != from || !Enabled(Hover)) return;
+        if (Rests(from.Part)) restUntil[from.Part - SkillPart.Apply] = Clock() + ButtonRestMs;
         switch (from.Part)
         {
             case SkillPart.Close: Close(); break;

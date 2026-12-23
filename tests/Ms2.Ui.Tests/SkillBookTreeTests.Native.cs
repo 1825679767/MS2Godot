@@ -346,6 +346,30 @@ public class SkillWindowTests
         Assert.That(sent, Is.EqualTo(new[] { "onChangeSubJob(1)" }), "no second rank, no button");
     }
 
+    /// <summary>The movie's bottom buttons play their click to its end before they take the next: a double click asks once.</summary>
+    [Test]
+    public void ABottomButtonTakesTheNextClickHalfASecondLater()
+    {
+        foreach (var (x, name) in new[] { (580, "onApplySkill"), (450, "onResetSkill"), (340, "onAutoDistribute"), (880, "onUseTab") })
+        {
+            var (w, sent) = Window();
+            long now = 1000;
+            w.Clock = () => now;
+            w.SetButtons(true, true, false, true);
+            void Click(double at) { w.MouseDown(at, 903); w.MouseUp(at, 903); }
+            Click(x);
+            now += SkillWindow.ButtonRestMs - 1;
+            Click(x);
+            Assert.That(sent, Is.EqualTo(new[] { name + "()" }), "the second of two quick clicks");
+            Click(x == 340 ? 450 : 340);
+            Assert.That(sent, Has.Count.EqualTo(2), "another button does not wait");
+            now++;
+            Click(x);
+            Assert.That(sent[^1], Is.EqualTo(name + "()"));
+            Assert.That(sent, Has.Count.EqualTo(3));
+        }
+    }
+
     [Test]
     public void EveryClickCanBeDoneWithoutAMouseUnderTheSameChecks()
     {
