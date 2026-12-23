@@ -42,6 +42,8 @@ public sealed class NativePicture
     internal bool Ready;
     /// <summary>It has a whole image as a piece, whose size only the texture tells.</summary>
     internal bool NeedsTexture;
+    /// <summary>Whether the symbol had a child the picture was to show.</summary>
+    internal bool Took;
 
     internal void TakeTextures(Func<string, Texture2D> page)
     {
@@ -319,6 +321,11 @@ public sealed partial class NativePictures
     /// <summary>What of the pictures made so far could not be drawn.</summary>
     public IEnumerable<string> Missing => cache.SelectMany(p => p.Value.Left.Select(l => p.Key.Symbol + ": " + l)).Distinct();
 
+    /// <summary>The parts asked of a symbol that has children, where no picture made so far took one of them: a name the symbol does not
+    /// have (for the scene test).</summary>
+    internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Found(p.Key.Symbol) is { } f && Kids(f.Scope.Symbol(f.Id)).Length > 0)
+        .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd());
+
     /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
     public sealed record StateSpan(int First, int End);
     readonly Dictionary<string, Dictionary<string, StateSpan>> states = new();
@@ -444,7 +451,11 @@ public sealed partial class NativePictures
             {
                 if (c.First > frame || c.Last < frame) continue;
                 if (depth == 0 && Within != null && c.Name != Within) continue;
-                if (depth == (Within == null ? 0 : 1) && Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
+                if (depth == (Within == null ? 0 : 1))
+                {
+                    if (Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
+                    To.Took = true;
+                }
                 var m = c.Xf;
                 var col = c.Color;
                 bool visible = c.Visible;

@@ -18,7 +18,8 @@ namespace Ms2Godot.Tests;
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
-/// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs;</item>
+/// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
+/// part asked of a symbol is one it has;</item>
 /// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
 /// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves.</item>
 /// </list>
@@ -65,6 +66,7 @@ public partial class NativePictureCensusCheck : Node
         art.EndReads();
         if (art.Pictures.Broken is { } broken) fails.Add($"{at}: the window does not open: {broken}");
         foreach (string left in art.Pictures.Missing) fails.Add($"{at}: asked for, not whole: {left}");
+        foreach (string part in art.Pictures.Unknown) fails.Add($"{at}: asked for, not in the symbol: {part}");
 
         // the names the window's code holds beside the ones it asked for: what is drawn later only
         var symbols = new HashSet<string>(art.Pictures.Made.Select(m => m.Name.Split(' ')[0]));
