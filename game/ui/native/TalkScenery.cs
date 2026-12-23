@@ -57,7 +57,7 @@ sealed class TalkScenery
     readonly NativePictures pics;
     readonly Func<string, Texture2D> image;
     readonly LayerMaker layer;
-    readonly DrawLayer inside;
+    readonly Func<DrawLayer> inside;
     readonly string plateClass;
     readonly DrawLayer[] faces = new DrawLayer[2];
     readonly ColorMapState[] grey = { new(), new() };
@@ -67,7 +67,7 @@ sealed class TalkScenery
     string maskDrawn;
 
     /// <param name="inside">The layer whose units are the stage's; null when the canvas has them.</param>
-    public TalkScenery(TalkStage win, NativePictures pics, Func<string, Texture2D> image, LayerMaker layer, DrawLayer inside = null)
+    public TalkScenery(TalkStage win, NativePictures pics, Func<string, Texture2D> image, LayerMaker layer, Func<DrawLayer> inside = null)
     {
         (this.win, this.pics, this.image, this.layer, this.inside) = (win, pics, image, layer, inside);
         plateClass = PlateOf(pics);
@@ -100,18 +100,19 @@ sealed class TalkScenery
 
     // ---- layers, made from the back to the front with the window's own between them
 
-    public void MakeFade() => fade = layer(false, inside);
+    public void MakeFade() => fade = layer(false, inside?.Invoke());
 
     public void MakePortraits()
     {
-        faces[0] = layer(false, inside);
-        faces[1] = layer(false, inside);
-        plate = layer(false, inside);
+        faces[0] = layer(false, inside?.Invoke());
+        faces[1] = layer(false, inside?.Invoke());
+        plate = layer(false, inside?.Invoke());
     }
 
-    public void MakeFirework()
+    /// <param name="over">The layer it is in, over what the window has made since; without one the scenery's own.</param>
+    public void MakeFirework(DrawLayer over = null)
     {
-        firework = layer(false, inside);
+        firework = layer(false, over ?? inside?.Invoke());
         Place(firework, 90, 110);
         for (int i = 0; i < bursts.Length; i++)
         {
