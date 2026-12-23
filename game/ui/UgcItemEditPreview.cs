@@ -89,6 +89,7 @@ public sealed partial class UgcItemEditPreview : Node
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
         };
         p.AddChild(p.view);
+        AlphaSortGuard.Attach(p.view);
         float fov = 2f * MathF.Atan(0.5f * size.Y / Math.Max(size.X, size.Y));
         p.camera = new Camera3D
         {
