@@ -27,7 +27,7 @@ public partial class HudScene
         if (storageWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         storageWatched = true;
         var book = live.Storage;
-        book.MaxExtended = hudModel.Tables.StoreExpandMaxSlotCount;
+        book.MaxExtended = () => hudModel.Tables.StoreExpandMaxSlotCount;
         book.MaxStackOf = live.Items.MaxStackOf;
         // a bank npc's talk without a script (CNpc::OpenTalkUi / CloseTalkUi of 0x4e47)
         Action<int> talkOpen = id =>
@@ -66,8 +66,8 @@ public partial class HudScene
             SummonUid = () => live.Me?.Pet?.Uid ?? 0,
             IsPetItem = id => hudModel.Tables.Items.Get(id)?.IsPetItem ?? false,
             BindNotice = score => SystemNoticeText(hudModel.Tables.Common(score ? "s_item_err_binditem_by_playing_score" : "s_item_err_binditem_by_summon_pet") ?? ""),
-            DepositMax = hudModel.Tables.StoreDepositMax,
-            WithdrawMax = hudModel.Tables.StoreWithdrawMax,
+            DepositMax = () => hudModel.Tables.StoreDepositMax,
+            WithdrawMax = () => hudModel.Tables.StoreWithdrawMax,
         };
         storageSender.ServiceRequested += () => SmartPushNotices.ShowLackMeratAsk();   // CUIService::FUN_141add1f0 = ShowLackMeratAsk (uiservice.cpp:1101)
     }

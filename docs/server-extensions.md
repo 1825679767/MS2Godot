@@ -61,9 +61,19 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
 | 10 | Design Lab scripts: the server sends the owner a project's stored script | Fork sends it; client shows it in the script editor | The editor says it does not show the stored script and asks before a save replaces it |
 
-Notes for the later items:
+Extension commands (the byte after opcode 0x7E00) are given out the same way, one owner each:
 
-- **Balance tables (bit 9).** The client checks a table version so a stock server or an older fork leaves the client's data alone.
+| Command | Feature |
+|---|---|
+| 1 | Channel load (bit 0) |
+| 2 | Login by HTTPS ticket (bit 8) |
+| 3 | Design Lab scripts (bit 10) |
+| 4 | Smoother other players (bit 2) |
+| 5 | Session resume (bit 5) |
+| 6 | Balance tables (bit 9) |
+| 7 | Seamless channel switch (bit 7) |
+| 8 | Lag-compensated hits (bit 4) |
+| 9 | Smaller packets (bit 6) |
 
 ## Login by HTTPS ticket (bit 8)
 
@@ -156,6 +166,68 @@ happen twice. A request sent just before the cut and not acknowledged goes out a
 hold time is over today's disconnect notice comes up; when the server refuses, the login screen says the session ended.
 
 **Without the bit** nothing of this is on the wire and a lost connection reads as today.
+
+## Balance tables (bit 9)
+
+The client shows many numbers from its own data files that the server decides: experience, prices, costs, limits. When a server
+owner changes them, the windows and tooltips would be wrong. With this bit the server names the numbers it uses, and the client
+lays them over its own. Nothing changes in what the server accepts or does.
+
+**Wire** (extension command 6, game connections):
+
+- Server to client, kind byte 0, then 32 bytes: the SHA-256 of the set (its raw bytes). Sent once at the end of the entry into
+  the server and into each channel.
+- Client to server, no body: "I do not have this set". Not sent when the client uses it already or has it in its cache.
+- Server to client, kind byte 1, `i32` size of the set, `i32` size deflated, the deflated bytes. At most once per connection, and
+  only after the hash.
+
+**The set:**
+
+- `u8` version (1); a count, then per text its key and value; a count, then per section `u8` id, its row count and its rows.
+- A row is its key, its field count and its fields. Counts are varints, keys and fields zigzag varints, a text is its byte
+  count and UTF-8. Rows are sorted by key, so the same numbers always have the same hash.
+- The texts are constants by their key in `table/constants.xml`, and the auto action prices: key `autoaction/<content>/<id>`,
+  value `minutes,merets,mesos`.
+- A constant that is one of a numbered list (`MesoMarketProductUnit0`, `1`, ...) can have a text `count/<list>` beside it, key
+  `count/MesoMarketProductUnit`: how many the server has. The client then leaves out its own ones from that number on, so a
+  server can have fewer than the data files. Without the text the client keeps them.
+- A client skips sections it does not know and fields after the ones it reads. A new field goes to the end of a row; anything
+  else needs a new version, which an older client refuses as a whole.
+
+| Section | Key | Fields |
+|---|---|---|
+| 2 NextExp | level | experience to the next level |
+| 3 PetExp | pet level | experience per rarity from 1 |
+| 4 PetEvolution | pet item level | evolution points per rarity from 1 |
+| 5 Gemstone | gem | next gem, each ingredient's count |
+| 6 Lapenshard | lapenshard | lapenshards needed, mesos, then each ingredient the server takes: its tag (the client's number, `ItemTagMap.ToClient` on our server) and count |
+| 7 Recipe | recipe | level, mastery, mesos, mastery reward, high and normal rate limits, count and amounts of the ingredients, count and amounts of the rewards |
+| 9 VipGoods | premium goods | hours, price, sale price, red merets only, buy limit (-1: the server has none) |
+| 10 Dungeon | dungeon room | rewards, sub rewards, experience, experience rate (float bits), mesos, seconds, users from and to, gear score, level, revivals, cooldown value |
+| 11 GuildBuff | skill * 1000 + level | guild level, price, upgrade price, minutes, cooldown minutes |
+| 12 GuildHouse | rank * 1000 + theme | guild level, upgrade price, theme price |
+| 13 GuildNpc | type * 1000 + level | guild level, house level, upgrade price |
+| 14 GuildProperty | guild level | experience, funds at most, donations at most |
+| 15 Factor | type * 1000 + key: type 3 an equipment's sell price by rarity, 5 a quest's mesos by quest type | factor (float bits), 1 for one the server's tables do not have |
+
+**Rules:**
+
+- Only numbers. The client takes the constants of its own list only (`BalanceRules` in `src/Ms2.Formats/World`), and no rows its own
+  data does not have (it has no name, icon or model for them), but for the experience of further levels up to 999.
+- A constant or a row with a number the client cannot hold is left out, and the client keeps its own: below 0 (but for a buy limit of
+  -1), too large for its type, a factor that is no number, or a 0 for `AdventureLevelLvUpExp` and `BothHandGearScorePenaltyDiv`, which
+  divide.
+- A new constant needs a line in both lists: the server's and the client's. An older client leaves it out.
+- At most 256 KB deflated and 1 MB raw. A set that is larger, does not read or has another hash is refused with one warning in
+  the log, and the client shows its data files' numbers.
+- The client keeps the last 16 sets under `user://balance`, each under its hash, and checks the hash again when it reads one. The
+  game data is never written.
+- The numbers belong to the connected server: they go when a login starts and when a game connection does not agree on the bit.
+- Not in the set, since packets carry them already: enchant rates and costs, shop prices, and the experience and meso rates. Not
+  in it for its size: skill and buff values, item option ranges and each item's own sell price. Not in it because no window shows
+  them: drop rates.
+
+**Without the bit** nothing of this is on the wire and the client shows its data files' numbers, as the original does.
 
 ## Design Lab scripts (bit 10)
 

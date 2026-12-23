@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// guild the requests for the guild, the members, the leave and the disband — and its checked sends.</summary>
 public class GuildBookTests {
     static GuildBook Book(List<IOutPacket> sent, List<string> notices) {
-        var b = new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, Send = sent.Add, Level = () => 10, CreateMinLevel = 5 };
+        var b = new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, Send = sent.Add, Level = () => 10, CreateMinLevel = () => 5 };
         b.Notice += (t, _, _) => notices.Add(t);
         return b;
     }

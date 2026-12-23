@@ -256,9 +256,11 @@ public sealed partial class QuestTable
         Wire(featureOn);
     }
 
-    /// <summary>The table's functions over its own data: set by the constructor, and again on a table read from a cache.</summary>
-    void Wire(Func<string, bool> featureOn)
+    /// <summary>The table's functions over its own data: set by the constructor, and again on a table read from a cache
+    /// (with the overlay of its pack set, which the parse gives <see cref="Rewards"/> itself).</summary>
+    void Wire(Func<string, bool> featureOn, BalanceOverlay balance = null)
     {
+        Rewards?.Follow(balance);
         this.featureOn = featureOn ?? (_ => true);
         Words.QuestName = id => QuestName(id);
         if (commonStrings != null) Common = CommonString;
