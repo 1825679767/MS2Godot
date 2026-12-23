@@ -632,6 +632,8 @@ public partial class Player : CharacterBody3D
         }
         bool hasInput = dir != Vector3.Zero;
         bool grounded = Grounded;
+        // PC::vfunc_53's first call (pc.cpp:4433): a platform that rises into the body takes it up
+        if (PlatformRiseRay.Step(Platforms, this, rayQ, GroundGroups, hitOwner, hitSub, out var riseCollider, out int riseShape)) SetHitEntity(riseCollider, riseShape);
         ProbeGround();
         stateTime += dt;
         // Ridee::FUN_141705ac0: UpdateMoveDirection, then UpdateRunEffects, then the state's vfunc_8 (the subs it sets)
