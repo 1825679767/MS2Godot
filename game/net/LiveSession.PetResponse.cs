@@ -180,14 +180,16 @@ public partial class LiveSession
         PlayPetSound(Ms2.Ui.Items.PetActor.RemoveSound, at);
     }
 
-    /// <summary>CPet::vfunc_127 for the field pet of this object id (<see cref="PetShown(int, int, bool)"/>); false when it is no
-    /// pet here.</summary>
+    /// <summary>CPet::vfunc_127 for the field pet of this object id, for its balloon (<see cref="PetShown(int, int, bool)"/>, and
+    /// not before its body is here); false when it is no pet here.</summary>
     internal bool PetShown(int petObjectId) =>
-        remote?.PetOwnerOrNone(petObjectId) is >= 0 and var owner && PetShown(petObjectId, owner, owner != 0 && owner == selfObject);
+        remote?.PetOwnerOrNone(petObjectId) is >= 0 and var owner && !remote.NpcHidden(petObjectId)
+        && PetShown(petObjectId, owner, owner != 0 && owner == selfObject);
 
-    /// <summary>CPet::vfunc_127 (<see cref="Ms2.Ui.Items.PetActor.Shown"/>) for a pet with an owner.</summary>
+    /// <summary>CPet::vfunc_127 (<see cref="Ms2.Ui.Items.PetActor.Shown"/>) for a pet with an owner. A pet just summoned, whose
+    /// body still loads, counts as shown: its summon sound comes with its add.</summary>
     bool PetShown(int petObjectId, int ownerId, bool ownerIsMine) =>
-        Ms2.Ui.Items.PetActor.Shown(PetOptionHides(ownerId, remote?.NpcHidden(petObjectId) ?? false, ownerIsMine), ownerIsMine,
+        Ms2.Ui.Items.PetActor.Shown(PetOptionHides(ownerId, remote?.NpcHiddenInClient(petObjectId) ?? false, ownerIsMine), ownerIsMine,
             GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false);
 
     /// <summary>
