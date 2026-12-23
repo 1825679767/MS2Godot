@@ -40,6 +40,8 @@ public readonly record struct ExtensionSet(ulong Bits) {
 
     public ExtensionSet Intersect(ExtensionSet other) => new(Bits & other.Bits);
 
+    public ExtensionSet Without(ExtensionSet other) => new(Bits & ~other.Bits);
+
     public static ExtensionSet Of(params ServerExtension[] extensions) {
         ulong bits = 0;
         foreach (var extension in extensions) bits |= Bit(extension);

@@ -117,6 +117,9 @@ public sealed class MapleChannel {
         }
     }
 
+    /// <summary>A compressed frame did not read: this connection cannot go on, and the next one of the session does not ask for them.</summary>
+    public bool StreamBroke { get; private set; }
+
     /// <summary>The next packet of what is buffered: one of an unpacked frame, else one decrypted frame, if it is complete.</summary>
     public bool TryRead(out RawPacket pkt) {
         while (true) {
@@ -137,7 +140,8 @@ public sealed class MapleChannel {
             ushort op = (ushort) reader.ReadShort();
             if (inflater != null && reader.Available > 0 && reader.Peek<byte>() == (byte) ExtensionCommand.Compressed && op == Profile.Number(Inbound.Extension)) {
                 compressed = true;
-                inflater.Unpack(reader.Buffer.AsSpan(reader.Position + 1, reader.Available - 1), unpacked);
+                try { inflater.Unpack(reader.Buffer.AsSpan(reader.Position + 1, reader.Available - 1), unpacked); }
+                catch { StreamBroke = true; throw; }
             } else pkt = new RawPacket(op, reader.ReadBytes(reader.Length - 2));
         }
         Consume(n);

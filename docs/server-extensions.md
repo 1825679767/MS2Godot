@@ -197,7 +197,8 @@ packets in the same order as without the bit.
 - Limits: a frame's plain size is 1 to 1,048,576 bytes and is checked before anything is unpacked. A size outside that, fewer bytes than
   the size, more behind them, or packet lengths that do not fit end the connection: the stream cannot go on. So does a frame with far
   more deflated bytes than its size can need (over 1.25 times the size and 64 bytes), before they are copied. With session resume
-  (bit 5) the client comes back on a new connection with a new stream; without it that is a lost connection as today.
+  (bit 5) the client comes back on a new connection and no longer asks for bit 6: the resume sends the same packets again, and a frame
+  that broke once could break every connection. The log says so. Without bit 5 that is a lost connection as today.
 - When the server cannot compress it logs it and goes on with plain packets on that connection.
 - The packet counts of the retail Ping and of the session resume count the packets in a frame, never the frame.
 
