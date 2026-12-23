@@ -46,6 +46,7 @@ there; with keyboard control use the interact button.
 | option | settings key in `[touch]` | default |
 |---|---|---|
 | On-screen controls | `touch_mode` (`auto`, `on`, `off`) | `auto` |
+| Phone windows | `touch_windows` (`auto`, `on`, `off`) | `auto` |
 | Button size | `touch_size` (90 to 150) | 100 |
 | Button opacity | `touch_opacity` (30 to 100) | 80 |
 | Left-handed layout | `touch_left_handed` | off |
