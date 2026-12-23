@@ -1776,7 +1776,9 @@ public partial class LiveSession : Node
     public event Action TalkEnded;
     /// <summary>The talk's state cleared (m_nTalking 0): by a talk end of ours, the server's close, the npc leaving or its range, or the field's end.</summary>
     public event Action TalkOver;
-    public void RaiseTalkOver() { ResetOwnTalk(); TalkOver?.Invoke(); }
+    /// <summary>UITalkManager::ResetTalk (uitalkcinematic.cpp:1507-1540), which every talk end runs with or without a window: the reward list
+    /// empties too (m_reward, :1537), so what this talk gave is not on the next one's reward page.</summary>
+    public void RaiseTalkOver() { ResetOwnTalk(); talkRewards?.Reward.Clear(); TalkOver?.Invoke(); }
     /// <summary>The Shop packets (0x51, UIShopDialog::OnShopPacket) for the npc shop; live only.</summary>
     public event Action<ShopPacket> ShopReceived;
     /// <summary>The system shop open result (0xA1, CSceneStateGame::OnSystemShop); live only.</summary>
