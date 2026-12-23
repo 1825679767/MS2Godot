@@ -627,15 +627,12 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
-    /// <summary>The held key goes nowhere with fast talk off (the client takes the press only), nor with it on when each hold is
-    /// shorter than <see cref="TalkCinematicController.HoldDelay"/>.</summary>
+    /// <summary>With fast talk on, a hold shorter than <see cref="TalkCinematicController.HoldDelay"/> goes nowhere.</summary>
     [Test]
     [GameData]
-    public void HoldingTheKeyWithoutFastTalkOrBelowTheDelayGoesNowhere()
+    public void HoldingTheKeyBelowTheDelayGoesNowhere()
     {
         var r = LoadAhead(predict: true);
-        for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
-        Assert.That(r.Sent, Is.Empty, "fast talk off");
         r.C.FastTalk = () => true;
         for (int k = 0; k < 5; k++)
         {
@@ -645,6 +642,105 @@ public partial class TalkCinematicTests
         Assert.That(r.Sent, Is.Empty, "holds of 11 frames");
         Assert.That(r.Rt.Errors, Is.Empty);
     }
+
+    // ---- the client's own repeat, fast talk off (UITalkCinematic IsNextKeyPressed @0x141b1c530) -----------------------------
+
+    /// <summary>A talk whose page is written out and whose key was up a moment ago, fast talk off.</summary>
+    static AheadRun LoadHeld(bool predict)
+    {
+        var r = LoadAhead(predict);
+        Settle(r.P, r.C);
+        r.C.Hold(false, 0.125);
+        return r;
+    }
+
+    static void HoldFor(AheadRun r, int eighths) { for (int i = 0; i < eighths; i++) r.C.Hold(true, 0.125); }
+
+    [Test]
+    [GameData]
+    public void TheHeldKeyPressesNextOncePerInterval()
+    {
+        var r = LoadHeld(predict: false);
+        Assert.That(r.C.AutoPressSeconds, Is.EqualTo(0.5));
+        HoldFor(r, 3);
+        Assert.That(r.Sent, Is.Empty, "375 ms");
+        HoldFor(r, 1);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "500 ms");
+        Assert.That(r.C.OnServerPage(Plain(1), 4), Is.True);
+        Settle(r.P, r.C);
+        HoldFor(r, 3);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "375 ms after the first");
+        HoldFor(r, 1);
+        Assert.That(r.Sent, Has.Count.EqualTo(2), "and every 500 ms");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The repeat is a press on every kind of page: on a choice page it picks the focused choice.</summary>
+    [Test]
+    [GameData]
+    public void TheHeldKeyPicksTheFocusedChoice()
+    {
+        var r = LoadHeld(predict: false);
+        Assert.That(r.C.OnServerPage(Choices(), 9), Is.True);
+        Settle(r.P, r.C);
+        HoldFor(r, 4);
+        Assert.That(r.Sent, Is.EqualTo(new[] { 0 }));
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>While the answer is out the client drops a next (m_nPending): the repeats sent in that time are not kept for the page
+    /// that comes.</summary>
+    [Test]
+    [GameData]
+    public void ARepeatWhileTheAnswerIsOutIsNotKept()
+    {
+        var r = LoadHeld(predict: false);
+        HoldFor(r, 16);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "two seconds with no answer: one request");
+        r.C.Hold(false, 0.125);
+        Assert.That(r.C.OnServerPage(Plain(1), 4), Is.True);
+        Settle(r.P, r.C);
+        for (int i = 0; i < 30; i++) r.P.Tick();
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the key is up: the new page stays");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A key still down from the press that opened the talk: the new timer's last time is 0, so its first check passes.</summary>
+    [Test]
+    [GameData]
+    public void AKeyStillDownFromTheOpeningPressesAtOnce()
+    {
+        var r = LoadAhead(predict: false);
+        Settle(r.P, r.C);
+        r.C.Hold(true, 0.125);
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void AHitchWithFastTalkOffSendsOneNext()
+    {
+        var r = LoadHeld(predict: true);
+        r.C.Hold(true, 2.0);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the long frame sends one next");
+        Settle(r.P, r.C);
+        HoldFor(r, 3);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the time over it is not saved up");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void TheRepeatIntervalIsTheDatasConstant(string variable)
+    {
+        var constants = FeatureElements.Constants(TestData.Packs(DataSets.Dir()));
+        uint ms = constants.UInt("AutoPressActionKeyDuration", 500);
+        TestContext.WriteLine($"{variable}: AutoPressActionKeyDuration {ms}");
+        Assert.That(ms, Is.InRange(1u, 5000u));
+    }
+
     /// <summary>Each path that lets the held key go starts <see cref="TalkCinematicController.HoldDelay"/> again: 11 frames held,
     /// the reset, 11 frames held send nothing (22 frames held through send a next). Focus loss: the game window inactive reads
     /// as not held, the pad's key too (<see cref="TalkCinematicController.HoldKeyDown"/>); the option off: the host lets go
@@ -652,17 +748,18 @@ public partial class TalkCinematicTests
     [Test]
     [GameData]
     public void EveryResetPathStartsTheHoldDelayAgain([Values("none", "focus", "option", "typing", "cover", "messagebox",
-        "messageboxkey", "hidden", "cutscene", "inputblock", "photo", "dead")] string reset)
+        "messageboxkey", "hidden", "cutscene", "inputblock", "photo", "dead")] string reset, [Values] bool fast)
     {
         var r = LoadAhead(predict: true);
-        r.C.FastTalk = () => true;
+        r.C.FastTalk = () => fast;
+        r.C.Hold(false, 0);
         for (int f = 0; f < 22; f++)
         {
             bool at = f == 11;
             bool open = TalkCinematicController.KeysOpen(viewShown: !(at && reset == "hidden"), inCutScene: at && reset == "cutscene",
                 messageBox: at && reset is "messagebox" or "messageboxkey", inputBlocked: at && reset == "inputblock",
                 photoMode: at && reset == "photo", dead: at && reset == "dead");
-            bool down = TalkCinematicController.HoldKeyDown(true, appActive: !(at && reset == "focus"), keysOpen: open,
+            bool down = TalkCinematicController.HoldKeyDown(appActive: !(at && reset == "focus"), keysOpen: open,
                 typing: at && reset == "typing", coverUp: at && reset == "cover", keyDown: true);
             if (f == 11 && reset == "option") r.C.ReleaseHold();
             else r.C.Hold(down, 1 / 30.0);
@@ -676,10 +773,11 @@ public partial class TalkCinematicTests
     /// while the key is held: the hold sends nothing more, however long it stays down.</summary>
     [Test]
     [GameData]
-    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload", "server_end")] string how)
+    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload", "server_end")] string how, [Values] bool fast)
     {
         var r = LoadAhead(predict: true);
-        r.C.FastTalk = () => true;
+        r.C.FastTalk = () => fast;
+        r.C.Hold(false, 0);
         for (int f = 0; f < 11; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
         switch (how)
         {
@@ -720,8 +818,8 @@ public partial class TalkCinematicTests
             Assert.That(TalkCinematicController.KeysOpen(i != 0, i == 1, i == 2, i == 3, i == 4, i == 5), Is.False, $"gate {i}");
     }
 
-    /// <summary>The per-frame and per-key talk work allocates nothing: the hold below its delay (fast talk on), the hold let go
-    /// (fast talk off: the host only calls ReleaseHold), the key test, and a number key on a page without choices.</summary>
+    /// <summary>The per-frame and per-key talk work allocates nothing: the hold below its delay (fast talk on) and below its interval
+    /// (off), the hold let go, the key test, and a number key on a page without choices.</summary>
     [Test]
     [GameData]
     public void PerFrameHoldAndNumberKeyAllocateNothing()
@@ -729,15 +827,14 @@ public partial class TalkCinematicTests
         var r = LoadAhead(predict: true);
         bool on = true;
         r.C.FastTalk = () => on;
+        r.C.ReleaseHold();
         void Frames()
         {
             for (int f = 0; f < 10; f++)
             {
-                on = true;
-                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, true, false, false, keyDown: true), 1 / 30.0);
-                on = false;
-                r.C.ReleaseHold();
-                r.C.Hold(TalkCinematicController.HoldKeyDown(false, true, true, false, false, keyDown: true), 1 / 30.0);
+                on = !on;
+                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, false, false, keyDown: true), 1 / 30.0);
+                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, false, false, keyDown: false), 1 / 30.0);
                 r.C.ChoiceKey(1);
             }
         }

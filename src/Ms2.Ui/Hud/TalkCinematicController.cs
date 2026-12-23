@@ -788,9 +788,18 @@ public sealed class TalkCinematicController : UiController
 
     double held;
 
+    /// <summary>AutoPressActionKeyDuration (clientconstants.h:805, +0xe0f8), in seconds: the time between two next keys of a held key.</summary>
+    public double AutoPressSeconds { get; init; } = 0.5;
+
+    // m_nextKeyTimer: the time since its last Init or passed Check. A new one has m_nLast 0, so its first Check passes
+    double sinceAutoPress = double.PositiveInfinity;
+
     /// <summary>
-    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the action key held down, each frame with its state and the
-    /// frame's real time. The client takes a press only (UITalkCinematic::vfunc_13 on the key's press). With the option on, a key
+    /// The action key each frame, with its state and the frame's real time: UITalkCinematic::IsNextKeyPressed (@0x141b1c530,
+    /// uitalkcinematic.cpp:644-657). While the key is down, m_nextKeyTimer.Check(<see cref="AutoPressSeconds"/>) gives one more next
+    /// each time it passes, on every page as a press does (<see cref="Message"/>); a frame with the key up starts it again (Init).
+    /// The key that opened the talk and is still down passes the first Check, which the load drops.
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): with the option on this takes the place of that repeat. A key
     /// held for <see cref="HoldDelay"/> presses next once every <see cref="HoldRepeat"/> while the shown page is a plain next
     /// page whose next page is plain too (the host's <see cref="PredictNext"/>, the script's NextPageIsPlain): a press while it
     /// types shows it out, a press on it shown out goes on. It stops on a choice, a reward, a page with a screen effect, the last
@@ -798,7 +807,18 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public void Hold(bool down, double seconds)
     {
-        if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
+        if (!down || !Talking) { ReleaseHold(); return; }
+        if (FastTalk?.Invoke() != true)
+        {
+            held = 0;
+            sinceAutoPress += seconds;
+            if (sinceAutoPress < AutoPressSeconds) return;
+            sinceAutoPress = 0;
+            // the client drops a next while the answer is out (m_nPending); a repeat is not kept as a press is (bufferedNext)
+            if (!(talkComplete && pending && Ahead() == null)) Key(TalkKey.Next);
+            return;
+        }
+        sinceAutoPress = 0;
         held += seconds;
         if (held < HoldDelay) return;
         // one long frame (a hitch) sends one next, never a burst of them on the frames after
@@ -806,13 +826,13 @@ public sealed class TalkCinematicController : UiController
         if (HoldGoesOn()) Key(TalkKey.Next);
     }
 
-    /// <summary>The held key let go without a key read: the option off (the host reads no key then), a close, a talk ui.</summary>
-    public void ReleaseHold() => held = 0;
+    /// <summary>The held key let go: a key up, a close, a talk ui.</summary>
+    public void ReleaseHold() => held = sinceAutoPress = 0;
 
-    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
-    /// loss lets go, the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
-    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
-        fastTalk && appActive && keysOpen && !typing && !coverUp && keyDown;
+    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: the game window active (a focus loss lets go,
+    /// the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
+        appActive && keysOpen && !typing && !coverUp && keyDown;
 
     /// <summary>Whether the added talk keys (the number keys, the held key of fast talk) reach the talk: as the client's key walk
     /// (UISwfEntityManager::FUN_1422d1c20) gives a key to a visible entity only, after the message box layer, the talk window is
@@ -832,7 +852,7 @@ public sealed class TalkCinematicController : UiController
         talkComplete = true;
         loaded = false;
         SetComponent(null);
-        held = 0;
+        ReleaseHold();
         closing = Host?.Entity != null;
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();

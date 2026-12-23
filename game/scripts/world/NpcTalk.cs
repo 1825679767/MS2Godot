@@ -688,6 +688,7 @@ public sealed partial class NpcTalk : Node
             ScriptId = script.Id,
             Page = page,
             Flags = flags,
+            AutoPressSeconds = FieldContents.Constants(packs).UInt("AutoPressActionKeyDuration", 500) / 1000.0,
             QuestOf = q => ClientQuests(packs).Quest(q) is { } d ? new(ClientQuests(packs).QuestName(q), d.Level, NpcQuestMarks.Suffix(d)) : null,
             QuestStateString = q => StateString(q, row.Id),
             IsQuestActive = q => QuestState(q) == 1,
@@ -1477,15 +1478,13 @@ public sealed partial class NpcTalk : Node
         EndTalkIfNpcGone();
     }
 
-    /// <summary>The fast talk option (Settings.TalkFast): the movie's open and close speed (TalkCinematicController.FrameSpeed)
-    /// and the held action key (TalkCinematicController.Hold), the key the field gives the talk's press (FieldContents'
-    /// action key, keyboard or pad), never while text is typed.</summary>
+    /// <summary>The held action key (TalkCinematicController.Hold: the client's repeat, or the fast talk option's), the key the field
+    /// gives the talk's press (FieldContents' action key, keyboard or pad), never while text is typed; and the fast talk option's
+    /// (Settings.TalkFast) open and close speed of the movie (TalkCinematicController.FrameSpeed).</summary>
     void FastTalk(double delta)
     {
-        // off: the original timing and no key read (an option turned off mid-hold lets the hold go)
-        if (!Settings.TalkFast) { window.FrameSpeed = 1; side.ReleaseHold(); return; }
-        window.FrameSpeed = side.FrameSpeed;
-        bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
+        window.FrameSpeed = side.FrameSpeed;       // 1 with the option off
+        bool down = TalkCinematicController.HoldKeyDown(MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
             Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.InputBlock.SceneHeld,
             MoveInput.ActionDown(Ms2.Ui.KeyTable.InteractAction) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(Ms2.Ui.KeyTable.InteractAction));
         side.Hold(down, Ms2Godot.GameClock.Real(delta));
