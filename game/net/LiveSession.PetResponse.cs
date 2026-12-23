@@ -16,6 +16,8 @@ public partial class LiveSession
 
     /// <summary>UIInventoryDialog::RefreshItemSlot(uid) of the open bag (the hud sets it).</summary>
     public Action<long> PetItemSlotRefresh;
+    /// <summary>CUIService::ShowLackMeratAsk of pet error 0x1c (the hud sets it).</summary>
+    public Action PetLackMeratAsk;
     /// <summary>UIGameMenuDialog::InitPetInfo of the open game menu (the hud sets it).</summary>
     public Action<bool, bool, int> PetInfoInit;
 
@@ -271,7 +273,13 @@ public partial class LiveSession
         }
 
         public void MessageBox(int commonId) => MessageBoxQueue.ShowMessageBox(MessageBoxData.Common(commonId), 0, null, "");
-        public void OpenCharge() => NotApplied.Print("pet: the meret purchase dialog (CUIService::FUN_141add1f0) is not ported");
+        public void OpenCharge() => s.PetLackMeratAsk?.Invoke();
+
+        public (int PetObjectId, EquipItem Item) PcPet(int objectId) =>
+            Self(objectId) ? (s.Me.PetObjectId, s.Me.Pet) : s.remote?.PcPet(objectId) ?? (0, null);
+        public string ItemName(int itemId) => ItemDataOf(itemId) == null ? null : CaptionTables().ItemName(itemId) ?? "";
+        public string Common(string key) => MessageBoxData.CommonByKey(key) ?? "";
+        public void ChatLine(string text) => Ms2Godot.Ui.HudScene.ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
 
         public bool OwnPetShown(int ownerObjectId) =>
             Self(ownerObjectId) && s.Me.PetObjectId != 0 && (s.remote?.HasNpc(s.Me.PetObjectId) ?? false) && s.PetShown(s.Me.PetObjectId, ownerObjectId, true);

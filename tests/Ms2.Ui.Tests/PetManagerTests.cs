@@ -37,6 +37,11 @@ public class PetManagerTests
         public int? Fusion; public bool HasPlayer = true;
         public bool SetFusionCount(int count) { if (!HasPlayer) return false; Fusion = count; return true; }
         public void PlaySystemSound(string name) => Log.Add($"system {name}");
+        public (int, EquipItem) Pet = (0, null);
+        public (int PetObjectId, EquipItem Item) PcPet(int id) => Pet;
+        public string ItemName(int id) => id == 33 ? "Snare" : null;
+        public string Common(string key) => key + " {0}";
+        public void ChatLine(string text) => Log.Add("chat " + text);
         public readonly List<string> Renamed = new();
         public void RenameFieldPet(int owner, string name) => Renamed.Add($"{owner} {name}");
     }
@@ -160,7 +165,7 @@ public class PetManagerTests
     }
 
     [TestCase(PetResponseKind.Renamed)] [TestCase(PetResponseKind.Info)] [TestCase(PetResponseKind.Experience)]
-    [TestCase(PetResponseKind.OtherPetInfo)] [TestCase(PetResponseKind.PetItem)] [TestCase(PetResponseKind.Unknown)]
+    [TestCase(PetResponseKind.OtherPetInfo)] [TestCase(PetResponseKind.Unknown)]
     public void ThePetWindowsModesChangeNothingHere(PetResponseKind kind)
     {
         var h = new Host();
@@ -310,6 +315,37 @@ public class PetManagerTests
         h.Log.Clear();
         m.OnResponsePet(R(PetResponseKind.FusionCount, value: 4), h);
         Assert.That((h.Fusion, ev.Count, h.Log.Count), Is.EqualTo(((int?)3, 1, 0)), "no local player: nothing");
+    }
+
+    /// <summary>OnPetTrapSkillConsumed (petmanager.cpp:1074-1082): a chat line with the item's name, nothing for an unknown item.</summary>
+    [Test]
+    public void AUsedUpTrapIsAChatLine()
+    {
+        var h = new Host();
+        var m = new PetManager();
+        m.OnResponsePet(R(PetResponseKind.TrapSkillConsumed, value: 34), h);
+        Assert.That(h.Log, Is.Empty, "the item data lacks it");
+        m.OnResponsePet(R(PetResponseKind.TrapSkillConsumed, value: 33), h);
+        Assert.That(h.Log, Is.EqualTo(new[] { "chat s_skill_consume_by_pet_trap Snare" }));
+    }
+
+    /// <summary>Mode 0x15 (petmanager.cpp:1056-1068): only a pc with its pet out and a pet item reads the item.</summary>
+    [Test]
+    public void ThePetItemRewriteNeedsThePetOutAndItsItem()
+    {
+        var h = new Host();
+        var m = new PetManager();
+        m.OnResponsePet(R(PetResponseKind.PetItem, Other, item: Known(NewUid)), h);
+        h.Pet = (7, null);
+        m.OnResponsePet(R(PetResponseKind.PetItem, Other, item: Known(NewUid)), h);
+        Assert.That(h.Log, Is.Empty, "no pet out, then no pet item");
+        h.Pet = (7, new EquipItem { Id = 1, Uid = NewUid });
+        m.OnResponsePet(R(PetResponseKind.PetItem, 12345, item: Known(NewUid)), h);
+        m.OnResponsePet(R(PetResponseKind.PetItem, Other, item: Unknown(NewUid)), h);
+        Assert.That(h.Log, Is.Empty, "no such pc, and an item the data lacks");
+        m.OnResponsePet(R(PetResponseKind.PetItem, Other, item: Known(NewUid)), h);
+        m.OnResponsePet(R(PetResponseKind.PetItem, Me, item: Known(NewUid)), h);
+        Assert.That(h.Log, Is.EqualTo(new[] { $"pet {Other} 50300001 7 {NewUid}", $"pet {Me} 50300001 7 {NewUid}" }));
     }
 
     [Test]
