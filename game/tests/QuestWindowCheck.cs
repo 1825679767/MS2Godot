@@ -45,6 +45,7 @@ public partial class QuestWindowDriver : Node
     {
         // a name a little too long for its row is drawn smaller, the movie cuts its end off
         ["tab1-1"] = 0.015, ["tab1-1-quest"] = 0.015, ["tab3-0-quest"] = 0.015, ["tab3-1"] = 0.015, ["tab3-1-quest"] = 0.015, ["list-end"] = 0.006,
+        ["new-long"] = 0.025,           // and leaves its mark the room, which the movie draws under the state's sign
         ["tab0-2-quest"] = 0.006,       // a done quest's buttons stand over its reward slots, in the movie the slots over the buttons
         ["lu-end"] = 0.013,             // the pane's end is one pixel further than the movie's
         ["items-end"] = 0.08, ["over-item"] = 0.24,     // the movie cuts a sixth reward at the pane's edge, here it begins a second row
@@ -142,6 +143,7 @@ public partial class QuestWindowDriver : Node
         for (int i = w.List.First; i < Math.Min(w.RowCount, w.List.First + QuestWindow.ShownRows); i++) if (kind(w.Row(i))) return i;
         return -1;
     }
+    void MarkNew() { Log.Log.Pinned.Clear(); Log.Log.Pinned.AddRange(table.Quests.Select(q => (int)q.Id)); }
     static bool Quest(QuestLogNode n) => n.Renderer == QuestWindowState.QuestRow;
 
     async Task Tab(int tab, int sub)
@@ -180,6 +182,10 @@ public partial class QuestWindowDriver : Node
         Add("list-end", async () => { await Move(Place("list", w => Row(w, w.List.First + 5))); await Wheel(200); await Away(); });
         // with nothing chosen the window asks for a quest again, the movie's paper stays empty: the lists are compared with a quest shown
         Add("filter-off", async () => { await Click(At(QuestWindow.FilterX + 11, QuestWindow.FilterY + 11)); await Click(Place("filter-row", w => Row(w, Math.Max(0, First(w, Quest))))); await Away(); });
+        // the quests of the shown list just taken: the mark stands after each name, short or long
+        Add("new", async () => { MarkNew(); await Tab(1, 1); await Tab(0, 1); });
+        Add("new-long", async () => { await Tab(3, 1); });
+        Add("new-end", async () => { await Tab(0, 1); Log.Log.Pinned.Clear(); await Tab(1, 1); await Tab(0, 1); await Click(Place("filter-row", w => Row(w, Math.Max(0, First(w, Quest))))); await Away(); });
         Add("over-tab", () => Move(At(QuestWindow.TabX + QuestWindow.TabStep + 60, QuestWindow.TabY + 16)));
         Add("over-sub", () => Move(At(QuestWindow.SubX + 60, QuestWindow.SubY + 15)));
         Add("over-close", () => Move(At(1017, 30)));
