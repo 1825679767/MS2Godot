@@ -269,4 +269,38 @@ public class ItemTooltipLinesTests
         string text = (string)Tip(m, keep)["notExchange"];
         Assert.That(text, Does.Contain((m.Tables.Common("s_word_item_limit_moveDisable_store_in") ?? "").Replace("{0}", "Keeper")));
     }
+
+    /// <summary>FUN_1409cb7b0 (:1425): every merge stone shows the whole range of its first stat and first special option, a
+    /// rate as a percentage; it had no option text at all.</summary>
+    [Test]
+    [GameData]
+    public void EveryMergeStoneShowsItsOptionRange()
+    {
+        var m = NewModel();
+        int stones = 0, rates = 0;
+        foreach (var d in AllItems().Where(d => d.Subtype == 2 || ItemMergeOptionTable.IsGms2Stone(d)))
+        {
+            if (m.Tables.MergeOptions.Find(null, d) is not { } slot) continue;
+            var tip = new ItemTooltip(m, 0x80);
+            tip.Fill(Item.Create(d, 1));
+            Assert.That(tip.Data.ContainsKey("itemStatus"), Is.False, d.Id.ToString());
+            var shown = new[] { slot.FirstOrDefault(o => o.Stat != -1), slot.FirstOrDefault(o => o.Special != 0) }
+                .Where(o => o != null && ItemMergeOptionTable.IsSet(o.FirstMin, o.FirstMax)).ToList();
+            Assert.That(tip.Data.ContainsKey("itemMerge"), Is.EqualTo(shown.Count != 0), d.Id.ToString());
+            if (shown.Count == 0) continue;
+            string text = (string)tip.Data["itemMerge"];
+            foreach (var o in shown)
+            {
+                bool rate = o.Stat != -1 ? m.Tables.ItemOptions.IsStatRate(o.Stat) : m.Tables.ItemOptions.IsSpecialRate(o.Special);
+                string Value(int v) => rate ? (v / 10m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%" : v.ToString();
+                Assert.That(text, Does.Contain(o.Stat != -1 ? m.Tables.StatName(o.Stat) : m.Tables.SpecialAbilityName(o.Special)), d.Id.ToString());
+                Assert.That(text, Does.Contain(Value(o.FirstMin)).And.Contain(Value(o.FirstMax)), d.Id.ToString());
+                if (rate) rates++;
+            }
+            stones++;
+        }
+        TestContext.Out.WriteLine($"stones {stones}, rates {rates}");
+        Assert.That(stones, Is.GreaterThan(0));
+        Assert.That(rates, Is.GreaterThan(0));
+    }
 }

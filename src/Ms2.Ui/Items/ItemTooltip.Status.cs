@@ -10,8 +10,9 @@ namespace Ms2.Ui.Items;
 /// The item data's additional effects (&lt;AdditionalEffect id level&gt;) are rows of the constant kind, and count in the compact
 /// block (<see cref="VisibleAdditionalEffectNames"/>).
 /// A pet item takes the same blocks: its kind rows scaled by its level (<see cref="OptionDescription"/>), the option count row, then
-/// the exp gauge (<see cref="AppendPetExpGauge"/>). STILL-OPEN, left out (no "itemStatus" member): merge items (subtype 2, FUN_1409cb7b0), and the compact block of an item whose socket max count comes from Lua
-/// (no socketDataId).
+/// the exp gauge (<see cref="AppendPetExpGauge"/>). A merge stone has its option
+/// ranges as "itemMerge" instead (<see cref="SetMergeStone"/>). STILL-OPEN, left out: the compact block of an item whose socket max
+/// count comes from Lua (no socketDataId).
 /// </summary>
 public sealed partial class ItemTooltip
 {
@@ -178,7 +179,7 @@ public sealed partial class ItemTooltip
     void SetItemStatusOptions(Item item)
     {
         var d = item.Data;
-        if (d.Subtype == 2) return;                         // FUN_1409cb7b0: STILL-OPEN
+        if (IsMergeStone(d)) { SetMergeStone(d); return; }                 // FUN_1409cb7b0
         var rec = RecordOf(item);
         string separator = Common("s_tooltip_itemoption_kinds_space");   // 0xbf5
         var o = Tables.ItemOptions;
