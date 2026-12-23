@@ -916,20 +916,24 @@ public sealed partial class MeratMarketDialogController : UiController
 
     /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
     /// a music product is made of.</summary>
-    public int MusicScoreItemId = 35100001;
+    public int MusicScoreItemId = DefaultMusicScoreItemId;
+    public const int DefaultMusicScoreItemId = 35100001;
 
     /// <summary>CreateProductItem (@0x140ebc070, uimeratmarketcommon.cpp:254): a UGC product's item (the score item of the
     /// constants for music, category 400..499) at the item's grade (m_n1f8 = GetItemGrade, ugcdef.cpp:2091), with the score
     /// copied in (SetFromScoreInfo, itemsocketsystemutil.cpp:1816) and, when the item has a UGC block, the look and (a type 0x16
     /// item) the blueprint; a premium product's item at its grade; null for an unknown item.</summary>
-    public Item CreateProductItem(MeratProduct p)
+    public Item CreateProductItem(MeratProduct p) => CreateProductItem(Host?.Model, p, MusicScoreItemId);
+
+    /// <summary>CreateProductItem as the register dialog's "list again" form calls it too (uimeratmarketregisterdialog.cpp:745).</summary>
+    public static Item CreateProductItem(UiModel model, MeratProduct p, int musicScoreItemId)
     {
-        if (Host?.Model is not { } model || p == null) return null;
+        if (model == null || p == null) return null;
         var items = model.Tables.Items;
         if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
         if (p.Kind != 1 || p.Ugc is not { } u) return null;
         bool music = MeratHeldProducts.IsMusicType(u);
-        var data = items.Get(music ? MusicScoreItemId : u.ItemId);
+        var data = items.Get(music ? musicScoreItemId : u.ItemId);
         if (data == null) return null;
         var item = Item.Create(data, items.Get(u.ItemId)?.Rank ?? 0);
         var rec = new Ms2.Net.Packets.EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };

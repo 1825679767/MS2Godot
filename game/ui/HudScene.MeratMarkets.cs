@@ -348,6 +348,7 @@ public partial class HudScene
             HasFunds = fee => UgcCanPay(3, fee),
             Mode = mode,
             ResaleKey = resaleKey,
+            MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", (uint)MeratMarketDialogController.DefaultMusicScoreItemId),
             PlayerGender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : 2,
             GuideTrigger = kind => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)kind, 0, 0),
             CanFind = (uid, hint) => CanFindRegisterItem(live, uid, hint),

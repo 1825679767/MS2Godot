@@ -79,6 +79,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
     /// <summary>SetModeAndResaleKey (@0x1413190c0): 0 lists a new item, otherwise the resale of <see cref="ResaleKey"/>.</summary>
     public int Mode;
     public MeratKey ResaleKey = new(0, 0);
+    /// <summary>The client constant UgcMarketNewMusicScoreItemID (<see cref="MeratMarketDialogController.MusicScoreItemId"/>).</summary>
+    public int MusicScoreItemId = MeratMarketDialogController.DefaultMusicScoreItemId;
     /// <summary>A tag input limit over the constant UgcTagLengthMax (GetTagInputLimit @0x14131ca80); 0 takes the constant.</summary>
     public int TagLimit;
     /// <summary>GetProductCount (@0x140d56160): the seller's held products, for the cap of FUN_140ebc4a0.</summary>
@@ -383,7 +385,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (FindProduct(ResaleKey) is not { Ugc: { } u } product) return false;
         var data = Model.Tables.Items.Get(u.ItemId);
         if (data == null) return false;
-        var item = Item.Create(data, 0);
+        // CreateProductItem (:745): the product's own look, blueprint or score, at the item's grade
+        var item = MeratMarketDialogController.CreateProductItem(Model, product, MusicScoreItemId);
         if (item == null) return false;
         Selected = item;
         var (min, max) = SellPriceRange(data);
