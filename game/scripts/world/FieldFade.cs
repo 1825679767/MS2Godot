@@ -32,7 +32,7 @@ namespace Ms2Godot.World;
 /// entity gets its own pair of render priorities above every other transparent draw (priority 0), the farthest the lowest
 /// (<see cref="Sort"/>), so the depth pass of one draws right before its colour and a faded entity behind another shows
 /// through it. Not modelled: the sorting of the faded entities (SortEntities), a transparent draw nearer than a faded
-/// entity (it draws before the faded one here), the order kept for the 300 ms between tests, the shadow and glow of a faded entity; the frustum test uses the entity's
+/// entity (it draws before the faded one here), the order kept for the 300 ms between tests, the glow of a faded entity; the frustum test uses the entity's
 /// merged mesh box for its NiBound.
 ///
 /// Only a mesh whose active material is an MS2StandardMaterial is faded (Apply, bgtransparencymgr.cpp:517-520: the
@@ -43,7 +43,9 @@ namespace Ms2Godot.World;
 /// fade_alpha of the held copy's own material: the batch the entity left is not touched. A copy at a floor of 0 (or 0.0001)
 /// is not drawn at all (PropFadeTiming.Drawn). Its shadow stays, as in the client: the shadow lists take a caster by its
 /// caster mark and its visibility and never by its alpha (ms2shadowclickgenerator.cpp:800-975); here the batch's shadow copy
-/// is another MultiMesh, which no fade touches.
+/// is another MultiMesh, which no fade touches. A placed cube and an animated prop cast from the node that draws them, and that
+/// one casts nothing while it fades (the cube's instance is away, and the engine leaves a blended material out of the shadow
+/// maps): a shadow-only copy stands in for as long as the fade holds it (<see cref="Part.Cast"/>).
 ///
 /// The props world/FieldProps draws (models that animate themselves, an entity's own or a reactable twin's) are targets
 /// too, as the same entity (<see cref="UseProps"/>). Their pick is PerformPick's on each mesh as it is now: the ray must
@@ -151,6 +153,8 @@ public partial class FieldFade : Node
         /// <summary>The depth-only first pass the draw shows (<see cref="ModelBuilder.FadeShell"/>), <see cref="mat"/> its next pass.</summary>
         public ShaderMaterial shell;
         public MeshInstance3D prop;
+        /// <summary>The shadow-only copy of a mesh whose own node casts (<see cref="Cast"/>), null for none.</summary>
+        public GeometryInstance3D shadow;
         public ModelMesh model;
         public int TestRef;
         /// <summary>The draw's world bound centre (its box's, at its held transform), or the prop mesh's pick, whose bound
@@ -167,11 +171,36 @@ public partial class FieldFade : Node
             node.Visible = !gone;
         }
 
+        /// <summary>
+        /// The part's shadow while the fade holds it: when the node that draws the mesh also casts (a placed cube's, a prop's), a
+        /// shadow-only copy with the mesh's own material, which cast before the fade too (no new shader); none when that node casts nothing now (the entity
+        /// casts no shadow, the shadow level is off).
+        /// </summary>
+        public void Cast()
+        {
+            GeometryInstance3D own = draw != null ? draw.Caster : prop;
+            bool casts = GodotObject.IsInstanceValid(own) && own.CastShadow is GeometryInstance3D.ShadowCastingSetting.On or GeometryInstance3D.ShadowCastingSetting.DoubleSided;
+            if (casts == (shadow != null)) return;
+            if (!casts) { shadow.QueueFree(); shadow = null; return; }
+            shadow = draw != null ? new MultiMeshInstance3D { Multimesh = node.Multimesh } : new MeshInstance3D { Mesh = prop.Mesh };
+            shadow.Name = "held_shadow";
+            shadow.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+            shadow.Layers = own.Layers;
+            if (draw != null) { draw.Parent.AddChild(shadow); return; }
+            prop.AddChild(shadow);   // it moves, hides and goes with the prop's mesh
+            if (prop.Skin == null) return;
+            var twin = (MeshInstance3D)shadow;
+            twin.Skin = prop.Skin;
+            twin.Skeleton = twin.GetPathTo(prop.GetNode(prop.Skeleton));
+        }
+
         /// <summary>The faded draw goes: the copy is freed, or the prop mesh's override is taken off. Its shell is let go
         /// first, also when another fade has replaced it (TriggerFade then does not put it back).</summary>
         public void Free()
         {
             ModelBuilder.ReleaseFadeShell(shell);
+            if (shadow != null && GodotObject.IsInstanceValid(shadow)) shadow.QueueFree();
+            shadow = null;
             if (draw != null) node.QueueFree();
             else if (GodotObject.IsInstanceValid(prop) && prop.MaterialOverride == shell) prop.MaterialOverride = null;
         }
@@ -924,6 +953,14 @@ public partial class FieldFade : Node
         return el == null ? 0 : el.Parts.Count(p => p.node == null || p.node.Visible);
     }
 
+    /// <summary>For the headless check: the shadow-only copies a fade of the entity holds.</summary>
+    internal IReadOnlyList<GeometryInstance3D> HeldShadows(FieldEntity e)
+    {
+        if (e == null || !byEntity.TryGetValue(e, out var t)) return Array.Empty<GeometryInstance3D>();
+        var el = fadeOut.TryGetValue(t, out var a) ? a : fadeIn.TryGetValue(t, out a) ? a : null;
+        return el == null ? Array.Empty<GeometryInstance3D>() : el.Parts.Where(p => p.shadow != null).Select(p => p.shadow).ToList();
+    }
+
     /// <summary>For the headless check: when the entity's fade (out, or back in) started, on the fade clock.</summary>
     internal double? StartOf(FieldEntity e)
     {
@@ -1047,6 +1084,7 @@ public partial class FieldFade : Node
                 var part = new Part { draw = d, xf = xf, node = node, mat = mat, shell = shell, model = d.Mesh, TestRef = d.Mesh.AlphaThreshold,
                                       centre = (d.Parent.GlobalTransform * xf * mesh.GetAabb()).GetCenter() };
                 part.SetFade(1f);
+                part.Cast();
                 el.Parts.Add(part);
             }
             if (t.Props != null)
@@ -1062,10 +1100,18 @@ public partial class FieldFade : Node
                     node.MaterialOverride = shell;
                     var part = new Part { prop = node, mat = mat, shell = shell, model = pk.M.Mesh, TestRef = pk.M.Mesh.AlphaThreshold, pick = pk };
                     part.SetFade(1f);
+                    part.Cast();
                     el.Parts.Add(part);
                 }
             if (el.Parts.Count > 0) fadeOut[t] = el;
         }
+    }
+
+    /// <summary>The shadow level changed (<see cref="Field.ApplyShadowLevel"/>): the held ones' shadows follow their nodes'.</summary>
+    public void CastersChanged()
+    {
+        foreach (var el in fadeOut.Values) foreach (var p in el.Parts) p.Cast();
+        foreach (var el in fadeIn.Values) foreach (var p in el.Parts) p.Cast();
     }
 
     void MoveAllToFadeIn(double now)

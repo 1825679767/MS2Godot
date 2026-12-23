@@ -584,7 +584,7 @@ public sealed partial class FieldCubes : Node
             var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
             if (canCast) colour.SetMeta(CubeCanCastMeta, true);
             node.AddChild(colour);
-            fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node });
+            fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node, Caster = canCast ? colour : null });
             // a skinned mesh is drawn as its posed copy (FieldBuilder's model asset): the same name under the same node
             if (lookTarget == null && lookMesh != null && (ReferenceEquals(mesh, lookMesh) || (mesh.Name == lookMesh.Name && mesh.ParentBone == lookMesh.ParentBone)))
                 lookTarget = colour;

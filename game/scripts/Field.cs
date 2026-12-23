@@ -1711,6 +1711,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 if (IsInstanceValid(staticShadowNodes[i])) staticShadowNodes[i].Visible = mapObjects;
         fieldProps?.ApplyShadowLevel(mapObjects);
         PlacedCubes?.ApplyShadowLevel(mapObjects);
+        Fade?.CastersChanged();
         bool wantSunShadow = sunCasts && mapObjects;
         if (PathTraced)
         {

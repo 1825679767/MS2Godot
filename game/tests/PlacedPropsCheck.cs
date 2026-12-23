@@ -156,6 +156,7 @@ public partial class PlacedPropsCheck : Node3D
             fade.FadeOutNow(e);
             Expect(fade.Holds(e), "the placed fence is held by its fade");
             Expect(fade.FadingProps(e).Count > 0, $"the placed fence's prop meshes draw the fade ({fade.FadingProps(e).Count})");
+            Shadows(e, $"fence {Fence}", () => fade.FadingProps(e).Count(p => p.Node.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off));
         }));
         int gateBeforeRemove = 0, gateAfterRemove = 0, gateAfterRemoveFaded = 0;
         steps.Add(("remove", () =>
@@ -307,8 +308,30 @@ public partial class PlacedPropsCheck : Node3D
             cells.TickAway(20000);
             fade.TestNow();
             Expect(fade.Holds(e), $"tree {Tree}: restored copies-drawn cube fades on camera ray");
+            Shadows(e, $"tree {Tree}", () => All<MultiMeshInstance3D>(cubes.NodeAt(tree)).Count(m => m.CastShadow == GeometryInstance3D.ShadowCastingSetting.On));
             fade.Release(e);
         }));
+    }
+
+    /// <summary>A placed object drawn and cast by one node keeps its shadow while the fade holds it: a shadow-only copy at the
+    /// place of each mesh <paramref name="casting"/> counts, none with the shadow level off, back with it, gone with the fade.</summary>
+    void Shadows(FieldEntity e, string what, Func<int> casting)
+    {
+        cubes.ApplyShadowLevel(true); props.ApplyShadowLevel(true); fade.CastersChanged();
+        int casters = casting();
+        var held = fade.HeldShadows(e);
+        Expect(casters > 0 && held.Count == casters, $"{what}: {held.Count} shadow copies while it fades, for its {casters} casting meshes");
+        Expect(held.All(g => g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && g.IsVisibleInTree() && g.MaterialOverride == null
+                && (g is not MeshInstance3D m || m.Skin == null || m.GetNodeOrNull(m.Skeleton) is Skeleton3D)
+                && (g is not MultiMeshInstance3D mm || mm.Multimesh.GetInstanceTransform(0).Basis.Determinant() != 0)
+                && (g.GlobalTransform * g.GetAabb()).HasVolume()),
+            $"{what}: its shadow copies are drawn into the shadow maps only, at its size");
+        fade.StepFrame(10_000);
+        Expect(held.All(g => g.IsVisibleInTree()), $"{what}: they stay at the floor");
+        cubes.ApplyShadowLevel(false); props.ApplyShadowLevel(false); fade.CastersChanged();
+        Expect(fade.HeldShadows(e).Count == 0, $"{what}: no shadow copy with the shadows of map objects off");
+        cubes.ApplyShadowLevel(true); props.ApplyShadowLevel(true); fade.CastersChanged();
+        Expect(fade.HeldShadows(e).Count == casters, $"{what}: its shadow copies are back with them");
     }
 
     static IEnumerable<T> All<T>(Node n) where T : Node

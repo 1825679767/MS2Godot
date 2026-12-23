@@ -16,6 +16,8 @@ namespace Ms2Godot.Tests;
 /// <item>--loops: the SupportBipedLoop models, twice, long after their clips' end;</item>
 /// <item>--fade STRENGTH: the player stands behind an object of that TransparencyFadeOutAlpha, the camera's background fade off
 /// and on;</item>
+/// <item>--shadows: on a house's plot, a placed tree (still copies) and a placed fence (it animates itself) before, during and
+/// after a fade, from a camera of its own;</item>
 /// <item>--walk: the player is moved along a line away from an effect with a ClippingDistance and back; prints where it goes
 /// and comes, and at the start point the draw calls, objects and nodes the rule saves.</item>
 /// </list>
@@ -55,6 +57,7 @@ public partial class FieldObjectSettingsShot : Node
             if (Arg("--paused") != null) await Still("paused", all.Where(e => e.PausesActor && e.Bool("IsVisible", true)).ToArray(), 2);
             if (Arg("--loops") != null) { await Wait(20); await Still("loops", all.Where(e => e.LoopsControllers).ToArray(), 1.3); }
             if (Arg("--fade") is { } s) await Fade(all.ToArray(), float.Parse(s, System.Globalization.CultureInfo.InvariantCulture));
+            if (Arg("--shadows") != null) await Shadows();
             if (Arg("--walk") != null) await Walk();
         }
         catch (Exception e) { GD.PrintErr(e.ToString()); rc = 1; }
@@ -107,11 +110,11 @@ public partial class FieldObjectSettingsShot : Node
         var fade = Field.Active.Fade;
         var cam = GetViewport().GetCamera3D();
         var toEye = cam.GlobalPosition - player.GlobalPosition;
-        var want = all.Where(e => e.FadeOutAlpha == strength).Select(e => (E: e, B: fade.TargetBound(e))).Where(x => x.B is { Radius: > 150 and < 700 }).ToList();
+        var want = all.Where(e => e.FadeOutAlpha == strength).Select(e => (E: e, B: fade.TargetBound(e))).Where(x => x.B is { Radius: > 60 and < 700 }).ToList();
         GD.Print($"object settings shot: {want.Count} objects at {strength} on {field}");
         var start = player.GlobalPosition;
         int shots = 0;
-        foreach (var (e, b) in want.OrderBy(x => x.B.Value.Centre.DistanceTo(start)).Take(40))
+        foreach (var (e, b) in want.OrderBy(x => x.B.Value.Centre.DistanceTo(start)).Take(400).OrderByDescending(x => x.B.Value.Radius).Take(60))
         {
             var bd = b.Value;
             hold = bd.Centre - toEye.Normalized() * (bd.Radius + 120) - new Vector3(0, 60, 0);
@@ -121,14 +124,43 @@ public partial class FieldObjectSettingsShot : Node
             await Wait(1.2);
             if (!fade.Holds(e)) continue;
             Shot($"fade_{shots}_on");
+            GD.Print($"object settings shot: {field} {e.Name} at {strength}: {fade.FadeMaterials(e).Count} parts");
             fade.SetUserFlags(0);
             await Wait(1.2);
             Shot($"fade_{shots}_off");
             fade.SetUserFlags(1);
-            GD.Print($"object settings shot: {field} {e.Name} at {strength}: {fade.FadeMaterials(e).Count} parts");
-            if (++shots == 2) break;
+            if (++shots == 5) break;
         }
         hold = null;
+    }
+
+    /// <summary>The shadows of placed objects that cast from the node that draws them, while the fade holds them.</summary>
+    async Task Shadows()
+    {
+        var f = Field.Active;
+        var cells = player.Cubes.Cells;
+        cells.InstallObjectOf = Net.LiveSession.InstallObjectOf;
+        foreach (var (what, id, key) in new[] { ("tree", 50200005, Ms2.Ui.CubeCell.Key(-5, -7, 1)), ("fence", 50200996, Ms2.Ui.CubeCell.Key(-9, -5, 1)) })
+        {
+            cells.Place(key, new Ms2.Net.Packets.CubeItemInfo { ItemId = id }, _ => true, 0);
+            await Wait(1);
+            var e = f.PlacedCubes.EntityAt(key);
+            if (e == null || f.Fade.TargetBound(e) is not { } b) { GD.Print($"object settings shot: {what}: no fade target"); continue; }
+            f.Fade.SetUserFlags(0);   // no test of the camera: only the fades asked for here
+            eye.LookAtFromPosition(b.Centre + new Vector3(0.5f, 0.9f, 1).Normalized() * (b.Radius * 2 + 500), b.Centre, Vector3.Up);
+            eye.MakeCurrent();
+            await Wait(1);
+            Shot(what + "_1_before");
+            f.Fade.FadeOutNow(e);
+            await Wait(1.2);
+            GD.Print($"object settings shot: {what}: {f.Fade.FadeMaterials(e).Count} parts, {f.Fade.HeldShadows(e).Count} shadow copies, map object shadows {FieldShadows.MapObjects}");
+            Shot(what + "_2_held");
+            f.Fade.ApplyNone();
+            await Wait(1.5);
+            Shot(what + "_3_after");
+            eye.ClearCurrent();
+        }
+        f.Fade.SetUserFlags(1);
     }
 
     async Task Walk()

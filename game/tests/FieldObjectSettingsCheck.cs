@@ -67,12 +67,14 @@ public partial class FieldObjectSettingsCheck : Node
         npcs.PlaceActors(people, map);
         if (npcs.Held != count) fails.Add($"{name}: {npcs.Held} actors stand still, not {count}");
         var want = map.Entities.Where(e => e.PausesActor).ToList();
-        int stopped = 0, worn = 0;
+        int stopped = 0, worn = 0, free = 0;
         for (int i = 0; i < people.GetChildCount(); i++)
         {
             if (people.GetChild(i) is not Node3D root || root.GetNodeOrNull<AnimationPlayer>("Body/Model/AnimationPlayer") is not { } p) continue;
             if (p.IsPlaying() || string.IsNullOrEmpty(p.AssignedAnimation)) continue;
             stopped++;
+            // the nif's own controllers are the scene's, not the paused actor manager's (NiActorManager.cpp:452-461): they go on
+            if (FreeControllers.Of(p.GetParent()) is { } own) { free++; if (!own.IsPlaying()) fails.Add($"{name} {root.Name}: its own controllers stand still too"); }
             held.Add((p, p.CurrentAnimationPosition, $"{name} {root.Name}"));
             double len = p.CurrentAnimationLength;
             // the entity placed here
@@ -101,7 +103,7 @@ public partial class FieldObjectSettingsCheck : Node
             if (a.Root.Visible == was) fails.Add($"{name} {a.Entity.Name}: a trigger does not switch it");
             a.Visible = was;
         }
-        GD.Print($"field object settings: {name} {stopped} actors stand still, {worn} in ice, {triggers} of them trigger actors");
+        GD.Print($"field object settings: {name} {stopped} actors stand still, {worn} in ice, {triggers} of them trigger actors, {free} with controllers of their own");
     }
 
     void Range(string name)

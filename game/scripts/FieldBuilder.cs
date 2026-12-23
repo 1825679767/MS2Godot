@@ -111,7 +111,11 @@ public sealed partial class FieldBuilder
     /// <summary>Optional: the field load's entity count, bumped as each entity of the set is placed (see <see cref="World.LoadCount"/>).</summary>
     public World.LoadCount Load;
     /// <summary>One drawn copy of a mesh of an entity: instance <see cref="Index"/> of <see cref="Mm"/>.</summary>
-    public sealed class FadeDraw { public MultiMesh Mm; public int Index; public ModelMesh Mesh; public Node3D Parent; public bool NotReceiving; public uint LightOff; }
+    public sealed class FadeDraw { public MultiMesh Mm; public int Index; public ModelMesh Mesh; public Node3D Parent; public bool NotReceiving; public uint LightOff;
+        /// <summary>The node that draws <see cref="Mm"/> when it is also the one that casts its shadow (a placed cube's); null when
+        /// the shadow is another MultiMesh's (the batches' caster cells).</summary>
+        public MultiMeshInstance3D Caster;
+    }
     /// <summary>The draws of every entity BGTransparencyMgr can fade (<see cref="IsFadeTarget"/>), for world/FieldFade.</summary>
     public readonly Dictionary<FieldEntity, List<FadeDraw>> FadeDraws = new();
 
