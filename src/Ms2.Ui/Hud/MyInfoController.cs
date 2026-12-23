@@ -301,7 +301,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         info = null;
         if (Requests != null) Requests.Info = null;           // UIPCInfoDialog::vfunc_67: m_spInfo = 0
         tab = 0;
-        dirty = false; bagDirty = false; statsDueMs = -1;
+        dirty = false; bagDirty = false; statsDueMs = -1; codiWaitMs = 0;
         avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
         pendingPoints = 0; heldPointsSent = false;   // m_250, m_254 (uimyinfodialog.cpp:266-267)
         holdRefused = false;
@@ -342,6 +342,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             }
             statsDueMs = -1;
         }
+        TickCodiPeriod(nowMs);
     }
 
     /// <summary>FUN_141a5a640 (@0x141a5a640, uimyinfodialog.cpp:670-682), the NotifyChangeBuff listener (registered at :309): once
@@ -503,7 +504,6 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         string frame = s switch { 1 => "promise", 2 => "marriage", 3 or 4 => "coolingoff", _ => null };
         if (frame != null) Host.Invoke(w, "gotoAndStop", frame);
         Host.SetVisible(w, true);
-    }
         if (!registered.Add(w)) return;                                     // the tooltip reads the record at the time it shows
         SetExternalTooltipFunction(w, () => WeddingTooltipText() is { } text ? TextTooltip(text) : null);
         RegisterMouseEvent(w);
@@ -529,6 +529,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), partner);
             default: return "";
         }
+    }
 
     /// <summary>vfunc_96 (@0x141333420): the titles sorted by name (qsort CompareTitleNames, wcscmp); the local player's
     /// list is a "no title" row (id 0) and each title with a name, the shown title selected, disabled without titles, at
@@ -1558,12 +1559,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>FUN_141a5b6c0 (@0x141a5b6c0) for the codi tab: state 1 "s_char_info_codi_tab_period_fmt" of the time left
     /// (days / hours / minutes, or "s_item_word_s_shortly"), state 3 "s_char_info_codi_tab_expired", else empty, as
-    /// m_equip.m_period's html text. (The refresh timer m_268 / m_274 is not here.)</summary>
+    /// m_equip.m_period's html text. In state 1 it is written again when the shown unit runs out (m_268 / m_274,
+    /// <see cref="CodiPeriodWait"/>).</summary>
     void CodiPeriod()
     {
         if (Host.Entity == null || tab != 3 || info == null) return;
         long now = ServerTime?.Invoke() ?? 0;
         string text = "";
+        codiWaitMs = 0; codiSinceMs = -1;
         switch (info.GetCodiPeriodState(Feature(0x8e), now))
         {
             case 1:
@@ -1575,11 +1578,35 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
                         : left.Minutes > 0 ? Format(Common("s_item_word_m"), left.Minutes)
                         : Common("s_item_word_s_shortly");
                     text = Format(Common("s_char_info_codi_tab_period_fmt"), remain);
+                    codiWaitMs = CodiPeriodWait(left);
                 }
                 break;
             case 3: text = Common("s_char_info_codi_tab_expired"); break;
         }
         PeriodText(text, true);
+    }
+
+    /// <summary>m_274 and m_268: the wait until the period text is written again (0 none) and the tick it runs from (-1: the next
+    /// <see cref="Process"/>).</summary>
+    long codiWaitMs, codiSinceMs = -1;
+
+    /// <summary>FUN_141a5b6c0's m_274 (uimyinfodialog.cpp:941-967) in ms: the part of the time left below the shown unit, but only its
+    /// largest unit: days shown, the hours, else the minutes, else the seconds; hours shown, the minutes, else the seconds; else the
+    /// seconds; a second when that is 0.</summary>
+    public static long CodiPeriodWait(TimeSpan left)
+    {
+        long s = left.Days > 0 && left.Hours > 0 ? left.Hours * 3600L
+            : (left.Days > 0 || left.Hours > 0) && left.Minutes > 0 ? left.Minutes * 60L
+            : left.Seconds;
+        return s == 0 ? 1000 : s * 1000;
+    }
+
+    /// <summary>UIMyInfoDialog::vfunc_15 (uimyinfodialog.cpp:367): the wait is over, FUN_141a5b6c0 again.</summary>
+    void TickCodiPeriod(long nowMs)
+    {
+        if (codiWaitMs == 0) return;
+        if (codiSinceMs < 0) codiSinceMs = nowMs;
+        else if (nowMs - codiSinceMs >= codiWaitMs) CodiPeriod();
     }
 
     /// <summary>UIMyInfoDialog::vfunc_dl_3 (@0x141a5a320, uimyinfodialog.cpp:614-636): a bag item starts dragging; the movie's

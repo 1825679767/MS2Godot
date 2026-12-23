@@ -119,4 +119,45 @@ public partial class MyInfoTests
         Assert.That(changed.Where(k => after.TryGetValue(k, out var a) && a == during[k]), Is.Empty, "no slot stays lit after the end");
         Assert.That(errors, Is.Empty);
     }
+
+    /// <summary>FUN_141a5b6c0's wait (uimyinfodialog.cpp:941-967).</summary>
+    [TestCase(2, 5, 7, 9, 5 * 3600)]
+    [TestCase(2, 0, 7, 9, 7 * 60)]
+    [TestCase(2, 0, 0, 9, 9)]
+    [TestCase(0, 5, 7, 9, 7 * 60)]
+    [TestCase(0, 5, 0, 9, 9)]
+    [TestCase(0, 0, 7, 9, 9)]
+    [TestCase(0, 0, 0, 9, 9)]
+    [TestCase(1, 0, 0, 0, 1)]
+    public void TheOutfitPeriodIsWrittenAgainWhenItsUnitRunsOut(int d, int h, int m, int s, int seconds) =>
+        Assert.That(MyInfoController.CodiPeriodWait(new TimeSpan(d, h, m, s)), Is.EqualTo(seconds * 1000L));
+
+    /// <summary>The outfit tab left open: the time left goes down and ends as expired with no other event.</summary>
+    [Test]
+    [GameData]
+    public void TheOutfitPeriodTextFollowsTheTime()
+    {
+        Packs();
+        long now = 10_000, end = 10_000 + 125;
+        var (h, c, _, _) = Load(null, me => new MyInfoController
+        {
+            Record = () => { var i = me.ToPcInfo(now); i.CodiStart = 1; i.CodiEnd = end; i.CodiActive = true; i.CodiItems = 1; return i; },
+            StatPoints = me.StatPoints, ServerTime = () => now, ShowBox = _ => { },
+        });
+        if (!c.Model.IsFeatureEnabled(0x8e)) Assert.Ignore("feature 0x8e is off: no codi tab");
+        c.OnCallback("onChangeTab", new object[] { 3 });
+        string Text() => Rt.ToString(h.Get(h.FindNamed("m_period", (AsDisplayObject)h.Child("m_equip")), "text"));
+        var seen = new List<string>();
+        for (int i = 0; i <= 130; i++)
+        {
+            now = 10_000 + i;
+            c.Process(1000 + i * 1000L);
+            if (seen.Count == 0 || seen[^1] != Text()) seen.Add(Text());
+        }
+        foreach (var s in seen) TestContext.WriteLine(s);
+        string Left(string key, params object[] a) => Ms2.Quest.ClientFormat.Format(c.Model.Tables.Common(key) ?? "", a);
+        string Line(string left) => Left("s_char_info_codi_tab_period_fmt", left);
+        Assert.That(seen, Is.EqualTo(new[] { Line(Left("s_item_word_m", 2)), Line(Left("s_item_word_m", 1)), Line(Left("s_item_word_s_shortly")),
+                                             c.Model.Tables.Common("s_char_info_codi_tab_expired") }));
+    }
 }
