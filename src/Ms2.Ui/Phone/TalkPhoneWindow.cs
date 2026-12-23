@@ -90,8 +90,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public double IllustX => Stage.IllustX;
 
     public void Start(TalkFace? left, TalkFace? right) => Stage.Start(left, right);
-    public void SetPage(TalkPage page) { Stage.SetPage(page); ShowPage(); }
-    public void SetText(string script, TalkFace? left, TalkFace? right) { Stage.SetText(script, left, right); ShowPage(); }
+    public void SetPage(TalkPage page) { Stage.SetPage(page); ShowPage(true); }
+    public void SetText(string script, TalkFace? left, TalkFace? right) { Stage.SetText(script, left, right); ShowPage(false); }
     public void KeepReward(TalkPageReward reward) => Stage.KeepReward(reward);
     public void PlayFirework() => Stage.PlayFirework();
     public void Skip() => Stage.Skip();
@@ -99,14 +99,14 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public void Close() { Lose(); Stage.Close(); }
 
     (Kind, string, string) shownAs;
-    void ShowPage()
+    void ShowPage(bool page)
     {
         kind = Stage.ChoiceCount > 0 ? Kind.Choices : Stage.Quest != null || Stage.Reward != null ? Kind.Quest : Kind.Plain;
         // a finger that lies on a button does not press what stands there now
         var now = (kind, Stage.NextText, Stage.EndText);
         if (now != shownAs || kind == Kind.Choices) Lose();
         shownAs = now;
-        (focus, keys, item) = (0, false, -1);
+        (focus, keys, item) = (page ? 0 : focus, false, -1);
         buttons = Stage.ButtonsShown;
         SetTitle(Stage.Npc.Replace("\r", "").Replace('\n', ' '), null);
         Words.List.Scroll.Jump(0);
@@ -134,21 +134,24 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     // ---- keys: a keyboard or a pad at the phone moves the focus as on the PC
 
     public int ChoiceCount => Stage.ChoiceCount;
+    public int PickCount => Stage.PickCount;
     public int Focus => focus;
 
     public void MoveFocus(int step)
     {
         if (ChoiceCount > 0) { keys = true; FocusChoice(Math.Clamp(focus + step, 0, ChoiceCount - 1)); Reframe(Cards); return; }
         var list = Words.List;
+        // the choices another text has hidden: as on the PC the down key only scrolls a text that is too long for its place
+        if (PickCount > 0 && (step < 0 ? focus > 0 : list.Scroll.Max == 0)) { FocusChoice(Math.Clamp(focus + step, 0, PickCount - 1)); return; }
         list.Scroll.MoveTo((Math.Round((double)list.Scroll.Offset / Math.Max(1, list.Row)) + step) * list.Row);
         Wake();
     }
 
     public void FocusChoice(int at)
     {
-        if ((uint)at >= (uint)ChoiceCount) return;
+        if ((uint)at >= (uint)PickCount) return;
         focus = at;
-        if (!keys) return;
+        if (!keys || ChoiceCount == 0) return;
         Settle();
         for (int i = 0; i < Cards.List.Parts.Count; i++) Cards.List.Parts[i].Chosen = i == focus;
         Cards.List.Show(Cards.List.Parts[focus]);
@@ -156,7 +159,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         Reframe(Cards);
     }
 
-    public void PickFocused() { if (ChoiceCount > 0) Send("onSelect", focus); }
+    public void PickFocused() { if (PickCount > 0) Send("onSelect", focus); }
 
     void Send(string what, params object[] args) { if (Stage.Ready) Stage.Report?.Invoke(what, args); }
     /// <summary>The reward stands there already: a tap answers it, also before the controller would hear of it by itself.</summary>

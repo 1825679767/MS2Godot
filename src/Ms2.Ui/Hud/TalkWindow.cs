@@ -56,9 +56,9 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
 
     // ---- the text's lines
 
-    protected override void Filled()
+    protected override void Filled(bool page)
     {
-        Focus = 0;
+        if (page) Focus = 0;   // another text hides the choices, the focus stays where it was
         Remeasure();
         scroll.MoveTo(0);
         MouseChanged();
@@ -103,12 +103,12 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
 
     public void MoveFocus(int step)
     {
-        if (ChoiceCount == 0) { scroll.MoveTo(scroll.First + step); return; }
+        if (PickCount == 0) { scroll.MoveTo(scroll.First + step); return; }
         if (step > 0)
         {
             // the focus waits until its choice is in view
             if (Lines + Focus >= scroll.First + ShownRows) { scroll.MoveTo(scroll.First + 1); return; }
-            FocusChoice(Math.Min(Focus + 1, ChoiceCount - 1));
+            FocusChoice(Math.Min(Focus + 1, PickCount - 1));
             if (Lines + Focus >= scroll.First + ShownRows) scroll.MoveTo(scroll.First + 1);
         }
         else
@@ -121,12 +121,12 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
 
     public void FocusChoice(int at)
     {
-        if (at == Focus || (uint)at >= (uint)ChoiceCount) return;
+        if (at == Focus || (uint)at >= (uint)PickCount) return;
         Focus = at;
         Mark(TalkDirty.Choices);
     }
 
-    public void PickFocused() { if (ChoiceCount > 0) Report?.Invoke("onSelect", new object[] { Focus }); }
+    public void PickFocused() { if (PickCount > 0) Report?.Invoke("onSelect", new object[] { Focus }); }
 
     // ---- the reward
 
@@ -251,7 +251,7 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
             case TalkSpot.Choice: FocusChoice(released.Index); Clicked?.Invoke(released.Index); break;
             case TalkSpot.End: Report?.Invoke("onEnd", Array.Empty<object>()); break;
             // beside a list the button picks the choice with the focus
-            case TalkSpot.Next when ChoiceCount > 0: PickFocused(); break;
+            case TalkSpot.Next when PickCount > 0: PickFocused(); break;
             case TalkSpot.Next: Report?.Invoke("onNext", Array.Empty<object>()); break;
         }
     }

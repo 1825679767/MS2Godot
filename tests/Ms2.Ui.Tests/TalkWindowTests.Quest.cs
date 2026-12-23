@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
@@ -201,6 +202,94 @@ public partial class TalkWindowTests
         if (part != "next") return;
         Assert.That(Sent((t, _) => Key(t), after), after < 58 ? Is.Empty : Is.EqualTo(late), "one key");
         Assert.That(Sent((t, _) => { Key(t); Key(t); }, after), Is.EqualTo(late), "two keys");
+    }
+
+    static void Next(Talk t) => t.C.Key(TalkCinematicController.TalkKey.Next);
+
+    /// <summary>What happens to a page beside its own answer: a slow server, another text, an end, a window of the talk's.</summary>
+    static readonly (string Name, Action<Talk, int> Do)[] Courses =
+    {
+        ("the answer is slow", (t, kind) => { Next(t); t.Run(80); Next(t); t.Run(1); Next(t); t.Run(60); t.C.OnServerPage(Page(4), 4); t.Run(3); Next(t); Next(t); t.Run(90); Next(t); }),
+        ("the answer is the same page", (t, kind) => { t.Run(80); Next(t); Next(t); t.C.OnServerPage(Page(kind), kind); t.Run(80); Next(t); Next(t); }),
+        ("another text", (t, kind) => { t.Run(80); t.C.ModifyScript("Three", null); t.Run(5); t.C.ChoiceKey(2); Next(t); t.Run(5); Next(t); }),
+        ("another text while the answer is out", (t, kind) => { t.Run(80); Next(t); t.C.ModifyScript("Three", null); Next(t); t.C.OnServerPage(Page(2), 2); t.Run(5); Next(t); }),
+        ("the npc is gone", (t, kind) => { t.Run(20); t.C.EndTalk(); Next(t); t.C.ChoiceKey(1); t.Run(5); Next(t); t.C.Key(TalkCinematicController.TalkKey.End); t.Run(60); Next(t); }),
+        ("the npc is gone while the answer is out", (t, kind) => { t.Run(80); Next(t); t.C.EndTalk(); Next(t); t.Run(60); Next(t); }),
+        ("the server ends it", (t, kind) => { t.Run(80); Next(t); Next(t); t.C.OnServerEnd(); Next(t); t.Run(60); Next(t); }),
+        ("a window of the npc's opens", (t, kind) => { t.Run(80); Next(t); t.C.HideForTalkUi(); Next(t); t.C.Key(TalkCinematicController.TalkKey.End); t.Run(60); Next(t); }),
+        ("there is no page after it", (t, kind) => { t.Run(80); Next(t); t.C.OnServerPagePastEnd(); t.Run(3); Next(t); t.Run(3); Next(t); }),
+    };
+
+    /// <summary>Whatever comes between two keys, every page is answered as often and with the same as in the original.</summary>
+    [Test]
+    [GameData]
+    public void EveryCourseOfATalkSendsWhatTheOriginalSends([ValueSource(nameof(Kinds))] int kind)
+    {
+        var wrong = new List<string>();
+        int sent = 0;
+        foreach (var (name, course) in Courses)
+        {
+            string Try(int window)
+            {
+                var t = window == 2 ? OpenPhone(Page(kind), kind, c => Setup(c, kind)).Talk : Open(window == 1, Page(kind), kind, c => Setup(c, kind));
+                course(t, kind);
+                sent += t.Log.Count;
+                return $"{string.Join(" ", t.Log)} talking {t.C.Talking} loaded {t.C.IsLoaded} complete {t.C.IsTalkComplete}";
+            }
+            string original = Try(0);
+            for (int window = 1; window < 3; window++)
+                if (Try(window) is var now && now != original) wrong.Add($"{name}:\n  original {original}\n  {(window == 1 ? "native  " : "phone   ")} {now}");
+        }
+        TestContext.WriteLine($"kind {kind}: {sent / 3} calls each");
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
+    }
+
+    static void Down(Talk t) => t.C.Key(TalkCinematicController.TalkKey.Down);
+    static void Up(Talk t) => t.C.Key(TalkCinematicController.TalkKey.Up);
+
+    /// <summary>What a player does on a page with choices whose text was changed, before and after it.</summary>
+    static readonly (string Name, Action<Talk> Before, Action<Talk> After)[] Picks =
+    {
+        ("the next key", t => { }, Next),
+        ("the next key after the focus went down", t => { Down(t); Down(t); }, Next),
+        ("down and the next key", t => { }, t => { Down(t); t.Run(2); Next(t); }),
+        ("down three times, up and the next key", t => { }, t => { Down(t); Down(t); Down(t); t.Run(2); Up(t); Next(t); }),
+        ("down after the focus went down", Down, t => { Down(t); Next(t); }),
+        ("down too often", t => { }, t => { for (int i = 0; i < 20; i++) Down(t); Next(t); }),
+        ("a number key", t => { }, t => t.C.ChoiceKey(2)),
+        ("a number key past the end", t => { }, t => { t.C.ChoiceKey(9); t.Run(2); Next(t); }),
+        ("the next button", Down, t => { t.Run(5); if (t.Tick == null) t.Click(1380, TalkWindow.ButtonY + 40); else Next(t); }),
+    };
+
+    /// <summary>Another text takes the choices off the page, but the page still waits for one: the keys pick as in the original.</summary>
+    [Test]
+    [GameData]
+    public void AnotherTextLeavesTheChoicesToTheKeys([Values(5, 9, 10, 19)] int kind, [Values(3, 12)] int lines)
+    {
+        string text = string.Join("\n", Enumerable.Range(1, lines).Select(i => "Line " + i));
+        string Try(int window, (string Name, Action<Talk> Before, Action<Talk> After) pick)
+        {
+            var t = window == 2 ? OpenPhone(Page(kind), kind, c => Setup(c, kind)).Talk : Open(window == 1, Page(kind), kind, c => Setup(c, kind));
+            t.Run(80);
+            pick.Before(t);
+            t.Run(3);
+            t.C.ModifyScript(text, null);
+            t.Run(3);
+            Assert.That(window == 2 ? 0 : t.Choices, Is.Zero, "the list goes");
+            pick.After(t);
+            return $"{string.Join(" ", t.Log)}{(window == 2 ? "" : " " + Regex.Match(t.Page(), @"row \S+").Value)}";
+        }
+        var wrong = new List<string>();
+        foreach (var pick in Picks)
+        {
+            string original = Try(0, pick);
+            TestContext.WriteLine($"{pick.Name}: {original}");
+            if (Try(1, pick) is var native && native != original) wrong.Add($"{pick.Name}:\n  original {original}\n  native   {native}");
+            // the phone scrolls by its own rows
+            original = Regex.Replace(original, @" row \S+$", "");
+            if (Try(2, pick) is var phone && phone != original) wrong.Add($"{pick.Name}:\n  original {original}\n  phone    {phone}");
+        }
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
     }
 
     /// <summary>What an accepted quest will give is no reward yet: the accept page answers its first key, as the original's, which does not show it.</summary>

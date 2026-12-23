@@ -595,10 +595,10 @@ public sealed class TalkCinematicController : UiController
     /// list m_distGroup.</summary>
     object ScriptPanel() => Host.Get(Host.Entity, "script");
 
-    /// <summary>How many choices the window lists, 0 for none.</summary>
+    /// <summary>How many choices the keys can pick, 0 for none.</summary>
     int ShownChoiceCount()
     {
-        if (Native != null) return Native.ChoiceCount;
+        if (Native != null) return Native.PickCount;
         return Host.GetSlot(ScriptPanel(), "m_distGroup") is { } group ? Rt.ToInt32(Host.Get(group, "length")) : 0;
     }
 

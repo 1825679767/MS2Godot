@@ -49,6 +49,9 @@ public class TalkStage
     public string Script { get; private set; } = "";
     public IReadOnlyList<TalkChoice> Choices { get; private set; } = Array.Empty<TalkChoice>();
     public int ChoiceCount => Choices.Count;
+    /// <summary>The choices the keys pick from. Another text takes the list off the page, but as in the original the page still waits for
+    /// one of its choices: the keys go on picking.</summary>
+    public int PickCount { get; private set; }
     /// <summary>The buttons' texts; null = the button is not there.</summary>
     public string EndText { get; private set; }
     public string NextText { get; private set; }
@@ -283,7 +286,8 @@ public class TalkStage
         if (plate.To(page.ImagePlate)) Mark(TalkDirty.Plate);
         StartFade(page.Fade);
         SetButtons(page.Button);
-        Fill(page.Script, page.Choices, page.Reward);
+        PickCount = page.Choices?.Count ?? 0;
+        Fill(page.Script, page.Choices, page.Reward, true);
         Mark(TalkDirty.All & ~(TalkDirty.Faces | TalkDirty.Plate | TalkDirty.Fade));
     }
 
@@ -292,23 +296,23 @@ public class TalkStage
         SetFaces(left, right);
         var reward = kept;
         kept = null;
-        Fill(script, null, reward);
+        Fill(script, null, reward, false);
         Mark(TalkDirty.Page | TalkDirty.Choices | TalkDirty.Items | TalkDirty.Scroll);
     }
 
     public void KeepReward(TalkPageReward reward) => kept = reward;
 
-    void Fill(string script, IReadOnlyList<TalkChoice> choices, TalkPageReward reward)
+    void Fill(string script, IReadOnlyList<TalkChoice> choices, TalkPageReward reward, bool page)
     {
         Script = script ?? "";
         Choices = choices ?? Array.Empty<TalkChoice>();
         SetReward(reward);
-        Filled();
+        Filled(page);
         if (rewardTold) Told();
     }
 
-    /// <summary>A page or another text is in: its places are to be found.</summary>
-    protected virtual void Filled() { }
+    /// <summary>A page (<paramref name="page"/>) or another text on it is in: its places are to be found.</summary>
+    protected virtual void Filled(bool page) { }
     /// <summary>What lies under a resting mouse may be another part now.</summary>
     protected virtual void PlacesChanged() { }
     /// <summary>The window begins to close.</summary>

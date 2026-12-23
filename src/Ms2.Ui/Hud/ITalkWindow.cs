@@ -86,7 +86,7 @@ public interface ITalkWindow
     void Start(TalkFace? left, TalkFace? right);
     /// <summary>Shows a page; "onTalkComplete" is reported when all of it is shown (at once, or after its reward came in).</summary>
     void SetPage(TalkPage page);
-    /// <summary>Another text and portraits on the shown page, whose choices go; the reward that was kept for it comes in.</summary>
+    /// <summary>Another text and portraits on the shown page, whose choices go (the keys still pick); the reward that was kept for it comes in.</summary>
     void SetText(string script, TalkFace? left, TalkFace? right);
     /// <summary>The reward the next <see cref="SetText"/> shows.</summary>
     void KeepReward(TalkPageReward reward);
@@ -98,7 +98,8 @@ public interface ITalkWindow
 
     /// <summary>The up and down keys: the focus of the choices, or the text's lines.</summary>
     void MoveFocus(int step);
-    int ChoiceCount { get; }
+    /// <summary>The choices there are to pick; another text hides them and leaves them to the keys.</summary>
+    int PickCount { get; }
     void FocusChoice(int at);
     /// <summary>Picks the choice with the focus: reported as "onSelect" with its place.</summary>
     void PickFocused();
