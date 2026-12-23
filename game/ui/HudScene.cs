@@ -1522,6 +1522,7 @@ public partial class HudScene : Node, IUiStageHost
             ExpiringPulse = Settings.BuffExpiringPulse,
             HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
+            BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // uiupperhpbar.cpp:291-293
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
