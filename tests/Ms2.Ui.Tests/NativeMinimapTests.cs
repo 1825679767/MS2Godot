@@ -326,6 +326,21 @@ public partial class HudTests
         Assert.That(n.Marked, Is.EqualTo(NativeMinimap.Marks.Players));
     }
 
+    /// <summary>The rows of the channel list say what the movie's do, with and without a name for the field's channels.</summary>
+    [Test, GameData]
+    public void TheChannelRowsSayWhatTheMoviesDo([Values("", "Grp")] string group)
+    {
+        var movie = new MapRig(false, (c, _) => c.ChannelGroupName = group);
+        movie.Click(40, 15);
+        movie.Run(30);
+        static IEnumerable<string> Texts(AsDisplayObject d) => d is AsTextField t ? new[] { t.Text } : d is AsContainer c ? c.Children.SelectMany(Texts) : Array.Empty<string>();
+        var own = new[] { "m_minpanel", "m_maxpanel", "m_players", "m_channel", "m_fieldname", "m_sliderani" };
+        var theirs = ((AsContainer)movie.E).Children.Where(c => !own.Contains(c.name)).SelectMany(Texts).ToArray();
+        var n = new MapRig(true, (c, _) => c.ChannelGroupName = group).C.Native;
+        Assert.That(theirs, Has.Length.EqualTo(3));
+        Assert.That(n.ChannelRows.Select(r => r.Text), Is.EqualTo(theirs));
+    }
+
     [Test, GameData]
     public void AChannelPickedInTheNativeListIsAskedForAndTheListGoes()
     {

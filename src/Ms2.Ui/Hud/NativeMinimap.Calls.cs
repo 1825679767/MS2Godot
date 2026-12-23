@@ -138,7 +138,7 @@ public sealed partial class NativeMinimap
         ChannelRows.Clear();
         if (rows != null)
             foreach (var o in rows.Items.OfType<AsObject>())
-                ChannelRows.Add(new MinimapRow { Id = Rt.ToInt32(o.GetDynamic("id")), Index = ChannelRows.Count, Text = Text(o, "labelDropdown"), Chosen = Text(o, "label") });
+                ChannelRows.Add(new MinimapRow { Id = Rt.ToInt32(o.GetDynamic("id")), Index = ChannelRows.Count, Text = group + " " + Text(o, "labelDropdown"), Chosen = Text(o, "label") });
         ChannelGroup = group;
         SelectedRow = selected;
         ChannelText = selected >= 0 && selected < ChannelRows.Count ? ChannelRows[selected].Chosen : "";
