@@ -4038,7 +4038,7 @@ public partial class HudScene : Node, IUiStageHost
     void TaxiKey()
     {
         if (!WorldMapOpen) OpenWorldMap();
-        if (worldMap != null && worldMapSide != null) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42)
+        if (WorldMapOpen) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42); a map that did not open holds no keys
         Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.TaxiAction, 0, 0);
     }
 

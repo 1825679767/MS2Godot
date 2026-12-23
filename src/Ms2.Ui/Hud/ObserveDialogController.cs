@@ -55,6 +55,10 @@ public class ObserveDialogController : UiController
         Unloaded += () => { if (State.Loaded == this) State.Loaded = null; };
     }
 
+    /// <summary>The own pc's move and skill keys (vfunc_47): the load takes them, the close gives them back.</summary>
+    readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
+
     public override string Movie => "uiobservedialog";
     /// <summary>The watched player's name as drawn.</summary>
     internal string Drawn(string name) => ShownName(name);
@@ -71,13 +75,13 @@ public class ObserveDialogController : UiController
     }
 
     /// <summary>OnLoadComplete (@0x141a733e0, uiobservedialog.cpp:57-62): UIDialog's, the movie's initData(name, center), then
-    /// vfunc_47(0) (UIObject's: the move and skill keys held, <see cref="KeyInput.MoveAndSkill"/>).</summary>
+    /// vfunc_47(0) (UIObject's: the move and skill keys held, <see cref="KeyLayerHold.MoveAndSkill"/>).</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
         State.Loaded = this;
         Host.Invoke("initData", new object[] { ShownName(State.Name), State.CenterCamera });
-        KeyInput.MoveAndSkill(false, UiId);
+        keys.Take();
     }
 
     /// <summary>vfunc_13 (@0x141a734d0, uiobservedialog.cpp:67-79): Esc runs the local player's StopObserving and takes the key,
@@ -92,6 +96,6 @@ public class ObserveDialogController : UiController
     public override void Close()
     {
         base.Close();
-        KeyInput.MoveAndSkill(true, UiId);
+        keys.Give();
     }
 }

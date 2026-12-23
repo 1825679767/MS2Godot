@@ -80,6 +80,7 @@ public sealed class CardReverseGameDialogController : UiController
     /// <summary>The own pc's move and attack keys: OnLoadInit takes them (uicardreversegamedialog.cpp:161: FUN_141901470(0, 0x4f02)),
     /// the close and the unload give them back (vfunc_67, :141: FUN_141901470(1, 0x4f02)).</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndAttack, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 

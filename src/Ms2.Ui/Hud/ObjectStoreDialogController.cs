@@ -38,6 +38,7 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     /// <summary>The own pc's move key (FUN_141901390, uiobjectstoredialog.cpp:177 and :161): OnLoadInit takes it with the dialog's UI
     /// id as the layer, the close (vfunc_67) gives it back.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.Move, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 

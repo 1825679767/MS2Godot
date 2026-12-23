@@ -61,6 +61,8 @@ public abstract class ModalDialogController : UiController
         ClearModalDialogId();
     }
 
+    protected internal override void GiveKeys() => Release();
+
     /// <summary>ClearModalDialogId (@0x141a55670): only this dialog's own id.</summary>
     void ClearModalDialogId() { if (ModalDialogId == TypeId) { ModalDialogId = 0; ModalChanged?.Invoke(); } }
 }

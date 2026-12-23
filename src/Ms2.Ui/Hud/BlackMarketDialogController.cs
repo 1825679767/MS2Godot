@@ -24,6 +24,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>The own pc's move and skill keys (UIObject::vfunc_47, FUN_141901420, uiblackmarketdialog.cpp:148 and :218): OnLoadInit takes them with the
     /// dialog's UI id as the layer, the close (vfunc_67) and the unload give them back.</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, 0x4e97);
+    protected override KeyLayerHold KeyHold => keys;
 
     public bool KeysHeld => keys.Held;
 
