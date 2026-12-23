@@ -22,7 +22,8 @@ The boot line in the log names the model that is running: `UI code: ...; librari
 - **Release (players).** Download it from the repository's Releases page: the newest release tagged
   `engine-4.8-stable-msN` has `godot-4.8-stable-ms2-linux-x86_64.tar.xz` and `godot-4.8-stable-ms2-windows-x86_64.zip`, plus
   `SHA256SUMS.txt` to check them against (`sha256sum -c --ignore-missing SHA256SUMS.txt`). Each archive holds the .NET
-  editor with its `GodotSharp` folder, and the release export template.
+  editor with its `GodotSharp` folder, and the release export template. The two `godot-4.8-stable-ms2-symbols-*`
+  archives are for reading crash reports (bug 13 below); nobody needs them to play.
 - **CI artifact.** The `Engine` workflow (`.github/workflows/engine.yml`) builds the same archives when a push to
   `main` changes `engine/`, and when it is run by hand from the Actions tab (Engine > Run workflow). They are kept on the
   run's page for 14 days. A pushed `engine-*` tag, or a run by hand with a release tag, also publishes them as a release.
@@ -425,6 +426,76 @@ template takes no `--path`. The export below is a small C# project with one such
 | Repro in the editor, Compatibility, seeds 249, 1 and 2 | 5, 3, 1 sort errors | none |
 | `game/tests/alpha_sort_guard.tscn`, the world without the guard | 24 sort errors | none |
 | Export: NaN sorting offset, box, transform, or all three | 4 of 4 end with SIGSEGV | 4 of 4 run to the end |
+
+### 13. A release build ends without a word (patch 0051)
+
+Godot's crash handler is left out of release templates, so a crash in the engine, a driver or a system library left only
+what the system keeps: systemd's crash record on some Linux systems, one line of the event log on Windows.
+
+With the patch, a release template writes `crash-<process id>.txt` to the log folder from inside the crash: the signal or
+exception, the registers, the stack of the thread that crashed, and the build id of each library in it. There are no
+names in it, a release build has none. The next start of the game moves it into `last-crash.log`.
+
+- **It runs only in a crash.** Before that it costs one signal stack per thread (64 KB of address space, no memory until
+  it is used; 20,000 threads started and joined one after the other take about a second). An editor and a debug template keep Godot's own
+  handler.
+- **It works in a broken process.** The Linux handler uses system calls and memory that `/proc/self/maps` shows as readable: no
+  allocation, no lock, and no `backtrace()`, which can wait for the lock of the library loader. It walks the stack by itself, by the
+  tables every library carries for C++ exceptions (`.eh_frame`), and by the frame pointer through C# code. When the stack is damaged it
+  lists every word that can be a return address. The Windows one reads through `ReadProcessMemory` and walks with
+  `RtlVirtualUnwind`.
+- **C# comes first.** The handler is installed before the .NET runtime, which then takes each signal first and hands on
+  those that are not from C# code. A null reference in C# is still a `NullReferenceException`. When the runtime ends the
+  process itself (an unhandled exception, a stack overflow in C#), Linux gets a record too, but the reason and the
+  names of the C# functions are in what the runtime writes to standard error, which the game keeps.
+- **On Windows the runtime does not hand on everything.** For a fault in native code that C# code has called it ends the process at
+  once. The handler records such a fault before any other handler runs. A library may still take the fault and the game goes on, so the
+  record says when it was written, and a run writes at most eight of them.
+- **The process ends as before**, with the same signal and exit code, so `coredumpctl` and the Windows event log still
+  have it.
+- **Nothing private.** Files are named without their folder; a register that is no address and looks like text is left out; no
+  other memory is copied.
+- **What it cannot see:** SIGKILL and, on Windows, heap corruption and fail-fasts, among them the runtime's own ends,
+  which no code in the process gets to see. The event log names those.
+
+`engine/crash-names.py <last-crash.log> <symbol file>` prints the report with function names. The symbol file is the
+`*.debugsymbols` file of the release template, one per platform. It belongs to exactly one build (the script compares the build
+ids), and another build of the same source does not replace it, so it has to be kept for each engine release: it is in the
+release's `symbols` archives.
+
+`engine/repro/crashrecord/run.sh <Godot source> <out dir>` forces 15 kinds of crash on two threads and checks the
+record and the exit code of each, without an engine build.
+
+A small C# export that dies on purpose, one run per row and garbage collector (.NET's and Satori), Linux:
+
+| Death | Exit code before | Exit code with 0051 | Record |
+|---|---|---|---|
+| Fault in a library called from C#: main thread, C# thread | 139 | 139 | 17 and 11 frames, down to the start of the thread |
+| The same on a thread of the engine's pool | | 139 | 11 frames |
+| `OS.crash()` | 132 | 132 | 20 frames |
+| `raise(SIGABRT)` from C# | none: the signal was lost and the game went on | 134 | 18 frames |
+| `abort()`, double free | 134 | 134 | 19 and 22 frames |
+| Fault in C#, unhandled exception (2), stack overflow in C# (2), `FailFast` | 134 | 134 | 12 to 34 frames |
+| SIGKILL, SIGTERM | 137, 143 | the same | none |
+| 72,000 null references and divisions by zero in C#, caught, on five kinds of thread | | all caught | none |
+
+For one of them systemd's record had the whole stack as well: the same 11 frames.
+
+**Windows has had less testing:** only under Wine 11, never on a real Windows. A release template built with GCC and the
+UCRT (without Direct3D 12, ANGLE and AccessKit) with the same C# export, .NET's garbage collector:
+
+| Death | Exit code, engine ms7 | Exit code with 0051 | Record |
+|---|---|---|---|
+| Fault in a library called from C#: main thread, C# thread, the engine's pool | 5 | 5 | 19, 11 and 12 frames |
+| `OS.crash()` | 29 | 29 | 22 frames |
+| `abort()` | 3 | 9: Wine's `abort()` ends differently when there is a handler | 21 frames |
+| Fault in C#, unhandled exception, `FailFast` | 5, 82, 35 | the same | none, the runtime's words name it |
+| 72,000 null references and divisions by zero in C#, caught | all caught | all caught | none |
+
+In a small .NET program a fault on a native thread without C# code gave a whole record too, and so did one that a library takes itself:
+the program went on. The handler alone, in a program without .NET, gave whole records for 11 of 12 kinds of crash on the
+main and on another thread. The twelfth, a stack overflow in native code, is **unproven**: the handler keeps 64 KB of each stack
+for it (`SetThreadStackGuarantee`), but Wine ends such a process itself, with or without the handler.
 
 ### Results
 

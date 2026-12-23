@@ -105,19 +105,22 @@ public static class RuntimeStderr
     }
 
     /// <summary>Removes the files of runs that are over: every one but those <paramref name="keep"/> is true for.</summary>
-    public static void RemoveOthers(string logFolder, Func<int, bool> keep)
+    public static void RemoveOthers(string logFolder, Func<int, bool> keep) => RemoveOthers(logFolder, Prefix, Extension, keep);
+
+    /// <summary>The same for another kind of file named by its process.</summary>
+    internal static void RemoveOthers(string logFolder, string prefix, string extension, Func<int, bool> keep)
     {
         string[] files;
-        try { files = Directory.Exists(logFolder) ? Directory.GetFiles(logFolder, Prefix + "*" + Extension) : Array.Empty<string>(); }
+        try { files = Directory.Exists(logFolder) ? Directory.GetFiles(logFolder, prefix + "*" + extension) : Array.Empty<string>(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         foreach (var f in files)
         {
             string name = Path.GetFileNameWithoutExtension(f);
-            if (int.TryParse(name.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && !keep(pid)) TryDelete(f);
+            if (int.TryParse(name.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && !keep(pid)) TryDelete(f);
         }
     }
 
-    static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try { File.Delete(path); }
         catch (IOException) { }

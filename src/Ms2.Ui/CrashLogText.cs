@@ -94,10 +94,12 @@ public sealed class CrashLogText
             var head = Head.Match(line);
             return head.Groups["h"].Length == 0 ? null : head.Value.TrimEnd() + LeftOut;
         }
-        return Mask(line);
+        return Names(line);
     }
 
-    string Mask(string line)
+    /// <summary>A line of a system tool or of the engine's crash record, whose form is known: only its names and paths can be
+    /// private. <see cref="Line"/> would leave out a library such as "libsecret" for its name.</summary>
+    public string Names(string line)
     {
         // the home folder first, whole: the last name of "C:\Users\John Smith" would keep the part after the space
         if (home != null) line = line.Replace(home, "/home/user", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);

@@ -16,7 +16,8 @@ namespace Ms2.Ui;
 /// <summary>
 /// Port extension, for the crash report: the next start writes a crashed run's kept log (<see cref="CrashMarker.LastCrashLogName"/>),
 /// without what is private in it (<see cref="CrashLogText"/>), and adds what the system knows about how the run ended. A run that dies has no time to write it itself: most ends
-/// leave nothing in the engine's log. Read are the runtime's last words (<see cref="RuntimeStderr"/>), on Linux systemd's
+/// leave nothing in the engine's log. Read are the runtime's last words (<see cref="RuntimeStderr"/>), the record a release
+/// engine writes of a crash in native code (engine patch 0051), on Linux systemd's
 /// crash record and the kernel's log, on Windows the event log.
 /// <para>It stays on the machine. Those sources also hold the command line, the user, the computer's name and other programs, so
 /// nothing is copied whole: a line gets in only when it has a known form, and through the same filter.</para>
@@ -44,6 +45,10 @@ public static class CrashDetails
         /// <summary>How long to wait for systemd's crash record when it is not there yet: it is written after the core dump,
         /// some seconds after the end, and a player may start the game again before that.</summary>
         public TimeSpan RecordWait;
+        /// <summary>The engine's own record of the crash (<see cref="EngineRecordPath"/>), or null: another kind of end, or an engine without patch 0051.</summary>
+        public string Record;
+        /// <summary>When the run last wrote to its log (UTC), or null.</summary>
+        public DateTime? LastWrite;
         /// <summary>This start's lines on the build, the engine and the GPU.</summary>
         public IReadOnlyList<string> Build = Array.Empty<string>();
         public bool Windows;
@@ -51,25 +56,50 @@ public static class CrashDetails
         public Func<string, string[], string> Tool = RunTool;
     }
 
-    const int MaxFrames = 40, MaxRuntimeLines = 200, MaxSystemLines = 20;
+    const int MaxFrames = 40, MaxRuntimeLines = 200, MaxSystemLines = 20, MaxRecordLines = 400;
+
+    const string RecordPrefix = "crash-", RecordExtension = ".txt";
+
+    /// <summary>The file the engine writes from inside a crash: in the log folder (patch 0051, <c>CrashRecord::set_folder</c>).</summary>
+    public static string EngineRecordPath(string logFolder, int pid) =>
+        Path.Combine(logFolder, RecordPrefix + pid.ToString(CultureInfo.InvariantCulture) + RecordExtension);
+
+    /// <summary>Removes the files of runs that are over, the engine's records and the runs' standard error: every one but those
+    /// <paramref name="keep"/> is true for. A record by this process's number is an older run's too: it goes unless that run is
+    /// the crashed one.</summary>
+    public static void RemoveOthers(string logFolder, int own, int? crashed, Func<int, bool> keep)
+    {
+        RuntimeStderr.RemoveOthers(logFolder, pid => pid == crashed || keep(pid));
+        RuntimeStderr.RemoveOthers(logFolder, RecordPrefix, RecordExtension, pid => pid == crashed || (pid != own && keep(pid)));
+    }
+
+    /// <summary>The clean quit: a record of a fault that the run survived goes with it.</summary>
+    public static void RemoveOwn(string logFolder, int pid)
+    {
+        RuntimeStderr.RemoveOwn(logFolder, pid);
+        RuntimeStderr.TryDelete(EngineRecordPath(logFolder, pid));
+    }
 
     /// <summary>Writes the kept log: the run's log without what is private, and the section, with the run's standard error
-    /// read from its file beside the log; removes that file. The log is written twice, first without the system's records: they
-    /// can take seconds, and a quit in that time leaves a whole file. <paramref name="written"/> runs after the first. No engine
-    /// call: it runs on a worker thread.</summary>
+    /// and the engine's record read from their files beside the log; removes those files. The log is written twice, first without
+    /// the system's records: they can take seconds, and a quit in that time leaves a whole file. <paramref name="written"/> runs
+    /// after the first. No engine call: it runs on a worker thread.</summary>
     public static void AddTo(string keptLog, Input run, Action written = null)
     {
         try
         {
-            string words = RuntimeStderr.PathOf(Path.GetDirectoryName(keptLog), run.Pid);
+            string folder = Path.GetDirectoryName(keptLog), words = RuntimeStderr.PathOf(folder, run.Pid), record = EngineRecordPath(folder, run.Pid);
             run.Log = CrashLogText.Read(run.Source);
+            run.LastWrite = File.GetLastWriteTimeUtc(run.Source);
             run.Stderr = File.Exists(words) ? ReadEnd(words) : null;
+            run.Record = File.Exists(record) ? ReadEnd(record) : null;
             run.Booted ??= BootTime();
             string log = run.Filter.Log(run.Log);
             var tool = run.Tool;
             run.Tool = (_, _) => null;
             Replace(keptLog, log + Build(run) + "(The system's records were still being read when this was written.)\n");
             File.Delete(words);
+            File.Delete(record);
             written?.Invoke();
             run.Tool = tool;
             Replace(keptLog, log + Build(run));
@@ -102,6 +132,7 @@ public static class CrashDetails
     {
         var words = RuntimeWords(run.Stderr, run.Filter, out int other);
         var record = run.Windows ? new SystemRecord() : Systemd(run);
+        var engine = EngineRecord(run, record);
         var system = run.Windows ? WindowsEvents(run, record) : KernelLines(run, record);
 
         var sb = new StringBuilder();
@@ -110,11 +141,12 @@ public static class CrashDetails
         if (record.Signal != null) sb.Append("Signal: ").Append(record.Signal).Append('\n');
         if (record.Time != null) sb.Append("Time: ").Append(record.Time).Append('\n');
         sb.Append("Run: process ").Append(run.Pid).Append(run.Started == DateTime.MinValue ? "" : ", started " + Time(run.Started)).Append('\n');
-        foreach (var line in run.Build) sb.Append(run.Filter.Line(line)).Append('\n');
+        foreach (var line in run.Build) sb.Append(run.Filter.Names(line)).Append('\n');
 
         Section(sb, "What the .NET runtime or the C library wrote last", words, run.Stderr == null
             ? "not kept (standard error went to a terminal or a file, or this system has none)"
             : "nothing" + (other > 0 ? $" ({other} lines of other output left out)" : ""));
+        Section(sb, "The engine's record of the crash", engine, "none (it writes one for a crash in native code, since engine patch 0051)");
         if (!run.Windows) Section(sb, "The thread that crashed (systemd's crash record)", record.Frames,
             record.Found ? "the record holds no stack" : "none of this run (or this system keeps none)");
         Section(sb, run.Windows ? "Windows event log" : "Kernel log", system, "nothing on this run");
@@ -132,9 +164,10 @@ public static class CrashDetails
     /// <summary>What a system source said of the run's end.</summary>
     sealed class SystemRecord
     {
-        public bool Found, OutOfMemory, GpuReset, Unsure;
-        public string Signal, Time, WindowsCode;
+        public bool Found, OutOfMemory, GpuReset, Unsure, Aborted;
+        public string Signal, Time, WindowsCode, Thread;
         public int RuntimeEvent;
+        public string EarlyCode;   // of an engine record written before any handler ran: the run may have gone on after it
         public List<string> Frames = new();
     }
 
@@ -148,10 +181,13 @@ public static class CrashDetails
         {
             if (w.StartsWith("Unhandled exception.", StringComparison.OrdinalIgnoreCase)) return "an unhandled C# exception";
             if (w.StartsWith("Stack overflow", StringComparison.OrdinalIgnoreCase)) return "a stack overflow in C#";
-            if (w.StartsWith("Fatal error.", StringComparison.Ordinal)) return "a fatal error of the .NET runtime";
+            if (w.StartsWith("Fatal error.", StringComparison.Ordinal))
+                return record.EarlyCode != null && words.Contains("0x" + record.EarlyCode, StringComparer.OrdinalIgnoreCase)
+                    ? WindowsReason(record.EarlyCode) : "a fatal error of the .NET runtime";
             if (w.StartsWith("Process terminated.", StringComparison.Ordinal)) return "the C# code or the .NET runtime ended the process";
             if (Runtime.IsMatch(w)) return "the C or C++ library ended the process (heap corruption or an uncaught error)";
         }
+        if (record.Aborted) return "the C or C++ library ended the process (abort)";
         if (record.WindowsCode != null) return WindowsReason(record.WindowsCode);
         if (record.RuntimeEvent != 0) return record.RuntimeEvent switch
         {
@@ -161,6 +197,7 @@ public static class CrashDetails
         if (record.Signal != null) return record.Unsure
             ? "probably a crash in native code (the kernel names a thread of a program called " + run.Program + ", which can be another copy's)"
             : "a crash in native code (engine, driver or system library)";
+        if (record.EarlyCode != null) return "probably " + WindowsReason(record.EarlyCode);
         if (record.GpuReset) return "not known; the graphics driver reported an error after the run's start (below)";
         if (run.Booted is { } boot && run.Started != DateTime.MinValue && boot > run.Started + TimeSpan.FromMinutes(1))
             return "not known; the computer was started again after the run (" + Time(boot) + ")";
@@ -173,6 +210,8 @@ public static class CrashDetails
         "c00000fd" => "a stack overflow (c00000fd)",
         "c0000374" => "heap corruption (c0000374)",
         "c0000409" => "a fail-fast or a stack buffer overrun (c0000409)",
+        "c0000094" => "a division by zero in native code (c0000094)",
+        "20474343" => "an uncaught C++ exception (20474343)",
         "c000001d" => "an illegal instruction (c000001d)",
         "c0000017" => "out of memory (c0000017)",
         "e0434352" => "an unhandled C# exception (e0434352)",
@@ -214,6 +253,61 @@ public static class CrashDetails
         return kept;
     }
 
+    // ---- the engine's record ----
+
+    // its lines have a fixed form with no path in it; a file by that name that says something else gets nothing in
+    static readonly Regex RecordLine = new(
+        @"^(?:Engine: [\w .+-]{1,120}|Time: [\d :-]+ UTC|Process: \d+, thread \d+(?: ""[^""]{0,16}"")?|Signal: \d+ \(\w+\), code -?\d+|Exception: [\w +()]{1,80}|Written: [\w ,.#]{1,140}|Fault address: [\w ()+.,:-]{1,200}|" +
+        @"Registers:|Stack trace of the thread:|Possible return addresses above it \([a-z ,]+\):|Modules named above \([a-z ,]+\):|Other libraries:[^/\\]*|End of the record|" +
+        @"   (?:[a-z]\w\w? {1,2}(?:0x[0-9a-f]+(?: [^/\\]{1,130})?|\(left out: may be text\))|(?:#\d+|\+0x[0-9a-f]+) +0x[0-9a-f]+ n/a \([^/\\]{1,130}\)|\(more\)|\(not complete\)|[^/\\ ]{1,96} 0x[0-9a-f]+ [\w -]{1,100}))$",
+        RegexOptions.CultureInvariant);
+    static readonly Regex RecordSignal = new(@"^Signal: (\d+ \(\w+\))", RegexOptions.CultureInvariant);
+    static readonly Regex RecordThread = new(@"^Process: (\d+), thread (\d+)", RegexOptions.CultureInvariant);
+    static readonly Regex RecordTime = new(@"^Time: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC$", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+    /// <summary>A run that still writes to its log this long after an early record has survived the fault.</summary>
+    static readonly TimeSpan WentOn = TimeSpan.FromSeconds(10);
+    static readonly Regex RecordException = new(@"^Exception: ([0-9a-f]{8}) \(", RegexOptions.CultureInvariant);
+
+    static List<string> EngineRecord(Input run, SystemRecord record)
+    {
+        var kept = new List<string>();
+        if (run.Record == null || !run.Record.StartsWith("Crash record ", StringComparison.Ordinal)) return kept;
+        string pid = run.Pid.ToString(CultureInfo.InvariantCulture);
+        DateTime? time = RecordTime.Match(run.Record) is { Success: true } at
+            && DateTime.TryParseExact(at.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc) ? utc : null;
+        // an older run's, whose process had the same number
+        if (time is { } old && run.Started != DateTime.MinValue && old < run.Started.AddSeconds(-2)) return kept;
+        bool early = run.Record.Contains("\nWritten: before ", StringComparison.Ordinal);
+        bool survived = early && time is { } fault && run.LastWrite is { } last && last > fault + WentOn;
+        foreach (var raw in run.Record.Split('\n'))
+        {
+            string line = raw.TrimEnd();
+            if (kept.Count >= MaxRecordLines || !RecordLine.IsMatch(line)) continue;
+            string safe = run.Filter.Names(line);
+            kept.Add(line.StartsWith("Other libraries:", StringComparison.Ordinal) ? safe : Cut(safe));
+            if (RecordSignal.Match(line) is { Success: true } s && (record.Signal == null || record.Unsure))
+            {
+                record.Signal = s.Groups[1].Value;
+                record.Unsure = false;
+            }
+            else if (RecordThread.Match(line) is { Success: true } t)
+            {
+                if (t.Groups[1].Value != pid) { kept.Clear(); return kept; }
+                record.Thread = t.Groups[2].Value;
+            }
+            else if (RecordException.Match(line) is { Success: true } x)
+            {
+                if (!early) record.WindowsCode ??= x.Groups[1].Value;
+                else if (!survived) record.EarlyCode = x.Groups[1].Value;
+            }
+            else if (line.StartsWith("Exception: abort()", StringComparison.Ordinal)) record.Aborted = true;
+            else if (!early && line.StartsWith("Time: ", StringComparison.Ordinal)) record.Time ??= line["Time: ".Length..];
+        }
+        if (survived) kept.Insert(0, "This was not the end: the run wrote to its log until " + Time(run.LastWrite.Value) + ".");
+        return kept;
+    }
+
     // ---- systemd ----
 
     static readonly Regex ProgramLine = new(@"^\s*(?:PID: \d+ \((?<comm>.*)\)|Executable: (?<exe>.+?)(?: \(deleted\))?)\s*$", RegexOptions.CultureInvariant);
@@ -242,7 +336,7 @@ public static class CrashDetails
                 if (stack) break;   // the crashed thread comes first; the others are left out
                 stack = true;
             }
-            else if (stack && record.Frames.Count < MaxFrames && StackFrame.Match(line) is { Success: true } f) record.Frames.Add(run.Filter.Line(f.Groups[1].Value));
+            else if (stack && record.Frames.Count < MaxFrames && StackFrame.Match(line) is { Success: true } f) record.Frames.Add(run.Filter.Names(f.Groups[1].Value));
         }
         return record;
     }
@@ -296,6 +390,7 @@ public static class CrashDetails
             string what = m.Groups[2].Value;
             if (Fault.Match(what) is { Success: true } f)
             {
+                if (record.Thread != null && f.Groups[2].Value != record.Thread) continue;   // the engine's record says which one it was
                 // the kernel names the thread; one of the game's own has the program's name, or the fault is in the program
                 if (f.Groups[2].Value != pid && (comm.Length == 0 || (f.Groups[1].Value != comm && !what.Contains(" in " + run.Program + "[", StringComparison.Ordinal)))) continue;
                 if (record.Signal == null && what.Contains("segfault", StringComparison.Ordinal))
@@ -319,7 +414,7 @@ public static class CrashDetails
             }
             else continue;
             if (kept.Count >= MaxSystemLines) kept.RemoveAt(0);
-            kept.Add(Time(DateTimeOffset.FromUnixTimeSeconds(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).UtcDateTime) + " " + Cut(run.Filter.Line(what) ?? "(left out)"));
+            kept.Add(Time(DateTimeOffset.FromUnixTimeSeconds(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).UtcDateTime) + " " + Cut(run.Filter.Names(what)));
         }
         return kept;
     }
@@ -342,7 +437,7 @@ public static class CrashDetails
             {
                 record.Found = true;
                 record.WindowsCode = fault.Code;
-                kept.Add($"{e.Time} the program faulted: code {fault.Code}, in {run.Filter.Line(fault.Module)} + 0x{fault.Offset}");
+                kept.Add($"{e.Time} the program faulted: code {fault.Code}, in {run.Filter.Names(fault.Module)} + 0x{fault.Offset}");
             }
             else if (e.Id != 1000 && e.Provider == ".NET Runtime" && run.Program.Length > 0 && e.Data.Count > 0
                      && e.Data[0].Value.Split('\n')[0].TrimEnd().Equals("Application: " + run.Program, StringComparison.OrdinalIgnoreCase))

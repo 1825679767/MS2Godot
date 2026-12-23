@@ -105,11 +105,14 @@ jobs:
           tar -C "$WORK/godot/bin" --exclude=./build_deps --exclude='*.debugsymbols' \
             -cJf dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz .
           tar -tJf dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz
+          # the template's function names, for engine/crash-names.py: a crash report has only addresses
+          tar -C "$WORK/godot/bin" -cf - godot.linuxbsd.template_release.x86_64.mono.debugsymbols |
+            xz -T0 > dist/godot-4.8-stable-ms2-symbols-linux-x86_64.tar.xz
       - name: Upload engine
         uses: actions/upload-artifact@v4
         with:
           name: godot-4.8-stable-ms2-linux-x86_64
-          path: dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz
+          path: dist/godot-4.8-stable-ms2-*linux-x86_64.tar.xz
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -194,20 +197,22 @@ jobs:
         run: |
           mkdir -p dist
           out="$PWD/dist/godot-4.8-stable-ms2-windows-x86_64.zip"
+          symbols="$PWD/dist/godot-4.8-stable-ms2-symbols-windows-x86_64.tar.xz"
           cd "$WORK/godot/bin"
           zip -r -9 "$out" . -x 'build_deps/*' -x '*.debugsymbols'
           unzip -l "$out"
+          tar -cf - godot.windows.template_release.x86_64.mono.exe.debugsymbols | xz -T0 > "$symbols"
       - name: Upload engine
         uses: actions/upload-artifact@v4
         with:
           name: godot-4.8-stable-ms2-windows-x86_64
-          path: dist/godot-4.8-stable-ms2-windows-x86_64.zip
+          path: dist/godot-4.8-stable-ms2-*windows-x86_64.*
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
 
   release:
-    # Publishes the two archives and SHA256SUMS.txt as a GitHub Release: on a pushed engine-* tag, or by hand from main
+    # Publishes the two archives, their symbols and SHA256SUMS.txt as a GitHub Release: on a pushed engine-* tag, or by hand from main
     # with a release tag (the tag is then made on the commit that was built).
     needs: [linux, windows]
     if: >-
@@ -229,7 +234,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum godot-4.8-stable-ms2-linux-x86_64.tar.xz godot-4.8-stable-ms2-windows-x86_64.zip > SHA256SUMS.txt
+          sha256sum godot-4.8-stable-ms2-*.tar.xz godot-4.8-stable-ms2-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish
         run: |
@@ -240,8 +245,9 @@ jobs:
           see [docs/render-thread.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/render-thread.md).
 
           Each archive holds the .NET editor (with its GodotSharp folder) and the release export template.
-          Check the downloads against SHA256SUMS.txt.
+          Check the downloads against SHA256SUMS.txt. The two symbols archives are not needed to run anything: they turn
+          the addresses of a crash report into function names (engine/crash-names.py).
           EOF
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Godot 4.8-stable engine for MS2Godot ($TAG)" --notes-file notes.md \
-            dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz dist/godot-4.8-stable-ms2-windows-x86_64.zip dist/SHA256SUMS.txt
+            dist/godot-4.8-stable-ms2-*.tar.xz dist/godot-4.8-stable-ms2-*.zip dist/SHA256SUMS.txt

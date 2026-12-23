@@ -104,7 +104,7 @@ public static class CrashReport
         CrashMarker.CrashedRun run = default;
         string source = null;
         KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns, out run, out source) : null;
-        RuntimeStderr.RemoveOthers(logFolder, pid => (KeptLog != null && pid == run.Pid) || System.IO.File.Exists(CrashMarker.MarkerPath(dir, pid)));
+        CrashDetails.RemoveOthers(logFolder, markerPid, KeptLog != null ? run.Pid : null, pid => System.IO.File.Exists(CrashMarker.MarkerPath(dir, pid)));
         if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; {(KeptLog == null ? "no log file of it was found" : "its log kept as " + KeptLog)}");
         if (KeptLog != null) AddDetails(KeptLog, source, run);
         return LastRunCrashed;
@@ -139,7 +139,7 @@ public static class CrashReport
     {
         if (markerDir is not { } dir) return;
         CrashMarker.End(dir, markerPid);
-        RuntimeStderr.RemoveOwn(logFolder, markerPid);
+        CrashDetails.RemoveOwn(logFolder, markerPid);
     }
 
     /// <summary>How long the kept log's worker waits for systemd's crash record of a run that ended just now.</summary>

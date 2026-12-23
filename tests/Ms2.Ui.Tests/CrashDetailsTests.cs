@@ -146,6 +146,95 @@ public class CrashDetailsTests
         Assert.That(End(CrashDetails.Build(run)), Does.StartWith("not known; the computer was started again after the run"));
     }
 
+    // as engine patch 0051 writes it, with lines it never writes in between
+    const string EngineRecord = "Crash record 1\nEngine: Godot Engine v4.8.stable.mono.custom_build 0123abcd\nTime: 2026-12-22 18:51:03 UTC\nProcess: 4242, thread 4250 \"RenderThread\"\n" +
+        "Signal: 11 (SEGV), code 1\nFault address: 0x0000000000000010 (not mapped)\nRegisters:\n   rip 0x00005650e3da9527 MS2Godot.x86_64 + 0x3395f85\n   r8  0x0000000000000004\n   rax (left out: may be text)\n" +
+        "   home /opt/somebody/x\npassword hunter2\nStack trace of the thread:\n   #0  0x00005650e3da9527 n/a (MS2Godot.x86_64 + 0x3395f85)\n   #1  0x00007f4126ffe600 n/a (C# or other generated code)\n" +
+        "   #2  0x00007f4126ffe700 n/a (/opt/somebody/lib.so + 0x1)\n   (not complete)\nPossible return addresses above it (stack offset, address):\n   +0x00c8 0x00007f7a8c94fb31 n/a (libc.so.6 + 0x14fb31)\n" +
+        "Modules named above (first address, build id):\n   MS2Godot.x86_64 0x00005650e3da7000 04fd75b59d5d1dbf630f4c36263bd8f837a25503\nOther libraries: libm.so.6 [vdso]\nEnd of the record\n";
+
+    [Test]
+    public void TheEnginesOwnRecordNamesTheCrashAndOnlyItsKnownLinesGetIn()
+    {
+        var run = Run();
+        run.Record = EngineRecord;
+        string text = CrashDetails.Build(run);
+        Assert.That(End(text), Is.EqualTo("a crash in native code (engine, driver or system library)"));
+        Assert.That(text, Does.Contain("Signal: 11 (SEGV)\nTime: 2026-12-22 18:51:03 UTC"));
+        foreach (var line in new[] { "thread 4250 \"RenderThread\"", "Fault address: 0x0000000000000010 (not mapped)", "r8  0x0000000000000004", "rax (left out: may be text)", "#0  0x00005650e3da9527 n/a (MS2Godot.x86_64 + 0x3395f85)",
+            "n/a (C# or other generated code)", "(not complete)", "+0x00c8 0x00007f7a8c94fb31", "04fd75b59d5d1dbf630f4c36263bd8f837a25503", "Other libraries: libm.so.6 [vdso]", "End of the record" })
+            Assert.That(text, Does.Contain(line));
+        Assert.That(text, Does.Not.Contain("home").And.Not.Contain("lib.so +"));
+        NothingPrivate(text);
+        run.Record = "some other file\npassword " + Secret;
+        NothingPrivate(CrashDetails.Build(run));
+    }
+
+    [TestCase("c0000005 (access violation)", "an access violation in native code (c0000005)")]
+    [TestCase("c00000fd (stack overflow)", "a stack overflow (c00000fd)")]
+    [TestCase("abort() (the program ended itself)", "the C or C++ library ended the process (abort)")]
+    public void AnEngineRecordOfWindowsNamesTheEnd(string exception, string end)
+    {
+        var run = Run(windows: true);
+        run.Record = "Crash record 1\nException: " + exception + "\nStack trace of the thread:\n   #0  0x00007ff678621337 n/a (MS2Godot.exe + 0x1337)\nModules named above (first address, build id):\n" +
+            "   MS2Godot.exe 0x00007ff678620000 c0d49611f0a01f314c4c44205044422e 6b2b5486-a2000\n";
+        string text = CrashDetails.Build(run);
+        Assert.That(End(text), Is.EqualTo(end));
+        Assert.That(text, Does.Contain(exception).And.Contain("6b2b5486-a2000"));
+    }
+
+    // a fault in native code below C#: the runtime ends the process for it, unless a library in between takes it
+    [TestCase("Fatal error.\n0xC0000005\n   at Godot.Node.AddChild(Godot.Node)\n", "an access violation in native code (c0000005)")]
+    [TestCase("Fatal error.\nSystem.AccessViolationException: Attempted to read\n", "a fatal error of the .NET runtime")]
+    [TestCase("Unhandled exception. System.Exception: x\n", "an unhandled C# exception")]
+    [TestCase("", "probably an access violation in native code (c0000005)")]
+    public void AnEngineRecordFromBeforeTheHandlersIsNotTakenForTheEndByItself(string words, string end)
+    {
+        const string written = "Written: before any handler ran, as C# code is below. If the program went on after this time, this was not its end.";
+        var run = Run(windows: true);
+        run.Stderr = words;
+        run.Record = "Crash record 1\nTime: 2026-12-22 18:51:03 UTC\nException: c0000005 (access violation)\n" + written + "\nStack trace of the thread:\n   #0  0x00007ff678621337 n/a (MS2Godot.exe + 0x1337)\n";
+        string text = CrashDetails.Build(run);
+        Assert.That(End(text), Is.EqualTo(end));
+        Assert.That(text, Does.Contain(written));
+    }
+
+    [Test]
+    public void AFaultTheRunSurvivedIsNotItsEnd()
+    {
+        var run = Run(windows: true);
+        run.Record = "Crash record 1\nTime: 2026-12-22 18:51:03 UTC\nProcess: 4242, thread 7\nException: c0000005 (access violation)\nWritten: before any handler ran, as C# code is below.\nEnd of the record\n";
+        run.LastWrite = Start.AddMinutes(51).AddSeconds(5);   // other threads may still write while the process ends
+        Assert.That(End(CrashDetails.Build(run)), Is.EqualTo("probably an access violation in native code (c0000005)"));
+        run.LastWrite = Start.AddMinutes(55);
+        string text = CrashDetails.Build(run);
+        Assert.That(End(text), Does.StartWith("not known; no record of a crash"));
+        Assert.That(text, Does.Contain("This was not the end: the run wrote to its log until 2026-12-22 18:55:00 UTC.").And.Contain("Exception: c0000005"), "still told: it can be why the run went wrong later");
+    }
+
+    [TestCase("Time: 2026-12-22 17:51:03 UTC\nProcess: 4242, thread 4242", TestName = "{m}(before the run)")]
+    [TestCase("Time: 2026-12-22 18:51:03 UTC\nProcess: 77, thread 4242", TestName = "{m}(another process)")]
+    public void AnEngineRecordOfAnotherRunSaysNothing(string head)
+    {
+        var run = Run();
+        run.Record = "Crash record 1\n" + head + "\nSignal: 11 (SEGV), code 1\nEnd of the record\n";
+        string text = CrashDetails.Build(run);
+        Assert.That(End(text), Does.StartWith("not known; no record of a crash"));
+        Assert.That(text, Does.Not.Contain("Signal").And.Not.Contain("End of the record"));
+    }
+
+    [Test]
+    public void ALibraryNamedLikeASecretKeepsItsLines()
+    {
+        const string frame = "#1  0x00007f7a8c94fb31 n/a (libsecret-1.so.0 + 0x1b31)";
+        var run = Run(tool: (name, _) => name != "coredumpctl" ? null : "           PID: 4242 (MS2Godot.x86_64)\n        Signal: 11 (SEGV)\n                Stack trace of thread 4242:\n                " + frame + "\n");
+        run.Record = "Crash record 1\nProcess: 4242, thread 4242\nSignal: 11 (SEGV), code 1\nStack trace of the thread:\n   #0  0x00007f7a8c94fb30 n/a (libtoken.so + 0x1b30)\nOther libraries: libpassword.so " + User + ".so\n";
+        string text = CrashDetails.Build(run);
+        Assert.That(text, Does.Contain(frame).And.Contain("libtoken.so + 0x1b30").And.Contain("libpassword.so <user>.so"));
+        run = Run(windows: true, tool: (name, args) => name == "wevtutil" && args[1] == "Application" ? Event(1000, "Application Error", ("ModuleName", "tokenbroker.dll"), ("ExceptionCode", "c0000005"), ("FaultingOffset", "1a2b"), ("ProcessId", "0x1092")) : null);
+        Assert.That(CrashDetails.Build(run), Does.Contain("in tokenbroker.dll + 0x1a2b"));
+    }
+
     static string Event(int id, string provider, params (string Name, string Value)[] data) =>
         $"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='{provider}'/><EventID>{id}</EventID><TimeCreated SystemTime='2026-12-22T18:51:03.1234567Z'/><Computer>{Computer}</Computer></System><EventData>"
         + string.Concat(data.Select(d => d.Name == "" ? $"<Data>{d.Value}</Data>" : $"<Data Name='{d.Name}'>{d.Value}</Data>")) + "</EventData></Event>";
@@ -185,21 +274,28 @@ public class CrashDetailsTests
         try
         {
             string kept = Path.Combine(dir, CrashMarker.LastCrashLogName), log = Path.Combine(dir, "godot1.log"), words = RuntimeStderr.PathOf(dir, 4242), running = RuntimeStderr.PathOf(dir, 5), old = RuntimeStderr.PathOf(dir, 6);
+            string record = CrashDetails.EngineRecordPath(dir, 4242), oldRecord = CrashDetails.EngineRecordPath(dir, 6), ownRecord = CrashDetails.EngineRecordPath(dir, 5);
             string note = Path.Combine(dir, "runtime-notes.log");
             File.WriteAllText(log, "live: 1 character(s): Aria\npassword " + Secret + "\nopened /opt/" + User + "/x.m2d for Aria\nthe log");
-            foreach (var f in new[] { running, old, note }) File.WriteAllText(f, "x");
+            foreach (var f in new[] { running, old, note, oldRecord, ownRecord }) File.WriteAllText(f, "x");
             File.WriteAllText(words, "Stack overflow.\n   at Game.Loop()\n");
-            RuntimeStderr.RemoveOthers(dir, pid => pid is 4242 or 5);
+            File.WriteAllText(record, EngineRecord);
+            CrashDetails.RemoveOthers(dir, own: 5, crashed: 4242, pid => pid is 5);
             Assert.That((File.Exists(words), File.Exists(running), File.Exists(old), File.Exists(note)), Is.EqualTo((true, true, false, true)));
+            Assert.That((File.Exists(record), File.Exists(oldRecord), File.Exists(ownRecord)), Is.EqualTo((true, false, false)), "5 is this process: a record by its number is an older run's");
             string first = null;
             int asked = 0;
             var run = Run(tool: (name, _) => { asked++; return name == "coredumpctl" ? Record : null; });
             run.Source = log;
             CrashDetails.AddTo(kept, run, () => first ??= $"{asked} {File.Exists(words)}\n" + File.ReadAllText(kept));
             Assert.That(first, Does.StartWith("0 False\n"), "whole, and the runtime's file gone, before a system tool runs: a quit may come then");
-            Assert.That(first, Does.Contain("the log\n====").And.Contain("a stack overflow in C#").And.Contain("Game.Loop()").And.Contain("still being read"));
+            Assert.That(first, Does.Contain("the log\n====").And.Contain("a stack overflow in C#").And.Contain("Game.Loop()").And.Contain("End of the record").And.Contain("still being read"));
             string text = File.ReadAllText(kept);
-            Assert.That(text, Does.Contain("the log\n====").And.Contain("Signal: 11 (SEGV)").And.Contain("a stack overflow in C#").And.Not.Contain("still being read"));
+            Assert.That(text, Does.Contain("the log\n====").And.Contain("Signal: 11 (SEGV)").And.Contain("a stack overflow in C#").And.Contain("End of the record").And.Not.Contain("still being read"));
+            Assert.That(File.Exists(record), Is.False);
+            File.WriteAllText(record, EngineRecord);
+            CrashDetails.RemoveOwn(dir, 4242);
+            Assert.That(File.Exists(record), Is.False, "a clean quit after a fault the run survived");
             foreach (var t in new[] { first, text }) { NothingPrivate(t); Assert.That(t, Does.Not.Contain("Aria")); }
             Assert.That(File.ReadAllText(log), Does.Contain(Secret), "the run's own log stays as the engine wrote it");
             Assert.That(Directory.GetFiles(dir, "*.tmp"), Is.Empty);

@@ -38,6 +38,9 @@ what is private in it (below). At its end the next start adds what the system kn
   does not count: to see the output of an export, start it in a terminal, or send it to a file (`2> out.txt`), not
   through `| tee`. A clean quit removes the file, and past 4 MB it is emptied: the engine's warnings in it are in the log
   too. The game's browser and file manager windows do not get it.
+- The **engine's record** of a crash in native code: the registers and the stack of the thread that crashed, as
+  addresses (`engine/crash-names.py` turns them into names, `docs/render-thread.md`, bug 13). The engine writes it to
+  `logs/crash-<process id>.txt`, and the next start moves it here. Engines before patch 0051 write none.
 - On Linux, the crashed thread's stack from systemd's crash record (`coredumpctl`) and the kernel's lines on this
   crash or on the graphics driver. On Windows, the same from the event log. The record of a crash is written some
   seconds after it, so a start right after the crash looks again after 8 seconds; the file is there from the first moment.
