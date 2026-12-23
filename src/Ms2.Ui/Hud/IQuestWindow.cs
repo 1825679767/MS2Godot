@@ -14,7 +14,7 @@ public interface IQuestWindow
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
     /// <summary>The window covers the whole screen and stays at its corner.</summary>
-    bool FillsStage => false;
+    bool CoversStage => false;
     /// <summary>The guide button shows.</summary>
     void SetGuide(bool shown);
 

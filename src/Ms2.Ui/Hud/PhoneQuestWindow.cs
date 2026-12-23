@@ -43,7 +43,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     sealed class Journal(PhoneQuestWindow w) : QuestWindowState
     {
         public override (double Width, double Height) CentredSize => (w.M.Screen.Width, w.M.Screen.Height);
-        public override bool FillsStage => true;
+        public override bool CoversStage => true;
         protected override void Mark(QuestDirty what) => w.Changes(what);
         protected override void RowsChanged() { w.Resize(); w.Refresh(); }
         protected override void RowChanged(int row) => w.Refresh();
