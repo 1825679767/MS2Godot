@@ -186,6 +186,18 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemDismantleRequest.RemoveItem(5))));
     }
 
+    /// <summary>The count notice 0xee takes the least and the most count, in this order.</summary>
+    [GameData]
+    [Test]
+    public void TheCountNoticeNamesTheLeastAndTheMostCount()
+    {
+        Packs();
+        string text = GameTables.Shared(packs, "en").Common(ItemBreakManager.CountNotice);
+        Assert.That(text, Does.Contain("{0").And.Contain("{1"));
+        string shown = ClientFormat.Format(text, 1, 50);
+        Assert.That(shown, Does.Not.Contain("{").And.Contain("50"));
+    }
+
     [GameData]
     [Test]
     public void ABreakSlotsRightClickTakesItsItemOutAndItsShiftClickLinksIt()

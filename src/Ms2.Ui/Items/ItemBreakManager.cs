@@ -17,6 +17,8 @@ public sealed class ItemBreakManager
     /// <summary>The notice ids ShowSystemNotice gets: refused removal / add of the break type, the donation type, a result 3,
     /// and the unknown result (the code is the argument).</summary>
     public const int NoticeBreak = 0x8f6, NoticeDonation = 0x8f7, NoticeResult3 = 0x43, NoticeUnknown = 0x8f8;
+    /// <summary>The notice of a typed count out of its range.</summary>
+    public const int CountNotice = 0xee;
     /// <summary>The message box type of the count input (5) and of the high SA option confirm (0x11).</summary>
     public const int CountBoxType = 5, HighSaBoxType = 0x11;
 
@@ -40,6 +42,8 @@ public sealed class ItemBreakManager
     public Func<long> ServerTime { get; set; } = () => 0;
     /// <summary>ShowSystemNotice of a common string id; the argument is int.MinValue when there is none.</summary>
     public Action<int, int> NoticeId { get; set; }
+    /// <summary>ShowSystemNotice of a common string id with the least and the most count (itembreakmanager.cpp:480).</summary>
+    public Action<int, int, int> NoticeCount { get; set; }
     /// <summary>ShowSystemNotice of a string key.</summary>
     public Action<string> NoticeKey { get; set; }
     public Action<MessageBoxData> ShowBox { get; set; }
@@ -298,16 +302,17 @@ public sealed class ItemBreakManager
         else SendMode1(it.Uid, (int)it.Count, arg);
     }
 
-    /// <summary>OnDismantleCountMsgBox: the typed count (_wtoi, the commas dropped) must be 1..max, else the count notice 0xee.</summary>
+    /// <summary>OnDismantleCountMsgBox: the typed count (_wtoi, the commas dropped) must be 1..max, else the count notice 0xee
+    /// with 1 and max. The client only tests 0 and above max; a negative count is refused here too.</summary>
     bool OnCountBox(int button, MessageBoxData box)
     {
         if (button != 0) return true;
         string typed = (InputText?.Invoke(box) ?? "").Replace(",", "").Trim();
         int count = MessageBoxData.WToI(typed);
         int max = box.ArgInt(2, 0);
-        if (count == 0 || count > max)
+        if (count < 1 || count > max)
         {
-            NoticeId?.Invoke(0xee, max);
+            NoticeCount?.Invoke(CountNotice, 1, max);
             return false;
         }
         SendMode1(box.ArgLong(1, 0), count, box.ArgInt(0, -1));

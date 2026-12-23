@@ -12,6 +12,7 @@ public class ItemBreakManagerTests
     readonly Dictionary<long, Item> inv = new();
     readonly List<IOutPacket> sent = new();
     readonly List<(int Id, int Arg)> noticeIds = new();
+    readonly List<(int Id, int Min, int Max)> counts = new();
     readonly List<string> noticeKeys = new();
     readonly List<MessageBoxData> boxes = new();
     readonly List<string> sounds = new();
@@ -21,12 +22,13 @@ public class ItemBreakManagerTests
     [SetUp]
     public void Setup()
     {
-        inv.Clear(); sent.Clear(); noticeIds.Clear(); noticeKeys.Clear(); boxes.Clear(); sounds.Clear(); typed = "";
+        inv.Clear(); sent.Clear(); noticeIds.Clear(); counts.Clear(); noticeKeys.Clear(); boxes.Clear(); sounds.Clear(); typed = "";
         m = new ItemBreakManager
         {
             Find = u => inv.GetValueOrDefault(u),
             Send = sent.Add,
             NoticeId = (i, a) => noticeIds.Add((i, a)),
+            NoticeCount = (i, min, max) => counts.Add((i, min, max)),
             NoticeKey = noticeKeys.Add,
             ShowBox = boxes.Add,
             Sound = sounds.Add,
@@ -196,7 +198,11 @@ public class ItemBreakManagerTests
         Assert.That(box.Callback(0, box), Is.False, "0 is refused");
         typed = "51";
         Assert.That(box.Callback(0, box), Is.False, "above the stack");
-        Assert.That(noticeIds, Is.EqualTo(new[] { (0xee, 50), (0xee, 50) }));
+        typed = "-5";
+        Assert.That(box.Callback(0, box), Is.False, "below 0");
+        // Unk_BreakMessage(0xee, 1, 1, min, max) (itembreakmanager.cpp:480)
+        Assert.That(counts, Is.EqualTo(new[] { (0xee, 1, 50), (0xee, 1, 50), (0xee, 1, 50) }));
+        Assert.That(noticeIds, Is.Empty);
         Assert.That(sent, Is.Empty);
         typed = "1,0";
         Assert.That(box.Callback(0, box), Is.True);

@@ -96,6 +96,7 @@ public partial class HudScene
             string text = tables.Common(id);
             SystemNoticeText(arg == int.MinValue ? text : ClientFormat.Format(text, arg));
         };
+        mgr.NoticeCount = (id, min, max) => SystemNoticeText(ClientFormat.Format(tables.Common(id), min, max));
         mgr.ShowBox = MessageBoxQueue.Show;
         mgr.InputText = d => MessageBoxLayer.Instance?.Controller?.InputText(d) ?? "";
         mgr.Sound = key => FieldAudio.Instance?.PlayUi(key);
