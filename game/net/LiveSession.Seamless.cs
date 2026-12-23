@@ -39,6 +39,14 @@ public partial class LiveSession
     internal bool KeepsField => keptMap != 0 || ChannelBodyWaits;
     bool ChannelBodyWaits => channelBody != null && channelBody == player;
 
+    ulong askedAt;   // when the last ask went out (Time.GetTicksMsec)
+    /// <summary>How long an ask the server has not answered counts as a running change; a server that changes channels answers in well under this.</summary>
+    const ulong AskedMs = 10_000;
+
+    /// <summary>A change that may keep the field runs: from the request to the own body on the new channel. The HUD says so on the
+    /// screen, since no loading screen does. Never on a server without the extension, where no ask goes out.</summary>
+    internal bool ChangesChannel => KeepsField || seamless.Asks && game != null && Time.GetTicksMsec() - askedAt < AskedMs;
+
     /// <summary>The loaded map when it can stay for another channel, else 0. Asked before the Channel request, at the GameToGame
     /// and again at the next server's entry: anything that began in between brings the loading screen.</summary>
     int KeepableMap() => ChannelKeepRefusal() == null ? fieldEntry.Current?.MapId ?? 0 : 0;
@@ -48,6 +56,7 @@ public partial class LiveSession
     {
         string no = ChannelKeepRefusal();
         var ask = seamless.Ask(game.Session.Extensions, channel, KeepableMap());
+        askedAt = Time.GetTicksMsec();
         GD.Print($"live: channel {channel}: {(ask != null ? "asks to keep the field" : no != null ? $"loading screen, {no}" : "loading screen, the server does not know the extension")}");
         return ask;
     }

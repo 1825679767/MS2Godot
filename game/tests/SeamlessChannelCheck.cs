@@ -4,6 +4,7 @@ using System.Reflection;
 using Godot;
 using Ms2.Net;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using Ms2Godot.Net;
 
 namespace Ms2Godot.Tests;
@@ -13,7 +14,8 @@ namespace Ms2Godot.Tests;
 /// (LiveSession.Seamless): the old server's word alone does not keep a field that cannot stay (no HUD, no loaded field): the
 /// GameToGame tears it down as always; a kept field holds the input, and is torn down once when it does not stay after all;
 /// a cancelled move leaves nothing kept; the own body stays only where the server has it too; when the new server's own character
-/// does not come in time the field loads after all, once, and what that server sends waits for it. No server: the session's exit is
+/// does not come in time the field loads after all, once, and what that server sends waits for it; a change that may keep the field
+/// counts as one from the ask to the own body, and never without an ask; the old channel's layers are freed over the frames. No server: the session's exit is
 /// cancelled first, so the migration's connect gives up at once. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SeamlessChannelCheck : Node
@@ -85,7 +87,71 @@ public partial class SeamlessChannelCheck : Node
         Must(!LiveSession.KeptBodyInReach(new Vector3(100, 0, 100), new Vector3(400, 0, 100)), "a body 300 away stays in place");
         Must(!LiveSession.KeptBodyInReach(new Vector3(100, 0, 100), new Vector3(100, 300, 100)), "a body a floor below stays in place");
         LateEntry(session, OldField, Left);
+        Running(session);
+        OldLayers(session);
+        Leaving(session, field);
         field.Free();
+    }
+
+    /// <summary>A field that stayed for two more channels leaves the tree: only the last channel's layers hear of it.</summary>
+    void Leaving(LiveSession session, Field field)
+    {
+        var heard = new List<int>();
+        for (int i = 1; i <= 3; i++) { int n = i; Call(session, "WhenLeavesTree", field, (Action)(() => heard.Add(n))); }
+        field.EmitSignal(Node.SignalName.TreeExiting);
+        Must(heard.Count == 1 && heard[0] == 3, $"the field's leaving is heard by {string.Join(",", heard)}, not by the last channel's layers only");
+    }
+
+    /// <summary>What the HUD's notice reads: on from the request, off as soon as the change is over, whatever ended it.</summary>
+    void Running(LiveSession session)
+    {
+        var agreed = ExtensionSet.Of(ServerExtension.SeamlessChannel);
+        var seamless = (SeamlessChannelMove)Get(session, "seamless");
+        var link = new TcpTransport();
+        Set(session, "game", link);
+        Must(!session.ChangesChannel, "a change runs before any request");
+        seamless.Ask(ExtensionSet.Empty, 2, Map);
+        Must(!session.ChangesChannel, "a change is announced on a server without the extension");
+        void Asked(ulong ago)
+        {
+            seamless.Ask(agreed, 2, Map);
+            Set(session, "askedAt", Time.GetTicksMsec() - ago);
+        }
+        Asked(0);
+        Must(session.ChangesChannel && !session.KeepsField, "the request is out and no change is announced, or it holds the input");
+        Call(session, "OnGameToGame", new GameToGame(3, 0, 0, new byte[4], 0, 0, 0));
+        Must(!session.ChangesChannel, "the server refused and the change is still announced");
+        Call(session, "CancelPendingMove");
+        Asked(10_001);
+        Must(!session.ChangesChannel, "a request without an answer is announced forever");
+        seamless.Clear();
+        Set(session, "keptMap", Map);
+        Must(session.ChangesChannel, "the kept field's change is not announced");
+        Call(session, "CancelPendingMove");
+        Must(!session.ChangesChannel, "a cancelled change is announced");
+        Set(session, "game", null);
+        link.Dispose();
+    }
+
+    /// <summary>A layer with more bodies than one frame frees goes over some frames, and at once when the session ends.</summary>
+    void OldLayers(LiveSession session)
+    {
+        var old = (Queue<Node>)Get(session, "oldLayers");
+        Node Layer(int bodies)
+        {
+            var n = new Node();
+            for (int i = 0; i < bodies; i++) { var b = new Node(); for (int k = 0; k < 60; k++) b.AddChild(new Node()); n.AddChild(b); }
+            old.Enqueue(n);
+            return n;
+        }
+        var layer = Layer(2000);
+        Call(session, "FreeOldLayers", false);
+        Must(IsInstanceValid(layer) && layer.GetChildCount() is > 0 and < 2000, "the old layer is freed in one frame, or not at all");
+        for (int i = 0; i < 5000 && old.Count > 0; i++) Call(session, "FreeOldLayers", false);
+        Must(!IsInstanceValid(layer) && old.Count == 0, "the old layer is not freed");
+        layer = Layer(2000);
+        Call(session, "FreeOldLayers", true);
+        Must(!IsInstanceValid(layer) && old.Count == 0, "the session's end leaves an old layer");
     }
 
     /// <summary>The new server answered the swap and its own FieldAddUser does not come.</summary>

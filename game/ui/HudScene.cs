@@ -7917,6 +7917,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickChannelNotice();                                  // a channel change without a loading screen
         TickReconnectNotify();                                // over the loading cover while that is up
         TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15

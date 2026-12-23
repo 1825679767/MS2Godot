@@ -186,6 +186,7 @@ The client keeps its field only with both words, and both name the map it has lo
 **Rules of the server:**
 
 - An open field only: field type 0, no instance, no home, no dungeon, no room.
+- A character that is alive, at the request and when it is handed over.
 - The spot and the facing are the server's own, never the client's. The new channel puts the character there and nowhere else.
 - At the earliest 5 seconds after the character came into the field. The loading screen is what slows a player who goes from
   channel to channel for a boss or a chest; without one this does.
@@ -201,17 +202,21 @@ comes. It keeps the field only while all of this holds; anything else is a loadi
   running interaction, no skill being cast.
 - No photo mode, observer view, minigame, popup menu or message box, and only windows of the own character are open.
 
-From the move to the new server's own entry of the character the input is held. If that server's entry has not come 3 seconds after
-the move, or the connection fails, the field is torn down and the loading screen comes, late but as always. The same happens when the
-new server's entry came but the character itself (FieldAddUser) did not within 5 seconds: the client loads the field and answers the
-entry a second time, which the server drops when it has the first answer. What the server sends for the field in between is kept and
-applied to the loaded field. The character stays
-where it stands when the new server's place is within 150 units of it, else it is put there.
+From the request on, a line on the screen says that the channel is being changed (the client's own text for it), until the new
+channel has the character or the change is refused. From the move to the new server's own entry of the character the input is
+held. If that server's entry has not come 3 seconds after the move, or the connection fails, the field is torn down and the
+loading screen comes, late but as always. The same happens when the new server's entry came but the character itself
+(FieldAddUser) did not within 5 seconds: the client loads the field and answers the entry a second time, which the server drops
+when it has the first answer. What the server sends for the field in between is kept and applied to the loaded field. The
+character stays where it stands when the new server's place is within 150 units of it, else it is put there.
 
-**What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs, trigger
-states and effects, field properties, interact objects, a ride, an instrument, fishing, furniture in use, a carried thing, an open
-trade, shop or npc window. The server sends the new channel's state as in every entry. The windows that belong to the player (bag,
-character, skills, map, chat, party, guild) stay open.
+**What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs,
+trigger states and effects, field properties, interact objects, a ride, an instrument, fishing, furniture in use, a carried
+thing, an open trade, shop or npc window, the weather and the camera effects of the old channel, the minimap's marks, and own
+magics still in flight. The own character looks for its floor again, since it may have stood on something of the old channel.
+The old channel's layers are freed, and the new channel's first npcs and players are built, a few milliseconds in each frame.
+The server sends the new channel's state as in every entry. The windows that belong to the player (bag, character, skills, map,
+chat, party, guild) stay open.
 
 **Failures.** While the new server is not there yet the old picture stays and takes no input. If the new server does not say the
 word, names another map, or cannot be reached at once, the loading screen comes up and the change goes on as the retail one, with

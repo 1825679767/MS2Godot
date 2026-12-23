@@ -51,6 +51,42 @@ public partial class HudScene
         return DialogGates.LeavesForChannel(MovieDialog.Live, CurrentFieldEnterReopenContext())?.GetType().Name;
     }
 
+    Label channelNotice;
+    internal bool ChannelNoticeUp => channelNotice != null;
+
+    /// <summary>Each frame: a channel change without a loading screen says so in the upper middle of the screen, from the request to
+    /// the new channel's own body (<see cref="LiveSession.ChangesChannel"/>); a loading screen that comes after all speaks for itself.
+    /// While the input is held it stands over a hidden HUD too, as the reconnect notice does. Ours, not the original client's.</summary>
+    void TickChannelNotice()
+    {
+        bool on = LiveSession.Instance is { ChangesChannel: true } && !Ms2.Ui.FieldMoveCover.Up && !World.FieldContents.CoverUp
+            && (InputBlock.ConnectionHeld() || MovieLayerHost.Layers.IsVisible(DungeonReviveCounterState.DepthLayer));
+        if (!on)
+        {
+            if (channelNotice == null) return;
+            if (IsInstanceValid(channelNotice)) channelNotice.GetParent().QueueFree();
+            channelNotice = null;
+            return;
+        }
+        if (channelNotice != null && IsInstanceValid(channelNotice)) return;
+        float s = u > 0 ? u : 1;
+        var layer = new CanvasLayer { Name = "ChannelNotice", Layer = UiCanvasOrder.Dialogs };
+        channelNotice = new Label
+        {
+            Text = Ms2.Ui.ChannelNotice.Text(key => assets?.Str(key)),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            AnchorRight = 1, AnchorTop = 0.2f, AnchorBottom = 0.2f,
+            LabelSettings = new LabelSettings
+            {
+                FontSize = Mathf.RoundToInt(20 * s), FontColor = ReviveTextNormal,
+                OutlineSize = Mathf.RoundToInt(5 * s), OutlineColor = new Color(0, 0, 0, 0.85f),
+            },
+        };
+        layer.AddChild(channelNotice);
+        AddChild(layer);
+    }
+
     void SeamlessChannelLeft()
     {
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
