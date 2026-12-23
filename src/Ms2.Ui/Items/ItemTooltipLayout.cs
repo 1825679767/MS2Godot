@@ -74,7 +74,18 @@ public sealed record TipPiece(TipKind Kind, double X, double Y)
     public bool Wrap { get; init; }
     public double Value { get; init; }
 }
+    /// <summary>A picture that keeps its own size: only a larger one is made smaller, each side by itself, and it stands in the
+    /// middle of the box (VideoTooltip.onImageLoadComplete).</summary>
+    public bool OwnSize { get; init; }
 
+
+    /// <summary>Where a picture of this size is drawn.</summary>
+    public (double X, double Y, double W, double H) PictureRect(double w, double h)
+    {
+        if (!OwnSize) return (X, Y, W, H);
+        (w, h) = (Math.Min(w, W), Math.Min(h, H));
+        return (X + (W - w) / 2, Y + (H - h) / 2, w, h);
+    }
 /// <summary>
 /// The layout of the item tooltips drawn by the client's own canvas: from the members <see cref="ItemTooltip"/> fills to a list
 /// of pieces, their size and the second column. The parts and the text styles are the player's own files'; the spacing and the
@@ -575,7 +586,7 @@ public sealed class ItemTooltipLayout
             Add(new TipPiece(TipKind.Part, 0, at) { Symbol = Film });
             // a blueprint names a picture instead of a film
             bool picture = !film.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
-            Add(new TipPiece(picture ? TipKind.Image : TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240 });
+            Add(new TipPiece(picture ? TipKind.Image : TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240, OwnSize = picture });
         }));
     }
 

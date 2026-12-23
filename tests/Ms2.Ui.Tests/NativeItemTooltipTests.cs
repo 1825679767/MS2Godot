@@ -119,6 +119,19 @@ public class NativeItemTooltipTests
     }
 
     static List<TipPiece> Texts(string child, params (string Key, object Value)[] more)
+    /// <summary>VideoTooltip.onImageLoadComplete: a picture keeps its size, is made smaller to 384 x 240 at most and is centred.</summary>
+    [TestCase(384, 240, 0, 0, 384, 240)]
+    [TestCase(256, 200, 64, 20, 256, 200)]
+    [TestCase(256, 256, 64, 0, 256, 240)]
+    [TestCase(1024, 768, 0, 0, 384, 240)]
+    public void ABlueprintsPictureKeepsItsSize(double w, double h, double x, double y, double shownW, double shownH)
+    {
+        var p = ItemTooltipLayout.Make(Item(("itemMovie", "blueprint.png")), new Parts(), StageH).Pieces.Single(q => q.Text == "blueprint.png");
+        Assert.That(p.PictureRect(w, h), Is.EqualTo((p.X + x, p.Y + y, shownW, shownH)));
+        var icon = p with { OwnSize = false };
+        Assert.That(icon.PictureRect(w, h), Is.EqualTo((p.X, p.Y, 384.0, 240.0)), "an icon fills its place");
+    }
+
         => ItemTooltipLayout.Make(Item(more), new Parts(), StageH).Pieces.Where(p => p.Kind == TipKind.Text && p.Child == child).ToList();
 
     [TestCase(440, 440, "440")]
