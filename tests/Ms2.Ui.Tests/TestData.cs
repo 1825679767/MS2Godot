@@ -20,13 +20,22 @@ namespace Ms2.Ui.Tests;
 static class TestData
 {
     static readonly ConcurrentDictionary<string, Lazy<PackSet>> packs = new(StringComparer.Ordinal);
-    static readonly ConditionalWeakTable<PackSet, MovieSource> movies = new();
-    static readonly ConcurrentDictionary<(ITest Fixture, PackSet Packs), MovieSource> fixtureMovies = new();
+    // by pack set, weakly: a pack set a test opened for itself goes with its movies once the test drops it
+    static readonly ConditionalWeakTable<PackSet, Sources> movies = new();
+    static readonly ConcurrentDictionary<(ITest Fixture, Type Owner), Lazy<object>> own = new();
 
-    static TestData() => DataFixtureAttribute.Ended += f =>   // parallel-ok: subscribed once by the static constructor; the handler only touches a ConcurrentDictionary
+    /// <summary>What is read of one pack set: the libraries, kept as long as the pack set, and each running fixture's source over them.</summary>
+    sealed class Sources(MovieSource libraries)
     {
-        foreach (var k in fixtureMovies.Keys)
-            if (k.Fixture == f) fixtureMovies.TryRemove(k, out _);
+        public readonly MovieSource Libraries = libraries;
+        public readonly ConcurrentDictionary<ITest, MovieSource> ByFixture = new();
+    }
+
+    static TestData() => DataFixtureAttribute.Ended += f =>   // parallel-ok: subscribed once by the static constructor; the handler only touches concurrent collections
+    {
+        foreach (var (_, s) in movies) s.ByFixture.TryRemove(f, out _);
+        foreach (var k in own.Keys)
+            if (k.Fixture == f) own.TryRemove(k, out _);
     };
 
     public static PackSet Packs(string dataDir) => packs.GetOrAdd(dataDir, d => new Lazy<PackSet>(() => new PackSet(d))).Value;
@@ -35,12 +44,17 @@ static class TestData
     /// gone when it ends; the libraries come from the run-long source of the pack set.</summary>
     public static MovieSource Movies(PackSet p)
     {
-        var run = Run(p);
-        return Fixture() is { } f ? fixtureMovies.GetOrAdd((f, p), _ => run.Scoped()) : run.Scoped();
+        var s = Run(p);
+        return Fixture() is { } f ? s.ByFixture.GetOrAdd(f, _ => s.Libraries.Scoped()) : s.Libraries.Scoped();
     }
 
-    static MovieSource Run(PackSet p) => movies.GetValue(p,
-        k => new MovieSource(n => k.FindByFileName("Resource/Gfx", n + ".gfx") is { } e ? k.Read("Resource/Gfx", e) : null));
+    static Sources Run(PackSet p) => movies.GetValue(p,
+        k => new Sources(new MovieSource(n => k.FindByFileName("Resource/Gfx", n + ".gfx") is { } e ? k.Read("Resource/Gfx", e) : null)));
+
+    /// <summary>What <paramref name="owner"/>'s helpers keep for the calling fixture, made once per fixture and gone when it ends. For a
+    /// class whose helpers other fixtures use: a static it fills for them after its own tests have ended stays for the rest of the run.</summary>
+    public static T PerFixture<T>(Type owner, Func<T> make) =>
+        Fixture() is { } f ? (T)own.GetOrAdd((f, owner), _ => new Lazy<object>(() => make())).Value : make();
 
     // the fixture of the running test or setup; null outside one (a test case source being built)
     static ITest Fixture()
@@ -54,5 +68,5 @@ static class TestData
     /// A source for one movie of a sweep over every movie: the movie itself, its code and layouts go with the source; the movies it
     /// imports (the shared libraries) come from the pack set's run-long source.
     /// </summary>
-    public static MovieSource SweepSource(PackSet p, string movie) => Run(p).Scoped();
+    public static MovieSource SweepSource(PackSet p, string movie) => Run(p).Libraries.Scoped();
 }

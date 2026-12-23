@@ -135,7 +135,7 @@ The noise behind the floors comes from the baseline's 10 runs (26 sessions) of t
 
 Leave-one-out over those 10 runs (a baseline from 9, compare the 10th) passes 10 of 10. The tightest is one install session's three-dialog idle window: 167 KB a frame, 5.4 KB (3.2%) under the other nine's limit, two thirds of its 8 KB floor. With the floor inside the spread instead of on top of it, and the idle windows' floor at 2% or 1 KB, it passed 9 of 10. Build a baseline from 10 runs, not fewer.
 
-**Runtime:** about 120 s for `run.sh` and about 170 to 190 s for `--full` (setup about 30 s, then about 45 s per session). The gpu session adds 150 to 200 s: it renders every frame in the window, and on the gate machine copying each frame to the `Xvnc` display is most of a frame's cost. So a plain run took 292 to 355 s in the baseline runs. That excludes the build and any wait for a heavy slot.
+**Runtime:** about 120 s for `run.sh` and about 170 to 190 s for `--full` (setup about 30 s, then about 45 s per session). The gpu session added 150 to 200 s in the baseline runs: it renders every frame in the window, and on the gate machine copying each frame to the `Xvnc` display is most of a frame's cost. So a plain run took 292 to 355 s. With the windows added since and other work on the machine the gpu session takes 230 to 570 s; it is stopped at 600 s. That excludes the build and any wait for a heavy slot.
 
 ## Changing the baseline
 

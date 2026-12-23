@@ -87,6 +87,11 @@ public sealed class TcpTransport : IDisposable {
     public bool ReconnectEnded { get; private set; }
     public event Action Closed;
 
+    int clientClosing;
+    /// <summary>g_socketClosing: the client is closing on the server's word (ShutdownNotice). A drop after it starts no reconnect
+    /// (ShouldReconnect, reconnectionmanagercli.cpp:63), it is only the end.</summary>
+    public bool ClientClosing { get => Volatile.Read(ref clientClosing) != 0; set => Volatile.Write(ref clientClosing, value ? 1 : 0); }
+
     /// <summary>The opcode numbers this connection speaks (the channel's profile).</summary>
     public ProtocolProfile Profile => session?.Channel.Profile ?? ProtocolProfile.Default;
     /// <summary>The named inbound op of a packet under this connection's profile; null for a number the profile does not know.</summary>
@@ -218,7 +223,7 @@ public sealed class TcpTransport : IDisposable {
         public bool HasConnection => t.session != null;
         public bool HasNetworkService => true;
         public bool SocketDisconnected => Volatile.Read(ref t.disposed) != 0;
-        public bool Closing => Volatile.Read(ref t.disposed) != 0;   // g_socketClosing: the owner is closing the socket (the client's shutdown flag)
+        public bool Closing => t.ClientClosing || Volatile.Read(ref t.disposed) != 0;   // g_socketClosing, or the owner is closing the socket (the client's shutdown flag)
         public string SocketHost => t.lastHost;
         public int SocketPort => t.lastPort;
         public int SocketSequence => t.session?.ReceivedCount ?? 0;   // CNetworkService::GetSocketSequence -> CGameSocket::GetSequence (@0x1412673f0, gamesocket.cpp:418)

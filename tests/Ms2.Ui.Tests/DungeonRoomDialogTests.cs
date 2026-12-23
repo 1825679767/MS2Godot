@@ -26,7 +26,7 @@ public class DungeonRoomDialogTests
     {
         var d = DataSets.Dir();
         packs ??= new PackSet(d);
-        src ??= new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        src ??= TestData.Movies(TestData.Packs(d));
         return tables ??= new GameTables(packs, "en");
     }
 
