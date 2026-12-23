@@ -90,7 +90,7 @@ public class PoolThreadEngineCallTests
             "hands the marks to the page (ApplyHistoryGuildMarks)"),
         new("ui/WindowTables.cs", "WorldMap(packs, language)", null,
             "Prefetch, the window tables read ahead in the field's loading step: WorldMapTable, FieldMissionTable, the guild " +
-            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
+            "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables (ReadWindowTables) and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),
