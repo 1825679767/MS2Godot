@@ -96,6 +96,10 @@ public class PoolThreadEngineCallTests
             "through EngineCalls"),
         new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
             "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
+        new("ui/TooltipLayer.cs", "layerModel.Tables.WarmMovies", null,
+            "GameTables.WarmMovies, the indexes of the movie and image archives before the first item tooltip that names a film or a " +
+            "picture: PackSet lookups only (it takes calls from any thread), no engine; the one field it sets is the data's region, " +
+            "the same string from any thread"),
         new("ui/UiAssets.cs", "src.WarmLibrary(k)", null,
             "MovieSource.WarmLibrary of the shared libraries (SwfMovie and ABC parses and their library layouts, as an import " +
             "reads them; no engine objects) and the font bytes; then MovieSource.Warm of the dialogs: SwfMovie and ABC parses and " +
@@ -105,13 +109,18 @@ public class PoolThreadEngineCallTests
         new("ui/UiAssets.cs", "prefetched.TryAdd(name, bytes)", null,
             "PrefetchImages, the npc balloon portraits read ahead: the archive lookup and read (PackSet, no engine) into a " +
             "concurrent map; the texture cache is checked on the main thread first, and the decode and texture stay there"),
+        new("ui/UiAssets.cs", "DecodeSoon(made, region, language)", null,
+            "ImageSoon, an item preview's picture: the wait for its turn (a semaphore), the archive lookup and read (PackSet, no engine) outside the gate, then the Image " +
+            "decode and the CallDeferred back to the main thread under EngineCalls.Gate while EngineCalls.Closed is unset; the " +
+            "region and language are taken on the main thread first, the texture is made there (Arrive), a load let go meanwhile " +
+            "disposes its Image under the load's lock, and the warnings go through EngineCalls"),
         new("ui/UiAssets.cs", "Task.Run(RunReads)", null,
             "RunReads, one of the AtlasReaders shared readers of the dialogs' read-ahead queue (ReadAtlases): AtlasCache.ReadPixels " +
             "(the CacheStore read and the ImageBlob LZ4 decode into ImageCache.Buffers, no engine; the store and its config are made " +
             "on the main thread by ReadsCache first), the queue and states under readGate; the entries are found on the main thread, " +
             "and the images and textures are made there (UiAssets.Atlas)"),
-        new("video/VideoPlayerNode.cs", "Task.Run(() => UsmVideo.Open(packs.Read(archive, entry)))", null,
-            "a movie's file read: the archive read and XOR (PackSet) and the usm demux and decoder setup (Ms2.Video, no engine); " +
+        new("video/VideoPlayerNode.cs", "Task.Run(() => Read(read, packs, archive, entry, inTurn))", null,
+            "a movie's file read: the wait for its turn (a semaphore), the archive read and XOR (PackSet) and the usm demux and decoder setup (Ms2.Video, no engine); " +
             "the entry is found on the main thread, a failure is a faulted task the main thread reports, and the playback, " +
             "textures and sound are made there (StartLoaded)"),
         new("video/VideoPlayerNode.cs", ".ContinueWith(static t => _ = t.Exception", null,
@@ -124,6 +133,9 @@ public class PoolThreadEngineCallTests
             "a failed send: the warning goes through EngineCalls"),
         new("net/LiveSession.cs", "live: login send {pk.GetType().Name} failed", null,
             "a failed login send: the warning goes through EngineCalls"),
+        new("net/LiveSession.Balance.cs", "GameTables.Shared(packs, language).CompareBalance()", null,
+            "the packet log's count of the server's other balance numbers: the shared tables (GameTables, WindowTables.GuildTables, " +
+            "loaded on a worker by the window tables too) and BalanceSet.Compared (Ms2.Formats, no engine); the lines go through EngineCalls"),
         new("net/LiveSession.cs", "ContinueWith(_ => active.Dispose()", null,
             "closes the socket (Ms2.Net, no engine)"),
         new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,
@@ -333,6 +345,9 @@ public class PoolThreadEngineCallTests
             "the field material list check: the worker only collects and waits for the finalizers, so that unused material copies are " +
             "destroyed off the main thread while the main thread goes through the list (the case it checks); the scene waits for the " +
             "task in every round"),
+        new("tests/UiAssetsShareCheck.cs", "new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie", null,
+            "the shared layout check: four readers on purpose at once, as NativeWindowArt's worker reads (UiAssets.ReadLayout under " +
+            "its lock, LayoutSymbols; pack reads and JSON, no engine); the check waits for all four"),
     };
 
     static readonly Regex Entry = new(

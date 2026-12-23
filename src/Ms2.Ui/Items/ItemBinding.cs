@@ -8,7 +8,7 @@ public static class ItemBinding
     /// <summary>
     /// FUN_1406344b0 (@0x1406344b0, itemsocketsystemutil.cpp): true when the character may use the item. The transfer binding
     /// first (kind 1): the item is bound when its transfer block carries a binding id or its data's transfer type binds
-    /// (FUN_14053d7c0: 2, 3 or 4), and refused when the binding names another character (FUN_140635980). Then the socket
+    /// (FUN_14053d7c0, <see cref="ItemTradeRules.Binds"/>), and refused when the binding names another character (FUN_140635980). Then the socket
     /// (kind 2): refused when a gem is bound to another character (AllGemsUsableByCharacter, GetGemBindOwner gives the first).
     /// The refusal gives the kind, the owner and the owner's name.
     /// </summary>
@@ -16,7 +16,7 @@ public static class ItemBinding
     {
         kind = 0; ownerId = 0; ownerName = "";
         if (rec == null) { kind = 1; return false; }
-        bool bound = (rec.Transfer.HasBinding && rec.Transfer.BindingId > 0) || data?.TransferType is 2 or 3 or 4;
+        bool bound = (rec.Transfer.HasBinding && rec.Transfer.BindingId > 0) || (data != null && ItemTradeRules.Binds(data));
         if (bound && rec.Transfer.HasBinding && rec.Transfer.BindingId > 0 && rec.Transfer.BindingId != characterId)
         {
             kind = 1; ownerId = rec.Transfer.BindingId; ownerName = rec.Transfer.BindingName ?? "";

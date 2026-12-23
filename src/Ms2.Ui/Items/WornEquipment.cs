@@ -222,6 +222,16 @@ public sealed partial class WornEquipment
         if (d.EquipSubtype == 0x16) return At(8, layer) ?? At(9, layer);
         return At(models.Get(d.ItemPreset)?.FirstSlotType ?? 0, layer);             // GetModelOrEmpty: no model, no groups
     }
+
+    /// <summary>The worn item a shop shows beside <paramref name="item"/> (FUN_141349210, unit_141347b10.cpp:393-418), in its layer:
+    /// subtype 0x1f / 0x22 the right hand, with Shift the left one; else its own slot only (CItem::FUN_140527a20), without
+    /// <see cref="ForCompare"/>'s second slots. The equipment has to be made with the models, so that an item is at every slot it covers.</summary>
+    public Item InSlotOf(Item item, ItemModelTable models, bool shiftHeld)
+    {
+        if (item == null) return null;
+        int slot = item.Data.EquipSubtype is 0x1f or 0x22 ? (shiftHeld ? 4 : 5) : models.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0;
+        return At(slot, item.Data.HasSkinType ? 1 : 0);
+    }
     /// <summary>
     /// The worn items' part of CEquipment::GetAbilityTotal (equipment.cpp:740), the record's m_3b0: the m_abilities sum of
     /// CEquipment::FUN_1411e76c0 (equipment.cpp:2921). Per item of layers 0 and 1 (layer 2 only counts set items there) the

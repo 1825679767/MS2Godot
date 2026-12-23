@@ -7,18 +7,22 @@ namespace Ms2.Ui.Skills;
 /// The quick slot edits the skill slots send (unnamed/unit_14092f420_accountsessionstate.cpp): putting a skill or item on a
 /// slot (FUN_14092f690) and emptying one (SendKeyTableMode5). Both check, then send KeyTable unless the skill system holds a
 /// skill set (FUN_140930d70, <see cref="SlotWorld.SkillSetActive"/>), and return whether the slot takes the change.
-/// STILL-OPEN: CGuideManager IsRestricted(10/11/12) and its FUN_141275260(0x888) notice (the guide restrictions are not
-/// modelled, so nothing is restricted), and the PlaySystemSound of each edit.
+/// A tutorial's limits 10 to 12 (CGuideManager::IsRestricted, <see cref="SlotWorld.GuideLimited"/>) refuse an edit with the
+/// <see cref="ItemRestrictedNotice"/>; an edit that passes plays the click (PlaySystemSound), with a skill set held too.
 /// </summary>
 public static class QuickSlotEdit
 {
     /// <summary>FUN_141275260(0x9a7, 1, 1): the notice of a passive skill put on a quick slot.</summary>
     public const int PassiveNotice = 0x9a7;
+    /// <summary>The system sound of a taken edit (:402, :465, :490).</summary>
+    public const string EditSound = "button_click";
     /// <summary>CFeatureManager feature 0xd3: a lapenshard item is not put on a quick slot by a skill drop.</summary>
     public const int LapenshardFeature = 0xd3;
 
     /// <summary>
     /// FUN_14092f690 @0x14092f690 (:352) with (skill, item, uid, page, slot index):
+    /// - first the tutorial's limits (:354-368): ShortcutModify refuses every slot, ShortcutModifyExceptIndex8 / 9 every slot
+    ///   but that one;
     /// - a skill: its row must exist; a passive skill (SkillData::FUN_1407e9de0, commonfiles/skilloverlapcompare.cpp:1053,
     ///   main type 6) gives the 0x9a7 notice; with feature 0xd3, an item of that id in the bag (FUN_140a5e2e0) that is a
     ///   lapenshard refuses;
@@ -29,6 +33,13 @@ public static class QuickSlotEdit
     public static bool Add(SlotWorld w, Func<int, bool> feature, Action<IOutPacket> send, Action<int> notice,
         int skillId, int itemId, long itemUid, int page, int slot)
     {
+        if (w.GuideLimited((int)Guide.GuideLimit.ShortcutModify)
+            || w.GuideLimited((int)Guide.GuideLimit.ShortcutModifyExceptIndex8) && slot != 8
+            || w.GuideLimited((int)Guide.GuideLimit.ShortcutModifyExceptIndex9) && slot != 9)
+        {
+            notice?.Invoke(ItemRestrictedNotice);
+            return false;
+        }
         if (skillId != 0)
         {
             var row = w.Tables.GetSkillData((uint)skillId);
@@ -50,6 +61,7 @@ public static class QuickSlotEdit
             var data = bagItem != null ? w.ItemData(bagItem.Id) : w.ItemData(itemId);
             if (data == null || !data.IsQuickSlotUsable) return false;
         }
+        UiSound.Play(EditSound);
         if (!w.SkillSetActive) send(new KeyTableSetQuickSlotRequest((short)page, skillId, itemId, itemUid, slot));
         return true;
     }
@@ -60,7 +72,8 @@ public static class QuickSlotEdit
     /// <summary>
     /// FUN_14092fac0 @0x14092fac0 (:418) with (skill, item, uid, page), the bag's right click of a quick slot item: the main
     /// player info's quick slots all holding a skill (UIMainPlayerInfo::FUN_1419f29c0, <paramref name="slotsFull"/>; false
-    /// without that dialog) give the 0x9a6 notice; then the checks of <see cref="Add"/>; then mode 4
+    /// without that dialog) give the 0x9a6 notice; then the skill and item checks of <see cref="Add"/>; then any of the
+    /// tutorial's limits 10 to 12 refuses (:459: the slot is the server's choice, so no slot is let through); then mode 4
     /// (<see cref="KeyTableAddQuickSlotRequest"/>: the server puts it on the page's first free slot) unless a skill set is
     /// held. Returns true (1).
     /// </summary>
@@ -85,19 +98,34 @@ public static class QuickSlotEdit
             var data = bagItem != null ? w.ItemData(bagItem.Id) : w.ItemData(itemId);
             if (data == null || !data.IsQuickSlotUsable) return false;
         }
+        if (w.GuideLimited((int)Guide.GuideLimit.ShortcutModify)
+            || w.GuideLimited((int)Guide.GuideLimit.ShortcutModifyExceptIndex8)
+            || w.GuideLimited((int)Guide.GuideLimit.ShortcutModifyExceptIndex9))
+        {
+            notice?.Invoke(ItemRestrictedNotice);
+            return false;
+        }
+        UiSound.Play(EditSound);
         if (!w.SkillSetActive) send(new KeyTableAddQuickSlotRequest(page, new QuickSlotEntry(skillId, itemId, itemUid)));
         return true;
     }
 
     /// <summary>
     /// SendKeyTableMode5 @0x14092fef0 (:481) with (skill, item, uid, page, slot index): an empty slot (all three 0) is 0;
+    /// the tutorial's limit ShortcutModify refuses (:485; the limits of slot 8 and 9 do not);
     /// else mode 5 (<see cref="KeyTableRemoveQuickSlotRequest"/>) unless a skill set is held, and after that send
     /// CKeyTable::FUN_14142f470(page, slot) (<paramref name="afterSend"/>, <see cref="PutBackJobItem"/>). Returns true (1).
     /// </summary>
-    public static bool Remove(SlotWorld w, Action<IOutPacket> send, int skillId, int itemId, long itemUid, int page, int slot,
-        Action afterSend = null)
+    public static bool Remove(SlotWorld w, Action<IOutPacket> send, Action<int> notice, int skillId, int itemId, long itemUid,
+        int page, int slot, Action afterSend = null)
     {
         if (skillId == 0 && itemUid == 0 && itemId == 0) return false;
+        if (w.GuideLimited((int)Guide.GuideLimit.ShortcutModify))
+        {
+            notice?.Invoke(ItemRestrictedNotice);
+            return false;
+        }
+        UiSound.Play(EditSound);
         if (!w.SkillSetActive)
         {
             send(new KeyTableRemoveQuickSlotRequest((short)page, skillId, itemUid));

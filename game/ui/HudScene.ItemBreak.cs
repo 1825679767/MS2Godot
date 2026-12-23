@@ -96,10 +96,12 @@ public partial class HudScene
             string text = tables.Common(id);
             SystemNoticeText(arg == int.MinValue ? text : ClientFormat.Format(text, arg));
         };
+        mgr.NoticeCount = (id, min, max) => SystemNoticeText(ClientFormat.Format(tables.Common(id), min, max));
         mgr.ShowBox = MessageBoxQueue.Show;
         mgr.InputText = d => MessageBoxLayer.Instance?.Controller?.InputText(d) ?? "";
         mgr.Sound = key => FieldAudio.Instance?.PlayUi(key);
         mgr.ItemName = item => ItemTooltip.FormatName(tables, item);
+        mgr.TextColor = tables.Items.TextColor;
         mgr.SummonedPetUid = () => live.SummonedPetUid;
         mgr.CanUseItem = item => ItemTradeRules.NotLocked(item, mgr.ServerTime(), out _);
         mgr.HasIngredients = id => tables.BreakIngredients.BreakItem(id) is { Count: > 0 };
@@ -112,10 +114,14 @@ public partial class HudScene
         mgr.Shutdown = live.ContentShutdown.IsShutdown;
     }
 
-    /// <summary>CUIService::ToggleDialog(0x4e8d / 0x4e8e): one of the two at a time (IsBreakDialogOpen).</summary>
+    /// <summary>CUIService::ToggleDialog(0x4e8d / 0x4e8e): one of the two at a time (<see cref="ItemBreakDialogController.Toggle"/>).</summary>
     void ToggleItemBreak(bool donation)
     {
-        if (ItemBreakOpen) { bool same = itemBreak.Id == (donation ? ItemBreakDialogController.DonationUiId : ItemBreakDialogController.UiId); itemBreak.Close(); if (same) return; }
+        switch (ItemBreakDialogController.Toggle(ItemBreakOpen ? itemBreak.Id : 0, donation ? ItemBreakDialogController.DonationUiId : ItemBreakDialogController.UiId))
+        {
+            case ItemBreakDialogController.ToggleAnswer.Close: itemBreak.Close(); return;
+            case ItemBreakDialogController.ToggleAnswer.Refuse: return;
+        }
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("item break: needs the live session"); return; }
         if (ItemLockOpen) { GD.Print("item break: refused while the item lock dialog is open"); return; }
         if (itemBreakMovie != null) { itemBreakMovie.Host.Unload(); itemBreakMovie.QueueFree(); itemBreakMovie = null; }
@@ -127,6 +133,7 @@ public partial class HudScene
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
             LinkItem = ChatLog.LinkItem,
+            ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             PreviewItem = item => OpenItemPreview(item, 0),
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
         };
@@ -167,6 +174,7 @@ public partial class HudScene
         var mgr = new ItemBreakManager { Send = _ => { }, Find = u => u == 1 ? item : null, ShowBox = MessageBoxQueue.Show };
         mgr.Text = key => hudModel.Tables.Common(key) ?? key;
         mgr.ItemName = i => ItemTooltip.FormatName(hudModel.Tables, i);
+        mgr.TextColor = hudModel.Tables.Items.TextColor;
         var c = new ItemBreakDialogController(false) { Mgr = mgr };
         c.Unloaded += () => { itemBreakMovie?.Host.Unload(); itemBreakMovie?.QueueFree(); itemBreakMovie = null; };
         itemBreak = c;

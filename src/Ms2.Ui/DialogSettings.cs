@@ -70,6 +70,17 @@ public sealed class DialogSettings
         if ((string)Root.Element(child)?.Attribute(name) is { Length: > 0 } s) ParseBool(s, ref value);
     }
 
+    /// <summary>XmlSetChildAttr with its last argument false: a new child of that name for every value, in order.</summary>
+    public void AddRow(string child, string name, int value) =>
+        Root.Add(new XElement(child, new XAttribute(name, value.ToString(CultureInfo.InvariantCulture))));
+
+    /// <summary>FirstChild / NextSibling with XmlGetAttr: the attribute of every child of that name that parses, in order.</summary>
+    public IEnumerable<int> Rows(string child, string name)
+    {
+        foreach (var e in Root.Elements(child))
+            if (int.TryParse((string)e.Attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)) yield return v;
+    }
+
     /// <summary>XmlSetAttr (bool): an attribute on the root element itself, "true" or "false".</summary>
     public void SetAttr(string name, bool value) => Root.SetAttributeValue(name, value ? "true" : "false");
     /// <summary>XmlSetAttr (string): an attribute on the root element itself.</summary>

@@ -143,53 +143,29 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public sealed class TalkReward
     {
+        /// <summary>Sub 6's sum, which the page and the reward notice show as exp (the decompiled reader's name says merat), and sub 7's meso.</summary>
         public long Merat, Meso;
+        /// <summary>Sub 8's sum, the talking maid's mood (the decompiled reader's name says exp), and sub 9's affinity.</summary>
         public int Exp, Affinity;
         public bool Jackpot;
         public List<Item> Items = new();
         public void Clear() { Items.Clear(); Merat = Meso = 0; Exp = Affinity = 0; Jackpot = false; }
     }
-    public readonly TalkReward Reward = new();
+    public TalkReward Reward => Rewards.Reward;
 
-    /// <summary>IsDialogOpen(0x4e98) (OnRewardItems :1263): the gamble dialog is open.</summary>
-    public Func<bool> GambleDialogOpen = () => false;
+    /// <summary>GetTalkNpc()->GetMaid(): the maid the player talks to, null for another npc.</summary>
+    public Func<Ms2.Net.Packets.MaidRecord> TalkMaid = () => null;
 
-    /// <summary>OnRewardItems (:1250): each item with its amount; a meso item (CItem::IsMeso, item.cpp:857) adds to the meso
-    /// unless the gamble dialog (0x4e98) is open, which lists every reward as an item.</summary>
-    public void OnRewardItems(IEnumerable<(Item Item, bool IsMeso)> items)
-    {
-        foreach (var (it, meso) in items)
-        {
-            if (meso && !GambleDialogOpen()) Reward.Meso += it.Count;
-            else Reward.Items.Add(it);
-        }
-    }
+    /// <summary>The talk manager's rewards: the session's own in the game (m_reward is the manager's, not the window's), so one
+    /// that comes with no window up is still shown by the next page that lists rewards.</summary>
+    public TalkRewardIntake Rewards = new();
 
-    /// <summary>The item toast of <see cref="OnRewardItems(IReadOnlyList{ValueTuple{int,int,int}},ItemDataTable)"/>: item id and grade (the HUD's reward
-    /// notify, UIRewardNotify::FUN_141abfa10, uirewardnotify.cpp:358).</summary>
-    public Action<int, int> RewardItemNotify;
-
-    /// <summary>
-    /// OnRewardItems (@0x141b1f350, :1250) for the packet's list (item id, rarity, amount): an item the data does not know is passed over
-    /// (CItem::FUN_140523c40); each other gets its amount (SetCount) and goes to <see cref="OnRewardItems(IEnumerable{ValueTuple{Item,bool}})"/>,
-    /// a meso as meso. Every item that is not a currency (CItem::IsCurrency: a meso, merat or token) also gets the reward notify's toast.
-    /// </summary>
-    public void OnRewardItems(IReadOnlyList<(int ItemId, int Rarity, int Amount)> list, ItemDataTable items)
-    {
-        foreach (var (id, rarity, amount) in list)
-        {
-            var item = Item.Create(items, id, rarity);
-            if (item == null) continue;
-            item.Count = (uint)amount;
-            OnRewardItems(new[] { (item, DropPickup.IsMesoId(id)) });
-            if (!DropPickup.IsCurrencyId(id)) RewardItemNotify?.Invoke(id, item.Rarity);
-        }
-    }
-
-    public void OnRewardMerat(long v) => Reward.Merat += v;          // :1280
-    public void OnRewardMeso(long v) => Reward.Meso += v;            // :1290
-    public void OnRewardExp(int v) => Reward.Exp += v;               // :1300
-    public void OnRewardAffinity(int v, bool jackpot) { Reward.Affinity += v; if (jackpot) Reward.Jackpot = true; }   // :1307
+    /// <inheritdoc cref="TalkRewardIntake.GambleDialogOpen"/>
+    public Func<bool> GambleDialogOpen { get => Rewards.GambleDialogOpen; set => Rewards.GambleDialogOpen = value; }
+    /// <inheritdoc cref="TalkRewardIntake.ItemNotice"/>
+    public Action<int, int> RewardItemNotify { get => Rewards.ItemNotice; set => Rewards.ItemNotice = value; }
+    public void OnRewardItems(IReadOnlyList<(int ItemId, int Rarity, int Amount)> list, ItemDataTable items) => Rewards.OnRewardItems(list, items);
+    public void OnRewardMeso(long v) => Rewards.OnRewardMeso(v);
 
     /// <summary>A quest of the talk's choice list (component 5): the name (GetQuestName), its level (m_level), the kind
     /// suffix of its icon (SelectStringByQuestId: "_epic", "", "_repeat", "_event").</summary>
@@ -333,8 +309,8 @@ public sealed class TalkCinematicController : UiController
     public Func<bool> BoxFree = () => MessageBoxQueue.IsIdle;
     /// <summary>FUN_14151f200: the shown box closes and the newest queued one shows (a listener's answer).</summary>
     public Action NextBox = MessageBoxQueue.Next;
-    /// <summary>FUN_14151f460: the queue dropped and every box closed with the result.</summary>
-    public Action<int> ClearBoxes = MessageBoxQueue.Clear;
+    /// <summary>Takes back one box of this window.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
     /// <summary>FUN_141275260(id, 1, 1): the common string <c>id</c> as a system notice (cinematiccomponent.cpp:1080, :1088).</summary>
     public event Action<int> SystemNotice;
     /// <summary>s_nextKey (cinematiccomponent.cpp:45): SkipTalk, CNext and CDistractor play it.</summary>
@@ -812,9 +788,18 @@ public sealed class TalkCinematicController : UiController
 
     double held;
 
+    /// <summary>AutoPressActionKeyDuration (clientconstants.h:805, +0xe0f8), in seconds: the time between two next keys of a held key.</summary>
+    public double AutoPressSeconds { get; init; } = 0.5;
+
+    // m_nextKeyTimer: the time since its last Init or passed Check. A new one has m_nLast 0, so its first Check passes
+    double sinceAutoPress = double.PositiveInfinity;
+
     /// <summary>
-    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the action key held down, each frame with its state and the
-    /// frame's real time. The client takes a press only (UITalkCinematic::vfunc_13 on the key's press). With the option on, a key
+    /// The action key each frame, with its state and the frame's real time: UITalkCinematic::IsNextKeyPressed (@0x141b1c530,
+    /// uitalkcinematic.cpp:644-657). While the key is down, m_nextKeyTimer.Check(<see cref="AutoPressSeconds"/>) gives one more next
+    /// each time it passes, on every page as a press does (<see cref="Message"/>); a frame with the key up starts it again (Init).
+    /// The key that opened the talk and is still down passes the first Check, which the load drops.
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): with the option on this takes the place of that repeat. A key
     /// held for <see cref="HoldDelay"/> presses next once every <see cref="HoldRepeat"/> while the shown page is a plain next
     /// page whose next page is plain too (the host's <see cref="PredictNext"/>, the script's NextPageIsPlain): a press while it
     /// types shows it out, a press on it shown out goes on. It stops on a choice, a reward, a page with a screen effect, the last
@@ -822,7 +807,18 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public void Hold(bool down, double seconds)
     {
-        if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
+        if (!down || !Talking) { ReleaseHold(); return; }
+        if (FastTalk?.Invoke() != true)
+        {
+            held = 0;
+            sinceAutoPress += seconds;
+            if (sinceAutoPress < AutoPressSeconds) return;
+            sinceAutoPress = 0;
+            // the client drops a next while the answer is out (m_nPending); a repeat is not kept as a press is (bufferedNext)
+            if (!(talkComplete && pending && Ahead() == null)) Key(TalkKey.Next);
+            return;
+        }
+        sinceAutoPress = 0;
         held += seconds;
         if (held < HoldDelay) return;
         // one long frame (a hitch) sends one next, never a burst of them on the frames after
@@ -830,13 +826,13 @@ public sealed class TalkCinematicController : UiController
         if (HoldGoesOn()) Key(TalkKey.Next);
     }
 
-    /// <summary>The held key let go without a key read: the option off (the host reads no key then), a close, a talk ui.</summary>
-    public void ReleaseHold() => held = 0;
+    /// <summary>The held key let go: a key up, a close, a talk ui.</summary>
+    public void ReleaseHold() => held = sinceAutoPress = 0;
 
-    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
-    /// loss lets go, the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
-    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
-        fastTalk && appActive && keysOpen && !typing && !coverUp && keyDown;
+    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: the game window active (a focus loss lets go,
+    /// the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
+        appActive && keysOpen && !typing && !coverUp && keyDown;
 
     /// <summary>Whether the added talk keys (the number keys, the held key of fast talk) reach the talk: as the client's key walk
     /// (UISwfEntityManager::FUN_1422d1c20) gives a key to a visible entity only, after the message box layer, the talk window is
@@ -856,7 +852,7 @@ public sealed class TalkCinematicController : UiController
         talkComplete = true;
         loaded = false;
         SetComponent(null);
-        held = 0;
+        ReleaseHold();
         closing = Host?.Entity != null;
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();
@@ -1220,10 +1216,18 @@ public sealed class TalkCinematicController : UiController
         return key;
     }
 
+    /// <summary>The affinity line (:386-397): the gain (0x7c2), after a jackpot the maid's level too (0x7c3); "" for an npc that is no maid.</summary>
+    internal string AffinityLine(int gain, bool jackpot)
+    {
+        if (TalkMaid() is not { } maid) return "";
+        string line = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_affinity"), gain);
+        return jackpot ? line + " " + Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_affinity_grade_up"), maid.Level) : line;
+    }
+
     /// <summary>
     /// FillTalkReward (:353): with the page's openTalkReward, a "reward" of what the talk handed out: title
     /// s_talk_reward_title (0x94b), "exp" the merat, "meso", "mood" (title s_manufacture_cinematic_title 0x7c1;
-    /// s_manufacture_cinematic_mood_plus / _minus 0x7c4 / 0x7c5 with the value), "affinityExp" (the npc's maid: not here),
+    /// s_manufacture_cinematic_mood_plus / _minus 0x7c4 / 0x7c5 with the value), "affinityExp" of a maid (0x7c2, with 0x7c3 of the maid's level after a jackpot),
     /// and reward1.. the items as slots "&lt;type name&gt;_&lt;n&gt;"; then the data is cleared. True when anything was shown.
     /// </summary>
     bool FillTalkReward(AsObject page)
@@ -1248,7 +1252,7 @@ public sealed class TalkCinematicController : UiController
         {
             h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
             any = true;
-            h.Set(reward, "affinityExp", "");       // the talk npc's maid (CNpc::GetMaid): no maid npcs here
+            h.Set(reward, "affinityExp", AffinityLine(Reward.Affinity, Reward.Jackpot));
         }
         for (int i = 0; i < Reward.Items.Count; i++)
         {
@@ -1304,11 +1308,12 @@ public sealed class TalkCinematicController : UiController
     public IReadOnlyList<string> ShownChoices { get; private set; } = Array.Empty<string>();
 
     /// <summary>
-    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 4 each quest of the talk with its
+    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 0x20 the choices of the npc's pick talk
+    /// (<see cref="PickTalkChoices"/>, talk_icon_distractor, :861-880); with flag 4 each quest of the talk with its
     /// state's icon (talk_icon_quest_complete / _progress / _accept, plus the kind suffix) and s_quest_distactor_quest_name
     /// (name, state string, level); with flag 1 the job choice (talk_icon_job, the npc's action name from string table 0xe,
     /// common 0x62d when it has none; this is the shop / bank / function entry, :912-920); with flag 2 the talk choice
-    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e). The pick talk's choices (flag 0x20) are not offered here.
+    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e).
     /// </summary>
     void FillTalkChoices(AsObject page)
     {
@@ -1317,7 +1322,15 @@ public sealed class TalkCinematicController : UiController
         var texts = new List<string>();
         foreach (var kind in ChoiceOrder(Flags))
         {
-            if (kind == ChoiceKind.Quest)
+            if (kind == ChoiceKind.Pick)
+            {
+                foreach (string t in PickTalkChoices?.Invoke() ?? Array.Empty<string>())
+                {
+                    list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t)));
+                    texts.Add(t);
+                }
+            }
+            else if (kind == ChoiceKind.Quest)
             {
                 foreach (int q in QuestIds)
                 {
@@ -1345,12 +1358,16 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>The kinds of entry in the select list (CSelectableTalkCinematicComponent::vfunc_5).</summary>
-    public enum ChoiceKind { Quest, Job, Talk }
+    public enum ChoiceKind { Pick, Quest, Job, Talk }
 
-    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
+    /// <summary>The choices of the talk npc's pick talk (GetNpcPickTalk(npc, 0), its first content's m_distractors), for flag 0x20.</summary>
+    public Func<IReadOnlyList<string>> PickTalkChoices { get; init; }
+
+    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the pick talk's choices (flag 0x20), the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
     public static IReadOnlyList<ChoiceKind> ChoiceOrder(int flags)
     {
-        var order = new List<ChoiceKind>(3);
+        var order = new List<ChoiceKind>(4);
+        if ((flags & 0x20) != 0) order.Add(ChoiceKind.Pick);
         if ((flags & 4) != 0) order.Add(ChoiceKind.Quest);
         if ((flags & 1) != 0) order.Add(ChoiceKind.Job);
         if ((flags & 2) != 0) order.Add(ChoiceKind.Talk);
@@ -1663,29 +1680,35 @@ public sealed class TalkCinematicController : UiController
             if (msg != 0x493e2) return;
             bool hard = owner.JobChangeHard();
             if (!owner.BoxFree()) return;
-            owner.ShowBox(MessageBoxQueue.CreateWithCallback(MessageBoxData.Common(hard ? 0x75 : 0x7cb), 1, (button, _) =>
+            confirm = MessageBoxQueue.CreateWithCallback(MessageBoxData.Common(hard ? 0x75 : 0x7cb), 1, (button, _) =>
             {
                 // OnMessage @0x141080780 (:984-1002): the box closes first (FUN_14151f200), so the talk's end below finds no box
-                // to clear; a box answered after this component left goes to nobody (the dtor closed it with 1).
+                // to close; a box answered after this component left goes to nobody (the dtor took it back).
+                confirm = null;
                 owner.NextBox();
                 if (released || button != 0) return false;
                 owner.SendJobChange?.Invoke();
                 owner.EndTalk();
                 owner.CloseJobChangeDialog?.Invoke();
                 return false;
-            }));
+            });
+            owner.ShowBox(confirm);
         }
 
         bool released;
+        /// <summary>The confirm box asked and not answered yet.</summary>
+        MessageBoxData confirm;
 
-        /// <summary>The component's dtor: CChangeJobComponent's (@0x141080610, :960-964) closes every box with 1 (FUN_14151f460)
-        /// and the job change dialog. The other components' dtors only free their members.</summary>
+        /// <summary>The component's dtor: CChangeJobComponent's (@0x141080610, :960-964) closes the confirm box and the job change
+        /// dialog. The client's FUN_14151f460(1) closes every box, also another window's or an invitation's, which would then go
+        /// unanswered. The other components' dtors only free their members.</summary>
         public void Release()
         {
             if (released) return;
             released = true;
             if (kind != Kind.ChangeJob) return;
-            owner.ClearBoxes(1);
+            if (confirm != null) owner.CloseBox(confirm);
+            confirm = null;
             owner.CloseJobChangeDialog?.Invoke();
         }
 

@@ -151,6 +151,9 @@ public sealed record GameEntry(ServerEnter Enter, SyncNumber Sync, RequestFieldE
     public IReadOnlyList<Ms2.Net.Wire.RawPacket> Early { get; init; } = Array.Empty<Ms2.Net.Wire.RawPacket>();
     /// <summary>How many of <see cref="Early"/> came before ServerEnter (all of them when none came).</summary>
     public int EarlyBeforeEnter { get; init; }
+    /// <summary>The map the server says this client keeps loaded (Extension SeamlessChannel right before RequestFieldEnter); 0 when it
+    /// says nothing, as every server without the extension.</summary>
+    public int KeptMap { get; init; }
 
     /// <summary>The entry in arrival order: <paramref name="handle"/> for each of <see cref="Early"/>, with
     /// <paramref name="serverEnter"/> where ServerEnter came.</summary>
@@ -256,7 +259,7 @@ public sealed class GameClient {
                     throw new System.Net.Sockets.SocketException((int) System.Net.Sockets.SocketError.TimedOut, "game connect timed out (" + EndpointText(address, port) + ")");
                 }
             }
-            ServerEnter enter = null; SyncNumber sync = null; var early = new List<Ms2.Net.Wire.RawPacket>(); int beforeEnter = -1; bool keyed = false;
+            ServerEnter enter = null; SyncNumber sync = null; var early = new List<Ms2.Net.Wire.RawPacket>(); int beforeEnter = -1; bool keyed = false; int kept = 0;
             while (true) {
                 RawPacket p;
                 try { p = await NextAsync(game, timeoutMs, ct); }
@@ -278,12 +281,15 @@ public sealed class GameClient {
                         if (requestGlobalFactor) await game.SendAsync(new GlobalFactorRequest(), ct);   // OnServerEnter sends it before SendServerEnter
                         break;
                     case Inbound.SyncNumber: sync = Read(p, SyncNumber.Read) ?? sync; early.Add(p); break;
+                    case Inbound.Extension when keyed && ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.SeamlessChannel:
+                        kept = Read(p, _ => SeamlessChannelKept.Accept(game.Session.Extensions, p))?.MapId ?? 0;
+                        break;
                     case Inbound.RequestFieldEnter:
                         if (Read(p, RequestFieldEnter.Read) is not { } field) break;
                         // the own object and character ids are ServerEnter's: a field entered without one that read has no own player
                         if (enter == null) throw new IOException("game entry without a ServerEnter (" + EndpointText(address, port) + ")" + Dropped());
                         return (new GameEntry(enter, sync, field) {
-                            Early = early, EarlyBeforeEnter = beforeEnter < 0 ? early.Count : beforeEnter,
+                            Early = early, EarlyBeforeEnter = beforeEnter < 0 ? early.Count : beforeEnter, KeptMap = kept,
                         }, game);
                     default: if (keyed) early.Add(p); break;
                 }

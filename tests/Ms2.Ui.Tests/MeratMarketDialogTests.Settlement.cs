@@ -48,7 +48,9 @@ public partial class MeratMarketDialogTests
             Action<MeratMarketError> error = e => { if (!c.IsClosed) c.OnMarketError(e); };
             Held.SellerSettled += settled;
             Held.ErrorReceived += error;
-            unhook = () => { Held.SellerSettled -= settled; Held.ErrorReceived -= error; };
+            Held.SettleDaysChanged += Days;
+            unhook = () => { Held.SellerSettled -= settled; Held.ErrorReceived -= error; Held.SettleDaysChanged -= Days; };
+            void Days() { if (!c.IsClosed) c.OnSettleDaysChanged(); }
             Load(c, Model).Item3();
         }
 
@@ -139,6 +141,24 @@ public partial class MeratMarketDialogTests
         Assert.That(r.Asked, Is.EqualTo(new[] { 1L }));
         Assert.That(r.Boxes, Is.Empty);
         Assert.That(r.Held.Sellers.Select(s => s.Id), Is.EqualTo(new[] { 2L, 3L, 99L }));
+    }
+
+    /// <summary>OnSettleSettings (meratmarketman.cpp:2476-2494): another number of days ends the run and shows my shop again; the same
+    /// number changes nothing.</summary>
+    [Test, GameData]
+    public void ChangedSettlementDaysEndTheRunAndRefreshMyShop()
+    {
+        var r = new SettleRig();
+        int changed = 0;
+        r.Held.SettleDaysChanged += () => changed++;
+        r.Calculate();
+        Assert.That(r.Held.SellerState, Is.Not.Zero);
+        r.Held.Apply(new MeretMarketBrowse { Mode = 0x6b, Settings = new[] { 1, 2, 3, 10 } });
+        Assert.That((changed, r.Held.SellerState), Is.EqualTo((0, 1)));
+        Assert.That(r.Held.SettleSettings, Is.EqualTo(new[] { 1, 2, 3, 10 }));
+        r.Held.Apply(new MeretMarketBrowse { Mode = 0x6b, Settings = new[] { 1, 2, 3, 30 } });
+        Assert.That((changed, r.Held.SellerState), Is.EqualTo((1, 0)));
+        Assert.That(r.Held.SettleableAmount(SettleNow), Is.Zero, "nothing is thirty days old");
     }
 
     /// <summary>The session's end (the manager emptied) drops the run: a late answer sends nothing.</summary>

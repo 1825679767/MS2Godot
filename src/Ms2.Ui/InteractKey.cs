@@ -100,6 +100,12 @@ public static class InteractKey
         recall?.Cancel();
     }
 
+    /// <summary>The own ride on puts the pc into StateRide (the new Ridee gives its rider vfunc_59(0x21), ridee.cpp:461, :519), which leaves
+    /// the casting states as a skill does: each one's vfunc_5 cancels the bar and sends nothing. A mount that comes back by
+    /// itself can arrive while a summon already casts; without this its end asks for a second mount.</summary>
+    public static void LeaveForRide(LiveInteractObjects objects, LiveInteractNpc npcs, ReactState react, SummonCast summon,
+        RecallCast recall) => LeaveForSkill(objects, npcs, react, summon, recall);
+
     /// <summary>CSceneStateGame::OnReactor mode 5 (scenestategame.cpp:6756-6767): the own pc's vfunc_59(0x3d, .., 0x9e, 1).
     /// MyPC::vfunc_59 runs PC::vfunc_124 first (pc.cpp:1189), which refuses 0x3d for a dead pc
     /// (<see cref="Ms2.Net.Packets.MyCharacter.DeathOnlyStates"/>); else ChangeState leaves a running StateInteraction or

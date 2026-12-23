@@ -22,22 +22,26 @@ public static class UiSound
     /// <summary>Every request (name, arg) in order before it plays, for tests and the live check's log. Null: none kept.</summary>
     public static Action<string, string> Requested;
 
+    /// <summary>What every CLIK Button asks for when it is pressed (its button_over row names no sound).</summary>
+    public const string ButtonClick = "button_click";
+
     /// <summary>
     /// The system sound keys the HUD's own frame plays: any dialog's open and close (<see cref="UiController.OpenSound"/>,
     /// uidialog.cpp:75), every CLIK Button's click (button_click; skillslot.cpp:276; its button_over row names no sound), the message box's
     /// (<see cref="Hud.MessageBoxData.SoundName"/>; uimessageboxdata.cpp:53-54), the quest updates' (<see cref="Hud.QuestSounds"/>),
     /// the talk dialog's next key (<see cref="Hud.TalkCinematicController.NextKeySound"/>), a whisper's (<see cref="Hud.MessengerBrowser.WhisperSound"/>),
-    /// a new mail's (<see cref="MailBook.ReceiveSound"/>) and the found taxi's (<see cref="TaxiFoundOpen.Sound"/>). The game decodes their
-    /// short waves ahead at each field open so their first play does not decode in its frame; the rest of the table
+    /// a new mail's (<see cref="MailBook.ReceiveSound"/>), the found taxi's (<see cref="TaxiFoundOpen.Sound"/>) and the low health voice
+    /// (<see cref="Hud.LowHpVoice.DangerSound"/>), whose first play falls into a fight. The game decodes their
+    /// waves ahead at each field open so their first play does not decode in its frame; the rest of the table
     /// (about 260-290 short rows, 22-31 MB of PCM) stays decoded at its first play.
     /// </summary>
     public static readonly string[] HudKeys =
     {
-        UiController.OpenSound, UiController.CloseSound, "button_click",
+        UiController.OpenSound, UiController.CloseSound, ButtonClick,
         Hud.MessageBoxData.SoundName(3), Hud.MessageBoxData.SoundName(2),
         Hud.QuestSounds.Accept, Hud.QuestSounds.Progressed, Hud.QuestSounds.Completed, Hud.QuestSounds.Reward,
         Hud.TalkCinematicController.NextKeySound, Hud.MessengerBrowser.WhisperSound,
-        MailBook.ReceiveSound, TaxiFoundOpen.Sound,
+        MailBook.ReceiveSound, TaxiFoundOpen.Sound, Hud.LowHpVoice.DangerSound,
     };
 
     /// <summary>The id of the dialog whose open or close sound is being requested (null for every other request), for the

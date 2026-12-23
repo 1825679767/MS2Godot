@@ -114,6 +114,59 @@ public class PetBagTests
 
     static string Slot(int i) => PetSystemDialogController.PetBagSlot(i);
 
+    /// <summary>The dagger swap sound of a pet bag slot (petslot.cpp:326-333): each tooltip hands its item and the worn item it
+    /// is compared with to the bag's own check, once.</summary>
+    [Test, GameData]
+    public void APetBagTooltipAsksForTheDaggerSwapSoundOnce()
+    {
+        var r = new Rig();
+        var asked = new List<(long, Item)>();
+        var hand = r.Add(77, r.StackId, 1);
+        r.C.WornFor = _ => hand;
+        r.C.DaggerSwap = (item, worn) => asked.Add((item.Uid, worn));
+        r.C.GetSlotTooltip(Slot(0));
+        Assert.That(asked, Is.EqualTo(new[] { (BagUid, hand) }));
+        Assert.That(HudSource.File("HudScene.PetSystem.cs"), Does.Contain("PlayDaggerSwap"));
+    }
+
+    /// <summary>PetSlot::vfunc_23 / 24 (petslot.cpp:360-369): a cooldown on the slot item's skill runs the slot's
+    /// onCooldownStart(remain, total) and onCooldownEnd; another key runs nothing.</summary>
+    [Test, GameData]
+    public void APetBagPotionShowsItsSkillsCooldown()
+    {
+        var r = new Rig();
+        var skills = r.Model.Tables.Skills;
+        int id = Enumerable.Range(20000000, 1000000).First(i => r.Model.Tables.Items.Get(i) is { Type: 2, SkillId: > 0 } d
+            && skills.GetSkillData((uint)d.SkillId) is { Condition.UseCoolDownShowUI: true } s && s.GetLevelData(1) is { Cooldown: > 0 });
+        var skill = skills.GetSkillData((uint)r.Model.Tables.Items.Get(id).SkillId);
+        float left = 3;
+        r.C.SlotWorld = () => new Skills.SlotWorld
+        {
+            Tables = skills, ItemData = r.Model.Tables.Items.Get, Level = 99, HasPc = true, IsRiding = true,
+            CooldownRemain = (_, _) => left,
+        };
+        r.Bag.Apply(new PetInventoryMessage.Add(new EquipItem { Id = id, Uid = BagUid2, InventorySlot = 2, Amount = 3 }), null, null);
+        for (int i = 0; i < 4; i++) r.Host.Player.Tick();
+        var calls = new List<string>();
+        var slots = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        r.Host.Invoked += (slot, method, _) => { if (method.StartsWith("onCooldown", StringComparison.Ordinal)) { calls.Add(method); slots.Add(slot); } };
+        // the rig's stack in slot 0 may be a potion of the same cooldown: each slot is told once
+        int sameKey = r.Model.Tables.Items.Get(r.StackId) is { SkillId: > 0 } stack
+            && skills.GetSkillData((uint)stack.SkillId) is { } other && other.CooldownKey == skill.CooldownKey ? 2 : 1;
+        r.C.OnCooldownStarted(skill.CooldownKey);
+        Assert.That((calls.Count, slots.Count), Is.EqualTo((sameKey, sameKey)), "a call for each slot of the cooldown");
+        r.Bag.RemoveItem(BagUid);
+        calls.Clear();
+        slots.Clear();
+        r.C.OnCooldownStarted(skill.CooldownKey + (3ul << 40));
+        Assert.That(calls, Is.Empty, "another key");
+        r.C.OnCooldownStarted(skill.CooldownKey);
+        left = 0;
+        r.C.OnCooldownEnded(skill.CooldownKey);
+        Assert.That(calls, Is.EqualTo(new[] { "onCooldownStart", "onCooldownEnd" }));
+        Assert.That(slots, Has.Count.EqualTo(1), "the potion's slot alone");
+    }
+
     /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (petslot.cpp:372-393) refresh a slot only when a quest uses its
     /// item (RefreshIfUsedByQuest, :395).</summary>
     [Test, GameData]

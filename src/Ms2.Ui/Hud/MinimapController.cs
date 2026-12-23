@@ -86,6 +86,15 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         public Func<string> TooltipFunc;
         /// <summary>For a portal: the indoor field it leads to now (what BuildEntities lists in m_homes), else 0.</summary>
         public Func<int> PortalDest;
+        /// <summary>For a portal: the field it leads to now (CPortal's target field), indoor or not.</summary>
+        public Func<int> PortalTarget;
+        /// <summary>For a portal: its name now (CPortal::GetName), for the tooltip; null = the entity's label.</summary>
+        public Func<string> PortalName;
+        /// <summary>A telescope's interact object id (BuildTelescope, uiminimapentity.cpp:2791), else 0.</summary>
+        public int TelescopeId;
+        /// <summary>The entity as BuildEntities would make it now, for a mark whose state is read from a list at the build; null = <see cref="Entity"/>
+        /// stands.</summary>
+        public Func<MinimapIcons.Entity> Remade;
         /// <summary>UIMinimapEntity::m_type (1 proxy, 2 taxi, 3 telescope, 4 home, 7 trigger, 8 map object, 10 ping).</summary>
         public int GroupType = 1;
         /// <summary>A trigger object's mark (AddTrigger, uiminimapentity.cpp:2818): <see cref="TriggerId"/> is its id, the key of
@@ -230,6 +239,22 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (!m.IsTaxi) continue;
             if (m.Clip != null) Host.Invoke("changeEntityFrame", m.Clip, "enabled");
             return;
+        }
+    }
+
+    /// <summary>
+    /// EnableTelescopeFrame (@0x141a3a890, uiminimapentity.cpp:1998), from the first use of a telescope: nothing in a house field or before
+    /// the movie; else the telescope's entity goes to the "enabled" frame (changeEntityFrame). The client changes its last telescope
+    /// (m_telescope), which in a field with several marks one that was not used; here the used one changes.
+    /// </summary>
+    public void EnableTelescopeFrame(int interactId, bool houseField)
+    {
+        if (houseField || interactId <= 0) return;
+        foreach (var m in Marks)
+        {
+            if (m.TelescopeId != interactId) continue;
+            m.Entity = MinimapIcons.Telescope(true);
+            if (m.Clip != null && Host?.Entity != null) Host.Invoke("changeEntityFrame", m.Clip, "enabled");
         }
     }
 
@@ -530,6 +555,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     }
 
     public AsObject FieldClip { get; private set; }      // m_clip228
+    internal AsObject PlayerClip => playerClip;
     AsObject playerClip, arrow;                          // m_player's clip, m_clip238
     string playerState;
     bool fieldLoaded;                                    // m_1fc
@@ -958,6 +984,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         finally { initializingUi = false; }
         uiInitialized = true;
         maxPanel = Host.Child("m_maxpanel") as AsObject;     // m_maxPanel = GetChild("m_maxpanel") (uiminimapentity.cpp:3471)
+        guideTimer = null;
         AttachWheelZoomAfterInit(initScale, initFullMap);
     }
 
@@ -1099,12 +1126,14 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // the proxies without a portal (WorldService's CAtlMap order; here the order they were added), before the portals
         foreach (var o in others) CreateOther(o);
         foreach (var n in npcs) CreateNpc(n);
+        foreach (var p in pets) CreatePet(p);
         // the portals' indoor destinations are listed, then the friends' homes (BuildBuddyHomes), then each portal is made again
         // from its state now (AddProxy -> UpdatePortal(true)), so its icon sees the homes
         ListPortalHomes();
         BuildBuddyHomes();
         foreach (var m in Marks)
         {
+            if (m.Remade?.Invoke() is { } now) m.Entity = now;
             if (m.HasPortal && m.PortalDest?.Invoke() > 0 && m.FromPortal?.Invoke() is { } e) { m.Entity = e; m.Visible = e.Visible; }
             CreateMark(m);
         }
@@ -1125,7 +1154,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (!string.IsNullOrEmpty(m.TooltipText))
             return m.TooltipText;
         if (m.HasPortal)
-            return m.Entity?.PortalState == 2 ? BuildHousingText(m.PortalDest?.Invoke() ?? 0) : m.Entity?.Label ?? "";
+            return PortalText(m);
         return "";
     }
 
@@ -1284,6 +1313,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (!fieldLoaded || Minimize) return;
         if (lastRefresh != 0 && nowMs - lastRefresh < 60) return;
         lastRefresh = nowMs;
+        if (guideTimer == null) WatchGuideTimer();
         RefreshLocalPlayer();
         // m_47c (1..4): the proxies of that kind are refreshed (RefreshProxy), the others only moved (UpdateProxyPosition);
         // kind 1 is another pc
@@ -1301,6 +1331,14 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (refreshKind == 2) RefreshNpc(n);
             else if (n.Visible && !ProjectClip(n.Position(), n.Clip)) { n.Visible = false; Show(n.Clip, false); }
         }
+        for (int i = 0; i < pets.Count; i++)
+        {
+            // kind 3 is a pet (RefreshProxy -> RefreshPet)
+            var p = pets[i];
+            if (p.Clip == null) continue;
+            if (refreshKind == 3) RefreshPet(p);
+            else if (p.Visible && !ProjectClip(p.Position(), p.Clip)) { p.Visible = false; Show(p.Clip, false); }
+        }
         foreach (var m in Marks)
         {
             // kind 4 is a portal (RefreshProxy -> RefreshPortal); UpdateProxyPosition returns for one
@@ -1313,6 +1351,21 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (++refreshKind >= 5) refreshKind = 1;
         if (namedInvalid) { namedInvalid = false; RefreshNamed(); }
         Overlap();
+    }
+
+    static readonly Name GuideTimerName = Name.Public("m_timer");
+    Ms2.Avm2.Flash.AsTimer guideTimer;
+
+    /// <summary>
+    /// The panel's own 80 ms timer places the edge guides and the names again each time, moved or not: its fires that would
+    /// repeat the last result are not sent (<see cref="MinimapGuideInputs"/>). The panel makes the timer once, at its first
+    /// name (MinimapDialogMax.initTimer), and keeps it.
+    /// </summary>
+    void WatchGuideTimer()
+    {
+        if (maxPanel is not Ms2.Avm2.Flash.AsDisplayObject panel || Host.RT.GetProperty(panel, GuideTimerName) is not Ms2.Avm2.Flash.AsTimer t) return;
+        t.Inputs = new MinimapGuideInputs(panel);
+        guideTimer = t;
     }
 
     /// <summary>ProjectClip (uiminimapentity.cpp:2424): shown at the projected point; false when it does not project.</summary>
@@ -1342,7 +1395,9 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>
     /// RefreshLocalPlayer (uiminimapentity.cpp:2978): the player's entity at its projected point, and (player-centred mode)
-    /// the field clip at m_208 - point * m_scale; frame die / idle; m_arrow shown while alive, turned to GetPlayerHeading.
+    /// the field clip at m_208 - point * m_scale; frame die / idle, where the clip stops (ASMovieClip::vfunc_15 @0x1422c2290
+    /// is GotoAndStop, asmovieclip.cpp:125-128: played, the die frames run on into idle); m_arrow shown while alive, turned to
+    /// GetPlayerHeading.
     /// </summary>
     void RefreshLocalPlayer()
     {
@@ -1352,7 +1407,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (WorldToMinimap(pos, out x, out y)) Place(playerClip, (float)x, (float)y);
         if (!FullMap && FieldClip != null) Place(FieldClip, (float)(centerX - (float)x * scale), (float)(centerY - (float)y * scale));
         string state = dead ? "die" : "idle";
-        if (state != playerState) { playerState = state; Host.Invoke(playerClip, "gotoAndPlay", state); }
+        if (state != playerState) { playerState = state; Host.Invoke(playerClip, "gotoAndStop", state); }
         arrow ??= Host.Get(playerClip, "m_arrow") as AsObject;
         if (arrow != null)
         {

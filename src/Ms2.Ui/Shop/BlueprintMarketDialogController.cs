@@ -92,6 +92,9 @@ public sealed class BlueprintMarketDialogController : UiController
     public Func<long> AccountId = () => 0;
     public Func<long> CharacterId = () => 0;
     public Func<long> BlueBalance = () => 0;
+    /// <summary>GetServerTime, which a row's sold out mark is read against.</summary>
+    public Func<long> ServerTime = () => 0;
+    MeratRowEnv RowEnv() => new() { Model = Model, Now = ServerTime() };
     public Func<int, int> EmptySlotCount = _ => 99;
     public Func<int, int> ItemTab = _ => -1;
     public Func<int, string> InventoryTabName = _ => "";
@@ -114,6 +117,8 @@ public sealed class BlueprintMarketDialogController : UiController
     int a = 0xcc, kind = 3, mask = 0xfff, c, e = 8;
     /// <summary>m_nFlags bit 1: a search is to be sent at the next frame.</summary>
     public bool SendPending { get; private set; }
+    /// <summary>This window sent a search. Until then an answer belongs to an earlier window and fills nothing (the client shows it).</summary>
+    bool searchSent;
     /// <summary>The saved query (SetSavedQuery, uiblueprintmarketdialog.cpp:635 -> Find 0x1d in vfunc_72).</summary>
     public long SavedId { get; set; }
     public string SavedText { get; set; } = "";
@@ -177,7 +182,7 @@ public sealed class BlueprintMarketDialogController : UiController
     {
         base.Close();
         search = input = sort = null;   // the manager keeps its blueprint pages: OnDialogClosed(0x4f7f) clears nothing (meratmarketman.cpp:1602)
-        SendPending = false;
+        SendPending = searchSent = false;
         SavedId = 0;
         SavedText = "";
         previewId = 0;                     // vfunc_26 (@0x140bbab60): the preview id and time go with the dialog
@@ -229,6 +234,7 @@ public sealed class BlueprintMarketDialogController : UiController
     {
         if (!SendPending || Host?.Entity == null) return;
         SendPending = false;
+        searchSent = true;
         if (SavedId != 0)
         {
             // Keep SavedId / SavedText until ShowSearchResult arrives (uiblueprintmarketdialog.h:38 IsEmpty is m_nId == 0; .cpp:358-360, :393-441).
@@ -245,7 +251,10 @@ public sealed class BlueprintMarketDialogController : UiController
     /// (<see cref="MeratHeldProducts.Apply(MeretMarketBrowse)"/>, before this), the page shows.</summary>
     public void OnBrowse(MeretMarketBrowse b)
     {
-        if (b == null || b.Mode != 0x1c || Host?.Entity == null) return;
+        if (b == null || Host?.Entity == null || !searchSent) return;
+        // a refused search of this window: ClearSearchResults(0x4f7f) (meratmarketman.cpp:2788-2799)
+        if (b.Mode == 0x00 && b.Error is { BlueprintDialog: 1 } && MeratHeldProducts.ClearsSearch(b.Error)) { ShowSearchResult(1, 0, 0, 0, false); return; }
+        if (b.Mode != 0x1c) return;
         int page = b.Page;
         bool more = false;
         if (page > 1 && b.Count == 0) { page--; more = true; }
@@ -317,7 +326,7 @@ public sealed class BlueprintMarketDialogController : UiController
         {
             var p = Products[i];
             if (p.Ugc?.Blueprint == null) continue;
-            var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+            var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
             row["funcClickCalculate"] = (Func<object[], object>)(args => { Host.RT.Guard("blueprint calculate", () => OnRowClick(args, CalculateBlueprint)); return null; });
             row["funcClickModelhouse"] = (Func<object[], object>)(args => { Host.RT.Guard("blueprint model house", () => OnRowClick(args, Preview)); return null; });
             if (RequestProductIcon != null && RequestProductIcon(p)) row["iconPath"] = DefaultUgcIconPath;
@@ -369,7 +378,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (now - previewAt < PreviewCooldownMs()) { Notice("s_err_ugcmap_blueprint_preview_after"); return; }
         previewAt = now;
         previewId = bp.Uid;
-        HomeItemInfo(MeratMarketRows.ProductName(p, Model), p.Ugc.SellerName ?? "");
+        HomeItemInfo(MeratMarketRows.PlainProductName(p, Model), p.Ugc.SellerName ?? "");
         Send(new BlueprintPreviewRequest(bp.Uid));
     }
 
@@ -414,9 +423,11 @@ public sealed class BlueprintMarketDialogController : UiController
                 PayType = 3,
                 SerialId = (int)p.Key.UgcId,
                 MarketProduct = p,
-                EnableGift = true,
+                // ASMeratMarketBuyBillData::SetProductInfo (asbilldata.cpp:391); an own product was refused above
+                EnableGift = Model != null && MeratProductRules.IsUgcGiftable(false, Model.IsFeatureEnabled, Model.IsContentShutdown),
             };
-            var param = new MarketBillParam { Type = 1, DialogId = UiId, Currency = 3, SourceKind = 1, Gift = true };
+            var param = new MarketBillParam { Type = 1, DialogId = UiId, Currency = 3, SourceKind = 1 };
+            param.Gift = row.EnableGift && Model.IsFeatureEnabled(0x45);   // FUN_140eab940(IsChecked()) (uimeratmarketcommon.cpp:1201)
             param.Rows.Add(row);
             param.Buy = (pa, _) => QueueBlueprintBuy(pa, false, "", "");
             param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate);
@@ -448,6 +459,7 @@ public sealed class BlueprintMarketDialogController : UiController
     {
         if (pa == null || pa.Rows.Count == 0) return;
         var row = pa.Rows[0];
+        if (gift && !row.EnableGift) return;                                   // FUN_140ebef60's IsChecked (uimeratmarketcommon.cpp:712)
         if (row.MarketProduct?.Ugc is not { } u || !ValidateBlueprintBuy(u)) return;
         if (!gift && row.ItemId != 0)
         {
@@ -471,7 +483,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (Host?.Entity == null) return false;
         var p = Products.Find(x => x != null && x.Key.Equals(key));
         if (p == null) return false;
-        var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
         if (row != null) Host.Invoke(Host.Entity, "updateItemData", Host.ToAs(row));
         return true;
     }
@@ -482,7 +494,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (p == null || Host?.Entity == null) return;
         int idx = Products.FindIndex(x => x != null && x.Key.Equals(p.Key));
         if (idx >= 0) Products[idx] = p;
-        var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
         if (row != null) Host.Invoke(Host.Entity, "updateItemData", Host.ToAs(row));
     }
 
@@ -550,7 +562,7 @@ public sealed class BlueprintMarketDialogController : UiController
                         Notice(Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice) ?? "");
                     else
                         Report?.Invoke(key, NumberText.ParseInt64W(Rt.ToString(args[1])),
-                            Rt.ToString(args[2]) ?? "", seller);
+                            MeratMarketRows.ReportedName(Rt.ToString(args[2]), held, Host?.Model), seller);
                 }
                 return true;
         }

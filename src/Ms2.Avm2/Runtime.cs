@@ -302,6 +302,7 @@ public sealed partial class Runtime
     {
         if (Rt.IsNullish(obj)) throw TypeError($"Cannot access a property or method of a null object reference ({n.Local}).");
         if (obj is not AsObject o) { NoteMissing("set on primitive " + n.Local); return; }
+        Touches++;
         if (hasKey && key is not string && o.TrySetKey(key, value)) return;
         if (o.Traits != null)
         {

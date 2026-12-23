@@ -24,6 +24,7 @@ public partial class HudScene
         var book = live.EnchantBook;
         book.IsGms2 = live.GameProfile.IsGms2;
         book.Send = live.SendEnchant;
+        book.CanUseItem = item => item?.Record is { } e && live.CanUseOwnItem(e);
         // vfunc_85 @0x1419bfca0 and OnSelectItem (uiitemenchantdialog.cpp:566, 747): FUN_141b213c0, a talk without an npc, sends
         // mode 6 with GetTalkNpcId (the npc data id, else the special npc); a field npc's talk sends mode 4
         book.Talk = () => (live.TalkWithoutNpc(), live.TalkNpcDataId);
@@ -38,6 +39,17 @@ public partial class HudScene
             isGms2: live.GameProfile.IsGms2,
             saleRate: () => live.EnchantEvents.SaleEnchantRate() / 10000f + live.OwnAbilityRate(0x41),   // uiitemenchantdialog.cpp:992-993
             eventRate: live.EnchantEvents.EnchantRateForLevel);
+    }
+
+    static void EnchantBox(string text) => MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+
+    /// <summary>OnItemEnchant's modes 9 and 12 without the enchant window (scenestategame.cpp:6178-6204).</summary>
+    void EnchantNotice(int id, int arg)
+    {
+        string text = ItemEnchantDialogController.NoticeOf(hudModel?.Tables, id, arg);
+        if (text.Length == 0) return;
+        if (id == 0) EnchantBox(text);
+        else SystemNoticeText(text);
     }
 
     void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
@@ -57,12 +69,18 @@ public partial class HudScene
             ExpDivisor = it => Ms2.Ui.Items.ItemEnchantBook.ExpDivisor(it, !isGms2),
         };
         c.NoticeText += SystemNoticeText;
+        c.BoxText += EnchantBox;
         c.PlaySystemSound += key => FieldAudio.Instance?.PlayUi(key);
         c.Talk = () => World.NpcTalk.Current?.Cinematic;   // FindTalkCinematic(0x4e40)
         c.TalkBranch += result => Ms2Godot.Net.LiveSession.Instance?.SelectOwnTalkBranch(result);
         c.Closed += closed;
+        // NotifyGameEventChanged while the window is open (the notice is registered in vfunc_8, taken back in vfunc_67)
+        var events = Ms2Godot.Net.LiveSession.Instance?.EventStates;
+        Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
+        if (events != null) events.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            if (events != null) events.Changed -= gameEventChanged;
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;

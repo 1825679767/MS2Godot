@@ -19,6 +19,7 @@ public partial class HudScene
     OtherPetSystemDialogController otherPet;
     MovieDialog otherPetMovie;
     Action<int> petWindowAnswer;
+    Action petLackMeratAsk;
     Action<int, EquipItem> otherPetAnswer;
     Ms2.Formats.Text.BanTextChecker petNameChecker;
 
@@ -34,6 +35,8 @@ public partial class HudScene
         otherPetAnswer = (owner, e) => ShowOtherPet(live, owner, e);
         live.Pets.WindowEvent += petWindowAnswer;
         live.Pets.OtherPetShown += otherPetAnswer;
+        petLackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk();
+        live.PetLackMeratAsk = petLackMeratAsk;
     }
 
     void UnbindPetWindows(Ms2Godot.Net.LiveSession live)
@@ -41,6 +44,8 @@ public partial class HudScene
         if (live == null) return;
         if (petWindowAnswer != null) live.Pets.WindowEvent -= petWindowAnswer;
         if (otherPetAnswer != null) live.Pets.OtherPetShown -= otherPetAnswer;
+        if (petLackMeratAsk != null && live.PetLackMeratAsk == petLackMeratAsk) live.PetLackMeratAsk = null;
+        petLackMeratAsk = null;
         petWindowAnswer = null;
         otherPetAnswer = null;
     }
@@ -73,6 +78,7 @@ public partial class HudScene
         c.OpenItemGetOption = () => OpenItemGetOption(0);
         c.OpenAutoItemUse = OpenItemAutoUse;
         c.AutoItemUseOpen = () => ItemAutoUseOpen;
+        c.SlotWorld = QuickSlotWorld;
         c.AutoItemUseAdd = item => itemAutoUse?.AddFromPetInventory(item);
         c.ActionKeyDown = ActionKeyDown;
         c.IsPreviewHudOn = () => itemPreviewHudOn;
@@ -140,6 +146,7 @@ public partial class HudScene
         c.ItemSoundByUid = uid => { if (BagItem(uid) is { } i) PlayItemSound(i.Data); };   // PlayItemSoundByUid
         c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
         c.WornFor = item => inventory?.WornCompare(item);
+        c.DaggerSwap = (item, worn) => inventory?.PlayDaggerSwap(item, worn);
         c.IsContentShutdown = id => live.ContentShutdown.IsShutdown(id);
         c.GameExit = () => ShowGameExitBox(hudModel.Tables.Common);
         c.GameOption = () => OpenGameOption(0);

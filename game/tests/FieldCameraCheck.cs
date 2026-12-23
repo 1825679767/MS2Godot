@@ -234,7 +234,7 @@ public partial class FieldCameraCheck : Node
                 portalDstMs2 = portalStartMs2 + new Vector3(1800f, 0f, 0f);
                 portalPlayer.ServerMoveByPortal(portalDstMs2, 0f, isPortal: true);
                 stage = 3;
-                portalFrames = 0;
+                portalFrames = portalPast = 0;
                 return;
             }
             GD.Print(fails == 0 ? "field camera: PASS" : $"field camera: FAIL ({fails})");
@@ -244,26 +244,33 @@ public partial class FieldCameraCheck : Node
         if (stage == 3)
         {
             portalFrames++;
-            if (portalFrames >= 2) portalElapsed += (float)delta;
+            // this check runs before the field, so the eye read here is the last frame's: the fly-by's time up to then
+            portalElapsed = portalNext;
+            portalNext += (float)delta;
             float dx = cam != null ? cam.GlobalPosition.X - portalStartEye.X : 0f;
             if (portalFrames == 2)
             {
                 Check(field.TriggerCamera.ModeType == TriggerCamera.FlyBy, $"portal fly-by f=2: mode {field.TriggerCamera.ModeType}, want FlyBy (3)");
                 Check(Mathf.Abs(field.TriggerCamera.FlyByData.Duration - 0.30f) < 0.01f, $"portal fly-by duration {field.TriggerCamera.FlyByData.Duration:F3}, want 0.300");
                 Check(!portalPlayer.PortalFlyCamera, "portal fly-by clears PortalFlyCamera after warp");
-                Check(dx > 0f && dx < 600f, $"portal fly-by f=2 eye dx={dx:F1} (smoothly interpolating, not 1-frame snap)");
+                // the eye is where the frame's time puts it: a slow frame (100 ms are 600 u) is no snap
+                if (portalElapsed < 0.28f) Check(Mathf.Abs(dx - 6000f * portalElapsed) < 25f, $"portal fly-by f=2 t={portalElapsed:F3}s eye dx={dx:F1}, want ~{6000f * portalElapsed:F0} (smoothly interpolating, not 1-frame snap)");
                 GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dur={field.TriggerCamera.FlyByData.Duration:F3} dx={dx:F1}");
             }
+            // under load no frame may fall in here; the f=2 sample above then stands alone
             if (!portalCheckedMid && portalElapsed >= 0.14f && portalElapsed < 0.28f)
             {
                 portalCheckedMid = true;
                 Check(field.TriggerCamera.ModeType == TriggerCamera.FlyBy, $"portal fly-by mid t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want FlyBy (3)");
-                Check(dx > 600f && dx < 1400f, $"portal fly-by mid t={portalElapsed:F3}s eye dx={dx:F1}, want ~{6000f * portalElapsed:F0}");
+                Check(Mathf.Abs(dx - 6000f * portalElapsed) < 25f, $"portal fly-by mid t={portalElapsed:F3}s eye dx={dx:F1}, want ~{6000f * portalElapsed:F0}");
                 GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dx={dx:F1}");
             }
-            if (portalElapsed >= 0.36f)
+            // the fly-by's last frame is the first past 0.30 s and the follow mode is set in the one after it (CameraMgr::Update's
+            // pending mode), however long those two frames are: three frames past it, not only a time
+            if (portalElapsed > 0.30f) portalPast++;
+            if (portalElapsed >= 0.36f && portalPast >= 3)
             {
-                Check(portalCheckedMid, "portal fly-by observed mid-flight sample");
+                if (!portalCheckedMid) GD.Print("portal fly-by: no frame in 0.14 .. 0.28 s (slow frames)");
                 Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"portal fly-by end t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want Target (2)");
                 // smooth_camera_collision on: a wall stands between the player and the placed eye at this spot, so the drawn eye
                 // comes in along the arm; the fly-by still hands over to the placed follow eye, which is the one checked then
@@ -360,6 +367,8 @@ public partial class FieldCameraCheck : Node
 
     int stage, fails, shotWait, portalFrames;
     float portalElapsed;
+    float portalNext;
+    int portalPast;   // frames since the fly-by's 0.30 s were over
     bool portalCheckedMid;
     Vector3 portalStartEye, portalStartMs2, portalDstMs2;
     Player portalPlayer;

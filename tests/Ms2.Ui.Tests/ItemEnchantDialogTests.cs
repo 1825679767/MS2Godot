@@ -12,6 +12,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The item enchant dialog (uiitemenchantdialog, 0x4e92) over the enchant book (needs MS2_DATA): the movie's children,
 /// both bags, the setEnchantInfo object of each mode, the count / fee / stat texts, every refusal and confirm box, the callbacks'
 /// packets and the close. Texts are not compared, so no language's strings.</summary>
+[NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
 public class ItemEnchantDialogTests
 {
@@ -28,17 +29,30 @@ public class ItemEnchantDialogTests
         src = TestData.Movies(packs);
     }
 
+    /// <summary>Mode 9 (scenestategame.cpp:6180): the refund is an OK box (FUN_140d73ff0), no notice.</summary>
+    [GameData]
+    [Test]
+    public void TheRefundIsAnOkBox()
+    {
+        var r = new Rig();
+        r.Book.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That((r.OkBoxes.Count, r.Notices.Count), Is.EqualTo((1, 0)));
+        Assert.That(r.OkBoxes[0], Is.Not.Empty);
+    }
+
     sealed class Rig
     {
         public ItemEnchantDialogController C;
         public ItemEnchantBook Book = new();
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
-        public List<string> Notices = new();
+        public List<string> Notices = new(), OkBoxes = new();
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
         public int Closed;
+        /// <summary>The boxes the window took back.</summary>
+        public readonly List<MessageBoxData> Taken = new();
 
         public Rig(byte expMode = 1)
         {
@@ -54,6 +68,8 @@ public class ItemEnchantDialogTests
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
             C.NoticeText += Notices.Add;
+            C.CloseBox = Taken.Add;
+            C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -114,6 +130,72 @@ public class ItemEnchantDialogTests
         Assert.That(Rt.ToString(r.Host.Get(r.Host.Child("m_itemBag", r.Host.Child("m_enchantAni")), "bagId")), Is.EqualTo(ItemEnchantDialogController.Bag));
         foreach (var n in new[] { "m_compareEnchant", "m_debugEnchantCount" })
             if (r.Host.Child(n, r.Host.Child("m_enchantAni")) is { } c) Assert.That(Rt.ToBoolean(r.Host.Get(c, "visible")), Is.False, n);
+    }
+
+    /// <summary>OnEnchantRateEventChanged (uiitemenchantdialog.cpp:1501-1512): a started or ended rate event draws the chances again and
+    /// closes the open boxes; an update or another event does nothing.</summary>
+    [GameData]
+    [Test]
+    public void ARateEventRefreshesTheChancesAndClosesTheBoxes()
+    {
+        var r = new Rig();
+        r.Add(5);
+        int asked = 0;
+        r.C.EventRateBonus = _ => { asked++; return 500; };
+        r.Select(5, r.Info(5));
+        asked = 0;
+        r.C.Step(EnchantStep.AskRefund);
+        r.C.OnGameEventChanged("SaleEnchant", 0);
+        r.C.OnGameEventChanged("EnchantRate", 2);
+        Assert.That((asked, r.Taken.Count), Is.EqualTo((0, 0)));
+        r.C.OnGameEventChanged("EnchantRate", 0);
+        Assert.That(asked, Is.GreaterThan(0), "the info is built with the new rate");
+        Assert.That(r.Taken, Is.EqualTo(r.Boxes).And.Count.EqualTo(1));
+        r.C.OnGameEventChanged("EnchantRate", 1);
+        Assert.That(r.Taken.Count, Is.EqualTo(1), "each box once");
+    }
+
+    /// <summary>UIItemEnchantDialog::vfunc_67 (:490): the window's boxes close with it.</summary>
+    [GameData]
+    [Test]
+    public void ClosingTheWindowClosesItsBoxes()
+    {
+        var r = new Rig();
+        r.C.Step(EnchantStep.AskRefund);
+        r.C.Close();
+        Assert.That(r.Taken, Is.EqualTo(r.Boxes).And.Count.EqualTo(1));
+        r.C.OnGameEventChanged("EnchantRate", 0);
+        Assert.That(r.Taken.Count, Is.EqualTo(1), "closed");
+    }
+
+    /// <summary>An invitation that came while the window asked stays when the window closes; the window's own box behind it goes.</summary>
+    [GameData]
+    [Test]
+    public void ClosingTheWindowLeavesABoxOfAnotherWindow()
+    {
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            var r = new Rig();
+            MessageBoxData own = null;
+            r.C.ShowData = b => MessageBoxQueue.Show(own = b);
+            r.C.CloseBox = new ItemEnchantDialogController().CloseBox;
+            r.C.Step(EnchantStep.AskRefund);
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(own).And.Not.Null);
+            var other = MessageBoxQueue.Create(1, "an invitation", null, "");
+            MessageBoxQueue.Show(other);
+            r.C.Close();
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(other));
+            Assert.That(MessageBoxQueue.Contains(own), Is.False);
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
     }
 
     [GameData]

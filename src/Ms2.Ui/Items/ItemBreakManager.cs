@@ -17,12 +17,15 @@ public sealed class ItemBreakManager
     /// <summary>The notice ids ShowSystemNotice gets: refused removal / add of the break type, the donation type, a result 3,
     /// and the unknown result (the code is the argument).</summary>
     public const int NoticeBreak = 0x8f6, NoticeDonation = 0x8f7, NoticeResult3 = 0x43, NoticeUnknown = 0x8f8;
+    /// <summary>The notice of a typed count out of its range.</summary>
+    public const int CountNotice = 0xee;
     /// <summary>The message box type of the count input (5) and of the high SA option confirm (0x11).</summary>
     public const int CountBoxType = 5, HighSaBoxType = 0x11;
 
     readonly long[] uids = new long[Slots];
     readonly uint[] counts = new uint[Slots];
     readonly HashSet<long> pending = new();
+    int lastMade;       // the highest slot that got an item since the list was last emptied
 
     /// <summary>m_type: 0 closed, 1 the break dialog, 2 the donation dialog.</summary>
     public byte Type { get; private set; }
@@ -39,6 +42,8 @@ public sealed class ItemBreakManager
     public Func<long> ServerTime { get; set; } = () => 0;
     /// <summary>ShowSystemNotice of a common string id; the argument is int.MinValue when there is none.</summary>
     public Action<int, int> NoticeId { get; set; }
+    /// <summary>ShowSystemNotice of a common string id with the least and the most count (itembreakmanager.cpp:480).</summary>
+    public Action<int, int, int> NoticeCount { get; set; }
     /// <summary>ShowSystemNotice of a string key.</summary>
     public Action<string> NoticeKey { get; set; }
     public Action<MessageBoxData> ShowBox { get; set; }
@@ -46,6 +51,8 @@ public sealed class ItemBreakManager
     public Action<string> Sound { get; set; }
     /// <summary>The item's display name.</summary>
     public Func<Item, string> ItemName { get; set; } = _ => "";
+    /// <summary>CItemDataTable::GetTextColor: a rarity's name colour.</summary>
+    public Func<int, uint> TextColor { get; set; }
     /// <summary>The uid of the summoned pet (FUN_140531630): 0 when none.</summary>
     public Func<long> SummonedPetUid { get; set; } = () => 0;
     /// <summary>ItemLockManager.CanUseItem: false refuses (it shows its own message box).</summary>
@@ -109,10 +116,15 @@ public sealed class ItemBreakManager
         }
     }
 
-    /// <summary>GetLastItemIndex: the index of the last filled slot, 0 without.</summary>
-    public int LastItemIndex
+    /// <summary>GetLastItemIndex (@0x140533e20): the last slot that has its slot object, 0 without. An added item makes the object
+    /// (modes 1 and 6); a removed one (mode 2) only empties it, so the index stays; mode 0 and a finished break drop them all.</summary>
+    public int LastItemIndex => lastMade;
+
+    void EmptyList()
     {
-        get { for (int i = Slots - 1; i >= 0; i--) if (uids[i] != 0) return i; return 0; }
+        Array.Clear(uids);
+        Array.Clear(counts);
+        lastMade = 0;
     }
 
     // ---- the checks ---------------------------------------------------------------------------------------------------
@@ -154,8 +166,8 @@ public sealed class ItemBreakManager
     /// <summary>CItem::FUN_140526190 (@0x140526190, item.cpp:1793): gacha box dismantle check via GachaDismantleId.</summary>
     public static bool IsGachaBoxBreakable(Item it, GachaBoxTable gacha, ItemDataTable items)
     {
-        if (it?.Record is not { GachaDismantleId: not 0 } r || gacha == null || items == null) return false;
-        return gacha.Coin(r.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
+        if (it is not { GachaDismantleId: not 0 } || gacha == null || items == null) return false;
+        return gacha.Coin(it.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
     }
 
     object wiredOwner;
@@ -208,8 +220,7 @@ public sealed class ItemBreakManager
     {
         Type = type;
         pending.Clear();
-        Array.Clear(uids);
-        Array.Clear(counts);
+        EmptyList();
         Send?.Invoke(ItemDismantleRequest.SetMode(type));
     }
 
@@ -223,8 +234,7 @@ public sealed class ItemBreakManager
     {
         Type = 0;
         pending.Clear();
-        Array.Clear(uids);
-        Array.Clear(counts);
+        EmptyList();
         DialogOpen = BreakInProgress = CanSendOptions = false;
     }
 
@@ -283,7 +293,7 @@ public sealed class ItemBreakManager
             var box = MessageBoxQueue.Create(HighSaBoxType, option + "\n" + Text("s_itembreak_high_sa_option_item"), null, "");
             box.Callback = OnConfirmBox;
             box.ItemUid = it.Uid;
-            box.SetItemEntry(it, ItemName(it), 1, (int)it.Count, (int)it.Count, 0, 0, null);
+            box.SetItemEntry(it, ItemName(it), 1, 0, -1, -1, 1, TextColor);      // no count, no maximum, no price (:470)
             box.SetButtonLabelIds(0x475, 0x476, 0);
             box.Append(arg);
             box.Append(it.Uid);
@@ -293,16 +303,17 @@ public sealed class ItemBreakManager
         else SendMode1(it.Uid, (int)it.Count, arg);
     }
 
-    /// <summary>OnDismantleCountMsgBox: the typed count (_wtoi, the commas dropped) must be 1..max, else the count notice 0xee.</summary>
+    /// <summary>OnDismantleCountMsgBox: the typed count (_wtoi, the commas dropped) must be 1..max, else the count notice 0xee
+    /// with 1 and max. The client only tests 0 and above max; a negative count is refused here too.</summary>
     bool OnCountBox(int button, MessageBoxData box)
     {
         if (button != 0) return true;
         string typed = (InputText?.Invoke(box) ?? "").Replace(",", "").Trim();
         int count = MessageBoxData.WToI(typed);
         int max = box.ArgInt(2, 0);
-        if (count == 0 || count > max)
+        if (count < 1 || count > max)
         {
-            NoticeId?.Invoke(0xee, max);
+            NoticeCount?.Invoke(CountNotice, 1, max);
             return false;
         }
         SendMode1(box.ArgLong(1, 0), count, box.ArgInt(0, -1));
@@ -355,6 +366,7 @@ public sealed class ItemBreakManager
                     {
                         uids[s.Index] = s.Uid;
                         counts[s.Index] = (uint)s.Amount;
+                        lastMade = Math.Max(lastMade, s.Index);
                         SlotChanged?.Invoke(s.Index);
                         found = true;
                     }
@@ -372,8 +384,7 @@ public sealed class ItemBreakManager
                 break;
             case 3:
                 if (p.Type != Type) return;
-                Array.Clear(uids);
-                Array.Clear(counts);
+                EmptyList();
                 ResultForwarded?.Invoke(p);
                 if (p.Type == 1) ShopCoinRefresh?.Invoke(0);
                 RefreshDialog?.Invoke();

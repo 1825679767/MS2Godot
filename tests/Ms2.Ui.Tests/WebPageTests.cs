@@ -14,6 +14,8 @@ public class WebPageTests
     [TestCase(null)]
     [TestCase("file:///etc/passwd")]
     [TestCase("javascript:alert(1)")]
+    [TestCase(@"\\host\share\run.exe")]
+    [TestCase("steam://run/1")]
     [TestCase("example.com/no-scheme")]
     public void AnythingElseOpensNothing(string url) => Assert.That(WebPage.Target(url), Is.Null);
 }

@@ -268,4 +268,55 @@ public class RouletteDialogTests
         Assert.That(Y(), Is.EqualTo(flush).Within(0.01), "no talk window: Align(1, 0, 0)");
         Assert.That(o.Rt.Errors, Is.Empty);
     }
+
+    /// <summary>
+    /// The wheel and its title are on the window above the talk window's strip at every UI scale. The window is 1920 x 1080 at 100, 110,
+    /// 125 and 150 %, 1280 x 720 at 100 % (the client's own smallest stage, drawn as before), and 1024 x 768. At 150 % the title
+    /// and the top of the wheel used to be off the window.
+    /// </summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheWheelIsOnTheWindowAtEveryUiScale(string set)
+    {
+        var o = OpenDialog(set);
+        var (packs, src) = SetData();
+        var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
+        AsDisplayObject Part(string name) => (AsDisplayObject)o.Host.Get(o.Host.Entity, name);
+        // GetMovieScale: 2.1 - w / 1920 below 1920
+        foreach (var (w, h, ui) in new[] { (1920, 1080, 1f), (1920, 1080, 1.1f), (1920, 1080, 1.25f), (1920, 1080, 1.5f), (1280, 720, 1 / 1.4333f), (1024, 768, 1 / 1.5667f) })
+        {
+            string at = $"{w}x{h} at {ui:0.00}";
+            (double, double) Stage(float s) => (Math.Floor((w + 2) / s), Math.Floor((h + 2) / s));
+            float own = o.C.StageScale(w, h, ui);
+            if (ui <= 1f) Assert.That(own, Is.EqualTo(ui), at + ": as the client draws it");
+            var (talkW, talkH) = Stage(ui);
+            var talk = new TalkCinematicController
+            {
+                Talking = true, TalkNpcId = 11000001, Content = new TalkCinematicController.TalkContent { Script = "Spin" }, ButtonSet = 3,
+                ClientWidth = w, ClientHeight = h, MovieScale = 1 / ui,
+            };
+            var (rt, p) = src.Open(talk.Movie, x => x.Budget = 40_000_000);
+            p.StageW = talkW; p.StageH = talkH;
+            Assert.That(new UiHost(p, talk, model).Load(), Is.True, "talk load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 60 && !talk.IsLoaded; i++) p.Tick();
+            int line = talk.GetLowerCutGlobalY();
+            Assert.That(line, Is.GreaterThan(0));
+            o.C.LowerCutGlobalY = () => line;
+            o.C.TalkStageH = () => talkH;
+            (o.P.StageW, o.P.StageH) = Stage(own);
+            o.C.Layout(o.P.StageW, o.P.StageH);
+            var wheel = Part("m_board").GetBounds(null);
+            double titleTop = Rt.ToNumber(o.Host.Get(o.Host.Entity, "y")) + TitleTop;
+            TestContext.Out.WriteLine($"{at}: drawn {own:0.000}, strip {line * ui:0}, wheel {wheel.Y * own:0}..{(wheel.Y + wheel.H) * own:0}, title {titleTop * own:0}");
+            Assert.That(titleTop, Is.GreaterThanOrEqualTo(0), at + ": title");
+            Assert.That(wheel.Y, Is.GreaterThan(0), at + ": wheel");
+            Assert.That((wheel.Y + wheel.H) * own, Is.LessThan(line * ui), at + ": over the strip");
+            var all = o.Host.Entity is AsDisplayObject e ? e.GetBounds(null) : default;
+            Assert.That((all.Y + all.H) * own, Is.EqualTo(line * ui).Within(6), at + ": right on the strip");
+        }
+        Assert.That(o.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The top of the title plate in the dialog (uiroulettedialog: 132 units under the entity's top at y -2, x 895).</summary>
+    const double TitleTop = 134;
 }

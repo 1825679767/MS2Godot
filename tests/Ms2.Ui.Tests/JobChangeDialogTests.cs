@@ -55,7 +55,7 @@ public class JobChangeDialogTests
         public bool Busy, Hard;
         public int Sent, Ended, Closed, Nexts, LoadCompletes;
         public bool LoadedAtEvent;
-        public readonly List<int> Clears = new();
+        public readonly List<MessageBoxData> Taken = new();
     }
 
     static Talk LoadTalk()
@@ -71,7 +71,7 @@ public class JobChangeDialogTests
             ShowBox = d => t.Box = d,
             BoxFree = () => !t.Busy,
             NextBox = () => t.Nexts++,
-            ClearBoxes = r => t.Clears.Add(r),
+            CloseBox = b => t.Taken.Add(b),
             JobChangeHard = () => t.Hard,
         };
         c.SendJobChange += () => t.Sent++;
@@ -169,16 +169,47 @@ public class JobChangeDialogTests
 
     [Test]
     [GameData]
-    public void TheServersEndClearsTheBoxesAndAnAnswerAfterSendsNothing()
+    public void TheServersEndClosesTheConfirmBoxAndAnAnswerAfterSendsNothing()
     {
         var t = LoadTalk();
         t.C.Key(TalkCinematicController.TalkKey.Next);
         var box = t.Box;
         t.C.OnServerEnd();
-        Assert.That(t.Clears, Is.EqualTo(new[] { 1 }), "the component's dtor: FUN_14151f460(1)");
+        Assert.That(t.Taken, Is.EqualTo(new[] { box }), "the component's dtor");
         Assert.That(t.Closed, Is.EqualTo(1), "and CloseDialog(0x4e7c)");
         box.InvokeCallback(0, box);
         Assert.That(t.Sent, Is.EqualTo(0), "a box answered after the component left sends nothing");
+    }
+
+    /// <summary>An invitation that came over the confirm box stays when the server ends the talk; the confirm box behind it goes.</summary>
+    [Test]
+    [GameData]
+    public void TheServersEndLeavesABoxOfAnotherWindow()
+    {
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            var t = LoadTalk();
+            var live = new TalkCinematicController();
+            t.C.ShowBox = b => live.ShowBox(t.Box = b);
+            t.C.CloseBox = live.CloseBox;
+            t.C.Key(TalkCinematicController.TalkKey.Next);
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(t.Box).And.Not.Null);
+            var other = MessageBoxQueue.Create(1, "an invitation", null, "");
+            MessageBoxQueue.Show(other);
+            t.C.OnServerEnd();
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(other));
+            Assert.That(MessageBoxQueue.Contains(t.Box), Is.False);
+            Assert.That(t.Sent, Is.EqualTo(0));
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
     }
 
     // ---- the preview dialog ----
