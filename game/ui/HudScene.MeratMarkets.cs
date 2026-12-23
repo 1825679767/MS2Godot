@@ -105,7 +105,10 @@ public partial class HudScene
             OpenRegisterDialog = (mode, key) => OpenMeratMarketRegister(mode, key),
             OpenMaidRecipe = OpenMaidRecipeList,
             OpenInteriorPreview = OpenInteriorPreview,
-            OpenCoinShop = itemId => live?.SendShop(new SystemShopCoinRequest(itemId)),
+            OpenCoinShop = itemId => { if (ShopOpen) shop.Close(); live?.SendShop(new SystemShopCoinRequest(itemId)); },   // RequestCloseDialog(0x4e3b)
+            TogglePayback = TogglePayback,
+            PaybackButton = () => live?.Payback.MenuButton,
+            OpenWebPage = WebBrowser.Navigate,
             StarShop = () => ToggleShopTab(8),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,

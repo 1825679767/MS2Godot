@@ -257,10 +257,9 @@ public static class MeratMarketRows
     /// <summary>
     /// The home row (ASMeratMarketHomeProduct::vfunc_1 @0x1409bfd70): the limited row, productUIType by the product type (6 is
     /// 1, 7 is 2, 8 is 3, else 0), the item fields (FUN_1409c05d0 @0x1409c05d0: sn, itemGrade, iconPath, itemCount when the item
-    /// stacks, ugctag false), isPreview (the event period) and, out of preview, the extra button of m_n158 (2: the changeable
-    /// label). STILL-OPEN: m_n158 1 (PaybackManagerClient::GetMenuButton), the gacha coin shop button and itemSeason
-    /// (ItemGachaBoxTable FUN_14059e6a0 / GetSeasonByCoinOrBoxItemId, the table is not loaded) and the job filter's disable
-    /// (UIMeratMarketCommon::WeaponType::FUN_140ebb780) are not set.
+    /// stacks, itemSeason of a gacha item, ugctag false), isPreview (the event period) and, out of preview, the extra button of
+    /// m_n158: 0 the shop of the gacha box's coin, 1 the payback's, 2 the label of its address. STILL-OPEN: the job filter's disable
+    /// (UIMeratMarketCommon::WeaponType::FUN_140ebb780) is not set.
     /// </summary>
     public static Dictionary<string, object> Home(MeratProduct p, MeratBanner banner, MeratRowEnv env)
     {
@@ -274,16 +273,32 @@ public static class MeratMarketRows
         {
             row["iconPath"] = data.IconPath ?? "";
             if (data.SlotMax > 1) row["itemCount"] = m.Quantity;
+            if (data.OpenGachaBoxParam0 != 0) row["itemSeason"] = env.Model.Tables.GachaBoxes.SeasonOf(data.OpenGachaBoxParam0);
         }
         row["ugctag"] = false;
         bool preview = MeratProductRules.IsEventPeriod(m, env.Now);
         row["isPreview"] = preview;
-        if (!preview && m.Value158 == 2)
+        if (preview) return row;
+        string button = m.Value158 switch
         {
-            row["extraButtonText"] = "$s_meratmarket_text_changeable_extra_button_label";
-            row["showExtraButton"] = true;
+            0 => MeratProductRules.GachaCoinItem(m.ItemId, env.Model) != 0 ? "$s_itemgacha_dialog_coinshop_open" : null,
+            1 => env.PaybackButton?.Invoke(),
+            2 => AddressLabel(env),
+            _ => null,
+        };
+        if (m.Value158 != 0 || button != null)
+        {
+            row["extraButtonText"] = button ?? "";
+            row["showExtraButton"] = button != null;
         }
         return row;
+    }
+
+    /// <summary>The label of an address button; the word "homepage" when the movies' texts have none, where the original shows the key.</summary>
+    static string AddressLabel(MeratRowEnv env)
+    {
+        const string key = "$s_meratmarket_text_changeable_extra_button_label";
+        return env.Translate?.Invoke(key) is { Length: > 0 } text && text != key ? key : env.Model.Tables.Common("s_word_homepage") ?? "";
     }
 
     /// <summary>
@@ -304,21 +319,6 @@ public static class MeratMarketRows
         return row;
     }
 
-    /// <summary>ASMeratMarketLimitedProduct::FUN_1409be940 (@0x1409be940, asitemslot.cpp:2298-2311): dispatches type 7
-    /// to SetRandomPaybackPrice (@0x1409bef00), type 8 to FUN_1409bf300 (@0x1409bf300), and all other types to
-    /// FUN_1409be9b0 (@0x1409be9b0).</summary>
-    static void Price(Dictionary<string, object> row, MeratPremiumProduct m, MeratRowEnv env)
-    {
-        switch (m.Type)
-        {
-            case 7: SetRandomPaybackPrice(row, m, env); break;
-            case 8: SetRandomDiscountPrice(row, m, env); break;
-            default: SetRegularPrice(row, m, env); break;
-        }
-    }
-
-    /// <summary>ASMeratMarketLimitedProduct::FUN_1409be9b0 (@0x1409be9b0, asitemslot.cpp:2314-2352): regular currency
-    /// 1 and 2 prices (and the fallback for expired/unpicked type 7 and 8 rows).</summary>
     /// <summary>vfunc_7. Limited (@0x1409be500, asitemslot.cpp:2270): the name, and desc: the sale's start and end, how many there
     /// are, how often one can buy it and for which levels. Home (@0x1409c0170, :2577): desc only, the sale's start and end, for a
     /// product that shows them (m_b168) and is not of type 6 nor in its preview.</summary>
@@ -343,6 +343,21 @@ public static class MeratMarketRows
         row["desc"] = Text("s_meratmarket_limited_desc", At(m.StartDate), At(m.EndDate), m.LimitCount, buyLimit, levels);
     }
 
+    /// <summary>ASMeratMarketLimitedProduct::FUN_1409be940 (@0x1409be940, asitemslot.cpp:2298-2311): dispatches type 7
+    /// to SetRandomPaybackPrice (@0x1409bef00), type 8 to FUN_1409bf300 (@0x1409bf300), and all other types to
+    /// FUN_1409be9b0 (@0x1409be9b0).</summary>
+    static void Price(Dictionary<string, object> row, MeratPremiumProduct m, MeratRowEnv env)
+    {
+        switch (m.Type)
+        {
+            case 7: SetRandomPaybackPrice(row, m, env); break;
+            case 8: SetRandomDiscountPrice(row, m, env); break;
+            default: SetRegularPrice(row, m, env); break;
+        }
+    }
+
+    /// <summary>ASMeratMarketLimitedProduct::FUN_1409be9b0 (@0x1409be9b0, asitemslot.cpp:2314-2352): regular currency
+    /// 1 and 2 prices (and the fallback for expired/unpicked type 7 and 8 rows).</summary>
     static void SetRegularPrice(Dictionary<string, object> row, MeratPremiumProduct m, MeratRowEnv env)
     {
         bool free = false;
@@ -486,6 +501,10 @@ public sealed class MeratRowEnv
     /// <summary>GetServerTime, unix seconds.</summary>
     public long Now;
     public Func<MeratPremiumProduct, long> SalePrice = MeratProductRules.DefaultSalePrice;
+    /// <summary>PaybackManagerClient::GetMenuButton: the payback button's text, null while there is no payback.</summary>
+    public Func<string> PaybackButton;
+    /// <summary>The text of a movie's "$" key (GFxManager::Localize); null or the key itself for one the data has not.</summary>
+    public Func<string, string> Translate;
 }
 
 /// <summary>MeratMarketShopBannerInfo (FUN_141347c30 @0x141347c30): one banner of the market (AdBannerManagerCli's "merat"

@@ -27,8 +27,13 @@ public sealed partial class MeratMarketDialogController
     public Action<int, MeratKey> OpenRegisterDialog;
     /// <summary>Open MaidRecipeListDialog (0x4ecb) at (maidId, x, y) (uimeratmarketdialog.cpp:4021).</summary>
     public Action<int, float, float> OpenMaidRecipe;
-    /// <summary>Open coin shop by item id (OnClickExtraButton, uimeratmarketdialog.cpp:4145).</summary>
+    /// <summary>OnClickExtraButton (uimeratmarketdialog.cpp:4145): the shop of a coin item (an open npc shop closes first), the payback
+    /// window (TogglePaybackDialog) and the web window (0x4e6a) on an address.</summary>
     public Action<int> OpenCoinShop;
+    public Action TogglePayback;
+    public Action<string> OpenWebPage;
+    /// <summary>PaybackManagerClient::GetMenuButton: the payback button's text, null while there is no payback.</summary>
+    public Func<string> PaybackButton = () => null;
     /// <summary>Right-click popup menu on a bookmarked seller (OnRightClickSeller, uimeratmarketdialog.cpp:4399): (x, y, charId, name).</summary>
     public Action<float, float, long, string> OpenSellerPopup;
     /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
@@ -90,7 +95,7 @@ public sealed partial class MeratMarketDialogController
     /// <summary>Raised on OnAvatarClickPose (pose index) for PC avatar slots (models 0 and 1).</summary>
     public event Action<int> AvatarPoseChanged;
 
-    MeratRowEnv RowEnv() => new() { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+    MeratRowEnv RowEnv() => new() { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice, PaybackButton = PaybackButton, Translate = Host?.Player?.Translate };
     string Common(int id, params object[] args) => ClientFormat.Format(Model?.Tables.Common(id) ?? "", args);
     string CommonKey(string key, params object[] args) => ClientFormat.Format(Model?.Tables.Common(key) ?? "", args);
     bool HasAchieve(int id, int grade) => Buyer.BeforeStartGrade(id, grade);
@@ -1287,8 +1292,16 @@ public sealed partial class MeratMarketDialogController
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
-        int coinId = Model?.Tables.GachaBoxes.CoinItemIdByShopId(prem.ItemId) ?? 0;
-        if (coinId != 0) OpenCoinShop?.Invoke(coinId);
+    /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145-4186), by the product's button kind (m_n158): 0 the shop of
+    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address.</summary>
+        switch (prem.Value158)
+        {
+            case 0:
+                if (MeratProductRules.GachaCoinItem(prem.ItemId, Model) is > 0 and int coin) OpenCoinShop?.Invoke(coin);
+                break;
+            case 1: TogglePayback?.Invoke(); break;
+            case 2: if (!string.IsNullOrEmpty(prem.Text160)) OpenWebPage?.Invoke(prem.Text160); break;
+        }
     }
 
     /// <summary>OnBlindTarget (@0x14130ba70, uimeratmarketdialog.cpp:5851-5863): a reported product (NotifyBlindTarget) is

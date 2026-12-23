@@ -649,7 +649,7 @@ public sealed partial class MeratMarketDialogController : UiController
         // FindProductInTab: the ad products on the limited tab, the shop lists on the home tab
         var product = tab == 7 ? Held.FindAdProduct(b.Key) : Held.FindProduct(b.Key, 0, true);
         if (product == null) return;
-        var env = new MeratRowEnv { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+        var env = RowEnv();
         var row = tab == 0 ? MeratMarketRows.Home(product, b, env) : MeratMarketRows.Limited(product, b, env);
         if (row == null) return;
         Host.Invoke(page, "updateBg", Host.ToAs(row), b.Product);
@@ -681,7 +681,7 @@ public sealed partial class MeratMarketDialogController : UiController
     int FillBannerProducts(int type, List<object> rows, IReadOnlyList<MeratProduct> list)
     {
         int added = 0;
-        var env = new MeratRowEnv { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+        var env = RowEnv();
         foreach (var p in list)
         {
             if (p == null) continue;
