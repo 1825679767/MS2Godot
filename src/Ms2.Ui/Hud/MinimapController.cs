@@ -210,6 +210,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public (bool Forced, bool MinMaxEnabled)? MovieForceState()
     {
         if (Host?.Entity == null) return null;
+        if (native != null) return (native.Forced, !native.Forced);
         bool forced = Rt.ToBoolean(Host.Get(Host.Entity, "m_forceMinimize"));
         bool enabled = Host.Get(Host.Entity, "m_minmax") is AsObject b && Rt.ToBoolean(Host.Get(b, "enabled"));
         return (forced, enabled);
@@ -438,8 +439,9 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         bool shown = vis.Visible;
         if (shown)
         {
-            if (vis.Frame != null) Host.Invoke(p.Clip, "gotoAndStop", vis.Frame);
-            if (vis.RankText != null && Host.Child("textField", p.Clip) is { } tf) Host.Set(tf, "text", vis.RankText);
+            if (p.Clip is MinimapMarker mark) { if (vis.Frame != null) (mark.Frame, mark.Rank) = (vis.Frame, vis.RankText ?? mark.Rank); }
+            else if (vis.Frame != null) Host.Invoke(p.Clip, "gotoAndStop", vis.Frame);
+            if (p.Clip is not MinimapMarker && vis.RankText != null && Host.Child("textField", p.Clip) is { } tf) Host.Set(tf, "text", vis.RankText);
             shown = ProjectClip(p.Position(), p.Clip);
         }
         p.Visible = shown;
@@ -470,6 +472,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public void Notify(bool keepListOpen)
     {
         if (Host?.Entity == null) return;
+        if (native != null) { native.KeepList(keepListOpen, BuildChannelList); return; }
         var list = keepListOpen ? Host.Get(Host.Entity, "m_channel") as AsObject : null;
         bool wasOpen = list != null && Host.Get(list, "selected") is true;
         BuildChannelList();
@@ -553,6 +556,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         uiInitialized = false;
         base.OnLoadComplete();
+        StartForm();
         if (InHomeField)
         {
             Close();                                 // UIMinimapDialog::OnLoadComplete (uiminimapentity.cpp:1107-1110): vfunc_8(0)
@@ -561,7 +565,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         BuildUIData();
         BuildField();
         UpdatePlayerVisibility();
-        if (Host.Get(Host.Entity, "m_channel") is AsObject channelList && !ReferenceEquals(channelListenerOn, channelList))
+        FormStarted();
+        if (native == null && Host.Get(Host.Entity, "m_channel") is AsObject channelList && !ReferenceEquals(channelListenerOn, channelList))
         {
             channelListenerOn = channelList;
             Host.Invoke(channelList, "addEventListener", "select", channelSelect ??= _ => { OnChannelListSelect(); return null; }, false, 0, false);
@@ -671,6 +676,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         public AsObject Clip;
         public string Text = "";
+        public int Color;
+        public Vec3 Pos;
         public Func<object[], object> UserFunction;
     }
 
@@ -737,8 +744,11 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         p.UserFunction = a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), ShownName(p.Text, uid == CharacterId)));
         var clip = Create("ping", "red_flag", "player", "", true, true, false, pos, true, 10, p.UserFunction);
         if (clip == null) return;
-        Host.Invoke("onTabKeyDown");
-        Host.Invoke("onTabKeyUp");
+        if (native == null)      // the movie shows a new mark's guide arrow only after it was laid out again
+        {
+            Host.Invoke("onTabKeyDown");
+            Host.Invoke("onTabKeyUp");
+        }
         p.Clip = clip;
         pings[uid] = p;
         UpdatePing(uid, color, p, pos);
@@ -800,8 +810,9 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         m.Pos = pos;
         if (m.Clip == null) return;
         int size = StormMarkerSize(radius, pos);
-        Host.Set(m.Clip, "width", (double)size);
-        Host.Set(m.Clip, "height", (double)size);
+        if (m.Clip is MinimapMarker mark) mark.Size = size;
+        else Host.Set(m.Clip, "width", (double)size);
+        if (m.Clip is not MinimapMarker) Host.Set(m.Clip, "height", (double)size);
         if (Viewport != null) ProjectClip(pos, m.Clip);
     }
 
@@ -822,9 +833,14 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (p.Clip == null) return;
         if (color is 0 or 1)
         {
-            Host.Invoke(p.Clip, color == 0 ? "OnNotice" : "OnAlert");
-            Host.Set(p.Clip, "x", (float)pos.X);
-            Host.Set(p.Clip, "y", (float)pos.Y);
+            (p.Color, p.Pos) = (color, pos);
+            if (p.Clip is MinimapMarker mark) (mark.Frame, mark.X, mark.Y) = (color == 0 ? "red_flag" : "blue_flag", (float)pos.X, (float)pos.Y);
+            else
+            {
+                Host.Invoke(p.Clip, color == 0 ? "OnNotice" : "OnAlert");
+                Host.Set(p.Clip, "x", (float)pos.X);
+                Host.Set(p.Clip, "y", (float)pos.Y);
+            }
             SystemSound?.Invoke(color == 0 ? RedPingSound : BluePingSound);
         }
         p.Text = PingName(uid);
@@ -931,12 +947,13 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         bool force = ForceMinimize;
         var f = Model.Field;
         var channels = ChannelRows(out int selected);
-        int initW = RememberState ? SavedWidth : 0;
-        int initH = RememberState ? SavedHeight : 0;
-        float initScale = RememberState ? SavedScale : 1.0f;
+        bool saved = RememberState || carries;
+        int initW = saved ? SavedWidth : 0;
+        int initH = saved ? SavedHeight : 0;
+        float initScale = saved ? SavedScale : 1.0f;
         bool initFullMap = FullMap;
-        int initBgAlpha = RememberState ? SavedBgAlpha : 30;
-        int initMapAlpha = RememberState ? SavedMapAlpha : 100;
+        int initBgAlpha = saved ? SavedBgAlpha : 30;
+        int initMapAlpha = saved ? SavedMapAlpha : 100;
         initializingUi = true;
         try
         {
@@ -1266,7 +1283,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         m.Clip = clip;
     }
 
-    bool ClipVisible(AsObject clip) => clip is Ms2.Avm2.Flash.AsDisplayObject d ? d.visible : Rt.ToBoolean(Host.Get(clip, "visible"));
+    bool ClipVisible(AsObject clip) => clip is MinimapMarker m ? m.Visible : clip is Ms2.Avm2.Flash.AsDisplayObject d ? d.visible : Rt.ToBoolean(Host.Get(clip, "visible"));
 
     /// <summary>
     /// vfunc_15 (uiminimapentity.cpp:1173): once the field image is in and the dialog is not minimized, every 60 ms
@@ -1276,6 +1293,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// </summary>
     public void Process(ulong nowMs)
     {
+        native?.Advance(nowMs);
         if (saveDirty)
         {
             saveDirty = false;
@@ -1327,6 +1345,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// override them): Host.Set boxes each value and makes a closure, and this runs for every proxy each 60 ms.</summary>
     void Place(AsObject clip, float x, float y)
     {
+        if (clip is MinimapMarker m) { (m.Visible, m.X, m.Y) = (true, x, y); return; }
+        if (clip is MinimapPicture p) { p.Place(x, y); return; }
         if (clip is Ms2.Avm2.Flash.AsDisplayObject d) { d.visible = true; d.x = x; d.y = y; return; }
         Host.SetVisible(clip, true);
         Host.Set(clip, "x", x);
@@ -1336,7 +1356,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// <summary>The clip's vfunc_3 / vfunc_4 (SetDisplayInfo visible), on DisplayObject's own field when it is one.</summary>
     void Show(AsObject clip, bool visible)
     {
-        if (clip is Ms2.Avm2.Flash.AsDisplayObject d) d.visible = visible;
+        if (clip is MinimapMarker m) m.Visible = visible;
+        else if (clip is Ms2.Avm2.Flash.AsDisplayObject d) d.visible = visible;
         else Host.SetVisible(clip, visible);
     }
 
@@ -1352,6 +1373,12 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (WorldToMinimap(pos, out x, out y)) Place(playerClip, (float)x, (float)y);
         if (!FullMap && FieldClip != null) Place(FieldClip, (float)(centerX - (float)x * scale), (float)(centerY - (float)y * scale));
         string state = dead ? "die" : "idle";
+        if (playerClip is MinimapMarker me)
+        {
+            (playerState, me.Frame, me.Alive) = (state, state, !dead);
+            if (!dead) me.Turn = heading;
+            return;
+        }
         if (state != playerState) { playerState = state; Host.Invoke(playerClip, "gotoAndPlay", state); }
         arrow ??= Host.Get(playerClip, "m_arrow") as AsObject;
         if (arrow != null)
@@ -1394,7 +1421,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             // InitFromFieldMinimap(clip.GetWidthCeil()); m_1fc = true; BuildEntities (uiminimapentity.cpp:1306)
             if (args.Length > 0 && args[0] is AsObject clip)
             {
-                InitViewport((int)Math.Ceiling(Num(Host.Get(clip, "width"))));
+                InitViewport((int)Math.Ceiling(clip is MinimapPicture p ? p.Width : Num(Host.Get(clip, "width"))));
                 fieldLoaded = true;
                 BuildEntities();
             }

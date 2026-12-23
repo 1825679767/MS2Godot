@@ -233,7 +233,8 @@ public sealed partial class MinimapController
             if (!string.Equals(layer, n.Layer, StringComparison.Ordinal)) changed |= 8;
             if (!string.Equals(guide, n.GuideName, StringComparison.Ordinal)) changed |= 0x10;
         }
-        if (changed == 2) Host.Invoke(n.Clip, "gotoAndPlay", n.State);
+        if (changed == 2 && n.Clip is MinimapMarker mark) mark.Frame = n.State;
+        else if (changed == 2) Host.Invoke(n.Clip, "gotoAndPlay", n.State);
         else if (changed != 0)
         {
             var data = Host.Obj(("mcname", n.Icon), ("frame", n.State), ("layer", n.Layer), ("showguide", n.ShowGuide), ("guideName", n.GuideName ?? ""));
@@ -452,8 +453,10 @@ public sealed partial class MinimapController
     /// </summary>
     void Overlap()
     {
-        if (Host?.Entity == null || !overlapInvalid || maxPanel is not Ms2.Avm2.Flash.AsDisplayObject panel) return;
-        var (px, py) = panel.LocalToGlobal(0, 0);
+        if (Host?.Entity == null || !overlapInvalid) return;
+        double px = 0, py = 0;
+        if (maxPanel is Ms2.Avm2.Flash.AsDisplayObject panel) (px, py) = panel.LocalToGlobal(0, 0);
+        else if (native == null) return;
         overlapInvalid = false;
         occupied.Clear();
         int cell = OverlapCell > 0 ? OverlapCell : 50;
@@ -470,12 +473,15 @@ public sealed partial class MinimapController
 
         void Place(ref bool visible, Vec3 pos, AsObject clip, double px, double py, int cell)
         {
-            if (!WorldToMinimap(pos, out _, out _) || clip is not Ms2.Avm2.Flash.AsDisplayObject d) return;
-            var (x, y) = d.LocalToGlobal(0, 0);
+            if (!WorldToMinimap(pos, out _, out _)) return;
+            double x, y;
+            if (clip is MinimapMarker m) (x, y) = native.PlaceIn(m);
+            else if (clip is Ms2.Avm2.Flash.AsDisplayObject d) (x, y) = d.LocalToGlobal(0, 0);
+            else return;
             int cx = (int)((x - px) / cell), cy = (int)((y - py) / cell);
             long key = ((long)cx << 32) | (long)cy;
             visible = occupied.Add(key);
-            d.visible = visible;
+            Show(clip, visible);
         }
     }
 }
