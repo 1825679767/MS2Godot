@@ -51,6 +51,17 @@ public static class ItemTradeRules
         0 => 4, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0,
     };
 
+    /// <summary>The rule bits a new item of a rarity has (CItemTransfer::RefreshRule): the KMS client's go by the transfer type alone,
+    /// the GMS2 client's (@0x1403afb20) also by the trade count and the rarity (<see cref="Gms2ItemRules.ComputeRule"/>).</summary>
+    public static int RuleOf(ItemData d, int rarity) => d.Gms2?.ComputeRule(d.TransferType, rarity) ?? ComputeRule(d.TransferType);
+
+    /// <summary>The trades a new item has (CItemTransfer::InitFromItem): in the KMS client 1 for the counted types 3 and 5
+    /// (FUN_14053d800), in the GMS2 client the file's tradableCount (itemsocketsystemutil.cpp:3454).</summary>
+    public static int NewTradeCount(ItemData d) => d.Gms2?.TradableCount ?? (d.TransferType is 3 or 5 ? 1 : 0);
+
+    /// <summary>IsGemTradeable's rule test (itemsocket.cpp:715): bit 4 of the gem's rule at its default rank, 1 without one.</summary>
+    public static bool GemRuleTrades(ItemData gem) => (RuleOf(gem, gem.Rank != 0 ? gem.Rank : 1) & 4) != 0;
+
     /// <summary>
     /// CItemSocket::AllGemsPass (itemsocket.cpp:669): no slot, true; each gem that is set (an empty slot or a gem id with
     /// no item data is skipped) must pass.
@@ -71,7 +82,7 @@ public static class ItemTradeRules
     /// <summary>CItemSocket::FUN_140622790 (itemsocket.cpp:801), IsGemTradeable (:706) on each gem: not bound or locked, and
     /// its transfer type's rule has bit 4.</summary>
     public static bool GemsTradeable(ItemSocket s, Func<int, ItemData> data, long now) =>
-        AllGemsPass(s, data, (g, d) => !GemBound(g) && !GemLocked(g, now) && (ComputeRule(d.TransferType) & 4) != 0);
+        AllGemsPass(s, data, (g, d) => !GemBound(g) && !GemLocked(g, now) && GemRuleTrades(d));
 
     /// <summary>CItemSocket::FUN_140622750 (itemsocket.cpp:789) -> FUN_1406220f0 (:698): a set gem (TSocketGemStoneInfo not
     /// IsEmpty) fails, so only a socket with no gem passes.</summary>

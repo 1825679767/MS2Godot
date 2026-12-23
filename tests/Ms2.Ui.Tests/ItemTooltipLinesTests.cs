@@ -254,7 +254,7 @@ public class ItemTooltipLinesTests
         int gems = 0;
         foreach (var gem in AllItems().Where(x => x.IsGemstone))
         {
-            bool free = (ItemTradeRules.ComputeRule(gem.TransferType) & 4) != 0;
+            bool free = ItemTradeRules.GemRuleTrades(gem);
             Assert.That(Gemmed(gem.Id).Contains(m.Tables.Common("s_word_item_limit_trade")), Is.EqualTo(!free), gem.Id.ToString());
             gems++;
         }

@@ -61,7 +61,7 @@ public sealed partial class ItemTooltip
                 option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
             bool personal = !ItemTradeRules.GemLocked(gem, now) && gd.ShopSell;                         // IsGemShopSellable
             bool tradeable = !ItemTradeRules.GemBound(gem) && !ItemTradeRules.GemLocked(gem, now)
-                && (ItemTradeRules.ComputeRule(gd.TransferType) & 4) != 0;                              // IsGemTradeable
+                && ItemTradeRules.GemRuleTrades(gd);                                                   // IsGemTradeable
             string bindName = gem.HasBind ? model.ShownName(gem.BindName) : "";                     // GetBindName
             bool bindable = gd.TransferType is 2 or 3 or 4;                                             // FUN_14053d7c0
             string text = TradeText(item, tradeable, personal, bindable, bindName.Length != 0, ", ", 0, bindName, false);

@@ -1,0 +1,129 @@
+using System.Xml.Linq;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Net.Packets;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The GMS2 client's own trade rule and main stat of an item (<see cref="Gms2ItemRules"/>), and that the KMS data keeps the
+/// KMS client's.</summary>
+[NonParallelizable]
+[DataFixture]
+public class Gms2ItemRulesTests
+{
+    static readonly PerDataSet<(PackSet Packs, GameTables Tables)?> sets = new();
+
+    static (PackSet Packs, GameTables Tables) Set()
+    {
+        if (sets.Value is { } kept) return kept;
+        var packs = TestData.Packs(DataSets.Dir());
+        var made = (packs, GameTables.Shared(packs, "en"));
+        sets.Value = made;
+        return made;
+    }
+
+    static UiModel Model(PackSet packs, GameTables t) => new(t) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
+
+    /// <summary>An item as the per-item reader makes it, from the text of its environment.</summary>
+    static ItemData Gms2Item(string env, bool global = true, bool na = true)
+    {
+        var e = XElement.Parse("<environment>" + env + "</environment>");
+        var d = ItemData.Load(1, e, global);
+        d.LoadGms2Rules(e, global, na);
+        d.FillGms2File();
+        return d;
+    }
+
+    // The rule bits of ComputeRule (@0x1403afb20) by transfer type 0..8: no trade count from the limit rank up, no count below it,
+    // a count from the limit rank up, a count below it.
+    static readonly int[][] RuleTable =
+    {
+        new[] { 0x00, 0x06, 0x10, 0x06 },
+        new[] { 0x00, 0x00, 0x10, 0x10 },
+        new[] { 0x08, 0x0e, 0x18, 0x18 },
+        new[] { 0x08, 0x0e, 0x18, 0x18 },
+        new[] { 0x08, 0x0e, 0x18, 0x18 },
+        new[] { 0x08, 0x0e, 0x18, 0x18 },
+        new[] { 0x04, 0x06, 0x10, 0x06 },
+        new[] { 0x08, 0x0e, 0x18, 0x18 },
+        new[] { 0x00, 0x00, 0x00, 0x00 },
+    };
+
+    static int TableRule(int type, int count, int rarity, int limitRank) =>
+        RuleTable[type is >= 0 and <= 7 ? type : 8][(count > 0 ? 2 : 0) + (rarity < limitRank ? 1 : 0)];
+
+    [Test]
+    public void TheRuleTakesTheTypeTheCountAndTheRarity()
+    {
+        for (int type = 0; type <= 8; type++)
+            for (int count = 0; count <= 1; count++)
+                for (int rarity = 1; rarity <= 6; rarity++)
+                {
+                    var d = Gms2Item($"<limit transferType=\"{type}\"/><property tradableCount=\"{count}\"/>");
+                    Assert.That(ItemTradeRules.RuleOf(d, rarity), Is.EqualTo(TableRule(type, count, rarity, 4)), $"type {type} count {count} rarity {rarity}");
+                }
+        var ranked = Gms2Item("<limit transferType=\"0\" tradeLimitRank=\"1\"/><property/>");
+        Assert.That(ItemTradeRules.RuleOf(ranked, 1), Is.Zero, "a limit rank of 1 leaves no rarity free");
+    }
+
+    [Test]
+    public void TheGlobalAndTheNaFormsReplaceTheFilesOwn()
+    {
+        const string env = "<limit transferType=\"3\" globalTransferType=\"2\" globalTransferTypeNA=\"1\"/>"
+            + "<property tradableCount=\"3\" globalTradableCount=\"2\" globalTradableCountNA=\"0\" tradableCountDeduction=\"1\" globalTradableCountDeduction=\"0\" representOption=\"-1\"/>";
+        (int, int, int) Read(bool global, bool na) { var d = Gms2Item(env, global, na); return (d.TransferType, d.Gms2.TradableCount, d.Gms2.TradableCountDeduction); }
+        Assert.That(Read(false, false), Is.EqualTo((3, 3, 1)));
+        Assert.That(Read(true, false), Is.EqualTo((2, 2, 0)));
+        Assert.That(Read(true, true), Is.EqualTo((1, 0, 0)));
+        // the count's NA form is read beside the first feature, the type's inside it
+        Assert.That(Read(false, true), Is.EqualTo((3, 0, 1)));
+
+        var plain = Gms2Item("<limit/><property/>").Gms2;
+        Assert.That((plain.TradeLimitRank, plain.TradableCount, plain.RepresentOption, plain.SocketTransfer), Is.EqualTo((4, 0, 0x23, true)));
+        Assert.That(Gms2Item(env).Gms2.RepresentOption, Is.EqualTo(0x23), "-1 is no stat");
+    }
+
+    static string NotExchange(UiModel m, ItemData d, int rarity)
+    {
+        var tip = new ItemTooltip(m, 0);
+        var it = Item.Create(d, rarity);
+        it.Rarity = rarity;                     // also below the rank of the item's own option table
+        tip.SetNotExchange(it);
+        return (string) tip.Data["notExchange"];
+    }
+
+    /// <summary>The trade lines of an item without a server record: the first line by shop sale and trade, then the bind line.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void ANewItemsTradeLinesFollowItsFile()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        string Line(ItemData d, bool trades, int count, string bind)
+        {
+            string text = trades && count > 0
+                ? Ms2.Quest.ClientFormat.Format(t.Common(d.ShopSell ? "s_word_item_limit_trade_count" : "s_word_item_limit_trade_count_without_sell"), count)
+                : t.Common(d.ShopSell ? trades ? "" : "s_word_item_limit_trade" : trades ? "s_word_item_limit_sell" : "s_word_item_limit_sell_trade") ?? "";
+            if (bind != null) text = text.Length == 0 ? t.Common(bind) : text + "\n" + t.Common(bind);
+            return text;
+        }
+        void Is(int id, int rarity, bool trades, int count, string bind)
+        {
+            var d = t.Items.Get(id);
+            Assert.That(d, NUnit.Framework.Is.Not.Null, $"item {id}");
+            string text = NotExchange(m, d, rarity);
+            TestContext.Out.WriteLine($"{id} rarity {rarity}: {text.Replace("\n", " / ")}");
+            Assert.That(text, Does.StartWith(Line(d, trades, count, bind)), $"item {id} rarity {rarity}");
+            if (bind == null) Assert.That(text, Does.Not.Contain(t.Common("s_word_item_limit_bind_get")).And.Not.Contain(t.Common("s_word_item_limit_bind_equip")), $"item {id}");
+        }
+        Is(11860113, 4, false, 0, "s_word_item_limit_bind_equip");                    // type 3 without a count: no trade is left
+        Is(11860113, 3, true, 0, "s_word_item_limit_bind_equip");
+        Is(11850117, 3, true, 0, "s_word_item_limit_bind_get");                       // type 2 trades below the limit rank
+        Is(11850117, 4, false, 0, "s_word_item_limit_bind_get");
+        Is(11800075, 4, true, 1, null);                                               // type 1 with a count
+        Is(12100061, 4, true, 1, null);                                               // type 0 with a count
+        Is(11850155, 4, false, 0, null);                                              // its NA form is type 1
+    }
+}

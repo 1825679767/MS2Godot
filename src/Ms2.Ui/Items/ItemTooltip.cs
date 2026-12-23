@@ -968,16 +968,16 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
-    /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
-    /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
+    /// transfer type (<see cref="ItemTradeRules.RuleOf"/>), the trades of a new item (<see cref="ItemTradeRules.NewTradeCount"/>)
+    /// unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
     /// (FUN_14062d980, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
     {
         var d = item.Data;
-        int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
-        int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
+        int rule = ItemTradeRules.RuleOf(d, item.Rarity);
+        int count = item.MadeTransferCount is { } set ? (int)set : ItemTradeRules.NewTradeCount(d);
         var made = new Ms2.Net.Packets.EquipItem
         {
             Id = d.Id, Rarity = item.Rarity,
