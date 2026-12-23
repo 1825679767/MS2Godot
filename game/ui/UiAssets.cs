@@ -995,7 +995,8 @@ public sealed class UiAssets
     /// The image <see cref="ImageFile"/> gives, without its read and decode on the main thread: a known one is returned at once
     /// (null when known to be absent) and <paramref name="load"/> is null; for any other one a worker reads and decodes the file,
     /// and <paramref name="arrived"/> gets the texture on the main thread (null when the file is absent or broken), unless
-    /// <see cref="DropImage"/> let the load go before. The texture is one of the recent images from then on. Main thread.
+    /// <see cref="DropImage"/> let the load go before. The texture is one of the recent images from then on. One image is read and
+    /// decoded at a time, and one let go before its turn not at all: the mouse passes over a bag faster than they decode. Main thread.
     /// </summary>
     public Texture2D ImageSoon(string entry, Action<Texture2D> arrived, out ImageLoad load)
     {
@@ -1012,8 +1013,20 @@ public sealed class UiAssets
         return null;
     }
 
+    /// <summary>Held by the worker that reads and decodes for <see cref="ImageSoon"/>.</summary>
+    internal static readonly System.Threading.SemaphoreSlim ImageTurn = new(1, 1);
+    /// <summary>The files <see cref="ImageSoon"/>'s workers read so far, arrived or let go (checks).</summary>
+    internal int ImagesSoonRead;
+
+    async System.Threading.Tasks.Task DecodeSoon(ImageLoad load, string region, string language)
+    {
+        await ImageTurn.WaitAsync();
+        try { DecodeInTurn(load, region, language); }
+        finally { ImageTurn.Release(); }
+    }
+
     // on a worker: the read outside the gate, the decode and the word to the main thread inside it
-    void DecodeSoon(ImageLoad load, string region, string language)
+    void DecodeInTurn(ImageLoad load, string region, string language)
     {
         string name = null;
         byte[] file = null;
@@ -1021,6 +1034,7 @@ public sealed class UiAssets
         {
             if (load.Dropped) return;
             name = ImageName(load.Entry, region, language);
+            System.Threading.Interlocked.Increment(ref ImagesSoonRead);
             if (name != null) file = Packs.Read("Resource/Image", name);
         }
         catch (Exception e) { EngineCalls.Warn($"image {load.Entry}: {e.Message}"); }

@@ -96,6 +96,7 @@ public partial class TooltipLayer : CanvasLayer
             int n = films.Count;
             var film = new MovieVideo(movie, layerAssets.Packs, () => n < videos.Count ? videos[n] : null);
             film.Player.Hold = n > 0;
+            film.Player.ReadsInTurn = true;
             films.Add(film);
             movie.AddChild(film);
         }

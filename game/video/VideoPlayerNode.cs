@@ -32,6 +32,7 @@ public partial class VideoPlayerNode : Node2D
 
     VideoPlayback playback;
     Task<UsmVideo> loading;
+    Reading reading;    // the read behind it
     bool loadingLoop;
     bool ownMovie;      // the movie was opened here: nobody else reads it
     ImageTexture yTex, cbTex, crTex;
@@ -92,6 +93,31 @@ public partial class VideoPlayerNode : Node2D
     /// <summary>The warning the last <see cref="Play(PackSet, string, bool)"/> pushed (a missing or broken file), null when none.</summary>
     public string LastWarning { get; private set; }
 
+    /// <summary>The movie is one of many that come and go under the mouse (an item tooltip's): its file is read after the one another
+    /// such player reads, and not at all when it was stopped meanwhile. Any other movie's read starts at once.</summary>
+    public bool ReadsInTurn { get; set; }
+    /// <summary>Held by the read of a <see cref="ReadsInTurn"/> player.</summary>
+    internal static readonly SemaphoreSlim Turn = new(1, 1);
+    /// <summary>The movie files read so far, by any player (checks).</summary>
+    internal static int FileReads;
+
+    /// <summary>One read of a movie's file; <see cref="Stop"/> drops it.</summary>
+    sealed class Reading { public volatile bool Dropped; }
+
+    // on a worker, no engine call: a read let go before its turn, or before its demux, ends there
+    static async Task<UsmVideo> Read(Reading read, PackSet packs, string archive, string entry, bool inTurn)
+    {
+        if (inTurn) await Turn.WaitAsync();
+        try
+        {
+            if (read.Dropped) return null;
+            Interlocked.Increment(ref FileReads);
+            var file = packs.Read(archive, entry);
+            return read.Dropped ? null : UsmVideo.Open(file);
+        }
+        finally { if (inTurn) Turn.Release(); }
+    }
+
     void Warn(string text) { LastWarning = text; GD.PushWarning(text); }
 
     public VideoPlayerNode() { Name = "Video"; TextureFilter = TextureFilterEnum.Linear; }
@@ -125,7 +151,9 @@ public partial class VideoPlayerNode : Node2D
         }
         if (entry == null) { Warn($"movie {movie}: not found or not playable"); return false; }
         loadingLoop = loop;
-        loading = Task.Run(() => UsmVideo.Open(packs.Read(archive, entry)));
+        var read = reading = new Reading();
+        bool inTurn = ReadsInTurn;
+        loading = Task.Run(() => Read(read, packs, archive, entry, inTurn));
         return true;
     }
 
@@ -243,6 +271,8 @@ public partial class VideoPlayerNode : Node2D
         loading?.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         loading = null;
+        if (reading != null) reading.Dropped = true;
+        reading = null;
         StopSound();
         // the wait for the decoder's frame is only for a movie its owner may read again
         if (ownMovie) playback?.End();

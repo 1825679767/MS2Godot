@@ -264,7 +264,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         else
         {
             if (idleFilms.Count > 0) { film = idleFilms[^1]; idleFilms.RemoveAt(idleFilms.Count - 1); }
-            else AddChild(film = new VideoPlayerNode());
+            else AddChild(film = new VideoPlayerNode { ReadsInTurn = true });
             d.Films.Add(film);
             film.SetProcess(true);
             // drawn with the tooltip it is in: over its box, under its close button and under the tooltips on top of it
