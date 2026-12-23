@@ -131,7 +131,9 @@ public sealed class PhoneMeasure
                 if (s.Part.Kind is PhoneKind.Button or PhoneKind.Tab or PhoneKind.Slot && s.Part.Look != PhoneLook.None) free.Add((s.Part, new Rect2(s.Box.X, s.Box.Y, s.Box.W, s.Box.H)));
                 else if (s.Part.Kind == PhoneKind.Text) foreach (var t in s.Part.Texts)
                     if (!string.IsNullOrWhiteSpace(t.Text)) free.Add((s.Part, ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy }).Box));
+            lined.Clear();
             foreach (var s in parts) Measure(s);
+            Lines();
             Row(a, parts);
             Overlaps(a, parts);
             AtRest(a, parts);
@@ -232,7 +234,8 @@ public sealed class PhoneMeasure
                 Fault(a, NameOf(p), $"\"{t.Text}\" is {Math.Min(e.Position.X - ab.X, ab.Right - e.End.X):0.0} from its area's edge, not {2 * m.Gap}");
         }
         if (!button || left > right) return;
-        if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
+        if (p.Lined) lined.Add((s, left - box.X, box.Right - right));
+        else if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
         else if (Math.Abs(drawnLeft - box.X - (box.Right - drawnRight)) > 2 * Off + 2) Fault(a, NameOf(p), $"not drawn in the middle across: {drawnLeft - box.X:0.0} left, {box.Right - drawnRight:0.0} right");
         bool column = p.Icons.Count > 0 && p.Texts.Count > 0 && p.Icons[0].Box.Bottom <= p.Texts[0].Y - cap / 2 + 1;
         if (p.Icons.Count > 0 && p.Texts.Count > 0 && !column)
@@ -247,6 +250,18 @@ public sealed class PhoneMeasure
                 if (Math.Abs(i.Box.X + i.Box.Right + 2 * s.Dx - box.X - box.Right) > 2 * Off) Fault(a, NameOf(p), "its picture is not in the middle across");
         if (left - box.X < m.S(16) || box.Right - right < m.S(16)) Fault(a, NameOf(p), $"its content is {Math.Min(left - box.X, box.Right - right):0.0} from its side");
         if (top - box.Y < m.S(12) || box.Bottom - bottom < m.S(12)) Fault(a, NameOf(p), $"its content is {Math.Min(top - box.Y, box.Bottom - bottom):0.0} from its top or bottom");
+    }
+
+    /// <summary>The buttons of the area whose contents begin at the same place, with the room at both sides.</summary>
+    readonly List<(Seen Part, double Left, double Right)> lined = new();
+
+    void Lines()
+    {
+        if (lined.Count == 0) return;
+        var wide = lined.MinBy(l => l.Right);
+        if (Math.Abs(wide.Left - wide.Right) > 2 * Off) Fault(wide.Part.Area, NameOf(wide.Part.Part), $"not in the middle across: {wide.Left:0.0} left, {wide.Right:0.0} right");
+        foreach (var l in lined)
+            if (Math.Abs(l.Left - wide.Left) > Off) Fault(l.Part.Area, NameOf(l.Part.Part), $"begins {l.Left - wide.Left:+0.0;-0.0} from the others of its column");
     }
 
     /// <summary>How thick an area's line can be.</summary>

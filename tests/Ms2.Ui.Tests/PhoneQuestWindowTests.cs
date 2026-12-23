@@ -185,6 +185,19 @@ public class PhoneQuestWindowTests
     }
 
     [Test]
+    public void TheBoxesOfTheOptionsStandInAColumn()
+    {
+        var c = new Win();
+        c.W.Quests.Translate = k => k == QuestWindowState.SettingLabel(1) ? "a much longer name of an option" : k.Length > 12 ? k[..12] : k;
+        c.Tap(c.W.Bar, "options");
+        c.W.Settle();
+        var options = c.W.Popup.Parts.Where(p => p.Name.StartsWith("option ")).ToList();
+        Assert.That(options, Has.Count.EqualTo(3));
+        Assert.That(options.Select(p => p.Icons[0].Box.X).Distinct().Count(), Is.EqualTo(1));
+        Assert.That(options.Select(p => p.Texts[0].X).Distinct().Count(), Is.EqualTo(1));
+    }
+
+    [Test]
     public void OnlyTheRowsNearTheViewAreMade()
     {
         var c = new Win(quests: 900);

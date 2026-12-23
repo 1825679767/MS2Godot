@@ -64,6 +64,8 @@ public sealed class PhonePart
     /// <summary>The frame of the chosen slot; <see cref="Marked"/>: the white one of its counterpart; <see cref="Lit"/>: a place
     /// that can take what is being placed.</summary>
     public bool Chosen, Marked, Lit;
+    /// <summary>Its content begins where that of the others in its column does (<see cref="PhoneKit.LineUp"/>).</summary>
+    public bool Lined;
     /// <summary>A dot at the top right corner: something new is in there.</summary>
     public bool Dot;
     /// <summary>The label as it was asked for, with its text size (0 = no label).</summary>

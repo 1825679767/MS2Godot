@@ -146,7 +146,23 @@ public sealed class PhoneKit
     static readonly Action Nothing = () => { };
 
     /// <summary>What a button of a row is made of.</summary>
-    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey);
+    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey, bool Lined = false);
+
+    /// <summary>The contents of buttons one over the other begin at the same place, the widest one in the middle of its button: their
+    /// boxes to tick stand in a column.</summary>
+    public static void LineUp(IReadOnlyList<PhonePart> buttons)
+    {
+        int left = int.MaxValue;
+        foreach (var p in buttons) if (p.Icons.Count > 0) left = Math.Min(left, p.Icons[0].Box.X - p.Box.X);
+        foreach (var p in buttons)
+        {
+            if (p.Icons.Count == 0) continue;
+            int by = left - (p.Icons[0].Box.X - p.Box.X);
+            for (int i = 0; i < p.Icons.Count; i++) p.Icons[i] = p.Icons[i] with { Box = p.Icons[i].Box.Moved(by, 0) };
+            for (int i = 0; i < p.Texts.Count; i++) p.Texts[i] = p.Texts[i] with { X = p.Texts[i].X + by };
+            p.Lined = true;
+        }
+    }
 
     /// <summary>Buttons side by side over a width, with gaps between them; the first and the last touch the ends.</summary>
     public void ButtonRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight = 0, bool column = false) =>

@@ -20,7 +20,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     const string Menu = "component_v1#export_common_mainmanu", Journal_ = "uiquestdialog#";
     public const string TitlePicture = Menu + "@30";
     static readonly string[] TabPictures = { Menu + "@530", Menu + "@550", Menu + "@20", Menu + "@50" };
-    const string BoxOff = Journal_ + "export_checkbox@0:all", BoxOn = Journal_ + "export_checkbox@40:all";
+    const string BoxOff = Journal_ + "export_checkbox@9:all", BoxOn = Journal_ + "export_checkbox@49:all";
     const string Closed_ = Journal_ + "qd_renderer_chapter/icon@0", Open_ = Journal_ + "qd_renderer_chapter/icon@10";
     static readonly string[] States = { "satisfied", "satisfied_epic", "satisfied_repeat", "satisfied_event", "complete" };
     /// <summary>The sign of a quest's state, as in the journal's list; null for a state without one.</summary>
@@ -522,7 +522,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         for (int i = 0; i < QuestWindowState.Settings; i++)
         {
             int box = i;
-            cells.Add(new("option " + i, PhoneMarkup.Text(T(QuestWindowState.SettingLabel(i))), () => Quests.PickSetting(box), Icon: Box(Quests.Setting(i))));
+            cells.Add(new("option " + i, PhoneMarkup.Text(T(QuestWindowState.SettingLabel(i))), () => Quests.PickSetting(box), Icon: Box(Quests.Setting(i)), Lined: true));
         }
         if (Quests.Guide) cells.Add(new("guide", T("$s_common_web_guide"), () => { Quests.GuideAsked?.Invoke(); ShowOptions(); }));
         cells.Add(new("save options", T(OkLabel), Quests.SaveSettings, Look: PhoneLook.Yellow));
