@@ -246,7 +246,6 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         if (skills[i] == s) return;
         skills[i] = s;
         MarkSkill(i);
-        if (Hover.Index == i && Hover.Part is SkillPart.Prev or SkillPart.Next) Rehover();
     }
 
     public void SlotChanged(int slot)
