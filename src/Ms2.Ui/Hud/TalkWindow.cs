@@ -25,7 +25,7 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     /// <summary>A choice, from the text's left edge.</summary>
     public const double ChoiceX = 34, ChoiceWidth = 954;
     public const double ButtonY = 1131, ButtonWidth = 168, ButtonHeight = 76, NextX = 1294, EndBesideX = 1124;
-    public const double ScrollX = 1460, ScrollY = 894, ScrollWidth = 25, ScrollArrow = 25, ScrollTrack = 188, ScrollThumb = 94.05;
+    public const double ScrollX = 1460, ScrollY = 894, ScrollWidth = 25, ScrollArrow = 25, ScrollTrack = 188, ScrollThumb = 94;
     /// <summary>The reward starts this far under the text's last line; its values, items and a maid's lines stand in it.</summary>
     public const double RewardGap = 2, ValueY = 59, ManyValuesY = 21.5, ValuePitch = 37.5, ItemsX = 320, ItemPitch = 76, ItemY = 58, MaidItemY = 15, MaidY = 16, MaidPitch = 35;
     public const double SlotX = 6, SlotY = 5, SlotSize = 60;

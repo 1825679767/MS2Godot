@@ -223,6 +223,34 @@ public partial class TalkWindowTests
         return found;
     }
 
+    /// <summary>The scroll bar's thumb stands where the original's does at every row of lists of several lengths.</summary>
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    [TestCase(7)]
+    [TestCase(10)]
+    [GameData]
+    public void TheThumbStandsWhereTheOriginalsStands(int choices)
+    {
+        var page = new TalkCinematicController.TalkContent { Script = "One" };
+        for (int i = 0; i < choices; i++) page.Distractors.Add(("Choice " + i, true));
+        Talk movie = Open(false, page, 9), native = Open(true, page, 9);
+        movie.Run(120);
+        native.Run(120);
+        var places = new HashSet<double>();
+        for (int k = 0; k < choices; k++)
+        {
+            var bar = (AsDisplayObject)movie.Host.FindNamed("m_scrollBar");
+            var thumb = (AsDisplayObject)movie.Host.FindNamed("thumb", bar);
+            double y = thumb.y;
+            for (var o = thumb.Parent; o != movie.Host.Entity; o = o.Parent) y += o.y;
+            Assert.That((native.Window.HasScroll, native.Window.HasScroll ? native.Window.Scroll.ThumbY : y), Is.EqualTo((bar.visible, y)), "after " + k + " keys");
+            places.Add(y);
+            foreach (var t in new[] { movie, native }) { t.C.Key(TalkCinematicController.TalkKey.Down); t.Run(20); }
+        }
+        if (choices > 4) Assert.That(places, Has.Count.GreaterThan(1), "the list never moved");
+    }
+
     static TalkWindowHost Reward(out Talk t)
     {
         t = Open(true, new() { Script = "One", OpenTalkReward = true }, 3, c =>
