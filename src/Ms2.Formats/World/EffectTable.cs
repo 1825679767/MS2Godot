@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 
@@ -53,6 +54,21 @@ public sealed class EffectPart
     /// <summary>offFadeOut (CNifEffectParam::m_bOffFadeOut, nifeffectparam.cpp:377): CNifEffect::vfunc_6 (@0x14154af40,
     /// :899-902) returns without fading the part.</summary>
     public bool OffFadeOut;
+    /// <summary>myReferCount and otherReferCount (CNifEffectParam::vfunc_1, nifeffectparam.cpp:378-379): how many copies of the
+    /// nif play at once for the own PC's effects and for everyone else's (<see cref="EffectReferRings{T}"/>); 0 for no limit,
+    /// -1 for no part (CNifEffect::vfunc_3, :675-678).</summary>
+    public int MyReferCount, OtherReferCount;
+    /// <summary>bipedLoop (CNifEffectParam::m_bBipedLoop, nifeffectparam.cpp:375): the nif starts again each time the part's
+    /// duration has passed (<see cref="LoopPeriod"/>), so a dance's props stay with the body's animation.</summary>
+    public bool BipedLoop;
+    /// <summary>The seconds after which the nif of a looping part starts again, its controllers as its particle emitters
+    /// (CNifEffect::vfunc_9 @0x14154a7e0, nifeffectparam.cpp:831-843); 0 for a part whose controllers run on. A part that does
+    /// not loop ends as its first period does (CEffect::vfunc_9).</summary>
+    public float LoopPeriod => BipedLoop && Loop && Duration > 0 ? Duration : 0f;
+    /// <summary>The count for an effect of that caster kind: the own PC's or the others' (nifeffectparam.cpp:776-779, m_unk_18 the target's kind).</summary>
+    public int ReferCount(int casterKind) => casterKind == EffectOwner.KindMyPc ? MyReferCount : OtherReferCount;
+    /// <summary>The nif's name in the counts' rings: its path, lower case with '/'. Null for a part without a count.</summary>
+    public string ReferKey;
     /// <summary>effectObjectKfmName (CNifEffectParam::m_strEffectObjectKfm, nifeffectparam.cpp:373): the kfm actor a nif part makes as an
     /// effect object on the target's actor beside its nif (CNifEffect::vfunc_3, nifeffectparam.cpp:685-691); empty for no object.
     /// <see cref="EffectObject"/> is that object (one part in both data sets, Vision Torrent's keep).</summary>
@@ -149,6 +165,9 @@ public sealed class EffectPart
     /// blocks draw emissive only.
     /// </summary>
     public bool UseLighting = true;
+    /// <summary>&lt;attachInfo useShadow&gt; (nifeffectparam.cpp:395, false without it, :353): the nif's meshes cast shadows
+    /// (SetShadowCaster, :804): gliders, mounts, couple actions.</summary>
+    public bool UseShadow;
     /// <summary>
     /// A nif part's &lt;attachInfo onGround&gt; (false when absent, nifeffectparam.cpp:353, :393; no other param reads it, so a
     /// sound part's is ignored): CNifEffect::vfunc_3 sets it on the part's
@@ -209,6 +228,10 @@ public sealed class EffectPart
     public EffectCameraMoveParam CameraMove;
     /// <summary>A screenMasking part's values (<see cref="EffectScreenMaskParam"/>); null for other parts.</summary>
     public EffectScreenMaskParam ScreenMask;
+    /// <summary>A monochrome, radialBlur, gaussianBlur or postShimmer part's values; null for other parts.</summary>
+    public EffectScreenPassParam ScreenPass;
+    /// <summary>The values of a full-screen post effect part of any kind (<see cref="ScreenMask"/> or <see cref="ScreenPass"/>).</summary>
+    public EffectPostParam Post => (EffectPostParam)ScreenMask ?? ScreenPass;
     /// <summary>A status part's category (statuseffectparam.cpp:101-105); null for other parts.</summary>
     public string StatusCategory;
     /// <summary>A textureoverride part's "texturepath" (TextureOverrideEffectParam::vfunc_1 @0x14184b590,
@@ -230,6 +253,20 @@ public sealed class EffectLightParam
 {
     public float[] Diffuse = { 1, 1, 1 }, Specular = { 1, 1, 1 };
     public float Dimmer = 1, Range = 1000, Constant = 1, Linear = 0, Quadratic = 0;
+    /// <summary>&lt;light usePreDataTransform&gt; (lighteffectparam.cpp:242): an effect played at a place, not on a node, puts the
+    /// light there plus the part's translate as written, not turned or scaled by the place (CLightEffect::vfunc_3 @0x14144a2d0,
+    /// :329-335). On a node it changes nothing (the target names no place then, effectparam.h:37).</summary>
+    public bool UsePreDataTransform;
+
+    /// <summary>The light's place of an effect played at <paramref name="at"/> without a node. Without
+    /// <see cref="UsePreDataTransform"/> the light node hangs with the translate alone under the effect service's own root, which
+    /// stands at the map's origin (:337, :355), so the place does not reach it. The data's lights without it are all a buff's or
+    /// a pc's, which have a node.</summary>
+    public Vec3 PlaceAt(in Vec3 at, float[] translate)
+    {
+        var t = new Vec3(translate[0], translate[1], translate[2]);
+        return UsePreDataTransform ? at + t : t;
+    }
 }
 
 /// <summary>Effect definitions on demand from the Xml pack.</summary>
@@ -336,6 +373,10 @@ public sealed class EffectTable
             {
                 p.NotForceStop = B((string)e.Attribute("notForceStop"), false);
                 p.OffFadeOut = B((string)e.Attribute("offFadeOut"), false);
+                p.BipedLoop = B((string)e.Attribute("bipedLoop"), false);
+                p.MyReferCount = I((string)e.Attribute("myReferCount"), 0);
+                p.OtherReferCount = I((string)e.Attribute("otherReferCount"), 0);
+                if ((p.MyReferCount > 0 || p.OtherReferCount > 0) && p.FilePath != null) p.ReferKey = p.FilePath.Replace('\\', '/').ToLowerInvariant();
                 p.EffectObjectKfm = ((string)e.Attribute("effectObjectKfmName") ?? "").Trim();
                 if (e.Element("lerp") is { } le)
                 {
@@ -376,6 +417,7 @@ public sealed class EffectTable
                 p.VibrateDampingTime = F((string)e.Attribute("dampingTime"));
             }
             else if (p.TypeId == EffectSkipTable.TypeScreenMasking) p.ScreenMask = EffectScreenMaskParam.Read(e);
+            else if (EffectScreenPassParam.IsKind(p.TypeId)) p.ScreenPass = EffectScreenPassParam.Read(p.TypeId, e);
             else if (p.TypeId == EffectSkipTable.TypeCameraMove) p.CameraMove = EffectCameraMoveParam.Read(e);
             else if (p.TypeId == EffectSkipTable.TypeTextureOverride) p.OverrideTexture = (string)e.Attribute("texturepath") ?? "";
             else if (p.TypeId == EffectSkipTable.TypeStatus) p.StatusCategory = (string)e.Attribute("category") ?? "";   // CStatusEffectParam::vfunc_1 @0x1418010a0
@@ -387,6 +429,7 @@ public sealed class EffectTable
                 p.AttachToNode = B((string)a.Attribute("attachToNode"), false);
                 p.ApplyNodeTransform = B((string)a.Attribute("applyNodeTransform"), false);
                 p.UseLighting = B((string)a.Attribute("useLighting"), true);
+                p.UseShadow = B((string)a.Attribute("useShadow"), false);
                 p.OnGround = p.TypeId == EffectSkipTable.TypeNif && B((string)a.Attribute("onGround"), false);   // only CNifEffectParam reads it
             }
             if (e.Element("applyNodeTransform") is { } an)
@@ -414,6 +457,7 @@ public sealed class EffectTable
                     lp.Specular = Color((string)li.Attribute("specular"));
                     lp.Dimmer = F((string)li.Attribute("dimmer"), 1f);
                     lp.Range = F((string)li.Attribute("range"), 1000f);
+                    lp.UsePreDataTransform = B((string)li.Attribute("usePreDataTransform"), false);
                 }
                 if (e.Element("attenuation") is { } at)
                 {

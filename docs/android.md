@@ -4,8 +4,9 @@ The client builds and runs on Android as a test build. It is not released: there
 build holds no game files. It was tried on an emulator (x86_64, Android 15) and not yet on a real phone, so read the
 numbers here as a guide.
 
-What works: login, character select, towns and fields, windows, the keyboard and a game pad. What does not yet: touch
-controls (a tap is a mouse click, nothing more), and the mobile keyboard is not looked at.
+What works: login, character select, towns and fields, windows, touch controls ([touch-controls.md](touch-controls.md)), the
+keyboard and a game pad. What does not yet: small windows are not made for a finger (a tap is a mouse click there), and the
+mobile keyboard is not looked at.
 
 ## What the phone needs
 
@@ -13,7 +14,7 @@ controls (a tap is a mouse click, nothing more), and the mobile keyboard is not 
 - About 16 GB free: 14 GB of game data, the app (115 to 130 MB) and 1.1 GB of caches made at the first start. A phone
   whose GPU cannot read desktop textures keeps converted ones too, up to 1 GB (see below).
 - 6 GB of memory or more is advised.
-- A Bluetooth or USB pad, or a keyboard.
+- A Bluetooth or USB keyboard to type with; a pad if you like one better than the touch controls.
 
 ## Build it
 
