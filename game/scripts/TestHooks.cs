@@ -194,6 +194,8 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string TOUCH_DPI = "MS2_TOUCH_DPI";
+    public const string TOUCH_SAFE = "MS2_TOUCH_SAFE";
     public const string TTS_LOG = "MS2_TTS_LOG";
     public const string UI_RS = "MS2_UI_RS";
     public const string UPDATE_FEED_URL = "MS2_UPDATE_FEED_URL";
@@ -353,6 +355,8 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string TOUCH_DPI = null;
+    public const string TOUCH_SAFE = null;
     public const string TTS_LOG = null;
     public const string UI_RS = null;
     public const string UPDATE_FEED_URL = null;
