@@ -71,7 +71,7 @@ public class PlayInstrumentDialogTests
     }
 
     static Rig Open(string set, int slotCount = 3, string defaultOctave = "o5", bool percussion = false, bool inventoryClosed = false,
-                    MemoryFolder folder = null)
+                    MemoryFolder folder = null, bool instrumentSet = true)
     {
         var (packs, src) = Data(set);
         var r = new Rig();
@@ -89,7 +89,7 @@ public class PlayInstrumentDialogTests
             FindItem = u => r.Items.TryGetValue(u, out var i) ? i : null,
             CategoryOfInstrument = table.CategoryOfInstrument,
         };
-        r.M.SetInstrument(InstrumentId, InstrumentUid);
+        if (instrumentSet) r.M.SetInstrument(InstrumentId, InstrumentUid);
         r.M.EnterPcState();
         r.C = new PlayInstrumentDialogController
         {
@@ -160,6 +160,20 @@ public class PlayInstrumentDialogTests
         Assert.That(r.C.SlotCount, Is.EqualTo(2));
         Assert.That(r.C.TabIndex, Is.EqualTo(0));
         Assert.That(r.M.Ensemble, Is.True, "the keyboard tab is the ensemble mode");
+    }
+
+    /// <summary>OnLoadComplete (@0x14100a470) reads the manager's instrument: the slot count and the bag's score tab come only from one set
+    /// before the load (SetInstrument @0x140d07130 stores it, then opens the dialog).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_load_takes_the_score_slots_and_the_bag_from_the_set_instrument(string set)
+    {
+        var r = Open(set, slotCount: 3, inventoryClosed: true);
+        Assert.That(r.C.SlotCount, Is.EqualTo(3));
+        Assert.That(r.InventoryTabs, Is.EqualTo(new[] { 7 }));
+        Assert.That(Open(set, slotCount: 3).InventoryTabs, Is.Empty, "an open bag is left alone");
+        var none = Open(set, slotCount: 3, inventoryClosed: true, instrumentSet: false);
+        Assert.That((none.C.SlotCount, none.InventoryTabs.Count), Is.EqualTo((1, 0)), "no instrument yet: the load stops before both");
     }
 
     [TestCaseSource(nameof(Sets))]
