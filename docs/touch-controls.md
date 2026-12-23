@@ -23,6 +23,30 @@ The original's quick bar, with its page arrows and minimise buttons, is hidden w
 
 The page goes back to the first one after a cast or 3 seconds. An option keeps it.
 
+## Where the HUD goes
+
+Some parts of the original's HUD lie where the thumbs are. While the touch controls are in use they stand elsewhere:
+
+| part | place |
+|---|---|
+| chat | just above the stick; a finger scrolls its lines, and a drag that starts on it does not turn the camera |
+| quest tracker | at the top beside the party, or beside the chat where the boss bar or the mission panel leaves no room; it shows as many quests as fit, the others are on its next page |
+| buffs, debuffs | the strip on the buttons' side goes above the other one |
+| portrait and menu icons | the icons go under the minimap; the portrait goes beside the large button, or to the top beside the minimap |
+| cast bar | up, or beside the buttons, if a button would lie on it |
+| group chat, notices | out of the stick's way |
+
+A part that is in nobody's way stays where the client puts it, and so does one with no free place. On a tablet most stay.
+When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
+message box or a loading screen hides the controls too, but the parts wait where they are.
+
+With the left-handed layout the buttons and the parts beside them are mirrored; the menu keeps its corner, and there the
+stick has it only for a drag.
+
+These stay, because they are short or lie elsewhere: the boss bar, the party list, the minimap, the notes at the top and
+the tutorial's bubbles. The notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
+The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area.
+
 ## Using a skill
 
 - **Tap:** uses the skill at once, with the target the original picks.
@@ -67,18 +91,25 @@ next touch or click brings them back.
 `res://tests/touch_controls.tscn` plays scripted touches with several fingers through every page, each kind of aim and an
 opened window. `MS2_TOUCH_DPI` sets the screen density the layout is computed for;
 without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayout.ShortSideMm`).
+`res://tests/touch_hud.tscn` fills the HUD (quests, party, boss bar, buffs, cast bar, chat) and checks that nothing lies under a
+button or on another part, and that everything goes back. `res://tests/touch_align.tscn` measures the drawn buttons: icons and text in the middle,
+equal gaps, equal margins.
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
 ## Not covered yet
 
-- Touch inside windows and the chat box. A finger on a window works as a mouse.
+- Touch inside windows. A finger on a window works as a mouse.
+- A chat window split off from the first one stays where it is.
 - The on-screen keyboard for chat.
 - Moving single buttons.
 
 ## Where it is in the code
 
 - `src/Ms2.Ui/Touch`: layout, gesture reader, key holding and touch ownership. No Godot, so the unit tests run it alone.
+- `src/Ms2.Ui/Touch/TouchHudPlaces.cs`: the table of the HUD's places (part, screen, hand, anchor and offset; the first free
+  row counts). A new place is a new row, not code in a controller.
+- `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.

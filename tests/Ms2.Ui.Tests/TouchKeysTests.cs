@@ -99,6 +99,19 @@ public class TouchKeysTests
     }
 
     [Test]
+    public void TheChatsLinesScrollAndTheChatAndTheQuestsNeverStartTheStickOrTheCamera()
+    {
+        const int hud = 5;
+        foreach (bool stick in new[] { false, true })
+        {
+            Assert.That(TouchRoute.Of(hud, false, false, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Scroll));
+            Assert.That(TouchRoute.Of(hud, false, false, stick, TouchPiece.Taps), Is.EqualTo(TouchOwner.Ui));
+            Assert.That(TouchRoute.Of(hud, false, true, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Controls), "a button before the chat");
+            Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, false, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Ui), "a window over the chat");
+        }
+    }
+
+    [Test]
     public void OptionValues()
     {
         foreach (var m in Enum.GetValues<TouchOptions.Mode>())

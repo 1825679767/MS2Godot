@@ -10,7 +10,13 @@ public enum TouchOwner : byte
     Ui,
     /// <summary>On a HUD piece where the stick may start: a drag is the stick, a tap is the piece's click.</summary>
     Either,
+    /// <summary>On the chat's lines: a drag scrolls them, a tap is a click there.</summary>
+    Scroll,
 }
+
+/// <summary>What of the pieces that never give a finger to the stick lies under it: something to tap (the chat window, the quests of the
+/// tracker) or the chat's lines.</summary>
+public enum TouchPiece : byte { None, Taps, Lines }
 
 /// <summary>Port extension, not in the client: which of the touch controls and the client's own movies gets a finger.</summary>
 public static class TouchRoute
@@ -29,10 +35,12 @@ public static class TouchRoute
     /// <param name="control">An engine control (a text field, a native window) lies under it.</param>
     /// <param name="button">A shown button of the controls lies under it.</param>
     /// <param name="stick">The stick can start there and no finger is on it.</param>
-    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick)
+    /// <param name="piece">Something to tap or the chat's lines under it.</param>
+    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick, TouchPiece piece = TouchPiece.None)
     {
         if (control || IsWindow(topLayer)) return TouchOwner.Ui;
         if (topLayer < 0 || button) return TouchOwner.Controls;
+        if (piece != TouchPiece.None) return piece == TouchPiece.Lines ? TouchOwner.Scroll : TouchOwner.Ui;
         return stick ? TouchOwner.Either : TouchOwner.Ui;
     }
 
