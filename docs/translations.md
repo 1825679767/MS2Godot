@@ -100,6 +100,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_link` | Bag on a phone: "Link in chat", button or menu row of a chosen item |
 | `$s_ms2godot_bag_move` | Bag on a phone: "Move", button or menu row of a chosen item |
 | `$s_ms2godot_bag_drop` | Bag on a phone: "Drop", button or menu row of a chosen item |
+| `$s_ms2godot_bag_keep` | Bag on a phone: "Keep", the answer that does not drop the item, where the game has no word for "No" |
 | `$s_ms2godot_bag_place` | Bag on a phone: "Tap a place", said while an item waits for the place it goes to |
 | `$s_ms2godot_bag_not_now` | Bag on a phone: "Not possible now", said on a button that cannot be used now |
 | `$s_ms2godot_bag_points` | Bag on a phone: "Attribute points", the character's attribute points |

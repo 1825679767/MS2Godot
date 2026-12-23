@@ -583,6 +583,7 @@ public sealed class GameStrings
         ["$s_ms2godot_bag_link"] = "Link in chat",
         ["$s_ms2godot_bag_move"] = "Move",
         ["$s_ms2godot_bag_drop"] = "Drop",
+        ["$s_ms2godot_bag_keep"] = "Keep",
         ["$s_ms2godot_bag_place"] = "Tap a place",
         ["$s_ms2godot_bag_not_now"] = "Not possible now",
         ["$s_ms2godot_bag_points"] = "Attribute points",

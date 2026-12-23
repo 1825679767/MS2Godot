@@ -929,13 +929,15 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// result 1 drops the item (FUN_14140c4d0) unless action 0x14 is blocked (CBlockManager::FindBlockedAction, then
     /// ShowBlockNotice: invenslot.cpp:1122).
     /// </summary>
-    public void DragOut(string name)
+    /// <param name="ask">Asks before an item that the client drops without a question; null: as the client does.</param>
+    public void DragOut(string name, Action<Item> ask = null)
     {
         Item item = FindSlotItem(name);
         int result = CanDragOut(item);
         RefreshSlot(name);
         if (result != 1) return;
         if (Model.Blocks?.Blocked(DropAction) == true) return;
+        if (ask != null && item.Count <= 1 && QuestLinks(item).Count == 0) { ask(item); return; }
         DropItem(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
     }
 

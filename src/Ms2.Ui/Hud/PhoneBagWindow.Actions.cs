@@ -36,6 +36,7 @@ public sealed partial class PhoneBagWindow
             return;
         }
         (s.Slot, s.Binding) = (at, place);
+        long id = item.Uid;
         Fill(s, item, at, place);
         if (replaced != null)
         {
@@ -43,9 +44,9 @@ public sealed partial class PhoneBagWindow
             s.Tabs.Add(new PhoneKit.Cell("this one", Own("this_one"), () => ShowTab(0)));
             s.Tabs.Add(new PhoneKit.Cell("equipped", Word("s_word_equiped", "equipped"), () => ShowTab(1)));
         }
-        if (place != null) s.Main = new PhoneKit.Cell("take off", Own("take_off"), () => Worn.TakeOff(place), Look: PhoneLook.Yellow);
+        if (place != null) s.Main = new PhoneKit.Cell("take off", Own("take_off"), () => { if (Worn.ItemAt?.Invoke(place) == id) Worn.TakeOff(place); }, Look: PhoneLook.Yellow, Key: "off " + id);
         else FillActions(s, item, at);
-        s.Small.Add(new PhoneKit.Cell("more", Own("more"), () => ItemMenu(item, at)));
+        s.Small.Add(new PhoneKit.Cell("more", Own("more"), () => ItemMenu(item, at), Key: "of " + id));
         BuildSheet(a, s);
     }
 
@@ -66,16 +67,21 @@ public sealed partial class PhoneBagWindow
         var offer = bag.MainOffer(item);
         offered = offer.Act;
         if (!offer.None)
-            s.Main = new PhoneKit.Cell("main", offer.Label, () => Act(at, item.Uid, offer.Act), offer.Why, Look: PhoneLook.Yellow);
+            s.Main = new PhoneKit.Cell("main", offer.Label, () => Act(at, item.Uid, offer.Act), offer.Why, Look: PhoneLook.Yellow, Key: offer.Act + " " + item.Uid);
         changes.Clear();
         bag.Changes(item, changes);
-        for (int i = 0; i < changes.Count && i < 3; i++) s.Row.Add(ChangeCell(changes[i]));
-        if (OffersQuick(item)) s.Small.Add(new PhoneKit.Cell("quick slot", Own("quick_slot"), () => QuickMenu(at, item.Uid)));
-        if (bag.OffersLock(item)) s.Small.Add(new PhoneKit.Cell("lock", Tr("$s_inventory_item_lock"), () => Press("m_itemLock"), Icon: "lock", Look: bag.IsLocked(item) ? PhoneLook.CellOn : PhoneLook.Grey));
+        for (int i = 0; i < changes.Count && i < 3; i++) s.Row.Add(ChangeCell(changes[i], at, item.Uid));
+        if (OffersQuick(item)) s.Small.Add(new PhoneKit.Cell("quick slot", Own("quick_slot"), () => QuickMenu(at, item.Uid), Key: "of " + item.Uid));
+        if (bag.OffersLock(item)) s.Small.Add(new PhoneKit.Cell("lock", Tr("$s_inventory_item_lock"), () => ForItem(at, item.Uid, () => Press("m_itemLock")), Icon: "lock",
+            Look: bag.IsLocked(item) ? PhoneLook.CellOn : PhoneLook.Grey, Key: "of " + item.Uid));
     }
 
-    PhoneKit.Cell ChangeCell(BagChange change) =>
-        new("change " + change, bag.ChangeLabel(change), () => Report?.Invoke(InventoryController.ChangeCall(change), Array.Empty<object>()));
+    PhoneKit.Cell ChangeCell(BagChange change, int at, long id) =>
+        new("change " + change, bag.ChangeLabel(change), () => ForItem(at, id, () => Report?.Invoke(InventoryController.ChangeCall(change), Array.Empty<object>())),
+            Key: "of " + id);
+
+    /// <summary>Presses a button of the bag for the item it was shown with.</summary>
+    void ForItem(int at, long id, Action press) { if (Still(at, id)) press(); }
 
     void ShowTab(int i)
     {
@@ -88,9 +94,19 @@ public sealed partial class PhoneBagWindow
     /// <summary>The slot still has the item its button was made for.</summary>
     bool Still(int at, long id) => at >= 0 && ItemAt?.Invoke(at) == id;
 
+    /// <summary>The main button. What it does is asked once more: a window that opened or closed since it was drawn, or a level gained,
+    /// changes it, and then the button is only drawn anew.</summary>
     void Act(int at, long id, BagMain act)
     {
-        if (Still(at, id)) Report?.Invoke("notifySlotUse", new object[] { InventoryController.SlotName(at), InventoryController.ClickOf(act) });
+        if (!Still(at, id)) return;
+        var now = bag.MainOffer(bag.SlotItem(at));
+        if (now.Act != act || now.Why != null)
+        {
+            Mark(Details);
+            if (now.Act == act) Say(now.Why);
+            return;
+        }
+        Report?.Invoke("notifySlotUse", new object[] { InventoryController.SlotName(at), InventoryController.ClickOf(act) });
     }
 
     /// <summary>The main button follows the window that opened over the bag (a shop, the bank, a trade), which tells the bag nothing.</summary>
@@ -106,16 +122,26 @@ public sealed partial class PhoneBagWindow
     void ItemMenu(Item item, int at)
     {
         var cells = new List<PhoneKit.Cell>();
-        if (at >= 0) for (int i = 3; i < changes.Count; i++) cells.Add(ChangeCell(changes[i]));
+        if (at >= 0) for (int i = 3; i < changes.Count; i++) cells.Add(ChangeCell(changes[i], at, item.Uid));
         if (bag.PreviewItem != null && bag.OffersPreview(item)) cells.Add(new("preview", Own("preview"), () => bag.PreviewItem(item)));
         if (bag.LinkItem != null) cells.Add(new("link", Own("link"), () => bag.LinkItem(item)));
         if (at >= 0)
         {
             long id = item.Uid;
             cells.Add(new("move", Own("move"), () => { if (Still(at, id)) MoveFrom(at); }));
-            cells.Add(new("drop", Own("drop"), () => { if (Still(at, id)) bag.DragOut(InventoryController.SlotName(at)); }));
+            cells.Add(new("drop", Own("drop"), () => Drop(at, id)));
         }
         if (cells.Count > 0) ShowMenu("item menu", Details, cells, M.S(560));
+    }
+
+    /// <summary>On the desktop an item is dragged out of the window; here two taps would be enough, so one that would go without a
+    /// question is asked for.</summary>
+    void Drop(int at, long id)
+    {
+        if (!Still(at, id)) return;
+        string name = InventoryController.SlotName(at);
+        bag.DragOut(name, item => AskQuestion(new PhoneQuestion(Own("drop"), new ItemTooltip(bag.Model, 0).Name(item) ?? "",
+            Word("s_word_yes", "drop"), Word("s_word_no", "keep"), () => { if (Still(at, id)) bag.DragOut(name); }, Danger: true)));
     }
 
     // ---- moving an item
@@ -239,6 +265,7 @@ public sealed partial class PhoneBagWindow
                 var p = Worn.Points[i];
                 var plus = new PhoneRect(box.W - M.Button, y, M.Button, M.Button);
                 list.Parts.Add(Kit.Button("add " + i, plus, null, () => Worn.AddPoint(row), why: p.CanAdd ? null : Own("no_points"), icon: Plus, iconHeight: M.S(44)));
+                list.Parts[^1].Again = true;
                 var v = Kit.Text("point " + i, p.Value, size, p.Spent ? PhoneKit.Good : PhoneKit.White, plus.X - g, y + M.Button / 2, PhoneAlign.Right, box.W * 0.35);
                 list.Parts.Add(v);
                 list.Parts.Add(Kit.Text("point name " + i, p.Name, size, PhoneKit.OnCell, g, y + M.Button / 2, width: v.Box.X - 2 * g));
@@ -283,8 +310,8 @@ public sealed partial class PhoneBagWindow
         var cells = new List<PhoneKit.Cell>(Worn.Titles.Count);
         for (int i = 0; i < Worn.Titles.Count; i++)
         {
-            int row = i;
-            cells.Add(new("title " + i, Worn.Titles[i].Name, () => Worn.ChooseTitle(row), Look: i == Worn.Title ? PhoneLook.CellOn : PhoneLook.Grey));
+            uint id = Worn.Titles[i].Id;
+            cells.Add(new("title " + i, Worn.Titles[i].Name, () => Worn.ChooseTitle(Worn.TitleRow(id)), Look: i == Worn.Title ? PhoneLook.CellOn : PhoneLook.Grey));
         }
         ShowMenu("titles", Details, cells, M.S(780));
     }

@@ -77,15 +77,17 @@ public sealed partial class InventoryController
         };
     }
 
-    /// <summary>What the character lacks for an item, in the words of the box that the request itself would show
-    /// (<see cref="InventoryEquip.RequestEquipItem"/>, <see cref="CanUseItem"/>); null when gender, job and level fit. Everything
-    /// else is left to the request.</summary>
+    /// <summary>Why an item is not for the character, in the words of the box that the request itself would show, in its order
+    /// (<see cref="InventoryEquip.RequestEquipItem"/>, <see cref="HasUseError"/>): its time is over, or gender, job or level do not
+    /// fit. What comes and goes without a word to the bag (a dead player, a cooldown) is left to the request.</summary>
     string Unfit(Item item, bool wear)
     {
-        if (Wearer?.Invoke() is not { } me) return null;
         var d = item.Data;
+        bool expired = item.ExpiryTime > 0 && View != null && item.ExpiryTime <= View.ServerTime() && !d.HasMaidId && (wear || !d.IsPetItem);
+        if (expired && Model.Tables.Common(ExpiredKey) is { Length: > 0 } over) return over;
+        if (Wearer?.Invoke() is not { } me) return null;
         string key = !d.IsGenderAllowed(me.Gender) ? GenderKey
-            : !d.IsJobAllowed(me.JobGroup) ? wear && d.Type == 1 ? EquipJobKey : DisabledJobKey
+            : !d.IsJobAllowed(me.JobGroup) ? d.Type == 1 ? EquipJobKey : DisabledJobKey
             : !d.IsLevelAllowed(me.Level) ? wear ? LowLevelKey : UseLevelKey : null;
         return key != null && Model.Tables.Common(key) is { Length: > 0 } text ? text : null;
     }
