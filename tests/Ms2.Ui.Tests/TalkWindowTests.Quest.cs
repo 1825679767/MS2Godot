@@ -153,4 +153,20 @@ public partial class TalkWindowTests
         if (kind is 3 or 7 or 17) Assert.That(phone.Sent, Is.EqualTo(original.Sent), "the phone");
         else Assert.That(phone, Is.EqualTo(original), "the phone");
     }
+
+    /// <summary>On the phone the line of the closeness is green and the one of the mood pink, as on the desktop.</summary>
+    [Test, GameData]
+    public void AMaidsLinesKeepTheirColoursOnThePhone()
+    {
+        var (_, w) = OpenPhone(new() { Script = "One", OpenTalkReward = true }, 3, c =>
+        {
+            c.TalkMaid = () => Maid;
+            c.Rewards.OnRewardAffinity(35, false);
+            c.Rewards.OnRewardExp(-3);
+        });
+        w.Settle();
+        var texts = w.Areas.Where(a => !a.Hidden).SelectMany(a => a.Parts).SelectMany(p => p.Texts).ToList();
+        Assert.That(texts.Where(t => t.Text.Contains("35")).Select(t => t.Color), Is.EqualTo(new[] { 0x7ef2adu }));
+        Assert.That(texts.Where(t => t.Text.Contains('3') && !t.Text.Contains("35")).Select(t => t.Color), Is.EqualTo(new[] { 0xff9cc8u }));
+    }
 }
