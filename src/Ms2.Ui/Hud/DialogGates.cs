@@ -53,6 +53,9 @@ public static class DialogGates
         (!d.IsDialogEntity || !d.IsClosed) && !d.SwappedClosed && d is not HomeMenuDialogController
         && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>UICutSceneMovie::vfunc_52's AddToLayer(this, 2) (uicutscenemovie.cpp:87).</summary>
+    const int CutSceneMovieLayer = 2;
+
     /// <summary>
     /// The dialogs' part of UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:296-330) for a key: layers 0..4 in
     /// turn, each from its tail to its head (<see cref="UiController.EntityLayer"/>, <see cref="UiController.LayerPlace"/>:
@@ -63,9 +66,20 @@ public static class DialogGates
     /// <paramref name="textFocused"/> is IsTextFieldFocused(2): then a dialog without <see cref="UiController.KeysWhileTextFocused"/>
     /// (m_5c) is passed. The IME composition test (UpdateJapaneseImeComposition, every entity passed) has no input here.
     /// </summary>
-    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false)
+    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false) => Walk(dialogs, textFocused, 5);
+
+    /// <summary>
+    /// The same walk's first part while a cut scene movie plays: the dialogs of the layers under <see cref="CutSceneMovieLayer"/> (the boxes),
+    /// then the movie's pane, which is no dialog (<paramref name="movie"/>, <see cref="CutSceneMovie.AskExitOnEsc"/>). The windows it covers
+    /// are in the layers 3 and 4 and are asked after it (<see cref="EscapeKey"/>), when it does not take the key. The pane has no m_5c, so it is
+    /// not asked while text is typed.
+    /// </summary>
+    public static bool CutSceneMovieKey(IReadOnlyList<UiController> dialogs, bool textFocused, Func<bool> movie) =>
+        !textFocused && (Walk(dialogs, false, CutSceneMovieLayer) || movie());
+
+    static bool Walk(IReadOnlyList<UiController> dialogs, bool textFocused, int layers)
     {
-        for (int layer = 0; layer < 5; layer++)
+        for (int layer = 0; layer < layers; layer++)
         {
             long below = long.MaxValue;
             while (true)
@@ -235,6 +249,33 @@ public static class DialogGates
         }
         return n;
     }
+
+    /// <summary>
+    /// The first open dialog that may not stay over a channel change that keeps the field, null when all may (LiveSession.Seamless;
+    /// not the client's, which closes them all with the field). The windows of the own character and account may, whose contents
+    /// come from no object of the old channel's field. A shop, a trade, an npc's talk, a mail, a market or any window not named here is tied to it, and
+    /// the change then goes the client's way.
+    /// </summary>
+    public static UiController LeavesForChannel(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
+    {
+        for (int i = 0; i < dialogs.Count; i++)
+        {
+            var d = dialogs[i];
+            if (!d.IsDialogEntity || d.IsClosed || d.AlwaysOn || d.KeptAtSceneLeave || d.IsReopenedAtFieldEnter(in ctx)) continue;
+            if (!StaysForChannel.Contains(d.GetType())) return d;
+        }
+        return null;
+    }
+
+    /// <summary>The exact types: a class derived from one of these is another window. The party, the menu, the messengers and the
+    /// channel list itself are always on or reopened, so a field change does not close them either.</summary>
+    static readonly HashSet<Type> StaysForChannel =
+    [
+        typeof(InventoryController), typeof(MyInfoController), typeof(SkillBookTreeController), typeof(QuestDialogController),
+        typeof(WorldMapController), typeof(GameOptionController), typeof(SystemMenuController),
+        typeof(CommunityController), typeof(GuildDialogController), typeof(AchieveController), typeof(KeySettingSelectController),
+        typeof(MasteryController), typeof(FishingBookController), typeof(GameDictionaryController),
+    ];
 
     /// <summary>
     /// Applies CUIService::FUN_141ad9e50's bTab2 gate (CubeMapInformationService::FUN_1410c3600(2) == 1, uiservice.cpp:728,

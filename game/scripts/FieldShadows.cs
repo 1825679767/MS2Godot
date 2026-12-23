@@ -195,7 +195,7 @@ public static class FieldShadows
         if (model != null)
         {
             if (FindByModel(model) is { } entry) entry.ForcedOff = true;
-            Off(model);
+            Off(model, effects: true);
         }
         RtAmbientOcclusion.RemoveBody(model);
     }
@@ -220,10 +220,10 @@ public static class FieldShadows
         return false;
     }
 
-    static void Off(Node3D model)
+    static void Off(Node3D model, bool effects = false)
     {
         model.SetMeta(CastersOffMeta, true);
-        NoCasters(model);
+        NoCasters(model, effects);
     }
 
     static void On(Node3D model)
@@ -316,9 +316,20 @@ public static class FieldShadows
 
     static readonly StringName ShadowOffMeta = "shadow_off";
 
-    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false).</summary>
+    /// <summary>The mark of an effect part's root built as a plain model (EffectNif.Build: an item's, a costume's), as
+    /// <see cref="Net.EffectInstance"/> is by its type: the client's EffectNode.</summary>
+    internal static readonly StringName EffectRootMeta = "ms2_effect_root";
+
+    /// <summary>An effect part's root: the shadow's walks over its owner do not enter it (FUN_141567540 @0x141567540,
+    /// unit_141567000.cpp:229-265), so its casters stay as its useShadow set them.</summary>
+    static bool IsEffect(Node n) => n is Net.EffectInstance || n is Node3D && n.HasMeta(EffectRootMeta);
+
+    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false). An effect
+    /// on it keeps its own (a glider's, EffectPart.UseShadow): the walk does not enter an effect's root (FUN_141567540 @0x141567540,
+    /// unit_141567000.cpp:264-265).</summary>
     static void Hold(Node n)
     {
+        if (IsEffect(n)) return;
         if (n is GeometryInstance3D g) Take(g, CastHold.Disabled);
         foreach (var c in n.Kids()) Hold(c);
     }
@@ -326,6 +337,7 @@ public static class FieldShadows
     /// <summary>Gives back what <see cref="Hold"/> took; a mesh another holder still holds stays out.</summary>
     static void Release(Node n)
     {
+        if (IsEffect(n)) return;
         if (n is GeometryInstance3D g) Give(g, CastHold.Disabled);
         foreach (var c in n.Kids()) Release(c);
     }
@@ -341,15 +353,19 @@ public static class FieldShadows
     /// texture (a face item's default face drawn under the face layer: eyes and brows of another face over the shown one).
     /// Original cast settings are recorded in metadata so raising the shadow level live restores them without enabling
     /// meshes that never cast (NoShadow, glow twins, culled blended meshes).</summary>
-    static void NoCasters(Node n)
+    /// <param name="effects">The effects on it too: SetShadowCaster (<see cref="CastersOff"/>) enters them, the level's walk
+    /// (UpdateShadow, unit_14160fb10.cpp:238-262, by FUN_141567540) passes them by.</param>
+    static void NoCasters(Node n, bool effects = false)
     {
+        if (!effects && IsEffect(n)) return;
         if (n is GeometryInstance3D g) Take(g, CastHold.Level);
         int count = n.GetChildCount();
-        for (int i = 0; i < count; i++) NoCasters(n.GetChild(i));
+        for (int i = 0; i < count; i++) NoCasters(n.GetChild(i), effects);
     }
 
     static void RestoreCasters(Node n)
     {
+        if (IsEffect(n)) return;
         if (n is GeometryInstance3D g) Give(g, CastHold.Level);
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) RestoreCasters(n.GetChild(i));

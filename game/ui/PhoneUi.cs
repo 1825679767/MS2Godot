@@ -69,7 +69,7 @@ static class PhoneUi
 
     static void Begin(UiAssets assets, PhoneMetrics m)
     {
-        if (assets != source || m.Screen != screen)
+        if (assets != source || m.Screen.Layout != screen.Layout)
         {
             // an open window holds its own set; the next one gets the new screen's
             started.Clear();

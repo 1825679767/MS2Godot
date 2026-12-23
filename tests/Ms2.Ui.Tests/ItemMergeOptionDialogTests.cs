@@ -110,6 +110,24 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.Host.Child("m_merge"), Is.Not.Null);
     }
 
+    /// <summary>An item given from outside is picked when the window can take one; one that cannot be merged is not.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig();
+        r.Add(1); r.Add(2); r.Add(3, fusionable: false);
+        r.C.ResetMergeItems();
+        r.C.Pick(1);
+        Assert.That(r.C.ItemUid, Is.Zero, "before the answer to the opening");
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        Assert.That(r.C.ItemUid, Is.EqualTo(1));
+        r.C.Pick(2);
+        Assert.That(r.C.ItemUid, Is.EqualTo(2));
+        r.C.Pick(3);
+        Assert.That(r.C.ItemUid, Is.EqualTo(2));
+    }
+
     [GameData]
     [Test]
     public void TheBagIdGoesOnTheInnerTileList()

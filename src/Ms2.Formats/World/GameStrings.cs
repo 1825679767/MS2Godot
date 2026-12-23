@@ -36,11 +36,11 @@ public sealed class GameStrings
     /// the same test inside FUN_14028faa0). The season names (CSeasonDataTable::ReadNames) read every row.
     /// </summary>
     public IEnumerable<XElement> Rows(string prefix, string element = "key", bool available = false) =>
-        RowFiles(prefix, element).SelectMany(f => available ? f.Where(e => FeatureElements.IsAvailable(packs, e)) : f);
+        RowFiles(prefix, element, available).SelectMany(f => f);
 
     /// <summary>The rows of <see cref="Rows"/> one list per table file (preferred language first), for the loaders that fold
     /// each file's rows by id (FUN_14028faa0, <see cref="FeatureElements.Collect{T}"/>).</summary>
-    public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key")
+    public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
             foreach (var entry in packs.List("Xml").Where(n => n.StartsWith($"string/{lang}/{prefix}", StringComparison.OrdinalIgnoreCase)
@@ -48,7 +48,7 @@ public sealed class GameStrings
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
-                yield return x.Descendants(element).ToList();
+                yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
     }
 
@@ -591,6 +591,7 @@ public sealed class GameStrings
         ["$s_ms2godot_bag_link"] = "Link in chat",
         ["$s_ms2godot_bag_move"] = "Move",
         ["$s_ms2godot_bag_drop"] = "Drop",
+        ["$s_ms2godot_bag_keep"] = "Keep",
         ["$s_ms2godot_bag_place"] = "Tap a place",
         ["$s_ms2godot_bag_not_now"] = "Not possible now",
         ["$s_ms2godot_bag_points"] = "Attribute points",

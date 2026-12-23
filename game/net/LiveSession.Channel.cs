@@ -137,6 +137,8 @@ public partial class LiveSession
             catch (Exception ex) { GD.PushWarning("live: extension remote motion does not read: " + ex.Message); }
             return;
         }
+        try { if (SeamlessChannelKept.Accept(agreed, p) is { } word) { seamless.Granted(word); return; } }
+        catch (Exception ex) { GD.PushWarning("live: extension seamless channel does not read: " + ex.Message); return; }
         if (ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.BalanceTables)
         {
             OnBalanceTables(agreed, p);
@@ -200,7 +202,8 @@ public partial class LiveSession
             EmoteActive = selfEmotion == 1,
             Dead = Me.Dead,
         };
-        return Ms2.Ui.ChannelChange.Request(channel, s, id => ChannelNoticeSink?.Invoke(id, -1), SendChannelFunctionCube, Send);
+        return Ms2.Ui.ChannelChange.Request(channel, s, id => ChannelNoticeSink?.Invoke(id, -1), SendChannelFunctionCube, Send,
+            AskToKeepField);
     }
 
     /// <summary>MyPC::SendFunctionCube (@0x1415293b0, mypc.cpp:2835-2856): the guide states, then FunctionCube mode 5 with the

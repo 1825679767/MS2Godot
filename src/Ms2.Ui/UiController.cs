@@ -52,8 +52,25 @@ public abstract class UiController
 
     /// <summary>UIDialog subclasses open with the movie's tween (UIDialog::OnLoadComplete invokes startOpen, uidialog.cpp:704).</summary>
     protected virtual bool IsDialog => true;
+    /// <summary>Whether the movie is no dialog but a piece of the HUD (UIHeadUpDisplay): see <see cref="Touch.TouchRoute.LayerOf"/>.</summary>
+    public bool IsHudPiece => !IsDialog;
 
-    public virtual AsObject FindEntity() => Host.Player.FindOwner(EntityMethod);
+    public virtual AsObject FindEntity() => PartHost != null ? PartHost.Placed() : Host.Player.FindOwner(EntityMethod);
+
+    /// <summary>What stands in for the movie of a part of the main display that is drawn without one, null with the movie.</summary>
+    public Hud.NativePartHost PartHost { get; internal set; }
+
+    /// <summary>The entity's y and its height in whole units (GetHeightCeil, asdisplayobject.cpp:546), below which another part is
+    /// placed. A movie says its own height whatever it shows; a part without one takes its host's room.</summary>
+    public float Bottom
+    {
+        get
+        {
+            float y = (float)Rt.ToNumber(Host.Get(Host.Entity, "y"));
+            int h = (int)Math.Ceiling(PartHost?.Area.H ?? Rt.ToNumber(Host.Get(Host.Entity, "height")));
+            return y + h;
+        }
+    }
 
     /// <summary>The first display object of the movie whose class is, or derives from, the named one (movies whose dialog class adds no public method of its own).</summary>
     protected AsObject FindByClass(string className)
@@ -432,12 +449,16 @@ public abstract class UiController
     {
         if (LayerPlace != 0) return;
         LayerPlace = System.Threading.Interlocked.Increment(ref layerClock);
-        if (ListedType != 0) Model.ListOpenDialog(ListedType);   // uidialog.cpp:589: s_openDialogs.AddHead(vfunc_48())
+        if (ListedType != 0 && ListedLast) Model.ListOpenDialogLast(ListedType);
+        else if (ListedType != 0) Model.ListOpenDialog(ListedType);   // uidialog.cpp:589: s_openDialogs.AddHead(vfunc_48())
     }
 
     /// <summary>vfunc_48 of a dialog whose constructor sets m_164 (+0x164, uidialog.h:148): its open puts the type at the head of
     /// s_openDialogs (<see cref="UiModel.OpenDialogHead"/>); 0 = a dialog that does not register.</summary>
     public virtual int ListedType => 0;
+    /// <summary>The dialog is part of another window and never the front one: a shop, a trade or the bank that is open keeps saying
+    /// what the bag's items are for.</summary>
+    protected virtual bool ListedLast => false;
 
     /// <summary>BringToFront (:769), UIDialog::vfunc_78 on the movie's OnTopMostLayer (uidialog.cpp:809, :891): a dialog in
     /// the list moves to its tail, so a clicked dialog is the first its layer asks. The other half of vfunc_78 moves the
@@ -446,7 +467,7 @@ public abstract class UiController
     {
         if (LayerPlace == 0) return;
         LayerPlace = System.Threading.Interlocked.Increment(ref layerClock);
-        if (ListedType != 0) Model.RaiseOpenDialog(ListedType);
+        if (ListedType != 0 && !ListedLast) Model.RaiseOpenDialog(ListedType);
     }
 
     /// <summary>vfunc_9 (uiswfentity.cpp:193): the entity (m_30) is shown. The key walk asks only shown entities.</summary>
@@ -671,6 +692,7 @@ public abstract class UiController
         (float X, float Y) leftOffset = default, (float X, float Y) rightOffset = default)
     {
         if (left?.Host?.Entity == null || right?.Host?.Entity == null) return;
+        if (left.CoversStage || right.CoversStage) return;      // nothing is beside a window over the whole stage
         float leftWidth = left.WindowWidth(), rightWidth = right.WindowWidth();
         var (x, y) = leftPlace;
         int stageWidth = Rt.ToInt32(left.Host.Get(left.Host.Player.Stage, "stageWidth"));
@@ -691,7 +713,7 @@ public abstract class UiController
     /// </summary>
     protected void PlaceLeftOf(UiController other)
     {
-        if (Host?.Entity == null || other?.Host?.Entity == null) return;
+        if (Host?.Entity == null || other?.Host?.Entity == null || CoversStage || other.CoversStage) return;
         var (x, y) = other.Position();
         float width = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
         SetPosition(x - width, y);
@@ -851,6 +873,9 @@ public abstract class UiController
     Ms2.Avm2.Flash.AsStage dragSnapStage;
     Ms2.Avm2.Flash.AsSprite draggedSprite;
     List<DialogRect> dragSnapSiblings;
+    /// <summary>Where a dialog was when a drag of it began while the touch controls have it at a place of their own: such a drag moves
+    /// nothing and saves nothing.</summary>
+    (float X, float Y)? shiftedDrag;
     float dragW, dragH, dragTitleH, dragOriginX, dragOriginY, dragBottomHudMargin;
 
     /// <summary>vfunc_76 (uidialog.cpp:787): begins a drag, clamping the AS3 drag rect to keep the title bar and close button
@@ -859,7 +884,14 @@ public abstract class UiController
     {
         dragging = true;
         draggedSprite = null;
+        shiftedDrag = null;
         if (Host?.Entity == null || Host.Player == null) return;
+        if (Host.Player.HostLoader is { } shift && (shift.Matrix.Tx != 0.0 || shift.Matrix.Ty != 0.0))
+        {
+            shiftedDrag = Position();
+            Host.Invoke("stopDrag");
+            return;
+        }
         // Only clamp startDrag() bounds and attach magnetic snapping when startDrag() actually started a sprite drag;
         // DockingDialog subclasses drive movement through their own onMoveWindow docking loop without startDrag().
         if (Host.Player.DraggedSprite is not Ms2.Avm2.Flash.AsSprite dragged) return;
@@ -952,6 +984,13 @@ public abstract class UiController
     void StopDrag()
     {
         if (!dragging) return;
+        if (shiftedDrag is { } home)
+        {
+            (shiftedDrag, dragging) = (null, false);
+            Host.Invoke("stopDrag");
+            SetPosition(home.X, home.Y);
+            return;
+        }
         var sprite = draggedSprite;
         draggedSprite = null;
         if (sprite != null) ApplyDragSnapTo(sprite);

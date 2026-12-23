@@ -56,9 +56,20 @@ public class TextSizePolicyTests
         Assert.That(TextSizePolicy.IsExcludedField("m_hotKey"), Is.True);
         Assert.That(TextSizePolicy.IsExcludedField("m_coolTime"), Is.True);
         Assert.That(TextSizePolicy.IsExcludedField("m_level"), Is.True);
+        Assert.That(TextSizePolicy.IsExcludedField("m_salePrice"), Is.True);
+        Assert.That(TextSizePolicy.IsExcludedField("m_originalPrice"), Is.True);
         Assert.That(TextSizePolicy.ComputeScale(150, 12f, 40f, 16f, 1.2f, false, false, false, false, "m_count"), Is.EqualTo(1f));
         Assert.That(TextSizePolicy.ComputeScale(150, 12f, 36f, 20f, 1.2f, false, false, false, false, "customSlotNum"), Is.EqualTo(1f));
         Assert.That(TextSizePolicy.ComputeScale(150, 12f, 120f, 16f, 1.2f, false, false, false, false, "tinyBar"), Is.EqualTo(1f));
+    }
+
+    [Test]
+    public void AMarketBannersPeriodStaysOnItsLineAndTheTallRowTextGrows()
+    {
+        float Scale(float h, string field, string movie) => TextSizePolicy.ComputeScale(150, 12f, 320f, h, 1.2f, true, true, false, false, field, movie);
+        Assert.That(Scale(24f, "m_desc", "uimeratmarketdialog"), Is.EqualTo(1f), "one line on a banner");
+        Assert.That(Scale(120f, "m_desc", "uimeratmarketdialog"), Is.EqualTo(1.5f), "the special tab's lines");
+        Assert.That(Scale(24f, "m_desc", "uitalkcinematic"), Is.EqualTo(1.5f), "another movie's text");
     }
 
     [Test]

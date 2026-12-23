@@ -19,9 +19,13 @@ public partial class InventoryTests
         public readonly List<long> Equips = new();
         public readonly List<(long Uid, int Slot)> TakenOff = new();
         public PhoneBagWindow W => N.Window;
+        /// <summary>The window's clock.</summary>
+        public double Now;
 
-        /// <summary>A tap in the middle of a part, as the canvas passes it on.</summary>
-        public void Tap(PhoneArea area, string name)
+        /// <summary>A tap in the middle of a part, as the canvas passes it on, a second after the last one.</summary>
+        public void Tap(PhoneArea area, string name) { Now += 1; Quick(area, name); }
+
+        public void Quick(PhoneArea area, string name)
         {
             var (x, y) = Middle(area, name);
             W.MouseDown(x, y);
@@ -68,7 +72,7 @@ public partial class InventoryTests
             },
         };
         setup?.Invoke(p.C);
-        p.N = new PhoneBagHost(p.C, new PhoneBagWindow(kit, p.C, worn));
+        p.N = new PhoneBagHost(p.C, new PhoneBagWindow(kit, p.C, worn) { Clock = () => p.Now });
         p.N.Player.StageW = 1280; p.N.Player.StageH = 720;
         p.N.Player.Translate = k => k.TrimStart('$');
         Assert.That(new UiHost(p.N.Player, p.C, model).Load(), Is.True);
@@ -107,12 +111,10 @@ public partial class InventoryTests
     public void ALongPressThenATapMovesAnItem()
     {
         Packs();
-        double now = 0;
         var p = LoadPhone();
-        p.W.Clock = () => now;
         var (x, y) = p.Middle(p.W.Grid, "slot 0");
         p.W.MouseDown(x, y);
-        now += 1; p.W.Advance(1);
+        p.Now += 1; p.W.Advance(1);
         p.W.MouseUp(x, y, false);
         Assert.That(p.W.IsPlacing, Is.True);
         Assert.That(p.Moves, Is.Empty);
@@ -164,8 +166,193 @@ public partial class InventoryTests
         p.Tap(p.W.Details, "main");
         Assert.That(p.Equips, Is.Empty);
         me.Level = 60;
-        p.W.ChooseSlot(-1); p.W.ChooseSlot(0);
+        ((ICharacterWindow)p.W.Worn).SetLevel(60);      // the panel stays open
         Assert.That(p.Part(p.W.Details, "main").Why, Is.Null);
+    }
+
+    [Test, GameData]
+    public void TwoQuickTapsOnThePhonesMainButtonAskOnce()
+    {
+        Packs();
+        var p = LoadPhone();
+        p.W.ChooseSlot(0);
+        p.Tap(p.W.Details, "main");
+        p.Quick(p.W.Details, "main");
+        Assert.That(p.Equips, Is.EqualTo(new long[] { 1 }));
+    }
+
+    /// <summary>A shop that opens between the picture and the tap makes the button another one: it is drawn anew and does nothing.</summary>
+    [Test, GameData]
+    public void ThePhonesMainButtonDoesOnlyWhatItSays()
+    {
+        Packs();
+        int head = 0;
+        var p = LoadPhone(setup: c => c.DialogHead = () => head);
+        p.W.ChooseSlot(0);
+        string equip = p.Part(p.W.Details, "main").Label;
+        head = Ms2.Ui.Shop.ShopController.UiId;
+        p.Tap(p.W.Details, "main");
+        Assert.That(p.Equips, Is.Empty);
+        Assert.That(p.Part(p.W.Details, "main")?.Label, Is.Not.EqualTo(equip));
+        head = 0;
+        p.Tap(p.W.Details, "main");
+        Assert.That(p.Equips, Is.Empty, "and the same the other way round");
+        p.Tap(p.W.Details, "main");
+        Assert.That(p.Equips, Is.EqualTo(new long[] { 1 }));
+    }
+
+    /// <summary>The window that the items go to is watched on every frame, also on one where the merets changed.</summary>
+    [Test, GameData]
+    public void ThePhonesMainButtonFollowsAShopThatOpensWithANewBalance()
+    {
+        Packs();
+        int head = 0;
+        var p = LoadPhone(setup: c => c.DialogHead = () => head);
+        p.W.ChooseSlot(0);
+        var pc = p.C.Pc;
+        p.W.Watch(pc);
+        string equip = p.Part(p.W.Details, "main").Label;
+        head = Ms2.Ui.Shop.ShopController.UiId;
+        pc.RedMerat += 5;
+        p.W.Watch(pc);
+        Assert.That(p.Part(p.W.Details, "main")?.Label, Is.Not.EqualTo(equip));
+    }
+
+    [Test, GameData]
+    public void ThePhonesBagTakesOffOnlyTheItemThatItShows()
+    {
+        Packs();
+        var p = LoadPhone();
+        var asked = new List<string>();
+        p.W.Worn.Report = (name, _) => asked.Add(name);
+        var slot = p.W.Middle.Parts.First(q => q.Tap != null && q.Binding is { } b && p.Info.ItemIn(b) != 0);
+        p.Tap(p.W.Middle, slot.Name);
+        p.W.Settle();
+        var real = p.W.Worn.ItemAt;
+        p.W.Worn.ItemAt = _ => 99;
+        p.Tap(p.W.Details, "take off");
+        Assert.That(asked, Is.Empty, "another item is there now");
+        p.W.Worn.ItemAt = real;
+        p.Tap(p.W.Details, "take off");
+        Assert.That(asked, Is.EqualTo(new[] { "notifySlotUse" }));
+    }
+
+    /// <summary>On the desktop an item is dragged out; two taps are less than that, so the phone asks before one is gone.</summary>
+    [Test, GameData]
+    public void ThePhonesBagAsksBeforeItDropsASingleItem()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        int id = Droppable(model);
+        if (id == 0) Assert.Ignore("no stackable item in this data");
+        var book = new ItemBook { TabOf = _ => 0, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(0, new[] { Bag(id, 54, 0, 1), Bag(id, 55, 1, 3) }));
+        var boxes = new List<MessageBoxData>();
+        var p = LoadPhone(book, model, setup: c => c.ShowBox = boxes.Add);
+        var drops = new List<(long, int)>();
+        p.C.View.RequestDrop = (u, n) => drops.Add((u, n));
+        void Drop(int slot) { p.W.ChooseSlot(slot); p.Tap(p.W.Details, "more"); p.Tap(p.W.Popup, "drop"); }
+        Drop(0);
+        Assert.That((drops.Count, p.W.Popup.Hidden), Is.EqualTo((0, false)), "it asks");
+        Assert.That(p.Part(p.W.Popup, "yes").Label, Is.Not.EqualTo(p.Part(p.W.Popup, "no").Label).And.Not.Empty);
+        p.Tap(p.W.Popup, "no");
+        Assert.That((drops.Count, p.W.Popup.Hidden), Is.EqualTo((0, true)));
+        Drop(0);
+        p.Tap(p.W.Popup, "yes");
+        Assert.That(drops, Is.EqualTo(new[] { (54L, 1) }));
+        Drop(1);
+        Assert.That((drops.Count, boxes.Count, p.W.Popup.Hidden), Is.EqualTo((1, 1, true)), "a stack has the game's own box, and no second question");
+        // an item that cannot be dropped says so and asks nothing
+        p.C.LocalPlayerDead = () => true;
+        Drop(0);
+        Assert.That((drops.Count, boxes.Count, p.W.Popup.Hidden), Is.EqualTo((1, 2, true)));
+    }
+
+    [Test, GameData]
+    public void ThePhonesBagSaysThatAnItemsTimeIsOver()
+    {
+        Packs();
+        var book = new ItemBook { TabOf = _ => 0, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(0, new[] { new EquipItem { Id = 11400001, Uid = 1, InventorySlot = 0, Amount = 1, Rarity = 1, ExpiryTime = 500 }, new EquipItem { Id = 11400001, Uid = 2, InventorySlot = 1, Amount = 1, Rarity = 1, ExpiryTime = 5000 } }));
+        var p = LoadPhone(book, setup: c => c.View.ServerTime = () => 1000);
+        p.W.ChooseSlot(0);
+        Assert.That(p.Part(p.W.Details, "main").Why, Is.EqualTo(p.C.Host.Model.Tables.Common(InventoryController.ExpiredKey)).And.Not.Empty);
+        p.Tap(p.W.Details, "main");
+        Assert.That(p.Equips, Is.Empty);
+        p.W.ChooseSlot(1);
+        Assert.That(p.Part(p.W.Details, "main").Why, Is.Null);
+    }
+
+    /// <summary>The bag opens over a shop: its items go to the shop all the same, and the character's half does not come between.</summary>
+    [Test, GameData]
+    public void AShopThatWasOpenFirstKeepsTheItemsOfThePhonesBag()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        model.ListOpenDialog(Ms2.Ui.Shop.ShopController.UiId);
+        var p = LoadPhone(model: model);
+        Assert.That(p.C.HeadDialog(), Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId));
+        Assert.That(p.C.ItemsGoTo, Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId));
+        p.Info.BringToFront();
+        Assert.That(p.C.HeadDialog(), Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId), "also after a press");
+        Assert.That(LoadPhone().C.ItemsGoTo, Is.Zero, "with no window beside the bag they go nowhere");
+    }
+
+    /// <summary>Nothing stands beside a window over the whole screen: a dialog that asks for the bag beside it keeps its place.</summary>
+    [Test, GameData]
+    public void ADialogKeepsItsPlaceWhenThePhonesBagOpensForIt()
+    {
+        Packs();
+        var p = LoadPhone();
+        var dialog = new ItemLockDialogController { Book = new ItemLockBook { Send = _ => { } }, OpenInventory = () => p.C };
+        var (rt, player) = src.Open(dialog.Movie, r => r.Budget = 20_000_000);
+        player.StageW = 1280; player.StageH = 720;
+        player.Translate = k => k.TrimStart('$');
+        var h = new UiHost(player, dialog, p.C.Host.Model);
+        Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) player.Tick();
+        (object, object) At() => (h.Get(h.Entity, "x"), h.Get(h.Entity, "y"));
+        var before = At();
+        dialog.PlaceBesideOpenedInventory();
+        dialog.PlaceBesideInventory();
+        Assert.That(At(), Is.EqualTo(before));
+    }
+
+    [Test, GameData]
+    public void AChangeOfThePhonesBagIsForTheItemThatItShows()
+    {
+        Packs();
+        var p = LoadPhone();
+        long during = -1;
+        p.C.WithItem(7, () => during = p.C.ChangeItem);
+        Assert.That((during, p.C.ChangeItem), Is.EqualTo((7L, 0L)));
+        Assert.Throws<InvalidOperationException>(() => p.C.WithItem(7, () => throw new InvalidOperationException()));
+        Assert.That(p.C.ChangeItem, Is.Zero, "the next press is for none");
+        var uids = new List<long>();
+        p.C.ToggleDialog += _ => uids.Add(p.C.ChangeItem);
+        p.W.ChooseSlot(0);
+        Assert.That(p.Part(p.W.Details, "lock"), Is.Not.Null);
+        p.Tap(p.W.Details, "lock");
+        Assert.That(uids, Is.EqualTo(new long[] { 1 }));
+    }
+
+    [Test, GameData]
+    public void ATitleIsChosenByWhatItIsAndNotByItsRow()
+    {
+        Packs();
+        var p = LoadPhone();
+        var asked = new List<object>();
+        p.W.Worn.Report = (name, args) => { if (name == "onTitleChange") asked.Add(args[0]); };
+        ICharacterWindow half = p.W.Worn;
+        half.SetTitles(new CharacterTitle[] { new(0, "None"), new(5, "Five"), new(9, "Nine") }, 0, 3, true);
+        p.Tap(p.W.Middle, "character");
+        p.Tap(p.W.Details, "character more");
+        p.Tap(p.W.Popup, "titles");
+        half.SetTitles(new CharacterTitle[] { new(0, "None"), new(3, "Three"), new(5, "Five"), new(9, "Nine") }, 0, 4, true);
+        p.Tap(p.W.Popup, "title 1");
+        Assert.That(asked, Is.EqualTo(new object[] { 5u }));
     }
 
     [Test, GameData]
@@ -228,8 +415,9 @@ public partial class InventoryTests
         double x = l.View.X + l.View.W / 2.0, y = l.View.Y + l.View.H * 0.8;
         void Swipe()
         {
+            p.Now += 1;
             w.MouseDown(x, y);
-            for (int i = 1; i <= 40; i++) { w.MouseMove(x, y - i * 8); w.Advance(0.016); w.Settle(); }
+            for (int i = 1; i <= 40; i++) { p.Now += 0.016; w.MouseMove(x, y - i * 8); w.Advance(0.016); w.Settle(); }
             w.MouseUp(x, y - 320, false);
             for (int i = 0; i < 200; i++) { w.Advance(0.016); w.Settle(); }
             l.Scroll.Jump(0);

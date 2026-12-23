@@ -335,12 +335,16 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
             // an empty place has no frame and no tap: the area is laid out again
             case PhoneWorn.Part.Slot: Recheck(); Mark(Middle); break;
             default:
-                if (page) Mark(Details);
+                // a level or a job gained changes what the chosen item's button says
+                if (page || Worn.Level != level || Worn.Job != job) Mark(Details);
+                (level, job) = (Worn.Level, Worn.Job);
                 if (Worn.Has(CharacterPart.Closet) != closetShown) { closetShown = !closetShown; Mark(Middle); }
                 break;
         }
     }
     bool closetShown;
+    int level;
+    string job = "";
 
     // ---- the money
 
@@ -351,8 +355,9 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public void Watch(PlayerState pc)
     {
         if (pc == null) return;
+        WatchOffer();
         long now = Shop.CurrencyWallet.Merat(pc), red = pc.RedMerat;
-        if (now == merats && red == redMerats) { WatchOffer(); return; }
+        if (now == merats && red == redMerats) return;
         (merats, redMerats) = (now, red);
         Money();
         if (PopupName == "merets") MeratList();

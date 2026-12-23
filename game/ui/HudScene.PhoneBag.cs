@@ -75,6 +75,57 @@ public partial class HudScene
         inventory = c; inventoryMovie = m; phoneBag = win;
         uiRoot.AddChild(m);
         gameMenu?.OnDialogOpened(0x4e2d);
+        // it fills the screen: the shop, trade or bank that its items go to stays in front and usable
+        if (c.ItemsGoTo is > 0 and var goal) RaiseWindow(MovieDialog.Live.Find(w => w.ListedType == goal && !w.IsClosed));
+    }
+
+    /// <summary>Brings a dialog to the front of its layer, as a press on it does.</summary>
+    static void RaiseWindow(UiController c)
+    {
+        if (c?.Host is { Player.External: { } call } host) call(host.Id, new object[] { "OnTopMostLayer" });
+    }
+
+    // ---- a change started for an item (enchanting, change attributes ...)
+
+    long itemToChange;                   // for the window that the talk about to be opened leads to
+
+    /// <summary>The item that the phone bag's button is pressed for; 0 for every other way to these windows.</summary>
+    long ChangeItem => inventory?.ChangeItem ?? 0;
+
+    long TakeItemToChange()
+    {
+        long uid = itemToChange;
+        itemToChange = 0;
+        return uid;
+    }
+
+    /// <summary>The window is open already: it comes to the front and takes the item. False = it is to be opened (or closed) as ever.</summary>
+    bool GivesItem(UiController open, Action<long> pick)
+    {
+        long uid = ChangeItem;
+        if (uid == 0 || open is not { IsClosed: false }) return false;
+        RaiseWindow(open);
+        pick(uid);
+        return true;
+    }
+
+    /// <summary>The bag's button went through its talk: the window opens, with the item if the press was for one.</summary>
+    void OpenChange(string dialog, string argument, long uid)
+    {
+        itemToChange = uid;
+        OnTalkDialogOpen(dialog, argument);
+    }
+
+    double phoneScreenWait;
+    const double PhoneScreenSeconds = 0.5;
+
+    void WatchPhoneBag(double delta)
+    {
+        phoneBag.Watch(inventory.Pc);
+        // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
+        if ((phoneScreenWait -= delta) > 0) return;
+        phoneScreenWait = PhoneScreenSeconds;
+        if (PhoneUi.ScreenOf(GetWindow()).Layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>

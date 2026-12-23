@@ -75,6 +75,8 @@ public sealed partial class MeratMarketDialogController : UiController
     public MeratBuyer Buyer = new();
     /// <summary>The blue and red meret balances (GetMeratBalance, GetRedMeratBalance).</summary>
     public Func<long> BlueBalance = () => 0, RedBalance = () => 0;
+    /// <summary>The part of the balance a player's score can be bought with (<see cref="CurrencyWallet.ScoreMerat"/>); unset: all of it.</summary>
+    public Func<long> ScoreBalance;
     /// <summary>FUN_1409404f0: a balance as text.</summary>
     public Func<long, string> Money = n => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>CMeratMarketMan's notice m_str2d0; empty shows the common string 0xa46 (GetMarketNotice, meratmarketman.cpp:1517).</summary>
@@ -655,7 +657,7 @@ public sealed partial class MeratMarketDialogController : UiController
         // FindProductInTab: the ad products on the limited tab, the shop lists on the home tab
         var product = tab == 7 ? Held.FindAdProduct(b.Key) : Held.FindProduct(b.Key, 0, true);
         if (product == null) return;
-        var env = new MeratRowEnv { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+        var env = RowEnv();
         var row = tab == 0 ? MeratMarketRows.Home(product, b, env) : MeratMarketRows.Limited(product, b, env);
         if (row == null) return;
         Host.Invoke(page, "updateBg", Host.ToAs(row), b.Product);
@@ -687,7 +689,7 @@ public sealed partial class MeratMarketDialogController : UiController
     int FillBannerProducts(int type, List<object> rows, IReadOnlyList<MeratProduct> list)
     {
         int added = 0;
-        var env = new MeratRowEnv { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+        var env = RowEnv();
         foreach (var p in list)
         {
             if (p == null) continue;
@@ -847,7 +849,7 @@ public sealed partial class MeratMarketDialogController : UiController
     internal Dictionary<string, object> ProductRow(MeratProduct p)
     {
         if (!Buyer.HasPlayer()) return null;
-        var row = MeratMarketRows.Ugc(p, Model, myShop: true, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), myShop: true, isBlind: IsBlindProduct);
         ApplyProductIcon(p, row);
         return row;
     }
@@ -860,7 +862,7 @@ public sealed partial class MeratMarketDialogController : UiController
     {
         if (Host?.Entity == null || p?.Ugc is not { } u) return;
         if (Page(4) is { } page)
-            Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd))),
+            Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd, Model.Tables))),
                 MeratMarketRows.Key(p.Key), -1);
         if (Tab == 4 && u.State == 3 && u.SellKind == 1) ShowProductItemMessage(p, 0xa32);
     }
@@ -1264,6 +1266,7 @@ public sealed partial class MeratMarketDialogController : UiController
             starShopDirty = false;
             Host.Invoke(Host.Entity, "updateStarShop", Pc.StarPointEvent);
         }
+        TickCoinShop();
         if (MusicPlaying && Host?.Entity != null) TickMusic();   // :964-970
         if (!SendPending || Host?.Entity == null) return;
         SendPending = false;
@@ -1319,12 +1322,13 @@ public sealed partial class MeratMarketDialogController : UiController
                     string local = PlayerName();
                     if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
                     var key = MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? "");
-                    string seller = MeratMarketRows.ReportedSeller(RealName(Rt.ToString(args[3])), Held?.FindProduct(key, selectedSellerId));
+                    var held = Held?.FindProduct(key, selectedSellerId);
+                    string seller = MeratMarketRows.ReportedSeller(RealName(Rt.ToString(args[3])), held);
                     if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
                         Notice(Common(Ms2.Ui.Hud.UserReportData.SelfProductNotice));
                     else
                         Report?.Invoke(key, NumberText.ParseInt64W(Rt.ToString(args[1])),
-                            Rt.ToString(args[2]) ?? "", seller);
+                            MeratMarketRows.ReportedName(Rt.ToString(args[2]), held, Host?.Model), seller);
                 }
                 return true;
             case "onchangepage":

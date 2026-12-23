@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ms2.Quest;
 using Ms2.Ui.Phone;
 using Ms2.Ui.Items;
@@ -48,14 +49,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         protected override void RowsChanged() { w.Resize(); w.Refresh(); }
         protected override void RowChanged(int row) => w.Refresh();
         protected override void ScrollTo(int row) => w.ToRow(row);
-        protected override void DetailChanged()
-        {
-            if (Id != shown) w.Lose();      // a finger held on the pane meant the quest before
-            shown = Id;
-            w.detail.List.Scroll.Jump(0);
-            w.Mark(w.detail);
-        }
-        uint shown;
+        protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); }
     }
 
     readonly PhoneArea detail, list, categories;
@@ -331,6 +325,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
         }
         l.View = new PhoneRect(content.X, top, content.W, bottom - top);
         BuildText(l);
+        // a finger held on one of them means the quest it was put on
+        string quest = Quests.Id.ToString(CultureInfo.InvariantCulture);
+        foreach (var p in detail.Parts) p.Key = quest;
+        foreach (var p in l.Parts) p.Key = quest;
     }
 
     void BuildHead(PhoneRect box)

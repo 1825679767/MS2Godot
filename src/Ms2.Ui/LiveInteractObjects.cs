@@ -261,7 +261,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
     readonly Dictionary<string, LiveInteractObject> byName = new(StringComparer.OrdinalIgnoreCase);
     readonly List<LiveInteractObject> list = new();
     readonly List<InteractObjectMessage> pending = new();
-    readonly HashSet<int> collectedIds = new();                  // DAT_143ab3128 (telescope / collection first-use notice)
+    readonly HashSet<int> collectedIds;                          // DAT_143ab3128 (telescope / collection first use); the character's, over the fields
     readonly List<FieldEntity> telescopes = new();               // WorldService m_208's MS2Telescope tag (0x62f7a42c)
     readonly Dictionary<int, int> gatherCounts;                  // g_143ab3150 (recipe -> gathered count)
     // reused buffers for zero-allocation Poll / Tick / gathering sends
@@ -296,14 +296,18 @@ public sealed class LiveInteractObjects : ICastingEventListener
     bool ownAutoFlag;
 
     public LiveInteractObjects(IInteractHost host, InteractObjectTable table, int seed = 0,
-        Dictionary<int, int> sharedGatherCounts = null)
+        Dictionary<int, int> sharedGatherCounts = null, HashSet<int> sharedCollectedIds = null)
     {
         this.host = host;
         this.table = table;
         rng = new Random(seed);
         questLookup = host.QuestStatusOf;
         gatherCounts = sharedGatherCounts ?? new();
+        collectedIds = sharedCollectedIds ?? new();
     }
+
+    /// <summary>A telescope was used for the first time (its interact row id): the minimap's EnableTelescopeFrame (scenestategame.cpp:6256-6258).</summary>
+    public Action<int> TelescopeFound;
 
     public bool Attached { get; private set; }
     public IReadOnlyList<LiveInteractObject> All => list;
@@ -979,6 +983,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 {
                     if (obj.Kind == InteractObjectMessage.KindTelescope)
                     {
+                        TelescopeFound?.Invoke(obj.RowId);
                         host.SystemNotice(host.Common(0x897), 3);
                         host.PlaySystemSound(FindTelescopeSound);      // scenestategame.cpp:6261
                     }

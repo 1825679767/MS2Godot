@@ -123,6 +123,37 @@ public class ItemRemakeOptionDialogTests
 
     static string Stats(Item i) => string.Join(",", i.Record.Options.Stat[2].OrderBy(k => k.Key).Select(k => $"{k.Key}={k.Value}"));
 
+    /// <summary>An item given from outside is picked when the window can take one: after the answer to its opening, or at once.
+    /// An old result that is still open comes first.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var g = new Rig(gms2: true);
+        var it = g.AddGood(41);
+        g.C.Pick(41);
+        Assert.That((g.C.State, g.C.Cur), Is.EqualTo((2, it)));
+        var r = new Rig();
+        r.AddGood(41); r.AddGood(42);
+        r.Sent.Clear();
+        r.C.Pick(41);
+        Assert.That(r.Sent, Is.Empty, "before the answer to the opening");
+        r.C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null);
+        var asked = r.Sent.Select(Hex).ToArray();
+        var click = new Rig();
+        click.AddGood(41);
+        click.Open();
+        click.C.OnCallback("onSelectItem", new object[] { "41" });
+        Assert.That(asked, Is.EqualTo(click.Sent.Select(Hex)).And.Not.Empty, "the same as a click");
+        r.C.Pick(42);
+        Assert.That(r.Sent, Has.Count.EqualTo(asked.Length * 2));
+        var old = new Rig();
+        old.AddGood(41); old.AddGood(42);
+        old.C.Pick(42);
+        old.C.OnPacket(new ChangeAttributesPacket(6) { Result = 1, Uid = 41, HasBody = true }, Rig.Body(4, (5, 7)));
+        Assert.That((old.C.FirstItem, old.C.Cur?.Uid), Is.EqualTo((0L, 41L)));
+    }
+
     [GameData]
     [Test]
     public void Gms2LoadKeepsInputOnAndSendsNothing()

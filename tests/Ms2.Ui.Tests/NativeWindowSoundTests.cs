@@ -13,26 +13,13 @@ public class NativeWindowSoundTests
         [nameof(BagWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Track", "CandidateTrack", "Count", "Search" },
         [nameof(CharacterWindow)] = new[] { "None", "Body", "DragBar", "News", "Wedding", "Slot", "Avatar", "TitleTrack", "StatTrack",
             "StatPoint", "PointsLeft", "StatLine", "ItemLevel", "Attack", "Defense", "Job", "Level", "Trophies" },
-        [nameof(QuestWindow)] = new[] { "None", "Panel", "Body", "DragBar", "ListTrack", "DetailTrack", "Detail", "Goal", "Reward", "Link" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
     };
 
-    /// <summary>What stands between a host and a window without being one.</summary>
-    static readonly Dictionary<string, string> NoWindows = new()
-    {
-        ["PhoneWindowHost+Finger"] = "it hands a window for fingers what the finger does",
-        ["PhoneWornHost+Nothing"] = "it has no parts",
-    };
-    static string NameOf(Type t) => t.FullName[(t.Namespace.Length + 1)..];
-    static IEnumerable<Type> All() =>
-        typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false });
-
-    /// <summary>The windows that click with the press. Those for fingers click with the tap, for a press may begin a swipe
-    /// (<see cref="Ms2.Ui.Phone.PhoneWindow.Click"/>, by the part's kind).</summary>
-    internal static IEnumerable<Type> Windows() => All().Where(t => !typeof(Ms2.Ui.Phone.PhoneWindow).IsAssignableFrom(t) && !NoWindows.ContainsKey(NameOf(t)));
-
-    [Test]
-    public void WhatIsNoWindowIsStillThere() => Assert.That(All().Select(NameOf), Is.SupersetOf(NoWindows.Keys));
+    /// <summary>The windows for fingers are apart: there a press may begin a swipe, so the tap clicks (<see cref="Phone.PhoneWindow.Click"/>).</summary>
+    internal static IEnumerable<Type> Windows() =>
+        typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
+            && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t));
 
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)

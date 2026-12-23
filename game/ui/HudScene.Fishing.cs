@@ -232,6 +232,16 @@ public partial class HudScene
             if (EventIsKey(k, dik)) { keyFishingHeld = k.Pressed; fishingFloat.ActionKeyEvent(k.Pressed); return; }
     }
 
+    bool FishingFloatShown => fishingFloatMovie != null && FishingFloatOpen && ViewShown(fishingFloatMovie);
+
+    /// <summary>A finger of the touch controls as the float game's action key.</summary>
+    void HoldFishing(bool down)
+    {
+        if (down == keyFishingHeld || !FishingFloatOpen) return;
+        keyFishingHeld = down;
+        fishingFloat.ActionKeyEvent(down);
+    }
+
     /// <summary>Releases a held fishing float key when the window loses focus (its key-up goes to the other window).</summary>
     void ReleaseFishingKey()
     {

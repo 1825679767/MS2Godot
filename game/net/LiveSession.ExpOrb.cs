@@ -69,7 +69,7 @@ public partial class LiveSession
         layer.AddPlayerBoost = (scale, duration, ratio) => { if (player != null && IsInstanceValid(player)) player.AddColorBoost(scale, duration, ratio); };
         layer.PlayerBoostScale = () => player != null && IsInstanceValid(player) ? player.HitFlashScale : 1f;
         field.AddChild(layer);
-        field.TreeExiting += () => { if (expOrbs == layer) expOrbs = null; };
+        layer.TreeExiting += () => { if (expOrbs == layer) expOrbs = null; };
         return layer;
     }
 

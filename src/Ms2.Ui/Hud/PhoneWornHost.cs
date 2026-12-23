@@ -8,27 +8,11 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class PhoneWornHost : NativeWindowHost
 {
-    sealed class Nothing : INativeWindow
-    {
-        public bool Pressing => false;
-        public bool Counting => false;
-        public void Advance(double dt) { }
-        public void Wake() { }
-        public void MouseMove(double x, double y) { }
-        public void MouseGone() { }
-        public void MouseDown(double x, double y) { }
-        public void MouseUp(double x, double y, bool shift) { }
-        public void RightDown(double x, double y) { }
-        public void RightUp(double x, double y) { }
-        public bool Wheel(double x, double y, int notches) => false;
-        public void PressedOutside() { }
-    }
-
     public readonly PhoneWorn Worn;
     readonly MyInfoController controller;
 
     public PhoneWornHost(MyInfoController controller, PhoneWorn worn)
-        : base(controller.Movie, new Nothing(), CharacterWindowHost.StageWidth, CharacterWindowHost.StageHeight)
+        : base(controller.Movie, new Phone.NoWindow(), CharacterWindowHost.StageWidth, CharacterWindowHost.StageHeight)
     {
         (this.controller, Worn) = (controller, worn);
         worn.Opening = Build;

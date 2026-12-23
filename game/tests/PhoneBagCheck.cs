@@ -214,7 +214,7 @@ public partial class PhoneBagDriver : Node
 
     async Task Tap(PhoneArea a, string part)
     {
-        await Frames(2);
+        await Seconds(0.4);      // the second of two quick taps at a place does nothing
         var p = a.Find(part) ?? a.List?.Parts.FirstOrDefault(p => p.Name == part);
         if (p == null) { Check(false, $"no {part} in {a.Name}; there are: {string.Join(", ", a.Parts.Concat(a.List?.Parts ?? new()).Where(p => p.Tap != null).Select(p => p.Name).Take(40))}"); return; }
         var b = p.Box;
@@ -404,6 +404,24 @@ public partial class PhoneBagDriver : Node
         Check(bytes == 0 && !Win.Dirty, $"{bytes} bytes in 1000 quiet frames");
     }
 
+    /// <summary>A screen that gets other safe edges with the same size: the open window is laid out for them, and only then.</summary>
+    async Task Edges()
+    {
+        var (open, edges) = (Win, TouchScreen.TestSafe);
+        TouchScreen.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        await Until(() => Win != null && Win != open);
+        Check(Win != null && Win != open && Win.M.SafeLeft > open.M.SafeLeft, "other safe edges lay the open window out again");
+        await Seconds(0.8);
+        await State("other-edges");
+        open = Win;
+        TouchScreen.TestSafe = new Vector4(TouchScreen.TestSafe.Z, 0, TouchScreen.TestSafe.X, 0);
+        await Seconds(0.8);
+        Check(Win == open, "a device turned upside down keeps the open window");
+        TouchScreen.TestSafe = edges;
+        await Until(() => Win != null && Win != open);
+        await Seconds(0.6);
+    }
+
     async Task Drive()
     {
         // a tap selects and does nothing else; a second one neither
@@ -434,6 +452,7 @@ public partial class PhoneBagDriver : Node
         // the character's key opens the same window
         Call("OpenMyInfo"); await Until(() => Win != null); await Seconds(0.6);
         Check(Win != null, "the character key opens the phone's window");
+        await Edges();
         Call("ToggleMyInfo"); await Until(Closed);
         Check(Closed(), "the character key closes it" + Halves());
     }

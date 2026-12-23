@@ -74,6 +74,7 @@ public class PhoneQuestWindowTests
             var b = area.Parts.Contains(p) ? p.Box : p.Box.Moved(area.List.View.X, area.List.View.Y - area.List.Scroll.Offset);
             W.MouseDown(b.X + b.W / 2.0, b.Y + b.H / 2.0);
             W.MouseUp(b.X + b.W / 2.0, b.Y + b.H / 2.0, false);
+            Now++;       // a second tap this soon after it would count for nothing
         }
         public string Take() { string s = string.Join(" ", Sent); Sent.Clear(); return s; }
         public PhoneArea Categories => W.Areas.First(a => a.Name == "categories");
@@ -148,7 +149,7 @@ public class PhoneQuestWindowTests
     }
 
     /// <summary>A server's answer while a finger is down can move the list or show another quest: letting go chooses what it was put
-    /// on, or nothing.</summary>
+    /// on when that is still there, or nothing.</summary>
     [Test]
     public void AHeldFingerIsForWhatItWasPutOn()
     {
@@ -166,13 +167,15 @@ public class PhoneQuestWindowTests
         c.W.MouseDown(x, y);
         Rows(Chapter(2, false, Quest(2)), Chapter(3, false, Quest(3)));
         c.W.MouseUp(x, y, false);
-        Assert.That(c.Take(), Is.EqualTo("OnSelectChapter(2)"), "another chapter stands there now");
+        Assert.That(c.Take(), Is.Empty, "another chapter stands there now");
+        c.Now++;
 
         foreach (uint next in new uint[] { 8, 7 })
         {
             c.W.Quests.SetDetail(Detail(7, buttons: new[] { "gotoNpc", "giveup" }));
             (x, y) = At(c.W.Detail, "giveup");
             c.W.MouseDown(x, y);
+            c.Now++;
             c.W.Quests.SetDetail(Detail(next, buttons: new[] { "gotoNpc", "giveup" }));
             c.W.MouseUp(x, y, false);
             Assert.That(c.Take(), next == 7 ? Does.EndWith("(7)") : Is.Empty, "quest " + next);

@@ -12,7 +12,7 @@ static class TouchScreen
         float.TryParse(TestHooks.Env(Hook.TOUCH_DPI), CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
 
     /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
-    static readonly Vector4 TestSafe = ParseSafe(TestHooks.Env(Hook.TOUCH_SAFE));
+    internal static Vector4 TestSafe = ParseSafe(TestHooks.Env(Hook.TOUCH_SAFE));
 
     static Vector4 ParseSafe(string s)
     {
