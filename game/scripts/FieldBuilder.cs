@@ -252,6 +252,10 @@ public sealed partial class FieldBuilder
         return ShapeTag.CellOf(p.X, p.Y, p.Z);
     }
 
+    /// <summary>The entity is a cube of the map with its field70 set (FUN_1410cf160, cubemapinformationservice_3.cpp:4026-4047: an
+    /// MS2SalePost is tested first).</summary>
+    static bool IsMapCube(FieldEntity e) => e.HasMixin("MS2CubeProp") && !e.HasMixin("MS2SalePost");
+
     /// <summary>
     /// The instances (drawn and shadow-only) of every registered vibrate object (Ms2.Ui.FieldVibrates.Registers), for
     /// world/FieldVibrateDraws: a vibrator moves them (its shake and its return's drop), and fades and shows them.
@@ -1659,7 +1663,7 @@ public sealed partial class FieldBuilder
                 bool fallReturn = e.HasMixin("MS2CubeProp") && e.Bool("IsFallReturn") && (group == 9 || group == 8);
                 var material = e.Get("MapAttribute");
                 string breakableId = IsBreakable(e) ? e.Raw?.Id?.ToLowerInvariant() : null;
-                var tag = new ShapeTag(material ?? "", ShapeTag.NoKind, fallReturn ? entityIndex : -1, breakableId, CellOf(e), Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e));
+                var tag = new ShapeTag(material ?? "", ShapeTag.NoKind, fallReturn ? entityIndex : -1, breakableId, CellOf(e), Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e), Cube: IsMapCube(e));
                 // PropService::HandleSceneGraphAddedMessage (PropService.cpp:460-465, exe 0x142062560) returns before
                 // AddPhysXPropToPropData for an entity whose GeneratePhysX (0x38141815) is set, whatever its model: such an
                 // entity gets no NIF PhysX prop, and its only collision is the generated box below
@@ -2000,7 +2004,7 @@ public sealed partial class FieldBuilder
         var tc = new TriggerCollider { Group = group, Overlap = twoSided };
         tc.Body = bodies.Create(0, 0, group);
         var xf = ModelBuilder.ToGodot(e.Transform);
-        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e));
+        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e), Cube: IsMapCube(e));
         for (int i = 0; i < me.Collision.Count; i++)
         {
             bodies.Add(tc.Body, me.Collision[i], xf, tag);

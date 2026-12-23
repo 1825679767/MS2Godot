@@ -29,6 +29,21 @@ public class CubeCellMapTests
     }
 
     [Test]
+    public void TheCubeOfAHitEntityGivesItsOwnPosition()
+    {
+        // GetCubeByEntity (cubemapinformationservice_3.cpp:684-697): a map cube's Position as the map has it, past the key's
+        // signed byte too; a placed cube's only when its item is a cubeProp; nothing at a cell without a cube
+        var m = new CubeCellMap { ItemDataOf = id => new Ms2.Ui.Items.ItemData { InstallCubeProp = id == Known ? 1 : 0 } };
+        Assert.That(m.AddMapCube((200, -3, 2), new System.Numerics.Vector3(30010, -460, 300)), Is.True);
+        Assert.That(m.PositionOf(CubeCell.Key(200, -3, 2), new System.Numerics.Vector3(30080, -400, 450)), Is.EqualTo(new System.Numerics.Vector3(30010, -460, 300)));
+        Assert.That(m.PositionOf(CubeCell.Key(199, -3, 2), new System.Numerics.Vector3(30080, -400, 450)), Is.Null, "no cube there");
+        m.Place(CubeCell.Key(1, 1, 0), Item(Known), _ => true);
+        m.Place(CubeCell.Key(2, 1, 0), Item(Known + 1), _ => true);
+        Assert.That(m.PositionOf(CubeCell.Key(1, 1, 0), new System.Numerics.Vector3(190, 100, 150)), Is.EqualTo(new System.Numerics.Vector3(150, 150, 0)));
+        Assert.That(m.PositionOf(CubeCell.Key(2, 1, 0), new System.Numerics.Vector3(300, 150, 150)), Is.Null, "its item is no cubeProp");
+    }
+
+    [Test]
     public void APlacedCubeIsInItsCellWithItsItem()
     {
         var m = new CubeCellMap();

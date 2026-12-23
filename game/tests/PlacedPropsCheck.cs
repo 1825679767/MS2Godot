@@ -293,6 +293,20 @@ public partial class PlacedPropsCheck : Node3D
             }
             Expect(hoChecked > 0 && hoDetailOn == 0, $"darkwind {DarkWind}: _HO detail-slot meshes do not enable standard has_detail ({hoChecked} _HO checked, {hoDetailOn} enabled)");
         }));
+        // the tomb of a player who died on the plot: the map's ground cubes and the placed ones carry their cube
+        steps.Add(("tomb", () => { }, () =>
+        {
+            var space = GetWorld3D().DirectSpaceState;
+            var ray = new RayQuery();
+            // the speaker and the disco ball are furniture whose item is no cube prop: the ray meets them and the tomb stays with the player
+            foreach (var (key, moves) in new[] { (Key(-3, -3, 1), true), (Key(-3, -5, 1), true), (speaker, false), (disco, false), (fence, true), (notice, true), (toilet, true), (tree, true) })
+            {
+                var (x, y, z) = CubeCell.Unpack(key);
+                var at = new Vector3(x * 150 + 30, z * 150 + 400, -y * 150 - 25);
+                var t = Movement.PlayerTombstone.Place(ray, space, default, cells, at);
+                Expect(t.IsEqualApprox(moves ? new Vector3(x * 150, at.Y, -y * 150) : at), $"tomb over cell {x},{y}: at {t} for a player at {at}, {(moves ? "over the cube's middle" : "left there")}");
+            }
+        }));
         // a hidden copies-drawn placed fade target (SetAway / OnArea) is skipped by FieldFade's ray pick and Apply
         steps.Add(("hidden copies fade", () => { }, () =>
         {
