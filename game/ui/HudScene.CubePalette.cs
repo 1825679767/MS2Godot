@@ -43,7 +43,7 @@ public partial class HudScene
     /// <summary>UIUGCCubePaletteDialog::vfunc_13's Backspace: the search follows the shortened text; the key goes on to the movie.</summary>
     void CubePaletteBackspaceKey(Godot.InputEvent e)
     {
-        if (e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Backspace } && !UiFocus.IsTyping && CubePaletteOpen)
+        if (e is Godot.InputEventKey { Pressed: true, Keycode: Godot.Key.Backspace } && !UiFocus.IsTyping && CubePaletteOpen)
             cubePalette.BackspaceKey(MovieDialog.Live, ViewShown(cubePaletteMovie), AnyChatInputActive());
     }
 

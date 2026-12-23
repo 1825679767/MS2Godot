@@ -184,6 +184,14 @@ public class UgcCubePaletteDialogTests
         r.C.Tick();
         Assert.That(r.C.Filter.Text ?? "", Is.Empty, "the last letter gone shows the whole list");
 
+        // the same text does not fill the list again, which would take the added row away
+        var rows = h.Get(h.Child("m_cubeList"), "dataProvider");
+        h.Invoke(rows, "push", h.Obj());
+        int listed = (int)Rt.ToNumber(h.Get(rows, "length"));
+        r.C.BackspaceKey(live, shown: true, chatTyping: false);
+        r.C.Tick();
+        Assert.That((int)Rt.ToNumber(h.Get(rows, "length")), Is.EqualTo(listed), "nothing left to take away: no new list");
+
         h.Set(edit, "text", "3");
         r.C.BackspaceKey(live, shown: false, chatTyping: false);
         r.C.BackspaceKey(live, shown: true, chatTyping: true);
@@ -226,14 +234,6 @@ public class UgcCubePaletteDialogTests
         Assert.That(old.C.Holder.Palette.BoxItems(CubePalette.RecentBox), Is.Empty);
     }
 
-    /// <summary>RequestCube's row test (:2467-2469): a list without the row asks for nothing and the cube stays in the hand.</summary>
-    [Test]
-    [GameData]
-    public void ARowThatIsNotThereLeavesTheCubeInTheHand()
-    {
-        var r = Open();
-        for (int i = 0; i < 3; i++) { r.Now += 300; r.C.Tick(); }
-        r.Sent.Clear();
     /// <summary>The recent box lives in the session (FUN_140df1e00 returns when it is there): a load keeps the cubes used since and puts the
     /// saved ones behind them.</summary>
     [Test]
@@ -261,6 +261,14 @@ public class UgcCubePaletteDialogTests
         Assert.That(boxes.Items(CubePalette.RecentBox), Is.EqualTo(new[] { 20 }));
     }
 
+    /// <summary>RequestCube's row test (:2467-2469): a list without the row asks for nothing and the cube stays in the hand.</summary>
+    [Test]
+    [GameData]
+    public void ARowThatIsNotThereLeavesTheCubeInTheHand()
+    {
+        var r = Open();
+        for (int i = 0; i < 3; i++) { r.Now += 300; r.C.Tick(); }
+        r.Sent.Clear();
         r.C.RequestCubeByIndex(1_000_000);
         Assert.That(r.Sent, Is.Empty);
     }

@@ -226,7 +226,8 @@ public sealed class UgcCubePaletteDialogController : UiController
     /// <summary>
     /// vfunc_13's Backspace (:926-948, key 0xe), under the gates of <see cref="EnterKey()"/>: with the search box focused its text
     /// becomes the search at once; the movie itself reports a search only from its button. The movie takes the letter away on
-    /// the same key, so the key is not taken here and the text is read at the next tick, without the letter.
+    /// the same key, so the key is not taken here and the text is read at the next tick, without the letter. A held key's repeats
+    /// take letters away too and come here as well.
     /// STILL-OPEN: whether the client reads the box before or after its movie handled the key.
     /// </summary>
     public void BackspaceKey(IReadOnlyList<UiController> live, bool shown, bool chatTyping)
@@ -267,7 +268,7 @@ public sealed class UgcCubePaletteDialogController : UiController
         if (searchEdited)
         {
             searchEdited = false;
-            if (Host.Child("m_cubeSearch") is { } edit) SetSearchText(Rt.ToString(Host.Get(edit, "text")));
+            if (Host.Child("m_cubeSearch") is { } edit && Rt.ToString(Host.Get(edit, "text")) is var text && text != (Filter.Text ?? "")) SetSearchText(text);
         }
         if (focusActive)
         {
