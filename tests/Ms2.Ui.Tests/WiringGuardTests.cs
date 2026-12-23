@@ -43,6 +43,11 @@ public class WiringGuardTests
     public void ThePetExtractionsNoticeWritesNoChatLine() =>
         Assert.That(Source("game/ui/HudScene.PetExtraction.cs"), Does.Contain("SystemNoticeText(t, SystemTextController.Warning, false)"));
 
+    /// <summary>UIItemRemakeOptionDialog::OnLoadComplete (unit_14129cfa0_itemremakeoptiondialog.cpp:246-250) closes an open pet window.</summary>
+    [Test]
+    public void TheRemakeWindowClosesThePetWindow() =>
+        Assert.That(Source("game/ui/HudScene.ItemRemake.cs"), Does.Contain("if (PetSystemOpen) petSystem.Close();"));
+
     /// <summary>The cooldown events reach the pet's auto-use rows (uiitemautouseoptiondialog.cpp:566-582).</summary>
     [Test]
     public void CooldownsReachTheAutoUseRows()
