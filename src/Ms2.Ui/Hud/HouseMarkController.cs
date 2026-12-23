@@ -59,6 +59,9 @@ public sealed class HouseMarkController : UiController
     public Func<int> Region = () => 0;
     /// <summary>FUN_1410c8670 for the mark's group: the icon state and the group's sellType.</summary>
     public Func<int, (int State, int SellType)> IconState = _ => (0, 0);
+    /// <summary>The global version's apartment marks (<see cref="SetApart"/>): whether the group is contracted for merets
+    /// (its contract price item, FUN_1408ad2f0); null without the group's row. Unset = the KMS version, which has no such call.</summary>
+    public Func<int, bool?> SoldForMerets;
     /// <summary>FUN_1410c8470 for the mark's group: the plot's sale state and its start time when the state is 4 or 1.</summary>
     public Func<int, (int State, long Value)?> SaleState = _ => null;
     /// <summary>UpdateAddress's arguments for the group (state, map, owner, price, item, address); null when the group row is
@@ -81,7 +84,7 @@ public sealed class HouseMarkController : UiController
     {
         public int Group;                 // m_nId
         public Vec3 Position;             // m_pos
-        public bool NoSalable;            // m_b28 (the info's m_b30: the post's hideEmoticon is 0); not read by the entity
+        public bool NoSalable;            // m_b28 (the info's m_b30: the post's hideEmoticon is 0); read by SetApart (GMS2)
         public object Clip;               // m_clip
         public object Button;             // m_btn
         public bool Popup;                // m_bPopup
@@ -304,6 +307,7 @@ public sealed class HouseMarkController : UiController
         if (m.SellType != sub)
         {
             m.SellType = sub;
+            SetApart(m, sub == 2);
             if (state != 1) SetWaitingProgress(m, 0);
         }
         if (state == 1 && SaleState(m.Group) is { State: 4 } s)
@@ -423,6 +427,18 @@ public sealed class HouseMarkController : UiController
         SetVisible(m, true);
         m.Reset = false;
         SetIconType(m, m.IconType);
+        SetApart(m, m.SellType == 2);
+    }
+
+    /// <summary>
+    /// UIHouseMarkEntity::SetApart, the global version only (GMS2 @0x140d7b540, uihousemark.cpp:503): the mark's look by the
+    /// movie's setApart: 0 a house plot (also for a post that hides its emoticon), 1 an apartment (sellType 2), 2 one sold for
+    /// merets. Nothing without the group's row.
+    /// </summary>
+    void SetApart(Mark m, bool apart)
+    {
+        if (m.Clip == null || SoldForMerets?.Invoke(m.Group) is not { } merets) return;
+        Host.Invoke(m.Clip, "setApart", !(m.NoSalable && apart) ? 0 : merets ? 2 : 1);
     }
 
     /// <summary>
