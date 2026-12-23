@@ -33,6 +33,7 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.Guild.cs", "book.ItemHasStringTag0xd7 = id =>", TestName = "GuildStorageSendKnowsTheOnlyToMeTag")]
     [TestCase("game/net/LiveSession.cs", "AutoReject = () => GameOptions.AccountCommunity.DisableBuddyRequest,", TestName = "FriendRequestsFollowTheRefuseOption")]
     [TestCase("game/ui/HudScene.cs", "book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest;", TestName = "GroupChatInvitesFollowTheRefuseOption")]
+    [TestCase("game/ui/HudScene.cs", "c.PlayerInCubeMode = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.InCubeMode == true;", TestName = "AirTaxiIsRefusedInBuildMode")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
     [TestCase("game/net/LiveSession.cs", "if (first) DataCache.SetQuestRates(Factors.QuestRates);", TestName = "QuestRatesReachTheQuestTables")]
