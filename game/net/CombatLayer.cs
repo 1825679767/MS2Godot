@@ -190,7 +190,7 @@ void fragment() {
                 EffectSounds++;
                 continue;
             }
-            if (part.Type == "light" && part.Light != null) { if (!skipVisual) QueueLight(part, at, rotation, actor); continue; }
+            if (part.Type == "light" && part.Light != null) { if (!skipVisual) QueueLight(part, at, actor); continue; }
             if (string.Equals(part.Type, "soundMusic", StringComparison.OrdinalIgnoreCase))
             {
                 FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind);
@@ -349,18 +349,12 @@ void fragment() {
     readonly List<LiveLight> lights = new();
     public int EffectLightsStarted;
 
-    void QueueLight(EffectPart part, Godot.Vector3 at, Basis rotation, Node3D actor)
+    void QueueLight(EffectPart part, Godot.Vector3 at, Node3D actor)
     {
         // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
-        // lighteffectparam.cpp:338-347); else the part's translate is in the effect's own space (Z up, turned by the
-        // effect's rotation), the light's place in client space
+        // lighteffectparam.cpp:338-347); else at EffectLightParam.PlaceAt
         var follow = actor != null ? LightFollow.On(actor, part) : null;
-        if (follow == null || !follow.Place(out var pos))
-        {
-            var turn = part.Light.UsePreDataTransform ? Basis.Identity : rotation;   // EffectLightParam.PlaceAt
-            var g = at + turn * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
-            pos = new Ms2.Formats.Model.Vec3(g.X, -g.Z, g.Y);
-        }
+        if (follow == null || !follow.Place(out var pos)) pos = part.Light.PlaceAt(new Ms2.Formats.Model.Vec3(at.X, -at.Z, at.Y), part.Translate);
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
         lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + Mathf.Min(dur, 3f), Follow = follow });
     }

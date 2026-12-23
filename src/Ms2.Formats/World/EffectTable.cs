@@ -254,11 +254,14 @@ public sealed class EffectLightParam
     /// :329-335). On a node it changes nothing (the target names no place then, effectparam.h:37).</summary>
     public bool UsePreDataTransform;
 
-    /// <summary>The light's place of an effect played at <paramref name="at"/> without a node.</summary>
-    public Vec3 PlaceAt(Xform at, float[] translate)
+    /// <summary>The light's place of an effect played at <paramref name="at"/> without a node. Without
+    /// <see cref="UsePreDataTransform"/> the light node hangs with the translate alone under the effect service's own root, which
+    /// stands at the map's origin (:337, :355), so the place does not reach it. The data's lights without it are all a buff's or
+    /// a pc's, which have a node.</summary>
+    public Vec3 PlaceAt(in Vec3 at, float[] translate)
     {
         var t = new Vec3(translate[0], translate[1], translate[2]);
-        return UsePreDataTransform ? at.T + t : at.Apply(t);
+        return UsePreDataTransform ? at + t : t;
     }
 }
 

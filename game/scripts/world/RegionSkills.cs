@@ -697,9 +697,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }
                 // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
-                // lighteffectparam.cpp:338-347); else at the part's place in the effect's space
+                // lighteffectparam.cpp:338-347); else at EffectLightParam.PlaceAt
                 var follow = actor != null ? LightFollow.On(actor, part) : null;
-                if (follow == null || !follow.Place(out var pos)) pos = part.Light.PlaceAt(world, part.Translate);
+                if (follow == null || !follow.Place(out var pos)) pos = part.Light.PlaceAt(world.T, part.Translate);
                 float dur = part.Loop ? 1e7f : part.Duration > 0 ? part.Duration : 0.6f;
                 lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + dur, Handle = keep ? handle : 0, Follow = follow });
                 if (keep && part.Loop) looping.Add(handle);
