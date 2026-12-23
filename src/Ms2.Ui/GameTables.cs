@@ -1648,6 +1648,8 @@ public sealed partial class GameTables
         }
     }
     readonly PackSet packs;
+    /// <summary>The data set the tables are read from; null for tables made without one.</summary>
+    internal PackSet DataPacks => packs;
     ReservedWords reservedWords;
     /// <summary>The reserved word table for value words (CReservedWordTable), over these string tables.</summary>
     public ReservedWords ReservedWords => reservedWords ??= new ReservedWords(strings, null);

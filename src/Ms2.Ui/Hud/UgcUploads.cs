@@ -25,6 +25,8 @@ public interface IUgcFiles
     void DeleteFiles(string folder);
     /// <summary>CopyFileW(src, dst, bFailIfExists 1).</summary>
     bool Copy(string src, string dst);
+    /// <summary>A new file with the bytes, its folder made when missing; false when one is there or it cannot be written.</summary>
+    bool Write(string path, byte[] data) => false;
     /// <summary>_wfopen(path, "rb") and the whole file; null when it cannot be opened.</summary>
     byte[] Read(string path);
     /// <summary>DeleteFileW.</summary>
@@ -484,10 +486,14 @@ public sealed class UgcManager
         Files = files;
         Tables = tables;
         BannerPictures = new UgcBannerPictures(tables?.FieldBanners);
+        Samples = new UgcSampleDesigns(files, () => Tables?.DataPacks);
     }
 
     /// <summary>The banner registrations and the pictures on the field's banner objects.</summary>
     public UgcBannerPictures BannerPictures { get; }
+
+    /// <summary>The sample designs in the design folders.</summary>
+    public UgcSampleDesigns Samples { get; }
 
     public IUgcFiles Files { get; }
     GameTables Tables { get; }
@@ -1022,10 +1028,12 @@ public sealed class UgcManager
     /// <summary>
     /// RefreshLocalFiles(kind) @0x141889ce0: the folder scanned; at UGCImgFileCountCheck files or more the box 0x2e3; a
     /// list that is not the cached one (FUN_14188c020: the count, and each index's name and write time) deletes every
-    /// thumbnail and replaces it.
+    /// thumbnail and replaces it. The sample designs are there from the first scan on (<see cref="UgcSampleDesigns"/>; the
+    /// client writes them when its manager is made, @0x14187ed30).
     /// </summary>
     public void RefreshLocalFiles(int kind)
     {
+        Samples.Extract(kind);
         var scan = Scan(FolderOf(kind));
         if (scan.Count >= Tables.UGCImgFileCountCheck) Box?.Invoke(0x2e3, null, "");
         if (SameFiles(scan)) return;
