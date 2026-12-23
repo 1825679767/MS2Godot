@@ -21,7 +21,7 @@ public sealed class QuestRewards
 {
     // CExpTable
     readonly long[] nextExp = new long[100];                            // m_nextExp
-    readonly BalanceView<long[]> nextExpInUse;                          // the same with the connected server's numbers
+    [NonSerialized] BalanceView<long[]> nextExpInUse;                   // the same with the connected server's numbers
     readonly Dictionary<uint, ExpCurve> curves = new();                 // m_curves
     readonly ExpCurve[] typeCurves = Enumerable.Range(0, 0x30).Select(_ => new ExpCurve()).ToArray();
     // RewardContentsTable
@@ -35,10 +35,20 @@ public sealed class QuestRewards
 
     public const int MultiQuestRewardMeso = 5;                          // CGloabalFactor::MULTI_QUEST_REWARD_MESO
 
-    readonly BalanceOverlay balance;
+    [NonSerialized] BalanceOverlay balance;                             // the session's, not the table's: never in its cache file
     readonly string locale;                                            // what set_locale of the client Lua is called with
 
     public QuestRewards(string locale = "KR", BalanceOverlay balance = null)
+    {
+        Follow(balance);
+        this.locale = locale;
+        // LoadNextExp: levels 0 .. 98 start at the int64 maximum (the 100th slot is never set by the loop)
+        for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
+    }
+
+    /// <summary>The connected server's numbers these tables give when it sent some: set by the constructor, and again on
+    /// tables read from a cache.</summary>
+    internal void Follow(BalanceOverlay balance)
     {
         this.balance = balance;
         nextExpInUse = new(balance, set =>
@@ -50,9 +60,6 @@ public sealed class QuestRewards
                 if (level is >= 1 and <= 99 && exp.Length > 0) now[level] = exp[0];
             return now;
         });
-        this.locale = locale;
-        // LoadNextExp: levels 0 .. 98 start at the int64 maximum (the 100th slot is never set by the loop)
-        for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
     }
 
     /// <summary>The client tables from the packs: Table/nextExp, ExpBaseTable, RewardContentExpStaticTable, commonExpTable,
