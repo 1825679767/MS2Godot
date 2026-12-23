@@ -91,3 +91,4 @@ actor_pick	-			1800
 avatar_instrument	-			1800
 dialog_close_all	headless			1500	--fixed-fps 60
 phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
+phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@	600
