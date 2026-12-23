@@ -27,6 +27,7 @@ public partial class HudScene
     InstrumentAudio instrumentAudio;
     PlayInstrumentDialogController instrumentDialog;     // from open until the close
     MovieDialog instrumentMovie;                         // the movie, from open until the unload
+    static readonly PlayInstrumentDialogController.KeptState instrumentKept = new();     // the client's dialog lives for the process
     bool instrumentWatched;
     Action unwatchInstrument;
 
@@ -209,6 +210,7 @@ public partial class HudScene
         int bagTab = -1;
         var c = new PlayInstrumentDialogController
         {
+            Kept = instrumentKept,
             Manager = mgr,
             Table = hudModel.Tables.Instruments,
             FindItem = mgr.FindItem,

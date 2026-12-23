@@ -18,6 +18,7 @@ public class DialogLoadOrderSiteTests
         int load = At(body, "new MovieDialog("), added = At(body, "uiRoot.AddChild(instrumentMovie)");
         Assert.That(At(body, "mgr.SetInstrument("), Is.LessThan(load));
         Assert.That(At(body, "OpenInstrumentBag(bagTab)"), Is.GreaterThan(added));
+        Assert.That(body, Does.Contain("Kept = instrumentKept"), "the octave is kept over a close");
     }
 
     /// <summary>The invite window is placed beside the mentoring window at the end of its load (@0x140c2e2c0).</summary>

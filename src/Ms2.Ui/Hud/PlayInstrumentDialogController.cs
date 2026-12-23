@@ -103,8 +103,16 @@ public sealed class PlayInstrumentDialogController : UiController
     /// <summary>0 solo, 1 ensemble (the radio of the score page).</summary>
     public int Kind { get; private set; }
     public int TabIndex { get; private set; }
-    /// <summary>m_nOctave: 4 from the constructor (uiplayinstrumentdialog.cpp:398), the category's defaultOctave is not read here.</summary>
-    public int Octave { get; private set; } = DefaultOctave;
+    /// <summary>What the client's one dialog object keeps from one opening to the next (CUIService makes each dialog once): the
+    /// unload (vfunc_26 @0x14100ac50, uiplayinstrumentdialog.cpp:466-483) does not reset it. The host hands the same one to every opening.</summary>
+    public sealed class KeptState
+    {
+        public int Octave = DefaultOctave;
+    }
+    public KeptState Kept = new();
+    /// <summary>m_nOctave: 4 from the constructor (uiplayinstrumentdialog.cpp:398) and kept over a close (<see cref="KeptState"/>); the
+    /// category's defaultOctave is not read here.</summary>
+    public int Octave { get => Kept.Octave; private set => Kept.Octave = value; }
     public int Current { get; private set; }
     public bool Stopped { get; private set; }
     public bool AutoPlay { get; private set; }

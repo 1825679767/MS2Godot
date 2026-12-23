@@ -71,7 +71,7 @@ public class PlayInstrumentDialogTests
     }
 
     static Rig Open(string set, int slotCount = 3, string defaultOctave = "o5", bool percussion = false, bool inventoryClosed = false,
-                    MemoryFolder folder = null, bool instrumentSet = true)
+                    MemoryFolder folder = null, PlayInstrumentDialogController.KeptState kept = null, bool instrumentSet = true)
     {
         var (packs, src) = Data(set);
         var r = new Rig();
@@ -102,6 +102,7 @@ public class PlayInstrumentDialogTests
             OpenInventoryAtTab = r.InventoryTabs.Add,
             Tick = () => r.Now,
         };
+        if (kept != null) r.C.Kept = kept;
         var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
         var (rt, p) = src.Open(r.C.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1600; p.StageH = 1200;
@@ -174,6 +175,22 @@ public class PlayInstrumentDialogTests
         Assert.That(Open(set, slotCount: 3).InventoryTabs, Is.Empty, "an open bag is left alone");
         var none = Open(set, slotCount: 3, inventoryClosed: true, instrumentSet: false);
         Assert.That((none.C.SlotCount, none.InventoryTabs.Count), Is.EqualTo((1, 0)), "no instrument yet: the load stops before both");
+    }
+
+    /// <summary>m_nOctave is set by the constructor only (uiplayinstrumentdialog.cpp:398); the unload (vfunc_26 @0x14100ac50) leaves it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_octave_is_kept_over_a_close(string set)
+    {
+        var kept = new PlayInstrumentDialogController.KeptState();
+        var r = Open(set, kept: kept);
+        r.C.OnCallback("OnOctave", new object[] { 2 });
+        Assert.That(r.C.Octave, Is.EqualTo(6));
+        r.C.Close();
+        var again = Open(set, kept: kept);
+        Assert.That(again.C.Octave, Is.EqualTo(6));
+        Assert.That(again.C.NoteOf(1), Is.EqualTo(6 * 12 + 11 + 1));
+        Assert.That((again.C.SlotCount, again.C.Mode), Is.EqualTo((3, r.C.Mode)), "only the octave is kept");
     }
 
     [TestCaseSource(nameof(Sets))]
