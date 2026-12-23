@@ -137,7 +137,7 @@ public sealed partial class SelectPosePlayer : Node
     async void Spawn(EffectPart part, float delay)
     {
         if (delay > 0) await ToSignal(GetTree().CreateTimer(delay), SceneTreeTimer.SignalName.Timeout);
-        if (!IsInsideTree() || !IsInstanceValid(sceneRoot)) return;
+        if (!IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(sceneRoot)) return;   // another character picked while it waited
         Node3D fx;
         try { fx = BuildEffect(part); }
         catch (Exception ex) { GD.PushWarning($"select pose effect {part.FilePath}: {ex.Message}"); return; }
