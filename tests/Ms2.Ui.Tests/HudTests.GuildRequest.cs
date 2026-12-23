@@ -29,6 +29,29 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>UIMeratMarketDialog::OnRightClickSeller (uimeratmarketdialog.cpp:4399): a seller in the field opens the field player's
+    /// menu, another one the menu of the name alone, both with menu type 5.</summary>
+    [Test]
+    [GameData]
+    public void TheMarketSellerMenuOpensForTheFieldPlayerOrTheName()
+    {
+        var m = Model();
+        var c = new PopupMenuController
+        {
+            SelfCharacterId = 12, ProfileImagePath = (id, code) => $"{id}:{code}",
+            FieldUser = id => id == 78 ? new Ms2.Net.Packets.UserBlock { CharacterId = 78, Name = "Nearby", Level = 41 } : null,
+        };
+        var h = Load(c, m);
+        c.OpenForMarketSeller(100, 200, 0, "Seller", m.Player);
+        Assert.That(c.IsClosed, Is.True, "no character id");
+        c.OpenForMarketSeller(100, 200, 77, "Seller", m.Player);
+        Assert.That((c.IsClosed, c.Target.Name, c.Target.CharacterId, c.Target.ByName, c.MenuKind), Is.EqualTo((false, "Seller", 0L, true, 5)));
+        c.ClosePopup();
+        c.OpenForMarketSeller(100, 200, 78, "Seller", m.Player);
+        Assert.That((c.IsClosed, c.Target.Name, c.Target.CharacterId, c.Target.ByName, c.MenuKind), Is.EqualTo((false, "Nearby", 78L, false, 5)));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313) opens the same 0x4e39 menu as the join requests, by the master's
     /// name and character id.</summary>
     [Test]

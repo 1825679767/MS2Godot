@@ -99,6 +99,7 @@ public partial class HudScene
             OpenTab = tab,
             EventTab = () => live?.GameRuleSales.MeratMarketOpenTab ?? "",
             Report = OpenReportDesignItem,
+            OpenSellerPopup = (x, y, id, name) => EnsurePopupMenu().OpenForMarketSeller(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null),
             Notice = SystemNoticeText,
             ChatNotice = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),
             OpenMarketBill = OpenMarketBill,

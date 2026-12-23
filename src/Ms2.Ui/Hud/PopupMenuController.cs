@@ -363,11 +363,11 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// PC and 2 for another. STILL-OPEN: GetTally is RebuildTally over the achievements (RecvOp Achieve 0x5E, not decoded),
     /// so the three achievement counts of the FieldAddUser block stand in for the trophy.
     /// </summary>
-    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0)
+    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0, int type = PartySlotType)
     {
         ClosePopup();
         if (string.IsNullOrEmpty(proxy.Name)) return;
-        ApplyMenuInfo(PartySlotMode, PartySlotType, infoString);
+        ApplyMenuInfo(PartySlotMode, type, infoString);
         MenuKind = menuKind;                                            // m_110 = nType
         AccountId = proxy.AccountId;                                    // m_a0
         if (HomeBlocks?.FindByCharacterId(proxy.CharacterId) is { } home) HomeBlockId = home.Id;   // m_d8 (m_18)
@@ -381,6 +381,26 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (Buddies.FindBuddy(0, proxy.CharacterId, proxy.Name) is { } buddy) BuddyId = buddy.Id;
         int kind = proxy.CharacterId == SelfCharacterId ? 1 : 2;
         if (!Open(t, flags, kind)) ResetState();
+    }
+
+    /// <summary>m_110 of the meret market's seller menu (uimeratmarketdialog.cpp:4413, :4415).</summary>
+    public const int MarketSellerMenuKind = 5;
+
+    /// <summary>
+    /// UIMeratMarketDialog::OnRightClickSeller (@0x141304060, uimeratmarketdialog.cpp:4399-4419): the info (mode 3,
+    /// <see cref="FieldPcFlags"/>, type 0, ""); a seller in the field opens <see cref="OpenForFieldPlayer"/>'s menu, another one the
+    /// menu of the name alone (FUN_141a7f090 with the ids 0). No character id, nothing.
+    /// </summary>
+    public void OpenForMarketSeller(float x, float y, long characterId, string name, PlayerState self)
+    {
+        if (characterId <= 0 || self == null) return;
+        if (characterId == SelfCharacterId) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
+        if (FieldUser(characterId) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", MarketSellerMenuKind, 0); return; }
+        ClosePopup();
+        if (string.IsNullOrEmpty(name)) return;
+        ApplyMenuInfo(PartySlotMode, 0, "");
+        MenuKind = MarketSellerMenuKind;
+        if (!OpenFromCharName(x, y, 0, 0, name, FieldPcFlags)) ResetState();
     }
 
     /// <summary>
