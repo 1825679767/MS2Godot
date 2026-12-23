@@ -292,6 +292,12 @@ public sealed class ModelBuilder
             catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
+        // the collision volumes of the hats and the pony tails (EquipApplier.HidePony), read from the same parse
+        if (string.Equals(archive, Net.EquipApplier.ItemArchive, System.StringComparison.OrdinalIgnoreCase) && NifCollision.HasData(nif))
+        {
+            try { collisions.AddOrUpdate(md, NifCollision.Read(nif)); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} collision: {ex.Message}"); }
+        }
         // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
         for (int i = 0; i < nif.Blocks.Count; i++)
         {
@@ -330,6 +336,10 @@ public sealed class ModelBuilder
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, KfAnimation> controllers = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, NifCollision> collisions = new();
+
+    /// <summary>The collision volumes of an item model this builder read, null when its nif has none.</summary>
+    public static NifCollision CollisionOf(ModelData md) => md != null && collisions.TryGetValue(md, out var c) ? c : null;
 
     /// <summary>The transform controllers of a model this builder read (<see cref="KfAnimation.FromControllers"/>, a looping
     /// clip when any controller loops), null when its nif has none that moves a node.</summary>
