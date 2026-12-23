@@ -1869,7 +1869,7 @@ index 70cd180..30bc109 100644
  }
 diff --git a/platform/windows/crash_record_windows.cpp b/platform/windows/crash_record_windows.cpp
 new file mode 100644
-index 0000000..a7b2746
+index 0000000..e9d5dd4
 --- /dev/null
 +++ b/platform/windows/crash_record_windows.cpp
 @@ -0,0 +1,605 @@
@@ -2365,7 +2365,7 @@ index 0000000..a7b2746
 +
 +// The walk up the stack reads what the stack says, so it can fault itself. before_handlers() then goes on after the walk: the
 +// first fault may still be one that a library takes. False when that happened.
-+static bool __attribute__((noinline)) look(EXCEPTION_POINTERS *p_exception) {
++static __declspec(noinline) bool look(EXCEPTION_POINTERS *p_exception) {
 +	static constexpr int MAX_EARLY_RECORDS = 8;
 +	look_failed = false;
 +	RtlCaptureContext(&look_again); // Goes on here for a second time after a fault.
