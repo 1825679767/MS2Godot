@@ -214,7 +214,7 @@ public partial class PhoneBagDriver : Node
 
     async Task Tap(PhoneArea a, string part)
     {
-        await Frames(2);
+        await Seconds(0.4);      // the second of two quick taps at a place does nothing
         var p = a.Find(part) ?? a.List?.Parts.FirstOrDefault(p => p.Name == part);
         if (p == null) { Check(false, $"no {part} in {a.Name}; there are: {string.Join(", ", a.Parts.Concat(a.List?.Parts ?? new()).Where(p => p.Tap != null).Select(p => p.Name).Take(40))}"); return; }
         var b = p.Box;

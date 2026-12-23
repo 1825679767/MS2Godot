@@ -8,12 +8,14 @@ public readonly record struct PhoneMoney(string Name, string Icon, string Amount
 
 /// <summary>
 /// The base of the windows drawn for fingers: a frame over the whole height with a title bar, areas with parts, lists that swipe,
-/// one popup over them, a note, and the mode that waits for a place. A tap acts when the finger leaves, a finger that moved more
-/// than <see cref="PhoneMetrics.Swipe"/> only swipes. All coordinates are screen pixels.
+/// one popup over them, a note, and the mode that waits for a place. A tap acts when the finger leaves, and only on what it was put
+/// down on: a finger that moved more than <see cref="PhoneMetrics.Swipe"/> only swipes, and a part that changed, moved or was
+/// covered in between does nothing. The second of two quick taps acts on nothing either, for what lies there now is not what the
+/// first one was meant for (<see cref="PhonePart.Again"/>). All coordinates are screen pixels.
 /// </summary>
 public abstract partial class PhoneWindow : IDrawnWindow
 {
-    const double HoldTime = 0.45, PressShown = 0.08, NoteTime = 3;
+    const double HoldTime = 0.45, PressShown = 0.08, NoteTime = 3, AgainTime = 0.35;
 
     public PhoneKit Kit { get; }
     public PhoneMetrics M => Kit.M;
@@ -291,8 +293,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
 
     PhoneArea pressedArea;
     string pressedName;
+    string pressedKey;
+    bool pressedOff;
+    int pressedPopup;
     PhoneRect pressedBox;
-    double downX, downY, downAt;
+    double downX, downY, downAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown;
 
     /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
@@ -320,17 +325,23 @@ public abstract partial class PhoneWindow : IDrawnWindow
         (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
         (downX, downY, downAt) = (x, y, Clock());
         pressedArea = AreaAt(x, y);
-        pressedName = null;
-        if (pressedArea == null) return;
+        (pressedName, pressedPopup) = (null, popups);
+        if (pressedArea == null) { acted = Second(x, y, downAt); return; }
         var list = pressedArea.List;
         bool inList = list != null && list.View.Has(x, y);
         if (inList) stopped = list.Scroll.Press(y, downAt);
         var p = pressedArea.At(x, y);
+        if (p is not { Again: true } && Second(x, y, downAt)) { acted = true; return; }
         if (p == null || stopped) return;
-        (pressedName, pressedBox) = (p.Name, p.Box);
+        (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
         if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
         if (!inList) Show(true);
     }
+
+    /// <summary>A press so soon after a tap at the same place belongs to that tap.</summary>
+    bool Second(double x, double y, double now) => now - tapAt < AgainTime && Near(x, y, LastTap.X, LastTap.Y, M.Button / 2.0);
+
+    static bool Near(double x, double y, double toX, double toY, double room) => (x - toX) * (x - toX) + (y - toY) * (y - toY) < room * room;
 
     static double Along(PhoneRect box, double x) => Math.Clamp((x - box.X) / Math.Max(1, box.W), 0, 1);
 
@@ -348,8 +359,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         var list = pressedArea.List;
         if (!swiped)
         {
-            double dx = x - downX, dy = y - downY;
-            if (dx * dx + dy * dy < M.Swipe * M.Swipe) return;
+            if (Near(x, y, downX, downY, M.Swipe)) return;
             swiped = true;
             Show(false);
             if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
@@ -368,20 +378,23 @@ public abstract partial class PhoneWindow : IDrawnWindow
         down = false;
         var area = pressedArea;
         string name = pressedName;
-        bool tap = !swiped && !stopped && !acted;
+        bool tap = !swiped && !stopped && !acted && Near(x, y, downX, downY, M.Swipe);
         Show(false);
         (pressedArea, pressedName) = (null, null);
         if (area?.List is { } list && list.Scroll.Held) { list.Scroll.Release(Clock()); if (list.Scroll.Running) Wake(); }
         if (!tap) return;
         Settle();
+        (LastTap, tapAt) = ((x, y), Clock());
+        // something opened or closed over the window while the finger lay on it
+        if (pressedPopup != popups) return;
         if (area == null)
         {
             if (placing != null) StopPlacing();
             else if (!Popup.Hidden && !Popup.Box.Has(x, y)) ClosePopup();
             return;
         }
-        var p = name == null ? null : area.Find(name);
-        LastTap = (x, y);
+        var p = name == null ? null : area.At(downX, downY);
+        if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
         if (placing != null && !area.Popup) { Placed(area, p); return; }
         if (p == null || p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }

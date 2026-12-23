@@ -146,7 +146,8 @@ public sealed class PhoneKit
     static readonly Action Nothing = () => { };
 
     /// <summary>What a button of a row is made of.</summary>
-    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey);
+    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey,
+        string Key = null, bool Again = false);
 
     /// <summary>Buttons side by side over a width, with gaps between them; the first and the last touch the ends.</summary>
     public void ButtonRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight = 0, bool column = false) =>
@@ -169,6 +170,7 @@ public sealed class PhoneKit
                 var c = cells[i];
                 var look = kind == PhoneKind.Tab ? i == active ? PhoneLook.CellOn : PhoneLook.Cell : c.Look;
                 var p = Button(c.Name, new PhoneRect(box.X + a, box.Y, b - a, box.H), c.Label, c.Tap, look, c.Why, least, c.Icon, iconHeight, column, row, kind);
+                (p.Key, p.Again) = (c.Key, c.Again);
                 into.Add(p);
                 if (p.LabelSize > 0) seen = Math.Min(seen, p.LabelSize);
             }

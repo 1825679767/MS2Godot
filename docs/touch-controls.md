@@ -66,7 +66,8 @@ With phone windows the bag and the character window are one window over the whol
 the worn equipment round the figure, the bag's slots, and its categories at the right edge. The bag key and the
 character key both open it.
 
-- **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped.
+- **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped. A button acts when the
+  finger leaves it, once for two quick taps, and not at all when it changed under the finger.
 - **The panel's buttons:** the yellow one equips, takes off, uses, opens, sells or stores, as the open windows and the item
   allow. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.

@@ -19,9 +19,13 @@ public partial class InventoryTests
         public readonly List<long> Equips = new();
         public readonly List<(long Uid, int Slot)> TakenOff = new();
         public PhoneBagWindow W => N.Window;
+        /// <summary>The window's clock.</summary>
+        public double Now;
 
-        /// <summary>A tap in the middle of a part, as the canvas passes it on.</summary>
-        public void Tap(PhoneArea area, string name)
+        /// <summary>A tap in the middle of a part, as the canvas passes it on, a second after the last one.</summary>
+        public void Tap(PhoneArea area, string name) { Now += 1; Quick(area, name); }
+
+        public void Quick(PhoneArea area, string name)
         {
             var (x, y) = Middle(area, name);
             W.MouseDown(x, y);
@@ -68,7 +72,7 @@ public partial class InventoryTests
             },
         };
         setup?.Invoke(p.C);
-        p.N = new PhoneBagHost(p.C, new PhoneBagWindow(kit, p.C, worn));
+        p.N = new PhoneBagHost(p.C, new PhoneBagWindow(kit, p.C, worn) { Clock = () => p.Now });
         p.N.Player.StageW = 1280; p.N.Player.StageH = 720;
         p.N.Player.Translate = k => k.TrimStart('$');
         Assert.That(new UiHost(p.N.Player, p.C, model).Load(), Is.True);
@@ -107,12 +111,10 @@ public partial class InventoryTests
     public void ALongPressThenATapMovesAnItem()
     {
         Packs();
-        double now = 0;
         var p = LoadPhone();
-        p.W.Clock = () => now;
         var (x, y) = p.Middle(p.W.Grid, "slot 0");
         p.W.MouseDown(x, y);
-        now += 1; p.W.Advance(1);
+        p.Now += 1; p.W.Advance(1);
         p.W.MouseUp(x, y, false);
         Assert.That(p.W.IsPlacing, Is.True);
         Assert.That(p.Moves, Is.Empty);
@@ -164,8 +166,19 @@ public partial class InventoryTests
         p.Tap(p.W.Details, "main");
         Assert.That(p.Equips, Is.Empty);
         me.Level = 60;
-        p.W.ChooseSlot(-1); p.W.ChooseSlot(0);
+        ((ICharacterWindow)p.W.Worn).SetLevel(60);      // the panel stays open
         Assert.That(p.Part(p.W.Details, "main").Why, Is.Null);
+    }
+
+    [Test, GameData]
+    public void TwoQuickTapsOnThePhonesMainButtonAskOnce()
+    {
+        Packs();
+        var p = LoadPhone();
+        p.W.ChooseSlot(0);
+        p.Tap(p.W.Details, "main");
+        p.Quick(p.W.Details, "main");
+        Assert.That(p.Equips, Is.EqualTo(new long[] { 1 }));
     }
 
     [Test, GameData]
@@ -228,8 +241,9 @@ public partial class InventoryTests
         double x = l.View.X + l.View.W / 2.0, y = l.View.Y + l.View.H * 0.8;
         void Swipe()
         {
+            p.Now += 1;
             w.MouseDown(x, y);
-            for (int i = 1; i <= 40; i++) { w.MouseMove(x, y - i * 8); w.Advance(0.016); w.Settle(); }
+            for (int i = 1; i <= 40; i++) { p.Now += 0.016; w.MouseMove(x, y - i * 8); w.Advance(0.016); w.Settle(); }
             w.MouseUp(x, y - 320, false);
             for (int i = 0; i < 200; i++) { w.Advance(0.016); w.Settle(); }
             l.Scroll.Jump(0);

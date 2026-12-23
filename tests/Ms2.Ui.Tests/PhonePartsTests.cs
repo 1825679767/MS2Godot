@@ -23,7 +23,7 @@ public class PhonePartsTests
     {
         public readonly PhoneArea Grid, Side;
         public int Taps, Holds, Slots = 60, Chosen = -1;
-        public string Why;
+        public string Why, Key;
         public double Now;
         public readonly PhoneSheet Sheet = new();
 
@@ -44,10 +44,15 @@ public class PhonePartsTests
             if (a == Side) { BuildSheet(a, Sheet); return; }
             Kit.Slots(a.List, ContentOf(a), 4, M.S(188), Slots, i => "slot " + i, i => { Chosen = i; Taps++; });
             foreach (var p in a.List.Parts) p.Hold = () => Holds++;
-            a.Parts.Add(Kit.Button("sort", FootOf(a), "Sort", () => Taps++, why: Why));
+            var sort = Kit.Button("sort", FootOf(a), "Sort", () => Taps++, why: Why);
+            sort.Key = Key;
+            a.Parts.Add(sort);
         }
 
-        public void Tap(double x, double y) { MouseDown(x, y); MouseUp(x, y, false); }
+        /// <summary>A tap on its own, and one at once after the last.</summary>
+        public void Tap(double x, double y) { Now += 1; Quick(x, y); }
+        public void Quick(double x, double y) { MouseDown(x, y); MouseUp(x, y, false); }
+        public void Quick(PhonePart p) => Quick(p.Box.X + p.Box.W / 2.0, p.Box.Y + p.Box.H / 2.0);
         public void Tap(PhonePart p, PhoneArea a = null)
         {
             var b = p.Box;
@@ -247,6 +252,92 @@ public class PhonePartsTests
         Assert.That(w.Grid.List.Scroll.Offset % w.Grid.List.Row, Is.Zero);
         w.Tap(1500, 600);
         Assert.That(w.Taps, Is.EqualTo(1));
+    }
+
+    /// <summary>What the finger was put down on is what the release acts on: a button that is another thing's by then, one that could not
+    /// be used, one that moved away and one that something opened over do nothing.</summary>
+    [Test]
+    public void AReleaseActsOnlyOnWhatThePressWasOn()
+    {
+        var w = Open();
+        var b = w.Grid.Find("sort").Box;
+        double x = b.X + b.W / 2.0, y = b.Y + b.H / 2.0;
+        int Release(Action between, double toX = 0)
+        {
+            int before = w.Taps;
+            w.Now += 1;
+            w.MouseDown(x, y);
+            between();
+            w.Mark(w.Grid);
+            w.Settle();
+            w.MouseUp(x + toX, y, false);
+            return w.Taps - before;
+        }
+        Assert.That(Release(() => { }), Is.EqualTo(1), "only drawn anew");
+        Assert.That(Release(() => w.Key = "another item"), Is.Zero, "it is for another item now");
+        Assert.That(Release(() => { }), Is.EqualTo(1), "the next tap is for that one");
+        w.Why = "no";
+        w.Mark(w.Grid); w.Settle();
+        Assert.That(Release(() => w.Why = null), Is.Zero, "it could not be used when it was pressed");
+        Assert.That(Release(() => { }, b.W), Is.Zero, "the finger left it without a move being told");
+        Assert.That(Release(() => w.Question(new("T", "text", "Yes", "No", null))), Is.Zero, "a question opened under the finger");
+        Assert.That(w.Popup.Hidden, Is.False);
+        Assert.That(Release(() => w.ClosePopup()), Is.Zero, "the question closed under the finger");
+    }
+
+    [Test]
+    public void AReleaseDoesNotChooseWhatAListMovedUnderTheFinger()
+    {
+        var w = Open();
+        w.MouseDown(1500, 300);
+        w.Grid.List.Scroll.Jump(w.Grid.List.Row);
+        w.MouseUp(1500, 300, false);
+        Assert.That((w.Taps, w.Chosen), Is.EqualTo((0, -1)));
+    }
+
+    /// <summary>Two quick taps are one: the second would act on what the first one brought there.</summary>
+    [Test]
+    public void TheSecondOfTwoQuickTapsActsOnNothing()
+    {
+        var w = Open();
+        var b = w.Grid.Find("sort");
+        w.Tap(b);
+        w.Quick(b);
+        Assert.That(w.Taps, Is.EqualTo(1), "the same button");
+        w.Tap(b);
+        Assert.That(w.Taps, Is.EqualTo(2), "a second later");
+        int hit = 0;
+        w.Menu(new PhoneKit.Cell("a", "A", () => hit++));
+        w.Settle();
+        var a = w.Popup.Find("a");
+        w.Tap(a);
+        w.Quick(a);
+        Assert.That((hit, w.Taps), Is.EqualTo((1, 2)), "what lay under a menu that closed");
+        w.Menu(new PhoneKit.Cell("a", "A", () => hit++));
+        w.Settle();
+        w.Tap(1500, 300);
+        w.Quick(1500, 300);
+        Assert.That((w.Popup.Hidden, w.Taps), Is.EqualTo((true, 2)), "the list under a menu that was closed beside it");
+        w.Tap(1500, 300);
+        w.Quick(w.Grid.Find("sort"));
+        Assert.That(w.Taps, Is.EqualTo(4), "quick taps at two places both count");
+    }
+
+    [Test]
+    public void EveryQuickTapOnADigitOrAStepCounts()
+    {
+        var w = Open();
+        w.Number(new("How many", 1, 9999, 1, "OK", "Cancel", _ => { }));
+        void Quick(string n) { w.Settle(); w.Quick(w.Popup.Find(n)); }
+        for (int i = 0; i < 3; i++) Quick("7");
+        w.Settle();
+        Assert.That(w.Popup.Find("value").Label, Is.EqualTo("777"));
+        Quick("+1"); Quick("+1");
+        w.Settle();
+        Assert.That(w.Popup.Find("value").Label, Is.EqualTo("779"));
+        Quick("back"); Quick("back");
+        w.Settle();
+        Assert.That(w.Popup.Find("value").Label, Is.EqualTo("7"));
     }
 
     [Test]
