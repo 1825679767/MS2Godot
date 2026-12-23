@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -27,11 +28,12 @@ public class QuestWindowMovieTests
         public Player P;
         public UiHost H;
         public QuestWindowHost Native;
+        public PhoneQuestHost Phone;
         public object CanAdd;
         public readonly List<string> Said = new();
-        AsDisplayObject Entity => (AsDisplayObject)H.Entity;
+        public AsDisplayObject Entity => (AsDisplayObject)H.Entity;
 
-        public static Journal Open(bool native, bool factions)
+        public static Journal Open(bool native, bool factions, bool phone = false)
         {
             var packs = TestData.Packs(DataSets.Dir());
             var table = QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
@@ -44,7 +46,12 @@ public class QuestWindowMovieTests
             // the buttons a quest has go by its number, so that every count and every button comes up
             j.C = new QuestDialogController { Log = log, Detail = new QuestDetailContext { FieldId = Field, Buttons = (d, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray() } };
             j.C.PlaySound = name => j.Said.Add("sound " + name);
-            if (native) { j.Native = new QuestWindowHost(j.C); j.P = j.Native.Player; }
+            if (phone)
+            {
+                j.Phone = new PhoneQuestHost(j.C, new PhoneQuestWindow(new PhoneKit(new PhoneMetrics(PhonePartsTests.Phone, PhoneQuestWindow.LayoutWidth), new PhonePartsTests.Letters())));
+                j.P = j.Phone.Player;
+            }
+            else if (native) { j.Native = new QuestWindowHost(j.C); j.P = j.Native.Player; }
             else (_, j.P) = TestData.Movies(packs).Open(j.C.Movie, r => { r.Budget = 200_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
             (j.P.StageW, j.P.StageH) = (1920, 1080);
             var strings = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
@@ -79,7 +86,7 @@ public class QuestWindowMovieTests
 
         public void Pass(int ticks)
         {
-            for (int i = 0; i < ticks; i++) { P.Tick(); if (Native is { Running: true }) Native.Advance(1.0 / 60); }
+            for (int i = 0; i < ticks; i++) { P.Tick(); if (((NativeWindowHost)Native ?? Phone) is { Running: true } host) host.Advance(1.0 / 60); }
         }
 
         (double X, double Y) On(double x, double y) => (Entity.x + x, Entity.y + y);
@@ -341,11 +348,11 @@ public class QuestWindowMovieTests
 
     /// <summary>The quest book sent anew closes the journal, in the time the close motion takes.</summary>
     [Test, GameData]
-    public void ANewQuestBookClosesBoth()
+    public void ANewQuestBookClosesEveryJournal()
     {
-        foreach (bool native in new[] { false, true })
+        foreach (string which in new[] { "movie", "window", "phone" })
         {
-            var j = Journal.Open(native, false);
+            var j = Journal.Open(which == "window", false, which == "phone");
             var book = new Ms2.Net.Packets.QuestBook();
             var listeners = new QuestEventListeners { QuestLog = () => j.C };
             book.Reloaded += listeners.Reloaded;
@@ -353,9 +360,42 @@ public class QuestWindowMovieTests
             Assert.That(j.C.IsClosed, Is.False);
             book.Apply(new Ms2.Net.Packets.QuestMessage.Load(new List<Ms2.Net.Packets.QuestRecord>()));
             for (int i = 0; i < 120 && !j.C.IsClosed; i++) j.Pass(1);
-            Assert.That(j.C.IsClosed, native ? "the window closes" : "the movie closes");
+            Assert.That(j.C.IsClosed, "the " + which + " closes");
             listeners.Reloaded();        // a closed one stays closed
             listeners.Party(0x1e);
+        }
+    }
+
+    /// <summary>The journal for fingers fills the stage: it stays at its corner on every stage, where a dialog would be put in the
+    /// middle and kept off the edge.</summary>
+    [Test, GameData]
+    public void ThePhonesJournalStaysAtTheScreensCorner()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.Pass(120);
+        Assert.That((j.Entity.x, j.Entity.y), Is.EqualTo((0.0, 0.0)));
+        j.C.Layout(1560, 720);
+        Assert.That((j.Entity.x, j.Entity.y), Is.EqualTo((0.0, 0.0)));
+    }
+
+    [Test, GameData]
+    public void APartySearchTurnsTheButtonOverInThePhonesJournal()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        bool searching = false;
+        j.C.Detail.Buttons = (_, _) => new[] { searching ? "partyFindCancel" : "partyFind" };
+        var quests = j.Phone.Window.Quests;
+        quests.PickRow(Enumerable.Range(0, quests.RowCount).First(i => quests.Row(i).Renderer == QuestWindowState.QuestRow));
+        j.Pass(4);
+        Assert.That(j.C.GetSelectedID(), Is.Not.Zero);
+        string Buttons() => string.Join(" ", quests.Actions.Select(a => a.Name));
+        Assert.That(Buttons(), Is.EqualTo("partyFind"));
+        foreach (bool on in new[] { true, false })
+        {
+            searching = on;
+            new QuestEventListeners { QuestLog = () => j.C }.Party(0x1e);
+            j.Pass(4);
+            Assert.That(Buttons(), Is.EqualTo(on ? "partyFindCancel" : "partyFind"));
         }
     }
 
