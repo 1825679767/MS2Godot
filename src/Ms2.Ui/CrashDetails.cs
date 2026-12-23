@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Ms2.Ui.DebugInfo;
@@ -13,12 +14,12 @@ using Ms2.Ui.DebugInfo;
 namespace Ms2.Ui;
 
 /// <summary>
-/// Port extension, for the crash report: what the system knows about how a run ended, added to its kept log
-/// (<see cref="CrashMarker.LastCrashLogName"/>) by the next start. A run that dies has no time to write it itself: most ends
+/// Port extension, for the crash report: the next start writes a crashed run's kept log (<see cref="CrashMarker.LastCrashLogName"/>),
+/// without what is private in it (<see cref="CrashLogText"/>), and adds what the system knows about how the run ended. A run that dies has no time to write it itself: most ends
 /// leave nothing in the engine's log. Read are the runtime's last words (<see cref="RuntimeStderr"/>), on Linux systemd's
 /// crash record and the kernel's log, on Windows the event log.
 /// <para>It stays on the machine. Those sources also hold the command line, the user, the computer's name and other programs, so
-/// nothing is copied whole: a line gets in only when it has a known form, and with its paths cut to their last name.</para>
+/// nothing is copied whole: a line gets in only when it has a known form, and through the same filter.</para>
 /// </summary>
 public static class CrashDetails
 {
@@ -34,8 +35,15 @@ public static class CrashDetails
         public DateTime? Booted;
         /// <summary>The game's program file, without its folder.</summary>
         public string Program = "";
-        /// <summary>The kept log, and the text of the run's standard error (null: it went elsewhere).</summary>
+        /// <summary>The run's own log file, for <see cref="AddTo"/>.</summary>
+        public string Source;
+        /// <summary>The run's log, and the text of its standard error (null: it went elsewhere).</summary>
         public string Log = "", Stderr;
+        /// <summary>Takes out what is private; it knows the log's names.</summary>
+        public CrashLogText Filter = new();
+        /// <summary>How long to wait for systemd's crash record when it is not there yet: it is written after the core dump,
+        /// some seconds after the end, and a player may start the game again before that.</summary>
+        public TimeSpan RecordWait;
         /// <summary>This start's lines on the build, the engine and the GPU.</summary>
         public IReadOnlyList<string> Build = Array.Empty<string>();
         public bool Windows;
@@ -45,20 +53,37 @@ public static class CrashDetails
 
     const int MaxFrames = 40, MaxRuntimeLines = 200, MaxSystemLines = 20;
 
-    /// <summary>Adds the section to the kept log, with the run's standard error read from its file beside the log, and
-    /// removes that file. No engine call: it runs on a worker thread.</summary>
-    public static void AddTo(string keptLog, Input run)
+    /// <summary>Writes the kept log: the run's log without what is private, and the section, with the run's standard error
+    /// read from its file beside the log; removes that file. The log is written twice, first without the system's records: they
+    /// can take seconds, and a quit in that time leaves a whole file. <paramref name="written"/> runs after the first. No engine
+    /// call: it runs on a worker thread.</summary>
+    public static void AddTo(string keptLog, Input run, Action written = null)
     {
         try
         {
             string words = RuntimeStderr.PathOf(Path.GetDirectoryName(keptLog), run.Pid);
-            run.Log = ReadEnd(keptLog);
+            run.Log = CrashLogText.Read(run.Source);
             run.Stderr = File.Exists(words) ? ReadEnd(words) : null;
             run.Booted ??= BootTime();
-            File.AppendAllText(keptLog, Build(run));
+            string log = run.Filter.Log(run.Log);
+            var tool = run.Tool;
+            run.Tool = (_, _) => null;
+            Replace(keptLog, log + Build(run) + "(The system's records were still being read when this was written.)\n");
             File.Delete(words);
+            written?.Invoke();
+            run.Tool = tool;
+            Replace(keptLog, log + Build(run));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // the kept log stays as it was
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // what is written stays
+        finally { written?.Invoke(); }
+    }
+
+    /// <summary>The file appears whole: a reader or a quit never meets half of it.</summary>
+    static void Replace(string path, string text)
+    {
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
+        File.Move(tmp, path, overwrite: true);
     }
 
     const int EndBytes = 1024 * 1024;
@@ -75,7 +100,7 @@ public static class CrashDetails
     /// <summary>The section for the kept log.</summary>
     public static string Build(Input run)
     {
-        var words = RuntimeWords(run.Stderr, out int other);
+        var words = RuntimeWords(run.Stderr, run.Filter, out int other);
         var record = run.Windows ? new SystemRecord() : Systemd(run);
         var system = run.Windows ? WindowsEvents(run, record) : KernelLines(run, record);
 
@@ -85,13 +110,13 @@ public static class CrashDetails
         if (record.Signal != null) sb.Append("Signal: ").Append(record.Signal).Append('\n');
         if (record.Time != null) sb.Append("Time: ").Append(record.Time).Append('\n');
         sb.Append("Run: process ").Append(run.Pid).Append(run.Started == DateTime.MinValue ? "" : ", started " + Time(run.Started)).Append('\n');
-        foreach (var line in run.Build) sb.Append(line).Append('\n');
+        foreach (var line in run.Build) sb.Append(run.Filter.Line(line)).Append('\n');
 
         Section(sb, "What the .NET runtime or the C library wrote last", words, run.Stderr == null
             ? "not kept (standard error went to a terminal or a file, or this system has none)"
             : "nothing" + (other > 0 ? $" ({other} lines of other output left out)" : ""));
         if (!run.Windows) Section(sb, "The thread that crashed (systemd's crash record)", record.Frames,
-            record.Found ? "the record holds no stack" : "no crash record of this run");
+            record.Found ? "the record holds no stack" : "none of this run (or this system keeps none)");
         Section(sb, run.Windows ? "Windows event log" : "Kernel log", system, "nothing on this run");
         return sb.ToString();
     }
@@ -109,6 +134,7 @@ public static class CrashDetails
     {
         public bool Found, OutOfMemory, GpuReset, Unsure;
         public string Signal, Time, WindowsCode;
+        public int RuntimeEvent;
         public List<string> Frames = new();
     }
 
@@ -127,10 +153,15 @@ public static class CrashDetails
             if (Runtime.IsMatch(w)) return "the C or C++ library ended the process (heap corruption or an uncaught error)";
         }
         if (record.WindowsCode != null) return WindowsReason(record.WindowsCode);
+        if (record.RuntimeEvent != 0) return record.RuntimeEvent switch
+        {
+            1025 => "probably the C# code ended the process", 1026 => "probably an unhandled C# exception",
+            1027 => "probably a stack overflow in C#", _ => "probably a fatal error of the .NET runtime",
+        } + " (the event log names a program called " + run.Program + ", which can be another copy)";
         if (record.Signal != null) return record.Unsure
             ? "probably a crash in native code (the kernel names a thread of a program called " + run.Program + ", which can be another copy's)"
             : "a crash in native code (engine, driver or system library)";
-        if (record.GpuReset) return "not known; the graphics driver reported an error during the run (below)";
+        if (record.GpuReset) return "not known; the graphics driver reported an error after the run's start (below)";
         if (run.Booted is { } boot && run.Started != DateTime.MinValue && boot > run.Started + TimeSpan.FromMinutes(1))
             return "not known; the computer was started again after the run (" + Time(boot) + ")";
         return "not known; no record of a crash, so it may have been ended from outside";
@@ -145,6 +176,8 @@ public static class CrashDetails
         "c000001d" => "an illegal instruction (c000001d)",
         "c0000017" => "out of memory (c0000017)",
         "e0434352" => "an unhandled C# exception (e0434352)",
+        "80131623" => "the C# code ended the process (80131623)",
+        "80131506" => "a fatal error of the .NET runtime (80131506)",
         _ => "a crash with code " + code,
     };
 
@@ -155,32 +188,35 @@ public static class CrashDetails
         @"^(?:Unhandled exception|Fatal error\.|Stack overflow|Process terminated\.|free\(\):|malloc\(|malloc[_:]|realloc\(|munmap_chunk|double free|corrupted |terminate called|\*\*\* |.*: Assertion .* failed)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // "   at Type.Method(...)": names of code, which the credential filter would take for secrets ("CancellationToken")
-    static readonly Regex Frame = new(@"^\s*(?:at |---> |--- End of )", RegexOptions.CultureInvariant);
+    // what follows the first line: a stack, an inner exception, the type and message on a line of their own, a stack overflow's repeats
+    static readonly Regex More = new(@"^\s*(?:---> |--- End of |Repeated \d+ times:|-{8,}$|Internal CLR error|\(?0x[0-9A-Fa-f]{8}\)?\.?$|[A-Za-z_][\w.+`]*\.[\w+`]*(?:Exception|Error)\b)",
+        RegexOptions.CultureInvariant);
 
-    /// <summary>The runtime's message, from its first known line on; what the engine and the game write there is in the log already.</summary>
-    internal static List<string> RuntimeWords(string text, out int other)
+    /// <summary>The runtime's message, from its first known line on, and only lines of a known form: a message can go on over
+    /// more lines, and other programs may write to the file. What the engine and the game write there is in the log already.</summary>
+    internal static List<string> RuntimeWords(string text, CrashLogText filter, out int other)
     {
         var kept = new List<string>();
         other = 0;
         if (string.IsNullOrEmpty(text)) return kept;
-        bool on = false;
+        bool on = false, message = false;
         foreach (var raw in text.Split('\n'))
         {
             string line = raw.TrimEnd();
             if (line.Length == 0) continue;
-            on |= Runtime.IsMatch(line);
-            if (!on || kept.Count >= MaxRuntimeLines) { other++; continue; }
-            string safe = Frame.IsMatch(line) ? Safe(line) : DebugInfoText.FilterLog(new[] { line }).FirstOrDefault();
-            if (safe != null) kept.Add(safe); else other++;
+            bool first = Runtime.IsMatch(line), known = first || CrashLogText.IsCode(line) || More.IsMatch(line);
+            on |= first;
+            if (!on || !(known || message) || kept.Count >= MaxRuntimeLines) { other++; message = false; continue; }
+            message = line == "Process terminated.";   // FailFast: the message has the next line
+            string safe = filter.Words(line);
+            if (safe != null) kept.Add(Cut(safe)); else other++;
         }
         return kept;
     }
 
-    static string Safe(string line) => DebugInfoText.MaskPrivate(line);
-
     // ---- systemd ----
 
+    static readonly Regex ProgramLine = new(@"^\s*(?:PID: \d+ \((?<comm>.*)\)|Executable: (?<exe>.+?)(?: \(deleted\))?)\s*$", RegexOptions.CultureInvariant);
     static readonly Regex SignalLine = new(@"^\s*Signal: (\d+ \(\w+\))", RegexOptions.CultureInvariant);
     static readonly Regex TimeLine = new(@"^\s*Timestamp: (?:\w+ )?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", RegexOptions.CultureInvariant);
     static readonly Regex StackFrame = new(@"^\s*(#\d+ +0x[0-9a-f]+ .+ \(.+ \+ 0x[0-9a-f]+\))\s*$", RegexOptions.CultureInvariant);
@@ -188,8 +224,14 @@ public static class CrashDetails
     static SystemRecord Systemd(Input run)
     {
         var record = new SystemRecord();
-        string text = run.Tool("coredumpctl", new[] { "info", run.Pid.ToString(CultureInfo.InvariantCulture), "--no-pager", "-1", "--since", "@" + Since(run) });
-        if (text == null) return record;
+        string Ask() => run.Tool("coredumpctl", new[] { "info", run.Pid.ToString(CultureInfo.InvariantCulture), "--no-pager", "-1", "--since", "@" + Since(run) });
+        string text = Ask();
+        if (run.RecordWait > TimeSpan.Zero && text?.Contains("Signal:", StringComparison.Ordinal) != true)
+        {
+            Thread.Sleep(run.RecordWait);
+            text = Ask();
+        }
+        if (text == null || !OfProgram(text, run.Program)) return record;
         bool stack = false;
         foreach (var line in text.Split('\n'))
         {
@@ -200,10 +242,27 @@ public static class CrashDetails
                 if (stack) break;   // the crashed thread comes first; the others are left out
                 stack = true;
             }
-            else if (stack && record.Frames.Count < MaxFrames && StackFrame.Match(line) is { Success: true } f) record.Frames.Add(Safe(f.Groups[1].Value));
+            else if (stack && record.Frames.Count < MaxFrames && StackFrame.Match(line) is { Success: true } f) record.Frames.Add(run.Filter.Line(f.Groups[1].Value));
         }
         return record;
     }
+
+    /// <summary>Whether systemd's record is one of this program: after the run its id can go to another. A record that names no program counts.</summary>
+    static bool OfProgram(string text, string program)
+    {
+        bool named = false;
+        foreach (var line in text.Split('\n'))
+        {
+            if (ProgramLine.Match(line) is not { Success: true } m) continue;
+            named = true;
+            string comm = m.Groups["comm"].Value, exe = m.Groups["exe"].Value;
+            if (exe.Length > 0 ? exe[(exe.LastIndexOf('/') + 1)..] == program : comm == Comm(program)) return true;
+        }
+        return !named || program.Length == 0;
+    }
+
+    /// <summary>The name the kernel keeps of a program: 15 bytes.</summary>
+    static string Comm(string program) => program.Length > 15 ? program[..15] : program;
 
     /// <summary>The run's start in seconds since 1970, a little earlier; a day back when it is not known.</summary>
     static string Since(Input run)
@@ -221,13 +280,16 @@ public static class CrashDetails
     static readonly Regex Gpu = new(@"^(?:NVRM: Xid|amdgpu .*(?:ring .* timeout|GPU reset|reset)|\[drm.*(?:ring .* timeout|GPU HANG|GPU reset)|i915 .*GPU HANG|xe .*(?:GPU reset|Timedout job))",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // the process a driver's message names: "pid=4242, name=..." (NVIDIA), "in name [4242]" (Intel)
+    static readonly Regex GpuProcess = new(@"\bpid[= ]'?(\d+)|\bin .+ ?\[(\d+)\]", RegexOptions.CultureInvariant);
+
     static List<string> KernelLines(Input run, SystemRecord record)
     {
         var kept = new List<string>();
         // all boots since the run's start: a machine that froze was started again
-        string text = run.Tool("journalctl", new[] { "_TRANSPORT=kernel", "+", "_SYSTEMD_UNIT=systemd-oomd.service", "--no-pager", "-q", "-o", "short-unix", "--since", "@" + Since(run) });
+        string text = run.Tool("journalctl", new[] { "_TRANSPORT=kernel", "+", "_SYSTEMD_UNIT=systemd-oomd.service", "--no-pager", "-q", "-n", "20000", "-o", "short-unix", "--since", "@" + Since(run) });
         if (text == null) return kept;
-        string pid = run.Pid.ToString(CultureInfo.InvariantCulture), comm = run.Program.Length > 15 ? run.Program[..15] : run.Program;
+        string pid = run.Pid.ToString(CultureInfo.InvariantCulture), comm = Comm(run.Program);
         foreach (var raw in text.Split('\n'))
         {
             if (KernelLine.Match(raw.TrimEnd()) is not { Success: true } m) continue;
@@ -249,10 +311,15 @@ public static class CrashDetails
                 record.OutOfMemory = true;
             }
             else if (what.StartsWith("Killed /", StringComparison.Ordinal)) what = "systemd-oomd ended a group of programs because memory ran short";   // it names a group, not the game
-            else if (Gpu.IsMatch(what)) record.GpuReset = true;
+            else if (Gpu.IsMatch(what))
+            {
+                var named = GpuProcess.Match(what);
+                if (named.Success && named.Groups[1].Value + named.Groups[2].Value != pid) what = "the graphics driver reported an error in another program";
+                else record.GpuReset = true;
+            }
             else continue;
             if (kept.Count >= MaxSystemLines) kept.RemoveAt(0);
-            kept.Add(Time(DateTimeOffset.FromUnixTimeSeconds(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).UtcDateTime) + " " + Cut(Safe(what)));
+            kept.Add(Time(DateTimeOffset.FromUnixTimeSeconds(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).UtcDateTime) + " " + Cut(run.Filter.Line(what) ?? "(left out)"));
         }
         return kept;
     }
@@ -261,28 +328,33 @@ public static class CrashDetails
 
     // ---- Windows ----
 
+    // the runtime's event text (coreclr/vm/eventreporter.cpp): 1026 an unhandled exception, 1025 Environment.FailFast, 1023 an
+    // error of the runtime itself, 1027 a stack overflow. Application, versions and description, then the message and the stack.
+    static readonly Regex EventLine = new(@"^(?:Application|CoreCLR Version|\.NET Version|Description|Exception Info|Message|Stack): ?", RegexOptions.CultureInvariant);
+
     static List<string> WindowsEvents(Input run, SystemRecord record)
     {
         var kept = new List<string>();
         string since = "TimeCreated[@SystemTime>='" + (run.Started == DateTime.MinValue ? run.Now.AddDays(-1) : run.Started).ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture) + "']";
-        foreach (var e in Events(run, "Application", $"*[System[(EventID=1000 or EventID=1026) and {since}]]"))
+        foreach (var e in Events(run, "Application", $"*[System[(EventID=1000 or EventID=1023 or EventID=1025 or EventID=1026 or EventID=1027) and {since}]]"))
         {
-            if (e.Id == 1000 && FaultOf(e) is { } fault && fault.Pid == run.Pid)
+            if (e.Id == 1000 && e.Provider == "Application Error" && FaultOf(e) is { } fault && fault.Pid == run.Pid)
             {
                 record.Found = true;
                 record.WindowsCode = fault.Code;
-                kept.Add($"{e.Time} the program faulted: code {fault.Code}, in {Safe(fault.Module)} + 0x{fault.Offset}");
+                kept.Add($"{e.Time} the program faulted: code {fault.Code}, in {run.Filter.Line(fault.Module)} + 0x{fault.Offset}");
             }
-            else if (e.Id == 1026 && run.Program.Length > 0 && e.Data.Count > 0 && e.Data[0].Value.Contains(run.Program, StringComparison.OrdinalIgnoreCase))
+            else if (e.Id != 1000 && e.Provider == ".NET Runtime" && run.Program.Length > 0 && e.Data.Count > 0
+                     && e.Data[0].Value.Split('\n')[0].TrimEnd().Equals("Application: " + run.Program, StringComparison.OrdinalIgnoreCase))
             {
-                // Application, versions, description, then the exception with its stack
-                kept.Add($"{e.Time} the .NET runtime:");
+                // the runtime's event names the program, not the process; the newest comes first
+                if (record.RuntimeEvent == 0) record.RuntimeEvent = e.Id;
+                kept.Add($"{e.Time} the .NET runtime, of a program with this name:");
                 foreach (var raw in e.Data[0].Value.Split('\n').Take(MaxFrames + 6))
                 {
                     string line = raw.TrimEnd();
-                    if (line.Length == 0) continue;
-                    line = Frame.IsMatch(line) ? Safe(line) : DebugInfoText.FilterLog(new[] { line }).FirstOrDefault();
-                    if (line != null) kept.Add("  " + line);
+                    if (!EventLine.IsMatch(line) && !More.IsMatch(line) && !CrashLogText.IsCode(line)) continue;
+                    if (run.Filter.Words(line) is { } safe) kept.Add("  " + Cut(safe));
                 }
             }
         }
@@ -346,6 +418,8 @@ public static class CrashDetails
     {
         try
         {
+            // Windows looks for a bare name beside the game and in the current folder first
+            if (OperatingSystem.IsWindows()) name = Path.Combine(System.Environment.SystemDirectory, name + ".exe");
             var psi = new ProcessStartInfo(name) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.Environment["LC_ALL"] = "C";   // the words the parsers know
@@ -362,6 +436,13 @@ public static class CrashDetails
             return output.Result;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or AggregateException) { return null; }
+    }
+
+    /// <summary>Whether this system's crash records come from systemd.</summary>
+    public static bool KeepsRecords()
+    {
+        try { return OperatingSystem.IsLinux() && File.ReadAllText("/proc/sys/kernel/core_pattern").Contains("systemd-coredump", StringComparison.Ordinal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>When the computer was started (UTC), or null.</summary>

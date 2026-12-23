@@ -20,7 +20,7 @@ public class CrashDetailsTests
     static CrashDetails.Input Run(string stderr = null, string log = "", bool windows = false, Func<string, string[], string> tool = null) => new()
     {
         Pid = 4242, Started = Start, Now = Start.AddHours(1), Booted = Start.AddDays(-2), Program = windows ? "MS2Godot.exe" : "MS2Godot.x86_64",
-        Log = log, Stderr = stderr, Windows = windows, Build = new[] { "This start: build abc" }, Tool = tool ?? ((_, _) => null),
+        Filter = new CrashLogText(User, Computer, "/opt/" + User), Log = log, Stderr = stderr, Windows = windows, Build = new[] { "This start: build abc" }, Tool = tool ?? ((_, _) => null),
     };
 
     static string End(string text) => text.Split('\n').Single(l => l.StartsWith("End: ", StringComparison.Ordinal))[5..];
@@ -48,6 +48,54 @@ public class CrashDetailsTests
         Assert.That(text, Does.Contain("Game.Field.Load(CancellationToken token)").And.Contain("Field.cs"), "a frame's names are no secret");
         Assert.That(text, Does.Not.Contain("some engine line"));
         NothingPrivate(text);
+    }
+
+    [Test]
+    public void OnlyTheRuntimesOwnLinesAreKept()
+    {
+        string text = CrashDetails.Build(Run("Unhandled exception. System.AggregateException: gone\nchat from Aria\n" +
+            " ---> System.FormatException: the password " + Secret + " is wrong\n   at Game.A.B()\n   --- End of inner exception stack trace ---\n" +
+            "browser: opened https://example.test/" + User + "\n   at Game.C.D()\n"));
+        Assert.That(text, Does.Contain(" ---> System.FormatException (message left out)").And.Contain("Game.A.B()").And.Contain("Game.C.D()").And.Contain("End of inner"));
+        Assert.That(text, Does.Not.Contain("Aria").And.Not.Contain("browser"), "a message's second line, another program's output");
+        NothingPrivate(text);
+        text = CrashDetails.Build(Run("Process terminated.\nthe save file is broken\n   at System.Environment.FailFast(System.String)\nmore\n"));
+        Assert.That(text, Does.Contain("the save file is broken").And.Not.Contain("more\n"), "FailFast puts its message on the next line");
+        text = CrashDetails.Build(Run("Unhandled exception. System.FormatException: bad token abcdef0123456789\n"));
+        Assert.That(End(text), Is.EqualTo("an unhandled C# exception"), "the kind of end stays when the message goes");
+        Assert.That(text, Does.Not.Contain("abcdef0123456789"));
+    }
+
+    [Test]
+    public void ARecordOfAnotherProgramWithTheSameIdIsNotThisRuns()
+    {
+        string Text(string record) => CrashDetails.Build(Run(tool: (name, _) => name == "coredumpctl" ? record : null));
+        string other = Text(Record.Replace("(MS2Godot.x86_64)", "(browser)").Replace("Executable: /opt/somebody/MS2Godot.x86_64", "Executable: /opt/somebody/browser"));
+        Assert.That(End(other), Does.StartWith("not known"));
+        Assert.That(other, Does.Not.Contain("SEGV"));
+        Assert.That(Text(Record.Replace("Executable: /opt/somebody/MS2Godot.x86_64", "Executable: /opt/somebody/MS2Godot.x86_64 (deleted)")), Does.Contain("SEGV"), "updated since");
+    }
+
+    [Test]
+    public void ARecordThatIsStillBeingWrittenIsAskedForAgain()
+    {
+        int asked = 0;
+        var run = Run(tool: (name, _) => name == "coredumpctl" && ++asked == 2 ? Record : null);
+        run.RecordWait = TimeSpan.FromMilliseconds(1);
+        Assert.That(CrashDetails.Build(run), Does.Contain("Signal: 11 (SEGV)"));
+        asked = 0;
+        Assert.That(CrashDetails.Build(Run(tool: (name, _) => name == "coredumpctl" && ++asked == 2 ? Record : null)), Does.Contain("none of this run"), "no wait where systemd keeps none");
+        Assert.That(asked, Is.EqualTo(1));
+    }
+
+    [TestCase("NVRM: Xid (PCI:0000:01:00): 31, pid=77, name=browser, Ch 0000001e")]
+    [TestCase("i915 0000:00:02.0: [drm] GPU HANG: ecode 12:1:85dffffb, in browser [77]")]
+    public void AGraphicsErrorOfAnotherProgramIsNotThisRuns(string line)
+    {
+        string text = CrashDetails.Build(Run(tool: (name, _) => name == "journalctl" ? Kernel(line) : null));
+        Assert.That(End(text), Does.StartWith("not known; no record of a crash"));
+        Assert.That(text, Does.Contain("an error in another program").And.Not.Contain("browser"));
+        Assert.That(End(CrashDetails.Build(Run(tool: (name, _) => name == "journalctl" ? Kernel(line.Replace("77", "4242")) : null))), Does.Contain("the graphics driver reported an error"));
     }
 
     const string Record = "           PID: 4242 (MS2Godot.x86_64)\n           UID: 1000 (somebody)\n        Signal: 11 (SEGV)\n" +
@@ -117,6 +165,13 @@ public class CrashDetailsTests
         Assert.That(b, Does.Contain("nvoglv64.dll + 0x1a2b"));
         string c = Text(Event(1026, ".NET Runtime", ("", "Application: MS2Godot.exe\nDescription: gone\nException Info: System.Exception: x\n   at Game.Run() in C:\\Users\\somebody\\Game.cs:line 3")));
         Assert.That(c, Does.Contain("Game.Run()"));
+        Assert.That(End(c), Does.StartWith("probably an unhandled C# exception"));
+        foreach (var (id, end) in new[] { (1023, "probably a fatal error of the .NET runtime"), (1025, "probably the C# code ended the process"), (1027, "probably a stack overflow in C#") })
+            Assert.That(End(Text(Event(id, ".NET Runtime", ("", "Application: MS2Godot.exe\nDescription: gone\nMessage: gone")))), Does.StartWith(end), "event " + id);
+        string other = Text(Event(1026, ".NET Runtime", ("", "Application: Other.exe\nException Info: System.Exception: MS2Godot.exe")) + Event(1026, "Other", ("", "Application: MS2Godot.exe\nx"))
+            + Event(1000, "Other", Old("1092", "c0000374")));
+        Assert.That(End(other), Does.StartWith("not known"), "another program's, another source's");
+        Assert.That(End(Text(Event(1000, "Application Error", Old("1092", "80131623")))), Is.EqualTo("the C# code ended the process (80131623)"));
         string d = Text("not xml <", Event(4101, "Display", ("", "nvlddmkm")));
         Assert.That(End(d), Does.Contain("the graphics driver reported an error"));
         foreach (var t in new[] { a, b, c, d }) NothingPrivate(t);
@@ -129,17 +184,25 @@ public class CrashDetailsTests
         Directory.CreateDirectory(dir);
         try
         {
-            string kept = Path.Combine(dir, CrashMarker.LastCrashLogName), words = RuntimeStderr.PathOf(dir, 4242), running = RuntimeStderr.PathOf(dir, 5), old = RuntimeStderr.PathOf(dir, 6);
+            string kept = Path.Combine(dir, CrashMarker.LastCrashLogName), log = Path.Combine(dir, "godot1.log"), words = RuntimeStderr.PathOf(dir, 4242), running = RuntimeStderr.PathOf(dir, 5), old = RuntimeStderr.PathOf(dir, 6);
             string note = Path.Combine(dir, "runtime-notes.log");
-            File.WriteAllText(kept, "the log");
+            File.WriteAllText(log, "live: 1 character(s): Aria\npassword " + Secret + "\nopened /opt/" + User + "/x.m2d for Aria\nthe log");
             foreach (var f in new[] { running, old, note }) File.WriteAllText(f, "x");
             File.WriteAllText(words, "Stack overflow.\n   at Game.Loop()\n");
             RuntimeStderr.RemoveOthers(dir, pid => pid is 4242 or 5);
             Assert.That((File.Exists(words), File.Exists(running), File.Exists(old), File.Exists(note)), Is.EqualTo((true, true, false, true)));
-            CrashDetails.AddTo(kept, Run());
+            string first = null;
+            int asked = 0;
+            var run = Run(tool: (name, _) => { asked++; return name == "coredumpctl" ? Record : null; });
+            run.Source = log;
+            CrashDetails.AddTo(kept, run, () => first ??= $"{asked} {File.Exists(words)}\n" + File.ReadAllText(kept));
+            Assert.That(first, Does.StartWith("0 False\n"), "whole, and the runtime's file gone, before a system tool runs: a quit may come then");
+            Assert.That(first, Does.Contain("the log\n====").And.Contain("a stack overflow in C#").And.Contain("Game.Loop()").And.Contain("still being read"));
             string text = File.ReadAllText(kept);
-            Assert.That(text, Does.StartWith("the log\n====").And.Contain("a stack overflow in C#").And.Contain("Game.Loop()"));
-            Assert.That(File.Exists(words), Is.False);
+            Assert.That(text, Does.Contain("the log\n====").And.Contain("Signal: 11 (SEGV)").And.Contain("a stack overflow in C#").And.Not.Contain("still being read"));
+            foreach (var t in new[] { first, text }) { NothingPrivate(t); Assert.That(t, Does.Not.Contain("Aria")); }
+            Assert.That(File.ReadAllText(log), Does.Contain(Secret), "the run's own log stays as the engine wrote it");
+            Assert.That(Directory.GetFiles(dir, "*.tmp"), Is.Empty);
         }
         finally { Directory.Delete(dir, true); }
     }

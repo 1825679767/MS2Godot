@@ -11,7 +11,7 @@ namespace Ms2.Ui;
 /// (<c>running-&lt;pid&gt;.marker</c>, holding the process start time) while it runs, and its clean quit removes it. A marker
 /// whose process is no longer running (no process with that id, or one that started at another time: the id was reused)
 /// is a run that ended without the clean quit. Several copies of the game running at once each keep their own marker, so
-/// a second start does not take the first one for a crash. Nothing leaves the machine: the last crashed run's log is copied
+/// a second start does not take the first one for a crash. Nothing leaves the machine: the last crashed run's log is kept
 /// beside the normal log (<see cref="LastCrashLogName"/>) and the player can open the folder.
 /// </summary>
 public static class CrashMarker
@@ -57,13 +57,24 @@ public static class CrashMarker
         {
             using var p = Process.GetProcessById(pid);
             if (p.HasExited) return false;
-            return Math.Abs(p.StartTime.ToUniversalTime().Ticks - startTicks) <= StartSlackTicks;
+            if (Math.Abs(p.StartTime.ToUniversalTime().Ticks - startTicks) <= StartSlackTicks) return true;
+            // Linux counts a start time from the boot, so setting the clock moves it. A process that runs this very program is
+            // the run itself, or a later one: that one read the marker of its id when it started.
+            return pid != System.Environment.ProcessId && ProgramOf(pid) is { } program && program == ProgramOf(System.Environment.ProcessId);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {
             return false;
         }
     }
+
+    /// <summary>The program file a process runs (Linux), or null (a test replaces it).</summary>
+    internal static Func<int, string> ProgramOf = pid =>
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        try { return new FileInfo("/proc/" + pid.ToString(CultureInfo.InvariantCulture) + "/exe").LinkTarget?.Replace(" (deleted)", "", StringComparison.Ordinal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    };
 
     /// <summary>
     /// Marks this run as started in <paramref name="dir"/>. Returns true when an earlier run's marker is left whose process
@@ -213,23 +224,17 @@ public static class CrashMarker
         return null;
     }
 
-    /// <summary>Copies the crashed runs' log (<see cref="PreviousLog"/>) to <see cref="LastCrashLogName"/> beside
-    /// <paramref name="logPath"/> (the name does not start with the log's own, so the rotation never counts or removes it).
-    /// The copy's path, or null.</summary>
-    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns) => KeepLastCrashLog(logPath, crashedRuns, out _);
-
-    /// <summary><see cref="KeepLastCrashLog(string,IReadOnlyList{CrashedRun})"/> that also tells whose log it is.</summary>
-    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns, out CrashedRun run)
+    /// <summary>Where the crashed runs' log (<see cref="PreviousLog(string,IReadOnlyList{CrashedRun})"/>) is kept: <see cref="LastCrashLogName"/>
+    /// beside <paramref name="logPath"/> (the name does not start with the log's own, so the rotation never counts or removes
+    /// it), or null when there is none or the file cannot be made. It is empty here, an older crash's text goes;
+    /// <see cref="CrashDetails.AddTo"/> writes it from <paramref name="source"/>, the log of <paramref name="run"/>.</summary>
+    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns, out CrashedRun run, out string source)
     {
-        string prev = PreviousLog(logPath, crashedRuns, out run);
-        if (prev == null) return null;
+        source = PreviousLog(logPath, crashedRuns, out run);
+        if (source == null) return null;
         string dest = Path.Combine(Path.GetDirectoryName(logPath), LastCrashLogName);
-        try
-        {
-            File.Copy(prev, dest, overwrite: true);
-            return dest;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        try { File.WriteAllText(dest, ""); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        return dest;
     }
 }

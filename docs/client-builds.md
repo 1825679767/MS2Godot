@@ -28,21 +28,32 @@ get one.
 ## After a crash
 
 A run that ends without a clean quit is reported at the next start: a box says so, and its **Log Folder** button opens
-the folder with `last-crash.log` (`logs/` in the user folder above). That file is the log of the run that crashed. At
-its end the next start adds what the system knows of the end:
+the folder with `last-crash.log` (`logs/` in the user folder above). That file is the log of the run that crashed, without
+what is private in it (below). At its end the next start adds what the system knows of the end:
 
 - **End** and **Signal**: the kind of end, such as an unhandled C# exception, a stack overflow, a crash in native code,
   a lost graphics device, or memory that ran out. "Not known" means that nothing on the system recorded a crash.
 - The **last words** of the .NET runtime or the C library. They go to standard error only, so an export sends its
-  standard error to `logs/runtime-<process id>.log` while it runs, unless a terminal or a file already gets it. A clean
-  quit removes the file.
+  standard error to `logs/runtime-<process id>.log` while it runs, unless a terminal or a file already gets it. A pipe
+  does not count: to see the output of an export, start it in a terminal, or send it to a file (`2> out.txt`), not
+  through `| tee`. A clean quit removes the file, and past 4 MB it is emptied: the engine's warnings in it are in the log
+  too. The game's browser and file manager windows do not get it.
 - On Linux, the crashed thread's stack from systemd's crash record (`coredumpctl`) and the kernel's lines on this
-  crash or on the graphics driver. On Windows, the same from the event log.
+  crash or on the graphics driver. On Windows, the same from the event log. The record of a crash is written some
+  seconds after it, so a start right after the crash looks again after 8 seconds; the file is there from the first moment.
 - The commit, the engine, the system, the GPU and its driver of the start that wrote the section. The crashed
   run's own are near the top of its log, in the line `build <commit>, engine ...`.
 
-Nothing is sent anywhere: to report a crash, attach `last-crash.log` yourself. The added part holds no command line, user
-name, computer name or full path, since only lines of a known form get in. The log above it is the game's normal log.
+Nothing is sent anywhere: to report a crash, attach `last-crash.log` yourself. The whole file is filtered first
+(`CrashLogText`): your user name, the computer's name, your own characters' names and the server's address become a mark
+such as `<user>`, a path keeps its last name only, and a line that names a password, a ticket or a token is left out. The
+added part takes only lines of a known form, so it holds no command line and nothing of other programs. Chat and the names
+of other players are not filtered: look through the log before you attach it. The other files in the folder are not
+filtered. Of a log of over 5 MB, the first and the last part are kept.
+
+A run that the system ends while it still draws did not crash: on Linux the end of the session, a closed terminal or
+Ctrl+C removes the run's mark. A run that hung for 5 seconds before that is reported. On Windows the game is not told
+about the end of the session, so a game left open at the shutdown is reported at the next start.
 
 ## When builds are made
 

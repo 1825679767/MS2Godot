@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Ui;
@@ -12,9 +14,10 @@ namespace Ms2Godot;
 /// Port extension, the crash report on the next launch (<see cref="CrashMarker"/>). The game's own start (the first autoload,
 /// <see cref="QuitFinalizers"/>) marks the run in <c>user://</c> and the clean quit (its exit) removes the mark. When the previous run left its mark, this start keeps that run's log as <c>last-crash.log</c> beside the normal
 /// one and the front end shows a box: "The game closed unexpectedly last time", with Log Folder and Dismiss, or Dismiss
-/// alone when there is no log to keep (Android, where the engine writes no log file). What the system knows of the crashed run's
-/// end is added to the kept log (<see cref="CrashDetails"/>): an export sends its standard error to a file for it
-/// (<see cref="RuntimeStderr"/>), since the .NET runtime names its reason nowhere else. All of it stays on the machine. A test
+/// alone when there is no log to keep (Android, where the engine writes no log file). The kept log is written without names,
+/// paths and secrets (<see cref="CrashLogText"/>), and what the system knows of the crashed run's end is added to it (<see cref="CrashDetails"/>): an export sends its standard error to a file for it
+/// (<see cref="RuntimeStderr"/>), since the .NET runtime names its reason nowhere else. All of it stays on the machine. A run that the system asks to
+/// end (the end of the session, a closed terminal) while it still draws did not crash (<see cref="Asked"/>). A test
 /// scene started on its own (a .tscn on the command line) marks nothing, so a check that is stopped is not a crash.
 /// </summary>
 public static class CrashReport
@@ -27,6 +30,15 @@ public static class CrashReport
     static int markerPid;
     static long markerTicks;
     static bool paused;
+    static long beat;
+    static PosixSignalRegistration[] asked = Array.Empty<PosixSignalRegistration>();
+    static readonly ManualResetEventSlim written = new(true);
+
+    /// <summary>How long after its last frame a run counts as one that hangs, and how long a quit waits for the kept log's first text.</summary>
+    const int HangMs = 5000, QuitWaitMs = 1000;
+
+    /// <summary>A frame of the main loop (<see cref="QuitFinalizers"/>).</summary>
+    public static void Beat() => Volatile.Write(ref beat, System.Environment.TickCount64);
 
     /// <summary>Adds the details to the kept log, off the main thread (checks wait for it).</summary>
     internal static Task Details { get; private set; } = Task.CompletedTask;
@@ -81,6 +93,7 @@ public static class CrashReport
             LastRunCrashed = CrashMarker.Begin(dir, markerPid, ticks, CrashMarker.ProcessAlive, out crashedRuns);
             logFolder = System.IO.Path.GetDirectoryName(logPath);
             if (OS.HasFeature("template")) RuntimeStderr.Redirect(logFolder, markerPid);   // after the mark: a file without one is an old run's
+            ListenForEnd();
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -89,10 +102,11 @@ public static class CrashReport
             LastRunCrashed = false;
         }
         CrashMarker.CrashedRun run = default;
-        KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns, out run) : null;
+        string source = null;
+        KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns, out run, out source) : null;
         RuntimeStderr.RemoveOthers(logFolder, pid => (KeptLog != null && pid == run.Pid) || System.IO.File.Exists(CrashMarker.MarkerPath(dir, pid)));
         if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; {(KeptLog == null ? "no log file of it was found" : "its log kept as " + KeptLog)}");
-        if (KeptLog != null) AddDetails(KeptLog, run);
+        if (KeptLog != null) AddDetails(KeptLog, source, run);
         return LastRunCrashed;
     }
 
@@ -107,12 +121,38 @@ public static class CrashReport
         }
     }
 
-    /// <summary>Adds what the system knows of the run's end to its kept log. The engine's values are read here, the rest runs on
+    /// <summary>The system asks the process to end: the mark goes when the main loop still runs. A player who ends a game that
+    /// hangs gets the report. The signal then does what it does without this.</summary>
+    static void ListenForEnd()
+    {
+        if (!OperatingSystem.IsLinux() || asked.Length > 0) return;
+        Beat();
+        asked = new[] { PosixSignal.SIGTERM, PosixSignal.SIGHUP, PosixSignal.SIGINT }.Select(s => PosixSignalRegistration.Create(s, Asked)).ToArray();
+    }
+
+    static void Asked(PosixSignalContext signal)
+    {
+        if (System.Environment.TickCount64 - Volatile.Read(ref beat) < HangMs) EndMark();
+    }
+
+    static void EndMark()
+    {
+        if (markerDir is not { } dir) return;
+        CrashMarker.End(dir, markerPid);
+        RuntimeStderr.RemoveOwn(logFolder, markerPid);
+    }
+
+    /// <summary>How long the kept log's worker waits for systemd's crash record of a run that ended just now.</summary>
+    static readonly TimeSpan RecordWait = TimeSpan.FromSeconds(8);
+
+    /// <summary>Writes the kept log, with what the system knows of the run's end. The engine's values are read here, the rest runs on
     /// a worker: the system's tools take some hundredths of a second, up to seconds on a slow disk.</summary>
-    static void AddDetails(string kept, CrashMarker.CrashedRun run)
+    static void AddDetails(string kept, string source, CrashMarker.CrashedRun run)
     {
         var input = new CrashDetails.Input
         {
+            Source = source,
+            RecordWait = !CheckRun && CrashDetails.KeepsRecords() ? RecordWait : TimeSpan.Zero,
             Pid = run.Pid,
             Started = run.StartTicks != 0 ? new DateTime(run.StartTicks, DateTimeKind.Utc) : DateTime.MinValue,
             Program = System.IO.Path.GetFileName(OS.GetExecutablePath()),
@@ -123,7 +163,8 @@ public static class CrashReport
                 $"This start: {OS.GetName()} {OS.GetVersionAlias()}, GPU {RenderingServer.GetVideoAdapterName()}, driver {string.Join(" ", OS.GetVideoAdapterDriverInfo())}",
             },
         };
-        Details = Task.Run(() => CrashDetails.AddTo(kept, input));
+        written.Reset();
+        Details = Task.Run(() => CrashDetails.AddTo(kept, input, written.Set));
     }
 
     /// <summary>The clean quit: removes the run's mark (<see cref="QuitFinalizers"/>).</summary>
@@ -131,9 +172,11 @@ public static class CrashReport
     {
         paused = false;
         if (markerDir == null) return;
-        CrashMarker.End(markerDir, markerPid);
-        RuntimeStderr.RemoveOwn(logFolder, markerPid);
+        written.Wait(QuitWaitMs);   // set but for a moment after a start that follows a crash: the log is told once
+        EndMark();
         markerDir = null;
+        foreach (var signal in asked) signal.Dispose();
+        asked = Array.Empty<PosixSignalRegistration>();
     }
 
     /// <summary>The app goes to the background (Android's pause, <see cref="QuitFinalizers"/>): the system may end it there
@@ -158,7 +201,7 @@ public static class CrashReport
     }
 
     /// <summary>Opens a folder in the system's file manager (replaced by checks).</summary>
-    public static Action<string> OpenFolder = path => OS.ShellOpen(path);
+    public static Action<string> OpenFolder = path => RuntimeStderr.ForChild(() => OS.ShellOpen(path));
 
     /// <summary>The box, when the previous run crashed (the front end, after the message box layer is up). Once.</summary>
     public static MessageBoxData ShowIfCrashed()
