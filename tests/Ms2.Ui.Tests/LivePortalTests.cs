@@ -576,6 +576,26 @@ public class LivePortalTests
         Assert.That(host.Sent, Is.Empty);
     }
 
+    /// <summary>MyPC::SendRequestMoveFieldMode0 (mypc.cpp:3142-3150): the used portal is the guide's MovePortal trigger, on which the
+    /// "enter the portal" guides close; a locked one is not.</summary>
+    [Test, NonParallelizable]
+    public void AUsedPortalTellsTheGuide()
+    {
+        var (host, action, portals) = Field(Xblock(7));
+        portals.Apply(Add(7));
+        var g = new Ms2.Ui.Guide.GuideManager(new GuideTests.World());
+        try
+        {
+            Ms2.Ui.Guide.GuideManager.Current = g;
+            Assert.That(action.Poll(Origin), Is.True);
+            Assert.That(g.CheckTrigger(Ms2.Ui.Guide.GuideTrigger.MovePortal, null, null), Is.False, "in reach is not used");
+            action.Use();
+            Assert.That(host.Sent, Has.Count.EqualTo(1));
+            Assert.That(g.CheckTrigger(Ms2.Ui.Guide.GuideTrigger.MovePortal, 7, 0), Is.True);
+        }
+        finally { Ms2.Ui.Guide.GuideManager.Current = null; }
+    }
+
     /// <summary>The guide's PortalUse limit (kind 9) holds the portal action while an event holds it and frees it after
     /// (PortalAction::vfunc_1, actionkeyobject.cpp:867).</summary>
     [Test, NonParallelizable]
