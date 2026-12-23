@@ -13,10 +13,192 @@
     "gpu.open.options.": 3,
     "open.inventory.": 4,
     "hover": 4,
-    "gpu.hover": 3
+    "gpu.hover": 3,
+    "buffs.": 1,
+    "gpu.buffs.": 1
   },
   "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "metrics": {
+    "buffs.install.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "buffs.install.finalized_other_per_frame": {
+      "min": 0.41,
+      "max": 0.41,
+      "limit": 1
+    },
+    "buffs.install.frame_median_ms": {
+      "median": 12.211,
+      "median_max": 12.211,
+      "worst": 12.211
+    },
+    "buffs.install.frame_p99_ms": {
+      "median": 39.996,
+      "median_max": 39.996,
+      "worst": 39.996
+    },
+    "buffs.install.frame_worst_ms": {
+      "median": 48.139,
+      "median_max": 48.139,
+      "worst": 48.139
+    },
+    "buffs.install.fx_bytes_per_effect_frame": {
+      "min": 3.38,
+      "max": 3.38,
+      "limit": 12
+    },
+    "buffs.install.fx_us_per_effect_ms": {
+      "median": 36.833,
+      "median_max": 36.833,
+      "worst": 36.833
+    },
+    "buffs.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "buffs.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "buffs.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "buffs.install.jit_all_methods": {
+      "median": 42,
+      "median_max": 42,
+      "worst": 42
+    },
+    "buffs.install.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "buffs.install.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "buffs.install.main_bytes_per_frame": {
+      "min": 3487,
+      "max": 3487,
+      "limit": 11679
+    },
+    "buffs.install.nodes": {
+      "min": 5,
+      "max": 5,
+      "limit": 21
+    },
+    "buffs.install.objects": {
+      "min": 1,
+      "max": 1,
+      "limit": 17
+    },
+    "buffs.install.total_bytes_per_frame": {
+      "median": 3487,
+      "median_max": 3487,
+      "worst": 3487
+    },
+    "buffs.install.wrappers_per_frame": {
+      "min": 0.39,
+      "max": 0.39,
+      "limit": 1
+    },
+    "buffs.session.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "buffs.session.finalized_other_per_frame": {
+      "min": 0.41,
+      "max": 0.41,
+      "limit": 1
+    },
+    "buffs.session.frame_median_ms": {
+      "median": 8.64,
+      "median_max": 8.64,
+      "worst": 8.64
+    },
+    "buffs.session.frame_p99_ms": {
+      "median": 16.285,
+      "median_max": 16.285,
+      "worst": 16.285
+    },
+    "buffs.session.frame_worst_ms": {
+      "median": 26.185,
+      "median_max": 26.185,
+      "worst": 26.185
+    },
+    "buffs.session.fx_bytes_per_effect_frame": {
+      "min": 3.38,
+      "max": 3.38,
+      "limit": 12
+    },
+    "buffs.session.fx_us_per_effect_ms": {
+      "median": 19.645,
+      "median_max": 19.645,
+      "worst": 19.645
+    },
+    "buffs.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "buffs.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "buffs.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "buffs.session.jit_all_methods": {
+      "median": 43,
+      "median_max": 43,
+      "worst": 43
+    },
+    "buffs.session.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "buffs.session.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "buffs.session.main_bytes_per_frame": {
+      "min": 3485,
+      "max": 3485,
+      "limit": 11677
+    },
+    "buffs.session.nodes": {
+      "min": 5,
+      "max": 5,
+      "limit": 21
+    },
+    "buffs.session.objects": {
+      "min": 0,
+      "max": 0,
+      "limit": 16
+    },
+    "buffs.session.total_bytes_per_frame": {
+      "median": 3485,
+      "median_max": 3485,
+      "worst": 3485
+    },
+    "buffs.session.wrappers_per_frame": {
+      "min": 0.39,
+      "max": 0.39,
+      "limit": 1
+    },
     "field.install.gc0": {
       "min": 26,
       "max": 27,
@@ -116,6 +298,56 @@
       "min": 1498862440,
       "max": 1501367968,
       "limit": 1533900856
+    },
+    "gpu.buffs.buffer_mem_mb": {
+      "min": 63.1,
+      "max": 63.1,
+      "limit": 68
+    },
+    "gpu.buffs.draw_calls": {
+      "min": 1142,
+      "max": 1142,
+      "limit": 1154
+    },
+    "gpu.buffs.gpu_avg_ms": {
+      "median": 12.355,
+      "median_max": 12.355,
+      "worst": 12.355
+    },
+    "gpu.buffs.gpu_max_ms": {
+      "median": 35.211,
+      "median_max": 35.211,
+      "worst": 35.211
+    },
+    "gpu.buffs.objects_drawn": {
+      "min": 3549,
+      "max": 3549,
+      "limit": 3585
+    },
+    "gpu.buffs.primitives": {
+      "min": 1217033,
+      "max": 1217033,
+      "limit": 1229204
+    },
+    "gpu.buffs.render_cpu_avg_ms": {
+      "median": 6.359,
+      "median_max": 6.359,
+      "worst": 6.359
+    },
+    "gpu.buffs.render_cpu_max_ms": {
+      "median": 26.695,
+      "median_max": 26.695,
+      "worst": 26.695
+    },
+    "gpu.buffs.texture_mem_mb": {
+      "min": 255.6,
+      "max": 255.6,
+      "limit": 261
+    },
+    "gpu.buffs.video_mem_mb": {
+      "min": 384.8,
+      "max": 384.8,
+      "limit": 393
     },
     "gpu.hover.buffer_mem_mb": {
       "min": 63,
