@@ -1,0 +1,2535 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:05:11 -0600
+Subject: [PATCH] Release templates write a record of a crash
+
+The crash handler is left out of release templates, so a crash there left nothing in the log. A release template now
+writes crash-<process id>.txt to the folder of the log file from inside the crash: the signal or exception, the
+registers, the stack of the thread that crashed as addresses, and the build id of each library in it.
+
+Linux: signal handlers for SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP and SIGABRT on a signal stack of each thread. They
+use system calls only and memory that /proc/self/maps shows as readable, and walk the stack by .eh_frame_hdr without
+the library loader. The default action follows, so the process ends as before.
+
+Windows: SetUnhandledExceptionFilter, chained to the filter that was there, and SIGABRT. Memory is read through
+ReadProcessMemory, the stack is walked with RtlVirtualUnwind, and each thread keeps 64 KB of its stack for a stack
+overflow. The .NET runtime ends the process for a fault in native code that C# code has called, without calling the
+filter. A vectored handler records those before any other handler runs, and the record says so.
+
+Both are installed before the .NET runtime, which handles the faults of C# code itself and hands on the others. Editors
+and debug templates are unchanged.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ core/os/crash_record_text.h                   |  137 ++
+ core/os/os.h                                  |    1 +
+ core/os/thread.cpp                            |    5 +
+ core/os/thread.h                              |    2 +
+ main/main.cpp                                 |    5 +
+ platform/linuxbsd/SCsub                       |    1 +
+ platform/linuxbsd/crash_handler_linuxbsd.cpp  |   22 +
+ platform/linuxbsd/crash_handler_linuxbsd.h    |    3 +
+ platform/linuxbsd/crash_record_linuxbsd.cpp   | 1248 +++++++++++++++++
+ platform/linuxbsd/crash_record_linuxbsd.h     |   60 +
+ platform/linuxbsd/os_linuxbsd.cpp             |   10 +
+ platform/linuxbsd/os_linuxbsd.h               |    1 +
+ platform/windows/SCsub                        |    1 +
+ platform/windows/crash_handler_windows.h      |    3 +
+ .../windows/crash_handler_windows_seh.cpp     |   22 +
+ .../windows/crash_handler_windows_signal.cpp  |   22 +
+ platform/windows/crash_record_windows.cpp     |  552 ++++++++
+ platform/windows/crash_record_windows.h       |   57 +
+ platform/windows/os_windows.cpp               |    9 +
+ platform/windows/os_windows.h                 |    1 +
+ 20 files changed, 2162 insertions(+)
+ create mode 100644 core/os/crash_record_text.h
+ create mode 100644 platform/linuxbsd/crash_record_linuxbsd.cpp
+ create mode 100644 platform/linuxbsd/crash_record_linuxbsd.h
+ create mode 100644 platform/windows/crash_record_windows.cpp
+ create mode 100644 platform/windows/crash_record_windows.h
+
+diff --git a/core/os/crash_record_text.h b/core/os/crash_record_text.h
+new file mode 100644
+index 0000000..28e026d
+--- /dev/null
++++ b/core/os/crash_record_text.h
+@@ -0,0 +1,137 @@
++/**************************************************************************/
++/*  crash_record_text.h                                                     */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++// The text of a release build's crash record (crash_record_linuxbsd.h, crash_record_windows.h). It is written from inside
++// the crash, so there is no allocation, no lock and no call but the one that writes.
++class CrashRecordText {
++	bool (*write)(const char *p_text, size_t p_size);
++	char buffer[4096] = {};
++	size_t size = 0;
++
++public:
++	constexpr CrashRecordText(bool (*p_write)(const char *p_text, size_t p_size)) :
++			write(p_write) {}
++
++	void flush() {
++		if (size) {
++			write(buffer, size);
++			size = 0;
++		}
++	}
++
++	void put_char(char p_char) {
++		if (size == sizeof(buffer)) {
++			flush();
++		}
++		buffer[size++] = p_char;
++	}
++
++	void put(const char *p_text) {
++		while (*p_text) {
++			put_char(*p_text++);
++		}
++	}
++
++	void put_dec(uint64_t p_value, int p_digits = 1) {
++		char digits[20];
++		int n = 0;
++		do {
++			digits[n++] = '0' + p_value % 10;
++			p_value /= 10;
++		} while (p_value || n < p_digits);
++		while (n) {
++			put_char(digits[--n]);
++		}
++	}
++
++	void put_hex(uint64_t p_value, int p_digits = 1) {
++		char digits[16];
++		int n = 0;
++		do {
++			digits[n++] = "0123456789abcdef"[p_value & 15];
++			p_value >>= 4;
++		} while (p_value || n < p_digits);
++		while (n) {
++			put_char(digits[--n]);
++		}
++	}
++
++	// Seconds since 1970 as "2026-01-31 12:34:56 UTC".
++	void put_time(int64_t p_seconds) {
++		const int64_t days = p_seconds / 86400, rest = p_seconds % 86400;
++		// The date by eras of 400 years that start in March.
++		const int64_t shifted = days + 719468;
++		const int64_t era = shifted / 146097, day_of_era = shifted % 146097;
++		const int64_t year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
++		const int64_t day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
++		const int64_t m = (5 * day_of_year + 2) / 153;
++		const int64_t month = m < 10 ? m + 3 : m - 9;
++		put_dec(year_of_era + era * 400 + (month <= 2), 4);
++		put("-");
++		put_dec(month, 2);
++		put("-");
++		put_dec(day_of_year - (153 * m + 2) / 5 + 1, 2);
++		put(" ");
++		put_dec(rest / 3600, 2);
++		put(":");
++		put_dec(rest / 60 % 60, 2);
++		put(":");
++		put_dec(rest % 60, 2);
++		put(" UTC");
++	}
++
++	// Whether a value that is no address can be a piece of a text the program worked on.
++	static bool may_be_text(uint64_t p_value) {
++		int letters = 0;
++		for (int i = 0; i < 64; i += 8) {
++			const uint8_t c = p_value >> i;
++			letters += c >= ' ' && c < 127;
++		}
++		return letters >= 3;
++	}
++
++	// Whether the eight bytes of code before a return address end with a call: E8, or FF /2 with any operand.
++	static bool ends_with_call(const uint8_t *p_code) {
++		if (p_code[3] == 0xe8) {
++			return true;
++		}
++		for (int n = 2; n <= 7; n++) {
++			if (p_code[8 - n] == 0xff && ((p_code[9 - n] >> 3) & 7) == 2) {
++				return true;
++			}
++		}
++		return false;
++	}
++};
+diff --git a/core/os/os.h b/core/os/os.h
+index 2f0ac97..a8b44db 100644
+--- a/core/os/os.h
++++ b/core/os/os.h
+@@ -305,6 +305,7 @@ public:
+ 
+ 	virtual void disable_crash_handler() {}
+ 	virtual bool is_disable_crash_handler() const { return false; }
++	virtual void set_crash_record_folder(const String &p_folder) {} // Where a release build notes a crash.
+ 	virtual void initialize_debugging() {}
+ 
+ 	virtual uint64_t get_static_memory_usage() const;
+diff --git a/core/os/thread.cpp b/core/os/thread.cpp
+index 164fb66..d22bc03 100644
+--- a/core/os/thread.cpp
++++ b/core/os/thread.cpp
+@@ -48,6 +48,11 @@ void Thread::_set_platform_functions(const PlatformFunctions &p_functions) {
+ 	platform_functions = p_functions;
+ }
+ 
++void Thread::_set_platform_thread_functions(void (*p_init)(), void (*p_term)()) {
++	platform_functions.init = p_init;
++	platform_functions.term = p_term;
++}
++
+ #ifdef THREADS_ENABLED
+ void Thread::callback(ID p_caller_id, const Settings &p_settings, Callback p_callback, void *p_userdata) {
+ 	Thread::caller_id = p_caller_id;
+diff --git a/core/os/thread.h b/core/os/thread.h
+index f395e1e..efe1ab2 100644
+--- a/core/os/thread.h
++++ b/core/os/thread.h
+@@ -116,6 +116,7 @@ private:
+ 
+ public:
+ 	static void _set_platform_functions(const PlatformFunctions &p_functions);
++	static void _set_platform_thread_functions(void (*p_init)(), void (*p_term)());
+ 
+ 	_FORCE_INLINE_ static void yield() { std::this_thread::yield(); }
+ 
+@@ -184,6 +185,7 @@ private:
+ 
+ public:
+ 	static void _set_platform_functions(const PlatformFunctions &p_functions);
++	static void _set_platform_thread_functions(void (*p_init)(), void (*p_term)());
+ 
+ 	_FORCE_INLINE_ ID get_id() const { return 0; }
+ 	_FORCE_INLINE_ static ID get_caller_id() { return MAIN_ID; }
+diff --git a/main/main.cpp b/main/main.cpp
+index 31b70bd..e9f72d7 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -2356,6 +2356,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files, timestamp_lines)));
+ 	}
+ 
++	if (!project_manager && !editor && GLOBAL_GET("debug/file_logging/enable_file_logging")) {
++		const String log_path = GLOBAL_GET("debug/file_logging/log_path");
++		OS::get_singleton()->set_crash_record_folder(ProjectSettings::get_singleton()->globalize_path(log_path.get_base_dir()));
++	}
++
+ 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+ #ifdef TOOLS_ENABLED
+ 		if (!editor && !project_manager) {
+diff --git a/platform/linuxbsd/SCsub b/platform/linuxbsd/SCsub
+index 87586c5..d7b660d 100644
+--- a/platform/linuxbsd/SCsub
++++ b/platform/linuxbsd/SCsub
+@@ -7,6 +7,7 @@ import platform_linuxbsd_builders
+ 
+ common_linuxbsd = [
+     "crash_handler_linuxbsd.cpp",
++    "crash_record_linuxbsd.cpp",
+     "os_linuxbsd.cpp",
+     "freedesktop_portal_desktop.cpp",
+     "freedesktop_screensaver.cpp",
+diff --git a/platform/linuxbsd/crash_handler_linuxbsd.cpp b/platform/linuxbsd/crash_handler_linuxbsd.cpp
+index f81986b..cc4cd1c 100644
+--- a/platform/linuxbsd/crash_handler_linuxbsd.cpp
++++ b/platform/linuxbsd/crash_handler_linuxbsd.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "crash_handler_linuxbsd.h"
+ 
++#include "crash_record_linuxbsd.h"
++
+ #include "core/config/project_settings.h"
+ #include "core/io/file_access.h"
+ #include "core/object/script_language.h"
+@@ -43,6 +45,10 @@
+ #undef CRASH_HANDLER_ENABLED
+ #endif
+ 
++#ifdef CRASH_RECORD_ENABLED
++#include <cstdio>
++#endif
++
+ #ifdef CRASH_HANDLER_ENABLED
+ #include <cxxabi.h>
+ #include <dlfcn.h>
+@@ -382,7 +388,9 @@ CrashHandler::CrashHandler() {
+ }
+ 
+ CrashHandler::~CrashHandler() {
++#ifndef CRASH_RECORD_ENABLED // The record needs nothing of the engine, so it covers what runs after this too.
+ 	disable();
++#endif
+ }
+ 
+ void CrashHandler::disable() {
+@@ -395,6 +403,9 @@ void CrashHandler::disable() {
+ 	signal(SIGFPE, SIG_DFL);
+ 	signal(SIGILL, SIG_DFL);
+ #endif
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::disable();
++#endif
+ 
+ 	disabled = true;
+ }
+@@ -405,4 +416,15 @@ void CrashHandler::initialize() {
+ 	signal(SIGFPE, handle_crash);
+ 	signal(SIGILL, handle_crash);
+ #endif
++#ifdef CRASH_RECORD_ENABLED
++	static char version[256]; // The handler cannot build it.
++	snprintf(version, sizeof(version), "%s %s", GODOT_VERSION_FULL_NAME, GODOT_VERSION_HASH);
++	CrashRecord::initialize(version);
++#endif
++}
++
++void CrashHandler::set_record_folder(const String &p_folder) {
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::set_folder(p_folder.utf8().get_data());
++#endif
+ }
+diff --git a/platform/linuxbsd/crash_handler_linuxbsd.h b/platform/linuxbsd/crash_handler_linuxbsd.h
+index 1325bb5..b3d14f8 100644
+--- a/platform/linuxbsd/crash_handler_linuxbsd.h
++++ b/platform/linuxbsd/crash_handler_linuxbsd.h
+@@ -30,6 +30,8 @@
+ 
+ #pragma once
+ 
++#include "core/string/ustring.h"
++
+ class CrashHandler {
+ 	bool disabled;
+ 
+@@ -37,6 +39,7 @@ public:
+ 	void initialize();
+ 
+ 	void disable();
++	void set_record_folder(const String &p_folder); // For the release build's record (crash_record_linuxbsd.h).
+ 	bool is_disabled() const { return disabled; }
+ 
+ 	CrashHandler();
+diff --git a/platform/linuxbsd/crash_record_linuxbsd.cpp b/platform/linuxbsd/crash_record_linuxbsd.cpp
+new file mode 100644
+index 0000000..1bb725a
+--- /dev/null
++++ b/platform/linuxbsd/crash_record_linuxbsd.cpp
+@@ -0,0 +1,1248 @@
++/**************************************************************************/
++/*  crash_record_linuxbsd.cpp                                               */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "crash_record_linuxbsd.h"
++
++#ifdef CRASH_RECORD_ENABLED
++
++#include "core/os/crash_record_text.h"
++
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <sys/syscall.h>
++#include <ucontext.h>
++#include <unistd.h>
++
++#include <atomic>
++#include <cerrno>
++#include <csignal>
++#include <cstdint>
++#include <cstring>
++#include <ctime>
++
++namespace CrashRecord {
++
++static const int SIGNALS[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGABRT };
++static constexpr size_t STACK_SIZE = 64 * 1024; // The .NET runtime's handler runs on it as well, before this one.
++static constexpr size_t GUARD_SIZE = 4096;
++
++static const char *version = "";
++static char record_path[4096];
++static pid_t process = 0;
++static std::atomic<bool> enabled = false;
++static std::atomic<pid_t> writer = 0; // The thread that writes the record.
++static std::atomic<bool> written = false;
++
++static thread_local void *signal_stack = nullptr;
++
++static int out_fd = -1;
++
++static bool write_text(const char *p_text, size_t p_size) {
++	while (p_size) {
++		const ssize_t n = write(out_fd, p_text, p_size);
++		if (n > 0) {
++			p_text += n;
++			p_size -= n;
++		} else if (n == 0 || errno != EINTR) {
++			return false;
++		}
++	}
++	return true;
++}
++
++static CrashRecordText out(write_text);
++
++// ---- The memory map. ----
++
++struct Module {
++	char name[96]; // The file's name without its folder.
++	uint64_t path_hash;
++	uintptr_t base; // Where the start of the file is mapped, 0 when it is not.
++	uintptr_t bias; // What the file's own addresses are moved by.
++	uintptr_t unwind; // .eh_frame_hdr, or 0.
++	uint8_t build_id[32];
++	uint8_t build_id_size;
++	bool code, read, used;
++};
++
++struct Map {
++	uintptr_t start, end;
++	int16_t module; // -1: no file.
++	bool readable, executable;
++};
++
++static constexpr int MAX_MODULES = 2048;
++static constexpr int MAX_MAPS = 65536;
++static Module modules[MAX_MODULES];
++static Map maps[MAX_MAPS];
++static int module_count = 0, map_count = 0;
++
++static uintptr_t parse_hex(const char *&p_text) {
++	uintptr_t value = 0;
++	for (;; p_text++) {
++		const char c = *p_text;
++		if (c >= '0' && c <= '9') {
++			value = value * 16 + (c - '0');
++		} else if (c >= 'a' && c <= 'f') {
++			value = value * 16 + (c - 'a' + 10);
++		} else {
++			return value;
++		}
++	}
++}
++
++// "start-end perms offset device inode   path"
++static void add_map(const char *p_line) {
++	if (map_count == MAX_MAPS) {
++		return;
++	}
++	Map &map = maps[map_count];
++	map.start = parse_hex(p_line);
++	if (*p_line++ != '-') {
++		return;
++	}
++	map.end = parse_hex(p_line);
++	if (*p_line++ != ' ') {
++		return;
++	}
++	map.readable = p_line[0] == 'r';
++	map.executable = p_line[2] == 'x';
++	map.module = -1;
++	p_line += 5;
++	const uintptr_t offset = parse_hex(p_line);
++	for (int fields = 0; fields < 3 && *p_line; p_line++) { // Up to the inode's end.
++		fields += *p_line == ' ';
++	}
++	while (*p_line == ' ') {
++		p_line++;
++	}
++	map_count++;
++
++	const bool vdso = strcmp(p_line, "[vdso]") == 0;
++	if (strncmp(p_line, "/dev/", 5) == 0 || (strncmp(p_line, "[v", 2) == 0 && !vdso)) {
++		map.readable = false; // A device's or the kernel's memory: a read can have an effect or fail.
++		return;
++	}
++	if ((*p_line != '/' && !vdso) || strncmp(p_line, "/memfd:", 7) == 0) { // The .NET runtime keeps the code it makes in a memfd.
++		return;
++	}
++	uint64_t hash = 14695981039346656037u;
++	const char *name = p_line;
++	for (const char *c = p_line; *c; c++) {
++		hash = (hash ^ (uint8_t)*c) * 1099511628211u;
++		if (*c == '/') {
++			name = c + 1;
++		}
++	}
++	int found = -1;
++	for (int i = module_count - 1; i >= 0 && i >= module_count - 8; i--) { // A library's parts follow each other.
++		if (modules[i].path_hash == hash) {
++			found = i;
++			break;
++		}
++	}
++	if (found < 0) {
++		if (module_count == MAX_MODULES) {
++			return;
++		}
++		found = module_count++;
++		Module &module = modules[found];
++		module.path_hash = hash;
++		size_t n = 0;
++		for (; name[n] && n < sizeof(module.name) - 1; n++) {
++			module.name[n] = name[n] > ' ' && name[n] < 127 && name[n] != '(' && name[n] != ')' ? name[n] : '_';
++		}
++		module.name[n] = 0;
++	}
++	if (offset == 0 && modules[found].base == 0) {
++		modules[found].base = map.start;
++	}
++	modules[found].code |= map.executable;
++	map.module = found;
++}
++
++static void read_maps() {
++	static char buffer[4096];
++	static char line[4096 + 128];
++	const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
++	if (fd < 0) {
++		return;
++	}
++	size_t length = 0;
++	for (;;) {
++		const ssize_t n = read(fd, buffer, sizeof(buffer));
++		if (n < 0 && errno == EINTR) {
++			continue;
++		}
++		if (n <= 0) {
++			break;
++		}
++		for (ssize_t i = 0; i < n; i++) {
++			if (buffer[i] == '\n') {
++				line[length] = 0;
++				add_map(line);
++				length = 0;
++			} else if (length < sizeof(line) - 1) {
++				line[length++] = buffer[i];
++			}
++		}
++	}
++	close(fd);
++}
++
++static const Map *find_map(uintptr_t p_address) {
++	int low = 0, high = map_count;
++	while (low < high) {
++		const int middle = (low + high) / 2;
++		if (maps[middle].end <= p_address) {
++			low = middle + 1;
++		} else {
++			high = middle;
++		}
++	}
++	return low < map_count && maps[low].start <= p_address ? &maps[low] : nullptr;
++}
++
++template <typename T>
++static bool read_memory(uintptr_t p_address, T &r_value) {
++	const Map *map = find_map(p_address);
++	if (!map || !map->readable || map->end - p_address < sizeof(T)) {
++		return false;
++	}
++	memcpy(&r_value, (const void *)p_address, sizeof(T));
++	return true;
++}
++
++// Reads a file's header in memory: where it is loaded, its unwind table and its build id.
++static void read_module(Module &p_module) {
++	if (p_module.read) {
++		return;
++	}
++	p_module.read = true;
++	uint32_t magic = 0;
++	uint64_t headers = 0;
++	uint16_t count = 0;
++	if (!p_module.base || !read_memory(p_module.base, magic) || magic != 0x464c457f ||
++			!read_memory(p_module.base + 0x20, headers) || !read_memory(p_module.base + 0x38, count)) {
++		return;
++	}
++	struct Header {
++		uint32_t type, flags;
++		uint64_t offset, address, physical, file_size, memory_size, align;
++	} header;
++	uintptr_t unwind = 0;
++	for (int pass = 0; pass < 2; pass++) { // The first loaded part gives the bias, which the other addresses need.
++		for (int i = 0; i < count; i++) {
++			if (!read_memory(p_module.base + headers + i * sizeof(Header), header)) {
++				return;
++			}
++			if (pass == 0 && header.type == 1) { // PT_LOAD
++				p_module.bias = p_module.base - (header.address - header.offset);
++				break;
++			}
++			if (pass == 1 && header.type == 0x6474e550) { // PT_GNU_EH_FRAME
++				unwind = p_module.bias + header.address;
++			}
++			if (pass == 1 && header.type == 4) { // PT_NOTE
++				uintptr_t note = p_module.bias + header.address;
++				const uintptr_t end = note + header.memory_size;
++				uint32_t sizes[3];
++				while (note + sizeof(sizes) <= end && read_memory(note, sizes)) {
++					uint32_t owner = 0;
++					const uintptr_t data = note + sizeof(sizes) + ((sizes[0] + 3) & ~3u);
++					if (sizes[2] == 3 && sizes[0] == 4 && read_memory(note + sizeof(sizes), owner) && owner == 0x00554e47) { // NT_GNU_BUILD_ID, "GNU"
++						for (uint32_t b = 0; b < sizes[1] && b < sizeof(p_module.build_id); b++) {
++							if (read_memory(data + b, p_module.build_id[b])) {
++								p_module.build_id_size = b + 1;
++							}
++						}
++					}
++					note = data + ((sizes[1] + 3) & ~3u);
++				}
++			}
++		}
++	}
++	p_module.unwind = unwind;
++}
++
++static Module *module_of(uintptr_t p_address) {
++	const Map *map = find_map(p_address);
++	if (!map || map->module < 0) {
++		return nullptr;
++	}
++	Module &module = modules[map->module];
++	read_module(module);
++	return &module;
++}
++
++static bool is_code(uintptr_t p_address) {
++	const Map *map = find_map(p_address);
++	return map && map->executable;
++}
++
++// ---- The stack, by the call frame information every library carries for C++ exceptions. ----
++
++enum { DWARF_RBP = 6, DWARF_RSP = 7, DWARF_PC = 16, DWARF_COUNT = 17 };
++
++struct Registers {
++	uint64_t value[DWARF_COUNT];
++	uint32_t known; // One bit for each.
++};
++
++struct Rule {
++	enum Kind : uint8_t { SAME, UNDEFINED, OFFSET, VALUE_OFFSET, REGISTER, EXPRESSION, VALUE_EXPRESSION } kind;
++	int64_t value; // Offset, register, or address of the expression.
++	uint32_t size; // Of the expression.
++};
++
++struct Row {
++	Rule rules[DWARF_COUNT];
++	Rule cfa; // OFFSET (from cfa_register) or EXPRESSION.
++	uint64_t cfa_register;
++};
++
++// Reads the tables; a read outside of the mapped memory ends the walk.
++struct Reader {
++	uintptr_t at;
++	bool ok = true;
++
++	template <typename T>
++	T get() {
++		T value = 0;
++		ok = ok && read_memory(at, value);
++		at += sizeof(T);
++		return ok ? value : T(0);
++	}
++	uint64_t uleb() {
++		uint64_t value = 0;
++		for (int shift = 0; ok; shift += 7) {
++			const uint8_t b = get<uint8_t>();
++			if (shift < 64) {
++				value |= uint64_t(b & 127) << shift;
++			}
++			if (!(b & 128)) {
++				break;
++			}
++		}
++		return value;
++	}
++	int64_t sleb() {
++		uint64_t value = 0;
++		int shift = 0;
++		while (ok) {
++			const uint8_t b = get<uint8_t>();
++			if (shift < 64) {
++				value |= uint64_t(b & 127) << shift;
++			}
++			shift += 7;
++			if (!(b & 128)) {
++				if (shift < 64 && (b & 64)) {
++					value |= ~uint64_t(0) << shift;
++				}
++				break;
++			}
++		}
++		return value;
++	}
++	// DW_EH_PE_*: absolute or relative to its own place, not indirect.
++	uint64_t pointer(uint8_t p_encoding) {
++		const uint64_t place = (p_encoding & 0x70) == 0x10 ? at : 0;
++		ok = ok && ((p_encoding & 0x70) == 0 || (p_encoding & 0x70) == 0x10);
++		switch (p_encoding & 15) {
++			case 0x0:
++			case 0x4:
++			case 0xc:
++				return place + get<uint64_t>();
++			case 0x1:
++				return place + uleb();
++			case 0x2:
++				return place + get<uint16_t>();
++			case 0x3:
++				return place + get<uint32_t>();
++			case 0x9:
++				return place + sleb();
++			case 0xa:
++				return place + get<int16_t>();
++			case 0xb:
++				return place + get<int32_t>();
++		}
++		ok = false;
++		return 0;
++	}
++};
++
++static bool evaluate(const Rule &p_rule, const Registers &p_registers, const uint64_t *p_initial, uint64_t &r_value) {
++	uint64_t stack[16] = {};
++	int n = 0;
++	if (p_initial) {
++		stack[n++] = *p_initial;
++	}
++	Reader r{ uintptr_t(p_rule.value) };
++	const uintptr_t end = r.at + p_rule.size;
++	while (r.ok && r.at < end) {
++		const uint8_t op = r.get<uint8_t>();
++		if (n >= 15) {
++			return false;
++		}
++		if (op >= 0x30 && op <= 0x4f) { // DW_OP_lit
++			stack[n++] = op - 0x30;
++			continue;
++		}
++		if (op >= 0x70 && op <= 0x8f) { // DW_OP_breg
++			const int reg = op - 0x70;
++			if (reg >= DWARF_COUNT || !(p_registers.known & (1u << reg))) {
++				return false;
++			}
++			stack[n++] = p_registers.value[reg] + r.sleb();
++			continue;
++		}
++		switch (op) {
++			case 0x08:
++				stack[n++] = r.get<uint8_t>();
++				continue;
++			case 0x09:
++				stack[n++] = r.get<int8_t>();
++				continue;
++			case 0x0a:
++				stack[n++] = r.get<uint16_t>();
++				continue;
++			case 0x0b:
++				stack[n++] = r.get<int16_t>();
++				continue;
++			case 0x0c:
++				stack[n++] = r.get<uint32_t>();
++				continue;
++			case 0x0d:
++				stack[n++] = r.get<int32_t>();
++				continue;
++			case 0x03:
++			case 0x0e:
++			case 0x0f:
++				stack[n++] = r.get<uint64_t>();
++				continue;
++			case 0x10:
++				stack[n++] = r.uleb();
++				continue;
++			case 0x11:
++				stack[n++] = r.sleb();
++				continue;
++			case 0x96: // DW_OP_nop
++				continue;
++		}
++		if (n < 1) {
++			return false;
++		}
++		uint64_t &top = stack[n - 1];
++		switch (op) {
++			case 0x06: // DW_OP_deref
++				if (!read_memory(top, top)) {
++					return false;
++				}
++				continue;
++			case 0x12: // DW_OP_dup
++				stack[n] = top;
++				n++;
++				continue;
++			case 0x13: // DW_OP_drop
++				n--;
++				continue;
++			case 0x1f: // DW_OP_neg
++				top = -top;
++				continue;
++			case 0x23: // DW_OP_plus_uconst
++				top += r.uleb();
++				continue;
++		}
++		if (n < 2) {
++			return false;
++		}
++		const uint64_t b = stack[--n];
++		uint64_t &a = stack[n - 1];
++		switch (op) {
++			case 0x1a:
++				a &= b;
++				break;
++			case 0x1c:
++				a -= b;
++				break;
++			case 0x1e:
++				a *= b;
++				break;
++			case 0x21:
++				a |= b;
++				break;
++			case 0x22:
++				a += b;
++				break;
++			case 0x24:
++				a = b < 64 ? a << b : 0;
++				break;
++			case 0x25:
++				a = b < 64 ? a >> b : 0;
++				break;
++			case 0x27:
++				a ^= b;
++				break;
++			case 0x29:
++				a = a == b;
++				break;
++			case 0x2a:
++				a = int64_t(a) >= int64_t(b);
++				break;
++			case 0x2b:
++				a = int64_t(a) > int64_t(b);
++				break;
++			case 0x2c:
++				a = int64_t(a) <= int64_t(b);
++				break;
++			case 0x2d:
++				a = int64_t(a) < int64_t(b);
++				break;
++			case 0x2e:
++				a = a != b;
++				break;
++			default:
++				return false;
++		}
++	}
++	if (!r.ok || n < 1) {
++		return false;
++	}
++	r_value = stack[n - 1];
++	return true;
++}
++
++struct Entry {
++	uint64_t code_align = 1;
++	int64_t data_align = 1;
++	uint8_t encoding = 0;
++	bool signal_frame = false;
++};
++
++// Runs a list of DW_CFA_* instructions up to the row of p_pc.
++static bool run_instructions(Reader p_reader, uintptr_t p_end, const Entry &p_entry, uint64_t p_location, uint64_t p_pc, const Row *p_initial, Row &r_row) {
++	static Row remembered[8];
++	int depth = 0;
++	Reader &r = p_reader;
++	while (r.ok && r.at < p_end) {
++		const uint8_t op = r.get<uint8_t>();
++		uint64_t reg = op & 0x3f;
++		uint64_t advance = 0;
++		Rule rule = { Rule::SAME, 0, 0 };
++		bool set = false;
++		switch (op & 0xc0) {
++			case 0x40:
++				advance = reg;
++				break;
++			case 0x80:
++				rule = { Rule::OFFSET, int64_t(r.uleb()) * p_entry.data_align, 0 };
++				set = true;
++				break;
++			case 0xc0:
++				if (p_initial && reg < DWARF_COUNT) {
++					rule = p_initial->rules[reg];
++				}
++				set = true;
++				break;
++			default:
++				switch (op) {
++					case 0x00: // nop
++						break;
++					case 0x01: { // set_loc
++						const uint64_t to = r.pointer(p_entry.encoding);
++						if (to > p_pc) {
++							return r.ok;
++						}
++						p_location = to;
++					} break;
++					case 0x02:
++						advance = r.get<uint8_t>();
++						break;
++					case 0x03:
++						advance = r.get<uint16_t>();
++						break;
++					case 0x04:
++						advance = r.get<uint32_t>();
++						break;
++					case 0x05: // offset_extended
++						reg = r.uleb();
++						rule = { Rule::OFFSET, int64_t(r.uleb()) * p_entry.data_align, 0 };
++						set = true;
++						break;
++					case 0x06: // restore_extended
++						reg = r.uleb();
++						if (p_initial && reg < DWARF_COUNT) {
++							rule = p_initial->rules[reg];
++						}
++						set = true;
++						break;
++					case 0x07: // undefined
++						reg = r.uleb();
++						rule.kind = Rule::UNDEFINED;
++						set = true;
++						break;
++					case 0x08: // same_value
++						reg = r.uleb();
++						set = true;
++						break;
++					case 0x09: // register
++						reg = r.uleb();
++						rule = { Rule::REGISTER, int64_t(r.uleb()), 0 };
++						set = true;
++						break;
++					case 0x0a: // remember_state
++						if (depth == 8) {
++							return false;
++						}
++						remembered[depth++] = r_row;
++						break;
++					case 0x0b: // restore_state
++						if (depth == 0) {
++							return false;
++						}
++						r_row = remembered[--depth];
++						break;
++					case 0x0c: // def_cfa
++						r_row.cfa_register = r.uleb();
++						r_row.cfa = { Rule::OFFSET, int64_t(r.uleb()), 0 };
++						break;
++					case 0x0d: // def_cfa_register
++						r_row.cfa_register = r.uleb();
++						break;
++					case 0x0e: // def_cfa_offset
++						r_row.cfa = { Rule::OFFSET, int64_t(r.uleb()), 0 };
++						break;
++					case 0x0f: { // def_cfa_expression
++						const uint32_t size = r.uleb();
++						r_row.cfa = { Rule::EXPRESSION, int64_t(r.at), size };
++						r.at += size;
++					} break;
++					case 0x10: // expression
++					case 0x16: { // val_expression
++						reg = r.uleb();
++						const uint32_t size = r.uleb();
++						rule = { op == 0x10 ? Rule::EXPRESSION : Rule::VALUE_EXPRESSION, int64_t(r.at), size };
++						set = true;
++						r.at += size;
++					} break;
++					case 0x11: // offset_extended_sf
++						reg = r.uleb();
++						rule = { Rule::OFFSET, r.sleb() * p_entry.data_align, 0 };
++						set = true;
++						break;
++					case 0x12: // def_cfa_sf
++						r_row.cfa_register = r.uleb();
++						r_row.cfa = { Rule::OFFSET, r.sleb() * p_entry.data_align, 0 };
++						break;
++					case 0x13: // def_cfa_offset_sf
++						r_row.cfa = { Rule::OFFSET, r.sleb() * p_entry.data_align, 0 };
++						break;
++					case 0x14: // val_offset
++						reg = r.uleb();
++						rule = { Rule::VALUE_OFFSET, int64_t(r.uleb()) * p_entry.data_align, 0 };
++						set = true;
++						break;
++					case 0x15: // val_offset_sf
++						reg = r.uleb();
++						rule = { Rule::VALUE_OFFSET, r.sleb() * p_entry.data_align, 0 };
++						set = true;
++						break;
++					case 0x2e: // GNU_args_size
++						r.uleb();
++						break;
++					case 0x2f: // GNU_negative_offset_extended
++						reg = r.uleb();
++						rule = { Rule::OFFSET, -int64_t(r.uleb()) * p_entry.data_align, 0 };
++						set = true;
++						break;
++					default:
++						return false;
++				}
++		}
++		if (set && reg < DWARF_COUNT) {
++			r_row.rules[reg] = rule;
++		}
++		if (advance) {
++			p_location += advance * p_entry.code_align;
++			if (p_location > p_pc) {
++				break;
++			}
++		}
++	}
++	return r.ok;
++}
++
++// The registers of the caller, by the tables of the library. r_done: the tables say that there is no caller.
++static bool step_by_tables(Registers &r_registers, uint64_t p_pc, bool &r_signal_frame, uintptr_t &r_return_at, bool &r_done) {
++	const Module *module = module_of(p_pc);
++	if (!module || !module->unwind) {
++		return false;
++	}
++	// .eh_frame_hdr: version, three encodings, the address of .eh_frame, the count, then (code, entry) sorted by code.
++	uint32_t head = 0, count = 0;
++	if (!read_memory(module->unwind, head) || head != 0x3b031b01 || !read_memory(module->unwind + 8, count) || !count) {
++		return false;
++	}
++	const int64_t pc = p_pc - module->unwind;
++	uint32_t low = 0, high = count;
++	while (high - low > 1) {
++		const uint32_t middle = low + (high - low) / 2;
++		int32_t start = 0;
++		if (!read_memory(module->unwind + 12 + uint64_t(middle) * 8, start)) {
++			return false;
++		}
++		if (start <= pc) {
++			low = middle;
++		} else {
++			high = middle;
++		}
++	}
++	int32_t entry_at = 0;
++	if (!read_memory(module->unwind + 12 + uint64_t(low) * 8 + 4, entry_at)) {
++		return false;
++	}
++
++	Reader function{ module->unwind + entry_at };
++	const uint32_t length = function.get<uint32_t>();
++	const uintptr_t function_end = function.at + length;
++	const uintptr_t common_field = function.at;
++	const uint32_t common_offset = function.get<uint32_t>();
++	if (!function.ok || !common_offset || length == 0xffffffff) {
++		return false;
++	}
++
++	Reader common{ common_field - common_offset };
++	const uint32_t common_length = common.get<uint32_t>();
++	const uintptr_t common_end = common.at + common_length;
++	common.get<uint32_t>();
++	const uint8_t common_version = common.get<uint8_t>();
++	char letters[8] = {};
++	for (int i = 0;; i++) {
++		const char c = common.get<char>();
++		if (!common.ok || i == 7) {
++			return false;
++		}
++		letters[i] = c;
++		if (!c) {
++			break;
++		}
++	}
++	Entry entry;
++	entry.code_align = common.uleb();
++	entry.data_align = common.sleb();
++	const uint64_t return_register = common_version == 1 ? common.get<uint8_t>() : common.uleb();
++	if (return_register != DWARF_PC || (letters[0] && letters[0] != 'z')) {
++		return false;
++	}
++	if (letters[0] == 'z') {
++		const uint64_t size = common.uleb();
++		const uintptr_t instructions = common.at + size;
++		for (const char *c = letters + 1; *c; c++) {
++			if (*c == 'R') {
++				entry.encoding = common.get<uint8_t>();
++			} else if (*c == 'L') {
++				common.get<uint8_t>();
++			} else if (*c == 'P') {
++				const uint8_t encoding = common.get<uint8_t>();
++				common.pointer(encoding & 15);
++			} else if (*c == 'S') {
++				entry.signal_frame = true;
++			} else {
++				return false;
++			}
++		}
++		if (!common.ok) {
++			return false;
++		}
++		common.at = instructions;
++	}
++
++	const uint64_t start = function.pointer(entry.encoding);
++	const uint64_t size = function.pointer(entry.encoding & 15);
++	if (!function.ok || p_pc < start || p_pc - start >= size) {
++		return false;
++	}
++	if (letters[0] == 'z') {
++		const uint64_t skip = function.uleb();
++		function.at += skip;
++	}
++
++	static Row row, initial;
++	row = {};
++	if (!run_instructions(common, common_end, entry, 0, ~uint64_t(0), nullptr, row)) {
++		return false;
++	}
++	initial = row;
++	if (!run_instructions(function, function_end, entry, start, p_pc, &initial, row)) {
++		return false;
++	}
++
++	uint64_t cfa = 0;
++	if (row.cfa.kind == Rule::EXPRESSION) {
++		if (!evaluate(row.cfa, r_registers, nullptr, cfa)) {
++			return false;
++		}
++	} else if (row.cfa.kind == Rule::OFFSET && row.cfa_register < DWARF_COUNT && (r_registers.known & (1u << row.cfa_register))) {
++		cfa = r_registers.value[row.cfa_register] + row.cfa.value;
++	} else {
++		return false;
++	}
++
++	if (row.rules[DWARF_PC].kind == Rule::UNDEFINED) {
++		r_done = true;
++		return false;
++	}
++	Registers caller = r_registers;
++	caller.value[DWARF_RSP] = cfa;
++	caller.known |= 1u << DWARF_RSP;
++	for (int i = 0; i < DWARF_COUNT; i++) {
++		const Rule &rule = row.rules[i];
++		uint64_t value = 0;
++		bool known = true;
++		switch (rule.kind) {
++			case Rule::SAME:
++				if (i == DWARF_PC) {
++					return false;
++				}
++				continue;
++			case Rule::UNDEFINED:
++				known = false;
++				break;
++			case Rule::OFFSET:
++				known = read_memory(cfa + rule.value, value);
++				if (i == DWARF_PC) {
++					r_return_at = cfa + rule.value;
++				}
++				break;
++			case Rule::VALUE_OFFSET:
++				value = cfa + rule.value;
++				break;
++			case Rule::REGISTER:
++				known = uint64_t(rule.value) < DWARF_COUNT && (r_registers.known & (1u << rule.value));
++				value = known ? r_registers.value[rule.value] : 0;
++				break;
++			case Rule::EXPRESSION:
++				known = evaluate(rule, r_registers, &cfa, value) && read_memory(value, value);
++				break;
++			case Rule::VALUE_EXPRESSION:
++				known = evaluate(rule, r_registers, &cfa, value);
++				break;
++		}
++		caller.value[i] = value;
++		caller.known = known ? caller.known | (1u << i) : caller.known & ~(1u << i);
++	}
++	if (!(caller.known & (1u << DWARF_PC))) {
++		return false;
++	}
++	r_registers = caller;
++	r_signal_frame = entry.signal_frame;
++	return true;
++}
++
++// Without a table: C# code keeps the frame pointer, and a call to a wrong address has left only its return address.
++static bool step_by_frame(Registers &r_registers, bool p_first, uintptr_t &r_return_at) {
++	uint64_t next = 0, frame = 0;
++	const uint64_t stack = r_registers.value[DWARF_RSP];
++	if (p_first && !is_code(r_registers.value[DWARF_PC])) {
++		if (!read_memory(stack, next) || !is_code(next)) {
++			return false;
++		}
++		r_return_at = stack;
++		r_registers.value[DWARF_RSP] = stack + 8;
++		r_registers.value[DWARF_PC] = next;
++		return true;
++	}
++	const uint64_t base = r_registers.value[DWARF_RBP];
++	if (!(r_registers.known & (1u << DWARF_RBP)) || base < stack || base - stack > 16 * 1024 * 1024 ||
++			!read_memory(base, frame) || !read_memory(base + 8, next) || !is_code(next)) {
++		return false;
++	}
++	r_return_at = base + 8;
++	r_registers.value[DWARF_RBP] = frame;
++	r_registers.value[DWARF_RSP] = base + 16;
++	r_registers.value[DWARF_PC] = next;
++	r_registers.known = (1u << DWARF_RBP) | (1u << DWARF_RSP) | (1u << DWARF_PC); // What else C# code saved is not known.
++	return true;
++}
++
++// ---- The record. ----
++
++// "name + 0xoffset", the offset being the address in the file.
++static bool put_place(uintptr_t p_address) {
++	Module *module = module_of(p_address);
++	if (!module) {
++		return false;
++	}
++	module->used = true;
++	out.put(module->name);
++	out.put(" + 0x");
++	out.put_hex(p_address - module->bias);
++	return true;
++}
++
++static void put_frame(int p_index, uintptr_t p_address) {
++	out.put("   #");
++	out.put_dec(p_index);
++	out.put(p_index < 10 ? "  0x" : " 0x");
++	out.put_hex(p_address, 16);
++	const Map *map = find_map(p_address);
++	out.put(" n/a (");
++	if (!put_place(p_address)) {
++		out.put(map && map->executable ? "C# or other generated code" : "no code there");
++	}
++	out.put(")\n");
++}
++
++// An address is written as it is. Another value can be a piece of a text the program worked on, so one that looks like
++// text is left out.
++static void put_value(uint64_t p_value) {
++	const Map *map = find_map(p_value);
++	if (!map) {
++		if (CrashRecordText::may_be_text(p_value)) {
++			out.put("(left out: may be text)");
++			return;
++		}
++	}
++	out.put("0x");
++	out.put_hex(p_value, 16);
++	if (map && map->executable) {
++		out.put(" ");
++		put_place(p_value);
++	}
++}
++
++static const char *signal_name(int p_signal) {
++	switch (p_signal) {
++		case SIGSEGV:
++			return "SEGV";
++		case SIGBUS:
++			return "BUS";
++		case SIGFPE:
++			return "FPE";
++		case SIGILL:
++			return "ILL";
++		case SIGTRAP:
++			return "TRAP";
++		case SIGABRT:
++			return "ABRT";
++	}
++	return "other";
++}
++
++static bool after_call(uintptr_t p_address) {
++	uint8_t code[8];
++	return read_memory(p_address - 8, code) && CrashRecordText::ends_with_call(code);
++}
++
++static void write_record(int p_signal, const siginfo_t *p_info, const ucontext_t *p_context, pid_t p_thread) {
++	static const struct {
++		const char *name;
++		int index;
++		int dwarf;
++	} NAMES[] = {
++		{ "rip", REG_RIP, 16 }, { "rsp", REG_RSP, 7 }, { "rbp", REG_RBP, 6 }, { "rax", REG_RAX, 0 }, { "rbx", REG_RBX, 3 }, { "rcx", REG_RCX, 2 },
++		{ "rdx", REG_RDX, 1 }, { "rsi", REG_RSI, 4 }, { "rdi", REG_RDI, 5 }, { "r8 ", REG_R8, 8 }, { "r9 ", REG_R9, 9 }, { "r10", REG_R10, 10 },
++		{ "r11", REG_R11, 11 }, { "r12", REG_R12, 12 }, { "r13", REG_R13, 13 }, { "r14", REG_R14, 14 }, { "r15", REG_R15, 15 }
++	};
++	const greg_t *context = p_context->uc_mcontext.gregs;
++
++	out.put("Crash record 1\nEngine: ");
++	out.put(version);
++	out.put("\nTime: ");
++	timespec now = {};
++	clock_gettime(CLOCK_REALTIME, &now);
++	out.put_time(now.tv_sec);
++	out.put("\nProcess: ");
++	out.put_dec(process);
++	out.put(", thread ");
++	out.put_dec(p_thread);
++	char name[17] = {};
++	if (prctl(PR_GET_NAME, name) == 0) {
++		out.put(" \"");
++		for (const char *c = name; *c; c++) {
++			out.put_char(*c >= ' ' && *c < 127 && *c != '"' ? *c : '_');
++		}
++		out.put("\"");
++	}
++	out.put("\nSignal: ");
++	out.put_dec(p_signal);
++	out.put(" (");
++	out.put(signal_name(p_signal));
++	out.put("), code ");
++	if (p_info->si_code < 0) {
++		out.put("-");
++	}
++	out.put_dec(p_info->si_code < 0 ? -int64_t(p_info->si_code) : p_info->si_code);
++	out.put("\n");
++	out.flush();
++
++	read_maps();
++	const bool fault = p_info->si_code > 0;
++	if (fault && p_signal != SIGTRAP) {
++		out.put("Fault address: ");
++		if (p_signal == SIGSEGV && p_info->si_code == SI_KERNEL) {
++			out.put("not known (the address is not a valid one)");
++		} else {
++			put_value((uintptr_t)p_info->si_addr);
++			const Map *map = find_map((uintptr_t)p_info->si_addr);
++			out.put(map ? map->readable ? " (mapped, readable)" : " (mapped, not readable)" : " (not mapped)");
++		}
++		out.put("\n");
++	}
++
++	Registers registers = {};
++	out.put("Registers:\n");
++	for (const auto &reg : NAMES) {
++		registers.value[reg.dwarf] = context[reg.index];
++		registers.known |= 1u << reg.dwarf;
++		out.put("   ");
++		out.put(reg.name);
++		out.put(" ");
++		put_value(context[reg.index]);
++		out.put("\n");
++	}
++
++	out.put("Stack trace of the thread:\n");
++	put_frame(0, context[REG_RIP]);
++	out.flush();
++	static uintptr_t return_places[128];
++	int frames = 1;
++	bool exact = true, done = false; // exact: the address is the instruction itself, not the one after a call.
++	const uint64_t stack_start = context[REG_RSP];
++	while (frames < 128) {
++		const uint64_t stack_before = registers.value[DWARF_RSP], pc = registers.value[DWARF_PC];
++		bool signal_frame = false;
++		return_places[frames] = 0;
++		if (!step_by_tables(registers, exact ? pc : pc - 1, signal_frame, return_places[frames], done)) {
++			if (done || !step_by_frame(registers, frames == 1, return_places[frames])) {
++				break;
++			}
++		}
++		exact = signal_frame;
++		if (registers.value[DWARF_PC] == 0) {
++			done = true;
++			break;
++		}
++		if (!is_code(registers.value[DWARF_PC]) || (registers.value[DWARF_RSP] <= stack_before && !signal_frame)) {
++			break;
++		}
++		put_frame(frames, registers.value[DWARF_PC]);
++		frames++;
++	}
++	if (frames == 128) {
++		out.put("   (more)\n");
++	} else if (!done) {
++		out.put("   (not complete)\n");
++	}
++	out.flush();
++
++	if (!done && frames < 128) {
++		// The rest of the stack, unsorted: every word that can be a return address.
++		out.put("Possible return addresses above it (stack offset, address):\n");
++		const Map *map = nullptr;
++		for (int i = 0; i < map_count && !map; i++) { // After a stack overflow, rsp is below the stack.
++			if (maps[i].end > stack_start && maps[i].readable && maps[i].start < stack_start + 1024 * 1024) {
++				map = &maps[i];
++			}
++		}
++		if (map) {
++			uintptr_t at = (stack_start > map->start ? stack_start : map->start) + 7;
++			at &= ~uintptr_t(7);
++			const uintptr_t end = map->end - at > 256 * 1024 ? at + 256 * 1024 : map->end;
++			int found = 0;
++			for (; at + 8 <= end && found < 64; at += 8) {
++				const uintptr_t word = *(const volatile uintptr_t *)at;
++				bool known = !is_code(word) || !module_of(word) || !after_call(word);
++				for (int i = 1; i < frames && !known; i++) {
++					known = return_places[i] == at;
++				}
++				if (known) {
++					continue;
++				}
++				out.put("   +0x");
++				out.put_hex(at - stack_start, 4);
++				out.put(" 0x");
++				out.put_hex(word, 16);
++				out.put(" n/a (");
++				put_place(word);
++				out.put(")\n");
++				found++;
++			}
++		}
++	}
++
++	out.put("Modules named above (first address, build id):\n");
++	for (int i = 0; i < module_count; i++) {
++		const Module &module = modules[i];
++		if (!module.used || !module.base) {
++			continue;
++		}
++		out.put("   ");
++		out.put(module.name);
++		out.put(" 0x");
++		out.put_hex(module.base, 16);
++		out.put(" ");
++		for (int b = 0; b < module.build_id_size; b++) {
++			out.put_hex(module.build_id[b], 2);
++		}
++		out.put(module.build_id_size ? "\n" : "no build id\n");
++	}
++	out.put("Other libraries:");
++	for (int i = 0; i < module_count; i++) {
++		if (modules[i].code && !modules[i].used) {
++			out.put(" ");
++			out.put(modules[i].name);
++		}
++	}
++	out.put("\nEnd of the record\n");
++	out.flush();
++}
++
++static void wait_for(const std::atomic<bool> &p_flag, int p_tenths) {
++	for (int i = 0; i < p_tenths && !p_flag; i++) {
++		const timespec tenth = { 0, 100000000 };
++		nanosleep(&tenth, nullptr);
++	}
++}
++
++static void handle(int p_signal, siginfo_t *p_info, void *p_context) {
++	const pid_t thread = syscall(SYS_gettid);
++	if (enabled && getpid() == process) { // A forked child has not replaced itself yet: its crash is not the game's.
++		pid_t none = 0;
++		if (writer.compare_exchange_strong(none, thread)) {
++			out_fd = record_path[0] ? open(record_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600) : -1;
++			if (out_fd >= 0) {
++				write_record(p_signal, p_info, (const ucontext_t *)p_context, thread);
++				close(out_fd);
++			}
++			written = true;
++		} else if (none != thread) {
++			// Another thread writes its crash and then ends the process; this one waits for that end.
++			wait_for(written, 50);
++			static const std::atomic<bool> never = false;
++			wait_for(never, 10);
++		}
++		// Else: this handler has failed itself. The process ends now, with what it could write.
++	}
++
++	// The end the signal has without a handler, core dump and exit code included. A fault comes again from the same
++	// instruction; a signal that was sent has to be sent again.
++	struct sigaction action = {};
++	action.sa_handler = SIG_DFL;
++	sigaction(p_signal, &action, nullptr);
++	if (p_info->si_code <= 0 || p_signal == SIGTRAP) {
++		syscall(SYS_tgkill, getpid(), thread, p_signal);
++	}
++}
++
++void initialize(const char *p_version) {
++	version = p_version;
++	process = getpid();
++	thread_enter();
++	struct sigaction action = {};
++	action.sa_sigaction = handle;
++	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
++	sigemptyset(&action.sa_mask);
++	for (const int s : SIGNALS) {
++		struct sigaction previous = {};
++		if (sigaction(s, nullptr, &previous) == 0 && previous.sa_handler == SIG_DFL) {
++			sigaction(s, &action, nullptr);
++		}
++	}
++	enabled = true;
++}
++
++void set_folder(const char *p_folder) {
++	static const char NAME[] = "/crash-";
++	record_path[0] = 0;
++	const size_t length = strlen(p_folder);
++	if (!length || length + 32 > sizeof(record_path)) {
++		return;
++	}
++	char digits[12];
++	int n = 0;
++	for (pid_t rest = process; rest; rest /= 10) {
++		digits[n++] = '0' + rest % 10;
++	}
++	char *at = record_path + 1; // The first character last: a crash in between finds no path.
++	memcpy(at, p_folder + 1, length - 1);
++	at += length - 1;
++	memcpy(at, NAME, sizeof(NAME) - 1);
++	at += sizeof(NAME) - 1;
++	while (n) {
++		*at++ = digits[--n];
++	}
++	memcpy(at, ".txt", 5);
++	std::atomic_signal_fence(std::memory_order_seq_cst);
++	record_path[0] = p_folder[0];
++}
++
++void disable() {
++	enabled = false;
++}
++
++void thread_enter() {
++	stack_t current = {};
++	if (signal_stack || sigaltstack(nullptr, &current) != 0 || !(current.ss_flags & SS_DISABLE)) {
++		return;
++	}
++	void *memory = mmap(nullptr, GUARD_SIZE + STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK | MAP_NORESERVE, -1, 0);
++	if (memory == MAP_FAILED) {
++		return;
++	}
++	stack_t stack = {};
++	stack.ss_sp = (char *)memory + GUARD_SIZE;
++	stack.ss_size = STACK_SIZE;
++	if (mprotect(memory, GUARD_SIZE, PROT_NONE) != 0 || sigaltstack(&stack, nullptr) != 0) {
++		munmap(memory, GUARD_SIZE + STACK_SIZE);
++		return;
++	}
++	signal_stack = memory;
++}
++
++void thread_exit() {
++	if (!signal_stack) {
++		return;
++	}
++	stack_t current = {};
++	if (sigaltstack(nullptr, &current) == 0 && current.ss_sp == (char *)signal_stack + GUARD_SIZE) {
++		stack_t none = {};
++		none.ss_flags = SS_DISABLE;
++		none.ss_size = MINSIGSTKSZ;
++		sigaltstack(&none, nullptr);
++	}
++	munmap(signal_stack, GUARD_SIZE + STACK_SIZE);
++	signal_stack = nullptr;
++}
++
++} // namespace CrashRecord
++
++#endif // CRASH_RECORD_ENABLED
+diff --git a/platform/linuxbsd/crash_record_linuxbsd.h b/platform/linuxbsd/crash_record_linuxbsd.h
+new file mode 100644
+index 0000000..f325a48
+--- /dev/null
++++ b/platform/linuxbsd/crash_record_linuxbsd.h
+@@ -0,0 +1,60 @@
++/**************************************************************************/
++/*  crash_record_linuxbsd.h                                                 */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++// The release build's crash handler. A debug build prints a backtrace with names (crash_handler_linuxbsd.cpp); a release
++// build has no symbols and the players who run it have no terminal, so it writes the addresses to a small file instead:
++// the signal, the registers and the stack of the thread that crashed, with the build id of each library in it. The names
++// come later, from the symbol file kept with the engine release.
++//
++// Nothing happens before a crash but the calls below. In the handler, only system calls and reads of memory that
++// /proc/self/maps shows as readable: no allocation, no lock, no library function that may need one.
++
++#if !defined(DEBUG_ENABLED) && defined(__linux__) && defined(__x86_64__)
++#define CRASH_RECORD_ENABLED
++
++namespace CrashRecord {
++
++// Installs the handler and the main thread's signal stack. To be called before the .NET runtime starts: the runtime then
++// takes the signals first and hands on those that are not from C# code. p_version is kept, not copied.
++void initialize(const char *p_version);
++// The folder for crash-<process id>.txt. No file is written before this call.
++void set_folder(const char *p_folder);
++// No more files; the signals still end the process as they would without a handler.
++void disable();
++
++// A signal stack for the calling thread, so that a stack overflow can be recorded too.
++void thread_enter();
++void thread_exit();
++
++} // namespace CrashRecord
++
++#endif
+diff --git a/platform/linuxbsd/os_linuxbsd.cpp b/platform/linuxbsd/os_linuxbsd.cpp
+index 3dd6301..a85fd69 100644
+--- a/platform/linuxbsd/os_linuxbsd.cpp
++++ b/platform/linuxbsd/os_linuxbsd.cpp
+@@ -30,9 +30,12 @@
+ 
+ #include "os_linuxbsd.h"
+ 
++#include "crash_record_linuxbsd.h"
++
+ #include "core/io/certs_compressed.gen.h"
+ #include "core/io/dir_access.h"
+ #include "core/io/file_access.h"
++#include "core/os/thread.h"
+ #include "core/os/main_loop.h"
+ #include "core/os/os.h"
+ #include "core/profiling/profiling.h"
+@@ -175,6 +178,9 @@ void OS_LinuxBSD::initialize() {
+ 	crash_handler.initialize();
+ 
+ 	OS_Unix::initialize_core();
++#ifdef CRASH_RECORD_ENABLED
++	Thread::_set_platform_thread_functions(CrashRecord::thread_enter, CrashRecord::thread_exit);
++#endif
+ 
+ 	system_dir_desktop_cache = get_system_dir(SYSTEM_DIR_DESKTOP);
+ }
+@@ -1013,6 +1019,10 @@ bool OS_LinuxBSD::is_disable_crash_handler() const {
+ 	return crash_handler.is_disabled();
+ }
+ 
++void OS_LinuxBSD::set_crash_record_folder(const String &p_folder) {
++	crash_handler.set_record_folder(p_folder);
++}
++
+ static String get_mountpoint(const String &p_path) {
+ 	struct stat s;
+ 	if (stat(p_path.utf8().get_data(), &s)) {
+diff --git a/platform/linuxbsd/os_linuxbsd.h b/platform/linuxbsd/os_linuxbsd.h
+index 38a7743..30550af 100644
+--- a/platform/linuxbsd/os_linuxbsd.h
++++ b/platform/linuxbsd/os_linuxbsd.h
+@@ -129,6 +129,7 @@ public:
+ 
+ 	virtual void disable_crash_handler() override;
+ 	virtual bool is_disable_crash_handler() const override;
++	virtual void set_crash_record_folder(const String &p_folder) override;
+ 
+ 	virtual Error move_to_trash(const String &p_path) override;
+ 
+diff --git a/platform/windows/SCsub b/platform/windows/SCsub
+index 0339d14..6518142 100644
+--- a/platform/windows/SCsub
++++ b/platform/windows/SCsub
+@@ -13,6 +13,7 @@ from methods import redirect_emitter
+ sources = []
+ 
+ common_win = [
++    "crash_record_windows.cpp",
+     "os_windows.cpp",
+     "display_server_windows.cpp",
+     "key_mapping_windows.cpp",
+diff --git a/platform/windows/crash_handler_windows.h b/platform/windows/crash_handler_windows.h
+index 8cfee48..4bb17b3 100644
+--- a/platform/windows/crash_handler_windows.h
++++ b/platform/windows/crash_handler_windows.h
+@@ -42,6 +42,8 @@ extern DWORD CrashHandlerException(EXCEPTION_POINTERS *ep);
+ 
+ #endif
+ 
++#include "core/string/ustring.h"
++
+ class CrashHandler {
+ 	bool disabled;
+ 
+@@ -49,6 +51,7 @@ public:
+ 	void initialize();
+ 
+ 	void disable();
++	void set_record_folder(const String &p_folder); // For the release build's record (crash_record_windows.h).
+ 	bool is_disabled() const { return disabled; }
+ 
+ 	CrashHandler();
+diff --git a/platform/windows/crash_handler_windows_seh.cpp b/platform/windows/crash_handler_windows_seh.cpp
+index 13bf9eb..c721692 100644
+--- a/platform/windows/crash_handler_windows_seh.cpp
++++ b/platform/windows/crash_handler_windows_seh.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "crash_handler_windows.h"
+ 
++#include "crash_record_windows.h"
++
+ #include "core/config/project_settings.h"
+ #include "core/object/script_language.h"
+ #include "core/os/main_loop.h"
+@@ -37,6 +39,8 @@
+ #include "core/string/print_string.h"
+ #include "core/version.h"
+ 
++#include <cstdio>
++
+ #ifdef CRASH_HANDLER_EXCEPTION
+ 
+ // Backtrace code based on: https://stackoverflow.com/questions/6205981/windows-c-stack-trace-from-a-running-app
+@@ -265,6 +269,9 @@ CrashHandler::CrashHandler() {
+ }
+ 
+ CrashHandler::~CrashHandler() {
++#ifndef CRASH_RECORD_ENABLED // The record needs nothing of the engine, so it covers what runs after this too.
++	disable();
++#endif
+ }
+ 
+ void CrashHandler::disable() {
+@@ -272,8 +279,23 @@ void CrashHandler::disable() {
+ 		return;
+ 	}
+ 
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::disable();
++#endif
++
+ 	disabled = true;
+ }
+ 
+ void CrashHandler::initialize() {
++#ifdef CRASH_RECORD_ENABLED
++	static char version[256]; // The handler cannot build it.
++	snprintf(version, sizeof(version), "%s %s", GODOT_VERSION_FULL_NAME, GODOT_VERSION_HASH);
++	CrashRecord::initialize(version);
++#endif
++}
++
++void CrashHandler::set_record_folder(const String &p_folder) {
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::set_folder((LPCWSTR)p_folder.replace_char('/', '\\').utf16().get_data());
++#endif
+ }
+diff --git a/platform/windows/crash_handler_windows_signal.cpp b/platform/windows/crash_handler_windows_signal.cpp
+index 70cd180..30bc109 100644
+--- a/platform/windows/crash_handler_windows_signal.cpp
++++ b/platform/windows/crash_handler_windows_signal.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "crash_handler_windows.h"
+ 
++#include "crash_record_windows.h"
++
+ #include "core/config/project_settings.h"
+ #include "core/io/file_access.h"
+ #include "core/object/script_language.h"
+@@ -38,6 +40,8 @@
+ #include "core/string/print_string.h"
+ #include "core/version.h"
+ 
++#include <cstdio>
++
+ #ifdef CRASH_HANDLER_EXCEPTION
+ 
+ #include <thirdparty/libbacktrace/backtrace.h>
+@@ -426,6 +430,9 @@ CrashHandler::CrashHandler() {
+ }
+ 
+ CrashHandler::~CrashHandler() {
++#ifndef CRASH_RECORD_ENABLED // The record needs nothing of the engine, so it covers what runs after this too.
++	disable();
++#endif
+ }
+ 
+ void CrashHandler::disable() {
+@@ -439,6 +446,10 @@ void CrashHandler::disable() {
+ 	signal(SIGILL, nullptr);
+ #endif
+ 
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::disable();
++#endif
++
+ 	disabled = true;
+ }
+ 
+@@ -448,4 +459,15 @@ void CrashHandler::initialize() {
+ 	signal(SIGFPE, CrashHandlerException);
+ 	signal(SIGILL, CrashHandlerException);
+ #endif
++#ifdef CRASH_RECORD_ENABLED
++	static char version[256]; // The handler cannot build it.
++	snprintf(version, sizeof(version), "%s %s", GODOT_VERSION_FULL_NAME, GODOT_VERSION_HASH);
++	CrashRecord::initialize(version);
++#endif
++}
++
++void CrashHandler::set_record_folder(const String &p_folder) {
++#ifdef CRASH_RECORD_ENABLED
++	CrashRecord::set_folder((LPCWSTR)p_folder.replace_char('/', '\\').utf16().get_data());
++#endif
+ }
+diff --git a/platform/windows/crash_record_windows.cpp b/platform/windows/crash_record_windows.cpp
+new file mode 100644
+index 0000000..aecb1b7
+--- /dev/null
++++ b/platform/windows/crash_record_windows.cpp
+@@ -0,0 +1,552 @@
++/**************************************************************************/
++/*  crash_record_windows.cpp                                                */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "crash_record_windows.h"
++
++#ifdef CRASH_RECORD_ENABLED
++
++#include "core/os/crash_record_text.h"
++
++#include <windows.h>
++
++#include <winternl.h>
++
++#include <atomic>
++#include <csignal>
++#include <cstdint>
++#include <cwchar>
++
++namespace CrashRecord {
++
++static const char *version = "";
++static wchar_t record_path[1024];
++static LPTOP_LEVEL_EXCEPTION_FILTER next_filter = nullptr;
++static std::atomic<bool> enabled = false;
++static std::atomic<DWORD> writer = 0; // The thread that writes the record.
++static std::atomic<bool> written = false;
++static std::atomic<int> early_records = 0;
++
++static HANDLE out_file = INVALID_HANDLE_VALUE;
++
++static bool write_text(const char *p_text, size_t p_size) {
++	DWORD done = 0;
++	return WriteFile(out_file, p_text, DWORD(p_size), &done, nullptr) && done == p_size;
++}
++
++static CrashRecordText out(write_text);
++
++// Fails where a plain read would fault.
++static bool read_bytes(uint64_t p_address, void *p_to, size_t p_size) {
++	SIZE_T done = 0;
++	return ReadProcessMemory(GetCurrentProcess(), (const void *)p_address, p_to, p_size, &done) && done == p_size;
++}
++
++template <typename T>
++static bool read_memory(uint64_t p_address, T &r_value) {
++	return read_bytes(p_address, &r_value, sizeof(T));
++}
++
++// ---- The modules, from the loader's own list: the functions that name a module take the loader's lock. ----
++
++struct Module {
++	char name[96]; // The file's name without its folder.
++	uint64_t base;
++	uint32_t size;
++	bool used;
++};
++
++static constexpr int MAX_FRAMES = 128;
++static constexpr int MAX_MODULES = 1024;
++static Module modules[MAX_MODULES];
++static int module_count = 0;
++
++// The loader's entry, from its links in the order of memory on (winternl.h leaves most of it unnamed).
++struct LoaderEntry {
++	LIST_ENTRY in_memory_order, in_initialization_order;
++	uint64_t base, entry_point;
++	uint32_t size;
++	UNICODE_STRING full_name, name;
++};
++
++static void read_modules() {
++	module_count = 0;
++	const PEB *peb = NtCurrentTeb()->ProcessEnvironmentBlock;
++	PEB_LDR_DATA *loader = nullptr;
++	LIST_ENTRY *at = nullptr;
++	if (!read_memory(uint64_t(&peb->Ldr), loader)) {
++		return;
++	}
++	const LIST_ENTRY *head = &loader->InMemoryOrderModuleList;
++	if (!read_memory(uint64_t(&head->Flink), at)) {
++		return;
++	}
++	while (at != head && module_count < MAX_MODULES) {
++		LoaderEntry entry;
++		if (!read_memory(uint64_t(at), entry)) {
++			return;
++		}
++		Module &module = modules[module_count++];
++		module.base = entry.base;
++		module.size = entry.size;
++		module.used = false;
++		wchar_t name[sizeof(module.name)] = {};
++		size_t length = entry.name.Length / sizeof(wchar_t);
++		length = length < sizeof(module.name) - 1 ? length : sizeof(module.name) - 1;
++		if (!read_bytes(uint64_t(entry.name.Buffer), name, length * sizeof(wchar_t))) {
++			length = 0;
++		}
++		for (size_t i = 0; i < length; i++) {
++			module.name[i] = name[i] > ' ' && name[i] < 127 && name[i] != '(' && name[i] != ')' ? char(name[i]) : '_';
++		}
++		at = entry.in_memory_order.Flink;
++	}
++}
++
++static Module *module_of(uint64_t p_address) {
++	for (int i = 0; i < module_count; i++) {
++		if (p_address >= modules[i].base && p_address - modules[i].base < modules[i].size) {
++			return &modules[i];
++		}
++	}
++	return nullptr;
++}
++
++static bool is_mapped(uint64_t p_address, bool *r_code = nullptr) {
++	MEMORY_BASIC_INFORMATION info = {};
++	if (!VirtualQuery((const void *)p_address, &info, sizeof(info)) || info.State != MEM_COMMIT) {
++		return false;
++	}
++	if (r_code) {
++		*r_code = info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY);
++	}
++	return true;
++}
++
++static bool is_code(uint64_t p_address) {
++	bool code = false;
++	return is_mapped(p_address, &code) && code;
++}
++
++// What names the exact build of a file: the id of its symbol file, and the link time with the size.
++static void put_build(const Module &p_module) {
++	IMAGE_DOS_HEADER dos;
++	IMAGE_NT_HEADERS64 header;
++	if (!read_memory(p_module.base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
++			!read_memory(p_module.base + dos.e_lfanew, header) || header.Signature != IMAGE_NT_SIGNATURE) {
++		out.put("no build id");
++		return;
++	}
++	const IMAGE_DATA_DIRECTORY &debug = header.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
++	for (uint32_t at = 0; at + sizeof(IMAGE_DEBUG_DIRECTORY) <= debug.Size; at += sizeof(IMAGE_DEBUG_DIRECTORY)) {
++		IMAGE_DEBUG_DIRECTORY entry;
++		struct {
++			uint32_t kind;
++			uint8_t id[16];
++			uint32_t age;
++		} view;
++		if (!read_memory(p_module.base + debug.VirtualAddress + at, entry)) {
++			break;
++		}
++		if (entry.Type == IMAGE_DEBUG_TYPE_CODEVIEW && read_memory(p_module.base + entry.AddressOfRawData, view) && view.kind == 0x53445352) { // "RSDS"
++			for (const uint8_t b : view.id) {
++				out.put_hex(b, 2);
++			}
++			out.put(" ");
++			break;
++		}
++	}
++	out.put_hex(header.FileHeader.TimeDateStamp, 8);
++	out.put("-");
++	out.put_hex(header.OptionalHeader.SizeOfImage);
++}
++
++// ---- The stack. ----
++
++enum Step {
++	STEP_FRAME,
++	STEP_START_OF_THREAD,
++	STEP_LOST,
++};
++
++// From a function to its caller.
++static Step step_up(CONTEXT &r_context, bool p_first) {
++	const uint64_t stack_end = uint64_t(((const NT_TIB *)NtCurrentTeb())->StackBase);
++	const uint64_t before = r_context.Rsp;
++	if (before + 8 > stack_end || before < stack_end - 256 * 1024 * 1024) {
++		return STEP_LOST;
++	}
++	DWORD64 base = 0;
++	// The address after a call can be another function's when the callee does not return.
++	RUNTIME_FUNCTION *function = RtlLookupFunctionEntry(p_first ? r_context.Rip : r_context.Rip - 1, &base, nullptr);
++	if (function) {
++		void *handler_data = nullptr;
++		DWORD64 frame = 0;
++		RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, r_context.Rip, function, &r_context, &handler_data, &frame, nullptr);
++	} else { // A function without an entry calls nothing and keeps the stack as it is. So does a call to a wrong address.
++		if (!p_first || !read_memory(before, r_context.Rip)) {
++			return STEP_LOST;
++		}
++		r_context.Rsp += 8;
++	}
++	if (r_context.Rip == 0) {
++		return STEP_START_OF_THREAD;
++	}
++	return r_context.Rsp > before && is_code(r_context.Rip) ? STEP_FRAME : STEP_LOST;
++}
++
++// Whether the .NET runtime ends the process for a fault there: one in native code that C# code has called. A fault in the
++// runtime's own code is not one, the runtime makes some of those an exception of C#.
++static bool is_below_csharp(const CONTEXT *p_context) {
++	read_modules();
++	static CONTEXT context;
++	context = *p_context;
++	for (int i = 0; i < MAX_FRAMES; i++) {
++		const Module *module = module_of(context.Rip);
++		if (!module && i > 0) {
++			return true; // Generated code: step_up() has seen that it is code.
++		}
++		if (module && _stricmp(module->name, "coreclr.dll") == 0) {
++			return false;
++		}
++		if (step_up(context, i == 0) != STEP_FRAME) {
++			return false;
++		}
++	}
++	return false;
++}
++
++// ---- The record. ----
++
++static bool put_place(uint64_t p_address) {
++	Module *module = module_of(p_address);
++	if (!module) {
++		return false;
++	}
++	module->used = true;
++	out.put(module->name);
++	out.put(" + 0x");
++	out.put_hex(p_address - module->base);
++	return true;
++}
++
++static void put_frame(int p_index, uint64_t p_address) {
++	out.put("   #");
++	out.put_dec(p_index);
++	out.put(p_index < 10 ? "  0x" : " 0x");
++	out.put_hex(p_address, 16);
++	out.put(" n/a (");
++	if (!put_place(p_address)) {
++		out.put(is_code(p_address) ? "C# or other generated code" : "no code there");
++	}
++	out.put(")\n");
++}
++
++// An address is written as it is, another value only when it does not look like text.
++static void put_value(uint64_t p_value) {
++	bool code = false;
++	if (!is_mapped(p_value, &code) && CrashRecordText::may_be_text(p_value)) {
++		out.put("(left out: may be text)");
++		return;
++	}
++	out.put("0x");
++	out.put_hex(p_value, 16);
++	if (code && module_of(p_value)) {
++		out.put(" ");
++		put_place(p_value);
++	}
++}
++
++static const char *exception_name(DWORD p_code) {
++	switch (p_code) {
++		case EXCEPTION_ACCESS_VIOLATION:
++			return "access violation";
++		case EXCEPTION_IN_PAGE_ERROR:
++			return "a page could not be read";
++		case EXCEPTION_STACK_OVERFLOW:
++			return "stack overflow";
++		case EXCEPTION_ILLEGAL_INSTRUCTION:
++			return "illegal instruction";
++		case EXCEPTION_INT_DIVIDE_BY_ZERO:
++			return "division by zero";
++		case EXCEPTION_BREAKPOINT:
++			return "breakpoint";
++		case 0x20474343:
++			return "a C++ exception nobody caught";
++		case 0xe06d7363:
++			return "a C++ exception nobody caught";
++	}
++	return "other";
++}
++
++static bool ends_with_call(uint64_t p_address) {
++	uint8_t code[8];
++	return read_memory(p_address - 8, code) && CrashRecordText::ends_with_call(code);
++}
++
++// p_exception: null for abort().
++static void write_record(const EXCEPTION_RECORD *p_exception, const CONTEXT *p_context, bool p_early) {
++	static const struct {
++		const char *name;
++		DWORD64 CONTEXT::*value;
++	} NAMES[] = {
++		{ "rip", &CONTEXT::Rip }, { "rsp", &CONTEXT::Rsp }, { "rbp", &CONTEXT::Rbp }, { "rax", &CONTEXT::Rax }, { "rbx", &CONTEXT::Rbx }, { "rcx", &CONTEXT::Rcx },
++		{ "rdx", &CONTEXT::Rdx }, { "rsi", &CONTEXT::Rsi }, { "rdi", &CONTEXT::Rdi }, { "r8 ", &CONTEXT::R8 }, { "r9 ", &CONTEXT::R9 }, { "r10", &CONTEXT::R10 },
++		{ "r11", &CONTEXT::R11 }, { "r12", &CONTEXT::R12 }, { "r13", &CONTEXT::R13 }, { "r14", &CONTEXT::R14 }, { "r15", &CONTEXT::R15 }
++	};
++
++	out.put("Crash record 1\nEngine: ");
++	out.put(version);
++	out.put("\nTime: ");
++	FILETIME now;
++	GetSystemTimeAsFileTime(&now);
++	out.put_time(int64_t((uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime) / 10000000) - 11644473600);
++	out.put("\nProcess: ");
++	out.put_dec(GetCurrentProcessId());
++	out.put(", thread ");
++	out.put_dec(GetCurrentThreadId());
++	if (p_exception) {
++		out.put("\nException: ");
++		out.put_hex(p_exception->ExceptionCode, 8);
++		out.put(" (");
++		out.put(exception_name(p_exception->ExceptionCode));
++		out.put(")\n");
++	} else {
++		out.put("\nException: abort() (the program ended itself)\n");
++	}
++	if (p_early) {
++		out.put("Written: before any handler ran, as C# code is below. If the program went on after this time, this was not its end.\n");
++	}
++	out.flush();
++
++	read_modules();
++	if (p_exception && p_exception->NumberParameters >= 2 && (p_exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || p_exception->ExceptionCode == EXCEPTION_IN_PAGE_ERROR)) {
++		const ULONG_PTR kind = p_exception->ExceptionInformation[0];
++		out.put("Fault address: ");
++		put_value(p_exception->ExceptionInformation[1]);
++		out.put(kind == 0 ? " (read" : (kind == 1 ? " (write" : " (run as code"));
++		out.put(is_mapped(p_exception->ExceptionInformation[1]) ? ", mapped)\n" : ", not mapped)\n");
++	}
++	out.put("Registers:\n");
++	for (const auto &reg : NAMES) {
++		out.put("   ");
++		out.put(reg.name);
++		out.put(" ");
++		put_value(p_context->*reg.value);
++		out.put("\n");
++	}
++
++	out.put("Stack trace of the thread:\n");
++	put_frame(0, p_context->Rip);
++	out.flush();
++	static CONTEXT context;
++	context = *p_context;
++	static uint64_t return_places[MAX_FRAMES];
++	int frames = 1;
++	Step step = STEP_FRAME;
++	while (frames < MAX_FRAMES && (step = step_up(context, frames == 1)) == STEP_FRAME) {
++		return_places[frames] = context.Rsp - 8;
++		put_frame(frames, context.Rip);
++		frames++;
++	}
++	if (step == STEP_FRAME) {
++		out.put("   (more)\n");
++	} else if (step == STEP_LOST) {
++		out.put("   (not complete)\n");
++	}
++	out.flush();
++
++	if (step == STEP_LOST) {
++		// The rest of the stack, unsorted: every word that can be a return address.
++		out.put("Possible return addresses above it (stack offset, address):\n");
++		const uint64_t stack_end = uint64_t(((const NT_TIB *)NtCurrentTeb())->StackBase);
++		const uint64_t start = (p_context->Rsp + 7) & ~uint64_t(7);
++		int found = 0;
++		for (uint64_t at = start; at + 8 <= stack_end && at - start < 256 * 1024 && found < 64; at += 8) {
++			uint64_t word = 0;
++			if (!read_memory(at, word)) {
++				break;
++			}
++			bool known = !module_of(word) || !is_code(word) || !ends_with_call(word);
++			for (int i = 1; i < frames && !known; i++) {
++				known = return_places[i] == at;
++			}
++			if (known) {
++				continue;
++			}
++			out.put("   +0x");
++			out.put_hex(at - p_context->Rsp, 4);
++			out.put(" 0x");
++			out.put_hex(word, 16);
++			out.put(" n/a (");
++			put_place(word);
++			out.put(")\n");
++			found++;
++		}
++	}
++
++	out.put("Modules named above (first address, build id):\n");
++	for (int i = 0; i < module_count; i++) {
++		if (modules[i].used) {
++			out.put("   ");
++			out.put(modules[i].name);
++			out.put(" 0x");
++			out.put_hex(modules[i].base, 16);
++			out.put(" ");
++			put_build(modules[i]);
++			out.put("\n");
++		}
++	}
++	out.put("Other libraries:");
++	for (int i = 0; i < module_count; i++) {
++		if (!modules[i].used) {
++			out.put(" ");
++			out.put(modules[i].name);
++		}
++	}
++	out.put("\nEnd of the record\n");
++	out.flush();
++}
++
++static void write_file(const EXCEPTION_RECORD *p_exception, const CONTEXT *p_context, bool p_early) {
++	out_file = CreateFileW(record_path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
++	if (out_file != INVALID_HANDLE_VALUE) {
++		write_record(p_exception, p_context, p_early);
++		CloseHandle(out_file);
++	}
++}
++
++static void record(const EXCEPTION_RECORD *p_exception, const CONTEXT *p_context) {
++	if (!enabled || !record_path[0]) {
++		return;
++	}
++	const DWORD thread = GetCurrentThreadId();
++	DWORD none = 0;
++	if (writer.compare_exchange_strong(none, thread)) {
++		write_file(p_exception, p_context, false);
++		written = true;
++	} else if (none != thread) {
++		// Another thread writes its crash and then ends the process; this one waits for that end.
++		for (int i = 0; i < 50 && !written; i++) {
++			Sleep(100);
++		}
++		Sleep(1000);
++	}
++	// Else: this handler has failed itself. The process ends now, with what it could write.
++}
++
++// Sees an exception before the handlers on the stack do. When native code that C# code has called faults, the .NET runtime
++// is such a handler and ends the process at once: the filter below never runs. A library between the two may still take
++// the fault, so the record says when it was written, and a few of them are enough.
++static LONG WINAPI before_handlers(EXCEPTION_POINTERS *p_exception) {
++	static constexpr int MAX_EARLY_RECORDS = 8;
++	switch (p_exception->ExceptionRecord->ExceptionCode) { // Those the runtime ends the process for.
++		case EXCEPTION_ACCESS_VIOLATION:
++		case EXCEPTION_IN_PAGE_ERROR:
++		case EXCEPTION_ILLEGAL_INSTRUCTION:
++		case EXCEPTION_PRIV_INSTRUCTION:
++			break;
++		default:
++			return EXCEPTION_CONTINUE_SEARCH;
++	}
++	if (!enabled || !record_path[0] || early_records >= MAX_EARLY_RECORDS) {
++		return EXCEPTION_CONTINUE_SEARCH;
++	}
++	const DWORD thread = GetCurrentThreadId();
++	DWORD none = 0;
++	if (writer.compare_exchange_strong(none, thread)) {
++		if (is_below_csharp(p_exception->ContextRecord)) {
++			early_records++;
++			write_file(p_exception->ExceptionRecord, p_exception->ContextRecord, true);
++		}
++		writer = 0;
++	} else if (none != thread) {
++		// Another thread writes; the runtime must not end the process for this one before that is done.
++		for (int i = 0; i < 500 && writer; i++) {
++			Sleep(10);
++		}
++	}
++	return EXCEPTION_CONTINUE_SEARCH;
++}
++
++static LONG WINAPI filter(EXCEPTION_POINTERS *p_exception) {
++	record(p_exception->ExceptionRecord, p_exception->ContextRecord);
++	return next_filter ? next_filter(p_exception) : EXCEPTION_CONTINUE_SEARCH;
++}
++
++static void aborted(int) {
++	static CONTEXT context;
++	RtlCaptureContext(&context);
++	record(nullptr, &context); // abort() goes on after this and ends the process.
++}
++
++void initialize(const char *p_version) {
++	version = p_version;
++	thread_enter();
++	next_filter = SetUnhandledExceptionFilter(filter);
++	AddVectoredExceptionHandler(0, before_handlers);
++	signal(SIGABRT, aborted);
++	enabled = true;
++}
++
++void set_folder(const wchar_t *p_folder) {
++	static const wchar_t NAME[] = L"\\crash-";
++	record_path[0] = 0;
++	const size_t length = wcslen(p_folder);
++	if (!length || length + 32 > sizeof(record_path) / sizeof(wchar_t)) {
++		return;
++	}
++	wchar_t digits[12];
++	int n = 0;
++	for (DWORD rest = GetCurrentProcessId(); rest; rest /= 10) {
++		digits[n++] = L'0' + rest % 10;
++	}
++	wchar_t *at = record_path + 1; // The first character last: a crash in between finds no path.
++	at = wmemcpy(at, p_folder + 1, length - 1) + (length - 1);
++	at = wmemcpy(at, NAME, 7) + 7;
++	while (n) {
++		*at++ = digits[--n];
++	}
++	wmemcpy(at, L".txt", 5);
++	std::atomic_signal_fence(std::memory_order_seq_cst);
++	record_path[0] = p_folder[0];
++}
++
++void disable() {
++	enabled = false;
++}
++
++void thread_enter() {
++	ULONG size = 64 * 1024;
++	SetThreadStackGuarantee(&size);
++}
++
++} // namespace CrashRecord
++
++#endif // CRASH_RECORD_ENABLED
+diff --git a/platform/windows/crash_record_windows.h b/platform/windows/crash_record_windows.h
+new file mode 100644
+index 0000000..84c62c7
+--- /dev/null
++++ b/platform/windows/crash_record_windows.h
+@@ -0,0 +1,57 @@
++/**************************************************************************/
++/*  crash_record_windows.h                                                  */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++// The release build's crash handler on Windows, the counterpart of crash_record_linuxbsd.h (see there for the why). It is
++// the process's filter for unhandled exceptions, so it runs only when nothing else takes an exception, and it hands on to
++// the next filter: the exit code and the entry in the event log stay as they are. It writes with kernel calls alone.
++// A fault in native code that C# code has called is recorded before that, because the .NET runtime ends the process for it.
++// What ends the process without an exception that can be filtered (heap corruption, a fail-fast) leaves no record here;
++// the event log names those.
++
++#if !defined(DEBUG_ENABLED) && defined(_WIN64) && defined(__x86_64__)
++#define CRASH_RECORD_ENABLED
++
++namespace CrashRecord {
++
++// To be called before the .NET runtime starts: the runtime then takes exceptions first and hands on those that are not
++// from C# code. p_version is kept, not copied.
++void initialize(const char *p_version);
++// The folder for crash-<process id>.txt. No file is written before this call.
++void set_folder(const wchar_t *p_folder);
++void disable();
++
++// Keeps a piece of the calling thread's stack back, so that a stack overflow can be recorded too.
++void thread_enter();
++
++} // namespace CrashRecord
++
++#endif
+diff --git a/platform/windows/os_windows.cpp b/platform/windows/os_windows.cpp
+index 1604460..f8eb265 100644
+--- a/platform/windows/os_windows.cpp
++++ b/platform/windows/os_windows.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "os_windows.h"
+ 
++#include "crash_record_windows.h"
++
+ #include "display_server_windows.h"
+ #include "lang_table.h"
+ #include "windows_terminal_logger.h"
+@@ -278,6 +280,9 @@ void OS_Windows::initialize() {
+ 
+ #ifdef THREADS_ENABLED
+ 	init_thread_win();
++#ifdef CRASH_RECORD_ENABLED
++	Thread::_set_platform_thread_functions(CrashRecord::thread_enter, nullptr);
++#endif
+ #endif
+ 
+ 	FileAccess::make_default<FileAccessWindows>(FileAccess::ACCESS_RESOURCES);
+@@ -2614,6 +2619,10 @@ bool OS_Windows::is_disable_crash_handler() const {
+ 	return crash_handler.is_disabled();
+ }
+ 
++void OS_Windows::set_crash_record_folder(const String &p_folder) {
++	crash_handler.set_record_folder(p_folder);
++}
++
+ Error OS_Windows::move_to_trash(const String &p_path) {
+ 	SHFILEOPSTRUCTW sf;
+ 
+diff --git a/platform/windows/os_windows.h b/platform/windows/os_windows.h
+index 2eeb11c..cb36b15 100644
+--- a/platform/windows/os_windows.h
++++ b/platform/windows/os_windows.h
+@@ -253,6 +253,7 @@ public:
+ 
+ 	virtual void disable_crash_handler() override;
+ 	virtual bool is_disable_crash_handler() const override;
++	virtual void set_crash_record_folder(const String &p_folder) override;
+ 	virtual void initialize_debugging() override;
+ 
+ 	virtual Error move_to_trash(const String &p_path) override;
