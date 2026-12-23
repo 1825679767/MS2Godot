@@ -3907,7 +3907,7 @@ public partial class LiveSession : Node
         FocusOwnGuideCamera();       // CGuideObject::vfunc_127 / vfunc_128: the camera on the own guide while it exists
         CubeCraft.Update();          // MyPC::vfunc_53 (mypc.cpp:2969-2970): the craft's Update while in cube mode
         TickCubeGuideMark();
-        TickConstructionGuides();   // the guides' models (CConstructionGuideObject), every owner's
+        TickConstructionGuides(delta);   // the guides' models (CConstructionGuideObject), every owner's
         Portals?.Tick((uint)game.Session.ServerTick);
         FieldCubeCells()?.TickAway(game.Session.ServerTick);   // CubeMapInformationService::OnTick's FUN_1410c9db0 (:4852)
         TickNests();            // FunctionCubeService::OnTick (functioncubeobject.cpp:2347-2353): the nests' vfunc_3

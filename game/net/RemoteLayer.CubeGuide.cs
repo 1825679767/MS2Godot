@@ -29,6 +29,7 @@ public sealed partial class RemoteLayer
         TakeHeldByCharacter(ownerUid);
         var r = ByCharacter(ownerUid);
         if (r == null || PositionOf(r.ObjectId) is not { } at) return false;
+        r.Cube.GuideMoveWorld ??= input => r.Pc?.States.MoveDirection(input) ?? default;
         r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId);
         return true;
     }
@@ -54,14 +55,16 @@ public sealed partial class RemoteLayer
     /// Each other player's craft state that has a construction guide, after CConstructionGuideObject::vfunc_53's FUN_1410a2440
     /// (cubecraft_1.cpp:899-913: run for any owner, the head step being the local owner's only): the guide's item copy and
     /// model flag follow the owner's craft (<see cref="CubeCraftState.UpdateGuideItem"/>), then <paramref name="visit"/> gets
-    /// the craft state and the owner's object id. Once a frame; nothing is made per call.
+    /// the craft state and the owner's object id. Before that the guide's own update (CGuideObject::vfunc_53) plays its records for
+    /// <paramref name="seconds"/> (<see cref="CubeCraftState.ReplayGuide"/>). Once a frame; nothing is made per call.
     /// </summary>
-    public void EachConstructionGuide(System.Action<CubeCraftState, int> visit)
+    public void EachConstructionGuide(System.Action<CubeCraftState, int> visit, float seconds)
     {
         itemExistsOrTrue ??= id => ItemExists?.Invoke(id) ?? true;
         foreach (var r in users.Values)
         {
             if (r.Cube.Guide == null) continue;
+            r.Cube.ReplayGuide(seconds);
             r.Cube.UpdateGuideItem(itemExistsOrTrue);
             visit(r.Cube, r.ObjectId);
         }

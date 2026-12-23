@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using Ms2.Net.Wire;
 using Ms2.Ui.Items;
 
@@ -408,7 +409,7 @@ public sealed class CubeCraftState
         public long OwnerUid;
         /// <summary>vfunc_18: the guide's point.</summary>
         public Vector3 Position;
-        /// <summary>vfunc_20: its rotation as the create packet gave it (FUN_1410a1ee0's vfunc_21(kDir)).</summary>
+        /// <summary>vfunc_20: its rotation: the create packet's (FUN_1410a1ee0's vfunc_21(kDir)), then each played record's.</summary>
         public Vector3 Direction;
         /// <summary>m_nDc8: the item id the create packet carried.</summary>
         public int ItemId;
@@ -448,6 +449,9 @@ public sealed class CubeCraftState
         public bool Busy;
         /// <summary>CGuideObject m_ctrl: the guide's own record controller (<see cref="GuideSyncRecorder"/>), new with the guide.</summary>
         public GuideSyncRecorder Records { get; } = new();
+        /// <summary>The guide's state manager queue (CGuideObject::vfunc_114): the records received for it and not yet played
+        /// (<see cref="ApplyGuideSync"/>).</summary>
+        public SyncRecordQueue Received { get; } = new();
 
         public void UpdateBand()
         {
@@ -583,7 +587,55 @@ public sealed class CubeCraftState
     {
         var g = Guide;
         if (g == null || Owner is not { IsLocal: true }) return false;
+        PlayGuideRecord(g, (float)seconds);
         g.MoveInput = moveInput;
+        var before = g.Position;
+        g.Busy = false;
+        if (!Float(g, seconds, moveWorld)) return false;
+        if (!GuideInBuildCells(g, 0))
+        {
+            g.Position = before;
+            g.Busy = true;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Another player's construction guide each frame: CGuideObject::vfunc_53 (@0x1410a1930, cubecraft_1.cpp:493-498) is
+    /// PCBase::vfunc_53's CStateManager::Update for it, the queued record, then StateFloat::vfunc_3 on the record's move input with
+    /// the owner's axes (<see cref="GuideMoveWorld"/>), so the guide flies on until a record stops it. No edge test (m_bLocal,
+    /// cubecraft_1.cpp:874). A record carries no rise speed (m_fA4 is not written, statesyncobject.cpp:107-143), so the first one
+    /// ends the rise of the create and a lift shows with the builder's next record, as in the client. Nothing is done for a guide
+    /// that stands with no record left. Returns whether the guide moved or turned. No allocation.</summary>
+    public bool ReplayGuide(float seconds)
+    {
+        var g = Guide;
+        if (g == null || g.Received.Idle && g.MoveInput == Vector3.Zero && g.RiseSpeed == 0f || Owner is { IsLocal: true }) return false;
+        bool played = PlayGuideRecord(g, seconds);
+        var move = g.MoveInput == Vector3.Zero ? Vector3.Zero : GuideMoveWorld?.Invoke(new Vector2(g.MoveInput.X, g.MoveInput.Y)) ?? Vector3.Zero;
+        return Float(g, seconds, move) || played;
+    }
+
+    /// <summary>PCBase::CalcMoveDirectionNoYaw of a construction guide of another player: a move input to a world direction of unit
+    /// length with its owner's axes (CConstructionGuideObject::vfunc_67, cubecraft_1.cpp:848-862: the owner's vfunc_67). Set once
+    /// by the host.</summary>
+    public Func<Vector2, Vector3> GuideMoveWorld { get; set; }
+
+    /// <summary>CStateManager::FUN_1417db550's guide branch (statemanager.cpp:422-432) for the queue's record of this frame: the move
+    /// input, the point, the rotation and the rise speed (0, see <see cref="ReplayGuide"/>). The target yaw turns no guide.</summary>
+    static bool PlayGuideRecord(ConstructionGuide g, float seconds)
+    {
+        if (g.Received.Idle || g.Received.Next(seconds) is not { } r) return false;
+        g.MoveInput = new Vector3(r.Move.X, r.Move.Y, 0f);
+        g.Position = r.Position;
+        g.Direction = new Vector3(0f, 0f, r.RotationZ);
+        g.RiseSpeed = 0f;
+        return true;
+    }
+
+    /// <summary>StateFloat::vfunc_3 with FUN_1417c85d0 (<see cref="FloatStep"/>); whether the guide's point changed.</summary>
+    static bool Float(ConstructionGuide g, double seconds, Vector3 moveWorld)
+    {
         var step = moveWorld * (GuideMoveSpeed * (float)seconds);
         float speed = g.RiseSpeed;
         if (MathF.Abs(speed) > 1e-4f)
@@ -600,16 +652,8 @@ public sealed class CubeCraftState
             else if (speed < 0f) step.Z += MathF.Max((float)(speed * seconds), -0.5f);
             g.RiseSpeed = speed;
         }
-        g.Busy = false;
         if (step == Vector3.Zero) return false;
-        var before = g.Position;
-        g.Position = before + step * 100f;
-        if (!GuideInBuildCells(g, 0))
-        {
-            g.Position = before;
-            g.Busy = true;
-            return false;
-        }
+        g.Position += step * 100f;
         return true;
     }
 
@@ -702,20 +746,13 @@ public sealed class CubeCraftState
     public bool GuideRemovedEndsCraft(bool ownerIsLocal, bool dead) => ownerIsLocal && Active(dead) != null;
 
     /// <summary>OnGuideObject mode 2 (scenestategame.cpp:12341-12350, CGuideObject::vfunc_129 @0x1410a1830): the guide's state
-    /// records (StateFloat, state 0x24). Each record's point becomes the guide's point. The client queues each record in the
-    /// guide's state manager (vfunc_114 -> CStateManager::FUN_1417db2e0, statemanager.cpp:355-383: newest first, the ones past
-    /// 100 ms of record time dropped) and plays them as a remote pc's, so another player's guide flies along the records'
-    /// move input; here it jumps to each record's point, where the game draws its model.
-    /// STILL-OPEN: that replay (the flight between records), and the record's rotation.</summary>
+    /// records (StateFloat, state 0x24) go into its state manager's queue (vfunc_114, <see cref="SyncRecordQueue.Push"/>), which
+    /// <see cref="ReplayGuide"/> plays each frame as another player's body plays its own.</summary>
     public bool ApplyGuideSync(int guideId, System.Collections.Generic.IReadOnlyList<StateSync> records)
     {
         var g = Guide;
         if (g == null || g.Id != guideId) return false;
-        for (int i = 0; i < records.Count; i++)
-        {
-            var p = records[i].Position;
-            g.Position = new Vector3(p.X, p.Y, p.Z);
-        }
+        for (int i = 0; i < records.Count; i++) g.Received.Push(SyncRecord.From(records[i]));
         return true;
     }
 

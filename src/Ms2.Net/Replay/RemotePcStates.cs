@@ -564,7 +564,7 @@ public sealed class RemotePcStates
     readonly IRemotePc pc;
     readonly bool[] registered;                   // the ids this manager registered (a PC's, or a Ridee's)
     readonly bool isRidee;                        // the owner is a Ridee (GetClassID() == 0x6200045)
-    readonly List<SyncRecord> requests = new();   // m_requests (std::list, oldest first)
+    readonly SyncRecordQueue requests = new();   // m_requests
     readonly int[] subs = new int[256];           // each State object's m_n10, kept across entries as the client's are
     readonly Random rng;
 
@@ -1068,26 +1068,8 @@ public sealed class RemotePcStates
 
     // ---- the queue -------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// CStateManager::FUN_1417db2e0 (@0x1417db2e0, statemanager.cpp:355-386): the record goes to the back; then, newest
-    /// first, from the newest record with a non-zero time the times are summed, and the record that takes the sum past
-    /// 100 ms is dropped with every older one.
-    /// </summary>
-    public void Push(SyncRecord r)
-    {
-        requests.Add(r);
-        int i = requests.Count - 1;
-        while (i >= 0 && requests[i].Time == 0f) i--;
-        if (i < 0) return;                           // no record with a time: erase(begin, rend().base()) erases nothing
-        float sum = requests[i].Time;
-        i--;
-        for (; i >= 0; i--)
-        {
-            sum += requests[i].Time;
-            if (sum > 0.1f) break;                   // FUN_14028d280(100): 100 ms in seconds
-        }
-        if (i >= 0) requests.RemoveRange(0, i + 1);
-    }
+    /// <summary>The client's queue takes the record (<see cref="SyncRecordQueue.Push"/>).</summary>
+    public void Push(SyncRecord r) => requests.Push(r);
 
     // ---- the playout (a deliberate departure from the client) ------------------------------------------------------
 
@@ -1275,40 +1257,11 @@ public sealed class RemotePcStates
     /// <summary>The PC moved by other means (a warp, a seat): the drawn offset goes.</summary>
     public void ClearDrawOffset() => smooth.Clear();
 
-    /// <summary>
-    /// CStateManager::FUN_1417dc230 (@0x1417dc230, statemanager.cpp:519-560): the front record is counted down by the
-    /// frame and played once; a record shorter than the frame is dropped for the next one when there is one (which is
-    /// returned at once, without the played test), else it is held at 0.
-    /// </summary>
-    SyncRecord Next(float delta)
-    {
-        if (requests.Count == 0) return null;
-        var r = requests[0];
-        if (r.Time >= delta)
-        {
-            r.Time -= delta;
-            if (r.Fired) return null;
-            r.Fired = true;
-            return r;
-        }
-        if (requests.Count == 1)
-        {
-            r.Time = 0f;
-            if (r.Fired) return null;
-            r.Fired = true;
-            return r;
-        }
-        requests.RemoveAt(0);
-        return requests[0];
-    }
-
     /// <summary>CStateManager::FlushRequests (@0x1417dc110, statemanager.cpp:504-515): every queued record is applied
     /// and the state run for its time.</summary>
     void FlushRequests()
     {
-        var all = requests.ToArray();
-        requests.Clear();
-        foreach (var r in all)
+        foreach (var r in requests.TakeAll())
         {
             Apply(r);
             StateMove(r.Time);
@@ -1339,7 +1292,7 @@ public sealed class RemotePcStates
         lastDt = dt;
         smooth.Step(dt);
         Release();
-        var r = Next(dt);
+        var r = requests.Next(dt);
         if (r != null)
         {
             if (Playout != null && Sparse(r.State) && !double.IsNaN(r.Stamp) && !pc.Pushed && CorrectionAllowed(Cur)
@@ -5080,9 +5033,12 @@ public sealed class RemotePcStates
     /// the m_d4 that UgcHomeOptionData::ApplyCamera sets, ugchomebgdata.cpp:166-172) fixes the axes to (0, 1, 0) and (-1, 0, 0)
     /// (pcbase.cpp:1335-1339): <see cref="CameraUpIsY"/>.
     /// </summary>
-    public Vector3 MoveDirection()
+    public Vector3 MoveDirection() => MoveDirection(MoveInput);
+
+    /// <summary>The same for another input with this PC's axes: its construction guide's (CConstructionGuideObject::vfunc_67
+    /// @0x1410a3a60, cubecraft_1.cpp:848-862, asks the owner's vfunc_67).</summary>
+    public Vector3 MoveDirection(Vector2 input)
     {
-        var input = MoveInput;
         if (input == Vector2.Zero) return Vector3.Zero;
         Vector3 a;
         if (CameraMode == 0xe)

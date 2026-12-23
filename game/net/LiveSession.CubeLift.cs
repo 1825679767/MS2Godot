@@ -40,7 +40,7 @@ public partial class LiveSession
     };
     Look.CarriedModel.GuideModels guideModels;
 
-    void TickConstructionGuides()
+    void TickConstructionGuides(double delta)
     {
         if (constructionGuides == null)
         {
@@ -65,7 +65,7 @@ public partial class LiveSession
         if (CubeCraft.Guide == null && constructionGuides.Count == 0 && remote == null) return;
         constructionGuides.Begin();
         if (CubeCraft.Guide != null) constructionGuides.Show(CubeCraft, SelfObjectId);
-        remote?.EachConstructionGuide(showConstructionGuide);
+        remote?.EachConstructionGuide(showConstructionGuide, (float)delta);
         constructionGuides.End();
     }
 
