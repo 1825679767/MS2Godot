@@ -132,6 +132,8 @@ public sealed class FaceEmotion
     /// @0x14169a4f0, portraitpc.cpp:235-252, after its own update): the emotion the source pc last played when it is not this
     /// one's, not forced and without effects. <paramref name="force"/>: played anew though it is the same, as after the
     /// portrait's models were made again (PortraitPC::RefreshModelEquipment @0x14169a5e0, :255-267). Nothing without a source.
+    /// The clone's mode there (m_unk_12fc) is 1 from its constructor (:443) and 0 for an avatar pc (avatarpc.cpp:792), which
+    /// follows no face; nothing sets the 2 of the function's other branch.
     /// </summary>
     public void Follow(FaceEmotion source, bool force, long nowMs)
     {
