@@ -35,6 +35,7 @@ public sealed partial class EffectInstance : Node3D
     {
         public EffectMesh Def; public MeshInstance3D Node; public ShaderMaterial Mat;
         public ShaderMaterial Glow;                              // its glow-mask twin's material (GlowTwin), or null; per-frame parameters go to both
+        public ShaderMaterial Caster;                            // its shadow twin's own material (CasterOf), or null
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
         public bool Shown;                                       // Node.Visible as last set (Show)
@@ -1146,6 +1147,7 @@ void fragment() {
             foreach (var (bn, add, one) in blends) yield return ($"effect quad [{c}] {bn}", PartFormCode(c, false, add, one));
             yield return ($"effect quad shimmer [{c}]", PartFormCode(c, true, false, false));
         }
+        foreach (var f in CasterForms()) yield return f;
         foreach (var h in HoTechnique.All)
             foreach (var particle in new[] { false, true })
             {
@@ -1559,13 +1561,12 @@ void fragment() {
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
         }
         SetupFlips(ms);
-        // No shadow. A skill effect (CNifEffect) roots in EffectNode(useLighting, useShadow) (nifeffectparam.cpp:680), and
-        // useShadow defaults to false (:353; an xml attribute, :395). EffectNode passes it on as LightUnaffectedNode's second
-        // argument (effectservice.cpp:916); when that is false the node joins every shadow generator's unaffected caster and
-        // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flag (:804).
+        // No shadow of its own: a useShadow part's opaque meshes get a shadow twin (CastShadows). Without useShadow the effect's
+        // EffectNode (nifeffectparam.cpp:680; effectservice.cpp:916) joins every shadow generator's unaffected caster and
+        // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flags (:804).
         // STILL-OPEN: a field entity's EffectMesh graph is flagged a caster like any entity graph (WorldService::
-        // SetShadowEnabled, @0x141bd30f0); whether the client's shadow-write pass draws its alpha-blended meshes is not traced.
-        // Every mesh here is blended, and the field's blended meshes cast none either (FieldBuilder: Godot leaves them out).
+        // SetShadowEnabled, @0x141bd30f0), and the shadow pass draws a flagged mesh solid whatever its blend
+        // (NiDirectionalShadowWriteMaterial.cpp:405-409); here the field's blended meshes cast none (FieldBuilder).
         if (ms.Morph != null) SetMorphWeights(ms, 0, true);
         var morph = ms.Morph?.Anim;
         var built = skin ? builtSkinMeshes.GetValue(em, e => mb.BuildMesh(e.Mesh, true, uv2: true, vertexColor: e.Ho?.VertexColor ?? e.VertexColors.Any, effectMorph: morph))
@@ -1664,6 +1665,7 @@ void fragment() {
             f.Last = tex;
             ms.Mat.SetShaderParameter(f.Param, f.V[idx]);
             if (f.Twin) ms.Glow?.SetShaderParameter(f.Param, f.V[idx]);
+            if (f.Param == FxParam.Tex) ms.Caster?.SetShaderParameter(f.Param, f.V[idx]);
         }
     }
 
@@ -2648,7 +2650,7 @@ void fragment() {
         w.Clear();
         ms.Morph.WeightsAt(t, w[..ms.MorphTargets]);
         var v = new Vector4(w[0], w[1], w[2], w[3]);
-        if (force || v != ms.LastW) { ms.Mat.SetShaderParameter(FxParam.MorphW, ms.LastW = v); ms.Glow?.SetShaderParameter(FxParam.MorphW, v); }
+        if (force || v != ms.LastW) { ms.Mat.SetShaderParameter(FxParam.MorphW, ms.LastW = v); ms.Glow?.SetShaderParameter(FxParam.MorphW, v); ms.Caster?.SetShaderParameter(FxParam.MorphW, v); }
     }
 
     // a map's texture transform as the shader's two rows (identity without one), map 0 base, 1 glow, 2 detail, 3 normal, 4 dark or 5 decal; a row is set only
@@ -2662,11 +2664,13 @@ void fragment() {
         {
             var p = map == 0 ? FxParam.BaseR0 : map == 1 ? FxParam.GlowR0 : map == 2 ? FxParam.DetailR0 : map == 3 ? FxParam.NormalR0 : map == 4 ? FxParam.DarkR0 : FxParam.DecalR0;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k] = a); ms.Glow?.SetShaderParameter(p, a);
+            if (map == 0) ms.Caster?.SetShaderParameter(p, a);
         }
         if (force || b != ms.LastRows[k + 1])
         {
             var p = map == 0 ? FxParam.BaseR1 : map == 1 ? FxParam.GlowR1 : map == 2 ? FxParam.DetailR1 : map == 3 ? FxParam.NormalR1 : map == 4 ? FxParam.DarkR1 : FxParam.DecalR1;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k + 1] = b); ms.Glow?.SetShaderParameter(p, b);
+            if (map == 0) ms.Caster?.SetShaderParameter(p, b);
         }
     }
 
@@ -2696,6 +2700,7 @@ void fragment() {
             ms.Base = texture;
             if (ms.Ho == null) ms.Mat.SetShaderParameter(FxParam.HasTex, true);
             SetTexture(ms.Mat, FxParam.Tex, texture);
+            if (ms.Caster != null) SetTexture(ms.Caster, FxParam.Tex, texture);
             if (ms.Glow != null)
             {
                 if (ms.Ho == null) ms.Glow.SetShaderParameter(FxParam.HasTex, true);

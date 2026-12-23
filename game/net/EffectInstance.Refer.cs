@@ -41,7 +41,12 @@ public sealed partial class EffectInstance
         refer.Put(part.ReferKey, own, count, fx);
         return fx;
 
-        EffectInstance Made() => new(scene, mb, duration, seed, part.UseLighting, true, part.Duration <= 0, danger: danger, opacityGroup: opacityGroup);
+        EffectInstance Made()
+        {
+            var made = new EffectInstance(scene, mb, duration, seed, part.UseLighting, true, part.Duration <= 0, danger: danger, opacityGroup: opacityGroup);
+            if (part.UseShadow) made.CastShadows();
+            return made;
+        }
     }
 
     /// <summary>The counted copies are forgotten: the field they play in goes.</summary>
@@ -58,7 +63,7 @@ public sealed partial class EffectInstance
     /// of its older effect, nothing of its placement, owner, fade or end time kept. False when it was built otherwise.</summary>
     bool TakeOver(EffectPart part, EffectScene scene, ModelBuilder mb, float duration, bool danger, EffectOpacityGroup opacityGroup)
     {
-        if (this.scene != scene || this.mb != mb || useLighting != part.UseLighting || this.danger != danger || cycleLit || actorSkel != null) return false;
+        if (this.scene != scene || this.mb != mb || useLighting != part.UseLighting || this.danger != danger || cycleLit || casts != part.UseShadow || actorSkel != null) return false;
         GetParent()?.RemoveChild(this);
         LeaveKept();
         SetLife(duration, part.Duration <= 0);

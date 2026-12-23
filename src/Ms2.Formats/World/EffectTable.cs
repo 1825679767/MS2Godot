@@ -164,6 +164,9 @@ public sealed class EffectPart
     /// blocks draw emissive only.
     /// </summary>
     public bool UseLighting = true;
+    /// <summary>&lt;attachInfo useShadow&gt; (nifeffectparam.cpp:395, false without it, :353): the nif's meshes cast shadows
+    /// (SetShadowCaster, :804): gliders, mounts, couple actions.</summary>
+    public bool UseShadow;
     /// <summary>
     /// A nif part's &lt;attachInfo onGround&gt; (false when absent, nifeffectparam.cpp:353, :393; no other param reads it, so a
     /// sound part's is ignored): CNifEffect::vfunc_3 sets it on the part's
@@ -403,6 +406,7 @@ public sealed class EffectTable
                 p.AttachToNode = B((string)a.Attribute("attachToNode"), false);
                 p.ApplyNodeTransform = B((string)a.Attribute("applyNodeTransform"), false);
                 p.UseLighting = B((string)a.Attribute("useLighting"), true);
+                p.UseShadow = B((string)a.Attribute("useShadow"), false);
                 p.OnGround = p.TypeId == EffectSkipTable.TypeNif && B((string)a.Attribute("onGround"), false);   // only CNifEffectParam reads it
             }
             if (e.Element("applyNodeTransform") is { } an)

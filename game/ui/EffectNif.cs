@@ -118,6 +118,18 @@ public static class EffectNif
         };
     }
 
+    /// <summary>A part without useShadow casts none: SetShadowCaster(root, false) (nifeffectparam.cpp:804).</summary>
+    static void NoShadows(Node n)
+    {
+        for (int i = n.GetChildCount() - 1; i >= 0; i--)
+        {
+            var c = n.GetChild(i);
+            if (c is GeometryInstance3D { CastShadow: GeometryInstance3D.ShadowCastingSetting.ShadowsOnly }) { c.Free(); continue; }
+            if (c is GeometryInstance3D g) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            NoShadows(c);
+        }
+    }
+
     /// <summary>The clip a part plays: the nif's own, or for a bipedLoop part one that starts every controller again each
     /// <see cref="Ms2.Formats.World.EffectPart.LoopPeriod"/> (KfAnimation.FromControllers with a period), built once per entry
     /// and period. Null when no controller moves a node.</summary>
@@ -195,6 +207,7 @@ public static class EffectNif
         // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
         var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, MeshesFor(model, builder));
         AddLodCull(root, model, part);
+        if (!part.UseShadow) NoShadows(root);
         if (ClipOf(model, part.LoopPeriod, Nif) is { } clip)
         {
             var player = root.GetNode<AnimationPlayer>("Model/AnimationPlayer");
