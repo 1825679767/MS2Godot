@@ -66,6 +66,46 @@ public class FieldRewardMessageTests {
         Assert.That(m.Fields[1].MapId, Is.EqualTo(2000051), "the rest of the body is still read");
     }
 
+    [Test] public void AFieldHoldsMemoryForItsWindowOnly() {
+        var many = Enumerable.Range(1, 255).Select(i => (i, 1, i, 0)).ToArray();
+        Assert.That(FieldRewardMessage.TryRead(Snapshot(fields: new[] { (1, 1, many) }), out var m), Is.True);
+        Assert.That(m.Fields[0].Items.Capacity, Is.LessThan(64), "255 items are read, 18 kept");
+        many[254].Item1 = 200;
+        Assert.That(Reads(Snapshot(fields: new[] { (1, 1, many) })), Is.False, "an item twice, after the ones the window shows");
+    }
+
+    [Test] public void AnAmountOrDropsBelowZeroAreZero() {
+        Assert.That(FieldRewardMessage.TryRead(Snapshot(fields: new[] { (1, -3, new[] { (5, 1, -7, 0) }) }), out var m), Is.True);
+        Assert.That((m.Fields[0].DropsLeft, m.Fields[0].Items[0].Amount), Is.EqualTo((0, 0)));
+        var update = Bytes(w => { w.WriteByte(1); w.WriteInt(7); w.WriteInt(1); w.WriteInt(5); w.WriteInt(int.MinValue); w.WriteInt(-1); });
+        Assert.That(FieldRewardMessage.TryRead(update, out var u), Is.True);
+        Assert.That((u.Amount, u.DropsLeft), Is.EqualTo((0, 0)));
+    }
+
+    /// <summary>The most fields a count can name, each map once: reading them must not compare each with all before it (that is
+    /// 537 million compares, seconds of a stopped game). The bound is far above the linear read's few ms.</summary>
+    [Test] public void TheLargestSnapshotIsReadInLinearTime() {
+        var fields = Enumerable.Range(1, short.MaxValue).Select(i => (i, 1, Array.Empty<(int, int, int, int)>())).ToArray();
+        byte[] body = Snapshot(fields: fields);
+        double best = double.MaxValue;      // of a few reads: a busy machine stops one, not all
+        for (int i = 0; i < 5; i++) {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Assert.That(FieldRewardMessage.TryRead(body, out var m), Is.True);
+            best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
+            Assert.That(m.Fields, Has.Count.EqualTo(short.MaxValue));
+        }
+        TestContext.Out.WriteLine($"{body.Length} bytes in {best:0.0} ms");
+        Assert.That(best, Is.LessThan(150));
+    }
+
+    [Test] public void ACountTheBodyCannotHoldCostsNothing() {
+        byte[] body = Snapshot(count: short.MaxValue, fields: Enumerable.Range(1, 3000).Select(i => (i, 1, Array.Empty<(int, int, int, int)>())).ToArray());
+        Reads(body);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.That(FieldRewardMessage.TryRead(body, out _), Is.False);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(20_000), "no field is made for it");
+    }
+
     [Test] public void TheOpcodeIsOneOfTheExtendedRange() =>
         Assert.That(DialectExtension.IsExtension(DialectExtension.FieldRewardsOp), Is.True);
 }
