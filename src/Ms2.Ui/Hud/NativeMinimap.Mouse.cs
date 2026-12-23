@@ -178,6 +178,7 @@ public sealed partial class NativeMinimap
         Send("OnTopMostLayer");
         var (x, y) = Mouse();
         object hit = pressed = At(x, y);
+        UiSound.Play(SoundOf(hit));
         if (Open is { } open && hit is not MinimapRow && !ReferenceEquals(hit, open)) CloseList();
         if (hit is Part p)
         {
@@ -194,6 +195,17 @@ public sealed partial class NativeMinimap
         else if (hit is MinimapRow { Scroll: not ScrollPart.None } bar) { drag = DragOf.Scroll; Channels.Press(bar.Scroll, y); }
         if (drag != DragOf.None && !IsSlider(hit)) QuietTip(hit);
     }
+
+    /// <summary>The sound a press on it asks for as the mouse goes down, null for none: the movie's buttons, list rows, arrows,
+    /// player icons and its grip click by themselves (NotifySwfEntity::playSound, notifyswfentity.cpp:60). A view without a mouse asks here too.</summary>
+    public static string SoundOf(object hit) => hit switch
+    {
+        MinimapRow or MinimapPlayer => ClickSound,
+        Part p when p == Resize || Array.IndexOf(Buttons, p) >= 0 => ClickSound,
+        _ => null,
+    };
+
+    const string ClickSound = "button_click";
 
     /// <summary>A slider keeps its tooltip while it is moved.</summary>
     static bool IsSlider(object hit) => hit == (object)MapSlider || hit == (object)BackSlider;
