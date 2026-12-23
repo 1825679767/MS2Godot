@@ -21,6 +21,8 @@ namespace Ms2Godot.Movement;
 /// takes the gem's sequences and effects (<see cref="Tombstone.ForGem"/>). The effects the states start
 /// (<see cref="Tombstone.Effects"/>) are kept on this node (FUN_140ae0a90, breakableobject.cpp:797-809: the entity's root
 /// node, object kind 1) and stopped at once when the tomb goes (the destructor, breakableobject.cpp:146-188).
+/// The text keys of the xml beside the kfm (<see cref="KfCompanionKeys"/>) reach the tomb as the sequence passes them (vfunc_1
+/// registers it, breakableobject.cpp:248): the plain tombs' regen shakes the camera as the stone lands (<see cref="FireKeys"/>).
 /// On a window avatar (<see cref="BuildInWindow"/>) the tomb is the item preview's tomb gem: see there.
 /// STILL-OPEN: the position snap (CubeMapInformationService::FUN_1410b9150: a ray down 750 onto a cube whose field70 is set
 /// takes that cube's x,y) is not done, field70 is not known.
@@ -39,6 +41,9 @@ public sealed partial class PlayerTombstone : Node3D
     KfmFile kfm;
     ModelData md;
     string archive, folder;
+    Dictionary<string, List<(double time, string text)>> companion;   // the kfm's xml keys by kf name, none without the xml
+    List<(double time, string text)> keys;   // the playing sequence's xml keys, null once all of them fired
+    int keysFired;
     readonly List<int> effectIds = new();
     /// <summary>The gems whose missing model was warned about: once per gem, not per death.</summary>
     static readonly HashSet<int> MissingGemWarned = new();
@@ -101,6 +106,7 @@ public sealed partial class PlayerTombstone : Node3D
             var t = new PlayerTombstone
             {
                 Name = "Tombstone", pc = pc, window = window, inDeath = inDeath, packs = packs, builder = builder, kfm = kfm, md = md, archive = archive, folder = folder,
+                companion = Companion(packs, archive, entry),
                 State = gem != null
                     ? Tombstone.ForGem(P("InitialSequence"), P("reactionSequenceName"), attr)
                     : new Tombstone(P("SpawnAnimation"), P("HitAnimation"), P("InitialSequence"), P("reactionSequenceName"), reactionEffect: P("reactionEffectXml")),
@@ -168,6 +174,13 @@ public sealed partial class PlayerTombstone : Node3D
         string folder = entry[..entry.LastIndexOf('/')];
         string nif = $"{folder}/{Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant()}";
         return (kfm, folder, packs.Exists(archive, nif) ? nif : null);
+    }
+
+    /// <summary>The text keys of the xml beside the kfm by kf name; null when there is none.</summary>
+    static Dictionary<string, List<(double time, string text)>> Companion(PackSet packs, string archive, string kfmEntry)
+    {
+        string xml = KfCompanionKeys.XmlEntry(kfmEntry);
+        return packs.Exists(archive, xml) ? KfCompanionKeys.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read(archive, xml))) : null;
     }
 
     /// <summary>
@@ -255,6 +268,34 @@ public sealed partial class PlayerTombstone : Node3D
         if (!force && player.CurrentAnimation == key && player.IsPlaying()) return;
         if (force) player.Stop();
         player.Play(key);
+        keys = null;
+        keysFired = 0;
+        companion?.TryGetValue(Path.GetFileNameWithoutExtension(kfm.ByName(name).KfPath.Replace('\\', '/')), out keys);
+    }
+
+    static readonly List<EffectPart> shakes = new();
+
+    /// <summary>
+    /// The xml's text keys the playing sequence passed since the last frame (NiActorManager's text key events, on its update:
+    /// a sequence replaced before that fires none, as the initial one at the entity add). A "bgEffect_" key plays its effect
+    /// (<see cref="BackgroundEffectKey"/>), here the camera shakes only: what the effect draws has no node and lands at the
+    /// map's origin, not at the tomb. No tomb has such a key in a looping sequence, so each fires once per play.
+    /// </summary>
+    void FireKeys()
+    {
+        if (keys == null) return;
+        double at = player.IsPlaying() ? player.CurrentAnimationPosition : double.MaxValue;
+        for (; keysFired < keys.Count; keysFired++)
+        {
+            var (time, text) = keys[keysFired];
+            if (time > at) return;
+            if (BackgroundEffectKey.File(text) is not { } file) continue;
+            var parts = EffectTable.For(packs).Get(file);
+            if (parts == null) continue;
+            foreach (var part in BackgroundEffectKey.Shakes(parts, FieldAudio.EffectSkip(packs), Ms2Godot.Net.EffectView.Viewer, EffectRandom.Tick, shakes))
+                Ms2Godot.Net.CameraShakes.Play(parts, part, EffectOwner.OfKind(BackgroundEffectKey.Kind));
+        }
+        keys = null;
     }
 
     /// <summary>
@@ -314,6 +355,7 @@ public sealed partial class PlayerTombstone : Node3D
             if (!State.KeepFor(pcDead) || pc == null || !IsInstanceValid(pc)) { QueueFree(); return; }
             GlobalPosition = pc.GlobalPosition;
         }
+        FireKeys();
         State.Update((long)Time.GetTicksMsec());
         if (State.Play != null) { Play(State.Play, State.PlayForce); State.Played(); }
         if (State.Effects.Count > 0) StartEffects();

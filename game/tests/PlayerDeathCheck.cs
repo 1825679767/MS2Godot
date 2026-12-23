@@ -22,7 +22,7 @@ namespace Ms2Godot.Tests;
 /// - the tomb (PlayerTombstone): MS2TombStone and MS2TombStoneDark load with their kfm; the entity add's SetState
 ///   (PC::FUN_14165c970) starts a tomb of a PC not seen dying in idle (the idle sequence, not the initial regen entry) and
 ///   one of a PC seen dying in regen, whose clamped sequence's end goes to idle; a hit plays the hit sequence and gives the
-///   bar's stage, it stays while the player is dead and is gone after the revival;
+///   bar's stage, it stays while the player is dead and is gone after the revival; the regen shakes the camera once;
 /// - the bar's movie (uitombgaugebar): the class tombGaugeBar builds with the labels start and hit0-hit4;
 /// - the own death effects: dead_Start_MyPC, dead_Start_MyPC_PvP and EFFECT_RESOLVE_PANELTY name effect xmls with parts.
 /// With MS2_SHOT_DIR set and a window, saves dead.png and revival.png. Quits with 0 when all hold, else 1.
@@ -36,6 +36,7 @@ public partial class PlayerDeathCheck : Node3D
     BlobShadow shadow;
     PlayerTombstone tomb;
     string tombHit;
+    int shakes;
     bool popupDone;
     int popupWait;
     ulong physicsAt;
@@ -155,6 +156,7 @@ public partial class PlayerDeathCheck : Node3D
 
     void Tomb()
     {
+        shakes = Ms2Godot.Net.CameraShakes.Played;
         // not seen dying (m_nFF4 0): SetState(2, 0) plays the idle, forced, over the initial regen entry
         var dark = PlayerTombstone.Build(this, packs, builder, pc, InDeath, true, false);
         Expect(dark != null && dark.State.State == Ms2.Ui.Hud.Tombstone.Idle && dark.State.Play == null
@@ -196,6 +198,10 @@ public partial class PlayerDeathCheck : Node3D
 
     void TombHeld()
     {
+        // the regen's text key (BackgroundEffectKey): one shake for the tomb seen dying, none for the one that stood in idle
+        // at once; no viewer here, so no view test
+        int shook = Ms2Godot.Net.CameraShakes.Played - shakes;
+        Expect(shook == 1, $"the landing tomb shook the camera {shook} times, not once");
         Expect(tomb != null && IsInstanceValid(tomb) && !tomb.IsQueuedForDeletion(), "the tomb went while the player is dead");
         if (tomb == null || !IsInstanceValid(tomb)) return;
         // the damage entry plays until it ends (EndOfSequence) or the timer runs out, whichever comes first; both run
