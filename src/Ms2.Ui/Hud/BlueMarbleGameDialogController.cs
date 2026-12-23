@@ -31,6 +31,10 @@ public sealed class BlueMarbleGameDialogController : UiController
     /// <summary>The ctor: SetTweenEnabled(1), SetFlag(0, 1).</summary>
     protected override bool TweenEnabled => true;
     public override bool AlwaysOn => true;
+    /// <summary>The ctor's m_58 = 0 (uibluemarblegamedialog.cpp:140; GMS2 @0x14083596d): the movie stays hidden until the board
+    /// message has filled it (vfunc_8(1), :209).</summary>
+    public override bool VisibleOnLoad => false;
+    protected override bool ShownByDialogLoad => false;
     /// <summary>
     /// The movie is one 1920 x 1200 dialog (its cover m_bg is all of it) that alignment() centers on the stage, with the lap
     /// reward panel 20 units from its left edge and the exit button at its right edge. The client draws it at UI scale option 1
