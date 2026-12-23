@@ -683,72 +683,45 @@ public sealed partial class ItemTooltip
     string MesoText(long amount) => CommonF("s_common_payment", NumberText.MesoText(amount.ToString(System.Globalization.CultureInfo.InvariantCulture)), "export_common_icon_meso_h21", -6);
 
     /// <summary>
-    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part (flag 0x2000 clear): FUN_1409e6120's
-    /// trade, bind and move lines (:5397), then FUN_1409d98a0's dismantle line (:3553), the socket transfer line
-    /// (feature 0xa7 ItemSocketTransfer01, a skin item that cannot transfer its socket), the pet line (feature 0x8d) and the
-    /// couple partner, joined with line breaks. The member is left out where an
-    /// input is not ported: a UGC block, a socket with a gem (the gem checks), a gacha dismantle id or a pet
-    /// item (the dismantle check), a move-disabled item's stored character and a skin item's dismantle reward (CItemBreakManager::HasBreakReward's ingredient table and Lua).
-    /// A made item (no record) has the transfer block the constructor's InitFromItem gives it (<see cref="MadeRecord"/>), as every CItem does.
+    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part, set for every item but an install item
+    /// without a housing row (the client returns before it): with flag 0x2000 clear the trade, bind and move lines
+    /// (<see cref="TradeText"/>, FUN_1409e6120), a skin item's dismantle line (FUN_1409d98a0, :3553: feature 0x3a and
+    /// CItemBreakManager::CanBreakItem, <see cref="UiModel.CanBreakItem"/>) and its socket transfer line (feature 0xa7
+    /// ItemSocketTransfer01); then the pet compose line (feature 0x8d, a type 0 pet of CPetDataTable) and the couple partner,
+    /// joined with line breaks. A made item (no record) has the transfer block the constructor's InitFromItem gives it
+    /// (<see cref="MadeRecord"/>), as every CItem does.
     /// </summary>
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
+        if (d.IsInstallItem && Tables.Housing?.Get(d.Id) == null) return;
         var r = RecordOf(item);
-        if (r.HasUgc || HasGem(r) || d.IsPetItem) return;
-        var t = r.Transfer;
-        bool locked = IsLocked(item);
-        // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems (none here), the enchant's IsEnabled
-        bool tradeable = TradeRule(t, locked) != 0 && r.Enchant.HistoryEnabled;
-        // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
-        bool personal = d.ShopSell && !locked;
-        bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
-        string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
-        bool countLeft = ItemTradeRules.HasTradeCountLeft(t);
-        int count = countLeft ? t.Count : 0;
-        // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-        bool remainOnly = locked && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
         string text = "";
-        if (remainOnly) text = CommonF("s_word_item_limit_trade_count_without_sell_for_itemlock", count);   // 0x525
-        else if (tradeable && count > 0)
-            text = personal ? CommonF("s_word_item_limit_trade_count", count) : CommonF("s_word_item_limit_trade_count_without_sell", count);   // 0x523 / 0x524
-        else if (!personal && !tradeable) text = Common("s_word_item_limit_sell_trade");   // 0x520
-        else if (!personal) text = Common("s_word_item_limit_sell");                       // 0x51e
-        else if (!tradeable) text = Common("s_word_item_limit_trade");                     // 0x51f
-        if (bindable)
+        if ((Flags & 0x2000) == 0)
         {
-            if (bindOnGet) text = Join(text, CommonF("s_word_item_limit_bind_format", bindName));   // 0x527
-            else
-            {
-                string bind = Common("s_word_item_limit_bind");                                     // 0x526
-                switch (d.TransferType)
-                {
-                    case 2: bind = Common("s_word_item_limit_bind_get"); break;
-                    case 3: case 4:
-                        bind = Common(d.IsPetItem ? "s_word_item_limit_bind_pet" : d.IsEquipItem ? "s_word_item_limit_bind_equip" : "s_word_item_limit_bind_use");
-                        break;
-                }
-                text = Join(text, bind);
-            }
-        }
-        if (model.IsFeatureEnabled(0xcf) && d.MoveDisable)
-        {
-            if (r.BindingId != 0) return;                                         // s_word_item_limit_moveDisable_store_in: the stored character
-            text = Join(text, Common("s_word_item_limit_moveDisable"));
-        }
-        // FUN_1409d98a0: feature 0x3a, a skin item that CItemBreakManager::CanBreakItem refuses
-        if (model.IsFeatureEnabled(0x3a) && d.HasSkinType)
-        {
-            if (CanBreak(item, r, locked) is not { } canBreak) return;
-            if (!canBreak) text = Join(text, Common("s_invalid_break_skinitem"));   // 0xc44
-        }
-        if (model.IsFeatureEnabled(0xa7) && d.HasSkinType)
-        {
+            var t = r.Transfer;
+            bool locked = IsLocked(item);
+            bool gems = ItemTradeRules.GemsTradeable(r.Socket, id => Tables.Items.Get(id), new DateTimeOffset(model.Now).ToUnixTimeSeconds());
+            // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems, the enchant's IsEnabled
+            bool tradeable = ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
+            // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
+            bool personal = d.ShopSell && !locked;
+            // FUN_1409dfa50: the bind rule, the binding and its owner's name
+            bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
+            string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
+            // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
+            text = TradeText(item, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
+            if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
+                text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44
             // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem: CItemSocketTable::FUN_14062d980 with the rarity);
             // the line is appended after a line break even to an empty text
-            if (!(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
+            if (model.IsFeatureEnabled(0xa7) && d.HasSkinType
+                && !(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
                 text += "\n" + Common("s_word_item_limit_socket_transfer");
         }
+        if (model.IsFeatureEnabled(0x8d) && d.IsPetItem && Tables.Pets.TypeOf((uint)d.PetId) == 0)
+            text = Join(text, Common("s_word_limit_petcompose"));
         if (!string.IsNullOrEmpty(r.CoupleName)) text = Join(text, CommonF("s_couple_effect_partner", model.ShownName(r.CoupleName)));
         Data["notExchange"] = text;
     }
@@ -973,8 +946,6 @@ public sealed partial class ItemTooltip
 
     static string Join(string text, string line) => text.Length == 0 ? line : text + "\n" + line;
 
-    static bool HasGem(Ms2.Net.Packets.EquipItem r) => r.Socket.MaxSlot != 0 && r.Socket.Gems.Any(g => g != null && g.GemId != 0);
-
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
     /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
@@ -1022,34 +993,6 @@ public sealed partial class ItemTooltip
 
     /// <summary>CItem::FUN_140528e20 (item.cpp): lock state 1, or 0 with an unlock time still ahead of the server time.</summary>
     bool IsLocked(Item item) => item.LockState == 1 || (item.LockState == 0 && new DateTimeOffset(model.Now).ToUnixTimeSeconds() < item.UnlockTime);
-
-    /// <summary>CItemTransfer::FUN_140635590: 0 when bound or locked (FUN_140634cc0 is always 1: the enchant's FUN_14058c8a0
-    /// returns 0); else the trade count rule (0x10) with a count left, else the trade rule bit 4.</summary>
-    static int TradeRule(Ms2.Net.Packets.ItemTransfer t, bool locked)
-    {
-        if (t.HasBinding || locked) return 0;
-        int result = (t.Rule & 0x10) != 0 && t.Count > 0 ? 1 : 0;
-        return result == 0 ? t.Rule & 4 : result;
-    }
-
-    /// <summary>
-    /// CItemBreakManager::CanBreakItem (itembreakmanager.cpp:276) for an item without gems; null where it needs what is not
-    /// ported: a gacha dismantle id (FUN_140531510: the gacha box and the content shutdown flag 0x71), the summoned pet
-    /// (FUN_140531630, a pet item) and a skin item's reward (HasBreakReward).
-    /// </summary>
-    bool? CanBreak(Item item, Ms2.Net.Packets.EquipItem r, bool locked)
-    {
-        var d = item.Data;
-        if (locked) return false;
-        if (r.GachaDismantleId != 0 || d.IsPetItem) return null;
-        // FUN_140633bf0: CItemTransfer::CanBreak (m_b3F, InitFromItem's m_b3E = enableBreak 0, a PC bang item, locked,
-        // a skin item with feature 0x3a off or a cube mesh with no socket slots), then the gems (none here)
-        if (r.Transfer.BreakDisabled || d.EnableBreak == 0 || d.PCBang) return false;
-        if (d.HasSkinType && !model.IsFeatureEnabled(0x3a)) return false;
-        if (d.HasSkinType && d.HasCubeTextureMesh && r.Socket.Gems.Count == 0) return false;
-        if (d.HasSkinType) return null;                                            // HasBreakReward
-        return true;
-    }
 
     /// <summary>
     /// FUN_1409cd750 (astooltip.cpp:1736): with an owner player, an item it wears gets itemEquip s_word_equiped (0x58a);

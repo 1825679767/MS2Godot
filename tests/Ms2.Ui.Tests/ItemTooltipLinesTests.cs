@@ -203,4 +203,70 @@ public class ItemTooltipLinesTests
         m.CubeOwnedCount = (id, uid, ugc) => id == d.Id && uid == 7 && ugc == 99 ? 4 : 0;
         Assert.That(Guide(Look(new UgcLook { Uid = 99, Flag30 = 1, Url = Design })), Is.EqualTo(m.Tables.Common(0x6fd).Replace("{0}", "0").Replace("{1}", "4")));
     }
+
+    /// <summary>SetItemSellPrice (:1766-1846): every item has its trade lines; only an install item without a housing row has
+    /// none.</summary>
+    [Test]
+    [GameData]
+    public void EveryItemHasItsTradeLines()
+    {
+        var m = With(NewModel(), 0x3a, 0x8d);
+        m.CanBreakItem = it => it.Data.Id % 2 == 0;
+        var wrong = new List<string>();
+        int skins = 0, pets = 0;
+        string noBreak = m.Tables.Common("s_invalid_break_skinitem"), pet = m.Tables.Common("s_word_limit_petcompose") ?? "";
+        foreach (var d in AllItems())
+        {
+            var tip = new ItemTooltip(m, 0x80);
+            tip.SetNotExchange(Item.Create(d, 1));
+            bool none = d.IsInstallItem && m.Tables.Housing.Get(d.Id) == null;
+            if (tip.Data.TryGetValue("notExchange", out var o) == none) { wrong.Add($"{d.Id} member"); continue; }
+            if (none) continue;
+            string text = (string)o;
+            if (d.HasSkinType) { skins++; if (text.Contains(noBreak) != (d.Id % 2 != 0)) wrong.Add($"{d.Id} dismantle"); }
+            if (d.IsPetItem && pet.Length != 0) { pets++; if (text.EndsWith(pet, StringComparison.Ordinal) != (m.Tables.Pets.TypeOf((uint)d.PetId) == 0)) wrong.Add($"{d.Id} pet"); }
+        }
+        TestContext.Out.WriteLine($"skins {skins}, pets {pets}");
+        Assert.That(skins, Is.GreaterThan(1000));
+        Assert.That(wrong, Is.Empty);
+    }
+
+    /// <summary>A gem that cannot be traded takes the item's trade line with it (CanTradeItem's gem test), and a move-disabled
+    /// item names the character it is stored with; both had no trade lines at all.</summary>
+    [Test]
+    [GameData]
+    public void GemsAndAStoredCharacterShowInTheTradeLines()
+    {
+        var m = With(NewModel(), 0xcf);
+        m.CanBreakItem = _ => true;
+        var coat = FirstItem(m, x => x.IsEquipItem && !x.HasSkinType && x.ShopSell && !x.MoveDisable && !x.IsPetItem);
+        Assert.That(coat, Is.Not.Null);
+        string Gemmed(int gem)
+        {
+            var r = new EquipItem { Id = coat.Id, Uid = 3, Rarity = 1, Amount = 1 };
+            r.Transfer.Rule = 4;
+            r.Enchant.HistoryEnabled = true;
+            r.Socket.MaxSlot = 1;
+            if (gem != 0) r.Socket.Gems.Add(new SocketGem { GemId = gem });
+            return (string)Tip(m, Held(m, r))["notExchange"];
+        }
+        Assert.That(Gemmed(0), Is.EqualTo(""));
+        int gems = 0;
+        foreach (var gem in AllItems().Where(x => x.IsGemstone))
+        {
+            bool free = (ItemTradeRules.ComputeRule(gem.TransferType) & 4) != 0;
+            Assert.That(Gemmed(gem.Id).Contains(m.Tables.Common("s_word_item_limit_trade")), Is.EqualTo(!free), gem.Id.ToString());
+            gems++;
+        }
+        Assert.That(gems, Is.GreaterThan(0));
+
+        var stay = new ItemData { Id = coat.Id, Type = coat.Type, MoveDisable = true, ShopSell = true };
+        var stored = new EquipItem { Id = coat.Id, Uid = 4, Rarity = 1, Amount = 1, BindingId = 8, BindingName = "Keeper" };
+        stored.Transfer.Rule = 4;
+        stored.Enchant.HistoryEnabled = true;
+        var keep = Item.Create(stay, 1);
+        keep.Record = stored;
+        string text = (string)Tip(m, keep)["notExchange"];
+        Assert.That(text, Does.Contain((m.Tables.Common("s_word_item_limit_moveDisable_store_in") ?? "").Replace("{0}", "Keeper")));
+    }
 }
