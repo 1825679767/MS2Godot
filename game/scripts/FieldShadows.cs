@@ -307,9 +307,12 @@ public static class FieldShadows
 
     static readonly StringName ShadowOffMeta = "shadow_off";
 
-    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false).</summary>
+    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false). An effect
+    /// on it keeps its own (a glider's, EffectPart.UseShadow): the walk does not enter an effect's root (FUN_141567540 @0x141567540,
+    /// unit_141567000.cpp:264-265).</summary>
     static void Hold(Node n)
     {
+        if (n is Net.EffectInstance) return;
         if (n is GeometryInstance3D g) Take(g, CastHold.Disabled);
         foreach (var c in n.Kids()) Hold(c);
     }
@@ -317,6 +320,7 @@ public static class FieldShadows
     /// <summary>Gives back what <see cref="Hold"/> took; a mesh another holder still holds stays out.</summary>
     static void Release(Node n)
     {
+        if (n is Net.EffectInstance) return;
         if (n is GeometryInstance3D g) Give(g, CastHold.Disabled);
         foreach (var c in n.Kids()) Release(c);
     }

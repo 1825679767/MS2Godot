@@ -171,8 +171,21 @@ public partial class EffectShadowCheck : Node3D
         }
         Want(hungCast > 0, "no hung model with useShadow casts");
 
-        // a counted copy that casts is not given to a part that does not
+        // a character whose shadow is disabled: the effect on it still casts, its own mesh does not, and both do after
         var (key, (some, _)) = parts.First(p => CastersOf(p.Value.Part, p.Key) > 0);
+        var owner = new Node3D(); AddChild(owner);
+        var body = new MeshInstance3D { Mesh = new BoxMesh() }; owner.AddChild(body);
+        var worn = Made(some, key); owner.AddChild(worn);
+        int before = Casters(worn).Count;
+        bool Cast() => body.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off;
+        int Shown() => Casters(worn).Count(c => c.Visible);
+        FieldShadows.SetShadowEnabled(owner, false);
+        Want(!Cast() && Shown() == before, $"shadow disabled: the body casts {Cast()}, {Shown()} of the effect's {before} casters are left");
+        FieldShadows.SetShadowEnabled(owner, true);
+        Want(Cast() && Shown() == before, $"shadow enabled again: the body casts {Cast()}, {Shown()} of the effect's {before} casters are left");
+        owner.Free();
+
+        // a counted copy that casts is not given to a part that does not
         int CastersOf(EffectPart p, string nif) { var fx = Made(p, nif); AddChild(fx); int n = Casters(fx).Count; fx.Free(); return n; }
         var (my, others) = (some.MyReferCount, some.OtherReferCount);
         some.OtherReferCount = 1;
