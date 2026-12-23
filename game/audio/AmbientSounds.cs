@@ -76,6 +76,10 @@ public partial class AmbientSounds : Node3D
         due += on ? 1 : -1;
     }
 
+    /// <summary>Its event is not over: the sound of one that plays once still plays, one that repeats still has its voice (between
+    /// two of its sounds too; a newer sound may have taken it).</summary>
+    bool GoesOn(Once o) => GetParent() is FieldAudio fa && (library.RepeatsOf(o.Event) == null ? fa.VoicePlaying(o.Voice) : fa.HoldsVoice(o.Voice));
+
     /// <summary>The decoded ones that are due start, once there is a listener to measure their distance from.</summary>
     void StartOnce()
     {
@@ -164,10 +168,9 @@ public partial class AmbientSounds : Node3D
     {
         if (once.TryGetValue(e, out var o))
         {
-            var fa = GetParent() as FieldAudio;
-            // one that still plays, or that repeats, stays as it is at a second on
-            if (on) SetDue(o, !o.On || o.Due || fa?.VoicePlaying(o.Voice) != true && library.RepeatsOf(o.Event) == null);
-            else { SetDue(o, false); fa?.StopEffectSound(o.Voice, false); o.Voice = 0; }
+            // one whose event still goes on stays as it is at a second on
+            if (on) SetDue(o, !o.On || o.Due || !GoesOn(o));
+            else { SetDue(o, false); (GetParent() as FieldAudio)?.StopEffectSound(o.Voice, false); o.Voice = 0; }
             o.On = on;
             return;
         }

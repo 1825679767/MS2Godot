@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 
 namespace Ms2Godot.Tests;
 
@@ -12,6 +13,7 @@ namespace Ms2Godot.Tests;
 /// - the Rune Blader's lasting field (Skill/RuneBlader/04500093: a sound of 1.13 s each 0.68 s, two at once) goes on until it is
 ///   stopped, and starts nothing after that; the same with the node it follows, and with its slot taken by another sound;
 /// - a map's sparks (AMB/11100076, each 4 s) start again too, a short sound (a cat's, whose event plays once) does not;
+/// - a trigger's sparks stay as they are at a second on, and start again at one after their voice was taken;
 /// - of a voice with a silence (Female/91000069) some plays take no voice, and those that speak take one.
 /// Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
@@ -98,11 +100,41 @@ public partial class RepeatingSoundCheck : Node
             case 6:
                 Expect(audio.RepeatsPlayed > before && audio.RepeatsPlayed - before <= Most(Sparks), $"{audio.RepeatsPlayed - before} sparks in {clock - began:F1} s after the first, not {Most(Sparks)}");
                 audio.StopEffectSound(voice, false);
+                audio.Ambient = new AmbientSounds(audio.Library);
+                audio.AddChild(audio.Ambient);
+                audio.Ambient.SetTriggerSound(lamp, true);
+                next = clock + 1.0;
+                break;
+            case 7:
+                voice = audio.Ambient.VoiceOf(lamp);
+                Expect(audio.HoldsVoice(voice), "a trigger's sparks did not start");
+                audio.Ambient.SetTriggerSound(lamp, true);
+                next = clock + 0.3;
+                break;
+            case 8:
+                Expect(audio.Ambient.VoiceOf(lamp) == voice && audio.HoldsVoice(voice), "a second on started the sparks anew");
+                audio.StopEffectSound(voice, false);   // as a newer sound that takes the voice does
+                audio.Ambient.SetTriggerSound(lamp, true);
+                next = clock + 0.3;
+                break;
+            case 9:
+                Expect(audio.Ambient.VoiceOf(lamp) != voice && audio.HoldsVoice(audio.Ambient.VoiceOf(lamp)), "an on after the sparks lost their voice started nothing");
+                audio.Ambient.SetTriggerSound(lamp, false);
+                Expect(audio.Repeating3d == 0, "the sparks go on after their off");
                 Voices();
                 Done();
                 break;
         }
     }
+
+    static FieldEntity Sound(string name, string path)
+    {
+        var raw = new XEntity { Id = name, ModelName = "MS2Sound", Name = name };
+        raw.Props["soundEventID"] = path;
+        return new FieldEntity { Raw = raw };
+    }
+
+    readonly FieldEntity lamp = Sound("lamp", Sparks);
 
     void Voices()
     {

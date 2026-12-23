@@ -2607,6 +2607,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     public bool VoicePlaying(int voice) =>
         ui?.EventLimits.SlotOf(voice) is int slot and >= 0 && voices3d[slot] is { } v && IsInstanceValid(v) && v.Playing;
 
+    /// <summary>The sound of <paramref name="voice"/> still has its place in the session's pool: not stopped, not taken by a newer
+    /// one. A repeating event has it between two of its sounds too.</summary>
+    public bool HoldsVoice(int voice) => ui != null && ui.EventLimits.SlotOf(voice) >= 0;
+
     /// <summary>Print each event sound's voice choice (the play log of the pickup sound check).</summary>
     public static bool LogVoices;
 
