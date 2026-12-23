@@ -54,6 +54,25 @@ public class BagWindowTests
 
     const double BarX = BagWindow.ScrollX + 12;
 
+    /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
+    [Test]
+    public void ThePartAPressEndsOnIsHoveredAgain()
+    {
+        var b = new Bag();
+        b.Items.Add(1);
+        var told = new List<string>();
+        b.W.Hovered = (from, to) => told.Add($"{from.Part} {from.Index} > {to.Part} {to.Index} {(b.W.Pressing ? "held" : "free")}");
+        b.W.MouseMove(20, 70);
+        b.W.MouseDown(20, 70);
+        b.W.MouseMove(b.Mid(1).X, b.Mid(1).Y);
+        b.W.MouseUp(b.Mid(1).X, b.Mid(1).Y, false);
+        Assert.That(told, Is.EqualTo(new[] { "None 0 > Tab 0 free", "Tab 0 > Slot 1 held", "Slot 1 > Slot 1 free" }));
+        Assert.That(b.Take(), Is.Empty);
+        told.Clear();
+        b.ClickSlot(1);
+        Assert.That(told, Is.Empty, "a click where the mouse rests");
+    }
+
     [Test]
     public void EveryPartIsFoundAtItsPlace()
     {

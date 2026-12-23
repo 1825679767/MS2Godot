@@ -403,6 +403,24 @@ public class StoreWindowTests
         Assert.That(told, Is.EqualTo(2));
     }
 
+    /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
+    [Test]
+    public void ThePartAPressEndsOnIsHoveredAgain()
+    {
+        var s = new Store(items: 3);
+        var told = new List<string>();
+        s.W.Hovered = (from, to) => told.Add($"{from.Part} {from.Index} > {to.Part} {to.Index} {(s.W.Pressing ? "held" : "free")}");
+        s.W.MouseMove(s.W.Buttons[0].X + 14, 550);
+        s.Down((s.W.Buttons[0].X + 14, 550));
+        s.W.MouseMove(s.At(1).X, s.At(1).Y);
+        s.Up(s.At(1));
+        Assert.That(told, Is.EqualTo(new[] { "None 0 > Button 0 free", "Button 0 > Slot 1 held", "Slot 1 > Slot 1 free" }));
+        Assert.That(s.Take(), Is.Empty);
+        told.Clear();
+        s.Click(s.At(1));
+        Assert.That(told, Is.Empty, "a click where the mouse rests");
+    }
+
     [Test]
     public void OnlyTheCountHasATextTooltip()
     {

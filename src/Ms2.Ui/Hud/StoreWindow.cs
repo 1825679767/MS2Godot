@@ -419,10 +419,13 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public void MouseUp(double x, double y, bool shift)
     {
         var from = pressed;
+        var held = hover;
         Scroll.Release();
         SetPressed(StoreHit.None);
         DropBar();
         MouseMove(x, y);
+        // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
+        if (from.Part != StorePart.None && hover == held && hover != from && hover.Part != StorePart.None) Hovered?.Invoke(hover, hover);
         if (from.Part != StorePart.None && hover == from && (from.Part != StorePart.Slot || ItemAt(from.Index) == pressedItem)) Click(from, shift);
     }
 

@@ -619,9 +619,12 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public void MouseUp(double x, double y, bool shift)
     {
         var from = pressed;
+        var held = hover;
         SetPressed(BagHit.None);
         DropBar();
         MouseMove(x, y);
+        // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
+        if (from.Part != BagPart.None && hover == held && hover != from && hover.Part != BagPart.None) Hovered?.Invoke(hover, hover);
         if (from.Part == BagPart.None || hover != from) return;
         switch (from.Part)
         {
