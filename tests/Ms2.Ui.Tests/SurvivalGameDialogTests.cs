@@ -556,6 +556,281 @@ public class SurvivalGameDialogTests
         Assert.That(r.Notices, Has.Count.EqualTo(1), "a squad's win is the headline, not a notice");
     }
 
+    static void SetRank(ResultRig r, int rank)
+    {
+        var values = r.M.Result.ResultValues.ToArray();
+        values[SurvivalGameResultDialogController.Rank] = rank;
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.ResultMode) { ResultValues = values, ResultFloats = new float[4], ResultItems = r.M.Result.ResultItems });
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalResultOfAFallenPlayerWaitsForTheDeathEffect()
+    {
+        var r = OpenResult();
+        long now = 5000;
+        var window = new List<bool>();
+        var effects = new List<string>();
+        r.C.NowMs = () => now;
+        r.C.ShowWindow = window.Add;
+        r.C.AreaEffect = effects.Add;
+        r.C.Show();
+        Assert.That((window[^1], effects.Count), Is.EqualTo((true, 0)), "Korean: at once, without the effect");
+
+        r.C.Close();
+        r = OpenResult();
+        window.Clear();
+        r.C.NowMs = () => now;
+        r.C.ShowWindow = window.Add;
+        r.C.AreaEffect = effects.Add;
+        r.C.Gms2 = () => true;
+        r.C.Show();
+        Assert.That((window[^1], effects.Count), Is.EqualTo((true, 0)), "the winner sees the window at once");
+        r.C.RestoreHud();
+        r.Hud.Clear();
+        SetRank(r, 7);
+        r.C.Show();
+        Assert.That((window[^1], r.C.Delayed), Is.EqualTo((false, true)));
+        Assert.That(effects, Is.EqualTo(new[] { SurvivalGameResultDialogController.DeathEffect }));
+        Assert.That(r.Hud, Is.Empty, "the HUD stays until the window shows");
+        now += SurvivalGameResultDialogController.DefaultDelayMs;
+        r.C.Tick();
+        Assert.That(window[^1], Is.False, "not over yet");
+        now++;
+        r.C.Tick();
+        Assert.That((window[^1], r.C.Delayed), Is.EqualTo((true, false)));
+        Assert.That(r.Hud, Is.EqualTo(new[] { false }));
+        r.C.OnCallback("OnExit", Array.Empty<object>());
+        Assert.That(effects, Is.EqualTo(new[] { SurvivalGameResultDialogController.DeathEffect, null }), "the close takes the effect down once");
+    }
+
+    [Test]
+    [GameData]
+    public void AFallenSquadWithNobodyLeftLeavesTheResultByItself()
+    {
+        foreach (bool gms2 in new[] { false, true })
+        {
+            var r = OpenResult();
+            long now = 5000;
+            bool squad = false, dead = false, mate = true;
+            r.C.NowMs = () => now;
+            r.C.Gms2 = () => gms2;
+            r.C.SquadField = () => squad;
+            r.C.OwnDead = () => dead;
+            r.C.PartyMemberAlive = () => mate;
+            void Pass(string what)
+            {
+                r.C.Tick();
+                now += SurvivalGameResultDialogController.SquadLeaveMs * 2;
+                r.C.Tick();
+                Assert.That(r.Leaves, Is.Zero, what);
+            }
+            dead = true; mate = false;
+            Pass("a solo game has no timer");
+            squad = true; mate = true;
+            Pass("a living member");
+            mate = false; dead = false;
+            Pass("the player lives");
+            dead = true;
+            r.C.Tick();
+            Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Child("m_btnWatch", r.Host.Child("m_bottom")), "enabled")), Is.EqualTo(!gms2));
+            now += SurvivalGameResultDialogController.SquadLeaveMs - 1;
+            r.C.Tick();
+            Assert.That(r.Leaves, Is.Zero, "not due yet");
+            now++;
+            r.C.Tick();
+            r.C.Tick();
+            Assert.That((r.Leaves, r.C.CloseAsked), Is.EqualTo(gms2 ? (1, true) : (0, false)));
+        }
+    }
+
+    [Test]
+    public void TheTopHeadlineFollowsTheDatasRankLimit()
+    {
+        Assert.That(SurvivalGameResultDialogController.MessageKey(5, 5), Is.EqualTo(SurvivalGameResultDialogController.TopNKey));
+        Assert.That(SurvivalGameResultDialogController.MessageKey(6, 5), Is.EqualTo(SurvivalGameResultDialogController.EtcKey));
+    }
+
+    [Test]
+    [GameData]
+    public void TheResultHeadlineAsksForTheRankLimit()
+    {
+        var r = OpenResult();
+        SetRank(r, 6);
+        var keys = new List<string>();
+        var texts = r.C.CommonByKey;
+        r.C.CommonByKey = k => { keys.Add(k); return texts(k); };
+        r.C.TopNRanking = () => 5;
+        r.C.Show();
+        Assert.That(keys, Does.Contain(SurvivalGameResultDialogController.EtcKey));
+        Assert.That(keys, Does.Not.Contain(SurvivalGameResultDialogController.TopNKey));
+    }
+
+    [Test]
+    [GameData]
+    public void ASquadsWinTakesTheLowHealthEffectDown()
+    {
+        var r = OpenResult();
+        int hidden = 0;
+        r.C.HideDamageEffect = () => hidden++;
+        r.C.Gms2 = () => true;
+        r.C.OnGameFinish(true);
+        r.C.SquadField = () => true;
+        r.C.OnGameFinish(false);
+        Assert.That(hidden, Is.Zero);
+        r.C.OnGameFinish(true);
+        Assert.That(hidden, Is.EqualTo(1));
+    }
+
+    [Test]
+    [GameData]
+    public void AResultWithoutBonusesHasNoBonusTooltip()
+    {
+        var r = OpenResult();
+        Assert.That(r.C.GetTooltip(new object[] { "buffIcon" }), Is.Null);
+    }
+
+    static KillRig OpenGlobalKillLog(List<(string Attacker, string Target, bool Mine)> kills, bool load = true)
+    {
+        var r = OpenKillLog(load);
+        r.C.Gms2 = () => true;
+        r.C.NpcName = id => "npc" + id;
+        r.C.SkillName = id => "skill" + id;
+        r.C.EffectName = id => "effect" + id;
+        if (load) Watch(r, kills);
+        return r;
+    }
+
+    static void Watch(KillRig r, List<(string, string, bool)> kills) => r.Host.Invoked = (_, method, a) =>
+    {
+        if (method != "addKill") return;
+        Assert.That(a, Has.Length.EqualTo(1), "the global window sends no own name");
+        kills.Add((Rt.ToString(r.Host.Get(a[0], "attackerName")), Rt.ToString(r.Host.Get(a[0], "targetName")), Rt.ToBoolean(r.Host.Get(a[0], "isMyLog"))));
+    };
+
+    [Test]
+    [GameData]
+    public void TheGlobalKillLogNamesTheWeapon()
+    {
+        var kills = new List<(string, string, bool)>();
+        var r = OpenGlobalKillLog(kills);
+        r.C.AddKill(new SurvivalKill(0, Killer, Other, 1, 12));
+        r.C.AddKill(new SurvivalKill(0, Killer, Other, 2, 34));
+        r.C.AddKill(new SurvivalKill(1, "", Other, 0, 56));
+        r.C.AddKill(new SurvivalKill(0, Other, Other, 2, 78));
+        Assert.That(kills, Is.EqualTo(new[]
+        {
+            (Killer, Other + " (skill12)", false), (Killer, Other + " (effect34)", false), ("npc56", Other, false), ("effect78", Other, false),
+        }));
+        Assert.That(r.Lines, Is.Empty);
+
+        r.C.AddKill(new SurvivalKill(0, Me, Other, 1, 12));
+        r.C.AddKill(new SurvivalKill(0, Killer, Me, 1, 12));
+        Assert.That(kills.Skip(4).Select(k => k.Item3), Is.EqualTo(new[] { true, true }));
+        Assert.That(r.Lines.Select(l => l.Item2), Is.EqualTo(new[] { 0xe, 0xe }), "the global chat kind");
+        Assert.That(r.Lines[0].Item1, Does.Contain(Other + " (skill12)"));
+        Assert.That(r.Lines[1].Item1, Does.Contain(Killer));
+        Assert.That(r.C.KillerName, Is.EqualTo(Killer));
+
+        var korean = OpenKillLog();
+        korean.C.AddKill(new SurvivalKill(0, Killer, Other, 1, 12));
+        Assert.That(korean.Text(korean.Member(1), "m_targetName"), Is.EqualTo(Other), "Korean: the two names alone");
+    }
+
+    [Test]
+    [GameData]
+    public void AGlobalKillBeforeTheMovieKeepsItsWeapon()
+    {
+        var kills = new List<(string, string, bool)>();
+        var r = OpenGlobalKillLog(kills, load: false);
+        r.C.AddKill(new SurvivalKill(0, Killer, Other, 1, 12));
+        var (packs, src) = Data();
+        r.Host = Load(r.C, new UiModel(GameTables.Shared(packs, "en")), src);
+        Assert.That(r.Text(r.Member(1), "m_targetName"), Is.EqualTo(Other + " (skill12)"));
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalKillLogCountsItsWatchersOnceASecond()
+    {
+        var r = OpenKillLog();
+        if (!r.Host.Has(r.Host.Entity, "setObserverCount")) Assert.Ignore("this data's movie has no watcher count");
+        var sent = new List<int>();
+        int asked = 0, watchers = 0;
+        long now = 5000;
+        r.Host.Invoked = (_, m, a) => { if (m == "setObserverCount") sent.Add((int)Rt.ToNumber(a[0])); };
+        r.C.NowMs = () => now;
+        r.C.ObserverCount = () => { asked++; return watchers; };
+        r.C.Tick();
+        Assert.That(asked, Is.Zero, "a Korean session has no such count");
+        r.C.Gms2 = () => true;
+        r.C.Tick();
+        Assert.That((asked, sent.Count), Is.EqualTo((1, 0)), "nobody watches: nothing to send");
+        watchers = 2;
+        now += SurvivalKillLogDialogController.ObserverCountMs - 1;
+        r.C.Tick();
+        Assert.That(asked, Is.EqualTo(1));
+        now++;
+        r.C.Tick();
+        now += SurvivalKillLogDialogController.ObserverCountMs;
+        r.C.Tick();
+        Assert.That(sent, Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalObserverHudNamesTheWinners()
+    {
+        ObserverRig Global(bool squadField)
+        {
+            var o = OpenObserver();
+            o.Texts[SurvivalObserverDialogController.FinishKey] = "won: {0}";
+            o.Texts[SurvivalObserverDialogController.SquadFinishKey] = "squad: {0}";
+            o.C.Gms2 = () => true;
+            o.C.SquadField = () => squadField;
+            o.C.WinnerNames = () => "Ann, Bob";
+            return o;
+        }
+        var solo = Global(false);
+        solo.C.OnGameFinish(localIn: false);
+        Assert.That((solo.Notices.Single(), solo.Message), Is.EqualTo(("won: Ann, Bob", "")));
+        solo.Now += SurvivalObserverDialogController.DefaultLeaveWaitMs - 1;
+        solo.C.Tick();
+        Assert.That(solo.Calls, Is.Empty);
+        solo.Now++;
+        solo.C.Tick();
+        Assert.That(solo.Calls, Is.EqualTo(new[] { "leave" }), "the global wait is five seconds");
+
+        var lost = Global(true);
+        lost.C.OnGameFinish(localIn: false);
+        Assert.That((lost.Notices.Count, lost.Message), Is.EqualTo((0, "")), "a lost squad game says nothing");
+        var won = Global(true);
+        won.C.OnGameFinish(localIn: true);
+        Assert.That((won.Notices.Count, won.Message), Is.EqualTo((0, "squad: Ann, Bob")));
+    }
+
+    [Test]
+    [GameData]
+    public void AWatcherWhoseSquadIsGoneLeavesByItself()
+    {
+        foreach (bool gms2 in new[] { false, true })
+        {
+            var r = OpenObserver();
+            bool mate = true;
+            r.C.Gms2 = () => gms2;
+            r.C.SquadField = () => true;
+            r.C.PartyMemberAlive = () => mate;
+            r.C.Tick();
+            Assert.That(r.C.LeaveTimerOn, Is.False, "a living member");
+            mate = false;
+            r.C.Tick();
+            Assert.That(r.C.LeaveTimerOn, Is.EqualTo(gms2));
+            r.Now += SurvivalObserverDialogController.DefaultLeaveWaitMs;
+            r.C.Tick();
+            Assert.That(r.Calls, Is.EqualTo(gms2 ? new[] { "leave" } : Array.Empty<string>()));
+        }
+    }
+
     static string ClientText(ResultRig r, string key, string names) => Ms2.Quest.ClientFormat.Format(r.C.CommonByKey(key) ?? "", names);
 
     [Test]

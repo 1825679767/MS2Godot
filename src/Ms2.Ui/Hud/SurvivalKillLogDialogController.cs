@@ -42,6 +42,21 @@ public sealed class SurvivalKillLogDialogController : UiController
     /// <summary>WorldService::FindProxyObjectByName(name)->GetCharacterId(), 0 when no field player has the name.</summary>
     public Func<string, long> CharacterIdByName = _ => 0;
 
+    /// <summary>The session speaks the global client's protocol: its kill log's own rules hold.</summary>
+    public Func<bool> Gms2 = () => false;
+    /// <summary>GetTickCount in ms.</summary>
+    public Func<long> NowMs = () => 0;
+    /// <summary>The players of the field who watch the local player.</summary>
+    public Func<int> ObserverCount = () => 0;
+    /// <summary>An npc's name with its title, a skill's name and an additional effect's name (of its level 1).</summary>
+    public Func<int, string> NpcName = _ => "", SkillName = _ => "", EffectName = _ => "";
+    /// <summary>The global client's chat kind of the own kill and death lines, and its observer count's period (ms).</summary>
+    public const int Gms2ChatKind = 0xe, ObserverCountMs = 1000;
+
+    string pendingWeapon = "";
+    int observers;                                   // the last count the movie got
+    long countAt;                                    // the count timer's next due time (0: at once)
+
     string pendingKiller = "", pendingVictim = "";   // m_strPendKiller / m_strPendVictim
     bool playInfo = true;                            // m_bPlayInfo
 
@@ -60,7 +75,7 @@ public sealed class SurvivalKillLogDialogController : UiController
     public override void Layout(double stageW, double stageH)
     {
         base.Layout(stageW, stageH);
-        if (Host?.Entity != null) Host.Align(Host.Entity, 3, 0x3c, 0);
+        if (Host?.Entity != null) Host.Align(Host.Entity, 3, 0x3c, Gms2() ? (int)Math.Ceiling(stageH) / 2 : 0);
     }
 
     /// <summary>OnLoadComplete (GMS 0x89c580): the kill that came before the movie, RefreshStatus, and the play info hidden when
@@ -69,11 +84,13 @@ public sealed class SurvivalKillLogDialogController : UiController
     {
         base.OnLoadComplete();
         if (Host?.Entity == null) return;
-        if (pendingKiller.Length != 0 || pendingVictim.Length != 0)
+        observers = 0;
+        countAt = 0;
+        if (Gms2() ? pendingKiller.Length != 0 && pendingVictim.Length != 0 : pendingKiller.Length != 0 || pendingVictim.Length != 0)
         {
-            string k = pendingKiller, v = pendingVictim;
-            pendingKiller = pendingVictim = "";
-            AddKill(k, v);
+            string k = pendingKiller, v = pendingVictim, w = pendingWeapon;
+            pendingKiller = pendingVictim = pendingWeapon = "";
+            AddKill(k, v, w);
         }
         RefreshStatus();
         if (!playInfo) SetVisiblePlayInfo(false);
@@ -101,10 +118,11 @@ public sealed class SurvivalKillLogDialogController : UiController
     /// isMyLog: the movie colours a line by it (SurvivalKillLogDialog.updateMemberInfo, its debug lines pass it); it is the own kill
     /// or death the restore's myName stands for.
     /// </summary>
-    public void AddKill(string killer, string victim)
+    public void AddKill(string killer, string victim, string weapon = "")
     {
         killer ??= "";
         victim ??= "";
+        weapon ??= "";
         string me = MyName();
         if (me != null && victim.Length != 0 && victim == me)
         {
@@ -115,10 +133,25 @@ public sealed class SurvivalKillLogDialogController : UiController
         {
             pendingKiller = killer;
             pendingVictim = victim;
+            pendingWeapon = weapon;
             return;
         }
         if (me == null) return;
         bool ownKill = killer.Length != 0 && killer == me, ownDeath = victim.Length != 0 && victim == me;
+        if (Gms2())
+        {
+            string target = Model.ShownName(victim);
+            Host.Invoke(Host.Entity, "addKill", Host.Obj(("attackerName", Model.ShownName(killer)),
+                ("targetName", weapon.Length != 0 ? target + " (" + weapon + ")" : target), ("isMyLog", (object)(ownKill || ownDeath))));
+            if (ownKill)
+            {
+                Sound(KillSound);
+                ChatLine(ClientFormat.Format(Common(KillText), target), Gms2ChatKind);
+            }
+            if (ownDeath) ChatLine(ClientFormat.Format(Common(DieText), Model.ShownName(killer)), Gms2ChatKind);
+            if (ownKill || ownDeath) Sound(KillPlayerSound);
+            return;
+        }
         Host.Invoke(Host.Entity, "addKill", Host.Obj(("attackerName", Model.ShownName(killer)), ("targetName", Model.ShownName(victim)), ("myName", Model.ShownName(me)), ("isMyLog", (object)(ownKill || ownDeath))));
         if (ownKill)
         {
@@ -127,6 +160,34 @@ public sealed class SurvivalKillLogDialogController : UiController
         }
         if (ownDeath && killer.Length != 0) ChatLine(ClientFormat.Format(Common(DieText), Model.ShownName(killer)), ChatKind);
         if (ownKill || ownDeath) Sound(KillPlayerSound);
+    }
+
+    /// <summary>Mode 0x19 on the global client: type 1 names the npc as the killer; else the weapon is a skill (kind 1) or an additional
+    /// effect, and a player who killed himself is shown as killed by it. The Korean window shows the two names alone.</summary>
+    public void AddKill(SurvivalKill kill)
+    {
+        if (!Gms2()) { AddKill(kill.Killer, kill.Victim); return; }
+        string killer = kill.Killer ?? "", weapon = "";
+        if (kill.Type == 1) killer = NpcName(kill.Value) ?? "";
+        else
+        {
+            weapon = (kill.Weapon == 1 ? SkillName(kill.Value) : EffectName(kill.Value)) ?? "";
+            if (killer == kill.Victim) (killer, weapon) = (weapon, "");
+        }
+        AddKill(killer, kill.Victim, weapon);
+    }
+
+    /// <summary>Global vfunc_72: once a second the count of the players watching the local one, sent to the movie when it changed.</summary>
+    public void Tick()
+    {
+        if (Host?.Entity == null || !Gms2()) return;
+        long now = NowMs();
+        if (now < countAt) return;
+        countAt = now + ObserverCountMs;
+        int n = ObserverCount();
+        if (n == observers) return;
+        observers = n;
+        if (Host.Has(Host.Entity, "setObserverCount")) Host.Invoke(Host.Entity, "setObserverCount", n);
     }
 
     /// <summary>RefreshStatus (GMS 0x89c2a0): setStatus(alive, participants, own kills), i.e. the restore's m_killA, m_killB, m_alive.

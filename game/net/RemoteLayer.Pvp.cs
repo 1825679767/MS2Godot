@@ -29,6 +29,16 @@ public sealed partial class RemoteLayer
         return HeldOfCharacter(characterId) is { } h ? h.User.Name ?? "" : null;
     }
 
+    /// <summary>The other players in the observer state whose watched character is this one.</summary>
+    public int ObserversOf(long characterId)
+    {
+        int n = 0;
+        if (characterId != 0)
+            foreach (var r in users.Values)
+                if (r.Pc is { } pc && pc.States.ObservedCharacterId == characterId) n++;
+        return n;
+    }
+
     /// <summary>WorldService::FUN_141bd1530 over the other players: the object id of the field's player with this character id;
     /// null when none is here.</summary>
     public int? ObjectOfCharacter(long characterId)
