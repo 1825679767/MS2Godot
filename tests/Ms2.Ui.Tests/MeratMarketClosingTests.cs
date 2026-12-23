@@ -30,7 +30,7 @@ public class MeratMarketClosingTests
         Assert.That((Rt.ToBoolean(host.Get(button, "visible")), Rt.ToBoolean(host.Get(button, "enabled"))), Is.EqualTo((!Global, !Global)));
     }
 
-    /// <summary>CUIService::ShowLackMeratAsk (the global client's uiservice.cpp:1200): told, not asked. The attendance dialog's own box asks.</summary>
+    /// <summary>CUIService::ShowLackMeratAsk (the global client's uiservice.cpp:1200): told, not asked.</summary>
     [Test, GameData]
     public void TooFewMeretsIsAskedInKoreaAndOnlyToldInTheGlobalClient()
     {
@@ -41,14 +41,13 @@ public class MeratMarketClosingTests
             ShowBox = shown.Add, MeratMarketClosing = () => model.MeratMarketClosing,
         };
         notices.ShowLackMeratAsk();
-        notices.ShowChargeAsk();
         string ask = model.Tables.Common("s_err_lack_merat_ask"), told = Global ? model.Tables.Common("s_cannot_charge_merat") : ask;
         Assert.That(told, Is.Not.Null.And.Not.Empty);
-        Assert.That(shown.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[] { (Global ? 0 : 1, told), (1, ask) }));
+        Assert.That(shown.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[] { (Global ? 0 : 1, told) }));
         Assert.That(shown[0].Callback == null, Is.EqualTo(Global));
     }
 
-    /// <summary>The HUD hands the switch to the box, and the attendance dialog takes the ask.</summary>
+    /// <summary>The HUD hands the switch to the box, and the attendance dialog takes the same box.</summary>
     [Test]
     public void TheHudWiresTheSwitch()
     {
@@ -56,6 +55,6 @@ public class MeratMarketClosingTests
         while (d != null && !File.Exists(Path.Combine(d.FullName, "game", "ui", "HudScene.cs"))) d = d.Parent;
         string Text(string file) => File.ReadAllText(Path.Combine(d!.FullName, "game", "ui", file));
         Assert.That(Text("HudScene.cs"), Does.Contain("MeratMarketClosing = () => hudModel?.MeratMarketClosing == true,"));
-        Assert.That(Text("HudScene.LongTermAttend.cs"), Does.Contain("LackMeratAsk = () => SmartPushNotices.ShowChargeAsk(),"));
+        Assert.That(Text("HudScene.LongTermAttend.cs"), Does.Contain("LackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),"));
     }
 }

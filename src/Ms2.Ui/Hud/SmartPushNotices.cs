@@ -108,10 +108,11 @@ public sealed class SmartPushNotices
 
     /// <summary>ShowLackMeratAsk: a type 1 box with s_err_lack_merat_ask; the yes answer (0) asks for the charge page and
     /// the box closes only when the feature is on (FUN_141add940 returns false with it off, keeping the box). With
-    /// <see cref="MeratMarketClosing"/> on the global client has nothing to sell: a plain box with s_cannot_charge_merat.</summary>
+    /// <see cref="MeratMarketClosing"/> on the global client has nothing to sell: a plain box with s_cannot_charge_merat. The long term
+    /// attendance dialog builds the ask itself (uilongtermattendgiftdialog.cpp:390) and offers merets even then; here it takes this one.</summary>
     public MessageBoxData ShowLackMeratAsk()
     {
-        if (MeratMarketClosing?.Invoke() != true) return ShowChargeAsk();
+        if (MeratMarketClosing?.Invoke() != true) return ChargeAsk("s_err_lack_merat_ask");
         var box = MessageBoxQueue.Create(0, common("s_cannot_charge_merat"), null, "");
         ShowBox?.Invoke(box);
         return box;
@@ -119,10 +120,6 @@ public sealed class SmartPushNotices
 
     /// <summary><see cref="UiModel.MeratMarketClosing"/>.</summary>
     public Func<bool> MeratMarketClosing;
-
-    /// <summary>The ask itself. The long term attendance dialog builds its own (SendEventRewardMode26, uilongtermattendgiftdialog.cpp:390)
-    /// and does not test the feature, in the global client neither.</summary>
-    public MessageBoxData ShowChargeAsk() => ChargeAsk("s_err_lack_merat_ask");
 
     /// <summary>CUIService::ShowLackMesoMarketTokenAsk: the same type 1 box with s_err_lack_meso_makret_token_ask; its yes
     /// callback (FUN_141add9b0) is the same as the merat ask's (FUN_141add940).</summary>
