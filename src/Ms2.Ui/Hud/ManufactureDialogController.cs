@@ -584,8 +584,12 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     /// <summary>FUN_1412e1e50 (uimaidrecipelistdialog.cpp): a time span as text. Short: 0x7b3 (total hours), 0x7b4 (minutes),
     /// 0x7b5 (seconds), each only when above 0, joined. Long: seconds alone, minutes and seconds without hours, else all three,
     /// space separated. The suffix adds common 0x7b6.</summary>
-    public string TimeText(long seconds, bool shortForm, bool suffix)
+    public string TimeText(long seconds, bool shortForm, bool suffix) => TimeText(Model.Tables, seconds, shortForm, suffix);
+
+    /// <inheritdoc cref="TimeText(long, bool, bool)"/>
+    public static string TimeText(GameTables tables, long seconds, bool shortForm, bool suffix)
     {
+        string F(int id, long n) => ClientFormat.Format(tables?.Common(id) ?? "", n);
         long hours = seconds / 3600;
         long minutes = seconds / 60 % 60, secs = seconds % 60;
         string text;
@@ -594,6 +598,6 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         else if (hours == 0 && minutes == 0) text = F(0x7b5, secs);
         else if (hours == 0) text = $"{F(0x7b4, minutes)} {F(0x7b5, secs)}";
         else text = $"{F(0x7b3, hours)} {F(0x7b4, minutes)} {F(0x7b5, secs)}";
-        return suffix ? text + (Common(0x7b6) ?? "") : text;
+        return suffix ? text + (tables?.Common(0x7b6) ?? "") : text;
     }
 }

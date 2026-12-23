@@ -46,7 +46,9 @@ public partial class AlphaSortGuardCheck : Node
         OS.AddLogger(errors);
         Check(GetTree().Root.GetNodeOrNull(nameof(QuitFinalizers) + "/" + nameof(AlphaSortGuard)) != null, "the main window's world has the guard");
         (int bad, int draws) = await Run(guard: false, box: false);
-        Check(bad > 0, $"control, no guard: the sort leaves its list ({bad} times in {frames} frames of 8 cameras, {draws} draws)");
+        // an engine with patch 0050 (docs/render-thread.md, bug 12) gives a draw with no distance one, and its sort holds by itself
+        bool repaired = OS.HasFeature("finite_sort_keys");
+        Check(repaired ? bad == 0 : bad > 0, $"control, no guard, an engine that {(repaired ? "repairs" : "does not repair")} the distance: the sort leaves its list {bad} times in {frames} frames of 8 cameras, {draws} draws");
         (int badOffset, int drawsOffset) = await Run(guard: true, box: false);
         Check(badOffset == 0, $"guard, a broken sorting offset: {badOffset} times");
         (int badBox, _) = await Run(guard: true, box: true);

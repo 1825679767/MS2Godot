@@ -1,22 +1,16 @@
 using Godot;
 using Ms2.Avm2.Flash;
-using Ms2.Ui.Accessibility;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui.Native;
 
 /// <summary>
-/// The bag window drawn natively: one node that owns the canvas items of <see cref="BagWindowHost"/>'s window. A canvas item is
-/// filled again only when the window marks the part it shows; nothing runs while nothing changes. The pictures are the player's
-/// own movie symbols (<see cref="NativePictures"/>), drawn straight from the atlas pages.
+/// The bag window drawn natively: the picture of <see cref="BagWindowHost"/>'s window (<see cref="NativeWindowCanvas"/>).
 /// </summary>
-public sealed partial class BagCanvas : Node2D, INativeContent
+public sealed partial class BagCanvas : NativeWindowCanvas
 {
     const string Dialog = "inven_dialog", Tab = "inven_renderer_category", Field = "inven_textinput_autocomplete", Row = "export_renderer_dropdown";
-    const string Up = "export_scroll/upArrow", Down = "export_scroll/downArrow", Thumb = "export_scroll/thumb";
-    const string Expand = "UIInventoryDialog_fla.effInfoTopMC02_25", SlotOver = "export_slot_over", Efc = "export_dialog_efc", Clock = "export_slot/m_cooldown";
-    /// <summary>The frames of a state's animation run at the movies' speed.</summary>
-    const double Fps = BagWindowHost.Fps;
+    const string Expand = "UIInventoryDialog_fla.effInfoTopMC02_25";
     const int PulseFrames = 80;
 
     /// <summary>The button names of the window's symbols that are not called like the button.</summary>
@@ -28,72 +22,40 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         ["m_range"] = "inven_btn_range", ["m_itemOption"] = "inven_btn_itemreoption", ["m_unlimitedEnchant"] = "inven_btn_unlimited_enchant",
     };
 
-    /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
-    sealed class Part
-    {
-        public DrawLayer Layer;
-        public Action<Part> Draw;
-        public string Symbol, State;
-        public int Index, First, Rest, Frame;
-        public double Time;
-        public bool Runs;
-    }
-
     static readonly StringName NodeName = "BagCanvas";
     readonly BagWindowHost host;
     readonly BagWindow win;
-    readonly UiAssets assets;
-    readonly NativeWindowArt art;
-    readonly NativePictures pics;
-    readonly TextPainter text;
-    readonly Func<string, Texture2D> image;
-    readonly List<DrawLayer> layers = new();
-    readonly List<Part> running = new();
-    readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
-
-    DrawLayer back, sweep, front, grounds, clocks, glow, glowAdd, texts, expand, expandAdd, search, searchAdd, candidates;
+    DrawLayer back, sweep, front, grounds, clocks, texts, expand, expandAdd, search, searchAdd, candidates;
     readonly DrawLayer[] slots = new DrawLayer[BagWindow.ShownSlots];
     readonly List<Part> tabs = new();
     Part[] buttons;
     Part scrollUp, scrollDown, thumb, close, go;
     Part[] rows;
     Part candidateUp, candidateDown, candidateThumb;
-    CanvasItemMaterial add;
-    int glowSlot = -1, groundsShown = -1, expandPlays, expandFrame = -1, glowFrame = -1, textPercent;
-    double glowTime, expandTime;
-    bool filled;
-
-    Action<string> missing;
+    int groundsShown = -1, expandPlays, expandFrame = -1;
+    double expandTime;
 
     /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.</summary>
     public BagCanvas(BagWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
+        : base(InventoryController.MovieName, host, host.Window, assets, art, image, missing)
     {
-        this.missing = missing;
-        (this.host, win, this.assets, this.image) = (host, host.Window, assets, image);
-        this.art = art;
-        (pics, text) = (art.Pictures, art.Text);
+        (this.host, win) = (host, host.Window);
         Name = NodeName;
-        art.Script ??= GetScript().AsGodotObject();
     }
 
-    // ---- life
-
-    public override void _EnterTree()
+    protected override void Make()
     {
-        if (back != null) return;
-        add = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         back = NewLayer(); sweep = NewLayer(true); front = NewLayer();
         buttons = new Part[win.Buttons.Length];
         for (int i = 0; i < buttons.Length; i++) buttons[i] = NewPart(ButtonSymbols[win.Buttons[i].Name], i, DrawButton);
-        tabLayerAt = layers.Count;
-        for (int i = 0; i < TabLayers; i++) NewLayer();
+        for (int i = 0; i < TabLayers; i++) tabLayers[i] = NewLayer();
         grounds = NewLayer();
         // the newer movie has the slots in a list of its own, which hangs a pixel lower while it has nothing to scroll
         if (pics.PlaceOf(Dialog, "m_item1") is { } first) win.PlaceSlots(first.X, first.Y);
         else if (pics.PlaceOf(Dialog, "m_itemBag") is { } list) win.PlaceSlots(list.X, list.Y, 1);
         else pics.Fail(Dialog + ": no slots");
         for (int i = 0; i < slots.Length; i++) slots[i] = NewLayer();
-        clocks = NewLayer(); glow = NewLayer(); glowAdd = NewLayer(true);
+        clocks = NewLayer(); MakeGlow();
         scrollUp = NewPart(Up, 0, DrawPlain); scrollDown = NewPart(Down, 0, DrawPlain); thumb = NewPart(Thumb, 0, DrawPlain);
         texts = NewLayer(); expand = NewLayer(); expandAdd = NewLayer(true);
         close = NewPart("export_btn_exit", 0, DrawPlain);
@@ -102,146 +64,34 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         rows = new Part[BagWindow.ShownCandidates];
         for (int i = 0; i < rows.Length; i++) rows[i] = NewPart(Row, i, DrawCandidate);
         candidateUp = NewPart(Up, 1, DrawPlain); candidateDown = NewPart(Down, 1, DrawPlain); candidateThumb = NewPart(Thumb, 1, DrawPlain);
-        win.Changed = Wake;
-        SetNotifyTransform(true);
         expandPlays = win.ExpandPlays;
-        textPercent = Settings.TextSize;
-        text.Follow(this);
-        win.MarkAll();
-        Flush();
-        filled = true;
-        art.EndReads();
-        TellMissing();
     }
-
-    /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
-    void TellMissing()
-    {
-        if (missing == null || pics.Broken == null) return;
-        var (tell, what) = (missing, pics.Broken);
-        missing = null;
-        Callable.From(() => tell(what)).CallDeferred();
-    }
-
-    public override void _Notification(int what)
-    {
-        // drawn again by the engine: also when the screen pixels per unit change without the canvas moving
-        if (what == NotificationTransformChanged || what == NotificationDraw) { if (filled && text.Follow(this)) win.MarkAll(); }
-        else if (what == NotificationVisibilityChanged) { if (filled && IsVisibleInTree()) Wake(); }
-        else if (what == NotificationPredelete) Free_();
-    }
-
-    void Free_()
-    {
-        if (win != null && win.Changed == Wake) win.Changed = null;
-        art?.EndReads();
-        foreach (var l in layers) l.Free();
-        layers.Clear();
-        running.Clear();
-        add?.Dispose();
-        add = null;
-    }
-
-    void Wake() => SetProcess(true);
-
-    /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
-    public void TextChanged()
-    {
-        if (!filled) return;
-        textPercent = Settings.TextSize;
-        grown.Clear();
-        text.Follow(this);
-        win.MarkAll();
-    }
-
-    public override void _Process(double delta)
-    {
-        if (host.Running) host.Advance(delta);
-        if (IsVisibleInTree())
-        {
-            Flush();
-            Animate(delta);
-            LookForLatePictures(delta);
-            TellMissing();
-        }
-        if (late == 0 && !host.Running && running.Count == 0 && glowFrame < 0 && expandFrame < 0) SetProcess(false);
-    }
-
-    // ---- canvas items
 
     const int TabLayers = 20;
-    int tabLayerAt;
-
-    DrawLayer NewLayer(bool additive = false)
-    {
-        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
-        layers.Add(l);
-        return l;
-    }
-
-    Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
-
-    // ---- states
-
-    /// <summary>Shows a part in a state: the state's animation from its start when the state is new (from its end when the window
-    /// is filled the first time), and the part drawn again in any case.</summary>
-    void Show(Part p, string state)
-    {
-        if (p.State != state)
-        {
-            bool first = p.State == null || !filled;
-            p.State = state;
-            (p.First, p.Rest) = pics.State(p.Symbol, state);
-            p.Frame = first ? p.Rest : p.First;
-            p.Time = 0;
-            if (p.Frame < p.Rest && !p.Runs) { p.Runs = true; running.Add(p); }
-        }
-        p.Layer.Clear();
-        p.Draw(p);
-    }
-
-    static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
+    readonly DrawLayer[] tabLayers = new DrawLayer[TabLayers];
 
     string StateOf(BagHit hit, bool enabled) =>
         !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
     string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
 
-    void Animate(double delta)
+    protected override bool Moves => expandFrame >= 0;
+
+    protected override void Move(double delta)
     {
-        bool drew = false;
-        for (int i = running.Count - 1; i >= 0; i--)
-        {
-            var p = running[i];
-            p.Time += delta;
-            int f = Math.Min(p.Rest, p.First + (int)(p.Time * Fps));
-            if (f != p.Frame && p.State != null) { p.Frame = f; p.Layer.Clear(); p.Draw(p); drew = true; }
-            if (f >= p.Rest || p.State == null) { p.Runs = false; running.RemoveAt(i); }
-        }
-        if (glowFrame >= 0)
-        {
-            glowTime += delta;
-            int last = pics.Timeline(SlotOver).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
-            if (f != glowFrame) DrawGlow(f);
-            if (f >= last) glowFrame = -1;   // it stays as it is
-        }
-        if (expandFrame >= 0)
-        {
-            expandTime += delta;
-            int last = pics.Timeline(Expand).Frames - 1, f = (int)(expandTime * Fps);
-            if (f >= last) { expand.Clear(); expandAdd.Clear(); expandFrame = -1; }
-            else if (f != expandFrame) DrawExpand(f);
-        }
-        if (drew) TextPainter.End();
+        if (expandFrame < 0) return;
+        expandTime += delta;
+        int last = pics.Timeline(Expand).Frames - 1, f = (int)(expandTime * Fps);
+        if (f >= last) { expand.Clear(); expandAdd.Clear(); expandFrame = -1; }
+        else if (f != expandFrame) DrawExpand(f);
     }
 
     // ---- filling
 
-    void Flush()
+    protected override void Fill()
     {
-        if (!win.Dirty) return;
         var d = win.TakeDirty();
         ulong changed = win.TakeSlots();
-        if (!filled) DrawBack();
+        if (!Filled) DrawBack();
         if ((d & BagDirty.Title) != 0) DrawTitle();
         if ((d & BagDirty.Buttons) != 0) for (int i = 0; i < buttons.Length; i++)
         {
@@ -261,31 +111,6 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if ((d & BagDirty.Search) != 0) DrawSearch();
         if ((d & BagDirty.Candidates) != 0) DrawCandidates();
         if ((d & BagDirty.Motion) != 0 || changed != 0) StartEffects();
-        TextPainter.End();
-    }
-
-    void DrawPicture(DrawLayer l, NativePicture p, Vector2 at) => p.Draw(l.Id, at, Colors.White);
-
-    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
-    /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
-    void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
-    {
-        if (string.IsNullOrEmpty(s)) return;
-        var style = StyleOf(t);
-        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
-        var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
-        text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
-    }
-
-    PaintStyle StyleOf(PictureText t)
-    {
-        if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
-        if (grown.TryGetValue(t.Style, out var s)) return s;
-        s = t.Style;
-        var size = t.Rect.Size / t.Scale;
-        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, false, false, false, false,
-            t.Name, InventoryController.MovieName, 1);
-        return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
     }
 
     static readonly HashSet<string> Moving = new()
@@ -296,12 +121,10 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     };
     static bool IsSlotName(string n) => n.StartsWith("m_item") && n.Length > 6 && char.IsAsciiDigit(n[6]);
 
-    static readonly Transform2D EfcPlace = new(0, new Vector2(5, 12));
     static readonly Transform2D SearchPlace = new(new Vector2((float)BagWindow.SearchWidth / 90, 0), new Vector2(0, 1), Vector2.Zero);
 
     static NativePicture Back(NativePictures pics) =>
         pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !Moving.Contains(n) && !IsSlotName(n)), 0, Transform2D.Identity);
-    static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
     static NativePicture TabFace(NativePictures pics, int frame, Transform2D place) => pics.Part(Tab, "tab", static (n, _) => n != "m_new", frame, place);
 
     /// <summary>Asks for the pictures the window shows when it opens, and the ones its parts show under the mouse. Any thread
@@ -309,50 +132,26 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     public static void Ask(NativePictures pics)
     {
         Back(pics);
-        for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace);
+        AskTitleLight(pics);
         foreach (var child in new[] { "m_emblem", "m_title", "m_meso" }) Only(pics, Dialog, child);
         Only(pics, "export_slot", "m_defaultSlotBg");
         pics.Get("inven_label_count");
-        foreach (var symbol in ButtonSymbols.Values) Rests(symbol, null);
-        Rests(Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); });
-        foreach (var symbol in new[] { Up, Down, Thumb, "export_btn_exit", "export_btn_search" }) Rests(symbol, null);
-        Rests(Field, frame => pics.Get(Field, frame, SearchPlace));
+        foreach (var symbol in ButtonSymbols.Values) Rests(pics, symbol);
+        Rests(pics, Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); });
+        foreach (var symbol in new[] { Up, Down, Thumb, "export_btn_exit", "export_btn_search" }) Rests(pics, symbol);
+        Rests(pics, Field, frame => pics.Get(Field, frame, SearchPlace));
         pics.Get(Field, 0);
         foreach (var symbol in BagSlotLook.Symbols) pics.Get(symbol, 0);
         pics.Get(Clock, 1);
-
-        // the frame each state of a part rests at
-        void Rests(string symbol, Action<int> get)
-        {
-            var labels = pics.Timeline(symbol).Labels;
-            if (labels.Count == 0) { if (get != null) get(0); else pics.Get(symbol, 0); return; }
-            foreach (var label in labels.Keys)
-            {
-                int frame = pics.State(symbol, label).End;
-                if (get != null) get(frame); else pics.Get(symbol, frame);
-            }
-        }
     }
 
     /// <summary>What never changes: the panels, the lines and icons of the window's own symbol and the light that runs along the
-    /// title. The light is the rendering server's own flip book, so it costs no frame here.</summary>
+    /// title.</summary>
     void DrawBack()
     {
         back.Clear(); sweep.Clear();
         DrawPicture(back, Back(pics), Vector2.Zero);
-        int frames = pics.Timeline(Efc).Frames;
-        Rect2? cut = null;
-        DrawPicture(back, pics.Get(Efc, 0, EfcPlace), Vector2.Zero);
-        for (int f = 0; f < frames; f++)
-        {
-            RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
-            var pic = pics.Get(Efc, f, EfcPlace);
-            pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
-            if (pic.Cut is { } c) cut = c;
-        }
-        // the light is a turned strip under a mask, which only the canvas item itself can cut
-        RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
-        RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
+        DrawTitleLight(back, sweep);
     }
 
     void DrawTitle()
@@ -376,7 +175,7 @@ public sealed partial class BagCanvas : Node2D, INativeContent
 
     void DrawTabs()
     {
-        while (tabs.Count < Math.Min(win.Tabs.Count, TabLayers)) tabs.Add(NewPart(Tab, tabs.Count, DrawTab, layers[tabLayerAt + tabs.Count]));
+        while (tabs.Count < Math.Min(win.Tabs.Count, TabLayers)) tabs.Add(NewPart(Tab, tabs.Count, DrawTab, tabLayers[tabs.Count]));
         for (int i = 0; i < tabs.Count; i++)
         {
             if (i >= win.Tabs.Count) { Hide(tabs[i]); continue; }
@@ -420,58 +219,14 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         for (int i = 0; i < shown; i++) { var (x, y) = win.SlotPlace(i); DrawPicture(grounds, ground, new Vector2((float)x, (float)y)); }
     }
 
-    static readonly Color DraggedMul = new(0.5f, 0.5f, 0.5f);
-
-    void DrawSlot(int shown)
-    {
-        var l = slots[shown];
-        l.Clear();
-        late &= ~(1UL << shown);
-        var look = win.ReadSlot(shown);
-        if (look.Empty) return;
-        foreach (var layer in look.Under) DrawSlotLayer(l, layer);
-        var icon = image(look.Icon);
-        if (icon == null && IsDownload(look.Icon)) late |= 1UL << shown;
-        if (icon != null)
-        {
-            l.Pages.Add(icon);
-            bool dragged = win.Dragged >= 0 && win.Dragged == win.SlotAt(shown);
-            RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2((float)look.IconAt, (float)look.IconAt, (float)look.IconSize, (float)look.IconSize), icon.GetRid(), false, dragged ? DraggedMul : Colors.White);
-        }
-        foreach (var layer in look.Over) if (icon != null || !layer.NeedsIcon) DrawSlotLayer(l, layer);
-    }
-
-    // slots whose picture is a player's own design that is still on its way from the server
-    ulong late;
-    double lateTime;
-    const double LateStep = 0.5;
-    static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
-
-    void LookForLatePictures(double delta)
-    {
-        if (late == 0 || (lateTime += delta) < LateStep) return;
-        lateTime = 0;
-        for (int i = 0; i < slots.Length; i++)
-            if ((late & 1UL << i) != 0 && image(win.Look(i).Icon) != null) DrawSlot(i);
-        TextPainter.End();
-    }
-
-    void DrawSlotLayer(DrawLayer l, in BagSlotLayer layer)
-    {
-        var at = new Vector2((float)layer.X, (float)layer.Y);
-        var pic = pics.Get(layer.Symbol, 0, layer.ScaleX == 1 ? Transform2D.Identity : new Transform2D(new Vector2((float)layer.ScaleX, 0), new Vector2(0, 1), Vector2.Zero));
-        DrawPicture(l, pic, at);
-        if (layer.Text == null) return;
-        // the number keeps its own size and place while its plate is stretched
-        var own = pics.Get(layer.Symbol, 0);
-        if (own.Texts.Count > 0) DrawText(l, own.Texts[0], layer.Text, at + new Vector2((float)layer.TextX - (layer.TextX == 0 ? 0 : 2), 0), whole: true);
-    }
+    protected override void DrawSlot(int shown) => DrawSlotLook(slots[shown], shown, win.ReadSlot(shown), win.Dragged >= 0 && win.Dragged == win.SlotAt(shown));
+    protected override BagSlotLook ShownLook(int shown) => win.Look(shown);
+    protected override BagSlotLook DraggedLook => host.DragSlot >= 0 ? win.LookOf(host.DragSlot) : null;
 
     void DrawClocks()
     {
         clocks.Clear();
         if (!win.Counting) return;
-        var disc = pics.Get(Clock, 1);   // its first frame is empty
         for (int i = 0; i < BagWindow.ShownSlots; i++)
         {
             int slot = win.SlotAt(i);
@@ -479,53 +234,8 @@ public sealed partial class BagCanvas : Node2D, INativeContent
             var (remain, total) = win.Cooldown(slot);
             if (total <= 0) continue;
             var (x, y) = win.SlotPlace(i);
-            var at = new Vector2((float)x, (float)y);
-            if (disc.Quads.Count > 0) DrawWipe(disc.Quads[0], at, BagWindow.CooldownStep(remain, total));
-            if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], win.Look(i).CooldownText(remain), at, whole: true);
+            DrawClock(clocks, new Vector2((float)x, (float)y), win.Look(i), remain, total);
         }
-    }
-
-    readonly Vector2[] wipe = new Vector2[6];
-
-    /// <summary>The dark disc over a cooling slot, open clockwise from the top by the steps that passed. The movie turns two half
-    /// discs behind masks; here each half is the part of its picture that is left.</summary>
-    void DrawWipe(in PictureQuad half, Vector2 at, int step)
-    {
-        float from = step * MathF.Tau / BagWindow.CooldownSteps;
-        if (from < MathF.PI) Sector(half, at, from, MathF.PI, true);
-        Sector(half, at, MathF.Max(from, MathF.PI), MathF.Tau, false);
-    }
-
-    void Sector(in PictureQuad half, Vector2 at, float a, float b, bool right)
-    {
-        if (b - a < 0.001f) return;
-        int n = 0;
-        wipe[n++] = Vector2.Zero;
-        wipe[n++] = Edge(a);
-        for (int k = 0; k < 4; k++)
-        {
-            float corner = MathF.PI / 4 + k * MathF.PI / 2;
-            if (corner > a + 0.001f && corner < b - 0.001f) wipe[n++] = Edge(corner);
-        }
-        wipe[n++] = Edge(b);
-        var points = new Vector2[n];
-        var uvs = new Vector2[n];
-        var page = half.Tex.GetSize();
-        for (int k = 0; k < n; k++)
-        {
-            var q = wipe[k] + new Vector2(30, 30);
-            points[k] = at + q;
-            if (right) q = new Vector2(60, 60) - q;   // the right half is the left one turned over
-            uvs[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
-        }
-        clocks.Pages.Add(half.Tex);
-        RenderingServer.CanvasItemAddPolygon(clocks.Id, points, new[] { half.Mul }, uvs, half.Tex.GetRid());
-    }
-
-    static Vector2 Edge(float angle)
-    {
-        var d = new Vector2(MathF.Sin(angle), -MathF.Cos(angle));
-        return d * (30 / MathF.Max(MathF.Abs(d.X), MathF.Abs(d.Y)));
     }
 
     // ---- the light of the slot under the mouse and the expand effect
@@ -534,30 +244,14 @@ public sealed partial class BagCanvas : Node2D, INativeContent
     {
         int shown = win.Hover.Part == BagPart.Slot ? win.Hover.Index - win.FirstRow * BagWindow.Columns : -1;
         if (shown is < 0 or >= BagWindow.ShownSlots) shown = -1;
-        if (shown != glowSlot)
-        {
-            glowSlot = shown;
-            glow.Clear(); glowAdd.Clear();
-            glowFrame = -1;
-            if (shown >= 0) { glowTime = 0; DrawGlow(0); }
-        }
+        var (x, y) = shown >= 0 ? win.SlotPlace(shown) : default;
+        GlowOn(shown, new Vector2((float)x, (float)y));
         if (win.ExpandPlays != expandPlays)
         {
             expandPlays = win.ExpandPlays;
             expandTime = 0;
             DrawExpand(0);
         }
-    }
-
-    void DrawGlow(int f)
-    {
-        glowFrame = f;
-        glow.Clear(); glowAdd.Clear();
-        var (x, y) = win.SlotPlace(glowSlot);
-        var at = new Vector2((float)x, (float)y);
-        var pic = pics.Get(SlotOver, f);
-        pic.Draw(glow.Id, at, Colors.White);
-        pic.Draw(glowAdd.Id, at, Colors.White, true);
     }
 
     void DrawExpand(int f)
@@ -672,21 +366,4 @@ public sealed partial class BagCanvas : Node2D, INativeContent
         if (t.Count > 0 && i < win.Candidates.Count)
             DrawText(p.Layer, t[0] with { Rect = new Rect2(5, 3, (float)BagWindow.CandidateWidth - 30, t[0].Rect.Size.Y) }, win.Candidates[i], at);
     }
-
-    // ---- what the display tree asks for
-
-    /// <summary>The node that shows an object of the host's display tree, null when it is not one of the window's own.</summary>
-    public Node2D ContentOf(AsDisplayObject o)
-    {
-        if (ReferenceEquals(o, host.Entity)) return this;
-        if (ReferenceEquals(o, host.DragSprite) && host.DragSlot >= 0 && win.LookOf(host.DragSlot) is { Icon: { } path } look && image(path) is { } icon)
-            return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
-        return null;
-    }
-
-    /// <summary>The window's panel and title bar: their pictures are this canvas's.</summary>
-    public bool ForMouseOnly(AsDisplayObject o) => o is AsSprite && !ReferenceEquals(o, host.Entity) && !ReferenceEquals(o, host.DragSprite);
-
-    /// <summary>What of the window's pictures could not be drawn as the movie draws it (for the picture check).</summary>
-    public IEnumerable<string> Missing => pics.Missing;
 }
