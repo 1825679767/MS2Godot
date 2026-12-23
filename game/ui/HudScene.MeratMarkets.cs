@@ -87,6 +87,7 @@ public partial class HudScene
             Gms2 = live?.GameProfile.IsGms2 == true,
             Feature = MarketFeature,
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),
+            ScoreBalance = () => Ms2.Ui.Shop.CurrencyWallet.ScoreMerat(hudModel.Player),
             RedBalance = () => hudModel.Player.RedMerat,
             PlayerGender = () => hudModel.Player.Gender,
             PlayerJob = () => hudModel.Player.JobGroup,
@@ -109,9 +110,9 @@ public partial class HudScene
             TogglePayback = TogglePayback,
             PaybackButton = () => live?.Payback.MenuButton,
             OpenWebPage = WebBrowser.Navigate,
-            StarShop = () => ToggleShopTab(8),
             LinkKeyHeld = () => Input.IsKeyPressed(Key.Shift),
             LinkProduct = p => ChatLog.LinkMeratProduct(p),
+            StarShop = () => ToggleShopTab(8),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = bag => InventoryController.InventoryTabName(t, bag),
@@ -460,13 +461,13 @@ public partial class HudScene
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             DefaultUgcIconPath = Net.ProfileImageService.ProductIcons.DefaultIconPath,
+            ServerTime = () => live?.ServerTime ?? 0,
         };
         var bpIcons = Net.ProfileImageService.ProductIcons;
         var bpPendingIcons = new Dictionary<string, List<long>>(StringComparer.Ordinal);
         c.CachedProductIcon = p =>
         {
             if (p?.Ugc?.Look is not { Flag30: 1 } look) return "";
-            ServerTime = () => live?.ServerTime ?? 0,
             string file = UgcProductIcons.FileName(UgcProductIcons.BlueprintIconKind, look.Url);
             return file.Length > 0 && bpIcons.Exists(UgcProductIcons.BlueprintIconKind, file)
                 ? UgcProductIcons.MoviePath(UgcProductIcons.BlueprintIconKind, file)

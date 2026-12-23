@@ -510,6 +510,7 @@ public sealed partial class MeratMarketDialogController
         if (icons != null && icons.Remove(slot, out var icon))
         {
             Undress(kind, icon);
+            HideClip(kind, icon);
             bool always = slot is IconSet or IconScore;
             if (always || ReferenceEquals(icon, shownIcon))
             {
@@ -519,7 +520,6 @@ public sealed partial class MeratMarketDialogController
             }
         }
         if (icons is not { Count: > 0 }) ChangeModelAfterUnequip();
-            HideClip(kind, icon);
         PreviewChanged?.Invoke();
     }
 
@@ -1292,13 +1292,13 @@ public sealed partial class MeratMarketDialogController
         RunQuery();
     }
 
+    /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145-4186), by the product's button kind (m_n158): 0 the shop of
+    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address.</summary>
     void OnClickExtraButton(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
-    /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145-4186), by the product's button kind (m_n158): 0 the shop of
-    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address.</summary>
         switch (prem.Value158)
         {
             case 0:
@@ -1525,7 +1525,7 @@ public sealed partial class MeratMarketDialogController
             if (u.State == 4) { ShowData(MessageBoxQueue.Create(0, Common(0xa15), null, "")); return false; }
             if (u.State == 3) { ShowData(MessageBoxQueue.Create(0, Common(0xa0e), null, "")); return false; }
             if (IsOwnUgc(u)) { ShowData(MessageBoxQueue.Create(0, Common(0xa14), null, "")); return false; }
-            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), u.Price)) return false;
+            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), u.Price, IsMusic(p))) return false;
             return true;
         }
         if (p.Kind == 0 && p.Premium is { } m)
@@ -1554,9 +1554,25 @@ public sealed partial class MeratMarketDialogController
         return false;
     }
 
-    bool CanAfford(int payType, long price)
+    static bool IsMusic(MeratProduct p) => p is { Kind: 1, Ugc: { } u } && MeratHeldProducts.IsMusicType(u);
+
+    /// <summary>CanAffordProduct (@0x140ebc630, uimeratmarketcommon.cpp:365): <paramref name="music"/>, a player's score, takes only the
+    /// first three kinds of merat (FUN_1406a6140, mask 7); when all kinds together would do, its own message says so.</summary>
+    bool CanAfford(int payType, long price, bool music = false)
     {
         if (price <= 0) return true;
+        if (music)
+        {
+            if ((ScoreBalance ?? BlueBalance)() >= price) return true;
+            // the GMS2 data has no such text
+            if (BlueBalance() >= price && CommonKey("s_meratmarket_buy_fail_music_score_by_merat_grade") is { Length: > 0 } grade)
+            {
+                ShowData(MessageBoxQueue.Create(0, grade, null, ""));
+                return false;
+            }
+            Notice(CommonKey("s_err_lack_merat"));
+            return false;
+        }
         long have = payType == 9 ? RedBalance() : BlueBalance();
         if (have >= price) return true;
         Notice(CommonKey(payType == 9 ? "s_err_lack_redmerat" : "s_err_lack_merat"));

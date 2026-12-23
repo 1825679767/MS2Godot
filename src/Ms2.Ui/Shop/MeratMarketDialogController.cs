@@ -74,6 +74,8 @@ public sealed partial class MeratMarketDialogController : UiController
     public MeratBuyer Buyer = new();
     /// <summary>The blue and red meret balances (GetMeratBalance, GetRedMeratBalance).</summary>
     public Func<long> BlueBalance = () => 0, RedBalance = () => 0;
+    /// <summary>The part of the balance a player's score can be bought with (<see cref="CurrencyWallet.ScoreMerat"/>); unset: all of it.</summary>
+    public Func<long> ScoreBalance;
     /// <summary>FUN_1409404f0: a balance as text.</summary>
     public Func<long, string> Money = n => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>CMeratMarketMan::GetMarketNotice.</summary>
