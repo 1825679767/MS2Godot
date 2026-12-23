@@ -288,6 +288,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size);
     }
 
+    /// <summary>The width the movie's field says its text has, for what the movie places behind a text. It is measured finer than
+    /// the drawn glyphs' pixels (<see cref="TextWidth"/>), up to half a pixel apart from them.</summary>
+    protected double FieldWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
+
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 

@@ -297,7 +297,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         (null, 0, 0), ("iconMeso", 40, 5), ("iconKarma", 5, 5), ("iconLu", 5, 7), (null, 0, 0), ("iconMeso", 40, 5), (null, 0, 0), ("iconMerat", 42, 7),
     };
     static readonly string[] GainFields = { "tfExp", "tfMeso", "tfKarma", "tfLu", "tfGuildExp", "tfGuildFund", "tfFamePoint", "tfMerat" };
-    const double IconX = 130.15, IconGap = 5;
+    const double IconX = 130, IconGap = 5;
 
     static string GiftOf(TalkPageReward r) => !r.ByMaid ? Gift : r.Jackpot == true ? LuckyGift : MaidGift;
 
@@ -328,7 +328,8 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
             var (icon, iconY, under) = r.ByMaid ? default : GainIcons[(int)gain];
             string line = gain == TalkGain.GuildFund ? text + "  " : text;
             DrawText(l, t, line, Vector2.Zero, whole: icon != null);
-            if (icon != null) DrawPicture(l, IconOf(pics, icon), At(TextWidth(t, line) + IconGap - IconX, y + under - TalkWindow.ValueY - iconY));
+            if (icon == null) continue;
+            DrawPicture(l, IconOf(pics, icon), At(FieldWidth(t, line) + IconGap - IconX, y + under - TalkWindow.ValueY - iconY));
         }
     }
 
