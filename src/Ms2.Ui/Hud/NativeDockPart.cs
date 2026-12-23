@@ -14,6 +14,7 @@ public abstract class NativeDockPart : NativeHudPart
     AsPlainFunction move, up;
     double grabbedX, grabbedY, clipY;
     bool pressed, moved, wasMoved;
+    object let;
 
     /// <summary>What the mouse is over, and what the left button went down on; null for nothing.</summary>
     public object Hover { get; private set; }
@@ -59,8 +60,9 @@ public abstract class NativeDockPart : NativeHudPart
 
     void Down()
     {
-        if (UnderMouse() is not { } hit) return;
         Release(false);
+        let = null;
+        if (UnderMouse() is not { } hit) return;
         (Held, wasMoved) = (hit, false);
         LooksChanged(hit);
         bool drags = Drags(hit), first = drags && DragFirst(hit);
@@ -98,13 +100,17 @@ public abstract class NativeDockPart : NativeHudPart
         stage.removeEventListener("mouseMove", move);
         var held = Held;
         bool drag = pressed;
-        (Held, wasMoved, pressed, moved) = (null, moved, false, false);
+        (Held, let, wasMoved, pressed, moved) = (null, held, moved, false, false);
         LooksChanged(held);
         if (tell && drag) Tell("OnStopDrag");
     }
 
-    /// <summary>The click that ends a drag is none.</summary>
-    protected sealed override void Click() { if (!wasMoved) base.Click(); }
+    /// <summary>The end of a drag is no click, nor is a button let go over something else than it went down on.</summary>
+    protected sealed override void Click()
+    {
+        if (let == null || wasMoved) return;
+        if (ReferenceEquals(let, UnderMouse())) base.Click();
+    }
 
     /// <summary><paramref name="hit"/> leaves the part: nothing is over it or holds it any more.</summary>
     protected void Forget(object hit)

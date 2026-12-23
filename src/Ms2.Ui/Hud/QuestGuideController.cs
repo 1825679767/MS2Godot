@@ -104,6 +104,24 @@ public sealed class QuestGuideController : UiController
     /// QuestGuideDialog.xml when <see cref="RememberState"/> is enabled).</summary>
     public int SavedPageIndex => Pages.TryGetValue(ResolveCharacterId(), out int page) && page > 0 ? page : 0;
 
+    /// <summary>The engine draws the tracker: there is no movie (ours).</summary>
+    bool Drawn => PartHost != null;
+
+    /// <summary>What the tracker shows, and the tracker itself, when the engine draws it; null with the movie.</summary>
+    public QuestFrames Frames { get; private set; }
+    public NativeQuestGuide Part { get; private set; }
+    /// <summary>The tracker was made; the view adds its canvas.</summary>
+    public Action<NativeQuestGuide> PartMade;
+
+    long stepped;           // the last frame the drawn rows moved in
+
+    /// <summary>The page the player sees, 0 for the first (m_pageIndex).</summary>
+    int ShownPage
+    {
+        get => Drawn ? Frames?.Page ?? 0 : Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex")));
+        set { if (Drawn) Frames?.Turn(value); else Host.Set(Host.Entity, "m_pageIndex", value); }
+    }
+
     bool missionToggle;     // m_bMissionToggle
     int recommendQuest;     // m_nRecommendQuest
     readonly List<int> addQueue = new(), removeQueue = new();      // m_addQueue, m_removeQueue
@@ -132,7 +150,7 @@ public sealed class QuestGuideController : UiController
     protected override void SaveSettings(DialogSettings s)
     {
         if (!RememberState) return;
-        int page = Host?.Entity != null ? ClientPage(Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex")))) : SavedPageIndex;
+        int page = Host?.Entity != null ? ClientPage(ShownPage) : SavedPageIndex;
         Pages[ResolveCharacterId()] = page;
         s.Set(UtilityPanelState.PanelElement, "missionCollapsed", missionToggle);
         s.Set(UtilityPanelState.PanelElement, "collapsed", Collapsed);
@@ -145,7 +163,7 @@ public sealed class QuestGuideController : UiController
         if (RememberState && Host?.Folder?.Read(TypeName + ".xml") != null) Pages.Remove(ResolveCharacterId());     // the file's page, not this run's
         LoadTransform();
         if (!RememberState || !Loaded) return;
-        Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
+        ShownPage = MoviePage(SavedPageIndex);
         ApplyCollapsedVisibility();
         BuildAll();
     }
@@ -161,6 +179,7 @@ public sealed class QuestGuideController : UiController
     void ApplyCollapsedVisibility()
     {
         if (!Loaded) return;
+        if (Drawn) { Frames?.FoldList(Collapsed); return; }
         if (Host.Get(Host.Entity, "m_dragContainer") is { } drag && !Rt.IsNullish(drag)) Host.SetVisible(drag, !Collapsed);
         if (Collapsed && Host.Get(Host.Entity, "m_pageBar") is { } bar && !Rt.IsNullish(bar)) Host.SetVisible(bar, false);
     }
@@ -178,21 +197,31 @@ public sealed class QuestGuideController : UiController
         int rows = listed >= PageCount ? AllRows : listed + (Tracing ? 1 : 0);
         if (rows >= PageCount) rows = AllRows;
         if (rows == pageRows) return;
-        int page = Loaded ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) : 0, client = ClientPage(page);
+        int page = Loaded ? ShownPage : 0, client = ClientPage(page);
         bool paged = pageRows != AllRows && page != limitedPage.Movie;   // on this list the player went to another page
         int first = paged ? page * Listed(pageRows) : client * Listed(AllRows);
         pageRows = rows;
         limitedPage = (-1, -1);
         if (!Loaded) return;
-        Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
+        SetMost();
         // the page with the same first quest; the movie's own refreshPage is protected, its page buttons call it
-        int last = Host.GetSlot(Host.Entity, "m_entities") is AsArray { Items.Count: > 0 } all ? all.Items.Count - 1 : 0;
+        int last = Math.Max(0, ListedQuests - 1);
         page = Math.Min(first, last) / Listed(pageRows);
         if (pageRows != AllRows && !paged) limitedPage = (client, page);
+        if (Drawn) { Frames?.Turn(page); return; }
         Host.Set(Host.Entity, "m_pageIndex", page + 1);
         Host.Invoke("onClickPrevPage", (object)null);
         if (Collapsed) ApplyCollapsedVisibility();
     }
+
+    void SetMost()
+    {
+        if (Drawn) Frames?.SetMost(Math.Min(PageCount, pageRows), MaxCount);
+        else Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
+    }
+
+    /// <summary>The quests of the list, without the traced one.</summary>
+    int ListedQuests => Drawn ? Frames?.Listed.Count ?? 0 : Host.GetSlot(Host.Entity, "m_entities") is AsArray all ? all.Items.Count : 0;
 
     /// <summary>The quests the movie lists on a page with this limit (its getPageMaxCount).</summary>
     int Listed(int rows) => Math.Max(1, Math.Min(PageCount, rows) - (Tracing ? 1 : 0));
@@ -210,7 +239,7 @@ public sealed class QuestGuideController : UiController
     /// page of four does: only what is kept here gives that page back while the player has not turned it.</summary>
     (int Client, int Movie) limitedPage = (-1, -1);
 
-    bool Tracing => TracingEntity() != null;
+    bool Tracing => Drawn ? Frames?.Traced != null : TracingEntity() != null;
 
     /// <summary>The movie's getTracingEntity, which is protected: the entity of the quest row in the top container.</summary>
     Ms2.Avm2.Flash.AsDisplayObject TracingEntity()
@@ -223,31 +252,46 @@ public sealed class QuestGuideController : UiController
     }
 
     /// <summary>How far below the guide's top its page bar is: the mission panel's and the traced quest's height.</summary>
-    public float ListTop => Loaded && Host.Get(Host.Entity, "m_pageBar") is Ms2.Avm2.Flash.AsDisplayObject bar ? (float)bar.y : 0f;
+    public float ListTop => Drawn ? (float)(Part?.BarY ?? 0) : Loaded && Host.Get(Host.Entity, "m_pageBar") is Ms2.Avm2.Flash.AsDisplayObject bar ? (float)bar.y : 0f;
 
     /// <summary>The quests on a full page, whatever <see cref="SetPageRows"/> left of it; 0 with the list folded.</summary>
-    public int ListedRows => !Loaded || Collapsed || Host.GetSlot(Host.Entity, "m_entities") is not AsArray all ? 0
-        : Math.Min(all.Items.Count, PageCount - (Tracing ? 1 : 0));
+    public int ListedRows => !Loaded || Collapsed ? 0
+        : Math.Min(ListedQuests, PageCount - (Tracing ? 1 : 0));
 
     /// <summary>The most that a page of this many quests takes below the page bar: the tallest there are, on any page (a title of
     /// two lines or the dungeon buttons make one taller), each with the 5 the movie's refreshPage leaves below it.</summary>
     public float ListHeight(int rows)
     {
-        if (rows <= 0 || !Loaded || Host.GetSlot(Host.Entity, "m_entities") is not AsArray all) return 0f;
+        if (rows <= 0 || !Loaded) return 0f;
         Span<double> tallest = stackalloc double[Math.Min(rows, MaxPageRows)];
         tallest.Clear();
+        if (Part != null)
+        {
+            var listed = Part.Shows.Listed;
+            for (int i = 0; i < listed.Count; i++) Taller(tallest, Part.RoomOf(listed[i]));
+            return Sum(tallest);
+        }
+        if (Host.GetSlot(Host.Entity, "m_entities") is not AsArray all) return 0f;
         foreach (object o in all.Items)
         {
             // getEntityByMovie; its get height is the height of m_over
             if (Host.GetSlot(o, "instance") is not Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } movie
                 || Host.GetSlot(movie.Children[0], "m_over") is not Ms2.Avm2.Flash.AsDisplayObject over) continue;
-            double h = over.height + 5;
+            Taller(tallest, over.height + 5);
+        }
+        return Sum(tallest);
+
+        static void Taller(Span<double> tallest, double h)
+        {
             for (int i = 0; i < tallest.Length; i++)
                 if (h > tallest[i]) (h, tallest[i]) = (tallest[i], h);
         }
-        double sum = 0;
-        foreach (double h in tallest) sum += h;
-        return (float)sum;
+        static float Sum(Span<double> of)
+        {
+            double sum = 0;
+            foreach (double h in of) sum += h;
+            return (float)sum;
+        }
     }
     const int MaxPageRows = 32;
 
@@ -269,13 +313,21 @@ public sealed class QuestGuideController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
-        Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
+        (Part, Frames) = (null, null);
+        if (Drawn)
+        {
+            Frames = new QuestFrames();
+            Part = new NativeQuestGuide(Host, this, Frames);
+            Frames.FoldList(Collapsed);
+        }
+        SetMost();
+        ShownPage = MoviePage(SavedPageIndex);
         recommendQuest = 0;
         navigation = FeatureOn(QuestNavigationFeature);
-        if (navigation) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
-        loadedBarsY = BarsY();
+        if (navigation && !Drawn) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
+        loadedBarsY = Drawn ? null : BarsY();
         BuildAll();
+        if (Part != null) PartMade?.Invoke(Part);
     }
 
     /// <summary>
@@ -285,6 +337,8 @@ public sealed class QuestGuideController : UiController
     public override void Close()
     {
         SavePageIndex(persist: false);   // base.Close() runs SaveTransform()
+        Part?.Remove();
+        (Part, Frames) = (null, null);
         base.Close();
     }
 
@@ -293,7 +347,7 @@ public sealed class QuestGuideController : UiController
     public void SavePageIndex(bool persist = true)
     {
         if (!Loaded) return;
-        int page = ClientPage((int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex")));
+        int page = ClientPage(ShownPage);
         if (page < 0) page = 0;
         Pages[ResolveCharacterId()] = page;
         if (persist && RememberState) SaveTransform();
@@ -351,14 +405,30 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     object GetNavigation(object[] args)
     {
-        if (!Loaded || args.Length < 1) return null;
+        if (!Loaded || args.Length < 1 || Arrow(Rt.ToUint32(args[0])) is not { } a) return null;
+        return Host.Obj(("tracing", a.On ? 1 : 0), ("rotation", a.Turn), ("distance", a.Distance));
+    }
+
+    (bool On, float Turn, string Distance)? Arrow(uint quest)
+    {
         var r = navigationResult;
         r.Clear();
-        r.QuestId = (int)Rt.ToUint32(args[0]);
+        r.QuestId = (int)quest;
         if (TraceQuest(r) is not int rc) return null;
-        if (rc != 1)
-            return Host.Obj(("tracing", 1), ("rotation", (float)(r.BeamYawDeg + CameraHAngle())), ("distance", r.DistanceText ?? ""));
-        return Host.Obj(("tracing", 0), ("rotation", 0f), ("distance", Table.Common("s_quest_navigation_none") ?? ""));
+        return rc != 1 ? (true, (float)(r.BeamYawDeg + CameraHAngle()), r.DistanceText ?? "") : (false, 0f, Table.Common("s_quest_navigation_none") ?? "");
+    }
+
+    /// <summary>The arrows of the quests that show, as the movie's updateNavigation asks for them.</summary>
+    void UpdateArrows()
+    {
+        if (Part == null) return;
+        if (Part.Traced is { } top) Point(top.Quest);
+        for (int i = 0; i < Part.Rows.Count; i++) Point(Part.Rows[i].Quest);
+
+        void Point(QuestFrameItem q)
+        {
+            if (q.Navigated && Arrow(q.Id) is { } a) Part.Shows.Navigate(q, a.On, a.Turn, a.Distance);
+        }
     }
 
     /// <summary>vfunc_43 (uiquesteventlistener.cpp:381): UIDialog's, then ApplyAlignment (:1073) with CAlignmentInfo(6, 0, 330):
@@ -381,8 +451,11 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     public void BuildAll()
     {
-        Host.Invoke("clearAll");
-        AddMission();
+        if (!Drawn)
+        {
+            Host.Invoke("clearAll");
+            AddMission();
+        }
         var list = new List<object>();
         foreach (var r in State.Records)
         {
@@ -391,6 +464,7 @@ public sealed class QuestGuideController : UiController
         }
         recommendQuest = RecommendedQuest();
         if (recommendQuest != 0 && RecommendedEntity(recommendQuest) is { } recommended) list.Add(recommended);
+        if (Drawn) { Frames?.Build(MissionShown(out bool dungeon), dungeon, list); return; }
         Host.Invoke("buildAll", list);
         if (Collapsed) ApplyCollapsedVisibility();
     }
@@ -405,11 +479,18 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     void AddMission()
     {
-        if (Stage() != null)
-        {
-            if (FeatureOn(DungeonMissionFeature) && DungeonMissionObject() is { } dungeon) Host.Invoke("addMission", dungeon, "dungeon");
-        }
-        else if (MissionObject() is { } obj) Host.Invoke("addMission", obj, "field");
+        if (MissionShown(out bool dungeon) is { } obj) Host.Invoke("addMission", obj, dungeon ? "dungeon" : "field");
+    }
+
+    AsObject MissionShown(out bool dungeon)
+    {
+        dungeon = Stage() != null;
+        return !dungeon ? MissionObject() : FeatureOn(DungeonMissionFeature) ? DungeonMissionObject() : null;
+    }
+
+    void ShowMission(AsObject mission)
+    {
+        if (Drawn) Frames?.SetMission(mission); else Host.Invoke("updateMission", mission);
     }
 
     /// <summary>
@@ -454,7 +535,7 @@ public sealed class QuestGuideController : UiController
     void UpdateMission()
     {
         if (Stage() != null) return;        // vfunc_o178_9 (:673): a dungeon stage has its own section
-        if (Loaded && MissionObject() is { } obj) Host.Invoke("updateMission", obj);
+        if (Loaded && MissionObject() is { } obj) ShowMission(obj);
     }
 
     /// <summary>FUN_141aaddb0 (uiquesteventlistener.cpp:1096): "conditions" (text, satisfied) and "toggle"; null when the
@@ -557,6 +638,12 @@ public sealed class QuestGuideController : UiController
     public void Tick()
     {
         if (!Loaded) return;
+        if (Part != null)
+        {
+            long time = Clock();
+            if (stepped != 0 && time > stepped) Part.Step(time - stepped);
+            stepped = time;
+        }
         if (removeQueue.Count > 0)
         {
             foreach (int id in removeQueue) RemoveQuestEntity(id);
@@ -577,9 +664,10 @@ public sealed class QuestGuideController : UiController
             rebuild = false;
             if (fieldEntered)
             {
+                Part?.PutBack();
                 if (loadedBarsY != null)
                     for (int i = 0; i < Bars.Length; i++) Host.Set(Host.Get(Host.Entity, Bars[i]), "y", loadedBarsY[i]);
-                Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
+                ShownPage = MoviePage(SavedPageIndex);
             }
             fieldEntered = false;
             BuildAll();
@@ -587,7 +675,7 @@ public sealed class QuestGuideController : UiController
         if (missionUpdate)
         {
             missionUpdate = false;
-            if (DungeonMissionObject() is { } obj) Host.Invoke("updateMission", obj);
+            if (DungeonMissionObject() is { } obj) ShowMission(obj);
         }
         if (navigation)
         {
@@ -596,7 +684,7 @@ public sealed class QuestGuideController : UiController
             if (!navigationArmed || now - navigationLast >= 0xf0)
             {
                 (navigationArmed, navigationLast) = (true, now);
-                Host.Invoke("updateNavigation");
+                if (Drawn) UpdateArrows(); else Host.Invoke("updateNavigation");
             }
         }
     }
@@ -615,7 +703,7 @@ public sealed class QuestGuideController : UiController
         }
         if (!Loaded) return true;
         DropListed(id);
-        Host.Invoke("addEntity", QuestEntity(r));
+        if (Drawn) Frames?.Add(QuestEntity(r)); else Host.Invoke("addEntity", QuestEntity(r));
         return true;
     }
 
@@ -628,13 +716,14 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     void DropListed(int id)
     {
+        if (Drawn) { Frames?.Remove((uint)id); return; }
         Host.Invoke("removeEntity", (uint)id);
         if (Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id))) Host.Invoke("removeEntity", (uint)id);
         if (id == recommendQuest) recommendQuest = 0;
     }
 
     /// <summary>CanAdd (@0x141aacd70): the movie's canAdd; false without the movie.</summary>
-    bool CanAdd() => Loaded && Rt.ToBoolean(Host.Invoke("canAdd"));
+    bool CanAdd() => Drawn ? Frames?.CanAdd == true : Loaded && Rt.ToBoolean(Host.Invoke("canAdd"));
 
     /// <summary>
     /// The quest log's CanAdd call (uiquestdialog.cpp:406): the tracker's CanAdd, or null when the tracker dialog (0x4e43) is
@@ -644,14 +733,15 @@ public sealed class QuestGuideController : UiController
 
     /// <summary>Whether the tracker shows the quest: the page list (hasEntity) or the traced row in the top container
     /// (getTracingEntity); null while the tracker is not loaded.</summary>
-    public bool? TrackerHasQuest(int id) => Loaded
+    public bool? TrackerHasQuest(int id) => Drawn && Loaded ? Frames?.Find((uint)id) != null : Loaded
         ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (TracingEntity() is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
         : null;
 
     /// <summary>RemoveQuestEntity (@0x141aac360): the movie's removeEntity with the id.</summary>
     void RemoveQuestEntity(int id)
     {
-        if (Loaded) Host.Invoke("removeEntity", (uint)id);
+        if (!Loaded) return;
+        if (Drawn) Frames?.Remove((uint)id); else Host.Invoke("removeEntity", (uint)id);
     }
 
     /// <summary>
@@ -671,7 +761,7 @@ public sealed class QuestGuideController : UiController
             ["title"] = NameWithLevel(r.Id),
         };
         EntityTail(o, d, r);
-        Host.Invoke("updateEntity", o);
+        if (Drawn) Frames?.Update(o); else Host.Invoke("updateEntity", o);
     }
 
     int TrackingState(QuestRecord r) => QuestCommon.TrackingState(Table, r, FieldId, ParentField);
@@ -805,7 +895,7 @@ public sealed class QuestGuideController : UiController
         if (id != 0)
         {
             if (RecommendedEntity(id) is not { } o) return;
-            Host.Invoke("addEntity", o);
+            if (Drawn) Frames?.Add(o); else Host.Invoke("addEntity", o);
             recommendQuest = id;
         }
         else if (recommendQuest != 0)
@@ -822,7 +912,8 @@ public sealed class QuestGuideController : UiController
     public void OnChangeMyLevel()
     {
         if (!Loaded || recommendQuest == 0) return;
-        if (RecommendedEntity(recommendQuest) is { } o) Host.Invoke("updateEntity", o);
+        if (RecommendedEntity(recommendQuest) is not { } o) return;
+        if (Drawn) Frames?.Update(o); else Host.Invoke("updateEntity", o);
     }
 
     /// <summary>
@@ -963,7 +1054,8 @@ public sealed class QuestGuideController : UiController
                         if (IsTraced(id)) { SelectTraced(0); changed = true; }
                     }
                     else { SelectTraced(id); changed = true; }
-                    if (changed && Loaded) Host.Invoke("setTracingEntity", (uint)id, trace);
+                    if (changed && Drawn) Frames?.Trace((uint)id, trace);
+                    else if (changed && Loaded) Host.Invoke("setTracingEntity", (uint)id, trace);
                 }
                 return false;
             case "onClose":
