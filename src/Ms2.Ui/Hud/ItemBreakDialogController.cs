@@ -127,7 +127,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     /// <summary>m_188: the break is in progress.</summary>
     public bool InProgress { get; private set; }
 
-    readonly List<string> rewardBinds = new();
+    readonly List<string> rewardBinds = new(), previewBinds = new();       // m_190, m_1c8
     readonly Dictionary<int, int> typeIndex = new();
     bool closing;
     object bagChild;
@@ -186,7 +186,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             Mgr.RefreshActive -= RefreshActive;
             Mgr.RefreshDialog -= RefreshDialog;
             Mgr.ResetBreak -= ResetBreak;
-            ReleaseBindings();
+            ReleaseBindings(rewardBinds);
+            ReleaseBindings(previewBinds);
             Mgr.DialogOpen = false;
             Mgr.BreakInProgress = false;
             Mgr.CanSendOptions = false;
@@ -357,14 +358,16 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
 
     // ---- result and preview rows -------------------------------------------------------------------------------------
 
-    void ReleaseBindings()
+    /// <summary>ReleaseRewardBindings (@0x1419a1fb0) and ReleasePreviewBindings (@0x1419a4c80), each with its own list: a preview
+    /// after a result leaves the result's slots alone.</summary>
+    void ReleaseBindings(List<string> binds)
     {
-        foreach (var b in rewardBinds) Model.UnregisterItemSlot(b);
-        rewardBinds.Clear();
+        foreach (var b in binds) Model.UnregisterItemSlot(b);
+        binds.Clear();
     }
 
     /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;" (flags 0x401).</summary>
-    string BindReward(string suffix, int itemId, uint amount)
+    string BindReward(List<string> binds, string suffix, int itemId, uint amount)
     {
         string bind = TypeName + "_" + suffix + itemId.ToString(CultureInfo.InvariantCulture);
         var item = Item.Create(Model.Tables.Items, itemId, Model.Tables.Items.Get(itemId)?.Rank ?? 0);
@@ -372,26 +375,26 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         {
             item.SetCountClamped((int)amount);
             Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, 0x415, RewardFlags);
-            rewardBinds.Add(bind);
+            binds.Add(bind);
         }
         return bind;
     }
 
     string ItemDisplayName(int itemId) => Model.Tables.ItemName(itemId);
 
-    /// <summary>vfunc_84 (mode 3 rewards): the old bindings released; a row per reward with an amount, then "setResult"
+    /// <summary>vfunc_84 (mode 3 rewards): the old result's bindings released; a row per reward with an amount, then "setResult"
     /// {dp} and EndBreak. The donation dialog only releases and ends.</summary>
     void OnResult(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing) return;
-        ReleaseBindings();
+        ReleaseBindings(rewardBinds);
         if (donation) { EndBreak(); return; }
         var rows = new List<object>();
         foreach (var r in p.Rewards ?? Array.Empty<DismantleReward>())
         {
             if (r.Amount == 0) continue;
             string text = RowText(r.ItemId, (uint)r.Amount, (uint)r.Amount);
-            string bind = BindReward("", r.ItemId, (uint)r.Amount);
+            string bind = BindReward(rewardBinds, "", r.ItemId, (uint)r.Amount);
             rows.Add(Host.Obj(("slotBinding", bind), ("toggle", false), ("text", text)));
         }
         Host.Invoke(Host.Entity, "setResult", Host.Obj(("dp", DataProvider(rows))));
@@ -403,7 +406,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     void OnPreview(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing || donation) return;
-        ReleaseBindings();
+        ReleaseBindings(previewBinds);
         var byId = new SortedDictionary<int, DismantlePreview>();
         foreach (var v in p.Previews ?? Array.Empty<DismantlePreview>()) byId[v.ItemId] = v;
         var rows = new List<object>();
@@ -411,7 +414,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         {
             if (v.Low == 0 && v.High == 0) continue;
             string text = RowText(id, (uint)v.Low, (uint)v.High);
-            string bind = BindReward("preview_", id, (uint)v.Low);
+            string bind = BindReward(previewBinds, "preview_", id, (uint)v.Low);
             rows.Add(Host.Obj(("slotBinding", bind), ("toggle", false), ("text", text)));
         }
         Host.Invoke(Host.Entity, "setPreview", Host.Obj(("dp", DataProvider(rows))));

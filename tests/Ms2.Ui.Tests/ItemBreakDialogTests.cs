@@ -402,6 +402,40 @@ public class ItemBreakDialogTests
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith("ItemBreakDialog_")), Is.Empty, "close releases the bindings");
     }
 
+    /// <summary>The rewards' and the preview's slots are released apart (ReleaseRewardBindings, ReleasePreviewBindings,
+    /// uiinventorydialog.cpp:2495, :2912): a preview that follows the result, an empty one too, must not take the icons off the
+    /// result's rows, nor a result those of the preview. The same items again in a new list keep their icons.</summary>
+    [GameData]
+    [Test]
+    public void APreviewAfterTheResultKeepsTheResultsIcons()
+    {
+        var r = new Rig(flash: true);
+        int[] ids = Enumerable.Range(40100001, 400).Where(i => r.Model.Tables.Items.Get(i) != null).Take(3).ToArray();
+        Assert.That(ids, Has.Length.EqualTo(3));
+        bool Icons(string pre)
+        {
+            for (int i = 0; i < 20; i++) r.Host.Player.Tick();
+            return ids.All(id => r.Host.BindingScope(pre + id) is { } tile && !Rt.IsNullish(r.Host.Get(tile, "data")) && r.Model.ItemSlots.ContainsKey(pre + id));
+        }
+        void Result() => r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = ids.Select(i => new DismantleReward(i, 4)).ToArray() });
+        void Preview(int n) => r.M.OnPacket(new ItemDismantlePacket(5) { Previews = ids.Take(n).Select(i => new DismantlePreview(i, 4, 4)).ToArray() });
+        const string Reward = "ItemBreakDialog_", Shown = "ItemBreakDialog_preview_";
+
+        Preview(3);
+        Assert.That(Icons(Shown), Is.True, "the preview");
+        Preview(3);
+        Assert.That(Icons(Shown), Is.True, "the same preview again");
+        Result();
+        Assert.That((Icons(Reward), r.Model.ItemSlots.Keys.Count(k => k.StartsWith(Shown))), Is.EqualTo((true, 3)), "the result");
+        Preview(0);
+        Assert.That((Icons(Reward), r.Model.ItemSlots.Keys.Count(k => k.StartsWith(Shown))), Is.EqualTo((true, 0)), "an empty preview after the result");
+        Result();
+        Preview(3);
+        Assert.That((Icons(Reward), Icons(Shown)), Is.EqualTo((true, true)), "both lists");
+        r.C.Close();
+        Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith(Reward)), Is.Empty, "close releases both");
+    }
+
     [GameData]
     [Test]
     public void PreviewSkipsEmptyRangesAndBindsPerItem()
