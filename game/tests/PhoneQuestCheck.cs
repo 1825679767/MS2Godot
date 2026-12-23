@@ -189,7 +189,7 @@ public partial class PhoneQuestDriver : Node
                 Check((Quests.Tab, Quests.SubTab) == (t, s), $"category {t} and state {s} open by a tap");
                 await Look($"category{t}-state{s}");
                 // the first quest, its chapter opened for it
-                if (FirstQuest() < 0 && Quests.RowCount > 0 && Quests.Row(0).Renderer == QuestWindowState.ChapterRow) await Tap(Win.List, "chapter 0");
+                if (FirstQuest() < 0 && Quests.RowCount > 0 && Quests.Row(0).Renderer == QuestWindowState.ChapterRow) await Tap(Win.List, "chapter " + Quests.Row(0).Chapter);
                 int row = FirstQuest();
                 if (row < 0) continue;
                 await Tap(Win.List, "quest " + Quests.Row(row).Id);

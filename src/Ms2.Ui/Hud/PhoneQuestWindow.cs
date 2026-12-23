@@ -48,7 +48,14 @@ public sealed class PhoneQuestWindow : PhoneWindow
         protected override void RowsChanged() { w.Resize(); w.Refresh(); }
         protected override void RowChanged(int row) => w.Refresh();
         protected override void ScrollTo(int row) => w.ToRow(row);
-        protected override void DetailChanged() { w.detail.List.Scroll.Jump(0); w.Mark(w.detail); }
+        protected override void DetailChanged()
+        {
+            if (Id != shown) w.Lose();      // a finger held on the pane meant the quest before
+            shown = Id;
+            w.detail.List.Scroll.Jump(0);
+            w.Mark(w.detail);
+        }
+        uint shown;
     }
 
     readonly PhoneArea detail, list, categories;
@@ -214,7 +221,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
                 return;
             case QuestWindowState.ChapterRow:
             {
-                var p = Card("chapter " + row, new PhoneRect(0, y, width, M.Foot), () => Quests.PickRow(row), PhoneLook.CardHead);
+                var p = Card("chapter " + n.Chapter, new PhoneRect(0, y, width, M.Foot), () => Quests.PickRow(row), PhoneLook.CardHead);
                 int x = side + Picture(p, QuestWindowState.IsOpen(n) ? Open_ : Closed_, side, M.S(40), M.S(52)) + side;
                 string right = n.Level ?? "";
                 if (Notes?.Chapter(n.Chapter) is { All: > 0 } c) right = (right.Length > 0 ? right + Dot : "") + ClientFormat.Format(Own("chapter"), c.Done, c.All);

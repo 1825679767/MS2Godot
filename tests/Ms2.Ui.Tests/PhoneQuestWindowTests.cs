@@ -92,7 +92,7 @@ public class PhoneQuestWindowTests
         c.Room = false;
         c.Tap(c.W.List, "track 4");
         Assert.That(c.Take(), Is.EqualTo("CanAdd ShowLimitMessage() onRegister(4,False) OnSelectQuest(4)"), "one more than may be tracked");
-        c.Tap(c.W.List, "chapter 0");
+        c.Tap(c.W.List, "chapter 1");
         Assert.That(c.Take(), Is.EqualTo("OnSelectChapter(1)"));
         c.Tap(c.W.List, "state 0");
         Assert.That(c.Take(), Is.EqualTo("OnChangeTab()"));
@@ -117,6 +117,38 @@ public class PhoneQuestWindowTests
         var kit = new Win(1).W.Kit;
         Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, icon: icon).Icons.Single().Color, Is.EqualTo(color));
         Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, why: "no", icon: icon).Icons.Single().Color, Is.Not.EqualTo(PhoneKit.White), "off");
+    }
+
+    /// <summary>A server's answer while a finger is down can move the list or show another quest: letting go chooses what it was put
+    /// on, or nothing.</summary>
+    [Test]
+    public void AHeldFingerIsForWhatItWasPutOn()
+    {
+        var c = new Win(3);
+        (double X, double Y) At(PhoneArea area, string name)
+        {
+            c.W.Settle();
+            var p = area.Find(name);
+            var b = area.Parts.Contains(p) ? p.Box : p.Box.Moved(area.List.View.X, area.List.View.Y - area.List.Scroll.Offset);
+            return (b.X + b.W / 2.0, b.Y + b.H / 2.0);
+        }
+        void Rows(params QuestLogNode[] chapters) => c.W.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = chapters.ToList() });
+        Rows(Chapter(1, false, Quest(1)), Chapter(2, false, Quest(2)), Chapter(3, false, Quest(3)));
+        var (x, y) = At(c.W.List, "chapter 2");
+        c.W.MouseDown(x, y);
+        Rows(Chapter(2, false, Quest(2)), Chapter(3, false, Quest(3)));
+        c.W.MouseUp(x, y, false);
+        Assert.That(c.Take(), Is.EqualTo("OnSelectChapter(2)"), "another chapter stands there now");
+
+        foreach (uint next in new uint[] { 8, 7 })
+        {
+            c.W.Quests.SetDetail(Detail(7, buttons: new[] { "gotoNpc", "giveup" }));
+            (x, y) = At(c.W.Detail, "giveup");
+            c.W.MouseDown(x, y);
+            c.W.Quests.SetDetail(Detail(next, buttons: new[] { "gotoNpc", "giveup" }));
+            c.W.MouseUp(x, y, false);
+            Assert.That(c.Take(), next == 7 ? Does.EndWith("(7)") : Is.Empty, "quest " + next);
+        }
     }
 
     [Test]
@@ -268,7 +300,7 @@ public class PhoneQuestWindowTests
                 foreach (var p in a.List.Parts) Assert.That(p.Box.X >= 0 && p.Box.Right <= a.List.View.W, $"{a.Name} / {p.Name}: {p.Box} in {a.List.View}");
             }
             var button = c.W.List.Find("track 3");
-            Assert.That(button.Box.Right, Is.EqualTo(c.W.List.Find("chapter 0").Box.Right));
+            Assert.That(button.Box.Right, Is.EqualTo(c.W.List.Find("chapter 1").Box.Right));
             Assert.That(button.Box.X - c.W.List.Find("quest 3").Box.Right, Is.EqualTo(c.W.M.Gap));
         });
     }
