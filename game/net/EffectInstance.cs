@@ -2441,11 +2441,17 @@ void fragment() {
     static System.Numerics.Vector3 N(Vector3 v) => new(v.X, v.Y, v.Z);
     static Vector3 G(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
 
+    /// <summary>The time of the step before this one. A bipedLoop part's wrap leaves it past the new time, as the client's
+    /// emitter controller keeps its last scaled time over the new start (NiPSEmitParticlesCtlr.cpp:387-400): the births up to
+    /// the last key and those from the first one on both come (EmitterDef.Births).</summary>
+    float stepFrom;
+
     float R() => (float)rng.NextDouble();
     float Spread(float v) => v * (2 * R() - 1);
 
     void Advance(float dt)
     {
+        stepFrom = t;
         t += dt;
         if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); return; }
         if (LoopPeriod > 0 && t >= LoopPeriod) t %= LoopPeriod;

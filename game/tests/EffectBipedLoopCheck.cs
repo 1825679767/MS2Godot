@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2Godot.Net;
@@ -62,7 +63,8 @@ public partial class EffectBipedLoopCheck : Node3D
         var rows = packs.List("Xml").Where(e => e.StartsWith("effect/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal))
             .Select(e => e["effect/".Length..]).Select(x => (Xml: x, Parts: table.Get(x)))
             .Where(x => x.Parts != null && x.Parts.Any(p => p.LoopPeriod > 0)).ToList();
-        int played = 0, moving = 0, emitting = 0, models = 0;
+        int played = 0, moving = 0, emitting = 0, models = 0, wraps = 0;
+        var spec = ModelBuilder.SharedSpec(Settings.NifXml);
         foreach (var (xml, parts) in rows)
         {
             int h = skills.Spawn(xml, Xform.Identity, true, 0);
@@ -104,6 +106,33 @@ public partial class EffectBipedLoopCheck : Node3D
                 }
                 if (moves) moving++;
                 if (emitted > 0) { emitting++; Want(fx.ParticlesEmitted > emitted, $"{xml}: {emitted} particles in the first round and none after"); }
+                // the births of a step over the period's end: up to the last key and from the first one on (EmitterDef.Births). Only
+                // for a part whose emitters are all keyed, never full and which refuse no birth (no mesh, a lifespan below 0)
+                string nif = parts.FirstOrDefault(p => p.LoopPeriod == fx.LoopPeriod && parts.Count(q => q.LoopPeriod > 0) == 1)?.FilePath?.Replace('\\', '/').ToLowerInvariant();
+                if (nif != null && packs.Exists("Resource/Model/Effect", nif))
+                {
+                    var systems = EffectScene.Load(NifFile.Load(spec, packs.Read("Resource/Model/Effect", nif))).Systems.Where(s => s.Emitters.Count > 0).ToList();
+                    int Born(int s, double last, double cur) => systems[s].Emitters.Sum(e => e.Births(e.OnCtl.Local(last), e.OnCtl.Local(cur)));
+                    bool keyed = systems.Count > 0 && systems.All(s => s.Emitters.All(e => e.OnKeys != null && !e.ManagerControlled && e.MeshNullShare == 0 && e.Lifespan >= e.LifespanVar / 2));
+                    if (keyed)
+                        foreach (double step in new[] { dt * 3, fx.LoopPeriod * 0.4, fx.LoopPeriod * 1.3 })
+                        {
+                            fx.Restart(0);
+                            var made = new int[systems.Count];   // every birth since the start: below the system's size it was never full
+                            float last; int count, born = 0;
+                            for (int i = 0; ; i++)
+                            {
+                                bool over = fx.Clock + step >= fx.LoopPeriod || i == 40;
+                                last = fx.Clock; count = fx.ParticlesEmitted;
+                                fx._Process(step);
+                                for (int s = 0; s < made.Length; s++) { int n = Born(s, last, fx.Clock); made[s] += n; if (over) born += n; }
+                                if (over) break;
+                            }
+                            if (made.Where((n, s) => n >= systems[s].MaxParticles).Any()) continue;
+                            if (born > 0) wraps++;
+                            Want(fx.ParticlesEmitted - count == born, $"{xml}: a step over the end from {last:0.###} to {fx.Clock:0.###} of {fx.LoopPeriod} s {fx.ParticlesEmitted - count} particles, want {born}");
+                        }
+                }
             }
             skills.FadeOut(h, 0);
             foreach (var fx in fxs) if (IsInstanceValid(fx)) fx.Free();
@@ -130,8 +159,8 @@ public partial class EffectBipedLoopCheck : Node3D
                 root.Free();
             }
         }
-        GD.Print($"effect biped loop: {rows.Count} xmls, {played} parts played, {moving} with meshes that move, {emitting} that emit; {models} hung models with a clip");
-        Want(played > 50 && moving > 20 && emitting > 10 && models > 30, "too few parts to tell");
+        GD.Print($"effect biped loop: {rows.Count} xmls, {played} parts played, {moving} with meshes that move, {emitting} that emit, {wraps} steps over the end with births; {models} hung models with a clip");
+        Want(played > 50 && moving > 20 && emitting > 10 && models > 30 && wraps > 5, "too few parts to tell");
 
         // a looping part without it runs on
         int ran = 0;
