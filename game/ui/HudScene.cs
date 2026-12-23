@@ -725,6 +725,9 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
+        // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
+        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+            ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -3103,6 +3106,7 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                live.GameRuleSales.ChatSaleChanged += ChatLog.RebuildSubjectLists;     // UIMessenger::FUN_141a0f550
                 // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
                 var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
@@ -3138,6 +3142,7 @@ public partial class HudScene : Node, IUiStageHost
                     unwatchAutoEquip();
                     unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
+                    live.GameRuleSales.ChatSaleChanged -= ChatLog.RebuildSubjectLists;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;
                     live.Items.ErrorReceived -= onError;
