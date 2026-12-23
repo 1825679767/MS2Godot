@@ -548,15 +548,15 @@ public sealed class PhoneQuestWindow : PhoneWindow
     protected override void BuildOwn(PhoneRect box)
     {
         int half = (box.W - M.Gap) / 2, middle = box.Y + box.H / 2, size = M.S(40), most = MostTracked();
-        var field = new PhonePart { Name = "tracked", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = box with { W = half }, Row = "title bar" };
+        var field = new PhonePart { Name = "tracked", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = box with { W = box.W - M.Gap - half }, Row = "title bar" };     // the odd pixel is here, not in the gap
         Bar.Parts.Add(field);
         if (Notes != null && most > 0)
         {
             // the words and the number stand in the middle as one group
             string words = Own("tracked_quests"), number = Share(Notes.Tracked(), most);
-            double room = half - 4 * M.Gap, share = Kit.Width(number, M.Big);
+            double room = field.Box.W - 4 * M.Gap, share = Kit.Width(number, M.Big);
             var (lines, s) = Kit.Fit(words, size, room - share - 2 * M.Gap, box.H, 1);
-            double wide = Kit.Width(lines[0], s), x = field.Box.X + (half - wide - 2 * M.Gap - share) / 2;
+            double wide = Kit.Width(lines[0], s), x = field.Box.X + (field.Box.W - wide - 2 * M.Gap - share) / 2;
             field.Texts.Add(new PhoneText(lines[0], s, Gold, (int)Math.Round(x), middle));
             field.Texts.Add(new PhoneText(number, M.Big, PhoneKit.White, (int)Math.Round(x + wide + 2 * M.Gap), middle));
         }

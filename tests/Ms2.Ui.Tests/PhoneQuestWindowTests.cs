@@ -172,10 +172,10 @@ public class PhoneQuestWindowTests
 
         foreach (uint next in new uint[] { 8, 7 })
         {
+            c.Now++;
             c.W.Quests.SetDetail(Detail(7, buttons: new[] { "gotoNpc", "giveup" }));
             (x, y) = At(c.W.Detail, "giveup");
             c.W.MouseDown(x, y);
-            c.Now++;
             c.W.Quests.SetDetail(Detail(next, buttons: new[] { "gotoNpc", "giveup" }));
             c.W.MouseUp(x, y, false);
             Assert.That(c.Take(), next == 7 ? Does.EndWith("(7)") : Is.Empty, "quest " + next);
@@ -315,7 +315,7 @@ public class PhoneQuestWindowTests
 
     /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>
     [TestCase(3120, 1440, 512, 145)]
-    [TestCase(2560, 1600, 280, 0)]
+    [TestCase(2560, 1600, 276, 0)]
     [TestCase(1280, 720, 220, 40)]
     public void ThePartsStayInTheirAreas(int width, int height, int dpi, int side)
     {
@@ -333,6 +333,8 @@ public class PhoneQuestWindowTests
             var button = c.W.List.Find("track 3");
             Assert.That(button.Box.Right, Is.EqualTo(c.W.List.Find("chapter 1").Box.Right));
             Assert.That(button.Box.X - c.W.List.Find("quest 3").Box.Right, Is.EqualTo(c.W.M.Gap));
+            var (tracked, options) = (c.W.Bar.Find("tracked").Box, c.W.Bar.Find("options").Box);
+            Assert.That((tracked.X, options.X - tracked.Right, options.Right), Is.EqualTo((c.W.List.Box.X, c.W.M.Gap, c.W.List.Box.Right)), "the title bar's halves are over the list");
         });
     }
 }
