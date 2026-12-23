@@ -85,6 +85,16 @@ public class Gms2ItemRulesTests
         Assert.That(Gms2Item(env).Gms2.RepresentOption, Is.EqualTo(0x23), "-1 is no stat");
     }
 
+    [Test]
+    public void TypesFiveAndSevenBindInTheGms2ClientOnly()
+    {
+        for (int type = 0; type <= 8; type++)
+        {
+            Assert.That(ItemTradeRules.Binds(Gms2Item($"<limit transferType=\"{type}\"/>")), Is.EqualTo(type is 2 or 3 or 4 or 5 or 7), $"GMS2 type {type}");
+            Assert.That(ItemTradeRules.Binds(new ItemData { TransferType = type }), Is.EqualTo(type is 2 or 3 or 4), $"KMS type {type}");
+        }
+    }
+
     static string NotExchange(UiModel m, ItemData d, int rarity)
     {
         var tip = new ItemTooltip(m, 0);
@@ -125,5 +135,46 @@ public class Gms2ItemRulesTests
         Is(11800075, 4, true, 1, null);                                               // type 1 with a count
         Is(12100061, 4, true, 1, null);                                               // type 0 with a count
         Is(11850155, 4, false, 0, null);                                              // its NA form is type 1
+    }
+
+    /// <summary>The bind line of types 5 and 7, which the KMS client does not have, and of type 3 on an item that is not worn.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheBindLineGoesByTheTransferType()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        string Bind(int type, int rarity = 4) =>
+            NotExchange(m, Gms2Item($"<limit transferType=\"{type}\" shopSell=\"1\"/><property type=\"4\"/>"), rarity).Split('\n')[^1];
+        Assert.That(Bind(2), Is.EqualTo(t.Common("s_word_item_limit_bind_get")));
+        Assert.That(Bind(3), Is.EqualTo(t.Common("s_word_item_limit_bind_equip")));
+        Assert.That(Bind(4), Is.EqualTo(t.Common("s_word_item_limit_bind_use")));
+        Assert.That(Bind(5), Is.EqualTo(t.Common("s_word_item_limit_bind_trade")).And.Not.Empty);
+        Assert.That(Bind(7), Is.EqualTo(t.Common("s_word_item_limit_bind_pet")).And.Not.Empty);
+        m.FeatureEnabledByName = f => f == "PetTradeKR01";
+        Assert.That((Bind(7, 2), Bind(7, 3), Bind(7, 4)), Is.EqualTo((t.Common("s_word_item_limit_bind"), t.Common("s_word_item_limit_bind_pet"), t.Common("s_word_item_limit_bind"))));
+    }
+
+    /// <summary>A locked item's trades-left line goes away while the item is worn, when wearing it takes a trade.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AWornItemThatLosesATradeHasNoTradesLeftLine()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        string Text(int deduction, bool worn)
+        {
+            var it = Item.Create(Gms2Item($"<limit transferType=\"3\"/><property type=\"1\" tradableCount=\"1\" tradableCountDeduction=\"{deduction}\"/>"), 4);
+            it.LockState = 1;
+            it.IsEquipped = worn;
+            var tip = new ItemTooltip(m, 0);
+            tip.SetNotExchange(it);
+            return (string) tip.Data["notExchange"];
+        }
+        string left = Ms2.Quest.ClientFormat.Format(t.Common("s_word_item_limit_trade_count_without_sell_for_itemlock"), 1);
+        Assert.That(left, Is.Not.Empty);
+        Assert.That(Text(1, false), Does.StartWith(left));
+        Assert.That(Text(0, true), Does.StartWith(left));
+        Assert.That(Text(1, true), Does.Not.Contain(left));
     }
 }

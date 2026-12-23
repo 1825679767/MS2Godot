@@ -683,7 +683,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part, set for every item but an install item
-    /// without a housing row (the client returns before it): with flag 0x2000 clear the trade, bind and move lines
+    /// without a housing row (the KMS client returns before it): with flag 0x2000 clear the trade, bind and move lines
     /// (<see cref="TradeText"/>, FUN_1409e6120), a skin item's dismantle line (FUN_1409d98a0, :3553: feature 0x3a and
     /// CItemBreakManager::CanBreakItem, <see cref="UiModel.CanBreakItem"/>) and its socket transfer line (feature 0xa7
     /// ItemSocketTransfer01); then the pet compose line (feature 0x8d, a type 0 pet of CPetDataTable) and the couple partner,
@@ -693,7 +693,7 @@ public sealed partial class ItemTooltip
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
-        if (d.IsInstallItem && Tables.Housing?.Get(d.Id) == null) return;
+        if (d.IsInstallItem && d.Gms2 == null && Tables.Housing?.Get(d.Id) == null) return;
         var r = RecordOf(item);
         string text = "";
         if ((Flags & 0x2000) == 0)
@@ -709,14 +709,14 @@ public sealed partial class ItemTooltip
             bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
             string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
             // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
-            text = TradeText(item, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !Gms2WornTakesTrade(item);
+            text = TradeText(item, d, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
             if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
                 text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44
-            // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem: CItemSocketTable::FUN_14062d980 with the rarity);
-            // the line is appended after a line break even to an empty text
-            if (model.IsFeatureEnabled(0xa7) && d.HasSkinType
-                && !(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
+            // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem, NewSocketTransfer); the line is appended after a line break
+            // even to an empty text. The GMS2 client asks it of every item (@0x1405356e7), the KMS client of a skin item.
+            if (model.IsFeatureEnabled(0xa7) && (d.HasSkinType || d.Gms2 != null)
+                && !(t.SocketTransferEnabled && NewSocketTransfer(d, item.Rarity)))
                 text += "\n" + Common("s_word_item_limit_socket_transfer");
         }
         if (model.IsFeatureEnabled(0x8d) && d.IsPetItem && Tables.Pets.TypeOf((uint)d.PetId) == 0)
@@ -970,7 +970,7 @@ public sealed partial class ItemTooltip
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
     /// transfer type (<see cref="ItemTradeRules.RuleOf"/>), the trades of a new item (<see cref="ItemTradeRules.NewTradeCount"/>)
     /// unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (FUN_14062d980, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
+    /// (<see cref="NewSocketTransfer"/>, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
@@ -981,7 +981,7 @@ public sealed partial class ItemTooltip
         var made = new Ms2.Net.Packets.EquipItem
         {
             Id = d.Id, Rarity = item.Rarity,
-            Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
+            Transfer = { Rule = rule, Count = count, SocketTransferEnabled = NewSocketTransfer(d, item.Rarity) },
         };
         if (item.MadeBinding is { } bind)
         {

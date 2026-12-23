@@ -59,6 +59,10 @@ public static class ItemTradeRules
     /// (FUN_14053d800), in the GMS2 client the file's tradableCount (itemsocketsystemutil.cpp:3454).</summary>
     public static int NewTradeCount(ItemData d) => d.Gms2?.TradableCount ?? (d.TransferType is 3 or 5 ? 1 : 0);
 
+    /// <summary>The transfer type binds (FUN_14053d7c0): 2, 3 and 4, in the GMS2 client 5 and 7 too (ItemLimit::FUN_140350850,
+    /// itemdatastruct.cpp:2949).</summary>
+    public static bool Binds(ItemData d) => d.TransferType is 2 or 3 or 4 || (d.Gms2 != null && d.TransferType is 5 or 7);
+
     /// <summary>IsGemTradeable's rule test (itemsocket.cpp:715): bit 4 of the gem's rule at its default rank, 1 without one.</summary>
     public static bool GemRuleTrades(ItemData gem) => (RuleOf(gem, gem.Rank != 0 ? gem.Rank : 1) & 4) != 0;
 

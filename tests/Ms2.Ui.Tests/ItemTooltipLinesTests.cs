@@ -205,7 +205,7 @@ public class ItemTooltipLinesTests
     }
 
     /// <summary>SetItemSellPrice (:1766-1846): every item has its trade lines; only an install item without a housing row has
-    /// none.</summary>
+    /// none, and in the GMS2 client that one has them too.</summary>
     [Test]
     [GameData]
     public void EveryItemHasItsTradeLines()
@@ -219,7 +219,7 @@ public class ItemTooltipLinesTests
         {
             var tip = new ItemTooltip(m, 0x80);
             tip.SetNotExchange(Item.Create(d, 1));
-            bool none = d.IsInstallItem && m.Tables.Housing.Get(d.Id) == null;
+            bool none = d.IsInstallItem && d.Gms2 == null && m.Tables.Housing.Get(d.Id) == null;
             if (tip.Data.TryGetValue("notExchange", out var o) == none) { wrong.Add($"{d.Id} member"); continue; }
             if (none) continue;
             string text = (string)o;
