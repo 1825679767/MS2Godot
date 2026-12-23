@@ -70,7 +70,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>FUN_140631600 (itemsocketsystemutil.cpp:2203): a stat value in its value text; a rate stat
     /// (IsStatKindTwo) in tenths (FUN_1409e0bf0), else the int (FUN_1409e0970).</summary>
-    string StatValue(int stat, int value)
+    internal string StatValue(int stat, int value)
     {
         var o = Tables.ItemOptions;
         return o.IsStatRate(stat) ? ClientFormat.Format(o.StatValueText(stat), value / 10.0f) : ClientFormat.Format(o.StatValueText(stat), value);
@@ -79,7 +79,7 @@ public sealed partial class ItemTooltip
     /// <summary>FUN_140631830 (itemsocketsystemutil.cpp:2227): a special value in its value text; a rate special
     /// (FUN_14081dcd0) in tenths; a skill level-up tier (IsSkillLevelUpTier, 0x4d-0x5a) its job lines
     /// (<see cref="SkillTierText"/>) for the item data.</summary>
-    string SpecialValue(int special, int value, ItemData data)
+    internal string SpecialValue(int special, int value, ItemData data)
     {
         var o = Tables.ItemOptions;
         if (o.IsSpecialRate(special)) return ClientFormat.Format(o.SpecialValueText(special), value / 10.0f);
