@@ -350,7 +350,7 @@ public class BeautyShopDialogTests
         r.C.OnPacket(new BeautyShopPacket(8) { Result = 0 });
         Assert.That(r.C.InputOff, Is.True);
         r.Cu.Calls.Clear();
-        r.C.OnItemEvent(501, ownEquip: true);
+        r.C.OnItemPutOn(Kept(501));
         Assert.That(r.C.InputOff, Is.False, "the shop takes input again");
         Assert.That(r.C.Waiting, Is.False);
         Assert.That(r.Cu.Calls, Is.Not.Empty, "the slot is restored");
@@ -369,13 +369,13 @@ public class BeautyShopDialogTests
         r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
         r.C.InputOff = true; r.C.Waiting = true;
         r.C.Customize = null;
-        r.C.OnItemEvent(501, ownEquip: true);
+        r.C.OnItemPutOn(Kept(501));
         Assert.That(r.C.Waiting, Is.False);
         Assert.That(r.C.InputOff, Is.True, "no restore, no input on");
         Assert.That(r.C.NewItemId, Is.EqualTo(501));
         var n = new Rig(load: false);
         n.C.InputOff = true; n.C.Waiting = true;
-        n.C.OnItemEvent(501, ownEquip: true);
+        n.C.OnItemPutOn(Kept(501));
         Assert.That((n.C.InputOff, n.C.Waiting, n.C.NewItemId), Is.EqualTo((true, true, 0)), "no movie attached");
     }
 
@@ -395,11 +395,11 @@ public class BeautyShopDialogTests
         r.C.OnItemEvent(777);
         Assert.That(effects, Is.EqualTo(2), "every item event");
         r.C.Customize = null;
-        r.C.OnItemEvent(501, ownEquip: true);
+        r.C.OnItemPutOn(Kept(501));
         Assert.That(effects, Is.EqualTo(2), "m_1b8 == 0 returns before it");
         var n = new Rig(load: false);
         n.C.PlayHairApplyEffect = () => effects++;
-        n.C.OnItemEvent(501, ownEquip: true);
+        n.C.OnItemPutOn(Kept(501));
         Assert.That(effects, Is.EqualTo(2), "no movie attached");
     }
 
@@ -414,8 +414,8 @@ public class BeautyShopDialogTests
         r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
         r.C.OnItemEvent();
         Assert.That(r.C.InputOff, Is.False);
-        r.C.OldItemId = 400;
-        r.C.WornItemId = _ => null;
+        r.C.OldItem = Kept(400);
+        r.C.WornItem = _ => null;
         r.C.OnCallback("OnClickSave", System.Array.Empty<object>());
         bills.Single().Answer(0, false);
         Assert.That(r.C.OldItemId, Is.EqualTo(400), "no local player: unchanged");
@@ -427,7 +427,7 @@ public class BeautyShopDialogTests
     {
         var r = new Rig();
         r.C.OnPacket(Rig.Open(1));
-        r.C.OnItemEvent(501, ownEquip: true);
+        r.C.OnItemPutOn(Kept(501));
         Assert.That(r.C.NewItemId, Is.EqualTo(0));
     }
 
@@ -439,14 +439,14 @@ public class BeautyShopDialogTests
         var r = new Rig();
         var opened = new List<int>();
         r.C.ItemInfo = id => { opened.Add(id); return new List<(string, object)> { ("iconPath", "x") }; };
-        r.C.WornItemId = _ => 400;
+        r.C.WornItem = _ => Kept(400);
         var bills = new List<BillData>();
         r.C.OpenBill = bills.Add;
         r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
         r.C.OnCallback("OnClickSave", System.Array.Empty<object>());
         bills.Single().Answer(0, false);
         Assert.That(r.C.OldItemId, Is.EqualTo(400), "m_2b8 is kept with the send");
-        r.C.OnItemEvent(501, ownEquip: true);
+        r.C.OnItemPutOn(Kept(501));
         opened.Clear();   // BuildItems calls ItemInfo on Open and OnItemEvent; check only what mode 0xb opens
         r.C.OnPacket(new BeautyShopPacket(0xb) { OldItemId = 400, NewItemId = 999 });
         Assert.That(opened, Is.Empty, "the new id differs");
@@ -488,6 +488,55 @@ public class BeautyShopDialogTests
         Assert.That(withLine, Does.StartWith(plain));
     }
 
+    static EquipItem Kept(int id) => new() { Id = id, Uid = id, Slot = EquipSlot.HR };
+
+    /// <summary>The old and new hair of the style select are the kept items themselves (:1498-1506, kept at :1849 and :896-905): their
+    /// colours and lengths, also when both have one id, and whatever was written to the worn items since.</summary>
+    [GameData]
+    [Test]
+    public void TheStyleSelectPreviewsTheKeptItemsWithTheirColoursAndLengths()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
+        var bills = new List<BillData>();
+        r.C.OpenBill = bills.Add;
+        EquipItem Hair(long uid, int color, float length) => new()
+        {
+            Id = 400, Uid = uid, Slot = EquipSlot.HR, Color = new EquipColor(default, default, default, color, 1), Appearance = Enumerable.Repeat(length, 14).ToArray(),
+        };
+        EquipItem old = Hair(7, 3, 0.3f), put = Hair(8, 5, 0.9f);
+        r.C.WornItem = _ => old;
+        var on = new List<EquipItem>();
+        r.C.EquipKept = on.Add;
+        r.C.OnCallback("OnClickSave", System.Array.Empty<object>());
+        bills.Single().Answer(0, false);
+        old.Appearance[0] = 5f;   // the worn item is written to after the send
+        r.C.OnItemPutOn(put);
+        put.Appearance[0] = 6f;
+        for (int turn = 0; turn < 2; turn++)
+        {
+            on.Clear();
+            r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 0 });
+            r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 1 });
+            Assert.That(on.Select(i => (i.Uid, i.Color.Index, i.Appearance[0])), Is.EqualTo(new[] { (7L, 3, 0.3f), (8L, 5, 0.9f) }));
+            foreach (var i in on) i.Appearance[0] = 9f;   // a preview that is written to leaves the kept item
+        }
+    }
+
+    /// <summary>Nothing kept: the select equips nothing (Customize::EquipItem of a null item, customize.cpp:1670).</summary>
+    [GameData]
+    [Test]
+    public void TheStyleSelectWithoutAKeptItemEquipsNothing()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
+        int on = 0;
+        r.C.EquipKept = _ => on++;
+        r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 0 });
+        r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 1 });
+        Assert.That(on, Is.EqualTo(0));
+    }
+
     /// <summary>OnClickRandomSelect (:828): slot -1 asks the 0x272 box (the first button leaves); another slot restores the worn slot and,
     /// on the special page, sends mode 0xc with it; the dialog is closed after. onChangeSelectedIndexItem (:839) previews the kept item.</summary>
     [GameData]
@@ -496,9 +545,9 @@ public class BeautyShopDialogTests
     {
         var r = new Rig();
         r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
-        r.C.OldItemId = 400; r.C.NewItemId = 501;
+        r.C.OldItem = Kept(400); r.C.NewItem = Kept(501);
         var eq = new List<int>();
-        r.C.EquipPreview = eq.Add;
+        r.C.EquipKept = i => eq.Add(i.Id);
         r.C.StyleSelectOpen = true;
         r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 0 });
         r.C.OnCallback("onChangeSelectedIndexItem", new object[] { 1 });
@@ -1206,7 +1255,7 @@ public class BeautyShopDialogTests
         cust.Equip(previewHair, (int)EquipSlot.HR);
         var serverHair = new EquipItem { Uid = 999, Id = 10200099, Slot = EquipSlot.HR, Appearance = CreateItem.DefaultAppearance(EquipSlot.HR) };
         me.Equips = new List<EquipItem> { serverHair };
-        r.C.OnItemEvent(serverHair.Id, ownEquip: true);
+        r.C.OnItemPutOn(serverHair);
         Assert.That((me.Equips[0].Uid, me.Equips[0].Id), Is.EqualTo((999L, 10200099)), "OnItemEvent must keep the purchased hair");
 
         // Server updates color on the purchased hair via ItemUpdate
@@ -1460,7 +1509,7 @@ public class BeautyShopDialogTests
 
         // After a buy completes (OnItemEvent), vfunc_84 rebuilds the grid with the newly worn hair first
         me.Equips = new List<EquipItem> { new() { Uid = 555, Id = shopA, Slot = EquipSlot.HR, Appearance = CreateItem.DefaultAppearance(EquipSlot.HR) } };
-        r.C.OnItemEvent(shopA, ownEquip: true);
+        r.C.OnItemPutOn(Kept(shopA));
         Assert.That(r.C.BuiltItemIds, Is.EqualTo(new[] { shopA, wornId, lockedLvl }), "new worn hair moves to row 0");
     }
 
