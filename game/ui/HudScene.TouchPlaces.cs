@@ -351,12 +351,22 @@ public partial class HudScene
     bool touchScrolling;            // the finger moved: no tap any more
     float touchScrollY;
 
-    /// <summary>Whether the quests or the chat window lie under a point, and there the chat's lines.</summary>
+    MovieDialog touchScrollMovie;   // the chat window the finger is on
+
+    /// <summary>Whether the quests or a chat window lie under a point, and there the chat's lines.</summary>
     TouchPiece TouchPieceAt(Vector2 at)
     {
         if (questGuide is { } quests && IsInstanceValid(quests) && MovieDialog.IsViewShown(quests) && quests.View.HitsShapesAt(at)) return TouchPiece.Taps;
-        if (messengers.Count == 0 || messengers[0].Movie is not { } m || !MovieDialog.IsViewShown(m) || !m.View.HitsShapesAt(at)) return TouchPiece.None;
+        if (TouchChatAt(at) is not { } m) return TouchPiece.None;
         return TouchChatLog(m) is { } log && TouchRect(m, log).HasPoint(at) ? TouchPiece.Lines : TouchPiece.Taps;
+    }
+
+    /// <summary>The chat window under a point, the one drawn last: a tab pulled out has a window of its own.</summary>
+    MovieDialog TouchChatAt(Vector2 at)
+    {
+        for (int i = messengers.Count - 1; i >= 0; i--)
+            if (messengers[i].Movie is { } m && IsInstanceValid(m) && MovieDialog.IsViewShown(m) && m.View.HitsShapesAt(at)) return m;
+        return null;
     }
 
     static AsTextField TouchChatLog(MovieDialog m) =>
@@ -365,7 +375,7 @@ public partial class HudScene
     /// <summary>The lines follow the finger.</summary>
     void ScrollTouchChat(float y)
     {
-        if (messengers.Count == 0 || messengers[0].Movie is not { } m || !MovieDialog.IsViewShown(m) || TouchChatLog(m) is not { } log) return;
+        if (touchScrollMovie is not { } m || !IsInstanceValid(m) || m.Released || !MovieDialog.IsViewShown(m) || TouchChatLog(m) is not { } log) return;
         float line = TouchRect(m, log).Size.Y / Math.Max(1, log.bottomScrollV - log.scrollV + 1);
         if (line <= 0f) return;
         float moved = (y - touchScrollY) / line;

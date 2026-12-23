@@ -140,7 +140,7 @@ public partial class HudScene
                 }
                 break;
             case TouchOwner.Scroll:
-                if (touchScrollFinger < 0) (touchScrollFinger, touchScrolling, touchScrollY) = (f, false, at.Y);
+                if (touchScrollFinger < 0) (touchScrollFinger, touchScrolling, touchScrollY, touchScrollMovie) = (f, false, at.Y, TouchChatAt(at));
                 break;
         }
         vp.SetInputAsHandled();

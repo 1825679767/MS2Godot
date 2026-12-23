@@ -106,7 +106,7 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 ## Not covered yet
 
 - Touch inside windows. A finger on a window works as a mouse.
-- A chat window split off from the first one stays where it is.
+- A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - The on-screen keyboard for chat.
 - Moving single buttons.
 
