@@ -286,7 +286,11 @@ public partial class VideoPlayerNode : Node2D
         clock += delta;
         FeedSound();
         var f = playback.Update(clock);
-        if (f != null) Upload(f);
+        if (f != null)
+        {
+            Upload(f);
+            if (soundStream == null) clock = playback.Settle(clock);     // with a sound the picture runs after it instead
+        }
         else if (playback.Finished && !finishedRaised)
         {
             finishedRaised = true;

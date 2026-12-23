@@ -214,6 +214,30 @@ public class VideoTests
         Assert.That(worker.Join(5000), Is.True);
     }
 
+    /// <summary>A loop looked at now and then (the window in the background, a few frames a second) goes on from the frame it has come to;
+    /// its clock ran away from it, and once looked at often it raced through all of the lag.</summary>
+    [Test]
+    public void ALoopSeldomLookedAtDoesNotFallBehind()
+    {
+        var pictures = Enumerable.Range(0, 30).Select(i => new Picture(100 + i, 128, 128)).ToArray();
+        using var loop = new VideoPlayback(UsmVideo.Open(MakeUsm(MakeMpeg1(8, 8, pictures), VideoHeader(16, 16, 30, 1, 30, 8))), loop: true);
+        Assert.That(loop.WaitFirstFrame(5000), Is.True);
+        double clock = 0, lag = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            clock += 0.5;                           // fifteen frames, the queue has four
+            Thread.Sleep(5);
+            if (loop.Update(clock) is not { } f) continue;
+            clock = loop.Settle(clock);
+            lag = clock - f.Time;
+            Assert.That(lag, Is.LessThanOrEqualTo(VideoPlayback.MaxLag));
+        }
+        using var once = new VideoPlayback(UsmVideo.Open(MakeUsm(MakeMpeg1(8, 8, pictures), VideoHeader(16, 16, 30, 1, 30, 8))), loop: false);
+        Assert.That(once.WaitFirstFrame(5000), Is.True);
+        once.Update(20);
+        Assert.That(once.Settle(20), Is.EqualTo(20), "a film that plays once keeps the time");
+    }
+
     [Test]
     public void PlaybackFollowsTheClockAndLoops()
     {
