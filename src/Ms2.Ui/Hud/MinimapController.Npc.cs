@@ -214,7 +214,7 @@ public sealed partial class MinimapController
 
     /// <summary>
     /// RefreshNpc @0x141a43760 (uiminimapentity.cpp:3271-3313): UpdateNpc, and when the new icon is set and the icon, frame,
-    /// layer or guide moved: the frame alone goes through the clip's gotoAndPlay, anything else through
+    /// layer or guide moved: the frame alone goes through the clip's gotoAndStop (vfunc_15 @0x1422c2290), anything else through
     /// changeEntityData(clip, {mcname, frame, layer, showguide, guideName}), whose returned object is the clip from then on.
     /// Then a shown npc is placed at its point (hidden when it does not project), and the clip shown as the entity is,
     /// except for a quest target, whose visibility is the overlap pass's. An overlap-hidden target is back at the next pass
@@ -233,7 +233,7 @@ public sealed partial class MinimapController
             if (!string.Equals(layer, n.Layer, StringComparison.Ordinal)) changed |= 8;
             if (!string.Equals(guide, n.GuideName, StringComparison.Ordinal)) changed |= 0x10;
         }
-        if (changed == 2) Host.Invoke(n.Clip, "gotoAndPlay", n.State);
+        if (changed == 2) Host.Invoke(n.Clip, "gotoAndStop", n.State);
         else if (changed != 0)
         {
             var data = Host.Obj(("mcname", n.Icon), ("frame", n.State), ("layer", n.Layer), ("showguide", n.ShowGuide), ("guideName", n.GuideName ?? ""));

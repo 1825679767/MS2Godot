@@ -94,6 +94,63 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(icons.PortalName(2000062, 2000001, 0, 987654), Is.EqualTo(icons.MapName(2000001)), "a destination's map name comes first");
     }
 
+    static string Label(UiHost host, AsObject clip) => Rt.ToString(host.Get(clip, "currentLabel"));
+
+    /// <summary>The own mark stops on its frame (RefreshLocalPlayer, uiminimapentity.cpp:3004: GotoAndStop): grey and without the
+    /// arrow for as long as the character is dead, not only until the clip has played on into its first frame.</summary>
+    [Test]
+    [GameData]
+    public void TheOwnMarkStaysDeadUntilTheRevival()
+    {
+        bool dead = false;
+        var c = New();
+        c.LocalPlayer = () => (default, 0f, dead);
+        var (host, _) = Open(c);
+        ulong now = 1000;
+        void Round() { for (int i = 0; i < 30; i++) { c.Process(now); host.Player.Tick(); now += 60; } }
+        Round();
+        var clip = c.PlayerClip;
+        bool Arrow() => Rt.ToBoolean(host.Get(host.Get(clip, "m_arrow"), "visible"));
+        Assert.That((Label(host, clip), Arrow()), Is.EqualTo(("idle", true)));
+        dead = true;
+        Round();
+        Assert.That((Label(host, clip), Arrow()), Is.EqualTo(("die", false)));
+        dead = false;
+        Round();
+        Assert.That((Label(host, clip), Arrow()), Is.EqualTo(("idle", true)));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A boss that died has its mark on the die label's frame and there it stops (RefreshNpc @0x141a43760,
+    /// uiminimapentity.cpp:3073: GotoAndStop), for each of the three boss marks.</summary>
+    [Test]
+    [GameData]
+    public void ADeadBossKeepsItsDeadMark()
+    {
+        var (packs, _, _, _) = Data();
+        var rows = new NpcTable(packs, "en").Rows.GroupBy(r => MinimapIcons.Npc(r).Icon).ToDictionary(g => g.Key ?? "", g => g.First());
+        var c = New();
+        var (host, _) = Open(c);
+        var dead = new HashSet<string>();
+        int id = 5;
+        foreach (string icon in new[] { "boss", "elite_boss", "event_boss" })
+            if (rows.TryGetValue(icon, out var row))
+                c.AddNpc(new MinimapController.Npc { ObjectId = id++, Row = row, Position = () => default, Dead = () => dead.Contains(icon) });
+        Assert.That(c.Npcs, Is.Not.Empty);
+        ulong now = 1000;
+        void Round() { for (int i = 0; i < 120; i++) { c.Process(now); host.Player.Tick(); now += 60; } }
+        Round();
+        foreach (var n in c.Npcs) Assert.That(Label(host, n.Clip), Is.Not.EqualTo("die"), n.Icon);
+        foreach (var n in c.Npcs) dead.Add(n.Icon);
+        for (int i = 0; i < 4; i++) { c.Process(now); now += 60; }
+        var frames = c.Npcs.Select(n => Rt.ToInt32(host.Get(n.Clip, "currentFrame"))).ToList();
+        Round();
+        Assert.That(c.Npcs.Select(n => Rt.ToInt32(host.Get(n.Clip, "currentFrame"))), Is.EqualTo(frames), "the clip stops on the frame");
+        foreach (var n in c.Npcs) Assert.That((n.Icon, Label(host, n.Clip), Rt.ToBoolean(host.Get(n.Clip, "visible"))), Is.EqualTo((n.Icon, "die", true)));
+        TestContext.Out.WriteLine(string.Join(", ", c.Npcs.Select(n => $"{n.Icon} {n.Row.Id}")));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
     /// <summary>Every building of a town whose npcs have a minimap icon: the tooltip has the building's name and one function text for
     /// each of its npcs, the drawn one first.</summary>
     [Test]

@@ -553,6 +553,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     }
 
     public AsObject FieldClip { get; private set; }      // m_clip228
+    internal AsObject PlayerClip => playerClip;
     AsObject playerClip, arrow;                          // m_player's clip, m_clip238
     string playerState;
     bool fieldLoaded;                                    // m_1fc
@@ -1375,7 +1376,9 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>
     /// RefreshLocalPlayer (uiminimapentity.cpp:2978): the player's entity at its projected point, and (player-centred mode)
-    /// the field clip at m_208 - point * m_scale; frame die / idle; m_arrow shown while alive, turned to GetPlayerHeading.
+    /// the field clip at m_208 - point * m_scale; frame die / idle, where the clip stops (ASMovieClip::vfunc_15 @0x1422c2290
+    /// is GotoAndStop, asmovieclip.cpp:125-128: played, the die frames run on into idle); m_arrow shown while alive, turned to
+    /// GetPlayerHeading.
     /// </summary>
     void RefreshLocalPlayer()
     {
@@ -1385,7 +1388,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (WorldToMinimap(pos, out x, out y)) Place(playerClip, (float)x, (float)y);
         if (!FullMap && FieldClip != null) Place(FieldClip, (float)(centerX - (float)x * scale), (float)(centerY - (float)y * scale));
         string state = dead ? "die" : "idle";
-        if (state != playerState) { playerState = state; Host.Invoke(playerClip, "gotoAndPlay", state); }
+        if (state != playerState) { playerState = state; Host.Invoke(playerClip, "gotoAndStop", state); }
         arrow ??= Host.Get(playerClip, "m_arrow") as AsObject;
         if (arrow != null)
         {
