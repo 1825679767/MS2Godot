@@ -281,7 +281,11 @@ public class QuestGotoTests
         var d = new QuestData { Id = 3, GotoNpcEnable = 1, GotoNpcField = 20, CompleteNpc = 5 };
         var (g, st, sent, _) = Rig(d);
         st.Map[3] = Rec(3, 1, true);
-        Assert.That(g.Handle("ongotonpc", 3) && g.Handle("onMoveField", 3), Is.True);
+        long now = 0;
+        g.Now = () => now;
+        Assert.That(g.Handle("ongotonpc", 3), Is.True);
+        now += QuestGotoRequests.RepeatMs;
+        Assert.That(g.Handle("onMoveField", 3), Is.True);
         Assert.That(sent.Count, Is.EqualTo(2));
         foreach (var n in new[] { "onGotoDungeon", "onMoveDungeon", "onGotoReEntry", "onMoveReEntry", "onGotoDispatch", "onClickDispatch",
                      "onGotoFindParty", "onGotoFindPartyCancel" })

@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/quest_window.tscn; args after `--`: --size WxH, --shot-dir DIR, --only TEXT for the steps whose name
-/// has it): the quest journal of a HudScene without a session, opened natively and as the original's movie one after the other and
+/// has it, --part align,texts,life for one or more of the checks of the native window alone): the quest journal of a HudScene without a session, opened natively and as the original's movie one after the other and
 /// taken through the same steps with real mouse events. After each step both windows are compared pixel by pixel; the parts that
 /// differ are listed with their places, and more than <see cref="Allowed"/> of a window's pixels fail the step (<see cref="Meant"/>: more). Quits with 0 when
 /// every step holds.
@@ -58,7 +58,7 @@ public partial class QuestWindowDriver : Node
     readonly List<string> fails = new();
     readonly Dictionary<string, Image> native = new();
     readonly Dictionary<string, Vector2> points = new();        // of the native run, for the movie
-    string shotDir, only;
+    string shotDir, only, part;
     HudScene hud;
     QuestTable table;
     Vector2 mouse;
@@ -221,6 +221,7 @@ public partial class QuestWindowDriver : Node
         {
             if (args[i] == "--shot-dir") shotDir = args[i + 1];
             if (args[i] == "--only") only = args[i + 1];
+            if (args[i] == "--part") part = args[i + 1];
         }
         if (shotDir != null) DirAccess.MakeDirRecursiveAbsolute(shotDir);
         _ = Guarded();
@@ -246,21 +247,35 @@ public partial class QuestWindowDriver : Node
         // the field moves behind the frame's edges, which are half transparent
         GetViewport().Disable3D = true;
         bool was = Settings.OriginalInventory;
+        int text = Settings.TextSize;
         try
         {
+            if (part != null) Settings.OriginalInventory = false;
+            foreach (string p in part?.Split(',') ?? Array.Empty<string>())
+            {
+                ulong from = Time.GetTicksMsec();
+                switch (p)
+                {
+                    case "align": await CheckAlign(); break;
+                    case "texts": await CheckTexts(); break;
+                    case "life": await CheckLife(); break;
+                    default: Check(false, "no part " + p); break;
+                }
+                GD.Print($"quest window: part {p} took {(Time.GetTicksMsec() - from) / 1000.0:F0} s");
+            }
+            if (part != null) return;
             foreach (bool original in new[] { false, true })
             {
                 Settings.OriginalInventory = original;
                 await Walk(original);
             }
         }
-        finally { Settings.OriginalInventory = was; }
+        finally { (Settings.OriginalInventory, Settings.TextSize) = (was, text); }
     }
 
-    async Task Walk(bool original)
+    /// <summary>The journal opened with the same quests, open chapters and options each time.</summary>
+    async Task OpenFresh(bool original)
     {
-        string kind = original ? "original" : "native";
-        // the same quests, open chapters and options for both: nothing the first run turned on or off is left
         CharacterFolder.Shot.Delete("QuestDialog.xml");
         Log?.Log.ClearFlags();
         typeof(HudScene).GetField("questLogSide", Private)!.SetValue(hud, null);
@@ -271,8 +286,16 @@ public partial class QuestWindowDriver : Node
         (Log.OpenTab, Log.OpenSubTab) = (0, 1);
         ulong t = Time.GetTicksUsec();
         Call("OpenQuestLog", 0);
-        GD.Print($"quest window: {kind} open call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
+        GD.Print($"quest window: {(original ? "original" : "native")} open call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
         await Seconds(1);
+    }
+
+    async Task CloseWindow() { await Click(At(1017, 30)); await Seconds(0.6); }
+
+    async Task Walk(bool original)
+    {
+        string kind = original ? "original" : "native";
+        await OpenFresh(original);
         Check(Movie != null && Log is { IsClosed: false }, kind + " opens");
         Check(Win == null == original, "the window is the " + kind + " one");
         foreach (var step in Steps())
@@ -281,7 +304,7 @@ public partial class QuestWindowDriver : Node
             await Seconds(0.45);
             await Take(step.Name, original);
         }
-        await Click(At(1017, 30)); await Seconds(0.6);
+        await CloseWindow();
         Check(Movie == null, "the close button closes the " + kind + " one");
     }
 

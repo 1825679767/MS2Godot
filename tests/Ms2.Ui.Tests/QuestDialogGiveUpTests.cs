@@ -122,13 +122,15 @@ public class QuestDialogGiveUpTests
     }
 
     /// <summary>Two quick presses ask once, and the yes sends nothing for a quest that was finished or given up meanwhile.</summary>
-    [Test]
+    [Test, GameData]
     public void TheGiveUpQuestionIsAskedOnceAndHoldsOnlyForAQuestInProgress()
     {
         var state = new State();
         var sent = new List<int>();
         var boxes = new List<MessageBoxData>();
-        var c = new QuestDialogController { Log = new QuestLog(Table(), state), ShowMessageBox = boxes.Add, BoxWaits = boxes.Contains, Native = new QuestWindow() };
+        var c = new QuestDialogController { ShowMessageBox = boxes.Add, BoxWaits = boxes.Contains };
+        var h = Open(c);
+        c.Log = new QuestLog(Table(), state);
         c.SendGiveUp += sent.Add;
         void Answer(int button) { var b = boxes[0]; boxes.RemoveAt(0); b.Callback(button, b); }
         state.Add(101, 1);
@@ -147,6 +149,7 @@ public class QuestDialogGiveUpTests
         state.ById.Remove(101);
         Answer(0);
         Assert.That(sent, Is.EqualTo(new[] { 101 }), "gone before the answer");
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>UIQuestDialog::OnLoadComplete binds m_webGuideButton after UIDialog's (uiquestdialog.cpp:345): shown with feature 0x5f

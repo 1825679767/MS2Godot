@@ -46,6 +46,10 @@ public sealed class RichText
         return uneven || Formatted && (!hardShadow || Sized) || !leftAligned && Lines.Length > 1 && !hardShadow;
     }
 
+    /// <summary>How much lower than its field's font alone the first line is drawn: letters of another font (accents the first one lacks) push it down.</summary>
+    internal float Lower(PaintStyle style) =>
+        Lines.Length > 0 && ByLine(style.Shadow && style.ShadowColor.A > 0 && style.Blur <= 0, style.Align == HorizontalAlignment.Left) ? Lines[0].Drop : 0;
+
     public int Count => Lines.Length;
     /// <summary>What a text field reports for the text: its widest line, and its lines without the gutters.</summary>
     public float Width { get; internal set; }

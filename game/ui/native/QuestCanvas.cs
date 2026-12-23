@@ -48,7 +48,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     {
         win = host.Window;
         Name = NodeName;
-        win.NameWidth = name => OwnWidth(Named(pics.Get(Name_), "textField"), name);
+        win.NameWidth = name => TextWidth(Named(pics.Get(Name_), "textField"), name);
         win.TextHeight = (story, html) => html.Length == 0 ? 0 : BlockOf(story ? StoryField : GoalField, html).Height;
         win.LinkAt = (text, x, y) => BlockOf(text < 0 ? StoryField : GoalField, text < 0 ? win.Story : win.Goals[text].Text).LinkAt(x, y);
     }
@@ -249,6 +249,8 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
             if (i >= win.SubTabs) Hide(subs[i]); else Show(subs[i], StateOf(new QuestHit(QuestSpot.SubTab, i), i == win.SubTab, true));
     }
 
+    const float SubTabRoom = 130;
+
     void DrawSubTab(Part p)
     {
         var at = At(QuestWindow.SubX, QuestWindow.SubY + p.Index * QuestWindow.SubStep);
@@ -256,13 +258,16 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         DrawPicture(p.Layer, pic, at);
         var t = Named(pic, "textField");
         t = t with { Rect = new Rect2(t.Rect.Position.X, t.Rect.Position.Y, 134, 30) };
-        DrawTextWithin(p.Layer, t, assets.Str(win.SubTabLabel(p.Index)), at, 130, null, true);
+        // all lists' names are as large as the widest of them can be
+        float width = TextWidth(t, assets.Str(win.SubTabLabel(p.Index))), widest = SubTabRoom;
+        for (int i = 0; i < win.SubTabs; i++) widest = Math.Max(widest, TextWidth(t, assets.Str(win.SubTabLabel(i))));
+        DrawTextWithin(p.Layer, t, assets.Str(win.SubTabLabel(p.Index)), at, widest > SubTabRoom ? SubTabRoom * width / widest : SubTabRoom, null, true);
     }
 
     void DrawFilter()
     {
         filterText.Clear();
-        DrawText(filterText, Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), assets.Str(win.FilterLabel), Vector2.Zero);
+        DrawText(filterText, Beside(Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), QuestWindow.FilterY, QuestWindow.FilterSize), assets.Str(win.FilterLabel), Vector2.Zero);
         Show(filter, StateOf(new QuestHit(QuestSpot.Filter), win.FilterOn, win.FilterEnabled));
     }
 
@@ -467,8 +472,19 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     {
         var at = At(QuestWindow.BoxX, QuestWindow.BoxY + QuestWindow.BoxInset + p.Index * QuestWindow.BoxStep);
         DrawPicture(p.Layer, pics.Get(WhiteBox, p.Frame, BoxPlace), at);
-        var t = Named(pics.Get(WhiteBox, p.Frame), "textField");
-        t = Within(t, 29, 1, QuestWindow.BoxWidth - 29);
-        DrawBlock(p.Layer, t, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index))), at);
+        var t = BoxText(p.Frame);
+        var block = BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index)));
+        float size = BoxTextSize(t);
+        DrawBlock(p.Layer, t, block, at - new Vector2(0, block.Lower(StyleOf(t)) * size), size: size);
+    }
+
+    PictureText BoxText(int frame) => Beside(Within(Named(pics.Get(WhiteBox, frame), "textField"), 29, 1, QuestWindow.BoxWidth - 29), 0, QuestWindow.CheckSize);
+
+    /// <summary>The size all options are drawn at: less than the full one when the widest has no room in the panel.</summary>
+    float BoxTextSize(PictureText t)
+    {
+        float widest = 1;
+        for (int i = 0; i < QuestWindowState.Settings; i++) widest = Math.Max(widest, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(i))).Width);
+        return Math.Min(1, (t.Rect.Size.X - 4) / widest);
     }
 }
