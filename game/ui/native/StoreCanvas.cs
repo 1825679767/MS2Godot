@@ -268,7 +268,8 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
             var name = Only(pics, dialog, "m_name").Texts;
             if (name.Count > 0) DrawText(texts, name[0], win.ItemName, Vector2.Zero);
             var comment = Only(pics, dialog, "m_comment").Texts;
-            if (comment.Count > 0) DrawRich(texts, comment[0], win.ItemDescription.Replace("&", "&amp;").Replace("<", "&lt;"), Vector2.Zero);
+            // better than the original on purpose: it cuts a line too long for the window, though its field has room for a third one
+            if (comment.Count > 0) DrawAllLines(texts, comment[0], win.ItemDescription, Vector2.Zero);
             return;
         }
         var meso = Only(pics, dialog, "m_meso");

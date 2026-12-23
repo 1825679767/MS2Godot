@@ -296,7 +296,14 @@ public partial class StoreWindowDriver : Node
 
         var close = Ink("close", StoreWindow.CloseX, StoreWindow.CloseY, StoreWindow.CloseWidth, StoreWindow.CloseHeight);
         Same("close, middle", close.GetCenter().X, At(StoreWindow.CloseX + StoreWindow.CloseWidth / 2.0, 0).X);
-        if (Store is ObjectStoreDialogController) return;
+        if (Store is ObjectStoreDialogController cube)
+        {
+            if (cube.Native == null) return;    // the original cuts a long line at the window's edge
+            var about = Ink("description", 14, 97, 402, 66);
+            Inside("description", about, 14, 402);
+            Check(about.End.Y < At(0, 163).Y - 0.5f, "the description touches the line under it");
+            return;
+        }
 
         Rect2? firstIcon = null, firstLabel = null;
         foreach (var b in new StoreWindow().Buttons)
