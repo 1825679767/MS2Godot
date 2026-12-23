@@ -17,7 +17,10 @@ namespace Ms2Godot.Tests;
 /// What the player should see: every breakable actor drawn at the load, playing its idle; a broken one (state 3) plays a
 /// revive sequence and stays; a hidden one (state 4) fades from view in 500 ms, its shadow gone from the start (FUN_140ae07d0,
 /// :755-796); back to idle (state 2) it is drawn again, whole and with its shadow, and its idle starts again; a regen (state 5)
-/// in the middle of the fade does the same. Every actor of the field hidden at once: one short frame, no work after the fade. Each breakable with NxCollision stands in a box the pc can't
+/// in the middle of the fade does the same, one hidden again in the middle of its fade starts it again, and one brought back on
+/// the frame it was hidden, before its fade began, is whole. Every actor of the field hidden at once: the starts and the ends
+/// are spread over frames (ActorFades.PerFrame), each short, all in the air within a few frames, all gone after the fade, no
+/// blended copy or changed mesh left, no work after it. Each breakable with NxCollision stands in a box the pc can't
 /// walk into (MakeNxBoxController, breakableobject.cpp:656-705): a ray from above meets it; it goes when broken or hidden
 /// and is back at state 2.
 /// Quits with 0 when it holds, else 1. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
@@ -91,8 +94,10 @@ public partial class BreakableActorsCheck : Node
                 Whole("0.8 s after that state 5");
                 All();
             }
-            else if (hideFrame > 0 && frame == hideFrame + 122) AllFading();
-            else if (hideFrame > 0 && frame == hideFrame + 180) { AllGone(); Done(); }
+            else if (hideFrame > 0 && frame == hideFrame + 135) AllFading();
+            else if (hideFrame > 0 && frame == hideFrame + 200) { AllGone(); Spread(); }
+            else if (hideFrame > 0 && frame == hideFrame + 204) TwoHundred();
+            else if (hideFrame > 0 && frame == hideFrame + 208) { NothingLeft(); Done(); }
         }
         catch (Exception e) { fails.Add(e.ToString()); }
         if (fails.Count > 0) Done();
@@ -193,6 +198,96 @@ public partial class BreakableActorsCheck : Node
         if (left > 0) fails.Add($"{left} actors still drawn 1 s after state 4");
         if (fades.IsProcessing()) fails.Add("the fades run on after the last one ended");
         if (fades is ActorFades { Copies: > 0 } f) fails.Add($"{f.Copies} blended copies kept after the last fade");
+    }
+
+    /// <summary>The frames of a whole room's fade by hand: what each starts and ends and takes, hidden twice, back before its
+    /// start, and what is left after many.</summary>
+    void Spread()
+    {
+        if (fades is not ActorFades f) return;
+        f.SetProcess(false);
+        var all = fnpcs.BreakableActors.Values.ToList();
+        AllTo(2);
+        int Begun() => all.Count(a => NodeFade.AlphaUnder(a.Root) != null);
+        // hidden at once: a frame's share starts, the rest within the next frames, at the alpha of their own time
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        AllTo(4);
+        double first = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds, worst = 0;
+        if (Begun() > ActorFades.PerFrame) fails.Add($"{Begun()} fades started on one frame");
+        if (f.Running != all.Count) fails.Add($"{f.Running} of {all.Count} fades run after the hide");
+        int frames = 0, inAir = 0, wasBegun = Begun();
+        var meshes = new List<MeshInstance3D>();
+        var copies = new HashSet<ulong>();
+        while (f.Running > 0 && frames < 120)
+        {
+            int shown = all.Count(a => a.Visible);
+            f._Process(1.0 / 60);
+            frames++;
+            worst = Math.Max(worst, f.StepMs);
+            int begun = Begun(), gone = shown - all.Count(a => a.Visible);
+            if (begun - wasBegun > ActorFades.PerFrame || gone > ActorFades.PerFrame) fails.Add($"frame {frames}: {begun - wasBegun} fades started, {gone} ended");
+            if (inAir == 0 && begun == all.Count)
+            {
+                inAir = frames;
+                foreach (var a in all) NodeFade.Collect(a.Root, meshes);
+                copies = meshes.Select(m => m.MaterialOverride).Where(m => m != null).Select(m => m.GetInstanceId()).ToHashSet();
+                var alphas = all.Select(a => NodeFade.AlphaUnder(a.Root).Value).ToList();
+                if (alphas.Max() - alphas.Min() > 0.002f) fails.Add($"the room's alphas run from {alphas.Min()} to {alphas.Max()}");
+            }
+            wasBegun = begun;
+        }
+        int most = (all.Count + ActorFades.PerFrame - 1) / ActorFades.PerFrame;
+        if (inAir == 0 || inAir > most) fails.Add($"all {all.Count} fades in the air after {inAir} frames, want {most} at most");
+        if (frames > 30 + most + 1 || all.Any(a => a.Visible)) fails.Add($"{all.Count(a => a.Visible)} actors still drawn after {frames} frames of the fade");
+        // let go with the last fade, not at some later collection
+        int alive = copies.Count(GodotObject.IsInstanceIdValid);
+        if (copies.Count == 0 || alive > 0) fails.Add($"{alive} of {copies.Count} blended copies alive after the last fade");
+        GD.Print($"breakable actors check: a room of {all.Count}: {first:0.00} ms at the hide, all fading after {inAir} frames, gone after {frames}, the longest frame after it {worst:0.00} ms");
+
+        // brought back on the same frame, the ones whose fade had not begun too
+        AllTo(2); AllTo(4); AllTo(2);
+        if (f.Running > 0 || all.Any(a => !a.Visible) || Begun() > 0) fails.Add($"back on the frame it was hidden: {f.Running} fades run, {all.Count(a => !a.Visible)} not drawn");
+        // hidden twice: the fade starts again
+        State(4);
+        for (int i = 0; i < 20; i++) f._Process(1.0 / 60);
+        f.Hide(actor);
+        for (int i = 0; i < 20; i++) f._Process(1.0 / 60);
+        if (!actor.Visible || NodeFade.AlphaUnder(actor.Root) is not (> 0.3f and < 0.4f)) fails.Add($"{target.Name}: hidden again in its fade: alpha {NodeFade.AlphaUnder(actor.Root)} 0.33 s later");
+        // a frame longer than the fade
+        f._Process(0.6);
+        if (actor.Visible) fails.Add($"{target.Name}: still drawn after a frame longer than the fade");
+        State(2);
+    }
+
+    (int Nodes, int Resources) before;
+
+    // two hundred fades leave nothing behind: counted some frames later, as the boxes the states take away go at a frame's end
+    void TwoHundred()
+    {
+        if (fades is not ActorFades f) return;
+        before = Counts();
+        for (int i = 0; i < 200; i++)
+        {
+            State(4);
+            for (int k = 0; k < 4; k++) f._Process(0.2);
+            State(2);
+        }
+        f.SetProcess(f.Running > 0);
+    }
+
+    void NothingLeft()
+    {
+        var after = Counts();
+        GD.Print($"breakable actors check: before 200 fades {before}, after them {after}");
+        if (after.Nodes != before.Nodes || after.Resources > before.Resources) fails.Add($"200 fades: {before} before, {after} after");
+        Whole("after 200 fades");
+    }
+
+    /// <summary>The nodes and resources alive once nothing waits for the collector.</summary>
+    static (int Nodes, int Resources) Counts()
+    {
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        return ((int)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount), (int)Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
     }
 
     /// <summary>Every NxCollision marker's box: the size, the centre and the layer, and a ray down from above meets it first.</summary>
