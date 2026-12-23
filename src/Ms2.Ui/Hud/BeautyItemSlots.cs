@@ -9,9 +9,9 @@ namespace Ms2.Ui.Hud;
 /// together), FUN_14053d460 (two-handed, slots 4 and 5), FUN_14053d340 / FUN_14053d2f0, and FUN_141420f10 (the slot an item id
 /// goes on, avatarcustomize.cpp). Item data and model come from the host (<see cref="ItemDataTable.Get"/>,
 /// <see cref="ItemModelTable.Get"/>); an unknown item answers false / 0.
-/// <para>STILL-OPEN: FUN_141420b30 (@0x141420b30, unit_141420a70.cpp:39) picks the slot of an equip-subtype 0x1f / 0x22 item from
+/// <para>FUN_141420b30 (@0x141420b30, unit_141420a70.cpp:39) picks the slot of an equip-subtype 0x1f / 0x22 item from
 /// what the avatar wears (PC layer 0/1 items of slots 4 and 5, feature 0xda, CItem::FUN_140529070). It is the host-set
-/// <see cref="WornPairSlot"/>; unset, the slot of such an item is 0 (unknown) and a path that needs it does nothing. A two-handed item
+/// <see cref="WornPairSlot"/> (over <see cref="PairSlotOf"/>); unset, the slot of such an item is 0 (unknown) and a path that needs it does nothing. A two-handed item
 /// is slot 5 and any other hand item takes its model's first group type, with no worn state.</para>
 /// </summary>
 public sealed class BeautyItemSlots
@@ -26,6 +26,30 @@ public sealed class BeautyItemSlots
 
     /// <summary>FUN_141420b30: the slot (4 or 5, 0 for none) a two-hand-capable item goes on given what is worn; host-set.</summary>
     public Func<ItemData, int> WornPairSlot;
+
+    /// <summary>
+    /// FUN_141420b30's answer for a one-handed item that fits both hands (unit_141420a70.cpp:39-108). A skin: the hand of the
+    /// worn weapon, with both hands armed the right one (5) unless only the right one has a skin yet (4). Another item: the free
+    /// hand, the right one first; with both hands taken the right one, and with feature 0xda the left one (4) when the right
+    /// item's level is the higher one.
+    /// </summary>
+    /// <param name="worn">The worn item of a hand slot and a layer (GetEquipItemLayer0 / GetEquipItemLayer1), null for none.</param>
+    /// <param name="usable">The hand slot's item of the highest layer the player can use (PC::FUN_141655e10), null for none.</param>
+    /// <param name="itemLevel">CItem::FUN_140529070, the item level total.</param>
+    public int PairSlotOf(ItemData d, Func<int, int, EquipItem> worn, Func<int, EquipItem> usable, bool compareLevels, Func<EquipItem, int> itemLevel)
+    {
+        const int left = 4, right = 5;
+        if (d.HasSkinType)
+        {
+            bool l = worn(left, 0) != null, r = worn(right, 0) != null;
+            if (l && r) return worn(right, 1) != null && worn(left, 1) == null ? left : right;
+            return r ? right : l ? left : 0;
+        }
+        if (usable(right) is not { } inRight) return right;
+        if (IsTwoHanded(data(inRight.Id))) return right;
+        if (usable(left) is not { } inLeft) return left;
+        return compareLevels && itemLevel(inRight) > itemLevel(inLeft) ? left : right;
+    }
 
     /// <summary>The item controller model of an item (<see cref="ItemModelTable.CustomizeFor"/>), whose <see cref="ItemCustomizeModel.NewAppearance"/>
     /// gives a new item its extra data's starting values; host-set. Unset, a new item keeps zero appearance floats.</summary>
@@ -90,7 +114,7 @@ public sealed class BeautyItemSlots
             {
                 int paired = WornPairSlot?.Invoke(d) ?? 0;
                 if (paired != 0) return (EquipSlot)paired;
-                if (WornPairSlot == null) return 0;   // STILL-OPEN: the worn slots 4 / 5 are unknown
+                if (WornPairSlot == null) return 0;   // no avatar is given: what it wears is not known
             }
         }
         return (EquipSlot)ModelOf(d).FirstSlotType;

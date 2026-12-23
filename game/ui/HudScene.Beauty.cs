@@ -293,6 +293,11 @@ public partial class HudScene
             Customize = tables.ItemModels.CustomizeFor,
             Tables = tables,   // InitColorsFromPalette
         };
+        // FUN_141420b30 over what the own player wears (unit_141420a70.cpp:39)
+        EquipItem Hand(int slot, int layer, bool usable) => live.Me.Equips?.FirstOrDefault(w => (int)w.Slot == slot
+            && WornEquips.Layer(w, Ms2Godot.Net.LiveSession.WornLayer) == layer && (!usable || live.CanUseOwnItem(w)));
+        slots.WornPairSlot = d => slots.PairSlotOf(d, (slot, layer) => Hand(slot, layer, false), slot => Hand(slot, 1, true) ?? Hand(slot, 0, true),
+            hudModel.IsFeatureEnabled(0xda), w => ItemLevels.Of(InventoryController.ToItem(w, tables.Items))?.Total ?? 0);
         var avatar = new BeautyOwnAvatar(live.Me, Ms2Godot.Net.LiveSession.WornLayer,
             id => WornEquipment.IsCustomizeKind(tables.Items.Get(id), tables.ItemModels))
         {
@@ -553,6 +558,7 @@ public partial class HudScene
         CameraEditOpen = SetCameraEdit,               // m_1a8 = FindCameraEditDialog(0x4ef2) (uiitemeditdialog.cpp:252)
         CameraEnable = CameraEditEnable,              // m_1a8->SetEnableFlagIfHidden (vfunc_15 @0x1419bcd90)
         PlayApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubCap),   // vfunc_24 (:350-371)
+        GuideText = () => Ms2.Ui.FeatureElements.Constants(assets.Packs).String("mirrorGuideMoviePath", ""),   // the guide movie's path (:247)
     };
 
     void ShowItemEdit(ItemEditDialogController c)
