@@ -20,7 +20,7 @@ public partial class BlobShadow : MeshInstance3D
     /// <summary>&lt;shadow simpleshadow&gt; of the field.</summary>
     public static float Strength = 0.5f;
     static Texture2D texture;
-    static Shader shader;
+    static Shader shader, instancedShader;
 
     float radius, lift;
     /// <summary>The side of the square (CObjectShadow's size).</summary>
@@ -73,6 +73,16 @@ public partial class BlobShadow : MeshInstance3D
     {
         shader ??= GD.Load<Shader>("res://shaders/blob_shadow.gdshader");
         var m = new ShaderMaterial { Shader = shader };
+        m.SetShaderParameter(ShaderParam.ShadowTex, texture);
+        return m;
+    }
+
+    /// <summary>The material of many squares in one draw, each with its strength in its instance's custom data
+    /// (<see cref="Net.DropShadows"/>).</summary>
+    internal static ShaderMaterial NewInstancedMaterial()
+    {
+        instancedShader ??= GD.Load<Shader>("res://shaders/drop_shadow.gdshader");
+        var m = new ShaderMaterial { Shader = instancedShader };
         m.SetShaderParameter(ShaderParam.ShadowTex, texture);
         return m;
     }

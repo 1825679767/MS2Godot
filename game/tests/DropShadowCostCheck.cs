@@ -12,18 +12,23 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Scene check (res://tests/drop_shadow_cost.tscn) of the simple shadow under a dropped item: it lies on the ground of the throw
-/// with the lift, follows the drop over a slope, fades and shrinks with the height, hides with its drop and goes with it; the
-/// cost of 50 of them that bob at rest: the time and the bytes of a frame, and (on a real display) the draw calls; and drops of a
+/// with the lift, follows the drop over a slope, fades and shrinks with the height, hides with its drop and goes with it, and what
+/// the renderer has is the same, also after the shared draw grew and freed places were used again; the cost of 50, 100 and 200 of
+/// them that bob at rest: the time and the bytes of a frame, and (with a renderer) the draw calls, one for all; and drops of a
 /// real drop layer, thrown as far as an interact object's row says between walls and on a narrow ledge: where they land, with their
 /// shadow while the option shows the simple one. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class DropShadowCostCheck : Node3D
 {
-    const int Count = 50, Frames = 600;
+    static readonly int[] Counts = { 50, 100, 200 };
+    const int Frames = 600;
+    static bool Renders => DisplayServer.GetName() != "headless";
+    DropShadows all;
     readonly List<DropShadow> shadows = new();
     readonly List<string> fails = new();
     int frame;
     ulong drawsWithout;
+    Image pictureWithout;
 
     public override void _Ready()
     {
@@ -33,64 +38,122 @@ public partial class DropShadowCostCheck : Node3D
         AddChild(camera);
         camera.LookAt(Vector3.Zero);
         camera.MakeCurrent();
+        // a light ground: the shadows are black, as the empty picture
+        AddChild(new MeshInstance3D
+        {
+            Mesh = new PlaneMesh { Size = new Vector2(4000, 4000) }, Position = Vector3.Down,
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.White },
+        });
+        all = new DropShadows(this);
         Placement();
-        Cost();
+        Reuse();
+        foreach (int n in Counts) Cost(n);
+        foreach (var s in shadows) s.Free();   // nothing of them is drawn in the frames without
+        shadows.Clear();
     }
 
     void Placement()
     {
-        var s = new DropShadow(this, new Vector3(0, 100, 0), Vector3.Up, 50f, 3f);
+        var s = all.Add(new Vector3(0, 100, 0), Vector3.Up, 50f, 3f);
         s.Follow(new Vector3(0, 100, 0), true);
         var ground = s.State;
+        Drawn(s, "on the ground");
         s.Follow(new Vector3(40, 300, 0), true);
         var high = s.State;
+        Drawn(s, "200 up");
         // the row's lift 3 and the 10 of every square here (BlobShadow.Laid)
         Want(ground.Shown && Mathf.Abs(ground.At.Y - 113f) < 0.01f, $"on the ground at {ground.At}, want y 113");
         Want(Mathf.Abs(high.At.X - 40f) < 0.01f && Mathf.Abs(high.At.Y - 113f) < 0.01f, $"200 up at {high.At}, want (40, 113, 0)");
         Want(high.Side < ground.Side, $"200 up it is {high.Side} wide, on the ground {ground.Side}");
         s.Follow(new Vector3(40, 300, 0), false);
         Want(!s.State.Shown, "shown under a hidden drop");
+        Drawn(s, "hidden");
+        s.Follow(new Vector3(40, 300, 0), true);
+        Drawn(s, "shown again where it was");
+        Want(s.State.Shown && s.State.At == high.At, $"shown again at {s.State.At}, want {high.At}");
         s.Free();
 
         // a slope of 45 degrees that rises with x: 100 along x the ground is 100 higher
-        var slope = new DropShadow(this, Vector3.Zero, new Vector3(-1, 1, 0), 50f, 0f);
+        var slope = all.Add(Vector3.Zero, new Vector3(-1, 1, 0), 50f, 0f);
         slope.Follow(new Vector3(100, 150, 0), true);
         var want = new Vector3(100, 100, 0) + new Vector3(-1, 1, 0).Normalized() * 10f;
         Want(slope.State.At.DistanceTo(want) < 0.01f, $"on the slope at {slope.State.At}, want {want}");
         slope.Free();
+        Want(all.Count == 0, $"{all.Count} shadows left after both went");
+    }
+
+    // the renderer's instance is what the shadow says
+    void Drawn(DropShadow s, string what)
+    {
+        if (!Renders) return;
+        var (t, strength) = Drawn(all, s.Slot);
+        var want = s.State;
+        float side = t.Basis.Column0.Length();
+        if (!want.Shown) { Want(side == 0, $"{what}: drawn {side} wide, want nothing"); return; }
+        Want(t.Origin.DistanceTo(want.At) < 0.01f && Mathf.Abs(side - want.Side) < 0.01f && Mathf.Abs(strength - want.Strength) < 0.002f,
+            $"{what}: drawn at {t.Origin}, {side} wide, strength {strength}; want {want}");
+        Want(want.Strength > 0.2f && all.Box.HasPoint(want.At), $"{what}: strength {want.Strength}, culling box {all.Box}, at {want.At}");
+    }
+
+    // more than the first room (the draw is emptied and written again), every second one freed and its place used by a new one
+    void Reuse()
+    {
+        var row = new List<DropShadow>();
+        DropShadow At(int i)
+        {
+            var s = all.Add(new Vector3(i * 100, 0, 0), Vector3.Up, 50f, 3f);
+            s.Follow(new Vector3(i * 100, 10, 0), true);
+            return s;
+        }
+        for (int i = 0; i < 90; i++) row.Add(At(i));
+        for (int i = 0; i < 90; i++) Drawn(row[i], $"shadow {i} of 90");
+        for (int i = 0; i < 90; i += 2) row[i].Free();
+        Want(all.Count == 45, $"{all.Count} shadows after half of 90 went");
+        for (int i = 0; i < 90; i += 2) { row[i] = At(200 + i); Want(row[i].Slot < 90, $"a new shadow took place {row[i].Slot}, not a freed one"); }
+        for (int i = 0; i < 90; i++) Drawn(row[i], $"shadow {i} after the reuse");
+        foreach (var s in row) { s.Free(); s.Free(); }
+        Want(all.Count == 0, $"{all.Count} shadows after all went");
     }
 
     void Want(bool ok, string what) { if (!ok) fails.Add(what); }
 
-    void Cost()
+    void AddUpTo(int count)
     {
-        for (int i = 0; i < Count; i++)
+        for (int i = shadows.Count; i < count; i++)
         {
-            var s = new DropShadow(this, new Vector3(i % 10 * 80 - 360, 0, i / 10 * 80 - 160), Vector3.Up, 50f, 3f);
-            s.Follow(new Vector3(i % 10 * 80 - 360, 5, i / 10 * 80 - 160), false);
+            var s = all.Add(new Vector3(i % 20 * 80 - 760, 0, i / 20 * 80 - 360), Vector3.Up, 50f, 3f);
+            s.Follow(new Vector3(i % 20 * 80 - 760, 5, i / 20 * 80 - 360), false);
             shadows.Add(s);
         }
+    }
+
+    void Cost(int count)
+    {
+        AddUpTo(count);
         for (int f = 0; f < 60; f++) Bob(f);
         long bytes = System.GC.GetAllocatedBytesForCurrentThread();
         long t0 = Stopwatch.GetTimestamp();
         for (int f = 0; f < Frames; f++) Bob(f);
         double us = Stopwatch.GetElapsedTime(t0).TotalMicroseconds / Frames;
         long per = (System.GC.GetAllocatedBytesForCurrentThread() - bytes) / Frames;
-        GD.Print($"drop shadow: {Count} bobbing drops {us:F1} us and {per} B a frame, no ray");
-        Want(per == 0, $"{per} B a frame");
-        Show(false);
+        GD.Print($"drop shadow: {count} bobbing drops {us:F1} us and {per} B a frame, no ray");
+        Want(per == 0, $"{per} B a frame with {count}");
     }
 
     void Bob(int f)
     {
         for (int i = 0; i < shadows.Count; i++)
-            shadows[i].Follow(new Vector3(i % 10 * 80 - 360, 15f + 10f * Mathf.Sin((f + i) * 0.1f), i / 10 * 80 - 160), true);
+            shadows[i].Follow(new Vector3(i % 20 * 80 - 760, 15f + 10f * Mathf.Sin((f + i) * 0.1f), i / 20 * 80 - 360), true);
     }
 
-    void Show(bool on)
+    // the places of the picture that got darker, as a share of it
+    static float Darker(Image before, Image after)
     {
-        for (int i = 0; i < shadows.Count; i++)
-            shadows[i].Follow(new Vector3(i % 10 * 80 - 360, on ? 15 : 25, i / 10 * 80 - 160), on);
+        int n = 0, w = before.GetWidth(), h = before.GetHeight();
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (before.GetPixel(x, y).G - after.GetPixel(x, y).G > 0.03f) n++;
+        return n / (float)(w * h);
     }
 
     const int Thrown = 12, Wall = 100, RowDistance = 300, Interact = 0x21;
@@ -134,12 +197,7 @@ public partial class DropShadowCostCheck : Node3D
         Position = new System.Numerics.Vector3(at.X, -at.Z, at.Y),
     };
 
-    int Shadows()
-    {
-        int n = 0;
-        foreach (var c in layer.GetChildren()) if (c is MeshInstance3D && !c.IsQueuedForDeletion()) n++;
-        return n;
-    }
+    int Shadows() => layer.ShadowCount;
 
     // true once the drops lie and all was tested
     bool Landed()
@@ -186,19 +244,26 @@ public partial class DropShadowCostCheck : Node3D
         if (frame == 10)
         {
             drawsWithout = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
-            Show(true);
+            if (Renders) pictureWithout = GetViewport().GetTexture().GetImage();
+            AddUpTo(Counts[^1]);
+            Bob(0);
         }
         else if (frame == 20)
         {
             ulong with = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
-            GD.Print($"drop shadow: {drawsWithout} draw calls without, {with} with {Count} shadows");
+            GD.Print($"drop shadow: {drawsWithout} draw calls without, {with} with {shadows.Count} shadows");
+            if (Renders) Want(with == drawsWithout + 1, $"{(long)with - (long)drawsWithout} draw calls for {shadows.Count} shadows, want 1");
+            if (Renders)
+            {
+                float share = Darker(pictureWithout, GetViewport().GetTexture().GetImage());
+                GD.Print($"drop shadow: {share:P2} of the picture is darker with them");
+                Want(share > 0.005f && share < 0.2f, $"{share:P2} of the picture is darker with {shadows.Count} shadows");
+            }
             foreach (var s in shadows) s.Free();
         }
         else if (frame == 22)
         {
-            int left = 0;
-            foreach (var c in GetChildren()) if (c is MeshInstance3D) left++;
-            Want(left == 0, $"{left} shadows left after their drops went");
+            Want(all.Count == 0, $"{all.Count} shadows left after their drops went");
             try { Throw(); } catch (Exception e) { fails.Add(e.ToString()); }
         }
         else if (frame > 22 && fails.Count == 0 && !landed) landed = Landed();
@@ -209,4 +274,8 @@ public partial class DropShadowCostCheck : Node3D
             GetTree().Quit(fails.Count == 0 ? 0 : 1);
         }
     }
+
+    // what the instance draws (nothing to read without a renderer)
+    static (Transform3D At, float Strength) Drawn(DropShadows shadows, int slot) =>
+        (shadows.Mesh.GetInstanceTransform(slot), shadows.Mesh.GetInstanceCustomData(slot).R);
 }

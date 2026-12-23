@@ -56,6 +56,9 @@ public sealed partial class DropLayer : Node3D
     RayQuery query;
     RayQuery.Hit? landing;             // the last hit of the throw's rays: the ground it lands on
     int shadowLevel = FieldShadows.Level;
+    DropShadows shadows;               // made with the first shadow
+    /// <summary>The drops that have a simple shadow now.</summary>
+    internal int ShadowCount => shadows?.Count ?? 0;
     readonly List<Drop> gone = new();
     readonly List<Drop> fading = new();
     readonly PickupPlanner planner = new();
@@ -255,7 +258,7 @@ public sealed partial class DropLayer : Node3D
     {
         bool want = d.Ground != null && FieldShadows.SimpleShadow(GraphicOptionTable.DropItem) && d.Style.ShadowScale > 0f && BlobShadow.Ready;
         if (want == (d.Shadow != null)) return;
-        if (want) d.Shadow = new DropShadow(this, d.Ground.Value.Point, d.Ground.Value.Normal, d.Style.ShadowScale, d.Style.ShadowBias);
+        if (want) d.Shadow = (shadows ??= new DropShadows(this)).Add(d.Ground.Value.Point, d.Ground.Value.Normal, d.Style.ShadowScale, d.Style.ShadowBias);
         else { d.Shadow.Free(); d.Shadow = null; }
     }
 
