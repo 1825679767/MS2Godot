@@ -164,11 +164,14 @@ public class SkillCooltimesTests
     {
         var c = new SkillCooltimes(Table().GetSkillData);
         int ended = 0;
+        // an ended and a dropped cooldown first: the lists they are put in grow once, which is not a window's (Alloc.Least takes one
+        // window with bytes beside empty ones for a compile, and a growth in one with a compile in another failed the test at times)
+        c.SetDuration(0, 101, 0.001f);
+        c.Update(1); c.Update(2); c.Update(20000);
         c.Ended += _ => ended++;
-        c.SetDuration(0, 103, 1f);
-        c.SetDuration(0, 100, 1000f);
-        c.Update(1); c.Update(2);
-        uint now = 10;                                         // the clock runs on across the windows (Alloc.Least)
+        c.SetDuration(20000, 103, 1f);
+        c.SetDuration(20000, 100, 1000f);
+        uint now = 20010;                                      // the clock runs on across the windows
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100000; i++) c.Update(now++); }), Is.LessThan(512), "100000 updates");
         Assert.That(ended, Is.EqualTo(1), "103 ended inside the loop");
     }

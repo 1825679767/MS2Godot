@@ -75,6 +75,23 @@ public class ChatBanFilterTests
         Assert.That((words.Version, words.Count, words.Filter("gone")), Is.EqualTo((0L, 0, "gone")));
     }
 
+    /// <summary>A list of thousands of words costs a clean line one walk over its letters: nothing is allocated, and the list is built once,
+    /// when its packet comes.</summary>
+    [Test]
+    public void ALongServerListReadsACleanLineWithoutAllocating()
+    {
+        var words = new DynamicBanWords();
+        words.Apply(new DynamicBanwordMessage(DynamicBanwordMessage.Load, 1,
+            Enumerable.Range(0, 5000).Select(i => new DynamicBanwordMessage.Entry(DynamicBanwordMessage.Set, i, "zq" + i.ToString("x4"), DynamicBanwordMessage.Mask, "")).ToList()));
+        Assert.That(words.Count, Is.EqualTo(5000));
+        string line = string.Concat(Enumerable.Repeat("zq is not a word of the list ", 8));
+        Assert.That(words.Filter(line), Is.SameAs(line));
+        Assert.That(words.Filter(line + "ZQ1387"), Is.EqualTo(line + "******"));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 2000; i++) words.Filter(line); }), Is.LessThan(512), "2000 lines");
+        TestContext.Out.WriteLine($"{clock.Elapsed.TotalMicroseconds / (2000 * Alloc.Windows):0.0} us a line of {line.Length} letters");
+    }
+
     [Test]
     public void AReplacementIsNotSearchedAgain()
     {
