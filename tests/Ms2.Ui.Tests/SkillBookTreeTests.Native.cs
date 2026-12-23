@@ -80,6 +80,10 @@ public partial class SkillBookTreeTests
         }
         Assert.That(bar, Has.Count.EqualTo(2), "skills for the bar and others");
         var seen = new Dictionary<SkillPart, FingerHit>();
+        // a finger on the window's own ground or on a button that is off looks for what is beside it: Raw would stop that
+        for (int y = 2; y < SkillWindow.Height; y += 5)
+            for (int x = 2; x < SkillWindow.CloseX + SkillWindow.CloseWidth; x += 5)
+                Assert.That(At(x, y).Spot, Is.Not.EqualTo(FingerSpot.Raw), $"{w.HitTest(x, y)} at {x},{y}");
         for (int y = 2; y < SkillWindow.Height; y += 5)
             for (int x = 2; x < SkillWindow.CloseX + SkillWindow.CloseWidth; x += 5)
                 if (w.HitTest(x, y) is var h && w.Enabled(h)) seen.TryAdd(h.Part, At(x, y).Hit);

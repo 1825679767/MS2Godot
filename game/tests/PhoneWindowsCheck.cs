@@ -315,6 +315,23 @@ public partial class PhoneWindowsDriver : Node
             Check(Mathf.Abs(Px(bag, field).Position.Y - y) <= 1f, "the bag did not come back down");
         }
 
+        // a tap beside the bag's X closes the bag alone; opened again it stands beside the shop as before
+        if (bag.Host.Controller is InventoryController { Native: BagWindow })
+        {
+            var was = Box(bag);
+            var (cx, cy) = ((AsDisplayObject)bag.Host.Entity).LocalToGlobal(BagWindow.CloseX, BagWindow.CloseY + BagWindow.CloseHeight / 2.0);
+            var beside = Px(bag, cx, cy, 0, 0).Position - new Vector2(2 * mm, 0);
+            Finger(0, beside, true);
+            yield return 2;
+            Finger(0, beside, false);
+            yield return Settle;
+            Check(Of<InventoryController>() == null && Of<ShopController>() == shop, "a tap beside the bag's X did not close the bag alone");
+            if (Of<InventoryController>() == null) Call("OpenInventory");
+            yield return Settle;
+            bag = Of<InventoryController>();
+            Check(bag != null && Box(bag).Position.DistanceTo(was.Position) <= 1f, "the bag opened again stands somewhere else");
+        }
+
         // the skill window: alone in the middle over the two, a tap on a skill does nothing to the points, a tap beside its X closes it
         Call("OpenSkillBook");
         yield return Settle;

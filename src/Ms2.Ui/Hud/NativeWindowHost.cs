@@ -194,7 +194,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (Entity == null || motion == Motion.Close) return default;
         var (lx, ly) = Entity.GlobalToLocal(x, y);
-        return Finds(lx, ly);
+        var look = Finds(lx, ly);
+        // the window's own ground is a place on it too: only beside a window is the finger the mouse
+        return look.Spot == FingerSpot.Raw ? look with { Spot = FingerSpot.Plain } : look;
     }
 
     /// <summary>The event is on the window: an event of the free stage, or under another window, has the stage as its target.
