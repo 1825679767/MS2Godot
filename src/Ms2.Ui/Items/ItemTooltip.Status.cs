@@ -32,7 +32,8 @@ public sealed partial class ItemTooltip
     /// FUN_1409c7cc0 (astooltip.cpp:871), "itemMovie": without flag 0x40, the item data's movie, set even when empty. A UGC
     /// item (type 0x16) with a design shows the design's picture instead: the default blueprint picture while the file is
     /// being downloaded (CUgcManager::FUN_1418859f0, <see cref="UiModel.UgcBlueprintImage"/>), else the local file
-    /// (GetDownloadFilePath(9)); without a design the member is left out.
+    /// (GetDownloadFilePath(9)); without a design the member is left out. Ours: "" for a film or picture the packs lack
+    /// (<see cref="GameTables.TooltipMovie"/>), so no box stays empty.
     /// </summary>
     void SetItemMovie(Item item)
     {
@@ -45,7 +46,7 @@ public sealed partial class ItemTooltip
                 ? Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "" : file ?? "";
             return;
         }
-        Data["itemMovie"] = item.Data.Movie;
+        Data["itemMovie"] = Tables.TooltipMovie(item.Data);
     }
 
     /// <summary>

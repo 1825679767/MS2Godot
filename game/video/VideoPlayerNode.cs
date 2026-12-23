@@ -28,8 +28,6 @@ namespace Ms2Godot;
 public partial class VideoPlayerNode : Node2D
 {
     static readonly StringName TexCb = "tex_cb", TexCr = "tex_cr";
-    /// <summary>The client's movie archives (CommonPath.movie "..\Movie\" plus the file name).</summary>
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
     static Shader shader;
 
     VideoPlayback playback;
@@ -98,22 +96,8 @@ public partial class VideoPlayerNode : Node2D
     /// <summary>Reads and demuxes a movie by file name (e.g. "jobPreview_80.usm") from the movie archives; null if absent.</summary>
     public static UsmVideo Load(PackSet packs, string movie)
     {
-        var (archive, entry) = Find(packs, movie);
+        var (archive, entry) = MovieFiles.Find(packs, movie);
         return entry == null ? null : UsmVideo.Open(packs.Read(archive, entry));
-    }
-
-    /// <summary>The movie's archive and entry (an index lookup, no read), or nulls if absent.</summary>
-    static (string Archive, string Entry) Find(PackSet packs, string movie)
-    {
-        if (packs == null || string.IsNullOrEmpty(movie)) return (null, null);
-        foreach (var archive in Archives)
-        {
-            string entry;
-            try { entry = packs.FindByFileName(archive, movie); }
-            catch (FileNotFoundException) { continue; }
-            if (entry != null) return (archive, entry);
-        }
-        return (null, null);
     }
 
     /// <summary>VideoPlayer.play(url): starts the movie from the beginning once its file is read on a worker. False if the
@@ -130,7 +114,7 @@ public partial class VideoPlayerNode : Node2D
         LastWarning = null;
         if (string.IsNullOrEmpty(movie)) return false;
         string archive, entry;
-        try { (archive, entry) = Find(packs, movie); }
+        try { (archive, entry) = MovieFiles.Find(packs, movie); }
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException)
         {
             Warn($"movie {movie}: {e.Message}");

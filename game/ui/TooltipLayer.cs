@@ -26,6 +26,7 @@ public partial class TooltipLayer : CanvasLayer
     ItemTooltipCanvas items;      // the item tooltips drawn without the movie
     NativeWindowArt itemArt;
     Task<NativeWindowArt> itemArtStarted;
+    Task moviesWarm;              // the movie archives' indexes, opened for either kind of tooltip
     bool itemArtBroken;           // the player's UI packs lack a part of them
 
     public static TooltipLayer Instance => instance;
@@ -74,6 +75,7 @@ public partial class TooltipLayer : CanvasLayer
     /// <summary>The pictures of the item tooltips are laid out on a worker once a field is up, not at the first hover.</summary>
     public void PrepareItems()
     {
+        moviesWarm ??= Task.Run(layerModel.Tables.WarmMovies);
         if (items != null && !Settings.OriginalInventory && !itemArtBroken && itemArt == null)
             itemArtStarted ??= NativeWindowArt.Start(layerAssets, ItemMovie, ItemTooltipCanvas.Ask);
     }
