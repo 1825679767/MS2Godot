@@ -78,7 +78,7 @@ public class QuestWindowTests
                 Assert.That(At(x + w / 2, y + h / 2).Part, Is.EqualTo(b));
             }
             for (int i = 0; i < 3; i++) Assert.That(At(QuestWindow.TabX + i * QuestWindow.TabStep + 60, 80), Is.EqualTo(new QuestHit(QuestSpot.Tab, i)));
-            Assert.That(At(QuestWindow.TabX + 3 * QuestWindow.TabStep + 60, 80).Part, Is.EqualTo(QuestSpot.Body), "no fourth tab");
+            Assert.That(At(QuestWindow.TabX + 3 * QuestWindow.TabStep + 60, 80).Part, Is.EqualTo(QuestSpot.Body), "no category for the faction quests without their feature");
             for (int i = 0; i < 3; i++) Assert.That(At(70, QuestWindow.SubY + i * QuestWindow.SubStep + 10), Is.EqualTo(new QuestHit(QuestSpot.SubTab, i)));
             Assert.That(At(549, 113).Part, Is.EqualTo(QuestSpot.Filter));
             Assert.That(At(RowX, RowY(3)), Is.EqualTo(new QuestHit(QuestSpot.Row, 3)));
@@ -95,6 +95,44 @@ public class QuestWindowTests
         var reward = new QuestHit(QuestSpot.Reward, 1);
         foreach (var slot in new[] { goal, reward }) { var (x, y) = c.W.SlotPlace(slot); Assert.That(At(x + 30, y + 30), Is.EqualTo(slot)); }
         Assert.That((c.W.Binding(goal), c.W.Binding(reward)), Is.EqualTo(("S.1", "R.1")));
+    }
+
+    [Test]
+    public void TheFactionQuestsHaveACategoryWithTheirFeature()
+    {
+        var c = new Win();
+        c.W.Factions = true;
+        Assert.That(c.Drawn().Parts, Is.EqualTo(QuestDirty.Tabs));
+        c.Click(QuestWindow.TabX + 3 * QuestWindow.TabStep + 60, 80);
+        Assert.That((c.W.Tab, c.W.SubTabs, c.Take()), Is.EqualTo((3, 2, "OnChangeTab()")));
+    }
+
+    /// <summary>A quest whose name its row cuts explains itself with the whole name, at its row; a chapter and a name that fits do not.</summary>
+    [Test]
+    public void ACutNameIsToldWhole()
+    {
+        var c = new Win();
+        QuestHit row = new(QuestSpot.Row, 2), box = new(QuestSpot.Check, 2);
+        Assert.That(c.W.TooltipText(row), Is.Null, "without fonts nothing is cut");
+        c.W.NameWidth = name => name == c.W.Row(2).Label ? 296 : 295;
+        Assert.That((c.W.TooltipText(row), c.W.TooltipText(box)), Is.EqualTo((c.W.Row(2).Label, c.W.Row(2).Label)));
+        Assert.That((c.W.TooltipText(new(QuestSpot.Row, 0)), c.W.TooltipText(new(QuestSpot.Row, 3))), Is.EqualTo(((string)null, (string)null)));
+        c.W.Wheel(RowX, 300, -1);
+        Assert.That((c.W.TooltipPlace(row).X, c.W.TooltipPlace(row).Y), Is.EqualTo((QuestWindow.ListX, QuestWindow.ListY + (2 - c.W.List.First) * QuestWindow.RowHeight)));
+    }
+
+    /// <summary>A goal of one line takes a field's least height, whatever the font's.</summary>
+    [Test]
+    public void GoalsStandAsFarApartInEveryFont()
+    {
+        double Pitch(double text)
+        {
+            var c = new Win();
+            c.W.TextHeight = (_, _) => text;
+            c.W.SetDetail(Detail(1, goals: 1));
+            return c.W.GoalPlace(0).Height;
+        }
+        Assert.That((Pitch(16), Pitch(19), Pitch(40)), Is.EqualTo((24, 24, 45)));
     }
 
     [Test]

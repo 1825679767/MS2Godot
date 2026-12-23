@@ -24,7 +24,7 @@ public readonly record struct QuestAction(string Name, string Label, string Call
 /// </summary>
 public abstract class QuestWindowState : IQuestWindow
 {
-    public const int MaxTabs = 4, Settings = 3;
+    public const int Settings = 3;
 
     // what the window asks of its host
     /// <summary>A callback of the window to its controller, by the movie's callback name.</summary>
@@ -71,14 +71,20 @@ public abstract class QuestWindowState : IQuestWindow
         _ => "$s_quest_tab_complete",
     };
 
+    /// <summary>Whether the faction quests have their category (<see cref="Feature.FameContents"/>).</summary>
+    public bool Factions { get => factions; set { if (value == factions) return; factions = value; Mark(QuestDirty.Tabs); } }
+    bool factions;
+    public int Tabs => factions ? 4 : 3;
+
     public int Tab { get; private set; }
     public int SubTab { get; private set; } = 1;
     /// <summary>The event and faction quests have no list of completed ones.</summary>
     public int SubTabs => Tab is 1 or 3 ? 2 : 3;
 
+    /// <summary>The controller can show the faction quests without their category too.</summary>
     public void SetTab(int tab)
     {
-        if ((uint)tab >= MaxTabs || tab == Tab) return;
+        if ((uint)tab >= (uint)TabLabels.Length || tab == Tab) return;
         Tab = tab;
         SubTab = Math.Min(SubTab, SubTabs - 1);
         OtherList();
@@ -106,7 +112,7 @@ public abstract class QuestWindowState : IQuestWindow
     /// <summary>Shows a category; the one that is open is not reported again.</summary>
     public void PickTab(int tab)
     {
-        if ((uint)tab >= MaxTabs || tab == Tab) return;
+        if ((uint)tab >= (uint)Tabs || tab == Tab) return;
         SetTab(tab);
         Tell("OnChangeTab");
     }

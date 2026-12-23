@@ -30,8 +30,6 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
 {
     public const double Width = 1046, Height = 665, BarHeight = 54;
     public const double TabX = 12, TabY = 64, TabWidth = 125, TabStep = 126, TabHeight = 32;
-    /// <summary>The faction quests have no tab of their own in this layout; the controller can still show them.</summary>
-    public const int Tabs = 3;
     public const double SubX = 14, SubY = 104, SubWidth = 137, SubStep = 31;
     public const double FilterX = 538, FilterY = 102, FilterSize = 22, FilterTextX = 160, FilterTextWidth = 374;
     public const double ListX = 155, ListY = 130, RowWidth = 379, RowHeight = 32;
@@ -51,8 +49,10 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     const double OkX = 874, OkY = 200, OkWidth = 70, OkHeight = 31;
     // the detail pane's blocks: under a text field, from block to block, from a block's top to its content, around the content
     const double UnderStory = 23, UnderBlock = 28, Head = 25, GoalsTop = 37, RewardsTop = 39, GoalsFrame = 24, RewardsFrame = 28;
-    const double FieldFrame = 5, UnderGoal = 6, UnderSlot = 10;
-    const int TooltipAlign = 1, TooltipMs = 60000;
+    const double FieldFrame = 5, UnderGoal = 6, UnderSlot = 10, LeastGoal = 24;
+    const int TooltipAlign = 1, RowTooltipAlign = 5, TooltipMs = 60000;
+    /// <summary>The widest name a row shows whole.</summary>
+    const double NameRoom = 295;
 
     /// <summary>How high a text (html) of the detail pane is drawn in a width: the story, or a goal. The canvas sets it.</summary>
     public Func<bool, string, double> TextHeight = static (_, text) => text.Length == 0 ? 0 : 19;
@@ -111,7 +111,16 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
 
     // ---- the list
 
-    protected override void RowsChanged() { List.SetRows(RowCount, ShownRows); MarkRows(AllRows); Mark(QuestDirty.ListBar); Moved(); }
+    protected override void RowsChanged()
+    {
+        List.SetRows(RowCount, ShownRows);
+        MarkRows(AllRows);
+        Mark(QuestDirty.ListBar);
+        var over = hover;
+        Moved();
+        // another quest can stand under the mouse now
+        if (hover == over && hover.Part is (QuestSpot.Row or QuestSpot.Check)) Hovered?.Invoke(over, over);
+    }
     protected override void RowChanged(int row) => MarkRow(row);
     protected override void ScrollTo(int row) { List.MoveTo(row); Moved(); }
 
@@ -157,7 +166,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
             double at = 0;
             foreach (var goal in Goals)
             {
-                double height = TextHeight(false, goal.Text) + FieldFrame, slot = -1;
+                double height = Math.Max(LeastGoal, TextHeight(false, goal.Text) + FieldFrame), slot = -1;
                 goalsHeight = at + height;
                 if (goal.Binding.Length > 0) { slot = at + height + UnderGoal; goalsHeight = slot + SlotSize; }
                 goalPlaces.Add((at, height, slot));
@@ -429,10 +438,20 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
 
     // ---- tooltips
 
-    /// <summary>The text a part explains itself with; null for a part without one (a slot's comes from the controller).</summary>
-    public string TooltipText(QuestHit h) => h.Part == QuestSpot.SettingBox ? SettingTooltip(h.Index) : null;
+    /// <summary>How wide a quest's name is in its row; unknown without fonts.</summary>
+    public Func<string, double> NameWidth;
 
-    /// <summary>The part a text tooltip stands at, on which side of it, and how long it stays.</summary>
-    public (double X, double Y, double Width, double Height, int Align, int StayMs) TooltipPlace(QuestHit h) =>
-        (BoxX, BoxY + BoxInset + h.Index * BoxStep, BoxWidth, BoxHeight, TooltipAlign, TooltipMs);
+    /// <summary>The text a part explains itself with: a quest whose name its row cuts has the whole of it. Null for a part without
+    /// one (a slot's comes from the controller).</summary>
+    public string TooltipText(QuestHit h) => h.Part switch
+    {
+        QuestSpot.SettingBox => SettingTooltip(h.Index),
+        QuestSpot.Row or QuestSpot.Check when Row(h.Index) is var n && n.Renderer == QuestRow && NameWidth?.Invoke(n.Label) > NameRoom => n.Label,
+        _ => null,
+    };
+
+    /// <summary>The part a text tooltip stands at, on which side of it, and how long it stays when that is not left to the layer.</summary>
+    public (double X, double Y, double Width, double Height, int Align, int? StayMs) TooltipPlace(QuestHit h) =>
+        h.Part == QuestSpot.SettingBox ? (BoxX, BoxY + BoxInset + h.Index * BoxStep, BoxWidth, BoxHeight, TooltipAlign, TooltipMs)
+            : (ListX, ListY + (h.Index - List.First) * RowHeight, RowWidth, RowHeight, RowTooltipAlign, null);
 }

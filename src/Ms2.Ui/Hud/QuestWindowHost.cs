@@ -20,7 +20,7 @@ public sealed class QuestWindowHost : NativeWindowHost
     {
         this.controller = controller;
         Window = window;
-        Window.Opening = Build;
+        Window.Opening = host => { Window.Factions = host.Model.IsFeatureEnabled(Feature.FameContents); return Build(host); };
         Window.Report = (name, args) => Send(name, args);
         // a callback nothing answers (the tracker is not there) is a no, as for the movie
         Window.CanTrack = () => Send("CanAdd") is { } can && Ms2.Avm2.Rt.ToBoolean(can);
@@ -65,8 +65,12 @@ public sealed class QuestWindowHost : NativeWindowHost
         return Window.TooltipText(hit) is { Length: > 0 } text ? text : null;
     }
 
+    static bool OnRow(QuestHit h) => h.Part is QuestSpot.Row or QuestSpot.Check;
+
     void OnHover(QuestHit from, QuestHit to)
     {
+        // a row's tooltip stands over all of the row
+        if (from != to && OnRow(from) && OnRow(to) && from.Index == to.Index) return;
         if (!NextTooltip(from == to, 0)) return;
         switch (TooltipOf(to))
         {

@@ -31,7 +31,7 @@ public class QuestWindowMovieTests
         public readonly List<string> Said = new();
         AsDisplayObject Entity => (AsDisplayObject)H.Entity;
 
-        public static Journal Open(bool native)
+        public static Journal Open(bool native, bool factions)
         {
             var packs = TestData.Packs(DataSets.Dir());
             var table = QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
@@ -48,7 +48,7 @@ public class QuestWindowMovieTests
             (j.P.StageW, j.P.StageH) = (1920, 1080);
             var strings = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
             j.P.Translate = k => strings.TryGetValue(k, out var v) ? v : k;
-            j.H = new UiHost(j.P, j.C, new UiModel(GameTables.Shared(packs, "en"))) { Folder = new Folder(), ClientStageW = 1920, ClientStageH = 1080 };
+            j.H = new UiHost(j.P, j.C, new UiModel(GameTables.Shared(packs, "en")) { FeatureEnabledByName = f => factions && f == "FameContents" }) { Folder = new Folder(), ClientStageW = 1920, ClientStageH = 1080 };
             var answers = j.P.External;
             j.P.External = (n, a) =>
             {
@@ -118,6 +118,9 @@ public class QuestWindowMovieTests
             return (Find(Info, "story").GetBounds(null).H, goals);
         }
 
+        /// <summary>How wide the movie writes a quest's name in the shown rows.</summary>
+        public double NameWidth(string name) => All<AsTextField>((AsDisplayObject)H.Child("m_questList"), t => t.Text == name).Select(t => (double)t.TextW()).FirstOrDefault();
+
         public bool HiddenBlockReaches()
         {
             var c = Find(Info, "m_container");
@@ -131,6 +134,7 @@ public class QuestWindowMovieTests
             var list = (AsDisplayObject)H.Child("m_questList");
             var all = new List<string>
             {
+                "categories " + All<AsMovieClip>((AsDisplayObject)H.Child("m_tab"), m => m.Class.Name.ToString() == "export_btn_tab").Count(),
                 $"tab {C.GetTab()}/{C.GetSubTab()} selected {Rt.ToString(H.Get(list, "selectedIndex"))} first {Rt.ToString(H.Get(list, "scrollPosition"))} of {Rt.ToString(H.Get(H.Get(list, "dataProvider"), "length"))}",
             };
             foreach (var row in All<AsMovieClip>(list, m => m.Class.Name.ToString().StartsWith("qd_renderer_")).OrderBy(Top))
@@ -174,7 +178,7 @@ public class QuestWindowMovieTests
         {
             var w = Native.Window;
             string T(string key) => P.Translate(key);
-            var all = new List<string> { $"tab {C.GetTab()}/{C.GetSubTab()} selected {w.Selected} first {w.List.First} of {w.RowCount}" };
+            var all = new List<string> { "categories " + w.Tabs, $"tab {C.GetTab()}/{C.GetSubTab()} selected {w.Selected} first {w.List.First} of {w.RowCount}" };
             for (int i = 0; i < QuestWindow.ShownRows && w.List.First + i < w.RowCount; i++)
             {
                 int row = w.List.First + i;
@@ -226,15 +230,17 @@ public class QuestWindowMovieTests
     /// <summary>The movie and the window side by side; a step is done to both and what they say and show compared.</summary>
     sealed class Pair
     {
-        public readonly Journal Movie = Journal.Open(false), Window = Journal.Open(true);
+        public readonly Journal Movie, Window;
         readonly List<string> wrong = new();
         (double Story, double[] Goals) heights;
         bool byController;
 
-        public Pair()
+        public Pair(bool factions = false)
         {
+            (Movie, Window) = (Journal.Open(false, factions), Journal.Open(true, factions));
             var w = Window.Native.Window;
             w.TextHeight = (story, text) => (story ? heights.Story : heights.Goals.ElementAtOrDefault(w.Goals.ToList().FindIndex(g => g.Text == text))) - 5;
+            w.NameWidth = Movie.NameWidth;
             Compare("open");
         }
 
@@ -298,6 +304,48 @@ public class QuestWindowMovieTests
             }
         }
         p.Done();
+    }
+
+    [Test, GameData]
+    public void TheFactionQuestsHaveTheirCategoryAsInTheMovie()
+    {
+        var p = new Pair(factions: true);
+        p.Do("the category", j => j.Click(TabX(3), 80));
+        for (int sub = 0; sub < 2; sub++)
+        {
+            int s = sub;
+            p.Do("list " + sub, j => j.Click(75, SubY(s)));
+            for (int row = 0; row < 2; row++) { double y = RowY(row); p.Do($"list {sub} row {row}", j => j.Click(RowX, y)); }
+        }
+        p.Done();
+    }
+
+    /// <summary>A row that cuts its quest's name says the whole of it in a tooltip, wherever the mouse is on the row.</summary>
+    [Test, GameData]
+    public void ACutNameIsToldWholeAsInTheMovie()
+    {
+        var p = new Pair();
+        int told = 0;
+        foreach (int tab in new[] { 1, 2 })
+        {
+            int t = tab;
+            p.Do("in progress before tab " + tab, j => j.Click(75, SubY(1)));
+            p.Do("tab " + tab, j => j.Click(TabX(t), 80));
+            p.Do("the chapter opens", j => j.Click(RowX, RowY(0)));
+            for (int page = 0; page < 5; page++)
+            {
+                for (int row = 0; row < QuestWindow.ShownRows; row++)
+                {
+                    double y = RowY(row);
+                    p.Do($"tab {t} page {page} over row {row}", j => { j.Move(RowX, y); j.Pass(30); if (j.Native == null) told += j.Said.Count(s => s.StartsWith("tooltip")); });
+                    if (page == 0) p.Do($"tab {t} over the box of row {row}", j => { j.Move(BoxX, y); j.Pass(30); });
+                }
+                // the window tells the quest the wheel brings under the mouse, the movie only the one the mouse comes to
+                p.Do($"tab {t} page {page} on", j => { j.Wheel(RowX, 300, -4); j.Said.Clear(); });
+            }
+        }
+        p.Done();
+        Assert.That(told, Is.GreaterThan(0));
     }
 
     [Test, GameData]

@@ -298,9 +298,13 @@ public abstract class NativeWindowHost : INativeWindowHost
         return Host != null && DragBinding == null && !window.Pressing;
     }
 
-    protected void TextTooltip(string text, double x, double y, double width, double height, int align, int offDelay = 60000) =>
-        Tooltip(Host.Obj(("tooltip", "export_common_tooltip_tooltipText"), ("text", text), ("offsetX", 0), ("offsetY", 0),
-            ("onDelay", 300), ("offDelay", offDelay), ("tooltipAlign", align)), x, y, width, height);
+    /// <param name="offDelay">How long it stays in ms; null: as long as the tooltip layer keeps one by itself.</param>
+    protected void TextTooltip(string text, double x, double y, double width, double height, int align, int? offDelay = 60000)
+    {
+        var tip = Host.Obj(("tooltip", "export_common_tooltip_tooltipText"), ("text", text), ("offsetX", 0), ("offsetY", 0), ("onDelay", 300), ("tooltipAlign", align));
+        if (offDelay is { } ms) tip.SetDynamic("offDelay", ms);
+        Tooltip(tip, x, y, width, height);
+    }
 
     protected void Tooltip(object what, double x, double y, double width, double height)
     {
