@@ -147,4 +147,16 @@ public readonly record struct Xform(Vec3 T, double[] R, double S)
     }
 
     public Quat Rotation => Quat.FromMatrix(R);
+
+    public bool FiniteMove => double.IsFinite(T.X) && double.IsFinite(T.Y) && double.IsFinite(T.Z);
+    public bool FiniteTurn => Array.TrueForAll(R, double.IsFinite);
+    public bool IsFinite => FiniteMove && FiniteTurn && double.IsFinite(S);
+
+    /// <summary>
+    /// This transform as a node's pose. A few files store NaN there (the ladybug npc's body, the bloom box's balloons, the
+    /// pink bean guitar's megaphone), and the client's vertices under such a node are NaN and draw nothing. A part that is not
+    /// finite takes its neutral value and the scale 0, so the node still draws nothing, but no NaN reaches the renderer; an
+    /// animation that drives the node replaces the parts, as in the client.
+    /// </summary>
+    public Xform Collapsed() => IsFinite ? this : new(FiniteMove ? T : new Vec3(0, 0, 0), FiniteTurn ? R : Identity.R, 0);
 }

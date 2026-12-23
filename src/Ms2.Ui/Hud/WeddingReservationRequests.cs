@@ -66,7 +66,7 @@ public sealed class WeddingReservationRequests
             {
                 var t = m.Ticket;
                 if (t == null || Halls.Find(t.PackageId, t.HallId) is not { } h) return null;
-                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(Groom), ShownName(Bride), Hall(t), DateText(t.Time), h.Merat),
+                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(Groom), ShownName(Bride), Hall(t), DateText(t.Time), h.Merat),   // the plain number (weddingmanager.cpp:850)
                         WeddingAction.ReservationAnswer);
             }
             case WeddingAction.ReservationCancel:
@@ -92,17 +92,17 @@ public sealed class WeddingReservationRequests
         return null;
     }
 
-    /// <summary>The notice of the packets that tell the outcome (OnReservationOk 0xF, OnReservationCancelOk 0x13, OnReservationChangeOk 0x16).</summary>
+    /// <summary>The chat line (FUN_1412751b0(.., 0x14)) of the packets that tell the outcome (OnReservationOk 0xF, OnReservationCancelOk 0x13, OnReservationChangeOk 0x16).</summary>
     public string Notice(WeddingPacket m)
     {
         switch (m.Mode)
         {
             case 0xF when m.Ticket is { } t && Halls.Find(t.PackageId, t.HallId) is { } h:
-                return Fmt("s_wedding_hall_reserve_ok", Hall(t), DateText(t.Time), h.Merat);
+                return Fmt("s_wedding_hall_reserve_ok", Hall(t), DateText(t.Time), h.Merat);   // the plain number (:866)
             case 0x13:
                 return Str("s_wedding_hall_reserve_cancel_ok");
             case 0x16 when m.Ticket is { } t && Halls.Find(t.PackageId, t.HallId) != null:
-                return Fmt("s_wedding_hall_reserve_change_ok", Hall(t), DateText(t.Time), m.Cost);
+                return Fmt("s_wedding_hall_reserve_change_ok", Hall(t), DateText(t.Time), m.Cost);   // the plain number (:902); only the change request (:884) goes through string 0x987
         }
         return null;
     }

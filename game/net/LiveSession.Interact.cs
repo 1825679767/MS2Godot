@@ -1610,6 +1610,7 @@ public partial class LiveSession
         UserConditions.Apply(m);
         ItemBoxes.Apply(m);
         Snowmen.Apply(m);
+        ItemBuffs.Apply(m);
         Bingos.Apply(m);
         FinishPaybacks.Apply(m);
         MapleSurvivalPassBundle.Apply(m);
@@ -2120,7 +2121,7 @@ public partial class LiveSession
     {
         readonly LiveSession s;
         readonly int fieldId;
-        Dictionary<string, string> actionNames, noticeTexts, itemNames;
+        Dictionary<string, string> actionNames, noticeTexts;
         float? masteryDist;
 
         public InteractHost(LiveSession s, int fieldId) { this.s = s; this.fieldId = fieldId; }
@@ -2218,8 +2219,8 @@ public partial class LiveSession
 
         public string ItemName(uint itemCode)
         {
-            try { itemNames ??= Strings.Table("itemname", "name"); } catch { itemNames = new(); }
-            return itemNames.TryGetValue(itemCode.ToString(), out var n) ? n : itemCode.ToString();
+            try { return GameTables.Shared(Packs, GameOptions.StringLanguage).ItemName((int)itemCode) is { Length: > 0 } n ? n : itemCode.ToString(); }
+            catch { return itemCode.ToString(); }
         }
 
         public string InteractActionName(int rowId)

@@ -133,7 +133,7 @@ public class TalkDialogQueueTests
         Assert.That(TalkDialogQueue.Actions.Count(a => a.Route == TalkActionRoute.Queued), Is.EqualTo(7));
         Assert.That(TalkDialogQueue.Actions.Where(a => a.Ported).Select(a => a.Name),
             Is.EquivalentTo(new[] { "JobChangeDialog", "RouletteDialog", "OpenGambleDialog", "StartGambleDialog", "CloseGambleDialog", "OpenMaidDialog", "CloseMaidDialog",
-                "OpenManufactureDialog", "CloseManufactureDialog", "BeautyShopDialog", "BeautyStyleDialog", "ItemEnchantDialog", "ItemTreasureMapDialog", "WeddingHallReservationDialog" }));
+                "OpenManufactureDialog", "CloseManufactureDialog", "BeautyShopDialog", "BeautyStyleDialog", "ItemEnchantDialog", "AttendGiftDialog", "ItemTreasureMapDialog", "WeddingHallReservationDialog" }));
         Assert.That(TalkDialogQueue.Actions.All(a => a.Cite.StartsWith("uitalkcinematic.cpp:")));
         Assert.That(TalkDialogQueue.IsListed("jobchangedialog"), Is.True, "CompareNoCase");
         Assert.That(TalkDialogQueue.IsListed("ItemRemakeOptionDialog"), Is.False, "the last branch queues a name the table does not list");

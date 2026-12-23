@@ -129,6 +129,76 @@ public class QuestDialogTrackBoxTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
     }
 
+    /// <summary>OnPacketParty (uiquestdialog.cpp:1856-1875): a match search that starts or ends (mode 0x1e) fills the shown quest's pane again,
+    /// so its party search button turns over; no other mode does, and a log with no quest shown or a closed one does nothing.</summary>
+    [Test]
+    [GameData]
+    public void ASearchThatStartsOrEndsShowsTheQuestAgain()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        bool searching = false;
+        var asked = new List<string>();
+        log.Detail.Buttons = (d, _) => { asked.Add($"{d.Id} {(searching ? "partyFindCancel" : "partyFind")}"); return new[] { searching ? "partyFindCancel" : "partyFind" }; };
+        var listeners = new QuestEventListeners { QuestLog = () => log };
+        listeners.Party(0x1e);
+        Assert.That(asked, Is.Empty, "no quest is shown yet");
+
+        h.Player.Call(Row(h, IdOf(0)), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.MouseEvent").Construct("click", true, false) });
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Invoke("getSelectedID")), Is.EqualTo(IdOf(0)), "the click selects the row");
+        asked.Clear();
+        searching = true;
+        listeners.Party(0x1e);
+        Assert.That(asked, Is.EqualTo(new[] { $"{IdOf(0)} partyFindCancel" }));
+        foreach (int mode in new[] { 0, 1, 2, 3, 7, 8, 9, 0x1d, 0x1f }) listeners.Party(mode);
+        Assert.That(asked, Has.Count.EqualTo(1), "the other party modes leave the pane");
+        log.CloseAtOnce();
+        listeners.Party(0x1e);
+        Assert.That(asked, Has.Count.EqualTo(1), "a closed log hears nothing");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>SelectChapter (uiquestdialog.cpp:1895-1907): the open sound for a chapter that opens, the close sound for one that closes,
+    /// none on a tab without chapters.</summary>
+    [Test]
+    [GameData]
+    public void AChapterPlaysItsOpenAndCloseSounds()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        var sounds = new List<string>();
+        log.PlaySound = sounds.Add;
+        bool open = log.Log.IsChapterOpen(10);
+        log.OnCallback("onSelectChapter", new object[] { 10.0 });
+        log.OnCallback("onSelectChapter", new object[] { 10.0 });
+        string first = open ? "QuestChapter_Close" : "QuestChapter_Open", second = open ? "QuestChapter_Open" : "QuestChapter_Close";
+        Assert.That(sounds, Is.EqualTo(new[] { first, second }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>CloseQuestDialogs (questmanager_2.cpp:2270-2281): the open quest log and the open world map close and the talk popup's
+    /// opened quests go; closed ones stay as they are.</summary>
+    [Test]
+    [GameData]
+    public void AReloadedBookClosesTheOpenQuestWindows()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        var (map, _, mapHost, _, _, _) = Setup(1);      // any window: the listener only closes it
+        (bool, bool) Closed()                           // the close tween runs first
+        {
+            for (int i = 0; i < 120; i++) { h.Player.Tick(); mapHost.Player.Tick(); }
+            return (log.IsClosed, map.IsClosed);
+        }
+        int cleared = 0;
+        var book = new Ms2.Net.Packets.QuestBook();
+        var listeners = new QuestEventListeners { QuestLog = () => log, WorldMap = () => map, ClearOpenedTalks = () => cleared++ };
+        book.Reloaded += listeners.Reloaded;
+        book.Apply(new Ms2.Net.Packets.QuestMessage.DropType10());
+        Assert.That((Closed(), cleared), Is.EqualTo(((false, false), 0)));
+        book.Apply(new Ms2.Net.Packets.QuestMessage.Load(new List<Ms2.Net.Packets.QuestRecord>()));
+        Assert.That((Closed(), cleared), Is.EqualTo(((true, true), 1)));
+        new QuestEventListeners().Reloaded();      // neither window made yet
+    }
+
     /// <summary>The settings pane shows the character's stored display flags (initializeSetting, uiquestdialog.cpp:335-337) and
     /// its OK writes them back to the same options and tells the host (onOkSetting :443-461).</summary>
     [Test]

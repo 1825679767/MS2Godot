@@ -246,7 +246,7 @@ public partial class NpcDeadCheck : Node3D
             if (alive is not { } a0) { npcs.Remove(obj, false); continue; }
             // alive: the body box (CorpseHit off)
             var pose0 = npcs.PoseOf(obj);
-            var bodyBox = SkillHit.NpcBody(r.CollisionWidth, r.CollisionDepth, r.CollisionHeight, a0.Position, pose0?.RotZ ?? 0);
+            var bodyBox = SkillHit.NpcBody(r, a0.Position, pose0?.RotZ ?? 0, r.Scale, a0.BoundOffset, a0.Lift);
             if (string.IsNullOrEmpty(r.CorpseEffect)) r.CorpseEffect = "Eff_check_corpse.xml";   // no row of the data names one
             spawnedKept.Clear(); stoppedKept.Clear();
             npcs.Remove(obj, true);

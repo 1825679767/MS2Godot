@@ -887,7 +887,7 @@ public class MessageBoxTests
                 case "clear": MessageBoxQueue.Clear(0); break;
                 case "replaced": MessageBoxQueue.ShowMessageBox("notice", 0, null, ""); break;
             }
-            for (int i = 0; i < 5; i++) h.Player.Tick();
+            for (int i = 0; i < 8; i++) h.Player.Tick();      // past the 100 ms close tween
             TestContext.WriteLine($"{how}: idle {c.IsIdle}, focus {h.Player.Focus?.GetType().Name} onstage {(h.Player.Focus as AsDisplayObject)?.OnStage}");
             Assert.That(UiStage.TakesIme(h.Player.Focus), Is.False, how + ": the field kept the focus after the box went");
             MessageBoxQueue.Clear(0);
@@ -1814,7 +1814,7 @@ public class MessageBoxTests
         Assert.That(alpha, Is.GreaterThan(0).And.LessThan(1), "the box fades");
         int ticks = 1;
         while (c.Fading && ticks < 20) { h.Player.Tick(); ticks++; }
-        Assert.That(ticks, Is.InRange(3, 5), "the 100 ms tween at 30 fps");
+        Assert.That(ticks, Is.InRange(6, 8), "the 100 ms tween at main.gfx's 60 fps");
         Assert.That(Visible(), Is.False, "OnEndClose hides the layer");
         Assert.That(fades, Is.EqualTo(new[] { true, false }));
 
