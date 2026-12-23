@@ -46,6 +46,27 @@ public partial class MeratMarketDialogTests
             .Select(MeratMarketDialogController.TabFromName), Is.EqualTo(new[] { 0, 1, 1, 2, 3, 4, 5, 7, 8, 9, 9 }));
     }
 
+    /// <summary>GetMarketNotice (meratmarketman.cpp:1517): the server's notice, or the common string 0xa46 without one.</summary>
+    [Test, GameData]
+    public void TheNoticeLineShowsTheStandardTextUntilTheServerSendsOne([Values("", "today only")] string sent)
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), MarketNotice = () => sent };
+        var (host, errs, _) = Load(c, model);
+        var shown = new List<string>();
+        void Walk(Ms2.Avm2.Flash.AsDisplayObject d)
+        {
+            if (d is Ms2.Avm2.Flash.AsTextField t && t.Text is { Length: > 0 } s) shown.Add(s);
+            if (d is Ms2.Avm2.Flash.AsContainer k) foreach (var x in k.Children) Walk(x);
+        }
+        Walk(host.Entity as Ms2.Avm2.Flash.AsDisplayObject);
+        // the line runs through the window: the text without its tags, repeated to fill it
+        string want = System.Text.RegularExpressions.Regex.Replace(sent.Length > 0 ? sent : model.Tables.Common(0xa46), "<[^>]*>", "").Trim();
+        Assert.That(want, Is.Not.Empty);
+        Assert.That(shown, Has.Some.StartsWith(want), string.Join(" | ", shown));
+        Assert.That(errs, Is.Empty);
+    }
+
     [Test, GameData]
     public void ALinkBannerOpensItsAddressAndNoProduct()
     {

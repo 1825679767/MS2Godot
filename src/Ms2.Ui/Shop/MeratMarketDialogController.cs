@@ -76,7 +76,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<long> BlueBalance = () => 0, RedBalance = () => 0;
     /// <summary>FUN_1409404f0: a balance as text.</summary>
     public Func<long, string> Money = n => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-    /// <summary>CMeratMarketMan::GetMarketNotice.</summary>
+    /// <summary>CMeratMarketMan's notice m_str2d0; empty shows the common string 0xa46 (GetMarketNotice, meratmarketman.cpp:1517).</summary>
     public Func<string> MarketNotice = () => "";
     /// <summary>The local player's gender (0 male, 1 female) and job group (200 none).</summary>
     public Func<int> PlayerGender = () => 0, PlayerJob = () => 200;
@@ -258,7 +258,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (RedEnabled) data.Add(("redMerat", Money(RedBalance())));
         data.Add(("dpDropDownSearch", DataProvider(BuildSearchItems())));
         data.Add(("blueMerat", Money(BlueBalance())));
-        data.Add(("notice", MarketNotice()));
+        data.Add(("notice", MarketNotice() is { Length: > 0 } notice ? notice : Common(0xa46)));
         data.Add(("useMeratRefreshButton", false));   // IsRegionCN
         data.Add(("useStarShop", Pc.StarPointEvent));   // IsStarPointEventActive (uimeratmarketdialog.cpp:673)
         Host.Invoke(Host.Entity, "initData", Host.Obj(data.ToArray()));
