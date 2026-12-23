@@ -143,53 +143,27 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public sealed class TalkReward
     {
+        /// <summary>Sub 6's sum, which the page and the reward notice show as exp (the decompiled reader's name says merat), and sub 7's meso.</summary>
         public long Merat, Meso;
+        /// <summary>Sub 8's sum, the talking maid's mood (the decompiled reader's name says exp), and sub 9's affinity.</summary>
         public int Exp, Affinity;
         public bool Jackpot;
         public List<Item> Items = new();
         public void Clear() { Items.Clear(); Merat = Meso = 0; Exp = Affinity = 0; Jackpot = false; }
     }
-    public readonly TalkReward Reward = new();
+    public TalkReward Reward => Rewards.Reward;
 
-    /// <summary>IsDialogOpen(0x4e98) (OnRewardItems :1263): the gamble dialog is open.</summary>
-    public Func<bool> GambleDialogOpen = () => false;
 
-    /// <summary>OnRewardItems (:1250): each item with its amount; a meso item (CItem::IsMeso, item.cpp:857) adds to the meso
-    /// unless the gamble dialog (0x4e98) is open, which lists every reward as an item.</summary>
-    public void OnRewardItems(IEnumerable<(Item Item, bool IsMeso)> items)
-    {
-        foreach (var (it, meso) in items)
-        {
-            if (meso && !GambleDialogOpen()) Reward.Meso += it.Count;
-            else Reward.Items.Add(it);
-        }
-    }
+    /// <summary>The talk manager's rewards: the session's own in the game (m_reward is the manager's, not the window's), so one
+    /// that comes with no window up is still shown by the next page that lists rewards.</summary>
+    public TalkRewardIntake Rewards = new();
 
-    /// <summary>The item toast of <see cref="OnRewardItems(IReadOnlyList{ValueTuple{int,int,int}},ItemDataTable)"/>: item id and grade (the HUD's reward
-    /// notify, UIRewardNotify::FUN_141abfa10, uirewardnotify.cpp:358).</summary>
-    public Action<int, int> RewardItemNotify;
-
-    /// <summary>
-    /// OnRewardItems (@0x141b1f350, :1250) for the packet's list (item id, rarity, amount): an item the data does not know is passed over
-    /// (CItem::FUN_140523c40); each other gets its amount (SetCount) and goes to <see cref="OnRewardItems(IEnumerable{ValueTuple{Item,bool}})"/>,
-    /// a meso as meso. Every item that is not a currency (CItem::IsCurrency: a meso, merat or token) also gets the reward notify's toast.
-    /// </summary>
-    public void OnRewardItems(IReadOnlyList<(int ItemId, int Rarity, int Amount)> list, ItemDataTable items)
-    {
-        foreach (var (id, rarity, amount) in list)
-        {
-            var item = Item.Create(items, id, rarity);
-            if (item == null) continue;
-            item.Count = (uint)amount;
-            OnRewardItems(new[] { (item, DropPickup.IsMesoId(id)) });
-            if (!DropPickup.IsCurrencyId(id)) RewardItemNotify?.Invoke(id, item.Rarity);
-        }
-    }
-
-    public void OnRewardMerat(long v) => Reward.Merat += v;          // :1280
-    public void OnRewardMeso(long v) => Reward.Meso += v;            // :1290
-    public void OnRewardExp(int v) => Reward.Exp += v;               // :1300
-    public void OnRewardAffinity(int v, bool jackpot) { Reward.Affinity += v; if (jackpot) Reward.Jackpot = true; }   // :1307
+    /// <inheritdoc cref="TalkRewardIntake.GambleDialogOpen"/>
+    public Func<bool> GambleDialogOpen { get => Rewards.GambleDialogOpen; set => Rewards.GambleDialogOpen = value; }
+    /// <inheritdoc cref="TalkRewardIntake.ItemNotice"/>
+    public Action<int, int> RewardItemNotify { get => Rewards.ItemNotice; set => Rewards.ItemNotice = value; }
+    public void OnRewardItems(IReadOnlyList<(int ItemId, int Rarity, int Amount)> list, ItemDataTable items) => Rewards.OnRewardItems(list, items);
+    public void OnRewardMeso(long v) => Rewards.OnRewardMeso(v);
 
     /// <summary>A quest of the talk's choice list (component 5): the name (GetQuestName), its level (m_level), the kind
     /// suffix of its icon (SelectStringByQuestId: "_epic", "", "_repeat", "_event").</summary>

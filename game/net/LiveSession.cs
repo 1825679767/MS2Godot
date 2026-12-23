@@ -3528,6 +3528,17 @@ public partial class LiveSession : Node
 
     /// <summary>An npc talk's reward item toast (UITalkManager::OnRewardItems to UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> TalkRewardSink;
+    /// <summary>An npc talk's exp and meso toasts (OnTalkPacket mode 3 subs 6 and 7, uitalkcinematic.cpp:1023-1024).</summary>
+    public Action<long> TalkExpSink, TalkMesoSink;
+
+    /// <summary>UITalkManager's m_reward and the notices it raises: kept over a field change, as the client's manager is.</summary>
+    public Ms2.Ui.Hud.TalkRewardIntake TalkRewards => talkRewards ??= new()
+    {
+        ItemNotice = (id, grade) => TalkRewardSink?.Invoke(id, grade),
+        ExpNotice = v => TalkExpSink?.Invoke(v),
+        MesoNotice = v => TalkMesoSink?.Invoke(v),
+    };
+    Ms2.Ui.Hud.TalkRewardIntake talkRewards;
 
     /// <summary>OnItemScript mode 4's cash coupon toast (UIRewardNotify::FUN_141ac1d10): the item id.</summary>
     public Action<int> CashCouponSink;

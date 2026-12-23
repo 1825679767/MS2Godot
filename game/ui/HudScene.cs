@@ -225,6 +225,8 @@ public partial class HudScene : Node, IUiStageHost
             sinks.Own(v => livePortals.ReactorRewardSink = v, () => livePortals.ReactorRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowItemReward(id, grade)));
             sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int, string, string>)((id, grade, name, icon) => EnsureRewardNotify()?.ShowPickedItem(id, grade, name, icon)));
             sinks.Own(v => livePortals.TalkRewardSink = v, () => livePortals.TalkRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
+            sinks.Own(v => livePortals.TalkExpSink = v, () => livePortals.TalkExpSink, (Action<long>)(v => EnsureRewardNotify()?.ShowExp(v, 0)));
+            sinks.Own(v => livePortals.TalkMesoSink = v, () => livePortals.TalkMesoSink, (Action<long>)(v => EnsureRewardNotify()?.ShowMoney(v, 0)));
             sinks.Own(v => livePortals.CashCouponSink = v, () => livePortals.CashCouponSink, (Action<int>)(id => EnsureRewardNotify()?.ShowCashCoupon(id)));
             sinks.Own(v => livePortals.GameMenuDirty = v, () => livePortals.GameMenuDirty, (Action)(() => gameMenu?.MarkDirty()));
             sinks.Own(v => livePortals.InventoryButtonsDirty = v, () => livePortals.InventoryButtonsDirty, (Action)(InventoryLevelButtons));

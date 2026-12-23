@@ -167,8 +167,11 @@ public sealed partial class NpcTalk : Node
     /// the HUD that opens it; false without the dialog.</summary>
     public Func<bool> JobChangeHard = () => false;
 
-    /// <summary>The talk's reward list (UITalkManager's CTalkRewardData, FUN_141082d60); null without the window.</summary>
-    public Ms2.Ui.Hud.TalkCinematicController.TalkReward TalkRewardData => side?.Reward;
+    /// <summary>The talk's reward list (UITalkManager's CTalkRewardData, FUN_141082d60); with or without the window.</summary>
+    public Ms2.Ui.Hud.TalkCinematicController.TalkReward TalkRewardData => Rewards.Reward;
+    /// <summary>The talk manager's rewards: the session's, or this field's own offline.</summary>
+    TalkRewardIntake Rewards => live?.TalkRewards ?? (offlineRewards ??= new());
+    TalkRewardIntake offlineRewards;
     /// <summary>The talk window's side (UITalkCinematic), for the dialogs that change its script or page while open.</summary>
     public TalkCinematicController Cinematic => side;
 
@@ -672,7 +675,7 @@ public sealed partial class NpcTalk : Node
         var size = (Vector2)ScreenMode.PixelSize(GetWindow());
         side = new TalkCinematicController
         {
-            GambleDialogOpen = () => GambleDialogOpen(),
+            Rewards = Rewards,
             SingleClickChoices = () => Settings.TalkSingleClick,
             FastTalk = () => Settings.TalkFast,
             Talking = true,
@@ -695,7 +698,6 @@ public sealed partial class NpcTalk : Node
             NpcIllust = id => id == row.Id ? row.Illust ?? "" : "",
             FileExists = ImageExists,
             PlayerName = () => ShownPlayerName ?? "",
-            RewardItemNotify = (id, grade) => live?.TalkRewardSink?.Invoke(id, grade),
             PlayerIllustName = PlayerIllustName,
             ClientSize = () => UiScale.ClientSize(GetWindow()),
             ReduceFlashing = () => Settings.ReduceFlashing,
@@ -1088,7 +1090,7 @@ public sealed partial class NpcTalk : Node
                     liveRequested = null; liveTalking = null; live.TalkNpcId = 0; keepTalkingAfterTeardown = false;
                     if (closeUi != 0) live.RaiseTalkUiClose(closeUi);
                 }
-                side?.OnServerEnd();
+                if (side != null) side.OnServerEnd(); else Rewards.Reward.Clear();     // ResetTalk (:1537)
                 return;
             case NpcTalkMessage.MovePlayer mv:
                 // UITalkCinematic mode 3 sub 3 (uitalkcinematic.cpp:1083-1093): sends "moveMyPC" (portalId, talkNpcObjectId) to beauty shop scene 0x620001f
@@ -1142,11 +1144,11 @@ public sealed partial class NpcTalk : Node
                             return;
                     }
                 }
-            case NpcTalkMessage.RewardItems x: { tables ??= GameTables.Shared(packs, GameOptions.StringLanguage); side?.OnRewardItems(x.Items, tables.Items); return; }
-            case NpcTalkMessage.RewardMeso x: side?.OnRewardMeso(x.Amount); return;
-            case NpcTalkMessage.RewardMerat x: side?.OnRewardMerat(x.Amount); return;
-            case NpcTalkMessage.RewardExp x: side?.OnRewardExp(x.Amount); return;
-            case NpcTalkMessage.RewardAffinity x: side?.OnRewardAffinity(x.Amount, x.Jackpot); return;
+            case NpcTalkMessage.RewardItems or NpcTalkMessage.RewardMeso or NpcTalkMessage.RewardMerat or NpcTalkMessage.RewardExp or NpcTalkMessage.RewardAffinity:
+                // the manager keeps them (and shows their notices) with or without a window
+                Rewards.GambleDialogOpen = () => GambleDialogOpen();
+                Rewards.Take(m, () => (tables ??= GameTables.Shared(packs, GameOptions.StringLanguage)).Items);
+                return;
             case NpcTalkMessage.Cutscene c:
                 // UITalkManager::PlayCutSceneMovie (@0x141b1f840, uitalkcinematic.cpp:1317-1324): the cut scene pane's PlayScene with the
                 // scene's field id and the movie path (the wide text made narrow, FUN_14016a600); it plays at once in that field, else at
