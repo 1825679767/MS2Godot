@@ -43,17 +43,19 @@ public sealed class FogEffects
         for (int i = 0; i < runs.Count; i++) runs[i] = runs[i] with { From = now() };
     }
 
-    /// <summary>Starts a fog part; false when the client makes none of it (CEffectParam::vfunc_2, effectservice.cpp:667-685: no loop
-    /// and no duration). <paramref name="handle"/> names it for <see cref="Stop"/>, 0 for an effect that is not kept.</summary>
+    /// <summary>Starts a fog part; false when the client makes none of it (<see cref="Makes"/>). <paramref name="handle"/> names it
+    /// for <see cref="Stop"/>, 0 for an effect that is not kept.</summary>
     public bool Start(EffectPart part, int handle)
     {
-        if (part.Fog == null || !Makes(part)) return false;
+        if (part.Fog == null || !Makes(part, handle != 0)) return false;
         runs.Add(new Run { From = now(), To = part.Fog.State, Age = -part.StartDelay, Duration = part.Duration, Loop = part.Loop, Handle = handle });
         return true;
     }
 
-    /// <summary>Whether a fog part makes an effect.</summary>
-    public static bool Makes(EffectPart part) => part.Loop || MathF.Abs(part.Duration) > 1e-4f;
+    /// <summary>Whether a fog part makes an effect: not one without a loop and a duration (CEffectParam::vfunc_2,
+    /// effectservice.cpp:667-685), nor a loop of an effect that is not <paramref name="kept"/>, which nothing could end
+    /// (CreateEffect, effectservice.cpp:347-352).</summary>
+    public static bool Makes(EffectPart part, bool kept) => part.Loop ? kept : MathF.Abs(part.Duration) > 1e-4f;
 
     /// <summary>Stops a kept effect's fog, by a fade too (CEffect::vfunc_5 and vfunc_6): the next step shows its end.</summary>
     public void Stop(int handle)

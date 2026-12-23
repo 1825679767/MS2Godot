@@ -662,7 +662,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeBeam && (actor == null || !BeamEffect.Makes(all, part, points))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeRibbon && (actor == null || !RibbonEffect.Makes(all, part, ribbon))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeVibrate && !CameraShakes.Makes(all, part, owner)) continue;
-            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog && !Ms2.Formats.World.FogEffects.Makes(part)) continue;
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog && !Ms2.Formats.World.FogEffects.Makes(part, keep)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight && (actor == null || part.ChaosLight == null)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeTextureOverride && !Ms2.Formats.World.EffectTextureOverride.Makes(part, actor != null)) continue;
             // a cameraMove part is refused for another PC's effect (CCameraMoveEffectParam::vfunc_7 @0x140afeb90)

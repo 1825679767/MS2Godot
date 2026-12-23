@@ -150,6 +150,17 @@ public class FogEffectTests
     }
 
     [Test]
+    public void ALoopOfAnEffectThatIsNotKeptIsNotMade()
+    {
+        var f = new FieldOf();
+        var p = Fog("0,0,0", 0, 150, "1", "loop=\"true\"");
+        Assert.That(f.Effects.Start(p, 0), Is.False, "nothing could stop it");
+        f.Effects.Step(5);
+        Assert.That((f.Now, f.Effects.Count), Is.EqualTo((Own, 0)));
+        Assert.That(f.Effects.Start(p, 5), Is.True, "a kept one runs");
+    }
+
+    [Test]
     public void TheFieldEntrysEffectsBeginWhenTheFieldStands()
     {
         var f = new FieldOf(open: false) { Now = default };
