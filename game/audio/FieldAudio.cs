@@ -45,6 +45,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         musicSink.Close();
         UnchainAll();
         ReleaseUiHandles();
+        GiveCarriedLine();
         FreeVoices3d();
         if (Instance == this) Instance = null;
         // the field's voices free with it, looping ones too: none outlives its field

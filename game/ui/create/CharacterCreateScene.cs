@@ -301,7 +301,12 @@ public partial class CharacterCreateScene : LobbyFieldScene
         select.PlayMusic += cue => WithAudio(a => a.PlayBgm(cue));
         select.PlayVoice += voice => WithAudio(a => PlayJobVoice(a, voice));
         select.StopMusic += () => WithAudio(a => a.PlayMapBgm(FieldAudio.FieldBgm(packs, fieldXBlock)));
-        select.Closed += () => { GD.Print("job pick: back to the character list"); Cancelled?.Invoke(); };
+        select.Closed += () =>
+        {
+            GD.Print("job pick: back to the character list");
+            if (Audio is { } a && IsInstanceValid(a)) a.CarryVoice(jobVoice);   // the list is on the same map: the line goes on
+            Cancelled?.Invoke();
+        };
         selectDialog = new MovieDialog(assets, select, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), window);
         layer.AddChild(selectDialog);
         selectVideo = new MovieVideo(selectDialog, uiPacks ?? packs, () =>

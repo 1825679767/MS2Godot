@@ -10,8 +10,9 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/create_job_sound.tscn) of the job page's music and spoken lines (UICharacterCreateSelectDialog
 /// FUN_140f2ffb0 and FUN_140f30110): the page opens with its first job's music over the field's; each tab clicked plays its
 /// job's cue and line (a job without a line says nothing); tabs clicked frame after frame end on the last one's cue; muted
-/// music is silent and no line starts; Esc and the back button give the field's own music back and leave the page once; Create goes on
-/// to the look page with its field's music. Needs MS2_DATA. Quits with 0 when it holds, else 1.
+/// music is silent and no line starts; Esc and the back button give the field's own music back and leave the page once; the
+/// line goes on after the page's scene left, until a map is loaded; Create goes on to the look page with its field's music.
+/// Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class CreateJobSoundCheck : Node
 {
@@ -37,6 +38,7 @@ public partial class CreateJobSoundDriver : Node
     public override void _Ready()
     {
         CharacterCreateScene.Cancelled += OnLeft;
+        UiAudio.Ensure(this);   // as the flow does at its start: the session's voices outlive the scenes
         var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
         FieldAudio.LogVoices = true;
         fieldCue = FieldAudio.FieldBgmById(packs, 2).BgmId;
@@ -137,9 +139,40 @@ public partial class CreateJobSoundDriver : Node
                 if (wait == 60) { CheckJob(10, "second visit"); CharacterCreateScene.ClickPrevScripted(); return; }
                 if (wait < 210) return;
                 if (Cue != fieldCue || left != 1) fails.Add($"after the back button cue {Cue} (field {fieldCue}), left {left} times");
+                left = 0;
+                CharacterCreateScene.Enter(GetTree(), 110);
+                Next(8);
+                return;
+            case 8:     // the back button while the line is said, and the page's scene leaves
+            {
+                var (audio, voice, _) = CharacterCreateScene.JobSoundScripted;
+                if (left == 0)
+                {
+                    if (CharacterCreateScene.ShownJobScripted == 0 || audio == null || !audio.VoicePlaying(voice))
+                    {
+                        if (wait > 600) { fails.Add("job 110's line does not play on the line visit"); Finish(); }
+                        return;
+                    }
+                    (lastVoice, lastAudio) = (voice, audio);
+                    CharacterCreateScene.ClickPrevScripted();
+                    return;
+                }
+                if (left != 1) fails.Add($"the page with the line left {left} times");
+                GetTree().UnloadCurrentScene();
+                Next(9);
+                return;
+            }
+            case 9:
+            {
+                if (wait < 5) return;
+                var pool = UiAudio.Instance.EventLimits;
+                if (!FieldAudio.CarriedLinePlays || pool.SlotOf(lastVoice) < 0) fails.Add("the line was cut as the page left");
+                FieldAudio.StopCarriedLine();
+                if (FieldAudio.CarriedLinePlays || pool.SlotOf(lastVoice) >= 0) fails.Add("the line goes on after a map was loaded");
                 CharacterCreateScene.Enter(GetTree(), 20);
                 Next(6);
                 return;
+            }
             case 6:     // Create: the look page's field has its own music
                 if (CharacterCreateScene.ShownJobScripted == 0 || CharacterCreateScene.JobSoundScripted.Audio == null) { wait = 0; return; }
                 if (wait < 60) return;
