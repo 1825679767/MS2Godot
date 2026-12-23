@@ -65,6 +65,8 @@ public partial class HudScene
             Project = at => ProjectActionTarget(at),
             InCubeMode = () => Net.LiveSession.Instance?.CubeCraft.InCubeMode == true,
             Region = () => region,
+            SoldForMerets = region != 2 ? null : group => Net.LiveSession.Instance is { FieldId: int f } ls
+                && ls.UgcMaps()?.GroupOf(f, group) is { } row ? DropPickup.IsMeratId(row.ContractPriceItemCode) : null,
             IconState = HouseMarkIconState,
             SaleState = group => Net.LiveSession.Instance is { } ls && ls.FieldId is int f
                 && ls.FieldPlots?.SaleState(group, ls.UgcMaps()?.SellTypeOf(f, group) == 1 ? 1 : 0) is { } s && s.State is 4 or 1
