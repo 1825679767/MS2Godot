@@ -78,6 +78,7 @@ public partial class HudScene
         c.OpenItemGetOption = () => OpenItemGetOption(0);
         c.OpenAutoItemUse = OpenItemAutoUse;
         c.AutoItemUseOpen = () => ItemAutoUseOpen;
+        c.SlotWorld = QuickSlotWorld;
         c.AutoItemUseAdd = item => itemAutoUse?.AddFromPetInventory(item);
         c.ActionKeyDown = ActionKeyDown;
         c.IsPreviewHudOn = () => itemPreviewHudOn;

@@ -114,6 +114,39 @@ public class PetBagTests
 
     static string Slot(int i) => PetSystemDialogController.PetBagSlot(i);
 
+    /// <summary>PetSlot::vfunc_23 / 24 (petslot.cpp:360-369): a cooldown on the slot item's skill runs the slot's
+    /// onCooldownStart(remain, total) and onCooldownEnd; another key runs nothing.</summary>
+    [Test, GameData]
+    public void APetBagPotionShowsItsSkillsCooldown()
+    {
+        var r = new Rig();
+        var skills = r.Model.Tables.Skills;
+        int id = Enumerable.Range(20000000, 1000000).First(i => r.Model.Tables.Items.Get(i) is { Type: 2, SkillId: > 0 } d
+            && skills.GetSkillData((uint)d.SkillId) is { Condition.UseCoolDownShowUI: true } s && s.GetLevelData(1) is { Cooldown: > 0 });
+        var skill = skills.GetSkillData((uint)r.Model.Tables.Items.Get(id).SkillId);
+        float left = 3;
+        r.C.SlotWorld = () => new Skills.SlotWorld
+        {
+            Tables = skills, ItemData = r.Model.Tables.Items.Get, Level = 99, HasPc = true, IsRiding = true,
+            CooldownRemain = (_, _) => left,
+        };
+        r.Bag.Apply(new PetInventoryMessage.Add(new EquipItem { Id = id, Uid = BagUid2, InventorySlot = 2, Amount = 3 }), null, null);
+        for (int i = 0; i < 4; i++) r.Host.Player.Tick();
+        var calls = new List<string>();
+        void Count(string n) { if (n.Contains("onCooldown")) calls.Add(n[(n.LastIndexOf("on", StringComparison.Ordinal))..]); }
+        Interp.OnCall += Count;
+        try
+        {
+            r.C.OnCooldownStarted(skill.CooldownKey + (3ul << 40));
+            Assert.That(calls, Is.Empty, "another key");
+            r.C.OnCooldownStarted(skill.CooldownKey);
+            left = 0;
+            r.C.OnCooldownEnded(skill.CooldownKey);
+            Assert.That(calls, Is.EqualTo(new[] { "onCooldownStart", "onCooldownEnd" }));
+        }
+        finally { Interp.OnCall -= Count; }
+    }
+
     /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (petslot.cpp:372-393) refresh a slot only when a quest uses its
     /// item (RefreshIfUsedByQuest, :395).</summary>
     [Test, GameData]
