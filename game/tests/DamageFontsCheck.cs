@@ -140,6 +140,17 @@ public partial class DamageFontsCheck : Node
             Case(DamageLook.For("", target, DamageTextNames.Exp), digits, DamageTextNames.Exp, $"{target} exp gain");
             Case(DamageLook.For("", target, DamageTextNames.Meso), digits, DamageTextNames.Meso, $"{target} meso gain");
         }
+        // the EXP glyph: in one data set its clip only names an image another movie exports (exp.png), and the number starts
+        // after the glyph's width (preGradeText), so a clip without its image also moves the digits
+        {
+            string cls = DamageLook.For("", DamageTextNames.User, DamageTextNames.Exp).Glyph(DamageLook.ExpKey);
+            var exp = new UiMovie(assets, "commondamagefont").BuildClass(cls);
+            var shown = exp?.ContentRect();
+            if (exp == null || !exp.Bounds.HasArea() || shown is not { } r || !r.HasArea()) Fail($"the EXP glyph {cls} draws nothing (bounds {exp?.Bounds}, shown {shown})");
+            else if ((exp.Bounds.Size - r.Size).Length() > 1) Fail($"the EXP glyph's width {exp.Bounds.Size} is not what it draws {r.Size}");
+            else GD.Print($"damage fonts: EXP glyph {exp.Bounds.Size}");
+            exp?.Free();
+        }
         foreach (var id in ids)
         {
             d.LoadDamageFont(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture));

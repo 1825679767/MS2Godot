@@ -3552,6 +3552,9 @@ public partial class HudScene : Node, IUiStageHost
         // UIPopUpMenu::vfunc_13 (uipartydialog.cpp:1874): layer 0 of UISwfEntityManager::FUN_1422d1c20 (walked on vfunc_9() / EntityShown,
         // consistent with DialogGates.EscapeKey and optionDialog Esc; skipped only in SubSceneId.UiHidden)
         if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden && k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
+        // a cut scene movie plays: its pane is asked before the windows it covers, so Esc asks the skip box and closes none of them
+        if (k.Keycode == Key.Escape && (Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie) is { IsPlaying: true } film
+            && Ms2.Ui.Hud.DialogGates.CutSceneMovieKey(MovieDialog.Live, Ms2.Ui.InputBlock.TextFieldFocused(), film.AskExitOnEsc)) return true;
         if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
         if (ClosetOpen && ViewShown(closetMovie) && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;
@@ -7227,7 +7230,9 @@ public partial class HudScene : Node, IUiStageHost
             {
                 var before = ownBuffs.Find(b.Key);
                 ownBuffs.Apply(b);
-                OwnBuffToMyInfo(b, before, ownBuffs.Find(b.Key));
+                var after = ownBuffs.Find(b.Key);
+                OwnBuffToMyInfo(b, before, after);
+                live.OwnBuffChanged(b.Mode, before, after, id => hudModel.Tables.Additional?.GetLevel(id, 1)?.EventBuffType ?? 0);
             }
             // AdditionalCliList::FUN_140972a00 refreshes the equipment after each sum (CEquipment::FUN_1411e7660,
             // additionalcli_2.cpp:1111-1112): of the buffs' terms only the disabled item slot is in the kept worn sums

@@ -22,10 +22,12 @@ public sealed class LoadingProgressController : UiController
     /// UILoadingProgress::StartProgress (@0x1419dfa60, uiloadingprogress.cpp:89-95):
     /// showGuide is 0 when GetLocalPlayer() is null (first entry from character select), otherwise
     /// (uint)playerLevel &lt; ClientConstants.KeyboardGuideShowLevel (+0x6e28).
+    /// <paramref name="touchPlays"/>: the player plays with the touch controls, which the client does not have. The guide's pictures are the
+    /// keyboard's, the mouse's and the pads' only (GetInputDeviceName), so it does not show then.
     /// </summary>
-    public static bool ShouldShowGuide(bool hasLocalPlayer, int playerLevel, Ms2.Formats.World.ClientConstants constants)
+    public static bool ShouldShowGuide(bool hasLocalPlayer, int playerLevel, Ms2.Formats.World.ClientConstants constants, bool touchPlays = false)
     {
-        if (!hasLocalPlayer || playerLevel < 0) return false;
+        if (touchPlays || !hasLocalPlayer || playerLevel < 0) return false;
         uint limit = constants?.UInt(KeyboardGuideShowLevelKey, DefaultKeyboardGuideShowLevel) ?? DefaultKeyboardGuideShowLevel;
         return (uint)playerLevel < limit;
     }
@@ -68,7 +70,7 @@ public sealed class LoadingProgressController : UiController
     {
         /// <summary>GetLoadingImagePath: the target map's loading picture, "" for none (the movie then asks for the screenshot).</summary>
         public string FilePath = "";
-        /// <summary>GetMaskImagePath: the current field's m_strBgMask.</summary>
+        /// <summary>GetMaskImagePath: the m_strBgMask of the field being left (GetMapId, the last StopProgress's map).</summary>
         public string MaskPath = "";
         /// <summary>CLoadingDescriptionTable::GetRandomTip.</summary>
         public string Tip = "";
@@ -84,10 +86,17 @@ public sealed class LoadingProgressController : UiController
         public bool ShowFrame = true;
     }
 
+    /// <summary>The last object a StartProgress sent (scene checks).</summary>
+    public static StartInfo LastStarted { get; private set; }
+
     /// <summary>StartProgress (uiloadingprogress.cpp:85-111): startProgress(obj).</summary>
-    public void StartProgress(StartInfo s) => Host.Invoke("startProgress", Host.Obj(
-        ("filePath", s.FilePath ?? ""), ("maskPath", s.MaskPath ?? ""), ("tip", s.Tip ?? ""), ("useFadeOut", s.UseFadeOut),
-        ("showGuide", s.ShowGuide), ("showGuideType", s.ShowGuideType ?? ""), ("showMove", s.ShowMove), ("showFrame", s.ShowFrame)));
+    public void StartProgress(StartInfo s)
+    {
+        LastStarted = s;
+        Host.Invoke("startProgress", Host.Obj(
+            ("filePath", s.FilePath ?? ""), ("maskPath", s.MaskPath ?? ""), ("tip", s.Tip ?? ""), ("useFadeOut", s.UseFadeOut),
+            ("showGuide", s.ShowGuide), ("showGuideType", s.ShowGuideType ?? ""), ("showMove", s.ShowMove), ("showFrame", s.ShowFrame)));
+    }
 
     /// <summary>
     /// StopProgress (uiloadingprogress.cpp:115-122): SetModifier1(0), the key handler's loading lock that StartProgress set,

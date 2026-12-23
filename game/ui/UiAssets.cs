@@ -489,7 +489,8 @@ public sealed class UiAssets
     public Texture2D KenneyAccent(string name) => Ms2.Ui.PadPrompts.KenneyAccentResource(name) is { } file ? ProjectTexture(file) : null;
 
     // the atlas file, not its texture: the lookup must not keep an atlas no node draws (see Atlas)
-    readonly Dictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
+    // (a native window's pictures are prepared on a worker, which asks here too)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
 
     (string, Rect2)? Exported(string movie, string name, HashSet<string> seen)
     {
