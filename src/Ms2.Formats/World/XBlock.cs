@@ -184,6 +184,12 @@ public sealed class FieldEntity
     /// worldservice_1.cpp:10406-10413: FUN_141852050 sets each controller's cycle type to LOOP).</summary>
     public bool LoopsControllers => Bool("SupportBipedLoop");
 
+    /// <summary>How far from the camera an EffectMesh entity is still shown (ClippingDistance 0x8ef55d4), 0 for one the
+    /// distance rule leaves alone: the rule's list takes the EffectMesh entities visible at the load whose distance is not
+    /// nearly 0 (WorldService::FUN_141bd6520, worldservice_1.cpp:7710-7737). <see cref="ClipRange"/> has the rule.</summary>
+    public float ClippingDistance =>
+        HasMixin("EffectMesh") && Bool("IsVisible", true) && Number("ClippingDistance") is var d && Math.Abs(d) >= 1e-6 ? (float)d : 0f;
+
     public bool Bool(string key, bool def = false)
     {
         var v = Get(key);

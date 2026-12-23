@@ -289,6 +289,39 @@ public sealed partial class EffectInstance : Node3D
     /// (CNifEffect::vfunc_3, nifeffectparam.cpp:763-772). The clock runs on meanwhile (a timed part still ends on time), and
     /// the particle systems start again from rest when it comes back into view, as the part the client makes then.</summary>
     public float OffViewRadius;
+    /// <summary>What drives a field effect shows it (world/FieldEffects.Show); it is out of its range (FieldEffects.Clip).</summary>
+    internal bool OwnShown = true, OutOfRange;
+
+    /// <summary>For the checks: its meshes, particle systems and live particles.</summary>
+    internal int MeshCount => meshes.Count;
+    internal int SystemCount => systems.Count;
+    internal int LiveParticles { get { int n = 0; foreach (var ps in systems) n += ps.Count; return n; } }
+
+    /// <summary>The step and the longest time <see cref="CatchUp"/> runs the particle systems for.</summary>
+    const float CatchUpStep = 1f / 15, CatchUpMost = 2f;
+
+    /// <summary>
+    /// The effect was not run for <paramref name="missed"/> seconds and is shown again: its clock takes them whole, as an
+    /// APP_TIME controller does, and its particle systems run the last of them, a particle's lifespan, so they are as full as if
+    /// they had run on (the client's emitters give the particles of the gap their ages, NiPSEmitter.cpp:134-143).
+    /// </summary>
+    internal void CatchUp(double missed)
+    {
+        if (Finished || Delay > 0 || !(missed > 0)) return;
+        float run = 0;
+        foreach (var ps in systems)
+            foreach (var e in ps.Def.Emitters) run = Math.Max(run, (float)(e.Lifespan + e.LifespanVar / 2));
+        run = Math.Min(run, CatchUpMost);
+        if (run < missed)
+        {
+            t += (float)(missed - run);
+            foreach (var ps in systems) ps.Count = 0;
+        }
+        else run = (float)missed;
+        int steps = (int)Math.Ceiling(run / CatchUpStep);
+        for (int i = 0; i < steps && !Finished; i++) Advance(run / steps);
+    }
+
     bool offView;
     Viewport viewport;
     /// <summary>Placement in file space (Z up): translate, rotate, scale from the effect xml.</summary>

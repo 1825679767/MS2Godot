@@ -38,6 +38,7 @@ public sealed class FieldProps
     readonly Dictionary<FieldEntity, Node3D> nodes = new();
     readonly Dictionary<FieldEntity, bool> shown = new();
     readonly HashSet<FieldEntity> away = new();
+    readonly HashSet<FieldEntity> clipped = new();
     /// <summary>The players of the running (not frozen) nodes, and when each hidden one was hidden (<see cref="Clock"/>).</summary>
     readonly Dictionary<FieldEntity, AnimationPlayer> players = new();
 
@@ -225,6 +226,7 @@ public sealed class FieldProps
         if (players.Remove(e, out var player)) Gate?.Remove(player);
         shown.Remove(e);
         away.Remove(e);
+        clipped.Remove(e);
         hiddenAt.Remove(e);
     }
 
@@ -261,6 +263,16 @@ public sealed class FieldProps
         Apply(e, was);
     }
 
+    /// <summary>A prop out of its range from the camera (world/FieldClip) or back in it: hidden beside <see cref="SetShown"/> and
+    /// <see cref="SetAway"/>, and advanced by the time it was hidden.</summary>
+    public void SetClipped(FieldEntity e, bool isClipped)
+    {
+        if (e == null) return;
+        bool was = Drawn(e);
+        if (isClipped ? !clipped.Add(e) : !clipped.Remove(e)) return;
+        Apply(e, was);
+    }
+
     // shows or hides the built node for its drawn state; shown again, its player advances by the time it was hidden
     void Apply(FieldEntity e, bool was)
     {
@@ -275,8 +287,9 @@ public sealed class FieldProps
 
     /// <summary>Whether the entity's node is shown (as set, or as built: shown).</summary>
     public bool Shown(FieldEntity e) => e == null || !shown.TryGetValue(e, out bool s) || s;
-    /// <summary>Whether the entity's node is drawn: <see cref="Shown"/> and not away (<see cref="SetAway"/>).</summary>
-    public bool Drawn(FieldEntity e) => Shown(e) && (e == null || !away.Contains(e));
+    /// <summary>Whether the entity's node is drawn: <see cref="Shown"/>, not away (<see cref="SetAway"/>) and
+    /// not out of its range (<see cref="SetClipped"/>).</summary>
+    public bool Drawn(FieldEntity e) => Shown(e) && (e == null || !away.Contains(e) && !clipped.Contains(e));
 
     /// <summary>Updates shadow casting on all built animated/spawned/placed props when the shadow level changes live.</summary>
     public void ApplyShadowLevel(bool mapObjects)

@@ -8,8 +8,8 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// The per-entity settings of placed objects over every map: the actors that stand still in one frame, the
-/// strength an object fades to in front of the camera, and the models whose controllers all loop.
+/// The per-entity settings of placed objects over every map: the actors that stand still in one frame, the strength an object
+/// fades to in front of the camera, the distance an effect is shown to, and the models whose controllers all loop.
 /// </summary>
 [DataFixture]
 public class FieldObjectSettingsTests
@@ -17,9 +17,12 @@ public class FieldObjectSettingsTests
     sealed class Sweep
     {
         public int Entities;
-        public readonly SortedDictionary<string, int> Fade = new(StringComparer.Ordinal);
+        public readonly SortedDictionary<string, int> Fade = new(StringComparer.Ordinal), Clip = new(StringComparer.Ordinal);
         public readonly List<string> Wrong = new();
         public readonly List<(string Map, FieldEntity E)> Paused = new(), Biped = new();
+        public readonly Dictionary<string, int> ClipByMap = new();
+        public readonly Dictionary<string, FieldEntity> ClipModels = new(StringComparer.OrdinalIgnoreCase);
+        public int ClipHiddenAtLoad;
     }
 
     static readonly PerDataSet<Sweep> swept = new();
@@ -47,6 +50,13 @@ public class FieldObjectSettingsTests
                 if (want != 0.3f) Add(s.Fade, want.ToString(CultureInfo.InvariantCulture));
                 if (e.PausesActor) s.Paused.Add((name, e));
                 if (e.LoopsControllers) s.Biped.Add((name, e));
+                if (e.HasMixin("EffectMesh") && e.Number("ClippingDistance") != 0 && !e.Bool("IsVisible", true)) s.ClipHiddenAtLoad++;
+                if (e.ClippingDistance is var d && d != 0)
+                {
+                    Add(s.Clip, d.ToString(CultureInfo.InvariantCulture));
+                    Add(s.ClipByMap, name);
+                    if (e.Get("NifAsset") is { } llid) s.ClipModels.TryAdd(llid, e);
+                }
             }
         }
         return s;
@@ -86,6 +96,32 @@ public class FieldObjectSettingsTests
         Assert.That(parts, Is.Not.Null.And.Not.Empty);
         Assert.That(parts.Select(p => p.TypeId).Distinct(), Is.EquivalentTo(new[] { EffectSkipTable.TypeChaosLight, EffectSkipTable.TypeTextureOverride }));
         Assert.That(s.Paused.Where(p => p.Map.StartsWith("52010029", StringComparison.Ordinal)).Select(p => p.E.PauseEffect), Is.All.Null);
+    }
+
+    [Test] [GameData]
+    public void TheEffectsShownUpToADistance()
+    {
+        var s = All();
+        TestContext.Progress.WriteLine($"{DataSets.Name}: distance {string.Join(", ", s.Clip.Select(k => k.Key + " x" + k.Value))}; {s.ClipHiddenAtLoad} hidden at the load; "
+            + string.Join(", ", s.ClipByMap.OrderByDescending(m => m.Value).Take(8).Select(m => m.Key + " x" + m.Value)));
+        Assert.That(s.Clip.Values.Sum(), Is.GreaterThan(3000));
+        Assert.That(s.Clip["3000"], Is.GreaterThan(s.Clip.Values.Sum() * 9 / 10));
+        Assert.That(s.Clip.Keys.Select(k => float.Parse(k, CultureInfo.InvariantCulture)), Is.All.GreaterThanOrEqualTo(3000f));
+        Assert.That(s.ClipHiddenAtLoad, Is.GreaterThan(0));   // not under the rule: the list is made of what shows at the load
+        // each is drawn by one of the two kinds of node the rule switches: an effect scene, or a model that moves itself
+        var (packs, spec) = NifEnv.Open();
+        using var _ = packs;
+        var assets = AssetIndex.For(packs);
+        var left = new List<string>();
+        foreach (var (llid, e) in s.ClipModels)
+        {
+            var (a, en) = assets.Resolve(llid);
+            if (a == null || en == null || !packs.Exists(a, en)) continue;   // no such model in the pack: nothing is drawn
+            var nif = NifFile.Load(spec, packs.Read(a, en));
+            var md = ModelData.Load(nif);
+            if (!e.IsEffectModel(a, md) && !SelfAnimation.MovesModel(KfAnimation.PropControllers(nif), md)) left.Add($"{a}/{en}");
+        }
+        Assert.That(left, Is.Empty);
     }
 
     [Test] [GameData]
@@ -161,4 +197,21 @@ public class FieldObjectSettingsTests
     [TestCase(1, 0.0, KfCycle.Run.Loop, 0.0)]
     public void TheFrameAPausedActorStandsIn(double time, double length, KfCycle.Run run, double at) =>
         Assert.That(KfCycle.TimeAt(time, length, run), Is.EqualTo(at).Within(1e-9));
+
+    [Test]
+    public void TheNearerOfTheTwoLimitsCounts()
+    {
+        const int Idle = 1;
+        Assert.That(ClipRange.Limit(40, Idle), Is.EqualTo(3000f));
+        Assert.That(ClipRange.Limit(65, Idle), Is.EqualTo(3000f));
+        Assert.That(ClipRange.Limit(66, Idle), Is.EqualTo(8000f));
+        Assert.That(ClipRange.Limit(40, ClipRange.GlideState), Is.EqualTo(8000f));
+        static bool At(float own, float limit, float d) => ClipRange.Shown(own, limit, d * d);
+        Assert.That(At(3000, 3000, 2999), Is.True);
+        Assert.That(At(3000, 3000, 3000), Is.False);
+        Assert.That(At(9000, 3000, 3100), Is.False);   // its own distance is longer, the general one ends first
+        Assert.That(At(9000, 8000, 7900), Is.True);
+        Assert.That(At(5000, 8000, 5100), Is.False);
+        Assert.That(At(55000, 8000, 8100), Is.False);
+    }
 }

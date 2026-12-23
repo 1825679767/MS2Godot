@@ -122,9 +122,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
     World.SpawnedPortalDraws spawnedPortals;
-    /// <summary>The live check: whether a portal entity's effect is drawn; null when the entity has none.</summary>
+    /// <summary>The live check: whether a portal entity's effect is shown (when in its range); null when the entity has none.</summary>
     public bool? PortalDrawn(Ms2.Formats.World.FieldEntity e) =>
-        e != null && portalEffects.TryGetValue(e, out var fx) && IsInstanceValid(fx) ? fx.Visible : null;
+        e != null && portalEffects.TryGetValue(e, out var fx) && IsInstanceValid(fx) ? World.FieldEffects.Shown(fx) : null;
     /// <summary>The lift target boxes' quest markers (CLiftableTarget's effect).</summary>
     public World.LiftTargetMarkers LiftMarkers { get; private set; }
     Ms2.Ui.BreakableObjects devBreakables;    // offline only, with MS2_BREAKABLE_STATE
@@ -472,7 +472,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
         contents.Props.Traced.UnionWith(fb.TracedEntities);   // a traced lamp drawn as a prop leaves its lit parts off the bounces
         contents.Props.TracedParts = fb.TracedParts;
-        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null));
+        var rangedEffects = new Dictionary<FieldEntity, Node3D>();
+        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null, rangedEffects));
         if (timeShown.Count > 0) GD.Print($"MS2Godot time shown effects: {timeShown.Count(t => t.kind == TimeShowKind.Night)} night, {timeShown.Count(t => t.kind == TimeShowKind.Day)} day");
         var attachedEffects = new Dictionary<FieldEntity, List<Node3D>>();
         AddChild(World.FieldEffects.BuildAttached(packs, builder, fb.AttachedEffects, attachedEffects));
@@ -484,6 +485,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Triggers.BindInstancedParticles(particleCopies);
         var particlesByEntity = new Dictionary<FieldEntity, Node3D>();
         AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
+        AddClip(fb, contents.Props, rangedEffects, attachedEffects, particlesByEntity);
         weatherPacks = packs;
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
@@ -1509,6 +1511,31 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         float baseFov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode);
         float fov = Ms2.Formats.Options.CameraOptions.ApplyExtraFov(baseFov, Settings.CameraFovOffset);
         if (CurrentModeFov != fov) SetCurrentModeFov(fov, baseFov);
+    }
+
+    /// <summary>The effect entities shown up to a distance only.</summary>
+    public World.FieldClip Clip { get; private set; }
+
+    /// <summary>Puts the field's effect entities with a ClippingDistance under the distance rule: their effects, attached
+    /// effects, particle systems and animated props.</summary>
+    void AddClip(FieldBuilder fb, World.FieldProps props, Dictionary<FieldEntity, Node3D> effects, Dictionary<FieldEntity, List<Node3D>> attached,
+        Dictionary<FieldEntity, Node3D> particles)
+    {
+        var clip = new World.FieldClip(props, () => camera, () => CurrentModeFov, () => player?.MoveStateId ?? 0);
+        var drawn = new List<Node3D>();
+        void Add(FieldEntity e, bool prop)
+        {
+            drawn.Clear();
+            if (effects.TryGetValue(e, out var fx)) drawn.Add(fx);
+            if (attached.TryGetValue(e, out var list)) drawn.AddRange(list);
+            if (particles.TryGetValue(e, out var ps)) drawn.Add(ps);
+            clip.Add(e, drawn, prop);
+        }
+        foreach (var e in effects.Keys) Add(e, false);
+        foreach (var e in fb.DrawnElsewhere) if (e.ClippingDistance > 0) Add(e, true);
+        Clip = clip;
+        AddChild(clip);
+        if (clip.Count > 0) GD.Print($"field effects shown up to a distance: {clip.Count}");
     }
 
     /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local mode's, or the lock, fly-by or
