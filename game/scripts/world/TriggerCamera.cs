@@ -506,11 +506,12 @@ public sealed class TriggerCamera
         if (nMode == LookCenter)
         {
             var prev = mode == LocalTarget ? local.AsPrev() : mode == BossTarget ? boss.AsPrev() : mode == LookCenter ? lookCenter.AsPrev() : follow?.LocalPrev ?? default;
-            if (mode is LocalTarget or BossTarget && follow != null)
-            {   // those modes carry no field angle and player height of their own here
-                var field = follow.LocalPrev;
-                prev.VAngleDeg = field.VAngleDeg;
-                prev.ExtraDistance = field.ExtraDistance;
+            if (follow != null)
+            {
+                // the local and boss modes carry no field angle of their own here; the mode is made with the player height
+                // (targetcameramode.cpp:128), and a boss or prop in range then pulls it back from its start at the farthest zoom
+                if (mode is LocalTarget or BossTarget) prev.VAngleDeg = follow.LocalPrev.VAngleDeg;
+                prev.ExtraDistance = follow.FieldView.PlayerHeight;
             }
             lookCenter = new Ms2.Ui.TargetLookCenterCamera(new Ms2.Ui.LocalCameraSetting(setting.Fov, setting.DofNear, setting.DofFar, N(setting.Position), N(setting.Rotation)), prev, LooseConstants);
             lookCenter.Blocked = LookCenterBlockedAt;

@@ -18,7 +18,7 @@ public class NativeItemTooltipTests
     }
 
     /// <summary>Fields of 300 with lines of 20, as many as the text has.</summary>
-    sealed class Parts : ITooltipParts
+    internal sealed class Parts : ITooltipParts
     {
         public double Line = 20;
         public TipBox Field(string symbol, string child, int frame = 0) => new(10, 180, 300, 20);

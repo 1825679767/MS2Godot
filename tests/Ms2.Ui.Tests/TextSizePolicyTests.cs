@@ -63,6 +63,14 @@ public class TextSizePolicyTests
         Assert.That(TextSizePolicy.ComputeScale(150, 12f, 120f, 16f, 1.2f, false, false, false, false, "tinyBar"), Is.EqualTo(1f));
     }
 
+    /// <summary>The bill's sum is one auto-sized field of several lines with the total last; its box is the one of the text at 100%.</summary>
+    [TestCase("m_totalFee")]
+    [TestCase("m_totalFeeText")]
+    [TestCase("m_totalPayback")]
+    [TestCase("m_totalPaybackText")]
+    public void TheSumsOfABillStayAt100PercentSoTheTotalIsNotCutOff(string field) =>
+        Assert.That(TextSizePolicy.ComputeScale(150, 14f, 210f, 58f, 1.2f, true, false, true, false, field, "uimarketbilldialog", lineCount: 3), Is.EqualTo(1f));
+
     [Test]
     public void AMarketBannersPeriodStaysOnItsLineAndTheTallRowTextGrows()
     {

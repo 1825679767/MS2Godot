@@ -966,7 +966,7 @@ public sealed partial class MeratMarketDialogController
             if (row != null)
             {
                 ApplyProductIcon(entry.Product, row);
-                rows.Add(Host.ToAs(row));
+                rows.Add(BasketRowObject(entry, row));
             }
         }
         return rows;
@@ -983,9 +983,33 @@ public sealed partial class MeratMarketDialogController
             if (row != null)
             {
                 ApplyProductIcon(entry.Product, row);
-                Host.Invoke(page, "addBasket", Host.ToAs(row));
+                Host.Invoke(page, "addBasket", BasketRowObject(entry, row));
             }
         }
+    }
+
+    /// <summary>The object the basket page holds for a line, and its members.</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeratBasketEntry, Tuple<object, List<string>>> basketRows = new();
+
+    object BasketRowObject(MeratBasketEntry entry, Dictionary<string, object> row)
+    {
+        object o = Host.ToAs(row);
+        basketRows.AddOrUpdate(entry, Tuple.Create(o, row.Keys.ToList()));
+        return o;
+    }
+
+    /// <summary>A basket line has a newer product: its row on a loaded basket page shows the new price. The movie has no call for it
+    /// (its updateItemData is empty), so the row object it holds takes the values and the list draws again.</summary>
+    public void OnBasketUpdated(MeratBasketEntry entry, int index)
+    {
+        if (Host?.Entity == null || !loaded[6] || Page(6) is not { } page || !basketRows.TryGetValue(entry, out var held)) return;
+        var row = MeratMarketRows.BasketRow(entry, index, RowEnv(), HasAchieve, TaggedAchieveTitle, IsBlindProduct);
+        if (row == null) return;
+        ApplyProductIcon(entry.Product, row);
+        foreach (string gone in held.Item2) if (!row.ContainsKey(gone)) Host.Set(held.Item1, gone, Rt.Undef);
+        foreach (var (key, value) in row) Host.Set(held.Item1, key, value);
+        basketRows.AddOrUpdate(entry, Tuple.Create(held.Item1, held.Item2.Union(row.Keys).ToList()));
+        Host.Invoke(Host.Get(Host.Get(page, "m_itemList"), "dataProvider"), "invalidate");
     }
 
     /// <summary>RemoveBasket (@0x14130f310, uimeratmarketdialog.cpp:6441-6451): removes the basket row at
@@ -1018,7 +1042,33 @@ public sealed partial class MeratMarketDialogController
             Notice(Common(0xa21, MeratHeldProducts.BasketCap));
             return;
         }
-        Held.AddBasketLine(new MeratBasketEntry { Product = p, SellerId = seller, Currency = ProductCurrency(p) });
+        int currency = MeratProductRules.BillCurrency(p);
+        if (p.Kind == 0 && MeratPacks.Has(p.Premium)) OpenBasketBill(p, seller, currency);
+        else Held.AddBasketLine(new MeratBasketEntry { Product = p, SellerId = seller, Currency = currency });
+    }
+
+    /// <summary>OnClickBasket's bill of a product with packs (uimeratmarketdialog.cpp:4100-4125, CreateBillParam type 4): the pack is picked
+    /// first, then OnBillToBasket (@0x141308070) puts the row in the basket. Closing the bill puts nothing in.</summary>
+    void OpenBasketBill(MeratProduct p, long seller, int currency)
+    {
+        if (OpenMarketBill == null || BillRow(p, seller, currency, 0, null) is not { } row) return;
+        var param = new MarketBillParam
+        {
+            Type = 4, DialogId = UiId, Currency = MeratProductRules.PayTypeOfCurrency(currency), SourceKind = 2,
+            Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate),
+            Cancel = pa =>
+            {
+                foreach (var r in pa.Rows)
+                {
+                    // a page that came while the pack was picked: the line is of the product as it is sold now
+                    var now = CurrentProduct(r);
+                    if (PackGone(now, r.Option)) continue;
+                    Held.AddBasketLine(new MeratBasketEntry { Product = now, SellerId = r.SellerId, Currency = MeratProductRules.BillCurrency(now), Option = r.Option });
+                }
+            },
+        };
+        param.Rows.Add(row);
+        OpenMarketBill(param);
     }
 
     void OnBuyBasketItem(object[] args)
@@ -1026,13 +1076,13 @@ public sealed partial class MeratMarketDialogController
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         int idx = (int)Rt.ToNumber(Host.Get(args[0], "index"));
         if (Held.GetBasketLine(idx) is not { Product: { } p } entry) return;
-        OpenBuyBill(new[] { (p, entry.SellerId, entry.Currency) }, 1, 2, new[] { idx });
+        OpenBuyBill(new[] { (p, entry.SellerId, entry.Currency) }, 1, 2, new[] { entry });
     }
 
     void OnBuySelected(object[] args, bool gift)
     {
         var items = new List<(MeratProduct, long, int)>();
-        var indices = new List<int>();
+        var lines = new List<MeratBasketEntry>();
         if (args.Length > 0 && !Rt.IsNullish(args[0]))
         {
             int len = (int)Rt.ToNumber(Host.Get(args[0], "length"));
@@ -1044,7 +1094,7 @@ public sealed partial class MeratMarketDialogController
                 if (Held.GetBasketLine(idx) is { Product: { } p } entry)
                 {
                     items.Add((p, entry.SellerId, entry.Currency));
-                    indices.Add(idx);
+                    lines.Add(entry);
                 }
             }
         }
@@ -1053,7 +1103,7 @@ public sealed partial class MeratMarketDialogController
             ShowData(MessageBoxQueue.Create(0, gift ? CommonKey("s_meratmarket_basket_empty_giftall") : Common(0xa22), null, ""));
             return;
         }
-        OpenBuyBill(items, gift ? 2 : 1, 2, indices);
+        OpenBuyBill(items, gift ? 2 : 1, 2, lines);
     }
 
     // ---- Bookmark commands (uimeratmarketdialog.cpp:3427, 2986-3092, 3982, 4373-4468, 6196-6215) -----------------------
@@ -1487,8 +1537,6 @@ public sealed partial class MeratMarketDialogController
         return (acc != 0 && u.User.AccountId == acc) || (chr != 0 && u.User.CharacterId == chr);
     }
 
-    static int ProductCurrency(MeratProduct p) => p.Kind == 0 && p.Premium != null ? (p.Premium.Currency is 2 ? 2 : 1) : 1;
-
     string ProductDisplayName(MeratProduct p) => p.Kind == 1
         ? MeratMarketRows.ProductName(p, Model)
         : (Model?.Tables.ItemName(p.Premium?.ItemId ?? 0) is { Length: > 0 } n ? n : (p.Premium?.Name ?? ""));
@@ -1497,7 +1545,7 @@ public sealed partial class MeratMarketDialogController
     /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).
     /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).</summary>
     public bool OpenBuyBill(IReadOnlyList<(MeratProduct Product, long SellerId, int Currency)> entries, int billType, int sourceKind,
-        IReadOnlyList<int> basketIndices = null, bool validate = true)
+        IReadOnlyList<MeratBasketEntry> basketLines = null, bool validate = true)
     {
         if (entries == null || entries.Count == 0 || OpenMarketBill == null) return false;
         var param = new MarketBillParam
@@ -1513,37 +1561,11 @@ public sealed partial class MeratMarketDialogController
         {
             var (p, seller, currency) = entries[entryIndex];
             if (p == null) continue;
-            if (validate && !ValidateCanBuyProduct(p, currency)) return false;
-            int payType = MeratProductRules.PayTypeOfCurrency(currency);
-            long price = p.Kind == 1 ? (p.Ugc?.Price ?? 0) : SalePrice(p.Premium);
-            int itemId = p.Kind == 1 ? (p.Ugc?.ItemId ?? 0) : (p.Premium?.ItemId ?? 0);
-            int rarity = p.Kind != 1 ? (p.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
-            var preview = Model != null ? Item.Create(Model.Tables.Items, itemId, rarity) : null;
-            var icon = new List<(string, object)>();
-            if (preview != null && Model != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources);
-            var row = new MarketBillRow
-            {
-                ItemId = itemId,
-                Name = ProductDisplayName(p),
-                Icon = icon,
-                Price = price,
-                PrevPrice = price,
-                // ASMeratMarketBuyBillData::FUN_1409ac6f0 (@0x1409ac6f0, asbilldata.cpp:416-421): type 7 payback amount.
-                RandomPayback = p.Kind == 0 && p.Premium is { Type: 7 } pm
-                    ? MeratProductRules.PaybackPrice(pm.SalePrice, pm.RandomRate)
-                    : 0,
-                PayType = payType,
-                SerialId = p.Key.PremiumId != 0 ? p.Key.PremiumId : (int)p.Key.UgcId,
-                MarketProduct = p,
-                SellerId = seller,
-                BasketIndex = basketIndices != null && entryIndex < basketIndices.Count ? basketIndices[entryIndex] : -1,
-                // ASMeratMarketBuyBillData::SetProductInfo (asbilldata.cpp:391-392, 424-425):
-                // UGC uses CUgcMarketProduct::FUN_1408963f0 (0x45 && 0x46 && !own);
-                // Premium uses CMeratMarketPremiumProduct::IsGiftable(0) (0x45 && 0x47 && Giftable != 0 && BuyLimit == 0 && Type == 1).
-                EnableGift = p.Kind == 1
-                    ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature, Shutdown)
-                    : MeratProductRules.IsPremiumGiftable(p.Premium, Feature, Shutdown),
-            };
+            var line = basketLines != null && entryIndex < basketLines.Count ? basketLines[entryIndex] : null;
+            int option = line?.Option ?? 0;   // SetBasketInfo (asbilldata.cpp:399)
+            if (PackGone(p, option)) return false;
+            if (validate && !ValidateCanBuyProduct(p, currency, option)) return false;
+            if (BillRow(p, seller, currency, option, line) is not { } row) return false;
             if (p.Kind == 1) anyUgc = true;
             param.Rows.Add(row);
         }
@@ -1559,7 +1581,73 @@ public sealed partial class MeratMarketDialogController
         return true;
     }
 
-    bool ValidateCanBuyProduct(MeratProduct p, int currency)
+    /// <summary>ASMeratMarketBuyBillData::SetProductInfo (@0x1409ac360, asbilldata.cpp): the bill row of a product and the pack
+    /// <paramref name="option"/> of it, null for a pack the product does not have.</summary>
+    MarketBillRow BillRow(MeratProduct p, long seller, int currency, int option, MeratBasketEntry line)
+    {
+        int itemId = p.Kind == 1 ? (p.Ugc?.ItemId ?? 0) : (p.Premium?.ItemId ?? 0);
+        int rarity = p.Kind != 1 ? (p.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
+        var preview = Model != null ? Item.Create(Model.Tables.Items, itemId, rarity) : null;
+        var icon = new List<(string, object)>();
+        if (preview != null && Model != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources);
+        // UGC uses CUgcMarketProduct::FUN_1408963f0 (0x45 && 0x46 && !own) (asbilldata.cpp:391-392, 424-425);
+        // Premium uses CMeratMarketPremiumProduct::IsGiftable(0) (0x45 && 0x47 && Giftable != 0 && BuyLimit == 0 && Type == 1).
+        bool gift = p.Kind == 1
+            ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature, Shutdown)
+            : MeratProductRules.IsPremiumGiftable(p.Premium, Feature, Shutdown);
+        var row = new MarketBillRow
+        {
+            ItemId = itemId,
+            Name = ProductDisplayName(p),
+            Icon = icon,
+            // ASMeratMarketBuyBillData::FUN_1409ac6f0 (@0x1409ac6f0, asbilldata.cpp:416-421): type 7 payback amount.
+            RandomPayback = RandomPayback(p),
+            PayType = MeratProductRules.PayTypeOfCurrency(currency),
+            SerialId = p.Key.PremiumId != 0 ? p.Key.PremiumId : (int)p.Key.UgcId,
+            MarketProduct = p,
+            HeldProduct = Held.FindProduct(p.Key, seller, IsCurrentShopTab()),
+            SellerId = seller,
+            BasketLine = line,
+            EnableGift = gift,
+        };
+        if (p.Kind != 1 && p.Premium is { } m) return MeratPacks.Fill(row, PacksOf(m), option, Model) ? row : null;
+        row.Price = row.PrevPrice = p.Ugc?.Price ?? 0;
+        return row;
+    }
+
+    static long RandomPayback(MeratProduct p) =>
+        p is { Kind: 0, Premium: { Type: 7 } m } ? MeratProductRules.PaybackPrice(m.SalePrice, m.RandomRate) : 0;
+
+    List<MeratPack> PacksOf(MeratPremiumProduct m) => MeratPacks.Of(m, Model?.Tables, SalePrice);
+
+    /// <summary>The product has no such pack any more: the box says it is not on sale.</summary>
+    bool PackGone(MeratProduct p, int option)
+    {
+        if (option == 0 || p is not { Kind: 0, Premium: { } m } || MeratPacks.Find(PacksOf(m), option) != null) return false;
+        ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_result_buy_not_sale"), null, ""));
+        return true;
+    }
+
+    /// <summary>The product as the market holds it now: a page that came while the bill was open brings a newer one. A basket line has the
+    /// newest that came.</summary>
+    MeratProduct CurrentProduct(MarketBillRow r)
+    {
+        if (r.BasketLine != null) return r.BasketLine.Product;
+        var held = Held.FindProduct(r.MarketProduct.Key, r.SellerId, IsCurrentShopTab());
+        return held == null || ReferenceEquals(held, r.HeldProduct) ? r.MarketProduct : held;
+    }
+
+    /// <summary>The bill's price is still the price of what the row names. False when a sale event began or ended, or a newer page changed
+    /// the price, the currency, the payback or the pieces, or dropped the pack.</summary>
+    bool PriceStands(MarketBillRow r) => CurrentProduct(r) switch
+    {
+        { Kind: 1, Ugc: { } u } => u.Price == r.Price,
+        { Premium: { } m } now => RandomPayback(now) == r.RandomPayback
+            && MeratPacks.Stands(PacksOf(m), PacksOf(r.MarketProduct.Premium), r.Option, r.Price),
+        _ => false,
+    };
+
+    bool ValidateCanBuyProduct(MeratProduct p, int currency, int option = 0)
     {
         if (p.Kind == 1 && p.Ugc is { } u)
         {
@@ -1589,7 +1677,8 @@ public sealed partial class MeratMarketDialogController
                 HasAchieve, TaggedAchieveTitle,
                 CommonKey, Common, Notice))
                 return false;
-            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), SalePrice(m))) return false;
+            long price = option == 0 ? SalePrice(m) : MeratPacks.Find(PacksOf(m), option)?.SalePrice ?? 0;
+            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), price)) return false;
             return true;
         }
         return false;
@@ -1624,7 +1713,8 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>FUN_140ebded0 / FUN_140ebef60 (uimeratmarketcommon.cpp:543 / :685) + CMeratMarketBuy::FUN_140d604c0
-    /// (meratmarketman.cpp:3037): checks affordability, bag room and per-product rules, then queues exact MeretMarketBuy packets.</summary>
+    /// (meratmarketman.cpp:3037): checks affordability, bag room and per-product rules, then queues exact MeretMarketBuy packets. A price
+    /// that changed under the open bill is refused with the text of the server's own refusal: the client sends the old price.</summary>
     void QueueMarketBuys(MarketBillParam pa, bool gift, string name, string message)
     {
         if (pa == null || pa.Rows.Count == 0) return;
@@ -1636,6 +1726,11 @@ public sealed partial class MeratMarketDialogController
             if (r.MarketProduct != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
+        if (!rows.TrueForAll(PriceStands))
+        {
+            ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_result_buy_change_price"), null, ""));
+            return;
+        }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay) if (!CanAfford(kv.Key, kv.Value)) return;
@@ -1660,7 +1755,7 @@ public sealed partial class MeratMarketDialogController
             foreach (var r in rows)
             {
                 int currency = r.PayType == 9 ? 2 : 1;
-                if (!ValidateCanBuyProduct(r.MarketProduct, currency)) return;
+                if (!ValidateCanBuyProduct(CurrentProduct(r), currency, r.Option)) return;
             }
         }
         else
@@ -1679,8 +1774,10 @@ public sealed partial class MeratMarketDialogController
         }
         foreach (var r in rows)
         {
+            r.MarketProduct = CurrentProduct(r);   // the same price and pieces; the counts and the rate of the newest page
             var buy = MeratProductRules.BuildBuyPacket(r, pa.SourceKind, pa.ShopId, gift, name, message);
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, BasketIndex = r.BasketIndex, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
+            string shown = r.MarketProduct.Kind == 0 ? MeratPacks.NoticeName(r, Model?.Tables) : r.Name;
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = shown, PayType = r.PayType, BasketLine = r.BasketLine, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }
@@ -1717,6 +1814,6 @@ public sealed partial class MeratMarketDialogController
                 if (v is 1 or 2) return v;
             }
         }
-        return ProductCurrency(p);
+        return MeratProductRules.BillCurrency(p);
     }
 }

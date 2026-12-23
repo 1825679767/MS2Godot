@@ -110,6 +110,9 @@ public sealed class ItemMergeOptionDialogController : UiController
     readonly List<long> materials = new();
     readonly List<Item> mergeItems = new(), materialItems = new();
     bool closing;
+    /// <summary>A merge is sent and not answered. The movie keeps its button until the answer, and the original sends again on every
+    /// press: the second merge of a fresh item took another crystal and its materials without the question a merged item gets.</summary>
+    bool mergeSent;
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
     string Loc(string key) => Host.Player.Translate?.Invoke("$" + key) ?? key;
@@ -262,6 +265,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>FUN_1419d1490 (mode 4 and the previous-option path): the old option text next to the new one, then onMerge; phase 4.</summary>
     void OnOptionChoice(int normal, int special, int value)
     {
+        mergeSent = false;
         var item = Find(ItemUid);
         if (item == null) return;                         // FindMergeItem(m_nItemUid) == 0: back before the phase
         if (Host?.Entity != null)
@@ -284,6 +288,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     public void ShowMergeResult(Item item)
     {
         if (closing || item == null) return;
+        mergeSent = false;
         if (Host?.Entity != null)
         {
             if (IsGms2)
@@ -321,6 +326,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>ShowMergeError: the notice of the code (an unknown code shows nothing).</summary>
     public void ShowMergeError(int error)
     {
+        mergeSent = false;
         string key = error switch
         {
             3 => "s_item_merge_option_error_invalid_mergeitem",
@@ -370,6 +376,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     public void SelectItem(long uid)
     {
         if (Phase == 0) return;
+        mergeSent = false;
         ItemUid = uid;
         if (Find(uid) is { } found) Special = HasMergedOptions(found);     // not found: m_bSpecial is kept
         SetPhase(2);
@@ -379,6 +386,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>onMaterialItemSelect: the material is kept, phase 3, RequestPreview (mode 2).</summary>
     public void SelectMaterial(long uid)
     {
+        mergeSent = false;
         MaterialUid = uid;
         SetPhase(3);
         Send(ItemMergeRequest.Preview(ItemUid, uid));
@@ -406,6 +414,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5.</summary>
     public void ClickMerge()
     {
+        if (mergeSent) return;
         int err = CheckMerge();
         if (err != CheckOk) { ShowMergeError(err); return; }
         if (HasMergedOptions(Find(ItemUid)))
@@ -428,6 +437,8 @@ public sealed class ItemMergeOptionDialogController : UiController
 
     void RequestMerge()
     {
+        if (mergeSent) return;
+        mergeSent = true;
         Send(ItemMergeRequest.Merge(ItemUid, MaterialUid));
         SetPhase(5);
     }
@@ -435,11 +446,12 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>RequestResultTalk.</summary>
     public ItemMergeResultTalkRequest ResultTalk() => new(TalkActive(), TalkNpcId(), TalkConstant, (short)TalkId);
 
-    /// <summary>onResetDialog: the bags rebuilt, the price cleared, phase 1.</summary>
+    /// <summary>onResetDialog (uiitemmergeoptiondialog.cpp:565): the bags rebuilt, the button's price written again, phase 1. The
+    /// last preview stays, so the button keeps its price until the next one.</summary>
     public void ResetDialog()
     {
+        mergeSent = false;
         ResetMergeItems();
-        Proxy = new(0, Array.Empty<MergeIngredient>(), Array.Empty<int>(), Array.Empty<MergeOptionRange>(), Array.Empty<MergeOptionRange>());
         ShowMergePrice();
         SetPhase(1);
     }
@@ -568,7 +580,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>RefreshSelectedIngredient: setIngredient {iconPath, itemGrade, index (in the material uids), itemGUID}.</summary>
     void RefreshSelectedIngredient()
     {
-        if (Host?.Entity == null || Find(MaterialUid) is not { } mat) return;
+        if (Host?.Entity == null || (FindBag ?? Find)(MaterialUid) is not { } mat) return;
         Host.Invoke(Host.Entity, "setIngredient", Host.Obj(("iconPath", mat.IconPath ?? ""), ("itemGrade", mat.Rarity),
             ("index", materials.IndexOf(MaterialUid)), ("itemGUID", UidText(MaterialUid))));
     }
@@ -585,7 +597,8 @@ public sealed class ItemMergeOptionDialogController : UiController
     }
 
     /// <summary>ApplyMergeItem: a row per proxy ingredient (icon, grade, "have / need" in the enable or disable text, id), the
-    /// list "ingredient&lt;n&gt;" and "ready" (false when any is short); setStaticIngredient.</summary>
+    /// list "ingredient&lt;n&gt;" and "ready" (false when any is short); setStaticIngredient. An ingredient without item data has
+    /// no row and does not count for "ready" (uiitemmergeoptiondialog.cpp:669); the others keep their numbers.</summary>
     public void ApplyMergeItem()
     {
         if (Host?.Entity == null) return;
@@ -594,15 +607,15 @@ public sealed class ItemMergeOptionDialogController : UiController
         for (int i = 0; i < Proxy.Ingredients.Length; i++)
         {
             var ing = Proxy.Ingredients[i];
+            int tag = ItemTags.FromWire(ing.B, IsGms2);
+            int itemId = ing.A != 0 ? ing.A : Model?.Tables.Items.TagItemId(tag) ?? 0;   // CIngredientInfo::GetItemId (@0x14026b500)
+            if (Model?.Tables.Items.Get(itemId) is not { } data) continue;
             int have = Have(ing);
             bool enough = have >= ing.C;
             if (!enough) ready = false;
             string text = ClientFormat.Format(T(enough ? "s_item_merge_option_material_count_enable" : "s_item_merge_option_material_count_disable"), have, ing.C);
-            int tag = ItemTags.FromWire(ing.B, IsGms2);
-            int itemId = ing.A != 0 ? ing.A : Model?.Tables.Items.TagItemId(tag) ?? 0;   // CIngredientInfo::GetItemId (@0x14026b500)
-            var data = Model?.Tables.Items.Get(itemId);
             args.Add(("ingredient" + (i + 1).ToString(CultureInfo.InvariantCulture),
-                Host.Obj(("iconPath", data?.IconPath ?? ""), ("itemGrade", RankOfId(itemId)), ("itemCount", text), ("itemID", itemId))));
+                Host.Obj(("iconPath", data.IconPath), ("itemGrade", RankOfId(itemId)), ("itemCount", text), ("itemID", itemId))));
         }
         args.Add(("ready", ready));
         Host.Invoke(Host.Entity, "setStaticIngredient", Host.Obj(args.ToArray()));

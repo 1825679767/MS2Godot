@@ -67,6 +67,38 @@ public class MountGlideFramingTests
         Assert.That(MathF.Sqrt(e.X * e.X + e.Z * e.Z), Is.EqualTo(1000f).Within(1e-2f));
     }
 
+    /// <summary>A boss that pulls the camera back (TargetCameraZoom.SetExtra) moves the framed eye no faster than the glide: its
+    /// farthest zoom, which grows at once, is not the framing's.</summary>
+    [TestCase(1100f)]
+    [TestCase(1300f)]
+    public void ABossInRangeDoesNotJumpTheFraming(float own)
+    {
+        var f = new MountGlideFraming();
+        f.Snap(400f, false);
+        var zoom = new Ms2.Formats.World.TargetCameraZoom { Setting = new Ms2.Formats.World.FieldCamera() };
+        zoom.Reset();
+        zoom.SetView(own, null);
+        var view = new Still();
+        float last = 0, most = 0, first = 0, glide = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            float d = zoom.Distance;
+            zoom.Update(Vector3.Zero, 1f, 1f / 60f, 0, view);
+            glide = MathF.Max(glide, MathF.Abs(zoom.Distance - d));
+            f.Apply(zoom.Look.Value, zoom.PlacedEye.Value - zoom.Look.Value, zoom.FramingFarthest(200f), out var look, out var eye);
+            float ground = Ms2.Formats.World.TargetCameraZoom.Planar(eye, look);
+            if (i == 0) first = ground; else most = MathF.Max(most, MathF.Abs(ground - last));
+            last = ground;
+            zoom.SetExtra(i is > 10 and < 150 ? 600f : 200f, 200f, 3f);
+            if (i == 149) Assert.That(ground, Is.EqualTo(1700f).Within(0.01f), "out with the boss");
+        }
+        Assert.That(glide, Is.GreaterThan(10f));
+        Assert.That(most, Is.LessThanOrEqualTo(glide * MountGlideFraming.MountScaleMax + glide + 0.01f), "the framed eye's largest step");
+        Assert.That(last, Is.EqualTo(first).Within(0.01f), "back where it was");
+    }
+
+    sealed class Still : Ms2.Formats.World.ITargetCameraView { public bool Show(Vector3 eye, Vector3 look, Vector3 offset, float dt) => false; }
+
     /// <summary>Eased by the clock: at 30, 60, 144 and 400 fps the share of the way at 0.35 s is the same (about 95%), and
     /// off again it comes back to exactly the original.</summary>
     [Test]
