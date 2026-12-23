@@ -31,6 +31,7 @@ public partial class LiveSession
         if (g == null) return;
         int gen = ++gameGeneration;
         UpdateReconnectIdentity(g);
+        g.ClientClosing = ShutdownNotices.Closing;   // g_socketClosing outlives a server move
         g.ReconnectProgress += (attempt, max) =>
         {
             Callable.From(() =>
