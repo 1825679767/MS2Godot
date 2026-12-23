@@ -139,8 +139,8 @@ public class PoolThreadEngineCallTests
             "an npc model's bake at its first use: the cache read (CacheStore, AnimBake.Deserialize: no engine) or the bake " +
             "below; AnimBake.Prepare builds the texture's Image and the meshes' arrays, under EngineCalls.Gate while the quit has " +
             "not closed it; the texture and meshes are made on the main thread (AnimBake.Finish)"),
-        new("scripts/NpcBakes.cs", "tcs.SetResult(BakeNow(kfmEntry, md, seqs, idle, folder))", null,
-            "an npc model baked at its first use, one at a time: kf reads (PackSet, KfAnimation), AnimBake.Compute and Serialize " +
+        new("scripts/NpcBakes.cs", "tcs.SetResult(BakeNow(kfmEntry, md, kfm, seqs, idle, folder))", null,
+            "an npc model baked at its first use, one at a time: kf and nif reads (PackSet, KfAnimation, its FreeControllers), AnimBake.Compute and Serialize " +
             "(structs and arrays, no engine objects) and the cache write (CacheStore); the lines go through EngineCalls"),
         new("net/RemoteBakes.cs", "Cached(b.Gender, g, md) ?? BakeNow(", "EngineCalls.Gate",
             "an other player's body bake, one per body at a time: the cache read (CacheStore, AnimBake.Deserialize: no engine) or " +
@@ -172,6 +172,10 @@ public class PoolThreadEngineCallTests
         new("net/RemoteBakes.cs", "to.Write(piece, key, bytes, onlyConfig: true)", null,
             "WriteSeen, a body's seen clip keys stored after the writes before it: the cache write (CacheStore, file IO, no " +
             "engine), a thread id compare (EngineCalls.OnMainThread) and an Interlocked count; the warning goes through EngineCalls"),
+        new("scripts/CrashReport.cs", "Task.Run(() => CrashDetails.AddTo(kept, input, written.Set))", null,
+            "AddDetails, a crashed run's kept log with what the system knows of its end: CrashDetails, CrashLogText and RuntimeStderr " +
+            "are Ms2.Ui (files, the system's tools as child processes with a time limit, no engine), written.Set is a .NET event; the engine's values are read " +
+            "on the main thread first"),
         new("scripts/movement/ActionAnims.cs", "Task.Run(Run)", null,
             "Prefetch, a body's cast sequences read ahead of their first play: BodySequences.Entry (Ms2.Formats), ModelBuilder.LoadKf " +
             "(PackSet read, NifFile, KfAnimation: no engine), the companion xml keys (a dictionary built with the body and only read " +

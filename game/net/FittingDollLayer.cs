@@ -158,6 +158,8 @@ public sealed partial class FittingDollLayer : Node3D
         {
             visual.SetMeta(DollKfmMeta, loaded.KfmEntry);
             AttachDollIdle(visual, builder, md, loaded.Kfm, loaded.KfmEntry);
+            FreeControllers.PlayOn(visual, packs, builder.Spec, ModelBuilder.ModelArchive, loaded.KfmEntry[..loaded.KfmEntry.LastIndexOf('/')],
+                KfmFile.Resolve(loaded.KfmEntry, loaded.Kfm.Nif), loaded.Kfm, md);   // the default02 dolls' turntable
         }
         var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         var slots = new BeautyItemSlots(tables.Items.Get, tables.ItemModels.Get);
@@ -182,7 +184,7 @@ public sealed partial class FittingDollLayer : Node3D
         var lib = anim?.GetAnimationLibrary("");
         if (lib == null) return;
         string clipName = string.IsNullOrEmpty(seq.Name) ? "idle" : seq.Name;
-        var clip = ModelBuilder.BuildAnimation(builder.LoadKf(kfEntry, seq.Name), md);
+        var clip = ModelBuilder.BuildAnimation(builder.LoadKf(kfEntry, seq.Name).On(md, kfm.Root), md);
         if (!lib.HasAnimation(clipName)) lib.AddAnimation(clipName, clip);
         anim.Autoplay = clipName;
         anim.AssignedAnimation = clipName;

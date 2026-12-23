@@ -3266,10 +3266,11 @@ public sealed partial class EquipApplier
         KfAnimation LoadKf(KfmFile.Sequence s)
         {
             string kfEntry = kfDir + System.IO.Path.GetFileName(s.KfPath.Replace('\\', '/')).ToLowerInvariant();
-            return packs.Exists(kfmArchive, kfEntry) ? KfAnimation.Read(mb.Spec, packs.Read(kfmArchive, kfEntry), s.Name) : null;
+            return packs.Exists(kfmArchive, kfEntry) ? KfAnimation.Read(mb.Spec, packs.Read(kfmArchive, kfEntry), s.Name).On(md, kfmSeqs.Root) : null;
         }
         var player = root.GetNode<AnimationPlayer>(ModelPlayerPath);
         var follow = new KfmFollow(player, kfmSeqs, md, LoadKf, $"item {item.Id}");
+        FreeControllers.PlayOn(root, packs, mb.Spec, kfmArchive, kfDir.TrimEnd('/'), nifEntry, kfmSeqs, md);   // the christmas tail's bones
         if (kfmSeqs.ByName(Ms2.Ui.SequenceResolve.IdleSequence) is { } idle)
         {
             try
