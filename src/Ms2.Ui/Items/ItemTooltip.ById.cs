@@ -77,6 +77,20 @@ public sealed partial class ItemTooltip
         return tip.FillById(itemId, rank) ? tip.Data : null;
     }
 
+    /// <summary>
+    /// A gift's tooltip (uivipdialog.cpp:182-192, uipcbangdialog.cpp:203-211): the item with its clamped count beside the worn
+    /// one (FUN_1409e13a0, flags 4), then the gift's own use period in minutes when it has one (FUN_1409d6a40). Null without data.
+    /// </summary>
+    public static AsTooltip Gift(UiModel model, Func<Item, Item> wornFor, int itemId, int rank, int count, long period = 0)
+    {
+        if (Item.Create(model.Tables.Items, itemId, rank) is not { } item) return null;
+        item.SetCountClamped(count);
+        var tip = new ItemTooltip(model, 4);
+        if (!tip.FillCompare(wornFor?.Invoke(item), item)) return null;
+        if (period > 0) tip.SetUsePeriodMinutes(itemId, period);
+        return tip.Data;
+    }
+
     /// <summary>FUN_1409d6120 (astooltip.cpp:2984), "statDescription" by id: the string table's mainDescription as a
     /// { type 0, text } row when not empty; else a ChatEmoticonAdd item's <see cref="ChatEmoticonStatText"/> (FUN_1409daff0).</summary>
     void SetStatDescriptionById(ItemData d)
