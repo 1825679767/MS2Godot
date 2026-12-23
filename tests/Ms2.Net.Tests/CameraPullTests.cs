@@ -291,6 +291,60 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(own));
     }
 
+    /// <summary>A boss that comes while the player's zoom-in is still under way does not turn it round.</summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void AZoomInUnderWayIsNotPulledOut(int framesBefore)
+    {
+        float Run(bool withBoss)
+        {
+            var s = new Sim();
+            s.Frame();
+            s.Zoom.SetView(1300f, null);
+            s.Zoom.PassFarthest = true;
+            for (int i = 0; i < 90; i++)
+            {
+                if (withBoss && i == framesBefore) s.Npcs.Add(500f, 2500f, 0f, 0f);
+                s.Frame(wheel: i < 2 ? 1 : 0);
+            }
+            return s.Zoom.Distance;
+        }
+        Assert.That(Run(false), Is.LessThan(Far), "the zoom ends under the farthest");
+        Assert.That(Run(true), Is.EqualTo(Run(false)));
+    }
+
+    /// <summary>With the wider zoom option a zoom-out already past the place the boss asks for is not cut short by it.</summary>
+    [Test]
+    public void AWiderZoomOutUnderWayIsNotCutShort()
+    {
+        float Run(bool withBoss)
+        {
+            var s = new Sim();
+            s.Frame();
+            s.Zoom.ZoomOutScale = 2f;
+            s.Zoom.SetView(1800f, null);
+            s.Frame(wheel: -1);
+            s.Frame();
+            if (withBoss) s.Npcs.Add(500f, 2500f, 0f, 0f);
+            s.UntilStill();
+            return s.Zoom.Distance;
+        }
+        Assert.That(Run(false), Is.GreaterThan(1850f));
+        Assert.That(Run(true), Is.EqualTo(Run(false)));
+    }
+
+    /// <summary>The zoom-out held at the limit does not hold the glide back.</summary>
+    [Test]
+    public void AZoomOutHeldAtTheLimitGlidesOn()
+    {
+        var s = new Sim();
+        s.ToTheLimit();
+        for (int i = 0; i < 60; i++) s.Frame(wheel: -1);
+        s.Npcs.Add(500f, 2500f, 0f, 0f);
+        for (int i = 0; i < 60; i++) s.Frame(wheel: -1);
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 500f));
+    }
+
     /// <summary>A boss that jumps out of its range and back, at a high, a normal and a very low frame rate: the view follows
     /// with the glide's own steps only and ends where it was.</summary>
     [TestCase(1f / 240f)]

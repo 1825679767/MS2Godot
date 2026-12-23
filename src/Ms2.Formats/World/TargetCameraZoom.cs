@@ -122,10 +122,12 @@ public sealed class TargetCameraZoom
     /// (<see cref="CameraExtraSources"/>), <paramref name="playerHeight"/> without one, and <paramref name="scale"/> the
     /// glide's speed scale; see <see cref="CameraPull.Set"/>. Deviation: right after a cut the client's m_50 is the farthest
     /// zoom while the eye keeps its place (<see cref="HeightDistance"/>); ours asks the shown distance, so a player who had
-    /// zoomed in is not pulled out.
+    /// zoomed in is not pulled out. And a zoom by hand under way ends first: the client's glide takes it over, which pulls a
+    /// player out who is just zooming in; a zoom-out held at the limit does not wait.
     /// </summary>
     public void SetExtra(float best, float playerHeight, float scale)
     {
+        if (playerCoast && coastLeft > 0 && !(Velocity < 0 && Distance >= Farthest)) return;
         pull.Set(best, playerHeight, scale, Distance, MaxZoom, ScaledMaxZoom);
     }
 
