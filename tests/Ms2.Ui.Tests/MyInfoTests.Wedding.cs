@@ -142,17 +142,83 @@ public partial class MyInfoTests
         Assert.That(errors, Is.Empty);
     }
 
-    /// <summary>The native window's entity has no onDragStart / onDragEnd: the drag calls neither, and its kind is still known.</summary>
+    /// <summary>The native window has no onDragStart / onDragEnd to call: it lights the same slot itself, until the end.</summary>
     [Test, GameData]
-    public void DraggingABagItemCallsNothingOfTheNativeWindow()
+    public void DraggingABagItemLightsTheNativeWindowsSlot()
     {
         Packs();
         var (n, _, c, _) = LoadNative();
-        var top = Item.Create(c.Model.Tables.Items, 11400021, 1);
-        c.OnInventoryDragStart(top);
+        var w = n.Window;
+        string[] Lit() => Enumerable.Range(0, w.SlotCount).Where(w.Lit).Select(w.Kind).ToArray();
+        Item Of(int id) => Item.Create(c.Model.Tables.Items, id, 1);
+        Assert.That(Lit(), Is.Empty);
+        c.OnInventoryDragStart(Of(11400021));
+        Assert.That(Lit(), Is.EqualTo(new[] { "CL" }));
+        c.OnInventoryDragEnd();
+        Assert.That(Lit(), Is.Empty, "the end");
+        c.OnInventoryDragStart(Of(70200001));
+        Assert.That(Lit(), Is.Empty, "a badge lights none, as in the movie");
         c.OnInventoryDragEnd();
         Assert.That(n.Player.RT.Errors, Is.Empty);
-        Assert.That(c.DragKind(top), Is.EqualTo("CL"));
+    }
+
+    /// <summary>A lit slot of the movie grows and shrinks (the slot symbol's "active" part): the native window's sizes are those
+    /// the movie has in every frame, read from its running clip.</summary>
+    [Test, GameData]
+    public void ANativeLitSlotHasTheMoviesSizes()
+    {
+        Packs();
+        var (h, c, _, _) = Load();
+        var equip = (AsContainer)h.Child("m_equip");
+        AsMovieClip slot = null;
+        for (int i = 0; i < equip.numChildren; i++)
+            if (equip.getChildAt(i) is AsMovieClip m && Rt.ToString(h.Get(m, "m_strSlotType")) == "CL") slot = m;
+        Assert.That(slot, Is.Not.Null);
+        c.OnInventoryDragStart(Item.Create(c.Model.Tables.Items, 11400021, 1));
+        var seen = new HashSet<int>();
+        for (int i = 0; i < 80; i++)
+        {
+            h.Player.Tick();
+            int f = slot.currentFrame - 81;
+            if (f < 0) continue;
+            Assert.That(f, Is.LessThan(CharacterWindow.LitFrames));
+            seen.Add(f);
+            var (size, _) = CharacterWindow.LitSize(f);
+            Assert.That(Rt.ToNumber(h.Get(h.FindNamed("m_slotType", slot), "scaleX")), Is.EqualTo(size).Within(0.002), $"frame {f}");
+            var light = Enumerable.Range(0, slot.numChildren).Select(slot.getChildAt).Where(k => k.name is not ("m_slotType" or "m_iconLayer" or "m_topLayer" or "m_cooldown")).ToList();
+            Assert.That(light, Has.Count.EqualTo(1), $"frame {f}: " + string.Join(",", light.Select(k => k.name)));
+            Assert.That(Rt.ToNumber(h.Get(light[0], "scaleX")), Is.EqualTo(CharacterWindow.LitSize(f).Light).Within(0.003), $"light, frame {f}");
+        }
+        Assert.That(seen, Has.Count.GreaterThanOrEqualTo(CharacterWindow.LitFrames - 1));
+    }
+
+    /// <summary>The native window's ring says what the movie's says; no box where the data set has no sentence, none without a ring.</summary>
+    [Test, GameData]
+    public void TheNativeRingHasItsTooltip()
+    {
+        Packs();
+        byte state = 0;
+        var (n, _, c, _) = LoadNative(x =>
+        {
+            var own = x.Record;
+            x.Record = () => own().SetWedding(state == 0 ? null : Wedding(state));
+            x.ServerTime = () => WeddingNow;
+        });
+        var ring = new CharacterHit(CharacterSpot.Wedding);
+        Assert.That(n.TooltipOf(ring), Is.Null, "no wedding");
+        long now = 1000;
+        foreach (byte s in new byte[] { 1, 2, 3, 4 })
+        {
+            state = s;
+            c.MarkChanged(now); c.Process(now); now += 1000;
+            string text = c.WeddingTooltipText();
+            Assert.That(n.TooltipOf(ring), text.Length > 0 ? Is.EqualTo(text) : Is.Null, $"state {s}");
+            if (text.Length > 0) Assert.That(text, Does.Contain("Partner"));
+            var (x, y, w, h) = n.Window.Box(CharacterSpot.Wedding);
+            Assert.That(n.Window.HitTest(x + w / 2, y + h / 2), Is.EqualTo(ring), $"state {s}: the mouse finds the ring");
+            var at = n.Window.TooltipPlace(ring);
+            Assert.That((at.X, at.Y, at.Width, at.Height), Is.EqualTo((x, y, w, h)));
+        }
     }
 
     /// <summary>FUN_141a5b6c0's wait (uimyinfodialog.cpp:941-967).</summary>

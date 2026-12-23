@@ -1613,10 +1613,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>UIMyInfoDialog::vfunc_dl_3 (@0x141a5a320, uimyinfodialog.cpp:614-636): a bag item starts dragging; the movie's
     /// onDragStart gets "gem" for a gem (type 7), else the name of the item model's first slot, and lights the slots it fits.
-    /// Only the own window listens (:307). The native window has no such calls: <see cref="DragKind"/> is what it would light by.</summary>
+    /// Only the own window listens (:307).</summary>
     public void OnInventoryDragStart(Items.Item item)
     {
-        if (Native == null && DragKind(item) is { } kind) Host.Invoke(Host.Entity, "onDragStart", kind);
+        if (DragKind(item) is not { } kind) return;
+        if (Native != null) Native.SetDragKind(kind); else Host.Invoke(Host.Entity, "onDragStart", kind);
     }
 
     /// <summary>The kind <see cref="OnInventoryDragStart"/> gives the movie; null when nothing listens or no item is held.</summary>
@@ -1630,7 +1631,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>UIMyInfoDialog::vfunc_dl_4 (@0x141a5a4e0, uimyinfodialog.cpp:639-644): the drag's end, onDragEnd.</summary>
     public void OnInventoryDragEnd()
     {
-        if (Native != null || PcInfoDialog || IsClosed || Host?.Entity == null) return;
+        if (Native != null) { Native.SetDragKind(null); return; }           // also when it closed during the drag
+        if (PcInfoDialog || IsClosed || Host?.Entity == null) return;
         Host.Invoke(Host.Entity, "onDragEnd");
     }
 
