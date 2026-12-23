@@ -14,7 +14,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// A mesh record's second byte (TriggerObjectMesh::vfunc_2, triggeractioncli.cpp:643-686) on 02000290, whose
 /// water draws in a MultiMesh, and 02000386, 02000388 and 02020200, whose marks and cases are animated props with particle
-/// systems (a data set has not every one).
+/// systems (a data set has not every one), and 61000008, whose stones draw in three batches and are partly loaded hidden.
 /// <list type="number">
 /// <item>Records with each entity's MinimapInVisible there (what the community servers send) stop nothing.</item>
 /// <item>Records with the original's 0 stop every dynamic mesh at time 0: its material controllers held (frozen_time 0), its
@@ -43,7 +43,7 @@ public partial class TriggerMeshAnimationCheck : Node
         {
             var packs = PackSet.Shared(Settings.DataDir);
             var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
-            var ids = int.TryParse(System.Environment.GetEnvironmentVariable("MS2_CHECK_FIELD"), out int one) ? new[] { one } : new[] { 2000290, 2000386, 2000388, 2020200 };
+            var ids = int.TryParse(System.Environment.GetEnvironmentVariable("MS2_CHECK_FIELD"), out int one) ? new[] { one } : new[] { 2000290, 2000386, 2000388, 2020200, 61000008 };
             foreach (int id in ids)
                 if (FieldData.FindById(packs, id) is { } fd) Field(packs, builder, fd);
                 else GD.Print($"trigger mesh animation check: {id}: SKIPPED, this data has no such field");
@@ -64,6 +64,10 @@ public partial class TriggerMeshAnimationCheck : Node
         fb = new FieldBuilder(packs, AssetIndex.For(packs), builder) { DrawsInstance = props.TakesModel };
         foreach (var _ in fb.BuildSteps(map)) { }
         AddChild(fb.World);
+        // each draw's place, read before FieldTriggers hides the meshes the map loads hidden
+        var rest = new Dictionary<(MultiMesh, int), Transform3D>();
+        foreach (var list in fb.TriggerFadeDraws.Values)
+            foreach (var d in list) rest[(d.Mm, d.Index)] = InstanceRows.Transform(d.Mm, d.Index);
         triggers = new FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws)
         {
             Still = new TriggerMeshAnimation(fb.AnimatedTriggerDraws, fb.AlphaEntries, m => builder.BuildMesh(m, skin: false, instanceColor: true)),
@@ -83,7 +87,7 @@ public partial class TriggerMeshAnimationCheck : Node
             var own = new List<Draw>();
             if (fb.TriggerFadeDraws.TryGetValue(e, out var list))
                 foreach (var d in list)
-                    if (d.Mesh.HasOwnControllers) own.Add(new Draw { D = d, Batch = d.Mm, Rest = InstanceRows.Transform(d.Mm, d.Index) });
+                    if (d.Mesh.HasOwnControllers) own.Add(new Draw { D = d, Batch = d.Mm, Rest = rest[(d.Mm, d.Index)] });
             bool prop = props.NodeOf(e) != null && props.MeshesOf(e).Count > 0;
             if (own.Count == 0 && !prop && !particles.ContainsKey(e)) continue;
             draws[id] = own;
@@ -95,10 +99,11 @@ public partial class TriggerMeshAnimationCheck : Node
         particleCount += animated.Count(a => particles.ContainsKey(a.E));
         GD.Print($"trigger mesh animation check: {name}: {all.Count} trigger meshes, {animated.Count} dynamic ones that animate themselves, " +
                  $"{animated.Count(a => FieldBuilder.IsFadeTarget(a.E))} of them camera fade targets, {draws.Values.Sum(d => d.Count)} batch copies, " +
-                 $"{animated.Count(a => props.NodeOf(a.E) != null)} props, {animated.Count(a => particles.ContainsKey(a.E))} with particles");
+                 $"{animated.Count(a => props.NodeOf(a.E) != null)} props, {animated.Count(a => particles.ContainsKey(a.E))} with particles, {animated.Count(a => !a.E.Bool("IsVisible", true))} loaded hidden");
         Is(animated.Count > 0, $"{name}: no dynamic trigger mesh with its own animation");
 
         Send(all, (_, e) => (true, e.Bool("MinimapInVisible") ? (byte)1 : (byte)0), 0);
+        Step(0.016f); Step(0.016f);   // the ones loaded hidden are shown now
         State($"{name}: map values", false);
         Is(triggers.Still.StoppedBatches == 0, $"{name}: map values made stopped draws");
         Is(!triggers.MeshFlags.Animates, $"{name}: map values read as the animation flag");
