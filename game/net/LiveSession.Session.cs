@@ -43,6 +43,8 @@ public partial class LiveSession
     {
         if (!gameStartPending || player == null || !IsInstanceValid(player) || !player.Live) return;
         gameStartPending = false;
+        for (int n = Ms2.Ui.ReturnUserBuffNotice.Lines(ItemBuffs.All, UserValues); n > 0; n--)     // NotifyGameStart (:5777)
+            Ui.HudScene.ChatLog.AddSystemLine(Ms2.Ui.Hud.MessageBoxData.CommonByKey(Ms2.Ui.ReturnUserBuffNotice.TextKey), Ms2.Ui.Hud.TalkKind.SystemNotice);
         Send(new AttendanceInitRequest());
         IdleTimer.ResetIdleTimer();
     }

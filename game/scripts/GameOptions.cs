@@ -105,8 +105,24 @@ public static class GameOptions
     }
 
     /// <summary>CFeatureManager::IsRegionCN: the data's locale is CN.</summary>
-    public static bool RegionCn() => Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
-        && string.Equals(Ms2.Ui.LobbyFeatures.LocaleOf(PackSet.Shared(data)), "CN", StringComparison.OrdinalIgnoreCase);
+    public static bool RegionCn() => LocaleIs("CN");
+    /// <summary>CFeatureManager::IsRegionNA: the data's locale is NA.</summary>
+    public static bool RegionNa() => LocaleIs("NA");
+
+    static bool LocaleIs(string locale) => Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
+        && string.Equals(Ms2.Ui.LobbyFeatures.LocaleOf(PackSet.Shared(data)), locale, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>CSceneStateMulti::OnEnter (scenestatemulti.cpp:354-361), at each character select: in the NA region the "don't ask again"
+    /// ticks go, those of the paid chat lines and the one of the cube buy box, and the file of the character that was played gets it.
+    /// LoadAccountOption (gameoption.cpp:1773-1780) does the same after a login, where no character's file is read yet, so only the chat
+    /// lines count there (<see cref="EnsureCharacter"/>).</summary>
+    public static void AskAgainAtCharacterSelect()
+    {
+        if (characterDoc == null || !RegionNa()) return;   // no options read yet: their load clears the chat ticks
+        AccountCommunity.AskChatsAgain();
+        Etc.LastCheckDontAskCubeBuy = 0;
+        if (characterPath != null) SaveCharacterSettings();
+    }
 
     /// <summary>CFeatureManager::IsFeatureEnabled(id) on the data's feature list.</summary>
     public static bool FeatureEnabled(int id) => FeatureById(id);
@@ -156,6 +172,7 @@ public static class GameOptions
         characterPath = newCharacterPath; characterDoc = newCharacterDoc;
         accountCommunity = new GameOption.AccountCommunity();
         accountCommunity.Load(accountDoc);
+        if (RegionNa()) accountCommunity.AskChatsAgain();   // LoadAccountOption, gameoption.cpp:1773-1780
         var blindList = new Ms2.Ui.BlindList
         {
             RegionKr = RegionIndex == 0,       // CFeatureManager::IsRegionKR

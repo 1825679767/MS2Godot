@@ -31,9 +31,11 @@ public partial class MyInfoTests
     }
 
     [ThreadStatic] static int localGender;     // the local player's, for the "$male:..,female:..$" words; the data sets run side by side
+    [ThreadStatic] static HashSet<string> moreFeatures;     // on beside those of the data set
     static UiModel NewModel()
     {
-        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f) };
+        var more = moreFeatures;
+        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => more?.Contains(f) == true || LobbyFeatures.IsEnabled(Packs(), f) };
         model.Tables.ReservedWords.LocalPlayerGender = () => localGender;
         return model;
     }
@@ -602,6 +604,29 @@ public partial class MyInfoTests
         Assert.That(c.GetBinding(MyInfoController.GemBag + ".0"), Is.Null, "transparency: always valid, no item");
     }
 
+    /// <summary>
+    /// The settings button of the transparency badge: the item's gem subtype is 1 and the character is the player's own (GemSlot
+    /// @0x14126dd30, gemslot.cpp:284). GMS2 data has the gem subtype in the gem system's own column.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheTransparencyBadgeHasASettingsButtonOnTheOwnCharacter()
+    {
+        Packs();
+        var items = NewModel().Tables.Items;
+        int badge = Enumerable.Range(70000000, 1000000).FirstOrDefault(i => items.Get(i) is { IsGemItem: true, GemSubtype: 1 });
+        Assert.That(badge, Is.Not.Zero, "the data has transparency badges");
+        foreach (bool own in new[] { true, false })
+        {
+            var (h, c, _, _) = Load(x => Dress(x, new uint[] { 10000001 }, badge, own ? "" : Another), me => new MyInfoController { PcInfoDialog = !own, Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints });
+            c.OnCallback("onChangeTab", new object[] { 2 });
+            var gem = c.GetBinding((own ? MyInfoController.GemBag : MyInfoController.PcGemBag) + ".0");
+            Assert.That(gem, Is.Not.Null);
+            Assert.That(Rt.ToNumber(h.Get(gem, "itemID")), Is.EqualTo(badge));
+            Assert.That(Rt.ToBoolean(h.Get(gem, "config")), Is.EqualTo(own), own ? "the own character's" : "another player's");
+        }
+    }
+
     [Test]
     [GameData]
     public void GearScoreIsTheWornLayerZeroItemsLevel()
@@ -817,11 +842,13 @@ public partial class MyInfoTests
         TestContext.WriteLine($"15000001: transferType {wd.TransferType} shopSell {wd.ShopSell} -> {tip.Data["notExchange"]}");
         Assert.That(tip.Data["notExchange"], Is.EqualTo(first + "\n" + bind));
 
-        // a gem in a socket: the gem checks are not ported, so the member is left out
+        // a gem that can be traded in a socket changes nothing, one that cannot makes the item untradable (CanTradeItem's gem check)
         w.Socket.MaxSlot = 1; w.Socket.Gems.Add(new SocketGem { GemId = 40100001 });
         tip = new ItemTooltip(m, 0x200);
         tip.Fill(Ms2.Ui.Hud.InventoryController.ToItem(w, m.Tables.Items));
-        Assert.That(tip.Data.ContainsKey("notExchange"), Is.False);
+        bool gem = ItemTradeRules.GemsTradeable(w.Socket, id => m.Tables.Items.Get(id), new DateTimeOffset(m.Now).ToUnixTimeSeconds());
+        Assert.That(((string)tip.Data["notExchange"]).Contains("Tradable 3 time(s)"), Is.EqualTo(gem));
+        Assert.That(tip.Data["notExchange"], Does.EndWith("\n" + bind));
     }
 
     [Test]
@@ -875,7 +902,8 @@ public partial class MyInfoTests
         // sockets and the block is the option count alone
         Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 2</font>"));
 
-        // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14, no random option; flag 0x4000 hides the sockets.
+        // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14 (the GMS2 skin's file names no main stat, so both
+        // count there), no random option; flag 0x4000 hides the sockets.
         // GMS2 has no item 11300379; its CP skin 11300425 has the same socketDataId and no random option.
         int skinId = UiDataRows.IsKr(Packs()) ? 11300379 : 11300425;
         var skin = new EquipItem { Id = skinId, Uid = 13, Rarity = 1, Amount = 1 };
@@ -884,10 +912,11 @@ public partial class MyInfoTests
         // (feature.xml NA 99, above the live level), where GetMaxSocketCount gives 0 and the line is left out
         string sockets = m.IsFeatureEnabled(0x5e) ? "\n<font color='#ffffff'>+2 Sockets</font>" : "";
         Assert.That(m.IsFeatureEnabled(0x5e), Is.EqualTo(UiDataRows.IsKr(Packs())));
-        Assert.That(Status(Tip(skin, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 1</font>" + sockets));
-        Assert.That(Status(Tip(skin, 0x4800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 1</font>"));
-        Assert.That(Status(Tip(skin, 0x10800)), Is.EqualTo("<font color='#ffffff'>Basic Attributes\n  • " + Sp(10) + "\n</font>"),
-            "0x10000 takes the option block");
+        string count = "<font color='#ffffff'>Random Attributes: " + (UiDataRows.IsKr(Packs()) ? 1 : 2) + "</font>";
+        Assert.That(Status(Tip(skin, 0x800)), Is.EqualTo(count + sockets));
+        Assert.That(Status(Tip(skin, 0x4800)), Is.EqualTo(count));
+        Assert.That(Status(Tip(skin, 0x10800)), Is.EqualTo("<font color='#ffffff'>Basic Attributes\n  • "
+            + (UiDataRows.IsKr(Packs()) ? "" : V(0x14, 5) + "\n  • ") + Sp(10) + "\n</font>"), "0x10000 takes the option block");
 
         // the unlimited block: the en stringcommon row is a localisation marker; the table's fallback takes the kr label
         // with the level and rows. The GMS2 data has no real row, so its block is the marker itself (the data's text).
@@ -937,21 +966,31 @@ public partial class MyInfoTests
         dagger.Options.Stat[0][0x1b] = 3; dagger.Options.Stat[0][0x1c] = 5; dagger.Enchant.Options[0x1c] = 500;
         dagger.Options.Stat[1][0x1b] = 40;                  // group 1 is not in GetStatValue(stat, 3, 0)
         string want = "type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:7";
-        Assert.That(Desc(dagger), Is.EqualTo(want));
-        Assert.That(Desc(dagger, 0x800), Is.EqualTo(want));
+        if (UiDataRows.IsKr(Packs()))
+        {
+            Assert.That(Desc(dagger), Is.EqualTo(want));
+            Assert.That(Desc(dagger, 0x800), Is.EqualTo(want));
+        }
+        else
+        {
+            // the GMS2 client: the full layout has the static group too, and the growth is the enchant's float rate
+            dagger.Enchant.OptionRates[0x1c] = 0.5f;
+            Assert.That(Desc(dagger), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:43,max:8"));
+            Assert.That(Desc(dagger, 0x800), Is.EqualTo("type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:8"));
+        }
 
         // a suit (equip subtype 0x16): defense, min and max the same; no value, no member
         var robe = Rec(12200036);
         Assert.That(Desc(robe), Is.Null);
         robe.Options.Stat[0][0x14] = 5;
         Assert.That(Desc(robe), Is.EqualTo("type:2,title:" + t.StatName(0x14) + ",extraup:0,min:5,max:5"));
-        // a top without a constantID: nothing (KR 11400021 has constantID 0; GMS2 11400021 has <option constant="1">)
+        // a top without a constantID: nothing (KR 11400021 has constantID 0; GMS2 11400021 has <option constant="1"> and names no main stat)
         var topOpt = UiDataRows.ItemPart(Packs(), 11400021, "option");
         int topConst = topOpt?.Attribute("constantID") != null ? UiDataRows.Int(topOpt, "constantID") : UiDataRows.Int(topOpt, "constant");
         if (UiDataRows.IsKr(Packs())) Assert.That(topConst, Is.EqualTo(0));
         var top = Rec(11400021);
         top.Options.Stat[0][0x14] = 5;
-        Assert.That(Desc(top), topConst == 0 ? Is.Null : Is.EqualTo("type:2,title:" + t.StatName(0x14) + ",extraup:0,min:5,max:5"));
+        Assert.That(Desc(top), Is.Null);
         if (topConst != 0)
         {
             var noConst = Item.Create(new ItemData { Id = 11400021, Type = 1, Subtype = 0x0e, ConstantId = 0 }, 1);
@@ -964,6 +1003,15 @@ public partial class MyInfoTests
         // a gemstone: the first special (a rate), then the first stat replaces it; stat 0x11 and 0 share bin 0, the newest first
         var gem = Rec(40200001);
         gem.Options.Special[0][7] = 26;
+        if (!UiDataRows.IsKr(Packs()))
+        {
+            // the GMS2 client has no gemstone row of its own: the stat the gem's file names (2), whatever else it has
+            gem.Options.Stat[0][0] = 18;
+            Assert.That(Desc(gem), Is.Null);
+            gem.Options.Stat[0][2] = 9;
+            Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.StatName(2) + ",extraup:0,min:9,max:9"));
+            return;
+        }
         Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.SpecialAbilityName(7) + ",extraup:0,min:2.6%,max:2.6%"));
         gem.Options.Stat[0][0x11] = 8; gem.Options.Stat[0][0] = 18;
         Assert.That(Desc(gem), Is.EqualTo("type:2,title:" + t.StatName(0) + ",extraup:0,min:18,max:18"));
@@ -1847,6 +1895,35 @@ public partial class MyInfoTests
         var w = c.WornSlot(Slot(4));
         Assert.That((w?.Item.Uid, w?.Slot, w?.Kind), Is.EqualTo(((long?)rh, (int?)5, (int?)0)), "LH shows the RH item: its own slot");
         Assert.That(c.WornSlot(Slot(6)).HasValue || c.WornSlot("InventoryDialog.0").HasValue, Is.False, "an empty slot or another name");
+    }
+
+    /// <summary>EquipSlot::vfunc_20 / vfunc_21 (equipslot.cpp:186-206) and GemSlot's (gemslot.cpp:164-184): the material sound of the
+    /// slot's item as its drag starts and ends.</summary>
+    [Test]
+    [GameData]
+    public void AWornItemAndAWornGemSoundWhenPickedUpAndPutDown()
+    {
+        Packs();
+        var sounds = new List<long>();
+        var (h, c, _, errors) = Load(x => x.ItemSound = i => sounds.Add(i.Uid));
+        Assert.That(errors, Is.Empty);
+        long rh = c.Record().Equips.First(e => e.Id == 15000001).Uid;
+        void Drag(string slot)
+        {
+            NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { slot });
+            NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { slot, slot });
+        }
+        Drag(MyInfoController.EquipBag + ".5");
+        Assert.That(sounds, Is.EqualTo(new[] { rh, rh }));
+        Drag(MyInfoController.EquipBag + ".6");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty equip slot");
+        c.OnCallback("onChangeTab", new object[] { 2 });
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(200 + i * 16); }
+        sounds.Clear();
+        Drag(MyInfoController.GemBag + ".2");
+        Assert.That(sounds, Is.EqualTo(new[] { 2003L, 2003L }), "the worn gem of type 3");
+        Drag(MyInfoController.GemBag + ".1");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty gem slot");
     }
 
     /// <summary>An inventory's bag slots, "InventoryDialog.N", over the records given (InvenSlot / Unk_Inventory).</summary>

@@ -48,8 +48,11 @@ public sealed class VipDialogController : UiController
     public Action ToggleGoodsShop = () => { };
     /// <summary>Shows the claimed-benefit item box (mode 2, uivipdialog.cpp:252-260) and plays cash_Buy.</summary>
     public Action<VipBenefitItem> ShowClaimedBox = _ => { };
-    /// <summary>GetItemUsableState(item): 0 ok, 1 locked, 2 disabled, 3 condition lock.</summary>
-    public Func<ItemData, int> ItemUsableState = _ => 0;
+    /// <summary>GetItemUsableState (uivipdialog.cpp:331) of the item made from the data and rank: 0 ok, 1 locked, 2 disabled, 3 condition lock.</summary>
+    public Func<ItemData, int, int> ItemUsableState = (_, _) => 0;
+
+    /// <summary>MyPC::FUN_14152e2f0: the worn item the benefit's tooltip compares with, null for none.</summary>
+    public Func<Item, Item> WornFor = _ => null;
 
     bool IsVip => VipEndTime() > ServerTime();
 
@@ -139,8 +142,7 @@ public sealed class VipDialogController : UiController
             int id = (int)Rt.ToNumber(args[1]);
             var benefit = Model.Tables.Vip.GetBenefitItem(id);
             if (benefit == null) return null;
-            var tip = ItemTooltip.ById(Model, 4, benefit.ItemId, benefit.ItemRank);
-            return tip;
+            return ItemTooltip.Gift(Model, WornFor, benefit.ItemId, benefit.ItemRank, benefit.ItemCount, benefit.ItemPeriod);
         }
         if (type == "effectIcon")
         {
@@ -210,7 +212,7 @@ public sealed class VipDialogController : UiController
                 ("itemPcBang", data.PCBang ? 1 : 0),
                 ("itemVIP", data.Vip ? 1 : 0),
                 ("disableButton", state.IsBenefitClaimable(b.Id, vip) ? 0 : 1));
-            int lockState = ItemUsableState(data);
+            int lockState = ItemUsableState(data, b.ItemRank);
             if (lockState == 2) Host.Set(obj, "disable", 1);
             else if (lockState == 1) Host.Set(obj, "itemLock", 1);
             else if (lockState == 3) Host.Set(obj, "itemConditionLock", 1);

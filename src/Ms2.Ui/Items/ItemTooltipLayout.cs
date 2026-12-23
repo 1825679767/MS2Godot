@@ -22,6 +22,8 @@ public interface ITooltipParts
     /// <summary>The height of the lines of a text in a field's style, wrapped at its width; and how wide its widest line is.
     /// <paramref name="wrap"/>: long lines break, whatever the field says.</summary>
     (double W, double H) Measure(string symbol, string child, string html, double width, bool wrap = false);
+    /// <summary>What a field of a symbol says from the start, in the player's language.</summary>
+    string Label(string symbol, string child);
 }
 
 public readonly record struct TipBox(double X, double Y, double W, double H)
@@ -72,7 +74,18 @@ public sealed record TipPiece(TipKind Kind, double X, double Y)
     public bool? Centred { get; init; }
     /// <summary>Long lines break, whatever the field says.</summary>
     public bool Wrap { get; init; }
+    /// <summary>A picture that keeps its own size: only a larger one is made smaller, each side by itself, and it stands in the
+    /// middle of the box (VideoTooltip.onImageLoadComplete).</summary>
+    public bool OwnSize { get; init; }
     public double Value { get; init; }
+
+    /// <summary>Where a picture of this size is drawn.</summary>
+    public (double X, double Y, double W, double H) PictureRect(double w, double h)
+    {
+        if (!OwnSize) return (X, Y, W, H);
+        (w, h) = (Math.Min(w, W), Math.Min(h, H));
+        return (X + (W - w) / 2, Y + (H - h) / 2, w, h);
+    }
 }
 
 /// <summary>
@@ -89,7 +102,7 @@ public sealed class ItemTooltipLayout
         Gauge = "gaugeBarWithTwoColor", SplitLine = "export_common_tooltip_splitLine", Change = "export_common_tooltip_tooltipItemStat",
         ChangeRow = "export_common_tooltip_textFieldStat", SuperChat = "export_common_tooltip_preview_superworldchat",
         Film = "export_common_tooltip_video", PackageRow = "export_renderer_itempackage", MergeBand = "export_tooltip_mergeoption_bg",
-        Swatch = "common_tooltip_color_desc", PackageList = "export_scrollinglist_b";
+        Swatch = "common_tooltip_color_desc", PackageList = "export_scrollinglist_b", Market = "export_common_tooltip_market";
 
     /// <summary>The width of one column, and of the two sides of the compare tooltip.</summary>
     public const double Column = 402, CompareWidth = 799;
@@ -199,23 +212,25 @@ public sealed class ItemTooltipLayout
     {
         turn = Keeps;
         Panel(d);
-        turn = 5; Merge(d);
-        turn = 6; TextBox(d, "itemDamage");
-        turn = 7; SetBoxes(d);
+        turn = 6; Merge(d);
+        turn = 7; TextBox(d, "itemDamage");
+        turn = 8; SetBoxes(d);
         turn = Keeps; TextBox(d, "itemLockInfo");
         Evolution(d);
-        turn = 8; Changes(d);
+        turn = 9; Changes(d);
         turn = Keeps; TextBox(d, "ugcItemLimitRegister");
-        turn = 2; HintBox(d, "enablePuton", Hint, "rightMouseIcon");
-        turn = 3; HintBox(d, "enablePreview", Hint, "rightMouseIcon");
-        turn = 4; HintBox(d, "enableUseDbClick", Hint, "leftMouseIcon");
-        turn = 4; HintBox(d, "enableCompareSwap", SwapHint, null);
-        turn = 1; Colours(d);
+        turn = 3; HintBox(d, "enablePuton", Hint, "rightMouseIcon");
+        turn = 4; HintBox(d, "enablePreview", Hint, "rightMouseIcon");
+        turn = 5; HintBox(d, "enableUseDbClick", Hint, "leftMouseIcon");
+        turn = 5; HintBox(d, "enableCompareSwap", SwapHint, null);
+        turn = 2; Colours(d);
+        turn = 1; MarketBox(d);
         turn = Keeps; TextBox(d, "extraComment", Str(d, "extraCommentAlign"));
         TextBox(d, "itemQuestInfo");
-        turn = 9; FilmBox(d);
-        turn = 10; SuperChatBox(d);
-        turn = 11; PackageBox(List(d, "itemPackageList"));
+        TextBoxes(d);
+        turn = 10; FilmBox(d);
+        turn = 11; SuperChatBox(d);
+        turn = 12; PackageBox(List(d, "itemPackageList"));
         PackageBox(List(d, "itemBreakIngredientList"));
         Stack(x, second);
     }
@@ -253,6 +268,7 @@ public sealed class ItemTooltipLayout
         cur = Block(d, "itemCreateTime", "m_itemCreateTime", cur, 9, 20);
         cur = Block(d, "designOrgItemName", "m_designOrgItemName", cur, 0, 20);
         cur = Block(d, "itemUsePeriod", "m_itemUsePeriod", cur, 9);
+        cur = Block(d, "itemManufacture", "m_itemManufacture", cur, 9, wrap: true);
 
         // the foot: what cannot be done with the item, and its price
         string no = Str(d, "notExchange"), sell = Str(d, "itemSellPrice");
@@ -471,6 +487,22 @@ public sealed class ItemTooltipLayout
         });
     }
 
+    /// <summary>The extra texts, each in a box of its own. They are one part of the stack: they stay together, and their height is
+    /// what they cover.</summary>
+    void TextBoxes(IReadOnlyDictionary<string, object> d)
+    {
+        if (List(d, "textBgArr") is not { } texts) return;
+        int first = sections.Count;
+        foreach (object t in texts) TextBox(Text(t));
+        if (sections.Count - first < 2) return;
+        var own = sections.GetRange(first, sections.Count - first);
+        sections.RemoveRange(first, own.Count);
+        sections.Add(new Section(own.Sum(s => s.H - Overlap) + Overlap, turn, at =>
+        {
+            foreach (var s in own) { s.Draw(at); at += s.H - Overlap; }
+        }));
+    }
+
     void Evolution(IReadOnlyDictionary<string, object> d)
     {
         string text = Str(d, "petEvolution");
@@ -552,6 +584,42 @@ public sealed class ItemTooltipLayout
         ? "<Img Src='export_common_icon_numUp' vspace='-1'><FONT color='#0bb411'> " + number + "</Font></Img>"
         : "<Img Src='export_common_icon_numDn' vspace='-3'><FONT color='#ff2d04'> " + number + "</Font></Img>";
 
+    /// <summary>The seller's lines of a player's product, each under its label. A line without a text leaves no gap, but the
+    /// description always starts at its own height.</summary>
+    void MarketBox(IReadOnlyDictionary<string, object> d)
+    {
+        if (Map(d, "marketDesc") is not { } market) return;
+        var lines = new List<(string Child, string Html, TipBox Field, TipBox Title, double Y, double H)>();
+        double y = Line("seller", null, 0);
+        y = Line("desc", null, 5);
+        y = Line("tag", y, 25);
+        y = Line("sellcount", y, 0);
+        y = Line("selldate", y, 5);
+        y = Line("sellprice", y, 0);
+        Box(Market, y + 20, at =>
+        {
+            foreach (var (child, html, field, title, top, h) in lines)
+            {
+                string label = "title_" + child;
+                Text(Market, label, parts.Label(Market, label), title.X, at + top, title.W, title.H);
+                Text(Market, child, html, field.X, at + top, field.W, h);
+            }
+        });
+
+        double Line(string child, double? top, double gap)
+        {
+            var field = parts.Field(Market, child);
+            double from = top ?? field.Y;
+            string html = Str(market, child);
+            if (html.Length == 0) return from;
+            // the only one the movie sets as plain text
+            if (child == "desc") html = html.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+            double h = parts.Measure(Market, child, html, field.W).H + 5;
+            lines.Add((child, html, field, parts.Field(Market, "title_" + child), from, h));
+            return from + h + gap;
+        }
+    }
+
     void SuperChatBox(IReadOnlyDictionary<string, object> d)
     {
         if (Map(d, "previewSuperWorldChat") is not { } chat) return;
@@ -572,7 +640,9 @@ public sealed class ItemTooltipLayout
         sections.Add(new Section(259.98, turn, at =>
         {
             Add(new TipPiece(TipKind.Part, 0, at) { Symbol = Film });
-            Add(new TipPiece(TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240 });
+            // a blueprint, a badge and a box name a picture instead of a film
+            bool picture = !film.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
+            Add(new TipPiece(picture ? TipKind.Image : TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240, OwnSize = picture });
         }));
     }
 

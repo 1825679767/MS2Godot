@@ -145,6 +145,9 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     public event Action CreateCharacter;
     /// <summary>OnCreatePC at the limit: message 9 with the limit (BlockFormat(9, DAT_1439f4a84)).</summary>
     public event Action<int> CharacterLimitReached;
+    /// <summary>The box's text at the limit: BlockFormat(9, limit) (uicharacterlistdialog.cpp:1443-1459).</summary>
+    public static string LimitText(Func<string, string> common, int limit) =>
+        Ms2.Quest.ClientFormat.Format(common(Ms2.Formats.Text.CommonStringIds.Key(9)) ?? "", limit);
     /// <summary>The name the list draws for a character: its own, or its label in streamer mode. The rows keep the real name, which
     /// the saved selection, the rename check and the delete box compare with.</summary>
     public string ShownCharacterName(string name) => ShownName(name, false);

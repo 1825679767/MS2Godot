@@ -46,6 +46,7 @@ public sealed class CutSceneMovieController : UiController
     public event Action SwfStopped;
 
     string pending;
+    bool introWaits;            // the intro story's skip button has not shown yet
     readonly Func<bool> gamepad;
     readonly Func<string> gamepadKeyName;
 
@@ -80,7 +81,7 @@ public sealed class CutSceneMovieController : UiController
     /// <summary>The Loader's content is up and its clock runs (from the first step that sees it): the stream sound starts with it,
     /// as the client's starts with the content's first frame (sfr_gfx_08e.cpp:404-411).</summary>
     public bool SwfContentUp => swfContent != null;
-    /// <summary>The content's frame follows <see cref="SwfClock"/> (its own rate differs from the pane's), so the clock is the picture.</summary>
+    /// <summary>The content's frame follows <see cref="SwfClock"/>, so the clock is the picture.</summary>
     public bool SwfDriven => swfDriven;
 
     Ms2.Avm2.Flash.AsLoader swfLoader;
@@ -88,11 +89,10 @@ public sealed class CutSceneMovieController : UiController
     bool swfDriven;
 
     /// <summary>
-    /// Deviation from the client: the loaded swf runs at its own frame rate, synced to its stream sound.
-    /// In the client the cut scene swf ran at the pane movie's rate. MovieImpl has a single FrameTime, set from the level-0 movie only
-    /// (sfr_gfx_01i.cpp:3177), and Advance runs every timeline on it (:4061-4104). So uicutscenemovie's 24 fps drove the 60 fps cut
-    /// scenes at 40% speed. Their stream sound (one block per 60 fps frame) ended long before the picture, and the trigger script's
-    /// WaitTick (the 60 fps length) moved on under the pane.
+    /// Deviation from the client: the loaded swf runs at its own frame rate on the real clock, synced to its stream sound.
+    /// In the client the cut scene swf runs at the root movie's rate (<see cref="UiController.RootFrameRate"/>, 60 as the swfs
+    /// themselves), at most one movie frame per game frame while a cut scene plays (uicutscenemovie.cpp:87 sets the movie's m_184,
+    /// gfxmovie.cpp:164-185).
     /// Here the Loader's content is stopped and its frame follows <see cref="SwfClock"/> at <see cref="SwfFrameRate"/>. That covers
     /// the whole movie: no shipped cut scene swf has a sprite with more than one frame, only the main timeline moves.
     /// The end path is the client's: the last frame comes, the movie's onPlayEnterFrame stops it and calls onSwfStop, then Exit runs.
@@ -123,7 +123,7 @@ public sealed class CutSceneMovieController : UiController
         if (soundSeconds >= 0 && soundSeconds - SwfClock > 0.1) SwfClock = soundSeconds;     // the sound leads: the picture catches up
         if (!swfDriven)
         {
-            if (SwfFrameRate <= 0 || SwfFrameRate == Host.Player.FrameRate || !content.isPlaying || content.totalFrames < 2) return;
+            if (SwfFrameRate <= 0 || !content.isPlaying || content.totalFrames < 2) return;
             content.stop();             // the pane's frames no longer move it: the clock does
             swfDriven = true;
         }
@@ -151,8 +151,24 @@ public sealed class CutSceneMovieController : UiController
         // movie's setStageSize sizes the subtitle field to that width and puts it at 80% of that height.
         if (Host.Child("m_videoPlayer") is not null && Host.Player is { } stage)
             Host.Invoke("setStageSize", (object)(int)stage.StageW, (int)stage.StageH);
-        if (!CutSceneMovie.IsIntroStory(State.Path)) ShowSkipButton();      // OnLoadComplete (:118-139): not for the intro story, whose button waits for vfunc_15
+        if (CutSceneMovie.IsIntroStory(State.Path)) introWaits = true;      // OnLoadComplete (:118-139): the intro story's button waits for vfunc_15
+        else ShowSkipButton();
         if (pending != null) { var p = pending; pending = null; Play(p); }
+    }
+
+    /// <summary>The seconds of video after which the intro story's skip button shows (<see cref="CutSceneMovie.IntroSkipTimeKey"/>),
+    /// set by the host from the constants table.</summary>
+    public float IntroSkipTime { get; set; } = CutSceneMovie.DefaultIntroSkipTime;
+
+    /// <summary>vfunc_15 (@0x14190f600, uicutscenemovie.cpp:256-267), each frame with the video player's time (ASVideoPlayer::GetTime):
+    /// the intro story's m_exit, not visible yet, shows once the time has reached <see cref="IntroSkipTime"/>. The time stands still
+    /// at 0 while the file is read.</summary>
+    public void VideoTime(double seconds)
+    {
+        if (!introWaits || Playing == null || Hiding || (float)seconds < IntroSkipTime) return;
+        introWaits = false;
+        ShowSkipButton();
+        State.IntroSkipShown();
     }
 
     /// <summary>

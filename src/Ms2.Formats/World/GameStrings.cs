@@ -36,11 +36,11 @@ public sealed class GameStrings
     /// the same test inside FUN_14028faa0). The season names (CSeasonDataTable::ReadNames) read every row.
     /// </summary>
     public IEnumerable<XElement> Rows(string prefix, string element = "key", bool available = false) =>
-        RowFiles(prefix, element).SelectMany(f => available ? f.Where(e => FeatureElements.IsAvailable(packs, e)) : f);
+        RowFiles(prefix, element, available).SelectMany(f => f);
 
     /// <summary>The rows of <see cref="Rows"/> one list per table file (preferred language first), for the loaders that fold
     /// each file's rows by id (FUN_14028faa0, <see cref="FeatureElements.Collect{T}"/>).</summary>
-    public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key")
+    public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
             foreach (var entry in packs.List("Xml").Where(n => n.StartsWith($"string/{lang}/{prefix}", StringComparison.OrdinalIgnoreCase)
@@ -48,7 +48,7 @@ public sealed class GameStrings
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
-                yield return x.Descendants(element).ToList();
+                yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
     }
 
@@ -430,17 +430,35 @@ public sealed class GameStrings
     public Func<string, string> Common()
     {
         var (common, keys) = CommonTables();
-        return Common(common, keys);
+        return Common(common, keys, KoreanGivesWay);
     }
 
     /// <summary>The tables <see cref="Common()"/> reads: stringcommon.xml (value) and keyname.xml (name).</summary>
     public (Dictionary<string, string> Common, Dictionary<string, string> Keys) CommonTables() =>
         (Table("stringcommon", "value"), Table("keyname", "name"));
 
-    /// <summary><see cref="Common()"/> over its tables.</summary>
-    public static Func<string, string> Common(Dictionary<string, string> common, Dictionary<string, string> keys) => id =>
+    /// <summary>
+    /// Our own English for common strings the client asks for that a data set's tables lack or hold in Korean only: the auto
+    /// gathering buff pushes' boxes (smartpush.cpp:1375-1455) have rows in the KMS kr folder alone, and the GMS2 data has none.
+    /// Written here, not copied from a data set. A row of the data wins (<see cref="Common(Dictionary{string, string}, Dictionary{string, string}, bool)"/>).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> OwnCommonText = new Dictionary<string, string>
     {
-        if (!common.TryGetValue(id, out var s) || s == null) return null;
+        ["s_mastery_autogatheringbuff_button"] = "foraging boost",
+        ["s_mastery_autominingbuff_button"] = "mining boost",
+        ["s_mastery_autobreedingbuff_button"] = "ranching boost",
+        ["s_mastery_autofarmingbuff_button"] = "farming boost",
+        ["s_mastery_autointeraction_lack_buff_item"] = "There is no item for a {0} in your bag.",
+        ["s_mastery_autointeraction_buff_use"] = "Use {0} now?",
+    };
+
+    /// <summary><see cref="Common()"/> over its tables. <see cref="OwnCommonText"/> stands in for a row the tables lack, and with
+    /// <paramref name="koreanGivesWay"/> (<see cref="KoreanGivesWay"/>) for a Korean one.</summary>
+    public static Func<string, string> Common(Dictionary<string, string> common, Dictionary<string, string> keys, bool koreanGivesWay = false) => id =>
+    {
+        bool has = common.TryGetValue(id, out var s) && s != null;
+        if ((!has || koreanGivesWay && IsKorean(s)) && OwnCommonText.TryGetValue(id, out var own)) return own;
+        if (!has) return null;
         return ReplaceKeys(s, keys).Replace("\\n", "\n");
     };
 

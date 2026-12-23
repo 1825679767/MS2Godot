@@ -116,7 +116,7 @@ public sealed partial class MeratMarketDialogController
         if (!string.IsNullOrEmpty(oid)) p = Held.FindProduct(MeratMarketRows.ParseKey(oid), CurrentSearchId(), IsCurrentShopTab());
         if (!HasBlueprint(p)) return true;
         if (Feature(0xe9)) MoveToModelHouse();   // SendRequestMoveFieldMode6: feature 0xe9 first
-        SaveBlueprintQuery(p.Ugc.Uid, MeratMarketRows.ProductName(p, Model));
+        SaveBlueprintQuery(p.Ugc.Uid, MeratMarketRows.PlainProductName(p, Model));
         return true;
     }
 

@@ -617,13 +617,15 @@ public sealed class AdPushDialogTests
         Assert.That(openedBill.FixedPaybackType, Is.EqualTo(0xf));
         Assert.That(openedBill.FixedPayback, Is.EqualTo(25));
         Assert.That(openedBill.Rows, Has.Count.EqualTo(2));
+        model.HasLocalPlayer = true;
+        Assert.That(new[] { 0, 1 }.Select(i => openedBill.Tooltip(new object[] { "row", i }, openedBill)), Is.All.InstanceOf<AsTooltip>(), "each row of the bundle has its tooltip");
 
         // Double-clicking buy while bill is open does not open a second bill or send anything.
         Assert.That(flow.OnClickBuy(bundle), Is.False);
         Assert.That(sent, Is.Empty);
 
         // Confirm through the loaded uimarketbilldialog movie: sends exactly once; double-click confirm sends no repeat.
-        var billCtrl = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var billCtrl = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         billCtrl.SetParam(openedBill);
         var billHost = HudTests.Load(billCtrl, model);
         Assert.That(billHost.RT.Errors, Is.Empty, "uimarketbilldialog must load cleanly with limited-bundle fixed param");
@@ -659,7 +661,7 @@ public sealed class AdPushDialogTests
         openedBill = null;
         Assert.That(flow.OnClickBuy(bundle), Is.True);
         Assert.That(openedBill, Is.Not.Null);
-        var retryBill = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var retryBill = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         retryBill.SetParam(openedBill);
         var retryHost = HudTests.Load(retryBill, model);
         Assert.That(retryHost.RT.Errors, Is.Empty);
@@ -675,7 +677,7 @@ public sealed class AdPushDialogTests
         billOpen = false;
         Assert.That(flow.OnClickBuy(bundle), Is.True);
         Assert.That(openedBill, Is.Not.Null);
-        var secondBill = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var secondBill = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         secondBill.SetParam(openedBill);
         var secondHost = HudTests.Load(secondBill, model);
         Assert.That(secondHost.RT.Errors, Is.Empty);

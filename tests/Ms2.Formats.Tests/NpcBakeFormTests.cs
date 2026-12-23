@@ -13,8 +13,8 @@ namespace Ms2.Formats.Tests;
 public class NpcBakeFormTests
 {
     /// <summary>The AnimBake.Version the pinned hash was taken at, and the hash of <see cref="BakeCode"/>.</summary>
-    const int PinnedVersion = 5;
-    const string PinnedHash = "9f02df72eacef152";
+    const int PinnedVersion = 6;
+    const string PinnedHash = "44744e4db84a9e23";
 
     /// <summary>The files the bake's output comes from (under the repository root): the marked regions of AnimBake and of
     /// ModelBuilder (its sampling helpers; the rest of that file changes for other reasons), whole files for the rest: the
@@ -62,7 +62,7 @@ public class NpcBakeFormTests
             "the marked regions hold the compute and the cache's body code");
         // every AnimBake method Compute runs and the constants its sampling reads
         foreach (var name in new[] { "void Palette()", "void BoneEntries()", "void InverseBinds()", "void Sample(", "void Pack(", "void Encode()",
-                     "void EntryBoxes()", "void ComputeBounds()", "const int MaxRate", "const float MaxSimilarityError", "const int MaxWidth" })
+                     "void EntryBoxes()", "void FreeBones(", "void ComputeBounds()", "const int MaxRate", "const float MaxSimilarityError", "const int MaxWidth" })
             Assert.That(all, Does.Contain(name), $"AnimBake's {name} is outside the bake-form marks");
         var mb = string.Concat(FormGuard.Regions(FormGuard.Read(ModelBuilderFile), Tag));
         foreach (var name in new[] { "public static Transform3D ToGodot(Xform x)", "static Quaternion ToGodot(Quat q)", "public static int SkinBindCount(",

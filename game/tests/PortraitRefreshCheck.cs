@@ -114,6 +114,7 @@ public partial class PortraitRefreshCheck : Node
             await Frames(2);
             if (pv.Recopies != n + 1) fails.Add($"relog: the new session's change gave {pv.Recopies - n} copies, expected 1");
             if (Look.PlayerLook.BuiltItemOn(copy, EquipSlot.CP) != 0) fails.Add("relog: the new session's change left the cap on");
+            await Face(fails, packs, pv, second);
         }
         finally
         {
@@ -122,6 +123,43 @@ public partial class PortraitRefreshCheck : Node
             first.Free();
             second.Free();
         }
+    }
+
+    /// <summary>The portrait's face takes the own pc's emotion (ClonePC::FUN_141087850, clonepc.cpp:507-519), again after its models
+    /// were made anew, and goes back with it.</summary>
+    async System.Threading.Tasks.Task Face(List<string> fails, PackSet packs, PortraitView pv, LiveSession live)
+    {
+        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
+        var (visual, anim, _, bodyDir) = Look.PlayerLook.Build(builder, packs);
+        var own = Player.Create(visual, anim, new Ms2Godot.Movement.NxController.FaceGrids());
+        own.Gender = bodyDir == "male" ? 0 : 1;
+        AddChild(own);
+        own.SetProcess(false);
+        own.SetPhysicsProcess(false);
+        own.SetFace(Look.FaceTexture.For(visual, builder, packs, own.Gender));
+        var bound = typeof(LiveSession).GetField("player", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        bound.SetValue(live, own);
+        try
+        {
+            var face = pv.FaceForTests;
+            var names = face?.Group?.Names.Where(n => own.FaceEmotion?.Group?.Find(n) != null && n != face.Rest).Take(2).ToList();
+            if (names is not { Count: 2 }) { fails.Add("face: no two emotions both faces have"); return; }
+            foreach (var name in names)
+            {
+                own.FaceEmotion.Play(name, true, (long)Time.GetTicksMsec(), effects: false);
+                await Frames(2);
+                if (face.Current != name) fails.Add($"face: the own pc plays {name}, the portrait {face.Current}");
+            }
+            RaiseOwnLookChanged(live);
+            await Frames(2);
+            if (pv.FaceForTests.Current != names[1]) fails.Add($"face: dressed again, the portrait plays {pv.FaceForTests.Current}, not {names[1]}");
+            own.FaceEmotion.ToRest(true, (long)Time.GetTicksMsec());
+            await Frames(2);
+            if (pv.FaceForTests.Current != own.FaceEmotion.Current) fails.Add($"face: the own pc is back at {own.FaceEmotion.Current}, the portrait plays {pv.FaceForTests.Current}");
+            GD.Print($"portrait refresh: the face followed {string.Join(", ", names)} and back to {own.FaceEmotion.Current}");
+        }
+        finally { bound.SetValue(live, null); own.Free(); }
     }
 
     /// <summary>Fires <paramref name="live"/>'s OwnLookChanged as its RedressOwn / OnSetCraftMode / worn enchant do.</summary>

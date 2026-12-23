@@ -135,10 +135,10 @@ public sealed partial class InventoryController
                 if (OpenBillboard == null) return null;
                 OpenBillboard(item);
                 return true;
-            case "OpenInstrument":      // @0x140d23c50: the checks, the player's state 0x2f (sub-state 0x7d, the dialog), then the use request
+            case "OpenInstrument":      // @0x140d23c50: the checks, the player's state 0x2f (sub-state 0x7d, the dialog), then the use request, silent (:1961-1970)
                 if (OpenInstrument == null) return null;
                 if (!CanOpenInstrument(item)) return false;
-                if (!FunctionUse(item, "")) return false;
+                if (!item.Data.HasFunction || !SendUse(item, "")) return false;
                 OpenInstrument(item);
                 return true;
             case "CreateReactor":       // @0x140d1ef50 (unit_140d1ae30_itemfunctiondispatch.cpp:922-929)

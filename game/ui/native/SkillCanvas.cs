@@ -21,8 +21,8 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
     const string Points = Fla + "SkillPoint_12", Line = Fla + "skilltree_line_14", Level = Fla + "currentSkillLevel_34";
     const string BurstPassive = Fla + "efc_skillpassive_43", BurstActive = Fla + "efc_skillactive_47", Highlight = Fla + "skill_slot_highlight_2_48";
     const string New = Slot + "/m_effectNew";
-    /// <summary>The new skill's badge, which the slot places by its file name.</summary>
-    const string NewIcon = "icon_new.png";
+    /// <summary>The new skill's badge, the shared "new" mark the slot has over its icon.</summary>
+    const string NewIcon = "m_effectNewIcon";
     static readonly string[] RankButtons = { "skillbooktree_dialog_subjobbtn0", "skillbooktree_dialog_subjobbtn1" };
 
     static readonly string[] RankTexts = { "$s_skillbook_subjob_0", "$s_skillbook_subjob_1" };
@@ -39,7 +39,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     static readonly StringName NodeName = "SkillCanvas";
     const float LightY = 13;
-    static readonly Vector2 BodyAt = new(222, 94), LineAt = new(277, 114), BurstAt = new(-6, -5), NewAt = new(26, 30), NewIconAt = new(-6, 8), HighlightAt = new(36.25f, 43.1f);
+    static readonly Vector2 BodyAt = new(222, 94), LineAt = new(277, 114), BurstAt = new(-6, -5), NewAt = new(26, 30), HighlightAt = new(36.25f, 43.1f);
     static readonly Vector2 LevelAt = new(14, 84.25f);
     /// <summary>The buttons under the tree are a little higher than their symbols.</summary>
     const float Tall = 1.008f, WideTab = 1.179f;
@@ -220,7 +220,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
         Rests(pics, TabButton, frame => { pics.Get(TabButton, frame, TabPlace); pics.Get(TabButton, frame); });
         foreach (var symbol in new[] { AddButton, Lapenshard, Exit, Minus, Plus, Level }) Rests(pics, symbol);
         Rests(pics, Slot, frame => { Base(pics, frame, false); Base(pics, frame, true); });
-        foreach (var child in new[] { "m_effectDisable", "m_effectRequire" }) Only(pics, Slot, child);
+        foreach (var child in new[] { "m_effectDisable", "m_effectRequire", NewIcon }) Only(pics, Slot, child);
         pics.Sweep(New);
         pics.Sweep(Highlight);
         for (int f = 1; f < BurstFrames; f++) { pics.Get(BurstPassive, f, Transform2D.Identity, f); pics.Get(BurstActive, f, Transform2D.Identity, f); }
@@ -418,11 +418,7 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
             DrawPicture(l, mark, at);
             DrawText(l, mark, need, at);
         }
-        if (s.New && image(NewIcon) is { } badge)
-        {
-            l.Pages.Add(badge);
-            RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at + NewIconAt, badge.GetSize()), badge.GetRid());
-        }
+        if (s.New) DrawPicture(l, Only(pics, Slot, NewIcon), at);
     }
 
     void DrawPrev(Part p) => DrawPicture(p.Layer, pics.Get(Minus, p.Frame), PlaceOf(p.Index) + new Vector2((float)SkillWindow.PrevX, (float)SkillWindow.StepY));

@@ -12,6 +12,7 @@ public class ItemBreakManagerTests
     readonly Dictionary<long, Item> inv = new();
     readonly List<IOutPacket> sent = new();
     readonly List<(int Id, int Arg)> noticeIds = new();
+    readonly List<(int Id, int Min, int Max)> counts = new();
     readonly List<string> noticeKeys = new();
     readonly List<MessageBoxData> boxes = new();
     readonly List<string> sounds = new();
@@ -21,12 +22,13 @@ public class ItemBreakManagerTests
     [SetUp]
     public void Setup()
     {
-        inv.Clear(); sent.Clear(); noticeIds.Clear(); noticeKeys.Clear(); boxes.Clear(); sounds.Clear(); typed = "";
+        inv.Clear(); sent.Clear(); noticeIds.Clear(); counts.Clear(); noticeKeys.Clear(); boxes.Clear(); sounds.Clear(); typed = "";
         m = new ItemBreakManager
         {
             Find = u => inv.GetValueOrDefault(u),
             Send = sent.Add,
             NoticeId = (i, a) => noticeIds.Add((i, a)),
+            NoticeCount = (i, min, max) => counts.Add((i, min, max)),
             NoticeKey = noticeKeys.Add,
             ShowBox = boxes.Add,
             Sound = sounds.Add,
@@ -196,7 +198,11 @@ public class ItemBreakManagerTests
         Assert.That(box.Callback(0, box), Is.False, "0 is refused");
         typed = "51";
         Assert.That(box.Callback(0, box), Is.False, "above the stack");
-        Assert.That(noticeIds, Is.EqualTo(new[] { (0xee, 50), (0xee, 50) }));
+        typed = "-5";
+        Assert.That(box.Callback(0, box), Is.False, "below 0");
+        // Unk_BreakMessage(0xee, 1, 1, min, max) (itembreakmanager.cpp:480)
+        Assert.That(counts, Is.EqualTo(new[] { (0xee, 1, 50), (0xee, 1, 50), (0xee, 1, 50) }));
+        Assert.That(noticeIds, Is.Empty);
         Assert.That(sent, Is.Empty);
         typed = "1,0";
         Assert.That(box.Callback(0, box), Is.True);
@@ -230,9 +236,15 @@ public class ItemBreakManagerTests
     {
         var it = Make(3, rarity: 5);
         m.HighSaOption = _ => "Option";
+        m.ItemName = _ => "Name";
+        m.TextColor = rank => rank == 5 ? 0xffaa1122 : 0;
         sent.Clear();
         Assert.That(m.TryAddItem(it, -1), Is.EqualTo(1));
         var box = boxes.Single();
+        // SetItemEntry(item, name, 1, 0, -1, -1, 1) (itembreakmanager.cpp:470): no count, maximum or price, the name coloured
+        var row = box.ItemEntry;
+        Assert.That((row.Item, row.Name), Is.EqualTo((it, "<FONT color='#ffaa1122'>Name</FONT>")));
+        Assert.That((row.Count, row.Max, row.Price, row.UnitCount), Is.EqualTo((0, -1, -1, 1)));
         Assert.That((box.Type, box.ItemUid, sent.Count), Is.EqualTo((0x11, 3L, 0)));
         Assert.That(box.Msg, Does.StartWith("Option\n"));
         box.Callback(1, box);
@@ -365,6 +377,21 @@ public class ItemBreakManagerTests
         Assert.That((m.Contains(77), refreshed[^1], sounds.Count), Is.EqualTo((false, 77L, 1)), "an unknown item: only the inventory refresh");
     }
 
+    /// <summary>CUIService::ToggleDialog: the open dialog's own toggle closes it (uidialog.cpp:456); the other one is refused while
+    /// it is open (vfunc_73, uidialog.cpp:568, :666), so the first keeps its list.</summary>
+    [Test]
+    public void OneBreakDialogRefusesTheOtherWhileItIsOpen()
+    {
+        const int Break = ItemBreakDialogController.UiId, Donation = ItemBreakDialogController.DonationUiId;
+        foreach (var (open, asked, answer) in new[]
+        {
+            (0, Break, ItemBreakDialogController.ToggleAnswer.Open), (0, Donation, ItemBreakDialogController.ToggleAnswer.Open),
+            (Break, Break, ItemBreakDialogController.ToggleAnswer.Close), (Donation, Donation, ItemBreakDialogController.ToggleAnswer.Close),
+            (Break, Donation, ItemBreakDialogController.ToggleAnswer.Refuse), (Donation, Break, ItemBreakDialogController.ToggleAnswer.Refuse),
+        })
+            Assert.That(ItemBreakDialogController.Toggle(open, asked), Is.EqualTo(answer), $"{open:x} open, {asked:x} asked");
+    }
+
     [Test]
     public void ModeTwoClearsTheSlot()
     {
@@ -375,6 +402,29 @@ public class ItemBreakManagerTests
         m.OnPacket(new ItemDismantlePacket(2) { Uid = 1 });
         Assert.That((m.Contains(1), changed), Is.EqualTo((false, new List<int> { 2 })));
         Assert.That(m.HasBreakItems, Is.False);
+    }
+
+    /// <summary>GetLastItemIndex (@0x140533e20): the last slot that has an object; a removed item's slot keeps it, mode 0 and a
+    /// finished break drop them.</summary>
+    [Test]
+    public void TheLastIndexStaysWhenItsItemIsRemovedUntilTheListIsEmptied()
+    {
+        void List() => m.OnPacket(new ItemDismantlePacket(1) { Slots = new[] { new DismantleSlot(27, 1, 1) } });
+        Make(1); Make(2);
+        Assert.That(m.LastItemIndex, Is.EqualTo(0));
+        List();
+        m.OnPacket(new ItemDismantlePacket(6) { Slots = new[] { new DismantleSlot(2, 2, 1), new DismantleSlot(40, 99, 1) } });
+        Assert.That(m.LastItemIndex, Is.EqualTo(27), "an item the bag has not makes no slot");
+        m.OnPacket(new ItemDismantlePacket(2) { Uid = 1 });
+        Assert.That((m.Uid(27), m.LastItemIndex), Is.EqualTo((0L, 27)));
+        m.OnPacket(new ItemDismantlePacket(3) { Type = 1 });
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after the break");
+        List();
+        m.SendMode0(1);
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after mode 0");
+        List();
+        m.Clear();
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after the session");
     }
 
     [Test]
@@ -499,7 +549,8 @@ public class ItemBreakManagerTests
 public class ItemBreakManagerDataTests
 {
     /// <summary>Every item row of the data: the break manager refuses exactly the rows whose enableBreak is 0 (and a cube texture skin
-    /// without an open socket slot; PC bang rows skipped), which the bag seals red and the dialog refuses with notice 0x8f6.</summary>
+    /// without an open socket slot, which an item without a record never has; PC bang rows skipped), which
+    /// the bag seals red and the dialog refuses with notice 0x8f6.</summary>
     [Test]
     [GameData]
     public void EveryItemRowWithEnableBreakZeroIsRefused()
@@ -515,7 +566,7 @@ public class ItemBreakManagerDataTests
             if (items.Get(id) is not { } d || d.PCBang) continue;
             rows++;
             var it = Item.Create(d, d.Rank);
-            bool expect = d.EnableBreak != 0 && !(d.HasSkinType && d.HasCubeTextureMesh && it.Record?.Socket is { Gems.Count: 0 });
+            bool expect = d.EnableBreak != 0 && !(d.HasSkinType && d.HasCubeTextureMesh && (it.Record?.Socket?.Gems.Count ?? 0) == 0);
             if (!expect) refused++;
             if (m.CanBreakItem(it) != expect) { wrong++; if (bad.Count < 10) bad.Add(id); }
         }

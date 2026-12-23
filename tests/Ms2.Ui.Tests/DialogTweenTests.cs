@@ -220,6 +220,7 @@ public class DialogTweenTests
         (typeof(RecallScrollNotifyController), false, "UIRecallScrollNotifyDialog ctor unit_14129ba60_recallscrollnotifydialog.cpp:57: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(ReportDialogController), true, "UIReportDialog ctor SetTweenEnabled(1) uireportdialog.cpp:71"),
         (typeof(RevivalDialogController), false, "UIRevivalDialog ctor uirevivaldialog.cpp:152: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
+        (typeof(RewardDashboardDialogController), false, "an extended server's window, made by UIBossRewardPreviewDialog's ctor uibossrewardpreviewdialog.cpp:178: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(RouletteDialogController), false, "UIRouletteDialog ctor uirewardnotify.cpp:857: no SetTweenEnabled (UIDialog ctor m_c4 0)"),
         (typeof(RpsEventDialogController), true, "UIRpsEventDialog ctor SetTweenEnabled(1) uirpseventdialog.cpp:172"),
         (typeof(SelectItemBoxController), true, "UISelectItemBoxDialog ctor SetTweenEnabled(1) uiselectitemboxdialog.cpp:104"),

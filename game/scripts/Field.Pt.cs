@@ -130,7 +130,6 @@ void sky() {
         readonly Godot.Environment.AmbientSource oldAmbientSource;
         readonly Godot.Environment.ReflectionSource oldReflected;
         readonly float oldAmbientEnergy, oldSkyContribution;
-        readonly bool oldFog;
         readonly Sky oldSky;
         readonly Color oldSunColour;
         bool oldSunShadow;
@@ -173,7 +172,6 @@ void sky() {
             oldReflected = env.ReflectedLightSource;
             oldAmbientEnergy = env.AmbientLightEnergy;
             oldSkyContribution = env.AmbientLightSkyContribution;
-            oldFog = env.FogEnabled;
             oldSky = env.Sky;
             if (f.sunLight != null)
             {
@@ -384,7 +382,7 @@ void sky() {
             f.GetViewport().UseTaa = oldTaa;
             f.GetViewport().Scaling3DMode = oldScaleMode;
             f.GetViewport().Scaling3DScale = Ms2.Formats.Options.UiRaster.Rescale3D(oldScale, oldRatio, ScreenMode.ContentRatio);
-            env.FogEnabled = oldFog;
+            env.FogEnabled = f.fogParams.W == 0f;   // as last set: a fog effect or the telescope may have changed it meanwhile
             env.Sky = oldSky;
             env.AmbientLightSource = oldAmbientSource;
             env.ReflectedLightSource = oldReflected;

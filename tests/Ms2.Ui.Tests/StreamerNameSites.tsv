@@ -224,6 +224,7 @@ src/Ms2.Ui/Hud/MessageBoxData.cs	e.Name	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	PlayerText.Escape(target)	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	megaName	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerBrowser.cs	name	5	masked where it is drawn: the line puts the sender's label on it
+src/Ms2.Ui/Hud/MessengerBrowser.cs	name ?? ""	-	game data
 src/Ms2.Ui/Hud/MessengerBrowser.cs	target	1	masked where it is drawn: the line puts the sender's label on it
 src/Ms2.Ui/Hud/MessengerController.cs	Ms2.Net.Packets.ChatStickerRequest.Send(id, Name, SelectedType())	1	stays real: the request, the menu and the reply target need the real name
 src/Ms2.Ui/Hud/MessengerController.cs	Name	-	game data
@@ -288,6 +289,7 @@ src/Ms2.Ui/Hud/RankPvPDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/RealEstateDialogController.cs	OwnerName	1	stays real: the report request needs the real name
 src/Ms2.Ui/Hud/RecallUserBox.cs	new RecallUserText(invite.Name, 4)	1	a send: the server gets the name
 src/Ms2.Ui/Hud/ReportDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/RewardDashboardDialogController.cs	Name	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	CountedName(name, n)	-	game data
 src/Ms2.Ui/Hud/RewardNotifyController.cs	name	-	game data
 src/Ms2.Ui/Hud/RoomStageDungeonCli.cs	name	-	game data
@@ -371,10 +373,12 @@ src/Ms2.Ui/Items/ItemTooltip.Box.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	product.Name ?? ""	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	withName ? "export_common_tooltip_item_package_and_name" : "export_common_tooltip_item_package"	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Compare.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Guide.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Maid.cs	string.IsNullOrEmpty(maid.Profile?.Name) ? Tables.ItemName(item.Data.Id) : PlayerText.Escape(maid.Profile.Name)	1	free text a player wrote: the maid's profile
+src/Ms2.Ui/Items/ItemTooltip.Merge.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.QuestInfo.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Set.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Socket.cs	bindName	2	masked where it is drawn: the caller passes the shown name
-src/Ms2.Ui/Items/ItemTooltip.cs	bindName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/Items/ItemTooltip.cs	name	-	game data
 src/Ms2.Ui/Items/PetActor.cs	name	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
@@ -393,6 +397,7 @@ src/Ms2.Ui/Shop/MeratMarketDialogController.cs	b.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	clsName.Length == 0 ? "UIMeratMarketDialog_tab" : clsName	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Shop/MeratPacks.cs	row.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
 src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data

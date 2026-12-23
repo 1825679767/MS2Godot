@@ -250,7 +250,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
     /// <summary>
     /// FUN_1406a5a50 (@0x1406a5a50, meratmarketbasketinfo.cpp:2597): whether an item from the bag, worn, warehouse or cube
     /// stock can be listed on the UGC market by <paramref name="accountId"/> (blueprint with feature 0xec, UGC design with
-    /// non-zero ugc uid, or written rarity-2 music score with feature 0xa9 and state 0, each passing <see cref="CanRegisterItem"/>).
+    /// non-zero ugc uid, or written rarity-2 music score with feature 0xa9 and state 0, each its owner's and passing
+    /// <see cref="CanRegisterItem"/>). A look that is still the template or that is blocked is refused.
     /// </summary>
     public static bool IsListableCandidate(Item item, long accountId, ItemDataTable itemTable, Func<int, bool> feature)
     {
@@ -260,27 +261,31 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (d.IsUgcType)
         {
             if (!(feature?.Invoke(0xec) ?? false)) return false;
-            if (r.Ugc is not { Uid: > 0 } u) return false;
-            // meratmarketbasketinfo.cpp:2614: requires exact owner match (AccountId == 0 must not bypass).
-            if (accountId != 0 && u.AccountId != accountId) return false;
+            if (r.Blueprint is not { Uid: not 0 } plan || !Sellable(r.Ugc)) return false;
+            // the blueprint's own account (m_blueprint.m_n40), an exact match (an unknown account, 0, owns nothing of ours)
+            if (plan.AccountId != accountId) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         if (d.HasCubeTextureMesh || r.HasUgc)
         {
-            if (r.Ugc is not { Uid: > 0 } u) return false;
+            if (r.Ugc is not { Uid: > 0 } u || !Sellable(u)) return false;
             // meratmarketbasketinfo.cpp:2625: CItem::FUN_140526060 requires exact owner match.
-            if (accountId != 0 && u.AccountId != accountId) return false;
+            if (u.AccountId != accountId) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         if ((feature?.Invoke(0xa9) ?? false) && r.HasMusic && !string.IsNullOrEmpty(r.MusicWriter))
         {
             if (r.MusicState != 0 || item.Rarity != 2) return false;
+            if (r.MusicOwnerId != accountId) return false;          // m_nNoteId
             // meratmarketbasketinfo.cpp:2644-2646 (CItem::FUN_140527340 item.cpp:371 vs ItemMusicScore::GetPlayCount):
             // only unused scores (RemainUses == MusicPlayCount) may be listed.
-            if (d.MusicPlayCount > 0 && r.RemainUses != d.MusicPlayCount) return false;
+            if (r.RemainUses != d.MusicPlayCount) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         return false;
+
+        // CUgcItemLook::FUN_1408934f0 (uid 1 or state 1, the template) and FUN_140893520 (state 2)
+        static bool Sellable(UgcLook look) => look != null && look.Uid != 1 && look.State is not (1 or 2);
     }
 
     /// <summary>BuildItemGrid (@0x14131a880) with CollectListableItems (@0x141319920, uimeratmarketregisterdialog.cpp:614):
@@ -383,7 +388,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (FindProduct(ResaleKey) is not { Ugc: { } u } product) return false;
         var data = Model.Tables.Items.Get(u.ItemId);
         if (data == null) return false;
-        var item = Item.Create(data, 0);
+        // CreateProductItem (:745): the product's own look, blueprint or score, at the item's grade
+        var item = MeratProductTooltip.CreateItem(Model, product);
         if (item == null) return false;
         Selected = item;
         var (min, max) = SellPriceRange(data);
@@ -393,7 +399,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
             ("warningMsg", data.IsScoreItem ? "$s_meratmarket_text_register_notice_warning_music_score" : ""),
             ("productOID", MeratMarketRows.Key(product.Key)),
             ("salePrice", u.Price),
-            ("itemName", MeratMarketRows.ProductName(product, Model)),
+            ("itemName", MeratMarketRows.PlainProductName(product, Model)),
             ("desc", u.Description ?? ""),
             ("saleTags", TagsHead(u.Title)),
             ("minPrice", (int)min), ("maxPrice", (int)max),
@@ -401,7 +407,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         };
         if (Model.HasLocalPlayer) ItemSlot.Build(slot, item, true, ResaleSlotFlags, Model, Model.ItemSlotSources);
         // uimeratmarketregisterdialog.cpp:745-747: attach product tooltip on resale slot.
-        if (MeratMarketDialogController.BuildProductTooltip(product, Model, Host?.Player?.Translate) is { } tip)
+        if (MeratProductTooltip.Of(Model, product, Host?.Player?.Translate) is { } tip)
             slot.Add(("tooltip", Host.ToAs(tip)));
         feeStale = true;
         var obj = Host.Obj(slot.ToArray());

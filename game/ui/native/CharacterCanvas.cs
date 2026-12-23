@@ -122,7 +122,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     {
         foreach (var t in p.Texts) if (t.Name == name) return t;
         pics.Fail("no text field " + name);
-        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, default);
+        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, default, "");
     }
 
     /// <summary>The field of one of the window's own labels, where it stands in the window.</summary>

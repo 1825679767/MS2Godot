@@ -69,6 +69,8 @@ public sealed class MeratHeldProducts
     public event Action<long> BookMarkUpdated;
     /// <summary>0x1a OnSaleNoticeTimes: UpdateSaleNotice.</summary>
     public event Action SaleNoticeUpdated;
+    /// <summary>0x6b with another number of days until a sale is collectable: UIMeratMarketDialog::OnSellerVisible(true).</summary>
+    public event Action SettleDaysChanged;
     /// <summary>0x1b / 0x20 / 0x21 OnSearchResultPage (meratmarketman.cpp:2498): (page, first, last, total, endPage).</summary>
     public event Action<int, int, int, int, bool> SearchResultArrived;
     /// <summary>0x6e OnHomeRefreshPacket (meratmarketman.cpp:2571).</summary>
@@ -78,6 +80,8 @@ public sealed class MeratHeldProducts
     /// <summary>AddBasketLine / RemoveBasketLine (meratmarketman.cpp): the basket changed.</summary>
     public event Action<MeratBasketEntry, int> BasketAdded;
     public event Action<MeratKey, int> BasketRemoved;
+    /// <summary>A newer list brought the product of a basket line again (<see cref="RefreshBasket"/>).</summary>
+    public event Action<MeratBasketEntry, int> BasketUpdated;
 
     readonly List<MeratProduct> premium = new(), second = new(), searchProducts = new();
     readonly List<MeratSeller> sellers = new();
@@ -122,19 +126,32 @@ public sealed class MeratHeldProducts
         return true;
     }
 
+    /// <summary>The basket lines take the product of a list that arrives, and with it the price and the packs the server sells now. The client's
+    /// line keeps the product it was added with, so its bill would show, and send, a price of long ago.</summary>
+    void RefreshBasket(IReadOnlyList<MeratProduct> arrived)
+    {
+        if (arrived == null) return;
+        for (int i = 0; i < basket.Count; i++)
+            foreach (var p in arrived)
+            {
+                if (p == null || !p.Key.Equals(basket[i].Product.Key) || ReferenceEquals(p, basket[i].Product)) continue;
+                basket[i].Product = p;
+                basket[i].Currency = MeratProductRules.BillCurrency(p);
+                BasketUpdated?.Invoke(basket[i], i);
+                break;
+            }
+    }
+
     /// <summary>GetBasketLine (meratmarketman.cpp): the basket line at <paramref name="index"/>, null when out of range.</summary>
     public MeratBasketEntry GetBasketLine(int index) => index >= 0 && index < basket.Count ? basket[index] : null;
 
-    /// <summary>MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281-1292): marks basket line
-    /// <paramref name="index"/> as bought and sets m_b1f0 so ClearPendingPurchases drops it.</summary>
-    public void MarkBasketLineBought(int index)
+    /// <summary>MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281-1292): marks the basket line
+    /// as bought and sets m_b1f0 so ClearPendingPurchases drops it.</summary>
+    public void MarkBasketLineBought(MeratBasketEntry line)
     {
-        if (index < 0 || index >= basket.Count) return;
-        if (basket[index] is { } line)
-        {
-            line.Bought = true;
-            hasBoughtBasketLines = true;
-        }
+        if (line == null) return;
+        line.Bought = true;
+        hasBoughtBasketLines = true;
     }
 
     /// <summary>ClearPendingPurchases' basket pass (@0x140d595b0, meratmarketman.cpp:1457-1477): drops every basket line
@@ -539,10 +556,19 @@ public sealed class MeratHeldProducts
         if (ran && total > 0) settlement?.ShowTotal(total);
     }
 
+    /// <summary>The refused requests whose window empties its result list (HandleErrorByRequestKind, meratmarketman.cpp:2755): every
+    /// search and product lookup.</summary>
+    public static bool ClearsSearch(MeratMarketError error) => error is { Kind: 0x1b or 0x1c or 0x1d or 0x20 or 0x21 or 0x68 or 0x69 };
+
     /// <summary>One MeretMarket answer; the modes of other lists change nothing.</summary>
     public void Apply(MeretMarketBrowse m)
     {
         if (m == null) return;
+        if (basket.Count > 0)
+        {
+            if (m.HomeGroups != null) foreach (var g in m.HomeGroups) RefreshBasket(g);
+            RefreshBasket(m.Products);
+        }
         switch (m.Mode)
         {
             case 0x00:                                       // OnErrorReply / HandleErrorByRequestKind (@0x140d5fea0, meratmarketman.cpp:2749, 2804)
@@ -554,6 +580,12 @@ public sealed class MeratHeldProducts
                         var failed = settlement;
                         settlement = null;
                         failed?.ShowFailed();
+                    }
+                    if (ClearsSearch(m.Error))               // ClearSearchResults (@0x140d60050, :2775-2801)
+                    {
+                        // the blueprint market reads its emptied list in OnBrowse
+                        if (m.Error.BlueprintDialog == 1) blueprintProducts.Clear();
+                        else { searchProducts.Clear(); SearchResultArrived?.Invoke(1, 0, 0, 0, false); }
                     }
                     ErrorReceived?.Invoke(m.Error);
                 }
@@ -678,7 +710,14 @@ public sealed class MeratHeldProducts
                 AdFlags = 0;
                 break;
             case 0x6b:                                       // OnSettleSettings (meratmarketman.cpp:2476)
-                if (m.Settings != null) SettleSettings = m.Settings;
+                if (m.Settings != null)
+                {
+                    int days = SettleDays;
+                    SettleSettings = m.Settings;
+                    if (days == SettleDays) break;
+                    SetSellerState(0);                       // and RecalcSalesSums: the sums are counted when they are read
+                    SettleDaysChanged?.Invoke();
+                }
                 break;
             case 0x6e:                                       // OnHomeRefreshPacket (meratmarketman.cpp:2571)
                 HomeRefreshArrived?.Invoke();

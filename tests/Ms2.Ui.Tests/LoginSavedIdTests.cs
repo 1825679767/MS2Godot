@@ -104,4 +104,30 @@ public class LoginSavedIdTests
         for (int i = 0; i < 120; i++) p.Tick();
         Assert.That(states.Count, Is.EqualTo(n), "the state is stored at load and on OnSaveID only, not per frame");
     }
+
+    /// <summary>The locale account box asks only when the player takes the check off (uilogindialog.cpp:355-387): the dialog's load and its
+    /// idle frames ask nothing, so a login on a server that knows no such account is never held up. Its answer checks the box again
+    /// without a second question, also when the dialog has gone meanwhile.</summary>
+    [Test, GameData]
+    public void TheLocaleAccountBoxAsksOnlyWhenItsCheckIsTakenOff()
+    {
+        int asked = 0;
+        var c = new LoginDialogController { SavedId = "someaccount" };
+        c.LocaleNameRequired += () => asked++;
+        var (rt, p) = Source().Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, new UiModel(null));
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 60; i++) p.Tick();
+        Assert.That(asked, Is.Zero, "the load and the idle frames ask nothing");
+        Assert.That(c.OnCallback("OnChkLocaleName", new object[] { true }), Is.True);
+        Assert.That(asked, Is.Zero);
+        Assert.That(c.OnCallback("OnChkLocaleName", new object[] { false }), Is.True);
+        Assert.That(asked, Is.EqualTo(1));
+        c.SelectLocaleName();
+        for (int i = 0; i < 10; i++) p.Tick();
+        Assert.That(asked, Is.EqualTo(1), "the answer asks no second time");
+        c.Close();
+        Assert.DoesNotThrow(c.SelectLocaleName);
+    }
 }

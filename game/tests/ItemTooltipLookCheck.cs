@@ -15,6 +15,7 @@ namespace Ms2Godot.Tests;
 /// seen alone and all of them together.
 /// Args after "--": --out DIR saves a picture per sample; --only TEXT takes the samples whose name has the text;
 /// --wait N lets each stand N frames before its picture;
+/// --items ID,ID adds those items as samples "id_ID" (their first hover in this run);
 /// --boxes DIR writes where each drawn piece of a tooltip lies; --same checks instead that the original tooltip and ours lie at
 /// the same place, and that an open one follows the options; --every I/N compares the texts of every item instead. Quits with 0 when every sample showed, else 1.
 /// </summary>
@@ -106,7 +107,7 @@ public partial class ItemTooltipLookCheck : Node
         // each text part
         string shortText = Common("s_msg_dclick_usable"), longText = string.Join(" ", Enumerable.Repeat(shortText, 6));
         foreach (var key in new[] { "itemKinds", "itemDescription", "itemGuideDescription", "itemDamage", "notExchange", "extraComment", "customizeColor", "itemSellPrice", "itemCreateTime",
-                     "designOrgItemName", "itemUsePeriod", "ugcItemLimitRegister", "itemLockInfo", "itemEquip", "enableUseDbClick", "enablePreview", "enableCompareSwap", "enablePuton",
+                     "designOrgItemName", "itemUsePeriod", "itemManufacture", "ugcItemLimitRegister", "itemLockInfo", "itemEquip", "enableUseDbClick", "enablePreview", "enableCompareSwap", "enablePuton",
                      "itemStatus", "itemSocket", "itemMerge" })
         {
             Add("text_" + key, With(Bare(), (key, shortText)));
@@ -125,6 +126,13 @@ public partial class ItemTooltipLookCheck : Node
         Add("sell_and_lines", With(Bare(), ("notExchange", "Cannot be traded\nCannot be sold\nBound"), ("itemSellPrice", "120")));
         Add("movie_and_hints", With(Bare(), ("itemMovie", First(d => d.Movie.Length != 0) is > 0 and int mh ? model.Tables.Items.Get(mh).Movie : ""),
             ("enablePuton", "Put on"), ("extraComment", shortText), ("enableUseDbClick", "Use"), ("itemMerge", "Merge")));
+        Dictionary<string, object> Market(string desc, string tag) => new()
+            { ["seller"] = "Seller", ["desc"] = desc, ["tag"] = tag, ["sellcount"] = "12", ["selldate"] = "-", ["sellprice"] = "1,200<img src = 'export_common_icon_merat' vspace = '-4'>< / img>" };
+        Add("market", With(Bare(), ("marketDesc", Market("Text", "tag"))));
+        Add("market_long", With(Bare(), ("marketDesc", Market(longText, longText))));
+        Add("market_bare", With(Bare(), ("marketDesc", Market("", ""))));
+        Add("text_boxes", With(Bare(), ("textBgArr", new List<object> { longText, "Two\nrows", "One" })));
+        Add("extra_texts_long_last", With(Bare(), ("textBgArr", new List<object> { "One", "Two\nrows", longText })));
         // the order of the boxes, from both ends of the member list, and with some of them only
         var boxes = new List<(string, object)>
         {
@@ -133,6 +141,7 @@ public partial class ItemTooltipLookCheck : Node
             ("itemStatusSet", new List<object> { "Set" }), ("itemCompare", new List<object> { Change("HP", "statValue", 120, true) }), ("itemMerge", "Merge"), ("itemQuestInfo", "Quest"),
             ("extraComment", "Comment"), ("customizeColorData", new Dictionary<string, object> { ["color"] = Colour(0xffff8040), ["desc"] = "Colour" }), ("enablePuton", "Put on"),
             ("ugcItemLimitRegister", "Limit"), ("petEvolution", "Evolution"), ("itemLockInfo", "Lock"),
+            ("marketDesc", Market("Text", "")), ("textBgArr", new List<object> { "Extra" }),
         };
         Add("order_a", With(Bare(), boxes.ToArray()));
         Add("order_b", With(Bare(), Enumerable.Reverse(boxes).ToArray()));
@@ -216,11 +225,13 @@ public partial class ItemTooltipLookCheck : Node
             foreach (var (k, v) in s.Data)
                 if (k is not ("tooltip" or "itemName" or "itemGrade" or "iconPath")) all[k] = v is string t && s.Name.StartsWith("text_") ? k + ": " + t : v;
         Add("all_parts", all);
+        MakeLineSamples();
+        MakeMarketSamples();
     }
 
     async Task Run()
     {
-        string outDir = null, boxes = null, every = null, list = null, only = "";
+        string outDir = null, boxes = null, every = null, list = null, only = "", items = "";
         bool same = false;
         int wait = 5;
         var args = OS.GetCmdlineUserArgs();
@@ -231,6 +242,7 @@ public partial class ItemTooltipLookCheck : Node
             else if (args[i] == "--boxes") boxes = args[i + 1];
             else if (args[i] == "--every") every = args[i + 1];
             else if (args[i] == "--list") list = args[i + 1];
+            else if (args[i] == "--items") items = args[i + 1];
             else if (args[i] == "--only") only = args[i + 1];
             else if (args[i] == "--wait") wait = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
         }
@@ -243,6 +255,7 @@ public partial class ItemTooltipLookCheck : Node
         ground.AddChild(new ColorRect { Color = new Color(0.35f, 0.45f, 0.5f), AnchorRight = 1, AnchorBottom = 1 });
         AddChild(ground);
         MakeSamples();
+        foreach (var item in items.Split(',', StringSplitOptions.RemoveEmptyEntries)) Add("id_" + item, ById(int.Parse(item, CultureInfo.InvariantCulture)));
         if (same)
         {
             // the player goes to the original windows and back in the options: the worker makes our pictures, not the first hover

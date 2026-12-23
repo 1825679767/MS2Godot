@@ -26,6 +26,12 @@ public class WiringGuardTests
         return null;
     }
 
+    /// <summary>NotifyRemoveGameObject (worldservice_1.cpp:3214): the field's npc removal goes to the session's handler. The handler itself,
+    /// and a player's removal, run in res://tests/talk_side_wiring.tscn; this line needs a field built from a server's entry.</summary>
+    [Test]
+    public void TheFieldsNpcRemovalGoesToTheSessionsHandler() =>
+        Assert.That(Source("game/net/LiveSession.cs"), Does.Contain("remote.NpcRemoved = OnNpcRemoved;"));
+
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()
     {
@@ -377,10 +383,27 @@ public class WiringGuardTests
         int follow = f.IndexOf("void SetFollowFov(float fov, float unoffsetFov)", StringComparison.Ordinal);
         Assert.That(follow, Is.GreaterThan(-1));
         Assert.That(f.Substring(follow, 140), Does.Contain("fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);"), "the follow and home fov");
-        Assert.That(f, Does.Contain("local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local mode's inherited vfunc_11");
-        Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
+        Assert.That(f, Does.Contain("tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local, boss target and look-center modes' inherited vfunc_11");
+        Assert.That(f, Does.Contain("if (cameraAngleOn) tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on those modes");
         Assert.That(f, Does.Contain("float unoffsetFov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode);"), "the field load base fov (FUN_140aeb070)");
         Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.ApplyExtraFov(unoffsetFov, Settings.CameraFovOffset));"), "the field load applies CameraAngleToggle on top of field fov + extra offset (FUN_140aeb070)");
+    }
+
+    /// <summary>The boss target and look-center modes are the client's current mode as the local one is: they take the player's zoom
+    /// options, the fov and speed options, a new target, and give the fog bias.</summary>
+    [Test]
+    public void TheBossAndLookCenterModesTakeTheOptionsAndTheTarget()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Contain("move.Y, move.Z, Settings.CameraZoomNoStop, zoom.ZoomOutScale);"), "the zoom options");
+        Assert.That(f, Does.Contain("tc.ApplyOption(fov, looseFinal, looseNow, looseUpdate);"), "the option save (gameoption.cpp:512-528)");
+        Assert.That(f, Does.Contain("{ LookCenterMode: { } lookCenter } => lookCenter.Setting.Fov"), "the current fov");
+        Assert.That(f, Does.Contain("else TriggerCamera?.RetargetMode();"), "SetCameraTarget (vfunc_24)");
+        Assert.That(f, Does.Contain("if (TriggerCamera.ModeDistance is { } bias) SetFogBias(bias);"), "the fog bias (camera.cpp:828-829)");
+        var tc = Source("game/scripts/world/TriggerCamera.cs");
+        foreach (var call in new[] { "lookCenter.SetFov(fov)", "boss.SetFov(fov)", "lookCenter.ApplyOption(fov, looseFinal, looseNow, looseUpdate)",
+                     "boss.ApplyOption(fov, looseFinal, looseNow, looseUpdate)", "lookCenter.Retarget(localTarget?.Position, yaw, height,", "mode == LookCenter ? lookCenter.Distance : null" })
+            Assert.That(tc, Does.Contain(call));
     }
 
     /// <summary>Leaving a field or character between FieldAddUser and TryBindPlayer must clear selfAddAt alongside
@@ -390,7 +413,7 @@ public class WiringGuardTests
     public void DropOwnPcClearsPendingAddUserPositionAndConstructUgcDistanceDoesNotLatchZero()
     {
         var live = Source("game/net/LiveSession.cs");
-        int start = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        int start = live.IndexOf("void DropOwnPc(", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThan(-1));
         int end = live.IndexOf("void OnRequestFieldEnter(", start, StringComparison.Ordinal);
         Assert.That(end, Is.GreaterThan(start));

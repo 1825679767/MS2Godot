@@ -31,7 +31,7 @@ public class MarketBillDialogTests
         public MarketBillDialogController C = new();
         public MarketBillParam Param = new() { Type = 3, DialogId = 0x4e3b, Currency = 3, ShopId = 5, SourceKind = 4 };
         public int Bought;
-        public List<string> Notices = new(), Gifts = new();
+        public List<string> Gifts = new();
         public List<MessageBoxData> Boxes = new();
         public UiHost Host;
         public Player P;
@@ -48,8 +48,7 @@ public class MarketBillDialogTests
             Param.Buy = (_, _) => Bought++;
             Param.GiftBuy = (_, _, n, m) => Gifts.Add(n + "|" + m);
             C.Text = k => k;
-            C.TextId = id => "{0}";
-            C.Notice = Notices.Add;
+            C.TextId = id => id is 0xa6d or 0xa6e ? "s" + id : "{0}";
             C.PlayerName = () => "Me";
             C.ShowBox = Boxes.Add;
             setup?.Invoke(C);
@@ -107,7 +106,7 @@ public class MarketBillDialogTests
         int shown = 0;
         r.C.BuyBlocked = () => { shown++; return true; };
         r.C.OnCallback("onClickBuy", Array.Empty<object>());
-        Assert.That((r.Bought, shown, r.Notices.Count, r.C.IsClosed), Is.EqualTo((0, 1, 0, false)));
+        Assert.That((r.Bought, shown, r.Boxes.Count, r.C.IsClosed), Is.EqualTo((0, 1, 0, false)));
     }
 
     [GameData]
@@ -117,7 +116,8 @@ public class MarketBillDialogTests
         var r = new Rig();
         r.C.OnCallback("onClickGiftOk", new object[] { "", "hi" });
         r.C.OnCallback("onClickGiftOk", new object[] { "me", "hi" });
-        Assert.That((r.Gifts.Count, r.Notices.Count, r.C.IsClosed), Is.EqualTo((0, 2, false)));
+        Assert.That((r.Gifts.Count, r.C.IsClosed), Is.EqualTo((0, false)));
+        Assert.That(r.Boxes.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[] { (0, "s2669"), (0, "s2670") }), "FUN_140d73bc0(0xa6d / 0xa6e)");
         r.C.OnCallback("onClickGiftOk", new object[] { "Friend", "hi" });
         Assert.That(r.Gifts, Is.EqualTo(new[] { "Friend|hi" }));
         r.Settle();
@@ -151,16 +151,30 @@ public class MarketBillDialogTests
         r.C.BlockedBuddy = n => n == "Foe";
         r.Host.Model.HasLocalPlayer = false;
         r.C.OnCallback("onClickGiftOk", new object[] { "Foe", "hi" });
-        Assert.That((r.Gifts, r.Boxes.Count, r.Notices.Count), Is.EqualTo((new List<string> { "Foe|hi" }, 0, 0)));
+        Assert.That((r.Gifts, r.Boxes.Count), Is.EqualTo((new List<string> { "Foe|hi" }, 0)));
 
         var me = new Rig();
         me.Host.Model.HasLocalPlayer = false;
         me.C.OnCallback("onClickGiftOk", new object[] { "Me", "hi" });
-        Assert.That((me.Gifts, me.Notices.Count), Is.EqualTo((new List<string> { "Me|hi" }, 0)));
+        Assert.That((me.Gifts, me.Boxes.Count), Is.EqualTo((new List<string> { "Me|hi" }, 0)));
 
         var own = new Rig();
         own.C.OnCallback("onClickGiftOk", new object[] { "me", "hi" });
-        Assert.That((own.Gifts.Count, own.Notices.Count, own.C.IsClosed), Is.EqualTo((0, 1, false)), "with a player the own name is refused");
+        Assert.That((own.Gifts.Count, own.Boxes.Count, own.C.IsClosed), Is.EqualTo((0, 1, false)), "with a player the own name is refused");
+    }
+
+    // RebuildSums (uimarketbilldialog.cpp:969): the gift page counts the rows that can be gifted (IsChecked @0x140eacf60), the buy page every row
+    [GameData]
+    [Test]
+    public void TheGiftPageSumsOnlyTheRowsThatCanBeGifted()
+    {
+        var r = new Rig(3, p => { p.Gift = true; p.Rows[1].EnableGift = true; });
+        Assert.That(r.C.Total, Is.EqualTo(600));
+        r.C.OnCallback("onChangeMode", new object[] { true });
+        Assert.That((r.C.Total, r.C.Prices[3]), Is.EqualTo((200L, 200L)));
+        r.C.OnCallback("onChangeMode", new object[] { false });
+        Assert.That((r.C.Total, r.C.Prices[3]), Is.EqualTo((600L, 600L)));
+        Assert.That(r.Rt.Errors, Is.Empty);
     }
 
     // FUN_140eab330 (uimarketbilldialog.cpp:1078): the merat market's gift asks first; no sends nothing, yes gifts once

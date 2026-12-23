@@ -74,8 +74,12 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// <summary>FUN_1412a1650: the item goes back into the inventory (ReplaceItem) or onto the worn slot.</summary>
     public Action<Item> Store = _ => { };
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
-    /// <summary>FUN_14151f460(1): the queue is dropped and every box closed with 1.</summary>
-    public Action ClearBoxes = () => MessageBoxQueue.Clear(1);
+    /// <summary>Takes back one box of this window.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
+    /// <summary>The boxes this window showed that may still be open.</summary>
+    readonly List<MessageBoxData> asked = new();
+    /// <summary>The load closes the pet window (UIPetSystemDialog 0x4f38) when it is shown (unit_14129cfa0_itemremakeoptiondialog.cpp:246-250).</summary>
+    public Action ClosePetWindow = () => { };
     /// <summary>ShowSystemNotice(text, 1, 1).</summary>
     public event Action<string> NoticeText;
     /// <summary>FUN_1412751b0(text, type): a chat line.</summary>
@@ -111,7 +115,14 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     void Notice(string key) => NoticeText?.Invoke(T(key));
 
     /// <summary>The NOTICE box of the file (:194): ShowMessageBoxWithCallback(text, 0, FUN_140b240b0()).</summary>
-    void NoticeBox(string text) => ShowData(MessageBoxQueue.CreateWithCallback(text, 0, (_, _) => true));
+    void NoticeBox(string text) => Ask(MessageBoxQueue.CreateWithCallback(text, 0, (_, _) => true));
+
+    void Ask(MessageBoxData box)
+    {
+        asked.RemoveAll(b => !MessageBoxQueue.Contains(b));      // answered ones
+        asked.Add(box);
+        ShowData(box);
+    }
 
     // ---- load / close -----------------------------------------------------------------------------------------------
 
@@ -119,7 +130,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// OnLoadComplete (@0x14129d2c0, :238). UIItemModifyDialogBase::OnLoadComplete (@0x1419bea10, uiitemenchantdialog.cpp:356)
     /// first: initData with the mode (2) and feature 0x86, then without m_enchantAni the window closes (and the rest still runs),
     /// else the debug children are hidden (m_forceEnchant shows only in debug mode). Then state 0, the bag, input off and mode 6
-    /// [1] tells the server the window opened. The pet window (0x4f38) the client closes is the HUD's.
+    /// [1] tells the server the window opened. Between the bag and the input an open pet window closes.
     /// <para>GMS2 (the GMS2 client's OnLoadComplete @0x1409ea4e0): the state is 1 at once (m_state +0x1f0 = 1 @0x1409ea4f7),
     /// with no open send and input left on. Its input goes off only after the remake send (@0x1409ef1f3, after the mode 0
     /// writer @0x140391d80) and comes back on with the 0xca answer (vfunc_79 @0x1409eab51).</para>
@@ -135,18 +146,21 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
                 if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
         State = Gms2 ? 1 : 0;
         FillBag();
+        ClosePetWindow();
         if (Gms2) return;
         SetInputEnabled(false);
         Send(ChangeAttributesRequest.Opened());
     }
 
-    /// <summary>vfunc_67 (@0x14129d870, :302): the message boxes close (FUN_14151f460(1)), the bag and the slot keys go, the
-    /// state is reset.</summary>
+    /// <summary>vfunc_67 (@0x14129d870, :302): the message boxes close, the bag and the slot keys go, the state is reset. Only
+    /// this window's boxes: the client's FUN_14151f460(1) closes every one, also another window's or an invitation's, which
+    /// would then go unanswered.</summary>
     public override void Close()
     {
         if (closing) return;
         closing = true;
-        ClearBoxes();
+        foreach (var box in asked) CloseBox(box);
+        asked.Clear();
         DropBag();
         ReleaseSlotKeys();
         State = 0;
@@ -518,7 +532,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         });
         box.Append(uid);
         box.Append(option);
-        ShowData(box);
+        Ask(box);
     }
 
     /// <summary>
@@ -554,7 +568,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
             box.SetButtonLabelIds(0x475, 0x476, 0);
             box.Append(uid);
             box.Append(option);                                                        // FUN_140f73320(box, bConfirm): the closure
-            ShowData(box);
+            Ask(box);
             return;
         }
         SendRemakeRequest(uid, option, confirm);
@@ -738,7 +752,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     void ShowPrevOptionItemNotExist(int itemId)
     {
         string text = Fmt("s_itemremake_error_prev_option_item_not_exist", Model.Tables.ItemName(itemId));
-        ShowData(MessageBoxQueue.Create(0, text, null, ""));
+        Ask(MessageBoxQueue.Create(0, text, null, ""));
         ChatLine?.Invoke(text, 0x14);
     }
 

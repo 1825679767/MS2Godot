@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
@@ -72,12 +73,11 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the screenshot (SaveScreenshot has no host), the
-/// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
-/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
+/// The screenshot box and SaveScreenshot never run: the client's platform check answers 0 (CClientPlatformBase::vfunc_2,
+/// ms2clientplatformbase.cpp:191), so <see cref="ScreenshotMode"/> stays false.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
-/// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
+/// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired.
 /// <see cref="ShowRenameBox"/> is called by CUgcManager::OnItemLookChanged (UGC modes 0xd-0xf, ugcmanager_4.cpp:3665-3667) through the
 /// host, and the upload's 0x7c answer clears the typed name (<see cref="ClearItemName"/>, ugcmanager_4.cpp:3825). The make result
 /// (<see cref="OnMakeResult"/>) arrives through UgcManager.ShowUploadResult.
@@ -101,6 +101,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     /// <summary>ShowTermsMessageBoxWithCallback (bit, title, text, callback): the price boxes' terms box.</summary>
     public Func<int, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowTermsBox = MessageBoxQueue.ShowTermsWithCallback;
+    /// <summary>FUN_140d74b20 (bit, title, coupon label, text, callback): the terms box with the voucher check box.</summary>
+    public Func<int, string, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowVoucherBox = MessageBoxQueue.ShowTermsCouponWithCallback;
     /// <summary>CUGCDesignTable::GetData(item id): null for an unknown design.</summary>
     public Func<int, UgcDesignInfo> Design = _ => null;
     /// <summary>The visible designs (CUGCDesignTable's map).</summary>
@@ -145,21 +147,22 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>The screenshot mode (FUN_140d86260 vfunc_2 is 1) and SaveScreenshot(kind).</summary>
     public Func<bool> ScreenshotMode = () => false;
     public Action<int> SaveScreenshot;
-    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload.</summary>
-    public Action MadeSound;
+    /// <summary>s_strPCMakeUgcItem (uiugcitemeditdialog.cpp:57), a table/systemsound.xml key.</summary>
+    public const string MakeSound = "PC_make_ugcItem";
+    /// <summary>PlaySystemSound(<see cref="MakeSound"/>) after a sent upload.</summary>
+    public Action MadeSound = () => UiSound.Play(MakeSound);
+    /// <summary>CGuideManager::AddTrigger(type, 0, 0): 11 after a sent upload.</summary>
+    public Action<Ms2.Ui.Guide.GuideTrigger> AddGuideTrigger;
     /// <summary>ShowSystemNotice(text).</summary>
     public Action<string> Notice = _ => { };
-    /// <summary>The design row's item tooltip (ASTooltip FUN_1409e1770(item id, grade) on the local player): null without one.</summary>
-    public Func<int, int, IDictionary<string, object>> DesignTooltip = (_, _) => null;
     /// <summary>The model radio changed (OnChangeModel): the avatar side.</summary>
     public Action<int> ModelChanged;
-    /// <summary>The models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): its OnAvatarSkinColor (the two colours) and
-    /// OnAvatarClickPose (SetPose) go to the host's avatar.</summary>
-    public Action<string, object[]> PcAvatarEvent;
     /// <summary>A design was picked (FUN_141b3fb60): the avatar wears it; 0 when the design is cleared (SetItem(0)).</summary>
     public Action<int> ItemWorn;
-    /// <summary>m_spEditItem: the item being edited (an upload of one's own item); 0 for a new design.</summary>
-    public long EditItemUid;
+    /// <summary>m_spEditItem (SetEditItem @0x141b463b0): the item being edited, as the opener hands it over: the bag's
+    /// (invenslot.cpp:793) or one made from a furniture list row, which is in no bag (uiugccubepalettedialog.cpp:1931-1943); null for
+    /// a new design.</summary>
+    public Ms2.Ui.Items.Item EditItem;
 
     // ---- state ------------------------------------------------------------------------------------------------------------
     /// <summary>m_nKind: the content kind of the picked design (0 none).</summary>
@@ -171,8 +174,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>
     /// m_spAvatar: the turn and zoom of the shown model's avatar (UIAvatarBase::vfunc_27's mouse handling), which the movie's
     /// OnAvatar* calls drive; null before a model is picked and after the close (ReleaseAvatars @0x141b3e370).
-    /// STILL-OPEN: CreateAvatar sets every model's avatar locked (SetLocked(1)), so the client's left drag (mode 2) moves the
-    /// model (UIAvatarBase::vfunc_27 -> vfunc_10, uiavatarbase.cpp:561-562) instead of turning it; <see cref="AvatarControl"/> has no locked mode.
+    /// CreateAvatar sets every model's avatar locked (SetLocked(1)): the left drag moves the model
+    /// (<see cref="AvatarControl.Locked"/>), the right one turns it.
     /// </summary>
     public AvatarControl Avatar { get; private set; }
     /// <summary>The model slot of <see cref="Avatar"/> (-1 none): the avatar's class, UIAvatarPC for 0..2, follows the shown
@@ -202,11 +205,12 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     string ByKey(string key) => Model.Tables.Common(key) ?? "";
 
-    /// <summary>vfunc_73 (@0x141b3bca0): OpenEquipUpload; an edited item's uid goes to the upload.</summary>
+    /// <summary>vfunc_73 (@0x141b3bca0, uiugcitemeditdialog.cpp:266-277): OpenEquipUpload; an edited item's uid goes to the upload's
+    /// m_itemUid, the first number of the upload request (SendUGCMode1 @0x141883170, ugcmanager_4.cpp:1441-1456).</summary>
     public bool Open()
     {
         if (!Manager.OpenEquipUpload()) return false;
-        if (EditItemUid != 0 && Manager.Current is { } up) up.Uid = EditItemUid;
+        if (EditItem != null && Manager.Current is { } up) up.ItemUid = EditItem.Uid;
         return true;
     }
 
@@ -239,7 +243,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         for (int i = 0; i < genders.Length; i++)
         {
             genderRows.Add(new Dictionary<string, object> { ["label"] = genders[i].Item2, ["gender"] = genders[i].Item1 });
-            if (EditItemUid == 0 && myGender >= 0 && genders[i].Item1 == myGender + 1) selected = i;
+            if (EditItem == null && myGender >= 0 && genders[i].Item1 == myGender + 1) selected = i;
         }
         int min = Model.Tables.UgcNameLengthMin, max = Model.Tables.UgcNameLengthMax;
         var data = new Dictionary<string, object>
@@ -250,6 +254,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ["slotBindID"] = "ugcitemedit", ["defaultSize"] = 0xb0,
             ["ugcNameDefaultText"] = ClientFormat.Format(ByKey("s_ugc_itemedit_input_name"), min, max),
             ["ugcNameLengthMax"] = max,
+            ["setDesignDataImpl"] = (Func<object[], object>)(a => { Host.RT.Guard("setDesignDataImpl", () => SetDesignData(a.Length > 0 ? a[0] : null)); return null; }),   // uiugcitemeditdialog.cpp:294
         };
         var ret = Host.Invoke(Host.Entity, "initData", (object)data);
         if (ret is AsObject root) ImagesPerPage = (int)Rt.ToNumber(Host.Get(root, "imageListCountPerPage"));
@@ -264,15 +269,25 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         return dp;
     }
 
-    /// <summary>BuildDesignItems (@0x141b40c30): the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
+    /// <summary>BuildDesignItems (@0x141b40c30, uiugcitemeditdialog.cpp:1199-1244): with an edited item only its own row (none when
+    /// FillEditItemEntry refuses it), buildDesignItems(rows, -1, false), whose false turns the category and gender lists off; else
+    /// the visible designs that FillDesignEntry accepts, buildDesignItems(rows): nothing only when the table is empty (:1222); a list
+    /// with every design refused is still built, empty.</summary>
     void BuildDesignItems()
     {
-        if (EditItemUid == 0) EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
+        if (EditItem != null)
+        {
+            var own = FillEditItemEntry(EditItem) is { } edit ? new object[] { edit } : Array.Empty<object>();
+            Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(own), -1, false);
+            return;
+        }
+        var designs = Designs().ToList();
+        if (designs.Count == 0) return;
+        EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
         var rows = new List<object>();
-        foreach (var d in Designs())
+        foreach (var d in designs)
             if (d.ItemId != 0 && d.Visible && FillDesignEntry(d) is { } row) rows.Add(row);
-        if (rows.Count == 0) return;
-        Host.Invoke(Host.Entity, "buildDesignItems", (object)rows);
+        Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(rows));
     }
 
     /// <summary>
@@ -294,15 +309,48 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ["iconData"] = Host.Obj(slot.ToArray()), ["itemID"] = (uint)d.ItemId, ["itemName"] = Model.Tables.ItemName(d.ItemId),
             ["slotMax"] = 1, ["gender"] = GenderCode(data.GenderLimit), ["category"] = d.Category, ["displayOrder"] = d.DpOrder,
         };
-        if (EditItemUid == 0)
-        {
-            long sale = UnitPrice(d);
-            row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
-            row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
-            row["eventSale"] = EventSale;
-            Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
-        }
+        if (EditItem == null) SetDesignPrice(row, d);
         return row;
+    }
+
+    /// <summary>SetDesignPrice (@0x141b3f960, uiugcitemeditdialog.cpp:1000-1016): the price members of a design row.</summary>
+    void SetDesignPrice(IDictionary<string, object> row, UgcDesignInfo d)
+    {
+        long sale = UnitPrice(d);
+        row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
+        row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
+        row["eventSale"] = EventSale;
+        Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
+    }
+
+    /// <summary>
+    /// SetDesignDataImpl (@0x141b44e80, uiugcitemeditdialog.cpp:1936-1958), which the movie calls with a row's data before it draws the
+    /// row: with a new design, a row whose eventSale is not the running one takes its price members again. The design list's
+    /// updateDesignData after a sale came or went draws every shown row through it.
+    /// </summary>
+    internal void SetDesignData(object data)
+    {
+        if (Host?.Entity == null || EditItem != null || data is not AsObject row) return;
+        if (Rt.ToBoolean(Host.Get(row, "eventSale")) == EventSale) return;
+        int id = (int)Rt.ToNumber(Host.Get(row, "itemID"));
+        if (id == 0 || Design(id) is not { } d) return;
+        var price = new Dictionary<string, object>();
+        SetDesignPrice(price, d);
+        foreach (var (key, value) in price) Host.Set(row, key, value);
+    }
+
+    /// <summary>
+    /// FillEditItemEntry (@0x141b3f690, uiugcitemeditdialog.cpp:973-999): null without an item, its data or a slot (SetItemById at the
+    /// item's rarity, count 1); else iconData, itemID, itemName, slotMax the item's count, gender, category 0, displayOrder 1 and an
+    /// empty salePrice.
+    /// </summary>
+    internal AsObject FillEditItemEntry(Ms2.Ui.Items.Item item)
+    {
+        if (item?.Data is not { } data) return null;
+        var slot = new List<(string, object)>();
+        if (!Ms2.Ui.Items.ItemSlot.BuildById(slot, data.Id, item.Rarity, 1, Model, Model.ItemSlotSources)) return null;
+        return Host.Obj(("iconData", Host.Obj(slot.ToArray())), ("itemID", (uint)data.Id), ("itemName", Model.Tables.ItemName(data.Id)),
+            ("slotMax", (int)item.Count), ("gender", GenderCode(data.GenderLimit)), ("category", 0), ("displayOrder", 1), ("salePrice", ""));
     }
 
     /// <summary>
@@ -318,7 +366,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// </summary>
     public void OnGameEventChanged(string eventName)
     {
-        if (EditItemUid != 0) return;
+        if (EditItem != null) return;
         if (eventName != "SaleUgcDesign" || IsClosed || Host?.Entity == null) return;
         bool sale = SaleRate() > 0;
         if (EventSale != sale) Dirty |= 2;
@@ -334,7 +382,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         base.Close();
         Manager.OnUploadResult(DialogId);
         // vfunc_67 sets m_spEditItem to 0: the next open is a new design.
-        EditItemUid = 0;
+        EditItem = null;
         Kind = 0; Image = -1; ModelIndex = -1; ItemId = 0; ItemUid = 0; captureState = 0; CaptureRect = default;
         Dirty = 0; EventSale = false; ImagesPerPage = 0; MadeItem = null;
         ReleaseAvatars();
@@ -391,13 +439,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     {
         int Arg() => (int)Rt.ToNumber(args.ElementAtOrDefault(0));
         // m_spAvatar->vfunc_27 before the dialog's own names (vfunc_28 @0x141b3c3d0, uiugcitemeditdialog.cpp:326)
-        if (Avatar != null && Avatar.OnCallback(name, args ?? Array.Empty<object>())) return true;
-        if (avatarModel is >= 0 and <= 2 && (name.Equals("OnAvatarSkinColor", StringComparison.OrdinalIgnoreCase)
-                                           || name.Equals("OnAvatarClickPose", StringComparison.OrdinalIgnoreCase)))
-        {
-            PcAvatarEvent?.Invoke(name, args);  // UIAvatarPC::vfunc_27 @0x1418bac20 (uiavatarbase.cpp:990, :1001)
-            return true;
-        }
+        // the models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): the skin colour and the pose are theirs (vfunc_27 @0x1418bac20)
+        if (Avatar is { } avatar && (avatarModel is >= 0 and <= 2 ? avatar.OnPcCallback(name, args ?? Array.Empty<object>())
+                : avatar.OnCallback(name, args ?? Array.Empty<object>()))) return true;
         switch (name.ToLowerInvariant())
         {
             case "onchangemodel": if (args.Length > 0) OnChangeModel(Arg()); return true;
@@ -436,12 +480,15 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ModelChanged?.Invoke(model);
             return;
         }
+        var shown = Avatar;
         bool made = avatars[model] == null;
         var limit = AvatarKind(model) == 1 && RotateLimit is { } pc ? pc : new AvatarRotateLimit(0, 360);
-        Avatar = avatars[model] ??= new AvatarControl(limit, 0, 0, AvatarControl.PlayerStartZ);
+        Avatar = avatars[model] ??= new AvatarControl(limit, 0, 0, AvatarControl.PlayerStartZ) { Locked = true };   // SetLocked(1), CreateAvatar
         avatarModel = model;
         // ShowAvatar before SetItem: the host shows the new model first, so the worn call dresses that model, not the old one.
         ModelChanged?.Invoke(model);
+        if (!ReferenceEquals(shown, Avatar)) SetCameraPosition();   // ShowAvatar, uiugcitemeditdialog.cpp:752-762
+        AttachViewer();                                             // ShowAvatar's tail (:767)
         if (ItemId != 0) ItemWorn?.Invoke(ItemId);
         if (made || ItemId != 0) OnAvatarLoaded(model);
         if (made) LoadRenderTarget();
@@ -552,6 +599,24 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     }
 
     /// <summary>
+    /// FUN_141420b30 (@0x141420b30, unnamed/unit_141420a70.cpp:53-76) for a design of an either-hand weapon (group 0x13; every
+    /// such design of both data sets has a skin type): the hand that holds a weapon when only one does; with both, the left (4) when
+    /// only the right has a skin on, else the right (5). A body without a weapon gets 0 there, which is no slot, and the design stays
+    /// off (equipment.cpp:2186); here the right hand shows it.
+    /// </summary>
+    int OneHandSlot(IReadOnlyList<Ms2.Net.Packets.EquipItem> own)
+    {
+        Ms2.Net.Packets.EquipItem left = null, right = null;
+        if (own != null)
+            foreach (var e in own)
+                if ((int)e.Slot == 4) left = e;
+                else if ((int)e.Slot == 5) right = e;
+        if (left == null) return 5;
+        return right == null || (HasSkin(right) && !HasSkin(left)) ? 4 : 5;
+        bool HasSkin(Ms2.Net.Packets.EquipItem e) => Model.Tables.Items.Get(e.Id)?.HasSkinType == true;
+    }
+
+    /// <summary>
     /// What a PC model (models 0, 1, 2) wears: FUN_141b3fb60 (@0x141b3fb60) puts the picked design on the UIAvatarPC
     /// when the avatar is a PC, the design an equip item (its model has a first group) and IsGenderAllowed(the avatar's
     /// gender). Model 1 keeps <paramref name="own"/> minus covered slots; default bodies 0 and 2 wear only the design
@@ -570,35 +635,85 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var slots = Model.Tables.ItemModels.ForItem(d)?.SlotTypes;
         if (slots == null || slots.Count == 0)
             return isDefaultBody ? Array.Empty<Ms2.Net.Packets.EquipItem>() : own;
+        int hand = OneHandSlot(isDefaultBody ? null : own);
         var worn = new List<Ms2.Net.Packets.EquipItem>(isDefaultBody ? 1 : (own?.Count + 1 ?? 1));
         if (!isDefaultBody && own != null)
             foreach (var e in own)
             {
                 bool covered = false;
-                foreach (int t in slots) covered |= (int)e.Slot == (t == 0x13 ? 5 : t);
+                foreach (int t in slots) covered |= (int)e.Slot == (t == 0x13 ? hand : t);
                 if (!covered) worn.Add(e);
             }
-        worn.Add(new Ms2.Net.Packets.EquipItem { Id = ItemId, Uid = ItemUid, Slot = (Ms2.Net.Packets.EquipSlot)(slots[0] == 0x13 ? 5 : slots[0]), Rarity = 1 });
+        worn.Add(new Ms2.Net.Packets.EquipItem { Id = ItemId, Uid = ItemUid, Slot = (Ms2.Net.Packets.EquipSlot)(slots[0] == 0x13 ? hand : slots[0]), Rarity = 1 });
         return worn;
     }
 
     /// <summary>
     /// vfunc_o178_0 (@0x141b3d7e0), a model's avatar loaded: ResetAvatarPose(avatar, true, true) (@0x141b3e640): the camera back
-    /// (ResetCamera) and the model faced to <see cref="StartAngle"/> (vfunc_19(angle, 0)). STILL-OPEN: SetCameraPosition's frame
-    /// and the image preview refresh that follow.
+    /// (ResetCamera) and the model faced to <see cref="StartAngle"/> (vfunc_19(angle, 0)); then the picture frame
+    /// (<see cref="SetCameraPosition"/>), and the picked image previewed again on the new model (FUN_141b43660), or without one the
+    /// viewer's own look back (RefreshUploadPreview @0x141b417e0).
     /// </summary>
     public void OnAvatarLoaded(int model)
     {
         var a = model >= 0 && model < avatars.Length ? avatars[model] : null;
         if (a == null) return;
+        a.ResetPosition();   // ApplyPosition (@0x1418ba280)
         a.ResetCamera();
         a.Face(StartAngle(model));
+        SetCameraPosition();
+        if (Image != -1) PreviewImage(Image);
+        else Manager.Current?.Viewer?.Restore();
+    }
+
+    /// <summary>
+    /// SetCameraPosition (@0x141b3e990, uiugcitemeditdialog.cpp:812-824): the movie's setCameraPosition with the picture frame's
+    /// x and y (<see cref="CameraFrame"/>), or its third argument true (the frame in the middle of the view) when there is none.
+    /// The CN region keeps the frame where it is for an item that has one.
+    /// </summary>
+    void SetCameraPosition()
+    {
+        if (Host?.Entity == null) return;
+        var frame = CameraFrame();
+        if (frame != null && Manager.IsRegionCn()) return;
+        Host.Invoke(Host.Entity, "setCameraPosition", frame?.X ?? 0, frame?.Y ?? 0, frame == null);
+    }
+
+    /// <summary>
+    /// GetCameraFrame (@0x141b3ea70, uiugcitemeditdialog.cpp:826-910): where the picture frame goes for the picked design on the
+    /// model of the radio, null without a design or a model. The cube and the mount have one place. A PC model has one per equip
+    /// slot (the slot the design is worn on, else its model's first group), most of them lower or wider for a female body; a
+    /// one-slot weapon and slot 7 ask for the male body of models 0 and 2 only.
+    /// </summary>
+    public (int X, int Y)? CameraFrame()
+    {
+        if (ItemId == 0 || ModelAvatar(ModelIndex) == null) return null;
+        var d = Model.Tables.Items.Get(ItemId);
+        if (d == null) return null;
+        if (AvatarKind(ModelIndex) != 1) return (0x91, 0x10e);
+        int gender = ModelGender(ModelIndex);
+        bool male = gender == 0, maleBody = male && ModelIndex is 0 or 2;
+        int slot = Model.Tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+        // GetEquipByUid: the worn design's own slot, which is a hand for the group 0x13 (DressPc; both hands have one frame)
+        if (slot == 0x13 && d.IsEquip && (gender < 0 || d.IsGenderAllowed(gender))) slot = 5;
+        switch (slot)
+        {
+            case 8: return (male ? 0x8c : 0x96, 300);
+            case 6: case 0xc: return (male ? 0x89 : 0x8e, male ? 0xa5 : 0xb4);
+            case 9: return (male ? 0x91 : 0x9b, 0x177);
+            case 0xb: return (male ? 0x91 : 0xa0, 0x1b8);
+            case 10: case 4: case 5:
+                return Ms2.Ui.Items.WornEquipment.IsTwoHanded(d, Model.Tables.ItemModels)
+                    ? (male ? 0x8c : 0x96, 300) : (maleBody ? 0x5f : 0x73, 0x17c);
+            case 7: return (maleBody ? 0x73 : 0x8c, 0x14f);
+            default: return (0x96, 0xe6);
+        }
     }
 
     /// <summary>
     /// OnChangeIndexDesign (@0x141b437c0): the row's itemID (0 stops), its design (none stops); a new item with a new uid;
     /// SetContentKind; FUN_141b3fb60 (switches model radio via ChangeModel when GetModelIndexForItem differs, else dresses
-    /// or rebuilds the active model and faces it) and attaches the viewer.
+    /// or rebuilds the active model and faces it) and attaches the viewer (a switched model's ShowAvatar has attached it already).
     /// </summary>
     public bool OnChangeIndexDesign(object row)
     {
@@ -611,13 +726,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         // FUN_141b3fb60 (@0x141b3fb60, uiugcitemeditdialog.cpp:1020): switch model radio when GetModelIndexForItem differs
         int targetModel = GetModelIndexForItem(id);
         int prevModel = ModelIndex;
-        if (prevModel >= 0 && targetModel != prevModel) ChangeModel(targetModel);
+        if (targetModel != prevModel) ChangeModel(targetModel);
         if (ModelIndex == prevModel)
         {
             ItemWorn?.Invoke(id);
+            AttachViewer();   // before the load answer, which previews the picked image on this viewer
             OnAvatarLoaded(avatarModel);
         }
-        AttachViewer();
         return true;
     }
 
@@ -668,6 +783,17 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "requestCapture");
     }
 
+    /// <summary>
+    /// vfunc_ugc_4 (@0x141b3d770), the upload's picked file changed on the disk (<see cref="UgcManager.Update"/>): for this dialog a new
+    /// capture and the picked row's thumbnail again (UpdateSelectedImage @0x141b419c0: the movie's updateSelectedImage).
+    /// </summary>
+    public void ThumbnailChanged(int dialog)
+    {
+        if (dialog != DialogId) return;
+        RequestCapture();
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "updateSelectedImage");
+    }
+
     /// <summary>OnDoubleClickImage (@0x141b43be0): -1 gives box 0x2e0; else the image opens in the editor, false when it did not
     /// (OpenFileInPaint(n, 1)'s answer, uiugcitemeditdialog.cpp:1737).</summary>
     public bool OnDoubleClickImage(int image)
@@ -688,9 +814,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     /// <summary>OnClickInitialize (@0x141b44990, uiugcitemeditdialog.cpp:1837-1849): the shown avatar turned to its preview kind's
     /// angle (FUN_1418ba340, uiavatarbase.cpp:825: FUN_141b48480(GetPreviewKind(kind), 0), not the picked design's) and the camera back
-    /// (ResetCamera), the preview refreshed, no image.</summary>
+    /// (ResetCamera) and the dragged model back in its place, the preview refreshed, no image.</summary>
     void OnClickInitialize()
     {
+        Avatar?.ResetPosition();   // ApplyPosition (@0x1418ba280)
         Avatar?.SetupCamera(RideeAvatar.PreviewAngle(PreviewKind(AvatarKind(avatarModel))));
         Manager.Current?.Viewer?.Restore();
         SelectImage(-1);
@@ -724,13 +851,18 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         ClearDesign();
     }
 
-    /// <summary>ClearDesign (@0x141b40220): no image, no item (FUN_141b3fb60: PC model back to own items, and ChangeModel(1) if not on model 1).</summary>
+    /// <summary>ClearDesign (@0x141b40220): no image, no item (FUN_141b3fb60: PC model back to own items, and ChangeModel(1) if not on
+    /// model 1). Model 1 undressed is a changed model, whose load answer (<see cref="OnAvatarLoaded"/>) puts the picture frame back
+    /// in the middle (inferred from UIAvatarPC::vfunc_2 @0x1418baab0 and AvatarPC::UpdateModelViewNodes @0x1409f5d20, the
+    /// answer's one caller).</summary>
     void ClearDesign()
     {
         SelectImage(-1);
+        bool worn = ItemId != 0;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
-        if (ModelIndex != -1 && ModelIndex != 1) ChangeModel(1);
+        if (ModelIndex != 1) ChangeModel(1);   // also with no model yet (-1), uiugcitemeditdialog.cpp:1076-1080
+        else if (worn) OnAvatarLoaded(avatarModel);
     }
 
     /// <summary>SelectKindAndImage (@0x141b40ab0): RefreshLocalFiles(kind), the first page, the image selected.</summary>
@@ -786,7 +918,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     void Msg(string text) => ShowData(MessageBoxQueue.Create(0, text, null, ""));
 
-    long Price(UgcDesignInfo d, int count) => EditItemUid != 0 ? 0 : UnitPrice(d) * count;
+    long Price(UgcDesignInfo d, int count) => EditItem != null ? 0 : UnitPrice(d) * count;
 
     /// <summary>
     /// OnClickMake (@0x141b43c60): no image (-1) or no design gives box 0x2e0; a zero count its box; a banned name the checker's
@@ -802,7 +934,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var design = Design(ItemId);
         if (design == null) { Msg(ByKey("s_ugc_itemedit_error_invalid_design")); return false; }
         long price = 0;
-        if (EditItemUid == 0)
+        if (EditItem == null)
         {
             price = Price(design, count);
             // uiugcitemeditdialog.cpp:1781-1789: only an item that is not an install item checks the bag
@@ -810,11 +942,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         }
         if (!Manager.IsCurrentUploadFile(image)) { Manager.Box?.Invoke(0x2e2, this, "noexist"); return false; }
         string voucher = price > 0 ? Voucher() : null;
-        string priceText = EditItemUid == 0 ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
+        string priceText = EditItem == null ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
         string title = ClientFormat.Format(Model.Tables.Common(0x9d3) ?? "", priceText);
         string text = Model.Tables.Common(0x9cf) ?? "";
-        var box = ShowTermsBox(0, title, text, voucher != null ? OnMeratPriceBox : OnMesoPriceBox);
-        if (voucher != null) box.SetCheckbox1(voucher, true);
+        // the voucher check box's label: the voucher's name in s_ugc_edit_terms_coupon_agree, its josa words resolved (FUN_140d74b20)
+        var box = voucher != null
+            ? ShowVoucherBox(0, title, Model.Tables.ReplaceObjectAndValueWords(ClientFormat.Format(ByKey("s_ugc_edit_terms_coupon_agree"), voucher), Model.ShownSelfName), text, OnMeratPriceBox)
+            : ShowTermsBox(0, title, text, OnMesoPriceBox);
         box.Append(price);
         return true;
     }
@@ -887,7 +1021,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>
     /// FUN_141b40300 (@0x141b40300): no design, an unknown design or a price other than the design's total gives its box; with the
     /// meret flag at least one voucher, and the rest of the count paid; else the money for the total; then SendItemUpload.
-    /// A sent upload plays the make sound.
+    /// A sent upload plays the make sound, then adds the guide trigger 11 (OnMesoPriceBox @0x141b459d0, OnMeratPriceBox @0x141b45cc0
+    /// and the screenshot answers @0x141b461b0, @0x141b462a0; uiugcitemeditdialog.cpp:2064-2165).
     /// </summary>
     public bool Send(long price, int meret)
     {
@@ -906,6 +1041,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         else if (!CanPay(design.PriceType, total)) return false;
         if (SendItemUpload(Kind, count, ItemName(), total, meret) != 1) return false;
         MadeSound?.Invoke();
+        AddGuideTrigger?.Invoke(Ms2.Ui.Guide.GuideTrigger.DesignItemCreate);
         return true;
     }
 
@@ -952,7 +1088,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         // OnRenameBox (@0x141b46070, uiugcitemeditdialog.cpp:2112-2127): a failed start closes; then an edit closes, else Restart.
         // The close (vfunc_67) zeroes m_spEditItem, so after a failed start Restart runs too, on the movie still closing.
         if (!Manager.BeginUpload()) Close();
-        if (EditItemUid != 0) Close();
+        if (EditItem != null) Close();
         else Restart();
         return true;
     }
@@ -964,12 +1100,16 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     void Restart()
     {
         if (Host?.Entity == null) return;
+        bool worn = ItemId != 0;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
+        // SetItem(0) goes back to model 1 as well (uiugcitemeditdialog.cpp:1076-1080)
+        if (ModelIndex != 1) ChangeModel(1);
         Host.Invoke(Host.Entity, "restart");
+        if (worn && ModelIndex == 1) OnAvatarLoaded(1);
     }
 
-    /// <summary>vfunc_49 (@0x141b3d370): "design" the row's item tooltip (<see cref="DesignTooltip"/>); "image" the renderer's data.tooltip
+    /// <summary>vfunc_49 (@0x141b3d370): "design" the row's item tooltip (FUN_1409e1770, flags 0x20); "image" the renderer's data.tooltip
     /// as a text tooltip, align 2, offset (-4, 1).</summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
@@ -979,7 +1119,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (kind == "design")
         {
             int id = (int)Rt.ToNumber(Host.Get(data, "itemID"));
-            return Design(id) is { } d ? DesignTooltip(id, d.ItemGrade) : null;
+            return Design(id) is { } d ? ItemTooltip.ById(Model, 0x20, id, d.ItemGrade) : null;
         }
         if (kind != "image") return null;
         var tip = new AsTooltip();

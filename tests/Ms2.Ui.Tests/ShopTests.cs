@@ -728,6 +728,10 @@ public class ShopTests
         Assert.That(bill, Is.Not.Null);
         Assert.That((bill.Type, bill.DialogId, bill.SourceKind, bill.ShopId, bill.Rows.Count), Is.EqualTo((3, 0x4e3b, 4, c.Info.ShopId, 1)));
         Assert.That((bill.Rows[0].SerialId, bill.Rows[0].Price, bill.Rows[0].PayType), Is.EqualTo((7101, 400L, 3)));
+        // BillTooltip (uishopdialog.cpp:1483): the star item by the row object's serialID
+        Assert.That(bill.Tooltip(new object[] { h.Obj(("serialID", 7101)), 0 }, bill)?["itemName"],
+            Is.EqualTo(c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) })["itemName"]));
+        Assert.That(bill.Tooltip(new object[] { h.Obj(("serialID", 7199)), 0 }, bill), Is.Null);
 
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(sent.Count, Is.EqualTo(1));
@@ -813,6 +817,80 @@ public class ShopTests
         Assert.That(c.BuyMeratItem(prem.Id), Is.EqualTo(opens));
         if (!opens) Assert.That(bill, Is.Null, "a refused click opens no bill");
         return (c, h, model, bill, sent, notices, boxes);
+    }
+
+    /// <summary>The star item's bill (uishopdialog.cpp:2510-2527): the gift is offered for a product IsGiftable (@0x1406a1c70) passes, and
+    /// the gift callback (FUN_140ebef60, uimeratmarketcommon.cpp:685) queues the giftable rows without the buyer's own checks.</summary>
+    [Test]
+    [GameData]
+    public void AStarItemsBillOffersTheGiftOfAGiftableProductOnly()
+    {
+        PremiumProduct Star(int giftable, int type = 1, int limit = 0) => new()
+        {
+            Id = 7401, Type = type, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, Giftable = giftable, BuyLimit = limit, BuyLimitMax = limit,
+        };
+        foreach (var (prem, on, gift) in new[] { (Star(1), true, true), (Star(0), true, false), (Star(1, type: 2), true, false), (Star(1, limit: 1), true, false), (Star(1), false, false) })
+        {
+            var (c, _, _, bill, sent, _, _) = MeratBill(prem, s => s.Model.FeatureEnabledByName = _ => on);
+            Assert.That((bill.Gift, bill.Rows[0].EnableGift), Is.EqualTo((gift, gift)), $"giftable {prem.Giftable} type {prem.Type} limit {prem.BuyLimit} features {on}");
+            prem.MinLevel = 999;       // the buyer's own level is not the receiver's
+            bill.GiftBuy(bill, new Dictionary<int, long>(), "Friend", "hi");
+            Assert.That(sent.Count, Is.EqualTo(gift ? 1 : 0));
+            if (gift) Assert.That((sent[0].PremiumId, sent[0].Gift), Is.EqualTo((7401, 1)));
+            sent.Clear();
+            bill.Buy(bill, new Dictionary<int, long>());
+            Assert.That(sent, Is.Empty, "a buy still asks for the level");
+        }
+    }
+
+    /// <summary>FUN_1406a5840 (meratmarketbasketinfo.cpp:2539): the server's shutdown of content 0x34 takes the gift of a premium product away.</summary>
+    [Test]
+    [GameData]
+    public void AShutDownGiftIsNotOffered()
+    {
+        foreach (var (content, gift) in new[] { (0x34, false), (0x35, true) })
+        {
+            var prem = new PremiumProduct { Id = 7402, Type = 1, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, Giftable = 1 };
+            var (_, _, _, bill, _, _, _) = MeratBill(prem, s => { s.Model.FeatureEnabledByName = _ => true; s.Model.ContentShutdown = c => c == content; });
+            Assert.That((bill.Gift, bill.Rows[0].EnableGift), Is.EqualTo((gift, gift)), $"content {content:x}");
+        }
+    }
+
+    /// <summary>The star shop's bill goes through the merat market's row (ASMeratMarketBuyBillData::FUN_1409ac6f0): the pieces on the line, and
+    /// a price that changed while the bill was open is refused.</summary>
+    [Test]
+    [GameData]
+    public void TheStarShopsBillNamesThePiecesAndRefusesAChangedPrice()
+    {
+        Packs();
+        var items = NewModel().Tables.Items;
+        int stack = Enumerable.Range(20000001, 400).First(id => items.Get(id) is { SlotMax: > 1 });
+        var prem = new PremiumProduct { Id = 7201, Type = 2, ItemId = stack, ItemCount = 5, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
+        var refusals = new List<string>();
+        var (_, _, model, bill, sent, _, _) = MeratBill(prem, s => s.ShowBox = b => refusals.Add(b.Msg));
+        Assert.That(bill.Rows[0].SelectedOption, Is.EqualTo(Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_common_count"), 5)));
+        prem.SalePrice = 450;
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That((sent.Count, refusals.Single()), Is.EqualTo((0, model.Tables.Common("s_meratmarket_error_result_buy_change_price"))));
+        prem.SalePrice = 400;
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That(sent.Count, Is.EqualTo(1));
+    }
+
+    /// <summary>The shop's list came again while the bill was open and says the buy limit is reached: nothing is sent.</summary>
+    [Test]
+    [GameData]
+    public void AStarItemThatSoldOutUnderTheOpenBillIsNotBought()
+    {
+        PremiumProduct Star(int bought) => new()
+        {
+            Id = 7201, Type = 3, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, BuyLimit = 1, BuyLimitMax = 1, BuyCount = bought,
+        };
+        var (c, _, _, bill, sent, notices, _) = MeratBill(Star(0));
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = Star(1), DisplayOrder = 1 } });
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That((sent.Count, notices.Count), Is.EqualTo((0, 1)));
     }
 
     [Test]
@@ -1383,6 +1461,7 @@ public class ShopTests
         var sounds = new List<string>();
         c.Send = p => { sent.Add(p); sounds.Add("send"); };
         c.Sound = sounds.Add;
+        c.SoldLine = (i, n) => sounds.Add($"line {i.Uid} x{n}");       // FUN_1412750f0 (:1106)
         c.SystemNotice = _ => { };
         var item = Item.Create(model.Tables.Items, 11300001, 1);
         item.Uid = 5001; item.Count = 3;
@@ -1395,7 +1474,7 @@ public class ShopTests
 
         Assert.That(c.RequestSellItem(item, 3), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { new ShopSellRequest(5001, 3) }));
-        Assert.That(sounds, Is.EqualTo(new[] { "send", ShopController.SellSound }));
+        Assert.That(sounds, Is.EqualTo(new[] { "send", ShopController.SellSound, "line 5001 x3" }));
         Assert.That(ShopController.SellSound, Is.EqualTo("shop_itemsell"));
     }
 
@@ -2109,7 +2188,37 @@ public class ShopTests
         Assert.That(tip, Is.Not.Null);
         Assert.That(tip.ContainsKey("itemGuideDescription"), Is.True);
         Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
+        Assert.That(tip["enablePuton"], Is.EqualTo(model.Tables.Common(0x758)), "the right click buys");
         Assert.That(c.GetTooltip(new object[] { "m_coinInfo" }), Is.Null, "non-gacha shop has no coin tooltip");
+    }
+
+    [Test]
+    [GameData]
+    public void AShopEquipStandsBesideTheWornOneInEveryShop()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = Load(model);
+        var prem = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 2, Currency = 0, Price = 500, SalePrice = 500 };
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = prem, DisplayOrder = 1 } });
+        var row = c.Products(0).Values.First(p => p.Item?.Data.IsEquipItem == true);
+        int serial = c.Products(0).First(p => p.Value == row).Key;
+        PcInfo Wearing(int id) => new()
+        {
+            Equips = new List<EquipItem> { new() { Id = id, Uid = 999, Rarity = 1, Slot = (EquipSlot)model.Tables.ItemModels.Get(model.Tables.Items.Get(id).ItemPreset).FirstSlotType } },
+        };
+        c.Wearer = () => Wearing(row.Item.ItemId);
+        foreach (bool compares in new[] { false, true })
+        {
+            c.Info.ComparesItems = compares;
+            Assert.That(c.GetTooltip(new object[] { "", h.Obj(("serialID", serial), ("productType", 0)) })["tooltip"],
+                Is.EqualTo("export_common_tooltip_tooltipCompare"), "compares " + compares);
+        }
+        c.Wearer = () => Wearing(11400003);
+        var star = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(star["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+        Assert.That(((IDictionary<string, object>)star["rhsTooltip"])["enablePuton"], Is.EqualTo(model.Tables.Common(0x758)));
     }
 
     [Test]
@@ -2126,10 +2235,10 @@ public class ShopTests
         c.HasAchieve = (_, _) => reached;
         c.RequireAchieveTooltipText = (_, _) => "Test Trophy";
 
-        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip, no compare, the achieve line
+        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip (nothing worn to compare), the achieve line
         var tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
         Assert.That(tip, Is.Not.Null);
-        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "flags 4: no compare side");
+        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "nothing worn");
         Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
         Assert.That(c.FindMeratItem(7101).Preview, Is.Not.Null.And.Property("ItemId").EqualTo(11400003), "the row's preview item, built once");
 

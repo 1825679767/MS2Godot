@@ -145,7 +145,7 @@ public static class DataCache
     /// <summary>
     /// The quest tables, from the cache when it holds this load (else parsed and cached); the outcome goes to the perf log.
     /// One table per data folder and load settings while it is in use: the NPC dialogs and the HUD's dialogs share it through
-    /// <see cref="TextTables.Quests"/> (the table is read-only once loaded), so entering a field reads it once, not once per asker.
+    /// <see cref="TextTables.Quests"/> (the table is read-only once loaded, but for the reward rates of <see cref="SetQuestRates"/>), so entering a field reads it once, not once per asker.
     /// </summary>
     public static QuestTable Quests(PackSet packs, QuestConfig c)
     {
@@ -155,8 +155,23 @@ public static class DataCache
             if (questTables.TryGetValue(key, out var weak) && weak.TryGetTarget(out var had)) return had;
             var t = QuestTable.LoadEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, Store(packs.DataDir), out var outcome);
             Log(outcome);
+            if (questRates != null) t.ApplyRates(questRates);
             questTables[key] = new(t);
             return t;
+        }
+    }
+
+    static System.Func<int, int, (float Exp, float Meso)> questRates;
+
+    /// <summary>The server's quest reward rates (<see cref="QuestTable.ApplyRates"/>) for every quest table in use and each one loaded
+    /// later; null puts the files' rewards back.</summary>
+    public static void SetQuestRates(System.Func<int, int, (float Exp, float Meso)> rates)
+    {
+        lock (questTables)
+        {
+            questRates = rates;
+            foreach (var weak in questTables.Values)
+                if (weak.TryGetTarget(out var t)) t.ApplyRates(rates);
         }
     }
 

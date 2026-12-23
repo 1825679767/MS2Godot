@@ -14,6 +14,46 @@ public sealed partial class ItemTooltip
         if (s.Length != 0) Data["itemMerge"] = Common("s_tooltip_itemoption_kinds_merge") + s;     // StringFormat("{0}{1}")
     }
 
+    /// <summary>A merge stone, whose tooltip has its option ranges: subtype 2 (FUN_1409c9170). The GMS2 data's stones are subtype
+    /// 22 without a param1 (<see cref="ItemMergeOptionTable"/>).</summary>
+    static bool IsMergeStone(ItemData d) => d.Subtype == 2 || ItemMergeOptionTable.IsGms2Stone(d);
+
+    /// <summary>
+    /// FUN_1409cb7b0 (astooltip.cpp:1425), a merge stone's "itemMerge": the range (s_tooltip_itemmerge_option_range: the
+    /// name, the least and the most) of its slot's first stat option and of its first special option, a rate as a percentage,
+    /// each in an option row without its markup, in s_tooltip_itemoption_kinds_merge_step (step 0). Nothing without a row.
+    /// </summary>
+    void SetMergeStone(ItemData d)
+    {
+        var slot = Tables.MergeOptions.Find(null, d);
+        if (slot == null) return;
+        const string Range = "s_tooltip_itemmerge_option_range";                   // the GMS2 data has one for rates and one for values
+        var o = Tables.ItemOptions;
+        var rows = new System.Text.StringBuilder();
+        void Add(ItemMergeOptionTable.Option option, bool rate, string name)
+        {
+            string Value(int v) => rate ? RatePercent(v / 1000f) : IntText(v);
+            if (ItemMergeOptionTable.IsSet(option.FirstMin, option.FirstMax))
+                rows.Append(StatusRow(CommonF(Tables.Common(Range) != null ? Range : rate ? Range + "_f" : Range + "_v", name, Value(option.FirstMin), Value(option.FirstMax))));
+        }
+        if (slot.FirstOrDefault(x => x.Stat != -1) is { } stat) Add(stat, o.IsStatRate(stat.Stat), Tables.StatName(stat.Stat));
+        if (slot.FirstOrDefault(x => x.Special != 0) is { } special) Add(special, o.IsSpecialRate(special.Special), Tables.SpecialAbilityName(special.Special));
+        if (rows.Length == 0) return;
+        Data["itemMerge"] = CommonF("s_tooltip_itemoption_kinds_merge_step", 0, StripTags(rows.ToString())).TrimEnd();
+    }
+
+    /// <summary>StripTags (@unit_14083bab0_localizedtexthelpers.cpp:319): the text without its "&lt;...&gt;" parts; an unclosed one stays.</summary>
+    static string StripTags(string s)
+    {
+        for (int open; (open = s.IndexOf('<')) >= 0;)
+        {
+            int close = s.IndexOf('>', open + 1);
+            if (close < 0) break;
+            s = s.Remove(open, close - open + 1);
+        }
+        return s;
+    }
+
     /// <summary>
     /// CItemMergeOptionTable::GetMergeOptionDescription(item, 1) @0x1405c1090 (itemmergeoptiontable.cpp:608), "" without
     /// options: the group 4 stats, then the group 4 specials, in their map order: the value text (FUN_140631600 /

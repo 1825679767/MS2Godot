@@ -70,6 +70,29 @@ public class CutSceneMovieSwfTests
         TestContext.Out.WriteLine($"Cut_Blackstar_Crash stopped after {ticks} frames");
     }
 
+    /// <summary>The field left while the swf plays (its trigger with it): at the last frame, a black one, the pane goes by itself. It waited
+    /// for the left field's stop, so the screen stayed black until a relog.</summary>
+    [Test]
+    [GameData]
+    public void AMovieOfALeftFieldGoesAtItsLastFrame()
+    {
+        var (packs, src) = Open();
+        var (c, state, rt, p, sent) = Pane(src, packs);
+        state.Start("Cut_Blackstar_Crash.swf", 1);
+        c.Play(state.Path);
+        for (int i = 0; i < 60; i++) p.Tick();
+        state.FieldLeft();
+        Assert.That(state.IsPlaying, Is.True);
+        for (int i = 0; i < 6000 && c.SwfStops == 0; i++) p.Tick();
+        Assert.That((c.SwfStops, state.IsPlaying, sent.Count), Is.EqualTo((1, false, 0)));
+        bool gone = false;
+        c.HideComplete += () => gone = true;
+        c.Stop();                                   // the HUD's, on the state's stop
+        for (int i = 0; i < 300 && !gone; i++) p.Tick();
+        Assert.That(gone, Is.True, "the pane's hide ran to its end");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     /// <summary>Whole list: every swf movie the trigger scripts play loads into the pane's Loader, draws (the Loader holds a
     /// display list) and reaches its last frame, where the movie calls onSwfStop; the pane's Exit sends the request once. The
     /// ones the data set does not ship (NotShipped) load nothing: the client's loader gets an error and the pane waits.</summary>
@@ -101,9 +124,8 @@ public class CutSceneMovieSwfTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
-    /// <summary>Whole list. Deviation from the client: the client's Scaleform runs every timeline of a movie on the one FrameTime of
-    /// its level-0 movie (MovieImpl::SetLevelMovie, sfr_gfx_01i.cpp:3177; Advance, :4061-4104), so a swf the pane's Loader loads plays
-    /// at the pane's 24 fps, 2.5 times its own 60, and its sound ends long before the picture. The pane's controller plays the loaded
+    /// <summary>Whole list. The client's Scaleform runs every timeline of a movie on the one FrameTime of its level-0 movie
+    /// (MovieImpl::SetLevelMovie, sfr_gfx_01i.cpp:3177; Advance, :4061-4104), main.gfx's 60 here. The pane's controller plays the loaded
     /// swf at its own rate on the sound's clock (<see cref="CutSceneMovieController.StepSwf"/>), so the pane holds the swf's own length,
     /// which is its sound's length within a third of a second (the Blackstar GMS2 sound is 0.30 s shorter than its frames). The end
     /// path is the client's: the movie's onPlayEnterFrame at currentFrame == totalFrames calls onSwfStop, and Exit sends the one

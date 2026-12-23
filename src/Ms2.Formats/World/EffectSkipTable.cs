@@ -103,8 +103,9 @@ public sealed class EffectSkipTable
 
     /// <summary>The effect param kinds (effectservice.h): CreateEffect's view tests for the screen kinds (:322-330) and the rows
     /// above.</summary>
-    public const int TypeNif = 1, TypeSoundEvent = 2, TypeMonochrome = 4, TypeSwoosh = 7, TypeStatus = 8, TypeLight = 9, TypeFog = 10,
-        TypeRandom = 11, TypeVibrate = 12, TypeRibbon = 13, TypeChaosLight = 14, TypeTextureOverride = 15, TypeLightning = 16, TypeCameraMove = 17, TypeScreenMasking = 18, TypeBeam = 21, TypeAfterImage = 22;
+    public const int TypeNif = 1, TypeSoundEvent = 2, TypeMonochrome = 4, TypeRadialBlur = 5, TypeSwoosh = 7, TypeStatus = 8, TypeLight = 9, TypeFog = 10,
+        TypeRandom = 11, TypeVibrate = 12, TypeRibbon = 13, TypeChaosLight = 14, TypeTextureOverride = 15, TypeLightning = 16, TypeCameraMove = 17, TypeScreenMasking = 18,
+        TypeGaussianBlur = 19, TypePostShimmer = 20, TypeBeam = 21, TypeAfterImage = 22;
 
     static readonly string[] TypeNames =
     {
@@ -151,8 +152,9 @@ public sealed class EffectSkipTable
     /// offSkip. The no-cull flag counts only on row 1 (IsOutOfView, effectskipmgr.cpp:133-155), so not here. The place is the
     /// target's: its object's translate, else its transform's (:316-319), not the part's own.</item>
     /// </list>
-    /// True when the part is refused, and so not made. CreateEffect's other screen kinds (monochrome, radialBlur,
-    /// cameraMove, screenMasking, gaussianBlur, postShimmer) are not played by the callers.
+    /// True when the part is refused, and so not made. CreateEffect tests its other screen kinds (monochrome, radialBlur,
+    /// cameraMove, screenMasking, gaussianBlur, postShimmer) the same way, each on the row of its own type number; LoadOption
+    /// fills none of those rows (effectskipmgr.cpp:200-206), their distance stays 0 and they are never out of view.
     /// </summary>
     public bool PartOutOfView(EffectPart part, int caster, Vector3 at, Vector3? viewer, bool noCull = false)
     {

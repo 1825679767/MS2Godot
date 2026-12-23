@@ -35,6 +35,8 @@ public sealed partial class EffectInstance : Node3D
     {
         public EffectMesh Def; public MeshInstance3D Node; public ShaderMaterial Mat;
         public ShaderMaterial Glow;                              // its glow-mask twin's material (GlowTwin), or null; per-frame parameters go to both
+        public ShaderMaterial Caster;                            // its shadow twin's own material (CasterOf), or null
+        public MeshInstance3D Shadow;                            // its shadow twin (CastShadows), or null
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
         public bool Shown;                                       // Node.Visible as last set (Show)
@@ -131,7 +133,7 @@ public sealed partial class EffectInstance : Node3D
     readonly bool[] hidden, hidDone; readonly bool visDyn;
     // the effect level of detail (EffectLod): the nodes the Eff_LOD walk culled (null for an effect without the walk or a scene
     // with no tagged node), the step it last ran at, and whether it runs again when the step changes (a zero duration)
-    readonly bool[] lodCulled; readonly bool lodRecheck; int lodLevel;
+    readonly bool[] lodCulled; bool lodRecheck; int lodLevel;
     readonly bool needCam;               // a billboard node or a particle system reads the camera
     readonly bool needAxes;              // a system has NiPSAlignedQuadGenerator quads, or is a world-space mesh-particle system
     readonly bool anyWorld;              // a system with particles is a world-space one (KeepWorld)
@@ -205,7 +207,7 @@ public sealed partial class EffectInstance : Node3D
     Basis lastAxesBasis; bool haveAxes;
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
-    readonly float emitUntil, life;
+    float emitUntil, life;
     float t;
     NifEffectFade fade;
     public bool Finished { get; private set; }
@@ -244,6 +246,7 @@ public sealed partial class EffectInstance : Node3D
             float a = Math.Clamp(value, 0f, 1f);
             if (a == externalAlpha) return;
             externalAlpha = a;
+            FadeCasters(a < 1f);
             foreach (var ms in meshes) if (ms.Def.Alpha == null) PartAlpha(ms);
         }
     }
@@ -279,6 +282,11 @@ public sealed partial class EffectInstance : Node3D
         set { (waitLeft, float skip) = EffectPart.NifStart(value); if (skip > 0) t = skip; }
     }
     float waitLeft;
+    /// <summary>A bipedLoop part's period (<see cref="EffectPart.LoopPeriod"/>), 0 for none: CNifEffect::vfunc_9 (@0x14154a7e0,
+    /// nifeffectparam.cpp:831-843) takes the elapsed time back by the duration and starts every controller again there
+    /// (FUN_141851f90 @0x141851f90), the emitters' among them. The live particles age on, and a system with a
+    /// NiPSResetOnLoopCtlr empties, as its time goes back (<see cref="Advance"/>).</summary>
+    public float LoopPeriod;
     /// <summary>The part's own time: what its controllers and particles have run, from 0 (or from the skip of a negative
     /// <see cref="Delay"/>).</summary>
     public float Clock => t;
@@ -1141,6 +1149,7 @@ void fragment() {
             foreach (var (bn, add, one) in blends) yield return ($"effect quad [{c}] {bn}", PartFormCode(c, false, add, one));
             yield return ($"effect quad shimmer [{c}]", PartFormCode(c, true, false, false));
         }
+        foreach (var f in CasterForms()) yield return f;
         foreach (var h in HoTechnique.All)
             foreach (var particle in new[] { false, true })
             {
@@ -1220,14 +1229,10 @@ void fragment() {
     public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
-        // The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
-        // and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest
-        // controller end time of the loaded nif (CNifEffect::vfunc_3).
-        emitUntil = duration > 0 ? duration : (float)scene.Duration;
-        life = emitUntil;
         world = new Transform3D[scene.Nodes.Count]; done = new bool[scene.Nodes.Count];
         hidden = new bool[scene.Nodes.Count]; hidDone = new bool[scene.Nodes.Count]; visDyn = scene.Nodes.Any(n => n.Vis != null);
-        if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; lodRecheck = partDuration0 && scene.Duration <= 1e-6; ApplyLod(); }
+        if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; ApplyLod(); }
+        SetLife(duration, partDuration0);
         rest = new Transform3D[scene.Nodes.Count]; restBasis = new Basis[scene.Nodes.Count]; restScale = new float[scene.Nodes.Count];
         for (int i = 0; i < scene.Nodes.Count; i++)
         {
@@ -1409,6 +1414,15 @@ void fragment() {
         Advance(0);
     }
 
+    /// <summary>The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
+    /// and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest controller end
+    /// time of the loaded nif (CNifEffect::vfunc_3).</summary>
+    void SetLife(float duration, bool partDuration0)
+    {
+        life = emitUntil = duration > 0 ? duration : (float)scene.Duration;
+        lodRecheck = lodCulled != null && partDuration0 && scene.Duration <= 1e-6;
+    }
+
     /// <summary>Called in place of QueueFree when the effect's time is over, for an owner that keeps finished effects to play
     /// them again (GroundEffects: a step effect per step). It takes the effect out of the tree; Restart starts it again.</summary>
     public Action<EffectInstance> Release;
@@ -1427,6 +1441,7 @@ void fragment() {
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
         externalAlpha = 1f;
+        FadeCasters(false);
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -1549,13 +1564,12 @@ void fragment() {
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
         }
         SetupFlips(ms);
-        // No shadow. A skill effect (CNifEffect) roots in EffectNode(useLighting, useShadow) (nifeffectparam.cpp:680), and
-        // useShadow defaults to false (:353; an xml attribute, :395). EffectNode passes it on as LightUnaffectedNode's second
-        // argument (effectservice.cpp:916); when that is false the node joins every shadow generator's unaffected caster and
-        // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flag (:804).
+        // No shadow of its own: a useShadow part's opaque meshes get a shadow twin (CastShadows). Without useShadow the effect's
+        // EffectNode (nifeffectparam.cpp:680; effectservice.cpp:916) joins every shadow generator's unaffected caster and
+        // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flags (:804).
         // STILL-OPEN: a field entity's EffectMesh graph is flagged a caster like any entity graph (WorldService::
-        // SetShadowEnabled, @0x141bd30f0); whether the client's shadow-write pass draws its alpha-blended meshes is not traced.
-        // Every mesh here is blended, and the field's blended meshes cast none either (FieldBuilder: Godot leaves them out).
+        // SetShadowEnabled, @0x141bd30f0), and the shadow pass draws a flagged mesh solid whatever its blend
+        // (NiDirectionalShadowWriteMaterial.cpp:405-409); here the field's blended meshes cast none (FieldBuilder).
         if (ms.Morph != null) SetMorphWeights(ms, 0, true);
         var morph = ms.Morph?.Anim;
         var built = skin ? builtSkinMeshes.GetValue(em, e => mb.BuildMesh(e.Mesh, true, uv2: true, vertexColor: e.Ho?.VertexColor ?? e.VertexColors.Any, effectMorph: morph))
@@ -1654,6 +1668,7 @@ void fragment() {
             f.Last = tex;
             ms.Mat.SetShaderParameter(f.Param, f.V[idx]);
             if (f.Twin) ms.Glow?.SetShaderParameter(f.Param, f.V[idx]);
+            if (f.Param == FxParam.Tex) ms.Caster?.SetShaderParameter(f.Param, f.V[idx]);
         }
     }
 
@@ -1834,6 +1849,7 @@ void fragment() {
                 }
             }
             if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); }
+            else if (LoopPeriod > 0 && t >= LoopPeriod) t %= LoopPeriod;
             return;
         }
         offView = false;
@@ -1863,6 +1879,7 @@ void fragment() {
             {
                 ms.Mat.Shader = ShaderOf(ms.Def, ms.Add, mirrored, ms.MorphTargets);
                 if (ms.Glow != null) ms.Glow.Shader = MaskShader(ms.Def.Mesh, mirrored, ms.MorphTargets);
+                if (ms.Shadow != null) SetCaster(ms);
             }
         // and the clones made so far (a later one takes mirrored as it is made, BuildMeshState); a shared material is set
         // once per clone, to the same shader
@@ -2424,13 +2441,20 @@ void fragment() {
     static System.Numerics.Vector3 N(Vector3 v) => new(v.X, v.Y, v.Z);
     static Vector3 G(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
 
+    /// <summary>The time of the step before this one. A bipedLoop part's wrap leaves it past the new time, as the client's
+    /// emitter controller keeps its last scaled time over the new start (NiPSEmitParticlesCtlr.cpp:387-400): the births up to
+    /// the last key and those from the first one on both come (EmitterDef.Births).</summary>
+    float stepFrom;
+
     float R() => (float)rng.NextDouble();
     float Spread(float v) => v * (2 * R() - 1);
 
     void Advance(float dt)
     {
+        stepFrom = t;
         t += dt;
         if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); return; }
+        if (LoopPeriod > 0 && t >= LoopPeriod) t %= LoopPeriod;
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below
@@ -2636,7 +2660,7 @@ void fragment() {
         w.Clear();
         ms.Morph.WeightsAt(t, w[..ms.MorphTargets]);
         var v = new Vector4(w[0], w[1], w[2], w[3]);
-        if (force || v != ms.LastW) { ms.Mat.SetShaderParameter(FxParam.MorphW, ms.LastW = v); ms.Glow?.SetShaderParameter(FxParam.MorphW, v); }
+        if (force || v != ms.LastW) { ms.Mat.SetShaderParameter(FxParam.MorphW, ms.LastW = v); ms.Glow?.SetShaderParameter(FxParam.MorphW, v); ms.Caster?.SetShaderParameter(FxParam.MorphW, v); }
     }
 
     // a map's texture transform as the shader's two rows (identity without one), map 0 base, 1 glow, 2 detail, 3 normal, 4 dark or 5 decal; a row is set only
@@ -2650,11 +2674,13 @@ void fragment() {
         {
             var p = map == 0 ? FxParam.BaseR0 : map == 1 ? FxParam.GlowR0 : map == 2 ? FxParam.DetailR0 : map == 3 ? FxParam.NormalR0 : map == 4 ? FxParam.DarkR0 : FxParam.DecalR0;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k] = a); ms.Glow?.SetShaderParameter(p, a);
+            if (map == 0) ms.Caster?.SetShaderParameter(p, a);
         }
         if (force || b != ms.LastRows[k + 1])
         {
             var p = map == 0 ? FxParam.BaseR1 : map == 1 ? FxParam.GlowR1 : map == 2 ? FxParam.DetailR1 : map == 3 ? FxParam.NormalR1 : map == 4 ? FxParam.DarkR1 : FxParam.DecalR1;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k + 1] = b); ms.Glow?.SetShaderParameter(p, b);
+            if (map == 0) ms.Caster?.SetShaderParameter(p, b);
         }
     }
 
@@ -2684,6 +2710,7 @@ void fragment() {
             ms.Base = texture;
             if (ms.Ho == null) ms.Mat.SetShaderParameter(FxParam.HasTex, true);
             SetTexture(ms.Mat, FxParam.Tex, texture);
+            if (ms.Caster != null) SetTexture(ms.Caster, FxParam.Tex, texture);
             if (ms.Glow != null)
             {
                 if (ms.Ho == null) ms.Glow.SetShaderParameter(FxParam.HasTex, true);

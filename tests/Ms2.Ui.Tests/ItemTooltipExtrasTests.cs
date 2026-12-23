@@ -397,7 +397,7 @@ public class ItemTooltipExtrasTests
         {
             string text = System.Text.Encoding.UTF8.GetString(Packs().Read("Xml", entry));
             if (!text.Contains("rePackingLimitCount=\"")) continue;
-            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, TransferType: 3 or 5, IsPetItem: false } d)
+            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, IsPetItem: false } d && ItemTradeRules.IsTradeCounted(d))
                 return d.Id;
         }
         return 0;
@@ -459,9 +459,10 @@ public class ItemTooltipExtrasTests
         var r = new EquipItem { Id = id, Uid = 11, Rarity = 1, Amount = 1 };
         var item = Ms2.Ui.Hud.InventoryController.ToItem(r, m.Tables.Items);
         string dye = m.Tables.Common(0x9b7);
-        // without the equipment lookup the member is left out
+        // a tooltip that knows no worn items is not of a worn one
         var none = new ItemTooltip(m, 4);
-        Assert.That(none.SetCustomizeColor(item), Is.False);
+        Assert.That(none.SetCustomizeColor(item), Is.True);
+        Assert.That(none.Data["customizeColor"], Is.EqualTo(m.Tables.Common(0x9b8) + "\n" + dye));
         var unworn = new ItemTooltip(m, 4) { OwnerWearsUid = _ => false };
         Assert.That(unworn.SetCustomizeColor(item), Is.True);
         TestContext.WriteLine($"{id}: {unworn.Data["customizeColor"]}");
@@ -638,7 +639,7 @@ public class ItemTooltipExtrasTests
         var open = new ItemData { Id = 11300000, UccMesh = "m", EnableRegisterMeratMarket = true };
         Assert.That(Fill(open).Data.ContainsKey("ugcItemLimitRegister"), Is.False);
         var ugc = new Ms2.Net.Packets.EquipItem { Id = 11300000, Uid = 63, HasUgc = true, Ugc = new Ms2.Net.Packets.UgcLook { Uid = 5 } };
-        Assert.That(Fill(shut, ugc).Data.ContainsKey("ugcItemLimitRegister"), Is.False);    // FUN_1406a5a50: still open
+        Assert.That(Fill(shut, ugc).Data["ugcItemLimitRegister"], Is.EqualTo(m.Tables.Common(0x9b9)));
         Assert.That(Fill(new ItemData { Id = 11300000 }).Data.ContainsKey("ugcItemLimitRegister"), Is.False);
         m.HasLocalPlayer = false;
         Assert.That(Fill(shut).Data.ContainsKey("ugcItemLimitRegister"), Is.False);
@@ -855,8 +856,8 @@ public class ItemTooltipExtrasTests
         Assert.That(status, Does.Contain(plus10));
         Assert.That(status, Does.Not.Contain(nearZero));
         var desc = (Dictionary<string, object>)tip.Data["statDescription"];
-        Assert.That((string)desc["min"], Is.EqualTo("160"));
-        Assert.That((string)desc["max"], Is.EqualTo("160"));
+        Assert.That((string)desc["min"], Is.EqualTo("210"));             // the static group is in the row too (@0x140538520)
+        Assert.That((string)desc["max"], Is.EqualTo("210"));
 
         // Limit break with float StatRate also scales (Stat[0] + Stat[1]) * rate in headline stat
         rec.LimitBreak.Level = 1;
@@ -864,8 +865,8 @@ public class ItemTooltipExtrasTests
         rec.LimitBreak.StatRate[0x14] = 0.05f;
         var lbTip = Tip(m, rec);
         var lbDesc = (Dictionary<string, object>)lbTip.Data["statDescription"];
-        Assert.That((string)lbDesc["min"], Is.EqualTo("170"));
-        Assert.That((string)lbDesc["max"], Is.EqualTo("170"));
+        Assert.That((string)lbDesc["min"], Is.EqualTo("220"));
+        Assert.That((string)lbDesc["max"], Is.EqualTo("220"));
 
         // Small base stat where (long)(base * rate) == 0 emits s_word_stat_increase_near_zero
         var tiny = new EquipItem { Id = 11300451, Uid = 11, Rarity = 3, Amount = 1, Options = ItemOptions.ForGms2() };

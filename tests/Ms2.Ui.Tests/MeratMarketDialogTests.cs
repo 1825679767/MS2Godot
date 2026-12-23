@@ -45,6 +45,7 @@ public partial class MeratMarketDialogTests
     /// <summary>A blueprint answer as the live session routes it: the manager holds its products, then the dialog shows the page.</summary>
     static void BlueprintAnswer(BlueprintMarketDialogController c, MeretMarketBrowse b)
     {
+        c.Tick();   // the window's own search goes out first
         c.Held.Apply(b);
         c.OnBrowse(b);
     }
@@ -259,6 +260,29 @@ public partial class MeratMarketDialogTests
         Assert.That(errs, Is.Empty);
         Assert.That(c.Tab, Is.EqualTo(0));
         Assert.That(sent.OfType<MeretMarketTabRequest>().Any(), Is.True, "the home page's list is asked");
+    }
+
+    /// <summary>UIMeratMarketDialog::RefreshHome (uimeratmarketdialog.cpp:6527), the 0x6e packet: only the home page asks again.</summary>
+    [Test, GameData]
+    public void TheRefreshPacketAsksForTheHomeListAgain()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Send = sent.Add };
+        c.Held.HomeRefreshArrived += c.RefreshHome;
+        var (_, errs, _) = Load(c, model);
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent.OfType<MeretMarketTabRequest>().Count(), Is.EqualTo(1));
+        c.OnCallback("onChangeTab", new object[] { 4 });
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent.OfType<MeretMarketTabRequest>(), Is.Empty, "another page is open");
+        c.CloseAtOnce();
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent, Is.Empty, "the market is closed");
+        Assert.That(errs, Is.Empty);
     }
 
     [Test, GameData]
@@ -519,6 +543,27 @@ public partial class MeratMarketDialogTests
         held = null;
         answer(0, null);
         Assert.That(sent, Is.Empty, "no held product, no send");
+    }
+
+    /// <summary>The "list again" form's item is CreateProductItem's (uimeratmarketregisterdialog.cpp:745): it carries the
+    /// product's own design, not the plain item.</summary>
+    [Test, GameData]
+    public void TheResaleFormShowsTheProductsOwnDesign()
+    {
+        var (t, model) = Tables();
+        int itemId = new[] { 11400003, 11300003, 13100319, 11500003 }.First(i => t.Items.Get(i) is { HasCubeTextureMesh: true });
+        var look = new UgcLook { Uid = 7001, Flag30 = 1, Url = "item/ms2/01/11400003/7001.m2u" };
+        var product = new MeratProduct
+        {
+            Kind = 1, Key = new MeratKey(0, 777),
+            Ugc = new MeratUgcProduct { Uid = 555, ItemId = itemId, Price = 100, Title = "shirt", SellerName = "maker", User = new MeratUgcUser(0, 1, 2, "", "maker"), Look = look },
+        };
+        var c = new MeratMarketRegisterDialogController { ResaleKey = product.Key, Mode = 1, FindProduct = k => k == product.Key ? product : null };
+        var (_, errs, _) = Load(c, model);
+        Assert.That(c.IsClosed, Is.False, string.Join("; ", errs));
+        Assert.That(c.Selected?.Data.Id, Is.EqualTo(itemId));
+        Assert.That(c.Selected.Record?.Ugc, Is.SameAs(look));
+        Assert.That(c.Selected.Rarity, Is.EqualTo(MeratProductTooltip.CreateItem(model, product).Rarity), "GetItemGrade");
     }
 
     [Test, GameData]
@@ -1265,7 +1310,7 @@ public partial class MeratMarketDialogTests
 
         // MyShop: onClickStopSale asks confirm 0xa2b then sends mode 0x0f; onClickReSale opens register in mode 1
         c.Held.Add(ownUgc);
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
         c.OnCallback("onClickStopSale", new object[] { "U_9001" });
         Assert.That(boxes.Count, Is.EqualTo(1));
@@ -1367,6 +1412,7 @@ public partial class MeratMarketDialogTests
     public void BlueprintMarketBuyCalculateSavedQueryReportSelfCheckAndTooltip()
     {
         var (t, model) = Tables();
+        model.FeatureEnabledByName = f => f == FeatureTable.Names[0x45 - 1] || f == FeatureTable.Names[0x46 - 1];   // the gift of a design
         var sent = new List<IOutPacket>();
         var boxes = new List<MessageBoxData>();
         var notices = new List<string>();
@@ -1416,6 +1462,7 @@ public partial class MeratMarketDialogTests
         Assert.That(c.OnCallback("OnClickBuy", new object[] { h.Obj(("productOID", "U_500")) }), Is.True);
         Assert.That(bill, Is.Not.Null);
         Assert.That((bill.DialogId, bill.SourceKind, bill.Gift), Is.EqualTo((0x4f7f, 1, true)));
+        Assert.That(bill.Tooltip(new object[] { "row", 0 }, bill), Is.InstanceOf<AsTooltip>(), "the bill's row has the product's tooltip");
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(buys.Count, Is.EqualTo(1));
         Assert.That((buys[0].Kind, buys[0].UgcId, buys[0].Price, buys[0].PayType), Is.EqualTo((1, 500L, 300L, 3)));
@@ -1562,7 +1609,7 @@ public partial class MeratMarketDialogTests
             },
         };
         c.Held.Add(expiredFree);
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
 
         c.OnCallback("onClickReSale", new object[] { "U_9001" });
@@ -1712,7 +1759,7 @@ public partial class MeratMarketDialogTests
         var s2 = new MeratSeller(102L, 0, "ItemB", 0, null, 1, 300, now - 12 * 86400L, 330);
         var pending = new MeratSeller(103L, 0, "ItemC", 0, null, 1, 900, now - 2 * 86400L, 990);
         c.Held.Apply(new MeretMarketBrowse { Mode = 0x0c, Sellers = new List<MeratSeller> { s1, s2, pending } });
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
 
         // Double-click Collect: sends exactly one 9-byte mode 0x14 for s1 (no duplicate)
@@ -1977,15 +2024,43 @@ public partial class MeratMarketDialogTests
 
         var unusedScore = Ms2.Ui.Items.Item.Create(scoreData, 2);
         unusedScore.Uid = 203;
-        unusedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 203, HasMusic = true, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount };
+        unusedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 203, HasMusic = true, MusicOwnerId = 10, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount };
         var usedScore = Ms2.Ui.Items.Item.Create(scoreData, 2);
         usedScore.Uid = 204;
-        usedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 204, HasMusic = true, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount - 1 };
+        usedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 204, HasMusic = true, MusicOwnerId = 10, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount - 1 };
 
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.True,
             "unused score (RemainUses == MusicPlayCount) is listable");
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(usedScore, 10, t.Items, _ => true), Is.False,
             "partially used score (RemainUses < MusicPlayCount) must be rejected");
+        // an account that is not known yet owns nothing (meratmarketbasketinfo.cpp:2617, :2626, :2636: always an exact match)
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 0, t.Items, _ => true), Is.False, "score, no account");
+        zeroAccDesign.Record.Ugc.AccountId = 10;
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 10, t.Items, _ => true), Is.True);
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 0, t.Items, _ => true), Is.False, "design, no account");
+        unusedScore.Record.MusicOwnerId = 11;
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.False, "another account's score");
+    }
+
+    /// <summary>FUN_1406a5a50 (meratmarketbasketinfo.cpp:2597): a blueprint goes by its own uid and account, not its look's, and a
+    /// look that is the template or blocked is refused.</summary>
+    [Test, GameData]
+    public void RegisterCandidateReadsTheBlueprintAndTheLooksState()
+    {
+        var (t, _) = Tables();
+        bool Lists(int type, UgcLook look, UgcBlueprint plan)
+        {
+            var item = Ms2.Ui.Items.Item.Create(new Ms2.Ui.Items.ItemData { Id = 11400005, Type = type, UccMesh = type == 1 ? "mesh" : "", EnableRegisterMeratMarket = true }, 1);
+            item.Record = new EquipItem { Id = 11400005, Uid = 205, HasUgc = true, Ugc = look, Blueprint = plan };
+            return MeratMarketRegisterDialogController.IsListableCandidate(item, 10, t.Items, _ => true);
+        }
+        Assert.That(Lists(0x16, new UgcLook(), new UgcBlueprint { Uid = 7, AccountId = 10 }), Is.True);
+        Assert.That(Lists(0x16, new UgcLook { Uid = 5, AccountId = 10 }, new UgcBlueprint { Uid = 7, AccountId = 11 }), Is.False);
+        Assert.That(Lists(0x16, new UgcLook { Uid = 5, AccountId = 10 }, new UgcBlueprint { AccountId = 10 }), Is.False);
+        Assert.That(Lists(1, new UgcLook { Uid = 5, AccountId = 10 }, null), Is.True);
+        foreach (int type in new[] { 1, 0x16 })
+            foreach (var look in new[] { new UgcLook { Uid = 1, AccountId = 10 }, new UgcLook { Uid = 5, AccountId = 10, State = 1 }, new UgcLook { Uid = 5, AccountId = 10, State = 2 } })
+                Assert.That(Lists(type, look, new UgcBlueprint { Uid = 7, AccountId = 10 }), Is.False, $"type {type} uid {look.Uid} state {look.State}");
     }
 
     [Test, GameData]
@@ -2205,8 +2280,9 @@ public partial class MeratMarketDialogTests
         tick();
         c.Held.SearchResultArrived += c.ShowSearchPage;
 
-        c.SearchByKey("", false, "NoSuchProduct", 1);          // searchFromMeratmarket with a name
+        c.SearchByKey("30004567", false, "NoSuchProduct", 1);   // searchFromMeratmarket with a product and its name; a name alone sends no search
         tick();
+        Assert.That(sent.OfType<MeretMarketFindRequest>(), Is.Not.Empty, "the search the answer belongs to");
         c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
 
         Assert.That(c.LastSearchPage.IsItemLink, Is.True, "m_query.IsActive() when the result arrives");

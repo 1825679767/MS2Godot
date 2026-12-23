@@ -20,17 +20,22 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     static readonly StringName NodeName = "ItemTooltipCanvas";
     /// <summary>How often a picture a player made is looked for again until its download is there.</summary>
     const double DownloadPoll = 0.5;
+    /// <summary>The order of a tooltip's canvas items. A film's player is a node of this one, and the engine numbers those from 0 on, so
+    /// what lies under the films is below 0 and what lies over them far above.</summary>
+    const int UnderFilms = -1, OverFilms = 1000;
 
     /// <summary>The canvas items of one tooltip.</summary>
     sealed class Drawn
     {
         public Rid Root;
         public DrawLayer Body, Shine, Glow, CloseButton;
+        public readonly List<VideoPlayerNode> Films = new();    // the hovered item's first, then the one's it is compared with
         public Vector2? GlowAt;       // where a gauge's glow plays
         public double GlowTime = -1;  // how long it has played, -1 once it is over
         public ItemTip Tip;
         public ItemTooltipLayout Layout;
         public bool Shines;
+        public readonly List<UiAssets.ImageLoad> Pictures = new();      // the previews a worker still reads
         public string Late;     // the path of a player's picture still on its way
         public int Close = -1, Order = -1;
         public double X = double.NaN, Y = double.NaN;
@@ -46,6 +51,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
     TextPainter text;
     readonly Action<string> broken;
     readonly List<Drawn> drawn = new(), free = new();
+    readonly List<VideoPlayerNode> idleFilms = new();               // stopped: they hold no film and no texture
     readonly Dictionary<string, Field> fields = new();              // by symbol, one behind the other
 
     /// <summary>A text field of a symbol. Found by its symbol's name: a key of several values would make the release build compile the
@@ -154,6 +160,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             if (d.Tip.Visible && Contains(d.Tip)) continue;
             RenderingServer.CanvasItemSetVisible(d.Root, false);
             Empty(d);
+            StopFilms(d, 0);
             (d.Tip, d.Layout) = (null, null);
             drawn.RemoveAt(i);
             free.Add(d);
@@ -176,6 +183,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             order++;
             late |= d.Late != null || d.Glows;
         }
+        HoldFilms();
         SetProcess(late);
         if (pics.Broken is { } what && !told)
         {
@@ -183,6 +191,20 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             Callable.From(() => broken(what)).CallDeferred();
         }
     }
+
+    /// <summary>One film runs at a time, the hovered item's of the tooltip on top, and none while the tooltips are not seen; any other
+    /// shows its first picture.</summary>
+    void HoldFilms()
+    {
+        VideoPlayerNode plays = null;
+        int top = -1;
+        foreach (var d in drawn) if (d.Films.Count > 0 && d.Order > top) (plays, top) = (d.Films[0], d.Order);
+        foreach (var d in drawn) foreach (var f in d.Films) f.Hold = unseen || f != plays;
+    }
+
+    /// <summary>The player hid the whole UI, the tooltips with it.</summary>
+    public bool Unseen { set { if (unseen != value) { unseen = value; HoldFilms(); } } }
+    bool unseen;
 
     bool Contains(ItemTip tip)
     {
@@ -199,10 +221,10 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         {
             d = new Drawn { Root = RenderingServer.CanvasItemCreate() };
             RenderingServer.CanvasItemSetParent(d.Root, GetCanvasItem());
-            d.Body = new DrawLayer(d.Root, 0);
-            d.Shine = new DrawLayer(d.Root, 1, add ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add });
-            d.Glow = new DrawLayer(d.Root, 2, add);
-            d.CloseButton = new DrawLayer(d.Root, 3);
+            d.Body = new DrawLayer(d.Root, UnderFilms);
+            d.Shine = new DrawLayer(d.Root, OverFilms, add ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add });
+            d.Glow = new DrawLayer(d.Root, OverFilms + 1, add);
+            d.CloseButton = new DrawLayer(d.Root, OverFilms + 2);
             RenderingServer.CanvasItemSetVisible(d.Shine.Id, false);
         }
         (d.Tip, d.Layout, d.Close, d.X, d.Order, d.GlowTime) = (tip, null, -1, double.NaN, -1, 0);
@@ -213,6 +235,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     static void Empty(Drawn d)
     {
+        foreach (var load in d.Pictures) UiAssets.DropImage(load);
+        d.Pictures.Clear();
         d.Body.Clear();
         d.CloseButton.Clear();
         d.Glow.Clear();
@@ -227,22 +251,63 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         d.Close = -1;
         Fills++;
         bool shines = false;
+        int films = 0;
         foreach (var p in d.Layout.Pieces)
         {
             if (p.Kind == TipKind.Shine) { shines = true; PlaceShine(d, p); }
+            else if (p.Kind == TipKind.Movie) PlaceFilm(d, p, films++);
             else Draw(d, p);
         }
+        StopFilms(d, films);
         TextPainter.End();
         if (d.GlowAt != null) DrawGlow(d);
         if (d.Shines != shines) RenderingServer.CanvasItemSetVisible(d.Shine.Id, d.Shines = shines);
         art.EndReads();
     }
 
+    /// <summary>The tooltip's film of this number, from its start; one that plays already goes on (the tooltip was only laid out again).
+    /// Its file is read and decoded on workers. Its sound plays at the movie volume: the VideoPlayer the original's tooltip makes sets its
+    /// stream's volume to 1.</summary>
+    void PlaceFilm(Drawn d, TipPiece p, int index)
+    {
+        VideoPlayerNode film;
+        if (index < d.Films.Count) film = d.Films[index];
+        else
+        {
+            if (idleFilms.Count > 0) { film = idleFilms[^1]; idleFilms.RemoveAt(idleFilms.Count - 1); }
+            else AddChild(film = new VideoPlayerNode { ReadsInTurn = true, SoundVolume = 1, SoundBus = SoundBuses.Movie });
+            d.Films.Add(film);
+            film.SetProcess(true);
+            // drawn with the tooltip it is in: over its box, under its close button and under the tooltips on top of it
+            RenderingServer.CanvasItemSetParent(film.GetCanvasItem(), d.Root);
+        }
+        film.Position = new Vector2((float)p.X, (float)p.Y);
+        film.Size = new Vector2((float)p.W, (float)p.H);
+        film.Play(assets.Packs, p.Text, loop: true);
+    }
+
+    /// <summary>The tooltip's films from this number on are let go, with their textures; their players wait for the next ones.</summary>
+    void StopFilms(Drawn d, int from)
+    {
+        for (int i = d.Films.Count - 1; i >= from; i--)
+        {
+            var film = d.Films[i];
+            film.Stop();
+            film.SetProcess(false);
+            d.Films.RemoveAt(i);
+            idleFilms.Add(film);
+        }
+    }
+
+    /// <summary>The players of the films on the screen, for the checks.</summary>
+    internal IEnumerable<VideoPlayerNode> Films => drawn.SelectMany(d => d.Films);
+
     void FreeAll()
     {
         tips.Changed -= Reconcile;
         foreach (var d in drawn.Concat(free))
         {
+            Empty(d);
             d.Body.Free();
             d.Shine.Free();
             d.Glow.Free();
@@ -302,12 +367,11 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                 break;
             }
             case TipKind.Text: DrawText(l, p, at); break;
+            case TipKind.Image when p.OwnSize && As3View.PackImage(p.Text) is { } entry:
+                DrawPreview(d, p, at, entry);
+                break;
             case TipKind.Image:
-                if (view.ResolveImage(p.Text) is { } tex)
-                {
-                    RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, (float)p.W, (float)p.H), tex.GetRid());
-                    l.Pages.Add(tex);
-                }
+                if (view.ResolveImage(p.Text) is { } tex) DrawPicture(l, p, at, tex);
                 else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late ??= p.Text;
                 break;
             case TipKind.Gauge: DrawGauge(d, p, at); break;
@@ -316,6 +380,32 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
                 break;
         }
     }
+
+    static void DrawPicture(DrawLayer l, TipPiece p, Vector2 at, Texture2D tex)
+    {
+        var size = tex.GetSize();
+        var (px, py, pw, ph) = p.PictureRect(size.X, size.Y);
+        var place = at + new Vector2((float)(px - p.X), (float)(py - p.Y));
+        RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(place, (float)pw, (float)ph), tex.GetRid());
+        l.Pages.Add(tex);
+    }
+
+    /// <summary>The picture in the film box: at once when it was shown a short while ago, else as soon as a worker has read and decoded
+    /// it. Nothing lies over the box, so a late one is only added.</summary>
+    void DrawPreview(Drawn d, TipPiece p, Vector2 at, string entry)
+    {
+        UiAssets.ImageLoad load = null;
+        var known = assets.ImageSoon(entry, tex =>
+        {
+            d.Pictures.Remove(load);
+            if (tex != null) DrawPicture(d.Body, p, at, tex);
+        }, out load);
+        if (load != null) d.Pictures.Add(load);
+        else if (known != null) DrawPicture(d.Body, p, at, known);
+    }
+
+    /// <summary>The previews still on their way, for the checks.</summary>
+    internal int PicturesWaiting => drawn.Sum(d => d.Pictures.Count);
 
     static void Put(DrawLayer l, NativePicture pic, Vector2 at, Color tint)
     {
@@ -460,6 +550,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         FieldOf(symbol, child, frame) is { } t ? new TipBox(t.Rect.Position.X, t.Rect.Position.Y, t.Rect.Size.X, t.Rect.Size.Y) : default;
 
     (double X, double Y) ITooltipParts.Place(string symbol, string child) => pics.PlaceOf(symbol, child) is { } p ? (p.X, p.Y) : default;
+
+    string ITooltipParts.Label(string symbol, string child) => FieldOf(symbol, child, 0) is { } t ? assets.Str(t.Initial) : "";
 
     int ITooltipParts.Frame(string symbol, string label) => pics.FrameOf(symbol, label);
 
