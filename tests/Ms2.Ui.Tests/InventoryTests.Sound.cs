@@ -13,7 +13,7 @@ public partial class InventoryTests
     {
         var got = new List<string>();
         var lines = new List<string>();
-        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };
+        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };   // parallel-ok: InventoryTests is [NonParallelizable] (InventoryTests.cs)
         try
         {
             InventoryController c; Player p; AsDisplayObject e;
@@ -83,7 +83,7 @@ public partial class InventoryTests
             Click("close", BagWindow.CloseX + 8, BagWindow.CloseY + 8);
             return lines;
         }
-        finally { UiSound.Requested = null; }
+        finally { UiSound.Requested = null; }   // parallel-ok: InventoryTests is [NonParallelizable] (InventoryTests.cs)
     }
 
     [Test, GameData]

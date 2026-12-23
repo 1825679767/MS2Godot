@@ -34,7 +34,7 @@ public partial class SkillBookTreeTests
     {
         var got = new List<string>();
         var lines = new List<string>();
-        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };
+        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };   // parallel-ok: the one test that runs this is [NonParallelizable]
         try
         {
             var s = Open(native, 10, 2, 60);
@@ -69,7 +69,7 @@ public partial class SkillBookTreeTests
             Click("close", SkillWindow.CloseX + 8, SkillWindow.CloseY + 8);
             return lines;
         }
-        finally { UiSound.Requested = null; }
+        finally { UiSound.Requested = null; }   // parallel-ok: the one test that runs this is [NonParallelizable]
     }
 
     [Test, GameData, NonParallelizable]   // sets UiSound.Requested

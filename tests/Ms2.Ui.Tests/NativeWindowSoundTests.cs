@@ -11,6 +11,8 @@ public class NativeWindowSoundTests
     static readonly Dictionary<string, string[]> Silent = new()
     {
         [nameof(BagWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Track", "CandidateTrack", "Count", "Search" },
+        [nameof(CharacterWindow)] = new[] { "None", "Body", "DragBar", "News", "Wedding", "Slot", "Avatar", "TitleTrack", "StatTrack",
+            "StatPoint", "PointsLeft", "StatLine", "ItemLevel", "Attack", "Defense", "Job", "Level", "Trophies" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
     };
 
@@ -83,7 +85,8 @@ public class NativeWindowSoundRowTests
         var packs = TestData.Packs(d);
         var bank = new SoundLibrary(soundDir, Ms2.Formats.Pack.TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var names = NativeWindowSoundTests.Windows().SelectMany(t => ((INativeWindow)Activator.CreateInstance(t)).Sounds.Names).Distinct().ToList();
+        var names = NativeWindowSoundTests.Windows().Select(t => ((INativeWindow)Activator.CreateInstance(t)).Sounds)
+            .Where(s => s != null).SelectMany(s => s.Names).Distinct().ToList();
         Assert.That(names, Does.Contain(UiSound.ButtonClick));
         var missing = from n in names from gender in new[] { 0, 1 }
                       let path = table.Resolve(n, gender, 1)

@@ -31,9 +31,11 @@ public partial class MyInfoTests
     }
 
     [ThreadStatic] static int localGender;     // the local player's, for the "$male:..,female:..$" words; the data sets run side by side
+    [ThreadStatic] static HashSet<string> moreFeatures;     // on beside those of the data set
     static UiModel NewModel()
     {
-        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f) };
+        var more = moreFeatures;
+        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => more?.Contains(f) == true || LobbyFeatures.IsEnabled(Packs(), f) };
         model.Tables.ReservedWords.LocalPlayerGender = () => localGender;
         return model;
     }
