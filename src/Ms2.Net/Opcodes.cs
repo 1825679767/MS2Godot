@@ -71,6 +71,7 @@ public enum Inbound : ushort {
     PetInventory = 0xCE,          // RecvOp PetInventory (commonfiles/opcodes.h:213)
     GlamourAnvil = 0x107,         // RecvOp GlamourAnvil (commonfiles/opcodes.h:264): UIItemExtractionScrollDialog::vfunc_79 (@0x140e4a010)
     PetSkinBadge = 0x108,         // RecvOp PetSkinBadge (commonfiles/opcodes.h:265)
+    DungeonHelp = 0x109,          // registered by the UIMessengerBrowser ctor (uimessenger.cpp:2702): FUN_141a23060 @0x141a23060
     FittingDoll = 0x7B,         // RecvOp FittingDoll (commonfiles/opcodes.h:131): CSceneStateGame::OnFittingDoll (scenestategame.cpp:12129, @0x14172B350), see FittingDollMessage
     FunctionCube = 0x4D,        // RecvOp FunctionCube: CSceneStateGame::OnFunctionCube (scenestategame.cpp:3660, @0x1417212a0) -> CFunctionCubeService::FUN_14122f270 (functioncubeobject.cpp:2411)
     Trigger = 0x4E,             // RecvOp Trigger (commonfiles/opcodes.h:86): CSceneStateGame::OnTrigger
@@ -262,6 +263,7 @@ public enum Inbound : ushort {
     WeddingBillboard = 0x12A,   // RecvOp WeddingBillboard: UIWeddingBillboardDialog's raw handler FUN_140fc3300 (uiweddingbillboarddialog.cpp); GMS2 value not verified
     FindFields = 0x81,          // RecvOp FindFields: CSceneStateGame::OnFindFields @0x141731610 (scenestategame.cpp:6497); GMS2 0x83
     DpsStat = 0x86,             // RecvOp DpsStat: CSceneStateGame::OnDpsStat @0x141731730 (scenestategame.cpp:4289); GMS2 0x88
+    ShutdownNotice = 0xAF,      // RecvOp ShutdownNotice: the Korean platform's handler @0x140c78260 (networkservice.cpp:695); no GMS2 number
     MyInfo = 0xAE,              // RecvOp MyInfo: CSceneStateGame::OnMyInfo @0x14171b380 (scenestategame.cpp:4195); GMS2 0xB0
     PotentialAbility = 0xBE,    // RecvOp PotentialAbility: FUN_141734930 @0x141734930 (scenestategame.cpp:3889), an empty body; GMS2 0xC0
     ItemSkinPutOn = 0x27,       // RecvOp ItemSkinPutOn (commonfiles/opcodes.h): CSceneStateGame::OnItemSkinPutOn @0x141716d10 (scenestategame.cpp:3167); GMS2 0x27

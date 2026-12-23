@@ -61,6 +61,7 @@ public sealed partial class StartupLogoCube : Control
             Size = new Vector2I(512, 512),
         };
         AddChild(viewport);
+        AlphaSortGuard.Attach(viewport);
 
         camera = new Camera3D
         {

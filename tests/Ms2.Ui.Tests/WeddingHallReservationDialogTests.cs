@@ -205,6 +205,22 @@ public class WeddingHallReservationDialogTests
         Assert.That(q.Notice(new WeddingPacket(0xD) { Ticket = t }), Is.Null);
     }
 
+    /// <summary>The reservation request and the outcome lines take the hall's merat and the cost as plain numbers
+    /// (weddingmanager.cpp:850, :866, :902); the change request alone puts the cost into string 0x987 (:884).</summary>
+    [Test]
+    public void OnlyTheChangeRequestFormatsItsPrice()
+    {
+        var q = Requests(Manager());
+        q.Str = k => k == "s_common_year_month_day_hour" ? "day" : k.EndsWith("request_messagebox", StringComparison.Ordinal) ? "{4}" : "{2}";
+        q.StrById = _ => "[{0}]";
+        var t = new WeddingHallTicket(0, 1, 2, Now + 86400, true, 4, Partner, "Gro", "Bri", default, 0);
+        string merat = Halls().Find(t.PackageId, t.HallId)!.Value.Merat.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.That(q.Request(new WeddingPacket(0xD) { Ticket = t }).Value.Text, Is.EqualTo(merat));
+        Assert.That(q.Notice(new WeddingPacket(0xF) { Ticket = t }), Is.EqualTo(merat));
+        Assert.That(q.Notice(new WeddingPacket(0x16) { Ticket = t, Cost = 12345 }), Is.EqualTo("12345"));
+        Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = t, Cost = 12345 }).Value.Text, Is.EqualTo("[12,345]"));
+    }
+
     /// <summary>The notice of a changed reservation names the hall of its hour, the day or the night one, as the request does.</summary>
     [Test]
     public void TheNoticeOfAChangeNamesTheHallOfItsHour()

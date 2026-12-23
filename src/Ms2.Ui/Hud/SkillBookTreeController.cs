@@ -121,6 +121,20 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public SkillPointSimulator Simulator => sim;
     public IReadOnlyList<(long Id, string Name, Dictionary<uint, uint> Slots)> Tabs => tabs;
 
+    /// <summary>The window drawn by the engine, null when the dialog is its movie.</summary>
+    public ISkillWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     SkillTables T => Model.Tables.Skills;
     int Level => Pc.Level;
     bool Feature(int id) => Model.IsFeatureEnabled(id);
@@ -143,7 +157,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     {
         base.OnLoadComplete();
         closeSent = false;
-        Host.Invoke("SetMaxTabCount", 3u);
+        if (Native == null) Host.Invoke("SetMaxTabCount", 3u);
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         if (JobChange01 && Jobs != null) JobLevel = JobTable.GetJobRank(Jobs.SubJob);
         Host.SetVisible(Host.Entity, false);
@@ -302,7 +316,8 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         if (FindTab(id) == null) return;
         for (int i = 0; i < tabs.Count; i++)
             if (tabs[i].Id == id) tabs[i] = (id, name, tabs[i].Slots);
-        Host.Invoke(Host.Entity, "renameTab", ((ulong)id).ToString(System.Globalization.CultureInfo.InvariantCulture), name);
+        if (Native != null) Native.RenameTab(id, name);
+        else Host.Invoke(Host.Entity, "renameTab", ((ulong)id).ToString(System.Globalization.CultureInfo.InvariantCulture), name);
         SaveTree(id, 0, 0);
     }
 
@@ -311,6 +326,13 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     void RefreshTabButtons(bool keepSelection)
     {
         if (tabs.Count == 0) return;
+        if (Native != null)
+        {
+            var (ids, names) = (new long[tabs.Count], new string[tabs.Count]);
+            for (int i = 0; i < ids.Length; i++) (ids[i], names[i]) = (tabs[i].Id, tabs[i].Name);
+            Native.SetTabs(ids, names, tabs.FindIndex(t => t.Id == (keepSelection ? shownTabId : tabId)));
+            return;
+        }
         var bar = Host.Child("m_buttonBar");
         if (bar == null) return;
         ClearDataProvider(bar);
@@ -348,7 +370,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         RefreshJob();
         if (keep) RefreshTree();
         else RefreshAll();
-        for (int i = 0; i < bag.Count; i++) Host.Push(SlotName(i));
+        for (int i = 0; i < bag.Count; i++) PushSlot(i);
     }
 
     // ---- status events (UIStatusEventDispatcher::NotifyStatusChanged, uistatuseventlistener.cpp:257) ----------------------
@@ -397,7 +419,14 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         RefreshTree();
     }
 
-    static string SlotName(int i) => BagName + "." + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    void PushSlot(int i)
+    {
+        Host.Push(SlotName(i));
+        Native?.SlotChanged(i);
+    }
+
+    /// <summary>The binding of a book slot.</summary>
+    public static string SlotName(int i) => BagName + "." + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>RefreshJob @0x140ecb540 (:662).</summary>
     void RefreshJob()
@@ -412,6 +441,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     /// symbol. The tree line shows the job's frame (hidden on the rank 2 tree with 0xca).</summary>
     void RefreshJobSkills(int job)
     {
+        if (Native != null) { Native.SetJob(job, JobLevel, job != 1); return; }
         string frame = "_" + job.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (JobChange01)
         {
@@ -449,6 +479,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     {
         if (sim == null) return;
         int remain = sim.GetRemainPoints(JobLevel);
+        if (Native != null) { Native.SetRemainPoint(remain, RemainingSkillPoints(JobLevel) != remain); return; }
         Host.Invoke("setRemainSkillPoint", (uint)remain, RemainingSkillPoints(JobLevel) != remain);
         if (Host.Child("m_point") is AsObject point)
         {
@@ -482,6 +513,12 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     /// use-tab / current-tab buttons by whether the shown tab is the one in use, auto distribute by the rank's points.</summary>
     void RefreshPoints()
     {
+        if (Native != null)
+        {
+            Native.SetButtons(sim != null && sim.IsChanged(), HasPendingChanges(), FindTab(shownTabId) is { } shown ? shown.Id == tabId : null,
+                sim != null && sim.GetTotalPoints(JobLevel) > 0);
+            return;
+        }
         if (Host.Child("m_applySkill") is { } apply) Host.Set(apply, "enabled", sim != null && sim.IsChanged());
         if (Host.Child("m_skillReset") is { } reset) Host.Set(reset, "enabled", HasPendingChanges());
         if (FindTab(shownTabId) is { } tab)
@@ -506,11 +543,12 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     void RefreshAll()
     {
         if (sim == null) return;
-        Host.Invoke("resetSkillTree");
+        if (Native != null) Native.ResetTree(); else Host.Invoke("resetSkillTree");
         foreach (var s in sim.EditSkills)
         {
             if (s.Extra || s.JobLevel != JobLevel || T.GetSkillData(s.Id) == null || s.Data?.OutOfTree == true) continue;
-            if (FillSkill(s) is { } info) Host.Invoke("setSkill", info);
+            if (FillSkill(s) is not { } info) continue;
+            if (Native != null) Native.SetSkill(info); else Host.Invoke("setSkill", ToAs(info));
         }
     }
 
@@ -522,22 +560,26 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         foreach (var s in sim.EditSkills)
         {
             if (s.Extra || T.GetSkillData(s.Id) == null || s.Data?.OutOfTree == true) continue;
-            if (FillSkill(s) is { } info) Host.Invoke("updateSkill", info);
+            if (FillSkill(s) is not { } info) continue;
+            if (Native != null) Native.UpdateSkill(info); else Host.Invoke("updateSkill", ToAs(info));
         }
     }
 
     /// <summary>FillSkill @0x140ece300 (:1706).</summary>
-    AsObject FillSkill(JobSkill s)
+    SkillSlotInfo? FillSkill(JobSkill s)
     {
         var d = T.GetSkillData(s.Id);
         if (d == null || s.Data == null) return null;
         bool learn = IsLearnable(s), passive = d.IsPassive, change = IsChangedSkill(s), disable = IsDisabled(s);
         bool highlight = !disable && s.Data.UiHighlight;
-        int index = slotOrder.GetValueOrDefault(s.Id);
-        return Host.Obj(("index", (uint)index), ("x", s.Data.UiX), ("y", s.Data.UiY), ("skillID", s.Id), ("passive", passive),
-            ("newSkill", s.Changed), ("change", change), ("learn", learn), ("disable", disable), ("highlight", highlight),
-            ("currentLevel", GetLevelText(s)), ("canPrevLevel", sim.CanLevelDown(s.Id) ? 1 : 0), ("canNextLevel", sim.CanLevelUp(s.Id) ? 1 : 0));
+        return new SkillSlotInfo(slotOrder.GetValueOrDefault(s.Id), s.Data.UiX, s.Data.UiY, s.Id, passive, s.Changed, change, learn, disable, highlight,
+            GetLevelText(s), sim.CanLevelDown(s.Id), sim.CanLevelUp(s.Id));
     }
+
+    AsObject ToAs(SkillSlotInfo i) =>
+        Host.Obj(("index", (uint)i.Index), ("x", i.X), ("y", i.Y), ("skillID", i.Id), ("passive", i.Passive),
+            ("newSkill", i.New), ("change", i.Change), ("learn", i.Learn), ("disable", i.Disable), ("highlight", i.Highlight),
+            ("currentLevel", i.Level), ("canPrevLevel", i.CanPrev ? 1 : 0), ("canNextLevel", i.CanNext ? 1 : 0));
 
     ushort Tier(uint id) => Jobs?.TierLevel(id) ?? 0;
 
@@ -585,18 +627,23 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     {
         if (!name.StartsWith(BagName + ".", StringComparison.Ordinal) || !int.TryParse(name.AsSpan(BagName.Length + 1), out int i))
             return base.GetBinding(name);
-        if (i < 0 || i >= bag.Count) return null;
-        var s = bag[i];
-        var d = T.GetSkillData(s.Id);
-        if (d == null) return null;
+        if (SlotLook(i) is not { } look) return null;
         var slot = new List<(string, object)>
         {
-            ("iconPath", d.Icon),
-            ("upgradeCondition", CanUpgrade(s, RemainingSkillPoints(s.JobLevel))),
-            ("disable", s.Learned ? 0 : 1),
+            ("iconPath", look.Icon),
+            ("upgradeCondition", look.Upgrade),
+            ("disable", look.Learned ? 0 : 1),
         };
-        if (d.IsPassive) slot.Add(("disableDrag", 1));
+        if (look.NoDrag) slot.Add(("disableDrag", 1));
         return Host.Obj(slot.ToArray());
+    }
+
+    /// <summary>What the book slot shows (<see cref="GetBinding"/>), null for a slot that is not there.</summary>
+    public SkillSlotLook? SlotLook(int i)
+    {
+        if (i < 0 || i >= bag.Count) return null;
+        var s = bag[i];
+        return T.GetSkillData(s.Id) is { } d ? new SkillSlotLook(d.Icon, CanUpgrade(s, RemainingSkillPoints(s.JobLevel)), s.Learned, d.IsPassive) : null;
     }
 
     /// <summary>The book slot index of a name ("skillTreeSlot.&lt;i&gt;" inside the bag), else -1.</summary>
@@ -608,7 +655,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public bool IsDragSlot(string name) => BookSlotIndex(name) >= 0;
 
     /// <summary>DragSlot::vfunc_10: the slot pushed again.</summary>
-    public void RefreshSlot(string name) { if (IsDragSlot(name)) Host.Push(name); }
+    public void RefreshSlot(string name) { if (BookSlotIndex(name) is >= 0 and var i) PushSlot(i); }
 
     /// <summary>BookSlot::vfunc_18 @0x140a36730 (bookslot.cpp:69): the source and the slot pushed again, nothing else.</summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
@@ -875,7 +922,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         if (JobTable.GetJobRank(Jobs.SubJob) < job)
         {
             SystemNotice?.Invoke(Common("s_skillbook_tree_disable_sub_job_skill"));
-            Host.Invoke("SetSelectedSubJobLevel", (uint)(JobLevel - 1));        // UpdateSubJobLevel (:656)
+            if (Native == null) Host.Invoke("SetSelectedSubJobLevel", (uint)(JobLevel - 1));        // UpdateSubJobLevel (:656)
             return true;
         }
         JobLevel = job;
@@ -1188,7 +1235,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
             applied = sim.GetChanged(rank);
             sim.Commit(rank);
         }
-        foreach (var k in applied) Host.Invoke("playChangeEffect", k.Id);
+        foreach (var k in applied) PlayChangeEffect(k.Id);
         Sound?.Invoke("System_Skillbook_Skill_Fixed_01");
         return true;
     }
@@ -1202,13 +1249,19 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         WaitServer = false;
     }
 
+    void PlayChangeEffect(uint id)
+    {
+        if (Native != null) Native.PlayChangeEffect(id);
+        else Host.Invoke("playChangeEffect", id);
+    }
+
     /// <summary>SkillPointUp @0x140ecaa30 (:1355): the preview one level up, the tree updated, the change effect, the job part.</summary>
     void SkillPointUp(uint id)
     {
         if (sim == null) return;
         sim.LevelUp(id);
         RefreshTree();
-        Host.Invoke("playChangeEffect", id);
+        PlayChangeEffect(id);
         RefreshJob();
     }
 
@@ -1223,9 +1276,12 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
             return;
         }
         RefreshTree();
-        Host.Invoke("playChangeEffect", id);
+        PlayChangeEffect(id);
         RefreshJob();
     }
+
+    /// <summary>The mouse came to (<paramref name="on"/>) or left a skill of the native window: onRequireSkillEffect.</summary>
+    public void HoverSkill(uint id, bool on) { if (ready) RequireSkillEffect(id, on); }
 
     /// <summary>RequireSkillEffect @0x140ecac10 (:1384): for a skill not learnt that cannot level up, each required skill not
     /// at its level gets requireSkillEffect(id, flag, s_mag_skillbook_skillslot_require_level).</summary>
@@ -1239,7 +1295,11 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
             if (sim.GetEditSkill(data.RequireSkillIds[i]) is not { } req) continue;
             ushort need = data.RequireSkillLevel(i);
             if (!req.Learned || req.Level < need)
-                Host.Invoke("requireSkillEffect", req.Id, flag, Common("s_mag_skillbook_skillslot_require_level", need));
+            {
+                string text = Common("s_mag_skillbook_skillslot_require_level", need);
+                if (Native != null) Native.RequireEffect(req.Id, flag, text);
+                else Host.Invoke("requireSkillEffect", req.Id, flag, text);
+            }
         }
     }
 }

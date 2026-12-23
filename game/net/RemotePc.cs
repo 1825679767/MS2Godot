@@ -113,9 +113,24 @@ public sealed partial class RemotePc : IRemotePc
     int currentAct = -1; string currentName; bool currentSetFirst;
 
     /// <summary>GameObject m_unk_108 of this PC: the playing sequence's height off the ground (vfunc_43 from AnimationManager's
-    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none.</summary>
-    public float SequenceLift => currentName != null && Anims != null && Anims.Kf.TryGetValue(currentName, out var kf)
-        ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
+    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none; a ridee's is
+    /// its mount's (<see cref="Mount.SequenceLift"/>). Read once per sequence.</summary>
+    public float SequenceLift
+    {
+        get
+        {
+            if (Mount != null) return Mount.SequenceLift(currentName);
+            if (!ReferenceEquals(currentName, liftName))
+            {
+                liftName = currentName;
+                seqLift = currentName != null && Anims != null && Anims.Kf.TryGetValue(currentName, out var kf)
+                    ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
+            }
+            return seqLift;
+        }
+    }
+    string liftName;
+    float seqLift;
     readonly TextKeyReader textKeys = new();   // the keys of the playing sequence read so far (one pass for every body, TextKeyPass)
 
     RemotePc(CharacterBody3D body, Node3D visual, AnimationPlayer anim, ActionAnims anims, Mount mount, float gravity, NxController.FaceGrids faces)
@@ -1140,6 +1155,8 @@ public sealed partial class RemotePc : IRemotePc
         : Ms2.Net.Replay.MoveSpeedRate.Pc(stats[2][Ms2.Net.Replay.MoveSpeedRate.MovementSpeedStat]);
     /// <summary>The buff list's scale multiplier (m_fScaleA8, set from AdditionalCliList::GetScaleMultiplier each frame); a PC's m_fScaleAC is 1.</summary>
     public float ScaleA8 = 1f;
+    /// <summary>GetScale / GetScaleAC: the ratio easing to <see cref="ScaleA8"/> (PC::vfunc_52, pc.cpp:1121), a PC's GetScale.</summary>
+    public float BuffRatio = 1f;
     /// <summary>PCBase::vfunc_97 (pcbase.cpp:2504-2519): the Run_ rate from the scale target over the model scale.</summary>
     public float ScaleAnimRate => Ms2.Net.Replay.RemotePcStates.ScaleRate(ScaleA8, 1f);
     public float AnimSpeed { get; set; } = 1f;

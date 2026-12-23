@@ -150,6 +150,11 @@ public class PcBangDialogTests
 
             Assert.That(c.GetTooltip(new object[] { "giftItem", 42 }), Is.Not.Null);
             Assert.That(c.GetTooltip(new object[] { "playGift", 0 }), Is.Not.Null);
+
+            // uipcbangdialog.cpp:203-218: only the gift stands beside the worn item
+            c.WornFor = i => Ms2.Ui.Items.Item.Create(i.Data, 1);
+            Assert.That(c.GetTooltip(new object[] { "giftItem", 42 })["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+            Assert.That(c.GetTooltip(new object[] { "playGift", 0 })["tooltip"], Is.EqualTo("export_common_tooltip_kindsItem"));
         }
         finally
         {

@@ -250,6 +250,18 @@ public sealed class ProxyGameObj {
     public int UpdateFlags; public byte UpdateKind; public Vector3? UpdatePosition; public short UpdateLevel;
     public short UpdateJobCode; public int UpdateJob; public string UpdateMotto; public int UpdateGearScore; public short UpdateState;
 
+    /// <summary>Takes a command 5 update's fields, each by its flag (scenestategame.cpp:11368-11388); the added proxy keeps them.</summary>
+    public void Take(ProxyGameObj update) {
+        int f = update.UpdateFlags;
+        if ((f & 1) != 0) IsDead = update.UpdateKind != 0;
+        if ((f & 2) != 0) Position = update.UpdatePosition ?? Position;
+        if ((f & 4) != 0) Level = update.UpdateLevel;
+        if ((f & 8) != 0) { JobCode = update.UpdateJobCode; Job = update.UpdateJob; }
+        if ((f & 0x10) != 0) Motto = update.UpdateMotto;
+        if ((f & 0x20) != 0) GearScore = update.UpdateGearScore;
+        if ((f & 0x40) != 0) State = update.UpdateState;
+    }
+
     public static ProxyGameObj Read(ByteReader r) {
         var p = new ProxyGameObj { Command = r.ReadByte() };
         if (p.Command == 4) { p.ObjectId = r.ReadInt(); r.ExpectEnd("ProxyGameObj.Remove"); return p; }

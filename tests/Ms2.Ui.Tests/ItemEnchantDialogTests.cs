@@ -28,13 +28,24 @@ public class ItemEnchantDialogTests
         src = TestData.Movies(packs);
     }
 
+    /// <summary>Mode 9 (scenestategame.cpp:6180): the refund is an OK box (FUN_140d73ff0), no notice.</summary>
+    [GameData]
+    [Test]
+    public void TheRefundIsAnOkBox()
+    {
+        var r = new Rig();
+        r.Book.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That((r.OkBoxes.Count, r.Notices.Count), Is.EqualTo((1, 0)));
+        Assert.That(r.OkBoxes[0], Is.Not.Empty);
+    }
+
     sealed class Rig
     {
         public ItemEnchantDialogController C;
         public ItemEnchantBook Book = new();
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
-        public List<string> Notices = new();
+        public List<string> Notices = new(), OkBoxes = new();
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
@@ -54,6 +65,7 @@ public class ItemEnchantDialogTests
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
             C.NoticeText += Notices.Add;
+            C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -125,6 +137,21 @@ public class ItemEnchantDialogTests
         r.Book.CanEnchantItem = i => i.Uid != 7;
         var list = r.C.EnchantableItems();
         Assert.That(list.Select(i => i.Uid), Is.EqualTo(new long[] { 5 }));
+    }
+
+    [GameData]
+    [Test]
+    public void TheWornItemsOfALayerComeInSlotOrder()
+    {
+        var r = new Rig();
+        var table = r.Model.Tables.Items;
+        var (lo, hi) = TwoOneSlotItems(r);
+        var (skinLo, skinHi) = TwoOneSlotItems(r, true);
+        // the packets' order is not the slots' order
+        var worn = new[] { hi, skinHi, skinLo, lo }.Select((x, i) => new EquipItem { Id = x.Id, Uid = 90 + i, Slot = (EquipSlot)x.Slot, Amount = 1 }).ToArray();
+        IEnumerable<long> Uids(int layer) => ItemEnchantDialogController.WornLayerItems(worn, table, r.Model.Tables.ItemModels, layer).Select(i => i.Uid);
+        Assert.That(Uids(0), Is.EqualTo(new long[] { 93, 90 }), "the gear");
+        Assert.That(Uids(1), Is.EqualTo(new long[] { 92, 91 }), "the outfits (the gem window's second worn list, itemsocketsystempagesbase.cpp:1063)");
     }
 
     [GameData]
@@ -564,15 +591,15 @@ public class ItemEnchantDialogTests
         Assert.That(r.Sent.OfType<ItemEnchantRequest>(), Is.Empty);
     }
 
-    /// <summary>Two equipment items (type 1, no skin type) of the data whose models take one slot each, their own, at two slots
+    /// <summary>Two equipment items (type 1; outfits when <paramref name="skin"/> is set, else no skin type) of the data whose models take one slot each, their own, at two slots
     /// (lo below hi).</summary>
-    static ((int Id, int Slot) lo, (int Id, int Slot) hi) TwoOneSlotItems(Rig r)
+    static ((int Id, int Slot) lo, (int Id, int Slot) hi) TwoOneSlotItems(Rig r, bool skin = false)
     {
         var t = r.Model.Tables;
         var picks = new Dictionary<int, int>();
         foreach (int id in EmotionCastTests.ItemIds(packs).Distinct())
         {
-            if (t.Items.Get(id) is not { Type: 1, HasSkinType: false } x) continue;
+            if (t.Items.Get(id) is not { Type: 1 } x || x.HasSkinType != skin) continue;
             var m = t.ItemModels.Get(x.ItemPreset);
             if (m == null || m.SlotTypes.Count != 1 || m.FirstSlotType <= 0 || m.FirstSlotType >= EquipmentSlots.SlotCount) continue;
             picks.TryAdd(m.FirstSlotType, id);

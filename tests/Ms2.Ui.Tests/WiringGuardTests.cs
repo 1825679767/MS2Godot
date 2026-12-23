@@ -26,6 +26,12 @@ public class WiringGuardTests
         return null;
     }
 
+    /// <summary>NotifyRemoveGameObject (worldservice_1.cpp:3214): the field's npc removal goes to the session's handler. The handler itself,
+    /// and a player's removal, run in res://tests/talk_side_wiring.tscn; this line needs a field built from a server's entry.</summary>
+    [Test]
+    public void TheFieldsNpcRemovalGoesToTheSessionsHandler() =>
+        Assert.That(Source("game/net/LiveSession.cs"), Does.Contain("remote.NpcRemoved = OnNpcRemoved;"));
+
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()
     {

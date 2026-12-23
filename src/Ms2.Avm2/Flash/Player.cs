@@ -73,7 +73,11 @@ namespace Ms2.Avm2.Flash
         /// here, so a shared one shows each reader the same label. One entry per labelled layout timeline read, bounded by
         /// the movie's symbols, however many clips of it are made.</summary>
         internal readonly Dictionary<List<(int Frame, string Name)>, AsFrameLabel[]> FrameLabels = new(ReferenceEqualityComparer.Instance);
+        /// <summary><c>FrameRate</c>: the rate the timelines run at (Stage.frameRate): the root movie's, which the host sets for a
+        /// movie the client loads into another one.</summary>
         public double StageW, StageH, FrameRate = 30;
+        /// <summary>The rate in the movie's own header (LoaderInfo.frameRate, sfr_as3_07.cpp:4494).</summary>
+        public readonly double HeaderFrameRate;
         public double MouseX, MouseY;
         /// <summary>
         /// The stage this movie shares with other movies, or null. In the client every dialog is loaded into main.gfx's one
@@ -170,7 +174,7 @@ namespace Ms2.Avm2.Flash
             if (rt.GetClass("flash.display.Stage") == null) InstallFlash(rt);
             var st = layout["stage"] as JsonObject;
             StageW = J.D(st?["width"]) ?? 1024; StageH = J.D(st?["height"]) ?? 768;
-            FrameRate = J.D(layout["fps"]) ?? 30;
+            FrameRate = HeaderFrameRate = J.D(layout["fps"]) ?? 30;
             Main = new SymbolScope { Key = (string)layout["movie"], Symbols = Ms2.Swf.LayoutSymbols.Of(layout["symbols"]), Layout = layout };
             if (layout["library"] is JsonObject lib)
                 foreach (var (key, node) in lib)
@@ -1015,9 +1019,8 @@ namespace Ms2.Avm2.Flash
         /// MovieImpl::Advance (sfr_gfx_01i.cpp:3986-4070) for a host on real time: the time the game frame took first, which
         /// runs the interval timers once (<see cref="AdvanceTime"/>), then <paramref name="frames"/> movie frames
         /// (0 when the time has not reached the next frame), then the render events once (<see cref="SendRender"/>).
-        /// <paramref name="tweenStep"/>: one more enterFrame-only step in the same game frame (As3View.StepTweensFor).
         /// </summary>
-        public void Advance(double ms, int frames, bool tweenStep = false)
+        public void Advance(double ms, int frames)
         {
             AdvanceTime(ms);
             // the catch-up loop (sfr_gfx_01i.cpp:4069-4104) runs each frame's AdvanceFrame(true, ...) with no render events in
@@ -1025,7 +1028,6 @@ namespace Ms2.Avm2.Flash
             // is drawn once (UpdateAllRenderNodes, :4123). So a stage invalidated by any of the frames, by the timers or by a
             // host call since the last game frame gets one render event chain per game frame, however far the movie caught up.
             for (int i = 0; i < frames; i++) StepFrame(true);
-            if (tweenStep) StepFrame(false);
             SendRender();
         }
 

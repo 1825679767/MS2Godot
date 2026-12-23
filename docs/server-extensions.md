@@ -53,7 +53,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 1 | Logout rules (reserved, see below) | Fork | Logout as today |
 | 2 | Smoother other players: a movement record goes out when it is made, not up to 100 ms later (see below) | Client sends the early copy and plays it; fork passes it on to capable clients | Retail sends and movement |
 | 3 | Own movement correction by the server (reserved, see below) | Fork | Retail movement sends, no corrections |
-| 4 | Lag-compensated hits | Fork rewinds positions by the client's measured latency | Hits judged at server time |
+| 4 | Lag-compensated hits (reserved with command 8, not built, see below) | Fork | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
 | 6 | Compressed and delta packets | Both: a compressed packet is an extension command wrapping normal packets | Plain packets |
 | 7 | Seamless channel switch (see below) | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
@@ -274,6 +274,29 @@ player was never put back. A second run over the same conditions with a mount an
 moves are only logged, never refused). The delay does not move the player away from the server's position, since the server's
 position is the client's own, only later. So this step adds no code: bit 3 stays reserved, nothing sends or reads it. It becomes
 useful once the server simulates player movement.
+
+## Lag-compensated hits (bit 4, command 8): not built
+
+The attacker's client already picks who it hit and names them in the target packet (Skill 1 1). The fork checks each one: the
+attack, the hit count, the kind of target, the line of sight, and that the target stands inside the attack's area grown by 150 on
+every side when the packet comes. So a hit is lost to the link only when its target leaves the area by more than 150 within the
+round trip. Counted on recordings of the original servers, by where the target was that much later:
+
+| Case | 50 ms | 150 ms | 250 ms | 350 ms |
+|---|---|---|---|---|
+| Monsters, area hits (18,714 hits, GMS2) | 0.10 % | 0.26 to 0.40 % | 0.57 to 0.69 % | 0.78 to 0.99 % |
+| Monsters, arrow hits (2,010, GMS2), upper bound | 0.25 % | 1.1 % | 1.6 % | 2.4 % |
+| Monsters, all hits (4,193, KMS2), upper bound | 0 % | 0.05 % | 0.17 % | 0.50 % |
+| Splash areas, which the server searches without the 150 (estimate) | 0.3 % | 0.8 % | 1.4 % | 1.9 % |
+| Players who always move (estimate) | 0.4 % | 1.3 % | 2.8 % | 4.3 % |
+
+An upper bound counts every target that moved more than 150. The recordings hold no hit on a player: that row puts recorded
+movement of other players on the monster hits. The area check of the count was a copy of the fork's rule with an assumed body
+size, and nothing was measured on a live link.
+
+A rewind would need a history of every actor's places and one more value to defend against abuse, for about 1 hit in 150 at
+250 ms. Against players it would take dodges away: who is 150 out of the area within 250 ms is mostly dashing, and is already out on
+their own screen. So this step adds no code: bit 4 and command 8 stay reserved, nothing sends or reads them.
 
 ## Channel load (bit 0)
 

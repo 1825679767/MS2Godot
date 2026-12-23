@@ -394,17 +394,14 @@ public sealed class GemStoneUpgradePage : ItemSocketSystemPage
     {
         if (Root == null || item?.Data is not { IsGemstone: true }) return;
         if (FindItemByUid(item.Uid, gems, out _) != null) return;
-        gems.Add(item);
-        RefreshBag(GemsName);
+        AddItemToBag(item, GemsName, gems, bag);
     }
 
     public override void ItemRemoved(Item item, bool updating)
     {
         if (Root == null || updating || item?.Data is not { IsGemstone: true }) return;
         if (FindItemByUid(item.Uid, gems, out int index) == null) return;
-        gems.RemoveAt(index);
-        RefreshBag(GemsName);
-        Host.Push(Idx(GemsName, gems.Count));
+        RemoveItemAt(index, GemsName, gems, bag);
     }
 
     public override void ItemUpdated(Item item)

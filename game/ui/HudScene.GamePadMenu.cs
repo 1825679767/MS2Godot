@@ -34,7 +34,7 @@ public partial class HudScene
     void OpenGamePadMenu()
     {
         minimapSide?.DismissToggledTab();
-        if (gameMenuTable == null) gameMenuTable = GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
+        LoadGameMenuTable();
         if (gamePadMenuMovie != null) { gamePadMenuMovie.Host.Unload(); gamePadMenuMovie.QueueFree(); gamePadMenuMovie = null; }
         if (gamePadMenu == null)
         {

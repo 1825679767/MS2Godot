@@ -16,20 +16,17 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class DungeonRoomPanelTests
 {
-    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
-    static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
-    static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
-    static readonly PerDataSet<GameTables> tablesBySet = new();
-
-    internal static GameTables Tables()
+    // tests here write into the room rows, so the tables (and the pack set they are cached by) are the class's own; per calling fixture,
+    // since another one opens the window through this class and would leave them in a static for the rest of the run
+    static (PackSet Packs, GameTables Tables) Own => TestData.PerFixture(typeof(DungeonRoomPanelTests), () =>
     {
-        var d = DataSets.Dir();
-        packs ??= new PackSet(d);
-        src ??= new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
-        return tables ??= new GameTables(packs, "en");
-    }
+        var p = new PackSet(DataSets.Dir());
+        return (p, new GameTables(p, "en"));
+    });
+    static PackSet packs => Own.Packs;
+    static MovieSource src => TestData.Movies(TestData.Packs(DataSets.Dir()));
+
+    internal static GameTables Tables() => Own.Tables;
 
     internal sealed class Env
     {

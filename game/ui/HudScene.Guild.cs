@@ -48,6 +48,11 @@ public partial class HudScene
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
         book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
+        if (Ms2Godot.Net.LiveSession.Instance?.Achieves is { } achieves)      // a member's trophy line (guildmanager.cpp:2303)
+        {
+            book.AchieveType = id => achieves.DataOf(id)?.Type;
+            book.AchieveTitle = (id, grade) => AchieveTextsFor(achieves).GradeTitle(id, grade);
+        }
         book.EffectName = (id, level) => t.AdditionalDescription(id, level, "name");
         book.IdText = x => Notices?.Text(x) ?? x?.Text ?? "";
         book.IsBuddy = name => CommunityBook().FindByName(name) != null;     // CBuddyManager::FindByName
@@ -72,7 +77,6 @@ public partial class HudScene
         book.Seasons = g.Seasons;   // CSeasonDataTable::Load for the guild PvP category
         book.StringTableText = t.StringTableText;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
-        book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest;    // m_refuseGuildInvite, flag 5
         book.PvpPoint = () => Ms2Godot.Net.LiveSession.Instance?.OwnPvp.HasPoint == true;   // GetPvPInfo()->HasPoint()
         book.InformArena = () => GameOptions.Etc.InformGuildArenaMatching;   // CGameOption::GetEtc m_promptArenaJoin
         var checker = CommunityChecker();
@@ -131,6 +135,8 @@ public partial class HudScene
         book.InviteBox += InviteBox;
         book.ChampionGuildConfirmRequested += ChampionConfirm;
         book.ArenaJoinBoxRequested += ArenaJoinBox;
+        book.VsGameBoxRequested += ArenaJoinBox;   // FUN_140d73c60 of both boxes
+        book.SayHeldNotice();   // the server enter's guild notice, which came before this HUD
         void MenuCount() => gameMenu?.UpdateNotifyCount(0x4e4f);   // UIGameMenuDialog::FUN_1419381c0
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
         var buffs = ownBuffs;
@@ -139,10 +145,11 @@ public partial class HudScene
         void ExpEvent(bool show) => guild?.SetGuildExpEvent(show);   // GameEventGuildExp::OnStart / vfunc_6 -> CGuildManager::SetGuildExpEvent
         if (guildEvents != null) guildEvents.ExpEventChanged += ExpEvent;
         if (buffs != null) buffs.OwnEffectAdded += OwnEffect;
+        book.ShowHeldLines();   // the login's expulsion lines
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
-            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
+            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.VsGameBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
             if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
             guildWatched = false;

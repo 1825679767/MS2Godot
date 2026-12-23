@@ -69,6 +69,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public Func<int> FieldId = () => 0;
     /// <summary>The other players and the local one in the field (FUN_141bc9fb0's map, IsOtherPlayer || IsSelf).</summary>
     public Func<IEnumerable<NearbyPlayer>> NearbyPlayers = () => Array.Empty<NearbyPlayer>();
+    /// <summary>WorldService::FindProxyObjectByOwner as a row, null for none; null = a walk over <see cref="NearbyPlayers"/>.</summary>
+    public Func<long, NearbyPlayer> FindNearby;
+    NearbyPlayer Nearby(long id) => FindNearby != null ? FindNearby(id) : NearbyPlayers().FirstOrDefault(p => p.CharacterId == id);
     /// <summary>CommonString GetChecker: the block memo's check; null skips it.</summary>
     public BanTextChecker Checker;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
@@ -246,7 +249,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 else
                 {
                     id = target; kind = 8;
-                    if (NearbyPlayers().FirstOrDefault(p => p.CharacterId == id) is { } p) who = p.Name;
+                    if (Nearby(id) is { } p) who = p.Name;
                 }
                 // FUN_1418fd330(id) != 0, then FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm (:944): 1; a refusal 0
                 return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, ShownName(who, false), Common, VisitNotice, Visit.Move, ShowBox) != null;
@@ -257,7 +260,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 float x = (float)Rt.ToNumber(args[0]);
                 float y = args.Length > 1 ? (float)Rt.ToNumber(args[1]) : 0;
                 long target = U64Arg(2);
-                if (tab == 0) { if (NearbyPlayers().Any(p => p.CharacterId == target)) PopupRequested?.Invoke(x, y, target, tab); }
+                if (tab == 0) { if (Nearby(target) != null) PopupRequested?.Invoke(x, y, target, tab); }
                 else if (tab == 4) { if (HomeBlocks.FindById(target) != null) PopupRequested?.Invoke(x, y, target, tab); }   // HomeBlockManager FindById
                 else if (Book.FindById(target) != null) PopupRequested?.Invoke(x, y, target, tab);
                 return true;
@@ -301,7 +304,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         if (!string.Equals(name, "getTrophyTooltip", StringComparison.OrdinalIgnoreCase)) return null;
         long id = unchecked((long)ReservedWords.ParseUInt64(args is { Length: > 0 } ? Rt.ToString(args[0]) ?? "" : ""));
         (int Combat, int Adventure, int Life)? t = null;
-        if (tab == 0) { if (NearbyPlayers().FirstOrDefault(p => p.CharacterId == id) is { } p) t = p.Trophy; }
+        if (tab == 0) { if (Nearby(id) is { } p) t = p.Trophy; }
         else if (Book.FindById(id) is { } b) t = b.Trophy;
         if (t is not { } v) return null;
         return new Dictionary<string, object>
@@ -378,12 +381,13 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     }
 
     /// <summary>The entity listener's vfunc_3 (@0x1418d5e90): another player came into the field. On tab 0 the row is added
-    /// (isNew 1), else the tab's new mark.</summary>
+    /// (isNew 1), else the tab's new mark, which needs no row.</summary>
     public void OnPlayerAdded(NearbyPlayer p, bool otherPlayer)
     {
-        if (p == null || IsClosed || NoMovie || !otherPlayer) return;
+        if (IsClosed || NoMovie || !otherPlayer) return;
         if (tab == 0)
         {
+            if (p == null) return;
             dirty = true;
             Host.Invoke(Host.Entity, "addBuddy", NearbyRow(p, true));
         }
@@ -398,14 +402,17 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         Host.Invoke(Host.Entity, "removeBuddy", MailTexts.IdText(characterId));
     }
 
+    /// <summary>The nearby tab is on screen: a player that comes needs its row.</summary>
+    public bool ShowsNearby => tab == 0 && !IsClosed && !NoMovie;
+    /// <summary>vfunc_5's tests: a change with these flags writes a row. The host asks before it builds the row (every move of
+    /// every player comes by here).</summary>
+    public bool ShowsPlayerUpdate(int flags) => (flags & ~3) > 0 && ShowsNearby;
+
     /// <summary>vfunc_5 (@0x1418d61d0): a player changed; on tab 0 the row is updated when a flag past the two low bits is
     /// set.</summary>
     public void OnPlayerUpdated(NearbyPlayer p, int flags)
     {
-        if (p == null || IsClosed || NoMovie) return;
-        if (tab != 0 || flags == 0) return;
-        flags &= ~3;
-        if (flags > 0) Host.Invoke(Host.Entity, "updateBuddy", NearbyRow(p, false));
+        if (p != null && ShowsPlayerUpdate(flags)) Host.Invoke(Host.Entity, "updateBuddy", NearbyRow(p, false));
     }
 
     /// <summary>ChangeTab (@0x1418d69f0).</summary>

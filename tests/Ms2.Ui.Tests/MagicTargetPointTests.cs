@@ -28,7 +28,7 @@ public class MagicTargetPointTests
     /// <summary>An npc 300 off the facing line, turned 30 degrees, with a collision offset and a ground point under it.</summary>
     static HitCandidate Mob(bool parts = false, Vector3 ground = default) => new()
     {
-        Id = Target, Position = At, Body = SkillHit.NpcBody(100, 80, 120, At, Yaw), Kind = HitKind.Npc, Hp = 100,
+        Id = Target, Position = At, RotZ = Yaw, Body = SkillHit.NpcBody(100, 80, 120, At, Yaw), Kind = HitKind.Npc, Hp = 100,
         CollisionOffset = Offset, Ground = ground, Parts = parts,
     };
 

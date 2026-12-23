@@ -141,9 +141,22 @@ public partial class Player : CharacterBody3D
     public string CurrentAnim = "";
 
     /// <summary>GameObject m_unk_108 of this PC: the playing sequence's height off the ground (vfunc_43 from AnimationManager's
-    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none.</summary>
-    public float SequenceLift => Anims != null && !string.IsNullOrEmpty(CurrentAnim) && Anims.Kf.TryGetValue(CurrentAnim, out var kf)
-        ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
+    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none. Read once per sequence.</summary>
+    public float SequenceLift
+    {
+        get
+        {
+            if (!ReferenceEquals(CurrentAnim, liftName))
+            {
+                liftName = CurrentAnim;
+                seqLift = Anims != null && !string.IsNullOrEmpty(CurrentAnim) && Anims.Kf.TryGetValue(CurrentAnim, out var kf)
+                    ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
+            }
+            return seqLift;
+        }
+    }
+    string liftName;
+    float seqLift;
 
     public MoveState State { get; private set; } = MoveState.Idle;
     /// <summary>PCBase::FUN_141675ed0: the entity in the controller's hit report is water (kind 8).</summary>

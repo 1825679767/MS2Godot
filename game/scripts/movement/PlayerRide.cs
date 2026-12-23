@@ -58,6 +58,8 @@ public sealed class Mount
     public float BaseScale = 1f;
     /// <summary>GetScale / GetScaleAC: the ratio its own buff list's scale multiplier eases (PCBase::vfunc_52).</summary>
     public float BuffRatio { get; private set; } = 1f;
+    /// <summary>GameObject::GetScale (m_fScaleA4) of the ridee: what its body is drawn at and its collision box is posed at.</summary>
+    public float BodyScale => BaseScale * BuffRatio;
 
     /// <summary>PCBase::vfunc_52 (pcbase.cpp:1061-1081) on the ridee: its scale ratio eases toward its own buff list's
     /// multiplier (<see cref="BuffScale"/>) and the body is SetScale(ratio * ScaleAC).</summary>
@@ -66,7 +68,7 @@ public sealed class Mount
         if (BuffRatio == multiplier) return;
         BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(BuffRatio, multiplier, dt);
         if (Visual != null && GodotObject.IsInstanceValid(Visual))
-            Visual.Scale = Vector3.One * (BaseScale * BuffRatio);
+            Visual.Scale = Vector3.One * BodyScale;
     }
     Node3D model;
     public string Current = "";
@@ -174,6 +176,7 @@ public sealed class Mount
         m.BaseScale = d.Scale;
         m.Visual.Scale = Vector3.One * d.Scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        FreeControllers.PlayOn(m.Visual, packs, mb.Spec, nifArchive, m.folder, nifEntry, m.kfm, m.md);   // the ugc jaguar's objects on their paths
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
         m.SeatBone = string.IsNullOrEmpty(d.RideBone) ? -1 : ModelBuilder.FindBone(m.Skeleton, d.RideBone);
         m.model = m.Visual.GetNodeOrNull<Node3D>("Model");
@@ -203,6 +206,7 @@ public sealed class Mount
         m.BaseScale = scale;
         m.Visual.Scale = Vector3.One * scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");   // perf-ok: once per model load
+        FreeControllers.PlayOn(m.Visual, packs, mb.Spec, m.archive, m.folder, nifEntry, m.kfm, m.md);
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
         m.model = m.Visual.GetNodeOrNull<Node3D>("Model");   // perf-ok: once per model load
         m.actions = Actions(packs);
@@ -293,6 +297,16 @@ public sealed class Mount
     }
     readonly Dictionary<string, List<(double time, string text)>> castKeys = new(StringComparer.Ordinal);
 
+    /// <summary>GameObject m_unk_108 of the ridee: the height off the ground of the playing sequence <paramref name="key"/>
+    /// (vfunc_43 from AnimationManager's play, animationmanager.cpp:267-269), 0 with none. Read once per sequence.</summary>
+    public float SequenceLift(string key)
+    {
+        if (!ReferenceEquals(key, liftKey)) { liftKey = key; lift = Ms2.Ui.Skills.SkillHit.HeightFromGround(TextKeys(key)); }
+        return lift;
+    }
+    string liftKey;
+    float lift;
+
     /// <summary>The time of the first key named <paramref name="text"/> (case-insensitive) of a loaded sequence, -1 for none
     /// (StateSkill's FUN_141b6fe90 on the ridee's sequence, as <see cref="ActionAnims.TextKey"/> for the pc body).</summary>
     public float TextKeyTime(string key, string text)
@@ -354,7 +368,7 @@ public sealed class Mount
         string kfName = Path.GetFileName(s.KfPath.Replace('\\', '/'));
         string entry = $"{folder}/{kfName.ToLowerInvariant()}";
         if (!packs.Exists(archive, entry)) return null;
-        var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), s.Name);
+        var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), s.Name).On(md, kfm.Root);
         var keys = new List<(double time, string text)>(kf.TextKeys);
         // the kf's keys, then the xml's, unsorted (NiTextKeyExtraData.cpp:69-72); the xml element is named like the kf file
         if (XmlKeys().TryGetValue(Path.GetFileNameWithoutExtension(kfName), out var extra)) keys.AddRange(extra);

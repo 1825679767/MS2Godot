@@ -104,8 +104,66 @@ public partial class BuffScaleCheck : Node3D
         Check(Mathf.IsEqualApprox(npcBody.Scale.X, npcBase), $"the removal left the npc's scale {npcBody.Scale.X}, expected {npcBase}");
         Check(Mathf.IsEqualApprox(npcs.Info(9)?.height ?? 0, npcHeight) && Mathf.IsEqualApprox(npcs.Placed(9).Height, npcHeight), $"the removal left the npc's height {npcs.Info(9)?.height}, expected {npcHeight}");
         Check(held <= none + 8000, $"1000 frames with a held scale allocated {held} B, {none} B without the effect");   // the first frames of an effect warm up a few KB
+        BoxChecks(layer, npcs, npcBody, visual, npcBase, small, target);
         GD.Print($"buff scale: id {small} -> {target}; frame bytes held {held}, without {none}");
         Done();
+    }
+
+    /// <summary>The hit boxes at the drawn scale and turn: the player's, the npc's (also without its body yet, and as a pet
+    /// being tamed) and the npc's yaw while it turns.</summary>
+    void BoxChecks(RemoteLayer layer, NpcLayer npcs, Node3D npcBody, Node3D pcVisual, float npcBase, uint small, float target)
+    {
+        var list = new System.Collections.Generic.List<HitCandidate>();
+        HitCandidate Of(int id) { list.Clear(); layer.HitCandidates(list); return list.FirstOrDefault(c => c.Id == id); }
+        var inst = ((IDictionary)typeof(NpcLayer).GetField("inst", Private).GetValue(npcs))[9];
+        void Set(string field, object v) => inst.GetType().GetField(field).SetValue(inst, v);
+        float Get(string field) => (float)inst.GetType().GetField(field).GetValue(inst);
+        void Frames(int n) { for (int i = 0; i < n; i++) layer._Process(0.05f); }
+        bool Near(float a, float b) => Mathf.Abs(a - b) < 1e-3f * Mathf.Max(1f, Mathf.Abs(b));
+
+        float pcWide = Of(5).Body.Extents.X, npcWide = Of(9).Body.Extents.X;
+        Check(Near(pcWide, 35f) && npcWide > 0, $"the boxes without a buff: player {pcWide}, npc {npcWide}");
+        layer.BuffsOf(5).Apply(Add(5, 2, small));
+        layer.BuffsOf(9).Apply(Add(9, 2, small));
+        Frames(100);
+        Check(Near(Of(5).Body.Extents.X, pcWide * target), $"the player's box {Of(5).Body.Extents.X} at scale {pcVisual.Scale.X}, expected {pcWide * target}");
+        Check(Near(Of(9).Body.Extents.X, npcWide * target), $"the npc's box {Of(9).Body.Extents.X}, expected {npcWide * target}");
+
+        // CPet::vfunc_52: twice the multiplier while a pc tames it
+        layer.Tracker.Events.Enqueue(new PetTamingEvent(0, 9, 5, 10));
+        Frames(100);
+        Check(Near(npcs.BuffRatioOf(9), target), $"a taming of an npc that is no pet changed its scale: {npcs.BuffRatioOf(9)}");
+        Set("Pet", true);
+        layer.Tracker.Events.Enqueue(new PetTamingEvent(0, 9, 5, 20));
+        Frames(100);
+        Check(Near(npcBody.Scale.X, npcBase * target * 2f), $"a pet being tamed is drawn at {npcBody.Scale.X}, expected {npcBase * target * 2f}");
+        Check(Near(Of(9).Body.Extents.X, npcWide * target * 2f), $"a pet being tamed has a box of {Of(9).Body.Extents.X}, expected {npcWide * target * 2f}");
+        layer.Tracker.Events.Enqueue(new PetTamingEvent(0, 9, 0, 0));
+        Frames(100);
+        Check(Near(npcs.BuffRatioOf(9), target), $"after the taming the ratio is {npcs.BuffRatioOf(9)}, expected {target}");
+        Set("Pet", false);
+
+        // an npc whose body is not here yet: the box follows the buff, the stand-in is not scaled
+        Set("Placeholder", true);
+        float drawn = npcBody.Scale.X;
+        layer.BuffsOf(9).Remove(2, 6);
+        Frames(100);
+        Check(Near(Of(9).Body.Extents.X, npcWide) && Near(npcBody.Scale.X, drawn), $"without its body the npc's box is {Of(9).Body.Extents.X}, expected {npcWide}; the stand-in {npcBody.Scale.X}, was {drawn}");
+        Set("Placeholder", false);
+
+        // CNpc::TurnTowardTargetYaw: the box has the yaw the body is drawn at, not the one it turns to
+        Set("TurnCap", 360f);
+        Set("TargetYaw", Get("Yaw") + 90f);
+        layer._Process(0.05f);
+        var c = Of(9);
+        float shown = Mathf.RadToDeg(npcBody.Rotation.Y);
+        float box = Mathf.RadToDeg(Mathf.Atan2(c.Body.AxisX.Y, c.Body.AxisX.X));
+        Check(Mathf.Abs(Mathf.Wrap(Get("TargetYaw") - shown, -180f, 180f)) > 45f, $"the npc turned 90 degrees in one frame ({shown})");
+        Check(Mathf.Abs(Mathf.Wrap(c.RotZ - shown, -180f, 180f)) < 0.1f && Mathf.Abs(Mathf.Wrap(box - shown, -180f, 180f)) < 0.1f,
+            $"the box is turned {box} and the candidate {c.RotZ} while the body is drawn at {shown}");
+        Frames(100);
+        c = Of(9);
+        Check(Mathf.Abs(Mathf.Wrap(c.RotZ - Get("TargetYaw"), -180f, 180f)) < 0.1f, $"the turn ended at {c.RotZ}, expected {Get("TargetYaw")}");
     }
 
     void Done()

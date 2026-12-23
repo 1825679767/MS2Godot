@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The skill window (uiskillbooktreedialog_jobchange01) run by its own ActionScript with UISkillBookTreeDialog's C++
 /// side, for a level 1 archer as in the capture (needs MS2_DATA).</summary>
 [DataFixture]
-public class SkillBookTreeTests
+public partial class SkillBookTreeTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -74,7 +74,7 @@ public class SkillBookTreeTests
         return (p, src);
     }
 
-    static (UiHost, SkillBookTreeController, int Requests) Load() => Load(Packs(), src);
+    internal static (UiHost, SkillBookTreeController, int Requests) Load() => Load(Packs(), src);
 
     static (UiHost, SkillBookTreeController, int Requests) Load(PackSet packs, MovieSource src, bool? jobChange01 = null)
     {
@@ -114,7 +114,7 @@ public class SkillBookTreeTests
         return (h, bar, sent, t);
     }
 
-    static SkillBookTreePacket NoTabs() => SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(1, 0, Array.Empty<SkillTreeTab>())));
+    internal static SkillBookTreePacket NoTabs() => SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(1, 0, Array.Empty<SkillTreeTab>())));
 
     [Test]
     [GameData]

@@ -42,6 +42,9 @@ public partial class LiveSession
     };
     Ms2.Ui.SnowmanBoard snowmanBoard;
 
+    /// <summary>The running item buff events (GameEventItemBuff), kept across fields.</summary>
+    public readonly HeldEventContexts<ItemBuffEvent> ItemBuffs = new(e => e.Id);
+
     /// <summary>The running FinishPayback events (GameEventManagerCli::IsEnabled(L"FinishPayback")), kept across fields.</summary>
     public readonly HeldEventContexts<FinishPaybackEvent> FinishPaybacks = new(e => e.Id);
     /// <summary>GameEventManagerCli's held events per type name (IsEnabled), kept across fields.</summary>
