@@ -687,7 +687,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
                 SearchFocus?.Invoke(false);
                 break;
             case ShopPart.Cell: if (shift) Link(at.Index); else Use(at.Index); break;
-            case ShopPart.Buy: Buy(at.Index); break;
+            case ShopPart.Buy: if (TakePress(at.Index)) Buy(at.Index); break;
             case ShopPart.Preview: Preview(at.Index); break;
             case ShopPart.Reset: Restock(); break;
             case ShopPart.Pose: PickPose(at.Index); break;
@@ -698,7 +698,21 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         }
     }
 
-    /// <summary>The right button on a product buys it, as its price button does.</summary>
+    /// <summary>How long a price button is deaf after a press it took, in ms: a double click buys once. The other products' buttons and
+    /// the right button are not held.</summary>
+    public const int BuyAgainAfter = 500;
+    readonly Dictionary<(int Kind, int Serial), long> pricePressed = new();
+
+    bool TakePress(int product)
+    {
+        if (ForSale(product) is not { } row) return false;
+        long now = Clock();
+        if (pricePressed.TryGetValue((row.Kind, row.Serial), out long at) && now - at < BuyAgainAfter) return false;
+        pricePressed[(row.Kind, row.Serial)] = now;
+        return true;
+    }
+
+    /// <summary>The right button on a product buys it, as its price button does; in the capsule shop it only shows it.</summary>
     public void RightDown(double x, double y)
     {
         if (pressed.Part != ShopPart.None) return;

@@ -123,6 +123,25 @@ public class ShopWindowTests
         s.RightClick(s.Buy(1));
         Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
     [Test]
+    public void ADoubleClickOnAPriceBuysOnce()
+    {
+        var s = new Shop();
+        string[] Names() => s.Take().Select(c => c.Split('(')[0]).ToArray();
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }));
+        s.Now += ShopWindow.BuyAgainAfter - 1;
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.Empty);
+        s.Click(s.Buy(2));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "the next product's button is its own");
+        s.RightClick(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "the right button is not held");
+        s.Now += 1;
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "a press that was not taken holds nothing longer");
+    }
+
+    [Test]
     public void APressIsForTheCategoryItMet()
     {
         var s = new Shop();

@@ -83,6 +83,7 @@ public partial class ShopTests
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
         var n = new ShopWindowHost(c);
         n.Player.StageW = 1280; n.Player.StageH = 720;
+        n.Window.Clock = () => (long)n.Player.Clock();
         n.Player.Translate = k => k.TrimStart('$');
         var h = new UiHost(n.Player, c, NewModel());
         var header = Header(); header.ShopType = shopType; header.ProductCount = (ushort)products.Length;
@@ -147,7 +148,7 @@ public partial class ShopTests
     /// <summary>The same places of the window, clicked in both, ask the controller for the same things.</summary>
     [Test]
     [GameData]
-    public void NativeClicks_AskTheControllerAsTheMovieDoes([Values(0, 1, 2, 3)] int type)
+    public void NativeClicks_AskTheControllerAsTheMovieDoes([Values(0, 1, 2, 3, 4)] int type, [Values(1, 2, 3)] int times)
     {
         Packs();
         var l = ShopLayout.Of((ShopForm)type);
@@ -164,6 +165,13 @@ public partial class ShopTests
             ("the search button", l.SearchGo.X + 10, l.SearchGo.Y + 10, 0, false),
             ("the second tab", l.TabAt(1).X + 40, l.TabAt(1).Y + 22, 0, false),
             ("the first tab", l.TabAt(0).X + 40, l.TabAt(0).Y + 22, 0, false),
+            ("a cell with the right button", cell.X + 20, cell.Y + 100, 1, false),
+            ("a price button with the right button", cell.X + 70, cell.Y + 165, 1, false),
+            ("a cell with the right button and shift", cell.X + 20, cell.Y + 100, 1, true),
+            ("a cell with the middle button", cell.X + 20, cell.Y + 100, 2, false),
+            ("a category with the right button", l.CategoryAt(1).X + 40, l.CategoryAt(1).Y + 15, 1, false),
+            ("the check box with the right button", l.Usable.Right - 12, l.Usable.Y + 14, 1, false),
+            ("the close button with the right button", l.Close.X + 12, l.Close.Y + 12, 1, false),
             ("the close button", l.Close.X + 12, l.Close.Y + 12, 0, false),
         };
         List<string> Told(UiHost h, ShopController c)
@@ -173,7 +181,7 @@ public partial class ShopTests
             var ext = p.External;
             p.External = (id, args) =>
             {
-                if (id == c.Movie) o.Add("  " + string.Join(",", args.Select(a => a is AsObject r ? "serial " + h.Get(r, "serialID") : a)));
+                if (id == c.Movie && !(args.Length > 0 && $"{args[0]}" is "OnEndClose")) o.Add("  " + string.Join(",", args.Select(a => a is AsObject r ? "serial " + h.Get(r, "serialID") : a)));
                 return ext(id, args);
             };
             foreach (var at in places)
@@ -182,16 +190,103 @@ public partial class ShopTests
                 var (x, y) = ((AsDisplayObject)c.Dialog).LocalToGlobal(at.X, at.Y);
                 p.ShiftKeyDown = at.Shift;
                 p.MouseMove(x, y); p.Tick();
-                p.MouseButton(true); p.Tick();
-                p.MouseButton(false); p.Tick();
+                for (int i = 0; i < (at.What == "the close button" ? 1 : times); i++)
+                {
+                    p.MouseButton(true, at.Button); p.Tick();
+                    o.Add("  the button goes up");
+                    p.MouseButton(false, at.Button); p.Tick();
+                }
                 p.ShiftKeyDown = false;
                 c.Process();
+                for (int i = 0; i < 20; i++) p.Tick();   // no double click with the next press
             }
             return o;
         }
         var (h, c) = Load(NewModel(), shopType: type, products: ThirtyTwo());
         var (nh, nc, _) = LoadNative(type, ThirtyTwo());
-        Assert.That(Told(nh, nc), Is.EqualTo(Told(h, c)).IgnoreCase);   // the controller takes the names in either case
+        var (movie, native) = (Told(h, c), Told(nh, nc));
+        if (type == 4 && movie[^1].EndsWith("MouseUp")) movie.RemoveAt(movie.Count - 1);   // the closing capsule shop lets go of a figure nobody holds
+        TestContext.WriteLine(string.Join("\n", movie) + "\n---- native\n" + string.Join("\n", native));
+        Assert.That(native, Is.EqualTo(movie).IgnoreCase);   // the controller takes the names in either case
+    }
+
+    /// <summary>The same products pressed in both windows send the same packets and ask the same questions: one that costs little and one
+    /// that costs much, a stack, one with a limit that is used up, two the player cannot pay, a double click, a press while the
+    /// server's answer is awaited, what was sold before, and the restock.</summary>
+    [Test]
+    [GameData]
+    public void NativePurchases_SendWhatTheMovieSends([Values(0, 1, 2, 3, 4)] int type)
+    {
+        Packs();
+        var products = new ShopProduct[]
+        {
+            new() { Serial = 11, ItemId = 11400003, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+            new() { Serial = 12, ItemId = 11400012, Rarity = 1, Price = 5000, OriginalPrice = 9000, Count = 1, Categories = "CL" },
+            StackableProduct() with { Serial = 13, Categories = "CL" },
+            new() { Serial = 14, ItemId = 11400014, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL", Limit = 2, Bought = 2 },
+            new() { Serial = 15, ItemId = 11500006, Rarity = 1, Price = 90_000_000, OriginalPrice = 90_000_000, Count = 1, Categories = "CL" },
+            new() { Serial = 16, ItemId = 11600002, Rarity = 1, Currency = 1, CurrencyItemId = 30000001, IconTag = "honor", Price = 3, OriginalPrice = 3, Count = 1, Categories = "CL" },
+            new() { Serial = 17, ItemId = 11700027, Rarity = 1, Currency = 3, Price = 30, OriginalPrice = 30, Count = 1, Categories = "CL" },
+            StackableProduct() with { Serial = 18, Categories = "CL", Limit = 3, Bought = 1 },
+        };
+        var l = ShopLayout.Of((ShopForm)type);
+        List<string> Told(UiHost h, ShopController c)
+        {
+            var o = new List<string>();
+            (c.Model.Player.Mesos, c.Model.Player.StarPointEvent) = (1_000_000, true);
+            c.Model.Tables.ShopBuyConfirmPrice = 1500;
+            c.Send = x => o.Add("  sent " + x);
+            c.ShowBox = b => o.Add($"  box {b.Type} '{b.Extra}' {b.Msg}");
+            c.CloseBox = () => o.Add("  box closed");
+            var p = h.Player;
+            c.Request += (name, args) => o.Add($"  request {name} {string.Join(",", args ?? [])}");
+            if (type == 2)
+            {
+                c.ReadMeratStart(2);
+                c.ReadMeratItems([
+                    new() { DisplayOrder = 0, Product = new() { Id = 7001, Type = 2, ItemId = 11400003, Grade = 1, ItemCount = 1, Currency = 0, Price = 500, SalePrice = 500 } },
+                    new() { DisplayOrder = 1, Product = new() { Id = 7002, Type = 2, ItemId = 11400012, Grade = 1, ItemCount = 1, Currency = 1, Price = 90, SalePrice = 80, SaleTag = 1 } }]);
+                c.RefreshPremium();
+            }
+            void Press(string what, double x, double y, int times = 1, int button = 0)
+            {
+                for (int i = 0; i < 20; i++) p.Tick();   // no double click with the last press
+                o.Add(what);
+                var (gx, gy) = ((AsDisplayObject)c.Dialog).LocalToGlobal(x, y);
+                p.MouseMove(gx, gy); p.Tick();
+                for (int i = 0; i < times; i++) { p.MouseButton(true, button); p.Tick(); p.MouseButton(false, button); p.Tick(); }
+                c.Process();
+                o.Add("  enabled " + c.ShopEnabled);
+            }
+            void Answer() => c.ReadPurchaseResult(new ShopPurchaseResult(11400003, 1, 100, 1, false));
+            ShopBox BuyAt(int i) => l.CellAt(i) with { X = l.CellAt(i).X + l.Buy.X, Y = l.CellAt(i).Y + l.Buy.Y };
+            for (int i = 0; i < 8; i++)
+            {
+                Press($"price {i}", BuyAt(i).X + 70, BuyAt(i).Y + 19); Answer();
+                Press($"right button {i}", l.CellAt(i).X + 20, l.CellAt(i).Y + 100, button: 1); Answer();
+            }
+            Press("a double click", BuyAt(0).X + 70, BuyAt(0).Y + 19, 2);
+            Press("a double click on a question", BuyAt(1).X + 70, BuyAt(1).Y + 19, 2);
+            Press("another before the answer", BuyAt(1).X + 70, BuyAt(1).Y + 19);
+            Press("the right button before the answer", BuyAt(1).X + 70, BuyAt(1).Y + 19, button: 1);
+            Press("a tab before the answer", l.TabAt(1).X + 40, l.TabAt(1).Y + 22);
+            Answer();
+            c.ReadRepurchaseAdd([products[0] with { Serial = 501 }, products[1] with { Serial = 502 }]);
+            Press("the other tab", l.TabAt(1).X + 40, l.TabAt(1).Y + 22);
+            Press("back", BuyAt(1).X + 70, BuyAt(1).Y + 19, 2);
+            Answer();
+            c.ReadRepurchaseRemoval(502);
+            Press("back again", BuyAt(1).X + 70, BuyAt(1).Y + 19);
+            Press("the first tab", l.TabAt(0).X + 40, l.TabAt(0).Y + 22);
+            if (l.Reset.Width > 0) Press("restock", l.Reset.X + 60, l.Reset.Y + 20, 2);
+            return o;
+        }
+        var (h, c) = Load(NewModel(), shopType: type, products: products);
+        var (nh, nc, _) = LoadNative(type, products);
+        var (movie, native) = (Told(h, c), Told(nh, nc));
+        TestContext.WriteLine(string.Join("\n", movie) + "\n---- native\n" + string.Join("\n", native));
+        Assert.That(movie.Count(s => s.StartsWith("  sent")), Is.AtLeast(type is 2 or 4 ? 1 : 3), "the places are right");
+        Assert.That(native, Is.EqualTo(movie));
     }
 
     /// <summary>A window opens over the resting mouse and closes again (the item preview after a click): the product under the mouse
@@ -215,6 +310,8 @@ public partial class ShopTests
         Assert.That(win.Hover, Is.EqualTo(ShopHit.None));
         p.MouseRetest(false); p.Tick();
         Assert.That((win.Hover, tips), Is.EqualTo((on, 2)));
+    }
+
     /// <summary>An item let go on the shop goes the way of the bag's own sale, with its checks and questions; a shop that waits for
     /// an answer, and one that is closing, take nothing.</summary>
     [Test]
