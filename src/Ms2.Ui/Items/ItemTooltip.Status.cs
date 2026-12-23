@@ -30,14 +30,21 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// FUN_1409c7cc0 (astooltip.cpp:871), "itemMovie": without flag 0x40, the item data's movie, set even when empty. A UGC
-    /// item (type 0x16) uses its UGC look's movie instead, and only when it has UGC info.
-    /// STILL-OPEN: that UGC movie (CUgcManager::FUN_1418859f0, the common resource's UGC movie or the download path of the
-    /// UGC name); a UGC item sets nothing here.
+    /// item (type 0x16) with a design shows the design's picture instead: the default blueprint picture while the file is
+    /// being downloaded (CUgcManager::FUN_1418859f0, <see cref="UiModel.UgcBlueprintImage"/>), else the local file
+    /// (GetDownloadFilePath(9)); without a design the member is left out.
     /// </summary>
     void SetItemMovie(Item item)
     {
         if ((Flags & 0x40) != 0) return;
-        if (item.Data.Type == 0x16) return;
+        if (item.Data.Type == 0x16)
+        {
+            if (item.Record is not { HasUgc: true, Ugc: { Uid: > 0 } look }) return;
+            string file = string.IsNullOrEmpty(look.Url) ? "" : model.UgcBlueprintImage?.Invoke(look.Url);
+            Data["itemMovie"] = string.IsNullOrEmpty(file) && !string.IsNullOrEmpty(look.Url)
+                ? Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "" : file ?? "";
+            return;
+        }
         Data["itemMovie"] = item.Data.Movie;
     }
 

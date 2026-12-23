@@ -303,4 +303,30 @@ public class ItemTooltipLinesTests
         Assert.That(stones, Is.GreaterThan(0));
         Assert.That(rates, Is.GreaterThan(0));
     }
+
+    /// <summary>FUN_1409c7cc0 (:871): a blueprint's design shows its picture, the default one while the file is on its way.</summary>
+    [Test]
+    [GameData]
+    public void ABlueprintShowsItsPicture()
+    {
+        var m = NewModel();
+        const string url = "blueprint/ms2/01/900/900.png";
+        string file = null;
+        m.UgcBlueprintImage = u => u == url ? file : throw new InvalidOperationException(u);
+        var item = Item.Create(new ItemData { Id = 35200000, Type = 0x16 }, 1);
+        string Movie(UgcLook look, int flags = 0x80)
+        {
+            item.Record = new EquipItem { Id = 35200000, Uid = 5, Rarity = 1, Amount = 1, HasUgc = look != null, Ugc = look };
+            return Tip(m, item, flags).TryGetValue("itemMovie", out var v) ? (string)v : null;
+        }
+        Assert.That(Movie(null), Is.Null);
+        Assert.That(Movie(new UgcLook { Uid = 0, Url = url }), Is.Null);
+        string waiting = m.Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "";
+        Assert.That(waiting, Is.Not.Empty);
+        Assert.That(Movie(new UgcLook { Uid = 9, Url = url }), Is.EqualTo(waiting));
+        file = "./Custom/Download/Blueprint/ms201_900_900.png";
+        Assert.That(Movie(new UgcLook { Uid = 9, Url = url }), Is.EqualTo(file));
+        Assert.That(Movie(new UgcLook { Uid = 9, Url = "" }), Is.EqualTo(""));
+        Assert.That(Movie(new UgcLook { Uid = 9, Url = url }, 0xc0), Is.Null);
+    }
 }

@@ -572,7 +572,9 @@ public sealed class ItemTooltipLayout
         sections.Add(new Section(259.98, turn, at =>
         {
             Add(new TipPiece(TipKind.Part, 0, at) { Symbol = Film });
-            Add(new TipPiece(TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240 });
+            // a blueprint names a picture instead of a film
+            bool picture = !film.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
+            Add(new TipPiece(picture ? TipKind.Image : TipKind.Movie, 9, at + 9.98) { Text = film, W = 384, H = 240 });
         }));
     }
 
