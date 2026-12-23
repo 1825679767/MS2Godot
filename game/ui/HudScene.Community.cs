@@ -128,9 +128,10 @@ public partial class HudScene
         admin.CommonByKey = hudModel.Tables.Common;
         admin.Notice = text => { if (!string.IsNullOrEmpty(text)) ChatLog.AddSystemLine(text, TalkKind.SystemNotice); };
         admin.RegionKr = () => GameOptions.Current?.StatusOption?.RegionKr ?? false;
+        admin.ShowHeldNotices();   // the login's account blocks
         unwatchBuddies = () =>
         {
-            admin.Notice = _ => { };
+            admin.Notice = null;
             blocks.Notice -= BlockNotice; blocks.Added -= BlockAdded; blocks.MemoChanged -= BlockMemo; blocks.Removed -= BlockRemoved;
             live.HomeBlockPacketReceived -= BlockPacket;
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ListRebuild -= Rebuild;

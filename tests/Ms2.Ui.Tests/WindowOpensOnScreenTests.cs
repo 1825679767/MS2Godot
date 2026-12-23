@@ -19,8 +19,6 @@ public class WindowOpensOnScreenTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
@@ -61,16 +59,15 @@ public class WindowOpensOnScreenTests
     static GameTables Init()
     {
         var d = DataSets.Dir();
-        packs ??= new PackSet(d);
-        src ??= new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
-        return tables ??= new GameTables(packs, "en");
+        packs ??= TestData.Packs(d);
+        return tables ??= GameTables.Shared(packs, "en");
     }
 
     static (DungeonRoomDialogController C, UiHost H, Player P) OpenDungeonRoom(int w, int h)
     {
         var t = Init();
         var c = new DungeonRoomDialogController(new PartyBook()) { LocalPlayer = () => ((ushort)60, 0u) };
-        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        var (rt, p) = TestData.Movies(packs).Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = w; p.StageH = h;
         var host = new UiHost(p, c, new UiModel(t));
         host.ClientStageW = w; host.ClientStageH = h;
@@ -143,6 +140,7 @@ public class WindowOpensOnScreenTests
             var name = Path.GetFileNameWithoutExtension(e);
             if (!name.StartsWith("ui", StringComparison.OrdinalIgnoreCase)) continue;
             if (OwnPlacement.Contains(name.ToLowerInvariant())) continue;
+            var src = TestData.SweepSource(packs, name);   // this window's only: all of them together are 800 MB per data set
             foreach (var (w, ht) in Stages)
             {
                 var c = new Bare(name.ToLowerInvariant());
@@ -191,10 +189,11 @@ public class WindowOpensOnScreenTests
             var name = Path.GetFileNameWithoutExtension(e);
             if (!name.StartsWith("ui", StringComparison.OrdinalIgnoreCase)) continue;
             if (OwnPlacement.Contains(name.ToLowerInvariant())) continue;
+            var src = TestData.SweepSource(packs, name);
             foreach (var (w, ht) in WindowStages)
             {
-                var dialog = Place(new Bare(name.ToLowerInvariant()), w, ht);
-                var plain = Place(new Bare(name.ToLowerInvariant(), false), w, ht);
+                var dialog = Place(src, new Bare(name.ToLowerInvariant()), w, ht);
+                var plain = Place(src, new Bare(name.ToLowerInvariant(), false), w, ht);
                 if (dialog == null || plain == null) break;
                 var (d, f) = (dialog.Value, plain.Value);
                 bool fitsX = f.W <= w, fitsY = f.H <= ht;
@@ -210,7 +209,7 @@ public class WindowOpensOnScreenTests
     }
 
     /// <summary>Opens the movie bare on a stage and returns its box after 30 ticks, or null when it does not load.</summary>
-    (double X, double Y, double W, double H)? Place(UiController c, int w, int ht)
+    (double X, double Y, double W, double H)? Place(MovieSource src, UiController c, int w, int ht)
     {
         Player p;
         try { (_, p) = src.Open(c.Movie, r => r.Budget = 5_000_000, c.Libraries); }

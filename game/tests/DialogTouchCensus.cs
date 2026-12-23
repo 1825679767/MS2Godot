@@ -7,6 +7,7 @@ using Godot;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui;
 
@@ -111,17 +112,46 @@ public partial class DialogCloseAllDriver
     }
 
     /// <summary>The shown press targets that take a press at their middle: a part covered by another object or scrolled away is none.</summary>
-    static void Targets(Ms2.Avm2.Flash.Player p, AsDisplayObject root, AsDisplayObject o, RectD window, List<(AsDisplayObject O, RectD B)> found)
+    static void Targets(Ms2.Avm2.Flash.Player p, AsDisplayObject root, AsDisplayObject o, RectD window, List<(string Path, string Name, RectD B)> found)
     {
         if (!o.IsVisible || o.ClipDepth != null || o.MaskOwner != null) return;
         if (WindowTargets.IsTarget(o))
         {
             var b = Shown(o, o.Parent?.ToGlobalMatrix() ?? Mat.Identity);
             // the panel itself listens for the press that brings the window to the front
-            if (!b.IsEmpty && b.W * b.H < window.W * window.H * 0.5 && WindowTargets.TargetAt(p, root, b.X + b.W / 2, b.Y + b.H / 2) == o) found.Add((o, b));
+            if (!b.IsEmpty && b.W * b.H < window.W * window.H * 0.5 && WindowTargets.TargetAt(p, root, b.X + b.W / 2, b.Y + b.H / 2) == o) found.Add((PathOf(o, root), o.name, b));
         }
         if (o is AsContainer { mouseChildren: true } c) foreach (var k in c.Children.ToList()) Targets(p, root, k, window, found);
     }
+
+    /// <summary>The same for a window drawn by the engine, which has no objects: the parts its own hit test tells apart, by their boxes.</summary>
+    static void Parts(MovieDialog md, AsDisplayObject e, Func<double, double, (string Name, int Index)> partAt, RectD window, List<(string Path, string Name, RectD B)> found)
+    {
+        const int Beside = 30;      // an X may stand out of the window's panel
+        var boxes = new Dictionary<(string Name, int Index), (int L, int T, int R, int B)>();
+        for (int y = -Beside; y < window.H + Beside; y++)
+            for (int x = -Beside; x < window.W + Beside; x++)
+            {
+                var part = partAt(x + 0.5, y + 0.5);
+                if (part.Name == null) continue;
+                boxes[part] = boxes.TryGetValue(part, out var r) ? (Math.Min(r.L, x), Math.Min(r.T, y), Math.Max(r.R, x + 1), Math.Max(r.B, y + 1)) : (x, y, x + 1, y + 1);
+            }
+        foreach (var (part, r) in boxes)
+        {
+            var (ax, ay) = e.LocalToGlobal(r.L, r.T);
+            var (bx, by) = e.LocalToGlobal(r.R, r.B);
+            var b = new RectD(ax, ay, bx - ax, by - ay);
+            if (md.LookAt((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2)).Hit != FingerHit.None) found.Add(($"{part.Name}{part.Index}", part.Name, b));
+        }
+    }
+
+    /// <summary>The hit test of a window drawn by the engine, null for a movie.</summary>
+    static Func<double, double, (string Name, int Index)> PartsOf(UiController c) => c switch
+    {
+        InventoryController { Native: BagWindow w } => (x, y) => w.HitTest(x, y) is { Part: not BagPart.None } h ? (h.Part == BagPart.Button ? w.Buttons[h.Index].Name : h.Part.ToString(), h.Index) : default,
+        SkillBookTreeController { Native: SkillWindow w } => (x, y) => w.HitTest(x, y) is { Part: not SkillPart.None } h ? (h.Part.ToString(), h.Index) : default,
+        _ => null,
+    };
 
     static string Clicks(MovieDialog md, RectD b)
     {
@@ -133,8 +163,9 @@ public partial class DialogCloseAllDriver
     {
         if (touchOut == null || (dc.ShownPart ?? md.Host?.Entity as AsDisplayObject) is not { } e) return;
         var b = Shown(e, e.Parent?.ToGlobalMatrix() ?? Mat.Identity);
-        bool native = b.IsEmpty;
-        if (native)
+        var partAt = PartsOf(dc);
+        if (md.IsNative && partAt == null) Fail($"{dc.GetType().Name}: the census does not know the parts of this window");
+        if (b.IsEmpty)
         {
             var d = dc.ShownBounds();
             b = new RectD(d.X, d.Y, d.Width, d.Height);
@@ -147,24 +178,25 @@ public partial class DialogCloseAllDriver
         var w = Px(b);
         string edges = (w.Position.X < area.X - 1 ? "L" : "") + (w.Position.Y < area.Y - 1 ? "T" : "")
             + (w.End.X > area.X + area.W + 1 ? "R" : "") + (w.End.Y > area.Y + area.H + 1 ? "B" : "");
-        var targets = new List<(AsDisplayObject O, RectD B)>();
-        if (!native) Targets(md.Player, e, e, b, targets);
+        var targets = new List<(string Path, string Name, RectD B)>();
+        if (partAt != null) Parts(md, e, partAt, b, targets);
+        else Targets(md.Player, e, e, b, targets);
         var k = cases[ci];
         if (k.Bare != null && !k.Counts && targets.Count == 0) return;      // a mark, a bar or a notice: nothing to press
         int outside = 0, small = 0;
         float least = float.MaxValue;
         string who = "-";
-        foreach (var (o, tb) in targets)
+        foreach (var (path, _, tb) in targets)
         {
             var r = Px(tb);
             var c = r.GetCenter();
             if (c.X < area.X || c.Y < area.Y || c.X > area.X + area.W || c.Y > area.Y + area.H) outside++;
             float size = Mathf.Min(r.Size.X, r.Size.Y) / mm;
             if (size < 7f) small++;
-            if (size < least) (least, who) = (size, PathOf(o, e));
+            if (size < least) (least, who) = (size, path);
         }
         if (touchNames != null)
-            System.IO.File.AppendAllLines(touchNames, targets.Select(t => $"{dc.Movie}\t{PathOf(t.O, e)}\t{(WindowTargets.IsRiskyName(t.O.name) ? "risky" : "-")}\t{Clicks(md, t.B)}").Distinct());
+            System.IO.File.AppendAllLines(touchNames, targets.Select(t => $"{dc.Movie}\t{t.Path}\t{(WindowTargets.IsRiskyName(t.Name) ? "risky" : "-")}\t{Clicks(md, t.B)}").Distinct());
         string F(double v, string f = "F0") => v.ToString(f, CultureInfo.InvariantCulture);
         var form = md.Phone is { Shown: true } i ? i.Form.ToString() + (i.Full ? "-full" : "") : "Pc";
         System.IO.File.AppendAllText(touchOut, string.Join('\t', k.Bare != null ? k.Name : dc.GetType().Name, dc.Movie, form + (k.Bare != null ? "-bare" : ""), F(w.Position.X), F(w.Position.Y), F(w.Size.X), F(w.Size.Y),

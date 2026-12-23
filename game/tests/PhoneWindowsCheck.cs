@@ -315,6 +315,35 @@ public partial class PhoneWindowsDriver : Node
             Check(Mathf.Abs(Px(bag, field).Position.Y - y) <= 1f, "the bag did not come back down");
         }
 
+        // the skill window: alone in the middle over the two, a tap on a skill does nothing to the points, a tap beside its X closes it
+        Call("OpenSkillBook");
+        yield return Settle;
+        var book = Of<SkillBookTreeController>();
+        Check(book?.Host.Controller is SkillBookTreeController { Native: SkillWindow }, "the skill window is not the one the engine draws");
+        if (book?.Host.Controller is SkillBookTreeController { Native: SkillWindow skills })
+        {
+            InArea(book, "the skill window", true);
+            Vector2 On(double px, double py) { var (sx, sy) = ((AsDisplayObject)book.Host.Entity).LocalToGlobal(px, py); return Px(book, sx, sy, 0, 0).Position; }
+            var last = On(SkillWindow.CloseX + SkillWindow.CloseWidth, SkillWindow.Height);
+            Check(last.X <= screen.Area.Right + 1 && last.Y <= screen.Area.Bottom + 1, "the skill window's X leaves the safe area");
+            Shot("skills");
+            yield return 1;
+            int points = skills.Remain;
+            var (kx, ky) = SkillWindow.SkillPlace(skills.Skill(0));
+            var skill = On(kx + 37, ky + 40);
+            Finger(0, skill, true);
+            yield return 2;
+            Finger(0, skill, false);
+            yield return Settle;
+            Check(skills.Remain == points && Of<SkillBookTreeController>() == book, "a tap on a skill spent points or closed the window");
+            var beside = On(SkillWindow.CloseX, SkillWindow.CloseY + SkillWindow.CloseHeight / 2.0) - new Vector2(2 * mm, 0);
+            Finger(0, beside, true);
+            yield return 2;
+            Finger(0, beside, false);
+            yield return Settle;
+            Check(Of<SkillBookTreeController>() == null, "a tap beside the skill window's X did not close it");
+        }
+
         // back: the windows, then the game menu
         for (int i = 0; i < 4 && (Of<InventoryController>() ?? Of<ShopController>()) != null; i++)
         {

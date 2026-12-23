@@ -605,17 +605,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
     public override void ItemRemoved(Item item, bool updating)
     {
         if (item == null || updating || Root == null || sourceItems.Count == 0) return;
-        if (FindItemByUid(item.Uid, sourceItems, out int i) != null)
-        {
-            sourceItems.RemoveAt(i);
-            RefreshBag(SourceName);
-            Host.Push(Idx(SourceName, sourceItems.Count));
-        }
-        if (FindItemByUid(item.Uid, ingredientEquips, out int j) != null)
-        {
-            ingredientEquips.RemoveAt(j);
-            RefreshBag(EquipName);
-            Host.Push(Idx(EquipName, ingredientEquips.Count));
-        }
+        if (FindItemByUid(item.Uid, sourceItems, out int i) != null) RemoveItemAt(i, SourceName, sourceItems, sourceControl);
+        if (FindItemByUid(item.Uid, ingredientEquips, out int j) != null) RemoveItemAt(j, EquipName, ingredientEquips, ingredientControl);
     }
 }

@@ -50,7 +50,8 @@ public partial class HudScene
         foreach (ref readonly var c in TouchEnemies())
         {
             if (c.Id != id) continue;
-            var middle = TouchWorld(c.Position) + new Vector3(0f, (c.Body.MaxZ - c.Body.MinZ) / 2f, 0f);
+            SkillHit.BodyLine(c, out var low, out var high);
+            var middle = TouchWorld((low + high) / 2f);
             at = cam.UnprojectPosition(middle);
             half = at.DistanceTo(cam.UnprojectPosition(middle + cam.GlobalBasis.X * Mathf.Max(c.Body.Extents.X, c.Body.Extents.Y)));
             return true;

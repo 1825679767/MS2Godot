@@ -389,8 +389,7 @@ public sealed class GemStoneManagePage : ItemSocketSystemPage
     {
         if (item?.Data is not { IsGemstone: true } || Root == null) return;
         if (FindItemByUid(item.Uid, gems, out _) != null) return;
-        gems.Add(item);
-        RefreshBag(GemsName);
+        AddItemToBag(item, GemsName, gems, gemControl);
         if (FindItemByUid(item.Uid, gemsByUid, out _) == null) gemsByUid.Add(item);
     }
 
@@ -398,12 +397,7 @@ public sealed class GemStoneManagePage : ItemSocketSystemPage
     public override void ItemRemoved(Item item, bool updating)
     {
         if (item?.Data is not { IsGemstone: true } || Root == null || gems.Count == 0 || updating) return;
-        if (FindItemByUid(item.Uid, gems, out int index) != null)
-        {
-            gems.RemoveAt(index);
-            RefreshBag(GemsName);
-            Host.Push(Idx(GemsName, gems.Count));
-        }
+        if (FindItemByUid(item.Uid, gems, out int index) != null) RemoveItemAt(index, GemsName, gems, gemControl);
         if (FindItemByUid(item.Uid, gemsByUid, out int j) != null) gemsByUid.RemoveAt(j);
     }
 
