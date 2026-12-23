@@ -26,6 +26,17 @@ public class WiringGuardTests
         return null;
     }
 
+    /// <summary>UISidePopupTalk's onVoiceStart (uisidepopuptalk_1.cpp:122-145) keeps the id PlayVoiceAt gave it, stops that voice before
+    /// the next one of its key, and stops them all as the popup closes (:190-197).</summary>
+    [Test]
+    public void TheSidePopupKeepsItsVoicesIdAndStopsIt()
+    {
+        var s = Source("game/ui/HudScene.SidePopup.cs");
+        Assert.That(s, Does.Contain("return World.NpcTalk.PlayVoiceAt(voice, me.GlobalPosition);"), "the voice's id goes back to the popup");
+        Assert.That(s, Does.Contain("StopEffect = voice => FieldAudio.Instance?.StopEffectSound(voice, false)"));
+        Assert.That(Source("game/scripts/world/NpcTalk.cs"), Does.Match(@"static int PlayVoiceAt\(string voice, Vector3 at\) => [^;]*PlayEventVoice\(voice, at, 0, 1, null\)"));
+    }
+
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()
     {

@@ -133,8 +133,9 @@ public sealed partial class NpcTalk : Node
     public NpcScriptTable ScriptTable => Scripts(packs);
     /// <summary>A content's text with its object and value words replaced, for this character.</summary>
     public string ResolveText(string text) => Scripts(packs).Resolve(text, ShownPlayerName, player?.Gender);
-    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place.</summary>
-    public static void PlayVoiceAt(string voice, Vector3 at) => Sound(voice, at);
+    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place, and its id for CEffectService's stop (0 when nothing plays).</summary>
+    public static int PlayVoiceAt(string voice, Vector3 at) =>
+        string.IsNullOrEmpty(voice) ? 0 : FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null) ?? 0;
     /// <summary>The page shown sends a quest packet on next: button set 6 accept (Quest 2), 7 complete (Quest 4), 8 progress (Quest 0x12).</summary>
     public bool OnQuestPage => side != null && side.ButtonSet is 6 or 7 or 8;
     public int Talks;
