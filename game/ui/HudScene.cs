@@ -4298,6 +4298,7 @@ public partial class HudScene : Node, IUiStageHost
             var qtable = questLog?.Table;
             int maxAttack = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("FameContentsMissionAttackCount", 5);
             worldMapSide.IsMissionAttackField = fid => qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
+            worldMapSide.MissionAttackAlliance = fid => qtable?.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) ?? 0;
             worldMapSide.RemainingMissionAttackCount = () => maxAttack - live.Quests.RefreshCount;
             worldMapSide.SendMissionAttack = fid =>
             {
@@ -4318,6 +4319,7 @@ public partial class HudScene : Node, IUiStageHost
         else
         {
             worldMapSide.IsMissionAttackField = _ => false;
+            worldMapSide.MissionAttackAlliance = null;
             worldMapSide.RemainingMissionAttackCount = () => 0;
             worldMapSide.SendMissionAttack = null;
         }

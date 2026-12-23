@@ -85,6 +85,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public bool MissionAttack => missionAttack;
     /// <summary>CQuestManager::FUN_1416d0e60 (@0x1416d0e60, questmanager_2.cpp:1788): whether <c>fieldId</c> has an active mission-attack quest.</summary>
     public Func<uint, bool> IsMissionAttackField = _ => false;
+    /// <summary>CQuestManager::FUN_1416d0800 (@0x1416d0800, questmanager_2.cpp:1707): the alliance of the field's active mission
+    /// attack quest, 0 for none; the tile shows the alliance's name movie (:1913-1916).</summary>
+    public Func<uint, int> MissionAttackAlliance;
     /// <summary>CQuestManager::GetRemainingMissionAttackCount (@0x1416d0e20, questmanager_2.cpp:1759): remaining daily mission-attack moves.</summary>
     public Func<int> RemainingMissionAttackCount = () => 0;
     /// <summary>CQuestManager::SendQuestMode15 (@0x1416d0c90, questmanager_2.cpp:1766): called by OnMissionAttackConfirm on yes.</summary>
@@ -930,8 +933,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         o["fieldName"] = MapName(t.FieldId);
         o["pvpField"] = f.PkMode;
         bool showName = !t.Town;
-        // CQuestManager FUN_1416d0800 (a quest's name movie for the field) is not ported
-        if (t.NameMovie.Length != 0)
+        int alliance = MissionAttackAlliance?.Invoke(t.FieldId) ?? 0;       // :1913-1919, ahead of the tile's own movie
+        if (alliance != 0)
+        {
+            o["nameMovie"] = FameTable.AllianceName(alliance);
+            o["nameAlign"] = 0;
+            showName = false;
+        }
+        else if (t.NameMovie.Length != 0)
         {
             o["nameMovie"] = t.NameMovie;
             o["nameAlign"] = t.NameAlign;
