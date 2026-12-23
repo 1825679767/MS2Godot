@@ -3142,13 +3142,13 @@ public sealed partial class EquipApplier
         if (kfmEntry == null) { NoAsset++; return null; }
         ModelData md;
         KfmFile kfmSeqs;
-        string nifPath;
+        string nifEntry, nifPath;
         try
         {
             // the worker prep reads item-archive kfms only; other archives load here
             var kfm = kfmSeqs = (kfmArchive == ItemArchive ? preppedKfms.GetValueOrDefault(kfmEntry) : null) ?? KfmFile.Load(packs, kfmArchive, kfmEntry);
             string nif = System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
-            string nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
+            nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
             md = Nif(nifPath = kfmArchive == ItemArchive ? nifEntry : "Data/" + kfmArchive + "/" + nifEntry);
         }
         catch (Exception ex) { Failed++; GD.PushWarning($"item {item.Id} kfm: {ex.Message}"); return null; }
