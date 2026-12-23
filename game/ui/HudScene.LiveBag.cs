@@ -1,6 +1,7 @@
 using System.Linq;
 using Godot;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Items;
 
 namespace Ms2Godot.Ui;
 
@@ -18,6 +19,47 @@ public partial class HudScene
 
     /// <summary>The dismantle dialog (the break type) opened as its interact object opens it; true when it is open.</summary>
     public bool OpenItemBreakScripted() => OpenInteractDialog("ItemBreakDialog", "") == Ms2.Ui.Hud.ItemBreakDialogController.UiId;
+
+    /// <summary>The open dismantle or donation dialog: its id (0 closed), how many items are listed, whether a break runs, and the result
+    /// rows as "binding+" with an icon in the row's slot, "binding-" without.</summary>
+    public (int Id, int Listed, bool Running, string[] Rows) ItemBreakStateScripted()
+    {
+        if (!ItemBreakOpen || itemBreakMovie?.Host is not { } h) return (0, 0, false, System.Array.Empty<string>());
+        var rows = new System.Collections.Generic.List<string>();
+        if (h.Child("m_resultTileCacheList") is { } list && Ms2.Avm2.Rt.ToBoolean(h.Get(list, "visible")))
+        {
+            int count = Ms2.Avm2.Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+            for (int i = 0; i < count; i++)
+            {
+                var row = h.Invoke(list, "getRendererAt", i);
+                if (Ms2.Avm2.Rt.IsNullish(row)) continue;
+                var tile = h.Get(row, "m_slot");
+                var data = h.Get(tile, "data");
+                bool icon = !Ms2.Avm2.Rt.IsNullish(data) && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(h.Get(data, "iconPath")));
+                rows.Add(Ms2.Avm2.Rt.ToString(h.Get(tile, "binding")) + (icon ? "+" : "-"));
+            }
+        }
+        int listed = Enumerable.Range(0, ItemBreakManager.Slots).Count(i => itemBreak.Mgr.Uid(i) != 0);
+        return (itemBreak.Id, listed, itemBreak.InProgress, rows.ToArray());
+    }
+
+    /// <summary>A click on the dialog's break button (m_break's CLICK: the break, or over a result the reset).</summary>
+    public bool ItemBreakPressScripted()
+    {
+        if (!ItemBreakOpen || itemBreakMovie?.Host is not { } h || h.Child("m_break") is not { } button || !Ms2.Avm2.Rt.ToBoolean(h.Get(button, "enabled"))) return false;
+        h.Invoke(button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        return true;
+    }
+
+    /// <summary>Closes the open dismantle or donation dialog.</summary>
+    public void ItemBreakCloseScripted() { if (ItemBreakOpen) itemBreak.Close(); }
+
+    /// <summary>The first <paramref name="count"/> equipment ids of a fixed rank from <paramref name="low"/> to <paramref name="high"/> that
+    /// may be dismantled, without a skin type.</summary>
+    public int[] BreakableEquipScripted(int count, int low, int high) => Enumerable.Range(11300002, 2000)
+        .Where(i => !string.IsNullOrEmpty(hudModel.Tables.ItemName(i)) && hudModel.Tables.Items.Get(i) is { EnableBreak: not 0, HasSkinType: false, PCBang: false, IsEquip: true } d
+            && d.Rank >= low && d.Rank <= high)
+        .Take(count).ToArray();
 
     /// <summary>The open bag slot <paramref name="slot"/> draws the red seal mark (its itemSeal binding).</summary>
     public bool BagSlotSealedScripted(string slot) =>

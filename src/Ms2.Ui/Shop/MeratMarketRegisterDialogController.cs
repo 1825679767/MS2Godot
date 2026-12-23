@@ -399,7 +399,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
             ("warningMsg", data.IsScoreItem ? "$s_meratmarket_text_register_notice_warning_music_score" : ""),
             ("productOID", MeratMarketRows.Key(product.Key)),
             ("salePrice", u.Price),
-            ("itemName", MeratMarketRows.ProductName(product, Model)),
+            ("itemName", MeratMarketRows.PlainProductName(product, Model)),
             ("desc", u.Description ?? ""),
             ("saleTags", TagsHead(u.Title)),
             ("minPrice", (int)min), ("maxPrice", (int)max),

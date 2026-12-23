@@ -204,4 +204,12 @@ public sealed class OneTimeEffects
 
     /// <summary>A new field: the effects went with the old one.</summary>
     public void Clear() => handles.Clear();
+
+    /// <summary>The field stays but its server does not: every running effect stops.</summary>
+    public void Stop(IRegionSkillEffects fx)
+    {
+        foreach (int handle in handles.Values)
+            if (handle != 0) fx.FadeOut(handle, 0);
+        handles.Clear();
+    }
 }

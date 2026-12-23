@@ -145,6 +145,15 @@ public partial class BreakableActorsCheck : Node
         if (target.Physics && draws.Box(target) == null) fails.Add($"{target.Name}: no box back at state 2");
         Whole("state 2");
         if (!string.IsNullOrEmpty(target.IdleAnim) && actor.Sequence != target.IdleAnim) fails.Add($"{target.Name}: state 2 plays {actor.Sequence}, not {target.IdleAnim}");
+        // the field stays for another channel: hidden or broken, it is back as loaded, and no box stays until the markers' states come
+        State(3);
+        State(4);
+        draws.ResetToLoad();
+        if (draws.Boxes != 0) fails.Add($"{draws.Boxes} boxes left after the reset to the load");
+        Whole("the reset to the load");
+        if (fades.IsProcessing()) fails.Add($"{target.Name}: its fade runs on after the reset to the load and would hide it");
+        string first = target.Entity.Get("InitialSequence");
+        if (!string.IsNullOrEmpty(first) && actor.Sequence != first) fails.Add($"{target.Name}: plays {actor.Sequence} after the reset to the load, not {first}");
         GD.Print($"breakable actors check: {target.Name} (idle {target.IdleAnim}, revive {string.Join("/", target.ReviveAnims)}) through states 3, 4 and 2");
     }
 

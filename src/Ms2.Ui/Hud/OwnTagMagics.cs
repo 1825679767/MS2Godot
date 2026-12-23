@@ -151,6 +151,9 @@ public sealed class OwnTagMagics
         public byte ControlEnable;
         public bool Removed;
         public bool Control => ControlEnable != 0;
+        // made from the server's records (m_n530 1): FUN_141464410 is 0, so it sends no hit and no end splash, for the local
+        // player's too
+        public bool FromPacket;
         public MagicPathMove Row;
         public int State, StateTick, LastTick, HoldUntil;
         public Vector3 Current, Last, Target, Predicted, Dir, DefaultDir, AxisX, AxisY, AxisZ;
@@ -376,9 +379,10 @@ public sealed class OwnTagMagics
     /// player the fill and the registration do nothing (no send, no area), but the magic flies, shows its scene effect and
     /// path segments and ends, its end effects (FUN_14145f570's effectRemain) played. Returns the number kept.
     /// </summary>
+    /// <param name="id">Each tag's <see cref="TagRecord.Id"/> (<see cref="AddServer"/>).</param>
     internal int AddRemote(SkillData skill, SkillAttackData attack, long castId, byte attackIndex, Vector3 start, Vector3 dir,
         IReadOnlyList<SkillDamageTarget> tags, bool server, int nowMs, MagicPathTable paths, int ownerId, MagicRayCast rayCast,
-        ReadOnlySpan<HitCandidate> objects, List<(int Attack, Magic Model)> pending)
+        ReadOnlySpan<HitCandidate> objects, List<(int Attack, Magic Model)> pending, TagIdentity id = default)
     {
         if (tags == null) return 0;
         int control = skill?.MagicControlEnable ?? 0;
@@ -391,7 +395,8 @@ public sealed class OwnTagMagics
             var d = arrow || tag ? paths.Get(attack.MagicPathId, t.Hit) : null;
             if (d != null)
             {
-                m = Make(attack, d, castId, 0, attackIndex, start, t.Serial, t.TargetId, t.Hit, server ? nowMs : 0, dir, null, null, default);
+                m = Make(attack, d, castId, 0, attackIndex, start, t.Serial, t.TargetId, t.Hit, server ? nowMs : 0, dir, null, null, id);
+                m.FromPacket = true;
                 m.SkillId = (int)(skill?.Id ?? 0);
                 m.Waiting = !server;
                 InitArrow(m, d, dir, ownerId, start, rayCast, nowMs, objects, arrow);
@@ -403,7 +408,8 @@ public sealed class OwnTagMagics
                 {
                     var ld = paths.Get(attack.MagicPathId, link.Hit);
                     if (ld == null) break;
-                    var lm = Make(attack, ld, castId, 0, attackIndex, start, link.Serial, link.TargetId, link.Hit, 0, dir, null, null, default);
+                    var lm = Make(attack, ld, castId, 0, attackIndex, start, link.Serial, link.TargetId, link.Hit, 0, dir, null, null, id);
+                    lm.FromPacket = true;
                     lm.SkillId = (int)(skill?.Id ?? 0);
                     lm.Waiting = true;
                     InitArrow(lm, ld, dir, ownerId, start, rayCast, nowMs, objects, arrow);
@@ -417,6 +423,32 @@ public sealed class OwnTagMagics
             pending?.Add((attackIndex, m));
         }
         return n;
+    }
+
+    /// <summary>
+    /// FUN_14171c1d0 (scenestategame.cpp:5511) for a mode 0 packet <paramref name="d"/> of the local player itself. The
+    /// attack's own packet (bServer 0) makes nothing: the cast record has made its magics at its attack (FUN_1417ecce0 sets
+    /// its m_nA0, stateskill.cpp:1326), so it is no spCast. A bServer one, the server's own fire of a region or a bounce,
+    /// makes its magics always (<see cref="AddRemote"/>). They are the local player's (object kind 1: shown at any distance)
+    /// but come from a packet (m_n530 1, FUN_141464410 0, magicdata.cpp:2294):
+    /// <list type="bullet">
+    /// <item>No region hit (1/1), no hit sound before one, no count of the hits, no end splash: the server deals the damage. A
+    /// record that is not an arrow one never fills, so it registers no area either (m_spVal null).</item>
+    /// <item>An arrow with brokenOffence still registers its box each tick (FUN_141462490 tests the owner only, :1594), so the
+    /// boxes on its way, to the later targets too, take their Breakable request, with the packet's cast id, skill, level,
+    /// motion and attack.</item>
+    /// <item>A piercing interval sends its splash (FUN_141466da0 has no such test, :2378), and a bounce-off plays the hit sounds
+    /// (:2008, :2030).</item>
+    /// </list>
+    /// Returns the number made.
+    /// </summary>
+    public int AddServer(SkillDamage d, SkillData skill, SkillAttackData attack, int nowMs, MagicPathTable paths,
+        MagicRayCast rayCast, ReadOnlySpan<HitCandidate> objects)
+    {
+        if (d.Mode != 0 || !d.FromServer || d.Projectiles == null || skill == null || attack == null) return 0;
+        return AddRemote(skill, attack, d.CastUid, d.AttackPoint, new Vector3(d.Position.X, d.Position.Y, d.Position.Z),
+            d.MagicDirection, d.Projectiles, true, nowMs, paths, d.OwnerId, rayCast, objects, null,
+            new TagIdentity(d.CastUid, d.SkillId, d.Level, d.Motion, d.AttackPoint));
     }
 
     /// <summary>
@@ -447,6 +479,7 @@ public sealed class OwnTagMagics
             var d = paths.Get(attack.MagicPathId, hit);
             if (d == null) continue;
             var m = Make(attack, d, magic.TagId, 0, magic.SrcIndex, at, tag, 0, hit, nowMs, dir, null, null, default);
+            m.FromPacket = true;
             m.SkillId = (int)skill.Id;
             InitArrow(m, d, dir, ownerId, at, rayCast, nowMs, objects, attack.ArrowRecord);
             m.ControlEnable = (byte)control;
@@ -1152,14 +1185,14 @@ public sealed class OwnTagMagics
 
     /// <summary>
     /// FUN_141464d00's one fill (m_n1CC, set once due for a local owner, magicdata.cpp:1752-1758, before the dead and stunned
-    /// tests) and FUN_141462490's one registration (m_n1D0). An owner other than the local player never fills; its magic still
-    /// ends.
+    /// tests) and FUN_141462490's one registration (m_n1D0). An owner other than the local player never fills, nor does the
+    /// local player's own magic from a packet (<see cref="AddServer"/>); the magic still ends.
     /// </summary>
     void FillOnce(Magic m, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects, CastRecord record, TombTagPass pass,
         List<SkillHitRequest> sends, Func<int> rand, MagicRayBlocked rayBlocked, bool pkMode, List<MagicHitSound> hitSounds,
         ref int registered)
     {
-        if (m.Filled || !owner.LocalPlayer) return;
+        if (m.Filled || !owner.LocalPlayer || m.FromPacket) return;
         m.Filled = true;
         var req = Fill(m, owner, objects, record, rand, rayBlocked, pkMode, hitSounds);
         if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); SendFlush?.Add(true); }
@@ -1457,7 +1490,7 @@ public sealed class OwnTagMagics
         }
         m.Invincible = invincible;
         SkillHitRequest req = null;
-        if (owner.LocalPlayer)
+        if (owner.LocalPlayer && !m.FromPacket)
         {
             // PlayHitEffects before the send (magicdata.cpp:1955)
             HitSounds(m, owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queried), nHits, hitSounds);
@@ -1472,7 +1505,12 @@ public sealed class OwnTagMagics
             req = new SkillHitRequest(m.CastId, m.Serial, m.Last, m.Current, m.AxisY, m.AttackIndex, m.SendCount, targets);
         }
         // FUN_141464490 (the magic control flight) is 0: a skill with magicControl enable makes no arrow magic here
-        if (invincible == 2) BounceOff(m, rand ?? (() => 0), nowMs, owner, objects, endEffects);
+        if (invincible == 2)
+        {
+            // with FUN_141464410 0 the hit sounds follow the effect, when that plays (magicdata.cpp:2008, :2030)
+            if (BounceOff(m, rand ?? (() => 0), nowMs, owner, objects, endEffects) && owner.LocalPlayer && m.FromPacket)
+                HitSounds(m, owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queried), nHits, hitSounds);
+        }
         else if (m.Hits.Count >= max)
         {
             m.Filled = true;
@@ -1509,11 +1547,13 @@ public sealed class OwnTagMagics
     /// </list>
     /// The local owner's hit sounds were played before the send, so PlayHitEffects is not called again (FUN_141464410). For
     /// another owner FUN_141464410 is 0 (m_n530 set, :2293-2303) but PlayHitEffects plays only for object kind 1
-    /// (magicdata.cpp:1699-1700), so another owner's bounce plays no hit sound.
+    /// (magicdata.cpp:1699-1700), so another owner's bounce plays no hit sound; the local player's own magic from a packet
+    /// does (the caller plays it). Returns whether the branch reached that call: the throttle let the effect go, or 0x73 is on
+    /// (the 0x73 branch calls it with an update test that dropped the effect too).
     /// An owner the optimizer hides (<see cref="OwnerHidden"/>) plays none in either branch (:1990-2008, :2998), its throttle not
     /// touched. The request names no object, so the damage's IgnoreOptimalHideDamageHitEffect (m_b19c) changes nothing here.
     /// </summary>
-    void BounceOff(Magic m, Func<int> rand, int nowMs, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects,
+    bool BounceOff(Magic m, Func<int> rand, int nowMs, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects,
         List<MagicEndEffect> endEffects)
     {
         m.Filled = true;
@@ -1524,7 +1564,7 @@ public sealed class OwnTagMagics
         m.Velocity *= 1.2f;
         m.Target = m.Current + side * m.Velocity * m.Remain;
         m.Curve = false;
-        if (endEffects == null || !Shown(m)) return;
+        if (endEffects == null || !Shown(m)) return false;
         string effect = m.Attack.EffectHit;
         // IsUpdateEnabled 0: only the local player's magic or one whose target is the local player (:2020-2029, :3016-3018)
         bool updateGate = (UpdateEnabled?.Invoke() ?? true) || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
@@ -1532,17 +1572,18 @@ public sealed class OwnTagMagics
         {
             if (updateGate && effect.Length != 0)
                 endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
-            return;
+            return true;
         }
-        if (m.TargetId == 0) return;
+        if (m.TargetId == 0) return false;
         bool found = false;
         foreach (ref readonly var o in objects)
             if (o.Id == m.TargetId) { found = true; break; }
-        if (!found) return;
-        if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return;
-        if (effect.Length == 0 || !updateGate) return;
-        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs, owner.LocalPlayer || owner.OwnPet))
-            endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
+        if (!found) return false;
+        if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return false;
+        if (effect.Length == 0 || !updateGate) return false;
+        if (!HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs, owner.LocalPlayer || owner.OwnPet)) return false;
+        endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
+        return true;
     }
 
     /// <summary>
@@ -1571,7 +1612,7 @@ public sealed class OwnTagMagics
     /// <item>Its effects (<see cref="EndEffects"/>) into <paramref name="endEffects"/>.</item>
     /// <item>An explosion (the row's explosionByDestroy, else a ray stop (m_n1C8) or a fill done (m_n1CC)) of an attack with a
     /// cubeMagicPathID sends the splash (<see cref="SkillSplashRequest"/>, the same fields as a piercing interval's) when
-    /// FUN_141464410 holds (the owner the local player).</item>
+    /// FUN_141464410 holds (the owner the local player, the magic not from a packet).</item>
     /// </list>
     /// The client first looks up a cast record of the magic's serial (CMagicService::FindCast @0x14146ce30); with one it plays that
     /// record's hit at the end point (FUN_14146b440) instead of these effects. That path is dead in the client: the map is filled
@@ -1597,7 +1638,7 @@ public sealed class OwnTagMagics
             else next.Abandoned = true;
         }
         bool explosion = m.Row.ExplosionByDestroy || m.RayStopped || m.Filled;
-        if (owner.LocalPlayer && m.Attack.CubeMagicPathId != 0 && explosion)
+        if (owner.LocalPlayer && !m.FromPacket && m.Attack.CubeMagicPathId != 0 && explosion)
             splashes?.Add(new SkillSplashRequest(m.CastId, m.AttackIndex, m.SendCount, m.HitIndex, m.Current, EulerDegrees(m)));
     }
 

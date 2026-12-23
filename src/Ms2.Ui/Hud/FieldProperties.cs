@@ -72,10 +72,16 @@ public sealed class FieldProperties
         }
     }
 
+    /// <summary>Whether a gravity or light property reached the drawn field. Neither goes back when the property goes (the
+    /// field goes with it), so such a field cannot be kept over a channel change.</summary>
+    public bool ChangedField { get; private set; }
+
     /// <summary>Kind 1's apply: SetGravity of the record's value (fieldproperty.cpp:66 reads it as a raw f32).</summary>
     void ApplyGravity(FieldProperty p)
     {
-        if (p is FieldProperty.Gravity g) scene?.SetGravity(g.Value);
+        if (p is not FieldProperty.Gravity g || scene == null) return;
+        scene.SetGravity(g.Value);
+        ChangedField = true;
     }
 
     /// <summary>Applies one 0xCA message (null: the client did nothing).</summary>
@@ -170,6 +176,7 @@ public sealed class FieldProperties
     {
         foreach (var p in byKind.Values.ToArray()) Unapply(p);
         byKind.Clear(); fades.Clear(); lights = null; scene = null;
+        ChangedField = false;
         LocalCamerasOn = true;   // CameraMgr::FUN_140aead90 on the same leave (worldservice_1.cpp:10103, camera.cpp:877)
     }
 
@@ -193,6 +200,7 @@ public sealed class FieldProperties
     void ApplyLight(FieldProperty p)
     {
         if (lights == null) return;
+        if (p.Kind is 8 or 9) ChangedField = true;
         switch (p)
         {
             case FieldProperty.AmbientLight a:

@@ -4,7 +4,7 @@ namespace Ms2.Net;
 /// How a server's wire differs from the stock one of its client version. <see cref="Stock"/> is the plain KMS2 / GMS2 wire.
 /// <see cref="Extended"/> is a GMS2 server whose own client build widens a few values and adds packets: the dungeon closing photo's value
 /// is an i64 (24-byte entries), the emote list and learn packets come in the KMS2 entry form (26 bytes; learn 24 bytes after the mode),
-/// and 0xE000-0xE00E are its own packets (0xE009 gives charges back to a recharge skill; the rest are ignored). Outbound is stock on both.
+/// and 0xE000-0xE00E are its own packets (0xE009 gives charges back to a recharge skill, 0xE004 lists the fields with extra drops; the rest are ignored). Outbound is stock on both.
 /// </summary>
 public enum ServerDialect { Stock, Extended }
 

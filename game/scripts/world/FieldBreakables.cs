@@ -210,4 +210,35 @@ public sealed class FieldBreakables
         if (state is 2 or 3 or 5 or 6) actorFades.Show(a);
         else if (state == 4) actorFades.Hide(a);
     }
+
+    /// <summary>
+    /// The breakables as the field's load left them, before their markers are given up and the same entities attached again
+    /// (a channel change that keeps the map, <see cref="Field.ResetForChannel"/>): no box, every instance at its rest
+    /// transform, the actors at their entity's place in their first animation. The new markers' first state then shows them
+    /// and makes the boxes, as at a load.
+    /// </summary>
+    public void ResetToLoad()
+    {
+        if (boxes.Count > 0)
+        {
+            foreach (var b in boxes.Values)
+                if (GodotObject.IsInstanceValid(b)) b.QueueFree();
+            boxes.Clear();
+            Movement.SceneChange.Report();
+        }
+        foreach (var (e, at) in rest)
+        {
+            var all = targets[e].Target.All;
+            for (int i = 0; i < at.Length; i++) all[i] = (all[i].Mm, all[i].Index, at[i]);
+        }
+        rest.Clear();
+        foreach (var (id, t) in targets.Values) Fader.Stop(id, t, true);
+        foreach (var (e, a) in actors)
+        {
+            actorFades.Show(a);   // a fade still running would hide it again at its end
+            a.Pose(e.Position, e.RotationDeg.Z);
+            string idle = e.Get("InitialSequence");
+            if (!string.IsNullOrEmpty(idle) && a.Sequence != idle) a.PlayAnimation(idle, true);
+        }
+    }
 }
