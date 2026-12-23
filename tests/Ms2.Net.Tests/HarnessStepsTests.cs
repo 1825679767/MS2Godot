@@ -28,6 +28,7 @@ public class HarnessStepsTests
     [TestCase("trigger:summary:20003314:show")]
     [TestCase("dismantle:20000680")]
     [TestCase("guidesummary:gone")]
+    [TestCase("breakrun:break:3")]
     public void ObjectStepsRunAmongMoves(string step) => Assert.That(HarnessSteps.RunsAmongMoves(step), Is.True);
 
     [TestCase("warp:2000062")]

@@ -18,7 +18,7 @@ public static class HarnessSteps
     static readonly string[] AmongMoves =
     {
         "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:",
-        "dismantle:", "guidesummary:", "feel:",
+        "dismantle:", "breakrun:", "guidesummary:", "feel:",
     };
 
     /// <summary>The combat steps among the moves that are a bare word or the word with ":" arguments (a longer word is another step).</summary>
