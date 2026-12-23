@@ -16,6 +16,7 @@ public sealed partial class MinimapController
     /// </summary>
     public Action WatchPortals(LivePortals portals, MinimapIcons icons, int fieldId)
     {
+        Icons = icons;
         foreach (var lp in portals.All) AddPortal(PortalMark(icons, fieldId, lp, HomeIconFor, f => BestPortalQuest(icons, f)));
         Action<LivePortal> added = lp => AddPortal(PortalMark(icons, fieldId, lp, HomeIconFor, f => BestPortalQuest(icons, f)));
         Action<LivePortal> removed = lp => RemovePortal(lp.Id);
@@ -35,7 +36,7 @@ public sealed partial class MinimapController
         int type = lp.Type, id = lp.Id;
         int Target() => lp.TargetMap != 0 ? lp.TargetMap : (int)(lp.Entity?.Number("TargetFieldSN") ?? 0);
         bool Flags() => lp.Minimap && lp.Shown;
-        MinimapIcons.Entity Resolve() => icons.Portal(fieldId, Target(), type, Flags(), true, homeIcon?.Invoke(Target()), lp.Shown, quest?.Invoke(Target()));
+        MinimapIcons.Entity Resolve() => icons.Portal(fieldId, Target(), type, Flags(), true, homeIcon?.Invoke(Target()), lp.Shown, quest?.Invoke(Target()), id);
         // everything Resolve reads: RefreshPortal runs FromPortal only when this moved
         int Inputs() => HashCode.Combine(Flags(), lp.Shown, Target(), homeIcon?.Invoke(Target()), quest?.Invoke(Target()));
         int Dest() => Target() > 0 && icons.IsIndoor(Target()) ? Target() : 0;
@@ -44,7 +45,7 @@ public sealed partial class MinimapController
         return new Mark
         {
             Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
-            PortalVisible = Flags, FromPortal = Resolve, PortalInputs = Inputs, PortalDest = Dest,
+            PortalVisible = Flags, FromPortal = Resolve, PortalInputs = Inputs, PortalDest = Dest, PortalTarget = Target,
         };
     }
 
@@ -75,10 +76,52 @@ public sealed partial class MinimapController
         int windows = NpcWindowStamp();
         if (portalQuests.TryGetValue(field, out var cached) && cached.Stamp == questStamp && cached.Windows == windows) return cached.Quest;
         NpcQuestMarks.Minimap best = NpcQuestMarks.Minimap.None;
+        int bestNpc = 0;
         foreach (int id in icons.GroupNpcs(FieldId, field))
-            if (PortalNpcMaskPass(field, id) && NpcQuest(id) is { HasQuest: true } q && q.Score > best.Score) best = q;
-        var found = best.HasQuest ? new MinimapIcons.PortalQuest(best.Frame ?? "", best.Layer ?? "", best.Guide ?? "") : null;
+            if (PortalNpcMaskPass(field, id) && NpcQuest(id) is { HasQuest: true } q && q.Score > best.Score) { best = q; bestNpc = id; }
+        var found = best.HasQuest ? new MinimapIcons.PortalQuest(best.Frame ?? "", best.Layer ?? "", best.Guide ?? "", bestNpc) : null;
         portalQuests[field] = (questStamp, windows, found);
         return found;
+    }
+
+    /// <summary>The field's icon tables the portals are read with, for the text of a portal drawn as its field's npc.</summary>
+    public MinimapIcons Icons;
+
+    /// <summary>
+    /// UIMinimapEntityProxyPortal::GetText (vfunc_5 @0x141a33680, uiminimapentity.cpp:767-797) by the entity's m_state: 2 the homes
+    /// behind the door (<see cref="BuildHousingText"/>), 1 the people behind it (<see cref="BuildFieldText"/>), else the portal's name
+    /// in s_minimap_tooltip_portal (0x73d); none without a name.
+    /// </summary>
+    string PortalText(Mark m) => m.Entity switch
+    {
+        null => "",
+        { PortalState: 2 } => BuildHousingText(m.PortalDest?.Invoke() ?? 0),
+        { PortalState: 1 } e => BuildFieldText(m.PortalTarget?.Invoke() ?? 0, e.Npc, e.NpcQuest),
+        { Label: { Length: > 0 } label } => ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_portal"), label),
+        _ => "",
+    };
+
+    /// <summary>
+    /// UIMinimapEntityProxyPortal::BuildFieldText @0x141a33e30 (uiminimapentity.cpp:850-925), read when the tooltip is asked for: under
+    /// the field's name (s_minimap_tooltip_function_portal) the quest text or the function line of the npc the mark is drawn with
+    /// (centred while it is the only one with a function), then the quest text of each other npc with a quest and the function line of
+    /// each other npc of the field that has a minimap icon. The quests' npcs are GetGroupNpcs' behind the quest masks
+    /// (CQuestManager @0x1416d16c0).
+    /// </summary>
+    public string BuildFieldText(int field, int selected, bool quest)
+    {
+        if (Icons is not { } icons) return "";
+        var group = icons.GroupNpcs(FieldId, field);
+        var visible = new List<NpcRow>();
+        foreach (int id in group)
+            if (icons.MinimapNpcOf(id, field) is { } r) visible.Add(r);
+        var text = new System.Text.StringBuilder();
+        if (quest) text.Append(NpcQuest(selected).Text);
+        else if (icons.NpcRowOf(selected) is { } own) text.Append(NpcFunctionTooltip(own, visible.Count > 1 ? "left" : "center", false));
+        foreach (int id in group)
+            if (!(quest && id == selected) && PortalNpcMaskPass(field, id) && NpcQuest(id) is { HasQuest: true } q) text.Append(q.Text);
+        foreach (var r in visible)
+            if (quest || r.Id != selected) text.Append(NpcFunctionTooltip(r, "left", false));
+        return ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_function_portal"), icons.MapName(field) ?? "", text.ToString());
     }
 }

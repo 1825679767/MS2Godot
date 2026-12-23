@@ -86,6 +86,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         public Func<string> TooltipFunc;
         /// <summary>For a portal: the indoor field it leads to now (what BuildEntities lists in m_homes), else 0.</summary>
         public Func<int> PortalDest;
+        /// <summary>For a portal: the field it leads to now (CPortal's target field), indoor or not.</summary>
+        public Func<int> PortalTarget;
         /// <summary>UIMinimapEntity::m_type (1 proxy, 2 taxi, 3 telescope, 4 home, 7 trigger, 8 map object, 10 ping).</summary>
         public int GroupType = 1;
         /// <summary>A trigger object's mark (AddTrigger, uiminimapentity.cpp:2818): <see cref="TriggerId"/> is its id, the key of
@@ -1125,7 +1127,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (!string.IsNullOrEmpty(m.TooltipText))
             return m.TooltipText;
         if (m.HasPortal)
-            return m.Entity?.PortalState == 2 ? BuildHousingText(m.PortalDest?.Invoke() ?? 0) : m.Entity?.Label ?? "";
+            return PortalText(m);
         return "";
     }
 

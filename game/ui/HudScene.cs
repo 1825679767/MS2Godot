@@ -2447,6 +2447,8 @@ public partial class HudScene : Node, IUiStageHost
         }
         var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
+        icons.DungeonRooms = () => hudModel?.Tables.DungeonRooms;
+        c.Icons = icons;
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
         // RegisterPortal's AddProxyObject): an xblock portal the server never lists has no proxy and no mark, a spawned one
@@ -2463,15 +2465,16 @@ public partial class HudScene : Node, IUiStageHost
             {
                 int field = fc.FieldId, target = p.TargetField, type = (int)p.Entity.Number("PortalType"), id = p.Id;
                 bool own = p.Visible && p.Entity.Bool("MinimapIconVisible", true);
-                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible);
+                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id);
                 if (e == null) continue;
                 var at = p.Position;
                 marks.Add(new()
                 {
                     Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
                     PortalVisible = () => own,
-                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible),
+                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id),
                     PortalDest = () => target > 0 && icons.IsIndoor(target) ? target : 0,
+                    PortalTarget = () => target,
                 });
             }
         static bool IsModel(FieldEntity e, string model) =>
