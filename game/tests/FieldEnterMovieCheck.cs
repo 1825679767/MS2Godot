@@ -13,7 +13,7 @@ namespace Ms2Godot.Tests;
 /// to play into the next move), to 2000062 (no row for it from 3000014: nothing), to 2000350 and on to 2000189, then 2000158
 /// (Common/GoldusElevatorUP.usm). At each move it reads what the loading screen was started with (UILoadingProgress::StartProgress): no
 /// picture before a transition movie, the bgMask of the field left (2000350 has one), and the input device of now (mouse control is
-/// switched on on the way).
+/// switched on on the way). At the end the last movie's path plays again over itself: the player starts it from its beginning.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class FieldEnterMovieCheck : Node
@@ -37,6 +37,7 @@ public partial class FieldEnterMovieDriver : Node
     HudScene hud;
     CutSceneMovie movie;
     int stage = -1, wait, sends, failures, moves, masks;
+    double replayedAt = -1;     // the player's clock when the last movie was played again
     readonly ulong startMs = Time.GetTicksMsec();
 
     void Fail(string what) { failures++; GD.Print("field enter movie: FAIL " + what); }
@@ -46,6 +47,7 @@ public partial class FieldEnterMovieDriver : Node
     public override void _Process(double delta)
     {
         if (Time.GetTicksMsec() - startMs > 480_000) { Fail($"timed out at stage {stage}"); Finish(); return; }
+        if (replayedAt >= 0) { Replayed(); return; }
         if (stage == -1)
         {
             if (GetTree().CurrentScene is not HudScene h || !Settled()) return;
@@ -79,8 +81,25 @@ public partial class FieldEnterMovieDriver : Node
                 if (movie.IsPlaying || sends != 0) Fail($"the skip left the movie playing ({movie.IsPlaying}) or sent ({sends})");
             }
         }
-        if (stage == Route.Length - 1) { movie.Stop(); Finish(); return; }
+        if (stage == Route.Length - 1)
+        {
+            replayedAt = Math.Max(0, hud.CutSceneVideoTimeScripted);
+            if (replayedAt <= 0) Fail("the last movie's clock does not run");
+            movie.PlayDefaultScene(movie.Path);
+            return;
+        }
         Move();
+    }
+
+    /// <summary>The frames after the same path was played again: the clock went back to the start.</summary>
+    void Replayed()
+    {
+        if (++wait < 3) return;
+        double now = hud.CutSceneVideoTimeScripted;
+        GD.Print($"field enter movie: the same path again: clock {replayedAt:F2} s -> {now:F2} s");
+        if (now >= replayedAt) Fail($"the same path played again did not start from its beginning ({replayedAt:F2} s -> {now:F2} s)");
+        movie.Stop();
+        Finish();
     }
 
     /// <summary>What StartProgress was sent for the move just made.</summary>

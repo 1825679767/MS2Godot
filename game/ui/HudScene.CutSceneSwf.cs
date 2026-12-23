@@ -33,6 +33,7 @@ public partial class HudScene
     CutSceneMovieController cutSceneSwfPane;
     MovieDialog cutSceneSwfMovie;
     string cutSceneSwfPath;
+    int cutSceneSwfPlay;                 // CutSceneMovie.Plays of the movie the pane has
     AudioStreamPlayer cutSceneSwfSound;
     int cutSceneSwfSoundGeneration;
     bool cutSceneSwfSoundWaits;          // built before the movie's first frame: it plays with that frame
@@ -49,11 +50,13 @@ public partial class HudScene
     {
         while (cutSceneSwfSoundReady.TryDequeue(out var start)) start();
         string path = movie?.IsPlaying == true ? movie.Path : null;
-        if (path != cutSceneSwfPath)
+        int play = path != null ? movie.Plays : 0;
+        if (path != cutSceneSwfPath || play != cutSceneSwfPlay)
         {
             if (cutSceneSwfPane != null && !cutSceneSwfPane.Hiding) cutSceneSwfPane.Stop();      // vfunc_53 -> the movie's hide
             if (path != null) { FreeCutSceneSwf(); OpenCutSceneSwf(movie, path); }               // a new movie replaces the old at once
             cutSceneSwfPath = path;
+            cutSceneSwfPlay = play;
         }
         // the loaded swf at its own rate on the real clock (the UI's), synced to its stream sound: the picture catches up when the
         // sound leads (StepSwf), the sound moves to the picture when the picture leads (SetPosition, sfr_gfx_08e.cpp:430-433)

@@ -188,6 +188,22 @@ public class CutSceneMovieFieldEnterTests
         Assert.That((r.Movie.IsPlaying, talks), Is.EqualTo((false, expected)));
     }
 
+    /// <summary>Every play counts, so the host starts its player again when one path follows itself with no frame between.</summary>
+    [Test]
+    public void ThePlayCountTellsTheSamePathPlayedAgain()
+    {
+        var r = new Rig();
+        r.Movie.PlayDefaultScene("Common/GoldusElevatorUP.usm");
+        int first = r.Movie.Plays;
+        r.Movie.PlayDefaultScene("Common/GoldusElevatorUP.usm");
+        Assert.That(r.Movie.Plays, Is.EqualTo(first + 1), "played over itself");
+        r.Movie.Start("Common/GoldusElevatorUP.usm", 3);
+        Assert.That((r.Movie.IsPlaying, r.Movie.Plays), Is.EqualTo((true, first + 2)), "stopped and started");
+        r.Movie.Stop();
+        r.Movie.PlayDefaultScene("");
+        Assert.That(r.Movie.Plays, Is.EqualTo(first + 2), "a stop and a field without a movie are no play");
+    }
+
     [Test]
     public void OtherMoviesAndALeavingCharacterStartNoTalk()
     {

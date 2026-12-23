@@ -40,6 +40,10 @@ public sealed class CutSceneMovie
     public int CutSceneId { get; private set; }
     public bool IsPlaying => Path != null;
 
+    /// <summary>Counts the plays: the host starts its player at each one, also when the same path plays again before the host saw the
+    /// stop between them (every play is a new vfunc_52, which starts the movie from its beginning).</summary>
+    public int Plays { get; private set; }
+
     /// <summary>The Trigger requests <see cref="Exit"/> sent (a live check counts them).</summary>
     public int Sends { get; private set; }
 
@@ -119,6 +123,7 @@ public sealed class CutSceneMovie
     {
         Path = path;
         exitAsked = false;
+        Plays++;
         introTalk = IsIntroStory(path);
         StartSeconds = startSeconds;
         ExitShown = !IsIntroStory(path);
@@ -312,7 +317,7 @@ public sealed class CutSceneMovie
         {
             if (button != 0) return false;
             m.Exit();
-            m.ExitShown = true;
+            m.ExitShown = m.IsPlaying;      // a movie without an id has stopped, its button is gone with it
             m.ExitAnswered?.Invoke();
             MessageBoxQueue.Next();
             return true;
