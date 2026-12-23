@@ -59,7 +59,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
     int RowsOf(string html)
     {
         var laid = Laid(BodyField(), html, box);
-        return LargeText ? Math.Max(laid.Count, (int)Math.Ceiling(laid.Height / TalkWindow.RowHeight - 0.25)) : laid.Count;
+        return LargeText ? Math.Max(laid.Count, (int)Math.Ceiling(laid.Height / TalkWindow.RowHeight - 0.1)) : laid.Count;
     }
 
     static (string Container, string Item) Classes(NativePictures p) => (p.ClassOf(Body, "m_container"), p.ClassOf(Gift, "m_rewardItem1"));
