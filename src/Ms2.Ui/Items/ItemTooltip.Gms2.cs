@@ -39,8 +39,9 @@ public sealed partial class ItemTooltip
     bool NewSocketTransfer(ItemData d, int rarity) =>
         d.Gms2?.SocketTransfer ?? Tables.ItemSockets.SocketCanGrow(d, rarity, model.IsFeatureEnabled);
 
-    /// <summary>The GMS2 client's extra test in FUN_1409dfae0 (@0x140545070, astooltip.cpp:5178): a locked item that is worn has no
-    /// trades-left line when wearing it takes a trade, or when it is a pet type that is not traded.</summary>
+    /// <summary>The GMS2 client's extra test in CanTradeItem (@0x1403ae220) and FUN_1409dfae0 (@0x140545070, astooltip.cpp:5178): a worn
+    /// item cannot be traded, and has no trades-left line while locked, when wearing it takes a trade or when it is a pet type that is not
+    /// traded.</summary>
     bool Gms2WornTakesTrade(Item item)
     {
         if (item.Data.Gms2 is not { } g) return false;

@@ -209,6 +209,31 @@ public class Gms2ItemRulesTests
         Assert.That(Text(1, true), Does.Not.Contain(left));
     }
 
+    /// <summary>A worn item that loses a trade by it cannot be traded (CanTradeItem @0x1403ae220), and neither can a worn pet type that is not
+    /// traded: the line says so in place of the trades left. In the bag, and on an item that keeps its trades, the count stays.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AWornItemThatLosesATradeCannotBeTraded()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        string Text(string limit, string property, bool worn)
+        {
+            var it = Item.Create(Gms2Item($"<limit {limit}/><property type=\"1\" {property}/>"), 4);
+            var tip = new ItemTooltip(m, 0) { OwnerWearsUid = _ => worn };
+            tip.SetNotExchange(it);
+            return ((string) tip.Data["notExchange"]).Split('\n')[0];
+        }
+        string left = Ms2.Quest.ClientFormat.Format(t.Common("s_word_item_limit_trade_count_without_sell"), 1), none = t.Common("s_word_item_limit_sell_trade");
+        Assert.That(left, Is.Not.Empty.And.Not.EqualTo(none));
+        const string loses = "tradableCount=\"1\" tradableCountDeduction=\"1\"", keeps = "tradableCount=\"1\"";
+        Assert.That(Text("transferType=\"3\"", loses, false), Is.EqualTo(left));
+        Assert.That(Text("transferType=\"3\"", keeps, true), Is.EqualTo(left));
+        Assert.That(Text("transferType=\"3\"", loses, true), Is.EqualTo(none));
+        m.FeatureEnabledByName = f => f == "PetTradeKR01";
+        Assert.That((Text("transferType=\"7\"", keeps, false), Text("transferType=\"7\"", keeps, true)), Is.EqualTo((left, none)));
+    }
+
     static Dictionary<string, object> MainStat(UiModel m, Item item, int flags)
     {
         var tip = new ItemTooltip(m, flags);
