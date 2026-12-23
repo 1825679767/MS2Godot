@@ -86,6 +86,98 @@ public class MicrogameManagerTests
         Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateBanner));
     }
 
+    [TestCase(0)] [TestCase(1)]
+    public void ARequestOfAPlayerWhoLeftTheFieldGetsNoAnswer(int button)
+    {
+        // uimessagebox.cpp:2312, :2362: without the requester's PC neither packet nor state
+        foreach (bool dance in new[] { false, true })
+        {
+            var e = new Env();
+            e.M.OnPacket(dance ? new DanceBannerMessage(77) : new RpsBannerMessage());
+            e.M.OnPacket(dance ? new DanceRequestReceived(77, 9) : new RpsRequestReceived(9));
+            e.Sent.Clear();
+            e.Absent.Add(9);
+            e.M.RequestBoxResult(button);
+            Assert.That(e.Sent, Is.Empty, $"dance {dance}");
+            Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateBanner), $"dance {dance}");
+            Assert.That(e.M.RequestBoxOpen, Is.False, $"dance {dance}");
+        }
+    }
+
+    [Test]
+    public void AStateThePlayerRefusesIsNotKept()
+    {
+        // dead, on a mount without the state, or without the partner's PC: GetCurStateId stays another, so later packets do nothing
+        var e = new Env();
+        e.M.PlayerIs = _ => false;
+        int starts = 0, resets = 0;
+        e.M.DanceStarted += _ => starts++;
+        e.M.RpsRoundReset += () => resets++;
+        e.M.OnPacket(new DanceRequestSentMessage(77, 9));
+        Assert.That((e.M.State, e.M.Partner, e.M.SubState), Is.EqualTo((MicrogameManager.StateIdle, 0L, 0)));
+        e.M.OnPacket(new DanceStartMessage(77, new ushort[] { 0 }));
+        e.M.OnPacket(new RpsRequestSentMessage(9));
+        e.M.OnPacket(new RpsResetMessage());
+        Assert.That((starts, resets), Is.EqualTo((0, 0)));
+        e.M.OnPacket(new RpsBannerMessage());
+        Assert.That((e.M.State, e.M.BannerId), Is.EqualTo((MicrogameManager.StateIdle, 0)));
+        e.M.OnPacket(new RpsRequestReceived(9));
+        Assert.That(e.Sent.Last(), Is.EqualTo(new RpsRefuse(9)), "no banner is open");
+    }
+
+    [TestCase(false)] [TestCase(true)]
+    public void AServerThatNeverAnswersDoesNotHoldTheRequester(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceRequestSentMessage(77, 9) : new RpsRequestSentMessage(9));
+        int state = e.M.State;
+        now += 20_000;
+        e.M.WaitingBoxResult(MicrogameBox.TimedOut);
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((state, 0)), "the box's time alone sends nothing");
+        now += MicrogameManager.NoAnswerMs;
+        e.M.Tick();
+        e.M.Tick();
+        Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateIdle));
+        Assert.That(e.Sent, Is.EqualTo(new MicrogameSend[] { dance ? new DanceCancelWaiting(77, 9) : new RpsCancelWaiting(9) }));
+    }
+
+    [TestCase(false)] [TestCase(true)]
+    public void AStartThatNeverComesFreesThePlayerWhoAccepted(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceBannerMessage(77) : new RpsBannerMessage());
+        e.M.OnPacket(dance ? new DanceRequestReceived(77, 9) : new RpsRequestReceived(9));
+        e.M.RequestBoxResult(0);
+        e.Sent.Clear();
+        now += 20_000 + MicrogameManager.NoAnswerMs;
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((MicrogameManager.StateIdle, 0)), "no request of ours to cancel");
+    }
+
+    [TestCase(false)] [TestCase(true)]
+    public void AStartedGameIsNotEndedByTheWait(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceRequestSentMessage(77, 9) : new RpsRequestSentMessage(9));
+        now += 19_000;
+        e.M.OnPacket(dance ? new DanceAcceptedMessage(77, 9) : new RpsAcceptedMessage(9));
+        now += 10_000;
+        e.M.Tick();
+        int state = dance ? MicrogameManager.StateDance : MicrogameManager.StateRps;
+        Assert.That(e.M.State, Is.EqualTo(state), "the accepted wait starts over");
+        e.M.OnPacket(dance ? new DanceStartMessage(77, new ushort[] { 0 }) : new RpsResetMessage());
+        now += 600_000;
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((state, 0)));
+    }
+
     [Test]
     public void ARequestOutsideTheBannerStateIsRefused()
     {
@@ -197,11 +289,44 @@ public class MicrogameManagerTests
         var got = new List<int>();
         var box = new MicrogameBox(tag, "text", "", 0, 4, seconds, label).Create(got.Add, "label");
         Assert.That(box.EnterAllowed, Is.False);
-        Assert.That((box.Type, box.Msg, box.Extra, box.Modaless, box.NoInputBlock), Is.EqualTo((1, "text", tag, true, true)));
+        bool waiting = label != 0, request = tag is MicrogameManager.RpsRequestTag or MicrogameManager.DanceRequestTag;
+        Assert.That((box.Type, box.Msg, box.Extra, box.Modaless, box.NoInputBlock), Is.EqualTo((waiting ? 0 : 1, "text", tag, false, request)));
+        Assert.That(box.Sound, Is.EqualTo(MessageBoxData.SoundName(waiting ? 2 : 3)));
         Assert.That(box.HasTimer, Is.EqualTo(seconds > 0));
         Assert.That(box.Btn0 == "label", Is.EqualTo(label != 0));
         Assert.That(box.InvokeCallback(1, null), Is.True);
         Assert.That(got, Is.EqualTo(new[] { 1 }), "the button goes to the owner");
+    }
+
+    /// <summary>The waiting box has the cancel alone (microgamemanagercli.cpp:253, :522), so neither a button nor Esc closes it without
+    /// taking the challenge back; its time running out sends nothing (uibannereventlistener.cpp:216) and the state waits for the server.</summary>
+    [Test]
+    public void TheWaitingBoxHasTheCancelAloneAndATimeoutSendsNothing()
+    {
+        foreach (bool dance in new[] { false, true })
+            foreach (bool timeout in new[] { false, true })
+            {
+                var e = new Env();
+                if (dance) e.M.OnPacket(new DanceRequestSentMessage(1, 4)); else e.M.OnPacket(new RpsRequestSentMessage(4));
+                int sent = e.Sent.Count, state = e.M.State;
+                var box = e.Boxes.Single().Create(b => e.M.WaitingBoxResult(b), "Cancel");
+                Assert.That((box.Btn0, box.Btn1, box.Btn2, box.EscapeButton), Is.EqualTo(("Cancel", "", "", 0)));
+                if (timeout) box.OnPopupTimerComplete(true);
+                box.InvokeCallback(box.EscapeButton, null);
+                Assert.That(e.Sent.Count - sent, Is.EqualTo(timeout ? 0 : 1), $"dance {dance} timeout {timeout}");
+                Assert.That(e.M.State, Is.EqualTo(timeout ? state : MicrogameManager.StateIdle));
+            }
+    }
+
+    /// <summary>Sub 10 hands every item with its grade to the reward notify.</summary>
+    [Test]
+    public void TheRewardListReachesItsListener()
+    {
+        var e = new Env();
+        var got = new List<(int, ushort)>();
+        e.M.RpsRewardList += items => got.AddRange(items);
+        e.M.OnPacket(new RpsRewardList(new[] { (30001533, (ushort)1), (20302430, (ushort)2) }));
+        Assert.That(got, Is.EqualTo(new[] { (30001533, (ushort)1), (20302430, (ushort)2) }));
     }
 
     [Test]

@@ -82,8 +82,11 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>The rectangle the shared tooltip stands beside; a movie counts some from a point inside the picture.</summary>
     protected virtual RectD TooltipPlaceOf(object hit) => PlaceOf(hit);
 
-    /// <summary>What is shown moved, came or went: a new hit area, and the tooltip follows a mouse that stands still.</summary>
-    protected void HitsChanged()
+    /// <summary>What is shown moved, came or went: a new hit area, and the tooltip follows a mouse that stands still. The display's
+    /// own code calls this, so an exception of the part is recorded here, as one of the movie's listeners is.</summary>
+    protected void HitsChanged() => Host.RT.Guard("hit area of", GetType().Name, this, static p => p.NewHits());
+
+    void NewHits()
     {
         hits.clear();
         hits.beginFill(0, 0);

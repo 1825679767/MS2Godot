@@ -975,6 +975,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         finally { initializingUi = false; }
         uiInitialized = true;
         maxPanel = Host.Child("m_maxpanel") as AsObject;     // m_maxPanel = GetChild("m_maxpanel") (uiminimapentity.cpp:3471)
+        guideTimer = null;
         AttachWheelZoomAfterInit(initScale, initFullMap);
     }
 
@@ -1302,6 +1303,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (!fieldLoaded || Minimize) return;
         if (lastRefresh != 0 && nowMs - lastRefresh < 60) return;
         lastRefresh = nowMs;
+        if (guideTimer == null) WatchGuideTimer();
         RefreshLocalPlayer();
         // m_47c (1..4): the proxies of that kind are refreshed (RefreshProxy), the others only moved (UpdateProxyPosition);
         // kind 1 is another pc
@@ -1331,6 +1333,21 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (++refreshKind >= 5) refreshKind = 1;
         if (namedInvalid) { namedInvalid = false; RefreshNamed(); }
         Overlap();
+    }
+
+    static readonly Name GuideTimerName = Name.Public("m_timer");
+    Ms2.Avm2.Flash.AsTimer guideTimer;
+
+    /// <summary>
+    /// The panel's own 80 ms timer places the edge guides and the names again each time, moved or not: its fires that would
+    /// repeat the last result are not sent (<see cref="MinimapGuideInputs"/>). The panel makes the timer once, at its first
+    /// name (MinimapDialogMax.initTimer), and keeps it.
+    /// </summary>
+    void WatchGuideTimer()
+    {
+        if (maxPanel is not Ms2.Avm2.Flash.AsDisplayObject panel || Host.RT.GetProperty(panel, GuideTimerName) is not Ms2.Avm2.Flash.AsTimer t) return;
+        t.Inputs = new MinimapGuideInputs(panel);
+        guideTimer = t;
     }
 
     /// <summary>ProjectClip (uiminimapentity.cpp:2424): shown at the projected point; false when it does not project.</summary>

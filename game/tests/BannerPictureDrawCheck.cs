@@ -26,6 +26,9 @@ namespace Ms2Godot.Tests;
 /// <item>One rolling image on two banners of a field (2000076, or the check field) is decoded once for both and drawn on
 /// both; a decode still running when the field's pictures are released (ProfileImageService.ReleaseFieldBanners) is not
 /// cached.</item>
+/// <item>A picked file of the upload window (FieldBannerPictures.ShowFile, CUgcViewerBanner::vfunc_3 @0x1418a0580): a picture
+/// is drawn and answered with true; a cut-off picture, a text and a missing file answer false and leave the banner as it was;
+/// a rolling image that ends decoding meanwhile does not draw over it; Restore brings the banner's own picture back.</item>
 /// </list>
 /// </summary>
 public partial class BannerPictureDrawCheck : Node
@@ -120,6 +123,8 @@ public partial class BannerPictureDrawCheck : Node
                 decodePics = pics;
                 decodeFieldId = field;
                 decodeIds.AddRange(banners.Take(2).Select(b => b.Id));
+                var (_, first, firstAnimated) = banners[0];
+                firstDecal = () => DecalOf(fb, props, first, firstAnimated);
                 AddChild(fb.World);
                 AddChild(propRoot);
                 continue;
@@ -167,7 +172,47 @@ public partial class BannerPictureDrawCheck : Node
         int decodes = Decoding();
         GD.Print($"banner picture draw check: one rolling image on banners {string.Join(",", decodeIds)} of {decodeFieldId}: {decodes} decodes");
         if (decodes != 1) fails.Add($"one rolling image on two banners: {decodes} decodes, not one");
+        PreviewFiles();
         step = 1;
+    }
+
+    /// <summary>The picture the first of the two banners draws with now.</summary>
+    Func<Texture2D> firstDecal;
+    readonly List<string> previewFiles = new();
+    Texture2D previewed;
+
+    /// <summary>The upload window's picked files on the first banner while its rolling image decodes.</summary>
+    void PreviewFiles()
+    {
+        const string dir = "user://ugc/image/";
+        DirAccess.MakeDirRecursiveAbsolute(dir);
+        string File(string name) => dir + "banner_draw_check_" + name + ".png";
+        string good = File("good"), cut = File("cut"), text = File("text");
+        previewFiles.AddRange(new[] { good, cut, text });
+        using (var img = Image.CreateEmpty(16, 16, false, Image.Format.Rgba8)) { img.Fill(new Color(0.9f, 0.3f, 0.2f)); img.SavePng(good); }
+        var bytes = System.IO.File.ReadAllBytes(ProjectSettings.GlobalizePath(good));
+        System.IO.File.WriteAllBytes(ProjectSettings.GlobalizePath(cut), bytes[..(bytes.Length / 2)]);
+        System.IO.File.WriteAllText(ProjectSettings.GlobalizePath(text), "no picture");
+        int id = decodeIds[0];
+        if (!decodePics.ShowFile(id, good)) fails.Add("a picked picture was refused");
+        previewed = firstDecal();
+        if (previewed == null) fails.Add("a picked picture is not drawn");
+        foreach (var bad in new[] { cut, text, File("missing") })
+        {
+            if (decodePics.ShowFile(id, bad)) fails.Add($"{System.IO.Path.GetFileName(bad)} was taken as a picture");
+            if (firstDecal() != previewed) fails.Add($"{System.IO.Path.GetFileName(bad)} changed the banner's picture");
+        }
+    }
+
+    /// <summary>The decode has ended: the picked file is still drawn, then the window closes.</summary>
+    void PreviewOver()
+    {
+        int id = decodeIds[0];
+        if (firstDecal() != previewed) fails.Add("a decode that ended drew over the picked file");
+        decodePics.Restore(id);
+        if (firstDecal() is not { } own || own == previewed) fails.Add("Restore did not bring the rolling image back");
+        foreach (var f in previewFiles) DirAccess.RemoveAbsolute(f);
+        GD.Print("banner picture draw check: picked files checked");
     }
 
     UgcBannerPictures NewSource() => new(table)
@@ -193,6 +238,7 @@ public partial class BannerPictureDrawCheck : Node
         if (step == 1)
         {
             if (Decoding() > 0 && frames < 600) return;
+            PreviewOver();
             int both = decodeIds.Count(decodePics.IsDrawn);
             GD.Print($"banner picture draw check: rolling image drawn on {both} of {decodeIds.Count} banners");
             if (both != decodeIds.Count) fails.Add($"rolling image drawn on {both} of {decodeIds.Count} banners");

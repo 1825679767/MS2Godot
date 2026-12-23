@@ -30,7 +30,7 @@ public partial class HudScene
 
     void RefuseBuffArt(string what)
     {
-        GD.PushWarning($"own buffs: the original icons are shown, the UI packs lack a part of the new ones ({what})");
+        GD.PushWarning($"own buffs: the original icons are shown, the new ones cannot be drawn ({what})");
         buffArt?.EndReads();
         buffArt = null;
         buffArtBroken = true;
@@ -48,10 +48,11 @@ public partial class HudScene
     {
         var view = playerInfoMovie.View;
         if (!came) { view.RemoveNative(strip.Root); return; }
-        view.AddNative(strip.Root, () => new Native.BuffStripCanvas(strip, assets, buffArt, view.ResolveImage, what =>
+        Action<string> broken = what =>
         {
             RefuseBuffArt(what);
-            if (IsInsideTree()) ShowBuffs();
-        }));
+            if (IsInstanceValid(this) && IsInsideTree()) ShowBuffs();
+        };
+        view.AddNative(strip.Root, () => new Native.BuffStripCanvas(strip, assets, buffArt, view.ResolveImage, broken), broken);
     }
 }

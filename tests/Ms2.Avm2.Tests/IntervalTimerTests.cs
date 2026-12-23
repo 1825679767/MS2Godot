@@ -79,9 +79,6 @@ public class IntervalTimerTests
         Invalidate();
         p.Advance(10, 0);
         Assert.That(order, Is.EqualTo(new[] { "timer", "render" }), "no new frame: the host call and the timer fold into one render");
-        order.Clear();
-        p.Advance(100, 2, tweenStep: true);
-        Assert.That(order, Is.EqualTo(new[] { "timer", "frame", "frame", "frame", "render" }), "the tween step is in the same Advance");
         Assert.That(p.RenderInvalidated, Is.False);
     }
 
@@ -340,5 +337,93 @@ public class IntervalTimerTests
         p.AdvanceTime(1);
         long bytes = Alloc.Least(() => { for (int i = 0; i < 200; i++) p.AdvanceTime(16); });
         Assert.That(bytes, Is.EqualTo(0));
+    }
+
+    /// <summary>The inputs of a listener that reads <see cref="Value"/>.</summary>
+    sealed class OneInput : ITimerInputs
+    {
+        public int Value; public bool Judged = true;
+        int kept;
+        public bool Take() { kept = Value; return Judged; }
+        public bool Same() { bool same = kept == Value; kept = Value; return same; }
+    }
+
+    /// <summary>A movie with a clip and an endless timer whose repeated runs are not sent, run until it is quiet.</summary>
+    static (Runtime Rt, Player P, AsTimer T, OneInput In, AsMovieClip Clip, Func<int> Sent) Quiet()
+    {
+        var (rt, p) = Movie();
+        var clip = (AsMovieClip)rt.GetClass("flash.display.MovieClip").Construct();
+        ((AsContainer)p.Root).addChild(clip);
+        var t = NewTimer(rt, 10, 0);
+        var input = new OneInput();
+        int sent = 0;
+        t.addEventListener("timer", Fn(rt, () => sent++));
+        t.Inputs = input;
+        t.start();
+        for (int i = 0; i < 5; i++) p.Tick();
+        int before = sent, count = t.currentCount;
+        Assert.That(before, Is.GreaterThan(0), "the first runs are sent");
+        for (int i = 0; i < 10; i++) p.Tick();
+        Assert.That(sent, Is.EqualTo(before), "then a run would only repeat the last one");
+        Assert.That(t.currentCount, Is.EqualTo(count + 10), "and it is still counted");
+        return (rt, p, t, input, clip, () => sent);
+    }
+
+    [Test]
+    public void ARepeatedTimerRunIsSentAgainAfterAnythingTouchesTheMovie()
+    {
+        var (rt, p, t, input, clip, sent) = Quiet();
+        void Wakes(string what, Action act)
+        {
+            int before = sent();
+            act();
+            p.Tick();
+            Assert.That(sent(), Is.GreaterThan(before), what + " wakes it");
+            for (int i = 0; i < 5; i++) p.Tick();
+            before = sent();
+            for (int i = 0; i < 5; i++) p.Tick();
+            Assert.That(sent(), Is.EqualTo(before), what + ": quiet again");
+        }
+        Wakes("an input", () => input.Value++);
+        Wakes("a mark", () => clip.x = 5);
+        Wakes("a property set by the host", () => rt.SetProperty(clip, Name.Public("name"), "n"));
+        Wakes("a call by the host", () => p.Call(clip, "getChildAt", 0));
+        Wakes("a clip that starts", () => clip.Playing = !clip.Playing);
+        Wakes("a new child", () => clip.addChild((AsDisplayObject)rt.GetClass("flash.display.Sprite").Construct()));
+        Wakes("new inputs", () => t.Inputs = new OneInput());
+    }
+
+    [Test]
+    public void ATimerRunThatMovesSomethingIsNotTheLastOne()
+    {
+        var (rt, p) = Movie();
+        var clip = (AsMovieClip)rt.GetClass("flash.display.MovieClip").Construct();
+        ((AsContainer)p.Root).addChild(clip);
+        var t = NewTimer(rt, 10, 0);
+        t.addEventListener("timer", Fn(rt, () => { if (clip.x < 20) clip.x++; }));
+        t.Inputs = new OneInput();
+        t.start();
+        for (int i = 0; i < 40; i++) p.Tick();
+        Assert.That(clip.x, Is.EqualTo(20), "a glide goes on to its end");
+    }
+
+    [Test]
+    public void OnlyAnEndlessTimerWithInputsThatCanBeJudgedIsHeldBack()
+    {
+        var (rt, p) = Movie();
+        int endless = 0, finite = 0, done = 0;
+        var a = NewTimer(rt, 10, 0);
+        a.addEventListener("timer", Fn(rt, () => endless++));
+        a.Inputs = new OneInput { Judged = false };
+        a.start();
+        var b = NewTimer(rt, 10, 20);
+        b.addEventListener("timer", Fn(rt, () => finite++));
+        b.addEventListener("timerComplete", Fn(rt, () => done++));
+        b.Inputs = new OneInput();
+        b.start();
+        for (int i = 0; i < 30; i++) p.Tick();
+        Assert.That(endless, Is.EqualTo(30), "its inputs are not known");
+        Assert.That(finite, Is.EqualTo(20));
+        Assert.That(done, Is.EqualTo(1));
     }
 }

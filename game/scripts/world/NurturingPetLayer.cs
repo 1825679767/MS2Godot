@@ -98,7 +98,7 @@ public sealed partial class NurturingPetLayer : CanvasLayer, IMovieLayer
         questTag = constants.String("NurturingQuestTag", "");
         offset = constants.Float("OffsetNpcHpbar", 5);
         project = Project;
-        var c = new SlimeEventBarController { VisibleDistance = constants.Float("HpBarDistance", 400) };
+        var c = new SlimeEventBarController { VisibleDistance = constants.Float("HpBarDistance", 400), IsUpperTarget = IsOwnObject };
         try
         {
             var tables = GameTables.Shared(packs, GameOptions.StringLanguage);
@@ -110,6 +110,9 @@ public sealed partial class NurturingPetLayer : CanvasLayer, IMovieLayer
     }
 
     public NurturingPetLayer() { }
+
+    /// <summary>IsUpperTargetId (@0x140930110): the object is the local player's.</summary>
+    static bool IsOwnObject(int id) => id != 0 && id == Net.LiveSession.Instance?.SelfObjectId;
 
     public override void _EnterTree()
     {

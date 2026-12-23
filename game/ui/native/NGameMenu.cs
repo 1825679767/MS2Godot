@@ -55,6 +55,7 @@ public partial class NGameMenu : Control
         ["PssbShop"] = ("pssbshop", "$s_gamemenu_btn_pssbshop"), ["CollectItemGroupEvent"] = ("collectitemgroupevent", "$s_gamemenu_btn_collectitemgroupevent"),
         ["BingoEvent"] = ("bingoevent", "$s_gamemenu_btn_bingoevent"), ["Payback"] = ("payback", "$s_gamemenu_btn_payback"),
         ["Wedding"] = ("wedding", "$s_gamemenu_btn_wedding"), ["LongTermAttendGift"] = ("longtermattendgift", "$s_gamemenu_popup_longtermattendgift"),
+        ["FishingBook"] = ("fishingbook", "$s_fishingbook_title"),
         ["MarketGroup"] = ("marketgroup", "$s_gamemenu_btn_market_group"), ["CharacterGroup"] = ("charactergroup", "$s_gamemenu_btn_character_group"),
         ["ContentsGroup"] = ("contentsgroup", "$s_gamemenu_btn_contents_group"), ["GameGroup"] = ("gamegroup", "$s_gamemenu_btn_game_group"),
         ["CommunityGroup"] = ("communitygroup", "$s_gamemenu_btn_community_group"),

@@ -48,7 +48,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The window has been drawn once.</summary>
     protected bool Filled { get; private set; }
 
-    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.
+    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have, or of an
+    /// exception that ended the drawing (<see cref="Fails"/>); the owner shows the movie's own instead.
     /// <paramref name="host"/> is null for a part of the main display: it lies in a movie's own tree and has no window's stage.</summary>
     protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawn window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
     {
@@ -83,6 +84,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         if (made) return;
         made = true;
+        try { Start(); }
+        catch (Exception e) { Fails(e); }
+    }
+
+    void Start()
+    {
         add = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         Make();
         drawn.Changed = Wake;
@@ -96,11 +103,28 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         TellMissing();
     }
 
+    /// <summary>Exceptions end the drawing, not the frame's other work: the canvas hides and never runs again, the log has one
+    /// error, and the owner hears of it like of a missing picture.</summary>
+    void Fails(Exception e)
+    {
+        GD.PushError($"{movie}: its native drawing ends: {e}");
+        Filled = false;
+        if (drawn.Changed == Wake) drawn.Changed = null;
+        art.EndReads();
+        SetProcess(false);
+        Visible = false;
+        Tell(e.Message);
+    }
+
     /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
     void TellMissing()
     {
-        if (missing == null || pics.Broken == null) return;
-        var (tell, what) = (missing, pics.Broken);
+        if (pics.Broken is { } what) Tell(what);
+    }
+
+    void Tell(string what)
+    {
+        if (missing is not { } tell) return;
         missing = null;
         Callable.From(() => tell(what)).CallDeferred();
     }
@@ -139,6 +163,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     public override void _Process(double delta)
     {
+        try { Run(delta); }
+        catch (Exception e) { Fails(e); }
+    }
+
+    void Run(double delta)
+    {
         if (Hosted) shell.Advance(delta);
         if (IsVisibleInTree())
         {
@@ -156,8 +186,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     void Flush()
     {
         if (!drawn.Dirty) return;
-        Fill();
-        TextPainter.End();
+        try { Fill(); }
+        finally { TextPainter.End(); }
     }
 
     // ---- canvas items
