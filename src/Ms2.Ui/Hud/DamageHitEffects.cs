@@ -349,8 +349,8 @@ public static class DamageHitEffects
 
     /// <summary>
     /// vfunc_37 of a hit candidate (GameObject's zero; PCBase::vfunc_37 @0x14166bcc0, pcbase.cpp:958-965, which CNpc keeps):
-    /// vfunc_51's offset plus half the height of vfunc_26's box (CBoxCollision::vfunc_6, without the actor's scale). An npc's offset
-    /// is <see cref="NpcExtent"/>'s at
+    /// vfunc_51's offset plus half the height of vfunc_26's box (CBoxCollision::vfunc_6, without the actor's scale). The offset
+    /// of an npc, and of a pet (CPet is a CNpc and has no vfunc_51 of its own), is <see cref="NpcExtent"/>'s at
     /// <paramref name="rotZ"/>; a PC's is (0, 0, m_unk_108). A riding PC's vfunc_26 is its ridee's box (PCBase::vfunc_26
     /// @0x14166bd70), so the half height is the ridee's (<see cref="HitCandidate.RideeHeight"/>), and none while the ridee
     /// has no box.
@@ -358,7 +358,7 @@ public static class DamageHitEffects
     public static Vector3 Extent(in HitCandidate o, float rotZ)
     {
         float half = (o.Riding ? o.RideeHeight : o.Body.Height) * 0.5f;
-        if (o.Kind != HitKind.Npc) return new Vector3(0, 0, o.Lift + half);
+        if (o.Kind == HitKind.Pc) return new Vector3(0, 0, o.Lift + half);
         return NpcExtent(o.CollisionOffset, rotZ, half, o.BoundOffset, o.Lift);
     }
 

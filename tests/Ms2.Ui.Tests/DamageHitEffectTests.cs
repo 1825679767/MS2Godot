@@ -143,6 +143,14 @@ public class DamageHitEffectTests
     }
 
     [Test]
+    public void APetsExtentTakesItsCollisionOffsetAsAnNpcs()
+    {
+        // CPet derives from CNpc and has no vfunc_51 or vfunc_37 of its own
+        var pet = new HitCandidate { Kind = HitKind.Pet, Body = SkillHit.NpcBody(60, 60, 80, Vector3.Zero, 0), CollisionOffset = new Vector3(0, 0, 25), Lift = 5f };
+        Assert.That(DamageHitEffects.Extent(pet, 0f), Is.EqualTo(new Vector3(0, 0, 70)));
+    }
+
+    [Test]
     public void AnNpcsExtentTurnsItsCollisionOffset()
     {
         Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 90f, 40f), Is.EqualTo(new Vector3(0, 0, 40)), "no offset: GameObject's");
