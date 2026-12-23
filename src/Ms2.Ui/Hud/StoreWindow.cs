@@ -64,6 +64,8 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public Action<string> SearchTextSet;
     /// <summary>The search field gets or loses the cursor.</summary>
     public Action<bool> SearchFocus;
+    /// <summary>The window itself takes the keyboard or drops it.</summary>
+    public Action<bool> WindowFocus;
     /// <summary>The binding name of a slot.</summary>
     public Func<int, string> SlotName = static i => StoreDialogController.SlotName(i);
     /// <summary>A slot's members from the controller; false = no item.</summary>
@@ -285,7 +287,12 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
 
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
-    void IStoreWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); MarkSlots(); }
+    void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    /// <summary>The names offered under the field.</summary>
+    public IReadOnlyList<string> Candidates { get; private set; } = Array.Empty<string>();
+    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => Candidates = names;
+    void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); MarkSlots(); }
 
     /// <summary>The field's text and focus as the host's text field has them.</summary>
     public void SearchChanged(string text)

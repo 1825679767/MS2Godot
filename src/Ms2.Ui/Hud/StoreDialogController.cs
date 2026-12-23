@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ms2.Avm2;
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 using Ms2.Ui.Items;
 using Ms2.Quest;
@@ -15,11 +16,8 @@ namespace Ms2.Ui.Hud;
 /// <para>The sends go through <see cref="Sender"/> (CStore's requests and the client's checks before them): RequestLoad
 /// when the window opens on a store not ready, RequestSort on close, the meso and expand buttons, and the drops and
 /// right-clicks. Nothing changes here before the server answers.</para>
-/// <para>STILL-OPEN: SendNpcTalkMode0 on close; the count boxes (ShowUseStoreCountInput / ShowSwapStoreCountInput) of a
-/// stack the client asks about: such an item is not sent; StoreSlot::vfunc_26's binding boxes and CItem::FUN_14052a580
-/// (the right-click withdraw and its bag slot search FUN_140a612b0): the withdraw path is not sent; FUN_141275260(0x42).</para>
 /// <para>STILL-OPEN: vfunc_il13 (m_198 = 6) is mapped to the ready event; the platform dictionary check (vfunc_37) that
-/// gates the search is taken as 1; the open / close sounds; the search candidate list (UpdateSearchCandidates).</para>
+/// gates the search is taken as 1; the open / close sounds.</para>
 /// </summary>
 public class StoreDialogController : UiController, IStoreSlotOwner
 {
@@ -28,6 +26,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "StoreDialog";
+    /// <summary>s_strStoreDialogOpen / s_strStoreDialogClose, m_c8 / m_d0 in the ctor (uistatuseventlistener.cpp:474-475).</summary>
+    public const string StoreOpenSound = "store_dialog_open", StoreCloseSound = "store_dialog_close";
+    protected override string DialogOpenSound => StoreOpenSound;
+    protected override string DialogCloseSound => StoreCloseSound;
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uistatuseventlistener.cpp:473)
 
     public const int UiId = 0x4e47;
@@ -68,7 +70,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public Func<UiController> OpenInventory = () => null;
     /// <summary>vfunc_66 with the inventory closed: the "openWindowPos" message to the inventory with this id.</summary>
     public event Action<int> InventoryWindowPos;
-    /// <summary>FUN_141b109a0 on an expansion: s_strExpandBankSlot.</summary>
+    /// <summary>FUN_141b109a0 on an expansion.</summary>
     public event Action ExpandEffect;
     /// <summary>UITalkManager::GetTalking() != 0, and SendNpcTalkMode0.</summary>
     public Func<bool> IsTalking;
@@ -78,7 +80,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     int pending;                 // m_198
     bool homeBank;               // m_190
-    string searchText = "";      // m_1a0
+    string searchText = "";      // m_1a0: the search's text form
     object expandText, expandEffect;
     bool closing;
 
@@ -150,12 +152,14 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         SeedShown();
         Unsubscribe();   // the window may be loaded again without a close
         Book.ItemAdded += OnItemChanged;
-        Book.ItemRemoved += OnItemChanged;
+        Book.ItemRemoved += OnItemRemoved;
+        Book.ErrorReceived += OnStoreError;
         Book.ItemChanged += OnItemChanged;
         Book.ListLoaded += OnList;
         Book.BecameReady += OnList;
         Book.MesoChanged += OnMeso;
         Book.CloseReceived += OnExpandNotice;     // type 7 (OnClose) is the expand notice; type 0xd (OnExtend) raises no dialog event
+        movieSearch = SearchesItems && Native == null ? MovieSearchField.Bind(Host, "m_inputSearch", OnSearchTextChanged) : null;
         InitData();
         if (!Book.Ready) Sender?.RequestLoad();     // OnLoadInit (@0x141b0f430): a store not ready is asked for
     }
@@ -164,7 +168,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (Book == null) return;
         Book.ItemAdded -= OnItemChanged;
-        Book.ItemRemoved -= OnItemChanged;
+        Book.ItemRemoved -= OnItemRemoved;
+        Book.ErrorReceived -= OnStoreError;
         Book.ItemChanged -= OnItemChanged;
         Book.ListLoaded -= OnList;
         Book.BecameReady -= OnList;
@@ -216,7 +221,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>The list loaded / the store ready (vfunc_il13): m_198 = 6.</summary>
-    protected virtual void OnList() { pending = PendingText | PendingBag; SeedShown(); }
+    protected virtual void OnList() { pending = PendingText | PendingBag; destroying.Clear(); SeedShown(); }
 
     /// <summary>vfunc_oa0_13: Invoke("changeMoney", the meso's digits) (uistatuseventlistener.cpp:839).</summary>
     void OnMeso(long meso)
@@ -226,7 +231,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         else Host.Invoke("changeMoney", new object[] { MesoDigits });
     }
 
-    /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays; the expand sound.</summary>
+    /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays. Its PlaySystemSound("system_expandbankSlot")
+    /// (uistatuseventlistener.cpp:919) is silent in the client too: neither data set's systemsound.xml has that key.</summary>
     void OnExpandNotice()
     {
         if (Host?.Entity == null) return;
@@ -359,9 +365,11 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         switch (name.ToLowerInvariant())
         {
-            case "onitemsearch":
-            case "onselected":
-                ScrollToItem(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            case "onitemsearch" when SearchesItems:
+                if (args.Length > 0) Search(Rt.ToString(args[0]));
+                return true;
+            case "onselected" when SearchesItems:
+                if (args.Length > 0) ScrollToItem(JamoSearchText.Of(Rt.ToString(args[0]) ?? ""));
                 return true;
             case "onclickdeposit":
                 AskMesos(true);
@@ -393,6 +401,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public Func<bool> SkinShareAllowed = () => false;
     /// <summary>FUN_140d2cfc0 (storeslot.cpp:287): Shift+click on a store slot links the item into chat.</summary>
     public Action<Item> LinkItem;
+    /// <summary>An item's material sound (CEffectService::FUN_1411a5110 "ms2sound/sound/item", CItemData::GetMaterialSoundName).</summary>
+    public Action<Item> ItemSound;
     /// <summary>HandleDestroyStoreItemButton's sound (uimessagebox.cpp:1406): default UI material sound.</summary>
     public Action DestroySound;
     /// <summary>PlaySystemSound for warning sounds (s_strSystemNoticeErrorWarningBag, storeslot.cpp:269 / invenslot.cpp:1182).</summary>
@@ -434,40 +444,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item == null) return false;
 
-        long self = SelfId();
-        Func<long, bool> hasChar = AccountHasCharacter ?? (static _ => true);
-        string msg = "";
-
-        // FUN_1406344b0: transfer binding (kind 1), then socket gem binding (kind 2)
-        int bindKind = 0; long ownerId = 0; string ownerName = "";
-        if (!ItemBinding.UsableBy(rec, item.Data, self, out int kind, out long owner, out string name)) (bindKind, ownerId, ownerName) = (kind, owner, name);
-
-        if (bindKind != 0)
-        {
-            bool allow = SkinShareAllowed() && item.Data.HasSkinType;             // :441
-            bool hasGem = ItemBinding.HasAnyGem(rec);
-            if (allow && hasGem)
-            { ShowBox(Model.Tables.Common(0xed) ?? "", 0); return true; }         // :443-447
-            if (!allow)
-            {
-                if (ownerId > 0)
-                {
-                    if (hasChar(ownerId))
-                    {
-                        if (bindKind == 1) ShowBox(Model.Tables.Common(0xfc) ?? "", 0);       // :457
-                        else if (bindKind == 2) ShowBox(Model.Tables.Common(0xdc) ?? "", 0);  // :459
-                        return true;
-                    }
-                    if (bindKind == 1) msg = ClientFormat.Format(Model.Tables.Common(0xda) ?? "", Model.ShownName(ownerName));
-                    else if (bindKind == 2) msg = ClientFormat.Format(Model.Tables.Common(0xdd) ?? "", Model.ShownName(ownerName));
-                }
-                else return true;
-            }
-        }
-
-        // Move-disable character binding (FUN_14052a480 / FUN_14052a4f0, :477-482)
-        if (msg.Length == 0 && rec.BindingId != 0 && rec.BindingId != self && !hasChar(rec.BindingId))
-            msg = ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", Model.ShownName(rec.BindingName));
+        string msg = DeletedOwnerText(rec, item, out int refusal);
+        if (refusal > 0) ShowBox(Model.Tables.Common(refusal) ?? "", 0);
+        if (refusal >= 0) return true;
 
         if (msg.Length > 0)
         {
@@ -483,14 +462,65 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         return false;
     }
 
+    /// <summary>The destroy question's text (:434-482) for an item bound to a character the account no longer has, "" for every other
+    /// item. <paramref name="refusal"/>: the Common id of the box that refuses the item, 0 = refused without a box, -1 = not refused.</summary>
+    string DeletedOwnerText(EquipItem rec, Item item, out int refusal)
+    {
+        refusal = -1;
+        long self = SelfId();
+        Func<long, bool> hasChar = AccountHasCharacter ?? (static _ => true);
+
+        // FUN_1406344b0: transfer binding (kind 1), then socket gem binding (kind 2)
+        int bindKind = 0; long ownerId = 0; string ownerName = "";
+        if (!ItemBinding.UsableBy(rec, item.Data, self, out int kind, out long owner, out string name)) (bindKind, ownerId, ownerName) = (kind, owner, name);
+
+        if (bindKind != 0)
+        {
+            bool allow = SkinShareAllowed() && item.Data.HasSkinType;             // :441
+            if (allow && ItemBinding.HasAnyGem(rec)) { refusal = 0xed; return ""; }   // :443-447
+            if (!allow)
+            {
+                if (ownerId <= 0) { refusal = 0; return ""; }
+                if (hasChar(ownerId))
+                {
+                    refusal = bindKind == 1 ? 0xfc : bindKind == 2 ? 0xdc : 0;    // :457, :459
+                    return "";
+                }
+                if (bindKind is 1 or 2)
+                {
+                    string text = ClientFormat.Format(Model.Tables.Common(bindKind == 1 ? 0xda : 0xdd) ?? "", Model.ShownName(ownerName));
+                    if (text.Length != 0) return text;
+                }
+            }
+        }
+
+        // Move-disable character binding (FUN_14052a480 / FUN_14052a4f0, :477-482)
+        if (rec.BindingId != 0 && rec.BindingId != self && !hasChar(rec.BindingId))
+            return ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", Model.ShownName(rec.BindingName));
+        return "";
+    }
+
+    /// <summary>The items whose delete request went out and is not answered yet.</summary>
+    readonly HashSet<long> destroying = new();
+
     /// <summary>HandleDestroyStoreItemButton (@0x1419fbd40, uimessagebox.cpp:1382): deletes the stored item (RequestItemStorage
-    /// mode 10) and plays the default UI material sound.</summary>
+    /// mode 10) and plays the default UI material sound. The client sends for whatever uid the box holds; here nothing is sent
+    /// (and nothing sounds) when the window the question came from is gone, the item left the store or is no longer a deleted
+    /// character's, or its delete is already on the way.</summary>
     public bool ConfirmDestroyStoreItem(long uid)
     {
-        if (Sender == null || !Sender.Delete(uid)) return false;
+        if (Sender == null || Model == null || closing || IsClosed || Host?.Entity == null) return false;
+        if (Book?.Find(uid) is not { } rec || InventoryController.ToItem(rec, Model.Tables.Items) is not { } item) return false;
+        if (DeletedOwnerText(rec, item, out _).Length == 0 || destroying.Contains(uid) || !Sender.Delete(uid)) return false;
+        destroying.Add(uid);
         DestroySound?.Invoke();
         return true;
     }
+
+    void OnItemRemoved(EquipItem e) { destroying.Remove(e.Uid); OnItemChanged(e); }
+
+    /// <summary>The server's error names no item: every open delete may be asked again.</summary>
+    void OnStoreError(int code) => destroying.Clear();
 
     /// <summary>
     /// NotifyDragSlot::SlotUse (notifydragslot.cpp:33) on a store slot: args = slot name, button. The double click (0) runs
@@ -542,7 +572,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item != null && ItemTradeRules.AsksCount(item, Now()) && !all)
             ShowUseStoreCountInput(rec.Uid, rec.Amount, (int)item.Data.SlotMax, true, bankSlot);   // m_nIndex (storeslot.cpp:277)
-        else Sender.Withdraw(rec.Uid, slot, rec.Amount);
+        else if (Sender.Withdraw(rec.Uid, slot, rec.Amount)) PlaySound(rec);              // FUN_140de31f0 with the item's data (storeslot.cpp:273)
         return true;
     }
 
@@ -617,8 +647,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item != null && ItemTradeRules.AsksCount(item, Now()))                   // :1192-1199
             ShowSwapStoreOutCountInput(rec.Uid, rec.Amount, (int)item.Data.SlotMax, targetInvenSlot);
-        else
-            Sender.Withdraw(rec.Uid, targetInvenSlot, rec.Amount);
+        else if (!Sender.Withdraw(rec.Uid, targetInvenSlot, rec.Amount)) item = null;   // refused: silent
         if (item != null) itemSound?.Invoke(item);                                   // PlayItemSoundByUid :1201
         RefreshSlot(source);
         return true;
@@ -679,7 +708,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (Sender == null || Model == null) return;
         if (!Sender.CanStartMeso()) { Sender.Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x42, null)); return; }   // FUN_141275260(0x42, 1, 1)
         var box = MessageBoxQueue.Create(7, Model.Tables.Common(deposit ? 0x2a9 : 0x2aa), null, deposit ? "deposit" : "withdraw");
-        long max = deposit ? Sender.DepositMax : Sender.WithdrawMax;
+        long max = deposit ? Sender.DepositMax() : Sender.WithdrawMax();
         box.SetInput(1, "", Group(max).Length, 0, 0);
         box.Callback = (button, b) => OnMesoAnswer(button, b.ClickedTag);
         ShowData(box);
@@ -733,42 +762,89 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         else ShowBox(Ms2.Quest.ClientFormat.Format(Model.Tables.Common(0x2b0), Book.CurrentCapacity ?? 0), 0);
     }
 
-    /// <summary>
-    /// ScrollToItem: m_1a0 = the text; the bag's FindSlotIndexByItemName; found, Invoke("moveScroll", index); not found,
-    /// the search input emptied and the box s_store_no_item (Common 0x937).
-    /// </summary>
-    public void ScrollToItem(string text)
+    // ---- the search --------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether this window has the bank's item search: UIStoreDialog's own (m_1a8); UIObjectStoreDialog has none.</summary>
+    protected virtual bool SearchesItems => true;
+
+    /// <summary>m_1a8: the search field, the movie's m_inputSearch or the window drawn natively (which calls
+    /// <see cref="OnSearchTextChanged"/> itself).</summary>
+    public IItemSearchField SearchField => Native != null ? Native : movieSearch;
+    MovieSearchField movieSearch;
+
+    /// <summary>UpdateSearchCandidates (@0x141b10bc0, uistatuseventlistener.cpp:946): the stored items' matching names are the
+    /// field's candidates.</summary>
+    public void OnSearchTextChanged()
     {
-        searchText = text ?? "";
-        int index = FindSlotIndexByItemName(searchText);
+        if (closing || Host?.Entity == null) return;
+        ItemSearch.ShowCandidates(SearchField, FindMatchingItemNames);
+    }
+
+    /// <summary>FUN_141b11a10: the names of all stored items whose text form holds the search, each once.</summary>
+    public List<string> FindMatchingItemNames(string form)
+    {
+        return Book == null || Model == null ? new List<string>() : nameForms.Matching(form, HeldNames());
+    }
+
+    IEnumerable<string> HeldNames()
+    {
+        foreach (var e in Book.All)
+            if (NameOf(e) is { } name) yield return name;
+    }
+
+    readonly ItemNameForms nameForms = new();
+
+    string NameOf(EquipItem e) => InventoryController.ToItem(e, Model.Tables.Items) is { } item ? ItemTooltip.FormatName(Model.Tables, item) : null;
+
+    /// <summary>
+    /// vfunc_13 (@0x141b10290, uistatuseventlistener.cpp:774-808), Enter (DIK 0x1c) while this dialog is the top one: with the
+    /// field focused the search runs; the key is taken either way, unlike the bag's.
+    /// </summary>
+    public bool EnterKey()
+    {
+        if (!SearchesItems || closing || Host?.Entity == null || Model == null || Model.TopLayer != Host.Id) return false;
+        if (SearchField != null) ItemSearch.Enter(SearchField, Search);
+        return true;
+    }
+
+    /// <summary>FUN_141b10ed0 (:985), the search button's and Enter's: an empty text as it is, else its text form.</summary>
+    public void Search(string text) => ScrollToItem(string.IsNullOrEmpty(text) ? "" : JamoSearchText.Of(text));
+
+    /// <summary>
+    /// ScrollToItem: m_1a0 = the text form; the bag's FindSlotIndexByItemName; found, Invoke("moveScroll", index); not found,
+    /// the field emptied and the box of no such item (<see cref="ItemSearch.ShowNoItem"/>).
+    /// </summary>
+    public void ScrollToItem(string form)
+    {
+        string before = searchText;
+        searchText = form ?? "";
+        if (Host?.Entity == null) return;
+        int index = FindSlotIndexByItemName(searchText, before);
         if (index > -1)
         {
             if (Native != null) Native.ShowFound(index);
             else Host.Invoke("moveScroll", index);
-            return;
         }
-        if (Native != null) Native.ClearSearch();
-        else if (Host.Child("m_inputSearch") is { } input) Host.Set(input, "text", "");
-        ShowBox(Model.Tables.Common(0x937) ?? "", 0);
+        else ItemSearch.ShowNoItem(Host, SearchField, ShowData);
     }
 
-    static string Normalize(string s) => s.Trim().ToLowerInvariant();
-
-    /// <summary>StoreSlotBag search: each slot's updateIconSearchOn is refreshed and the lowest matching slot index is
-    /// returned (-1 for none, and for empty text).</summary>
-    public int FindSlotIndexByItemName(string text)
+    /// <summary>StoreSlotBag's search (@0x14180b3e0): the client sets updateIconSearchOn on every held item's slot, nothing else of
+    /// it. Here a push builds the whole slot, so only the slots whose mark is another one than <paramref name="before"/>, the
+    /// last search, gave them are pushed. The lowest slot whose item has the name is returned (-1 for none, and for an empty
+    /// search).</summary>
+    public int FindSlotIndexByItemName(string form, string before = "")
     {
-        string key = Normalize(text);
-        int best = -1;
-        if (key.Length == 0 || Book == null) return best;
+        int found = -1;
+        if (Book == null || Model == null) return found;
         for (int i = 0; i < Book.SlotCount; i++)
         {
-            var e = Book.Slot(i);
-            if (e == null || Normalize(Model.Tables.ItemName(e.Id) ?? "") != key) continue;
-            if (best < 0) best = i;
-            Push(SlotOf(i));
+            if (Book.Slot(i) is not { } e) continue;
+            string name = NameOf(e);
+            bool marked = nameForms.Matches(name, form);
+            if (marked != nameForms.Matches(name, before)) PushSlot(SlotOf(i));
+            if (found < 0 && marked) found = i;
         }
-        return best;
+        return found;
     }
 
     // ---- the slots (StoreSlot) ---------------------------------------------------------------------------------------
@@ -798,7 +874,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>StoreSlot::vfunc_8 @0x14180ab10: none without an item; ASSlot(2) built with flags 0x1c01f and the bool
-    /// updateIconSearchOn (the search text equals the item's lowercased name).</summary>
+    /// updateIconSearchOn (<see cref="ItemNameForms.Matches"/>).</summary>
     public override object GetBinding(string name)
     {
         if (!ParseSlot(name, out int i)) return base.GetBinding(name);
@@ -813,7 +889,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (e == null || Model == null) return false;
         var item = InventoryController.ToItem(e, Model.Tables.Items);
         if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return false;
-        slot.Add(("updateIconSearchOn", searchText.Length > 0 && Normalize(searchText) == Normalize(Model.Tables.ItemName(e.Id) ?? "")));
+        slot.Add(("updateIconSearchOn", searchText.Length > 0 && nameForms.Matches(ItemTooltip.FormatName(Model.Tables, item), searchText)));
         return true;
     }
 
@@ -840,14 +916,28 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (ParseSlot(name, out _)) Push(name);
     }
 
-    public void SlotDragStarted(string name) { }
+    /// <summary>StoreSlot::vfunc_20 (@0x141809ba0, storeslot.cpp:391): the stored item's material sound.</summary>
+    public void SlotDragStarted(string name) => PlaySound(StoreSlotItem(name));
+
+    /// <summary>StoreSlot::vfunc_21 (@0x141809d10, storeslot.cpp:402): the sound again while the store still has the item, then
+    /// vfunc_10.</summary>
+    public void SlotDragDone(string name)
+    {
+        PlaySound(StoreSlotItem(name));
+        RefreshSlot(name);
+    }
+
+    void PlaySound(EquipItem rec)
+    {
+        if (rec != null && ItemSound != null && Model != null && InventoryController.ToItem(rec, Model.Tables.Items) is { } item) ItemSound(item);
+    }
 
     /// <summary>
     /// StoreSlot::vfunc_18 (storeslot.cpp:314). An inventory slot dropped: its item (gone from the bag: the source is
     /// pushed again); a held stack in this slot with a max stack of 1 needs room (AvailableSlot -1: notice 0xf2); an item
     /// the bank refuses: notice 0xf1; a stack the client asks a count of opens the swapstorein count box with the slot dropped on; else the deposit
-    /// (the store slot when this one is empty, 0 when it holds an item). A store slot dropped: onto itself nothing, else
-    /// the move (mode 2). The source is pushed again either way: nothing moves until the server answers.
+    /// (the store slot when this one is empty, 0 when it holds an item), without a sound (FUN_140de2dc0 with no item data). A
+    /// store slot dropped: onto itself nothing, else the move (mode 2) and the item's sound. The source is pushed again either way: nothing moves until the server answers.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {
@@ -878,7 +968,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
                     else if (!refused) ShowSwapStoreInCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, to);
                 }
             }
-            else if (sourceOwner == this && ParseSlot(source, out int from)) Sender.MoveSlot(from, to);
+            else if (sourceOwner == this && ParseSlot(source, out int from) && Sender.MoveSlot(from, to)) PlaySound(Book.Slot(from));   // :368-375
         }
         sourceOwner?.RefreshSlot(source);
     }
@@ -896,14 +986,34 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         int slot = Book.AvailableSlot(item.Record, all ? (int)item.Count : 1);
         if (slot == -1) { NoticeText?.Invoke(Model.Tables.Common(0xf2)); return; }
         if (!Book.IsStorable(item.Record.Id)) { NoticeText?.Invoke(Model.Tables.Common(0xf1)); return; }
-        if (!ItemTradeRules.AsksCount(item, Now()) || all) Sender.Deposit(item.Uid, slot, (int)item.Count);
+        if (!ItemTradeRules.AsksCount(item, Now()) || all)
+        {
+            if (Sender.Deposit(item.Uid, slot, (int)item.Count)) ItemSound?.Invoke(item);   // FUN_140de2dc0 with the item's data (invenslot.cpp:945)
+        }
         else ShowUseStoreCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, false, item.Record.InventorySlot);
     }
 
     /// <summary>CStore::Allowed (bank, type 0), for the inventory's use mode.</summary>
     public bool Storable(Item item) => Book?.IsStorable(item.Data.Id) ?? true;
 
-    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+    /// <summary>As3View.AnyMouseOverUi: a drag that ends over any window is not a drop on the world.</summary>
+    public Func<bool> CursorOverUi = () => true;
+
+    /// <summary>
+    /// StoreSlot::vfunc_17 (@0x141809310, storeslot.cpp:293-311), a stored item dropped on the world: the binding check, whose box
+    /// for an item of a deleted character asks to destroy it (<see cref="CheckTransferBinding"/>; only its checked yes sends);
+    /// an item bound to another character: box 0xff; else the slot again. Nothing is sent here.
+    /// </summary>
+    public void SlotDropUnresolved(string name)
+    {
+        if (!CursorOverUi() && Model != null && StoreSlotItem(name) is { } rec
+            && !CheckTransferBinding(rec) && !StorageSender.BindingAllows(rec, SelfId()))
+        {
+            ShowBox(Model.Tables.Common(0xff) ?? "", 0);
+            return;
+        }
+        RefreshSlot(name);
+    }
 
     /// <summary>
     /// Routes a <see cref="StorageErrorText"/> from CStore::OnError (@0x140de4360, store.cpp:876-923) and the matching
@@ -922,7 +1032,13 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         {
             case StorageErrorKind.Notice:
                 if (t.Number is long n0)
-                    text = t.StringId == 0xee ? ClientFormat.Format(text, 1, n0) : ClientFormat.Format(text, n0);
+                    // DepositMesos / WithdrawMesos (uistatuseventlistener.cpp:1036, :1045) group the amounts (FUN_1409404f0, FUN_140763e10)
+                    text = t.StringId switch
+                    {
+                        0xee => ClientFormat.Format(text, 1, Group(n0)),
+                        0x2b3 => ClientFormat.Format(text, Group(n0)),
+                        _ => ClientFormat.Format(text, n0),
+                    };
                 // CStore::OnError (@0x140de4360, store.cpp:885): case 0xc (0xf1) passes bLog = 0; store.cpp:888-920 pass (1, 1)
                 showNotice?.Invoke(text, t.StringId != 0xf1);
                 break;

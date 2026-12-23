@@ -227,29 +227,33 @@ public abstract class UiController
     public virtual bool AlwaysOn => false;
 
     /// <summary>
-    /// The narrowest stage, in stage units, the movie's dialog fits on; 0 when the movie places itself on any stage. A
-    /// movie authored as one full-screen dialog centers that dialog on the stage (Align CENTER), so on a stage narrower
-    /// than the dialog both of its edges are drawn off the window. The client draws every game movie with the one UI
-    /// scale option (FUN_141276490's second argument, set back to 1 for the mini-game sub-scenes by UISceneGamePlay
-    /// vfunc_49, uiscenegame.cpp:1043), and so clips such a dialog too; this is a deviation from it, see
-    /// <see cref="StageOption"/>.
+    /// The smallest stage, in stage units, the movie's dialog fits on; (0, 0) when the movie places itself on any stage. A movie
+    /// authored as one full-screen dialog centers that dialog on the stage (Align CENTER), so on a stage smaller than the dialog
+    /// its edges are drawn off the window. The client clips such a dialog too; this is a deviation from it, see
+    /// <see cref="StageScale"/>.
     /// </summary>
-    public virtual float MinStageWidth => 0f;
+    public virtual (float W, float H) MinStage => (0f, 0f);
 
     /// <summary>
-    /// The UI scale option the movie is drawn with, given the window width, the client's viewport factor for it at
-    /// option 1 (FUN_141276490) and the player's UI scale option (GameOption Interface.UIScale): that option, or for a
-    /// movie with a <see cref="MinStageWidth"/> whose stage would be narrower at it, the option whose stage is that wide.
-    /// The option scales the stage the same way the client's UI scale option does (the viewport factor times the
-    /// option), so the movie is drawn smaller as a whole and lays itself out as authored; nothing is moved. The movie's
-    /// stage is the viewport (window + 2) at that scale, truncated (Stage.stageWidth); half a stage unit more keeps the
-    /// truncated width at the full minimum.
+    /// The movie is a full screen of its own (a mini game's board): the player's UI scale has no part in how large it is drawn. The
+    /// client leaves the UI scale option out of every scene but the field's (FUN_141276490: 1 unless the sub scene is 0x620001d;
+    /// UISceneGamePlay::vfunc_49 sets it back to 1 on the way to one, uiscenegame.cpp:1079), so the board fills a 1920 x 1080
+    /// window at any option. Here it does in every window.
     /// </summary>
-    public float StageOption(float windowW, float viewportFactor, float baseOption = 1f)
+    public virtual bool FillsStage => false;
+
+    /// <summary>
+    /// The scale the movie is drawn at in a window, given the one the player's UI scale gives every movie there
+    /// (<paramref name="scale"/>): that one, or for a movie with a <see cref="MinStage"/> the largest that keeps the stage at least
+    /// that large where that is smaller; a movie that <see cref="FillsStage"/> always gets the latter. The movie is drawn larger
+    /// or smaller as a whole and lays itself out as authored; nothing is moved.
+    /// </summary>
+    public float StageScale(float windowW, float windowH, float scale)
     {
-        if (MinStageWidth <= 0f) return baseOption;
-        float w = (windowW + 2f) * viewportFactor;
-        return w * baseOption >= MinStageWidth ? baseOption : (MinStageWidth + 0.5f) / w;
+        var (w, h) = MinStage;
+        if (w <= 0f || h <= 0f) return scale;
+        float fit = Math.Min(windowW / w, windowH / h);
+        return FillsStage ? fit : Math.Min(scale, fit);
     }
 
     /// <summary>UIDialog IsFlagSet(1): the dialog is not closable. Esc passes it by (UIDialog::vfunc_13, uidialog.cpp:848) and
@@ -486,6 +490,15 @@ public abstract class UiController
 
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
+
+    /// <summary>Raises <see cref="Unloaded"/>; a close inside the load of a host that subscribes after it is held
+    /// (<see cref="UiHost.HoldUnloadedInLoad"/>).</summary>
+    void RaiseUnloaded()
+    {
+        if (Host?.HoldUnloaded() != true) Unloaded?.Invoke();
+    }
+
+    internal void RaiseHeldUnloaded() => Unloaded?.Invoke();
 
     internal bool IsDialogEntity => IsDialog;
 
@@ -854,7 +867,7 @@ public abstract class UiController
             case "onstopdrag": StopDrag(); return true;           // vfunc_77
             case "ontopmostlayer": BringToFront(); return true;   // vfunc_78
             case "onendclose":      // m_c0 not 2: closed, the guide's dialog occurrence (3), Unload
-                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); Unloaded?.Invoke(); }
+                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); RaiseUnloaded(); }
                 return true;
         }
         return false;
@@ -1193,7 +1206,7 @@ public abstract class UiController
             SaveTransform();
             openPos = default; hasOpenPos = false;    // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
             closed = true;
-            if (closeState != 2) { closeState = 2; RunUnload(); Unloaded?.Invoke(); }
+            if (closeState != 2) { closeState = 2; RunUnload(); RaiseUnloaded(); }
             return;
         }
         if (closeState == 1) return;                  // already playing the close tween: do not restart from alpha 0

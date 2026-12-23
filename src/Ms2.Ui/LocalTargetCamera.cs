@@ -171,6 +171,10 @@ public struct LocalCameraPrev
     public float LooseFinal, LooseNow, LooseUpdate;
     /// <summary>m_58 (nearest), m_54 (farthest), m_60 (zoomOutHeightOffset), m_64 (zoomInHeightOffset) for vfunc_27.</summary>
     public float Nearest, Farthest, ZoomOutHeight, ZoomInHeight;
+    /// <summary>The field camera's angle at the farthest zoom in degrees and m_b4 (the player height added to the farthest zoom), for
+    /// a mode with a zoom of its own (<see cref="TargetLookCenterCamera"/>); 0 and null when the mode before has none to give.</summary>
+    public float VAngleDeg;
+    public float? ExtraDistance;
 }
 
 /// <summary>CameraMgr's mode rules around the local camera mode (camera.cpp), by mode type (GetModeType, camera.h:248).</summary>
@@ -300,6 +304,9 @@ public sealed class LocalTargetCamera
         LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
         Nearest = nearest, Farthest = farthest, ZoomOutHeight = zoomOutHeight, ZoomInHeight = zoomInHeight,
     };
+
+    /// <summary>m_50 (vfunc_19): the eye's distance in the ground plane.</summary>
+    public float Distance => distance;
 
     /// <summary>m_setting.m_0 (FUN_140ad4b30): the mode's fov, as vfunc_11 sets it.</summary>
     public float Fov => setting.Fov;

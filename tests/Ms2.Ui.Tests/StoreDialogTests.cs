@@ -217,24 +217,107 @@ public partial class StoreDialogTests
         Assert.That(w.Sent, Is.Empty, "and sends nothing (no sort)");
     }
 
+    /// <summary>A bank with two items of different names (slot 20 and 3) and one more of the first name (slot 25).</summary>
+    static (Wire W, UiHost H, string Name, string Other) SearchRig()
+    {
+        var w = Rig();
+        int id = RealId(w.Model);
+        string name = w.Model.Tables.ItemName(id);
+        int other = new[] { 20000002, 30000001, 11300001, 12000001, 15000001 }.First(i => i != id
+            && w.Model.Tables.ItemName(i) is { Length: > 0 } n && n != name && w.Model.Tables.Items.Get(i) != null);
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 20)));
+        w.Book.Apply(new StorageMessage.Add(0, Item(other, 2, 3)));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 3, 25)));
+        return (w, Load(w.C, w.Model), name, w.Model.Tables.ItemName(other));
+    }
+
+    static bool SearchMark(UiHost h, StoreDialogController c, int slot) =>
+        h.Get(c.GetBinding(StoreDialogController.SlotName(slot)), "updateIconSearchOn") is true;
+
+    /// <summary>The names are compared in their text form (FUN_1413fa9b0), so Hangul typed in parts finds its item too.</summary>
     [Test]
     [GameData]
-    public void TheSearchScrollsToTheItemAndABoxAnswersNoMatch()
+    public void TheSearchScrollsToTheFirstSlotOfTheNameAndMarksOnlyItsSlots()
     {
-        Packs();
-        var model = NewModel();
-        int id = RealId(model);
-        var book = NewBook();
-        book.Apply(new StorageMessage.Add(0, Item(id, 1, 20)));
-        var boxes = new List<int>();
-        var c = new StoreDialogController { Book = book, ShowBox = (_, t) => boxes.Add(t) };
-        Load(c, model);
-        Assert.That(c.FindSlotIndexByItemName("  " + model.Tables.ItemName(id).ToUpperInvariant() + " "), Is.EqualTo(20), "lowercased, trimmed");
-        c.OnCallback("OnItemSearch", new object[] { "no such item name ☃" });
-        Assert.That(boxes, Is.EqualTo(new[] { 0 }));
-        boxes.Clear();
-        c.OnCallback("OnItemSearch", new object[] { model.Tables.ItemName(id) });
-        Assert.That(boxes, Is.Empty);
+        var (w, h, name, other) = SearchRig();
+        var c = w.C;
+        Assert.That(c.FindSlotIndexByItemName(Ms2.Formats.Text.JamoSearchText.Of(name)), Is.EqualTo(20));
+        Assert.That(c.FindSlotIndexByItemName(""), Is.EqualTo(-1));
+        var pushed = new List<string>();
+        c.SlotPushed += pushed.Add;
+        c.OnCallback("OnItemSearch", new object[] { name.ToUpperInvariant() });
+        Assert.That(w.Boxes, Is.Empty, "found");
+        Assert.That((SearchMark(h, c, 20), SearchMark(h, c, 25), SearchMark(h, c, 3)), Is.EqualTo((true, true, false)));
+        pushed.Clear();
+        c.OnCallback("OnSelected", new object[] { other });
+        Assert.That(w.Boxes, Is.Empty, "found");
+        Assert.That((SearchMark(h, c, 20), SearchMark(h, c, 25), SearchMark(h, c, 3)), Is.EqualTo((false, false, true)));
+        Assert.That(pushed, Is.EquivalentTo(new[] { 3, 20, 25 }.Select(StoreDialogController.SlotName)), "the last search's marks go off");
+        pushed.Clear();
+        c.OnCallback("OnSelected", new object[] { other });
+        Assert.That(pushed, Is.Empty, "the same search again changes no mark");
+        c.OnCallback("OnItemSearch", Array.Empty<object>());
+        Assert.That(w.Boxes, Is.Empty, "no argument: nothing");
+        Assert.That(w.Sent, Is.Empty);
+    }
+
+    /// <summary>ScrollToItem without a slot: the field empty and without the focus, box 0x937, and its OK gives both back.</summary>
+    [Test]
+    [GameData]
+    public void ASearchWithoutAnItemEmptiesTheFieldAndTheBoxGivesTheFocusBack()
+    {
+        var (w, h, _, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        h.Set(input, "text", "no such item"); h.Set(input, "focused", 1);
+        w.C.OnCallback("OnItemSearch", new object[] { "no such item" });
+        var box = w.Boxes.Single();
+        Assert.That((box.Type, box.Msg), Is.EqualTo((0, w.Model.Tables.Common(0x937))));
+        Assert.That((Rt.ToString(h.Get(input, "text")), Rt.ToNumber(h.Get(input, "focused"))), Is.EqualTo(("", 0d)));
+        w.Model.TopLayer = null;
+        box.Callback(0, box);
+        Assert.That((w.Model.TopLayer, Rt.ToNumber(h.Get(input, "focused"))), Is.EqualTo((h.Id, 1d)));
+    }
+
+    /// <summary>UpdateSearchCandidates (uistatuseventlistener.cpp:946): the names of the whole bank under the focused field.</summary>
+    [Test]
+    [GameData]
+    public void TypingInTheSearchOffersTheMatchingNamesOnce()
+    {
+        var (w, h, name, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        void Type(string text) { h.Set(input, "text", text); h.Invoke(input, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" })); }
+        double Offered() => h.Get(input, "m_candidate") is { } l ? Rt.ToNumber(h.Get(l, "length")) : 0;
+        h.Set(input, "focused", 0);
+        Type(name);
+        Assert.That(Offered(), Is.EqualTo(0), "not focused");
+        h.Set(input, "focused", 1);
+        Type(name.ToUpperInvariant() + "  ");
+        Assert.That((Offered(), Rt.ToNumber(h.Get(input, "m_rowCount"))), Is.EqualTo((1d, 1d)), "two stacks of the name: one row");
+        Type("no such item");
+        Assert.That(Offered(), Is.EqualTo(0));
+        w.C.Close();
+        Assert.That(() => w.C.OnSearchTextChanged(), Throws.Nothing);
+    }
+
+    /// <summary>vfunc_13 (uistatuseventlistener.cpp:774-808): the movie sends nothing on Enter by itself.</summary>
+    [Test]
+    [GameData]
+    public void EnterRunsTheSearchOnlyWhileTheBankIsTheTopDialog()
+    {
+        var (w, h, name, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        h.Set(input, "text", name); h.Set(input, "focused", 1);
+        w.Model.TopLayer = "another";
+        Assert.That(w.C.EnterKey(), Is.False, "another dialog is the top one");
+        Assert.That(SearchMark(h, w.C, 20), Is.False);
+        w.Model.TopLayer = h.Id;
+        Assert.That(w.C.EnterKey(), Is.True);
+        Assert.That(SearchMark(h, w.C, 20), Is.True, "searched");
+        Assert.That(Rt.ToNumber(h.Get(input, "focused")), Is.EqualTo(0), "the dialog took the focus");
+        Assert.That(w.C.EnterKey(), Is.True, "taken without the focus too");
+        Assert.That((w.Sent.Count, w.Boxes.Count), Is.EqualTo((0, 0)));
+        w.C.Close();
+        Assert.That(w.C.EnterKey(), Is.False, "closed");
     }
 
     [Test]
@@ -249,6 +332,86 @@ public partial class StoreDialogTests
         // leaves out the runtime's one-time charge to the thread in a long loop, so the bound is a few hundred bytes
         long window = Alloc.Least(() => { for (int i = 0; i < 100_000; i++) c.Process(); });
         Assert.That(window, Is.LessThan(256), "Process allocates per call");
+    }
+
+    /// <summary>A record of a pet the player named: the pet's own name is what the search compares.</summary>
+    static EquipItem Pet(int id, long uid, short slot, string name) { var e = Item(id, uid, slot); e.PetName = name; return e; }
+
+    /// <summary>Names of one length in a language the client's code page lacks were all equal ("??"), so a search marked
+    /// every one of them.</summary>
+    [Test]
+    [GameData]
+    public void ASearchInAnyLanguageMarksOnlyTheItemOfThatName()
+    {
+        var w = Rig();
+        int pet = Enumerable.Range(60000001, 400).FirstOrDefault(i => w.Model.Tables.Items.Get(i) is { IsPetItem: true });
+        if (pet == 0) Assert.Ignore("no pet item in this data");
+        string[] names = { "\u0e14\u0e32\u0e1a", "\u0e42\u0e25\u0e48", "\u5251\u76fe", "\u5200\u67aa", "\u00c9p\u00e9e", "\u00c8p\u00e8e" };
+        for (int i = 0; i < names.Length; i++) w.Book.Apply(new StorageMessage.Add(0, Pet(pet, i + 1, (short)i, names[i])));
+        var h = Load(w.C, w.Model);
+        for (int i = 0; i < names.Length; i++)
+        {
+            string shown = ItemTooltip.FormatName(w.Model.Tables, InventoryController.ToItem(w.Book.Slot(i), w.Model.Tables.Items));
+            Assert.That(shown, Does.Contain(names[i]));
+            Assert.That(w.C.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(names[i])), Is.EqualTo(new[] { shown }), "offered");
+            w.C.OnCallback("OnItemSearch", new object[] { shown.ToUpperInvariant() });
+            Assert.That(Enumerable.Range(0, names.Length).Where(s => SearchMark(h, w.C, s)), Is.EqualTo(new[] { i }), "marked");
+        }
+        Assert.That(w.Boxes, Is.Empty);
+    }
+
+    /// <summary>A bank of <paramref name="n"/> items, their names as different as the data allows.</summary>
+    static Wire FullBank(int n)
+    {
+        var w = Rig();
+        var ids = new List<int>();
+        var seen = new HashSet<string>();
+        for (int i = 20000000; i < 21000000 && ids.Count < n; i++)
+            if (w.Model.Tables.ItemName(i) is { Length: > 0 } name && w.Model.Tables.Items.Get(i) is { IsPetItem: false, IsScoreItem: false } && seen.Add(name)) ids.Add(i);
+        if (ids.Count == 0) Assert.Ignore("no named items in this data");
+        w.Book.Apply(new StorageMessage.Extend(n));
+        w.Book.Apply(new StorageMessage.ListLoad(0, Enumerable.Range(0, n).Select(i => Item(ids[i % ids.Count], i + 1, (short)i)).ToList()));
+        Assert.That(w.Book.All.Count(), Is.EqualTo(n));
+        return w;
+    }
+
+    /// <summary>Every key typed looks at every stored item. The text form of a name is made once, so a key costs what reading
+    /// the items costs and no string per item.</summary>
+    [Test]
+    [GameData]
+    public void AKeyTypedInTheSearchMakesNoTextPerItem()
+    {
+        const int n = 2000;
+        var w = FullBank(n);
+        var tables = w.Model.Tables;
+        void Read() { foreach (var e in w.Book.All) ItemTooltip.FormatName(tables, InventoryController.ToItem(e, tables.Items)); }
+        const string form = "no such item";
+        Load(w.C, w.Model);
+        Assert.That(w.C.FindMatchingItemNames(form), Is.Empty);
+        Read();
+        long read = Alloc.Least(Read), key = Alloc.Least(() => w.C.FindMatchingItemNames(form));
+        TestContext.WriteLine($"{n} items: read {read} B, a key {key} B");
+        Assert.That(key - read, Is.LessThan(n * 8), "more than the items' own reads");
+    }
+
+    /// <summary>The client's search only sets every slot's mark. A search that changes no mark draws no slot again: it costs what
+    /// reading the items costs, and the box.</summary>
+    [Test]
+    [GameData]
+    public void ASearchWithoutAMatchDrawsNoSlotAgain()
+    {
+        const int n = 2000;
+        var w = FullBank(n);
+        var tables = w.Model.Tables;
+        void Read() { foreach (var e in w.Book.All) ItemTooltip.FormatName(tables, InventoryController.ToItem(e, tables.Items)); }
+        Load(w.C, w.Model);
+        var pushed = new List<string>();
+        w.C.SlotPushed += pushed.Add;
+        w.C.Search("no such item");
+        Assert.That((pushed.Count, w.Boxes.Count), Is.EqualTo((0, 1)), "no slot, one box");
+        long read = Alloc.Least(Read), search = Alloc.Least(() => w.C.Search("no such item"));
+        TestContext.WriteLine($"{n} items: read {read} B, a search {search} B");
+        Assert.That(search - read, Is.LessThan(n * 200), "more than the items' own reads");
     }
 
     // ---- the sends -------------------------------------------------------------------------------------------------
@@ -272,7 +435,7 @@ public partial class StoreDialogTests
         var w = new Wire { Model = NewModel() };
         w.Book = ready ? NewBook(meso) : new StorageBook();
         w.Book.MaxStackOf = _ => 99;
-        w.Sender = new StorageSender(w.Book) { Send = w.Sent.Add, InventoryMeso = () => w.InvMeso, DepositMax = 100000, WithdrawMax = 100000,
+        w.Sender = new StorageSender(w.Book) { Send = w.Sent.Add, InventoryMeso = () => w.InvMeso, DepositMax = () => 100000, WithdrawMax = () => 100000,
             FindInventoryItem = u => w.InvItem != null && w.InvItem.Uid == u ? w.InvItem : null };
         w.C = new StoreDialogController { Book = w.Book, Sender = w.Sender, ShowData = w.Boxes.Add };
         w.C.NoticeText += w.Notices.Add;
@@ -456,7 +619,7 @@ public partial class StoreDialogTests
     public void TheExpandButtonConfirmsThenSendsOnYes()
     {
         var w = Rig();
-        w.Book.MaxExtended = 100;                          // room to grow: the confirm box is offered
+        w.Book.MaxExtended = () => 100;                          // room to grow: the confirm box is offered
         w.C.ExpandPrice = () => 1000;
         Load(w.C, w.Model);
         w.C.OnCallback("onClickExpandSlot", new object[0]);
@@ -483,6 +646,51 @@ public partial class StoreDialogTests
         w.C.SlotDroppedOn(StoreDialogController.SlotName(9), from, w.C);
         var move = (StorageMoveRequest)w.Sent.Single();
         Assert.That((move.Uid, move.ToSlot), Is.EqualTo((7L, (short)9)));
+    }
+
+    /// <summary>StoreSlot::vfunc_20 / vfunc_21 (storeslot.cpp:391-411), the move's own sound (:368-375) and the right clicks' (FUN_140de31f0 /
+    /// FUN_140de2dc0 given the item's data); a bag item dropped on the bank and a refused or asked send play nothing.</summary>
+    [Test]
+    [GameData]
+    public void ABankItemSoundsWhenPickedUpPutDownMovedAndRightClicked()
+    {
+        var (bag, _) = BagWith();
+        var w = BankedRig(Item(RealId(Rig().Model), 50, 2, 1), bag);
+        var sounds = new List<long>();
+        w.C.ItemSound = it => sounds.Add(it.Uid);
+        var slots = w.C.Host.DragSlots;
+        string from = StoreDialogController.SlotName(2), empty = StoreDialogController.SlotName(9);
+        NotifyDragSlot.SlotDragStart(slots, new object[] { empty });
+        Assert.That(sounds, Is.Empty, "an empty slot");
+        NotifyDragSlot.SlotDragStart(slots, new object[] { from });
+        Assert.That(sounds, Is.EqualTo(new[] { 50L }), "picked up");
+        NotifyDragSlot.SlotDragEnd(slots, new object[] { from, from });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((2, 0)), "put back: the sound, nothing sent");
+        sounds.Clear();
+        NotifyDragSlot.SlotDragEnd(slots, new object[] { from, empty });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((2, 1)), "moved: the send's sound and the drag end's");
+
+        sounds.Clear(); w.Sent.Clear();
+        w.C.OnCallback("notifySlotUse", new object[] { from, 1 });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 1)), "a right click withdraws with the sound");
+        w.Sender.CanMove = _ => false;
+        w.C.OnCallback("notifySlotUse", new object[] { from, 1 });
+        w.C.UseStoreOut(50, 1);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 1)), "a refused withdraw is silent");
+        w.Sender.CanMove = _ => true;
+        w.C.UseStoreOut(50, 1);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "the count box's answer sends without a sound");
+
+        sounds.Clear(); w.Sent.Clear();
+        var item = Bagged(w.Model, 12, 1, null);
+        w.InvItem = item.Record = new EquipItem { Id = item.Data.Id, Uid = 12, Amount = 1 };
+        w.C.DepositFromInventory(item);
+        Assert.That((sounds.Single(), w.Sent.Count), Is.EqualTo((12L, 1)), "a right click in the bag deposits with the sound");
+        w.C.SlotDroppedOn(empty, "InventoryDialog.0", new Bag { Uid = 12, Found = item });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "a drop from the bag: the bag slot's own sounds only");
+        w.InvItem = null;
+        w.C.DepositFromInventory(item);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "a deposit that is not sent is silent");
     }
 
     sealed class Bag : IInvenSlotOwner
@@ -787,6 +995,18 @@ public partial class StoreDialogTests
         Assert.That((wd1.Uid, wd1.Slot, wd1.Count), Is.EqualTo((71L, (short)1, 1)));
         w.Sent.Clear();
 
+        // A withdraw the sender refuses is silent
+        var sounds = new List<long>();
+        inv.ItemSound += i => sounds.Add(i.Uid);
+        var allows = w.Sender.CanMove;
+        w.Sender.CanMove = _ => false;
+        inv.SlotDroppedOn(InventoryController.SlotName(1), StoreDialogController.SlotName(0), w.C);
+        Assert.That((w.Sent.Count, sounds.Count), Is.EqualTo((0, 0)), "refused: nothing sent, no sound");
+        w.Sender.CanMove = allows;
+        inv.SlotDroppedOn(InventoryController.SlotName(1), StoreDialogController.SlotName(0), w.C);
+        Assert.That((w.Sent.Count, sounds.Single()), Is.EqualTo((1, 71L)), "sent: one sound");
+        w.Sent.Clear();
+
         // Stack dropped on inventory slot 2 opens swapstoreout- box, sends nothing until confirmed
         inv.SlotDroppedOn(InventoryController.SlotName(2), StoreDialogController.SlotName(1), w.C);
         Assert.That(w.Sent, Is.Empty, "swapstoreout- waits for count box answer");
@@ -851,6 +1071,173 @@ public partial class StoreDialogTests
         Assert.That(mb.HandleArgTag(0, StoreDialogController.DestroyStoreItemBox + ",true"), Is.True);
         var del = (StorageDeleteRequest)w.Sent.Single();
         Assert.That((del.Uid, destroyedSound), Is.EqualTo((88L, 1)));
+    }
+
+    /// <summary>A bank with a deleted character's item (uid 88, slot 0) and an answer to its destroy question.</summary>
+    sealed class DestroyRig
+    {
+        public readonly Wire W;
+        public int Sounds;
+        readonly MessageBoxController mb;
+
+        public DestroyRig()
+        {
+            var rec = Item(RealId(Rig().Model), 88, 0, 1);
+            rec.Transfer.HasBinding = true;
+            rec.Transfer.BindingId = 999;
+            rec.Transfer.BindingName = "OldAlt";
+            W = BankedRig(rec, BagWith().Bag, self: 1);
+            W.C.ShowBox = (_, _) => { };
+            W.C.CursorOverUi = () => false;
+            W.C.AccountHasCharacter = id => id == 1;
+            W.C.DestroySound = () => Sounds++;
+            mb = new MessageBoxController { DestroyStoreItem = uid => W.C.ConfirmDestroyStoreItem(uid) };
+        }
+
+        public MessageBoxData Ask(int slot = 0)
+        {
+            W.Boxes.Clear();
+            NotifyDragSlot.SlotDragEnd(W.C.Host.DragSlots, new object[] { StoreDialogController.SlotName(slot), "" });
+            return W.Boxes.Single();
+        }
+
+        public void Yes(MessageBoxData box) { mb.data = box; mb.HandleArgTag(0, StoreDialogController.DestroyStoreItemBox + ",true"); }
+
+        /// <summary>The uids deleted; nothing else was sent.</summary>
+        public long[] Deleted => W.Sent.Select(p => ((StorageDeleteRequest)p).Uid).ToArray();
+    }
+
+    /// <summary>What the question was asked about may be gone or changed when the checked yes comes: then nothing is sent.</summary>
+    [TestCase("the bank closed")]
+    [TestCase("the window taken down")]
+    [TestCase("the character is there after all")]
+    [TestCase("the characters are unknown")]
+    [TestCase("the binding is gone")]
+    [TestCase("the player's own")]
+    [TestCase("another bank's list")]
+    [GameData]
+    public void ADestroyYesSendsNothingWhenItsQuestionNoLongerHolds(string change)
+    {
+        var r = new DestroyRig();
+        var c = r.W.C;
+        var box = r.Ask();
+        switch (change)
+        {
+            case "the bank closed": c.Close(); break;
+            case "the window taken down": c.Host.Unload(); break;
+            case "the character is there after all": c.AccountHasCharacter = id => id is 1 or 999; break;
+            case "the characters are unknown": c.AccountHasCharacter = null; break;
+            case "the binding is gone": r.W.Book.Slot(0).Transfer.HasBinding = false; break;
+            case "the player's own": c.SelfId = () => 999; break;
+            case "another bank's list": r.W.Book.Clear(); break;
+        }
+        r.W.Sent.Clear();     // a closing bank asks for its sort
+        r.Yes(box);
+        Assert.That((r.Deleted.Length, r.Sounds), Is.EqualTo((0, 0)), change);
+    }
+
+    /// <summary>Two drops give two questions; both answered yes before the server's answer delete once.</summary>
+    [Test]
+    [GameData]
+    public void TwoDestroyQuestionsForOneItemDeleteItOnce()
+    {
+        var r = new DestroyRig();
+        MessageBoxData first = r.Ask(), second = r.Ask();
+        r.Yes(first);
+        r.Yes(second);
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L }, 1)));
+        r.Yes(r.Ask());
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L }, 1)), "asked again before the answer");
+
+        r.W.Book.Apply(new StorageMessage.Error(1));
+        r.Yes(r.Ask());
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L, 88L }, 2)), "refused by the server: it may be asked again");
+    }
+
+    /// <summary>The question is about the item, not the slot: moved meanwhile it is still the one deleted, never what lies there now.</summary>
+    [Test]
+    [GameData]
+    public void AnItemMovedWhileTheDestroyQuestionIsOpenIsStillTheOneDeleted()
+    {
+        var r = new DestroyRig();
+        r.W.Book.Apply(new StorageMessage.Add(0, Item(r.W.Book.Slot(0).Id, 90, 4)));
+        var box = r.Ask();
+        r.W.Book.Apply(new StorageMessage.Swap(0, 90, 0, 88, 4));
+        Assert.That((r.W.Book.Slot(0).Uid, r.W.Book.Slot(4).Uid), Is.EqualTo((90L, 88L)));
+        r.Yes(box);
+        Assert.That(r.Deleted, Is.EqualTo(new[] { 88L }));
+    }
+
+    /// <summary>StoreSlot::vfunc_17 (storeslot.cpp:293-311): every answer by what it sends. Only the checked yes for an item of a
+    /// deleted character deletes, once.</summary>
+    [Test]
+    [GameData]
+    public void AStoredItemDroppedOnTheWorldAsksToDestroyOnlyADeletedCharactersItem()
+    {
+        var rec = Item(RealId(Rig().Model), 88, 0, 1);
+        rec.Transfer.HasBinding = true;
+        rec.Transfer.BindingId = 999;
+        rec.Transfer.BindingName = "OldAlt";
+        var (bag, _) = BagWith();
+        var w = BankedRig(rec, bag, self: 1);
+        var plain = new List<string>();
+        w.C.ShowBox = (m, _) => plain.Add(m);
+        var slots = w.C.Host.DragSlots;
+        string slot = StoreDialogController.SlotName(0);
+        void DropOnTheWorld(string name) => NotifyDragSlot.SlotDragEnd(slots, new object[] { name, "" });
+        MessageBoxData Ask() { w.Boxes.Clear(); DropOnTheWorld(slot); return w.Boxes.Single(); }
+        var mb = new MessageBoxController { DestroyStoreItem = uid => w.C.ConfirmDestroyStoreItem(uid) };
+        void Answer(MessageBoxData box, int button, bool check)
+        {
+            mb.data = box;
+            mb.HandleArgTag(button, StoreDialogController.DestroyStoreItemBox + (check ? ",true" : ",false"));
+        }
+
+        w.C.AccountHasCharacter = id => id == 1;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "over a window (the hook's default): nothing");
+
+        w.C.CursorOverUi = () => false;
+        DropOnTheWorld(StoreDialogController.SlotName(5));
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "an empty slot: nothing");
+
+        w.C.AccountHasCharacter = null;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xfc), 0)), "unknown characters: never the destroy box");
+        plain.Clear();
+        w.C.AccountHasCharacter = id => id is 1 or 999;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xfc), 0)), "a living character's: box 0xfc");
+        plain.Clear();
+
+        w.C.AccountHasCharacter = id => id == 1;
+        var box = Ask();
+        Assert.That((box.Type, box.Extra, box.ItemUid, box.MustCheck), Is.EqualTo((0x1a, StoreDialogController.DestroyStoreItemBox, 88L, true)));
+        Assert.That(w.Sent, Is.Empty, "asked, not sent");
+        Answer(box, 0, false);
+        Assert.That(w.Sent, Is.Empty, "yes without the check");
+        Answer(Ask(), 1, true);
+        Assert.That(w.Sent, Is.Empty, "no with the check");
+        Answer(Ask(), 0, true);
+        Assert.That(((StorageDeleteRequest)w.Sent.Single()).Uid, Is.EqualTo(88), "the checked yes");
+        w.Sent.Clear();
+
+        box = Ask();
+        w.Book.Apply(new StorageMessage.Remove(0, 88));
+        Answer(box, 0, true);
+        Assert.That(w.Sent, Is.Empty, "the item is gone by the answer");
+
+        var foreign = Item(rec.Id, 89, 1, 1);
+        foreign.BindingId = 999;
+        w.C.AccountHasCharacter = id => id is 1 or 999;
+        w.Book.Apply(new StorageMessage.Add(0, foreign));
+        w.Boxes.Clear();
+        DropOnTheWorld(StoreDialogController.SlotName(1));
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xff), 0)), "bound to another character: box 0xff");
+        plain.Clear();
+        w.Book.Apply(new StorageMessage.Add(0, Item(rec.Id, 90, 2, 1)));
+        DropOnTheWorld(StoreDialogController.SlotName(2));
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "a free item goes back to its slot");
     }
 
     [Test]

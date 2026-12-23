@@ -9,7 +9,7 @@ public enum StoreForm { Bank, Cube }
 /// the movie's objects. The controller keeps the store's logic and requests; the window only shows it and reports input back
 /// through <see cref="UiController.OnCallback"/>.
 /// </summary>
-public interface IStoreWindow
+public interface IStoreWindow : IItemSearchField
 {
     /// <summary>Makes the window on its host's stage and gives the clip the dialog's placing, layer and drag work on.</summary>
     /// <param name="rows">The rows of slots the store has; the bank shows six at any count.</param>
@@ -31,6 +31,4 @@ public interface IStoreWindow
 
     /// <summary>A search found its item in a slot.</summary>
     void ShowFound(int slot);
-    /// <summary>A search found nothing: the field is emptied.</summary>
-    void ClearSearch();
 }

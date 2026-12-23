@@ -1801,13 +1801,26 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>The equip bag's slots (EquipSlot) and the gem bag's (GemSlot).</summary>
     public bool IsDragSlot(string name) => IsEquipSlot(name) || GetBagSlotBindings(GemBagName).Contains(name);
 
+    /// <summary>EquipSlot::vfunc_20 (@0x14120c5e0, equipslot.cpp:186) and GemSlot::vfunc_20 (@0x14126d500, gemslot.cpp:164): the
+    /// material sound of the slot's item (vfunc_25); none for an empty slot.</summary>
+    public void SlotDragStarted(string name) => PlaySlotSound(name);
+
+    /// <summary>EquipSlot::vfunc_21 (@0x14120c750, :197) and GemSlot::vfunc_21 (@0x14126d670, :175): the sound again.</summary>
+    public void SlotDragDone(string name) => PlaySlotSound(name);
+
+    void PlaySlotSound(string name)
+    {
+        var item = GemIndexOf(name) is int gem and >= 0 ? GemSlotItem(gem) : WornSlot(name)?.Item;
+        if (item != null) ItemSound?.Invoke(item);
+    }
+
     /// <summary>DragSlot::vfunc_10: the slot pushed again.</summary>
     public void RefreshSlot(string name) { if (IsDragSlot(name)) PushSlot(name); }
 
     /// <summary>
     /// The destination's vfunc_18. An equip slot: <see cref="DroppedOnEquipSlot"/>; a gem slot: <see cref="DroppedOnGemSlot"/>.
     /// Both end with the source's vfunc_10 (pushed again: nothing is worn until the server's equip packets say so), except a
-    /// gem slot without a local player. Their sounds (vfunc_20 / vfunc_21) are not here.
+    /// gem slot without a local player.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {

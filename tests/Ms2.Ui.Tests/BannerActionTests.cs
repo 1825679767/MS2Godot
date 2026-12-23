@@ -192,7 +192,7 @@ public sealed class BannerActionTests
         Assert.That(rps, Does.Contain("BannerState.CanJoinMicroGame(OwnCurStateIdNow,"));
         Assert.That(rps, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
         Assert.That(rps, Does.Contain("microGameMaxDistance ??="));
-        Assert.That(hud, Does.Contain("BannerState.CanJoinMicroGame(live.OwnCurStateIdNow,"));
+        Assert.That(hud, Does.Contain("BannerState.CanJoinMicroGame(Net.LiveSession.Instance?.OwnCurStateIdNow ?? 0,"));
         Assert.That(hud, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
     }
 

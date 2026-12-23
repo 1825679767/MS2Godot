@@ -129,7 +129,7 @@ public sealed class BlackMarketBook
     public const int OwnProductLimit = 0x1c;
     /// <summary>Client::Constants BlackMarketSellMinPrice / BlackMarketSellMaxPrice (<see cref="GameTables"/>), set by the
     /// HUD.</summary>
-    public long SellMinPrice = 10, SellMaxPrice = 9900000000;
+    public Func<long> SellMinPrice = () => 10, SellMaxPrice = () => 9900000000;
     /// <summary>The data's locale (<see cref="GameTables.Locale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
     public string Locale = "KR";
     /// <summary>g_143ab2a90.FindItemByUid: the inventory item of a uid, or null.</summary>
@@ -227,7 +227,7 @@ public sealed class BlackMarketBook
         if (item.Count < (uint)count) return RegisterCheck.LackCount;
         if (ActionBlocked(RegisterBlockAction)) return RegisterCheck.Blocked;
         long total = price * count;
-        if (total < SellMinPrice || SellMaxPrice < total) return RegisterCheck.PriceRange;
+        if (total < SellMinPrice() || SellMaxPrice() < total) return RegisterCheck.PriceRange;
         deposit = RegisterDeposit(total);
         if (Mesos() < deposit) return RegisterCheck.LackDeposit;
         return own.Count < OwnProductLimit ? RegisterCheck.Terms : RegisterCheck.Full;
@@ -390,8 +390,9 @@ public sealed class BlackMarketBook
 
     /// <summary>
     /// FUN_140a21930 (mode 5): an id not in the search map does nothing. Else the count bought is added, the item clamped
-    /// to what remains, m_nStateA set when none remains or the product is an own one; with the dialog, the search page
-    /// builds from the list's count (so no row, as there) and the dialog shows the bought notice and the row's update.
+    /// to what remains, m_nStateA set when none remains or the product is an own one; with the dialog, the bought
+    /// notice and the row's update. Unlike the client, the search page is not built from the list's count here: with no
+    /// request out that call does nothing, and with one out it passes as its answer, so the real rows would be dropped.
     /// </summary>
     void OnBought(long id, int count)
     {
@@ -401,7 +402,6 @@ public sealed class BlackMarketBook
         if (e.Remain == 0) e.StateA = true;
         if (FindOwnProduct(id) != null) e.StateA = true;
         if (Dialog() is not { } dlg) return;
-        dlg.BuildItemList(search.Count, Math.Max(search.Count - 1, 0), search.Count - 1);
         dlg.Bought(e, count);
     }
 

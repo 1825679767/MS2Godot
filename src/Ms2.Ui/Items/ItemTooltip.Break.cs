@@ -12,7 +12,7 @@ public sealed partial class ItemTooltip
     {
         if (model.CanBreakItem?.Invoke(item) != true) return;
         int itemId = item.ItemId;
-        if (item.Record is { GachaDismantleId: not 0 } r) itemId = r.GachaDismantleId;      // CItem::FUN_140529640, m_dc
+        if (item.GachaDismantleId != 0) itemId = item.GachaDismantleId;                        // CItem::FUN_140529640, m_dc
         int sockets = item.Record?.Socket?.Gems.Count ?? 0;                                    // GetOpenSlotCount
         SetBreakIngredients(itemId, item.Rarity, sockets);
     }

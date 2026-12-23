@@ -44,6 +44,7 @@ public sealed class StoreWindowHost : NativeWindowHost
         Window.CloseAsked = () => Send("onCloseDialog");
         Window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
         Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
+        Window.WindowFocus = on => Player.SetFocus(on ? Entity : null, null);
         controller.Native = Window;
     }
 
@@ -64,7 +65,7 @@ public sealed class StoreWindowHost : NativeWindowHost
         const double Margin = 2;   // of a text field around its text
         f.x = StoreWindow.SearchX + StoreWindow.SearchTextX - Margin; f.y = StoreWindow.SearchY + StoreWindow.SearchTextY - Margin;
         f.width = StoreWindow.GoX - StoreWindow.SearchX - StoreWindow.SearchTextX; f.height = StoreWindow.SearchHeight - StoreWindow.SearchTextY;
-        Listen(f, "change", _ => Window.SearchChanged(f.text));
+        Listen(f, "change", _ => { Window.SearchChanged(f.text); controller.OnSearchTextChanged(); });
         Listen(f, "focusIn", _ => Window.SearchFocusChanged(true));
         Listen(f, "focusOut", _ => Window.SearchFocusChanged(false));
     }

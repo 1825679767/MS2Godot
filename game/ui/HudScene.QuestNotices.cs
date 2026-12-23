@@ -48,6 +48,7 @@ public partial class HudScene
                 if (live) GD.Print($"live: quest message box {text}");
             },
             CommonById = id => hudModel.Tables.Common(id),
+            TicketItemName = () => QuestNotices.TicketName(hudModel.Tables),
             EndTalk = session.EndTalkMode0,   // ShowQuestErrorMessage ends with SendNpcTalkMode0
             AdditionalRate = session.QuestRewards.Rate,
             AdditionalItemRate = session.QuestRewards.ItemRate,

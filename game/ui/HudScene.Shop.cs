@@ -64,11 +64,13 @@ public partial class HudScene
             // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
             NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Sound = key => FieldAudio.Instance?.PlayUi(key),
+            SoldLine = (item, count) => ChatLog.AddSoldItemLine(item, count),
         };
         if (live != null)
         {
             c.IsGms2 = live.GameProfile.IsGms2;
             c.ShopShutdownCheck = () => live.ContentShutdown.IsShutdown(10);   // uishopdialog.cpp:2080
+            c.IsSaleRestricted = live.SaleItemsRestricted.IsRestricted;         // uishopdialog.cpp:2109
             c.BindLiveState(
                 () => live.Guilds, () => live.Achieves, () => AchieveTextsFor(live.Achieves), () => live.Me,
                 () => live.Items.All, PlayingScoreUid, hudModel.Tables.Items, itemUse.Error,

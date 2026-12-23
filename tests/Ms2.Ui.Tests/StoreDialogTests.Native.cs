@@ -237,8 +237,6 @@ public partial class StoreDialogTests
         w.Book.Apply(new StorageMessage.Extend(24));
         w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 57)));
         var (h, n) = LoadNative(w.C, w.Model);
-        var boxes = new List<int>();
-        w.C.ShowBox = (_, t) => boxes.Add(t);
         var p = h.Player;
         void Click(double x, double y) { var (gx, gy) = On(h, x, y); p.MouseMove(gx, gy); p.Tick(); p.MouseButton(true); p.Tick(); p.MouseButton(false); p.Tick(); }
 
@@ -247,12 +245,12 @@ public partial class StoreDialogTests
         string name = w.Model.Tables.ItemName(id);
         n.Search.text = name; n.Window.SearchChanged(name);
         Click(406, 83);
-        Assert.That((n.Search.text, n.Window.Scroll.First, boxes.Count), Is.EqualTo((name, 4, 0)));
+        Assert.That((n.Search.text, n.Window.Scroll.First, w.Boxes.Count), Is.EqualTo((name, 4, 0)));
         Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Contain("export_slot_search_on"));
 
         n.Search.text = "no such name"; n.Window.SearchChanged("no such name");
         Click(406, 83);
-        Assert.That((n.Search.text, n.Window.SearchText, boxes.Count), Is.EqualTo(("", "", 1)));
+        Assert.That((n.Search.text, n.Window.SearchText, w.Boxes.Count), Is.EqualTo(("", "", 1)));
         Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Not.Contain("export_slot_search_on"), "no mark of an earlier search stays");
     }
 

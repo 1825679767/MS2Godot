@@ -139,4 +139,182 @@ public class TargetLookCenterCameraTests
         });
         Assert.That(bytes, Is.EqualTo(0), "bytes over 600 frames " + sink);
     }
+
+    /// <summary>
+    /// FUN_140a4d5f0 (@0x140a4d5f0, targetlookcentercameramode.cpp:240-289): out of the allowed ring the yaw is
+    /// atan2(dir.x, dir.y) of the direction center to player, and the eye is player + (d sin yaw, d cos yaw, d cos pitch): the
+    /// camera, the player and the center stand on one line, in that order, wherever the player is.
+    /// </summary>
+    [Test]
+    public void TheCameraLooksOverThePlayerAtTheCenterFromEverySide([Values(0, 30, 90, 135, 200, 290)] int degrees)
+    {
+        var center = new Vector3(100, -200, 0);
+        float a = degrees * MathF.PI / 180f;
+        var player = center + 900f * new Vector3(MathF.Cos(a), MathF.Sin(a), 0);
+        var start = new LocalCameraSetting(34f, 250f, 18000f, new Vector3(0, 0, 800), Vector3.Zero);
+        var cam = new TargetLookCenterCamera(start, new LocalCameraPrev { Type = 2, Distance = 1000f, Yaw = 1f, Pitch = 0.5f, Nearest = 400f, Farthest = 1000f }, (2f, 2f, 1f));
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, center, OuterRadius: 500f, InnerRadius: 200f), 1000);
+        cam.Frame(1f / 60f, player, 9000);
+        var eye = cam.Placed.Position;
+        var want = player + 1000f * new Vector3(MathF.Cos(a), MathF.Sin(a), MathF.Cos(0.5f));
+        Assert.That(Vector3.Distance(eye, want), Is.LessThan(0.5f), $"eye {eye} want {want}");
+    }
+
+    static readonly LocalCameraPrev Follow = new()
+    {
+        Type = 2, Distance = 600f, Yaw = 1f, Pitch = 0.9f, Nearest = 400f, Farthest = 1200f, VAngleDeg = 30f, ExtraDistance = 200f,
+        LooseFinal = 5f, LooseNow = 5f, LooseUpdate = 5f,
+        Shown = new CameraPose(new Vector3(9000, 9000, 9000), Vector3.Zero), Placed = new CameraPose(new Vector3(9000, 9000, 9000), Vector3.Zero),
+    };
+
+    static TargetLookCenterCamera Entered() => new(new LocalCameraSetting(34f, 250f, 18000f, new Vector3(0, 0, 800), Vector3.Zero), Follow, (2f, 2f, 1f));
+
+    static float Ground(CameraPose eye, Vector3 at) => new Vector2(eye.Position.X - at.X, eye.Position.Y - at.Y).Length();
+
+    /// <summary>CameraMgr::SetMode ends in the mode's vfunc_6(1) (camera.cpp:2186), CTargetCameraMode's (targetcameramode.cpp:137-171)
+    /// with m_f8 0: the distance becomes the farthest zoom and the first frame shows the placed camera at once.</summary>
+    [Test]
+    public void TheModeStartsAtTheFarthestZoomAndCutsToItsPlace()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        Assert.That(Ground(cam.Placed, Vector3.Zero), Is.EqualTo(1200f).Within(0.5f), "the farthest zoom, not the distance before");
+        Assert.That(Vector3.Distance(cam.Shown.Position, cam.Placed.Position), Is.LessThan(1e-3f), "no ease from the camera before");
+    }
+
+    /// <summary>The mode's vfunc_9 is CTargetCameraMode's (targetcameramode.cpp:310-331) and its vfunc_8 takes the zoom as the follow
+    /// mode does (targetlookcentercameramode.cpp:97-157, :172-176): the wheel and the held zoom actions move the distance.</summary>
+    [Test]
+    public void TheWheelAndTheZoomActionsMoveTheDistance()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        cam.Frame(1f / 60f, Vector3.Zero, 9016, new TargetLookCenterCamera.Input(Zoom: 1, Wheel: 3));
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032);
+        float near = Ground(cam.Placed, Vector3.Zero);
+        Assert.That(near, Is.LessThan(1100f), "three notches in");
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032, new TargetLookCenterCamera.Input(Zoom: 1));
+        Assert.That(Ground(cam.Placed, Vector3.Zero), Is.EqualTo(400f).Within(1f), "held to the nearest");
+        for (int i = 0; i < 600; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032, new TargetLookCenterCamera.Input(Zoom: -1));
+        Assert.That(Ground(cam.Placed, Vector3.Zero), Is.EqualTo(1400f).Within(1f), "out to the farthest and the player height");
+    }
+
+    /// <summary>vfunc_39 sets m_f4 from the near plane test of the shown camera (vfunc_38), and the next pass pushes the eye out by 10
+    /// until the view is free (targetlookcentercameramode.cpp:117-157, :201-204).</summary>
+    [Test]
+    public void ABlockedViewPushesTheEyeOutUntilItIsFree()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032, new TargetLookCenterCamera.Input(Zoom: 1));
+        cam.Blocked = (shown, look) => Ground(shown, look) < 700f;
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032);
+        Assert.That(Ground(cam.Shown, Vector3.Zero), Is.InRange(699f, 760f));
+    }
+
+    /// <summary>FUN_140a4d5f0 runs in every pass of vfunc_8 (targetlookcentercameramode.cpp:162, inside the loop of :103): in the 1500 ms
+    /// window the yaw turns 3 radians a second in each, so a frame that pushes a blocked eye out in many passes turns as many steps.</summary>
+    [Test]
+    public void EveryPassOfAFrameTurnsTheYaw()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, new Vector3(0, 100, 0), OuterRadius: 5000f, InnerRadius: 200f), 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(2, Flag: true, Radian: 3f), 10000);
+        cam.Frame(1f / 60f, Vector3.Zero, 10010);
+        Assert.That(cam.Yaw, Is.EqualTo(1f + 0.05f).Within(1e-3f), "one pass, one step");
+        int shows = 0;
+        cam.Blocked = (_, _) => ++shows <= 4;
+        cam.Frame(1f / 60f, Vector3.Zero, 10020);
+        Assert.That(shows, Is.EqualTo(5), "passes");
+        Assert.That(cam.Yaw, Is.EqualTo(1f + 6 * 0.05f).Within(1e-3f), "a step a pass");
+        var flat = new Vector2(cam.Placed.Position.X, cam.Placed.Position.Y);
+        Assert.That(MathF.Atan2(flat.X, flat.Y), Is.EqualTo(cam.Yaw).Within(1e-3f), "the eye stands at the last pass's yaw");
+    }
+
+    /// <summary>The player's own zoom options reach the mode as the follow camera has them: the wider range, a coast that does not stop
+    /// at the farthest zoom, and a view farther than the range left when the option falls comes back in.</summary>
+    [Test]
+    public void ThePlayersZoomOptionsReachTheMode()
+    {
+        var cam = Entered();
+        var wide = new TargetLookCenterCamera.Input(Zoom: -1, ZoomOutScale: 2f);
+        for (int i = 0; i < 900; i++) cam.Frame(1f / 60f, Vector3.Zero, 9000, wide);
+        Assert.That(cam.Distance, Is.EqualTo(2 * 1200f + 200f).Within(1f), "twice the farthest and the player height");
+        cam.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input());
+        Assert.That(cam.Distance, Is.EqualTo(1400f).Within(1f), "back in the field's own range");
+
+        static float OneSwing(bool pass)
+        {
+            var c = Entered();
+            c.Frame(1f / 60f, Vector3.Zero, 9000);
+            for (int i = 0; i < 30; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, PassFarthest: pass));
+            for (int i = 0; i < 240; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(PassFarthest: pass));
+            c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Wheel: -40, PassFarthest: pass));
+            for (int i = 0; i < 240; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(PassFarthest: pass));
+            return c.Distance;
+        }
+        Assert.That(OneSwing(false), Is.EqualTo(1200f).Within(1f), "the client's stop on the farthest zoom");
+        Assert.That(OneSwing(true), Is.GreaterThan(1210f), "through it");
+    }
+
+    /// <summary>The inherited vfunc_11 and vfunc_29 (targetcameramode.cpp:402-408, :676-681): an option save during the mode.</summary>
+    [Test]
+    public void AnOptionSaveReachesTheMode()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        cam.ApplyOption(50f, 4f, 3f, 5f);
+        cam.Frame(0f, Vector3.Zero, 9000);
+        var p = cam.AsPrev();
+        Assert.That((p.Setting.Fov, p.LooseFinal, p.LooseNow, p.LooseUpdate), Is.EqualTo((50f, 4f, 3f, 5f)));
+        cam.SetFov(40f);
+        Assert.That(cam.Setting.Fov, Is.EqualTo(40f));
+
+        var boss = new BossTargetCamera(cam.Setting, cam.AsPrev(), (2f, 2f, 1f));
+        boss.Start(Vector3.Zero, null);
+        boss.ApplyOption(50f, 4f, 3f, 5f);
+        p = boss.AsPrev();
+        Assert.That((p.Setting.Fov, p.LooseFinal, p.LooseNow, p.LooseUpdate), Is.EqualTo((50f, 4f, 3f, 5f)), "the boss target mode");
+    }
+
+    /// <summary>vfunc_24 (targetlookcentercameramode.cpp:216-238): a new target starts the mode's view again at the farthest zoom, the
+    /// field's yaw and the player height of now, at once.</summary>
+    [Test]
+    public void ANewTargetStartsTheViewAgain()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, Pitch: 1f));
+        Assert.That(cam.Distance, Is.EqualTo(400f).Within(1f));
+        var far = new Vector3(5000, 3000, 0);
+        cam.Retarget(far, 2.5f, 1200f, 9000);
+        Assert.That(cam.Yaw, Is.EqualTo(2.5f).Within(1e-4f), "no center: the field's yaw");
+        Assert.That(cam.Distance, Is.EqualTo(1200f).Within(1e-3f));
+        Assert.That(Ground(new CameraPose(cam.Setting.Position, default), far), Is.EqualTo(1200f).Within(0.5f), "the setting is at the new target");
+        cam.Frame(1f / 60f, far, 9000);
+        Assert.That(Vector3.Distance(cam.Shown.Position, cam.Placed.Position), Is.LessThan(1e-3f), "a cut");
+        for (int i = 0; i < 600; i++) cam.Frame(1f / 60f, far, 9000, new TargetLookCenterCamera.Input(Zoom: -1));
+        Assert.That(cam.Distance, Is.EqualTo(2400f).Within(1f), "the new player height");
+
+        // with a center and a yaw transition under way: the yaw step has no time, so it does not ease
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, new Vector3(5000, 0, 0), OuterRadius: 100f, InnerRadius: 0f), 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(1, Flag: true), 9000);
+        cam.Retarget(far, 2.5f, 200f, 9010);
+        Assert.That(cam.Yaw, Is.EqualTo(0f).Within(1e-4f), "away from the center at once");
+        cam.Retarget(null, 1f, 200f, 9010);
+        Assert.That(cam.Yaw, Is.EqualTo(0f).Within(1e-4f), "no target: nothing");
+    }
+
+    /// <summary>The turn keys (vfunc_9, vfunc_8 :164-190): the yaw and the angle go by the input times the frame's time.</summary>
+    [Test]
+    public void TheTurnKeysTurnTheCamera()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        float yaw = cam.Yaw, pitch = cam.Pitch;
+        for (int i = 0; i < 30; i++) cam.Frame(1f / 60f, Vector3.Zero, 9032, new TargetLookCenterCamera.Input(Yaw: 1f, Pitch: 1f));
+        Assert.That(cam.Yaw - yaw, Is.EqualTo(0.5f).Within(0.02f));
+        Assert.That(pitch - cam.Pitch, Is.EqualTo(0.5f).Within(0.03f));
+    }
 }
