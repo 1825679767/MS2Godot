@@ -44,9 +44,8 @@ public sealed partial class ItemTooltip
     /// <summary>The owner player's CEquipment by item uid (PC::GetEquipByUid) for FUN_1409cd750; null: the tooltip has no owner
     /// player (FUN_1409c6540() == 0) and that block is left out.</summary>
     public Func<long, bool> OwnerWearsUid;
-    /// <summary>CUIService: the dialog of an id is open (not IsDialogClosed). The item break dialogs (0x4e8d, 0x4e8e) are
-    /// not in this port, so by default none is open.</summary>
-    public Func<int, bool> IsDialogOpen = _ => false;
+    /// <summary>CUIService: the item break dialog of an id (0x4e8d, 0x4e8e) is open (not IsDialogClosed): the model's answer.</summary>
+    bool IsDialogOpen(int id) => model.IsItemBreakDialogOpen?.Invoke(id) == true;
 
     GameTables Tables => model.Tables;
     string Common(string key) => Tables.Common(key) ?? "";
@@ -1059,7 +1058,7 @@ public sealed partial class ItemTooltip
     ItemTooltip lhs, rhs;
 
     /// <summary>A side tooltip: ASTooltip(the owner, flags, 2) (FUN_1409e13f0 passes m_40 on).</summary>
-    ItemTooltip Side(int flags) => new(model, flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid, IsDialogOpen = IsDialogOpen,
+    ItemTooltip Side(int flags) => new(model, flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid,
         OwnerEquipment = OwnerEquipment, OwnerGender = OwnerGender, ShiftHeld = ShiftHeld };
 
     /// <summary>

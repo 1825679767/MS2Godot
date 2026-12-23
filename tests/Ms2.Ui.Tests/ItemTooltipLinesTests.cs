@@ -437,6 +437,24 @@ public class ItemTooltipLinesTests
         Assert.That(Movie(new UgcLook { Uid = 9, Url = url }, 0xc0), Is.Null);
     }
 
+    /// <summary>FUN_1409cd750: an equipment item has its hints while no break dialog is open, whichever window made the tooltip.</summary>
+    [Test]
+    [GameData]
+    public void AnOpenBreakDialogTakesTheEquipHint()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => x.Type == 1);
+        bool Hint() => Tip(m, Item.Create(d, 1), 0x80, t => t.OwnerWearsUid = _ => false).ContainsKey("enablePuton");
+        Assert.That(Hint(), Is.True);
+        int open = 0x4e8d;
+        m.IsItemBreakDialogOpen = id => id == open;
+        Assert.That(Hint(), Is.False);
+        open = 0x4e8e;
+        Assert.That(Hint(), Is.False);
+        open = 0;
+        Assert.That(Hint(), Is.True);
+    }
+
     /// <summary>FUN_1409d88e0 (:3359): a designed item and a written score show the limit line unless the own account may list
     /// them (FUN_1406a5a50).</summary>
     [Test]
