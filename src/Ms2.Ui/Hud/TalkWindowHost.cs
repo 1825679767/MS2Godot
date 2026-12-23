@@ -56,6 +56,16 @@ public sealed class TalkWindowHost : NativeWindowHost
         (Entity.x, Entity.y) = (x, y);
     }
 
+    readonly List<(string, object)> members = new();
+    /// <summary>Reads how a reward item's slot looks; empty for an item that could not be made.</summary>
+    public void ReadItem(int at, BagSlotLook look)
+    {
+        members.Clear();
+        bool there = Host?.Model is { } model && Window.Reward?.Items[at] is { } name && model.ItemSlots.TryGetValue(name, out var slot)
+            && slot.Members(members, model, model.ItemSlotSources);
+        look.Read(there ? members : null);
+    }
+
     /// <summary>What a part explains itself with: an item's tooltip as the controller fills it, null for nothing to say.</summary>
     public IDictionary<string, object> TooltipOf(TalkHit hit) =>
         hit.Part == TalkSpot.Item && Window.Reward?.Items[hit.Index] is { } slot && controller.GetSlotTooltip(slot) is { Count: > 0 } tip ? tip : null;

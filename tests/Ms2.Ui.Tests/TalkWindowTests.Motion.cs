@@ -1,0 +1,141 @@
+using System.Runtime.CompilerServices;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+// What moves by itself in the native npc talk: at the original's frames, and nothing once it has come to rest.
+public partial class TalkWindowTests
+{
+    const double Near = 0.02;
+
+    /// <summary>The opacity a part of the original is drawn with, up to its page.</summary>
+    static double Alpha(AsDisplayObject o)
+    {
+        double a = 1;
+        for (; o != null; o = o.Parent) a *= o.visible ? o.alpha : 0;
+        return a;
+    }
+
+    static AsDisplayObject Named(Talk t, string name) => t.Host.FindNamed(name) as AsDisplayObject;
+
+    /// <summary>Compares numbers of both windows at each frame; the original's places are taken from where the part rests.</summary>
+    static void SameMotion(Talk movie, Talk native, int frames, params (string What, Func<double> Movie, Func<double> Native)[] parts)
+    {
+        var seen = new List<double[]>();
+        for (int i = 0; i <= frames; i++)
+        {
+            seen.Add(parts.SelectMany(p => new[] { p.Movie(), p.Native() }).ToArray());
+            movie.Run(1);
+            native.Run(1);
+        }
+        var wrong = new List<string>();
+        for (int k = 0; k < parts.Length; k++)
+        {
+            bool place = parts[k].What.EndsWith("place");
+            double rest = place ? seen[^1][2 * k] - seen[^1][2 * k + 1] : 0;
+            var off = Enumerable.Range(0, frames + 1).Where(i => Math.Abs(seen[i][2 * k] - rest - seen[i][2 * k + 1]) > (place ? 1 : Near)).ToList();
+            if (off.Count > 0) wrong.Add($"{parts[k].What}: " + string.Join("; ", off.Take(12).Select(i => FormattableString.Invariant($"{i}: {seen[i][2 * k] - rest:0.###} / {seen[i][2 * k + 1]:0.###}"))));
+            Assert.That(seen.Select(s => Math.Round(s[2 * k], 2)).Distinct().Count(), Is.GreaterThan(1), parts[k].What + " moves in the original");
+        }
+        Assert.That(wrong, Is.Empty, "frame: original / native\n" + string.Join("\n", wrong));
+    }
+
+    [Test]
+    [GameData]
+    public void TheWindowComesInAsTheOriginal()
+    {
+        Talk movie = Open(false, Page(4), 4, open: false), native = Open(true, Page(4), 4, open: false);
+        double shown = 0;
+        double Lagging() { double before = shown; shown = native.Window.ScriptAlpha; return before; }      // the original shows its page one frame after it came
+        SameMotion(movie, native, 50,
+            ("lower bar's opacity", () => Alpha(Named(movie, "m_lowerCut")), () => native.Window.LowerAlpha),
+            ("lower bar's place", () => Named(movie, "m_lowerCut").y, () => native.Window.LowerShift),
+            ("upper bar's opacity", () => Alpha(Named(movie, "m_upperCut")), () => native.Window.UpperAlpha),
+            ("upper bar's place", () => Named(movie, "m_upperCut").y, () => native.Window.UpperShift),
+            ("page's opacity", () => Named(movie, "m_script") is { } s ? Alpha(s) : 0, Lagging));
+    }
+
+    [Test]
+    [GameData]
+    public void TheRewardComesInAsTheOriginal()
+    {
+        void Give(TalkCinematicController c) { c.QuestOf = q => new("Quest", 10, ""); c.QuestRewardOf = q => new() { Exp = 1234567, Meso = 2 }; }
+        Talk movie = Open(false, Page(7), 7, Give), native = Open(true, Page(7), 7, Give);
+        double Came(double from) => Math.Clamp((native.Window.RewardFrame - from) / TalkWindow.SlideTime, 0, 1);
+        static double Out(double t) => 1 - (1 - t) * (1 - t);
+        SameMotion(movie, native, 90,
+            ("title's opacity", () => Alpha(Named(movie, "m_rewardTitle")), () => Out(Came(TalkWindow.TitleAt))),
+            ("amounts' opacity", () => Alpha(Named(movie, "m_defaultDummy")), () => Out(Came(TalkWindow.ValuesAt))));
+    }
+
+    static TalkWindowHost Reward(out Talk t)
+    {
+        t = Open(true, new() { Script = "One", OpenTalkReward = true }, 3, c =>
+        {
+            c.Reward.Meso = 99;
+            foreach (int id in new[] { 20000001, 30000001 }) if (Item.Create(GameTables.Shared(TalkCinematicTests.Packs(), "en").Items, id, 1) is { } item) c.Reward.Items.Add(item);
+        });
+        return t.Native;
+    }
+
+    [Test]
+    [GameData]
+    public void NothingRunsAndNothingIsAllocatedAtRest()
+    {
+        Reward(out var t);
+        Assert.That(t.Window.ItemCount, Is.Positive);
+        t.Run(400);
+        t.Window.TakeDirty();
+        Assert.That(t.Window.Counting, Is.False, "the canvas asks this to stop its frames");
+        void Sweep()
+        {
+            for (int i = 0; i < 60; i++) t.Native.Advance(1 / 60.0);
+            for (int y = 700; y < 1200; y += 9) for (int x = 300; x < 1600; x += 11) t.Window.MouseMove(x, y);
+        }
+        t.Window.Hovered = null;        // the tooltip's own
+        Sweep();
+        Assert.That(t.Window.TakeDirty() & ~TalkDirty.Hover, Is.EqualTo((TalkDirty)0), "nothing but the lit part is drawn again");
+        long least = long.MaxValue;     // the smallest of a few: a collection another test starts counts the unused allocation buffer
+        for (int i = 0; i < 5; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Sweep();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.Zero);
+    }
+
+    [Test]
+    [GameData]
+    public void AKeptControllerHoldsNoClosedWindow()
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (TalkCinematicController, WeakReference) Closed()
+        {
+            var host = Reward(out var t);
+            t.Run(200);
+            t.Host.Unload();
+            t.Host.Release();
+            host.Release();
+            return (t.C, new WeakReference(host.Window));
+        }
+        var (c, window) = Closed();
+        for (int i = 0; i < 5 && window.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        Assert.That(window.IsAlive, Is.False);
+        GC.KeepAlive(c);
+    }
+
+    /// <summary>The slot of a reward item reads the same into the native look as the original's slot gets.</summary>
+    [Test]
+    [GameData]
+    public void ARewardItemLooksAsItsSlot()
+    {
+        var host = Reward(out var t);
+        var look = new BagSlotLook();
+        host.ReadItem(0, look);
+        Assert.That(look.Icon, Is.Not.Null.And.Not.Empty);
+    }
+}

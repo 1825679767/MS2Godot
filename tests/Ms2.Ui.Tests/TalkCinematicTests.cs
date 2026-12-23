@@ -15,7 +15,7 @@ public partial class TalkCinematicTests
     static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
     static readonly PerDataSet<MovieSource> srcBySet = new();
 
-    static PackSet Packs()
+    internal static PackSet Packs()
     {
         if (packs == null)
         {
