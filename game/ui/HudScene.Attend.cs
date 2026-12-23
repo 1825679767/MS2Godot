@@ -51,11 +51,12 @@ public partial class HudScene
     /// <summary>An attendance event's start or end: the game menu's attendGift entry reads again.</summary>
     void AttendMenuDirty(Ms2.Net.Packets.AttendGiftEvent _) => gameMenu?.MarkDirty();
 
-    /// <summary>The game menu's attendGift filter (CGameMenuItem::IsVisible @0x140cf0bf0): the dialog has active events; the season
-    /// filter: the filter value's season type has a current season (gameeventmanagercli.cpp:357-360). The other filters have no
-    /// source here and hide their entries.</summary>
+    /// <summary>The game menu's filters (CGameMenuItem::IsVisible @0x140cf0bf0), for the bar and the gamepad menu: eventID and
+    /// eventType follow the held game events; attendGift and cashAttend: the dialog has active events; season: the filter value's
+    /// season type has a current season (gameeventmanagercli.cpp:357-360).</summary>
     bool GameMenuFilterPasses(GameMenuItem item) =>
-        item.FilterType == "attendGift" && Ms2Godot.Net.LiveSession.Instance?.AttendDialog.HasActiveEvents == true
+        item.EventFilterPasses(Ms2Godot.Net.LiveSession.Instance?.EventStates)
+        || item.FilterType == "attendGift" && Ms2Godot.Net.LiveSession.Instance?.AttendDialog.HasActiveEvents == true
         || item.FilterType == "cashAttend" && Ms2Godot.Net.LiveSession.Instance?.CashAttendDialog.HasActiveEvents == true
         || GameMenuController.SeasonFilterPasses(hudModel?.Tables, item, GuildServerTime(), Ms2.Net.MsTime.CalcZoneOffset);
 
