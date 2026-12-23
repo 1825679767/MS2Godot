@@ -36,4 +36,24 @@ public partial class HudTests
         }
         Assert.That(places[1], Is.EqualTo(places[0]));
     }
+
+    /// <summary>A target's effect that ends while the bar of its form shows another target is not there when it comes back.</summary>
+    [Test, GameData]
+    public void AnEffectThatEndedMeanwhileDoesNotComeBackWithItsTarget([Values] bool native, [Values(7, 8)] int ends)
+    {
+        var (c, h, _, list) = BossWithTwoEffects(native);
+        TrackedNpc(c, 31, 4, boss: true);
+        c.Damaged(31, TrailRig.Self, TrailRig.Self);
+        c.Process();
+        list.Apply(StripRemove(30, ends));
+        c.Process();
+        c.Damaged(30, TrailRig.Self, TrailRig.Self);
+        c.Process();
+        Assert.That(c.BuffKeysOf(30), Is.EqualTo(new[] { 15 - ends }));
+        if (native) Assert.That(Icons(c.Bars.Single()), Is.EqualTo(1));
+        list.Apply(StripRemove(30, 15 - ends));
+        c.Process();
+        if (native) Assert.That(Icons(c.Bars.Single()), Is.Zero);
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
 }

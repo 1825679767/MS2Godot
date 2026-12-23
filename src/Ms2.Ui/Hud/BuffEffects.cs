@@ -599,7 +599,7 @@ public sealed class BuffEffectManager
     public void RemoveEffect(int key)
     {
         if (!effects.Remove(key, out var e)) return;
-        if (e.IsLoaded) Detach(e);
+        Detach(e);   // also one whose icon was let go with the strip (SetStrip): it is still in its row
         e.Release();
     }
 
@@ -774,12 +774,12 @@ public sealed class BuffEffectManager
     {
         if (e.IsBuffType)
         {
-            if (e.Icon == null) Host.Invoke(a, "removeChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(a, "removeChild", e.Value);
             buffs.Remove(e);
         }
         else
         {
-            if (e.Icon == null) Host.Invoke(b, "removeChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(b, "removeChild", e.Value);
             debuffs.Remove(e);
         }
         dirty = true;
