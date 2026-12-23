@@ -229,4 +229,56 @@ public class FieldShortcutsTests
         Assert.That(packet.Op, Is.EqualTo(Ms2.Net.Outbound.Trigger));
         Assert.That(w.ToArray(), Is.EqualTo(new byte[] { 4 }));
     }
+
+    /// <summary>The key options' actions nothing of ours reads, each with its reason.</summary>
+    static readonly Dictionary<long, string> WithoutReader = new()
+    {
+        [400010] = "opens the developer beauty dialog 0x4e79, which is not ported: the key is taken",
+        [600001] = "switches the client's developer mode",
+    };
+
+    /// <summary>The actions a reader asks for by its own constant: the held keys, the polled ones and the windows' own.</summary>
+    static readonly long[] OwnReaders =
+    {
+        KeyTable.MoveUpAction, KeyTable.MoveDownAction, KeyTable.MoveLeftAction, KeyTable.MoveRightAction,
+        KeyTable.JumpAction, KeyTable.InteractAction, KeyTable.WalkAction, KeyTable.CrawlAction, KeyTable.CancelAction,
+        KeyTable.PhotoModeAction,
+        Ms2.Ui.Hud.ActionTooltipController.ActionKey1dCode,
+        Ms2.Formats.World.CameraZoomInput.ZoomInAction, Ms2.Formats.World.CameraZoomInput.ZoomOutAction,
+        CameraAngleToggle.Action,
+        Ms2.Ui.Hud.SceneGameHotkeys.ScreenshotAction,
+        Ms2.Ui.Skills.SkillCast.AttackAction,
+        Ms2.Ui.Hud.MessengerController.ActionWhisper,
+        Ms2.Ui.Hud.CashShopDialogController.PreviewAction,
+        FieldShortcuts.MinimapExtendViewAction,
+        Ms2.Ui.Hud.InventoryController.SkinPutOnAction,
+        PadInput.LeftClickSetting, PadInput.RightClickSetting, PadInput.CursorModeSetting,
+    };
+
+    /// <summary>Every action the key options let the player bind (table/keysetting.xml, type 2) does something: with a key bound to it
+    /// one of the field's key walks answers, or a reader names it, or it stands in <see cref="WithoutReader"/>.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void EveryActionOfTheKeyOptionsHasAReader(string variable)
+    {
+        var keys = Table(variable);
+        int free = Enumerable.Range(1, 0x91).First(k => KeyTable.IsKeyRebindable(k) && keys.TryGetBinding(k, out var b) && b.Code == 0);
+        bool Read(long action)
+        {
+            if (OwnReaders.Contains(action) || KeyTable.IsPrefixOnlyAction(action)) return true;
+            if (Special(action, gm: 99) is not (FieldShortcuts.SpecialKey.None or FieldShortcuts.SpecialKey.Taken)) return true;
+            Assert.That(keys.SetBinding(free, 2, action, 0, 0), Is.True, $"{action} can be bound");
+            bool read = FieldShortcuts.DialogOfKey(keys, free, AllFeatures, out _) != 0 || FieldShortcuts.IsInstallKey(keys, free)
+                || FieldShortcuts.IsHudToggleKey(keys, free) || FieldShortcuts.MenuEntryOfKey(keys, free) != FieldShortcuts.MenuEntry.None
+                || FieldShortcuts.ClosetTabOfKey(keys, free, AllFeatures) != 0
+                || Ms2.Ui.Hud.MainPlayerInfoController.PageActionOfKey(keys, free) != 0;
+            keys.SetBinding(free, 0, 0, 0, 0);
+            return read;
+        }
+        var actions = Enumerable.Range(0, 40).SelectMany(n => keys.GetSettingList(n) ?? Array.Empty<Ms2.Formats.Options.KeySetting>())
+            .Where(s => s.Type == 2).Select(s => s.Action).Distinct().ToList();
+        Assert.That(actions, Has.Count.GreaterThan(60));
+        Assert.That(actions.Where(a => !Read(a)), Is.EquivalentTo(WithoutReader.Keys));
+    }
 }
