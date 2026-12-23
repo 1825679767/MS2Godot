@@ -2603,6 +2603,9 @@ public partial class HudScene : Node, IUiStageHost
                 Sale = AutoActionSale,                                                    // GetAutoFishingSale / GetAutoPlayInstrumentSale
                 AutoFishingPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingName ?? "AutoFishing",
                 AutoInstrumentPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentName ?? "AutoPlayInstrument",
+                FindBestBuffItemId = ability => SmartPushManager.BestBuffItemId(BagCategory(SmartPushManager.BuffItemCategory),
+                    hudModel.Tables.Skills.Skills, hudModel.Tables.Additional, ability),
+                UseBuffItem = id => CastItemSkill(BagFirstById(id)),                      // FUN_140a5e2e0 then FUN_140a635f0
                 GetAutoFishingCount = GetFishingAutoCount,                                // the one count SystemShop mode 4 shows
                 SetAutoFishingCount = SetFishingAutoCount,
                 ExtendAutoFishMaxCount = () => hudModel.Tables.ExtendAutoFishMaxCount,

@@ -145,7 +145,7 @@ public sealed partial class GameTables
         interactNames = r.InteractNames;
         s.Adopt("stringfieldenterance", r.FieldEnterances);   // FieldEnteranceName reads it by number (SharedIds)
         raceNames = r.RaceNames;
-        common = GameStrings.Common(r.CommonStrings, r.KeyNames);
+        common = GameStrings.Common(r.CommonStrings, r.KeyNames, s.KoreanGivesWay);
         titleNames = r.TitleNames;
         itemNames = s.Adopt("itemname", r.ItemNames);
         if (r.ItemNamesPlural != null) s.Adopt("itemnameplural", r.ItemNamesPlural);
