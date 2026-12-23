@@ -117,6 +117,26 @@ public class EmoticonOffStageTests
         }
     }
 
+    /// <summary>Each side of the view has its own reach: an emoticon stands over its point, so one above the view is out of
+    /// it at once while one below still shows.</summary>
+    [Test]
+    [GameData]
+    public void CloseBesideAboveAndBelowTheViewItSleepsAndWhereItCanShowItPlays()
+    {
+        const float over = 30;      // an npc's emoticon stands that much over its anchor
+        foreach (var (name, asleep, awake) in new[] {
+            ("left", (-200f, 400f), (-140f, 400f)), ("right", (2120f, 400f), (2045f, 400f)),
+            ("above", (500f, -120f + over), (500f, -75f + over)), ("below", (500f, 1350f + over), (500f, 1295f + over)) })
+        {
+            var r = new Rig().Two();
+            r.A = (asleep.Item1, asleep.Item2, 0f); r.Frame(37); r.Asleep(name);
+            var b = Rig.Clip(r.Ea).GetBounds(null);
+            Assert.That(b.X + b.W < 0 || b.X > 1920 || b.Y + b.H < 0 || b.Y > 1080, Is.True, name + ": nothing of it is on the stage");
+            r.A = (awake.Item1, awake.Item2, 0f); r.Process();
+            r.Awake("as near as the largest movie shows, " + name);
+        }
+    }
+
     [Test]
     [GameData]
     public void AResizeOrAnotherScaleThatBringsThePointOnTheStageShowsIt()
@@ -202,7 +222,7 @@ public class EmoticonOffStageTests
     /// <summary>Every movie an emoticon can open, in every frame: how far from its point it draws.</summary>
     [Test]
     [GameData]
-    public void NoMovieReachesHalfOfReach()
+    public void NoMovieDrawsPastTheReach()
     {
         var r = new Rig();
         r.Ea = r.Npc(1); r.Frame(2);
@@ -216,7 +236,7 @@ public class EmoticonOffStageTests
         // an npc's own icon name (an npc file's, or the name tag's in the server's text) is one of those classes or shows nothing
         names.AddRange(NpcTable.For(packs).Rows.Select(n => n.Icon).Where(n => !string.IsNullOrEmpty(n)));
         names = names.Distinct().ToList();
-        double most = 0; string at = null; int drawn = 0;
+        double side = 0, up = 0, down = 0; int drawn = 0;
         foreach (var name in names)
         {
             r.H.Invoke(r.Ea.Clip, "open", name); r.H.Invoke(r.Ea.Clip, "validateNow");
@@ -227,13 +247,15 @@ public class EmoticonOffStageTests
                 var b = Rig.Clip(r.Ea).LocalBounds();
                 if (b.IsEmpty) continue;
                 any = true;
-                double far = new[] { -b.X, -b.Y, b.X + b.W, b.Y + b.H }.Max();
-                if (far > most) { most = far; at = $"{name} frame {i}"; }
+                side = Math.Max(side, Math.Max(-b.X, b.X + b.W)); up = Math.Max(up, -b.Y); down = Math.Max(down, b.Y + b.H);
             }
             if (any) drawn++; else TestContext.Out.WriteLine("draws nothing: " + name);
         }
-        TestContext.Out.WriteLine($"{names.Count} movies, {drawn} draw; farthest {most:0.#} ({at})");
+        TestContext.Out.WriteLine($"{names.Count} movies, {drawn} draw; farthest to a side {side:0.#}, up {up:0.#}, down {down:0.#}");
         Assert.That(drawn, Is.GreaterThan(names.Count / 2));
-        Assert.That(most, Is.LessThan(EmoticonController.Reach / 2));
+        // with room for a line of edge smoothing or a glow
+        Assert.That(side, Is.LessThan(EmoticonController.ReachSide - 20));
+        Assert.That(up, Is.LessThan(EmoticonController.ReachUp - 20));
+        Assert.That(down, Is.LessThan(EmoticonController.ReachDown - 20));
     }
 }

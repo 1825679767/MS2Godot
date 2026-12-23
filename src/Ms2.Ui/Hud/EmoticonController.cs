@@ -572,9 +572,10 @@ public sealed class EmoticonController : UiController
         Host.Set(e.Clip, "y", (double)y);
     }
 
-    /// <summary>How far from its point an emoticon can draw, in stage units, with room to spare: the largest movie the client
-    /// has reaches less than half of it in any of its frames.</summary>
-    public const double Reach = 500;
+    /// <summary>How far from its point an emoticon can draw, in stage units, to either side, up and down: a little more than
+    /// the largest movie the client has does in any of its frames (145, 219 and 79). They stand over their point, so one above
+    /// the view is out of it much sooner than one below.</summary>
+    public const double ReachSide = 180, ReachUp = 260, ReachDown = 110;
 
     /// <summary>
     /// No part of an emoticon at the point is on the stage: an actor in front of the camera but beside, above or below the
@@ -584,6 +585,6 @@ public sealed class EmoticonController : UiController
     bool Outside(float x, float y)
     {
         var p = Host.Player;
-        return x < -Reach || y < -Reach || x > p.StageW + Reach || y > p.StageH + Reach;
+        return x < -ReachSide || x > p.StageW + ReachSide || y < -ReachDown || y > p.StageH + ReachUp;
     }
 }
