@@ -90,6 +90,9 @@ public sealed class ItemData
     /// <summary>&lt;basic stringTag&gt;: the tag name, which CItemData::Load maps through CItemDataTable::GetTagByName (itemdatatable.cpp:578,
     /// a case-insensitive name match of the AddItemTag list) to stringTag.</summary>
     public string StringTag = "";
+    /// <summary>&lt;basic attributeTag&gt;, tag names split at ",". Only the GMS2 client reads it, beside stringTag, as flags of their own
+    /// (its item reader, 0x14034f0bc); the KMS client and its files have none.</summary>
+    public string AttributeTag = "";
     // ItemFunction::Load (itemdatastruct.cpp:1755)
     public string FunctionName = "", FunctionParameter = "";
     public int FunctionParam1, FunctionParam2, FunctionParam3;
@@ -264,6 +267,7 @@ public sealed class ItemData
         {
             Int(b, "originID", ref d.OriginId);
             d.StringTag = (string)b.Attribute("stringTag") ?? "";
+            d.AttributeTag = (string)b.Attribute("attributeTag") ?? "";
         }
         if (env.Element("slots")?.Element("slot") is { } slot) d.FirstSlot = (string)slot.Attribute("name") ?? "";
         if (env.Element("MusicScore") is { } ms) d.LoadMusicScore(ms);

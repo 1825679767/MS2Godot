@@ -971,8 +971,9 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
     /// transfer type (<see cref="ItemTradeRules.RuleOf"/>), the trades of a new item (<see cref="ItemTradeRules.NewTradeCount"/>)
-    /// unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (<see cref="NewSocketTransfer"/>, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
+    /// unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), the socket flag
+    /// (<see cref="NewSocketTransfer"/>, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
+    /// <see cref="Item.MadeGachaId"/> (CItem::SetGachaId). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
@@ -982,7 +983,7 @@ public sealed partial class ItemTooltip
         int count = item.MadeTransferCount is { } set ? (int)set : ItemTradeRules.NewTradeCount(d);
         var made = new Ms2.Net.Packets.EquipItem
         {
-            Id = d.Id, Rarity = item.Rarity,
+            Id = d.Id, Rarity = item.Rarity, GachaDismantleId = item.MadeGachaId,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = NewSocketTransfer(d, item.Rarity) },
         };
         if (item.MadeBinding is { } bind)

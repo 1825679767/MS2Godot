@@ -27,7 +27,7 @@ public partial class HudScene
         c.PlaySound = key => FieldAudio.Instance?.PlayUi(key);
         c.DialogOpen = () => SystemMailOpen;
         c.Open = OpenSystemMail;
-        c.ChatCommand = text => GD.Print($"system mail: chat command {text}");     // no typed chat command route here
+        c.ChatCommand = text => live.SendChat(new Ms2.Net.Packets.UserChatRequest(0, text, "", 0));
         c.SubScene = () => MovieLayerHost.Layers.InFieldSubScene ? SystemMailNotifyDialogController.GameSubScene : 0;
         void OnUnloaded()
         {
@@ -47,6 +47,7 @@ public partial class HudScene
             c.DialogOpen = () => false;
         };
         if (live.SelfObjectId >= 0) c.OnOwnPcCreated();     // the own PC came before this HUD
+        live.Ontime.Flush();                                // an on-time event that came before this HUD
     }
 
     /// <summary>FUN_141924680 (uidialog.cpp:445): the movie made when it is not up.</summary>

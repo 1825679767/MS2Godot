@@ -17,10 +17,9 @@ public sealed class MarketBillRow
     public long Payback, PrevPayback;   // vfunc_6 / vfunc_7 (the star point)
     public long RandomPayback;          // vfunc_9
     public string SelectedOption = "";
-    public bool EnableGift;
+    public bool EnableGift;             // m_b40 (SetEnableGift, asbilldata.cpp:190), IsChecked @0x140eacf60: the row can be given as a gift
     public string StarPointText = "";
     public int SerialId;                // productOID
-    public bool Checked = true;         // IsChecked (basket)
     public bool Hidden;                 // FUN_140eacf20: not counted in the total text
     public Ms2.Net.Packets.PremiumProduct Premium;
     public Ms2.Net.Packets.MeratProduct MarketProduct;
@@ -539,7 +538,7 @@ public sealed class MarketBillDialogController : ModalDialogController
 
     /// <summary>OnChangeMode (@0x140eaa860, uimarketbilldialog.cpp:956): SetMode(2) when on, else SetMode(1), then RebuildSums
     /// (@0x140eaa8d0, :969): nothing with a fixed price (m_n30 &gt; 0); else the total and the three maps cleared and every row
-    /// (only the checked ones in mode 2) adds AddPrice(vfunc_4, vfunc_2), AddPayback(vfunc_8, vfunc_6) and
+    /// (in mode 2, the gift, only those that can be gifted: IsChecked @0x140eacf60 reads the byte SetEnableGift writes) adds AddPrice(vfunc_4, vfunc_2), AddPayback(vfunc_8, vfunc_6) and
     /// AddRandomPayback(vfunc_8, vfunc_9).</summary>
     public void ChangeMode(bool on)
     {
@@ -548,7 +547,7 @@ public sealed class MarketBillDialogController : ModalDialogController
         Total = 0; Prices.Clear(); Paybacks.Clear(); RandomPaybacks.Clear();
         foreach (var r in Param.Rows)
         {
-            if (on && !r.Checked) continue;
+            if (on && !r.EnableGift) continue;
             AddPrice(r.PayType, r.Price); AddPayback(r.PaybackType, r.Payback); AddRandomPayback(r.PaybackType, r.RandomPayback);
         }
         Dirty = true;

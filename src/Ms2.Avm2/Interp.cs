@@ -32,6 +32,7 @@ public static class Interp
             m.NativeResolved = true;
             if (m.Info.Body != null && m.Name.StartsWith("scaleform.gfx.", StringComparison.Ordinal) && m.Ctx.Rt.Natives.TryGetValue(m.Name, out var ov)) m.NativeOverride = ov;
         }
+        m.Ctx.Rt.Touches++;
         if (m.NativeOverride != null) return m.NativeOverride.Invoke(self, args);
         if (m.Compiled != null && !UseOracle)
         {

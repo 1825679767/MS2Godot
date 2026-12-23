@@ -220,4 +220,20 @@ public class FittingDollDemolishTests
         Assert.That(HandBack(Worn(1, transferOwner: Alt)), Is.False);
         Assert.That(HandBack(Worn(1, gemOwner: Stranger)), Is.True);
     }
+
+    /// <summary>FittingDollSlot::DestroyDollItem's question (fittingdollslot_2.cpp:329): why the item cannot come back to the bag, and
+    /// whose it is.</summary>
+    [Test]
+    public void AnItemBoundToAnotherIsNamedBeforeItIsDestroyed()
+    {
+        static (int, string) Ask(EquipItem it, bool dead = false) => FittingDollDemolish.DestroyReason(it, null, true, dead, Self, false, OnAccount);
+        var strangers = Worn(1, transferOwner: Stranger);
+        strangers.Transfer.BindingName = "Zoe";
+        Assert.That(Ask(strangers), Is.EqualTo((4, "Zoe")));
+        Assert.That(Ask(Worn(2, gemOwner: Stranger)).Item1, Is.EqualTo(5));
+        Assert.That(Ask(Worn(3, transferOwner: Alt)).Item1, Is.EqualTo(3));
+        Assert.That(Ask(Worn(4, transferOwner: Self)), Is.EqualTo((0, "")));
+        Assert.That(Ask(Worn(5)), Is.EqualTo((0, "")));
+        Assert.That(Ask(Worn(6), dead: true).Item1, Is.EqualTo(1));
+    }
 }

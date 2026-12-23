@@ -24,6 +24,7 @@ public sealed class FishingFloatDialogController : UiController
     };
 
     public override string Movie => "uifishingfloatdialog";
+    public override int LoadLayer => CommonDepth.PopupDialog;   // m_2c = 0x1a (uifishingfloatdialog.cpp:95)
     protected override bool TweenEnabled => true;   // UIFishingFloatDialog ctor: SetTweenEnabled(1) (uifishingfloatdialog.cpp:97)
     protected override string EntityMethod => "setKeyText";
     /// <summary>GetTypeName (@0x140f43ea0).</summary>

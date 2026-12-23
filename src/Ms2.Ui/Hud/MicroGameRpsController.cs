@@ -46,6 +46,11 @@ public sealed class MicroGameRpsController : UiController
     public (int X, int Y) Place { get; private set; }
     bool placed;
 
+    /// <summary>The place of both pick dialogs (FUN_140e664a0, UIMicroGameCoupleDance::UpdatePosition @0x140e648d0): the stage's half
+    /// size plus the two offsets, each sum cut to an int.</summary>
+    internal static (int X, int Y) PlaceOf(UiHost host, int offsetX, int offsetY) =>
+        ((int)((float)host.Player.StageW * 0.5f + offsetX), (int)((float)host.Player.StageH * 0.5f + (offsetY - RaiseY)));
+
     /// <summary>PopUp @0x140e66330 (the round's start): no card yet, placed, the movie's popUp.</summary>
     public void PopUp()
     {
@@ -66,8 +71,7 @@ public sealed class MicroGameRpsController : UiController
     void PlaceEntity()
     {
         if (Host?.Entity == null) return;
-        int x = (int)((float)Host.Player.StageW * 0.5f + OffsetX);
-        int y = (int)((float)Host.Player.StageH * 0.5f + (OffsetY - RaiseY));
+        var (x, y) = PlaceOf(Host, OffsetX, OffsetY);
         if (placed && Place == (x, y)) return;
         placed = true;
         Place = (x, y);
@@ -97,6 +101,7 @@ public sealed class MicroGameRpsController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        placed = false;     // another movie
         if (!Shown || Host?.Entity == null) return;
         PlaceEntity();
         Host.Invoke(Host.Entity, "popUp");

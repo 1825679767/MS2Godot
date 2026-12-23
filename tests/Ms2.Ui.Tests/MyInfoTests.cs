@@ -1872,6 +1872,35 @@ public partial class MyInfoTests
         Assert.That(c.WornSlot(Slot(6)).HasValue || c.WornSlot("InventoryDialog.0").HasValue, Is.False, "an empty slot or another name");
     }
 
+    /// <summary>EquipSlot::vfunc_20 / vfunc_21 (equipslot.cpp:186-206) and GemSlot's (gemslot.cpp:164-184): the material sound of the
+    /// slot's item as its drag starts and ends.</summary>
+    [Test]
+    [GameData]
+    public void AWornItemAndAWornGemSoundWhenPickedUpAndPutDown()
+    {
+        Packs();
+        var sounds = new List<long>();
+        var (h, c, _, errors) = Load(x => x.ItemSound = i => sounds.Add(i.Uid));
+        Assert.That(errors, Is.Empty);
+        long rh = c.Record().Equips.First(e => e.Id == 15000001).Uid;
+        void Drag(string slot)
+        {
+            NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { slot });
+            NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { slot, slot });
+        }
+        Drag(MyInfoController.EquipBag + ".5");
+        Assert.That(sounds, Is.EqualTo(new[] { rh, rh }));
+        Drag(MyInfoController.EquipBag + ".6");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty equip slot");
+        c.OnCallback("onChangeTab", new object[] { 2 });
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(200 + i * 16); }
+        sounds.Clear();
+        Drag(MyInfoController.GemBag + ".2");
+        Assert.That(sounds, Is.EqualTo(new[] { 2003L, 2003L }), "the worn gem of type 3");
+        Drag(MyInfoController.GemBag + ".1");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty gem slot");
+    }
+
     /// <summary>An inventory's bag slots, "InventoryDialog.N", over the records given (InvenSlot / Unk_Inventory).</summary>
     sealed class BagSlots : IInvenSlotOwner
     {
