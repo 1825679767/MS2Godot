@@ -120,6 +120,8 @@ public sealed class NativeTargetBar : NativeHudPart
     public bool Delayed { get; set; }
     /// <summary>The bar came up (a hit), or has gone by itself.</summary>
     public Action<bool> Showing;
+    /// <summary>The HP text is written as the original does, which is never shortened.</summary>
+    public Func<bool> PlainHp;
     /// <summary>Shorter forms of the HP text for a bar without room for the whole one: 1, 2, ..., null when there is no other.</summary>
     public Func<int, string> ShorterHp;
 

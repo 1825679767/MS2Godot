@@ -687,6 +687,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         (e.Bar, e.Clip, e.Gauge) = (bar, bar.Clip, bar.Gauge);
         bar.Showing = on => { e.Visible = on; BossLayoutVersion++; };
         bar.ShorterHp = i => ShorterHp(e, i);
+        bar.PlainHp = () => HpFormat == BossHpFormat.Raw;
         bar.ShowHp(DisplayHpValue);
         e.Visible = false;
         BarMade?.Invoke(bar);
