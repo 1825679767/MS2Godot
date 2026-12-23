@@ -4182,6 +4182,26 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>FUN_1412750f0(item, count, 0x28b, 0x28a) after a sale (itemugcmesh.cpp:1106): the sold texts, with the count above one;
+    /// an install item takes the 700 / 699 pair, as a taken one does.</summary>
+    [Test]
+    [GameData]
+    public void MessengerShowsASoldItemWithTheSaleTexts()
+    {
+        var m = Model();
+        var c = new MessengerController(m.Tables.DefaultMessengers[0], "messengerdialog0.xml", true);
+        Load(c, m);
+        string Words(int id) => System.Text.RegularExpressions.Regex.Split(m.Tables.Common(id) ?? "", @"\{\d\}").OrderByDescending(w => w.Length).First().Trim();
+        Assert.That((Words(0x28a), Words(0x28b)), Is.Not.EqualTo(("", "")));
+        var item = Item.Create(m.Tables.Items, 20300327, 0);
+        string name = new ItemTooltip(m, 0).Name(item);
+        c.Browser.AddSoldItemLine(item, 1);
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain(name).And.Contain(Words(0x28a)));
+        c.Browser.AddSoldItemLine(item, 3);
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain(name).And.Contain(Words(0x28b)).And.Contain("3"));
+        Assert.That(c.Browser.Logs.Last().Kind, Is.EqualTo(TalkKind.Item));
+    }
+
     [Test]
     [GameData]
     public void ASystemLineOfManyParagraphsKeepsItsColourOnEveryParagraph()

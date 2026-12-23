@@ -279,6 +279,8 @@ public sealed partial class InstrumentManager
     public event Action<long> ItemChanged;
     /// <summary>The play dialog's keyboard mode back to solo (SetMode(1)).</summary>
     public event Action PlayModeReset;
+    /// <summary>The play dialog takes its own mode again (SetMode(GetMode()), CheckPlayState): the labels follow the party's leader.</summary>
+    public event Action PlayModeRefresh;
     public event Action Closed;
 
     public bool InstrumentSelected => InstrumentUid != 0;
@@ -1072,7 +1074,7 @@ public sealed partial class InstrumentManager
     public bool CheckPlayState()
     {
         if (PcState != PlayInstrumentState) return false;
-        if (PcSub == StateEnsemble) StopEnsemble(); else PlayModeReset?.Invoke();
+        if (PcSub == StateEnsemble) StopEnsemble(); else PlayModeRefresh?.Invoke();
         return true;
     }
 }
