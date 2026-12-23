@@ -1542,6 +1542,86 @@ public class BlackMarketDialogTests
         Assert.That(s.H.RT.Errors, Is.Empty);
     }
 
+    /// <summary>A buy box still open when a new search brought other listings: its listing is gone, nothing is bought, least of all
+    /// the row now in its place.</summary>
+    [GameData]
+    [Test]
+    public void ABuyBoxOlderThanTheListBuysNothing()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 3));
+        s.ClickBuy(1);
+        s.PressSearch();
+        s.Answer(s.Batch(1, 4, idBase: 100));
+        s.R.Answer(0, 0);
+        Assert.That(s.R.Buys, Is.Empty);
+        s.ClickBuy(1);
+        s.R.Answer(s.R.Boxes.Count - 1, 0);
+        Assert.That(s.R.Buys.Select(b => (b.Id, b.Count)), Is.EqualTo(new[] { (102L, 1) }));
+    }
+
+    /// <summary>A stack of the second page, bought with a chosen count: the packet has that row's listing and that count, and the
+    /// row then holds what remains.</summary>
+    [GameData]
+    [Test]
+    public void AStackOnALaterPageBuysTheCountChosen()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(Enumerable.Range(1, 10).Select(i => s.R.Product(i, count: 5)).ToArray());
+        s.Turn("m_nextPage");
+        s.ClickBuy(1);
+        s.R.Boxes[0].ClickedTag = "0,3";
+        s.R.Answer(0, 0);
+        s.R.Answer(1, 0);
+        Assert.That(s.R.Buys.Select(b => (b.Id, b.Count)), Is.EqualTo(new[] { (9L, 3) }));
+        s.Bought(9, 3);
+        Assert.That(s.R.Book.FindSearchProduct(9).Remain, Is.EqualTo(2));
+        Assert.That(s.Shown(), Is.EqualTo(new[] { 8L, 9L, 10L }));
+        Assert.That(s.H.Get(s.RowData(1), "saleState"), Is.EqualTo("sale"));
+    }
+
+    /// <summary>The only row of the last page bought: the row and the page stay, the row sold, and it cannot be bought again.</summary>
+    [GameData]
+    [Test]
+    public void ALastPageEmptiedByBuyingStays()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 8));
+        s.Turn("m_nextPage");
+        s.ClickBuy(0);
+        s.R.Answer(0, 0);
+        s.Bought(8, 1);
+        s.Wait();
+        Assert.That((s.PageText, s.Shown(), s.Can("m_nextPage")), Is.EqualTo(("2", new List<long> { 8 }, false)));
+        Assert.That(s.H.Get(s.RowData(0), "saleState"), Is.EqualTo("soldout"));
+        int boxes = s.R.Boxes.Count;
+        s.ClickBuy(0);
+        Assert.That((s.R.Boxes.Count, s.R.Buys.Count()), Is.EqualTo((boxes, 1)));
+        Assert.That(s.Turn("m_prevPage"), Is.Empty);
+        Assert.That(s.Shown(), Has.Count.EqualTo(7));
+    }
+
+    /// <summary>A name searched together with an entry of both lists: one request carries all three.</summary>
+    [GameData]
+    [Test]
+    public void ANameSearchKeepsThePickedLists()
+    {
+        var s = new SearchRig();
+        int main = Enumerable.Range(0, s.Main.Count).First(i => { s.PickMain(i); return s.Low.Count > 1; });
+        s.PickLow(1);
+        int id = s.Low[1];
+        s.H.Set(s.H.Child("m_inputName", s.Page), "text", "Banana");
+        var q = s.PressSearch();
+        Assert.That(q.Select(c => (c.MajorCategory, c.Name, c.Page)), Is.EqualTo(new[] { (id, "Banana", 1) }), "main entry " + main);
+        s.Answer(s.Batch(1, 80));
+        for (int page = 2; page <= 10; page++) s.Turn("m_nextPage");
+        q = s.Turn("m_nextPage");
+        Assert.That(q.Select(c => (c.MajorCategory, c.Name, c.Page)), Is.EqualTo(new[] { (id, "Banana", 11) }), "the next batch asks the same");
+    }
+
     /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
     /// m_inputName.setCandidates gets {label, id} of the matching names, an empty list for an empty text; nothing changes
     /// without the input's focus. Nothing is sent.</summary>
