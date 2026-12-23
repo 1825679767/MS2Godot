@@ -124,7 +124,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         pending = PendingText | PendingBag;
         SeedShown();
         Book.ItemAdded += OnItemChanged;
-        Book.ItemRemoved += OnItemChanged;
+        Book.ItemRemoved += OnItemRemoved;
+        Book.ErrorReceived += OnStoreError;
         Book.ItemChanged += OnItemChanged;
         Book.ListLoaded += OnList;
         Book.BecameReady += OnList;
@@ -139,7 +140,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (Book == null) return;
         Book.ItemAdded -= OnItemChanged;
-        Book.ItemRemoved -= OnItemChanged;
+        Book.ItemRemoved -= OnItemRemoved;
+        Book.ErrorReceived -= OnStoreError;
         Book.ItemChanged -= OnItemChanged;
         Book.ListLoaded -= OnList;
         Book.BecameReady -= OnList;
@@ -185,7 +187,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>The list loaded / the store ready (vfunc_il13): m_198 = 6.</summary>
-    void OnList() { pending = PendingText | PendingBag; SeedShown(); }
+    void OnList() { pending = PendingText | PendingBag; destroying.Clear(); SeedShown(); }
 
     /// <summary>vfunc_oa0_13: Invoke("changeMoney", the grouped meso).</summary>
     void OnMeso(long meso)
@@ -404,40 +406,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item == null) return false;
 
-        long self = SelfId();
-        Func<long, bool> hasChar = AccountHasCharacter ?? (static _ => true);
-        string msg = "";
-
-        // FUN_1406344b0: transfer binding (kind 1), then socket gem binding (kind 2)
-        int bindKind = 0; long ownerId = 0; string ownerName = "";
-        if (!ItemBinding.UsableBy(rec, item.Data, self, out int kind, out long owner, out string name)) (bindKind, ownerId, ownerName) = (kind, owner, name);
-
-        if (bindKind != 0)
-        {
-            bool allow = SkinShareAllowed() && item.Data.HasSkinType;             // :441
-            bool hasGem = ItemBinding.HasAnyGem(rec);
-            if (allow && hasGem)
-            { ShowBox(Model.Tables.Common(0xed) ?? "", 0); return true; }         // :443-447
-            if (!allow)
-            {
-                if (ownerId > 0)
-                {
-                    if (hasChar(ownerId))
-                    {
-                        if (bindKind == 1) ShowBox(Model.Tables.Common(0xfc) ?? "", 0);       // :457
-                        else if (bindKind == 2) ShowBox(Model.Tables.Common(0xdc) ?? "", 0);  // :459
-                        return true;
-                    }
-                    if (bindKind == 1) msg = ClientFormat.Format(Model.Tables.Common(0xda) ?? "", Model.ShownName(ownerName));
-                    else if (bindKind == 2) msg = ClientFormat.Format(Model.Tables.Common(0xdd) ?? "", Model.ShownName(ownerName));
-                }
-                else return true;
-            }
-        }
-
-        // Move-disable character binding (FUN_14052a480 / FUN_14052a4f0, :477-482)
-        if (msg.Length == 0 && rec.BindingId != 0 && rec.BindingId != self && !hasChar(rec.BindingId))
-            msg = ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", Model.ShownName(rec.BindingName));
+        string msg = DeletedOwnerText(rec, item, out int refusal);
+        if (refusal > 0) ShowBox(Model.Tables.Common(refusal) ?? "", 0);
+        if (refusal >= 0) return true;
 
         if (msg.Length > 0)
         {
@@ -453,14 +424,65 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         return false;
     }
 
+    /// <summary>The destroy question's text (:434-482) for an item bound to a character the account no longer has, "" for every other
+    /// item. <paramref name="refusal"/>: the Common id of the box that refuses the item, 0 = refused without a box, -1 = not refused.</summary>
+    string DeletedOwnerText(EquipItem rec, Item item, out int refusal)
+    {
+        refusal = -1;
+        long self = SelfId();
+        Func<long, bool> hasChar = AccountHasCharacter ?? (static _ => true);
+
+        // FUN_1406344b0: transfer binding (kind 1), then socket gem binding (kind 2)
+        int bindKind = 0; long ownerId = 0; string ownerName = "";
+        if (!ItemBinding.UsableBy(rec, item.Data, self, out int kind, out long owner, out string name)) (bindKind, ownerId, ownerName) = (kind, owner, name);
+
+        if (bindKind != 0)
+        {
+            bool allow = SkinShareAllowed() && item.Data.HasSkinType;             // :441
+            if (allow && ItemBinding.HasAnyGem(rec)) { refusal = 0xed; return ""; }   // :443-447
+            if (!allow)
+            {
+                if (ownerId <= 0) { refusal = 0; return ""; }
+                if (hasChar(ownerId))
+                {
+                    refusal = bindKind == 1 ? 0xfc : bindKind == 2 ? 0xdc : 0;    // :457, :459
+                    return "";
+                }
+                if (bindKind is 1 or 2)
+                {
+                    string text = ClientFormat.Format(Model.Tables.Common(bindKind == 1 ? 0xda : 0xdd) ?? "", Model.ShownName(ownerName));
+                    if (text.Length != 0) return text;
+                }
+            }
+        }
+
+        // Move-disable character binding (FUN_14052a480 / FUN_14052a4f0, :477-482)
+        if (rec.BindingId != 0 && rec.BindingId != self && !hasChar(rec.BindingId))
+            return ClientFormat.Format(Model.Tables.Common("s_item_err_cannot_drop_if_moveDisable") ?? "", Model.ShownName(rec.BindingName));
+        return "";
+    }
+
+    /// <summary>The items whose delete request went out and is not answered yet.</summary>
+    readonly HashSet<long> destroying = new();
+
     /// <summary>HandleDestroyStoreItemButton (@0x1419fbd40, uimessagebox.cpp:1382): deletes the stored item (RequestItemStorage
-    /// mode 10) and plays the default UI material sound.</summary>
+    /// mode 10) and plays the default UI material sound. The client sends for whatever uid the box holds; here nothing is sent
+    /// (and nothing sounds) when the window the question came from is gone, the item left the store or is no longer a deleted
+    /// character's, or its delete is already on the way.</summary>
     public bool ConfirmDestroyStoreItem(long uid)
     {
-        if (Sender == null || !Sender.Delete(uid)) return false;
+        if (Sender == null || Model == null || closing || IsClosed || Host?.Entity == null) return false;
+        if (Book?.Find(uid) is not { } rec || InventoryController.ToItem(rec, Model.Tables.Items) is not { } item) return false;
+        if (DeletedOwnerText(rec, item, out _).Length == 0 || destroying.Contains(uid) || !Sender.Delete(uid)) return false;
+        destroying.Add(uid);
         DestroySound?.Invoke();
         return true;
     }
+
+    void OnItemRemoved(EquipItem e) { destroying.Remove(e.Uid); OnItemChanged(e); }
+
+    /// <summary>The server's error names no item: every open delete may be asked again.</summary>
+    void OnStoreError(int code) => destroying.Clear();
 
     /// <summary>
     /// NotifyDragSlot::SlotUse (notifydragslot.cpp:33) on a store slot: args = slot name, button. The double click (0) runs

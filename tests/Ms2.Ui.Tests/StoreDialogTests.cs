@@ -980,6 +980,101 @@ public class StoreDialogTests
         Assert.That((del.Uid, destroyedSound), Is.EqualTo((88L, 1)));
     }
 
+    /// <summary>A bank with a deleted character's item (uid 88, slot 0) and an answer to its destroy question.</summary>
+    sealed class DestroyRig
+    {
+        public readonly Wire W;
+        public int Sounds;
+        readonly MessageBoxController mb;
+
+        public DestroyRig()
+        {
+            var rec = Item(RealId(Rig().Model), 88, 0, 1);
+            rec.Transfer.HasBinding = true;
+            rec.Transfer.BindingId = 999;
+            rec.Transfer.BindingName = "OldAlt";
+            W = BankedRig(rec, BagWith().Bag, self: 1);
+            W.C.ShowBox = (_, _) => { };
+            W.C.CursorOverUi = () => false;
+            W.C.AccountHasCharacter = id => id == 1;
+            W.C.DestroySound = () => Sounds++;
+            mb = new MessageBoxController { DestroyStoreItem = uid => W.C.ConfirmDestroyStoreItem(uid) };
+        }
+
+        public MessageBoxData Ask(int slot = 0)
+        {
+            W.Boxes.Clear();
+            NotifyDragSlot.SlotDragEnd(W.C.Host.DragSlots, new object[] { StoreDialogController.SlotName(slot), "" });
+            return W.Boxes.Single();
+        }
+
+        public void Yes(MessageBoxData box) { mb.data = box; mb.HandleArgTag(0, StoreDialogController.DestroyStoreItemBox + ",true"); }
+
+        /// <summary>The uids deleted; nothing else was sent.</summary>
+        public long[] Deleted => W.Sent.Select(p => ((StorageDeleteRequest)p).Uid).ToArray();
+    }
+
+    /// <summary>What the question was asked about may be gone or changed when the checked yes comes: then nothing is sent.</summary>
+    [TestCase("the bank closed")]
+    [TestCase("the window taken down")]
+    [TestCase("the character is there after all")]
+    [TestCase("the characters are unknown")]
+    [TestCase("the binding is gone")]
+    [TestCase("the player's own")]
+    [TestCase("another bank's list")]
+    [GameData]
+    public void ADestroyYesSendsNothingWhenItsQuestionNoLongerHolds(string change)
+    {
+        var r = new DestroyRig();
+        var c = r.W.C;
+        var box = r.Ask();
+        switch (change)
+        {
+            case "the bank closed": c.Close(); break;
+            case "the window taken down": c.Host.Unload(); break;
+            case "the character is there after all": c.AccountHasCharacter = id => id is 1 or 999; break;
+            case "the characters are unknown": c.AccountHasCharacter = null; break;
+            case "the binding is gone": r.W.Book.Slot(0).Transfer.HasBinding = false; break;
+            case "the player's own": c.SelfId = () => 999; break;
+            case "another bank's list": r.W.Book.Clear(); break;
+        }
+        r.W.Sent.Clear();     // a closing bank asks for its sort
+        r.Yes(box);
+        Assert.That((r.Deleted.Length, r.Sounds), Is.EqualTo((0, 0)), change);
+    }
+
+    /// <summary>Two drops give two questions; both answered yes before the server's answer delete once.</summary>
+    [Test]
+    [GameData]
+    public void TwoDestroyQuestionsForOneItemDeleteItOnce()
+    {
+        var r = new DestroyRig();
+        MessageBoxData first = r.Ask(), second = r.Ask();
+        r.Yes(first);
+        r.Yes(second);
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L }, 1)));
+        r.Yes(r.Ask());
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L }, 1)), "asked again before the answer");
+
+        r.W.Book.Apply(new StorageMessage.Error(1));
+        r.Yes(r.Ask());
+        Assert.That((r.Deleted, r.Sounds), Is.EqualTo((new[] { 88L, 88L }, 2)), "refused by the server: it may be asked again");
+    }
+
+    /// <summary>The question is about the item, not the slot: moved meanwhile it is still the one deleted, never what lies there now.</summary>
+    [Test]
+    [GameData]
+    public void AnItemMovedWhileTheDestroyQuestionIsOpenIsStillTheOneDeleted()
+    {
+        var r = new DestroyRig();
+        r.W.Book.Apply(new StorageMessage.Add(0, Item(r.W.Book.Slot(0).Id, 90, 4)));
+        var box = r.Ask();
+        r.W.Book.Apply(new StorageMessage.Swap(0, 90, 0, 88, 4));
+        Assert.That((r.W.Book.Slot(0).Uid, r.W.Book.Slot(4).Uid), Is.EqualTo((90L, 88L)));
+        r.Yes(box);
+        Assert.That(r.Deleted, Is.EqualTo(new[] { 88L }));
+    }
+
     /// <summary>StoreSlot::vfunc_17 (storeslot.cpp:293-311): every answer by what it sends. Only the checked yes for an item of a
     /// deleted character deletes, once.</summary>
     [Test]
