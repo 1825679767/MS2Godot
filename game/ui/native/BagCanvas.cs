@@ -127,6 +127,11 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !Moving.Contains(n) && !IsSlotName(n)), 0, Transform2D.Identity);
     static NativePicture TabFace(NativePictures pics, int frame, Transform2D place) => pics.Part(Tab, "tab", static (n, _) => n != "m_new", frame, place);
 
+    /// <summary>The mark of a tab with something new. The tab's own mark names its picture by a file the packs hold under this
+    /// symbol. It moves with the stretched tab and is not stretched.</summary>
+    static NativePicture TabNew(NativePictures pics) =>
+        pics.Get("export_icon_new", 0, Transform2D.Identity.Translated(TabPlace * (pics.PlaceOf(Tab, "m_new") ?? Vector2.Zero)));
+
     /// <summary>Asks for the pictures the window shows when it opens, and the ones its parts show under the mouse. Any thread
     /// (<see cref="NativeWindowArt.Start"/>); what is left out here is flattened when it is first drawn.</summary>
     public static void Ask(NativePictures pics)
@@ -138,6 +143,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         pics.Get("inven_label_count");
         foreach (var symbol in ButtonSymbols.Values) Rests(pics, symbol);
         Rests(pics, Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); });
+        TabNew(pics);
         foreach (var symbol in new[] { Up, Down, Thumb, "export_btn_exit", "export_btn_search" }) Rests(pics, symbol);
         Rests(pics, Field, frame => pics.Get(Field, frame, SearchPlace));
         pics.Get(Field, 0);
@@ -195,7 +201,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         // the tab is stretched, its text is not
         var own = TabFace(pics, p.Frame, Transform2D.Identity).Texts;
         if (own.Count > 0) DrawText(p.Layer, own[0], assets.Str(win.Tabs[p.Index].Label), at);
-        if (win.TabNew(p.Index)) DrawPicture(p.Layer, pics.Part(Tab, "new", static (n, _) => n == "m_new", p.Frame, TabPlace), at);
+        if (win.TabNew(p.Index)) DrawPicture(p.Layer, TabNew(pics), at);
     }
 
     // ---- the slots
