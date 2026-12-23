@@ -1067,7 +1067,13 @@ public sealed partial class ItemTooltip
     {
         if (item?.Data == null) return;
         if (item.ExpiryTime > 0 && item.ExpiryTime <= new DateTimeOffset(model.Now).ToUnixTimeSeconds()) return;
-        if (item.Data.DoNotPreview != 0) return;
+        SetEnablePreview(item.Data);
+    }
+
+    /// <summary>FUN_1409db870 (astooltip.cpp:3839): the same line by item data, which has no expiry.</summary>
+    public void SetEnablePreview(ItemData data)
+    {
+        if (data == null || data.DoNotPreview != 0) return;
         var keys = model.Keys;
         Data["enablePreview"] = CommonF("s_msg_tooltip_enable_preview", keys.GetKeyName(keys.FindKeyByActionAndPriority(0x49406, 0)));
     }
