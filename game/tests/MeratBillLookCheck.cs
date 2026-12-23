@@ -12,7 +12,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// The merat bill with packs (res://tests/merat_bill_look.tscn): a product with packs of 10 and 50 pieces is bought in the market
 /// window of the real HUD; the bill must list three choices and its total must follow the picked one. Then two basket lines, one a
-/// pack, are bought together. With MS2_BILL_SHOTS=&lt;dir&gt; the three bills are saved as pictures. Quits 0 on pass, 1 on fail.
+/// pack, are bought together. With MS2_BILL_SHOTS=&lt;dir&gt; the bills are saved as pictures. With MS2_BILL_LONG=1 the item is the one with
+/// the longest name and every count and price is multiplied, to see what does not fit. Quits 0 on pass, 1 on fail.
 /// </summary>
 public partial class MeratBillLookCheck : Node
 {
@@ -49,11 +50,25 @@ public partial class MeratBillLookDriver : Node
         SetProcess(false);
     }
 
-    static MeratPremiumProduct New(int id, int type, int count, long list, long sale, int bonus = 0) => new()
+    readonly bool longTexts = System.Environment.GetEnvironmentVariable("MS2_BILL_LONG") == "1";
+    int item = 20000004;
+    int Many => longTexts ? 100 : 1;
+    int Money => longTexts ? 10_000 : 1;
+
+    MeratPremiumProduct New(int id, int type, int count, long list, long sale, int bonus = 0) => new()
     {
-        Id = id, Type = type, ItemId = 20000004, Grade = 1, Quantity = count, BonusQuantity = bonus, Price = list, SalePrice = sale, Currency = 1,
-        JobFlags = 0xfff, Giftable = 1, Name = "",
+        Id = id, Type = type, ItemId = item, Grade = 1, Quantity = count * Many, BonusQuantity = bonus * Many, Price = list * Money, SalePrice = sale * Money,
+        Currency = 1, JobFlags = 0xfff, Giftable = 1, Name = "",
     };
+
+    /// <summary>The stacking item with the longest name.</summary>
+    static int LongestName(Ms2.Ui.GameTables tables)
+    {
+        int best = 20000004;
+        for (int id = 20000001; id < 20003000; id++)
+            if (tables.Items.Get(id) is { SlotMax: > 1 } && tables.ItemName(id).Length > tables.ItemName(best).Length) best = id;
+        return best;
+    }
 
     /// <summary>The drop down of the bill's second line.</summary>
     static object Menu(MarketBillDialogController bill) =>
@@ -76,7 +91,8 @@ public partial class MeratBillLookDriver : Node
                 typeof(LiveSession).GetProperty("Instance")!.SetValue(null, session);
                 market = hud.OpenMeratMarket();
                 if (market == null) { Check("market open", false); Finish(); return; }
-                market.BlueBalance = () => 10_000;
+                market.BlueBalance = () => 10_000L * Money;
+                if (longTexts) item = LongestName(market.Model.Tables);
                 market.Feature = _ => true;
                 market.Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 30, LevelCap = () => 99, ServerTime = () => 1500 };
                 next(60);
@@ -103,9 +119,15 @@ public partial class MeratBillLookDriver : Node
                 break;
             case 3:
                 Shot("bill_pack");
-                Check("the pack's price in the row", bill.Param.Rows[0].Price == 65);
+                Check("the pack's price in the row", bill.Param.Rows[0].Price == 65 * Money);
+                bill.Host.Invoke(bill.Host.Entity, "goGiftMode");
+                stage = 20; wait = 30;
+                break;
+            case 20:
+                Shot("bill_gift");
+                Check("the gift is the pack at its price", bill.Total == 65 * Money && bill.Param.Rows[0].Option == Product + 1);
                 bill.Cancel();
-                next(40);
+                stage = 3; next(40);
                 break;
             case 4:
                 Click("OnClickBasket", Oid);
@@ -122,7 +144,7 @@ public partial class MeratBillLookDriver : Node
                 break;
             case 7:
                 Check("a basket line with the pack", market.Held.Basket.Count == 1 && market.Held.GetBasketLine(0).Option == Product + 1);
-                market.ChangeTab(6);
+                market.Host.Invoke(market.Host.Entity, "changeTab", 6);
                 next(60);
                 break;
             case 8:
@@ -135,7 +157,7 @@ public partial class MeratBillLookDriver : Node
                 next(60);
                 break;
             case 9:
-                Check("two lines, 72 merats", bill?.Param.Rows.Count == 2 && bill.Param.Rows[0].Price + bill.Param.Rows[1].Price == 72);
+                Check("two lines, 72 merats", bill?.Param.Rows.Count == 2 && bill.Param.Rows[0].Price + bill.Param.Rows[1].Price == 72 * Money);
                 Shot("bill_two");
                 bill.Host.Invoke(Menu(bill), "open");
                 next(30);
@@ -147,7 +169,7 @@ public partial class MeratBillLookDriver : Node
                 next(30);
                 break;
             case 11:
-                Check("365 merats with the 50 pack in the second line", bill.Total == 365);
+                Check("365 merats with the 50 pack in the second line", bill.Total == 365 * Money);
                 Shot("bill_two_picked");
                 Finish();
                 break;
