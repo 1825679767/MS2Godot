@@ -20,6 +20,7 @@ namespace Ms2Godot.Tests;
 /// <item>screen=off: the running passes and the mask are not drawn, as if the field played none</item>
 /// <item>fx: an effect xml of the packs without its "effect/": its screen parts play for the own player</item>
 /// <item>alone: the effects of the steps before are gone first</item>
+/// <item>weather: the field property weather (0 to 7) set on the field first</item>
 /// <item>t: the seconds the effects have run (1)</item>
 /// <item>scale: the 3D scale, under 1 with FSR</item>
 /// <item>hdr=off: the client's HDR option off (the bloom only converts the picture)</item>
@@ -111,6 +112,7 @@ public partial class ScreenPassShot : Node
             root.Scaling3DScale = scale;
             foreach (var e in cam.Compositor?.CompositorEffects ?? new())
                 if (e is Ms2Bloom bloom) bloom.ConvertOnly = set.TryGetValue("hdr", out var hdr) && hdr == "off";
+            if (set.TryGetValue("weather", out var weather)) ((Field)tree.CurrentScene).ApplyWeatherProperty((byte)Number(weather));
             if (set.ContainsKey("alone"))
                 foreach (int k in kinds) ScreenEffects.Current.Running(k)?.Free();
             if (set.TryGetValue("fx", out var fx))
@@ -119,12 +121,12 @@ public partial class ScreenPassShot : Node
                 if (parts is not { Count: > 0 }) { GD.PrintErr($"screen pass shot: FAIL {fx} has no screen part"); return 2; }
                 foreach (var p in parts) ScreenEffects.Current.Play(p, EffectOwner.OfKind(1));
             }
-            string running = string.Join("+", kinds.Where(k => ScreenEffects.Current.Running(k) != null).OrderBy(k => k));
-            if (set.TryGetValue("want", out var want) && want != (running == "" ? "none" : running)) { GD.PrintErr($"screen pass shot: FAIL {name} runs {running}, not {want}"); bad = true; }
             bool off = set.TryGetValue("screen", out var screen) && screen == "off";
             // the tree is stopped: the effects run here, for the time asked
             for (float t = set.TryGetValue("t", out var ts) ? Number(ts) : 1; t > 0 && !off; t -= 1 / 30f)
                 foreach (int k in kinds) ScreenEffects.Current.Running(k)?._Process(1 / 30.0);
+            string running = string.Join("+", kinds.Where(k => ScreenEffects.Current.Running(k) != null).OrderBy(k => k));
+            if (set.TryGetValue("want", out var want) && want != (running == "" ? "none" : running)) { GD.PrintErr($"screen pass shot: FAIL {name} runs {running}, not {want}"); bad = true; }
             foreach (int k in kinds)
                 if (ScreenEffects.Current.Running(k) is { } node)
                     foreach (var c in node.GetChildren())
