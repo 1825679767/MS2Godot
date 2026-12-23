@@ -395,6 +395,7 @@ src/Ms2.Ui/Shop/MeratMarketDialogController.cs	b.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	clsName.Length == 0 ? "UIMeratMarketDialog_tab" : clsName	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	name	-	game data
 src/Ms2.Ui/Shop/MeratMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Shop/MeratPacks.cs	row.Name	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	m.Name ?? ""	-	game data
 src/Ms2.Ui/Shop/MeratMarketRows.cs	model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "")	-	game data
 src/Ms2.Ui/Shop/MeratPurchaseQueue.cs	b.Name	-	game data
