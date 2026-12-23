@@ -238,6 +238,14 @@ public partial class Player
     public bool BuffHidden;
     /// <summary>The buff list's scale multiplier (m_fScaleA8): the walk and run sequences' rate follows it (PCBase::vfunc_97).</summary>
     public float BuffScaleA8 = 1f;
+    /// <summary>GetScale / GetScaleAC: the ratio easing to <see cref="BuffScaleA8"/> (PC::vfunc_52, pc.cpp:1121), this PC's GetScale.</summary>
+    public float BuffRatio = 1f;
+
+    /// <summary>The own PC's vfunc_26 at the client-space <paramref name="pos"/>: its body box, on a mount the ridee's
+    /// (PCBase::vfunc_26, pcbase.cpp:969-974) at the ridee's scale and lift.</summary>
+    public Ms2.Ui.Skills.HitBox HitBody(System.Numerics.Vector3 pos) => Mount is { Data: { } rd } mount
+        ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, FacingRotZ, mount.BodyScale, mount.SequenceLift(mount.Current))
+        : Ms2.Ui.Skills.SkillHit.PlayerBody(pos, FacingRotZ, BuffRatio, SequenceLift);
 
     /// <summary>FieldPropertyHideMyPCCli::vfunc_4 (@0x140b27700) / vfunc_5 (@0x140b27790), fieldpropertycli.cpp:146-171, on
     /// the local player: AddHideReason(1) or RemoveHideReason(1), then the same on its ridee when it rides.</summary>
