@@ -3820,6 +3820,7 @@ public partial class LiveSession : Node
             if (game == null) return;
             Send(new StateChange(mode, arg, game.Session.ServerTick, new System.Numerics.Vector3(pos.X, pos.Y, pos.Z)));   // mypc.cpp:3661: GetServerTick
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
+            if (mode == 0 && arg == 6 && OwnHideAndSeek is { Team: 1 }) Ms2.Ui.UiSound.Play("System_HideNSeek_Jump_01");   // StateJump::vfunc_4 (statejump.cpp:135-140): a hider's jump
         };
         player.BodyShownSet = OwnBodyShown;
         // the own FieldAddUser: the dead flag of a body with no health (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts

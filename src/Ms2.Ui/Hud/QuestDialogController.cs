@@ -15,6 +15,8 @@ namespace Ms2.Ui.Hud;
 public sealed class QuestDialogController : UiController
 {
     public override string Movie => "uiquestdialog";
+    /// <summary>s_strChapterOpen / s_strChapterClose (uiquestdialog.cpp:115-116).</summary>
+    public const string ChapterOpenSound = "QuestChapter_Open", ChapterCloseSound = "QuestChapter_Close";
     protected override bool TweenEnabled => true;   // UIQuestDialog ctor: SetTweenEnabled(1) (uiquestdialog.cpp:297)
     protected override string EntityMethod => "setList";
 
@@ -104,7 +106,12 @@ public sealed class QuestDialogController : UiController
                 Log?.Pinned.Remove((int)UInt(0));        // RemovePinned
                 return true;
             case "onselectchapter":
-                if (args.Length != 0) { Log?.SelectChapter(Int(0)); RefreshDetail(); }
+                if (args.Length != 0)
+                {
+                    // SelectChapter (@0x141aa2420, uiquestdialog.cpp:1895-1907): the chapter that was open closes
+                    if (Log?.SelectChapter(Int(0)) is bool open) UiSound.Play(open ? ChapterCloseSound : ChapterOpenSound);
+                    RefreshDetail();
+                }
                 return true;
             case "onchangetab":
                 ChangeTab(GetTab());
