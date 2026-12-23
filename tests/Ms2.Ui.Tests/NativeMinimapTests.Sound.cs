@@ -12,7 +12,7 @@ public partial class HudTests
     {
         var got = new List<string>();
         var lines = new List<string>();
-        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };
+        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };   // parallel-ok: the one test that calls this is [NonParallelizable], and it is cleared here
         try
         {
             void Many(MinimapController c, UiModel m) => (c.ReportVisible, m.Field.Channels) = (true, Enumerable.Range(1, 25).ToArray());
@@ -72,7 +72,7 @@ public partial class HudTests
             Press("field name", _ => NativeMinimap.FieldName);   // last: a press here that moves nothing leaves the movie's zoom buttons without a mouse
             return lines;
         }
-        finally { UiSound.Requested = null; }
+        finally { UiSound.Requested = null; }   // parallel-ok: the one test that calls this is [NonParallelizable], and it is cleared here
     }
 
     [Test, GameData, NonParallelizable]   // sets UiSound.Requested
