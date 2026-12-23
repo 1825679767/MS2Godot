@@ -105,7 +105,7 @@ public partial class LiveSession
         // 4. Social, community, trade, market, and wedding caches
         r.Register(nameof(Party), () => Party.ClearPartyAndRecruitment());
         r.Register(nameof(guilds), () => guilds?.LeaveGame());
-        r.Register(nameof(GroupChats), () => GroupChats.Clear());
+        r.Register(nameof(groupChats), () => groupChats?.Clear());
         r.Register(nameof(clubs), () => clubs?.Clear());
         r.Register(nameof(mails), () => mails?.Clear());
         r.Register(nameof(buddies), () => buddies?.Clear());
