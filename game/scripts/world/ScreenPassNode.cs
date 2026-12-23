@@ -23,8 +23,10 @@ namespace Ms2Godot.World;
 /// <item>The client's picture is 8 bit in gamma space. With HDR 2D the engine's screen picture is linear: the shaders then turn
 /// each sample to gamma, do the same sums and turn the result back.</item>
 /// </list>
-/// The outline and the heat shimmer (steps 0x11 and 0xc) are drawn with the 3D view here, so they lie under a gaussian blur or a
-/// post shimmer that runs at the same time and not over it.
+/// The heat shimmer and the outline (steps 0xc and 0x11) are drawn with the 3D view here, so they lie under all four passes and
+/// the mask; the client draws them after the monochrome, the mask and the two blurs, and before the post shimmer. The heat
+/// shimmer only moves and brightens the picture, which looks the same before a monochrome. The outline's thin ring is almost
+/// white: it loses a fifth of its light tint on a rain map, turns soft under a blur and is covered where a mask is.
 /// </summary>
 public sealed partial class ScreenPassNode : Node3D
 {
