@@ -252,6 +252,16 @@ public sealed class WeddingFlowTests
         };
         state.Applied += m => flow.HandlePacket(m);
 
+        // OnResult 0xf / 0x10 / 0x11 (weddingmanager.cpp:587-595): an OK box each, no notice
+        foreach (byte result in new byte[] { 0x0f, 0x10, 0x11 }) state.OnPacket(new WeddingPacket(0x02) { Result = result });
+        Assert.That(boxes.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[]
+        {
+            (0, "s_wedding_result_send_wedding_hall_reservation"), (0, "s_wedding_result_send_wedding_hall_reservation_change"),
+            (0, "s_wedding_result_send_wedding_hall_reservation_cancel"),
+        }));
+        Assert.That(notices, Is.Empty);
+        boxes.Clear();
+
         // Mode 3: incoming proposal -> timed box, accept (1), decline (2), timeout (6)
         Assert.That(state.OnPacket(new WeddingPacket(0x03) { Id = 20L, Name = "Bride" }), Is.True);
         Assert.That(state.Target, Is.EqualTo("Bride"));

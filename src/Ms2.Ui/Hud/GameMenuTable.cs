@@ -216,6 +216,7 @@ public sealed class GameMenuTable
         new(62, "payback", "$s_gamemenu_btn_payback", "s_tooltip_gamemenu_payback", "", 0, 0x4f93, 0, Action: GameMenuActions.TogglePayback, EnabledBy: "UIPaybackDialog::IsPaybackAvailable"),
         new(63, "wedding", "$s_gamemenu_btn_wedding", "s_tooltip_gamemenu_wedding", "", 0, 0x4f8c, 0),
         new(64, "longtermattendgift", "$s_gamemenu_popup_longtermattendgift", "s_tooltip_gamemenu_longtermattendgift", "", 0, 0x4f98, 0, Action: "OpenLongTermAttendGiftDialog"),
+        new(FishingBookId, "fishingbook", "$s_fishingbook_title", "s_tooltip_gamemenu_fishingbook", "", 0, 0x4ee6, 0),
         new(1000, "marketgroup", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
         new(1001, "charactergroup", "$s_gamemenu_btn_character_group", "", "", 0, 0, 0),
         new(1002, "contentsgroup", "$s_gamemenu_btn_contents_group", "", "", 0, 0, 0),
@@ -229,7 +230,18 @@ public sealed class GameMenuTable
         new(2005, "marketgroup_gamepad", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
     };
 
-    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one.</summary>
+    /// <summary>
+    /// The fishing book as an entry, which no stock client has: an extended server's data names it in its table/gamemenu.xml (FishingBook) and
+    /// brings its icon and strings. It is registered only when the table names it, so stock data keeps the stock list.
+    /// </summary>
+    public const int FishingBookId = 901;
+
+    /// <summary>The names of available elements that are no entry here (a feature of the data's own server, say): they are left out.</summary>
+    public IReadOnlyList<string> UnknownNames => unknown;
+    readonly List<string> unknown = new();
+
+    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one; and the fishing
+    /// book's name of an extended server's data.</summary>
     static readonly Dictionary<string, int> Ids = new(StringComparer.Ordinal)
     {
         ["WorldMap"] = 1, ["Mail"] = 2, ["Commuty"] = 3, ["Guild"] = 4, ["LevelUp"] = 5, ["Arcade"] = 6, ["Option"] = 7,
@@ -243,7 +255,7 @@ public sealed class GameMenuTable
         ["CharacterSelect"] = 48, ["GameExit"] = 49, ["SurvivalMap"] = 50, ["AdventureLevel"] = 51, ["WorldChampion"] = 52,
         ["CashAttend"] = 53, ["ChangeJob"] = 54, ["Lapenshard"] = 55, ["MushkingRoyal"] = 56, ["CoupleDanceEvent"] = 57,
         ["MeratCharge"] = 58, ["PssbShop"] = 59, ["CollectItemGroupEvent"] = 60, ["BingoEvent"] = 61, ["Payback"] = 62,
-        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
+        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["FishingBook"] = FishingBookId, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
         1002, ["GameGroup"] = 1003, ["CommunityGroup"] = 1004, ["GamePad_SystemGroup"] = 2000, ["GamePad_CharacterGroup"] =
         2001, ["GamePad_ContentsGroup"] = 2002, ["GamePad_GameGroup"] = 2003, ["GamePad_CommunityGroup"] = 2004,
         ["GamePad_MarketGroup"] = 2005,
@@ -262,6 +274,7 @@ public sealed class GameMenuTable
     {
         foreach (var d in AllDefs)
         {
+            if (d.Id == FishingBookId && !Names(xml, d.Id)) continue;
             if (d.Feature != 0 && !featureOn(d.Feature)) continue;
             var def = d.Id == 51 && !featureOn(251) ? d with { UiId = 0x4f87 }
                 : d.Id == 50 && featureOn(SurvivalPassFeature) ? d with { UiId = 0x4fc1 } : d;
@@ -275,9 +288,22 @@ public sealed class GameMenuTable
             if (!available(set)) continue;
             int s = SetOf((string)set.Attribute("type"));
             foreach (var menu in set.Elements("menu"))
-                if (available(menu)) sets[s].Add(Load(menu, available));
+                if (available(menu) && Known(menu)) sets[s].Add(Load(menu, available));
         }
-        if (featureOn(SurvivalMenuFeature)) AddSurvivalChild(sets[SetGame]);
+        // a table that has the child in the game set under its own feature and locale (the GMS2 one) decides itself
+        if (featureOn(SurvivalMenuFeature) && !Names(xml, 50, SetGame)) AddSurvivalChild(sets[SetGame]);
+    }
+
+    /// <summary>Whether the table has an element of the id, available or not, in any set or in <paramref name="set"/>.</summary>
+    static bool Names(XDocument xml, int id, int set = -1)
+    {
+        foreach (var s in xml?.Root?.Elements("menuSet") ?? Enumerable.Empty<XElement>())
+        {
+            if (set >= 0 && SetOf((string)s.Attribute("type")) != set) continue;
+            foreach (var e in s.Descendants())
+                if (Ids.TryGetValue((string)e.Attribute("id") ?? "", out int named) && named == id) return true;
+        }
+        return false;
     }
 
     /// <summary>SurvivalContents01 (gates the lobby's menu child) and SurvivalContents03 (the pass mode).</summary>
@@ -314,7 +340,7 @@ public sealed class GameMenuTable
         : string.Equals(type, "mushkingRoyalPad", StringComparison.OrdinalIgnoreCase) ? 3 : SetGame;
 
     /// <summary>CGameMenuItem::Load @0x140cf0970: id, filterType, filterValue, row, col, and the available children.</summary>
-    static GameMenuItem Load(XElement e, Func<XElement, bool> available)
+    GameMenuItem Load(XElement e, Func<XElement, bool> available)
     {
         var item = new GameMenuItem
         {
@@ -326,8 +352,18 @@ public sealed class GameMenuTable
             Col = Int((string)e.Attribute("col")),
         };
         foreach (var c in e.Elements("child"))
-            if (available(c)) item.Children.Add(Load(c, available));
+            if (available(c) && Known(c)) item.Children.Add(Load(c, available));
         return item;
+    }
+
+    /// <summary>Whether the element names an entry; a name that is none is kept in <see cref="UnknownNames"/> (the client gives it id 0, which
+    /// shows nothing).</summary>
+    bool Known(XElement e)
+    {
+        string name = (string)e.Attribute("id") ?? "";
+        if (Ids.ContainsKey(name)) return true;
+        if (!unknown.Contains(name)) unknown.Add(name);
+        return false;
     }
 
     static int Int(string s) => int.TryParse(s?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;

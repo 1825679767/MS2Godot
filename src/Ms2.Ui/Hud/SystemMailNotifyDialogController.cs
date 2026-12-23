@@ -132,17 +132,34 @@ public sealed class SystemMailNotifyDialogController : UiController
     /// <summary>SetOnTime (@0x1412a5c50).</summary>
     public void SetOnTime(bool on) => onTime = on;
 
-    /// <summary>SetHideTimer (@0x1412a5c70): the hide time from now.</summary>
-    public void SetHideTimer(int ms) => hideAt = NowMs() + (ulong)(long)ms;
+    /// <summary>SetHideTimer (@0x1412a5c70): the hide time from now. The client's argument is an int, so an on-time event that ends
+    /// more than 24 days ahead wraps there; not kept.</summary>
+    public void SetHideTimer(long ms) => hideAt = NowMs() + (ulong)Math.Max(ms, 0);
 
     /// <summary>GameEventOntimeCli::OnStart (@0x140ce28a0, gameeventcli.cpp:203) on this dialog: an open one is closed, the on-time
     /// state set with the time left as the hide timer, then the dialog opened.</summary>
-    public void OnTime(int remainMs)
+    public void OnTime(long remainMs)
     {
         if (DialogOpen()) Close();
         SetOnTime(true);
         SetHideTimer(remainMs);
         Open?.Invoke();
+    }
+
+    /// <summary>The user value type a taken on-time event leaves (gameeventcli.cpp:207).</summary>
+    public const int OnTimeValue = 400;
+
+    /// <summary>GameEventOntimeCli::OnStart (gameeventcli.cpp:203-221): nothing once the user value 400 is there, else the notice with the
+    /// time left to the event's end.</summary>
+    public void OnTimeStarted(OntimeEvent e, bool taken, long serverNow)
+    {
+        if (!taken) OnTime((e.End - serverNow) * 1000);
+    }
+
+    /// <summary>GameEventOntimeCli::vfunc_6 (@0x140ce29a0): an open dialog is closed.</summary>
+    public void OnTimeEnded()
+    {
+        if (DialogOpen()) Close();
     }
 
     /// <summary>
@@ -196,7 +213,7 @@ public sealed class SystemMailNotifyDialogController : UiController
     }
 
     /// <summary>vfunc_72 (@0x1412a5340, :306): with the movie and a hide timer, every 500 ms the timer's end runs
-    /// OnHideTimerExpired; before it UpdateRemainTime (the on-time countdown, not ported).</summary>
+    /// OnHideTimerExpired; before it UpdateRemainTime.</summary>
     public void Update()
     {
         if (Host?.Entity == null || hideAt == 0) return;
@@ -205,6 +222,15 @@ public sealed class SystemMailNotifyDialogController : UiController
         if (now - lastTick.Value < 500) return;
         lastTick = now;
         if (now >= hideAt) OnHideTimerExpired();
+        else UpdateRemainTime(now);
+    }
+
+    /// <summary>UpdateRemainTime (@0x1412a6390, :515): the whole seconds left in the on-time clip's content.m_remainTime.</summary>
+    void UpdateRemainTime(ulong now)
+    {
+        if (onTimeEvent == null) return;
+        string text = ClientFormat.Format(Model?.Tables.Common("s_systemmail_notify_remain_text") ?? "", (int)((hideAt - now) / 1000));
+        SetNestedChildText(onTimeEvent as Ms2.Avm2.Flash.AsDisplayObject, "content", "m_remainTime", text);
     }
 
     /// <summary>

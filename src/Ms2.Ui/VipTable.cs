@@ -8,8 +8,8 @@ namespace Ms2.Ui;
 /// <summary>One VIP goods row from table/vipgoodstable.xml (CVIPGoods, commonfiles/vipgoods.cpp:61).</summary>
 public sealed record VipGoods(
     int Id,
-    long SalesStartDate,
-    long SalesEndDate,
+    long SalesStartFields,
+    long SalesEndFields,
     uint DisplayOrder,
     long VipPeriodSeconds,
     long Price,
@@ -23,6 +23,11 @@ public sealed record VipGoods(
     IReadOnlyList<int> BonusItemCounts,
     IReadOnlyList<long> BonusItemPeriods)
 {
+    /// <summary>m_salesStartDate / m_salesEndDate as times (CMsTime::Get, mstime.h:73): 0 when unset, else the table's local date
+    /// (the fields) plus the server's zone offset.</summary>
+    public long SalesStartDate => SalesStartFields == 0 ? 0 : SalesStartFields + Ms2.Net.MsTime.CalcZoneOffset;
+    public long SalesEndDate => SalesEndFields == 0 ? 0 : SalesEndFields + Ms2.Net.MsTime.CalcZoneOffset;
+
     /// <summary>CVIPGoods::HasSalesPeriod (@0x1408f5510, vipgoods.cpp:106).</summary>
     public bool HasSalesPeriod => SalesStartDate != 0 && SalesEndDate != 0;
 

@@ -53,6 +53,40 @@ public class ItemAutoUseOptionTests
 
     static int Selected(UiHost h, int row) => Rt.ToInt32(h.Get(h.Child("m_dropdownItem" + row), "selectedIndex"));
 
+    /// <summary>vfunc_oa0_25 / 26 (uiitemautouseoptiondialog.cpp:566-582) to Slot::vfunc_23 / 24: a cooldown that starts or ends on the
+    /// skill of a row's item runs the row's slot, one on another key does not.</summary>
+    [Test, GameData, NonParallelizable]
+    public void ACooldownReachesTheRowOfItsItem()
+    {
+        Packs();
+        var tables = GameTables.Shared(packs, "en");
+        var skills = tables.Skills;
+        int id = ItemFunctionSweepTests.ItemIds(packs).First(i => tables.Items.Get(i) is { Type: 2, SkillId: > 0 } d
+            && skills.GetSkillData((uint)d.SkillId) is { Condition.UseCoolDownShowUI: true } s && s.GetLevelData(1) is { Cooldown: > 0 });
+        uint skill = (uint)tables.Items.Get(id).SkillId;
+        float left = skills.GetSkillData(skill).GetLevelData(1).Cooldown * 0.5f;
+        var (c, h, _, _) = Open(new PetOption(3, 60f, id));
+        c.FindPetItem = i => i == id ? Ms2.Ui.Items.Item.Create(tables.Items, id, 1) : null;
+        c.SlotWorld = () => new Skills.SlotWorld { Tables = skills, ItemData = tables.Items.Get, Level = 99, HasPc = true, IsRiding = true, CooldownRemain = (_, _) => left };
+        h.Push(ItemAutoUseOptionController.SlotName(0));
+        for (int i = 0; i < 4; i++) h.Player.Tick();
+        var calls = new List<string>();
+        void Count(string n) { if (n.Contains("onCooldown")) calls.Add(n); }
+        Interp.OnCall += Count;
+        try
+        {
+            ulong key = skills.GetSkillData(skill).CooldownKey;
+            c.OnCooldownStarted(key);
+            Assert.That(calls.Count(n => n.EndsWith("onCooldownStart", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(",", calls));
+            c.OnCooldownStarted(key + (3ul << 40));
+            Assert.That(calls.Count(n => n.EndsWith("onCooldownStart", StringComparison.Ordinal)), Is.EqualTo(1), "another key");
+            left = 0;
+            c.OnCooldownEnded(key);
+            Assert.That(calls.Count(n => n.EndsWith("onCooldownEnd", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(",", calls));
+        }
+        finally { Interp.OnCall -= Count; }
+    }
+
     [Test]
     [GameData]
     public void TheDropdownsHoldTenThresholdRowsAndSelectTheSavedType()

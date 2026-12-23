@@ -205,4 +205,66 @@ public class SystemMailNotifyTests
         Assert.That(sounds, Does.Contain(SystemMailNotifyDialogController.PopDownSound));
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    // ---- the on-time event (GameEventOntimeCli, client/ms2/gameeventcli.cpp:189-240) -----------------------------------
+
+    static GameEventMessage Started(params OntimeEvent[] e) =>
+        new(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false) { EventContexts = e.Cast<object>().ToList() };
+
+    static GameEventMessage Ended(params int[] ids) => new(2, Array.Empty<ShutdownInteractObjectEvent>(), ids, false);
+
+    [Test]
+    public void AnOnTimeEventOpensItsNoticeOnceThereIsAHudAndItsEndClosesIt()
+    {
+        ulong now = 5000;
+        bool open = false, taken = false;
+        int opens = 0;
+        var c = new SystemMailNotifyDialogController { NowMs = () => now, DialogOpen = () => open };
+        var n = new OntimeNotice(c, () => taken, () => 1_000);
+        n.Apply(Started(new OntimeEvent(51, 1_060)));
+        Assert.That((opens, c.IsOnTime), Is.EqualTo((0, false)), "no HUD yet: it waits");
+        c.Open = () => { opens++; open = true; };
+        n.Flush();
+        Assert.That((opens, c.IsOnTime, c.HideAt), Is.EqualTo((1, true, now + 60_000UL)), "open until the event's end");
+        n.Flush();
+        Assert.That(opens, Is.EqualTo(1), "shown once");
+        n.Clear();
+        open = false; taken = true;
+        n.Apply(Started(new OntimeEvent(52, 1_060)));
+        Assert.That(opens, Is.EqualTo(1), "the user value 400 is there: already taken");
+        n.Apply(Ended(52));
+        n.Flush();
+        Assert.That(opens, Is.EqualTo(1));
+    }
+
+    [Test, GameData]
+    public void TheOnTimeNoticeCountsDownAndItsButtonAsksForTheReward()
+    {
+        var m = new UiModel(Tables());
+        ulong now = 5000;
+        bool open = false;
+        var said = new List<string>();
+        var c = new SystemMailNotifyDialogController { NowMs = () => now, DialogOpen = () => open, Open = () => open = true, ChatCommand = said.Add };
+        var n = new OntimeNotice(c, () => false, () => 1_000);
+        n.Apply(Started(new OntimeEvent(51, 1_060)));
+        var h = Load(c, m);
+        string Remain() => AsText(h, "m_onTimeEvent", "content", "m_remainTime");
+        c.Update();
+        now += 10_000;
+        c.Update();
+        string fifty = Remain();
+        Assert.That(fifty, Is.EqualTo(Ms2.Quest.ClientFormat.Format(m.Tables.Common("s_systemmail_notify_remain_text") ?? "", 50)));
+        now += 1_000;
+        c.Update();
+        Assert.That(Remain(), Is.Not.EqualTo(fifty));
+        c.OnTimeClick();
+        Assert.That(said, Is.EqualTo(new[] { "/AddOntimeEvent" }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    static string AsText(UiHost h, string clip, string content, string name)
+    {
+        var at = h.FindNamed(content, h.Child(clip) as AsDisplayObject);
+        return Rt.ToString(h.Get(h.Child(name, at), "text"));
+    }
 }

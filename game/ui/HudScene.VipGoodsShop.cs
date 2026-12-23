@@ -56,8 +56,9 @@ public partial class HudScene
             VipEndTime = () => live?.Me.PremiumTime ?? 0,
             ServerTime = () => live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             VipPeriodLimitDays = () => periodLimitDays,
-            FormatPrice = (payType, amount, _) =>
-                ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), payType, amount),
+            FormatPrice = (payType, amount, large) => large   // CVIPGoods::GetPriceText (vipgoods.cpp:73-90): FUN_1418fef90's large icon
+                ? Ms2.Ui.Shop.MeratMarketRows.MeratLarge(hudModel, payType, amount)
+                : ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), payType, amount),
             OpenMarketBill = OpenMarketBill,
             ShowBox = text => MessageBoxQueue.ShowMessageBox(text, 0, null, ""),
             ShowLackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),
