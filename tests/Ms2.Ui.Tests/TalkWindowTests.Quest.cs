@@ -248,35 +248,36 @@ public partial class TalkWindowTests
     static void Up(Talk t) => t.C.Key(TalkCinematicController.TalkKey.Up);
 
     /// <summary>What a player does on a page with choices whose text was changed, before and after it.</summary>
-    static readonly (string Name, Action<Talk> Before, Action<Talk> After)[] Picks =
+    static readonly (string Name, Action<Talk> Before, Action<Talk, TalkPhoneWindow> After)[] Picks =
     {
-        ("the next key", t => { }, Next),
-        ("the next key after the focus went down", t => { Down(t); Down(t); }, Next),
-        ("down and the next key", t => { }, t => { Down(t); t.Run(2); Next(t); }),
-        ("down three times, up and the next key", t => { }, t => { Down(t); Down(t); Down(t); t.Run(2); Up(t); Next(t); }),
-        ("down after the focus went down", Down, t => { Down(t); Next(t); }),
-        ("down too often", t => { }, t => { for (int i = 0; i < 20; i++) Down(t); Next(t); }),
-        ("a number key", t => { }, t => t.C.ChoiceKey(2)),
-        ("a number key past the end", t => { }, t => { t.C.ChoiceKey(9); t.Run(2); Next(t); }),
-        ("the next button", Down, t => { t.Run(5); if (t.Tick == null) t.Click(1380, TalkWindow.ButtonY + 40); else Next(t); }),
+        ("the next key", t => { }, (t, _) => Next(t)),
+        ("the next key after the focus went down", t => { Down(t); Down(t); }, (t, _) => Next(t)),
+        ("down and the next key", t => { }, (t, _) => { Down(t); t.Run(2); Next(t); }),
+        ("down three times, up and the next key", t => { }, (t, _) => { for (int i = 0; i < 3; i++) { Down(t); t.Run(20); } Up(t); t.Run(20); Next(t); }),
+        ("down after the focus went down", Down, (t, _) => { Down(t); Next(t); }),
+        ("down too often", t => { }, (t, _) => { for (int i = 0; i < 20; i++) Down(t); Next(t); }),
+        ("a number key", t => { }, (t, _) => t.C.ChoiceKey(2)),
+        ("a number key past the end", t => { }, (t, _) => { t.C.ChoiceKey(9); t.Run(2); Next(t); }),
+        ("the next button", Down, (t, phone) => { t.Run(5); if (phone == null) t.Click(1380, TalkWindow.ButtonY + 40); else Tap(t, phone, "next"); }),
     };
 
-    /// <summary>Another text takes the choices off the page, but the page still waits for one: the keys pick as in the original.</summary>
+    /// <summary>Another text takes the choices off the page, but the page still waits for one: the keys pick as in the original, past a
+    /// text that is all in view and past one that scrolls.</summary>
     [Test]
     [GameData]
-    public void AnotherTextLeavesTheChoicesToTheKeys([Values(5, 9, 10, 19)] int kind, [Values(3, 12)] int lines)
+    public void AnotherTextLeavesTheChoicesToTheKeys([Values(5, 9, 10, 19)] int kind, [Values(3, 5, 6, 12, 60)] int lines)
     {
         string text = string.Join("\n", Enumerable.Range(1, lines).Select(i => "Line " + i));
-        string Try(int window, (string Name, Action<Talk> Before, Action<Talk> After) pick)
+        string Try(int window, (string Name, Action<Talk> Before, Action<Talk, TalkPhoneWindow> After) pick)
         {
-            var t = window == 2 ? OpenPhone(Page(kind), kind, c => Setup(c, kind)).Talk : Open(window == 1, Page(kind), kind, c => Setup(c, kind));
+            var (t, phone) = window == 2 ? OpenPhone(Page(kind), kind, c => Setup(c, kind)) : (Open(window == 1, Page(kind), kind, c => Setup(c, kind)), null);
             t.Run(80);
             pick.Before(t);
             t.Run(3);
             t.C.ModifyScript(text, null);
             t.Run(3);
-            Assert.That(window == 2 ? 0 : t.Choices, Is.Zero, "the list goes");
-            pick.After(t);
+            Assert.That(phone?.ChoiceCount ?? t.Choices, Is.Zero, "the list goes");
+            pick.After(t, phone);
             return $"{string.Join(" ", t.Log)}{(window == 2 ? "" : " " + Regex.Match(t.Page(), @"row \S+").Value)}";
         }
         var wrong = new List<string>();
@@ -285,7 +286,8 @@ public partial class TalkWindowTests
             string original = Try(0, pick);
             TestContext.WriteLine($"{pick.Name}: {original}");
             if (Try(1, pick) is var native && native != original) wrong.Add($"{pick.Name}:\n  original {original}\n  native   {native}");
-            // the phone scrolls by its own rows
+            // six lines and twelve scroll on the PC, the phone shows them at once
+            if (lines is 6 or 12) continue;
             original = Regex.Replace(original, @" row \S+$", "");
             if (Try(2, pick) is var phone && phone != original) wrong.Add($"{pick.Name}:\n  original {original}\n  phone    {phone}");
         }
