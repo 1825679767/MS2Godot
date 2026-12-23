@@ -39,7 +39,7 @@ public sealed class LongTermAttendDialogController : UiController
     /// <summary>Unk_LtaWallet::vfunc_40: whether the wallet holds the merat.</summary>
     public Func<int, bool> CanAfford;
     /// <summary>The lack-merat ask (s_err_lack_merat_ask, type 1); its yes is OnLackMeratResult (@0x140c6bd40): the charge page, or the system
-    /// notice when feature 0xc2 is off (FUN_140d73cd0). The owner's <c>SmartPushNotices.ShowLackMeratAsk</c>.</summary>
+    /// notice when feature 0xc2 is off (FUN_140d73cd0). The owner's <c>SmartPushNotices.ShowChargeAsk</c>.</summary>
     public Action LackMeratAsk = () => { };
 
     string Common(string key, params object[] args) =>

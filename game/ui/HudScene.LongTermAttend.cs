@@ -69,7 +69,7 @@ public partial class HudScene
         var c = new LongTermAttendDialogController(LongTermAttendStateOf(live))
         {
             Send = live.SendEventBox,
-            LackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),
+            LackMeratAsk = () => SmartPushNotices.ShowChargeAsk(),
             Language = ClientLanguageIndex(),
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));

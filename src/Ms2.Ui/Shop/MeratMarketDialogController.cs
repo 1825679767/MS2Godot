@@ -237,6 +237,11 @@ public sealed partial class MeratMarketDialogController : UiController
         ApplyBanners(MeratBanners());   // OnLoadInit (@0x1412e91a0)
         layerPage = Host.Child("m_layerPage");
         HookModelHouseButton();
+        if (Model?.MeratMarketClosing == true && Host.Child("m_buyMerat") is { } buyMerat && !Rt.IsNullish(buyMerat))   // global client only
+        {
+            Host.SetVisible(buyMerat, false);
+            Host.Set(buyMerat, "enabled", false);
+        }
         var tabs = new List<object>();
         BuildTabs(tabs);
         Tab = DefaultTab();
