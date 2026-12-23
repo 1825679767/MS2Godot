@@ -53,6 +53,27 @@ public partial class StoreDialogTests
         Assert.That((n.SlotCount, n.Count, n.ExpandPlays), Is.EqualTo((48, "2/48", plays + 1)));
     }
 
+    /// <summary>The window opened once more with the same controller (a part of its pictures was missing) hears the store once, and
+    /// no more after its close.</summary>
+    [Test]
+    [GameData]
+    public void OpenedOnceMore_ItHearsTheStoreOnce()
+    {
+        var w = Rig();
+        var (first, _) = LoadNative(w.C, w.Model);
+        first.Unload();
+        w.C.Native = null;
+        LoadNative(w.C, w.Model);
+        var pushed = new List<string>();
+        w.C.SlotPushed += pushed.Add;
+        w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 3, 9)));
+        Assert.That(pushed, Is.EqualTo(new[] { w.C.SlotOf(9) }));
+        w.C.Close();
+        pushed.Clear();
+        w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 4, 10)));
+        Assert.That(pushed, Is.Empty);
+    }
+
     /// <summary>It opens at the movie's place, and counts as the movie's size for the windows beside it.</summary>
     [Test]
     [GameData]

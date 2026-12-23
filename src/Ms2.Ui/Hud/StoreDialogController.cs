@@ -148,6 +148,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (Book == null) return;
         pending = PendingText | PendingBag;
         SeedShown();
+        Unsubscribe();   // the window may be loaded again without a close
         Book.ItemAdded += OnItemChanged;
         Book.ItemRemoved += OnItemChanged;
         Book.ItemChanged += OnItemChanged;
