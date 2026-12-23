@@ -142,7 +142,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             LookForLatePictures(delta);
             TellMissing();
         }
-        if (late == 0 && !shell.Running && running.Count == 0 && glowFrame < 0 && !Moves) SetProcess(false);
+        // a hidden window's animations wait: being shown wakes it
+        if (!shell.Running && (!IsVisibleInTree() || late == 0 && running.Count == 0 && glowFrame < 0 && !Moves)) SetProcess(false);
     }
 
     void Flush()

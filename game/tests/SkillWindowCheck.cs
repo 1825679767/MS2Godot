@@ -18,8 +18,8 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/skill_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --job SUBJOB, --level N,
-/// --shot-dir DIR, --layout, --strings, --more, --options, --pad): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
+/// Display check (res://tests/skill_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --job SUBJOB, --level N, --text-size PERCENT,
+/// --shot-dir DIR, --layout, --strings, --more, --options, --life, --pad): the skill window of a HudScene without a session over a book with one skill per slot state (learnt,
 /// open to learn, refused by the level, full, changed by the server, passive), three tabs and both trees, driven with real mouse
 /// events. The same steps run in either window, each leaving a shot, so two runs give the pictures to compare. --layout prints
 /// where the original window's display list has its parts, --strings only the window's texts in the string table. Every call the
@@ -219,6 +219,7 @@ public partial class SkillWindowDriver : Node
         var jobs = model.Tables.Skills.Jobs;
         model.Player.SubJob = subJob;
         model.Player.Level = level;
+        if (Array.IndexOf(args, "--text-size") is >= 0 and var at) Settings.TextSize = int.Parse(args[at + 1]);
         Move(new Vector2(3, 3));
         typeof(HudScene).GetMethod("OpenSkillBook", Private)!.Invoke(hud, null);
         await Seconds(1);
@@ -230,6 +231,7 @@ public partial class SkillWindowDriver : Node
             Check(pics.Late.Count == 0, "pictures made on the main thread: " + string.Join("; ", pics.Late));
         }
         if (args.Contains("--options")) { await CheckOptions(c.Native != null); return; }
+        if (args.Contains("--life")) { await CheckLife(); return; }
         LogCalls();
         GD.Print($"skill window: movie {c.Movie}, job {subJob}, level {level}, {jobs.GetJobData(subJob / 10).Skills.Count()} skills");
         var window = (AsDisplayObject)Dialog.Host.Entity;
