@@ -94,6 +94,20 @@ public partial class BlueMarbleBoardCheck : Node
         return new Rect2(a, z - a);
     }
 
+    /// <summary>The pixels of the rectangle as dark as the result's brown letters.</summary>
+    int DarkPixels(Rect2 at)
+    {
+        var image = GetViewport().GetTexture().GetImage();
+        int n = 0;
+        for (int y = Math.Max(0, (int)at.Position.Y); y < Math.Min(image.GetHeight(), (int)at.End.Y); y++)
+            for (int x = Math.Max(0, (int)at.Position.X); x < Math.Min(image.GetWidth(), (int)at.End.X); x++)
+            {
+                var c = image.GetPixel(x, y);
+                if (c.R < 0.55f && c.G < 0.35f && c.B < 0.25f) n++;
+            }
+        return n;
+    }
+
     async Task Run()
     {
         var root = GetTree().Root;
@@ -131,25 +145,31 @@ public partial class BlueMarbleBoardCheck : Node
         });
 
         var host = m.Host;
-        foreach (var (action, position, d1, d2) in new[] { (1, 12, 3, 4), (1, 20, 4, 4) })
+        foreach (var (window, position, d1, d2) in new[] { (Windows[0], 12, 3, 4), (Windows[1], 20, 4, 4), (Windows[2], 26, 1, 5) })
         {
-            board.OnCallback("onDice", Array.Empty<object>());
-            board.OnMessage(new(MapleopolyMessage.Roll, position, 0, 0, 0, null, action, d1, d2, 0, 0, 0));
+            root.Size = window;
+            m.Relayout(root.Size);
+            await Frames(4);
             var notify = (AsDisplayObject)host.Child("m_notifyDice");
             var text = (AsDisplayObject)host.Get(host.Get(notify, "result"), "textField");
-            string before = null;
+            int dark0 = DarkPixels(On(m, text));
+            board.OnCallback("onDice", Array.Empty<object>());
+            board.OnMessage(new(MapleopolyMessage.Roll, position, 0, 0, 0, null, 1, d1, d2, 0, 0, 0));
             for (int i = 0; i < 400 && !notify.visible; i++) await Frames(1);
             Check(notify.visible, "the roll's result does not show");
-            ulong from = Time.GetTicksMsec();
-            for (int n = 1; notify.visible && Time.GetTicksMsec() - from < 6000; )
+            string shown = null;
+            int dark = 0;
+            for (int i = 0; i < 1000 && notify.visible; i++)
             {
                 await Frames(1);
-                if (Time.GetTicksMsec() - from < (ulong)(n * 200)) continue;
-                Shot($"1-roll-{position}-{n++}");
-                before ??= Rt.ToString(host.Get(text, "text"));
+                if (Rt.ToNumber(host.Get(notify, "currentFrame")) is < 40 or > 70 || shown != null) continue;
+                shown = Rt.ToString(host.Get(text, "text"));
+                dark = DarkPixels(On(m, text));
+                Shot($"roll-{window.X}x{window.Y}");
             }
-            GD.Print($"blue marble board: the result \"{before}\" {On(m, text)} was up {Time.GetTicksMsec() - from} ms");
-            Check(before != null && before.Contains((d1 + d2).ToString()), $"the result's text is \"{before}\"");
+            GD.Print($"blue marble board: {window}: the result \"{shown}\" with {dark} dark pixels, {dark0} before");
+            Check(shown != null && shown.Contains((d1 + d2).ToString()), $"the result's text is \"{shown}\"");
+            Check(dark > dark0 + 50, $"{window}: the result's text is not drawn ({dark} dark pixels, {dark0} before)");
             board.OnMessage(new(MapleopolyMessage.ResultKind, position, 0, 0, 0, null, 0, 0, 0, 0, 0, 0));
             for (int i = 0; i < 1500 && !Rt.ToBoolean(host.Get(host.Child("m_dice"), "enabled")); i++) await Frames(1);
             Check(Rt.ToBoolean(host.Get(host.Child("m_dice"), "enabled")), "the dice button is not back after the move");
