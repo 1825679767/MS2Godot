@@ -33,12 +33,15 @@ public sealed class BlueMarbleGameDialogController : UiController
     protected override bool TweenEnabled => true;
     public override bool AlwaysOn => true;
     /// <summary>
-    /// The movie is one 1920 x 1200 dialog (its background is the stage's full 1920 x 1200) that alignment() centers on
-    /// the stage, with the lap reward panel 20 units from its left edge and the exit button at its right edge. On a stage
-    /// narrower than 1880 (a 1280 x 720 window gives 1837) the panel starts left of the window, so the movie is drawn
-    /// with a stage at least 1920 wide.
+    /// The movie is one 1920 x 1200 dialog (its cover m_bg is all of it) that alignment() centers on the stage, with the lap
+    /// reward panel 20 units from its left edge and the exit button at its right edge. The client draws it at UI scale option 1
+    /// (FUN_141276490 outside the sub scene 0x620001d), a 1922 x 1082 stage in a 1920 x 1080 window; every window gets that
+    /// view here (<see cref="UiController.StageScale"/>), and the cover is made as large as the stage (<see cref="Layout"/>).
     /// </summary>
-    public override float MinStageWidth => 1920f;
+    public override (float W, float H) MinStage => (1920f, 1080f);
+    public override bool FillsStage => true;
+    /// <summary>The cover hides the whole field, the sides of an ultrawide window too.</summary>
+    public override bool FullViewportOverlay => true;
 
     int position, freeDice, consumeItemId, consumeItemCount;   // m_nPosition, m_nFreeDice, m_nConsumeItemId, m_nConsumeItemCount
     bool idle = true;                                           // m_bIdle
@@ -112,6 +115,40 @@ public sealed class BlueMarbleGameDialogController : UiController
     {
         foreach (var n in boundIds) Model?.UnregisterItemSlot(n);
         boundIds.Clear();
+    }
+
+    object cover;                       // m_bg, once laid out
+    double coverX, coverY, coverW, coverH;
+
+    /// <summary>
+    /// The cover (m_bg, a scale9 clip of one plain fill) is made as large as the stage where the stage is larger than the authored
+    /// 1920 x 1200: the sides of an ultrawide window, the top and bottom of a 4:3 one. The client leaves the field bright there.
+    /// alignment() centers by the dialog's size, so the cover has its authored size while the dialog is placed.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (cover == null && Host.Child("m_bg") is { } bg)
+        {
+            cover = bg;
+            coverX = Rt.ToNumber(Host.Get(bg, "x"));
+            coverY = Rt.ToNumber(Host.Get(bg, "y"));
+            coverW = Rt.ToNumber(Host.Get(bg, "width"));
+            coverH = Rt.ToNumber(Host.Get(bg, "height"));
+        }
+        PlaceCover(coverX, coverY, coverW, coverH);
+        base.Layout(stageW, stageH);
+        var (x, y) = Position();
+        double left = Math.Min(coverX, -x), top = Math.Min(coverY, -y);
+        PlaceCover(left, top, Math.Max(coverX + coverW, stageW + 1 - x) - left, Math.Max(coverY + coverH, stageH + 1 - y) - top);
+    }
+
+    void PlaceCover(double x, double y, double w, double h)
+    {
+        if (cover == null) return;
+        Host.Set(cover, "x", x);
+        Host.Set(cover, "y", y);
+        Host.Set(cover, "width", w);
+        Host.Set(cover, "height", h);
     }
 
     /// <summary>BindRewardItem (@0x140f23f10, :526): the slot "{TypeName}_{count}" of the item at its data's rank and the count;
