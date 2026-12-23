@@ -107,6 +107,13 @@ public class DialogDepthLayerTests
         [typeof(IndividualDpsController)] = 0x11,           // uiindividualdpsdialog.cpp:52
         [typeof(QuestGuideController)] = 0xd,               // uiquesteventlistener.cpp:337
         [typeof(DungeonRewardDialogController)] = 0x1b,     // uidungeonrewarddialog.cpp:294
+        [typeof(FishingFloatDialogController)] = 0x1a,      // uifishingfloatdialog.cpp:95
+        [typeof(QuizDialogController)] = 0x1e,              // uiquizdialog.cpp:73
+        [typeof(SnowmanEventDialogController)] = 0xd,       // uisnowmaneventdialog.cpp:87
+        [typeof(WeddingHallListDialogController)] = 0xc,    // uiweddinghalllistdialog.cpp:48
+        [typeof(WeddingHallReservationDialogController)] = 0x1b, // uiweddinghallreservationdialog.cpp:99
+        [typeof(WeddingInvitationDialogController)] = 0x1b, // uiweddinginvitationdialog.cpp:102
+        [typeof(WeddingGuestDialogController)] = 0x1b,      // uiweddingguestdialog.cpp:108
         [typeof(RevivalDialogController)] = 0x1d,           // uirevivaldialog.cpp:156
         [typeof(TimerDialogController)] = 19,               // uitimerdialog.cpp:33
         [typeof(TimerGaugeDialogController)] = 19,          // uitimergaugedialog.cpp ctor @0x140edec30
@@ -145,14 +152,16 @@ public class DialogDepthLayerTests
     public void EveryDialogLoadsIntoItsClientLayer()
     {
         int n = 0;
+        var wrong = new List<string>();
         foreach (var t in Controllers())
         {
             var c = Make(t);
             if (!c.IsDialogEntity) continue;
             n++;
             int want = ClientLayers.TryGetValue(t, out var l) ? l : CommonDepth.Dialog;
-            Assert.That(c.LoadLayer, Is.EqualTo(want), t.Name);
+            if (c.LoadLayer != want) wrong.Add($"{t.Name}: {c.LoadLayer}, want {want}");
         }
+        Assert.That(wrong, Is.Empty);
         Assert.That(n, Is.GreaterThanOrEqualTo(85), "dialog controllers checked");
     }
 
