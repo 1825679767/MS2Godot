@@ -36,6 +36,8 @@ public static class TextSizePolicy
         "m_hp", "m_sp", "m_ep", "m_exp", "m_hpText", "m_spText", "m_epText", "m_expText",
         "m_bagCount", "m_invenCount", "m_slotCount", "m_tabCount",
         "m_meso", "m_merat", "m_price", "m_amount",
+        // the bills' sums: auto-sized lines whose box and window are measured at 1x, so a larger text loses its last line, the total
+        "m_totalFee", "m_totalFeeText", "m_totalPayback", "m_totalPaybackText",
         "m_title", "title", "m_titleText", "m_windowTitle",
     };
 
