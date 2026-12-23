@@ -145,7 +145,8 @@ public partial class TalkWindowCheck : Node
             yield return new(name, 3, new() { Script = "One", OpenTalkReward = true }, async t =>
             {
                 foreach (int at in new[] { 12, 22, 30, 40, 52, 70, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
-                await Mouse(t, 170, 1070, 40); await Shot(t, "over the first");
+                // nothing in the window changes under it; the tooltip is another dialog's, asked for as TalkRewardTooltipTests compares
+                await Mouse(t, 170, 1070, 40); await Shot(t, "mouse on the first");
             }, c => { c.Reward.Meso = 99; c.Reward.Merat = 5; c.Reward.Exp = count == 1 ? 1000 : 0; c.Reward.Items.AddRange(Items(count)); });
         foreach (bool lucky in new[] { false, true })
             yield return new(lucky ? "maid lucky" : "maid", 4, Page("One"), async t =>
@@ -214,7 +215,7 @@ public partial class TalkWindowCheck : Node
         c.SendNext += _ => { };
         c.SendEnd += () => { };
         var t = new Talk { C = c, Native = native };
-        // as in a field: the items explain themselves only to a local player
+        // as in a field, with a local player
         var model = TalkCinematicController.FieldModel(tables, "Player", 50, new UiModel(tables).Player.JobGroup);
         if (!native) t.Window = new MovieDialog(assets, c, model, size);
         else
