@@ -567,6 +567,32 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         Say("OnAvatarMouseDown", button);
     }
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (ShopPart.None, "no part"), (ShopPart.Body, "the window's picture"), (ShopPart.DragBar, "the title bar"), (ShopPart.Track, "a plain scroll bar's track"),
+        (ShopPart.Search, "a text field"), (ShopPart.Truck, "a picture"), (ShopPart.Coins, "a text"), (ShopPart.Figure, "the character"),
+        (ShopPart.Worn, "an item's picture"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y)
+    {
+        var h = HitTest(x, y);
+        if (!Answers(h)) return null;
+        bool button = h.Part switch
+        {
+            ShopPart.Track => Layout.Wood,
+            ShopPart.Figure => ShopLayout.TurnHint.Has(x, y) || ShopLayout.WheelHint.Has(x, y),
+            _ => false,
+        };
+        return button ? UiSound.ButtonClick : PartSounds[(int)h.Part];
+    }
+
+    /// <summary>Whether a part takes a press; an arrow at its end of the list does not.</summary>
+    public bool Answers(ShopHit h) => h.Part switch
+    {
+        ShopPart.ScrollUp => Scroll.First > 0,
+        ShopPart.ScrollDown => Scroll.First < Scroll.Last,
+        _ => true,
+    };
+
     public void MouseMove(double x, double y)
     {
         (mouseX, mouseY) = (x, y);
