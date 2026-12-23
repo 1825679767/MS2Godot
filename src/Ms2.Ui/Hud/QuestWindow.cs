@@ -113,6 +113,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
 
     protected override void RowsChanged()
     {
+        KeepPress();
         List.SetRows(RowCount, ShownRows);
         MarkRows(AllRows);
         Mark(QuestDirty.ListBar);
@@ -145,7 +146,17 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     public (double Y, double Height, double Slot) GoalPlace(int goal) { Place(); return goalPlaces[goal]; }
     public double View => InProgress ? ActiveView : WholeView;
 
-    protected override void DetailChanged() { placed = false; Content.MoveTo(0); Place(); }
+    protected override void DetailChanged()
+    {
+        placed = false;
+        KeepPress();
+        Content.MoveTo(0);
+        Place();
+        var over = hover;
+        Moved();
+        // another quest's slot or button can stand under the mouse now
+        if (hover == over && hover.Part is QuestSpot.Goal or QuestSpot.Reward or QuestSpot.Action) Hovered?.Invoke(over, over);
+    }
 
     void Place()
     {
@@ -358,6 +369,33 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         SetHover(HitTest(x, y));
     }
 
+    // what the pressed part stood for when the button went down: a quest or chapter, and a button's callback
+    uint pressedId;
+    int pressedChapter;
+    string pressedCallback;
+
+    void Meaning(QuestHit h, out uint id, out int chapter, out string callback)
+    {
+        (id, chapter, callback) = (0, 0, null);
+        if (h.Part is QuestSpot.Row or QuestSpot.Check)
+        {
+            if ((uint)h.Index < (uint)RowCount) (id, chapter) = (Row(h.Index).Id, Row(h.Index).Chapter);
+        }
+        else if (h.Part >= QuestSpot.Goal)
+        {
+            id = Id;
+            if (h.Part == QuestSpot.Action && (uint)h.Index < (uint)Actions.Count) callback = Actions[h.Index].Callback;
+        }
+    }
+
+    /// <summary>A press is for what it began on: when the server's answer puts another quest or button in its place, it ends.</summary>
+    void KeepPress()
+    {
+        if (!Pressing) return;
+        Meaning(pressed, out uint id, out int chapter, out string callback);
+        if (id != pressedId || chapter != pressedChapter || callback != pressedCallback) LetGo();
+    }
+
     void LetGo()
     {
         SetPressed(QuestHit.None);
@@ -377,6 +415,7 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     {
         MouseMove(x, y);
         SetPressed(hover);
+        Meaning(pressed, out pressedId, out pressedChapter, out pressedCallback);
         switch (hover.Part)
         {
             case QuestSpot.DragBar: barTaken = true; WindowDrag?.Invoke(); break;
