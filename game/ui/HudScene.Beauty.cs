@@ -221,9 +221,9 @@ public partial class HudScene
             ItemNoticeText = id => hudModel.Tables.Common(0x996) is { Length: > 0 } t ? Ms2.Quest.ClientFormat.Format(t, hudModel.Tables.ItemName(id)) : null,
             // CanPayFee @0x14134a1d0 (unit_141347b10.cpp:574-620): the wallet of the fee's currency against the unsigned price
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),
+            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             IsEquipCap = () => live.Me.User != null
                 && ((live.Me.Outfit2?.Any(e => e.Slot == EquipSlot.CP) ?? false) || (live.Me.Equips?.Any(e => e.Slot == EquipSlot.CP) ?? false)),
-            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             // PC::FUN_141655e10 (pc.cpp:1364, @0x141655e10) = CEquipment::FUN_1411e1860(slot, 6, 0) (equipment.cpp:820-834): layers 5 down to 0,
             // the first item the player can use (PC::CanUseItem). Inferred, not recovered: the second outfit before the gear is the higher layer
             // winning, and the last item of each list as the top one. STILL-OPEN: the CanUseItem filter. An empty slot is 0 here as the port's
@@ -392,9 +392,9 @@ public partial class HudScene
             ItemName = id => hudModel.Tables.ItemName(id),
             ItemInfo = BuildBeautyItemInfo,
             CloneWorn = uid => (live.Me.Outfit2?.FirstOrDefault(e => e.Uid == uid) ?? live.Me.Equips?.FirstOrDefault(e => e.Uid == uid))?.Clone(),
+            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             IsEquipCap = () => live.Me.User != null
                 && ((live.Me.Outfit2?.Any(e => e.Slot == EquipSlot.CP) ?? false) || (live.Me.Equips?.Any(e => e.Slot == EquipSlot.CP) ?? false)),
-            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),                            // CanPayFee @0x14134a1d0
             NotEnoughFee = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                              // FUN_14134a2e0

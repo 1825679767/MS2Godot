@@ -1681,9 +1681,9 @@ public partial class HudScene : Node, IUiStageHost
             Log = s => GD.Print(s),
             // PlaySystemSound (table/systemsound.xml through the audio bank); the print is the no-bank fallback
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) GD.Print($"guide: system sound {key} is not played"); },
-            // the arrows' position sources (the client's singletons, uiguideeventarrow.cpp): the dialog registry, the
             // CEffectService::PlayVoiceAt(voice, Point3::ZERO) (uiguideeventarrow.cpp:248-253, @0x14195bd90)
             PlayVoiceAt = static voice => World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero),
+            // the arrows' position sources (the client's singletons, uiguideeventarrow.cpp): the dialog registry, the
             // camera projection and the gates
             DialogOfName = FindGuideDialog,
             DialogOfId = FindGuideDialogOf,
@@ -2595,21 +2595,21 @@ public partial class HudScene : Node, IUiStageHost
                 SendFishingMode9 = () => Ms2Godot.Net.LiveSession.Instance?.SendFishingMode9(),                   // CFishingManager::SendFishingMode9
                 SaveAutoFishingMoneyType = kind => { GameOptions.Etc.AutoFishingLastExtendMoneyType = kind; GameOptions.SaveCharacterSettings(); },   // smartpush.cpp:497-498
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
-                FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
                 PlayInstrumentAutoPlay = () => instrumentDialog?.AutoPlay == true,   // the play dialog's auto play box (smartpush.cpp:689-701)
+                FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
                 FindNearbyFunctionCubeRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyFunctionCubeRecipeForSmartPush(kind) ?? 0,
                 RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
                 RecipeMaxGatherCount = id => hudModel.Tables.MasteryRecipes.MaxGatherCount(id),
                 CountInventoryItem = (id, tag) => Ms2Godot.Net.LiveSession.Instance?.CountInventoryItemForSmartPush(hudModel.Tables.Items, id, tag) ?? 0,
                 ItemName = id => hudModel.Tables.ItemName((int)id),
                 StartAutoInteraction = (id, count, recipe) => Ms2Godot.Net.LiveSession.Instance?.StartAutoInteraction(id, count, recipe),
+                FindBestBuffItemId = ability => SmartPushManager.BestBuffItemId(BagCategory(SmartPushManager.BuffItemCategory),
+                    hudModel.Tables.Skills.Skills, hudModel.Tables.Additional, ability),
+                UseBuffItem = id => CastItemSkill(BagFirstById(id)),                      // FUN_140a5e2e0 then FUN_140a635f0
                 FirstUseRedMerat = id => SmartPushTable.IsFirstUseRedMerat(id, hudModel.IsFeatureEnabled(0x10c)),
                 Sale = AutoActionSale,                                                    // GetAutoFishingSale / GetAutoPlayInstrumentSale
                 AutoFishingPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingName ?? "AutoFishing",
                 AutoInstrumentPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentName ?? "AutoPlayInstrument",
-                FindBestBuffItemId = ability => SmartPushManager.BestBuffItemId(BagCategory(SmartPushManager.BuffItemCategory),
-                    hudModel.Tables.Skills.Skills, hudModel.Tables.Additional, ability),
-                UseBuffItem = id => CastItemSkill(BagFirstById(id)),                      // FUN_140a5e2e0 then FUN_140a635f0
                 GetAutoFishingCount = GetFishingAutoCount,                                // the one count SystemShop mode 4 shows
                 SetAutoFishingCount = SetFishingAutoCount,
                 ExtendAutoFishMaxCount = () => hudModel.Tables.ExtendAutoFishMaxCount,
@@ -6983,10 +6983,10 @@ public partial class HudScene : Node, IUiStageHost
         // an item dragged off the bag (InvenSlot::vfunc_17 / vfunc_26) and the bag expand (RequestExpandSlots)
         c.CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport());
         c.IsSummoned = uid => live?.Me?.Pet is { } pet && pet.Uid == uid;
+        c.RideMaidUid = () => live?.Me?.Pet?.Uid ?? 0;                                            // PCBase::GetMaidUid (pcbase.cpp:3254)
         c.CharacterId = () => live?.CharacterId ?? 0;
         c.ItemUseError = item => itemUse?.Error(item) ?? 0;
         c.OpenDialog = id => { if (id == VipDialogController.UiId) OpenVip(); else GD.Print($"inventory: dialog 0x{id:x} is not in this HUD"); };
-        c.RideMaidUid = () => live?.Me?.Pet?.Uid ?? 0;                                            // PCBase::GetMaidUid (pcbase.cpp:3254)
         c.FieldIsTutorial = FieldHasTutorial;
         c.SetCursor = t => MouseCursorLayer.Cursor?.ChangeType(t);                                // GetMouseCursor(6)->ChangeType
         c.AddToQuickSlot = item => playerInfo?.AddItemFromBag(item);                           // InvenSlot::vfunc_14 case 7
