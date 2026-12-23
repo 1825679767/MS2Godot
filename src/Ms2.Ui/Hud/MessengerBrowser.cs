@@ -307,6 +307,26 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>
+    /// UIMessengerBrowser::vfunc_43 (@0x141a21e90, uimessenger.cpp:2784), the reset of the UI positions: the windows are stacked upwards
+    /// from the bottom left corner, 10 apart, above the HUD's bottom area (<see cref="StageMargins.BottomOfStage"/>). Past 50 below the
+    /// top the next ones go 100 to the right, from the left again at 100 before the right edge; the client does not go back down then.
+    /// Nothing is written to the windows' files here.
+    /// </summary>
+    public void RestackWindows(int stageW, int stageH, int bottomOfStage)
+    {
+        float x = 0, y = -bottomOfStage;
+        int top = 50 - stageH, right = stageW - 100;
+        foreach (var w in Windows)
+        {
+            if (w?.Host?.Entity == null) continue;
+            y -= w.PlaceAtBottomLeft((int)x, (int)y) + 10;
+            if (y >= top) continue;
+            x += 100;
+            if (x > right) x = 0;
+        }
+    }
+
+    /// <summary>
     /// CSceneStateGame::OnMessengerBrowserStamp (@0x14173f0c0, scenestategame.cpp:6842-6855): all types shown again, the
     /// stamp's types hidden, then each window's subject list rebuilt.
     /// </summary>

@@ -207,4 +207,42 @@ public class MessengerDungeonHelpTests
         Assert.That(Selected(h0), Is.EqualTo(1), "the other window keeps its target");
         Assert.That(Selected(h1), Is.Not.EqualTo(1), "the current window takes the default target");
     }
+
+    // ---- the reset of the UI positions
+
+    [Test]
+    [GameData]
+    public void ThePositionResetStacksTheWindowsFromTheBottomLeft()
+    {
+        var m = Model();
+        var browser = new MessengerBrowser { Model = m };
+        var h = new[] { Window(m, browser, 0).h, Window(m, browser, 1).h, Window(m, browser, 2).h };
+        foreach (var w in h) { w.Set(w.Entity, "x", 700); w.Set(w.Entity, "y", 300); }
+        const int bottom = 40;
+        browser.RestackWindows(1920, 1080, bottom);
+        double edge = 1080 - bottom;
+        foreach (var w in h)
+        {
+            Assert.That(Num(w, "x"), Is.Zero);
+            Assert.That(Num(w, "y") + (int)Num(w, "height"), Is.EqualTo(edge).Within(1.0), "the lower edge");
+            edge -= Math.Ceiling(Num(w, "height")) + 10;
+        }
+        // the place is kept as an offset: a layout pass leaves the windows there
+        double y1 = Num(h[1], "y");
+        browser.Windows[1].Layout(1920, 1080);
+        Assert.That(Num(h[1], "y"), Is.EqualTo(y1).Within(1.0));
+    }
+
+    [Test]
+    [GameData]
+    public void AStackThatReachesTheTopGoesOnToTheRight()
+    {
+        var m = Model();
+        var browser = new MessengerBrowser { Model = m };
+        var h = new[] { Window(m, browser, 0).h, Window(m, browser, 1).h, Window(m, browser, 2).h };
+        browser.RestackWindows(1920, 1080, 1000);      // y passes 50 - 1080 after the first window
+        Assert.That(h.Select(w => Num(w, "x")), Is.EqualTo(new[] { 0.0, 100.0, 200.0 }));
+        browser.RestackWindows(250, 1080, 1000);       // 200 is past 250 - 100: from the left again
+        Assert.That(h.Select(w => Num(w, "x")), Is.EqualTo(new[] { 0.0, 100.0, 0.0 }));
+    }
 }

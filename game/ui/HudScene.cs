@@ -725,6 +725,9 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
+        // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
+        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+            ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
