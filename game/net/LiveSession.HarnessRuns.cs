@@ -28,10 +28,11 @@ namespace Ms2Godot.Net;
 /// dismantle:itemId  the item made by the GM item command when the bag has none, the dismantle dialog and the bag open, the item's slot right clicked (the add the dialog takes);
 ///              logs its red seal mark and the system notice (the chat line) the refusal shows; checks: a sealed item is refused
 ///              with the notice, an unsealed one is not. A shot.
-/// breakrun:break:n | breakrun:donate:n  n worthless pieces of equipment made by the GM item command, each right clicked in the bag into the
-///              dismantle dialog (break: opened here, twice in a row, the second list one item) or the open donation dialog (donate: after its
-///              interact object), the dialog's button pressed; checks: they are listed, only they leave the bag, every result row has its icon
-///              after the server's packets and a second later. Shots.
+/// breakrun:break:n | breakrun:donate:n  n pieces of equipment of rank 1 or 2 made by the GM item command, each right clicked in the bag into
+///              the dismantle dialog (break: opened here, then a second round with one item of rank 4 and its question answered yes) or the open
+///              donation dialog (donate: after its interact object), the bag closed, the dialog's button pressed; checks: they are listed, only
+///              they leave the bag, the question comes for the rank 4 item only, every result row has its icon after the server's packets and
+///              a while later. Shots.
 /// guidesummary:shown|gone  the guide pane's summary panel is drawn or not now (whatever its frame); a shot.
 /// </summary>
 public partial class LiveSession
@@ -179,7 +180,7 @@ public partial class LiveSession
     {
         var parts = step.Split(':');
         bool donate = parts[1] == "donate";
-        int[] ids = hud.BreakableEquipScripted(parts.Length > 2 && int.TryParse(parts[2], out int n) ? n : 3);
+        int[] ids = hud.BreakableEquipScripted(parts.Length > 2 && int.TryParse(parts[2], out int n) ? n : 3, 1, 2);
         int dialog = donate ? Ms2.Ui.Hud.ItemBreakDialogController.DonationUiId : Ms2.Ui.Hud.ItemBreakDialogController.UiId;
         int packets = 0;
         void Count(ItemDismantlePacket p) { packets++; GD.Print($"live: {step}: packet mode {p.Mode} rewards {p.Rewards?.Length} previews {p.Previews?.Length} result {p.Result}"); }
@@ -193,13 +194,14 @@ public partial class LiveSession
             for (int round = 1; round <= (donate ? 1 : 2); round++)
             {
                 var picked = new System.Collections.Generic.List<long>();
-                foreach (int id in round == 1 ? ids : ids[..1])
+                foreach (int id in round == 1 ? ids : hud.BreakableEquipScripted(1, 4, 4))
                 {
                     var held = Items.All.Where(e => e.Id == id).Select(e => e.Uid).ToHashSet();
-                    hud.SubmitChatLine(HarnessSteps.ItemLine(id, "--rarity 3"));
+                    hud.SubmitChatLine(HarnessSteps.ItemLine(id, ""));
                     EquipItem made = null;
                     await until(() => (made = Items.All.FirstOrDefault(e => e.Id == id && !held.Contains(e.Uid))) != null, 60 * 10);
                     if (made == null) { check($"{step}: item {id} was made", false); continue; }
+                    hud.OpenInventoryScripted();
                     hud.BagSlotScripted(id, Items.TabOf(id));
                     await frames(20);
                     int listed = hud.ItemBreakStateScripted().Listed;
@@ -210,10 +212,17 @@ public partial class LiveSession
                 await frames(40);
                 var others = Items.All.Select(e => e.Uid).Except(picked).ToHashSet();
                 check($"{step} {round}: {picked.Count} items listed, no more", picked.Count > 0 && hud.ItemBreakStateScripted().Listed == picked.Count);
+                hud.CloseInventoryScripted();
+                await frames(40);
                 shot($"breakrun_{parts[1]}{round}_list.png");
                 int before = packets;
-                bool pressed = hud.ItemBreakPressScripted(), again = hud.ItemBreakPressScripted();
-                check($"{step} {round}: the button starts it once (pressed {pressed}, a second press {again})", pressed && !again);
+                bool pressed = hud.ItemBreakPressScripted();
+                await frames(20);
+                bool asked = Ui.MessageBoxLayer.Instance?.Shown == true, runs = hud.ItemBreakStateScripted().Running;
+                check($"{step} {round}: {(round == 1 ? "it starts with no question" : "the question comes first")} (pressed {pressed}, asked {asked}, runs {runs})",
+                    pressed && asked == (round == 2) && runs == (round == 1));
+                if (asked) { shot($"breakrun_{parts[1]}{round}_question.png"); Ui.MessageBoxLayer.Instance.Click(0); await frames(5); }
+                check($"{step} {round}: a press while it runs starts nothing", !hud.ItemBreakPressScripted());
                 await until(() => hud.ItemBreakStateScripted() is { Running: false, Listed: 0 } && packets > before, 60 * 20);
                 await until(() => donate || hud.ItemBreakStateScripted().Rows.Length > 0, 60 * 10);
                 await frames(10);

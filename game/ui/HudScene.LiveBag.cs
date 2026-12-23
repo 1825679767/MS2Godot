@@ -54,9 +54,11 @@ public partial class HudScene
     /// <summary>Closes the open dismantle or donation dialog.</summary>
     public void ItemBreakCloseScripted() { if (ItemBreakOpen) itemBreak.Close(); }
 
-    /// <summary>The first <paramref name="count"/> equipment ids that may be dismantled, of level 50 or more, without a skin type.</summary>
-    public int[] BreakableEquipScripted(int count) => Enumerable.Range(11300002, 2000)
-        .Where(i => !string.IsNullOrEmpty(hudModel.Tables.ItemName(i)) && hudModel.Tables.Items.Get(i) is { EnableBreak: not 0, HasSkinType: false, PCBang: false, IsEquip: true, LevelLimit: >= 50 })
+    /// <summary>The first <paramref name="count"/> equipment ids of a fixed rank from <paramref name="low"/> to <paramref name="high"/> that
+    /// may be dismantled, without a skin type.</summary>
+    public int[] BreakableEquipScripted(int count, int low, int high) => Enumerable.Range(11300002, 2000)
+        .Where(i => !string.IsNullOrEmpty(hudModel.Tables.ItemName(i)) && hudModel.Tables.Items.Get(i) is { EnableBreak: not 0, HasSkinType: false, PCBang: false, IsEquip: true } d
+            && d.Rank >= low && d.Rank <= high)
         .Take(count).ToArray();
 
     /// <summary>The open bag slot <paramref name="slot"/> draws the red seal mark (its itemSeal binding).</summary>
