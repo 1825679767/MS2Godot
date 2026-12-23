@@ -105,6 +105,27 @@ public class MicrogameManagerTests
     }
 
     [Test]
+    public void AStateThePlayerRefusesIsNotKept()
+    {
+        // dead, on a mount without the state, or without the partner's PC: GetCurStateId stays another, so later packets do nothing
+        var e = new Env();
+        e.M.PlayerIs = _ => false;
+        int starts = 0, resets = 0;
+        e.M.DanceStarted += _ => starts++;
+        e.M.RpsRoundReset += () => resets++;
+        e.M.OnPacket(new DanceRequestSentMessage(77, 9));
+        Assert.That((e.M.State, e.M.Partner, e.M.SubState), Is.EqualTo((MicrogameManager.StateIdle, 0L, 0)));
+        e.M.OnPacket(new DanceStartMessage(77, new ushort[] { 0 }));
+        e.M.OnPacket(new RpsRequestSentMessage(9));
+        e.M.OnPacket(new RpsResetMessage());
+        Assert.That((starts, resets), Is.EqualTo((0, 0)));
+        e.M.OnPacket(new RpsBannerMessage());
+        Assert.That((e.M.State, e.M.BannerId), Is.EqualTo((MicrogameManager.StateIdle, 0)));
+        e.M.OnPacket(new RpsRequestReceived(9));
+        Assert.That(e.Sent.Last(), Is.EqualTo(new RpsRefuse(9)), "no banner is open");
+    }
+
+    [Test]
     public void ARequestOutsideTheBannerStateIsRefused()
     {
         var e = new Env();

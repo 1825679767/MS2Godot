@@ -110,6 +110,11 @@ public sealed class MicrogameManager
     /// <summary>The player state, partner or banner changed.</summary>
     public event Action StateChanged;
 
+    /// <summary>Whether the own PC is in the state after <see cref="StateChanged"/> entered it. The original asks the PC itself
+    /// (GetCurStateId), so a state the PC refused (dead, a mount without it, the partner's PC not there) is none; here the manager
+    /// goes back to idle.</summary>
+    public Func<int, bool> PlayerIs = _ => true;
+
     /// <summary>GetCurStateId of the local player.</summary>
     public int State { get; private set; } = StateIdle;
     public long Partner { get; private set; }
@@ -158,6 +163,7 @@ public sealed class MicrogameManager
         SubState = sub;
         BannerId = 0;
         StateChanged?.Invoke();
+        LeaveRefused(state);
     }
 
     void EnterBanner(int id)
@@ -167,6 +173,12 @@ public sealed class MicrogameManager
         SubState = SubBanner;
         Partner = 0;
         StateChanged?.Invoke();
+        LeaveRefused(StateBanner);
+    }
+
+    void LeaveRefused(int state)
+    {
+        if (State == state && !PlayerIs(state)) ToIdle();
     }
 
     void CloseWaiting()

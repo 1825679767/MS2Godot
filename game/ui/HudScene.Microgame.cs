@@ -81,6 +81,7 @@ public partial class HudScene
             RequestsRefused = () => player != null && IsInstanceValid(player) && (player.Craft.CubeMode1 || MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
             StateOk = MicroGameStateOk,
             PositionOk = MicroGamePlaceOk,
+            PlayerIs = MicroGameEntered,
             BoxSeconds = assets?.Packs != null ? Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("MicroGameRequestDuration", 20) : 20,
             ShowBox = ShowMicrogameBox,
             CloseBox = CloseMicrogameBox,
@@ -458,6 +459,14 @@ public partial class HudScene
         if (microDanceMessageMovie == null) OpenMovie(c, ref microDanceMessageMovie);
         return c;
     }
+
+    /// <summary>The own PC is in the micro game state the manager entered; true without a PC, whose dialogs work alone.</summary>
+    bool MicroGameEntered(int state) => player == null || !IsInstanceValid(player) || state switch
+    {
+        MicrogameManager.StateRps => player.Rps.Active,
+        MicrogameManager.StateDance => player.Dance.Active,
+        _ => player.Banner.Active,
+    };
 
     /// <summary>FUN_140b73bc0 (<see cref="BannerState.CanJoinMicroGame"/>) of the own player.</summary>
     bool MicroGameStateOk() => player == null || !IsInstanceValid(player) || Net.LiveSession.Instance is not { } live
