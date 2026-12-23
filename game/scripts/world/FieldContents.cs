@@ -495,7 +495,7 @@ public partial class FieldContents : Node3D
             ? Ms2Godot.Flow.Session.Chosen?.User.Level ?? Ms2Godot.Ui.StubHudData.Instance.Player.Level
             : Ms2Godot.Net.LiveSession.Instance?.Me.User?.Level;
         if (level is not { } lv) return false;
-        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs));
+        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs), touchPlays: GetTree()?.CurrentScene is HudScene { TouchPlays: true });
     }
 
     /// <summary>The loading screen last started (by <see cref="CoverLoad"/> or a portal move), while it is up.</summary>
