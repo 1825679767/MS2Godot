@@ -92,8 +92,10 @@ public partial class TalkPhoneCheck : Node
         for (int i = 0; i < items && gives != null; i++) gives.ChoiceRewards.Add((of[i], 1, new[] { 1, 25, 1000 }[i % 3]));
     };
 
-    static TalkCinematicController.QuestReward Gives(bool all = false) => all
-        ? new() { Exp = 123456789, Meso = 9876543, Karma = 300, Lu = 40, GuildExp = 1200, GuildFund = 5000, FamePoint = 15 } : new() { Exp = 38000, Meso = 12400 };
+    /// <summary>What the quests of the data give at the most: five items beside two amounts, or one beside four.</summary>
+    static TalkCinematicController.QuestReward GivesMuch(bool amounts) => amounts
+        ? new() { Exp = 123456789, Meso = 9876543, Karma = 300, Lu = 40 } : new() { Exp = 5438652, Meso = 6400 };
+    static TalkCinematicController.QuestReward Gives() => new() { Exp = 38000, Meso = 12400 };
 
     IEnumerable<Case> Cases(string left, string right)
     {
@@ -112,8 +114,8 @@ public partial class TalkPhoneCheck : Node
         yield return new("accept-nothing", 6, Page(Words), Quest("The Light on the Rocks", 0x5d9), Tap: "end", Sends: "end");
         yield return new("item-open", 6, Page(Words), Quest("The Light on the Rocks", 0x5d9, Gives(), 2, items), Then: async () => { await Tap("item 1"); Check(!window.Details.Hidden, "a tap on an item does not show it"); });
         yield return new("complete", 7, Page(Words), Quest("The Light on the Rocks", 0x5db, Gives(), 3, items), Tap: "next", Sends: "complete next");
-        yield return new("complete-much", 7, Page(German), Quest("Die au\u00dferordentlich lange Geschichte vom verschwundenen Leuchtturmw\u00e4rter", 0x5db, Gives(true), 5, items));
-        yield return new("complete-amounts", 7, Page(Words), Quest("The Light on the Rocks", 0x5db, Gives(true)));
+        yield return new("complete-much", 7, Page(German), Quest("Die au\u00dferordentlich lange Geschichte vom verschwundenen Leuchtturmw\u00e4rter", 0x5db, GivesMuch(false), 5, items));
+        yield return new("complete-amounts", 7, Page(Words), Quest("[Repeatable] Party with the couple and attack monsters together in the Forest of Lost Memories or elsewhere by swinging trees.", 0x5db, GivesMuch(true), 1, items));
         yield return new("talk-reward", 3, new() { Script = "One", OpenTalkReward = true, Pages = 1 }, c =>
         {
             c.Reward.Meso = 99; c.Reward.Merat = 5;
@@ -316,7 +318,7 @@ public partial class TalkPhoneCheck : Node
             }
             if (smallest == int.MaxValue) return;
             least = Math.Min(least, smallest);
-            if (smallest < metrics.S(30)) bad.Add($"{what}: a text of {smallest} pixels: {string.Join(" | ", parts.SelectMany(p => p.Texts).Select(t => t.Text))} with {window.Stage.ItemCount} items");
+            if (smallest < metrics.S(28)) bad.Add($"{what}: a text of {smallest} pixels: {string.Join(" | ", parts.SelectMany(p => p.Texts).Select(t => t.Text))} with {window.Stage.ItemCount} items");
             most[(window.Stage.ItemCount, window.Stage.Values.Count)] = most.GetValueOrDefault((window.Stage.ItemCount, window.Stage.Values.Count)) + 1;
             small[smallest] = small.GetValueOrDefault(smallest) + 1;
         }

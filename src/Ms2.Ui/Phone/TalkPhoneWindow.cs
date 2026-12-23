@@ -16,7 +16,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public const int ReferenceWidth = 2826;
     /// <summary>The places at the reference height (<see cref="PhoneMetrics.S"/>).</summary>
     const double TopEdge = 760, WordsShare = 1704 / 2826.0, ShortShare = 904 / 2826.0, CloseWidth = 248;
-    const int WordsSize = 54, NameSize = 46, StateSize = 38, FirstLine = 26, MostDots = 10, DetailHead = 640;
+    const int WordsSize = 54, NameSize = 46, StateSize = 38, FirstLine = 26, MostDots = 10, DetailHead = 640, LeastSize = 32;
     const double LinePitch = 88.0 / WordsSize, LeastPitch = 1.3;
     /// <summary>Cards side by side, and the rows of them in view.</summary>
     const int CardColumns = 2, CardRows = 2;
@@ -251,8 +251,16 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         var reward = Stage.Reward;
         // some names carry a line break for the narrow lists of the PC: here the width breaks them
         string name = string.Join(' ', (Stage.Quest?.Name ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
-        int nameRight = right;
-        if (!string.IsNullOrEmpty(reward?.Title))
+        int nameRight = right, nameHeight = M.S(96);
+        bool titled = !string.IsNullOrEmpty(reward?.Title);
+        if (titled && name.Length > 0)
+        {
+            // a name as long as a sentence takes the title's place, where it would be small print beside it
+            var title = Plain(reward.Title);
+            double beside = right - Math.Min((right - left) / 2, Kit.Advance(title, M.S(StateSize))) - 2 * g - left;
+            titled = Kit.Fit(name, M.S(NameSize), beside, nameHeight).Size >= M.S(LeastSize);
+        }
+        if (titled)
         {
             // the title of a reward that comes without a quest stands where the quest's name would
             var title = name.Length > 0 ? Kit.Text("reward", Plain(reward.Title), M.S(StateSize), PhoneKit.Gold, right, first, PhoneAlign.Right, (right - left) / 2)
@@ -263,7 +271,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int y = first;
         if (name.Length > 0)
         {
-            var (lines, size) = Kit.Fit(name, M.S(NameSize), nameRight - left, M.S(96));
+            var (lines, size) = Kit.Fit(name, M.S(NameSize), nameRight - left, nameHeight);
             int pitch = PhoneKit.LinePitch(size), at = first - (reward == null ? 0 : (lines.Length - 1) * pitch / 2);
             for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y = at + i * pitch));
         }
@@ -286,57 +294,78 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int n = Stage.Values.Count;
         if (n == 0) return;
         if (x > Side.Box.X + g) x += g; else x = left;
-        // the amounts in the arrangement in which they are largest, each column as wide as it needs
-        var (rows, size) = (1, 0);
-        foreach (var (r, most) in new[] { (2, NameSize), (3, 40), (4, 32) })
+        var lines = new List<(TalkGain Gain, PhoneRun[] Runs, int At)>();
+        foreach (var (gain, text) in Stage.Values) lines.Add((gain, RunsOf(gain, text), lines.Count));
+        var (rows, size) = Arranged(lines, right - x);
+        if (size < M.S(LeastSize))
         {
-            int s = M.S(most), columns = (n + r - 1) / r;
-            while (s > 8)
+            // little room beside the items: the words go under their numbers
+            var broken = new List<(TalkGain Gain, PhoneRun[] Runs, int At)>();
+            foreach (var l in lines)
             {
-                double all = (columns - 1) * 2 * g;
-                for (int c = 0; c < columns; c++) all += Widest(c * r, Math.Min(n, (c + 1) * r), s);
-                if (all <= right - x) break;
-                s--;
+                broken.Add((l.Gain, l.Runs[..1], l.At));
+                if (l.Runs.Length > 1) broken.Add((TalkGain.Exp, new[] { new PhoneRun(string.Concat(l.Runs[1..].Select(static r => r.Text)).Trim(), l.Runs[1].Color) }, l.At));
             }
-            if (s > size) (rows, size) = (r, s);
-            if (n <= r) break;
+            if (Arranged(broken, right - x) is var b && b.Size > size) (lines, rows, size) = (broken, b.Rows, b.Size);
         }
+        n = lines.Count;
         int used = Math.Min(n, rows), step = used == 1 ? 0 : slot / rows;
         for (int from = 0; from < n; from += rows)
         {
             int to = Math.Min(n, from + rows);
-            for (int i = from; i < to; i++) Amount(i, size, x, y + slot / 2 + Rounded((i - from - (used - 1) / 2.0) * step));
-            x += Rounded(Widest(from, to, size)) + 2 * g;
+            for (int i = from; i < to; i++) Amount(lines[i], i > 0 && lines[i - 1].At == lines[i].At, size, x, y + slot / 2 + Rounded((i - from - (used - 1) / 2.0) * step));
+            x += Rounded(Widest(lines, from, to, size)) + 2 * g;
         }
     }
 
+    /// <summary>The rows in which the amounts are largest, each column as wide as it needs, and their size.</summary>
+    (int Rows, int Size) Arranged(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int room)
+    {
+        int n = lines.Count;
+        var (rows, size) = (1, 0);
+        foreach (var (r, most) in new[] { (2, NameSize), (3, 40), (4, 32) })
+        {
+            int s = M.S(most), columns = (n + r - 1) / r;
+            for (; s > 8; s--)
+            {
+                double all = (columns - 1) * 2 * M.Gap;
+                for (int c = 0; c < columns; c++) all += Widest(lines, c * r, Math.Min(n, (c + 1) * r), s);
+                if (all <= room) break;
+            }
+            if (s > size) (rows, size) = (r, s);
+            if (n <= r) break;
+        }
+        return (rows, size);
+    }
+
     /// <summary>The width the widest of these amounts takes.</summary>
-    double Widest(int from, int to, int size)
+    double Widest(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int from, int to, int size)
     {
         double most = 0;
         for (int i = from; i < to; i++)
         {
-            var (gain, text) = Stage.Values[i];
-            double w = 0;
-            foreach (var r in RunsOf(gain, text)) w += Kit.Advance(r.Text, size);
-            if (IconOf(gain) is { } icon && !Stage.Reward.ByMaid && Kit.Font.Shape(icon) is > 0 and var shape) w += Rounded(size * shape) + M.Gap;
+            double w = SignWidth(lines[i].Gain, size);
+            foreach (var r in lines[i].Runs) w += Kit.Advance(r.Text, size);
             most = Math.Max(most, w);
         }
         return most;
     }
 
-    void Amount(int at, int size, int x, int middle)
+    /// <summary>The room an amount's sign takes before its number; 0 for one that is said in words.</summary>
+    int SignWidth(TalkGain gain, int size) =>
+        IconOf(gain) is { } icon && !Stage.Reward.ByMaid && Kit.Font.Shape(icon) is > 0 and var shape ? Rounded(size * shape) + M.Gap : 0;
+
+    void Amount((TalkGain Gain, PhoneRun[] Runs, int At) line, bool under, int size, int x, int middle)
     {
-        var (gain, text) = Stage.Values[at];
-        if (IconOf(gain) is { } icon && !Stage.Reward.ByMaid && Kit.Font.Shape(icon) is > 0 and var shape)
+        if (SignWidth(line.Gain, size) is > 0 and var sign)
         {
-            var box = new PhoneRect(x, middle - size / 2, Rounded(size * shape), size);
-            var p = new PhonePart { Name = "sign " + at, Kind = PhoneKind.Picture, Box = box };
-            p.Icons.Add(new PhoneIcon(icon, box));
+            var box = new PhoneRect(x, middle - size / 2, sign - M.Gap, size);
+            var p = new PhonePart { Name = "sign " + line.At, Kind = PhoneKind.Picture, Box = box };
+            p.Icons.Add(new PhoneIcon(IconOf(line.Gain), box));
             Side.Parts.Add(p);
-            x += box.W + M.Gap;
+            x += sign;
         }
-        Line(Side.Parts, "amount " + at, RunsOf(gain, text), size, x, middle);
+        Line(Side.Parts, (under ? "unit " : "amount ") + line.At, line.Runs, size, x, middle);
     }
 
     /// <summary>An amount's number in white, or gold for money, and the words around it in green.</summary>
