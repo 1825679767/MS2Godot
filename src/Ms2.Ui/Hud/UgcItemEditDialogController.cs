@@ -254,6 +254,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ["slotBindID"] = "ugcitemedit", ["defaultSize"] = 0xb0,
             ["ugcNameDefaultText"] = ClientFormat.Format(ByKey("s_ugc_itemedit_input_name"), min, max),
             ["ugcNameLengthMax"] = max,
+            ["setDesignDataImpl"] = (Func<object[], object>)(a => { Host.RT.Guard("setDesignDataImpl", () => SetDesignData(a.Length > 0 ? a[0] : null)); return null; }),   // uiugcitemeditdialog.cpp:294
         };
         var ret = Host.Invoke(Host.Entity, "initData", (object)data);
         if (ret is AsObject root) ImagesPerPage = (int)Rt.ToNumber(Host.Get(root, "imageListCountPerPage"));

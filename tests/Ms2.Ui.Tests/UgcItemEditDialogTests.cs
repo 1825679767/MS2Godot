@@ -556,6 +556,42 @@ public class UgcItemEditDialogTests
         Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 2)), "the sale went");
     }
 
+    /// <summary>SetDesignDataImpl (@0x141b44e80): the rows on screen carry the sale's price after it came, and the list price after
+    /// it went, without a new list.</summary>
+    [GameData]
+    [Test] public void AShownRowTakesTheSalePriceWhenTheSaleComes() {
+        Packs();
+        var tabs = DesignTabs(GameTables.Shared(packs, "en"));
+        uint rate = 0;
+        int id = 0;
+        var r = new Rig(before: c =>
+        {
+            c.Categories = () => tabs;
+            c.SaleRate = () => rate;
+            c.Design = i => c.Model.Tables.UgcDesigns.Get(i)?.Info;
+            c.Designs = () => c.Model.Tables.UgcDesigns.All.Where(d => d.Visible && d.Price > 1 && c.Model.Tables.Items.Get(d.ItemId) != null).Take(1).Select(d => d.Info);
+            id = c.Designs().Single().ItemId;
+        });
+        var d = r.C.Design(id);
+        string Sale(AsObject row) => Rt.ToString(r.C.Host.Get(row, "salePrice"));
+        string At(uint x) => (string)new Func<string>(() => { rate = x; return (string)r.C.FillDesignEntry(d)["salePrice"]; })();
+        string full = At(0), half = At(5000);
+        Assert.That(half, Is.Not.EqualTo(full));
+        rate = 0;
+        var row = Shown(r).Rows.Single();
+        Assert.That(Sale(row), Is.EqualTo(full));
+        foreach (var (x, text) in new[] { (5000u, half), (0u, full) })
+        {
+            rate = x;
+            r.C.OnGameEventChanged("SaleUgcDesign");
+            r.C.Tick();
+            r.Tick(3);
+            row = Shown(r).Rows.Single();
+            Assert.That((Sale(row), Rt.ToBoolean(r.C.Host.Get(row, "eventSale"))), Is.EqualTo((text, x > 0)), "rate " + x);
+        }
+        Assert.That(r.Errs, Is.Empty);
+    }
+
     /// <summary>vfunc_73 (@0x141b3bca0): the upload carries the edited item's uid in m_itemUid, the first number of its request, and
     /// keeps it through the design and image pick; a new item's is 0.</summary>
     [TestCase(77L)]
