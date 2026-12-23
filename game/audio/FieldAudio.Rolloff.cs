@@ -152,6 +152,7 @@ public partial class FieldAudio
         if (!clip.Loops && HasListener && ListenerAt.DistanceTo(v.GlobalPosition) is float d && !clip.StartsAt(d))
         {
             started3d[slot] = false;
+            if (repeats3d[slot] != null) return;   // the event goes on: its next sound looks at the distance again
             // a voice never played never raises Finished: it is played out now, so it stops following its node (a
             // followed effect dummy was held awake, and the silent voice moved, until the node left the tree); its
             // slot is freed too: FMOD releases the playback of an event that triggered no sound def, so the event's

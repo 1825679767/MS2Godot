@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Ms2.Formats.Pack;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/repeating_sound.tscn) of the event sounds that start again by themselves and of the voices that
+/// may say nothing, on the field's 3D voices:
+/// - the Rune Blader's lasting field (Skill/RuneBlader/04500093: a sound of 1.13 s each 0.68 s, two at once) goes on until it is
+///   stopped, and starts nothing after that; the same with the node it follows, and with its slot taken by another sound;
+/// - a map's sparks (AMB/11100076, each 4 s) start again too, a short sound (a cat's, whose event plays once) does not;
+/// - of a voice with a silence (Female/91000069) some plays take no voice, and those that speak take one.
+/// Needs MS2_DATA. Quits with 0 when it holds, else 1.
+/// </summary>
+public partial class RepeatingSoundCheck : Node
+{
+    const string Root = "MS2Sound/Sound/", Blade = Root + "Skill/RuneBlader/04500093", Sparks = Root + "AMB/11100076",
+        Once = Root + "Npc/00000004", MaySaySo = Root + "Voice/ko/Normal/Female/91000069";
+
+    readonly List<string> fails = new(), notes = new();
+    FieldAudio audio;
+    Node3D owner;
+    double clock, next = -1;
+    int step, voice, followed, before;
+
+    public override void _Ready()
+    {
+        try
+        {
+            audio = new FieldAudio();
+            AddChild(audio);
+            if (!audio.Open(Settings.DataDir, PackSet.Shared(Settings.DataDir))) { fails.Add("no sound bank"); return; }
+            audio.Viewer = () => Vector3.Zero;
+        }
+        catch (Exception e) { fails.Add(e.ToString()); }
+    }
+
+    int Play(string path, Node3D follow = null) => audio.PlayEventVoice(path, Vector3.Zero, 0, 1, follow);
+
+    void Expect(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    public override void _Process(double delta)
+    {
+        clock += GameClock.Real(delta);
+        if (fails.Count > 0) { Done(); return; }
+        if (clock < next) return;
+        try { Step(); }
+        catch (Exception e) { fails.Add(e.ToString()); }
+    }
+
+    void Step()
+    {
+        switch (step++)
+        {
+            case 0: next = clock + 0.3; break;   // the first frames of the engine are long
+            case 1:
+                voice = Play(Blade);
+                Expect(voice != 0 && audio.Repeating3d == 1, $"the lasting field's sound: voice {voice}, {audio.Repeating3d} repeating");
+                next = clock + 3.6;
+                break;
+            case 2:
+                notes.Add($"{audio.RepeatsPlayed} more in 3.6 s");
+                Expect(audio.RepeatsPlayed is 4 or 5, $"3.6 s of a sound each 0.68 s: {audio.RepeatsPlayed} after the first, not 5");
+                Expect(audio.VoicePlaying(voice), "the lasting field's sound does not play after 3.6 s");
+                audio.StopEffectSound(voice, false);
+                Expect(audio.Repeating3d == 0 && !audio.VoicePlaying(voice), "stopped, and still repeating");
+                before = audio.RepeatsPlayed;
+                next = clock + 1.6;
+                break;
+            case 3:
+                Expect(audio.RepeatsPlayed == before && audio.Playing3d == 0, $"{audio.RepeatsPlayed - before} sounds after the stop, {audio.Playing3d} playing");
+                AddChild(owner = new Node3D());
+                followed = Play(Blade, owner);
+                next = clock + 1.0;
+                break;
+            case 4:
+                Expect(audio.RepeatsPlayed > before, "a followed sound does not repeat");
+                RemoveChild(owner);
+                owner.QueueFree();
+                next = clock + 0.2;
+                break;
+            case 5:
+                Expect(audio.Repeating3d == 0 && !audio.VoicePlaying(followed), "its owner left, and it goes on");
+                before = audio.RepeatsPlayed;
+                voice = Play(Sparks);
+                Play(Once);
+                Expect(audio.Repeating3d == 1, $"{audio.Repeating3d} repeating with the sparks and a sheep's one call");
+                next = clock + 4.4;
+                break;
+            case 6:
+                Expect(audio.RepeatsPlayed == before + 1, $"{audio.RepeatsPlayed - before} sparks in 4.4 s after the first, not 1");
+                audio.StopEffectSound(voice, false);
+                Voices();
+                Done();
+                break;
+        }
+    }
+
+    void Voices()
+    {
+        int silent = 0, spoke = 0, sounding = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            int v = Play(MaySaySo);
+            if (v == 0) { silent++; if (audio.Playing3d != 0) sounding++; continue; }
+            spoke++;
+            audio.StopEffectSound(v, false);
+        }
+        notes.Add($"of 300 plays of a voice {silent} silent, {spoke} spoken");
+        Expect(silent is > 140 and < 215, $"{silent} of 300 plays silent, FMOD's share is .56");
+        Expect(sounding == 0, $"{sounding} silent plays with a voice playing");
+        Expect(audio.EventSoundsFailed == 0, $"{audio.EventSoundsFailed} plays failed for their limit");
+    }
+
+    bool done;
+    void Done()
+    {
+        if (done) return;
+        done = true;
+        GD.Print($"repeating sound check: {string.Join("; ", notes)}");
+        GD.Print($"repeating sound check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+}
