@@ -155,6 +155,42 @@ public partial class StoreDialogTests
         At(60, 500); Assert.That(tips, Is.EqualTo(3), "the count's");
     }
 
+    /// <summary>A bank that is closing takes no item that is let go on a slot, and gives none that was picked up before.</summary>
+    [Test]
+    [GameData]
+    public void AClosingNativeBankTakesAndGivesNoItem([Values] bool pickedUpBefore)
+    {
+        var w = Rig();
+        w.Book.Apply(new StorageMessage.Extend(24));
+        w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 50, 2)));
+        w.Sender.CanMove = _ => true;
+        var (h, n) = LoadNative(w.C, w.Model);
+        var p = n.Player;
+        var stage = new UiStage();
+        stage.Add(h, () => (p.MouseX, p.MouseY), () => 0);
+        n.Join(stage);
+        void At(int slot) { var (sx, sy) = n.Window.SlotPlace(slot); var (x, y) = On(h, sx + 30, sy + 30); p.MouseMove(x, y); p.Tick(); }
+        void PickUp() { At(2); p.MouseButton(true); p.Tick(); At(3); At(4); }
+        void LetGo() { p.MouseButton(false); p.Tick(); }
+        w.Sent.Clear();
+        PickUp(); LetGo();
+        Assert.That(w.Sent.Count(m => m is StorageMoveRequest), Is.EqualTo(1), "an open bank moves it");
+        w.Sent.Clear();
+        if (pickedUpBefore) PickUp();
+        w.C.Close();
+        Assert.That(n.Running, "it still fades");
+        w.Sent.Clear();
+        if (pickedUpBefore) LetGo();
+        else
+        {
+            At(4);
+            var sprite = (AsSprite)p.RT.GetClass("flash.display.Sprite").Construct();
+            stage.StartNativeDrag(p, sprite, StoreDialogController.SlotName(2));
+            stage.EndNativeDrag(p, sprite);
+        }
+        Assert.That(w.Sent, Is.Empty);
+    }
+
     // the window's objects stay in this frame: the test keeps only the controller and weak references
     [MethodImpl(MethodImplOptions.NoInlining)]
     static (Wire W, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative()

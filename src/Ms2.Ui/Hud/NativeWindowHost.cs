@@ -248,10 +248,10 @@ public abstract class NativeWindowHost : INativeWindowHost
     /// <summary>A slot of another window, by its binding, was dropped on this one.</summary>
     protected virtual void Dropped(string binding) { }
 
-    /// <summary>The binding of the slot at a point of the player's stage, null where there is none.</summary>
+    /// <summary>The binding of the slot at a point of the player's stage, null where there is none; a window that is closing has none.</summary>
     public string SlotBindingAt(double x, double y)
     {
-        if (Entity == null) return null;
+        if (Entity == null || motion == Motion.Close) return null;
         var (lx, ly) = Entity.GlobalToLocal(x, y);
         return SlotAt(lx, ly);
     }
@@ -282,8 +282,8 @@ public abstract class NativeWindowHost : INativeWindowHost
         bool same = ItemIn(DragBinding) == dragUid;
         ClearDrag();
         // the callbacks name the slot: one that holds another item by now (the bag was sorted, its tab changed, the stack was
-        // used up) must not drop that one
-        if (same) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
+        // used up) must not drop that one; and a window that is closing gives nothing away
+        if (same && motion != Motion.Close) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
         var (x, y) = At();
         if (HoversInDrag) window.MouseGone();   // the part under the mouse is lit already: its tooltip comes with the move onto it
         if (Player.MouseTarget(Player.MouseX, Player.MouseY) != null) window.MouseMove(x, y);
