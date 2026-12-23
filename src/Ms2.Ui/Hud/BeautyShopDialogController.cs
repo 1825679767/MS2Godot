@@ -762,6 +762,67 @@ public sealed class BeautyShopDialogController : UiController
         return new BeautyBill(category, detail, cost, price);
     }
 
+    // ---- tooltips (vfunc_45 @0x1418c5410, uibeautyshopdialog.cpp:853-893) ----------------------------------------------------
+
+    /// <summary>
+    /// vfunc_45 (@0x1418c5410), the movie's getUserData; nothing without a Customize. "getTooltipFee": the bill rows (BuildBillRows)
+    /// under the fee; "getTooltip"(idx): the price of a list row; "getTooltipColor"(r, g, b, index, {paletteID, colorSN}): a colour
+    /// of the palette.
+    /// </summary>
+    public override object GetUserValue(string name, object[] args)
+    {
+        if (Customize == null || Host?.RT == null) return null;
+        if (string.Equals(name, "getTooltipFee", StringComparison.OrdinalIgnoreCase)) return FeeTooltip(Host, BuildBill());
+        if (string.Equals(name, "getTooltip", StringComparison.OrdinalIgnoreCase)) return RowTooltip(args);
+        if (string.Equals(name, "getTooltipColor", StringComparison.OrdinalIgnoreCase)) return ColorTooltip(args);
+        return null;
+    }
+
+    /// <summary>The object of the fee tooltip: "category" and "list", an array of {detail, strPrice}; empty without a bill.</summary>
+    internal static object FeeTooltip(UiHost host, BeautyBill bill) => bill == null ? host.Obj()
+        : host.Obj(("category", bill.Category),
+            ("list", new AsArray(host.RT, new List<object>(1) { host.Obj(("detail", bill.Detail), ("strPrice", bill.PriceText)) })));
+
+    /// <summary>"getTooltip" (:868-885): the row of <see cref="Items"/>; the special page charges the shop's own payment.</summary>
+    AsTooltip RowTooltip(object[] args)
+    {
+        if (!Model.HasLocalPlayer || args is not { Length: >= 1 }) return null;
+        int index = Rt.ToInt32(args[0]);
+        if ((uint)index >= (uint)Items.Count || Items[index] is not { } row) return null;
+        var fee = Page == PageSpecial ? Shop?.Payment : row.Payment;
+        return fee == null || FeePriceText == null ? null : PriceTooltip(row, FeePriceText(fee, fee.Amount));
+    }
+
+    /// <summary>FUN_140f01eb0 (@0x140f01eb0, uibeautyshopstyledialog.cpp:604-629): the item's name and price; a locked row
+    /// (<see cref="RowLocked"/>) names the level it needs, or else the trophy.</summary>
+    AsTooltip PriceTooltip(BeautyShopItem row, string price)
+    {
+        string text = null, item = ItemName(row.ItemId);
+        if (RowLocked(row, PlayerLevel()))
+        {
+            if (row.RequireLevel > 0)
+                text = ClientFormat.Format(Model.Tables.Common("s_beauty_tooltip_price_with_requirelevel") ?? "", item, row.RequireLevel, price);
+            else if (row.AchieveId > 0)
+                text = ClientFormat.Format(Model.Tables.Common("s_beauty_tooltip_price_with_achieve") ?? "", item,
+                    Model.RequireAchieveText?.Invoke(row.AchieveId, row.AchieveGrade) ?? "", price);
+        }
+        if (string.IsNullOrEmpty(text)) text = ClientFormat.Format(Model.Tables.Common(0x274) ?? "", item, price);
+        var tip = AsTooltip.Text(text);
+        tip?.SetTooltipAlign(5);
+        return tip;
+    }
+
+    /// <summary>"getTooltipColor" (:886-892) -> FUN_140f01670 (@0x140f01670, uibeautyshopstyledialog.cpp:535-548), as the dye workshop's.</summary>
+    AsTooltip ColorTooltip(object[] args)
+    {
+        if (args is not { Length: >= 5 }) return null;
+        object data = args[4];
+        int palette = data != null ? (int)Rt.ToUint32(Host.Get(data, "paletteID")) : 0;
+        int sn = data != null ? (int)Rt.ToUint32(Host.Get(data, "colorSN")) : 0;
+        return ItemColoringPayload.BuildColorTooltip(Model.Tables, Model.Tables?.ColorPalettes, Rt.ToUint32(args[0]), Rt.ToUint32(args[1]), Rt.ToUint32(args[2]),
+            palette, sn, IsFeatureEnabled, AchieveLocked, (p, s) => IsPaletteColorLocked?.Invoke((int)p, (int)s) == true, Model.RequireAchieveText);
+    }
+
     /// <summary>The bill title's coupon line (@0x1418cb920): the shop's coupon item, else the common string of the shop kind.</summary>
     public string BillCouponLine(int kind, int mode)
     {

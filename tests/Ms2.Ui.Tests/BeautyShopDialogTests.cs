@@ -1,3 +1,4 @@
+using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -2141,5 +2142,86 @@ public class BeautyShopDialogTests
         Assert.That(app[12], Is.EqualTo(want).Within(1e-5));
         Assert.That(sized.GetSize(app, 0), Is.EqualTo(want).Within(1e-5));
         Assert.That(turned.SetSize(app, 0, v), Is.False, "no size flag");
+    }
+
+    static AsTooltip RowTip(Rig r, int index) => r.C.GetUserValue("getTooltip", new object[] { index, null }) as AsTooltip;
+
+    /// <summary>vfunc_45 "getTooltipFee" (@0x1418c5410, uibeautyshopdialog.cpp:853-867): the movie's onRollOverFee fills its fee tooltip from
+    /// the bill rows. Before, the call was not answered and the tooltip stayed hidden.</summary>
+    [Test]
+    [GameData]
+    public void TheFeeTooltipShowsTheBillRowOnRollOver()
+    {
+        var r = new Rig();
+        r.C.ItemName = id => "item" + id;
+        r.C.OnPacket(Rig.Open());
+        r.Cu.EditItemId = 100; r.Cu.IsEditItemAdded = r.Cu.HasChanges = true;
+        var h = r.Host;
+        h.Invoke(h.Entity, "onRollOverFee", (object)null);
+        var tip = h.Get(h.Entity, "m_tooltip");
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(Rt.ToBoolean(h.Get(tip, "visible")), Is.True, "the fee tooltip shows");
+        var bill = r.C.GetUserValue("getTooltipFee", Array.Empty<object>());
+        Assert.That(Rt.ToString(h.Get(bill, "category")), Is.EqualTo("item100"));
+        var list = h.Get(bill, "list");
+        Assert.That(Rt.ToInt32(h.Get(list, "length")), Is.EqualTo(1));
+        Assert.That(Rt.ToString(h.Get(h.Get(list, "0"), "strPrice")), Is.EqualTo("p9000"), "the row's own price");
+        r.C.Customize = null;
+        Assert.That(r.C.GetUserValue("getTooltipFee", Array.Empty<object>()), Is.Null, "nothing without a Customize");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>vfunc_45 "getTooltip" (:868-885) -> FUN_140f01eb0 (uibeautyshopstyledialog.cpp:604-629): the name and the price of a row;
+    /// a locked row names the level, or the trophy when it needs no level; the special page charges the shop's payment.</summary>
+    [Test]
+    [GameData]
+    public void ARowsTooltipShowsItsPriceAndWhatALockedRowNeeds()
+    {
+        var r = new Rig();
+        r.C.ItemName = id => "item" + id;
+        r.C.PlayerLevel = () => 10;
+        r.C.AchieveLocked = (id, _) => id == 77;
+        r.Model.RequireAchieveText = (id, grade) => $"need-{id}-{grade}";
+        var pay = new BeautyPayment(1, 0, 9000, "");
+        r.C.OnPacket(Rig.Open() with
+        {
+            Items = new[]
+            {
+                new BeautyShopItem(100, 0, 0, 0, 0, pay), new BeautyShopItem(101, 0, 47, 0, 0, pay), new BeautyShopItem(102, 0, 0, 77, 3, pay),
+                new BeautyShopItem(103, 0, 10, 78, 1, pay),
+            },
+        });
+        string Common(string key) => r.Model.Tables.Common(key);
+        Assert.That(RowTip(r, 0)["text"], Is.EqualTo(ClientFormat.Format(r.Model.Tables.Common(0x274), "item100", "p9000")));
+        Assert.That(RowTip(r, 0)["tooltipAlign"], Is.EqualTo(5));
+        Assert.That(RowTip(r, 1)["text"], Is.EqualTo(ClientFormat.Format(Common("s_beauty_tooltip_price_with_requirelevel"), "item101", 47, "p9000")));
+        Assert.That((string)RowTip(r, 1)["text"], Does.Contain("47").And.Contain("p9000"));
+        Assert.That(RowTip(r, 2)["text"], Is.EqualTo(ClientFormat.Format(Common("s_beauty_tooltip_price_with_achieve"), "item102", "need-77-3", "p9000")));
+        Assert.That((string)RowTip(r, 2)["text"], Does.Contain("need-77-3"));
+        Assert.That(RowTip(r, 3)["text"], Is.EqualTo(ClientFormat.Format(r.Model.Tables.Common(0x274), "item103", "p9000")), "a met level and trophy lock nothing");
+        Assert.That(RowTip(r, 4), Is.Null, "past the list");
+        Assert.That(RowTip(r, -1), Is.Null, "the worn item that is not sold");
+        r.C.Page = BeautyShopDialogController.PageSpecial;
+        Assert.That((string)RowTip(r, 0)["text"], Does.Contain("p5000"), "the special page: the shop's payment");
+        r.Model.HasLocalPlayer = false;
+        Assert.That(RowTip(r, 0), Is.Null, "no local player");
+    }
+
+    /// <summary>vfunc_45 "getTooltipColor" (:886-892): the colour's tooltip, as the dye workshop's.</summary>
+    [Test]
+    [GameData]
+    public void AColourOfThePaletteHasItsTooltip()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open());
+        var t = r.Model.Tables.ColorPalettes;
+        var colour = t.Ids.SelectMany(t.Rows).First(c => c.AchieveId == 0);
+        var data = r.Host.Obj(("paletteID", (uint)colour.PaletteId), ("colorSN", (uint)colour.ColorSN));
+        r.C.IsFeatureEnabled = _ => false;
+        var tip = r.C.GetUserValue("getTooltipColor", new object[] { 255u, 128u, 64u, 0u, data }) as AsTooltip;
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(tip["tooltipAlign"], Is.EqualTo(1));
+        Assert.That((string)tip["text"], Does.Contain("255").And.Contain("128").And.Contain("64"));
+        Assert.That(r.C.GetUserValue("getTooltipColor", new object[] { 1u }), Is.Null, "too few arguments");
     }
 }
