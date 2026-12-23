@@ -258,8 +258,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
-    /// down the field.</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false)
+    /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
+    /// (TextFieldEx.setTextAutoSize "shrink").</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
@@ -268,12 +269,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var own = field.Size / t.Scale;
         var block = text.Rich(style, html, own.X, box);
         var room = own - new Vector2(4, 4);
-        float shrink = 1, lower = 0;
-        if (TextSizePolicy.ShouldAutoShrink(style.Grown, style.Multiline, style.Wrap, false, false, block.Count))
-            shrink = Math.Clamp((float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight), 1 / style.Grown, 1);
+        float shrink = SizeOf(style, block, room, shrinks), lower = 0;
         if (middle) lower = Math.Max(0, (room.Y - block.Height * shrink) / 2);
         bool over = block.Height * shrink > own.Y - 3 || !style.Wrap && block.Width * shrink > own.X - 3;
         text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower, t.Scale);
+    }
+
+    /// <summary>How large a laid out text is drawn in its field, 1 being its own size.</summary>
+    static float SizeOf(PaintStyle style, RichText block, Vector2 room, bool shrinks)
+    {
+        bool grown = TextSizePolicy.ShouldAutoShrink(style.Grown, style.Multiline, style.Wrap, false, false, block.Count);
+        if (!shrinks && !grown) return 1;
+        float fits = (float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight);
+        return shrinks ? fits : Math.Clamp(fits, 1 / style.Grown, 1);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>

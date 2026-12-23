@@ -314,6 +314,12 @@ public partial class ShopWindowDriver : Node
                     break;
                 case "type": foreach (char ch in line[5..]) await KeyPress((Key)char.ToUpperInvariant(ch), ch); break;
                 case "key": await KeyPress(Enum.Parse<Key>(a[1])); break;
+                case "names": await Names(a.Length > 1 ? (int)Num(1) : 1); break;
+                case "texts": TextFields(); break;
+                case "cuts": NothingCut(); break;
+                case "reopen": await Reopen((int)Num(1)); break;
+                case "idle": await Idle(); break;
+                case "textsize": Settings.TextSize = (int)Num(1); await Frames(4); break;
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
             }

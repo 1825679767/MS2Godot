@@ -343,7 +343,14 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (pic.Texts.Count == 0 || string.IsNullOrEmpty(s)) return;
         // a title stretched along its line is a wider field, its letters and margins stay as they are
         var t = pic.Texts[0] with { Scale = new Vector2(pic.Texts[0].Scale.Y, pic.Texts[0].Scale.Y) };
-        if (s.Contains('<')) DrawRich(l, t, s, Vector2.Zero, middle: middle); else DrawText(l, middle ? Middle(t) : t, s, Vector2.Zero);
+        if (s.Contains('<')) DrawRich(l, t, s, Vector2.Zero, middle: middle, shrinks: true); else DrawFitting(l, t, s, Vector2.Zero, middle);
+    }
+
+    /// <summary>A text that is made smaller when its field has no room for it, as the movie's own fields do.</summary>
+    void DrawFitting(DrawLayer l, PictureText t, string s, Vector2 place, bool middle)
+    {
+        if (DrawnWidth(t, s) <= t.Rect.Size.X - 4) DrawText(l, middle ? Middle(t) : t, s, place);
+        else DrawRich(l, t, s.Replace("&", "&amp;").Replace("<", "&lt;"), place, null, true, shrinks: true);
     }
 
     /// <summary>The capsule shop's panel: one of four pictures, over which only a light moves.</summary>
@@ -421,7 +428,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         {
             var t = own[0];
             if (!at.Wood) t = t with { Rect = new Rect2(1, t.Rect.Position.Y, (float)at.Tab.Width - 2, t.Rect.Size.Y) };
-            DrawText(p.Layer, t, assets.Str(win.Tabs[p.Index].Label), place);
+            DrawFitting(p.Layer, t, assets.Str(win.Tabs[p.Index].Label), place, false);
         }
         if (win.IsNew(p.Index)) DrawPicture(p.Layer, TabNew(pics, tabSymbol), place);
     }
@@ -445,7 +452,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         var face = LineFace(pics, p.Symbol, p.Frame);
         DrawPicture(p.Layer, face, place);
         // the wood column's lower rows keep their text at the top of its field
-        if (face.Texts.Count > 0) DrawText(p.Layer, at.Wood && win.Lines[p.Index].Depth > 0 ? face.Texts[0] : Middle(face.Texts[0]), win.Lines[p.Index].Name, place);
+        if (face.Texts.Count > 0) DrawFitting(p.Layer, face.Texts[0], win.Lines[p.Index].Name, place, !at.Wood || win.Lines[p.Index].Depth == 0);
     }
 
     // ---- the check box and the search field
@@ -561,16 +568,18 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (s.Length == 0 || pics.TransformOf(cell, child) == null) return;
         var pic = ChildAt(pics, cell, child, 0);
         DrawPicture(l, pic, place);
-        if (pic.Texts.Count > 0) DrawRich(l, pic.Texts[0], s, place, null, middle);
+        if (pic.Texts.Count > 0) DrawRich(l, pic.Texts[0], s, place, null, middle, shrinks: true);
     }
 
     /// <summary>The product's name. The wood cells are larger than their place in the list; the movie makes their name field
-    /// smaller by hand and larger again by its scale, so a line there holds fewer letters.</summary>
-    void DrawName(DrawLayer l, string cell, string s, Vector2 place)
+    /// smaller by hand and larger again by its scale, so a line there holds fewer letters. A name of too many lines is drawn
+    /// smaller until all of it shows.</summary>
+    void DrawName(DrawLayer l, string cell, string s, Vector2 place) => DrawRich(l, NameField(cell), s, place, null, true, shrinks: true);
+
+    PictureText NameField(string cell)
     {
         var name = ChildAt(pics, cell, "textField", 0).Texts[0];
-        if (at.Wood) name = name with { Rect = WoodName, Scale = WoodName.Size / new Vector2(140, 46) };
-        DrawRich(l, name, s, place, null, true);
+        return at.Wood ? name with { Rect = WoodName, Scale = WoodName.Size / new Vector2(140, 46) } : name;
     }
 
     static readonly Rect2 WoodName = new(1.1f, 83.4f, 140 * 158f / 150, 46 * 197f / 189);
@@ -583,7 +592,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         var pic = child == "m_requireFame" && pics.ClassOf(cell, child) is { } fame
             ? pics.Get(fame, pics.State(fame, TextOf(row, "requireFameAlliance")).End) : ChildAt(pics, cell, child, 0);
         DrawPicture(l, pic, place);
-        if (pic.Texts.Count > 0) DrawRich(l, pic.Texts[0], s, place);
+        if (pic.Texts.Count > 0) DrawRich(l, pic.Texts[0], s, place, shrinks: true);
     }
 
     static PictureText Find(NativePicture pic, string name)
