@@ -390,8 +390,9 @@ public sealed class BlackMarketBook
 
     /// <summary>
     /// FUN_140a21930 (mode 5): an id not in the search map does nothing. Else the count bought is added, the item clamped
-    /// to what remains, m_nStateA set when none remains or the product is an own one; with the dialog, the search page
-    /// builds from the list's count (so no row, as there) and the dialog shows the bought notice and the row's update.
+    /// to what remains, m_nStateA set when none remains or the product is an own one; with the dialog, the bought
+    /// notice and the row's update. Unlike the client, the search page is not built from the list's count here: with no
+    /// request out that call does nothing, and with one out it passes as its answer, so the real rows would be dropped.
     /// </summary>
     void OnBought(long id, int count)
     {
@@ -401,7 +402,6 @@ public sealed class BlackMarketBook
         if (e.Remain == 0) e.StateA = true;
         if (FindOwnProduct(id) != null) e.StateA = true;
         if (Dialog() is not { } dlg) return;
-        dlg.BuildItemList(search.Count, Math.Max(search.Count - 1, 0), search.Count - 1);
         dlg.Bought(e, count);
     }
 

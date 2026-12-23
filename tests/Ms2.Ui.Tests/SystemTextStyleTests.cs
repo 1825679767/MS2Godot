@@ -370,6 +370,23 @@ public class SystemTextStyleTests
         Assert.That(lackMerat, Is.EqualTo(0));
     }
 
+    /// <summary>DepositMesos / WithdrawMesos (uistatuseventlistener.cpp:1036-1045, :1070): the largest amount grouped in 0xee and
+    /// 0x2b3; an error code (0x2af) and a slot count (0x2b0) as they are.</summary>
+    [Test]
+    public void TheBanksMesoNoticesGroupTheirAmounts()
+    {
+        string Shown(StorageErrorKind kind, int id, string format)
+        {
+            string shown = null;
+            StoreDialogController.DispatchError(new StorageErrorText(kind, id, 2000000000), _ => format, (t, _) => shown = t, t => shown = t, () => { });
+            return shown;
+        }
+        Assert.That(Shown(StorageErrorKind.Notice, 0xee, "{0}~{1}"), Is.EqualTo("1~2,000,000,000"));
+        Assert.That(Shown(StorageErrorKind.Notice, 0x2b3, "{0}"), Is.EqualTo("2,000,000,000"));
+        Assert.That(Shown(StorageErrorKind.Notice, 0x2af, "{0}"), Is.EqualTo("2000000000"));
+        Assert.That(Shown(StorageErrorKind.BoxWithNumber, 0x2b0, "{0}"), Is.EqualTo("2000000000"));
+    }
+
     /// <summary>
     /// Source census over game/ui/, game/net/, and game/scripts/: verifies that no notice wiring discards a notice
     /// style/type/kind parameter into 1-arg Warning SystemNoticeText(text) or SystemNoticeSink, and that every audited
@@ -412,6 +429,9 @@ public class SystemTextStyleTests
             ("ui/HudScene.Bingo.cs", "c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);", 1, "UIBingoEventDialog (uibingoeventdialog.cpp:1169, :1180) passes type 3"),
             ("ui/HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", 1, "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
             ("ui/HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", 1, "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
+            ("ui/HudScene.Storage.cs", "c.ItemSound = item => PlayItemSound(item?.Data);", 1, "StoreSlot::vfunc_20 / vfunc_21 (storeslot.cpp:391-411) play the item's material sound"),
+            ("ui/HudScene.cs", "if (StoreEnterKey(e))", 1, "the bank's Enter is asked before the chat's (uistatuseventlistener.cpp:774)"),
+            ("ui/HudScene.Storage.cs", "c.CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport());", 1, "a stored item dropped on the world (StoreSlot::vfunc_17, storeslot.cpp:293)"),
             ("ui/HudScene.Storage.cs", "StoreDialogController.DispatchError(t,", 1, "HudScene.Storage routes CStore::OnError (store.cpp:876-923) through StoreDialogController.DispatchError"),
             ("ui/HudScene.Storage.cs", "(msg, log) => SystemNoticeText(msg, SystemTextController.Warning, log),", 1, "HudScene.Storage forwards DispatchError's bLog flag into SystemNoticeText Warning (store.cpp:885)"),
             ("src/Ms2.Ui/Hud/StoreDialogController.cs", "showNotice?.Invoke(text, t.StringId != 0xf1);", 1, "CStore::OnError (store.cpp:885) passes bLog 0 for 0xf1 and (1, 1) for the rest"),
@@ -445,6 +465,21 @@ public class SystemTextStyleTests
         }
 
         Assert.That(problems, Is.Empty, string.Join("\n", problems));
+    }
+
+    /// <summary>Unk_Inventory::RequestEquipItem plays the item's material sound and the refusals' warnings (inventory.cpp:1270-1274,
+    /// :1633-1643) whoever asks: every equip request the game makes has both hooks.</summary>
+    [Test]
+    public void EveryEquipRequestOfTheGameHasItsSounds()
+    {
+        var made = new List<string>();
+        foreach (var file in Directory.GetFiles(Path.Combine(RepoDir(), "game", "ui"), "*.cs", SearchOption.AllDirectories))
+            foreach (Match m in Regex.Matches(File.ReadAllText(file), @"new InventoryEquip\s*\{.*?\n\s*\};", RegexOptions.Singleline))
+            {
+                made.Add(Path.GetFileName(file));
+                Assert.That(m.Value, Does.Match(@"\bItemSound = ").And.Match(@"\bWarningSound = "), Path.GetFileName(file));
+            }
+        Assert.That(made, Is.Not.Empty);
     }
 
     static string RepoDir()

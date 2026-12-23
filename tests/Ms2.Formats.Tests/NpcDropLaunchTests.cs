@@ -25,7 +25,7 @@ public class NpcDropLaunchTests
     static (float Peak, DropArc Arc) Throw(in DropLaunch launch)
     {
         var m = new DropMotion(K(), Style(), 12345, false);
-        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), launch, false, false, _ => 0f);
+        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), launch, false, false, DropThrowTests.Floor(50f));
         float peak = m.Position.Z;
         for (int i = 0; i < 600 && m.State == DropMotion.FlyOut; i++) { m.Advance(0.016f, null); peak = System.Math.Max(peak, m.Position.Z); }
         return (peak, m.Arc);

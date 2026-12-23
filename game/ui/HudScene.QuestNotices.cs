@@ -48,6 +48,7 @@ public partial class HudScene
                 if (live) GD.Print($"live: quest message box {text}");
             },
             CommonById = id => hudModel.Tables.Common(id),
+            TicketItemName = () => QuestNotices.TicketName(hudModel.Tables),
             EndTalk = session.EndTalkMode0,   // ShowQuestErrorMessage ends with SendNpcTalkMode0
             AdditionalRate = session.QuestRewards.Rate,
             AdditionalItemRate = session.QuestRewards.ItemRate,
@@ -59,7 +60,6 @@ public partial class HudScene
             ItemFitsJob = (itemId, job) => hudModel.Tables.Items.Get(itemId) is { } item && item.IsJobRecommended(job),
             PcBang = () => (session.Me.User?.PcBangGrade ?? 0) > 0,
             HotTimeTotal = all => session.HotTimes.Total(0x31, all),
-            TicketItemName = () => hudModel.Tables.Items.TagItemId(0xd1) is not 0 and var ticket ? hudModel.Tables.ItemName(ticket) : null,
             SaIgnoreLevel = () => hudModel.Tables.QuestRewardSaIgnoreLevel,
             QuestProgressEnabled = () => hudModel.IsFeatureEnabled(0x6e),
             SubScene = () => MovieLayerHost.Layers.InTalk ? SubSceneId.Talk : SubSceneId.Field,

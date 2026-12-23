@@ -87,7 +87,6 @@ public partial class HudScene
     /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
     void BlackMarketTick()
     {
-        if (BlackMarketOpen) blackMarket.CheckDead();        // UIBlackMarketDialog::vfunc_72
         if (!BlackMarketOpen) { blackMarketTyped = false; return; }
         blackMarket.Process();
         if (!blackMarketTyped) return;
@@ -133,7 +132,8 @@ public partial class HudScene
                 Table = t.BlackMarket,
                 Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
-                IsDead = () => live.Me.Dead,                                  // uiblackmarketdialog.cpp:161, :175
+                IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
+                LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,
@@ -217,6 +217,7 @@ public partial class HudScene
         foreach (var step in path)
         {
             if (step.StartsWith("tab:") && int.TryParse(step.AsSpan(4), out int ti)) at = m.Host.Invoke(at, "getButtonAt", ti);
+            else if (step.StartsWith("row:") && int.TryParse(step.AsSpan(4), out int ri)) at = m.Host.Invoke(at, "getRendererAt", ri);
             else if (step.StartsWith("find:")) at = FindVisible(at as Ms2.Avm2.Flash.AsDisplayObject, step[5..]);
             else at = m.Host.Child(step, at);
             if (at == null) return null;
@@ -232,6 +233,54 @@ public partial class HudScene
             for (int i = 0; i < c.Children.Count; i++) if (FindVisible(c.Children[i], name) is { } hit) return hit;
         return null;
     }
+
+    /// <summary>Scripted runs: the ids and labels of a search page's list box (m_category or m_lowCategory), in its order.</summary>
+    public List<(int Id, string Label)> BlackMarketMenuScripted(string menu)
+    {
+        var list = new List<(int, string)>();
+        if (BlackMarketObject(new[] { "m_searchPage", menu }) is not { } at || blackMarketMovie.Host.Get(at, "dataProvider") is not { } data) return list;
+        var h = blackMarketMovie.Host;
+        for (int i = 0, n = Ms2.Avm2.Rt.ToInt32(h.Get(data, "length")); i < n; i++)
+        {
+            var entry = h.Invoke(data, "requestItemAt", i);
+            list.Add((Ms2.Avm2.Rt.ToInt32(h.Get(entry, "id")), Ms2.Avm2.Rt.ToString(h.Get(entry, "label")) ?? ""));
+        }
+        return list;
+    }
+
+    /// <summary>Scripted runs: entry <paramref name="index"/> clicked in the open list of a search page's list box (a click on
+    /// the box opens it, <see cref="ClickBlackMarket"/>); a list longer than its rows is scrolled to the entry first.</summary>
+    public bool ClickBlackMarketMenuEntry(string menu, int index)
+    {
+        if (BlackMarketObject(new[] { "m_searchPage", menu }) is not { } at) return false;
+        var h = blackMarketMovie.Host;
+        // the menu puts its open list there (AS3 AnimationDropDownMenu.showDropdown); its own reference to it is protected
+        if (h.Get(h.Get(at, "m_dropdownAni"), "m_dummy") is not Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } holder) return false;
+        var open = holder.Children[^1];
+        int rows = Ms2.Avm2.Rt.ToInt32(h.Get(open, "rowCount"));
+        if (index >= rows) h.Set(open, "scrollPosition", index - rows + 1);
+        int first = Ms2.Avm2.Rt.ToInt32(h.Get(open, "scrollPosition"));
+        if (h.Invoke(open, "getRendererAt", index - first) is not Ms2.Avm2.Flash.AsDisplayObject row) return false;
+        var b = row.GetBounds(null);
+        blackMarketMovie.Player.Click(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        return true;
+    }
+
+    /// <summary>Scripted runs: the market ids of the search page's rows on screen, top first.</summary>
+    public List<long> BlackMarketShownScripted()
+    {
+        var ids = new List<long>();
+        if (BlackMarketObject(new[] { "m_searchPage", "m_itemList" }) is not { } list) return ids;
+        var h = blackMarketMovie.Host;
+        for (int i = 0, n = Ms2.Avm2.Rt.ToInt32(h.Invoke(list, "getRendererCount")); i < n; i++)
+            if (h.Get(h.Invoke(list, "getRendererAt", i), "data") is { } data && h.Get(data, "marketSN") is string sn && sn.Length > 0)
+                ids.Add(long.Parse(sn, System.Globalization.CultureInfo.InvariantCulture));
+        return ids;
+    }
+
+    /// <summary>Scripted runs: whether the button at <paramref name="path"/> (as <see cref="ClickBlackMarket"/>) is on.</summary>
+    public bool BlackMarketButtonOn(params string[] path) =>
+        BlackMarketObject(path) is { } at && Ms2.Avm2.Rt.ToBoolean(blackMarketMovie.Host.Get(at, "enabled"));
 
     /// <summary>The scripted live run's black market, while it is up.</summary>
     public BlackMarketDialogController BlackMarketDialog => BlackMarketOpen ? blackMarket : null;

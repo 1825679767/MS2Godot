@@ -37,6 +37,7 @@ public sealed class WeddingHallReservationDialogController : UiController
     public const string DefaultPortrait = "./Data/Resource/Image/Character/default.png";
 
     public override string Movie => "uiweddinghallreservationdialog";
+    public override int LoadLayer => CommonDepth.CinematicDialog;   // m_2c = 0x1b (uiweddinghallreservationdialog.cpp:99): shown during the npc talk that opens it
     protected override bool TweenEnabled => true;   // UIWeddingHallReservationDialog ctor: SetTweenEnabled(1) (uiweddinghallreservationdialog.cpp:101)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);

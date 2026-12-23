@@ -30,6 +30,13 @@ public sealed class KillCountController : UiController
     /// </summary>
     public override IEnumerable<string> Libraries => new[] { "commonimage" };
 
+    /// <summary>
+    /// The images a grade clip places from the 15th frame after a kill, and removes again, are the only ones it draws from
+    /// CommonImage's second atlas (4.2 MB, past what the shared keep holds): with a garbage collection since the last kill,
+    /// that frame read the atlas again (2-5 ms).
+    /// </summary>
+    public override bool KeepsAtlases => true;
+
     /// <summary>The ctor's default of ShowKillCountMin (Client::Constants m_c1e0, constantsblocks Define(.., 3)).</summary>
     public const int DefaultMinShow = 3;
 
@@ -122,4 +129,15 @@ public sealed class KillCountController : UiController
 
     /// <summary>vfunc_3 (@0x1419df1f0): nothing shown. The combo itself (m_kill) is kept.</summary>
     public void Reset() => Shown = 0;
+
+    /// <summary>
+    /// CUIService::FUN_141add0b0(0x4e51) at a field's leave and an arcade's start (uiservice.cpp:875, scenestategame.cpp:8231):
+    /// vfunc_3, then UIHeadUpDisplay::vfunc_3 (uiheadupdisplay.cpp:64) unloads the movie with its images. The movie stays
+    /// loaded here: hidden, and its atlases let go.
+    /// </summary>
+    public void Unload()
+    {
+        Hide();
+        ReleaseAtlases?.Invoke();
+    }
 }

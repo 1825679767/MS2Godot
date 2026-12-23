@@ -1115,7 +1115,10 @@ public sealed partial class KfAnimation
     /// Effect and camera clips leave it false and take the first controller's cycle.</param>
     /// <param name="loopAll">Every controller loops, whatever cycle its flags give it (<see cref="Looping"/>).</param>
     /// <param name="take">The nodes whose controllers play, by name; null: all of them.</param>
-    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, bool loopAll = false, Func<string, bool> take = null)
+    /// <param name="period">Above 0: a looping clip of that many seconds, in which every controller runs its own time from 0
+    /// (<see cref="TimeCtl.Local"/>: a clamped one that ends sooner holds, a looping one cycles) and starts again with the clip,
+    /// as CNifEffect::vfunc_9 starts a bipedLoop part's again (nifeffectparam.cpp:831-843).</param>
+    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, bool loopAll = false, Func<string, bool> take = null, double period = 0)
     {
         var B = nif.Blocks;
         var ctrls = new List<(NifStruct c, string target, bool mesh, TimeCtl tc)>();
@@ -1143,6 +1146,7 @@ public sealed partial class KfAnimation
         int k = anim.Cycle == 0 ? ClipSpans(span, ctrls.Where(x => Short(x.tc)).Select(x => x.tc)) : 1;
         double len = k * span;
         anim.Duration = Math.Max(len, 1.0 / 30);
+        if (period > 0) { anim.Cycle = 0; anim.Duration = period; }
         foreach (var (c, target, mesh, tc) in ctrls)
         {
             var ip = B[(int)c.Int("Interpolator")];
@@ -1155,10 +1159,11 @@ public sealed partial class KfAnimation
             // merged span every looping one does), at the speed that fits whole cycles in the clip when the clip loops
             bool wrap = Short(tc) || (k > 1 && tc.Cycle != 2);
             double g = wrap && anim.Cycle == 0 ? ClipFitOf(tc, len) : 1;
-            if (wrap || freq != 1 || phase != 0 || start != 0)
+            if (period > 0 || wrap || freq != 1 || phase != 0 || start != 0)
             {
                 var (t0, r0, s0) = (ch.T, ch.R, ch.S);
-                double Map(double u) => wrap ? tc.Local(start + u * g) : (u + start) * freq + phase;
+                // (the clip's last frame is the end of a round, not the start of the next)
+                double Map(double u) => period > 0 ? tc.Local(Math.Min(u, period - 1e-4)) : wrap ? tc.Local(start + u * g) : (u + start) * freq + phase;
                 if (t0 != null) ch.T = u => t0(Map(u));
                 if (r0 != null) ch.R = u => r0(Map(u));
                 if (s0 != null) ch.S = u => s0(Map(u));

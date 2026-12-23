@@ -18,6 +18,8 @@ public sealed class TouchSlot
     public bool Empty = true, IsItem, IconAsked;
     public TouchSkill Skill;
     public Texture2D Icon;
+    /// <summary>How far the visible picture's middle is from the image's, in shares of the image.</summary>
+    public Vector2 IconOff;
     /// <summary>The item count or the charges left, -1 for neither.</summary>
     public int Count = -1;
     public SlotDisableReason Reason;
@@ -65,15 +67,16 @@ public sealed partial class TouchView : Node2D
     readonly TouchReader reader;
     readonly TouchSlot[] slots;
     readonly UiAssets assets;
-    readonly Dictionary<string, Texture2D> icons = new();
+    readonly Dictionary<string, (Texture2D Tex, Vector2 Off)> icons = new();
     readonly TouchPaint cool, live;
-    readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
+    readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], iconUvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
     readonly Vector2[] tri = new Vector2[3];
     readonly Color[] one = new Color[1];
     readonly int[] coolDrawn = new int[TouchLayout.Buttons];
+    readonly Dictionary<(string, int), Rect2> inks = new();
     Font font;
     int drawnLayout = -1, drawnReader = -1, drawnSlots = -1, drawnPressed = -1, liveReader = -1, liveStick = -1;
-    bool liveWorld;
+    bool liveWorld, drawnCancel;
 
     /// <summary>The quick slots of the dash and the two small buttons, -1 for none; the slot the chain place shows.</summary>
     public int DashSlot = -1, ChainSlot = -1;
@@ -105,12 +108,32 @@ public sealed partial class TouchView : Node2D
 
     public override void _EnterTree() => font = UiAssets.ControlFont(ThemeDB.FallbackFont);
 
-    public Texture2D IconOf(string path)
+    /// <summary>A slot's picture, and how far to move it so that what is visible of it sits in the middle of a button.</summary>
+    public Texture2D IconOf(string path, bool item, out Vector2 off)
     {
+        off = default;
         if (assets == null || string.IsNullOrEmpty(path)) return null;
-        if (!icons.TryGetValue(path, out var tex) || (tex != null && !IsInstanceValid(tex)))
-            icons[path] = tex = assets.ImageFile(ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(path)));
-        return tex;
+        if (!icons.TryGetValue(path, out var icon) || (icon.Tex != null && !IsInstanceValid(icon.Tex)))
+        {
+            string entry = ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(path));
+            icon.Tex = assets.ImageFile(entry);
+            var (used, size) = icon.Tex == null ? default : assets.ImageInk(entry);
+            icon.Off = IconOffOf(used, size, item);
+            icons[path] = icon;
+        }
+        off = icon.Off;
+        return icon.Tex;
+    }
+
+    /// <summary>
+    /// A skill's picture is a hexagon of 44x50 in an image of 60x60, a few of them 1 or 2 pixels off the middle. One with a badge
+    /// on its rim is larger and stays where it is: its hexagon is in the middle already.
+    /// </summary>
+    static Vector2 IconOffOf(Rect2I used, Vector2I size, bool item)
+    {
+        if (size.X <= 0 || size.Y <= 0 || used.Size.X <= 0) return default;
+        if (!item && (used.Size.X * 60 > 46 * size.X || used.Size.Y * 60 > 52 * size.Y)) return default;
+        return ((Vector2)used.Position + (Vector2)used.Size * 0.5f) / size - new Vector2(0.5f, 0.5f);
     }
 
     /// <summary>The quick slot a button shows now, -1 for none.</summary>
@@ -130,8 +153,10 @@ public sealed partial class TouchView : Node2D
         int pressed = 0;
         for (int i = 0; i < TouchLayout.Buttons; i++) if (reader.Pressed((TouchButton)i)) pressed |= 1 << i;
         bool all = layout.Version != drawnLayout;
-        if (all || reader.Version != drawnReader || SlotVersion != drawnSlots || pressed != drawnPressed)
+        if (all || reader.Version != drawnReader || SlotVersion != drawnSlots || pressed != drawnPressed || reader.CanCancel != drawnCancel)
         {
+            if (drawnCancel != reader.CanCancel) cool.QueueRedraw();
+            drawnCancel = reader.CanCancel;
             (drawnLayout, drawnReader, drawnSlots, drawnPressed) = (layout.Version, reader.Version, SlotVersion, pressed);
             QueueRedraw();
         }
@@ -162,6 +187,8 @@ public sealed partial class TouchView : Node2D
         return (s + 1) << 20 | sweep << 12 | Math.Min(999, (int)Math.Ceiling(t.Cool));
     }
 
+    bool Covered(TouchButton b) => drawnCancel && layout.UnderCancel(b);
+
     Vector2 At(TouchButton b) => new(layout.X(b), layout.Y(b));
 
     // ---- the buttons ----
@@ -171,7 +198,7 @@ public sealed partial class TouchView : Node2D
         for (int i = 0; i < TouchLayout.Buttons; i++)
         {
             var b = (TouchButton)i;
-            if (b == TouchButton.Cancel || !layout.Shown(b)) continue;
+            if (b == TouchButton.Cancel || !layout.Shown(b) || Covered(b)) continue;
             var c = At(b);
             float r = layout.Radius(b), line = Mathf.Max(1f, r * 0.06f);
             bool down = (drawnPressed & 1 << i) != 0;
@@ -185,10 +212,10 @@ public sealed partial class TouchView : Node2D
             if (b <= TouchButton.Slot8 && s >= 0 && s == ChainSlot && reader.Page == 0 && (int)b == reader.ChainPlace)
                 DrawArc(c, r * 0.90f, 0f, Mathf.Tau, 40, Gold, line, true);
         }
-        if (layout.Shown(TouchButton.Interact) && InteractText.Length > 0)
+        if (layout.Shown(TouchButton.Interact) && InteractText.Length > 0 && !Covered(TouchButton.Interact))
         {
-            float r = layout.Radius(TouchButton.Interact), w = layout.PxPerMm * 34f;
-            Text(this, InteractText, At(TouchButton.Interact) + new Vector2(-w * 0.5f, -r * 1.35f), w, layout.PxPerMm * 2.4f, White);
+            float r = layout.Radius(TouchButton.Interact);
+            Text(this, InteractText, At(TouchButton.Interact) - new Vector2(0f, r + layout.PxPerMm * 1.8f), layout.PxPerMm * 2.4f, White, layout.PxPerMm * 34f);
         }
     }
 
@@ -197,12 +224,12 @@ public sealed partial class TouchView : Node2D
         var tint = t.Reason is SlotDisableReason.None or SlotDisableReason.Cooldown ? White : Gray;
         if (t.Icon != null && IsInstanceValid(t.Icon))
         {
-            for (int i = 0; i < RoundPoints; i++) round[i] = c + unit[i] * (r * 0.92f);
+            for (int i = 0; i < RoundPoints; i++) (round[i], iconUvs[i]) = (c + unit[i] * (r * 0.92f), uvs[i] + t.IconOff);
             one[0] = tint;
-            DrawPolygon(round, one, uvs, t.Icon);
+            DrawPolygon(round, one, iconUvs, t.Icon);
         }
         if (t.Count >= 0)
-            Text(this, NumberText(t.Count), c + new Vector2(0f, r * 0.92f), r, r * 0.52f, White);
+            Text(this, NumberText(t.Count), c + new Vector2(0f, r * 0.62f), r * 0.52f, White);
     }
 
     void DrawGlyph(TouchButton b, Vector2 c, float r)
@@ -215,8 +242,8 @@ public sealed partial class TouchView : Node2D
                 DrawLine(c + new Vector2(-g * 0.85f, 0f), c + new Vector2(0f, g * 0.85f), Glyph, w, true);
                 break;
             case TouchButton.Jump:          // two chevrons up
-                Chevron(c + new Vector2(0f, -g * 0.35f), g, w);
-                Chevron(c + new Vector2(0f, g * 0.45f), g, w);
+                Chevron(c + new Vector2(0f, -g * 0.4f), g, w);
+                Chevron(c + new Vector2(0f, g * 0.4f), g, w);
                 break;
             case TouchButton.Interact:      // an open palm: a ring with a dot
                 DrawArc(c, g, 0f, Mathf.Tau, 32, Glyph, w, true);
@@ -230,7 +257,7 @@ public sealed partial class TouchView : Node2D
                 DrawLine(c + new Vector2(0f, g * 0.35f), c + new Vector2(0f, g * 1.2f), Glyph, w, true);
                 break;
             case TouchButton.Page:
-                Text(this, PageTexts[Math.Clamp(reader.Page, 0, 2)], c + new Vector2(-r, r * 0.28f), r * 2f, r * 0.8f, reader.Page == 0 ? Glyph : Gold);
+                Text(this, PageTexts[Math.Clamp(reader.Page, 0, 2)], c, r * 0.8f, reader.Page == 0 ? Glyph : Gold);
                 break;
         }
     }
@@ -248,12 +275,12 @@ public sealed partial class TouchView : Node2D
         for (int i = 0; i < TouchLayout.Buttons; i++)
         {
             int state = coolDrawn[i];
-            if (state == 0) continue;
+            if (state == 0 || Covered((TouchButton)i)) continue;
             var c = At((TouchButton)i);
             float r = layout.Radius((TouchButton)i) * 0.92f, left = (state >> 12 & 0xff) / 90f;
             // the dark part is what is left, and shrinks clockwise from the top
             if (left > 0f) cool.DrawArc(c, r * 0.5f, -Mathf.Pi * 0.5f + Mathf.Tau * (1f - left), Mathf.Pi * 1.5f, 40, Shade, r);
-            Text(cool, NumberText(state & 0xfff), c + new Vector2(-r, r * 0.32f), r * 2f, r * 0.9f, White);
+            Text(cool, NumberText(state & 0xfff), c, r * 0.9f, White);
         }
     }
 
@@ -317,12 +344,48 @@ public sealed partial class TouchView : Node2D
         live.DrawPolyline(ring, col, Mathf.Max(2f, layout.PxPerMm * 0.45f), true);
     }
 
-    /// <summary>One line centred in <paramref name="width"/> from <paramref name="at"/> (the base line's left end).</summary>
-    void Text(CanvasItem on, string s, Vector2 at, float width, float size, Color col)
+    /// <summary>One line with the middle of its visible glyphs on <paramref name="c"/>: a line box holds room above and below the
+    /// letters, so centring the box leaves digits off the middle.</summary>
+    void Text(CanvasItem on, string s, Vector2 c, float size, Color col, float width = 0f)
     {
         if (font == null || s.Length == 0) return;
         int px = UiAssets.ScaledControlSize(Mathf.Max(8, (int)size));
-        on.DrawString(font, at + new Vector2(1f, 1f), s, HorizontalAlignment.Center, width, px, Shadow);
-        on.DrawString(font, at, s, HorizontalAlignment.Center, width, px, col);
+        if (!inks.TryGetValue((s, px), out var ink)) inks[(s, px)] = ink = InkOf(s, px);
+        // too long for its room: smaller, so that it stays centred and whole
+        if (width > 0f && ink.Size.X > width)
+        {
+            px = Mathf.Max(8, (int)(px * width / ink.Size.X));
+            if (!inks.TryGetValue((s, px), out ink)) inks[(s, px)] = ink = InkOf(s, px);
+        }
+        var at = (c - ink.GetCenter()).Round();
+        on.DrawString(font, at + new Vector2(1f, 1f), s, HorizontalAlignment.Left, -1f, px, Shadow);
+        on.DrawString(font, at, s, HorizontalAlignment.Left, -1f, px, col);
+    }
+
+    /// <summary>The box the glyphs of a line fill, from its base line's left end; kept per text and size.</summary>
+    Rect2 InkOf(string s, int px)
+    {
+        if (inks.Count >= 512) inks.Clear();
+        var ts = TextServerManager.GetPrimaryInterface();
+        using var line = new TextLine();
+        line.AddString(s, font, px);
+        var box = new Rect2();
+        bool any = false;
+        float pen = 0f;
+        var gs = new Vector2I(px, 0);
+        foreach (ref readonly var g in ShapedGlyphs.Read(ts, line.GetRid()))
+        {
+            if (g.FontRid.IsValid && g.Index != 0)
+            {
+                var part = new Rect2(new Vector2(pen, 0f) + g.Offset + ts.FontGetGlyphOffset(g.FontRid, gs, g.Index), ts.FontGetGlyphSize(g.FontRid, gs, g.Index));
+                if (part.Size.X > 0f && part.Size.Y > 0f)
+                {
+                    box = any ? box.Merge(part) : part;
+                    any = true;
+                }
+            }
+            pen += g.Advance;
+        }
+        return any ? box : new Rect2(0f, -px * 0.7f, pen, px * 0.7f);
     }
 }
