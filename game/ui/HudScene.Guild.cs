@@ -43,6 +43,7 @@ public partial class HudScene
         book.ShownName = name => hudModel.ShownName(name);
         book.ShownGuild = name => hudModel.ShownGuild(name);
         book.CommonByKey = key => t.Common(key) ?? "";
+        book.UseItems(t.Items);   // the slot max and the tag SendStorageGift checks
         book.NameLengthMin = t.GuildNameLengthMin;
         book.CreateMinLevel = t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
