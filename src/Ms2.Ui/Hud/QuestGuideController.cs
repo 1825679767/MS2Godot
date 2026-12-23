@@ -178,13 +178,18 @@ public sealed class QuestGuideController : UiController
         int rows = listed >= PageCount ? AllRows : listed + (Tracing ? 1 : 0);
         if (rows >= PageCount) rows = AllRows;
         if (rows == pageRows) return;
-        int first = Loaded ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) * Listed(pageRows) : 0;
+        int page = Loaded ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) : 0, client = ClientPage(page);
+        bool paged = pageRows != AllRows && page != limitedPage.Movie;   // on this list the player went to another page
+        int first = paged ? page * Listed(pageRows) : client * Listed(AllRows);
         pageRows = rows;
+        limitedPage = (-1, -1);
         if (!Loaded) return;
         Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
         // the page with the same first quest; the movie's own refreshPage is protected, its page buttons call it
         int last = Host.GetSlot(Host.Entity, "m_entities") is AsArray { Items.Count: > 0 } all ? all.Items.Count - 1 : 0;
-        Host.Set(Host.Entity, "m_pageIndex", Math.Min(first, last) / Listed(pageRows) + 1);
+        page = Math.Min(first, last) / Listed(pageRows);
+        if (pageRows != AllRows && !paged) limitedPage = (client, page);
+        Host.Set(Host.Entity, "m_pageIndex", page + 1);
         Host.Invoke("onClickPrevPage", (object)null);
         if (Collapsed) ApplyCollapsedVisibility();
     }
@@ -193,8 +198,17 @@ public sealed class QuestGuideController : UiController
     int Listed(int rows) => Math.Max(1, Math.Min(PageCount, rows) - (Tracing ? 1 : 0));
 
     /// <summary>The movie's page as one of the client's pages, and back: what is saved does not know <see cref="SetPageRows"/>.</summary>
-    int ClientPage(int page) => pageRows == AllRows ? page : page * Listed(pageRows) / Listed(AllRows);
-    int MoviePage(int page) => pageRows == AllRows ? page : page * Listed(AllRows) / Listed(pageRows);
+    int ClientPage(int page) => pageRows == AllRows ? page : page == limitedPage.Movie ? limitedPage.Client : page * Listed(pageRows) / Listed(AllRows);
+    int MoviePage(int page)
+    {
+        if (pageRows == AllRows) return page;
+        limitedPage = (page, page * Listed(AllRows) / Listed(pageRows));
+        return limitedPage.Movie;
+    }
+
+    /// <summary>The client's page that the movie's page was made from. Two pages of three quests begin before the client's second
+    /// page of four does: only what is kept here gives that page back while the player has not turned it.</summary>
+    (int Client, int Movie) limitedPage = (-1, -1);
 
     bool Tracing => TracingEntity() != null;
 
