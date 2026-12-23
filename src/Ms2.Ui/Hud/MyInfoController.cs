@@ -513,18 +513,18 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public string WeddingTooltipText()
     {
         if (!Model.HasLocalPlayer || info == null) return null;
-        string partner = info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1;
+        string shownPartner = Model.ShownName(info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1);
         switch (info.Wedding)
         {
             case 1 when info.WeddingPromiseTime > 0:
                 var t = Ms2.Net.MsTime.LocalTm(info.WeddingPromiseTime + 7 * 86400L);
-                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_promise"), partner,
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_promise"), shownPartner,
                     Ms2.Quest.ClientFormat.Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
             case 2 when info.WeddingMarriageTime > 0:
-                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_marriage"), partner,
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_marriage"), shownPartner,
                     WeddingTable.DayNumberDifference(info.WeddingMarriageTime, ServerTime?.Invoke() ?? 0));
             case 3 or 4:
-                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_coolingoff"), partner);
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_coolingoff"), shownPartner);
             default: return null;
         }
     }

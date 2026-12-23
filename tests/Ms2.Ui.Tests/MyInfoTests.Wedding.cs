@@ -71,6 +71,11 @@ public partial class MyInfoTests
         string text = ClientFormat.Format(c.Model.Tables.Common("s_wedding_state_marriage"), "Partner", 10);
         Assert.That(c.WeddingTooltipText(), Is.EqualTo(text));
         Assert.That(n.TooltipOf(new(CharacterSpot.Wedding)), text.Length > 0 ? Is.EqualTo(text) : Is.Null);
+        c.Model.StreamerMode = () => true;
+        string label = c.Model.ShownName("Partner");
+        Assert.That(label, Is.Not.EqualTo("Partner"));
+        Assert.That(c.WeddingTooltipText(), Is.EqualTo(ClientFormat.Format(c.Model.Tables.Common("s_wedding_state_marriage"), label, 10)),
+            "streamer mode hides the partner's name");
         record.WeddingMarriageTime = 0;
         Assert.That(n.TooltipOf(new(CharacterSpot.Wedding)), Is.Null, "a server without the marriage's time");
     }
