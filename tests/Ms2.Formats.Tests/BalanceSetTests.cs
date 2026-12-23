@@ -20,14 +20,14 @@ public class BalanceSetTests
     {
         var set = Unpack(new BalanceBytes().Text("TradeMaxMeso", "5000").Text("autoaction/AutoFishing/1", "60,45,100000")
             .Row(BalanceSection.NextExp, 1, 300).Row(BalanceSection.NextExp, 2, long.MaxValue)
-            .Row(BalanceSection.VipGoods, -5, 720, 990, 890, 1, -1).Raw());
+            .Row(BalanceSection.VipGoods, 1001, 720, 990, 890, 1, -1).Raw());
         Assert.That(set.Constants["trademaxmeso"], Is.EqualTo("5000"), "a key in any case");
         Assert.That(set.Constants, Has.Count.EqualTo(1), "a price is no constant");
         Assert.That(set.AutoAction("AutoFishing", 1), Is.EqualTo(new long[] { 60, 45, 100000 }));
         Assert.That(set.AutoAction("AutoFishing", 2), Is.Null);
         Assert.That(set.Row(BalanceSection.NextExp, 2, 1), Is.EqualTo(new[] { long.MaxValue }));
-        Assert.That(set.Row(BalanceSection.VipGoods, -5, 5), Is.EqualTo(new long[] { 720, 990, 890, 1, -1 }));
-        Assert.That(set.Row(BalanceSection.VipGoods, -5, 6), Is.Null, "fewer fields than the reader needs");
+        Assert.That(set.Row(BalanceSection.VipGoods, 1001, 5), Is.EqualTo(new long[] { 720, 990, 890, 1, -1 }));
+        Assert.That(set.Row(BalanceSection.VipGoods, 1001, 6), Is.Null, "fewer fields than the reader needs");
         Assert.That(set.Section(BalanceSection.Recipe), Is.Empty);
     }
 
@@ -41,19 +41,85 @@ public class BalanceSetTests
     [Test]
     public void OnlyNumbersAreTakenAsConstants()
     {
-        var set = new BalanceBytes().Text("A", "../x").Text("B", "http://x").Text("C", "").Text("D", "-1.5").Text("E", "1,2").Set();
-        Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "D" }));
+        var set = new BalanceBytes().Text("TradeMaxMeso", "../x").Text("TradeMinMeso", "http://x").Text("GuildCreatePrice", "").Text("IngredientFeeReduceLimit", "0.5")
+            .Text("StoreDepositMax", "1,2").Text("StoreWithdrawMax", "1e5").Set();
+        Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "IngredientFeeReduceLimit" }));
     }
 
     // the meso market offers the amounts up to the first missing key, so a server with fewer has to say how many
     [Test]
     public void AServerCanHaveFewerOfANumberedList()
     {
-        var set = new BalanceBytes().Text("List0", "5").Text("count/List", "2").Text("count/Other", "-1").Text("count/", "0").Set();
-        Assert.That(new[] { "List0", "list1", "List2", "list10", "List", "ListName", "Other0", "0" }.Where(set.IsPastCount), Is.EqualTo(new[] { "List2", "list10" }));
-        Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "List0" }), "a count is no constant");
-        Assert.That(new BalanceBytes().Text("count/List", "0").Set().IsPastCount("List0"));
-        Assert.That(BalanceSet.Empty.IsPastCount("List0"), Is.False);
+        var set = new BalanceBytes().Text("MesoMarketProductUnit0", "5").Text("count/MesoMarketProductUnit", "2").Text("count/Other", "-1").Text("count/", "0").Set();
+        Assert.That(new[] { "0", "1", "2", "10", "", "Name" }.Where(n => set.IsPastCount("mesoMarketProductUnit" + n)), Is.EqualTo(new[] { "2", "10" }));
+        Assert.That(set.IsPastCount("Other0") || set.IsPastCount("0"), Is.False);
+        Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "MesoMarketProductUnit0" }), "a count is no constant");
+        Assert.That(new BalanceBytes().Text("count/MesoMarketProductUnit", "0").Set().IsPastCount("MesoMarketProductUnit0"));
+        Assert.That(BalanceSet.Empty.IsPastCount("MesoMarketProductUnit0"), Is.False);
+    }
+
+    // everything reads the constants of one table, also distances and colours, which are no server's business
+    [Test]
+    public void AConstantThatIsNotInTheListIsNotTaken()
+    {
+        var set = new BalanceBytes().Text("HpBarDistance", "9").Text("AutoInstallEquipmentMaxLevel", "1").Text("count/WarpOpenContinent", "0")
+            .Text("MesoMarketProductUnit7", "70").Text("MesoMarketProductUnit100", "70").Text("MesoMarketProductUnitX", "70").Text("guildcreateprice", "5").Set();
+        Assert.That(set.Constants.Keys, Is.EquivalentTo(new[] { "MesoMarketProductUnit7", "guildcreateprice" }));
+        Assert.That(set.IsPastCount("WarpOpenContinent0"), Is.False);
+    }
+
+    [TestCase("GuildCreatePrice", "2147483647", true)]
+    [TestCase("GuildCreatePrice", "2147483648", false)]
+    [TestCase("GuildCreatePrice", "-1", false)]
+    [TestCase("GuildCreatePrice", "0", true)]
+    [TestCase("TradeMaxMeso", "9223372036854775807", true)]
+    [TestCase("TradeMaxMeso", "9223372036854775808", false)]
+    [TestCase("AdventureLevelLvUpExp", "0", false)]                 // divides the bar
+    [TestCase("BothHandGearScorePenaltyDiv", "0", false)]           // divides the gear score
+    [TestCase("BothHandGearScorePenaltyDiv", "2.5", true)]
+    public void AConstantTheClientCannotHoldIsNotTaken(string key, string text, bool taken) =>
+        Assert.That(new BalanceBytes().Text(key, text).Set().Constants.ContainsKey(key), Is.EqualTo(taken));
+
+    static readonly long NaN = BitConverter.SingleToInt32Bits(float.NaN), Infinite = BitConverter.SingleToInt32Bits(float.PositiveInfinity),
+        Below = BitConverter.SingleToInt32Bits(-1f), Half = BitConverter.SingleToInt32Bits(0.5f);
+
+    static IEnumerable<TestCaseData> Rows()
+    {
+        const long big = (long)int.MaxValue + 1;
+        TestCaseData Of(BalanceSection id, long key, bool taken, params long[] row) => new TestCaseData(id, key, row, taken).SetArgDisplayNames($"{id}", $"{key}", string.Join(' ', row), $"{taken}");
+        yield return Of(BalanceSection.NextExp, 100, true, 5);                              // a server can have more levels
+        yield return Of(BalanceSection.NextExp, 0, false, 5);
+        yield return Of(BalanceSection.NextExp, 1000, false, 5);
+        yield return Of(BalanceSection.NextExp, 1L << 32 | 1, false, 5);                    // level 1 as an int
+        yield return Of(BalanceSection.NextExp, 1, false, -5);
+        yield return Of(BalanceSection.Gemstone, 1, false, 2, big);
+        yield return Of(BalanceSection.Lapenshard, 1, true, 8, big, 97, 78);
+        yield return Of(BalanceSection.Lapenshard, 1, false, 8, 5, 97, big);
+        yield return Of(BalanceSection.Recipe, 1, true, 65535, 0, big, 0, 0, 0, 0, 0);
+        yield return Of(BalanceSection.Recipe, 1, false, 65536, 0, 0, 0, 0, 0, 0, 0);
+        yield return Of(BalanceSection.VipGoods, 1, true, 1, 1, 1, 0, -1);
+        yield return Of(BalanceSection.VipGoods, 1, false, 1, 1, 1, 0, -2);
+        yield return Of(BalanceSection.VipGoods, 1, false, 1, -1, 1, 0, 0);
+        yield return Of(BalanceSection.Dungeon, 1, true, 1, 1, big, Half, big, 1, 1, 1, 1, 1, 1, 1);
+        yield return Of(BalanceSection.Dungeon, 1, false, 1, 1, 1, NaN, 1, 1, 1, 1, 1, 1, 1, 1);
+        yield return Of(BalanceSection.Dungeon, 1, false, 1, 1, 1, Half, 1, 1, 1, 1, 1, 70000, 1, 1);
+        yield return Of(BalanceSection.GuildBuff, 1001, false, 1, 1, 1, int.MaxValue, 1);   // minutes that are too many seconds
+        yield return Of(BalanceSection.GuildNpc, 1001, true, 1, 1, big);
+        yield return Of(BalanceSection.GuildProperty, 1, true, 1, big, 1);
+        yield return Of(BalanceSection.GuildProperty, 1, false, big, 1, 1);
+        yield return Of(BalanceSection.Factor, 3001, true, Half);
+        yield return Of(BalanceSection.Factor, 3001, false, NaN);
+        yield return Of(BalanceSection.Factor, 3001, false, Infinite);
+        yield return Of(BalanceSection.Factor, 3001, false, Below);
+        yield return Of(BalanceSection.Factor, 3001, false, Half + (1L << 32));
+    }
+
+    [TestCaseSource(nameof(Rows))]
+    public void ARowTheClientCannotHoldIsNotTaken(BalanceSection id, long key, long[] row, bool taken)
+    {
+        var set = new BalanceBytes().Row(id, key, row).Row(BalanceSection.PetEvolution, 50, 80).Set();
+        Assert.That(set.Section(id).ContainsKey(key), Is.EqualTo(taken));
+        Assert.That(set.Row(BalanceSection.PetEvolution, 50, 1), Is.Not.Null, "the other rows stay");
     }
 
     [Test]
@@ -99,7 +165,7 @@ public class BalanceSetTests
         int made = 0;
         var view = new BalanceView<string>(overlay, set => { made++; return set.IsEmpty ? "own" : "server"; });
         Assert.That((view.Value, view.Value, made), Is.EqualTo(("own", "own", 1)));
-        overlay.Set(new BalanceBytes().Text("A", "1").Set());
+        overlay.Set(new BalanceBytes().Text("TradeMaxMeso", "1").Set());
         Assert.That((view.Value, view.Value, made), Is.EqualTo(("server", "server", 2)));
         overlay.Clear();
         Assert.That(view.Value, Is.EqualTo("own"));

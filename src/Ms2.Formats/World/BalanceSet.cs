@@ -47,7 +47,8 @@ public enum BalanceSection : byte
 ///
 /// The bytes: u8 version 1; count, then key and value text per constant; count, then per section u8 id, row count and the rows. A row
 /// is its key, its field count and the fields. Counts are varints, keys and fields zigzag varints, a text its byte count and UTF-8.
-/// Sections this client does not know are skipped, and the fields after the ones it reads.
+/// Sections this client does not know are skipped, and the fields after the ones it reads. A constant or a row with a number the client
+/// cannot hold is left out (<see cref="BalanceRules"/>).
 /// </summary>
 public sealed class BalanceSet
 {
@@ -189,16 +190,16 @@ public sealed class BalanceSet
                 var name = key.Split('/');
                 var prices = value.Split(',');
                 if (name.Length == 3 && int.TryParse(name[2], NumberStyles.None, CultureInfo.InvariantCulture, out int id) && prices.Length >= 3 &&
-                    Number(prices[0], out long minutes) && Number(prices[1], out long merets) && Number(prices[2], out long mesos))
+                    Price(prices[0], out long minutes) && Price(prices[1], out long merets) && Price(prices[2], out long mesos))
                     autoActions[(name[1], id)] = new[] { minutes, merets, mesos };
             }
             else if (key.StartsWith(CountPrefix, StringComparison.Ordinal))
             {
-                if (key.Length > CountPrefix.Length && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int count))
+                if (BalanceRules.TakesCount(key[CountPrefix.Length..]) && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int count))
                     counts.Add((key[CountPrefix.Length..], count));
             }
-            // numbers only: a server gives no paths, colours or addresses this way
-            else if (decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
+            // the numbers of the list only: a server gives no paths, colours, addresses or camera distances this way
+            else if (BalanceRules.Takes(key, value))
                 constants[key] = value;
         }
 
@@ -212,7 +213,7 @@ public sealed class BalanceSet
                 long key = r.Number();
                 var fields = new long[r.Count(MaxFields)];
                 for (int i = 0; i < fields.Length; i++) fields[i] = r.Number();
-                rows[key] = fields;
+                if (BalanceRules.Takes(id, key, fields)) rows[key] = fields;
             }
             sections[id] = rows;
         }
@@ -220,7 +221,7 @@ public sealed class BalanceSet
         return new BalanceSet(constants, counts, autoActions, sections);
     }
 
-    static bool Number(string text, out long value) => long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+    static bool Price(string text, out long value) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value <= int.MaxValue;
 
     ref struct Reader
     {
