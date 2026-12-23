@@ -1,4 +1,5 @@
 using System.Numerics;
+using Ms2.Formats.World;
 using Ms2.Net;
 using Ms2.Net.Packets;
 
@@ -8,9 +9,16 @@ namespace Ms2.Ui;
 /// CTargetLookCenterCameraMode (mode 0x13, targetlookcentercameramode.cpp @0x140a4c470-0x140a4e660):
 /// orbits around the player while facing a configured ring center (or a fixed yaw) when outside the allowed ring.
 /// Driven by Trigger type 6 (<see cref="TriggerLookCenterCamera"/>, triggerservice.cpp:451-492).
+/// Its vfunc_8 (:89-206) is CTargetCameraMode's (targetcameramode.cpp:186-306) with the yaw step added, so the zoom coast, the
+/// passes of a blocked view and the distance limits are the follow camera's own class (<see cref="TargetCameraZoom"/>).
+/// STILL-OPEN: a frame of more than one pass turns the yaw once here, once a pass in the client.
 /// </summary>
-public sealed class TargetLookCenterCamera
+public sealed class TargetLookCenterCamera : ITargetCameraView
 {
+    /// <summary>One frame's input, CTargetCameraMode::vfunc_9's (targetcameramode.cpp:310-331): the held zoom actions and the
+    /// wheel as the follow camera takes them (<see cref="TargetCameraZoom.Update"/>), and the debug turn keys (yaw, pitch).</summary>
+    public readonly record struct Input(int Zoom = 0, int Wheel = 0, float WheelScale = 1f, float HeldScale = 1f, float Yaw = 0f, float Pitch = 0f);
+
     public const int ModeId = 0x13;
     const float TwoPi = 6.2831855f;
     const float YawTurnSpeed = 3.0f;
@@ -27,9 +35,10 @@ public sealed class TargetLookCenterCamera
     float prevYaw;                        // m_13c
 
     // CTargetCameraMode part
-    float distance, yaw, pitch;           // m_50, m_68, m_6c
-    readonly float nearest, farthest, zoomOutHeight, zoomInHeight;
+    float yaw;                            // m_68
+    readonly TargetCameraZoom zoom = new();   // m_50, m_54, m_60, m_64, m_6c, m_84, m_88, m_f4
     Vector3 lookPoint;                    // m_78
+    uint frameMs;
     CameraPose shown, placed;             // m_c0, m_d8
     float looseFinal, looseNow, looseUpdate;
     bool eased, blending;                 // m_f0, m_fc
@@ -47,6 +56,13 @@ public sealed class TargetLookCenterCamera
     public bool UseFixedYaw => useFixedYaw;
     public float FixedYaw => fixedYaw;
     public float Yaw => yaw;
+    /// <summary>m_50 and m_6c: the eye's distance in the ground plane and its angle from the up axis.</summary>
+    public float Distance => zoom.Distance;
+    public float Pitch => zoom.PlacedPitch;
+
+    /// <summary>vfunc_38 (CTargetCameraMode's, @0x14183cec0): whether the shown camera's near plane is blocked from the look
+    /// point (MS2 axes); the next pass then pushes the eye out. Null (no field) never blocks.</summary>
+    public Func<CameraPose, Vector3, bool> Blocked;
 
     public TargetLookCenterCamera(in LocalCameraSetting startSetting, in LocalCameraPrev prev,
         (float Final, float Now, float Update) loose)
@@ -57,26 +73,28 @@ public sealed class TargetLookCenterCamera
         // copied them (cameramode.cpp:277-292).
         setting = startSetting;
         yaw = prev.Yaw;
-        pitch = prev.Pitch > 0f ? prev.Pitch : 0.7853982f;
-        nearest = prev.Nearest > 0f ? prev.Nearest : 150f;
-        farthest = prev.Farthest > 0f ? prev.Farthest : 1000f;
-        zoomOutHeight = prev.ZoomOutHeight;
-        zoomInHeight = prev.ZoomInHeight;
+        zoom.Setting = new FieldCamera
+        {
+            Distance = prev.Farthest > 0f ? prev.Farthest : 1000f, VAngleDeg = prev.VAngleDeg > 0f ? prev.VAngleDeg : 30f,
+            ZoomOutHeightOffset = prev.ZoomOutHeight, ZoomInHeightOffset = prev.ZoomInHeight,
+        };
+        if (prev.ExtraDistance is { } extra) zoom.ExtraDistance = extra;
+        zoom.Reset();
+        zoom.Pitch = zoom.PlacedPitch = prev.Pitch > 0f ? prev.Pitch : 0.7853982f;
         lookPoint = prev.Center;
         shown = prev.Shown;
         placed = prev.Placed;
         looseFinal = loose.Final > 0f ? loose.Final : (prev.LooseFinal > 0f ? prev.LooseFinal : 2f);
         looseNow = loose.Now > 0f ? loose.Now : (prev.LooseNow > 0f ? prev.LooseNow : 2f);
         looseUpdate = loose.Update > 0f ? loose.Update : (prev.LooseUpdate > 0f ? prev.LooseUpdate : 1f);
-        distance = farthest;
     }
 
     public LocalCameraPrev AsPrev() => new()
     {
         Type = ModeId,
         Yaw = yaw,
-        Pitch = pitch,
-        Distance = distance,
+        Pitch = zoom.PlacedPitch,
+        Distance = zoom.Distance,
         Setting = setting,
         Center = lookPoint,
         Shown = shown,
@@ -84,10 +102,12 @@ public sealed class TargetLookCenterCamera
         LooseFinal = looseFinal,
         LooseNow = looseNow,
         LooseUpdate = looseUpdate,
-        Nearest = nearest,
-        Farthest = farthest,
-        ZoomOutHeight = zoomOutHeight,
-        ZoomInHeight = zoomInHeight,
+        Nearest = TargetCameraZoom.Nearest,
+        Farthest = zoom.MaxZoom,
+        ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset,
+        ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
+        VAngleDeg = zoom.Setting.VAngleDeg,
+        ExtraDistance = zoom.ExtraDistance,
     };
 
     /// <summary>Applies a Trigger type 6 command (OnTargetLookCenterCamera, triggerservice.cpp:451-492).</summary>
@@ -148,24 +168,40 @@ public sealed class TargetLookCenterCamera
         return a < b;
     }
 
-    /// <summary>CTargetLookCenterCameraMode::vfunc_8 (@0x140a4c660) + FUN_140a4d5f0 (@0x140a4d5f0) + vfunc_39 (@0x140a4da10).</summary>
-    public void Frame(float dt, Vector3? targetPos, uint nowMs)
+    /// <summary>CTargetLookCenterCameraMode::vfunc_8 (@0x140a4c660) + FUN_140a4d5f0 (@0x140a4d5f0) + vfunc_39 (@0x140a4da10).
+    /// The turn keys' step is clamp(dt, 0, 1/15) (:164-170); the yaw one only lasts inside the allowed ring, as the yaw step
+    /// that follows sets the yaw everywhere else (:196).</summary>
+    public void Frame(float dt, Vector3? targetPos, uint nowMs, in Input input = default)
     {
         if (targetPos is not { } tp) return;
-        lookPoint = tp;
-        float span = farthest - nearest;
-        float heightOffset = span > 1e-4f
-            ? zoomInHeight + (zoomOutHeight - zoomInHeight) * Math.Clamp((distance - nearest) / span, 0f, 1f)
-            : zoomOutHeight;
-        lookPoint.Z += heightOffset;
-
-        UpdatePlaced(dt, nowMs);
-        UpdateShown(dt, nowMs);
+        frameMs = nowMs;
+        float step = Math.Clamp(dt, 0f, 1f / 15f);
+        if (input.Yaw != 0f) yaw += input.Yaw * step;
+        if (input.Pitch != 0f) zoom.Pitch = Math.Clamp(zoom.PlacedPitch - input.Pitch * step, 0.15f, 1.57f);
+        TurnYaw(dt, tp, nowMs);
+        zoom.WheelScale = input.WheelScale;
+        zoom.HeldScale = input.HeldScale;
+        zoom.Update(new Vector3(tp.X, tp.Z, -tp.Y), yaw, dt, input.Zoom, this, input.Wheel);   // Godot axes (y up)
     }
 
-    void UpdatePlaced(float dt, uint nowMs)
+    /// <summary>One pass's shown camera (vfunc_39): the placed camera of the zoom's pass in MS2 axes, the ease, the near plane.</summary>
+    bool ITargetCameraView.Show(Vector3 eye, Vector3 look, Vector3 offset, float dt)
     {
-        var dir = new Vector3(lookPoint.X - center.X, lookPoint.Y - center.Y, 0f);
+        lookPoint = new Vector3(look.X, -look.Z, look.Y);
+        var e = new Vector3(eye.X, -eye.Z, eye.Y);
+        var (rx, ry, rz) = CameraMath.Euler(e.X, e.Y, e.Z, lookPoint.X, lookPoint.Y, lookPoint.Z);
+        placed = new CameraPose(e, new Vector3(rx, ry, rz));
+        bool first = !eased;
+        UpdateShown(dt, frameMs);
+        return !first && Blocked != null && Blocked(shown, lookPoint);   // the first frame sets m_f4 0 (:358-363)
+    }
+
+    /// <summary>The yaw part of FUN_140a4d5f0 (@0x140a4d5f0, :240-277). FUN_1409f25a0 is sinf and FUN_1409f2310 cosf (their calls
+    /// end at those imports): the eye stands on the far side of the player from the center, so the camera looks over the player
+    /// at the center.</summary>
+    void TurnYaw(float dt, Vector3 at, uint nowMs)
+    {
+        var dir = new Vector3(at.X - center.X, at.Y - center.Y, 0f);
         float len = dir.Length();
         if (len > 1e-6f) dir /= len; else dir = Vector3.Zero;
 
@@ -173,7 +209,7 @@ public sealed class TargetLookCenterCamera
         if (hasCenter)
         {
             if (useFixedYaw) yaw = fixedYaw;
-            else if (!IsInsideAllowedRing(lookPoint)) yaw = MathF.Atan2(dir.X, dir.Y);
+            else if (!IsInsideAllowedRing(at)) yaw = MathF.Atan2(dir.X, dir.Y);
         }
         WrapAngle(ref yaw);
 
@@ -184,15 +220,6 @@ public sealed class TargetLookCenterCamera
                 : prevYaw - dt * YawTurnSpeed;
             WrapAngle(ref yaw);
         }
-
-        // FUN_1409f25a0 is sinf and FUN_1409f2310 cosf (their calls end at those imports): the eye stands on the far side of the
-        // player from the center, so the camera looks over the player at the center
-        var eye = new Vector3(
-            distance * MathF.Sin(yaw) + lookPoint.X,
-            distance * MathF.Cos(yaw) + lookPoint.Y,
-            distance * MathF.Cos(pitch) + lookPoint.Z);
-        var (rx, ry, rz) = CameraMath.Euler(eye.X, eye.Y, eye.Z, lookPoint.X, lookPoint.Y, lookPoint.Z);
-        placed = new CameraPose(eye, new Vector3(rx, ry, rz));
     }
 
     void UpdateShown(float dt, uint nowMs)

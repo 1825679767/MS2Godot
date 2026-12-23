@@ -503,7 +503,14 @@ public sealed class TriggerCamera
         if (nMode == LookCenter)
         {
             var prev = mode == LocalTarget ? local.AsPrev() : mode == BossTarget ? boss.AsPrev() : mode == LookCenter ? lookCenter.AsPrev() : follow?.LocalPrev ?? default;
+            if (mode is LocalTarget or BossTarget && follow != null)
+            {   // those modes carry no field angle and player height of their own here
+                var field = follow.LocalPrev;
+                prev.VAngleDeg = field.VAngleDeg;
+                prev.ExtraDistance = field.ExtraDistance;
+            }
             lookCenter = new Ms2.Ui.TargetLookCenterCamera(new Ms2.Ui.LocalCameraSetting(setting.Fov, setting.DofNear, setting.DofFar, N(setting.Position), N(setting.Rotation)), prev, LooseConstants);
+            lookCenter.Blocked = LookCenterBlockedAt;
             local = null;
             boss = null;
             mode = LookCenter;
@@ -554,8 +561,9 @@ public sealed class TriggerCamera
             boss.SoftDetach = SoftSwitches?.Invoke() == true;
             boss.Frame(dt, move, localTarget?.Position, BossPosition());
         }
-        else if (mode == LookCenter) lookCenter.Frame(dt, localTarget?.Position, (uint)Time.GetTicksMsec());
+        else if (mode == LookCenter) lookCenter.Frame(dt, localTarget?.Position, (uint)Time.GetTicksMsec(), LookCenterInput);
         move = default;   // FUN_140a38d90(0) after the mode's frame
+        LookCenterInput = default;
     }
 
     /// <summary>CTriggerService::OnTargetLookCenterCamera (@0x141861c20, triggerservice.cpp:451-492): sub 0 enters
@@ -569,6 +577,16 @@ public sealed class TriggerCamera
         }
         if (mode == LookCenter) lookCenter?.ApplyCommand(cmd, nowMs);
     }
+
+    /// <summary>The look-center mode's input of this frame (its vfunc_9); cleared after the frame.</summary>
+    public Ms2.Ui.TargetLookCenterCamera.Input LookCenterInput;
+    /// <summary>The field's near plane test (CTargetCameraMode::vfunc_38 @0x14183cec0) of a camera and its look point in Godot axes, for the
+    /// look-center mode; null never blocks.</summary>
+    public Func<Transform3D, Vector3, bool> LookCenterBlocked;
+
+    bool LookCenterBlockedAt(Ms2.Ui.CameraPose shown, System.Numerics.Vector3 look) =>
+        LookCenterBlocked != null && LookCenterBlocked(
+            ToSetting(lookCenter.Setting with { Position = shown.Position, Rotation = shown.Rotation }).Transform(), new Vector3(look.X, look.Z, -look.Y));
 
     System.Numerics.Vector3? BossPosition() => boss is { BossId: not 0 } b ? ObjectPosition?.Invoke(b.BossId) : null;
 

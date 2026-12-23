@@ -698,6 +698,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         catch (Exception ex) { GD.PushWarning("local camera file: " + ex.Message); }
         TriggerCamera.Bind(this, this);
         TriggerCamera.LooseConstants = (looseFinalConst, looseNowConst, looseUpdateConst);
+        TriggerCamera.LookCenterBlocked = NearPlaneBlocked;
         TriggerCamera.SoftSwitches = static () => Settings.SmoothCameraSwitch;   // an option, not in the original
         TriggerCamera.ObjectPosition = id => ObjectPosition?.Invoke(id);   // made once a field: the boss mode reads its boss per frame
         TriggerCamera.ObjectPose = id => ObjectPose?.Invoke(id);
@@ -2469,6 +2470,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         wheelScale = Ms2.Formats.Options.CameraSensitivity.Scale(Settings.CameraMouseSensitivity);
         heldScale = Ms2.Formats.Options.CameraSensitivity.HeldZoomScale(zoomPadOnly, Settings.CameraPadSensitivity);
     }
+    /// <summary>The camera turn of CTargetCameraMode::vfunc_9 (@0x14183b270, targetcameramode.cpp:310-331): Ctrl with the digit keys
+    /// 4 / 5 gives z +1 / -1, with 6 / 7 y -1 / +1, all debug-only keys.</summary>
+    static System.Numerics.Vector3 DebugTurnKeys()
+    {
+        var move = System.Numerics.Vector3.Zero;
+        if (Ms2.Ui.InputBlock.SceneHeld || !Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true)) return move;
+        if (Input.IsKeyPressed(Key.Key4)) move.Z = 1f;
+        else if (Input.IsKeyPressed(Key.Key5)) move.Z = -1f;
+        if (Input.IsKeyPressed(Key.Key6)) move.Y = -1f;
+        else if (Input.IsKeyPressed(Key.Key7)) move.Y = 1f;
+        return move;
+    }
     int ZoomAxis() => Ms2.Formats.World.CameraZoomInput.Axis(zoomInput, zoomInHeld, zoomOutHeld);
     /// <summary>The frame's wheel notches (+ in, - out; zoom in wins), 0 once the frame's wheel was taken (zoomInput 0).</summary>
     int WheelNotches() => Ms2.Formats.World.CameraZoomInput.Notches(zoomInput, wheelIn, wheelOut, zoomInHeld);
@@ -2749,6 +2762,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
                 Nearest = TargetCameraZoom.Nearest, Farthest = zoom.MaxZoom,
                 ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset, ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
+                VAngleDeg = zoom.Setting.VAngleDeg, ExtraDistance = zoom.ExtraDistance,
             };
         }
     }
@@ -3205,17 +3219,19 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 // the boss mode's vfunc_9 is CTargetCameraMode's (@0x14183b270, targetcameramode.cpp:310-331): Ctrl with
                 // the digit keys 4 / 5 (scan codes 5 / 6) gives z +1 / -1, with 6 / 7 (7 / 8) y -1 / +1 (both debug-only keys,
                 // as above), the held zoom in / out actions x +1 / -1; FUN_140a38d90 hands it to the manager for the mode's frame
-                var move = System.Numerics.Vector3.Zero;
-                if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))
-                {
-                    if (Input.IsKeyPressed(Key.Key4)) move.Z = 1f;
-                    else if (Input.IsKeyPressed(Key.Key5)) move.Z = -1f;
-                    if (Input.IsKeyPressed(Key.Key6)) move.Y = -1f;
-                    else if (Input.IsKeyPressed(Key.Key7)) move.Y = 1f;
-                }
+                var move = DebugTurnKeys();
                 if (zoomInHeld) move.X = 1f;
                 else if (zoomOutHeld) move.X = -1f;
                 TriggerCamera.SetMove(move);
+            }
+            else if (TriggerCamera?.LookCenterMode != null)
+            {
+                // the look-center mode has CTargetCameraMode's vfunc_9 too, and its vfunc_8 zooms and turns as the follow mode's
+                // (targetlookcentercameramode.cpp:97-190)
+                var move = DebugTurnKeys();
+                float wheelScale = 1f, heldScale = 1f;
+                SetZoomScales(ref wheelScale, ref heldScale);
+                TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(ZoomAxis(), WheelNotches(), wheelScale, heldScale, move.Y, move.Z);
             }
             else if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))   // vfunc_8: about one radian a second
             {
@@ -3228,7 +3244,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             TriggerCamera?.Update((float)delta, zoomInput);
             bool triggerCameraYaw = UsesTriggerCameraYaw(TriggerCamera);
-            // non-follow trigger modes either consume the wheel (LocalTarget) or ignore it (Lock/FlyBy/Action/Boss/LookCenter)
+            // non-follow trigger modes either consume the wheel (LocalTarget, LookCenter) or ignore it (Lock/FlyBy/Action/Boss)
             if (triggerCameraYaw) zoomInput = 0;
             Basis? modeShown = null;   // the mode's shown rotation (m_setting.m_18), before a cameraMove path takes the camera
             if (TriggerCamera?.Shown is { } s)

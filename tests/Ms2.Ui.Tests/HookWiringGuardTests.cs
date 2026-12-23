@@ -1,0 +1,24 @@
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>A window or book asks the game through a hook that has a default answer, so a hook nobody sets fails nowhere else. Godot-bound
+/// code cannot run in the test host: these read the game sources and fail when one of the hooks below is not set any more.</summary>
+public class HookWiringGuardTests
+{
+    static string Source(string rel)
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+        {
+            var p = Path.Combine(d.FullName, rel);
+            if (File.Exists(p)) return Regex.Replace(File.ReadAllText(p), @"\s+", " ");
+        }
+        Assert.Fail("source not found above the test directory: " + rel);
+        return null;
+    }
+
+    [TestCase("game/scripts/Field.cs", "TriggerCamera.LookCenterBlocked = NearPlaneBlocked;", TestName = "LookCenterCameraTestsTheNearPlane")]
+    [TestCase("game/scripts/Field.cs", "TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(", TestName = "LookCenterCameraGetsTheZoomAndTheKeys")]
+    public void TheGameSetsTheHook(string file, string text) => Assert.That(Source(file), Does.Contain(text));
+}
