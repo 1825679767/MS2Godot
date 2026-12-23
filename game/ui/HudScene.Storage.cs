@@ -82,6 +82,12 @@ public partial class HudScene
             () => SmartPushNotices.ShowLackMeratAsk());
     }
 
+    /// <summary>Enter with the bank as the top dialog (<see cref="StoreDialogController.EnterKey"/>). The key walk asks the dialogs
+    /// before the chat's window, as for the cube palette (<see cref="CubePaletteEnterKey"/>).</summary>
+    bool StoreEnterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter } && !UiFocus.IsTyping && StoreOpen
+        && ViewShown(storeMovie) && !AnyChatInputActive() && store.EnterKey();
+
     /// <summary>UIStoreDialog::vfunc_15 once per frame.</summary>
     void StoreTick()
     {

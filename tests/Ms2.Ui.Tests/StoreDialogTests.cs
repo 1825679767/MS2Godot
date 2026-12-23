@@ -219,24 +219,104 @@ public class StoreDialogTests
         Assert.That(w.Sent, Is.Empty, "and sends nothing (no sort)");
     }
 
+    /// <summary>A bank with two items of different names (slot 20 and 3) and one more of the first name (slot 25).</summary>
+    static (Wire W, UiHost H, string Name, string Other) SearchRig()
+    {
+        var w = Rig();
+        int id = RealId(w.Model);
+        string name = w.Model.Tables.ItemName(id);
+        int other = new[] { 20000002, 30000001, 11300001, 12000001, 15000001 }.First(i => i != id
+            && w.Model.Tables.ItemName(i) is { Length: > 0 } n && n != name && w.Model.Tables.Items.Get(i) != null);
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 20)));
+        w.Book.Apply(new StorageMessage.Add(0, Item(other, 2, 3)));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 3, 25)));
+        return (w, Load(w.C, w.Model), name, w.Model.Tables.ItemName(other));
+    }
+
+    static bool SearchMark(UiHost h, StoreDialogController c, int slot) =>
+        h.Get(c.GetBinding(StoreDialogController.SlotName(slot)), "updateIconSearchOn") is true;
+
+    /// <summary>The names are compared in their text form (FUN_1413fa9b0), so Hangul typed in parts finds its item too.</summary>
     [Test]
     [GameData]
-    public void TheSearchScrollsToTheItemAndABoxAnswersNoMatch()
+    public void TheSearchScrollsToTheFirstSlotOfTheNameAndMarksOnlyItsSlots()
     {
-        Packs();
-        var model = NewModel();
-        int id = RealId(model);
-        var book = NewBook();
-        book.Apply(new StorageMessage.Add(0, Item(id, 1, 20)));
-        var boxes = new List<int>();
-        var c = new StoreDialogController { Book = book, ShowBox = (_, t) => boxes.Add(t) };
-        Load(c, model);
-        Assert.That(c.FindSlotIndexByItemName("  " + model.Tables.ItemName(id).ToUpperInvariant() + " "), Is.EqualTo(20), "lowercased, trimmed");
-        c.OnCallback("OnItemSearch", new object[] { "no such item name ☃" });
-        Assert.That(boxes, Is.EqualTo(new[] { 0 }));
-        boxes.Clear();
-        c.OnCallback("OnItemSearch", new object[] { model.Tables.ItemName(id) });
-        Assert.That(boxes, Is.Empty);
+        var (w, h, name, other) = SearchRig();
+        var c = w.C;
+        Assert.That(c.FindSlotIndexByItemName(Ms2.Formats.Text.JamoSearchText.Of(name)), Is.EqualTo(20));
+        Assert.That(c.FindSlotIndexByItemName(""), Is.EqualTo(-1));
+        var pushed = new List<string>();
+        c.SlotPushed += pushed.Add;
+        c.OnCallback("OnItemSearch", new object[] { name.ToUpperInvariant() });
+        Assert.That(w.Boxes, Is.Empty, "found");
+        Assert.That((SearchMark(h, c, 20), SearchMark(h, c, 25), SearchMark(h, c, 3)), Is.EqualTo((true, true, false)));
+        pushed.Clear();
+        c.OnCallback("OnSelected", new object[] { other });
+        Assert.That(w.Boxes, Is.Empty, "found");
+        Assert.That((SearchMark(h, c, 20), SearchMark(h, c, 25), SearchMark(h, c, 3)), Is.EqualTo((false, false, true)));
+        Assert.That(pushed, Is.EquivalentTo(new[] { 3, 20, 25 }.Select(StoreDialogController.SlotName)), "the last search's marks go off");
+        c.OnCallback("OnItemSearch", Array.Empty<object>());
+        Assert.That(w.Boxes, Is.Empty, "no argument: nothing");
+        Assert.That(w.Sent, Is.Empty);
+    }
+
+    /// <summary>ScrollToItem without a slot: the field empty and without the focus, box 0x937, and its OK gives both back.</summary>
+    [Test]
+    [GameData]
+    public void ASearchWithoutAnItemEmptiesTheFieldAndTheBoxGivesTheFocusBack()
+    {
+        var (w, h, _, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        h.Set(input, "text", "no such item"); h.Set(input, "focused", 1);
+        w.C.OnCallback("OnItemSearch", new object[] { "no such item" });
+        var box = w.Boxes.Single();
+        Assert.That((box.Type, box.Msg), Is.EqualTo((0, w.Model.Tables.Common(0x937))));
+        Assert.That((Rt.ToString(h.Get(input, "text")), Rt.ToNumber(h.Get(input, "focused"))), Is.EqualTo(("", 0d)));
+        w.Model.TopLayer = null;
+        box.Callback(0, box);
+        Assert.That((w.Model.TopLayer, Rt.ToNumber(h.Get(input, "focused"))), Is.EqualTo((h.Id, 1d)));
+    }
+
+    /// <summary>UpdateSearchCandidates (uistatuseventlistener.cpp:946): the names of the whole bank under the focused field.</summary>
+    [Test]
+    [GameData]
+    public void TypingInTheSearchOffersTheMatchingNamesOnce()
+    {
+        var (w, h, name, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        void Type(string text) { h.Set(input, "text", text); h.Invoke(input, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" })); }
+        double Offered() => h.Get(input, "m_candidate") is { } l ? Rt.ToNumber(h.Get(l, "length")) : 0;
+        h.Set(input, "focused", 0);
+        Type(name);
+        Assert.That(Offered(), Is.EqualTo(0), "not focused");
+        h.Set(input, "focused", 1);
+        Type(name.ToUpperInvariant() + "  ");
+        Assert.That((Offered(), Rt.ToNumber(h.Get(input, "m_rowCount"))), Is.EqualTo((1d, 1d)), "two stacks of the name: one row");
+        Type("no such item");
+        Assert.That(Offered(), Is.EqualTo(0));
+        w.C.Close();
+        Assert.That(() => w.C.OnSearchTextChanged(), Throws.Nothing);
+    }
+
+    /// <summary>vfunc_13 (uistatuseventlistener.cpp:774-808): the movie sends nothing on Enter by itself.</summary>
+    [Test]
+    [GameData]
+    public void EnterRunsTheSearchOnlyWhileTheBankIsTheTopDialog()
+    {
+        var (w, h, name, _) = SearchRig();
+        var input = h.Child("m_inputSearch");
+        h.Set(input, "text", name); h.Set(input, "focused", 1);
+        w.Model.TopLayer = "another";
+        Assert.That(w.C.EnterKey(), Is.False, "another dialog is the top one");
+        Assert.That(SearchMark(h, w.C, 20), Is.False);
+        w.Model.TopLayer = h.Id;
+        Assert.That(w.C.EnterKey(), Is.True);
+        Assert.That(SearchMark(h, w.C, 20), Is.True, "searched");
+        Assert.That(Rt.ToNumber(h.Get(input, "focused")), Is.EqualTo(0), "the dialog took the focus");
+        Assert.That(w.C.EnterKey(), Is.True, "taken without the focus too");
+        Assert.That((w.Sent.Count, w.Boxes.Count), Is.EqualTo((0, 0)));
+        w.C.Close();
+        Assert.That(w.C.EnterKey(), Is.False, "closed");
     }
 
     [Test]

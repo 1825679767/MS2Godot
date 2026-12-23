@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ms2.Avm2;
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 using Ms2.Ui.Items;
 using Ms2.Quest;
@@ -15,11 +16,8 @@ namespace Ms2.Ui.Hud;
 /// <para>The sends go through <see cref="Sender"/> (CStore's requests and the client's checks before them): RequestLoad
 /// when the window opens on a store not ready, RequestSort on close, the meso and expand buttons, and the drops and
 /// right-clicks. Nothing changes here before the server answers.</para>
-/// <para>STILL-OPEN: SendNpcTalkMode0 on close; the count boxes (ShowUseStoreCountInput / ShowSwapStoreCountInput) of a
-/// stack the client asks about: such an item is not sent; StoreSlot::vfunc_26's binding boxes and CItem::FUN_14052a580
-/// (the right-click withdraw and its bag slot search FUN_140a612b0): the withdraw path is not sent; FUN_141275260(0x42).</para>
 /// <para>STILL-OPEN: vfunc_il13 (m_198 = 6) is mapped to the ready event; the platform dictionary check (vfunc_37) that
-/// gates the search is taken as 1; the open / close sounds; the search candidate list (UpdateSearchCandidates).</para>
+/// gates the search is taken as 1; the open / close sounds.</para>
 /// </summary>
 public class StoreDialogController : UiController, IStoreSlotOwner
 {
@@ -78,7 +76,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     int pending;                 // m_198
     bool homeBank;               // m_190
-    string searchText = "";      // m_1a0
+    string searchText = "";      // m_1a0: the search's text form
     object expandText, expandEffect;
     bool closing;
 
@@ -132,6 +130,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         Book.BecameReady += OnList;
         Book.MesoChanged += OnMeso;
         Book.CloseReceived += OnExpandNotice;     // type 7 (OnClose) is the expand notice; type 0xd (OnExtend) raises no dialog event
+        if (SearchesItems) SearchField ??= MovieSearchField.Bind(Host, "m_inputSearch", OnSearchTextChanged);
         InitData();
         if (!Book.Ready) Sender?.RequestLoad();     // OnLoadInit (@0x141b0f430): a store not ready is asked for
     }
@@ -325,9 +324,11 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         switch (name.ToLowerInvariant())
         {
-            case "onitemsearch":
-            case "onselected":
-                ScrollToItem(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            case "onitemsearch" when SearchesItems:
+                if (args.Length > 0) Search(Rt.ToString(args[0]));
+                return true;
+            case "onselected" when SearchesItems:
+                if (args.Length > 0) ScrollToItem(JamoSearchText.Of(Rt.ToString(args[0]) ?? ""));
                 return true;
             case "onclickdeposit":
                 AskMesos(true);
@@ -701,41 +702,76 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         else ShowBox(Ms2.Quest.ClientFormat.Format(Model.Tables.Common(0x2b0), Book.CurrentCapacity ?? 0), 0);
     }
 
-    /// <summary>
-    /// ScrollToItem: m_1a0 = the text; the bag's FindSlotIndexByItemName; found, Invoke("moveScroll", index); not found,
-    /// the search input emptied and the box s_store_no_item (Common 0x937).
-    /// </summary>
-    public void ScrollToItem(string text)
+    // ---- the search --------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether this window has the bank's item search: UIStoreDialog's own (m_1a8); UIObjectStoreDialog has none.</summary>
+    protected virtual bool SearchesItems => true;
+
+    /// <summary>m_1a8: the search field, the movie's m_inputSearch unless a window drawn natively gave its own before the load
+    /// (it calls <see cref="OnSearchTextChanged"/> itself).</summary>
+    public IItemSearchField SearchField;
+
+    /// <summary>UpdateSearchCandidates (@0x141b10bc0, uistatuseventlistener.cpp:946): the stored items' matching names are the
+    /// field's candidates.</summary>
+    public void OnSearchTextChanged()
     {
-        searchText = text ?? "";
-        int index = FindSlotIndexByItemName(searchText);
-        if (index > -1)
-        {
-            Host.Invoke("moveScroll", index);
-            return;
-        }
-        var input = Host.Child("m_inputSearch");
-        if (input != null) Host.Set(input, "text", "");
-        ShowBox(Model.Tables.Common(0x937) ?? "", 0);
+        if (closing || Host?.Entity == null) return;
+        ItemSearch.ShowCandidates(SearchField, FindMatchingItemNames);
     }
 
-    static string Normalize(string s) => s.Trim().ToLowerInvariant();
-
-    /// <summary>StoreSlotBag search: each slot's updateIconSearchOn is refreshed and the lowest matching slot index is
-    /// returned (-1 for none, and for empty text).</summary>
-    public int FindSlotIndexByItemName(string text)
+    /// <summary>FUN_141b11a10: the names of all stored items whose text form holds the search, each once.</summary>
+    public List<string> FindMatchingItemNames(string form)
     {
-        string key = Normalize(text);
-        int best = -1;
-        if (key.Length == 0 || Book == null) return best;
+        var names = new List<string>();
+        if (Book == null || Model == null) return names;
+        string key = JamoSearchText.Lower(form);
+        foreach (var e in Book.All)
+            if (NameOf(e) is { } name) ItemSearch.AddMatching(name, key, names);
+        return names;
+    }
+
+    string NameOf(EquipItem e) => InventoryController.ToItem(e, Model.Tables.Items) is { } item ? new ItemTooltip(Model, 0).Name(item) : null;
+
+    /// <summary>
+    /// vfunc_13 (@0x141b10290, uistatuseventlistener.cpp:774-808), Enter (DIK 0x1c) while this dialog is the top one: with the
+    /// field focused the search runs; the key is taken either way, unlike the bag's.
+    /// </summary>
+    public bool EnterKey()
+    {
+        if (!SearchesItems || closing || Host?.Entity == null || Model == null || Model.TopLayer != Host.Id) return false;
+        if (SearchField != null) ItemSearch.Enter(SearchField, Search);
+        return true;
+    }
+
+    /// <summary>FUN_141b10ed0 (:985), the search button's and Enter's: an empty text as it is, else its text form.</summary>
+    public void Search(string text) => ScrollToItem(string.IsNullOrEmpty(text) ? "" : JamoSearchText.Of(text));
+
+    /// <summary>
+    /// ScrollToItem: m_1a0 = the text form; the bag's FindSlotIndexByItemName; found, Invoke("moveScroll", index); not found,
+    /// the field emptied and the box of no such item (<see cref="ItemSearch.ShowNoItem"/>).
+    /// </summary>
+    public void ScrollToItem(string form)
+    {
+        searchText = form ?? "";
+        if (Host?.Entity == null) return;
+        int index = FindSlotIndexByItemName(searchText);
+        if (index > -1) Host.Invoke("moveScroll", index);
+        else ItemSearch.ShowNoItem(Host, SearchField, ShowData);
+    }
+
+    /// <summary>StoreSlotBag's search: every held item's slot is pushed again (its updateIconSearchOn on or off) and the lowest
+    /// slot whose item has the name is returned (-1 for none, and for an empty search).</summary>
+    public int FindSlotIndexByItemName(string form)
+    {
+        int found = -1;
+        if (Book == null || Model == null) return found;
         for (int i = 0; i < Book.SlotCount; i++)
         {
-            var e = Book.Slot(i);
-            if (e == null || Normalize(Model.Tables.ItemName(e.Id) ?? "") != key) continue;
-            if (best < 0) best = i;
-            Host.Push(SlotOf(i));
+            if (Book.Slot(i) is not { } e) continue;
+            PushSlot(SlotOf(i));
+            if (found < 0 && ItemSearch.NameMatches(NameOf(e), form)) found = i;
         }
-        return best;
+        return found;
     }
 
     // ---- the slots (StoreSlot) ---------------------------------------------------------------------------------------
@@ -765,7 +801,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>StoreSlot::vfunc_8 @0x14180ab10: none without an item; ASSlot(2) built with flags 0x1c01f and the bool
-    /// updateIconSearchOn (the search text equals the item's lowercased name).</summary>
+    /// updateIconSearchOn (<see cref="ItemSearch.NameMatches"/>).</summary>
     public override object GetBinding(string name)
     {
         if (!ParseSlot(name, out int i)) return base.GetBinding(name);
@@ -774,7 +810,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(e, Model.Tables.Items);
         var slot = new List<(string, object)>();
         if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return null;
-        slot.Add(("updateIconSearchOn", searchText.Length > 0 && Normalize(searchText) == Normalize(Model.Tables.ItemName(e.Id) ?? "")));
+        slot.Add(("updateIconSearchOn", searchText.Length > 0 && ItemSearch.NameMatches(new ItemTooltip(Model, 0).Name(item), searchText)));
         return Host.Obj(slot.ToArray());
     }
 

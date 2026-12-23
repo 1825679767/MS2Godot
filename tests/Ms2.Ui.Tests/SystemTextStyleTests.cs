@@ -413,6 +413,7 @@ public class SystemTextStyleTests
             ("ui/HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", 1, "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
             ("ui/HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", 1, "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
             ("ui/HudScene.Storage.cs", "c.ItemSound = item => PlayItemSound(item?.Data);", 1, "StoreSlot::vfunc_20 / vfunc_21 (storeslot.cpp:391-411) play the item's material sound"),
+            ("ui/HudScene.cs", "if (StoreEnterKey(e))", 1, "the bank's Enter is asked before the chat's (uistatuseventlistener.cpp:774)"),
             ("ui/HudScene.Storage.cs", "StoreDialogController.DispatchError(t,", 1, "HudScene.Storage routes CStore::OnError (store.cpp:876-923) through StoreDialogController.DispatchError"),
             ("ui/HudScene.Storage.cs", "(msg, log) => SystemNoticeText(msg, SystemTextController.Warning, log),", 1, "HudScene.Storage forwards DispatchError's bLog flag into SystemNoticeText Warning (store.cpp:885)"),
             ("src/Ms2.Ui/Hud/StoreDialogController.cs", "showNotice?.Invoke(text, t.StringId != 0xf1);", 1, "CStore::OnError (store.cpp:885) passes bLog 0 for 0xf1 and (1, 1) for the rest"),

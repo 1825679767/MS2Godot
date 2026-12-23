@@ -23,44 +23,24 @@ public sealed partial class InventoryController
     /// <summary>The rows the last candidate list had (m_rowCount: at most 5).</summary>
     public int CandidateRows { get; private set; }
 
-    /// <summary>OnLoadComplete's m_inputSearch (FUN_140bbe940) and its change handler (ASTextInput::AddChangeHandler, the
-    /// "change" event).</summary>
+    MovieSearchField movieSearch;
+    /// <summary>m_1e0: the search field of the window, the native one's or the movie's m_inputSearch.</summary>
+    IItemSearchField SearchField => Native != null ? Native : movieSearch;
+
+    /// <summary>OnLoadComplete's m_inputSearch (FUN_140bbe940) and its change handler; the native window calls
+    /// <see cref="OnSearchTextChanged"/> itself.</summary>
     void BindSearchInput()
     {
         searchText = "";
-        if (Native != null || Host.Child("m_inputSearch") is not { } input) return;   // the native window calls OnSearchTextChanged itself
-        Func<object[], object> onChange = _ => { Host.RT.Guard("inventory search", OnSearchTextChanged); return null; };
-        Host.Invoke(input, "addEventListener", "change", onChange, false, 0, false);
+        movieSearch = Native == null ? MovieSearchField.Bind(Host, "m_inputSearch", OnSearchTextChanged) : null;
     }
 
-    bool SearchFocused(object input) => Rt.ToNumber(Host.Get(input, "focused")) != 0;
-
-    /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): losing it clears the stage focus.</summary>
-    void SetFocused(object c, int n)
-    {
-        Host.Set(c, "focused", n);
-        if (n == 0) Host.Set(Host.Player.Stage, "focus", null);
-    }
-
-    /// <summary>
-    /// OnSearchTextChanged @0x14199a620 (:1232): nothing unless the input has the focus and a text; the text with its
-    /// trailing blanks trimmed (CStringW::TrimRight) in its text form; when that is not empty the shown tab's matching
-    /// item names (FindMatchingItemNames) are the candidates ({label: name}); m_rowCount = min(5, their count), then
-    /// setCandidates.
-    /// </summary>
+    /// <summary>OnSearchTextChanged @0x14199a620 (:1232): the shown tab's matching item names (<see cref="FindMatchingItemNames"/>)
+    /// are the candidates (<see cref="ItemSearch.ShowCandidates"/>).</summary>
     public void OnSearchTextChanged()
     {
         if (Host?.Entity == null) return;
-        object input = Native == null ? Host.Child("m_inputSearch") : null;
-        if (!(Native?.SearchFocused ?? (input != null && SearchFocused(input)))) return;
-        string text = Native != null ? Native.SearchText ?? "" : Rt.ToString(Host.Get(input, "text")) ?? "";
-        if (text.Length == 0) return;
-        string form = JamoSearchText.Of(text.TrimEnd(' ', '\t', '\n', '\v', '\f', '\r'));
-        var names = form.Length > 0 ? FindMatchingItemNames(form) : new List<string>();
-        CandidateRows = Math.Min(5, names.Count);
-        if (Native != null) { Native.SetCandidates(names); return; }
-        Host.Set(input, "m_rowCount", CandidateRows);
-        Host.Invoke(input, "setCandidates", DataProvider(names.Select(n => Host.Obj(("label", n)))));
+        if (ItemSearch.ShowCandidates(SearchField, FindMatchingItemNames) is { } rows) CandidateRows = rows;
     }
 
     /// <summary>FindMatchingItemNames @0x14199c610 (uiinventorydialog.cpp:1645): intentional QoL extension over the client,
@@ -89,9 +69,7 @@ public sealed partial class InventoryController
         {
             long uid = tab == View.Tab ? (ShownItemAt(i)?.Uid ?? 0) : (cells[i].Empty ? 0 : cells[i].Uid);
             if (uid == 0 || FindItem(uid) is not { } item) continue;
-            string name = tooltip.Name(item) ?? "";
-            if (JamoSearchText.Lower(JamoSearchText.Of(name)).Contains(key, StringComparison.Ordinal) && !names.Contains(name))
-                names.Add(name);
+            ItemSearch.AddMatching(tooltip.Name(item), key, names);
         }
     }
 
@@ -135,21 +113,7 @@ public sealed partial class InventoryController
             ScrollToSlot(found);
             return;
         }
-        if (Native != null)
-        {
-            Native.FocusSearch(false);
-            Native.ClearSearch();
-        }
-        else if (Host.Child("m_inputSearch") is { } input)
-        {
-            SetFocused(input, 0);
-            Host.Set(input, "htmlText", "");
-            Host.Invoke(input, "invalidate");
-            Host.Invoke(input, "validateNow");
-        }
-        var box = MessageBoxQueue.Create(0, Model?.Tables.Common(0x937) ?? "", null, "");
-        box.Callback = (result, _) => { OnSearchNotFoundConfirm(result); return true; };
-        ShowBox(box);
+        ItemSearch.ShowNoItem(Host, SearchField, ShowBox);
     }
 
     void ScrollToSlot(int slot)
@@ -185,17 +149,6 @@ public sealed partial class InventoryController
         return false;
     }
 
-    /// <summary>OnSearchNotFoundConfirm @0x14199c7b0: OK (0) makes this dialog the top one (FUN_1422d4dd0) and focuses the input.</summary>
-    void OnSearchNotFoundConfirm(int result)
-    {
-        if (result != 0 || Host?.Entity == null) return;
-        object input = Native == null ? Host.Child("m_inputSearch") : null;
-        if (Native == null && input == null) return;
-        if (Model != null) Model.TopLayer = Host.Id;
-        if (Native != null) Native.FocusSearch(true);
-        else SetFocused(input, 1);
-    }
-
     /// <summary>
     /// InventorySlotBag::FindSlotBySearch @0x14140f620: every slot with an item has MatchSearchName run, which calls the
     /// slot's updateIconSearchOn with "its name's text form equals the search" (false for an empty search); here the
@@ -218,8 +171,7 @@ public sealed partial class InventoryController
     }
 
     /// <summary>MatchSearchName / FUN_14140c180: the lower-cased text forms are equal.</summary>
-    static bool NameMatches(string name, string form) =>
-        JamoSearchText.Lower(JamoSearchText.Of(name ?? "")) == JamoSearchText.Lower(form);
+    static bool NameMatches(string name, string form) => ItemSearch.NameMatches(name, form);
 
     /// <summary>InvenSlot::FUN_14140c180 @0x14140c180, the slot binding's updateIconSearchOn: the dialog shown, a search,
     /// and the item's name matching it.</summary>
@@ -234,22 +186,6 @@ public sealed partial class InventoryController
     {
         if (Host?.Entity == null || IsClosed) return false;
         if (Model != null && Model.TopLayer != null && Model.TopLayer != Host.Id) return false;
-        if (Native != null)
-        {
-            if (!Native.SearchFocused) { Native.FocusWindow(false); return false; }
-            Search(Native.SearchText ?? "");
-            Native.FocusWindow(true);
-            return true;
-        }
-        if (Host.Child("m_inputSearch") is not { } input) return false;
-        if (SearchFocused(input))
-        {
-            Search(Rt.ToString(Host.Get(input, "text")) ?? "");
-            Host.Set(Host.Entity, "focused", 1);
-            SetFocused(input, 0);
-            return true;
-        }
-        SetFocused(Host.Entity, 0);
-        return false;
+        return SearchField is { } field && ItemSearch.Enter(field, Search);
     }
 }

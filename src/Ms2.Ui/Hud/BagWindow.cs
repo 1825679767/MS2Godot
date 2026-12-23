@@ -437,10 +437,10 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
 
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
-    void IBagWindow.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IBagWindow.FocusWindow(bool on) => WindowFocus?.Invoke(on);
-    void IBagWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
-    void IBagWindow.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
+    void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
+    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
 
     void SetCandidateList(IReadOnlyList<string> names)
     {
