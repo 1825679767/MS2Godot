@@ -317,7 +317,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
                     DrawPicture(l, sign, at + stateAt);
                     if (sign.Bounds.Size.X > 0) end = stateAt.X + sign.Bounds.Position.X;     // some states have none
                 }
-                if (n.IsNew == 0) { DrawText(l, name, n.Label, at + nameAt); break; }
+                if (!QuestWindowState.HasNew(n)) { DrawText(l, name, n.Label, at + nameAt); break; }
                 // the mark stands after the name, which leaves it the room before the state's sign
                 var mark = pics.Get(New);
                 var newAt = pics.PlaceOf(QuestRow, "m_new") ?? default;
