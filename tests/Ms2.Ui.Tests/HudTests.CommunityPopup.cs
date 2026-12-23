@@ -161,6 +161,40 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>PopUpMenu (uipartydialog.cpp:2009-2020): the menu on a player in the field keeps its account, its buddy entry and its
+    /// home block, so Unfriend, Unblock, the block memo and Unblock Home name the entry.</summary>
+    [Test]
+    [GameData]
+    public void TheFieldPlayersMenuKeepsItsAccountBuddyAndHomeBlock()
+    {
+        var m = Model();
+        var buddies = new BuddyBook();
+        buddies.Add(new BuddyInfo { Id = 12, CharacterId = 4, Name = "FixturePriest", Blocked = true, Memo = "spam" });
+        var asked = new List<string>();
+        var c = new PopupMenuController
+        {
+            Buddies = buddies, HomeBlocks = HomeBlockFixture(), SelfCharacterId = PartyFixture.SelfCharacterId,
+            ProfileImagePath = (_, _) => "", WorldToMovie = w => (w.X, w.Y), MenuHeightOffset = () => 0, InOwnHome = () => true,
+            BuddyQuery = (r, k, n, b, ch) => asked.Add($"{r} {k} {n} {b} {ch}"),
+        };
+        var h = Load(c, m);
+        c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "FixturePriest", CharacterId = 4, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.BuddyId, c.HomeBlockId), Is.EqualTo((12L, 0L)));
+        c.ItemClick(PopupMenuController.Unblock);
+        c.ItemClick(PopupMenuController.EditBlockReason);
+        Assert.That(asked, Is.EqualTo(new[] { "1 7 FixturePriest 12 4", "0 4 FixturePriest 12 4" }));
+
+        asked.Clear();
+        c.OpenOnFieldPc(98, 2, new PopupMenuTarget { Name = "FixtureMage", CharacterId = 6, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.BuddyId, c.HomeBlockId), Is.EqualTo((0L, 21L)), "the first player's buddy id does not stay");
+        c.ItemClick(PopupMenuController.HomeBlockRemove);
+        Assert.That(asked, Is.EqualTo(new[] { "1 8 FixtureMage 21 6" }));
+
+        c.OpenOnFieldPc(97, 2, new PopupMenuTarget { Name = "FixtureThief", CharacterId = 8, AccountId = 9008, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.AccountId, c.BuddyId, c.HomeBlockId), Is.EqualTo((9008L, 0L, 0L)));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void PopupVisitHouseAsksThenMovesByTheMenuKind()

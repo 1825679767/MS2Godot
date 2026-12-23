@@ -12,6 +12,7 @@ public sealed class PopupMenuTarget
     public System.Numerics.Vector3 World;   // m_pos for mode 1: the PC's position (vfunc_18, MS2 axes)
     public string Name = "";        // m_strName
     public long CharacterId;        // m_nCharId
+    public long AccountId;          // the PC's GetAccountId (PopUpMenu's m_a0), for mode 1
     public int Level;               // m_nLevel
     public string Image = "";       // m_strImage
     public bool Alive;              // m_b38
@@ -688,6 +689,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(u.Name)) return;
         ApplyMenuInfo(PartySlotMode, PartySlotType, PartySlotInfo);
         MenuKind = PartyMenuKind;                                       // m_110 = 2
+        AccountId = u.AccountId;                                        // m_a0 (:2141)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = u.Name, CharacterId = u.CharacterId, Level = (ushort)u.Level,
@@ -708,6 +710,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(m.Name)) return;                       // "UIPopUpMenu::PopUpMenuFromGuildMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
         MenuKind = GuildMenuKind;                                       // m_110 = 3
+        AccountId = m.AccountId;                                        // m_a0 (:2173)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = m.Name, CharacterId = m.CharId, Level = (ushort)m.Level,
@@ -731,6 +734,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (string.IsNullOrEmpty(info.Name)) return;                    // "UIPopUpMenu::PopUpMenuFromClubMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
         MenuKind = ClubMenuKind;                                        // m_110 = 0xe
+        AccountId = info.AccountId;                                     // m_a0 (:2306)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = info.Name, CharacterId = info.CharacterId, Level = (ushort)info.Level,
@@ -746,7 +750,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// already open in mode 1 on that PC (<paramref name="entityKey"/>, GetEntityIDValue); else the open menu closes, and
     /// with the target's kind (GetTargetKind: 1 the own PC or the own mount, 2 another PC) and a name the target is
     /// opened in mode 1 with <see cref="FieldPcFlags"/>. The target is the PC's: its position, level, character id,
-    /// profile image, name, alive, online, job group, job code and trophy sum.
+    /// profile image, name, alive, online, job group, job code and trophy sum. The menu keeps the PC's account (m_a0) and the ids
+    /// of its buddy entry (m_d0) and home block (m_d8), which Unfriend, Unblock, the memo items and Unblock Home read
+    /// (uipartydialog.cpp:2010-2020).
     /// </summary>
     public void OpenOnFieldPc(long entityKey, int kind, PopupMenuTarget t)
     {
@@ -757,6 +763,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         ApplyMenuInfo(FieldPcMode, FieldPcType, "");
         MenuKind = FieldPcMenuKind;                                     // m_110 = 10 (FUN_141a8ab90, :3778)
         this.entityKey = entityKey;
+        AccountId = t.AccountId;                                        // m_a0 (:2010)
+        if (Buddies?.FindBuddy(0, t.CharacterId, t.Name) is { } buddy) BuddyId = buddy.Id;              // m_d0 (:2014-2017)
+        if (HomeBlocks?.FindByCharacterId(t.CharacterId) is { } home) HomeBlockId = home.Id;             // m_d8 (:2018-2020)
         t.Online = true;
         if (!Open(t, FieldPcFlags, kind)) ResetState();
     }

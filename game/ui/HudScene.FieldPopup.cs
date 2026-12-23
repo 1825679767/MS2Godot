@@ -71,7 +71,7 @@ public partial class HudScene
             long own = live?.CharacterId ?? 0;
             menu.OpenOnFieldPc((long)id, 1, new PopupMenuTarget
             {
-                World = new System.Numerics.Vector3(p.X, -p.Z, p.Y), Name = self.Name ?? "", CharacterId = own,
+                World = new System.Numerics.Vector3(p.X, -p.Z, p.Y), Name = self.Name ?? "", CharacterId = own, AccountId = live?.OwnAccountId ?? 0,
                 Level = (ushort)self.Level, Alive = !(live?.Me.Dead ?? self.HpCur <= 0), JobGroup = self.JobGroup,
                 JobCode = self.SubJob, Trophy = (int)(live?.AchieveSum ?? 0),
                 Image = Ms2Godot.Net.ProfileImageService.Images.Path(own, "", true),
@@ -80,6 +80,7 @@ public partial class HudScene
         }
         if (live?.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } t)
             return false;
+        t.Target.AccountId = live.OtherUserInField(t.Target.CharacterId)?.AccountId ?? 0;
         menu.OpenOnFieldPc(t.ObjectId, 2, t.Target);
         return true;
     }
