@@ -7,7 +7,7 @@ public sealed partial class ItemTooltip
     /// item that is gone, a shop product, a reward): false when the item has no data. The class, the pet rank (feature
     /// 0x8c, FUN_1409d7560) or pet flag, the cash / skin / PC bang / VIP / wedding flags, the name (SetItemNameById), the
     /// grade (FUN_1409d55a0: the rank, 1 for 0), kind, movie, housing set block (FUN_1409c8df0), icon path
-    /// (FUN_1409d5770), the sell price of a new item at the rank (FUN_1409d5860), box and package lists, the description,
+    /// (FUN_1409d5770), the sell price and trade lines of a new item at the rank (FUN_1409d5860), box and package lists, the description,
     /// guide description (FUN_1409d5b70), stat description (FUN_1409d6120), extra description at level 0 (FUN_1409d64a0),
     /// maid row (FUN_1409d6730), piece flag, data period (FUN_1409d6a40 with 0 minutes), UGC market limit
     /// (SetUgcItemLimitRegister by data, @0x1409d8800), gemstone level, super chat preview, break ingredients at the rank
@@ -34,7 +34,11 @@ public sealed partial class ItemTooltip
         if ((Flags & 0x40) == 0) Data["itemMovie"] = d.Movie;                     // SetItemMovie(int) (:2855)
         SetHousingSetItem(itemId);                                                // FUN_1409c8df0
         Data["iconPath"] = d.IconPath;                                            // FUN_1409d5770
-        if (Item.Create(d, rank) is { } priced) SetSellPrice(priced);             // FUN_1409d5860: a new CItem at the rank
+        if (Item.Create(d, rank) is { } made)                                     // FUN_1409d5860: SetItemSellPrice of a new CItem at the rank
+        {
+            SetSellPrice(made);
+            SetNotExchange(made);
+        }
         SetItemBox(itemId);                                                       // FUN_1409d5920
         SetItemFunctionPackage(itemId);                                           // FUN_1409d7900
         Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(           // SetItemDescription(int) (:2916)
