@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Options;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui.Native;
@@ -26,7 +27,7 @@ static class PhoneUi
     /// <summary>The windows with a phone layout: the width they need at the reference height, and the client's pictures they show.</summary>
     static readonly (int Width, string[] Icons)[] Windows =
     {
-        (Ms2.Ui.Hud.PhoneQuestWindow.LayoutWidth, Ms2.Ui.Hud.PhoneQuestWindow.Pictures),
+        (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();

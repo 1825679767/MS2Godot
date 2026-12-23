@@ -30,6 +30,8 @@ public interface ICharacterWindow
     void SetCanDrag(bool on);
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
+    /// <summary>The window covers the whole screen and stays at its corner.</summary>
+    bool FillsStage => false;
 
     void SetTabs(IReadOnlyList<CharacterTab> tabs);
     /// <summary>Selects a tab button by its place in the row, as a click on it does.</summary>

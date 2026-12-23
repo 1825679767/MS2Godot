@@ -154,7 +154,7 @@ public sealed partial class InventoryController
 
     void ScrollToSlot(int slot)
     {
-        if (Native != null) Native.ScrollToRow(slot / 6);
+        if (Native != null) Native.ShowSlot(slot);
         else if (SlotList() is { } list) Host.Set(list, "scrollPosition", slot / 6);
     }
 

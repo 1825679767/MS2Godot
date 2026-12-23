@@ -518,6 +518,16 @@ public sealed partial class PartyBook {
     /// <summary>ClearParty (:425), with ClearVote; ClearPartyGroups (:430).</summary>
     void Clear() { foreach (var m in members) if (m.User != null) PreloadPlayer?.Invoke(m.CharacterId); members.Clear(); BattleRecords?.ClearPartyGroups(); PartyId = 0; ObservedName = ""; LeaderId = 0; SurvivalSquadRegistered = false; SearchBits = 0; Vote = null; }
 
+    uint deadline;
+    /// <summary>SetPartyDeadline @0x1416312f0 (partymanager.cpp:1625): 10 seconds from now for the own party's id only. The dungeon help
+    /// lines set it. STILL-OPEN: no reader of <see cref="PartyDeadlineRemaining"/> was found in the decompile.</summary>
+    public void SetPartyDeadline(int partyId, int serverTick)
+    {
+        if (PartyId == partyId) deadline = unchecked((uint)serverTick + 10000);
+    }
+    /// <summary>GetPartyDeadlineRemaining @0x141631330 (partymanager.cpp:1633): the milliseconds left, 0 once past.</summary>
+    public int PartyDeadlineRemaining(int serverTick) => deadline < unchecked((uint)serverTick) ? 0 : unchecked((int)(deadline - (uint)serverTick));
+
     /// <summary>leaderName (partymanager.h:131): the name of the member the own camera watches, "" for none. Cleared by
     /// ClearParty (:432).</summary>
     public string ObservedName { get; private set; } = "";

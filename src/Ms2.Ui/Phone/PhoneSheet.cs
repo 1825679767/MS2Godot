@@ -66,7 +66,7 @@ public abstract partial class PhoneWindow
             return;
         }
         int y = content.Y;
-        SheetHead(a, sheet, new PhoneRect(content.X, y, content.W, M.Foot));
+        bool limit = SheetHead(a, sheet, new PhoneRect(content.X, y, content.W, M.Foot));
         y += M.Foot + g;
         if (sheet.Tabs.Count > 0)
         {
@@ -80,11 +80,12 @@ public abstract partial class PhoneWindow
             Kit.ButtonRow(a.Parts, a.Name + " row", new PhoneRect(content.X, bottom - M.Button, content.W, M.Button), sheet.Row, M.Small);
             bottom -= M.Button + g;
         }
-        SheetLines(a, sheet, new PhoneRect(content.X, y, content.W, bottom - y));
+        SheetLines(a, sheet, new PhoneRect(content.X, y, content.W, bottom - y), limit ? null : sheet.Limit);
     }
 
-    /// <summary>The picture, the name and the lines under it, in <paramref name="box"/>. For a window that places the head itself.</summary>
-    protected void SheetHead(PhoneArea a, PhoneSheet sheet, PhoneRect box)
+    /// <summary>The picture, the name and the lines under it, in <paramref name="box"/>. For a window that places the head itself.
+    /// False when a name of two lines left no room for the limit.</summary>
+    protected bool SheetHead(PhoneArea a, PhoneSheet sheet, PhoneRect box)
     {
         a.Parts.Add(new PhonePart { Name = a.Name + " picture", Kind = PhoneKind.Slot, Look = PhoneLook.Slot, Box = new PhoneRect(box.X, box.Y, box.H, box.H), Slot = sheet.Slot, Binding = sheet.Binding });
         int x = box.X + box.H + M.Gap, w = box.Right - M.Gap - x, under = M.S(36);
@@ -93,13 +94,15 @@ public abstract partial class PhoneWindow
         if (names[0].EndsWith('\u2026') || size < M.S(40)) (names, size) = Kit.Fit(sheet.Name, M.S(40), w, box.H - 2 * under, 2);
         foreach (var n in names) texts.Add((n, size, sheet.NameColor));
         if (sheet.Under.Length > 0) texts.Add((sheet.Under, under, sheet.UnderColor));
-        if (names.Length == 1 && sheet.Limit.Length > 0) texts.Add((sheet.Limit, under, sheet.LimitColor));
+        bool limit = names.Length == 1 || sheet.Limit.Length == 0;
+        if (limit && sheet.Limit.Length > 0) texts.Add((sheet.Limit, under, sheet.LimitColor));
         // every line stands in the middle of an equal share of the picture's height
         for (int i = 0; i < texts.Count; i++)
         {
             int middle = box.Y + (int)Math.Round((i + 0.5) * box.H / texts.Count);
             a.Parts.Add(Kit.Text(a.Name + " head " + i, texts[i].Text, texts[i].Size, texts[i].Color, x, middle, width: w));
         }
+        return limit;
     }
 
     void SheetFoot(PhoneArea a, PhoneSheet sheet, PhoneRect content)
@@ -111,6 +114,7 @@ public abstract partial class PhoneWindow
             a.Parts.Add(Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
             x = content.Right - small + g;
         }
+        else if (sheet.Small.Count > 0) quarter = (content.W - (sheet.Small.Count - 1) * g) / sheet.Small.Count;
         foreach (var c in sheet.Small)
         {
             a.Parts.Add(Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
@@ -119,7 +123,8 @@ public abstract partial class PhoneWindow
     }
 
     /// <summary>The list of the lines, in <paramref name="room"/>. For a window that places the lines itself.</summary>
-    protected void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room)
+    /// <param name="limit">The limit the head had no room for; the list begins with it.</param>
+    protected void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room, string limit = null)
     {
         int g = M.Gap, pitch = Math.Max(M.S(60), M.Text(60)), head = M.Text(42), main = M.Text(40), small = M.Text(36), socket = M.S(52);
         int whole = Math.Max(1, room.H / pitch);
@@ -127,10 +132,11 @@ public abstract partial class PhoneWindow
         list.View = new PhoneRect(room.X, room.Y + (room.H - whole * pitch) / 2, room.W, whole * pitch);
         list.Row = pitch;
         int y = 0, n = 0;
-        foreach (var line in sheet.Lines)
+        IEnumerable<PhoneLine> lines = string.IsNullOrEmpty(limit) ? sheet.Lines : sheet.Lines.Prepend(new PhoneLine(PhoneLineKind.Small, limit, sheet.LimitColor));
+        foreach (var line in lines)
         {
             int size = line.Kind switch { PhoneLineKind.Head => head, PhoneLineKind.Small => small, _ => main };
-            int x = line.Kind is PhoneLineKind.Head or PhoneLineKind.Small ? 0 : g, right = room.W - g;
+            int x = g, right = room.W - g;
             if ((line.Kind == PhoneLineKind.Head || line.Parted) && y > 0) list.Parts.Add(Kit.Divider(0, y, room.W));
             if (line.Icon != null)
             {
@@ -154,18 +160,7 @@ public abstract partial class PhoneWindow
             }
             foreach (var runs in Kit.Wrap(line.Runs, size, right - x))
             {
-                var p = new PhonePart { Name = a.Name + " line " + n++, Kind = PhoneKind.Text, Look = PhoneLook.None, LabelSize = size };
-                double at = x;
-                foreach (var run in runs)
-                {
-                    if (run.Text.Length == 0) continue;
-                    p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at), y + pitch / 2));
-                    p.Label += run.Text;
-                    at += Kit.Advance(run.Text, size);
-                }
-                int cap = (int)Math.Ceiling(Kit.Font.Cap(size));
-                p.Box = new PhoneRect(x, y + (pitch - cap) / 2, Math.Max(1, (int)Math.Ceiling(at) - x), cap);
-                list.Parts.Add(p);
+                list.Parts.Add(Kit.Line(a.Name + " line " + n++, runs, size, x, y, pitch));
                 y += pitch;
             }
         }

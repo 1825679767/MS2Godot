@@ -684,6 +684,7 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         var before = new (double W, double H)[resizing.Count];
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
+        RelayoutPhoneBag();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -725,6 +726,9 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
+        // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
+        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+            ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -3103,6 +3107,7 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                live.GameRuleSales.ChatSaleChanged += ChatLog.RebuildSubjectLists;     // UIMessenger::FUN_141a0f550
                 // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
                 var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
@@ -3138,6 +3143,7 @@ public partial class HudScene : Node, IUiStageHost
                     unwatchAutoEquip();
                     unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
+                    live.GameRuleSales.ChatSaleChanged -= ChatLog.RebuildSubjectLists;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;
                     live.Items.ErrorReceived -= onError;
@@ -5741,8 +5747,20 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
+        if (PhoneBagSet() != null) ShowInventory();      // the phone's one window for both
+        else ShowMyInfo();
+    }
+
+    void DropMyInfo()
+    {
         unwatchMyInfo?.Invoke(); unwatchMyInfo = null;
         if (myInfoMovie != null) { myInfoMovie.Host.Unload(); myInfoMovie.QueueFree(); myInfoMovie = null; }
+    }
+
+    void ShowMyInfo()
+    {
+        phoneFigure = null;
+        DropMyInfo();
         var live = Ms2Godot.Net.LiveSession.Instance;
         var me = live != null ? live.Me : OfflineMe();
         Func<long> now = () => live?.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -6783,12 +6801,14 @@ public partial class HudScene : Node, IUiStageHost
 
     void ShowInventory()
     {
+        DropPhoneBag();
         if (inventoryMovie != null) { inventoryMovie.Host.Unload(); inventoryMovie.QueueFree(); inventoryMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
         BindBoxAnswers();
+        if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
         var art = BagArt();
         var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
@@ -7886,6 +7906,7 @@ public partial class HudScene : Node, IUiStageHost
         TickClosingPhoto();                                                  // UIDungeonClosingPhotoDialog::vfunc_72 (runs while closed)
         if (guildWatched) Ms2Godot.Net.LiveSession.Instance?.Guilds.Update();   // CGuildManager::FUN_1413b5e80: the guild day change
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
+        if (phoneBag != null) phoneBag.Watch(inventory.Pc);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15
         (notice?.Host.Controller as NoticeDialogController)?.Update((uint)Time.GetTicksMsec());     // UINoticeDialog::vfunc_72
@@ -7925,6 +7946,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        PreparePhoneUi();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (questArt == null && questArtStarted == null) PrepareQuestArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();

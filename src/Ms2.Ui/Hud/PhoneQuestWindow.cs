@@ -112,7 +112,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
             cells[i] = new("category " + i, T(QuestWindowState.TabLabel(i)), () => Quests.PickTab(tab), null, TabPictures[i]);
         }
         var view = categories.Box.Less(M.S(3));
-        Kit.Column(categories.List, "categories", view, (view.H + M.RowGap) / cells.Length, cells, Quests.Tab);
+        Kit.Column(categories, "categories", view, (view.H + M.RowGap) / cells.Length, cells, Quests.Tab);
     }
 
     // ---- the list
@@ -178,7 +178,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
         Resize();
         var l = list.List;
         l.Clear();
-        l.Rim = M.S(PhoneKit.Rim);
+        l.Rim = M.Rim;
         (firstRow, lastRow) = Near();
         for (int i = firstRow; i <= lastRow; i++) BuildRow(i, i * pitch, l.View.W);
         l.Bar = l.Content > l.View.H ? new PhoneRect(list.Box.Right - M.S(11), l.View.Y, M.S(6), l.View.H) : default;
@@ -357,7 +357,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
             foreach (var part in PhoneMarkup.Plain(html, color))
                 foreach (var runs in Kit.Wrap(part.Runs, size, w))
                 {
-                    l.Parts.Add(Line("line " + n++, runs, size, x, y, line));
+                    l.Parts.Add(Kit.Line("line " + n++, runs, size, x, y, line));
                     y += line;
                 }
         }
@@ -454,25 +454,6 @@ public sealed class PhoneQuestWindow : PhoneWindow
         p.Box = p.Box.Moved(0, down);
         for (int i = 0; i < p.Texts.Count; i++) p.Texts[i] = p.Texts[i] with { Y = p.Texts[i].Y + down };
         for (int i = 0; i < p.Icons.Count; i++) p.Icons[i] = p.Icons[i] with { Box = p.Icons[i].Box.Moved(0, down) };
-    }
-
-    PhonePart Line(string name, PhoneRun[] runs, int size, int x, int y, int pitch)
-    {
-        var p = new PhonePart { Name = name, Kind = PhoneKind.Text, Look = PhoneLook.None, LabelSize = size };
-        double at = double.NaN;
-        foreach (var run in runs)
-        {
-            if (run.Text.Length == 0) continue;
-            // a text stands by its first letter's outline: the pieces of a line keep the space the font has before theirs
-            double left = Kit.Font.Ink(run.Text, size).Left;
-            if (double.IsNaN(at)) at = x - left;
-            p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at + left), y + pitch / 2));
-            p.Label += run.Text;
-            at += Kit.Advance(run.Text, size);
-        }
-        int cap = (int)Math.Ceiling(Kit.Font.Cap(size));
-        p.Box = new PhoneRect(x, y + (pitch - cap) / 2, Math.Max(1, (int)Math.Ceiling(at) - x), cap);
-        return p;
     }
 
     /// <summary>An amount as it is written. The client's files have no picture for the guild's funds: they are named.</summary>

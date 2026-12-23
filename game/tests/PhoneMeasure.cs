@@ -34,17 +34,21 @@ public sealed class PhoneMeasure
 
     readonly record struct Seen(PhoneArea Area, PhonePart Part, PhoneRect Box, int Dx, int Dy);
 
-    PhoneMeasure(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture)
+    readonly Func<string, bool> file;
+
+    PhoneMeasure(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture, Func<string, bool> file)
     {
+        this.file = file;
         (this.window, m, this.ink, this.art) = (window, window.M, ink, art);
         using var rgb = (Image)picture.Duplicate();
         rgb.Convert(Image.Format.Rgb8);
         (pixels, width, height) = (rgb.GetData(), rgb.GetWidth(), rgb.GetHeight());
     }
 
-    public static PhoneMeasure Of(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture)
+    /// <param name="file">Whether the data has a picture file; those it has must be drawn.</param>
+    public static PhoneMeasure Of(PhoneWindow window, PhoneInk ink, PhoneArt art, Image picture, Func<string, bool> file = null)
     {
-        var c = new PhoneMeasure(window, ink, art, picture);
+        var c = new PhoneMeasure(window, ink, art, picture, file);
         c.Run();
         return c;
     }
@@ -122,11 +126,35 @@ public sealed class PhoneMeasure
             foreach (var s in parts) Measure(s);
             Row(a, parts);
             Overlaps(a, parts);
+            AtRest(a, parts);
             if (a != window.Bar && a != window.Note) Margins(a, parts);
         }
         Areas(areas.Where(a => a != window.Bar && !a.Popup && a != window.Note).ToList());
         TitleBar(areas);
+        if (!under) Frames();
         if (Texts == 0 || Buttons == 0 && !under) Faults.Add("window: nothing to measure");
+    }
+
+    /// <summary>The room of one text or picture of a part: it ends where the part's next one above or below begins,
+    /// and beside the next one of its line.</summary>
+    PhoneRect Between(in Seen s, PhoneRect room, double left, double top, double right, double bottom)
+    {
+        int from = room.Y, to = room.Bottom, start = room.X, end = room.Right;
+        void Other(double l, double t, double r, double b)
+        {
+            if (b <= top + 1) from = Math.Max(from, (int)Math.Ceiling(b));
+            else if (t >= bottom - 1) to = Math.Min(to, (int)Math.Floor(t));
+            else if (r <= left + 1) start = Math.Max(start, (int)Math.Ceiling(r));
+            else if (l >= right - 1) end = Math.Min(end, (int)Math.Floor(l));
+        }
+        foreach (var t in s.Part.Texts)
+        {
+            if (string.IsNullOrWhiteSpace(t.Text)) continue;
+            var (e, _) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
+            Other(e.Position.X, e.Position.Y, e.End.X, e.End.Y);
+        }
+        foreach (var i in s.Part.Icons) if (PhoneArt.Owns(i.Name)) Other(i.Box.X + s.Dx, i.Box.Y + s.Dy, i.Box.Right + s.Dx, i.Box.Bottom + s.Dy);
+        return new PhoneRect(start, from, end - start, to - from);
     }
 
     void Measure(in Seen s)
@@ -135,8 +163,11 @@ public sealed class PhoneMeasure
         bool button = p.Kind is PhoneKind.Button or PhoneKind.Tab;
         // a list cuts what it shows
         var room = s.Dx != 0 || s.Dy != 0 ? a.List.View : new PhoneRect(0, 0, width, height);
+        if (button) room = box;
+        else if (p.Kind == PhoneKind.Slot && p.Look != PhoneLook.None) room = box.Less(m.S(4));      // its frame is not what is in it
         if (button && p.Look != PhoneLook.None) { Buttons++; Body(s); }
         if (p.Chosen) Ring(s);
+        if (p.Kind == PhoneKind.Slot) InSlot(s);
         if (button || p.Tap != null && p.Look != PhoneLook.None)
         {
             if (box.W < m.Tap || box.H < m.Tap) Fault(a, NameOf(p), $"{box.W}x{box.H} is less than 7 mm ({m.Tap})");
@@ -152,14 +183,15 @@ public sealed class PhoneMeasure
         foreach (var i in p.Icons)
         {
             var at = i.Box.Moved(s.Dx, s.Dy);
+            if (!PhoneArt.Owns(i.Name) && file?.Invoke(i.Name) == true && Drawn(at.X, at.Y, at.Right, at.Bottom, at, null) == null) Fault(a, NameOf(p), $"its picture {i.Name} is not drawn");
             // an item's icon is a file's picture, and a second colour lies in the first one's box
             if (!PhoneArt.Owns(i.Name) || (i.Name == PhoneIcon.Fill && i != p.Icons[0])) continue;
             Pictures++;
-            var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, button ? box : room, null);
+            var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, Between(s, room, at.X, at.Y, at.Right, at.Bottom), null);
             if (seen is not { } d) { Fault(a, NameOf(p), $"its picture {i.Name} is not drawn"); continue; }
             // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground. An edge that is about
             // as far from its ground as counts may be seen or not
-            int from = Math.Max((button ? box : room).X, at.X - Room);
+            int from = Math.Max(room.X, at.X - Room);
             Rect2I? Seen(int far) => art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, far);
             if (Seen(Far + Near) is not { } e || Seen(Far - Near) is not { } most)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
@@ -175,8 +207,9 @@ public sealed class PhoneMeasure
             Texts++;
             var (e, middle) = ink.Where(t with { X = t.X + s.Dx, Y = t.Y + s.Dy });
             cap = ink.Cap(t.Size);
+            if (t.Text.Contains("$s_") || t.Text.Contains("</") || t.Text.Contains("{0}")) Fault(a, NameOf(p), $"\"{t.Text}\" is a key or markup, not a text");
             if (t.Size < m.S(20)) Fault(a, NameOf(p), $"text of {t.Size} is too small to read");
-            var seen = Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, button ? box : room, t.Color);
+            var seen = Drawn(e.Position.X, e.Position.Y, e.End.X, e.End.Y, Between(s, room, e.Position.X, e.Position.Y, e.End.X, e.End.Y), t.Color);
             if (seen is not { } d) Fault(a, NameOf(p), $"\"{t.Text}\" is not drawn");
             else
             {
@@ -184,8 +217,8 @@ public sealed class PhoneMeasure
                     Fault(a, NameOf(p), $"\"{t.Text}\" is drawn at {d}, not at ({e.Position.X:0.0}, {e.Position.Y:0.0}, {e.End.X:0.0}, {e.End.Y:0.0})");
                 Hold(e.Position.X, middle - cap / 2, e.End.X, middle + cap / 2, d.X, d.Right);
             }
-            if (!button && a.Box is { Empty: false } ab && (e.Position.X < ab.X + m.Gap - Off || e.End.X > ab.Right - m.Gap + Off))
-                Fault(a, NameOf(p), $"\"{t.Text}\" is nearer than {m.Gap} to its area's edge");
+            if (!button && a.Box is { Empty: false } ab && (e.Position.X < ab.X + 2 * m.Gap - Off || e.End.X > ab.Right - 2 * m.Gap + Off))
+                Fault(a, NameOf(p), $"\"{t.Text}\" is nearer than {2 * m.Gap} to its area's edge");
         }
         if (!button || left > right) return;
         if (Math.Abs(left - box.X - (box.Right - right)) > 2 * Off) Fault(a, NameOf(p), $"not in the middle across: {left - box.X:0.0} left, {box.Right - right:0.0} right");
@@ -233,11 +266,35 @@ public sealed class PhoneMeasure
         if (!Edge(0, 1)) Fault(s.Area, NameOf(s.Part), "its body does not reach the bottom of its box");
     }
 
+    /// <summary>The lines of the panels stand where the layout says, and the buttons under and beside them have at most two heights.</summary>
+    void Frames()
+    {
+        foreach (var p in window.Frame.Parts.Where(p => p.Look == PhoneLook.Panel)) Body(new Seen(window.Frame, p, p.Box, 0, 0));
+        var heights = window.Areas.Where(a => !a.Hidden && !a.Popup).SelectMany(a => a.Parts).Where(p => p.Kind == PhoneKind.Button && p.Look is not (PhoneLook.None or PhoneLook.Cell)).Select(p => p.Box.H).Distinct().ToList();
+        if (heights.Count > 2) Faults.Add($"window: buttons of {heights.Count} heights: {string.Join(", ", heights)}");
+    }
+
+    /// <summary>A mark or a number in a slot keeps away from the slot's edge.</summary>
+    void InSlot(in Seen s)
+    {
+        int room = m.S(8);
+        foreach (var i in s.Part.Icons)
+            if (PhoneArt.Owns(i.Name) && i.Box.W * 2 < s.Part.Box.W && (i.Box.X - s.Part.Box.X < room || i.Box.Y - s.Part.Box.Y < room || s.Part.Box.Right - i.Box.Right < room || s.Part.Box.Bottom - i.Box.Bottom < room))
+                Fault(s.Area, NameOf(s.Part), $"its mark {i.Name} is nearer than {room} to its edge");
+        foreach (var t in s.Part.Texts)
+        {
+            var (e, _) = ink.Where(t);
+            var b = s.Part.Box;
+            if (e.Position.X < b.X + room - Off || e.End.X > b.Right - room + Off || e.Position.Y < b.Y + room - Off || e.End.Y > b.Bottom - room + Off)
+                Fault(s.Area, NameOf(s.Part), $"\"{t.Text}\" is nearer than {room} to its edge");
+        }
+    }
+
     /// <summary>The frame of what is chosen shows on all four sides.</summary>
     void Ring(in Seen s)
     {
         var b = s.Box;
-        int reach = m.S(PhoneKit.Rim);
+        int reach = m.Rim;
         bool Side(int dx, int dy)
         {
             int x = dx < 0 ? b.X - 1 : dx > 0 ? b.Right : b.X + b.W / 2, y = dy < 0 ? b.Y - 1 : dy > 0 ? b.Bottom : b.Y + b.H / 2, seen = 0;
@@ -271,8 +328,8 @@ public sealed class PhoneMeasure
                 least = Math.Min(least, gap); most = Math.Max(most, gap);
             }
             if (a != window.Bar && most - least > 1) Fault(a, g.Key, $"gaps from {least} to {most}");
-            // the main button's text is larger than its neighbours', and so is a number between its steps
-            var sizes = row.Where(s => s.Part.Texts.Count > 0 && s.Part.Look != PhoneLook.Yellow && s.Part.Kind != PhoneKind.Field).Select(s => s.Part.Texts[0].Size).Distinct().ToList();
+            // the main button's text is larger than its neighbours', also while it is greyed, and so is a number between its steps
+            var sizes = row.Where(s => s.Part.Texts.Count > 0 && s.Part.Look != PhoneLook.Yellow && !(s.Part.Look == PhoneLook.Off && s.Part == row[0].Part && s.Box.W > row[^1].Box.W) && s.Part.Kind != PhoneKind.Field).Select(s => s.Part.Texts[0].Size).Distinct().ToList();
             if (a != window.Bar && sizes.Count > 1) Fault(a, g.Key, $"texts of {string.Join(" and ", sizes)} pixels in one row");
         }
     }
@@ -292,6 +349,32 @@ public sealed class PhoneMeasure
             for (int k = i + 1; k < free.Count; k++)
                 if (free[i].Box.Intersects(free[k].Box)) Fault(a, NameOf(free[i].Part), $"runs over {NameOf(free[k].Part)}");
         }
+    }
+
+    /// <summary>A list that rests cuts none of its buttons and slots, and shows nothing outside its view but the frames of those in it.</summary>
+    void AtRest(PhoneArea a, List<Seen> shown)
+    {
+        if (a.List is not { } list || list.View.Empty || list.Row <= 0 || list.Scroll.Running || list.Scroll.Held) return;
+        var view = list.View;
+        foreach (var p in list.Parts)
+        {
+            if (p.Kind == PhoneKind.Text || p.Look == PhoneLook.None) continue;
+            var box = p.Box.Moved(view.X, view.Y - list.Scroll.Offset);
+            if (box.Meets(view) && !view.Has(box)) Fault(a, NameOf(p), $"cut by its list: {box} in {view}");
+        }
+        if (list.Rim == 0) return;
+        var framed = shown.Where(s => s.Dy != 0 && (s.Part.Chosen || s.Part.Lit || s.Part.Marked)).Select(s => s.Box.Less(-m.Gap)).ToList();
+        foreach (var (from, to) in new[] { (view.Y - m.Gap + 2, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - 2) })
+            for (int y = from; y < to; y += 2)
+            {
+                var ground = At(view.X - m.Rim, y);
+                for (int x = view.X; x < view.Right; x += 2)
+                {
+                    if (Differ(At(x, y), ground) <= Far || framed.Any(b => b.Has(x, y)) || a.Parts.Any(p => p.Box.Has(x, y))) continue;
+                    Fault(a, "list", $"something of it shows at ({x}, {y}), outside {view}");
+                    return;
+                }
+            }
     }
 
     /// <summary>The buttons and slots of an area keep the same margin to its left and right.</summary>

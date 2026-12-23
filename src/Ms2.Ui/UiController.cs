@@ -513,8 +513,12 @@ public abstract class UiController
     protected (float X, float Y) Position() =>
         ((float)Rt.ToNumber(Host.Get(Host.Entity, "x")), (float)Rt.ToNumber(Host.Get(Host.Entity, "y")));
 
+    /// <summary>Ours: the dialog's window covers the whole stage. It stays at the corner, and its place is not written over the one
+    /// the player gave the desktop's window.</summary>
+    protected virtual bool FillsStage => false;
+
     /// <summary>ASDisplayObject::SetPositionFloat (asdisplayobject.cpp:195) of m_30.</summary>
-    void SetPosition(float x, float y) { Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
+    void SetPosition(float x, float y) { if (FillsStage) (x, y) = (0, 0); Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
 
     /// <summary>
     /// The width FUN_141275c30 takes for a window: its m_panel member's width rounded up (ASDisplayObject::GetWidthCeil,
@@ -533,6 +537,7 @@ public abstract class UiController
     internal float WindowClampWidth()
     {
         if (Host?.Entity == null) return 0f;
+        if (FillsStage) return (float)Host.Player.StageW;
         float w = WindowWidth();
         if (w <= 0f) w = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
         if (FindCloseButton() is AsObject close)
@@ -549,6 +554,7 @@ public abstract class UiController
     internal float WindowClampHeight()
     {
         if (Host?.Entity == null) return 0f;
+        if (FillsStage) return (float)Host.Player.StageH;
         float h = 0f;
         if (Host.Get(Host.Entity, "m_panel") is AsObject panel)
             h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(panel, "height")));
@@ -695,7 +701,7 @@ public abstract class UiController
     /// </summary>
     public virtual void SaveTransform()
     {
-        if (!IsDialog || Host.Entity == null || Host.Folder == null) return;
+        if (!IsDialog || Host.Entity == null || Host.Folder == null || FillsStage) return;
         var s = new DialogSettings(TypeName);
         bool bar = HasDragBar;
         if (bar) s.Set("transform", "editAlign", EditAlign);

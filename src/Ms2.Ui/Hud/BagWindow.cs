@@ -68,6 +68,10 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public const double DragDistance = 4;
     static readonly double[] ButtonX = { 23, 208, 395 };
 
+    /// <summary>What a press on the button of a name reports.</summary>
+    internal static string CallbackOf(string button) =>
+        button == "m_range" ? "onClickSort" : "onClick" + char.ToUpperInvariant(button[2]) + button[3..];
+
     public readonly BagButton[] Buttons =
     {
         new("m_itemEnchant", "onClickItemEnchant", "$s_inventory_item_enchant", 0, 0) { Tooltip = "$s_inventory_item_enchant_tooltip" },

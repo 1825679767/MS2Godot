@@ -148,6 +148,14 @@ public class PhoneQuestWindowTests
     }
 
     [Test]
+    public void ALinkHasTheColourOfWhatCanBeTappedAndTwoSpacesAreOne()
+    {
+        var runs = PhoneMarkup.Plain("go  to <a href='event:map'> the harbour</a> now", 0xffffff).Single().Runs;
+        Assert.That(string.Concat(runs.Select(r => r.Text)), Is.EqualTo("go to the harbour now"));
+        Assert.That(runs.Where(r => r.Color == PhoneKit.Gold).Select(r => r.Text.Trim()), Is.EqualTo(new[] { "the harbour" }));
+    }
+
+    [Test]
     public void ALinkOfTheStoryIsAButtonUnderIt()
     {
         var c = new Win();
