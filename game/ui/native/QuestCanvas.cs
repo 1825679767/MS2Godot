@@ -48,7 +48,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     {
         win = host.Window;
         Name = NodeName;
-        win.NameWidth = name => TextWidth(Named(pics.Get(Name_), "textField"), name);
+        win.NameWidth = name => OwnWidth(Named(pics.Get(Name_), "textField"), name);
         win.TextHeight = (story, html) => html.Length == 0 ? 0 : BlockOf(story ? StoryField : GoalField, html).Height;
         win.LinkAt = (text, x, y) => BlockOf(text < 0 ? StoryField : GoalField, text < 0 ? win.Story : win.Goals[text].Text).LinkAt(x, y);
     }

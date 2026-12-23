@@ -8,20 +8,22 @@ namespace Ms2Godot.Ui.Native;
 sealed partial class PhoneQuestCanvas : PhoneCanvas
 {
     static readonly StringName NodeName = "PhoneQuestCanvas";
-    readonly QuestWindowState quests;
+    /// <summary>What it draws, and the pictures and letters it draws it with (for the scripted runs and the picture check).</summary>
+    public PhoneQuestWindow Window { get; }
+    public PhoneSet Set { get; }
     readonly BagSlotLook look = new();
 
     public PhoneQuestCanvas(PhoneQuestHost host, UiAssets assets, PhoneSet set, Func<string, Texture2D> image, Action<string> missing)
         : base(QuestCanvas.Movie, host, assets, set.Art, set.Ink, image, missing)
     {
-        quests = host.Window.Quests;
+        (Window, Set) = (host.Window, set);
         Name = NodeName;
     }
 
     protected override BagSlotLook LookOf(PhoneArea area, PhonePart part)
     {
         if (part.Binding == null) return null;
-        quests.ReadSlot(part.Binding, look);
+        Window.Quests.ReadSlot(part.Binding, look);
         return look;
     }
 }

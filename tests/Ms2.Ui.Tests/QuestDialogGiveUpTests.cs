@@ -121,6 +121,34 @@ public class QuestDialogGiveUpTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>Two quick presses ask once, and the yes sends nothing for a quest that was finished or given up meanwhile.</summary>
+    [Test]
+    public void TheGiveUpQuestionIsAskedOnceAndHoldsOnlyForAQuestInProgress()
+    {
+        var state = new State();
+        var sent = new List<int>();
+        var boxes = new List<MessageBoxData>();
+        var c = new QuestDialogController { Log = new QuestLog(Table(), state), ShowMessageBox = boxes.Add, BoxWaits = boxes.Contains, Native = new QuestWindow() };
+        c.SendGiveUp += sent.Add;
+        void Answer(int button) { var b = boxes[0]; boxes.RemoveAt(0); b.Callback(button, b); }
+        state.Add(101, 1);
+        state.Add(102, 1);
+        c.GiveUpQuest(101); c.GiveUpQuest(101);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        c.GiveUpQuest(102); c.GiveUpQuest(101);
+        Assert.That(boxes, Has.Count.EqualTo(2), "another quest has its own question");
+        Answer(0);
+        Assert.That(sent, Is.EqualTo(new[] { 101 }));
+        state.Add(102, 2);
+        Answer(0);
+        Assert.That(sent, Is.EqualTo(new[] { 101 }), "finished before the answer");
+        c.GiveUpQuest(101);
+        Assert.That(boxes, Has.Count.EqualTo(1), "it can be asked again");
+        state.ById.Remove(101);
+        Answer(0);
+        Assert.That(sent, Is.EqualTo(new[] { 101 }), "gone before the answer");
+    }
+
     /// <summary>UIQuestDialog::OnLoadComplete binds m_webGuideButton after UIDialog's (uiquestdialog.cpp:345): shown with feature 0x5f
     /// and a "QuestDialog" row, its click opens the row's page; hidden without the row.</summary>
     [Test]

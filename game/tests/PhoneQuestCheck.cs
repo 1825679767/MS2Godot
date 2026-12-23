@@ -60,8 +60,8 @@ public partial class PhoneQuestDriver : Node
     object Call(string name, params object[] args) => typeof(HudScene).GetMethod(name, Private | BindingFlags.Public)!.Invoke(hud, args);
     MovieDialog Movie => Field<MovieDialog>("questLog");
     QuestDialogController Log => Field<QuestDialogController>("questLogSide");
-    PhoneQuestHost Host => Field<PhoneQuestHost>("questPhone");
-    PhoneQuestWindow Win => Host?.Window;
+    PhoneQuestCanvas Canvas => Movie?.View?.Native as PhoneQuestCanvas;
+    PhoneQuestWindow Win => Canvas?.Window;
     QuestWindowState Quests => Win.Quests;
 
     void Button(Vector2 at, bool down) => Input.ParseInputEvent(new InputEventMouseButton
@@ -96,7 +96,7 @@ public partial class PhoneQuestDriver : Node
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
         if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
-        var set = Field<PhoneSet>("questSet");
+        var set = Canvas.Set;
         // a unit of the window is a pixel of the screen, and both begin at the same corner
         if (hud.FindChild("PhoneQuestCanvas", true, false) is Node2D canvas && canvas.GetGlobalTransformWithCanvas() is var t
             && (t.Origin.Length() > 0.05f || Math.Abs(t.X.X - 1) > 0.0001f || Math.Abs(t.Y.Y - 1) > 0.0001f))
@@ -160,7 +160,7 @@ public partial class PhoneQuestDriver : Node
         Log.Detail.Buttons = (_, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray();
         (Log.OpenTab, Log.OpenSubTab) = (0, 1);
         await Open();
-        foreach (var name in Field<PhoneSet>("questSet").Art.Missing) Check(false, "no picture for " + name);
+        foreach (var name in Canvas.Set.Art.Missing) Check(false, "no picture for " + name);
         var categories = Win.Areas.First(a => a.Name == "categories");
         for (int t = 0; t < Quests.Tabs; t++)
         {

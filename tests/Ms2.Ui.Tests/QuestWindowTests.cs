@@ -182,6 +182,83 @@ public class QuestWindowTests
         Assert.That(c.W.Selected, Is.EqualTo(-1), "it is gone");
     }
 
+    static QuestLogNode Two(params QuestLogNode[] quests) => Root(Chapter(1, true, quests));
+
+    /// <summary>A server's answer while the button is held can put another quest into the pressed row: letting go picks or tracks nothing.
+    /// The same quest at the same place keeps its press.</summary>
+    [Test]
+    public void AHeldRowIsForTheQuestItBeganOn()
+    {
+        foreach (double x in new[] { RowX, BoxX })
+        {
+            var c = new Win();
+            c.W.SetList(Two(Quest(1), Quest(2), Quest(3)));
+            c.W.MouseDown(x, RowY(2));
+            c.W.SetList(Two(Quest(2), Quest(3)));
+            Assert.That(c.W.Pressing, Is.False);
+            c.W.MouseUp(x, RowY(2), false);
+            Assert.That(c.Take(), Is.Empty);
+
+            c.W.MouseDown(x, RowY(2));
+            c.W.SetList(Two(Quest(2), Quest(3), Quest(4)));
+            c.W.MouseUp(x, RowY(2), false);
+            Assert.That(c.Take(), Does.EndWith("OnSelectQuest(3)"));
+        }
+    }
+
+    /// <summary>The same for a held button of the shown quest: neither the button that took its place nor another quest's is pressed.</summary>
+    [Test]
+    public void AHeldButtonIsForWhatItSaid()
+    {
+        QuestInfoObject With(uint id, params object[] buttons)
+        {
+            var d = Detail(id);
+            d.Set("gotoButton", buttons.ToList());
+            return d;
+        }
+        var c = new Win();
+        void Hold() => c.W.MouseDown(c.W.ActionX(1) + 50, 600);
+        void LetGo() => c.W.MouseUp(c.W.ActionX(1) + 50, 600, false);
+        c.W.SetDetail(With(1, "giveup", "partyFind"));
+        Hold(); c.W.SetDetail(With(1, "giveup", "partyFindCancel")); LetGo();
+        Assert.That(c.Take(), Is.Empty, "the search began while Find Party was held");
+        c.W.SetDetail(With(1, "giveup", "partyFind"));
+        Hold(); c.W.SetDetail(With(2, "giveup", "partyFind")); LetGo();
+        Assert.That(c.Take(), Is.Empty, "another quest");
+        Hold(); c.W.SetDetail(With(2, "giveup", "partyFind")); LetGo();
+        Assert.That(c.Take(), Is.EqualTo("onGotoFindParty(2)"), "filled again with the same");
+        // a held bar of the pane belongs to its quest too
+        c.W.MouseDown(993, c.W.Content.ThumbY + 5);
+        c.W.SetDetail(With(3, "giveup", "partyFind"));
+        c.W.MouseMove(993, c.W.Content.ThumbY + 80);
+        Assert.That(c.W.Content.First, Is.Zero);
+    }
+
+    /// <summary>The mouse rests while the shown quest changes: what lies under it now explains itself anew.</summary>
+    [Test]
+    public void TheTooltipFollowsTheShownQuest()
+    {
+        var c = new Win();
+        var told = new List<(QuestHit, QuestHit)>();
+        c.W.SetDetail(Detail(1, goals: 0, buttons: 3));
+        c.W.Hovered = (from, to) => told.Add((from, to));
+        c.W.MouseMove(c.W.ActionX(1) + 50, 600);
+        var button = new QuestHit(QuestSpot.Action, 1);
+        Assert.That(told, Is.EqualTo(new[] { (QuestHit.None, button) }));
+        c.W.SetDetail(Detail(2, goals: 0, buttons: 3));
+        Assert.That(told.Skip(1), Is.EqualTo(new[] { (button, button) }));
+        c.W.TextHeight = (_, _) => 19;
+        c.W.SetDetail(Detail(3, goals: 0));
+        var slot = new QuestHit(QuestSpot.Reward, 0);
+        var (x, y) = c.W.SlotPlace(slot);
+        c.W.MouseMove(x + 30, y + 30);
+        told.Clear();
+        c.W.SetDetail(Detail(4, goals: 0));
+        Assert.That(told, Is.EqualTo(new[] { (slot, slot) }));
+        c.W.SetDetail(new QuestInfoObject());
+        Assert.That(c.W.Hover.Part, Is.EqualTo(QuestSpot.Body), "no quest, nothing to say");
+    }
+
     /// <summary>Hundreds of done quests: a step of the list draws the rows it has places for, and a move over it draws two.</summary>
     [Test]
     public void ALongListDrawsOnlyItsShownRows()

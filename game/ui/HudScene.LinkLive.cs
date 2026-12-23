@@ -145,7 +145,7 @@ public partial class HudScene
     System.Collections.Generic.List<(string Text, Godot.Vector2 At)> NativeStoryLinks(string prefix)
     {
         const string scheme = "event:";
-        var links = questPhone is { Window: var phone } ? PhoneQuestWindow.Links(phone.Quests.Story).Select(l => (Url: l.Address, At: Godot.Vector2.Zero)) : questCanvas.StoryLinks().Select(l => (l.Url, l.At));
+        var links = questLog.View.Native is Native.PhoneQuestCanvas phone ? PhoneQuestWindow.Links(phone.Window.Quests.Story).Select(l => (Url: l.Address, At: Godot.Vector2.Zero)) : ((Native.QuestCanvas)questLog.View.Native).StoryLinks().Select(l => (l.Url, l.At));
         return links.Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
     }
 

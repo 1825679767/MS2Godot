@@ -34,17 +34,34 @@ public sealed class QuestGotoRequests
         return r == null ? (null, null) : (Data(id), r);
     }
 
+    /// <summary>The same button pressed again this soon does nothing: what the first press began (a field change, a search) takes a
+    /// while to show. The client sends both, and the server moves the player twice.</summary>
+    public const int RepeatMs = 1000;
+    /// <summary>Milliseconds that only go up.</summary>
+    public Func<long> Now = static () => Environment.TickCount64;
+    string lastButton;
+    int lastQuest;
+    long lastAt;
+
+    bool Press(string button, int id, Func<int, bool> send)
+    {
+        long now = Now();
+        if (button == lastButton && id == lastQuest && now - lastAt < RepeatMs) return true;
+        if (send(id)) (lastButton, lastQuest, lastAt) = (button, id, now);
+        return true;
+    }
+
     /// <summary>The callback name of either dialog to its request; false for any other name.</summary>
     public bool Handle(string name, int id)
     {
         switch (name.ToLowerInvariant())
         {
-            case "ongotonpc": case "onmovefield": GotoNpc(id); return true;
-            case "ongotodungeon": case "onmovedungeon": GotoDungeon(id); return true;
-            case "ongotoreentry": case "onmovereentry": GotoReEntry(id); return true;
+            case "ongotonpc": case "onmovefield": return Press("npc", id, GotoNpc);
+            case "ongotodungeon": case "onmovedungeon": return Press("dungeon", id, GotoDungeon);
+            case "ongotoreentry": case "onmovereentry": return Press("reentry", id, GotoReEntry);
             case "ongotodispatch": case "onclickdispatch": Dispatch(id); return true;
-            case "ongotofindparty": case "onclickpartyfind": PartyFind(id, false); return true;
-            case "ongotofindpartycancel": case "onclickpartyfindcancel": PartyFind(id, true); return true;
+            case "ongotofindparty": case "onclickpartyfind": return Press("find", id, q => PartyFind(q, false));
+            case "ongotofindpartycancel": case "onclickpartyfindcancel": return Press("leave", id, q => PartyFind(q, true));
         }
         return false;
     }

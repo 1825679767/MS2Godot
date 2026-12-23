@@ -43,12 +43,11 @@ public partial class HudScene
     MovieDialog OpenQuestMovie(QuestDialogController c)
     {
         if (OpenQuestPhone(c) is { } phone) return phone;
-        questPhone = null;
         var art = QuestArt();
         var native = art == null ? null : new QuestWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (m.View != null && native != null)
-            m.View.ShowNative(questCanvas = new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
+            m.View.ShowNative(new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseQuestArt(what);
                 if (questLog == m && IsInsideTree()) OpenQuestLog();
@@ -56,9 +55,7 @@ public partial class HudScene
         return m;
     }
 
-    PhoneQuestHost questPhone;     // of the journal for fingers, while that is the one open
-    PhoneSet questSet;                   // what it is made of
-    bool questPhoneBroken;               // it lacked a picture: the desktop's window opens instead
+    bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
 
     /// <summary>The journal laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
     MovieDialog OpenQuestPhone(QuestDialogController c)
@@ -68,17 +65,14 @@ public partial class HudScene
         var host = new PhoneQuestHost(c, new PhoneQuestWindow(set.Kit()));
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
         if (m.View == null) return m;
-        (questPhone, questSet) = (host, set);
         m.View.ShowNative(new Native.PhoneQuestCanvas(host, assets, set, m.View.ResolveImage, what =>
         {
             GD.PushWarning($"quest journal: the desktop's window opens, the phone's lacks a picture ({what})");
             questPhoneBroken = true;
-            if (questLog == m) OpenQuestLog();
+            if (questLog == m && IsInsideTree()) OpenQuestLog();
         }));
         return m;
     }
-
-    Native.QuestCanvas questCanvas;      // of the native journal opened last
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>
     static (double X, double Y) QuestPoint(MovieDialog log, double x, double y) =>
