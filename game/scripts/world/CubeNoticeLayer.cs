@@ -68,6 +68,15 @@ public sealed partial class CubeNoticeLayer : CanvasLayer
         catch (Exception e) { GD.PushWarning("cube notice movie: " + e.Message); }
     }
 
+#if MS2_TESTHOOKS
+    /// <summary>For the live home steps: the texts of the popups drawn now.</summary>
+    internal System.Collections.Generic.IEnumerable<string> ShownScripted()
+    {
+        foreach (var p in movies.Keys)
+            if (p.Visible) yield return p.Text;
+    }
+#endif
+
     void Drop(CubeNoticePopup p)
     {
         if (!movies.Remove(p, out var x)) return;
