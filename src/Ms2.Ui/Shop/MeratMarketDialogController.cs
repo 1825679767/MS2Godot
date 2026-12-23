@@ -1266,6 +1266,7 @@ public sealed partial class MeratMarketDialogController : UiController
             starShopDirty = false;
             Host.Invoke(Host.Entity, "updateStarShop", Pc.StarPointEvent);
         }
+        TickCoinShop();
         if (MusicPlaying && Host?.Entity != null) TickMusic();   // :964-970
         if (!SendPending || Host?.Entity == null) return;
         SendPending = false;

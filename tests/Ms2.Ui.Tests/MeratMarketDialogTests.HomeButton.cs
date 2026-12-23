@@ -37,6 +37,41 @@ public partial class MeratMarketDialogTests
         Assert.That(Address(), Is.EqualTo(((object)true, t.Common("s_word_homepage"))), "data without the label");
         env.Translate = _ => "Go";
         Assert.That(Address(), Is.EqualTo(((object)true, address)));
+        Assert.That(MeratMarketRows.Home(products[3], null, env)["showExtraButton"], Is.False, "no address");
+        env.CanOpenPage = _ => false;
+        Assert.That(Address().Item1, Is.False, "an address that opens nothing");
         Assert.That(MeratMarketRows.Home(Ad(65, m => m.ItemId = OtherItem(t)), null, env).ContainsKey("showExtraButton"), Is.False, "an item without a coin");
+    }
+
+    /// <summary>A server that does not open the coin's shop does not leave the button without an answer.</summary>
+    [Test, GameData]
+    public void ACoinShopThatDoesNotOpenIsTold()
+    {
+        var r = LoadModelHouse();
+        var t = r.Model.Tables;
+        int box = FirstItem(r, d => d.OpenGachaBoxParam0 != 0 && t.GachaBoxes.Coin(d.OpenGachaBoxParam0) is { ItemId: > 0 }, "a gacha box with a coin");
+        int coin = t.GachaBoxes.Coin(t.Items.Get(box).OpenGachaBoxParam0).Value.ItemId;
+        var p = Ad(61, m => { m.Type = 7; m.ItemId = box; m.Value158 = 0; });
+        r.C.Held.Apply(Answer(0x67, p));
+        int now = int.MaxValue - 5, held = 0;      // the tick count wraps
+        bool open = false;
+        (r.C.Clock, r.C.HeldCount, r.C.ShopOpened) = (() => now, id => id == coin ? held : -1, () => open);
+        List<string> After(int ms)
+        {
+            r.Notices.Clear();
+            r.C.OnCallback("OnClickExtraButton", new object[] { MeratMarketRows.Key(p.Key) });
+            now = unchecked(now + ms);
+            r.C.Tick();
+            return r.Notices;
+        }
+        Assert.That(After(MeratMarketDialogController.CoinShopWaitMs - 1), Is.Empty, "still waiting");
+        Assert.That(After(MeratMarketDialogController.CoinShopWaitMs), Is.EqualTo(new[] { Common(t, "s_itemgacha_dialog_not_enough_capsulemachine", t.ItemName(coin)) }));
+        r.C.Tick();
+        Assert.That(r.Notices, Has.Count.EqualTo(1), "told once");
+        held = 2;
+        Assert.That(After(MeratMarketDialogController.CoinShopWaitMs), Is.EqualTo(new[] { t.Common("s_itemgacha_dialog_err_unknown") }));
+        Assert.That(r.Notices[0], Is.Not.Empty);
+        open = true;
+        Assert.That(After(MeratMarketDialogController.CoinShopWaitMs), Is.Empty, "the shop is open");
     }
 }

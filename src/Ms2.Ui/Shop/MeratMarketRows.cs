@@ -305,7 +305,7 @@ public static class MeratMarketRows
         {
             0 => MeratProductRules.GachaCoinItem(m.ItemId, env.Model) != 0 ? "$s_itemgacha_dialog_coinshop_open" : null,
             1 => env.PaybackButton?.Invoke(),
-            2 => AddressLabel(env),
+            2 => !string.IsNullOrEmpty(m.Text160) && env.CanOpenPage?.Invoke(m.Text160) != false ? AddressLabel(env) : null,   // the original shows a button that does nothing
             _ => null,
         };
         if (m.Value158 != 0 || button != null)
@@ -525,6 +525,8 @@ public sealed class MeratRowEnv
     public Func<MeratPremiumProduct, long> SalePrice = MeratProductRules.DefaultSalePrice;
     /// <summary>PaybackManagerClient::GetMenuButton: the payback button's text, null while there is no payback.</summary>
     public Func<string> PaybackButton;
+    /// <summary>Whether a product's address opens a page; unset, every address does.</summary>
+    public Func<string, bool> CanOpenPage;
     /// <summary>The text of a movie's "$" key (GFxManager::Localize); null or the key itself for one the data has not.</summary>
     public Func<string, string> Translate;
 }
