@@ -65,6 +65,19 @@ public class TalkTextSizeTests
     }
 
     [Test]
+    public void WhatFollowsInTheNativeWindowBeginsBelowATextThatIsHigherThanItsRows()
+    {
+        var w = new TalkWindow { Measure = _ => (1, 5) };
+        var page = new TalkPage { Script = "One", Choices = new TalkChoice[] { new(null, "Yes"), new(null, "No") } };
+        w.SetPage(page);
+        Assert.That((w.Lines, w.TextHeight, w.ChoiceY(1) - w.ChoiceY(0)), Is.EqualTo((1, TalkWindow.RowHeight + 5, TalkWindow.RowHeight)));
+        Assert.That(w.ChoiceY(0), Is.EqualTo(TalkWindow.ViewY + TalkWindow.RowHeight + 5));
+        w.Measure = _ => (3, -20);
+        w.Remeasure();
+        Assert.That(w.TextHeight, Is.EqualTo(3 * TalkWindow.RowHeight), "a text lower than its rows keeps them");
+    }
+
+    [Test]
     public void TheSizesATextNamesGrowWithIt()
     {
         Assert.That(TextSizePolicy.Enlarge("a <font color='#fff' size='40'>b</font> <FONT SIZE=20>c</FONT> size='9'", 150, 25),

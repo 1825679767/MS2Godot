@@ -37,8 +37,9 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     /// <summary>A choice was clicked: the controller picks it when one click is enough.</summary>
     public Action<int> Clicked;
     public Func<int> ScrollSpeed { set => scroll.ScrollSpeed = value; }
-    /// <summary>Lines of a text in the field, as the canvas lays them out; without a canvas its line breaks count.</summary>
-    public Func<string, int> Measure;
+    /// <summary>The rows a text takes, and how far it reaches below the last of them, as the canvas lays it out; without a canvas its line
+    /// breaks count.</summary>
+    public Func<string, (int Rows, double Over)> Measure;
     /// <summary>The mouse came to another part.</summary>
     public Action<TalkHit, TalkHit> Hovered;
 
@@ -48,8 +49,10 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     public int Focus { get; private set; }
     /// <summary>The end button stands left of the next button, and in its place when it is the only one.</summary>
     public double EndX => NextText != null ? EndBesideX : NextX;
-    /// <summary>The lines the text takes.</summary>
+    /// <summary>The rows the text takes.</summary>
     public int Lines { get; private set; } = 1;
+    /// <summary>The height of the text, below which the choices or the reward begin: its rows, and what a larger text has more.</summary>
+    public double TextHeight { get; private set; } = RowHeight;
 
     // ---- the text's lines
 
@@ -66,8 +69,10 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     /// <summary>The text is laid out anew (another text size).</summary>
     public void Remeasure()
     {
-        Lines = Math.Max(1, Measure?.Invoke(Script) ?? BreaksIn(Script));
-        double height = Reward != null ? Lines * RowHeight + RewardGap + RewardHeight : (Lines + ChoiceCount) * RowHeight;
+        var (rows, over) = Measure?.Invoke(Script) ?? (BreaksIn(Script), 0);
+        Lines = Math.Max(1, rows);
+        TextHeight = Lines * RowHeight + Math.Max(0, over);
+        double height = TextHeight + (Reward != null ? RewardGap + RewardHeight : ChoiceCount * RowHeight);
         scroll.SetRows(ShownRows + (int)Math.Max(0, Math.Ceiling((height - ViewHeight) / RowHeight)), ShownRows);
     }
 
@@ -92,7 +97,7 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     }
 
     /// <summary>The top of a choice in the window.</summary>
-    public double ChoiceY(int at) => ViewY + (Lines + at - FirstRow) * RowHeight;
+    public double ChoiceY(int at) => ViewY + TextHeight + (at - FirstRow) * RowHeight;
 
     // ---- keys
 
@@ -132,7 +137,7 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     /// <summary>Where a line of the reward stands in it.</summary>
     public double LineY(int at) => Reward.ByMaid ? MaidY + at * MaidPitch : (ManyLines ? ManyValuesY : ValueY) + at * ValuePitch;
     /// <summary>The top of the reward in the window.</summary>
-    public double RewardY => ViewY + (Lines - FirstRow) * RowHeight + RewardGap;
+    public double RewardY => ViewY + TextHeight - FirstRow * RowHeight + RewardGap;
     double RewardHeight => Reward.ByMaid ? 88.5 : ManyLines ? ManyValuesY + (Values.Count - 1) * ValuePitch + 27 : 134;
 
     // ---- the mouse

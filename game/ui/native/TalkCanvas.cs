@@ -55,12 +55,18 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         win.Measure = RowsOf;
     }
 
-    /// <summary>The rows a text takes from what stands under it: its lines, and by its height when it is larger than the original's.</summary>
-    int RowsOf(string html)
+    /// <summary>The rows a text takes: its lines, and by its height when it is larger than the original's. One that reaches less than a
+    /// quarter into another row does not take it, what follows begins as much lower instead.</summary>
+    (int Rows, double Over) RowsOf(string html)
     {
         var laid = Laid(BodyField(), html, box);
-        return LargeText ? Math.Max(laid.Count, (int)Math.Ceiling(laid.Height / TalkWindow.RowHeight - 0.1)) : laid.Count;
+        if (!LargeText) return (laid.Count, 0);
+        double height = laid.Height + FieldEdges;
+        int rows = Math.Max(laid.Count, (int)Math.Ceiling(height / TalkWindow.RowHeight - 0.25));
+        return (rows, height - rows * TalkWindow.RowHeight);
     }
+    /// <summary>The room a text field leaves above and below its lines.</summary>
+    const double FieldEdges = 4;
 
     static (string Container, string Item) Classes(NativePictures p) => (p.ClassOf(Body, "m_container"), p.ClassOf(Gift, "m_rewardItem1"));
 
@@ -236,7 +242,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
     void DrawRow(Part p)
     {
         var choice = win.Choices[p.Index];
-        var at = At(TalkWindow.TextX + TalkWindow.ChoiceX, TalkWindow.ViewY + (win.Lines + p.Index) * TalkWindow.RowHeight);
+        var at = At(TalkWindow.TextX + TalkWindow.ChoiceX, TalkWindow.ViewY + win.TextHeight + p.Index * TalkWindow.RowHeight);
         var pic = pics.Get(Row, p.Frame);
         DrawPicture(p.Layer, pic, at);
         if (!string.IsNullOrEmpty(choice.Icon) && pics.Has(choice.Icon)) DrawPicture(p.Layer, pics.Get(choice.Icon, pics.State(choice.Icon, p.State is "up" ? "up" : "over").End), at);
@@ -378,7 +384,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
 
     void PoseGift()
     {
-        Place(gift, TalkWindow.TextX, TalkWindow.ViewY + win.Lines * TalkWindow.RowHeight + TalkWindow.RewardGap, win.Reward == null ? 0 : 1);
+        Place(gift, TalkWindow.TextX, TalkWindow.ViewY + win.TextHeight + TalkWindow.RewardGap, win.Reward == null ? 0 : 1);
         if (win.Reward is not { } r)
         {
             foreach (var s in sparks) Play(s, -1);
