@@ -221,6 +221,18 @@ public class WeddingHallReservationDialogTests
         Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = t, Cost = 1234 }).Value.Text.Split('|')[4], Is.EqualTo("price 1,234"));
     }
 
+    /// <summary>The questions name the manager's groom and bride (weddingmanager.cpp:850, 885); a ticket booked by the bride has
+    /// the two names the other way round.</summary>
+    [TestCase((byte)0xD)]
+    [TestCase((byte)0x14)]
+    public void TheQuestionNamesTheGroomFirstWhoeverBooked(byte mode)
+    {
+        var q = Requests(Manager());
+        q.Str = k => k == "s_common_year_month_day_hour" ? "" : "{0}|{1}|{2}|{3}|{4}";
+        var t = new WeddingHallTicket(0, 1, 3, Now + 86400, true, 4, Partner, "Bri", "Gro", default, 0);
+        Assert.That(q.Request(new WeddingPacket(mode) { Ticket = t }).Value.Text, Does.StartWith("Gro|Bri|"));
+    }
+
     [Test]
     public void AChangeOfAnUnknownHallIsSilent()
     {

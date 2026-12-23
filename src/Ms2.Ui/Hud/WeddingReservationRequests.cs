@@ -25,6 +25,9 @@ public sealed class WeddingReservationRequests
     /// <summary>GetPartnerName: the other partner of the own character.</summary>
     string PartnerName => WeddingManagerState.Self(Manager.Proxy, CharacterId()).Name ?? "";
     string ShownPartner => ShownName(PartnerName);
+    /// <summary>m_proxy's couple (weddingmanager.cpp:850, 885), not the ticket's names: those come in the order the hall was booked.</summary>
+    string Groom => Manager.Proxy?.Groom.Name ?? "";
+    string Bride => Manager.Proxy?.Bride.Name ?? "";
 
     string Fmt(string key, params object[] a) => ClientFormat.Format(Str(key), a);
 
@@ -63,7 +66,7 @@ public sealed class WeddingReservationRequests
             {
                 var t = m.Ticket;
                 if (t == null || Halls.Find(t.PackageId, t.HallId) is not { } h) return null;
-                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), h.Merat),
+                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(Groom), ShownName(Bride), Hall(t), DateText(t.Time), h.Merat),
                         WeddingAction.ReservationAnswer);
             }
             case WeddingAction.ReservationCancel:
@@ -82,7 +85,7 @@ public sealed class WeddingReservationRequests
             {
                 var t = m.Ticket;
                 if (t == null || Halls.Find(t.PackageId, t.HallId) == null) return null;
-                return (Fmt("s_wedding_reservation_change_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), MeratText(m.Cost)),
+                return (Fmt("s_wedding_reservation_change_request_messagebox", ShownName(Groom), ShownName(Bride), Hall(t), DateText(t.Time), MeratText(m.Cost)),
                         WeddingAction.ReservationChangeAnswer);
             }
         }
