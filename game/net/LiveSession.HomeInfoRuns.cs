@@ -194,7 +194,13 @@ public partial class LiveSession
                     await until(() => entered > 0, 60 * 30);
                     FieldEntered -= Entered;
                     await until(() => hud.HomeInfoIsOpen, 60 * 6);
-                    await frames(180);
+                    var popups = new HashSet<string>();   // the notice popups drawn since the entry
+                    for (int i = 0; i < 60; i++)
+                    {
+                        if (GetTree().Root.FindChild("CubeNotices", true, false) is World.CubeNoticeLayer layer) popups.UnionWith(layer.ShownScripted());
+                        await frames(5);
+                    }
+                    GD.Print($"live: home visit {account}: notice popups [{string.Join(" | ", popups)}]");
                     GD.Print($"live: home visit {account}: entered {entered} map {FieldId}; {hud.HomeInfoState}");
                     shot("home_visit.png");
                     check($"home visit: entered the home of {account}", entered > 0 && CubeMap?.Owner == account);
@@ -361,7 +367,7 @@ public partial class LiveSession
                     shot("home_point.png");
                     check("housing point: the window opened on the own home's entry", hud.HousingPointIsOpen);
                     return true;
-                case "homeconfig":           // homeconfig:<cube item>: placed on a free cell, its home action (0xd), the notice or portal dialog the reply opens, its apply, the cube removed
+                case "homeconfig":           // homeconfig:<cube item>[:keep]: placed on a free cell, its home action (0xd), the notice or portal dialog the reply opens, its apply, the cube removed (keep leaves it, drop takes the kept one away)
                 {
                     int item = int.Parse(step.Split(':')[1]);
                     if (!await EnterBuildModeWithItem(step, item, hud, frames, until, check)) return true;
@@ -377,12 +383,22 @@ public partial class LiveSession
                     var g = OwnPlayer.GlobalPosition;
                     var f = -OwnPlayer.GlobalTransform.Basis.Z;
                     var (cx, cy, cz) = Ms2.Ui.CubeCell.Of(new System.Numerics.Vector3(g.X, -g.Z, g.Y) + new System.Numerics.Vector3(f.X, -f.Z, 0) * Ms2.Ui.CubeCell.Size * 2 + new System.Numerics.Vector3(0, 0, 10));
-                    while (cells.HasCubeAtKey(Ms2.Ui.CubeCell.Key(cx, cy, cz)) && cz < 30) cz++;
+                    bool drop = step.EndsWith(":drop", StringComparison.Ordinal);   // takes away the cube an earlier step kept
+                    int ItemAt(int x, int y) => cells.TryCubeItemAtKey(Ms2.Ui.CubeCell.Key(x, y, cz), out var c) && c != null ? c.ItemId : 0;
+                    var near = Enumerable.Range(-3, 7).SelectMany(dx => Enumerable.Range(-3, 7).Select(dy => (X: cx + dx, Y: cy + dy)))
+                        .Where(c => c.X <= 0 && c.Y <= 0 && c.X > -cells.Area && c.Y > -cells.Area).OrderBy(c => Math.Abs(c.X - cx) + Math.Abs(c.Y - cy));
+                    // the nearest cell of the level: with the kept cube for drop, else a free one inside the home's area (a cube on another one is over the height limit)
+                    foreach (var c in near)
+                        if (drop ? ItemAt(c.X, c.Y) == item : !cells.HasCubeAtKey(Ms2.Ui.CubeCell.Key(c.X, c.Y, cz))) { (cx, cy) = c; break; }
+                    if (drop && ItemAt(cx, cy) != item) { check($"home config {item}: the kept cube is near", false); return true; }
                     int key = Ms2.Ui.CubeCell.Key(cx, cy, cz);
                     guide.Position = new System.Numerics.Vector3(cx * Ms2.Ui.CubeCell.Size, cy * Ms2.Ui.CubeCell.Size, cz * Ms2.Ui.CubeCell.Size + 210f);
                     await frames(10);
+                    if (drop) goto remove;
                     if (!await ConfirmBuildItemBeforePlace(step, "place", item, hud, until, check)) return true;
                     int Held() => cells.TryCubeItemAtKey(key, out var it) && it != null ? it.ItemId : 0;
+                    // at=<file>: placed when the run script makes the file (another client is loading this home then)
+                    if (StepFile(step, "at=") is { } at) await until(() => System.IO.File.Exists(at), 60 * 300);
                     var placed = ConfirmPlacement();
                     await until(() => Held() == item, 60 * 5);
                     await frames(30);
@@ -401,6 +417,27 @@ public partial class LiveSession
                     if (notice) check($"home config {item}: HomeAction 0xc / 1 sent and the dialog closed", Count<HomeActionCubeNoticeSet>() == 1 && !hud.CubeNoticeIsOpen);
                     if (portal) check($"home config {item}: HomeAction 6 / 0 sent and the dialog closed", Count<HomeActionPortalSet>() == 1 && !hud.UgcPortalIsOpen);
                     hud.HomeConfigCloseScripted();
+                    // burst=<file>: from the file on, the same notice with a rising number for 6 s, so that some reach a client between its load and its own player
+                    if (notice && StepFile(step, "burst=") is { } burst)
+                    {
+                        await until(() => System.IO.File.Exists(burst), 60 * 300);
+                        ulong end = Time.GetTicksMsec() + 6000;
+                        int sets = 0;
+                        while (Time.GetTicksMsec() < end)
+                        {
+                            Send(new HomeActionCubeNoticeSet(key, $"Welcome home {++sets}", Ui.HudScene.CubeNoticeScriptedDistance));
+                            await frames(3);
+                        }
+                        GD.Print($"live: home config {item}: notice burst {sets}");
+                    }
+                    if (step.EndsWith(":keep", StringComparison.Ordinal))      // left in place for a later entry
+                    {
+                        SendCraftModeOff();
+                        await until(() => !CubeCraft.InCubeMode, 60 * 10);
+                        await frames(30);
+                        return true;
+                    }
+                remove:
                     var rm = CubeRemoveKey();
                     await frames(30);
                     if (rm == Ms2.Ui.CubeCraftState.EditStop.Confirm) Ms2.Ui.Hud.MessageBoxQueue.Clear(0);
@@ -553,5 +590,9 @@ public partial class LiveSession
         check("home edit: the edit dialog opened from OnNoticeModify", hud.HomeInfoEditIsOpen);
         return hud.HomeInfoEditIsOpen;
     }
+
+    /// <summary>The path a step's <paramref name="option"/> ("at=", "burst=") names, or null.</summary>
+    static string StepFile(string step, string option)
+        => step.Split(':').FirstOrDefault(x => x.StartsWith(option, StringComparison.Ordinal)) is { } x ? x[option.Length..] : null;
 }
 #endif

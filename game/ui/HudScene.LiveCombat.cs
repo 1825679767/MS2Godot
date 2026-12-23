@@ -53,14 +53,21 @@ public partial class HudScene
         return EquipOwnScripted(e.Uid);
     }
 
-    /// <summary>The same for the one bag item with this uid.</summary>
-    public bool EquipOwnScripted(long uid)
+    /// <summary>The same for the one bag item with this uid; at <paramref name="layer"/> instead of the right click's when it is given.</summary>
+    public bool EquipOwnScripted(long uid, int layer = -1)
     {
         if (inventory == null || inventory.IsClosed) OpenInventory();
         if (inventory?.FindItem(uid) is not { } item) return false;
-        inventory.PutOn(item);
+        if (layer < 0) inventory.PutOn(item); else inventory.RequestEquipItem(item, 0, layer);
         if (inventory is { IsClosed: false }) inventory.Close();     // the window would cover the field in the shots
         return true;
+    }
+
+    /// <summary>The abilities summed from the worn items now (the kept sums, taken again first), a copy.</summary>
+    public System.Collections.Generic.Dictionary<int, int> OwnWornAbilitiesScripted()
+    {
+        RefreshOwnWorn();
+        return ownWornAbilities != null ? new System.Collections.Generic.Dictionary<int, int>(ownWornAbilities) : new System.Collections.Generic.Dictionary<int, int>();
     }
 
     /// <summary>The click on the bag cell of item <paramref name="itemId"/> as the movie raises it: notifySlotUse(slot, button), button 0 the

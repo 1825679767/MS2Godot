@@ -36,6 +36,8 @@ public sealed class CubeNoticePopup
     /// <summary>The movie's root calls: setText(title, text), then setShow(bool).</summary>
     public Action<string, string> SetTextCall;
     public Action<bool> SetShowCall;
+    /// <summary>The movie's vfunc_8: the root entity's visibility, called when <see cref="Visible"/> changes.</summary>
+    public Action<bool> SetVisibleCall;
 
     public void SetText(string title, string text) { Title = title ?? ""; Text = text ?? ""; }
 
@@ -69,13 +71,20 @@ public sealed class CubeNoticePopup
     public void Frame(bool hasLocalPlayer, Func<Vector3, Vector2?> project, float movieScale, int width, int height)
     {
         if (Closed || !hasLocalPlayer) return;
-        if (HidePending) { Visible = false; HidePending = false; }
-        if (!Shown) { Visible = false; return; }
+        if (HidePending) { ShowMovie(false); HidePending = false; }
+        if (!Shown) { ShowMovie(false); return; }
         if (!On) return;
-        if (project(Point) is not { } s) { Visible = false; return; }
-        Visible = true;
+        if (project(Point) is not { } s) { ShowMovie(false); return; }
+        ShowMovie(true);
         s *= movieScale;
         Position = new Vector2(s.X - (float)(width / 2), s.Y - height - 15f);
+    }
+
+    void ShowMovie(bool on)
+    {
+        if (Visible == on) return;
+        Visible = on;
+        SetVisibleCall?.Invoke(on);
     }
 }
 

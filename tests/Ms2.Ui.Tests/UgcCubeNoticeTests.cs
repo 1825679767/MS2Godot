@@ -108,6 +108,21 @@ public class UgcCubeNoticeTests
         Assert.That(r.Calls.Skip(1), Is.EqualTo(new[] { $"{K(0)} setText Board|news", $"{K(0)} setShow True" }));
     }
 
+    /// <summary>A home's texts come before the own FieldAddUser: the cubes are in, no viewer is, and the sign shows at the viewer's
+    /// first frame.</summary>
+    [Test]
+    public void ATextSetBeforeTheLocalPlayerComesShowsWithTheFirstViewer()
+    {
+        var r = new Rig();
+        r.Place(0, NoticeItem, null, 0);
+        r.Notices.Tick(null);
+        Assert.That(r.Map.SetNotice(K(0), "hello", 2), Is.True);
+        r.Notices.Tick(null);
+        Assert.That(r.Calls, Is.Empty, "no local player yet");
+        r.Notices.Tick(r.Map.Functions.All.Single().Position);
+        Assert.That(r.Calls, Is.EqualTo(new[] { $"{K(0)} setText Board|hello", $"{K(0)} setShow True" }));
+    }
+
     [Test]
     public void OnlyStateOneCubesWithANonEmptyTextShow()
     {
@@ -239,6 +254,14 @@ public class UgcCubeNoticeTests
         var host = Load(c);
         Assert.That((p.Loaded, p.On), Is.EqualTo((true, true)), "OnLoadComplete is SetVisible(1)");
         Assert.That(host.Entity, Is.Not.Null);
+        bool Drawn() => Ms2.Avm2.Rt.ToBoolean(host.Get(host.Entity, "visible"));
+        Assert.That(Drawn(), Is.False, "the root is hidden at load (m_58 = 0)");
+        p.Frame(true, _ => new Vector2(100, 200), 1f, 41, 30);
+        Assert.That(Drawn(), Is.True, "UpdateScreenPosition shows the root on the screen");
+        p.Frame(true, _ => null, 1f, 41, 30);
+        Assert.That(Drawn(), Is.False, "and hides it off the screen");
+        p.Frame(true, _ => new Vector2(100, 200), 1f, 41, 30);
+        Assert.That(Drawn(), Is.True);
         p.SetVisible(false);
         Assert.That(p.On, Is.False, "HideNotice");
     }
