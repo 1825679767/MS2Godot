@@ -121,6 +121,7 @@ public partial class MapMarksDriver : Node
             GD.Print("map marks: telescope tooltip " + Tooltip(c, s.UserFunction));
             await Hover(view, s.Clip);
             await Shot("telescope_before");
+            Check(TooltipsUp() > 0, "the telescope's tooltip did not come up");
             session.Me.UsedInteractIds.Add(s.TelescopeId);
             ((Action<int>)Get(session, "TelescopeFound"))?.Invoke(s.TelescopeId);
             Check(s.Entity.Frame == "enabled", "the used telescope's mark did not light");
@@ -138,10 +139,12 @@ public partial class MapMarksDriver : Node
         if (c.Pets.Count > 0)
         {
             var clip = (AsDisplayObject)c.Pets[0].Clip;
-            GD.Print($"map marks: pet tooltip {c.Pets[0].Name}, clip at {clip.LocalToGlobal(0, 0)} visible {clip.visible} size {clip.width}x{clip.height}");
+            GD.Print($"map marks: pet's clip at {clip.LocalToGlobal(0, 0)} visible {clip.visible} size {clip.width}x{clip.height}");
             Check(clip.visible && clip.width > 0, "the pet's clip draws nothing");
             await Hover(view, clip);
             await Shot("pet_tooltip");
+            GD.Print($"map marks: over the pet {TooltipsUp()} tooltips");
+            Check(TooltipsUp() == 0, "a pet has no name, but a tooltip came up");
         }
         Cost(c, "a pet more");
         session.PetProxies.Clear();
@@ -186,7 +189,20 @@ public partial class MapMarksDriver : Node
             if (inCorner && text.Length > most) { most = text.Length; longest = m; }
         }
         Check(texts > 0, "no portal has a tooltip");
-        if (longest != null) { await Hover(view, longest.Clip); await Shot("portal_tooltip"); }
+        if (longest != null)
+        {
+            // beside an open window the minimap keeps its mouse
+            foreach (bool open in new[] { false, true })
+            {
+                if (DailyMissions != open) typeof(HudScene).GetMethod("ToggleDailyMission", Private)!.Invoke(hud, null);
+                await Frames(60);
+                bool isOpen = DailyMissions;
+                await Hover(view, longest.Clip);
+                await Shot("portal_tooltip" + (isOpen ? "_window" : ""));
+                GD.Print($"map marks: daily missions open {isOpen}, {TooltipsUp()} tooltips, covered by [{string.Join(",", Over(view))}]");
+                Check(TooltipsUp() > 0, $"the portal's tooltip did not come up, daily missions open {isOpen}");
+            }
+        }
 
         var rooms = c.Icons.DungeonRooms?.Invoke();
         var boss = rooms?.RoomList.FirstOrDefault(r => r.IsUseBossIcon && r.Id >= 100000);
@@ -232,13 +248,37 @@ public partial class MapMarksDriver : Node
     static string Tooltip(MinimapController c, Func<object[], object> f) =>
         f?.Invoke(new object[] { "tooltip" }) is AsObject tip ? Rt.ToString(c.Host.Get(tip, "text")) : null;
 
+    static int TooltipsUp() => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
+
+    /// <summary>The other movies with a shape under the cursor.</summary>
+    IEnumerable<string> Over(As3View view)
+    {
+        var at = GetViewport().GetMousePosition();
+        var todo = new Stack<Node>();
+        todo.Push(GetTree().Root);
+        while (todo.Count > 0)
+        {
+            var n = todo.Pop();
+            if (n is As3View v && v != view && v.HitsShapesAt(at)) yield return (v.GetParent() is MovieDialog m ? (Get(m, "stageController") as UiController)?.Movie : null) ?? v.Name;
+            foreach (var k in n.GetChildren()) todo.Push(k);
+        }
+    }
+
+    bool DailyMissions => (bool)typeof(HudScene).GetProperty("DailyMissionOpen", Private)!.GetValue(hud)!;
+
     static (string Label, bool Arrow) OwnMark(MinimapController c)
     {
         var clip = (AsObject)Get(c, "playerClip");
         return (Rt.ToString(c.Host.Get(clip, "currentLabel")), Rt.ToBoolean(c.Host.Get(c.Host.Get(clip, "m_arrow"), "visible")));
     }
 
-    static void Move(Vector2 pos) => Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
+    /// <summary>The pointer itself goes there too: a movie samples its place every 50 ms, so with the event alone the hover ends
+    /// at the next sample, and a window under the real pointer takes the mouse.</summary>
+    void Move(Vector2 pos)
+    {
+        GetViewport().WarpMouse(pos);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
+    }
 
     async Task Away()
     {
