@@ -726,7 +726,7 @@ public sealed class MyCharacter {
     }
 
     /// <summary>The last Tombstone update for the own player (OnTombstone): kind, value and hitter; <c>TombstoneHidden</c> after kind 0.
-    /// The game's tombstone object (PC m_spFC8) and bar are built and hit outside this model.</summary>
+    /// Only the last state is kept here: the tombstone object (PC m_spFC8), its hits and its bar follow the packet in the session.</summary>
     public byte TombstoneKind, TombstoneValue; public int TombstoneHitter; public bool TombstoneHidden;
 
     public bool Apply(TombstoneUpdate t) {
