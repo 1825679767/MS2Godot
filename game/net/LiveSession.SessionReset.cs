@@ -216,6 +216,7 @@ public partial class LiveSession
         r.Register(nameof(SaleHousings), () => SaleHousings.Clear());
         r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
         r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
+        r.Register(nameof(Ontime), () => Ontime.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });

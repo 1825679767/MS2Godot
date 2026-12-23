@@ -2763,6 +2763,7 @@ public partial class LiveSession : Node
         SaleHousings.Clear();
         WorldmapEventIcons.Clear();
         CustomTriggerStrings.Clear();
+        Ontime.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
