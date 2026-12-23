@@ -2214,6 +2214,7 @@ public partial class LiveSession : Node
             if (args.HasAddress) { host = args.Host; port = args.Port; }
             else { host = launchHost; port = launchPort; }
             if (string.IsNullOrEmpty(host) || port <= 0) { GD.PushWarning("live: no login server"); return null; }
+            ResetBalance();
             NoteServer(host);
             Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(host, args.Dialect);   // the login, game and reconnect hellos read in it
             if (Ms2.Net.ServerDialects.Current != Ms2.Net.ServerDialect.Stock) GD.Print($"live: server dialect {Ms2.Net.ServerDialects.Current}");
@@ -2312,6 +2313,7 @@ public partial class LiveSession : Node
             BannerImageService.ReleaseAll();
             AdBanners.Clear();
             gameRanking?.Clear();
+            ResetBalance();
             login?.Dispose();
             UseLogin(new TcpTransport());
             var o = await new LoginClient(login)
@@ -2780,6 +2782,7 @@ public partial class LiveSession : Node
         ExchangeScrollSales.Clear();
         EventFieldPopups.Clear();
         ShutdownItems.Clear();
+        SaleItemsRestricted.Clear();
         QuestRewards.Clear();
         LevelUpPackage.Clear();
         BlueMarble.Clear();
@@ -2811,6 +2814,8 @@ public partial class LiveSession : Node
         SaleHousings.Clear();
         WorldmapEventIcons.Clear();
         CustomTriggerStrings.Clear();
+        StringUpdates.Clear();
+        Ontime.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -3879,6 +3884,7 @@ public partial class LiveSession : Node
             if (game == null) return;
             Send(new StateChange(mode, arg, game.Session.ServerTick, new System.Numerics.Vector3(pos.X, pos.Y, pos.Z)));   // mypc.cpp:3661: GetServerTick
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
+            if (mode == 0 && arg == 6 && OwnHideAndSeek is { Team: 1 }) Ms2.Ui.UiSound.Play("System_HideNSeek_Jump_01");   // StateJump::vfunc_4 (statejump.cpp:135-140): a hider's jump
         };
         player.BodyShownSet = OwnBodyShown;
         // the own FieldAddUser: the dead flag of a body with no health (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts
@@ -3975,7 +3981,7 @@ public partial class LiveSession : Node
         try
         {
             bool own = game.Is(p, Inbound.Stat) && p.Body.Length >= 4 && BitConverter.ToInt32(p.Body, 0) == selfObject;
-            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); OwnStatReceived?.Invoke(Me.Stats2[PlayerStat.Health], Me.Stats0[PlayerStat.Health]); }
+            if (own) OnOwnStat(PlayerStat.Read(p.Reader()));
             else remote?.Tracker.Inbound(p);     // others' users and npcs (FieldTracker keeps the rest)
             if (own) { }
             else if (game.Is(p, Inbound.FieldAddUser))
@@ -4194,7 +4200,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.BuddyEmote)) OnBuddyEmote(BuddyEmoteMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.BuddyBadge)) OnBuddyBadge(BuddyBadgeMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.PlayArcade)) OnPlayArcade(PlayArcadeMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader()));
+            else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader(), game.Profile));
             else if (game.Is(p, Inbound.CardReverseGame)) OnCardReverseGame(CardReverseMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.Ugd)) OnUgd(UgdReply.Read(p.Reader()));
@@ -5307,7 +5313,8 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.GlobalFactor))
             {
-                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
+                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
+                if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
             }
             else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)

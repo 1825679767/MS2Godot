@@ -21,7 +21,7 @@ public class StorageRequestTests {
         public Rig() {
             S = new StorageSender(Book) {
                 Send = Sent.Add, Notify = Notices.Add, InventoryMeso = () => InvMeso,
-                FindInventoryItem = u => Inv.TryGetValue(u, out var i) ? i : null, DepositMax = 500, WithdrawMax = 400, CanMove = _ => true,
+                FindInventoryItem = u => Inv.TryGetValue(u, out var i) ? i : null, DepositMax = () => 500, WithdrawMax = () => 400, CanMove = _ => true,
             };
         }
     }
@@ -94,7 +94,7 @@ public class StorageRequestTests {
         Assert.That(r.S.DepositMesos(0), Is.False);
         Assert.That(r.S.DepositMesos(-5), Is.False);
         Assert.That(r.S.DepositMesos(600), Is.False);             // over DepositMax
-        r.InvMeso = 5_000_000_000; r.S.DepositMax = long.MaxValue;
+        r.InvMeso = 5_000_000_000; r.S.DepositMax = () => long.MaxValue;
         r.Book.Apply(new StorageMessage.Currency(1_999_999_990));
         Assert.That(r.S.DepositMesos(11), Is.False);              // the bank would pass 2e9
         Assert.That(r.Sent, Is.Empty);

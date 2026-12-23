@@ -877,7 +877,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>GFxManager::FUN_1422aeed0(2): the cursor is over the UI, as last sampled. True by default: a drag off a slot
     /// returns the item.</summary>
     public Func<bool> CursorOverUi = () => true;
-    /// <summary>MyPC::FUN_141676a10()->GetMaidUid(): the maid item uid of the ride, 0 with none.</summary>
+    /// <summary>MyPC::FUN_141676a10()->GetMaidUid() (pcbase.cpp:3254-3258): the item uid of the player's summoned pet, 0 with none.</summary>
     public Func<long> RideMaidUid = () => 0;
     /// <summary>MyPC::FUN_141676b00(uid): the item is summoned (the summoned pet's item).</summary>
     public Func<long, bool> IsSummoned = _ => false;
@@ -2287,21 +2287,39 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return SlotTooltip(i) ?? new AsTooltip();
     }
 
-    /// <summary>
-    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. An
-    /// ItemExchangeScroll item shows its exchange result instead (<see cref="ExchangeScrollTooltip"/>). Else the
-    /// worn item it is compared with (FUN_14140c030: MyPC::FUN_14152e2f0); none when that is the item itself. ASTooltip(the
-    /// player, 0x80, 2).FUN_1409e13a0(worn, item), then SetEnablePutonBoth("", vfunc_22) and, the slot being enabled (the
-    /// ctor's SetEnabled(true), invenslot.cpp:630), SetEnablePreviewBoth(none, item). Use mode 2 (an item the open
-    /// shop buys) sets the sell cursor (8) first, <see cref="SetCursor"/>. The use mode 2 customizeColor clearing and the
-    /// dagger swap sound need an open dialog or audio and are not here.
-    /// </summary>
     /// <summary>MyPC::FUN_14152e2f0 (WornEquipment.ForCompare): the worn item <paramref name="item"/> is compared with in a
     /// tooltip; null when none.</summary>
     public Item WornCompare(Item item) =>
         item == null || Model == null ? null
         : WornEquipment.Of(Wearer?.Invoke(), Model.Tables.Items)?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
 
+    /// <summary>s_strChangeDagger (invenslot.cpp, petslot.cpp): the system sound of a dagger's or thrown star's tooltip that
+    /// Shift compares with the left hand.</summary>
+    public const string ChangeDaggerSound = "Change_Dagger";
+
+    /// <summary>
+    /// The swap sound of a bag slot's tooltip (InvenSlot invenslot.cpp:1572-1580, PetSlot petslot.cpp:326-333): with Shift
+    /// held and a dual-wield weapon in the slot, when the item it is compared with (<paramref name="worn"/>) is the left
+    /// hand's top item the player can use (PC::FUN_141655e10(4), PC::CanUseItem).
+    /// </summary>
+    public void PlayDaggerSwap(Item item, Item worn)
+    {
+        if (worn == null || Model == null || !WornEquipment.IsDualWieldWeapon(item?.Data) || !ShiftHeld()) return;
+        var record = Wearer?.Invoke();
+        long now = Now;
+        bool CanUse(Item w) => ItemLevels.Usable(w, now) && (record?.CodiActive == true || record?.Outfit2?.Any(o => o.Uid == w.Uid) != true);
+        if (WornEquipment.Of(record, Model.Tables.Items)?.TopUsable(4, CanUse)?.Uid == worn.Uid) UiSound.Play(ChangeDaggerSound);
+    }
+
+    /// <summary>
+    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. An
+    /// ItemExchangeScroll item shows its exchange result instead (<see cref="ExchangeScrollTooltip"/>). Else the
+    /// worn item it is compared with (FUN_14140c030: MyPC::FUN_14152e2f0); none when that is the item itself. ASTooltip(the
+    /// player, 0x80, 2).FUN_1409e13a0(worn, item), then SetEnablePutonBoth("", vfunc_22) and, the slot being enabled (the
+    /// ctor's SetEnabled(true), invenslot.cpp:630), SetEnablePreviewBoth(none, item). Use mode 2 (an item the open
+    /// shop buys) sets the sell cursor (8) first, <see cref="SetCursor"/>. Between the two, <see cref="PlayDaggerSwap"/>
+    /// (:1572-1580). The use mode 2 customizeColor clearing needs an open dialog and is not here.
+    /// </summary>
     AsTooltip SlotTooltip(int i)
     {
         if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
@@ -2316,6 +2334,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var tip = NewTooltip(0x80, record, equipment);
         if (!tip.FillCompare(worn, item)) return null;
         tip.SetEnablePutonBoth("", UseHint(item));
+        PlayDaggerSwap(item, worn);
         tip.SetEnablePreviewBoth(null, item);
         return tip.Data;
     }

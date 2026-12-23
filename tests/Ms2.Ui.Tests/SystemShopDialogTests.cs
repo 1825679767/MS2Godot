@@ -78,4 +78,29 @@ public class SystemShopDialogTests
         var (c5, _, _) = Open(5, x => x.ToggleShop = tab => { Assert.Fail("the instrument pane has no shop button"); return 0; });
         c5.OnCallback("OnShop", new object[] { 0 });
     }
+
+    /// <summary>The extend boxes carry the buff the package gives (uisystemshopdialog.cpp:285-291, :337-343), which the box draws as a
+    /// row, and the smart push table names it.</summary>
+    [TestCase(4, 1, "s_msg_autofishing_extend_showcurrentduration_buff_desc")]
+    [TestCase(5, 0, "s_msg_auto_play_instrument_extend_showcurrentduration_buff_desc")]
+    [GameData]
+    public void TheExtendBoxShowsTheBuffOfThePackage(int mode, int action, string desc)
+    {
+        var boxes = new List<Ms2.Ui.Hud.MessageBoxData>();
+        SystemShopController shop = null;
+        var packages = new[] { new SystemShopController.AutoActionPackage(60, 100, 0) };
+        (shop, _, _) = Open(mode, x =>
+        {
+            x.CanPlayEnsemble = () => true;
+            x.AutoFishingPackages = x.AutoInstrumentPackages = () => packages;
+            x.AutoFishingBuffId = () => shop.Model.Tables.SmartPush.ActionValueOf("AutoFishing");
+            x.AutoInstrumentBuffId = () => shop.Model.Tables.SmartPush.ActionValueOf("AutoPlayInstrument");
+            x.ShowBox = boxes.Add;
+        });
+        Assert.That(shop.OnCallback("OnShop", new object[] { action }), Is.True);
+        var box = boxes.Single();
+        Assert.That(box.BuffId, Is.EqualTo(shop.Model.Tables.SmartPush.ActionValueOf(mode == 4 ? "AutoFishing" : "AutoPlayInstrument")).And.Not.Zero);
+        Assert.That(box.BuffLevel, Is.EqualTo(1));
+        Assert.That(box.BuffDesc, Is.EqualTo(shop.Model.Tables.Common(desc)).And.Not.Empty);
+    }
 }

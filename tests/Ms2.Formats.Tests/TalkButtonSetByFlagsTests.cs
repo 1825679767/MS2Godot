@@ -20,25 +20,74 @@ public class TalkButtonSetByFlagsTests
     [TestCase(0, 0)]             // no flag -> no buttons, the talk closes
     [TestCase(8, 5)]             // flag 8 first
     public void TheLastPageSetFollowsTheFlags(int flags, int expected) =>
-        Assert.That(Script(100, 1).ButtonSetByFlags(flags, 0, true), Is.EqualTo(expected));
+        Assert.That(Script(100, 1).ButtonSetByFlags(flags, 0, 3), Is.EqualTo(expected));
 
     [TestCase(100, 6)]
     [TestCase(150, 6)]
     [TestCase(200, 8)]
     [TestCase(300, 7)]
     public void FlagFourPicksTheQuestScriptSet(int id, int expected) =>
-        Assert.That(Script(id, 1).ButtonSetByFlags(4 | 0x10, 0, true), Is.EqualTo(expected));
+        Assert.That(Script(id, 1).ButtonSetByFlags(4 | 0x10, 0, 3), Is.EqualTo(expected));
 
     [Test]
     public void NotLastPagesChoicesAndMissingNpcFollowTheClient()
     {
         var s = Script(100, 2);
-        Assert.That(s.ButtonSetByFlags(4 | 0x10, 0, true), Is.EqualTo(4));
-        Assert.That(s.ButtonSetByFlags(4 | 0x10, 1, false), Is.EqualTo(0), "no npc data: 0");
-        Assert.That(s.ButtonSetByFlags(4 | 0x10, 2, true), Is.EqualTo(0), "past the pages: 0");
+        Assert.That(s.ButtonSetByFlags(4 | 0x10, 0, 3), Is.EqualTo(4));
+        Assert.That(s.ButtonSetByFlags(4 | 0x10, 1, null), Is.EqualTo(0), "no npc data: 0");
+        Assert.That(s.ButtonSetByFlags(4 | 0x10, 2, 3), Is.EqualTo(0), "past the pages: 0");
         s.Contents[0].ButtonSet = 12;
-        Assert.That(s.ButtonSetByFlags(4 | 0x10, 0, true), Is.EqualTo(12), "the page's own set");
-        Assert.That(s.ButtonSetByFlags(8, 0, true), Is.EqualTo(5), "flag 8 beats the page's set");
+        Assert.That(s.ButtonSetByFlags(4 | 0x10, 0, 3), Is.EqualTo(12), "the page's own set");
+        Assert.That(s.ButtonSetByFlags(8, 0, 3), Is.EqualTo(5), "flag 8 beats the page's set");
+    }
+
+    /// <summary>talkscript.cpp:885-895: flag 1 gives the last page the npc's type group, and choices count only for a plain npc (group 3).</summary>
+    [TestCase(1, 14, 0, 14)]
+    [TestCase(1 | 0x10, 2, 0, 2)]
+    [TestCase(1, 3, 0, 3)]
+    [TestCase(1, 14, 1, 14)]
+    [TestCase(1, 3, 1, 9)]
+    [TestCase(2, 14, 1, 9)]
+    public void FlagOneTakesTheNpcTypeGroup(int flags, int group, int choices, int expected)
+    {
+        var s = Script(10, 1);
+        for (int i = 0; i < choices; i++) s.Contents[0].Distractors.Add(("a", new[] { 11 }));
+        Assert.That(s.ButtonSetByFlags(flags, 0, group), Is.EqualTo(expected));
+    }
+
+    /// <summary>talkscript.cpp:886-890: the choices of a script the server sent (CTalkScript::Is88) take the set 0x13.</summary>
+    [Test]
+    public void TheChoicesOfAPacketsScriptTakeTheirOwnSet()
+    {
+        var s = Script(10, 1);
+        s.Contents[0].Distractors.Add(("a", new[] { 11 }));
+        Assert.That(s.ButtonSetByFlags(0x10, 0, 3, fromPacket: true), Is.EqualTo(0x13));
+        Assert.That(s.ButtonSetByFlags(0x10, 0, 3), Is.EqualTo(9));
+    }
+
+    /// <summary>CNpcData::GetNpcTypeGroup (npcdata.cpp:904) over GetNpcType.</summary>
+    [TestCase(0, 3)]
+    [TestCase(12, 3)]
+    [TestCase(31, 10)]
+    [TestCase(0x50, 11)]
+    [TestCase(0x51, 13)]
+    [TestCase(0x52, 14)]
+    [TestCase(0x55, 14)]
+    [TestCase(0x54, 15)]
+    [TestCase(0x57, 2)]
+    [TestCase(0x1f5, 16)]
+    public void TheTypeGroupOfAnNpcKind(int kind, int expected) => Assert.That(new NpcRow { Kind = kind }.NpcTypeGroup, Is.EqualTo(expected));
+
+    /// <summary>LoadNpcTalks (talkscript.cpp:750-778): the pick talk always has a page, for an npc without a select too.</summary>
+    [Test]
+    public void AnNpcWithoutASelectHasAnEmptyPickTalk()
+    {
+        var n = new NpcScriptTable.Npc { Id = 1, Scripts = { Script(10, 2) } };
+        Assert.That(n.PickSelect.Contents, Has.Count.EqualTo(1));
+        n.Scripts.Add(new NpcScriptTable.Script { Kind = "select", Id = 5 });
+        Assert.That((n.PickSelect.Id, n.PickSelect.Contents.Count), Is.EqualTo((5, 1)));
+        n.Select.Contents.Add(new NpcScriptTable.Content { Text = "t" });
+        Assert.That(n.PickSelect, Is.SameAs(n.Select));
     }
 
     /// <summary>A plain next is decided by the script alone only for a talk or quest script's next page with no choice, function, reward,

@@ -43,6 +43,7 @@ public partial class HudScene
             RewardNotice = (id, rank) => EnsureRewardNotify().ShowItemReward(id, rank),
             SendTalkEnd = live.EndTalkMode0,
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
+            TalkStageH = () => World.NpcTalk.Current?.StageH ?? 0,
             CurrentPageName = () => World.NpcTalk.Current?.CurrentPageName ?? "",
             ReplaceWords = ReplaceWords,
             ShowSpinPage = (item, title, page) =>

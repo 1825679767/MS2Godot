@@ -74,6 +74,9 @@ public interface ILocalCameraFollow
     /// 364-397): m_f0 = 0, so the follow camera is placed at once, at <paramref name="distance"/> (null: the farthest, m_54)
     /// and the field's turn (m_68 = m_48).</summary>
     void Retarget(float? distance);
+    /// <summary>m_48 in radians and WorldService::GetPlayerHeight as they are now: the field's camera yaw and the height a mode of its own
+    /// takes on a new target (targetlookcentercameramode.cpp:226-227).</summary>
+    (float Yaw, float PlayerHeight) FieldView { get; }
     /// <summary>The follow mode's vfunc_6(1), which CameraMgr::SetMode runs on each entry into it (camera.cpp:2186,
     /// targetcameramode.cpp:136-171): unless the local mode handed it over (<see cref="TakeShown"/>), the target
     /// height goes to the farthest zoom's (the shown zoom stays) and the follow camera is placed at once, see
@@ -503,7 +506,14 @@ public sealed class TriggerCamera
         if (nMode == LookCenter)
         {
             var prev = mode == LocalTarget ? local.AsPrev() : mode == BossTarget ? boss.AsPrev() : mode == LookCenter ? lookCenter.AsPrev() : follow?.LocalPrev ?? default;
+            if (mode is LocalTarget or BossTarget && follow != null)
+            {   // those modes carry no field angle and player height of their own here
+                var field = follow.LocalPrev;
+                prev.VAngleDeg = field.VAngleDeg;
+                prev.ExtraDistance = field.ExtraDistance;
+            }
             lookCenter = new Ms2.Ui.TargetLookCenterCamera(new Ms2.Ui.LocalCameraSetting(setting.Fov, setting.DofNear, setting.DofFar, N(setting.Position), N(setting.Rotation)), prev, LooseConstants);
+            lookCenter.Blocked = LookCenterBlockedAt;
             local = null;
             boss = null;
             mode = LookCenter;
@@ -554,8 +564,9 @@ public sealed class TriggerCamera
             boss.SoftDetach = SoftSwitches?.Invoke() == true;
             boss.Frame(dt, move, localTarget?.Position, BossPosition());
         }
-        else if (mode == LookCenter) lookCenter.Frame(dt, localTarget?.Position, (uint)Time.GetTicksMsec());
+        else if (mode == LookCenter) lookCenter.Frame(dt, localTarget?.Position, (uint)Time.GetTicksMsec(), LookCenterInput);
         move = default;   // FUN_140a38d90(0) after the mode's frame
+        LookCenterInput = default;
     }
 
     /// <summary>CTriggerService::OnTargetLookCenterCamera (@0x141861c20, triggerservice.cpp:451-492): sub 0 enters
@@ -569,6 +580,16 @@ public sealed class TriggerCamera
         }
         if (mode == LookCenter) lookCenter?.ApplyCommand(cmd, nowMs);
     }
+
+    /// <summary>The look-center mode's input of this frame (its vfunc_9); cleared after the frame.</summary>
+    public Ms2.Ui.TargetLookCenterCamera.Input LookCenterInput;
+    /// <summary>The field's near plane test (CTargetCameraMode::vfunc_38 @0x14183cec0) of a camera and its look point in Godot axes, for the
+    /// look-center mode; null never blocks.</summary>
+    public Func<Transform3D, Vector3, bool> LookCenterBlocked;
+
+    bool LookCenterBlockedAt(Ms2.Ui.CameraPose shown, System.Numerics.Vector3 look) =>
+        LookCenterBlocked != null && LookCenterBlocked(
+            ToSetting(lookCenter.Setting with { Position = shown.Position, Rotation = shown.Rotation }).Transform(), new Vector3(look.X, look.Z, -look.Y));
 
     System.Numerics.Vector3? BossPosition() => boss is { BossId: not 0 } b ? ObjectPosition?.Invoke(b.BossId) : null;
 
@@ -609,13 +630,43 @@ public sealed class TriggerCamera
     }
 
     /// <summary>
-    /// CameraMgr::SetTarget(target, 1) (camera.cpp:882-899) in the boss target mode: its vfunc_24 (@0x140a38400, :305-311)
-    /// starts it again at the new target (the first frame takes the placed camera).
+    /// CameraMgr::SetTarget(target, 1) (camera.cpp:882-899) in the boss target mode (vfunc_24 @0x140a38400, :305-311) and the
+    /// look-center mode (@0x140a4d380, targetlookcentercameramode.cpp:216-238): the mode starts again at the new target (the
+    /// first frame takes the placed camera). Nothing in the other modes.
     /// </summary>
-    public void RetargetBoss()
+    public void RetargetMode()
     {
         if (mode == BossTarget) boss.Start(localTarget?.Position, BossPosition());
+        else if (mode == LookCenter && follow != null)
+        {
+            var (yaw, height) = follow.FieldView;
+            lookCenter.Retarget(localTarget?.Position, yaw, height, (uint)Time.GetTicksMsec());
+        }
     }
+
+    /// <summary>The current mode's vfunc_11 where it is CTargetCameraMode's (the local, boss target and look-center modes): its fov.
+    /// False in the other modes.</summary>
+    public bool SetTargetModeFov(float fov)
+    {
+        if (mode == LocalTarget) local.SetFov(fov);
+        else if (mode == BossTarget) boss.SetFov(fov);
+        else if (mode == LookCenter) lookCenter.SetFov(fov);
+        else return false;
+        return true;
+    }
+
+    /// <summary>The camera option page's save on the current mode (gameoption.cpp:512-528), the local, boss target and look-center modes:
+    /// the fov and the loose. The follow mode has its own; the others keep neither.</summary>
+    public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
+    {
+        if (mode == LocalTarget) local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+        else if (mode == BossTarget) boss.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+        else if (mode == LookCenter) lookCenter.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+    }
+
+    /// <summary>The current mode's vfunc_19 (m_50, the fog bias of CameraMgr::Update, camera.cpp:828-829) where the mode moves it: the
+    /// local, boss target and look-center modes. Null in the others, whose m_50 is the mode's before them (cameramode.cpp:277-292).</summary>
+    public float? ModeDistance => mode == LocalTarget ? local.Distance : mode == BossTarget ? boss.Distance : mode == LookCenter ? lookCenter.Distance : null;
 
     // FUN_140aed260 (camera.cpp:1331-1346): a local mode goes back to the mode it started from
     void EnterLocalLeave()
@@ -711,7 +762,7 @@ public sealed class TriggerCamera
                 follow?.Retarget(keepDistance && keptDistance != 0 ? keptDistance : null);
                 follow?.SoftenCut();   // the smooth_camera_cuts option, not in the original
             }
-            else RetargetBoss();
+            else RetargetMode();
             SetCameraOffOwnPlayer?.Invoke(false);
             if (wasTarget) keepDistance = false;
             FadeOthers?.Invoke(false, 1f, objectId);

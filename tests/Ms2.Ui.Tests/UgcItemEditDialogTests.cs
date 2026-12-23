@@ -180,17 +180,18 @@ public class UgcItemEditDialogTests
     [Test] public void TheAvatarCallsTurnTheShownModel() {
         var r = new Rig();
         var events = new List<string>();
-        r.C.PcAvatarEvent = (n, _) => events.Add(n);
         r.C.OnCallback("onChangeModel", new object[] { 1 });
         var pc = r.C.Avatar;
         Assert.That(pc, Is.Not.Null);
+        pc.PoseChanged += pose => events.Add("pose " + pose);
+        pc.SkinColorChanged += (a, b) => events.Add($"skin {a} {b}");
         Assert.That(r.C.OnCallback("OnAvatarMouseDown", new object[] { 1 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarMouseMove", new object[] { 20, 0, 1 }), Is.True);
         Assert.That(pc.Angle.Z, Is.Not.EqualTo(AvatarControl.PlayerStartZ));
         Assert.That(r.C.OnCallback("OnAvatarMouseWheel", new object[] { 1 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarClickPose", new object[] { 2 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarSkinColor", new object[] { 1u, 2u }), Is.True);
-        Assert.That(events, Is.EqualTo(new[] { "OnAvatarClickPose", "OnAvatarSkinColor" }));
+        Assert.That(events, Is.EqualTo(new[] { "pose 2", "skin 1 2" }));
         // the cube model (3) is no UIAvatarPC: the pose and skin calls are not its
         r.C.OnCallback("onChangeModel", new object[] { 3 });
         Assert.That(r.C.Avatar, Is.Not.SameAs(pc));

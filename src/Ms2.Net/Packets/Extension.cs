@@ -15,6 +15,10 @@ public enum ExtensionCommand : byte {
     RemoteMotion = 4,
     /// <summary>Extension bit SessionResume: each side's public key for a later resume, and the client's word that it leaves (no body).</summary>
     SessionResume = 5,
+    /// <summary>Extension bit BalanceTables: the hash of the server's set of numbers, the client's ask for it (no body) and the set.</summary>
+    BalanceTables = 6,
+    /// <summary>Extension bit PacketCompression: one or more whole packets, compressed (server to client only, <see cref="PacketInflater"/>).</summary>
+    Compressed = 9,
 }
 
 /// <summary>

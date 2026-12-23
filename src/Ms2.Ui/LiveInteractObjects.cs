@@ -309,9 +309,6 @@ public sealed class LiveInteractObjects : ICastingEventListener
     /// <summary>A telescope was used for the first time (its interact row id): the minimap's EnableTelescopeFrame (scenestategame.cpp:6256-6258).</summary>
     public Action<int> TelescopeFound;
 
-    /// <summary>The system sound of a telescope's first use (scenestategame.cpp:1210, played at :6260).</summary>
-    public const string TelescopeFoundSound = "Telescope_Find";
-
     public bool Attached { get; private set; }
     public IReadOnlyList<LiveInteractObject> All => list;
     /// <summary>Counts every add to and removal from <see cref="All"/>, so a per-frame reader can skip an unchanged list.</summary>
@@ -749,7 +746,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
     /// <summary>TelescopeFindDistance's Define default (unit_1402ab440_constantsblocks.cpp:839).</summary>
     public const float DefaultTelescopeFindDistance = 300f;
     /// <summary>s_strUseTelescope (0x143ad97b8, interactobject.cpp:46).</summary>
-    public const string UseTelescopeSound = "PC_use_telescope";
+    public const string UseTelescopeSound = "PC_use_telescope", FindTelescopeSound = "Telescope_Find";
     /// <summary>The cut scene cinematic id the telescope starts (interactobject.cpp:983) and its skip state (:984).</summary>
     public const int TelescopeCinematicId = 9, TelescopeSkipState = 3;
 
@@ -988,7 +985,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
                     {
                         TelescopeFound?.Invoke(obj.RowId);
                         host.SystemNotice(host.Common(0x897), 3);
-                        host.PlaySystemSound(TelescopeFoundSound);
+                        host.PlaySystemSound(FindTelescopeSound);      // scenestategame.cpp:6261
                     }
                 }
                 break;

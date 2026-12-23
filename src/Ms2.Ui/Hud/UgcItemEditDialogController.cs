@@ -73,9 +73,10 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the screenshot (SaveScreenshot has no host), the
+/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the
 /// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
-/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
+/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound. The screenshot mode is never on: every platform class
+/// recovered answers 0 (ms2clientplatformbase.cpp:191, ms2clientplatformtencent.cpp:90), so no host sets SaveScreenshot.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
 /// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
@@ -146,15 +147,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>The screenshot mode (FUN_140d86260 vfunc_2 is 1) and SaveScreenshot(kind).</summary>
     public Func<bool> ScreenshotMode = () => false;
     public Action<int> SaveScreenshot;
-    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload.</summary>
-    public Action MadeSound;
+    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload (uiugcitemeditdialog.cpp:2068, 2102, 2139, 2163).</summary>
+    public const string MakeSound = "PC_make_ugcItem";
+    public Action MadeSound = () => UiSound.Play(MakeSound);
     /// <summary>ShowSystemNotice(text).</summary>
     public Action<string> Notice = _ => { };
     /// <summary>The model radio changed (OnChangeModel): the avatar side.</summary>
     public Action<int> ModelChanged;
-    /// <summary>The models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): its OnAvatarSkinColor (the two colours) and
-    /// OnAvatarClickPose (SetPose) go to the host's avatar.</summary>
-    public Action<string, object[]> PcAvatarEvent;
     /// <summary>A design was picked (FUN_141b3fb60): the avatar wears it; 0 when the design is cleared (SetItem(0)).</summary>
     public Action<int> ItemWorn;
     /// <summary>m_spEditItem: the item being edited (an upload of one's own item); 0 for a new design.</summary>
@@ -390,13 +389,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     {
         int Arg() => (int)Rt.ToNumber(args.ElementAtOrDefault(0));
         // m_spAvatar->vfunc_27 before the dialog's own names (vfunc_28 @0x141b3c3d0, uiugcitemeditdialog.cpp:326)
-        if (Avatar != null && Avatar.OnCallback(name, args ?? Array.Empty<object>())) return true;
-        if (avatarModel is >= 0 and <= 2 && (name.Equals("OnAvatarSkinColor", StringComparison.OrdinalIgnoreCase)
-                                           || name.Equals("OnAvatarClickPose", StringComparison.OrdinalIgnoreCase)))
-        {
-            PcAvatarEvent?.Invoke(name, args);  // UIAvatarPC::vfunc_27 @0x1418bac20 (uiavatarbase.cpp:990, :1001)
-            return true;
-        }
+        // the models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): the skin colour and the pose are theirs (vfunc_27 @0x1418bac20)
+        if (Avatar is { } avatar && (avatarModel is >= 0 and <= 2 ? avatar.OnPcCallback(name, args ?? Array.Empty<object>())
+                : avatar.OnCallback(name, args ?? Array.Empty<object>()))) return true;
         switch (name.ToLowerInvariant())
         {
             case "onchangemodel": if (args.Length > 0) OnChangeModel(Arg()); return true;

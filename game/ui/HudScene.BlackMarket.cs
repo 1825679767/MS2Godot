@@ -32,10 +32,11 @@ public partial class HudScene
         book.Common = t.Common;
         book.CommonKey = t.Common;
         book.ItemName = t.ItemName;
+        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
         book.ItemData = t.Items;
         book.Locale = t.Locale;
-        book.SellMinPrice = t.BlackMarketSellMinPrice;
-        book.SellMaxPrice = t.BlackMarketSellMaxPrice;
+        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
+        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
         book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         book.Dialog = () => BlackMarketOpen ? blackMarket : null;
@@ -131,6 +132,8 @@ public partial class HudScene
                 Table = t.BlackMarket,
                 Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
+                IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
+                LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,

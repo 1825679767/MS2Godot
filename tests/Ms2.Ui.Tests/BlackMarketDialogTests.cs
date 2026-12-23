@@ -1321,4 +1321,21 @@ public class BlackMarketDialogTests
         Assert.That(Rt.ToString(off.H.Get(offNumber, "text")), Is.EqualTo(before));
         Assert.That(off.H.RT.Errors, Is.Empty);
     }
+
+    /// <summary>UIBlackMarketDialog::vfunc_72 runs each frame: a player who dies with the window open loses it, with one notice.</summary>
+    [Test]
+    [GameData]
+    public void TheWindowClosesWhenThePlayerDies()
+    {
+        var r = new Rig();
+        bool dead = false;
+        r.C.IsDead = () => dead;
+        r.C.Process();
+        Assert.That(r.C.CloseAsked, Is.False);
+        dead = true;
+        r.C.Process();
+        r.C.Process();
+        Assert.That(r.C.CloseAsked, Is.True);
+        Assert.That(r.Shown.FindAll(s => s.StartsWith("notice ")), Has.Count.EqualTo(1));
+    }
 }

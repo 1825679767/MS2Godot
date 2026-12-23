@@ -5,12 +5,15 @@ namespace Ms2.Ui.Tests;
 /// <summary>The hud scene's source, for the wiring a test without Godot cannot run.</summary>
 static class HudSource
 {
-    public static string File(string name)
+    public static string File(string name) => System.IO.File.ReadAllText(Path.Combine(Folder(), name));
+
+    /// <summary>The folder of the hud scene's files.</summary>
+    public static string Folder()
     {
         var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
         while (dir != null && !System.IO.File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
         Assert.That(dir, Is.Not.Null, "the source tree");
-        return System.IO.File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", name));
+        return Path.Combine(dir.FullName, "game", "ui");
     }
 
     /// <summary>The body of the method whose declaration line holds <paramref name="declaration"/> (a member of the class, so its

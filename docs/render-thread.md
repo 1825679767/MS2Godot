@@ -503,6 +503,34 @@ the program went on. The handler alone, in a program without .NET, gave whole re
 main and on another thread. The twelfth, a stack overflow in native code, is **unproven**: the handler keeps 64 KB of each stack
 for it (`SetThreadStackGuarantee`), but Wine ends such a process itself, with or without the handler.
 
+### 14. Nothing says which draw has no position (patch 0052)
+
+Patch 0050 keeps a draw without a distance from ending the process, but the draw is still wrong, and the renderer sees it
+long after the value was set. With the patch the log names the node, with its transform, its box and its sorting offset:
+
+`Value that is not finite: /root/Main/Bad Bad:<MeshInstance3D#...>: instance, transform [...], box [...], sorting offset nan`
+
+- **Only on a bad value**, once per instance and at most 32 in a run. A camera with such a transform gets a line without a
+  node. A node freed before the main thread reads its path is called "an object that is freed by now".
+- **The test** is one finite test of the transformed box when an instance is updated and one of the sorting offset when it is
+  set. The rest is out of line, and a large but finite value gives no line.
+
+Forced on a release template without a display, on `safe` and on `separate`: sorting offset, one infinite side of the box, a
+box of NaN, transform, camera and a node freed at once give one line each, 60 bad draws give 32, and good and very large
+draws none.
+
+The cost, ns per call in a loop over 2000 instances (release template, no display, so no graphics work in it). Each number is
+the median of 12 runs, base and patch in turn, of the fastest of 1500 rounds, with the range over the runs in brackets:
+
+| Call | Without 0052 | With 0052 |
+|---|---|---|
+| Transform set and update | 89.0 (88.3 to 90.6) | 90.1 (88.6 to 96.1) |
+| Box set and update | 87.9 (86.4 to 108.7) | 88.6 (87.5 to 90.1) |
+| Sorting offset set | 3.6 (2.5 to 4.5) | 3.9 (2.7 to 5.3) |
+| Camera transform set, once per camera and frame | 29.0 (28.8 to 40.0) | 36.8 (36.7 to 37.0) |
+
+For the instances the difference is smaller than the range between runs. The camera's 8 ns is real, once a frame.
+
 ### Results
 
 `engine/repro/run.sh` on Linux (X11, Vulkan), the official 4.8-rc2 build against the patched build. A run fails when it

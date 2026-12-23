@@ -289,8 +289,9 @@ public sealed class BannerUploadViewer : IUgcViewer
         var ctrl = manager.Current;
         if (file == null || ctrl == null || !manager.HasLocalPlayer()) return false;
         if (!manager.Files.Exists(file.Path) || file.ThumbnailPath.Length == 0) return false;
+        // CUgcViewerBanner::vfunc_3 (@0x1418a0580, ugcviewerequip.cpp:574-591): no texture gives 0 and leaves the upload's file as it was
+        if (manager.BannerPreview?.Invoke(BannerId, file.Path) != true) return false;
         ctrl.File = file;
-        manager.BannerPreview?.Invoke(BannerId, file.Path);
         return true;
     }
 
@@ -637,8 +638,9 @@ public sealed class UgcManager
     /// <summary>SaveBufferToFileW(path, D3DXIFF_PNG, target, rect, 0): the back buffer's left, top, right, bottom written as a
     /// PNG at the client path; false when it is not written.</summary>
     public Func<string, int, int, int, int, bool> SaveBuffer = (_, _, _, _, _) => false;
-    /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture).</summary>
-    public Action<int, string> BannerPreview;
+    /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture). The preview answers
+    /// whether the picked file is a picture that loads.</summary>
+    public Func<int, string, bool> BannerPreview;
     public Action<int> BannerRestore;
     /// <summary>Opens a banner web URL (OpenBannerUpload rolling banner or ad == 2 webOpenURL, ugcmanager_4.cpp:693, 712).</summary>
     public Action<string> OpenWebUrl;
