@@ -111,6 +111,7 @@ public partial class LiveSession
         r.Register(nameof(buddies), () => buddies?.Clear());
         r.Register(nameof(blocks), () => blocks = null);
         r.Register(nameof(homeBlocks), () => homeBlocks = null);
+        r.Register(nameof(shutdownNotices), () => shutdownNotices?.LeaveGame());
         r.Register(nameof(mentoring), () => mentoring = null);
         r.Register(nameof(trades), () => trades = null);
         r.Register(nameof(blackMarket), () => blackMarket = null);

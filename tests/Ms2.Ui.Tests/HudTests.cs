@@ -19,8 +19,9 @@ public partial class HudTests
     // another test of the run having filled them (the order-dependent NullReferenceException of the shared-table readers).
     static PackSet packs { get { EnsureLoaded(); return packsBySet.Value; } }
     static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get { EnsureLoaded(); return srcBySet.Value; } }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
+    // the calling fixture's source: many fixtures load their HUD movies here, some of them after this class has ended, and a source
+    // kept in a static would hold every movie they opened until the end of the run
+    static MovieSource src => TestData.Movies(packs);
     static GameTables tables { get { EnsureLoaded(); return tablesBySet.Value; } }
     static readonly PerDataSet<GameTables> tablesBySet = new();
     static readonly object InitLock = new();
@@ -34,7 +35,6 @@ public partial class HudTests
             var d = DataSets.Dir();
             var ps = TestData.Packs(d);
             packsBySet.Value = ps;
-            srcBySet.Value = TestData.Movies(ps);
             tablesBySet.Value = GameTables.Shared(ps, "en");
         }
     }

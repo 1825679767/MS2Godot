@@ -55,6 +55,54 @@ public partial class SkillBookTreeTests
         };
     }
 
+    /// <summary>The tree a new tab shows is the one its button is lit for, as in the movie.</summary>
+    [Test, GameData]
+    public void AnAddedTabIsTheSelectedOne()
+    {
+        var (n, c, _, _, _) = LoadNativeBook();
+        c.OnSkillBookTree(new SkillBookTreePacket { Mode = 0, MaxTabs = 3, TabId = 11, Tabs = [new SkillTreeTab(11, "A", []), new SkillTreeTab(12, "B", [])] });
+        c.InputText = _ => "C";
+        c.ShowBox = b => b.Callback?.Invoke(0, b);
+        Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((2, 0)));
+        ClickOn(n, SkillWindow.TabX + 2 * SkillWindow.TabStep + 20, SkillWindow.TabY + 10);
+        Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((3, 2)));
+    }
+
+    /// <summary>A right press whose release the window never heard (let go outside the game) is over with the next press, wherever
+    /// that is: it puts no skill on the bar.</summary>
+    [Test, GameData]
+    public void ALostRightPressPutsNothingOnTheBar()
+    {
+        var (n, c, _, _, o) = LoadNativeBook();
+        var asked = new List<string>();
+        n.Window.Report = (name, _) => asked.Add(name);
+        var p = n.Player;
+        var s = Shown(n.Window).First(s => n.Window.CanDrag(n.Window.IndexOf(s.Id)));
+        var (x, y) = On(n, s.Id);
+        MoveOn(n, x, y); p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton);
+        MoveOn(n, -50, y); p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton);
+        MoveOn(n, x, y); p.MouseButton(false, Ms2.Avm2.Flash.Player.RightButton);
+        Assert.That(asked, Does.Not.Contain("OnRegisterShortcutkey"));
+        p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton); p.MouseButton(false, Ms2.Avm2.Flash.Player.RightButton);
+        Assert.That(asked, Does.Contain("OnRegisterShortcutkey"), "a whole click does");
+    }
+
+    /// <summary>A window opens over the resting mouse and closes again: the skill under the mouse has its light and its tooltip
+    /// back, though the mouse did not move.</summary>
+    [Test, GameData]
+    public void TheHoverComesBackWhenAWindowOverTheMouseCloses()
+    {
+        var (n, _, _, _, o) = LoadNativeBook();
+        var (x, y) = On(n, n.Window.Skill(0).Id);
+        MoveOn(n, x, y); n.Player.Tick();
+        var on = n.Window.Hover;
+        Assert.That((on.Part, o.Count(s => s == "createTooltip")), Is.EqualTo((SkillPart.Skill, 1)));
+        n.Player.MouseRetest(true); n.Player.Tick();
+        Assert.That(n.Window.Hover, Is.EqualTo(default(SkillWindowHit)));
+        n.Player.MouseRetest(false); n.Player.Tick();
+        Assert.That((n.Window.Hover, o.Count(s => s == "createTooltip")), Is.EqualTo((on, 2)));
+    }
+
     [Test, GameData]
     public void TheNativeTreeHoldsWhatTheMovieShows()
     {
@@ -163,6 +211,13 @@ public partial class SkillBookTreeTests
         (hx, hy) = On(n, First, SkillPart.Next);
         Assert.That(Beside(hx, hy), Is.EqualTo((sx + 60, sy + 76, 32.0, 37.0)));
         Assert.That(Beside(120, 905), Is.EqualTo((19.0, 886.0, 274.0, 49.0)));
+        // the same texts without a mouse
+        int first = n.Window.IndexOf(First);
+        Assert.That(((AsTooltip)n.TooltipOf(new(SkillPart.Skill, first)))["skillID"], Is.EqualTo(First));
+        Assert.That(n.TooltipOf(new(SkillPart.Next, first)), Is.Not.Null);
+        Assert.That(n.TooltipOf(new(SkillPart.Prev, first)), Is.Null, "no level under the first");
+        Assert.That(n.TooltipOf(new(SkillPart.Point)), Is.Not.Null);
+        Assert.That((n.TooltipOf(new(SkillPart.Close)), n.TooltipOf(new(SkillPart.Skill, n.Window.SkillCount))), Is.EqualTo(((object)null, (object)null)));
     }
 
     [Test, GameData]
@@ -183,7 +238,8 @@ public partial class SkillBookTreeTests
         string slot = n.SlotBindingAt(gx, gy);
         Assert.That(c.BookSkillId(slot), Is.EqualTo(First));
         Assert.That(c.IsDragSlot(slot), Is.True);
-        Assert.That((n.Window.CanDrag(n.Window.IndexOf(First)), n.Window.CanDrag(n.Window.IndexOf(Locked))), Is.EqualTo((true, false)));
+        Assert.That((n.Window.CanPutOnBar(n.Window.IndexOf(First)), n.Window.CanPutOnBar(n.Window.IndexOf(Locked))), Is.EqualTo((true, false)));
+        Assert.That((n.Window.CanDrag(n.Window.IndexOf(First)), n.Window.CanDrag(n.Window.IndexOf(Locked))), Is.EqualTo((true, true)), "a drag takes one that is not learnt yet too");
         bar.SlotDroppedOn(MainPlayerInfoController.SlotBag + ".3", slot, c);
         Assert.That(sent[^1], Is.EqualTo(new KeyTableSetQuickSlotRequest(0, (int)First, 0, 0, 3)));
     }
@@ -323,6 +379,63 @@ public class SkillWindowTests
         Assert.That(sent, Is.EqualTo(new[] { "onChangeSubJob(1)" }), "no second rank, no button");
     }
 
+    /// <summary>The movie's bottom buttons play their click to its end before they take the next: a double click asks once.</summary>
+    [Test]
+    public void ABottomButtonTakesTheNextClickHalfASecondLater()
+    {
+        foreach (var (x, name) in new[] { (580, "onApplySkill"), (450, "onResetSkill"), (340, "onAutoDistribute"), (880, "onUseTab") })
+        {
+            var (w, sent) = Window();
+            long now = 1000;
+            w.Clock = () => now;
+            w.SetButtons(true, true, false, true);
+            void Click(double at) { w.MouseDown(at, 903); w.MouseUp(at, 903); }
+            Click(x);
+            now += SkillWindow.ButtonRestMs - 1;
+            Click(x);
+            Assert.That(sent, Is.EqualTo(new[] { name + "()" }), "the second of two quick clicks");
+            Click(x == 340 ? 450 : 340);
+            Assert.That(sent, Has.Count.EqualTo(2), "another button does not wait");
+            now++;
+            Click(x);
+            Assert.That(sent[^1], Is.EqualTo(name + "()"));
+            Assert.That(sent, Has.Count.EqualTo(3));
+        }
+    }
+
+    [Test]
+    public void EveryClickCanBeDoneWithoutAMouseUnderTheSameChecks()
+    {
+        var (w, sent) = Window();
+        void Check(bool on, Action act, string says)
+        {
+            sent.Clear();
+            act();
+            Assert.That(sent, Is.EqualTo(on ? new[] { says } : []), $"{says}, allowed {on}");
+        }
+        foreach (bool on in new[] { true, false })
+        {
+            w.SetButtons(on, on, !on, on);
+            w.UpdateSkill(Skill(101, 0, 0, 0) with { CanNext = on, CanPrev = on });
+            w.SetJob(50, 1, on);
+            w.SetTabs(on ? [5, 7] : [5, 7, 9], on ? ["a", "b"] : ["a", "b", "c"], 0);
+            Check(on, w.Apply, "onApplySkill()");
+            Check(on, w.Reset, "onResetSkill()");
+            Check(on, w.Distribute, "onAutoDistribute()");
+            Check(on, w.UseTab, "onUseTab()");
+            Check(on, () => w.RaiseSkill(101), "onSkillPointUp(101)");
+            Check(on, () => w.LowerSkill(101), "onSkillPointDown(101)");
+            Check(on, () => w.PickRank(1), "onChangeSubJob(1)");
+            Check(on, w.AddTab, "onAddTab()");
+            Check(true, w.OpenLapenshard, "onLapenshardBtn()");
+        }
+        Check(false, () => w.RaiseSkill(999), "a skill that is not in the tree");
+        Check(false, () => w.PutOnBar(999), "a skill that is not in the tree");
+        Check(false, () => w.PickTab(3), "a tab that is not there");
+        Check(false, () => w.PickTab(w.SelectedTab), "the shown tab");
+        Check(true, () => w.PickTab(1), "onChangeTab(7)");
+    }
+
     [Test]
     public void ThePointsAnswerOverTheirWholeBox()
     {
@@ -344,12 +457,12 @@ public class SkillWindowTests
         Assert.That(sent, Has.Count.EqualTo(1), "the shown tab again: the movie sends nothing for a second click");
         Click(w.AddTabX + 5);
         Assert.That(sent[^1], Is.EqualTo("onAddTab()"));
-        w.SetTabs([5, 7, 9], ["a", "b", "c"], -1);
+        w.SetTabs([5, 7, 9], ["a", "b", "c"], 1);
         Assert.That((w.SelectedTab, w.CanAddTab), Is.EqualTo((1, false)));
         int count = sent.Count;
         Click(w.AddTabX + 5);
         Assert.That(sent, Has.Count.EqualTo(count));
-        w.SetTabs([5], ["a"], -1);
+        w.SetTabs([5], ["a"], 1);
         Assert.That(w.SelectedTab, Is.Zero, "the shown tab is gone");
     }
 

@@ -1957,7 +1957,7 @@ public partial class HudScene : Node, IUiStageHost
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
-            unwatchNotices = () => live.Notice -= onNotice;
+            unwatchNotices = () => { live.Notice -= onNotice; live.ShutdownNotices.Notice = null; };
             WireUserChat(live);
             liveHome = live;
             live.HomeOptions = HomeOptionData;
@@ -2029,6 +2029,7 @@ public partial class HudScene : Node, IUiStageHost
             SystemText.ShowMessage(text, type, 0);
             if (log) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice);
         };
+        live.ShutdownNotices.Notice = (text, type) => ChatLog.ShowSystemNotice?.Invoke(text, type, true);
         ChatLog.SystemSound = Ms2.Ui.UiSound.PlayName;      // PlaySystemSound (a whisper's, a megaphone's)
         ChatLog.FieldStringNotice = () => SmartPushNotices.ShowLackMeratAsk();   // a type 0xd / 0xe line of string id 0x35: CUIService::FUN_141add1f0
         ChatLog.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());   // FUN_14083bdc0 with the client language (a wedding line's time)

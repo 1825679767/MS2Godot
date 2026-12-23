@@ -583,10 +583,11 @@ public partial class LiveSession
                     case Ms2.Ui.CubeCraftState.PlaceAnswer.BuildNotice: ShowBuildNotice(placed.Error); break;
                 }
                 Func<int, bool> exists = id => ItemExists?.Invoke(id) ?? true;
-                bool hasCells = player != null && IsInstanceValid(player);
+                // the cube service needs no local player: another builder's cube can come between the field's load and the own FieldAddUser
+                var fieldCells = FieldCubeCells();
                 // FUN_1410c4850 / FUN_1410c4e20 set the design changed flag after their CreateCube (cubemapinformationservice_3.cpp:2717-2772)
-                bool design = hasCells && player.Cubes.Cells.MarksDesignChanged(placed, exists, fieldEntry.TimerEnabled);
-                bool added = hasCells && player.Cubes.Cells.Apply(placed, exists);
+                bool design = fieldCells?.MarksDesignChanged(placed, exists, fieldEntry.TimerEnabled) ?? false;
+                bool added = fieldCells?.Apply(placed, exists) ?? false;
                 if (design) CubeMap.SetDesignChanged(true, OwnAccountId);
                 if (LiveCheck) GD.Print($"live: ResponseCube 0x{placed.Mode:x} error {placed.Error} cell 0x{placed.Cell:x} item {placed.Item?.ItemId ?? 0}{(added ? ", cube added" : "")}{(design ? ", design changed" : "")}");
                 if (added && selfObject != -1 && placed.CharacterId == selfObject) OwnCubesEdited?.Invoke();
@@ -602,9 +603,9 @@ public partial class LiveSession
                     case Ms2.Ui.CubeCraftState.PlaceAnswer.SameItemHeld: ShowSameItemHeld(); break;
                     case Ms2.Ui.CubeCraftState.PlaceAnswer.BuildNotice: ShowBuildNotice(removed.Error); break;
                 }
-                bool hasCells = player != null && IsInstanceValid(player);
-                bool design = hasCells && player.Cubes.Cells.MarksDesignChanged(removed, fieldEntry.TimerEnabled);   // FUN_1410c4b50, :2733-2741
-                bool gone = hasCells && player.Cubes.Cells.Apply(removed);
+                var fieldCells = FieldCubeCells();
+                bool design = fieldCells?.MarksDesignChanged(removed, fieldEntry.TimerEnabled) ?? false;   // FUN_1410c4b50, :2733-2741
+                bool gone = fieldCells?.Apply(removed) ?? false;
                 if (design) CubeMap.SetDesignChanged(true, OwnAccountId);
                 if (gone && selfObject != -1 && removed.CharacterId == selfObject) OwnCubesEdited?.Invoke();
                 if (LiveCheck) GD.Print($"live: ResponseCube 0xc error {removed.Error} cell 0x{removed.Cell:x}{(gone ? ", cube removed" : "")}{(design ? ", design changed" : "")}");

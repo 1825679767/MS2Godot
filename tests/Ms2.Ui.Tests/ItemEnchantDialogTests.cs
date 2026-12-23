@@ -129,6 +129,21 @@ public class ItemEnchantDialogTests
 
     [GameData]
     [Test]
+    public void TheWornItemsOfALayerComeInSlotOrder()
+    {
+        var r = new Rig();
+        var table = r.Model.Tables.Items;
+        var (lo, hi) = TwoOneSlotItems(r);
+        var (skinLo, skinHi) = TwoOneSlotItems(r, true);
+        // the packets' order is not the slots' order
+        var worn = new[] { hi, skinHi, skinLo, lo }.Select((x, i) => new EquipItem { Id = x.Id, Uid = 90 + i, Slot = (EquipSlot)x.Slot, Amount = 1 }).ToArray();
+        IEnumerable<long> Uids(int layer) => ItemEnchantDialogController.WornLayerItems(worn, table, r.Model.Tables.ItemModels, layer).Select(i => i.Uid);
+        Assert.That(Uids(0), Is.EqualTo(new long[] { 93, 90 }), "the gear");
+        Assert.That(Uids(1), Is.EqualTo(new long[] { 92, 91 }), "the outfits (the gem window's second worn list, itemsocketsystempagesbase.cpp:1063)");
+    }
+
+    [GameData]
+    [Test]
     public void AWornItemIsInTheBagFoundByUidAndSelectingItSendsMode1()
     {
         var r = new Rig();
@@ -564,15 +579,15 @@ public class ItemEnchantDialogTests
         Assert.That(r.Sent.OfType<ItemEnchantRequest>(), Is.Empty);
     }
 
-    /// <summary>Two equipment items (type 1, no skin type) of the data whose models take one slot each, their own, at two slots
+    /// <summary>Two equipment items (type 1; outfits when <paramref name="skin"/> is set, else no skin type) of the data whose models take one slot each, their own, at two slots
     /// (lo below hi).</summary>
-    static ((int Id, int Slot) lo, (int Id, int Slot) hi) TwoOneSlotItems(Rig r)
+    static ((int Id, int Slot) lo, (int Id, int Slot) hi) TwoOneSlotItems(Rig r, bool skin = false)
     {
         var t = r.Model.Tables;
         var picks = new Dictionary<int, int>();
         foreach (int id in EmotionCastTests.ItemIds(packs).Distinct())
         {
-            if (t.Items.Get(id) is not { Type: 1, HasSkinType: false } x) continue;
+            if (t.Items.Get(id) is not { Type: 1 } x || x.HasSkinType != skin) continue;
             var m = t.ItemModels.Get(x.ItemPreset);
             if (m == null || m.SlotTypes.Count != 1 || m.FirstSlotType <= 0 || m.FirstSlotType >= EquipmentSlots.SlotCount) continue;
             picks.TryAdd(m.FirstSlotType, id);
