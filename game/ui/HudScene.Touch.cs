@@ -416,6 +416,7 @@ public partial class HudScene
         Vector4 insets = TouchScreen.Insets / scale;
         if (size == touchSize && dpi == touchDpi && insets == touchInsets) return;
         (touchSize, touchDpi, touchInsets) = (size, dpi, insets);
+        phoneRevision = -1;     // the phone windows' pictures are made for the same edges
         if (touchReader.AnyFinger) touchReader.ReleaseAll();
         touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W);
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);

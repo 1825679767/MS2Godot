@@ -15,7 +15,11 @@ public readonly record struct PhoneRect(int X, int Y, int W, int H)
 }
 
 /// <summary>The screen a phone window opens on: its pixels, their number per inch and the edges fingers and cut-outs keep free.</summary>
-public readonly record struct PhoneScreen(int Width, int Height, double Dpi, int Left = 0, int Top = 0, int Right = 0, int Bottom = 0);
+public readonly record struct PhoneScreen(int Width, int Height, double Dpi, int Left = 0, int Top = 0, int Right = 0, int Bottom = 0)
+{
+    /// <summary>What the windows' places and sizes come from: the same for a device turned upside down, whose edges change sides.</summary>
+    public (int Width, int Height, int Side, int Top, int Bottom) Layout => (Width, Height, Math.Max(Left, Right), Top, Bottom);
+}
 
 /// <summary>
 /// The sizes of the phone windows in whole pixels. They are drawn for a height of <see cref="ReferenceHeight"/> pixels; another screen

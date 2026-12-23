@@ -359,6 +359,16 @@ public class PhonePartsTests
     }
 
     [Test]
+    public void ADeviceTurnedUpsideDownKeepsItsLayoutAndAnotherEdgeDoesNot()
+    {
+        var s = Phone;
+        Assert.That(new PhoneScreen(s.Width, s.Height, 400, Right: s.Left).Layout, Is.EqualTo(s.Layout));
+        Assert.That(new PhoneMetrics(s with { Left = 0, Right = s.Left }, Width).K, Is.EqualTo(new PhoneMetrics(s, Width).K));
+        Assert.That((s with { Bottom = 60 }).Layout, Is.Not.EqualTo(s.Layout));
+        Assert.That((s with { Left = 0 }).Layout, Is.Not.EqualTo(s.Layout));
+    }
+
+    [Test]
     public void AnUnusableButtonSaysWhy()
     {
         var w = Open();
