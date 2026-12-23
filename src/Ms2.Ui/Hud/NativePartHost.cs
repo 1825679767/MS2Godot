@@ -46,10 +46,15 @@ public class NativePartHost : INativeWindowHost
         return Entity;
     }
 
+    /// <summary>What <see cref="SetArea"/> was given last: what stands below the part goes by its height (<see cref="UiController.Bottom"/>),
+    /// not by what the part shows now.</summary>
+    public RectD Area { get; private set; }
+
     /// <summary>The room the part takes in the clip's own space, which its layout goes by (a clip that is centred, a part that
     /// stands below another). It is neither drawn nor hit.</summary>
     public void SetArea(RectD room)
     {
+        Area = room;
         var g = area.graphics;
         g.clear();
         g.beginFill(0, 0);

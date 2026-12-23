@@ -588,12 +588,7 @@ public sealed class SystemTextController : UiController
     {
         if (!Loaded) return;
         int top = 100;
-        if (UpperHpBar?.Host?.Entity is { } upper)
-        {
-            float y = (float)Rt.ToNumber(UpperHpBar.Host.Get(upper, "y"));
-            int h = (int)Math.Ceiling(Rt.ToNumber(UpperHpBar.Host.Get(upper, "height")));
-            top = (int)(y + (float)h + 10.0f);
-        }
+        if (UpperHpBar?.Host?.Entity != null) top = (int)(UpperHpBar.Bottom + 10.0f);
         Host.Align(Host.Entity, 1, 0, top);
     }
 

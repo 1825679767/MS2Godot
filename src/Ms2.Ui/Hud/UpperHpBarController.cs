@@ -687,12 +687,16 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         (e.Bar, e.Clip, e.Gauge) = (bar, bar.Clip, bar.Gauge);
         bar.Showing = on => { e.Visible = on; BossLayoutVersion++; };
         bar.ShorterHp = i => ShorterHp(e, i);
+        bar.PlainHp = () => HpFormat == BossHpFormat.Raw;
         bar.ShowHp(DisplayHpValue);
         e.Visible = false;
         BarMade?.Invoke(bar);
         foreach (var b in e.Pending.Values.ToList()) AddBuff(e, b);
         e.Pending.Clear();
     }
+
+    /// <summary>The font of the effect icons' texts, for the number of the hidden ones: a bar without a movie has no icon to take it from.</summary>
+    public string IconFont;
 
     /// <summary>The bars made so far, by kind.</summary>
     public IEnumerable<NativeTargetBar> Bars
@@ -810,6 +814,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 TickMs = () => TickMs(),
                 IsUpperTargetId = id => id == LocalTargetId,
                 IsPcCaster = id => FindActor(id) is { IsPc: true },
+                IconFont = IconFont,
             };
             switch (e.Kind)
             {

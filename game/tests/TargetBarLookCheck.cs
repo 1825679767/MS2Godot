@@ -185,6 +185,15 @@ public partial class TargetBarLookDriver : Node
         return (Wide(2), Wide(0));
     }
 
+    /// <summary>In a growing fill the movie's front light stands where the front was a frame ago (in a falling one at the front); ours is
+    /// always at the front. The rest of the picture is to be the same.</summary>
+    void LightOnTheFront(double front)
+    {
+        var h = bar.Host;
+        object fill = h.Get(h.Get(bar.ShownClip, "m_gauge"), "m_progressBar");
+        h.Set(h.Get(fill, "m_light"), "x", front + 1);
+    }
+
     sealed record Shape(string Name, int Class, string Who, long Hit = 350, int Level = 50, int Race = 1, int Job = 0, long Damage = -1, int Effects = 0, bool Tag4 = false);
 
     void Attack(UpperHpBarController.Actor a, long hp, long damage)
@@ -211,12 +220,15 @@ public partial class TargetBarLookDriver : Node
             (a.Name, a.Level, a.Race, a.SubJob, a.MaxHp, a.Hp) = (s.Who, s.Level, s.Race, s.Job, 1_234_567, 1_234_567);
             Attack(a, 987_654, Math.Max(0, s.Damage));
             var list = new AdditionalBuffList(table.GetLevel) { OwnerIsNpc = !a.IsPc, OwnerIsBoss = true, UpperBar = () => bar, UpperTargetId = Self, ServerTick = () => tick };
-            for (int i = 0; i < s.Effects && i < effects.Count; i++)
-                list.Apply(new BuffPacket(BuffPacket.Add, Target, 700 + i, Self, 0, new BuffState(0, 0, effects[i].Parent.Id, effects[i].Level, 1 + i % 3, 1), 0));
+            for (int i = 0; i < s.Effects; i++)
+                list.Apply(new BuffPacket(BuffPacket.Add, Target, 700 + i, Self, 0, new BuffState(0, 0, effects[i % effects.Count].Parent.Id, effects[i % effects.Count].Level, 1 + i % 3, 1), 0));
             await Pass(1300);
             seen.Add(await Drawn());
+            if (s.Effects > 2 * RowMax && bar.StripOf(Target) is not { BuffOverflow: > 0, DebuffOverflow: > 0 }) Fail($"{s.Name}: no effect is hidden");
             if (onlyRest) continue;
 
+            // one movie frame a picture: after a long one the movie's trail stands at its end already, where ours never is with that front
+            Dialog.View.MaxAdvanceDelta = 1 / 60.0;
             Attack(a, 1_234_567 * s.Hit / 1000, Math.Max(0, s.Damage) + 400_000);
             if (classic)
             {
@@ -226,6 +238,8 @@ public partial class TargetBarLookDriver : Node
                 Dialog.View.AutoPlay = false;
                 await Frames(2);
                 hit = MovieFill();
+                LightOnTheFront(hit.Front);
+                await Frames(1);
                 seen.Add(await Drawn());
                 Dialog.View.AutoPlay = true;
             }
@@ -233,12 +247,20 @@ public partial class TargetBarLookDriver : Node
             {
                 var fill = Native.Fill;
                 double to = fill.Front;
-                for (int ms = 0; ms < 400 && (Math.Abs(fill.Front - hit.Front) > 1 || Math.Abs(fill.Trail - hit.Trail) > 1); ms++) Native.Step(1);
+                // to where both ends are nearest to the movie's: within a pixel is not enough, an edge a pixel off counts as a difference
+                double Off() => Math.Max(Math.Abs(fill.Front - hit.Front), Math.Abs(fill.Trail - hit.Trail));
+                for (int i = 0; i < 4000 && Off() > 0.1; i++)
+                {
+                    double before = Off();
+                    Native.Step(0.1);
+                    if (Off() > before) break;
+                }
                 if (Math.Abs(fill.Front - hit.Front) > 3 || Math.Abs(fill.Trail - hit.Trail) > 3)
                     Fail($"{s.Name}: the fill never stands as the movie's ({hit.Front:0.#}, {hit.Trail:0.#}), from {to:0.#}, now {fill.Front:0.#}, {fill.Trail:0.#}");
                 await Frames(2);
                 seen.Add(await Drawn());
             }
+            Dialog.View.MaxAdvanceDelta = 0;
             await Pass(600);
             a.Dead = true;
             Attack(a, 0, Math.Max(0, s.Damage) + 500_000);
@@ -249,6 +271,9 @@ public partial class TargetBarLookDriver : Node
         for (int i = 0; i < seen.Count / 2; i++) Judge($"{s.Name}-{times[i]}", seen[i], seen[i + seen.Count / 2]);
         foreach (var p in seen) p.Dispose();
     }
+
+    /// <summary>The bar shows this many buffs, and as many debuffs; the number of the others stands behind them.</summary>
+    const int RowMax = 15;
 
     void ChooseEffects(int wanted)
     {
@@ -312,6 +337,8 @@ public partial class TargetBarLookDriver : Node
         await Case(normal with { Name = "level0", Level = 0, Who = "\uC2AC\uB77C\uC784" }, onlyRest: true);
         await Case(boss with { Name = "many", Tag4 = true, Effects = 14 }, onlyRest: true);
         await Case(boss with { Name = "overflow", Tag4 = true, Effects = 18 }, onlyRest: true);
+        await Case(boss with { Name = "hidden", Tag4 = true, Effects = 66 }, onlyRest: true);
+        await Case(stages with { Name = "stages-many", Effects = 14 }, onlyRest: true);
         Settings.BossHpFormat = BossHpFormat.Raw;
         await Case(boss with { Name = "raw", Effects = 0 }, onlyRest: true);
         Settings.BossHpFormat = format;

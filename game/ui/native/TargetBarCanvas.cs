@@ -205,6 +205,7 @@ public sealed partial class TargetBarCanvas : NativeWindowCanvas
         RenderingServer.CanvasItemSetVisible(trail.Id, bar.Filled);
         RenderingServer.CanvasItemSetCustomRect(frontCut, true, new Rect2(FillX, frontY, w, high));
         RenderingServer.CanvasItemSetCustomRect(trailCut, true, new Rect2(FillX, trailY, lead, high));
+        // at the front also while the bar fills up, where the movie's comes a frame late
         PlaceLight(frontLight, w, light);
         PlaceLight(trailLight, lead, light);
     }
@@ -293,7 +294,7 @@ public sealed partial class TargetBarCanvas : NativeWindowCanvas
         hp.Clear();
         if (hpText == null || !bar.HpShown) return;
         var at = hpText.Rect;
-        var (s, wide) = bar.FitHp(at.Position.X, at.Size.X, leftEnd, Settings.BossHpFormat == Ms2.Formats.Options.BossHpFormat.Raw, hpWidth);
+        var (s, wide) = bar.FitHp(at.Position.X, at.Size.X, leftEnd, bar.PlainHp?.Invoke() == true, hpWidth);
         float w = (float)wide;
         DrawTextWithin(hp, hpText with { Rect = new Rect2(at.End.X - w, at.Position.Y, w, at.Size.Y) }, s, Vector2.Zero, w - 2 * Gutter, middle: true);
     }

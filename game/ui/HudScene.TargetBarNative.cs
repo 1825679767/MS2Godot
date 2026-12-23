@@ -7,9 +7,6 @@ namespace Ms2Godot.Ui;
 /// shown instead: with the option "Original windows", or when the player's UI packs lack a part.</summary>
 public partial class HudScene
 {
-    // the size of the bar's movie
-    const double TargetBarStageW = 1920, TargetBarStageH = 1080;
-
     Native.NativeWindowArt targetBarArt;
     Task<Native.NativeWindowArt> targetBarArtStarted;
     bool targetBarArtBroken;
@@ -47,7 +44,8 @@ public partial class HudScene
         TargetBar.BarMade = null;
         var window = ScreenMode.PixelSize(GetWindow());
         if (TargetBarArt() == null) return new MovieDialog(assets, TargetBar, NewModel(), window);
-        var dialog = new MovieDialog(assets, TargetBar, NewModel(), window, native: new NativePartHost(TargetBar, TargetBarStageW, TargetBarStageH));
+        TargetBar.IconFont = Native.BuffStripCanvas.FontOf(buffArt.Pictures);
+        var dialog = new MovieDialog(assets, TargetBar, NewModel(), window, native: NativeTargetBar.NewHost(TargetBar));
         // the load has already brought back the bar of a target that was shown
         TargetBar.BarMade = bar => DrawTargetBar(dialog.View, bar);
         foreach (var bar in TargetBar.Bars) DrawTargetBar(dialog.View, bar);
