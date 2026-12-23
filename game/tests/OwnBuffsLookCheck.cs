@@ -542,6 +542,7 @@ public partial class OwnBuffsLookDriver : Node
         await Case("leave", [1, 4, 9], 2000, 3000);
         await Live();
         await Hidden();
+        await Pages();
         await Broken();
         await Packless();
         await Swap();
