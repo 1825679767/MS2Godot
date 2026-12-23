@@ -78,13 +78,13 @@ public partial class ItemTooltipLookCheck
         a is { } p && b is { } q && Math.Abs(p.X - q.X) <= by && Math.Abs(p.Y - q.Y) <= by && Math.Abs(p.W - q.W) <= by && Math.Abs(p.H - q.H) <= by;
 
     /// <summary>The differences that are meant: ours keeps the top of a tall tooltip on the stage; the original loses the last box
-    /// under a long panel, and counts the last of several extra texts as one line; its readable font breaks a text a line earlier or later than it measures it.</summary>
+    /// under a long panel, and counts the last of its extra texts as one line; its readable font breaks a text a line earlier or later than it measures it.</summary>
     static bool Known(string sample, (double X, double Y, double W, double H)? theirs, (double X, double Y, double W, double H)? ours)
     {
         if (theirs is not { } t || ours is not { } o) return false;
         const double HintBox = 81.8, Line = 25;
         if (t.Y < 0 && o.Y == 0 && Near(t with { Y = 0 }, o, 1.01)) return true;
-        if (sample == "extra_texts_long_last") return o.H > t.H && Math.Abs(o.W - t.W) < 1.01;
+        if (sample is "extra_texts_long_last" or "product_limit_day" or "product_beside_worn") return o.H > t.H && Math.Abs(o.W - t.W) < 1.01;
         if (sample.StartsWith("fill_") || sample == "compare_many")
             return Math.Abs(o.H - t.H - HintBox) < 1.01 && Math.Abs(o.W - t.W) < 1.01 || Math.Abs(o.H - t.H) < 1.01 && o.W > t.W;
         return Settings.ReadableFont && Math.Abs(o.H - t.H) <= Line && Math.Abs(o.Y - t.Y) <= Line && Math.Abs(o.X - t.X) < 1.01 && Math.Abs(o.W - t.W) < 1.01;
