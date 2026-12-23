@@ -254,7 +254,7 @@ public partial class MinimapLookDriver : Node
     // ---- the cases
 
     /// <summary>The one difference on purpose: the movie cuts a field name too long for the title, ours is drawn smaller so that all of
-    /// it shows (<see cref="NativeWindowCanvas"/>'s DrawText), and is cut only when it would be too small to read.</summary>
+    /// it shows (the native windows' DrawText), and is cut only when it would be too small to read.</summary>
     const int LongName = 1200;
 
     /// <summary><paramref name="More"/>: so many pixels more may differ, where edges or letters stand between two pixels.</summary>
