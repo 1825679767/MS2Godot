@@ -62,8 +62,18 @@ public class WindowFingerTests
     public void ATapTakesTheNearestButtonWithinThreeMillimetres()
     {
         FingerPlace At(float x, float y) => In(x, y, 100, 0, 50, 200) ? Button : Ground;
-        Assert.That(new Bench(At).Tap(75, 100).One(FingerAct.Press).X, Is.InRange(100f, 105f));
+        Assert.That(new Bench(At).Tap(75, 100).One(FingerAct.Press).X, Is.InRange(101f, 106f));
         Assert.That(new Bench(At).Tap(65, 100).One(FingerAct.Press).X, Is.EqualTo(65f), "3.5 mm away: the press stays where the finger was");
+    }
+
+    /// <summary>The mouse rounds the point: one on the button's very edge would press beside it. A button of a single pixel is still taken.</summary>
+    [Test]
+    public void ATapBesideAButtonPressesInsideItsEdge()
+    {
+        FingerPlace At(float x, float y) => In(x, y, 100, 0, 50, 200) ? Button : Ground;
+        Assert.That(new Bench(At).Tap(80, 100).One(FingerAct.Press).X, Is.EqualTo(101f).Within(0.01f));
+        FingerPlace Thin(float x, float y) => In(x, y, 100, 0, 0.5f, 200) ? Button : Ground;
+        Assert.That(new Bench(Thin).Tap(80, 100).One(FingerAct.Press).X, Is.EqualTo(100f).Within(0.01f));
     }
 
     /// <summary>Beside a button that spends or destroys something the finger hits neither it nor what lies on its other side.</summary>

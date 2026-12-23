@@ -133,7 +133,11 @@ public sealed class WindowFinger
                 if (p.Hit == FingerHit.Risky) return (fx, fy, here);
                 if (p.Hit == FingerHit.Target && found.Place.Hit == FingerHit.None) found = (tx, ty, p);
             }
-            if (found.Place.Hit != FingerHit.None) return found;
+            if (found.Place.Hit == FingerHit.None) continue;
+            // a point on the target's very edge is beside it again once the mouse has rounded it: one pixel further in, where that is still a target
+            float ox = found.X - fx, oy = found.Y - fy, far = (MathF.Sqrt(ox * ox + oy * oy) + 1f) / (ring * pxPerMm);
+            var (ix, iy) = (fx + ox * far, fy + oy * far);
+            return at(ix, iy) is { Hit: FingerHit.Target } inside ? (ix, iy, inside) : found;
         }
         return (fx, fy, here);
     }
