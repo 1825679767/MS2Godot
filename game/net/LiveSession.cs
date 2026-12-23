@@ -2838,6 +2838,7 @@ public partial class LiveSession : Node
             AutoEquip.ResetAutoEquip();   // OnServerEnter's FUN_14092f420 (scenestategame.cpp:2070): Unk_Inventory::Clear, inventory.cpp:407
             Furnishing.Clear();           // OnServerEnter's FUN_14092f420 (unit_14092f420_accountsessionstate.cpp:300-301): DAT_143ab2e20 & DAT_143ab2e50
             StoredFurnishing.Clear();
+            Me.ClearDungeonExpire();      // the same FUN_14092f420: CMyCharacter::ClearDungeonState (notifydebugstate.cpp:122-129)
             ClearStageAtServerEnter();    // the same FUN_14092f420: CMyCharacter::ClearDungeonState -> ClearStage (notifydebugstate.cpp:121-129)
             Adventure.ServerEnter();
             StubHudData.Instance.Wallet = entry.Enter?.Wallet;
@@ -4423,6 +4424,7 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
+                if (m is PartyExpireTimer expire) Me.SetDungeonExpire(expire.Value);   // FUN_14162ee10 (partymanager.cpp:1349)
                 remote?.RefreshPartyOpacity();
                 if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
                     && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Ms2Godot.Ui.StreamerView.ShownName) != null)

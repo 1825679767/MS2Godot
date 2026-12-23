@@ -7150,6 +7150,7 @@ public partial class HudScene : Node, IUiStageHost
         if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+        if (live.Me.DungeonExpire != 0) playerInfo.DungeonExpireBuff(live.Me.DungeonExpire, live.ServerTime, live.ServerTick);
     }
 
     void OwnBuffs()
@@ -7245,11 +7246,15 @@ public partial class HudScene : Node, IUiStageHost
         // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
         live.Me.RevivalEndTickSet += onRevivalEnd;
+        // CMyCharacter::SetExpireAndUpdateTimer's timer icon (notifydebugstate.cpp:166-183)
+        Action<long> onDungeonExpire = v => playerInfo.DungeonExpireBuff(v, live.ServerTime, live.ServerTick);
+        live.Me.DungeonExpireSet += onDungeonExpire;
         unwatchBuffs = () =>
         {
             live.BuffReceived -= onBuff;
             live.InvincibleBuffChanged -= onInvincibleBuff;
             live.Me.RevivalEndTickSet -= onRevivalEnd;
+            live.Me.DungeonExpireSet -= onDungeonExpire;
             live.Me.EquipChanged -= onEquip;
             live.Me.Changed -= onMe;
             live.Me.PetChanged -= onPet;

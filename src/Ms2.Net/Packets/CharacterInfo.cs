@@ -442,6 +442,7 @@ public sealed class MyCharacter {
         }
         State = 0;
         SetRevivalEndTick(u.RevivalEndTick); RevivalConfirmCount = u.RevivalCount; RevivalFlag = u.RevivalFlag;   // scenestategame.cpp:11280-11281
+        SetDungeonExpire(u.User?.DungeonExpire ?? 0);   // scenestategame.cpp:11296
         MesoRevivalsUsed = 0;   // the own FieldAddUser makes a new MyPC (scenestategame.cpp:11117-11120), whose ctor zeroes m_n1644 (mypc.cpp:880)
         Dead = u.Stats[2].Health == 0;                                  // scenestategame.cpp:11185: FUN_141670a00(4) == 0 -> FUN_14166ce50(1)
         SeenDying = false;                                              // the new MyPC's ctor (pc.cpp:640): m_nFF4 0
@@ -675,6 +676,24 @@ public sealed class MyCharacter {
 
     /// <summary>Raised with each revival end tick set (<see cref="SetRevivalEndTick"/>), also an unchanged one or 0.</summary>
     public Action<uint> RevivalEndTickSet;
+
+    /// <summary>CMyCharacter's m_nExpire: the server time in seconds the dungeon entry ends at; 0 none.</summary>
+    public long DungeonExpire { get; private set; }
+
+    /// <summary>CMyCharacter::SetExpireAndUpdateTimer @0x140d9f310 (notifydebugstate.cpp:166-183): m_nExpire set, then
+    /// <see cref="DungeonExpireSet"/> with it for the player info's timer buff (0x5f5e117). Run by the own FieldAddUser
+    /// (scenestategame.cpp:11296) and party mode 0x23 (<see cref="PartyExpireTimer"/>, partymanager.cpp:1349).</summary>
+    public void SetDungeonExpire(long expire) {
+        DungeonExpire = expire;
+        DungeonExpireSet?.Invoke(expire);
+    }
+
+    /// <summary>Raised with each time set (<see cref="SetDungeonExpire"/>), also an unchanged one or 0.</summary>
+    public Action<long> DungeonExpireSet;
+
+    /// <summary>CMyCharacter::ClearDungeonState @0x140d9f140 (notifydebugstate.cpp:122-129), run at a server enter: the value goes to 0
+    /// without a word to the player info; the FieldAddUser that follows sets it again.</summary>
+    public void ClearDungeonExpire() => DungeonExpire = 0;
 
     /// <summary>
     /// OnStateFallDamage (scenestategame.cpp:5815 @0x141723050) for the local player: vfunc_59(0x1f) when not dead, then the guide
