@@ -49,8 +49,8 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     /// <summary>One of the shown products. The price stands on a layer of its own, so a light on the button leaves it alone.</summary>
     sealed class Cell
     {
-        public DrawLayer Ground, Slot, Front, BuyLight, Price, Tag, Letters, Top;
-        public Part Buy, Preview;
+        public DrawLayer Ground, Slot, Front, BuyLight, Price, Tag, Letters;
+        public Part Buy, Preview, Frame;
     }
 
     sealed class WornItem
@@ -172,8 +172,10 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         else ChildAt(pics, cell, "m_bg", 0);
         if (pics.ClassOf(cell, "m_bg_deco") is { } deco) Rests(pics, deco, f => pics.Get(deco, f, PlaceIn(pics, cell, "m_bg_deco")));
         Band(pics, cell);
-        foreach (var child in new[] { "textField", "m_remain", "m_starPoint", "m_givePoint", "m_soldOut", "m_over", "m_requireGuildTrophy", "m_requireGuildNpc", "m_requireNoIcon" })
+        foreach (var child in new[] { "textField", "m_remain", "m_starPoint", "m_givePoint", "m_soldOut", "m_requireGuildTrophy", "m_requireGuildNpc", "m_requireNoIcon" })
             if (pics.TransformOf(cell, child) != null) ChildAt(pics, cell, child, 0);
+        var over = pics.State(cell, "over");
+        for (int f = over.First; f <= over.End; f++) ChildAt(pics, cell, "m_over", f);
         if (pics.ClassOf(cell, "m_requireFame") is { } fame) Rests(pics, fame);
         if (pics.ClassOf(cell, "m_buy") is { } buy) Rests(pics, buy, f => BuyFace(pics, buy, f, PlaceIn(pics, cell, "m_buy")));
         if (pics.ClassOf(cell, "m_preview") is { } button) Rests(pics, button, f => pics.Get(button, f, PlaceIn(pics, cell, "m_preview")));
@@ -239,7 +241,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
             c.Price = NewLayer();
             c.Tag = NewLayer();
             c.Letters = NewLayer();
-            c.Top = NewLayer();
+            c.Frame = NewPart(skin.Cell, i, DrawCellFrame);
             var slot = pics.PlaceOf(skin.Cell, "m_slot") ?? new Vector2(45, 23);
             RenderingServer.CanvasItemSetTransform(c.Slot.Id, new Transform2D(0, new Vector2(x, y) + slot));
         }
@@ -520,8 +522,8 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         var row = win.Shown(i);
         if (row == null)
         {
-            c.Top.Clear(); c.BuyLight.Clear();
-            Hide(c.Buy); Hide(c.Preview);
+            c.BuyLight.Clear();
+            Hide(c.Buy); Hide(c.Preview); Hide(c.Frame);
             return;
         }
         bool isNew = ShopWindow.ShowsOnly(row), soldOut = !isNew && win.IsSoldOut(row);
@@ -639,18 +641,31 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (row == null) return;
         int index = win.FirstCell + i;
         bool isNew = ShopWindow.ShowsOnly(row);
-        string cell = isNew ? skin.NewCell : skin.Cell;
         if (isNew || win.IsSoldOut(row)) { if (all) { Hide(c.Buy); c.BuyLight.Clear(); } }
         else Turn(c.Buy, StateOf(new ShopHit(ShopPart.Buy, index)), all);
         LightButton(c.Preview, ShopPart.Preview, win.HasPreview(row));
-        c.Top.Clear();
-        if (win.Hover.OnProduct && win.Hover.Index == index) DrawPicture(c.Top, ChildAt(pics, cell, "m_over", 0), CellAt(i));
+        // the frame around the product under the mouse, also while the mouse is on one of its buttons
+        if (win.Hover.OnProduct && win.Hover.Index == index) Turn(c.Frame, "over", all); else PutOut(c.Frame);
 
         void LightButton(Part p, ShopPart part, bool shown)
         {
             if (shown && p.Symbol != null) Turn(p, StateOf(new ShopHit(part, index)), all);
             else if (all) Hide(p);
         }
+    }
+
+    // every kind of cell fades its frame in alike
+    void DrawCellFrame(Part p)
+    {
+        if (win.Shown(p.Index) is { } row) DrawPicture(p.Layer, ChildAt(pics, ShopWindow.ShowsOnly(row) ? skin.NewCell : skin.Cell, "m_over", p.Frame), CellAt(p.Index));
+    }
+
+    /// <summary>A part that is not seen in its state "up": the next state plays from its start.</summary>
+    static void PutOut(Part p)
+    {
+        p.Layer.Clear();
+        p.State = "up";
+        p.First = p.Rest = p.Frame = 0;
     }
 
     void DrawCellButton(Part p) => DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame, PlaceIn(pics, win.Shown(p.Index) is { } row && ShopWindow.ShowsOnly(row) ? skin.NewCell : skin.Cell, "m_preview")), CellAt(p.Index));

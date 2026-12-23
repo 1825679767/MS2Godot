@@ -317,6 +317,9 @@ public partial class ShopWindowDriver : Node
                 case "names": await Names(a.Length > 1 ? (int)Num(1) : 1); break;
                 case "texts": TextFields(); break;
                 case "cuts": NothingCut(); break;
+                case "frame": await CellFrame(new Rect2((float)Num(1), (float)Num(2), (float)Num(3), (float)Num(4))); break;
+                case "light": await PressLight(Num(1), Num(2), a.Contains("spent")); break;
+                case "dark": await Dark(new Rect2((float)Num(1), (float)Num(2), (float)Num(3), (float)Num(4))); break;
                 case "reopen": await Reopen((int)Num(1)); break;
                 case "idle": await Idle(); break;
                 case "textsize": Settings.TextSize = (int)Num(1); await Frames(4); break;
