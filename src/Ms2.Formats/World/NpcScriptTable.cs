@@ -112,16 +112,20 @@ public sealed class NpcScriptTable
         }
 
         /// <summary>GetTalkButtonSet (@0x140857990, talkscript.cpp:866) by the talk's flags: flag 8 gives 5, then the page's own set; with
-        /// no npc data 0; 9 with choices, 4 before the last page, and on the last page 3 for flags 2 or 0x20 (FUN_140855cd0), 7 / 6 / 8 by
-        /// the script id for flag 4, 3 for flag 0x10, else 0 (no buttons, the talk closes). Flag 1 (the npc type group) is not modelled.</summary>
-        public int ButtonSetByFlags(int flags, int page, bool npcKnown)
+        /// no npc data 0; 9 with choices (0x13 for a script the server sent, CTalkScript::Is88), unless flag 1 talks to an npc of a type
+        /// group other than 3; 4 before the last page, and on the last page the type group for flag 1, 3 for flags 2 or 0x20
+        /// (FUN_140855cd0), 7 / 6 / 8 by the script id for flag 4, 3 for flag 0x10, else 0 (no buttons, the talk closes).</summary>
+        /// <param name="npcTypeGroup">CNpcData::GetNpcTypeGroup (<see cref="NpcRow.NpcTypeGroup"/>), null with no npc data.</param>
+        /// <param name="fromPacket">The script came in a packet (m_88), not from the files.</param>
+        public int ButtonSetByFlags(int flags, int page, int? npcTypeGroup, bool fromPacket = false)
         {
             if (page < 0 || page >= Contents.Count) return 0;
             var c = Contents[page];
             if ((flags & 8) != 0) return 5;
             if (c.ButtonSet != 0) return c.ButtonSet;
-            if (!npcKnown) return 0;
-            if (c.Distractors.Count > 0) return 9;
+            if (npcTypeGroup is not { } group) return 0;
+            bool byType = (flags & 1) != 0;
+            if (c.Distractors.Count > 0 && !(byType && group != 3)) return fromPacket ? 0x13 : 9;
             if (!IsLastPage(page)) return 4;
             if ((flags & (2 | 0x20)) != 0) return 3;
             if ((flags & 4) != 0) return Id >= 300 ? 7 : Id >= 100 && Id < 200 ? 6 : 8;

@@ -958,10 +958,11 @@ public sealed partial class NpcTalk : Node
         side.OnServerPage(ContentOf(script.Contents[page]), ButtonsWithoutNpc());
     }
 
-    /// <summary>GetTalkButtonSet (talkscript.cpp:866, @0x140857990) for a talk without an npc: flag 8 gives 5, then the page's own
-    /// set; with no npc data 0; 9 with choices, 4 before the last page, and on the last page by the flags in order: 3 for flags 2 or
-    /// 0x20 (FUN_140855cd0), 7 / 6 / 8 by the quest script's id for flag 4, 3 for flag 0x10, else 0 (no buttons, the talk closes).</summary>
-    int ButtonsWithoutNpc() => script.ButtonSetByFlags(flags, page, FieldContents.Npcs(packs).Find(specialNpc) != null);
+    /// <summary>GetTalkButtonSet (talkscript.cpp:866, @0x140857990) for a talk without an npc (<see cref="NpcScriptTable.Script.ButtonSetByFlags"/>).</summary>
+    int ButtonsWithoutNpc() => script.ButtonSetByFlags(flags, page, FieldContents.Npcs(packs).Find(specialNpc)?.NpcTypeGroup, script == packetScript);
+
+    /// <summary>The last script a packet brought (CTalkScript::m_88).</summary>
+    NpcScriptTable.Script packetScript;
 
 
     // ---- live -------------------------------------------------------------------------------------------------------
@@ -1119,7 +1120,7 @@ public sealed partial class NpcTalk : Node
                         case SpecialNpcTalk.Action.Start:
                             GD.Print($"talk: mode 10 sub {s.Sub}: object {s.NpcId} starts the special npc {s.Script.NpcId}'s talk page");
                             specialNpc = s.Script.NpcId; withoutNpc = true;
-                            script = SpecialNpcTalk.ToScript(s.Script);
+                            script = packetScript = SpecialNpcTalk.ToScript(s.Script);
                             flags = 0x10; questId = 0; page = 0;
                             talkQuests.Clear();
                             // FUN_141b200d0 (:1479-1500): m_nNpcId is the packet's npc, whose start sound plays and which end sound and
@@ -1131,7 +1132,7 @@ public sealed partial class NpcTalk : Node
                             return;
                         case SpecialNpcTalk.Action.ShowPage:
                             specialNpc = s.Script.NpcId; withoutNpc = true;
-                            script = SpecialNpcTalk.ToScript(s.Script);
+                            script = packetScript = SpecialNpcTalk.ToScript(s.Script);
                             flags = 0x10; questId = 0; page = 0;
                             if (side == null) return;
                             side.Flags = flags;
