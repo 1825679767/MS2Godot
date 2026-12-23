@@ -51,7 +51,8 @@ public sealed class RevivalEnvironment
     /// (uirevivaldialog.cpp:363, :418).</summary>
     public Func<int, string> FieldName = id => id.ToString();
     public Func<RevivalField> Field = () => null;
-    /// <summary>WorldService::FUN_141bdb660(8) (FUN_141abcb90, uirevivaldialog.cpp:637): no paid revive at all.</summary>
+    /// <summary>WorldService::FUN_141bdb660(8) (FUN_141abcb90, uirevivaldialog.cpp:637), the house's
+    /// restriction of kind 8 (CubeMapInfo.PermissionApplies): no paid revive at all.</summary>
     public Func<bool> PaidRevivalOffByWorld = () => false;
     /// <summary>CFieldData::FUN_140374410(field id): the field's mapType is 3 (a home), where the meso revive costs nothing.</summary>
     public Func<int, bool> FieldRevivesForFree = _ => false;
@@ -84,7 +85,7 @@ public sealed class RevivalEnvironment
     public Action<int> NoticeById = _ => { };
     /// <summary>ShowSystemNotice(text, 1, 1).</summary>
     public Action<string> Notice = _ => { };
-    /// <summary>CUIService FUN_141add1f0 (uirevivaldialog.cpp:455): the merat is short, the platform opens its payment.</summary>
+    /// <summary>CUIService FUN_141add1f0 (uirevivaldialog.cpp:455): the merat is short, ShowLackMeratAsk (uiservice.cpp:1101).</summary>
     public Action PaymentShort = () => { };
     /// <summary>FUN_14151f200: show the next queued message box.</summary>
     public Action NextBox = MessageBoxQueue.Next;

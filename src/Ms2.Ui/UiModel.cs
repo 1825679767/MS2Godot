@@ -171,10 +171,6 @@ public sealed class UiModel
         if (at >= 0) openDialogs.RemoveAt(at);
     }
 
-    /// <summary>The rest exp bonus in percent shown in the exp tooltip: a client constant (ClientConstants m_6b00) / 100.
-    /// The constant's key in the client's tables is not identified yet; 100 until it is.</summary>
-    public int RestExpRatePercent = 100;
-
     Action<StatusEvent> changed;
     /// <summary>The model whose local player this one shares (see the constructor); null = its own.</summary>
     readonly UiModel localPlayerOf;
@@ -272,6 +268,10 @@ public sealed class UiModel
     /// <summary>Our "Show button labels" option: null = what the data set does (<see cref="MainMenuTextFeature"/>),
     /// else captions forced on or off. Null delegate = the data set's.</summary>
     public Func<bool?> MenuButtonLabels;
+
+    /// <summary>CContentShutdown::Get(content): the server's switched-off contents (<see cref="ContentShutdownState"/>); null: none.</summary>
+    public Func<int, bool> ContentShutdown;
+    public bool IsContentShutdown(int content) => ContentShutdown?.Invoke(content) == true;
     /// <summary>Whether the game menu's top entries show their caption: the option when set, else feature 0xc4.</summary>
     public bool MenuLabelsShown() => MenuButtonLabels?.Invoke() ?? IsFeatureEnabled(MainMenuTextFeature);
     /// <summary>

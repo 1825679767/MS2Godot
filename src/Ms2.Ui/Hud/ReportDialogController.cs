@@ -70,6 +70,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     protected override string EntityMethod => "SetMode";
     /// <summary>GetTypeName (@0x141ab8b40).</summary>
     public override string TypeName => "ReportDialog";
+    /// <summary>s_strReportOpen / s_strReportClose, m_c8 / m_d0 in the ctor (uireportdialog.cpp:73-74).</summary>
+    public const string ReportOpenSound = "System_ReportOpen", ReportCloseSound = "System_ReportClose";
+    protected override string DialogOpenSound => ReportOpenSound;
+    protected override string DialogCloseSound => ReportCloseSound;
 
     /// <summary>The notices: no box ticked, no text, the send refused (a box).</summary>
     public const int NoCategoryNotice = 0x8a5, NoTextNotice = 0x8a4, SendFailedBox = 0x8ac;

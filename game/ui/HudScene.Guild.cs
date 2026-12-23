@@ -43,11 +43,18 @@ public partial class HudScene
         book.ShownName = name => hudModel.ShownName(name);
         book.ShownGuild = name => hudModel.ShownGuild(name);
         book.CommonByKey = key => t.Common(key) ?? "";
-        book.NameLengthMin = t.GuildNameLengthMin;
-        book.CreateMinLevel = t.GuildCreateMinLevel;
+        book.UseItems(t.Items);   // the slot max and the tag SendStorageGift checks
+        book.GuildStorageGiftNeedPeriod = () => t.GuildStorageGiftNeedPeriod;
+        book.NameLengthMin = () => t.GuildNameLengthMin;
+        book.CreateMinLevel = () => t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
         book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
+        if (Ms2Godot.Net.LiveSession.Instance?.Achieves is { } achieves)      // a member's trophy line (guildmanager.cpp:2303)
+        {
+            book.AchieveType = id => achieves.DataOf(id)?.Type;
+            book.AchieveTitle = (id, grade) => AchieveTextsFor(achieves).GradeTitle(id, grade);
+        }
         book.EffectName = (id, level) => t.AdditionalDescription(id, level, "name");
         book.IdText = x => Notices?.Text(x) ?? x?.Text ?? "";
         book.IsBuddy = name => CommunityBook().FindByName(name) != null;     // CBuddyManager::FindByName
@@ -62,7 +69,7 @@ public partial class HudScene
         book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
-        book.DonateMeso = t.GuildDonateMeso;
+        book.DonateMeso = () => t.GuildDonateMeso;
         var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set and language (the seasons' names): the session's book takes this scene's
         book.SkillTable = g.Skills;   // CGuildXmlData::LoadGuildBuff
         book.Events = g.Events;   // CGuildXmlData::LoadGuildEvent
@@ -72,7 +79,6 @@ public partial class HudScene
         book.Seasons = g.Seasons;   // CSeasonDataTable::Load for the guild PvP category
         book.StringTableText = t.StringTableText;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
-        book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest;    // m_refuseGuildInvite, flag 5
         book.PvpPoint = () => Ms2Godot.Net.LiveSession.Instance?.OwnPvp.HasPoint == true;   // GetPvPInfo()->HasPoint()
         book.InformArena = () => GameOptions.Etc.InformGuildArenaMatching;   // CGameOption::GetEtc m_promptArenaJoin
         var checker = CommunityChecker();
@@ -131,6 +137,8 @@ public partial class HudScene
         book.InviteBox += InviteBox;
         book.ChampionGuildConfirmRequested += ChampionConfirm;
         book.ArenaJoinBoxRequested += ArenaJoinBox;
+        book.VsGameBoxRequested += ArenaJoinBox;   // FUN_140d73c60 of both boxes
+        book.SayHeldNotice();   // the server enter's guild notice, which came before this HUD
         void MenuCount() => gameMenu?.UpdateNotifyCount(0x4e4f);   // UIGameMenuDialog::FUN_1419381c0
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
         var buffs = ownBuffs;
@@ -143,7 +151,7 @@ public partial class HudScene
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
-            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
+            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.VsGameBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
             if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
             guildWatched = false;
@@ -184,9 +192,9 @@ public partial class HudScene
                 CommonByKey = key => t.Common(key) ?? "",
                 TargetGuildName = () => Net.LiveSession.Instance?.PvpTargetGuild.Name ?? "",   // CGuildManager::GetTargetGuildName (Pvp mode 4)
                 LevelByExp = t.GuildLevelByExp,
-                CreatePrice = t.GuildCreatePrice,
-                NameLengthMin = t.GuildNameLengthMin,
-                NameLengthMax = t.GuildNameLengthMax,
+                CreatePrice = () => t.GuildCreatePrice,
+                NameLengthMin = () => t.GuildNameLengthMin,
+                NameLengthMax = () => t.GuildNameLengthMax,
                 PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 GuildChampionshipOpen = ChampionshipOpen,
@@ -200,7 +208,7 @@ public partial class HudScene
                 FieldCapacity = id => Ms2.Formats.World.FieldData.FindById(assets.Packs, id)?.Capacity,   // CFieldDataCli::Find(id)->vfunc_2
                 Events = book.Events,
                 ServerTime = GuildServerTime,
-                DonateMeso = t.GuildDonateMeso,
+                DonateMeso = () => t.GuildDonateMeso,
                 EffectText = t.AdditionalDescription,
                 EffectIcon = (id, lv) => t.Additional.GetLevel(id, lv)?.Icon,   // SkillDataTableCli::FUN_140aafef0, GetIcon
                 DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex()),   // FUN_14083bdc0(time, true, "/", ":")

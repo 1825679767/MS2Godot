@@ -270,6 +270,10 @@ public sealed record ItemBoxEvent(int Id, int FieldId, int BoxItemId, string Tit
 /// (true, :4466): the event id, then the item ids it shuts down (i32 count, count x i32; a set, so a repeated id counts once).</summary>
 public sealed record ShutdownItemEvent(int Id, bool Skill, IReadOnlyList<int> ItemIds);
 
+/// <summary>One GameEventSaleItemsRestricted (vfunc_4 @0x1403c9630, commonfiles/gameevent.cpp:3872-3877): the event id, then the item ids that
+/// no shop buys while it runs (i32 count, count x i32).</summary>
+public sealed record SaleItemsRestrictedEvent(int Id, IReadOnlyList<int> ItemIds);
+
 /// <summary>One GameEventQuestAdditionalReward (commonfiles/gameevent.cpp:3121-3177): the event id, the quest type and subtype it applies to
 /// (two u16, vfunc_4 :3170-3177), then QuestAdditionalRewardContext::Read (gameeventcontext.cpp:984): the eight rates (exp, meso, guild fund,
 /// guild exp, guild coin, lu, karma, mentee coin; 1/10000) and the item rows (item id, rate). OnStart (:3152) hands them to
@@ -357,6 +361,14 @@ public sealed record CustomTriggerStringEvent(int Id, IReadOnlyList<KeyValuePair
 /// <summary>GameEventWorldmapIcon (commonfiles/gameevent.cpp:3525-3570): the event id and its icon xml m_d0, a root element whose
 /// children each place one world map event tag (GameEventWorldmapIconCli::OnStart @0x140ce4e00, client/ms2/gameeventcli.cpp:859).</summary>
 public sealed record WorldmapIconEvent(int Id, string Xml);
+
+/// <summary>GameEventOntime (commonfiles/gameevent.cpp:1131): the event id and its end m_38 in unix seconds, the time the on-time notice
+/// counts down to (GameEventOntimeCli::OnStart @0x140ce28a0, client/ms2/gameeventcli.cpp:203).</summary>
+public sealed record OntimeEvent(int Id, long End);
+
+/// <summary>GameEventUpdateString (commonfiles/gameevent.cpp:2625): the event id and an xml of string table rows m_d0
+/// (GameEventUpdateStringCli::OnStart @0x140ce4a20, client/ms2/gameeventcli.cpp:798).</summary>
+public sealed record UpdateStringEvent(int Id, string Xml);
 
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A PetMastery event
@@ -446,6 +458,9 @@ public sealed record IgnoreConstructionLockEvent(int Id, IReadOnlyList<long> Acc
 /// <summary>One GameEventLobbyMap (commonfiles/gameeventlobbymap.cpp:86): the event id and the map (m_mapId) OnStart (@0x14041c3a0)
 /// sets as the game rule's lobby map.</summary>
 public sealed record LobbyMapEvent(int Id, int MapId);
+
+/// <summary>One GameEventItemBuff (commonfiles/gameevent.cpp:961): the event id and the user value type (m_d0) its xml names.</summary>
+public sealed record ItemBuffEvent(int Id, int ValueType);
 
 /// <summary>GameEventTrafficOptimizerCli (gameeventcli.cpp:665-695): the event's id and its m_values, the 7 parts of the
 /// CTrafficOptimizer map (0 guide object, 1-2 mount idle / moving, 3-4 pc field part, 5-6 pc idle / moving).</summary>
@@ -937,7 +952,13 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new LobbyMapEvent(id, map));
                 return true;
             }
-            case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
+            case "ItemBuff":   // GameEventItemBuff::vfunc_4 (@0x1403bcee0, gameevent.cpp:961)
+            {
+                int id = r.ReadInt(), type = r.ReadInt();
+                contexts?.Add(new ItemBuffEvent(id, type));
+                return true;
+            }
+            case "CharacterCountRestricted": case "UGCMapSaleCoupon":
             case "GuildCoin":
             case "PetBattleExp":
             case "SalePetCrystal":
@@ -1021,8 +1042,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardLinkEvent(id, r.ReadUnicodeString()));
                 return true;
             }
-            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075)
-            case "UpdateString": case "RankDuel":
+            // id, W: UpdateString (gameevent.cpp:2625), an xml of string table rows
+            case "UpdateString":
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new UpdateStringEvent(id, r.ReadUnicodeString()));
+                return true;
+            }
+            // id, W: RankDuel (:3075)
+            case "RankDuel":
                 r.ReadInt(); W(r);
                 return true;
 
@@ -1145,8 +1173,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 dungeonRoom?.Add(new DungeonBonusRewardEvent(id, dungeonId, group, meso, exp, rolls, boxes));
                 return true;
             }
-            // id, L: Ontime (:1131), ShutdownDummy (:6563)
-            case "Ontime": case "ShutdownDummy":
+            // id, L: Ontime (:1131), its end time
+            case "Ontime":
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new OntimeEvent(id, r.ReadLong()));
+                return true;
+            }
+            // id, L: ShutdownDummy (:6563)
+            case "ShutdownDummy":
                 r.ReadInt(); r.ReadLong();
                 return true;
             case "QuestTag":            // :1245: id, W, L, L
@@ -1330,8 +1365,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
             // id, i32 n x I: SaleItemsRestricted (:3873), ShutdownFunctionItem (:4385), ShutdownSkillItem (:4466)
             case "SaleItemsRestricted":
-                r.ReadInt(); Ints(r);
+            {
+                int id = r.ReadInt();
+                int n = r.ReadInt();
+                var ids = new List<int>(r.Room(n, 4));
+                for (int i = 0; i < n; i++) ids.Add(r.ReadInt());
+                contexts?.Add(new SaleItemsRestrictedEvent(id, ids));
                 return true;
+            }
             case "ShutdownFunctionItem": case "ShutdownSkillItem":
             {
                 int id = r.ReadInt();

@@ -82,7 +82,7 @@ public partial class LiveSession
     }
 
     /// <summary>The live run's raw GameEvent add (kind 0) of one AttendGift event (gameeventcontext.cpp:424-443): the server's debug
-    /// packet command sends it, as no test server's data holds a running attendance event.</summary>
+    /// packet command sends it, as no test server's data holds a running attendance event. Its description is the detail button's page.</summary>
     internal string AttendEventBytes(int eventId, long begin, long end, int giftA, int giftB)
     {
         var w = new Maple2.PacketLib.Tools.ByteWriter();
@@ -90,7 +90,7 @@ public partial class LiveSession
         w.WriteByte(0); w.WriteInt(1);
         w.WriteUnicodeString("AttendGift");
         w.WriteInt(eventId); w.WriteLong(begin); w.WriteLong(end);
-        w.WriteUnicodeString("Attend"); w.WriteString("");
+        w.WriteUnicodeString("Attend"); w.WriteString("http://127.0.0.1/attend");
         w.WriteBool(false); w.WriteBool(false);
         w.WriteInt(0);
         w.WriteByte(0); w.WriteInt(0);

@@ -50,7 +50,10 @@ public partial class GameMenuTests
         bool menu = FeatureOn(158), pass = FeatureOn(160);
         TestContext.Out.WriteLine($"feature 158 {menu}, 160 {pass}, top of 50: {t.FindTopId(50)}");
         Assert.That(t.Find(50)?.UiId, Is.EqualTo(pass ? 0x4fc1 : 0x4fc0));
-        if (menu) Assert.That(t.FindTopId(50), Is.EqualTo(1002));
+        var gameSet = XDocument.Parse(System.Text.Encoding.UTF8.GetString(Packs().Read("Xml", "table/gamemenu.xml")).TrimStart('\uFEFF')).Root!
+            .Elements("menuSet").Where(s => (string)s.Attribute("type") == "game");
+        bool named = gameSet.Descendants().Any(e => (string)e.Attribute("id") == "SurvivalMap");
+        if (menu && !named) Assert.That(t.FindTopId(50), Is.EqualTo(1002));      // else the table's own child decides
         Assert.That(t.FindTopItem(1002)?.Children.Count(c => c.Id == 50) ?? 0, Is.LessThanOrEqualTo(1));
     }
 }

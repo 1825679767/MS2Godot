@@ -143,8 +143,10 @@ public static class UiScale
     public static Vector2 MovieStage(Vector2 window) => MovieStage(window, EffectiveOption(window));
 
     /// <summary>The stage a movie sees in AS3 for an explicit UI scale option.</summary>
-    public static Vector2 MovieStage(Vector2 window, float option) =>
-        ((window + new Vector2(2, 2)) / For(window, option)).Floor();
+    public static Vector2 MovieStage(Vector2 window, float option) => MovieStageAt(window, For(window, option));
+
+    /// <summary>The stage a movie drawn at <paramref name="scale"/> sees in AS3.</summary>
+    public static Vector2 MovieStageAt(Vector2 window, float scale) => ((window + new Vector2(2, 2)) / scale).Floor();
 }
 
 /// <summary>Input focus for the rest of the game: movement code should ignore the keyboard while a text box has focus.</summary>

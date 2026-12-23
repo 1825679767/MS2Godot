@@ -51,6 +51,22 @@ public class SnapshotTests
         return r;
     }
 
+    public sealed class Linked
+    {
+        public int Own;
+        [NonSerialized] public System.Collections.Concurrent.ConcurrentDictionary<int, int> Link = new();   // a type the snapshot does not know
+    }
+
+    [Test]
+    public void AFieldMarkedNonSerializedIsLeftOut()
+    {
+        var a = new Linked { Own = 4 };
+        a.Link[1] = 2;
+        var b = Snapshot.Read<Linked>(Snapshot.Write(a));
+        Assert.That((b.Own, b.Link), Is.EqualTo((4, (System.Collections.Concurrent.ConcurrentDictionary<int, int>)null)));
+        Assert.That(Snapshot.Diff(a, b), Is.Null);
+    }
+
     [Test]
     public void RoundTripKeepsValuesSharingAndCycles()
     {

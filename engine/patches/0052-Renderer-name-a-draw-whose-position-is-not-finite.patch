@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:46:25 -0600
+Subject: [PATCH] Renderer: name a draw whose position is not finite
+
+An instance with a transform, box or sorting offset that is not finite has no usable distance to the camera, and the
+renderer sees it long after the value was set, so nothing in the log says where it came from. The log now names the node,
+with the three values: once per instance, at most 32 of them in a run. A camera with such a transform gets a line too.
+
+The test is one finite test of the transformed box when an instance is updated, and one of the sorting offset when it is
+set. The rest is out of line and runs only on a bad value; the node's path is read on the main thread.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ servers/rendering/renderer_scene_cull.cpp | 54 +++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+diff --git a/servers/rendering/renderer_scene_cull.cpp b/servers/rendering/renderer_scene_cull.cpp
+index fb7c628..a5ae151 100644
+--- a/servers/rendering/renderer_scene_cull.cpp
++++ b/servers/rendering/renderer_scene_cull.cpp
+@@ -34,6 +34,7 @@
+ #include "core/config/project_settings.h"
+ #include "core/math/geometry_3d.h"
+ #include "core/object/callable_mp.h"
++#include "core/object/message_queue.h"
+ #include "core/object/worker_thread_pool.h"
+ #include "servers/rendering/rendering_light_culler.h"
+ #include "servers/rendering/rendering_server.h"
+@@ -148,9 +149,52 @@ void RendererSceneCull::camera_set_xr_projections(RID p_camera, TypedArray<Proje
+ 	}
+ }
+ 
++// An instance with a transform, box or sorting offset that is not finite has no usable distance to the camera, and nothing
++// has one to a camera with such a transform. The log names the node it came from: once per camera or instance, and at most
++// 32 of them in a run.
++static constexpr uint32_t MAX_NOT_FINITE_NAMES = 32;
++
++// The sum is not finite when one of the values is not. It can overflow too, _found_not_finite() tests each value.
++static _FORCE_INLINE_ bool _box_is_finite(const AABB &p_box) {
++	return Math::is_finite(p_box.position.x + p_box.position.y + p_box.position.z + p_box.size.x + p_box.size.y + p_box.size.z);
++}
++
++// Main thread: the path of a node is not to be read on another one.
++static void _name_not_finite(uint64_t p_object, const String &p_what) {
++	Object *object = p_object ? ObjectDB::get_instance(ObjectID(p_object)) : nullptr;
++	String name = p_object ? "an object that is freed by now" : "no object";
++	if (object) {
++		name = object->to_string();
++		if (object->has_method("is_inside_tree") && bool(object->call("is_inside_tree"))) {
++			name = String(object->call("get_path")) + " " + name;
++		}
++	}
++	print_line("Value that is not finite: " + name + ": " + p_what);
++}
++
++static _NO_INLINE_ void _found_not_finite(RID p_self, ObjectID p_object, const char *p_kind, const Transform3D &p_transform, const AABB &p_box, float p_sorting_offset) {
++	if (p_transform.is_finite() && p_box.is_finite() && Math::is_finite(p_sorting_offset) && p_transform.xform(p_box).is_finite()) {
++		return;
++	}
++	static Mutex mutex;
++	static HashSet<RID> named;
++	{
++		MutexLock lock(mutex);
++		if (named.size() >= MAX_NOT_FINITE_NAMES || named.has(p_self)) {
++			return;
++		}
++		named.insert(p_self);
++	}
++	const String what = vformat("%s, transform %s, box %s, sorting offset %s", p_kind, p_transform, p_box, p_sorting_offset);
++	callable_mp_static(&_name_not_finite).call_deferred(uint64_t(p_object), what);
++}
++
+ void RendererSceneCull::camera_set_transform(RID p_camera, const Transform3D &p_transform) {
+ 	Camera *camera = camera_owner.get_or_null(p_camera);
+ 	ERR_FAIL_NULL(camera);
++	if (unlikely(!p_transform.is_finite())) {
++		_found_not_finite(p_camera, ObjectID(), "camera", p_transform, AABB(), 0.0f);
++	}
+ 
+ 	camera->transform = p_transform.orthonormalized();
+ }
+@@ -1002,6 +1046,9 @@ void RendererSceneCull::instance_set_pivot_data(RID p_instance, float p_sorting_
+ 
+ 	instance->sorting_offset = p_sorting_offset;
+ 	instance->use_aabb_center = p_use_aabb_center;
++	if (unlikely(!Math::is_finite(p_sorting_offset))) {
++		_found_not_finite(p_instance, instance->object_id, "instance", instance->transform, instance->aabb, p_sorting_offset);
++	}
+ 
+ 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
+ 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+@@ -1777,6 +1824,10 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 	}
+ 
+ 	if (!p_instance->aabb.has_surface()) {
++		// A box that is NaN on each axis has no surface either.
++		if (unlikely(!_box_is_finite(instance_xform->xform(p_instance->aabb)))) {
++			_found_not_finite(p_instance->self, p_instance->object_id, "instance", *instance_xform, p_instance->aabb, p_instance->sorting_offset);
++		}
+ 		return;
+ 	}
+ 
+@@ -1794,6 +1845,9 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 	AABB new_aabb;
+ 	new_aabb = instance_xform->xform(p_instance->aabb);
+ 	p_instance->transformed_aabb = new_aabb;
++	if (unlikely(!_box_is_finite(new_aabb))) {
++		_found_not_finite(p_instance->self, p_instance->object_id, "instance", *instance_xform, p_instance->aabb, p_instance->sorting_offset);
++	}
+ 
+ 	if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+ 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(p_instance->base_data);

@@ -283,4 +283,17 @@ public class BanFilterTests
         Measure(10);
         Assert.That(Measure(20000), Is.LessThan(20000), "under a byte a call: no per-call allocation");
     }
+
+    // UIItemBillboardDialog's title (checks 0xd8) and description: the title package and the comment package name the word
+    [Test]
+    public void BillboardTitleAndDescriptionRefuseABannedWord()
+    {
+        var c = new BanTextChecker(file => file == "banWord.xml" ? Table("bad") : null, key => "<" + key + ">{0}");
+        Assert.That(c.CheckBillboardTitle("verybad", out var m), Is.EqualTo(8));
+        Assert.That(m, Does.StartWith("<s_ban_check_title_err_any_word>"));
+        Assert.That(c.CheckBillboardDescription("verybad", out m), Is.EqualTo(8));
+        Assert.That(m, Does.StartWith("<s_ban_check_comment_err_any_word>"));
+        Assert.That(c.CheckBillboardTitle("Fine wares, cheap!", out _), Is.EqualTo(0));
+        Assert.That(c.CheckBillboardDescription("Fine wares, cheap!", out _), Is.EqualTo(0));
+    }
 }

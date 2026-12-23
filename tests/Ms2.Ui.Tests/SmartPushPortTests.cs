@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Xml.Linq;
@@ -144,6 +145,7 @@ public sealed class SmartPushPortTests
         var sent = new List<(int Id, int Pkg, bool AutoRenew)>();
         var sysNotices = new List<string>();
         int lackMerat = 0;
+        var savedPackages = new List<(string, int)>();
         var notices = new SmartPushNotices(t, k => k, (_, _) => "")
         {
             ShowBox = boxes.Add,
@@ -173,6 +175,8 @@ public sealed class SmartPushPortTests
             CanPayMerat = (_, _) => canPay,
             CanPayMeso = _ => canPay,
             ShowLackMerat = () => lackMerat++,
+            SaveAutoFishingPackage = n => savedPackages.Add(("fishing", n)),
+            SaveAutoInstrumentPackage = n => savedPackages.Add(("instrument", n)),
             ShowSystemNotice = sysNotices.Add,
             FormatCommon = (id, a) => id switch { 0x97c => $"{a[0]}m", 0x97d => $"{a[0]}h", 0x97f => $"{a[0]}h{a[1]}m", 0xc66 => $"FishMax:{a[0]}", 0xc68 => "Extend", _ => "" },
             BuffTooltipDesc = (id, lv) => $"Tip:{id}:{lv}",
@@ -207,12 +211,15 @@ public sealed class SmartPushPortTests
         boxes[0].Callback(0, boxes[0]);
         Assert.That(sent, Is.Empty);
 
+        Assert.That(savedPackages, Is.Empty);
+
         // Flash 0x24 ClickedTag "<bool>,<1-based index>": "true,2" selects package index 1 (meso 50000)
         // and arms auto-renewal even when Check0Selected stays false
         boxes[0].Check0Selected = false;
         boxes[0].ClickedTag = "true,2";
         boxes[0].Callback(0, boxes[0]);
         Assert.That(sent, Is.EqualTo(new[] { (1, 1, false) }));
+        Assert.That(savedPackages, Is.EqualTo(new[] { ("fishing", 1) }), "the package's index goes to the character's options (smartpush.cpp:595)");
         Assert.That(fishCount, Is.EqualTo(10));
 
         // "false,1" selects package index 0 (merat 100) and disarms auto-renewal
@@ -300,6 +307,15 @@ public sealed class SmartPushPortTests
         Assert.That(boxes[0].Msg, Is.EqualTo("Use:Buff20000999"));
         boxes[0].Callback(0, boxes[0]);
         Assert.That(used, Is.EqualTo(new[] { 20000999 }));
+
+        // the yes searches the bag again (smartpush.cpp:1407, :1448): the item found then is used, none when it is gone
+        bestItem = 20000998;
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(used, Is.EqualTo(new[] { 20000999, 20000998 }));
+        bestItem = 0;
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(used, Has.Count.EqualTo(2));
+        Assert.That(queriedAbilities.Skip(4), Is.All.EqualTo(0x43), "always the push's own ability");
     }
 
     [Test]

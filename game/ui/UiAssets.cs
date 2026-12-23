@@ -434,6 +434,26 @@ public sealed class UiAssets
         return (JsonObject)Ms2.Swf.LayoutCodec.Clone(template);
     }
 
+    static readonly PackCache<Dictionary<string, WeakReference<JsonObject>>> readLayouts = new();
+
+    /// <summary>
+    /// The layout of <paramref name="movie"/> for readers that change nothing in it (the native windows' pictures): one copy
+    /// for all of them, of any UiAssets of the pack set and on any thread, let go with the last reader that holds it. Every
+    /// native window looks in the shared movies too, so a copy for each would be made at the same field load. Who builds or
+    /// changes a movie takes its own (<see cref="LoadLayout"/>).
+    /// </summary>
+    internal JsonObject ReadLayout(string movie)
+    {
+        var held = readLayouts.GetValue(Packs, static _ => new Dictionary<string, WeakReference<JsonObject>>(StringComparer.OrdinalIgnoreCase));
+        lock (held)
+        {
+            if (held.TryGetValue(movie, out var w) && w.TryGetTarget(out var layout)) return layout;
+            layout = LoadLayout(movie);
+            if (layout != null) held[movie] = new WeakReference<JsonObject>(layout);
+            return layout;
+        }
+    }
+
     /// <summary>
     /// The image an exported name stands for, looked up as MovieImpl::FindExportedResource does for an IMG tag's url
     /// (TextField::ProcessImageTags, sfr_gfx_03e.cpp:1441; sfr_gfx_01i.cpp:2534): in the field's own movie

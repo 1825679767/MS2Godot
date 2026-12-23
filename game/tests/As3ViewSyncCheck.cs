@@ -20,6 +20,7 @@ namespace Ms2Godot.Tests;
 /// nothing left to change. History against fresh: a view taken through hide, change, show must leave the same drawn nodes
 /// as a view built in the final state (<see cref="HistoryVsFresh"/>; the check sync defers hidden parts the same way as
 /// the marked one, so it cannot see a change missed inside one). An object moved into a hidden sprite keeps its holder.
+/// A static text in a part nothing draws takes a font change when it is shown (<see cref="FontWhileHidden"/>).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class As3ViewSyncCheck : Node
@@ -71,6 +72,17 @@ public partial class As3ViewSyncCheck : Node
         Is(Holder("c")?.Position.X == 50, "a child moved while hidden not moved when shown");
         Is(Holder("added") is { Visible: true } a && ChildCount(a) > 0, "a child added while hidden not drawn when shown");
         Is(Holder("gone") == null, "a child removed while hidden still in the view when shown");
+
+        // a subtree the host put off the stage: the same, and scripts still find it visible
+        h.OffStage = true;
+        view.Sync();
+        Is(Holder("h") is { Visible: false } && h.visible, "the holder of a sprite off the stage is drawn");
+        c.x = 60;
+        view.Sync();
+        Is(Holder("c")?.Position.X == 50, "a child under a sprite off the stage was synced");
+        h.OffStage = false;
+        view.Sync();
+        Is(Holder("h") is { Visible: true } && Holder("c")?.Position.X == 60, "a sprite back on the stage not drawn as it is now");
 
         // a hidden sprite made hidden: an empty holder, then all of it when shown
         var late = Box("late", null, 0, 60);
@@ -131,6 +143,7 @@ public partial class As3ViewSyncCheck : Node
         Is(As3View.ScriptMaskWalks == walks + 1, "this movie's mark did not walk its script masks");
 
         await HistoryVsFresh(assets, Is);
+        foreach (bool rs in new[] { false, true }) FontWhileHidden(assets, rs, Is);
 
         Is(As3View.CheckRuns > 0, "the check sync did not run");
         Is(As3View.CheckDiffs == 0, $"the check sync found {As3View.CheckDiffs} differences (see MS2_PERF_SYNCCHECK lines)");
@@ -270,6 +283,61 @@ public partial class As3ViewSyncCheck : Node
         foreach (var d in diffs.Take(20)) GD.PrintErr($"as3view sync history vs fresh: {d}");
         Is(diffs.Count == 0, $"history vs fresh: {diffs.Count} differences");
         hv.QueueFree(); fv.QueueFree();
+    }
+
+    /// <summary>
+    /// Static texts in parts nothing draws while the readable font is switched on: the texts must have the new font when
+    /// shown, as the one in sight has at once, and a text is made again only for a change.
+    /// </summary>
+    void FontWhileHidden(UiAssets assets, bool rs, Action<bool, string> Is)
+    {
+        string on = rs ? " (server items)" : "";
+        bool was = Settings.ReadableFont;
+        Settings.ReadableFont = false;
+        var (r, p) = Movie();
+        var v = new As3View(p, assets) { AutoPlay = false, Checks = false, Rs = rs };
+        AddChild(v);
+        var hidden = Box("fH", p.Stage, 0, 0, r);
+        var off = Box("fO", p.Stage, 0, 0, r);
+        AsDisplayObject shown = Static("fT", p.Stage, r, p), inHidden = Static("fTh", hidden, r, p), inOff = Static("fTo", off, r, p);
+        Font Drawn(AsDisplayObject o) => (v.ContentOf(o) as TextNode)?.Label.LabelSettings?.Font;
+        v.Sync();
+        var plain = Drawn(shown);
+        Is(plain != null && Drawn(inHidden) == plain && Drawn(inOff) == plain, "static texts not drawn in one font" + on);
+        hidden.visible = false;
+        off.OffStage = true;
+        v.Sync();
+        Settings.ReadableFont = true;
+        v.Sync();
+        var readable = Drawn(shown);
+        Is(readable != null && readable != plain, "a static text in sight kept its font" + on);
+        v.Sync();
+        hidden.visible = true;
+        off.OffStage = false;
+        v.Sync();
+        Is(Drawn(inHidden) == readable, "a static text hidden while the font changed kept the old one" + on);
+        Is(Drawn(inOff) == readable, "a static text off the stage while the font changed kept the old one" + on);
+        var node = v.ContentOf(inHidden);
+        inHidden.x = 3;
+        v.Sync();
+        Is(v.ContentOf(inHidden) == node, "a static text was made again without a font change" + on);
+        Settings.ReadableFont = was;
+        v.QueueFree();
+    }
+
+    static AsDisplayObject Static(string name, AsContainer parent, Runtime r, FlashPlayer p)
+    {
+        var o = (AsStaticText)r.GetClass("flash.text.StaticText").Construct();
+        o.name = name;
+        o.Scope = p.Main;
+        o.Symbol = new JsonObject
+        {
+            ["kind"] = "staticText",
+            ["bounds"] = new JsonObject { ["x"] = 0.0, ["y"] = 0.0, ["w"] = 100.0, ["h"] = 20.0 },
+            ["text"] = new JsonObject { ["fontClass"] = "$Font_SD_Neo_3", ["size"] = 12.0, ["initial"] = "abc" },
+        };
+        parent.addChild(o);
+        return o;
     }
 
     /// <summary>One explicit sync, then three frames (each frame's _Process syncs too; redraws and text builds run deferred).</summary>
