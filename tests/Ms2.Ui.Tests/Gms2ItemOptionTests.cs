@@ -214,6 +214,23 @@ public class Gms2ItemOptionTests
         Assert.That(((IEnumerable<object>)tip.Data["itemCompare"]).Count(), Is.EqualTo(6), "an active title counts");
     }
 
+    /// <summary>The worn items' special abilities, in thousandths, have the rates.</summary>
+    [Test, GameData("gms2")]
+    public void TheWornAbilitiesCountTheRates()
+    {
+        var m = NewModel();
+        var t = m.Tables;
+        var worn = Record(Staff);
+        worn.Slot = EquipSlot.RH;
+        Special(worn, 1, Boss, 0, 0.054f); Special(worn, 2, Boss, 0, 0.01f); Special(worn, 3, Boss, 0, 0.5f);
+        worn.LimitBreak.Special[Boss] = 0; worn.LimitBreak.SpecialRate[Boss] = 0.02f;
+        var pc = new PcInfo { Equips = new[] { worn }, Level = 99 };
+        Dictionary<int, int> Sum() => WornEquipment.Abilities(pc, t.Items, t.ItemModels, _ => true);
+        Assert.That(Sum().GetValueOrDefault(Boss), Is.EqualTo(84));
+        worn.Options.TitleActive = true;
+        Assert.That(Sum().GetValueOrDefault(Boss), Is.EqualTo(584));
+    }
+
     /// <summary>An item without a record gets its options as a GMS2 record, and its texts are the item table's.</summary>
     [Test, GameData("gms2")]
     public void AMadeItemHasRates()
