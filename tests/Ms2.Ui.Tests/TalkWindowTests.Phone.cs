@@ -184,6 +184,7 @@ public partial class TalkWindowTests
         var (next, end) = (Part(w.Words, "next").Box, Part(w.Words, "end").Box);
         Near(next, 1881, 1251, 529, 154);
         Near(end, 2426, 1251, 529, 154);
+        Near(w.Bar.Find("close").Box, 2723, 791, 248, 144);
         int width = w.Words.List.View.W;
 
         w.SetPage(Of("Close\nESC"));

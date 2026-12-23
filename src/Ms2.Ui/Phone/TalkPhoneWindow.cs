@@ -67,7 +67,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         Cards = AddArea("choices", cards, Inside.Right - cards, list: true);
         Details = AddArea("item", Inside.X, wordsWidth, list: true);
         int close = M.S(CloseWidth);
-        CloseEdges = new PhoneRect(Inside.Right - close, 0, close, 0);
+        CloseEdges = new PhoneRect(Inside.Right - close, Inside.Y, close, Inside.H);
         Stage.Changed = () => Changed?.Invoke();
         foreach (var a in new[] { Words, Side, Cards, Details }) Set(a, false);
     }
@@ -198,10 +198,10 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int rows = Math.Max(1, (int)(room / (size * LeastPitch))), pitch = (int)Math.Min(Math.Round(size * LinePitch), room / rows);
         if (pitch * (rows + 1) <= room) rows = room / pitch;
         var list = Words.List;
-        list.View = new PhoneRect(Inside.X + 2 * g, top, column - 4 * g, rows * pitch);
+        list.View = new PhoneRect(Inside.X + g, top, column - 2 * g, rows * pitch);     // a letter that reaches over its place is not cut
         list.Row = pitch;
         int n = 0;
-        foreach (var runs in LinesOf(Stage.Script, size, list.View.W)) Line(list.Parts, "words " + n, runs, size, 0, n++ * pitch + pitch / 2);
+        foreach (var runs in LinesOf(Stage.Script, size, column - 4 * g)) Line(list.Parts, "words " + n, runs, size, g, n++ * pitch + pitch / 2);
         list.Content = n * pitch;
         list.Sized();
         list.Bar = list.Content > list.View.H ? new PhoneRect(Inside.X + column - M.S(11), list.View.Y, M.S(6), list.View.H) : default;
@@ -395,10 +395,11 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int state = c.Quest == null ? 0 : M.S(StateSize), room = p.Box.H - 2 * M.Gap - (state == 0 ? 0 : Rounded(state * 1.5)), size = M.Text(NameSize), least = M.S(26);
         string html = c.Quest?.Name ?? c.Text;
         List<PhoneRun[]> lines;
+        string[] words = Plain(html).Split(' ');
         for (; ; size = Math.Max(least, size - 2))
         {
             lines = LinesOf(html, size, width);
-            if (size == least || Kit.Font.Cap(size) + (lines.Count - 1) * PhoneKit.LinePitch(size) <= room && Whole(lines, size, width)) break;
+            if (size == least || Kit.Font.Cap(size) + (lines.Count - 1) * PhoneKit.LinePitch(size) <= room && Whole(words, size, width)) break;
         }
         int pitch = PhoneKit.LinePitch(size), under = state == 0 ? 0 : Math.Max(M.S(70), Rounded(state * 1.6));
         double first = p.Box.Y + (p.Box.H - (lines.Count - 1) * pitch - under) / 2.0;
@@ -408,13 +409,10 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         if (state > 0) p.Texts.Add(new PhoneText(Kit.Cut(StateOf(c.Quest), state, width), state, ColorOf(c.Quest.State), x, Rounded(first + (lines.Count - 1) * pitch + under)));
     }
 
-    /// <summary>No word had to be broken: a single word wider than the card makes the text smaller first.</summary>
-    bool Whole(List<PhoneRun[]> lines, int size, int width)
+    /// <summary>No word has to be broken: a single word wider than the card makes the text smaller first.</summary>
+    bool Whole(string[] words, int size, int width)
     {
-        foreach (var l in lines)
-            foreach (var r in l)
-                foreach (string word in r.Text.Split(' '))
-                    if (word.Length > 1 && Kit.Advance(word, size) > width) return false;
+        foreach (string word in words) if (Kit.Advance(word, size) > width) return false;
         return true;
     }
 
