@@ -23,7 +23,7 @@ public partial class RepeatingSoundCheck : Node
     readonly List<string> fails = new(), notes = new();
     FieldAudio audio;
     Node3D owner;
-    double clock, next = -1;
+    double clock, next = -1, began;
     int step, voice, followed, before;
 
     public override void _Ready()
@@ -39,6 +39,9 @@ public partial class RepeatingSoundCheck : Node
     }
 
     int Play(string path, Node3D follow = null) => audio.PlayEventVoice(path, Vector3.Zero, 0, 1, follow);
+
+    /// <summary>The most sounds after the first since <see cref="began"/>: a long frame may run past the step's end.</summary>
+    int Most(string path) => (int)((clock - began) * 1000 / audio.Library.RepeatsOf(path).SpawnMin);
 
     void Expect(bool ok, string what) { if (!ok) fails.Add(what); }
 
@@ -59,11 +62,12 @@ public partial class RepeatingSoundCheck : Node
             case 1:
                 voice = Play(Blade);
                 Expect(voice != 0 && audio.Repeating3d == 1, $"the lasting field's sound: voice {voice}, {audio.Repeating3d} repeating");
+                began = clock;
                 next = clock + 3.6;
                 break;
             case 2:
-                notes.Add($"{audio.RepeatsPlayed} more in 3.6 s");
-                Expect(audio.RepeatsPlayed is 4 or 5, $"3.6 s of a sound each 0.68 s: {audio.RepeatsPlayed} after the first, not 5");
+                notes.Add($"{audio.RepeatsPlayed} more in {clock - began:F1} s");
+                Expect(audio.RepeatsPlayed >= 4 && audio.RepeatsPlayed <= Most(Blade), $"{clock - began:F1} s of a sound each 0.68 s: {audio.RepeatsPlayed} after the first, not {Most(Blade)}");
                 Expect(audio.VoicePlaying(voice), "the lasting field's sound does not play after 3.6 s");
                 audio.StopEffectSound(voice, false);
                 Expect(audio.Repeating3d == 0 && !audio.VoicePlaying(voice), "stopped, and still repeating");
@@ -88,10 +92,11 @@ public partial class RepeatingSoundCheck : Node
                 voice = Play(Sparks);
                 Play(Once);
                 Expect(audio.Repeating3d == 1, $"{audio.Repeating3d} repeating with the sparks and a sheep's one call");
+                began = clock;
                 next = clock + 4.4;
                 break;
             case 6:
-                Expect(audio.RepeatsPlayed == before + 1, $"{audio.RepeatsPlayed - before} sparks in 4.4 s after the first, not 1");
+                Expect(audio.RepeatsPlayed > before && audio.RepeatsPlayed - before <= Most(Sparks), $"{audio.RepeatsPlayed - before} sparks in {clock - began:F1} s after the first, not {Most(Sparks)}");
                 audio.StopEffectSound(voice, false);
                 Voices();
                 Done();

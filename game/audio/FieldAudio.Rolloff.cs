@@ -152,13 +152,12 @@ public partial class FieldAudio
         if (!clip.Loops && HasListener && ListenerAt.DistanceTo(v.GlobalPosition) is float d && !clip.StartsAt(d))
         {
             started3d[slot] = false;
-            if (repeats3d[slot] != null) return;   // the event goes on: its next sound looks at the distance again
             // a voice never played never raises Finished: it is played out now, so it stops following its node (a
             // followed effect dummy was held awake, and the silent voice moved, until the node left the tree); its
             // slot is freed too: FMOD releases the playback of an event that triggered no sound def, so the event's
-            // MaxPlaybacks and the voice count do not hold it for the sound's length
-            Played(slot);
-            ui.EventLimits.Free(slot);
+            // MaxPlaybacks and the voice count do not hold it for the sound's length. A repeating event goes on: it keeps both,
+            // and its next sound looks at the distance again
+            if (repeats3d[slot] == null) { Played(slot); ui.EventLimits.Free(slot); }
             NotStartedByDistance++;
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: not started 3d {clip.Name} at {d:F0}: it starts within {clip.StartsFrom:F0}..{clip.StartsTo:F0}");
             return;
