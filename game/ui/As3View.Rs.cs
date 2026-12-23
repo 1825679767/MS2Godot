@@ -523,12 +523,13 @@ public partial class As3View
     {
         var o = e.Obj;
         object key = ContentKey(o, nine, e, out var sn);
-        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
+        if (FontStale(e)) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
             RsDropContent(e);
             e.ContentKey = key;
+            e.FontRev = fontRev;
             RsMakeContent(e, o, sn);
             e.ContentMaterial = e.Content?.Material;
         }

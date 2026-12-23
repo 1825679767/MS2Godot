@@ -33,7 +33,6 @@ public partial class As3View : Node2D
     Transform2D viewXf;
     bool full = true;
     int fontRev = Settings.UiFontRevision;                    // Settings.UiFontRevision at the last sync
-    bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
     double frameTime, caretTime;
@@ -161,6 +160,7 @@ public partial class As3View : Node2D
         public Node2D Holder;            // transform, visibility, colour
         public Node2D Content;           // what the object itself draws (shape, text, bitmap, graphics)
         public object ContentKey;
+        public int FontRev;              // the font revision a static text's content was made at (FontStale)
         // the scale-9 contexts last given to the children and to the content (a grid shape's key holds its own): kept
         // while their values stay, so a sync under a grid makes no new ones
         public NineCtx ChildNine, ShapeNine;
@@ -347,7 +347,7 @@ public partial class As3View : Node2D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
         int rev = Settings.UiFontRevision;
-        fontChangedPass = rev != fontRev;
+        bool fontChangedPass = rev != fontRev;
         if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); FontChanged?.Invoke(); }
         bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
@@ -376,7 +376,6 @@ public partial class As3View : Node2D
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
         else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) { if (Rs) RsSweep(); else Sweep(); }
-        fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
@@ -1003,6 +1002,12 @@ public partial class As3View : Node2D
     static Transform2D Xf(Mat m) => new(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty));
     static Mat FromXf(Transform2D t) => new(t.X.X, t.X.Y, t.Y.X, t.Y.Y, t.Origin.X, t.Origin.Y);
 
+    /// <summary>
+    /// A static timeline text takes its font and size when its node is made: it is made again when either changed since. The
+    /// revision is kept per text, as one in a hidden part is not walked in the sync that sees the change.
+    /// </summary>
+    bool FontStale(Entry e) => e.FontRev != fontRev && e.Obj is AsStaticText && e.Content is TextNode;
+
     void SyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
@@ -1010,13 +1015,13 @@ public partial class As3View : Node2D
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
-        // static timeline text nodes (AsStaticText) cache their font at build time: rebuild on the single sync after a font swap
-        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
+        if (FontStale(e)) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
             if (e.Content != null) { (e.Content as FieldText)?.Release(); e.Content.GetParent()?.RemoveChild(e.Content); e.Content.QueueFree(); e.Content = null; }
             e.ContentKey = key;
+            e.FontRev = fontRev;
             e.Content = MakeContent(o, sn);
             if (e.Content != null) e.Holder.AddChild(e.Content);
             e.ContentMaterial = e.Content?.Material;
