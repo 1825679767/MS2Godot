@@ -77,7 +77,9 @@ public interface IShopWindow
     void SetCategories(IReadOnlyList<ShopCategoryRow> rows);
     void SetProducts(IReadOnlyList<ShopRow> rows, bool shuffled);
     void AddProduct(ShopRow row);
-    void UpdateProduct(int index, ShopRow row);
+    /// <summary>Lists a product anew at its place, found by its kind and serial: the list can have changed since the purchase was
+    /// asked for. Nothing when it is not listed.</summary>
+    void UpdateProduct(ShopRow row);
     /// <summary>Takes a product off the list by its serial.</summary>
     void RemoveProduct(int serial);
 

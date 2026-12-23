@@ -572,7 +572,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (shop == null || p == null || group != 0) return;
         if (PopulateProduct(p, ShopEvents.GivePoint(info.ShopId)) is not { } row) return;
-        if (Native != null) Native.UpdateProduct(selection.Index, Row(row));
+        if (Native != null) Native.UpdateProduct(Row(row));
         else Host.Invoke(shop, "updateItem", selection.Index, Host.Obj(row.ToArray()));
     }
 

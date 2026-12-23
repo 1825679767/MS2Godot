@@ -391,9 +391,10 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         if (rows.RemoveAll(r => r.Serial == serial) > 0) Counted();
     }
-    void IShopWindow.UpdateProduct(int index, ShopRow row)
+    void IShopWindow.UpdateProduct(ShopRow row)
     {
-        if (index < 0 || index >= rows.Count) return;
+        int index = rows.FindIndex(r => r.Kind == row.Kind && r.Serial == row.Serial);
+        if (index < 0) return;
         rows[index] = row;
         int cell = index - FirstCell;
         if (cell is >= 0 and < ShopLayout.Cells) { ReadLook(cell); Mark(ShopDirty.None, 1u << cell); }

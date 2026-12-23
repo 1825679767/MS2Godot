@@ -259,6 +259,32 @@ public partial class ShopTests
         Assert.That(asked, Has.Count.EqualTo(2), "the shop is closing");
     }
 
+    /// <summary>The answer to a purchase marks the bought product, though its box stood open while another category was picked.</summary>
+    [Test]
+    [GameData]
+    public void NativeProducts_TheBoughtOneIsMarkedAfterTheListChanged()
+    {
+        Packs();
+        var products = ThirtyTwo();
+        foreach (var p in products) (p.Price, p.OriginalPrice, p.Limit, p.Bought, p.Categories) = (5_000_000, 5_000_000, 1, 0, p.Serial % 2 == 0 ? "CL" : "RH");
+        var (h, c, win) = LoadNative(0, products);
+        c.Model.Player.Mesos = 100_000_000;
+        int serial = win.Rows[4].Serial, boxes = 0;
+        c.ShowBox = _ => boxes++;
+        win.Buy(4);
+        Assert.That(boxes, Is.EqualTo(1), "the price is asked first");
+        var before = new List<int>();
+        for (int line = 1; line < win.Lines.Count && before.IndexOf(serial) is -1 or 4; line++)
+        {
+            win.PickCategory(win.Lines[line].Row);
+            for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
+            before = win.Rows.Select(r => r.Serial).ToList();
+        }
+        Assert.That(before, Does.Contain(serial));
+        Assert.That(before.IndexOf(serial), Is.Not.EqualTo(4), "it stands elsewhere now; the categories: " + string.Join(", ", win.Lines.Select(x => x.Name)) + "; the list: " + string.Join(",", before));
+        c.ReadProductUpdate(new ShopProductUpdate(serial, 1));
+        Assert.That(win.Rows.Select(r => r.Serial), Is.EqualTo(before));
+        Assert.That(win.Rows.Where(win.IsSoldOut).Select(r => r.Serial), Is.EqualTo(new[] { serial }));
     }
 
     /// <summary>The shown texts, row by row; <paramref name="row"/>: how far apart the rows are.</summary>

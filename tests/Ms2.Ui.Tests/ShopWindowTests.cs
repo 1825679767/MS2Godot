@@ -124,6 +124,20 @@ public class ShopWindowTests
         Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
     }
 
+    /// <summary>The answer to a purchase comes after its box, and the list can be another one by then.</summary>
+    [Test]
+    public void ABoughtProductIsFoundByItsNumber()
+    {
+        var s = new Shop(3);
+        s.I.SetProducts([Shop.Row(3), new ShopRow(1, 2, 20000002, [("label", "meret")]), Shop.Row(2)], true);
+        s.I.UpdateProduct(Shop.Row(2, ("soldOut", 1)));
+        Assert.That(s.W.Rows.Select(r => (r.Kind, r.Serial, s.W.IsSoldOut(r))), Is.EqualTo(new[] { (0, 3, false), (1, 2, false), (0, 2, true) }));
+        s.Drawn();
+        s.I.UpdateProduct(Shop.Row(9, ("soldOut", 1)));
+        Assert.That(s.W.Rows, Has.Count.EqualTo(3), "a product that is not listed changes nothing");
+        Assert.That(s.Drawn().Cells, Is.Empty);
+    }
+
     [Test]
     public void ASoldOutProductHasNoPriceButton()
     {
@@ -220,9 +234,9 @@ public class ShopWindowTests
         Assert.That(s.W.Dirty, Is.False);
         s.W.MouseMove(s.Buy(1).X + 1, s.Buy(1).Y);
         Assert.That(s.W.Dirty, Is.False, "nor does a move on the same part");
-        s.I.UpdateProduct(3, Shop.Row(4, ("soldOut", 1)));
+        s.I.UpdateProduct(Shop.Row(4, ("soldOut", 1)));
         Assert.That(s.Drawn(), Is.EqualTo((ShopDirty.None, new[] { 3 })).Using<(ShopDirty, int[])>((a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2)));
-        s.I.UpdateProduct(15, Shop.Row(16, ("soldOut", 1)));
+        s.I.UpdateProduct(Shop.Row(16, ("soldOut", 1)));
         Assert.That(s.W.Dirty, Is.False, "a row out of sight");
     }
 
