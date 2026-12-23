@@ -46,11 +46,13 @@ public static class MeratMarketRows
 
     /// <summary>A my-shop product's sale end as text (asitemslot.cpp:2105-2111, uimeratmarketdialog.cpp:6228-6234): "-" without an
     /// end, else FUN_141b70f90 with the common string 0x9dd.</summary>
-    public static string Period(long saleEnd)
+    public static string Period(long saleEnd, GameTables tables) => saleEnd == 0 ? "-" : Date(saleEnd, tables.Common(0x9dd));
+
+    /// <summary>FUN_141b70f90 (@0x141b70f90, util.cpp:1098): a time in a format of year, month, day, hour, minute and second.</summary>
+    static string Date(long time, string format)
     {
-        if (saleEnd <= 0) return "-";
-        var tm = Ms2.Net.MsTime.LocalTm(saleEnd);
-        return $"{tm.Year:0000}-{tm.Month:00}-{tm.Day:00} {tm.Hour:00}:{tm.Minute:00}";
+        var tm = Ms2.Net.MsTime.LocalTm(time);
+        return Ms2.Quest.ClientFormat.Format(format ?? "", tm.Year, tm.Month, tm.Day, tm.Hour, tm.Minute, tm.Second);
     }
 
     /// <summary>The user-designed row of <paramref name="p"/> (null for a premium product or none).</summary>
@@ -87,7 +89,7 @@ public static class MeratMarketRows
         if (myShop)
         {
             row["sellCount"] = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0xa27) ?? "", u.SalesCount);
-            row["period"] = Period(u.SaleEnd);
+            row["period"] = Period(u.SaleEnd, model.Tables);
         }
         else row["saleCountTotal"] = u.SalesCount;
         return row;

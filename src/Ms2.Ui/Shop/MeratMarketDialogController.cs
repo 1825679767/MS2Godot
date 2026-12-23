@@ -854,7 +854,7 @@ public sealed partial class MeratMarketDialogController : UiController
     {
         if (Host?.Entity == null || p?.Ugc is not { } u) return;
         if (Page(4) is { } page)
-            Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd))),
+            Host.Invoke(page, "changeState", Host.Obj(("saleState", (int)u.State), ("period", MeratMarketRows.Period(u.SaleEnd, Model.Tables))),
                 MeratMarketRows.Key(p.Key), -1);
         if (Tab == 4 && u.State == 3 && u.SellKind == 1) ShowProductItemMessage(p, 0xa32);
     }

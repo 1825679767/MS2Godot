@@ -1415,7 +1415,7 @@ public sealed partial class MeratMarketDialogController
             7 => Held.FindAdProduct(key),
             _ => Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()),
         };
-        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);
+        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);   // GetProductTooltip (@0x14130b770, :5804)
     }
 
     // ---- Bill preparation & purchase queue (uimeratmarketcommon.cpp:543, 685, 1139; meratmarketman.cpp:3037) ----------
