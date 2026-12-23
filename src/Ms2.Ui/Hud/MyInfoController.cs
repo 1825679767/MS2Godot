@@ -486,7 +486,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_106 (@0x141334550): the wedding state's frame (1 promise, 2 marriage, 3 / 4 coolingoff), shown; 0 and 5
-    /// hide it. A shown mark has <see cref="WeddingTooltip"/>.</summary>
+    /// hide it. A shown mark has <see cref="WeddingTooltipText"/>.</summary>
     void Wedding()
     {
         int s = info.Wedding;
@@ -503,14 +503,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         string frame = s switch { 1 => "promise", 2 => "marriage", 3 or 4 => "coolingoff", _ => null };
         if (frame != null) Host.Invoke(w, "gotoAndStop", frame);
         Host.SetVisible(w, true);
-        SetExternalTooltipFunction(w, WeddingTooltip);
+        SetExternalTooltipFunction(w, () => WeddingTooltipText() is { } text ? TextTooltip(text) : null);
         RegisterMouseEvent(w);
     }
 
     /// <summary>GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:802), with a local player only: the partner (the name of the two
     /// that is not the record's) and, promised, the promise's time plus 7 days (AddDays), married, the days since the marriage
     /// (GetDayNumberDifference to the server time). A server that does not send that time gets no tooltip instead of a wrong date.</summary>
-    object WeddingTooltip()
+    public string WeddingTooltipText()
     {
         if (!Model.HasLocalPlayer || info == null) return null;
         string partner = info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1;
@@ -518,13 +518,13 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         {
             case 1 when info.WeddingPromiseTime > 0:
                 var t = Ms2.Net.MsTime.LocalTm(info.WeddingPromiseTime + 7 * 86400L);
-                return TextTooltip(Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_promise"), partner,
-                    Ms2.Quest.ClientFormat.Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour)));
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_promise"), partner,
+                    Ms2.Quest.ClientFormat.Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
             case 2 when info.WeddingMarriageTime > 0:
-                return TextTooltip(Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_marriage"), partner,
-                    WeddingTable.DayNumberDifference(info.WeddingMarriageTime, ServerTime?.Invoke() ?? 0)));
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_marriage"), partner,
+                    WeddingTable.DayNumberDifference(info.WeddingMarriageTime, ServerTime?.Invoke() ?? 0));
             case 3 or 4:
-                return TextTooltip(Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_coolingoff"), partner));
+                return Ms2.Quest.ClientFormat.Format(Common("s_wedding_state_coolingoff"), partner);
             default: return null;
         }
     }

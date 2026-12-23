@@ -106,6 +106,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public Func<string, long> ItemAt = static _ => 0;
     /// <summary>The tooltip of a stat point's row (-1: of the points left), null for none.</summary>
     public Func<int, string> PointTooltip = static _ => null;
+    /// <summary>The wedding mark's tooltip, null for none.</summary>
+    public Func<string> WeddingTooltip = static () => null;
     /// <summary>Makes the window's objects on its host's stage and gives the dialog's entity.</summary>
     public Func<UiHost, AsObject> Opening;
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>).</summary>
@@ -981,6 +983,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         CharacterSpot.Defense => defense.Tooltip,
         CharacterSpot.StatPoint or CharacterSpot.StatPlus => PointTooltip(h.Index),
         CharacterSpot.PointsLeft => PointTooltip(-1),
+        CharacterSpot.Wedding => WeddingTooltip(),
         _ => null,
     };
 

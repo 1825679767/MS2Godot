@@ -58,6 +58,23 @@ public partial class MyInfoTests
         Assert.That(Shown(), Is.False);
     }
 
+    /// <summary>The window drawn without the movie explains the mark with the same text.</summary>
+    [Test]
+    [GameData]
+    public void TheNativeWindowsWeddingMarkHasItsTooltip()
+    {
+        Packs();
+        var record = UiFixture.Character().ToPcInfo(0);
+        record.WeddingName1 = record.Name; record.WeddingName2 = "Partner";
+        record.Wedding = 2; record.WeddingMarriageTime = 1_700_000_000 - 10 * 86400;
+        var (n, _, c, _) = LoadNative(x => { x.Record = () => record; x.ServerTime = () => 1_700_000_000; });
+        string text = ClientFormat.Format(c.Model.Tables.Common("s_wedding_state_marriage"), "Partner", 10);
+        Assert.That(c.WeddingTooltipText(), Is.EqualTo(text));
+        Assert.That(n.TooltipOf(new(CharacterSpot.Wedding)), text.Length > 0 ? Is.EqualTo(text) : Is.Null);
+        record.WeddingMarriageTime = 0;
+        Assert.That(n.TooltipOf(new(CharacterSpot.Wedding)), Is.Null, "a server without the marriage's time");
+    }
+
     /// <summary>MyPC::vfunc_125 (@0x141522d40, mypc.cpp:2889): the own record's wedding fields are the wedding manager's proxy.</summary>
     [Test]
     public void TheOwnRecordTakesTheWeddingFromTheProxy()
