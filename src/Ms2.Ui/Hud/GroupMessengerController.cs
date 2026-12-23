@@ -712,11 +712,17 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     }
 
     /// <summary>
-    /// FUN_14194ce40 (@0x14194ce40, :1287): another window of the name shows box 0 of common 0x817 and fails (1). STILL-OPEN:
-    /// CBanTextChecker::FUN_140225f70's name check before it is not ported.
+    /// FUN_14194ce40 (@0x14194ce40, :1287): a name the ban checker refuses (CBanTextChecker::FUN_140225f70,
+    /// <see cref="GroupMessengerBrowserController.CheckName"/>) shows its message in box 0 and fails (1), then another window of
+    /// the name shows box 0 of common 0x817 and fails.
     /// </summary>
-    bool NameTaken(string name)
+    internal bool NameTaken(string name)
     {
+        if (browser.CheckName(name) is { } refused)
+        {
+            MessageBoxQueue.Show(MessageBoxQueue.Create(0, refused, null, ""));
+            return true;
+        }
         var other = browser.FindWindowByName(name);
         if (other == null || other == this) return false;
         MessageBoxQueue.Show(MessageBoxQueue.Create(0, browser.Common(0x817), null, ""));

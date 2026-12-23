@@ -65,6 +65,37 @@ public class QuestBookClientRulesTests
         Assert.That(dropped, Is.EqualTo(new[] { 91001 }));
     }
 
+    /// <summary>
+    /// The mass changes of the quest list and which of them end in CloseQuestDialogs (questmanager_2.cpp:2270): the quest list
+    /// (0x16, :988) and RemoveQuestsByTypeAndState (:2303) of the daily field quests (0x1e) and of the counts with their drop byte
+    /// (0x1f, 0x20). The reset before the list (0x15, :948), the pinned quests (0x17, :989) and the type 10 drop
+    /// (0x26, :1172-1180) close nothing.
+    /// </summary>
+    [Test]
+    public void OnlyTheListAndTheTypeDropsCloseTheQuestDialogs()
+    {
+        (string Name, QuestMessage Message, int Closes)[] changes =
+        {
+            ("0x15", new QuestMessage.Reset(0, 0), 0),
+            ("0x16", new QuestMessage.Load(new List<QuestRecord>()), 1),
+            ("0x17", new QuestMessage.Pinned(new[] { 10001 }), 0),
+            ("0x1e", new QuestMessage.ResetDailyField(), 1),
+            ("0x1f", new QuestMessage.Counts(false, false, Array.Empty<int>()), 0),
+            ("0x1f drop", new QuestMessage.Counts(false, true, Array.Empty<int>()), 1),
+            ("0x20 drop", new QuestMessage.Counts(true, true, Array.Empty<int>()), 1),
+            ("0x26", new QuestMessage.DropType10(), 0),
+        };
+        foreach (var (name, message, closes) in changes)
+        {
+            var book = new QuestBook { QuestInfo = id => new QuestBook.QuestInfoRow(id == 91001 ? 10 : 0, 0, 0) };
+            foreach (int id in new[] { 91001, 10001 }) book.Apply(new QuestMessage.Start(id, 1000, true, Array.Empty<long>()));
+            int reloaded = 0;
+            book.Reloaded += () => reloaded++;
+            book.Apply(message);
+            Assert.That(reloaded, Is.EqualTo(closes), name);
+        }
+    }
+
     [Test]
     public void ARewardedQuestStaysThroughGiveUpAndExpiry()
     {

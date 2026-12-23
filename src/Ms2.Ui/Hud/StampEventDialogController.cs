@@ -162,10 +162,7 @@ public sealed class StampEventDialogController : UiController
             if (!Model.HasLocalPlayer) return null;
             int id = (int)Rt.ToUint32(args[0]);
             int rank = (int)Rt.ToUint32(args[1]);
-            var item = Item.Create(Model.Tables.Items, id, rank);
-            if (item == null) return null;
-            var tip = new ItemTooltip(Model, 32);
-            return tip.Fill(item) ? tip.Data : null;
+            return ItemTooltip.ById(Model, 0x20, id, rank);   // uistampeventdialog.cpp:138
         }
         return base.GetUserData(name, args);
     }

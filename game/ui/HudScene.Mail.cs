@@ -162,7 +162,7 @@ public partial class HudScene
             };
             c.SystemNotice += text => SystemNoticeText(text);
             c.SendRequested += () => OpenMailSend(null);
-            c.ReplyRequested += m => OpenMailSend(m);
+            c.ReplyRequested += m => ToggleMailSend(m);   // ReplyToMail (uimaillistdialog.cpp:585): an open window closes
             c.SenderMenuRequested += (name, x, y) => EnsurePopupMenu().OpenForMailSender(x, y, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.OpenMarketBill += OpenMarketBill;
             c.Unloaded += () => { mailMovie?.Host.Unload(); mailMovie?.QueueFree(); mailMovie = null; gameMenu?.OnDialogClosed(0x4e49); };

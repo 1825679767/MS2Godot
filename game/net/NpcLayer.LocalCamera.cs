@@ -9,10 +9,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Root == null || !GodotObject.IsInstanceValid(i.Root)) return null;
         var g = i.Root.GlobalPosition;
-        float rotZ = i.Visual != null && GodotObject.IsInstanceValid(i.Visual)
-            ? Mathf.PosMod(Mathf.RadToDeg(i.Visual.Rotation.Y), 360f)
-            : Mathf.PosMod(i.TargetYaw, 360f);
-        return (new System.Numerics.Vector3(g.X, -g.Z, g.Y), rotZ);
+        return (new System.Numerics.Vector3(g.X, -g.Z, g.Y), Mathf.PosMod(i.Yaw, 360f));
     }
 
     /// <summary>WorldService::FUN_141bd9e60 / FUN_141bda050: fades every live NPC except <paramref name="skipId"/>.</summary>

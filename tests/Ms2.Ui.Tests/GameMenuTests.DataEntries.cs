@@ -36,6 +36,7 @@ public partial class GameMenuTests
         Assert.That(t.Find(GameMenuTable.FieldRewardsId), Is.Null);
         Assert.That(t.Find(GameMenuTable.FishingBookId), Is.Null);
         Assert.That(t.FindIdByUiId(0x4ee6), Is.Zero);
+        Assert.That(t.UnknownNames, Is.Empty);
     }
 
     [Test]
@@ -44,6 +45,16 @@ public partial class GameMenuTests
         var t = ExtendedTable(ExtendedXml, movie: false);
         Assert.That(t.Find(GameMenuTable.FieldRewardsId), Is.Null, "an entry without a window is not shown");
         Assert.That(t.Find(GameMenuTable.FishingBookId), Is.Not.Null);
+    }
+
+    [Test]
+    public void AnUnknownNameIsLeftOutAndListedOnce()
+    {
+        Assert.That(ExtendedTable(ExtendedXml).UnknownNames, Is.Empty);
+        var t = ExtendedTable("<ms2><menuSet type='game'><menu id='Nothing'/><menu id='GameGroup'><child id='Nothing'/><child id='Mastery'/></menu></menuSet></ms2>");
+        Assert.That(t.UnknownNames, Is.EqualTo(new[] { "Nothing" }));
+        Assert.That(t.TopItems().Select(i => i.Id), Is.EqualTo(new[] { 1003 }));
+        Assert.That(ChildIds(t, 1003), Has.Length.EqualTo(1));
     }
 
     [Test]
@@ -60,6 +71,7 @@ public partial class GameMenuTests
     public void EveryNameOfTheDatasTableIsAnEntry()
     {
         var t = GameMenuTable.Load(Packs(), FeatureOn);
+        Assert.That(t.UnknownNames, Is.Empty);
         for (int set = 0; set < 4; set++)
             foreach (var top in t.TopItems(set))
             {

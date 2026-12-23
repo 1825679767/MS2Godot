@@ -34,7 +34,7 @@ public static class FrontEndBoxes
         long start = 0, end = 0;
         if (r.State == 7 && r.Tail is { Length: >= 28 } t) { start = System.BitConverter.ToInt64(t, 12); end = System.BitConverter.ToInt64(t, 20); }
         var box = LoginRefusalBox.Build(r.State, r.Const1, r.Message, start, end, r.TimeBase,
-            (button, _) => { if (button == 0) Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl); return true; }, r.TimeZone);
+            (button, _) => { if (button == 0) Ms2.Ui.RuntimeStderr.ForChild(() => Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl)); return true; }, r.TimeZone);
         MessageBoxQueue.Show(LoginRefusalBox.EnrichHint(box, r.State, r.Const1));
     }
 

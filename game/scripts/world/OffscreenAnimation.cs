@@ -245,10 +245,13 @@ public sealed partial class OffscreenAnimation : Node
     }
 
     /// <summary>Before a one-time read of <paramref name="sk"/>'s bones (an effect placed at a bone's frame once): settles the
-    /// model's player beside it when a gate holds it, so the read sees the pose continuous playback would have reached.</summary>
+    /// model's player beside it, and the player of the nif's own controllers (<see cref="FreeControllers.Of"/>), when a gate
+    /// holds them, so the read sees the pose continuous playback would have reached.</summary>
     public static void SettleSkeleton(Skeleton3D sk)
     {
-        if (sk?.GetParent()?.GetNodeOrNull<AnimationPlayer>(PlayerPath) is { } p && gateOf.TryGetValue(p, out var g)) g.Settle(p);
+        var model = sk?.GetParent();
+        if (model?.GetNodeOrNull<AnimationPlayer>(PlayerPath) is { } p && gateOf.TryGetValue(p, out var g)) g.Settle(p);
+        if (FreeControllers.Of(model) is { } own && gateOf.TryGetValue(own, out var og)) og.Settle(own);
         BakedPlayer.Pose(sk);   // a baked body's skeleton holds no pose of its own: the bake's at the clock
     }
 

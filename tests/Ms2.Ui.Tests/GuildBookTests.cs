@@ -1317,14 +1317,69 @@ public class GuildBookTests {
         r.Apply(0x2a, m => m with { Accepted = false });
         r.Apply(0x2b, m => m with { Name = "Ga" });
         r.Apply(0x2c, m => m with { Name = "Ga" });
-        r.Apply(0x50);
+        r.B.ZoneOffset = () => 0;
+        r.Apply(0x50, m => m with { Begin = 0, End = 86400 });
         r.Apply(0x4d, m => m with { Name = "bo", Text = "Gd" });
         r.Apply(0x4e, m => m with { Name = "bo" });
         Assert.That(r.Calls, Is.EqualTo(new[] {
             "sound guildBattle_MatchingSuccess", "sound system_notice_GuildBattleMatching01", "notice c3bf({0},{1}) 1 True",
             "sound guildBattle_MatchingFail", "notice c3c0({0},{1}) 1 True", "sound guildBattle_Apply", "notice c421({0},{1}) 1 True",
             "head bo Gd", "head bo " }));
-        Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd) }));
+        Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd), ("c450(1970,1)", 0xd) }));
+    }
+
+    /// <summary>NotifyGuildNoticeIfChanged (guildmanager.cpp:1394): the notice is one chat line per character entering, kept
+    /// until a chat log listens; the same character's next server says nothing, no guild or an empty notice neither.</summary>
+    [Test]
+    public void TheGuildNoticeIsToldOncePerCharacter() {
+        static GuildBook In(string notice) {
+            var b = new GuildBook { CommonByKey = k => k + " {0}" };
+            b.Apply(new GuildMessage((byte) 0) { GuildId = 7, Info = new GuildInfo { Id = 7, Name = "Gd", Notice = notice } });
+            return b;
+        }
+        var lines = new List<(string, int)>();
+        var b = In("Raid at 8 {0}");
+        b.NotifyNoticeIfChanged(1);                 // the login's enter: no HUD yet
+        b.ChatLine += (t, k) => lines.Add((t, k));
+        b.SayHeldNotice();
+        b.SayHeldNotice();
+        Assert.That(lines, Is.EqualTo(new[] { ("s_guild_notify_notify_message Raid at 8 {0}", 0xd) }));
+        b.NotifyNoticeIfChanged(1);                 // the next server or channel
+        Assert.That(lines.Count, Is.EqualTo(1));
+        b.NotifyNoticeIfChanged(2);
+        Assert.That(lines.Count, Is.EqualTo(2), "another character");
+
+        lines.Clear();
+        var empty = In("");
+        empty.ChatLine += (t, k) => lines.Add((t, k));
+        empty.NotifyNoticeIfChanged(1);
+        var none = new GuildBook { CommonByKey = k => k };
+        none.ChatLine += (t, k) => lines.Add((t, k));
+        none.NotifyNoticeIfChanged(1);
+        var left = In("n");
+        left.NotifyNoticeIfChanged(1);
+        left.LeaveGame();
+        left.ChatLine += (t, k) => lines.Add((t, k));
+        left.SayHeldNotice();
+        Assert.That(lines, Is.Empty);
+    }
+
+    /// <summary>OnPacketMemberAchievement (guildmanager.cpp:2303): 0x3b6 for kind 2, else 0x3b7, of the member and the trophy's
+    /// link; nothing for a trophy without data or of type 8.</summary>
+    [Test]
+    public void AMembersTrophyIsAGuildLineWithItsLink() {
+        var r = new Rig();
+        r.B.ServerTime = () => 0;
+        r.B.AchieveType = id => id switch { 21 => 1, 22 => 8, _ => null };
+        r.B.AchieveTitle = (id, grade) => $"T{id}.{grade}";
+        r.Lines.Clear();
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 21, Grade = 2, Kind = 2 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 21, Grade = 3, Kind = 3 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 22, Grade = 1, Kind = 2 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 23, Grade = 1, Kind = 2 });
+        string Link(int grade) => AchieveNotices.Link(21, grade, "bo c780({0},{1})", AchieveTexts.FormatDate(0), $"T21.{grade}");
+        Assert.That(r.Lines, Is.EqualTo(new[] { ($"c3b6(bo,{Link(2)})", 0xd), ($"c3b7(bo,{Link(3)})", 0xd) }));
+        Assert.That(Link(2), Does.Contain("event:achieveTooltip,21,4,2,bo c780").And.Contain("#ffffff").And.Contain("T21.2"));
     }
 
     /// <summary>Out of a guild the in-guild modes change nothing.</summary>
@@ -1597,6 +1652,30 @@ public class GuildBookTests {
         Assert.That(notices, Is.EqualTo(new[] { "s_guild_err_max_level", "c416", "s_guild_err_need_guild_level",
             "s_guild_err_not_enough_guild_fund", "s_guild_err_need_guild_level", "s_guild_err_max_level" }));
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GuildNpcUpgradeRequest(1), new GuildNpcUpgradeRequest(1), new GuildNpcUpgradeRequest(1) }));
+    }
+
+    [Test]
+    public void TheOpenedVsGameAsksAndOnlyYesBeforeTheCountdownEnters() {
+        // FUN_1413c45e0 (guildmanager.cpp:2679) and SendGuildMode120 (:3386)
+        var sent = new List<IOutPacket>(); var notices = new List<string>();
+        var b = Book(sent, notices);
+        var boxes = new List<Ms2.Ui.Hud.MessageBoxData>();
+        b.VsGameBoxRequested += boxes.Add;
+        b.Apply(new GuildMessage(0x77) { Value = 0 });
+        Assert.That(boxes, Is.Empty, "no vs game");
+        b.Apply(new GuildMessage(0x77) { Value = 5 });
+        var box = boxes.Single();
+        Assert.That((box.Msg, box.Modaless, box.NoInputBlock, box.EnterAllowed, box.NoEscape, box.HasTimer, box.Timer.Sec),
+            Is.EqualTo(("s_guild_notify_vsGame_open", true, true, false, true, true, 0x1e)));
+        box.Callback(1, box);
+        Assert.That(sent, Is.Empty, "no");
+        box.Callback(0, box);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GuildVsGameEnterRequest() }), "yes");
+        sent.Clear();
+        b.Apply(new GuildMessage(0x77) { Value = 5 });
+        boxes[1].OnPopupTimerComplete(true);
+        boxes[1].Callback(0, boxes[1]);
+        Assert.That(sent, Is.Empty, "the countdown ran out");
     }
 
     [Test]

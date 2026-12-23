@@ -102,8 +102,14 @@ public sealed class AchieveNotices
             date = AchieveTexts.RecordedDate(a, grade);
             text = ClientFormat.Format(Texts.CommonByKey("s_achieve_tooltip_user_info"), drawn ? ShownName(name) : name, Texts.Common(kind == 3 ? 0x780 : 0x77f));
         }
+        return Link(id, grade, text, date, Texts.GradeTitle(id, grade));
+    }
+
+    /// <summary>FUN_140d2d8a0 (chatlinkhelpers.cpp:658): the trophy link with its text and date over the grade's title.</summary>
+    public static string Link(int id, int grade, string text, string date, string title)
+    {
         string href = ClientFormat.Format("'event:achieveTooltip,{0},{1},{2},{3},{4}'", (ulong)(uint)id, 4, grade, text, date);
-        return Hud.MessengerBrowser.LinkMarkup(href, "#ffffff", Texts.GradeTitle(id, grade));
+        return Hud.MessengerBrowser.LinkMarkup(href, "#ffffff", title);
     }
 
     const string EtcImage = "./Data/Resource/Image/ETC/";

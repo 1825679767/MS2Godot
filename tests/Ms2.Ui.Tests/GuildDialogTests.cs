@@ -357,6 +357,9 @@ public class GuildDialogTests
         Assert.That(c.SkillPage2, Is.Not.Null);
         Assert.That(c.SkillPage2, Is.Not.SameAs(c.SkillPage));
         Assert.That(c.Host.Get(c.Host.Child("m_guildFund", c.SkillPage2), "text")?.ToString(), Is.EqualTo("g4242"));
+        b.Mesos = () => 99;                         // vfunc_oa0_11 (uiguilddialog.cpp:3224): the page follows the mesos
+        c.OnStatus(StatusEvent.Meso);
+        Assert.That(c.Host.Get(c.Host.Child("m_guildFund", c.SkillPage2), "text")?.ToString(), Is.EqualTo("g99"));
     }
 
     /// <summary>vfunc_26 (@0x1419617e0, uiguilddialog.cpp:340-367): the dialog drops every page it made, the skill pages and the event page
@@ -987,6 +990,26 @@ public class GuildDialogTests
     }
 
     static GuildJoinRequestForGuild Request(long id) => new() { Id = id, GuildId = 7, CharId = 13, Name = $"bo{id}", Job = 200, Level = 20 };
+
+    /// <summary>UpdateGuildInfo (uiguilddialog.cpp:1761-1812) sets the member count on the accept page too, with no info page made.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptPagesMemberCountFollowsAMemberWhoLeft()
+    {
+        var b = InGuild();
+        b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
+        var c = Load(b);
+        c.Common = id => id == 1000 ? "{0}/{1}" : "";
+        c.OpenCategoryPage("AcceptMember");
+        string Count() => c.Host.Get(c.Host.Child("m_memberCountText", c.AcceptRequestPage), "text")?.ToString();
+        string before = Count();
+        int members = b.MemberCount;
+        Assert.That(before, Is.EqualTo($"{members}/{b.Capacity}"));
+        var gone = b.Members.First(m => !b.IsMaster(m.Name));
+        b.Apply(new GuildMessage(0x13) { Name = gone.Name });
+        Assert.That(b.MemberCount, Is.EqualTo(members - 1), "the member left");
+        Assert.That(Count(), Is.EqualTo($"{members - 1}/{b.Capacity}"));
+    }
 
     /// <summary>FUN_14196da70 (@0x14196da70, uiguilddialog.cpp:2041): buildRequestMemberPage's flag is
     /// FUN_14028d780(CGuildInfo f154), the guild's "listed in the search" flag the page's m_registSearchGuildCheckBox shows.</summary>

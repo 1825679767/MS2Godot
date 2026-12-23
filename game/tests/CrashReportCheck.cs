@@ -12,12 +12,14 @@ namespace Ms2Godot.Tests;
 /// marks no run by itself (<see cref="CrashReport.Begin()"/> skips check runs), so the check marks it with the same call the
 /// game's start makes. Without <c>--step</c>, in a <c>user://crash-check</c> folder: a run left behind by a process that is gone
 /// is reported once, its log (the rotated godot log that holds its run token, not a newer one of another copy) is kept as last-crash.log, and the front end
-/// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; Enter does nothing, Log Folder opens the log
+/// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; the kept log gets the kind of end (<see cref="CrashDetails"/>); Enter does nothing, Log Folder opens the log
 /// folder and closes the box, Escape dismisses a second box without opening anything, the app's pause takes the mark away and its
 /// resume puts it back, and after the clean quit the next start
 /// reports nothing. With <c>--step</c> the check is one start of a round trip over real starts on the real <c>user://</c> paths:
 /// <list type="bullet">
 /// <item><c>kill --token T</c>: marks the run, logs T and kills its own process (no clean quit);</item>
+/// <item><c>term</c>: marks the run and asks its own process to end (SIGTERM, the end of a session): no crash; with <c>--hang 1</c> after
+/// its main loop stood still, which is one;</item>
 /// <item><c>after --want crash --token T</c>: the box shows, and last-crash.log holds T; then quits cleanly;</item>
 /// <item><c>after --want clean</c>: no box (the previous start quit cleanly); then quits cleanly.</item>
 /// </list>
@@ -36,6 +38,7 @@ public partial class CrashReportCheck : Node
                 case "--step": d.Step = args[i + 1]; break;
                 case "--want": d.Want = args[i + 1]; break;
                 case "--token": d.Token = args[i + 1]; break;
+                case "--hang": d.Hang = args[i + 1] == "1"; break;
                 case "--shot": d.ShotDir = args[i + 1]; break;
                 case "--size":
                     var p = args[i + 1].Split('x');
@@ -51,6 +54,7 @@ public partial class CrashReportCheck : Node
 /// <summary>The check's driver, at the tree root so it outlives the scene change to the front end.</summary>
 public partial class CrashReportDriver : Node
 {
+    public bool Hang;
     public string Step = "", Want = "", Token = "", ShotDir;
     public Vector2I Size = new(1280, 720);
     int failures;
@@ -96,6 +100,7 @@ public partial class CrashReportDriver : Node
             {
                 case "": await InProcess(); break;
                 case "kill": Kill(); return;
+                case "term": await Term(); return;
                 case "after": await After(); break;
                 default: Check(false, "unknown --step " + Step); break;
             }
@@ -137,16 +142,27 @@ public partial class CrashReportDriver : Node
         File.WriteAllText(log, "this run");
         File.WriteAllText(Path.Combine(logs, "godot2026-12-20T10.00.00.log"), "an older run");
         const int gone = 4194301;   // above Linux's pid limit and no Windows id: no such process
-        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T11.00.00.log"), CrashMarker.RunToken(gone, 638000000000000000) + "\nthe crashed run");
+        File.WriteAllText(Path.Combine(logs, "godot2026-12-20T11.00.00.log"), CrashMarker.RunToken(gone, 638000000000000000)
+            + "\nlive: 1 character(s): Aria\npassword hunter2\nAria enters\nthe crashed run");
         // a copy of the game that ran beside the crashed one: its log is newer and is never taken
         File.WriteAllText(Path.Combine(logs, "godot2026-12-20T12.00.00.log"), CrashMarker.RunToken(gone - 1, 638000000000000001) + "\nthe other copy");
         File.WriteAllText(CrashMarker.MarkerPath(dir, gone), "638000000000000000");
 
+        string words = RuntimeStderr.PathOf(logs, gone);
+        File.WriteAllText(words, "Stack overflow.\n   at Game.Loop()\n");
+
         Check(CrashReport.Begin(dir, log), "a run left behind by a process that is gone is a crash");
         Check(!File.Exists(CrashMarker.MarkerPath(dir, gone)), "its mark is removed");
         Check(File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "this run is marked");
-        Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName) && File.Exists(CrashReport.KeptLog)
-              && File.ReadAllText(CrashReport.KeptLog).EndsWith("the crashed run", System.StringComparison.Ordinal), $"the crashed run's own log is kept, not the newer one of the other copy ({CrashReport.KeptLog})");
+        await CrashReport.Details;
+        string kept = CrashReport.KeptLog != null && File.Exists(CrashReport.KeptLog) ? File.ReadAllText(CrashReport.KeptLog) : "";
+        Check(kept.Contains("End: a stack overflow in C#", System.StringComparison.Ordinal) && kept.Contains("at Game.Loop()", System.StringComparison.Ordinal)
+              && kept.Contains("This start: build ", System.StringComparison.Ordinal) && kept.Contains(", GPU ", System.StringComparison.Ordinal), "the kept log tells how the run ended, the build and the GPU");
+        Check(kept.Contains("\n<character> enters\n", System.StringComparison.Ordinal) && !kept.Contains("Aria", System.StringComparison.Ordinal)
+              && !kept.Contains("hunter2", System.StringComparison.Ordinal), "without the character's name and the password");
+        Check(!File.Exists(words), "the runtime's own file of the run is removed");
+        Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName)
+              && kept.Contains("\nthe crashed run\n====", System.StringComparison.Ordinal), $"the crashed run's own log is kept, not the newer one of the other copy ({CrashReport.KeptLog})");
 
         await CheckBox("crash_box.png");
         Check(CrashReport.ShowIfCrashed() == null, "the box shows once");
@@ -192,9 +208,23 @@ public partial class CrashReportDriver : Node
     void Kill()
     {
         CrashReport.Begin(ProjectSettings.GlobalizePath("user://"), CrashReport.LogPath);
-        GD.Print("crash report: token " + Token);
+        GD.Print("crash report: mark " + Token);
         GD.Print("crash report: killing the run, no clean quit");
         OS.Kill(OS.GetProcessId());
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")] static extern int kill(int pid, int signal);
+
+    async Task Term()
+    {
+        CrashReport.Begin(ProjectSettings.GlobalizePath("user://"), CrashReport.LogPath);
+        GD.Print("crash report: mark " + Token);
+        await Frames(10);
+        if (Hang) System.Threading.Thread.Sleep(6000);
+        kill(OS.GetProcessId(), 15);
+        System.Threading.Thread.Sleep(5000);
+        Check(false, "SIGTERM ends the process as it did without the crash report");
+        GetTree().Quit(1);
     }
 
     async Task After()
@@ -203,8 +233,9 @@ public partial class CrashReportDriver : Node
         if (Want == "crash")
         {
             Check(crashed, "the killed run is reported");
+            await CrashReport.Details;
             string kept = CrashReport.KeptLog;
-            Check(kept != null && File.Exists(kept) && (Token == "" || File.ReadAllText(kept).Contains("crash report: token " + Token)),
+            Check(kept != null && File.Exists(kept) && (Token == "" || File.ReadAllText(kept).Contains("crash report: mark " + Token)),
                   $"last-crash.log holds the killed run's log ({kept})");
             Check(CrashReport.LogPath != kept && Path.GetDirectoryName(kept) == CrashReport.LogFolder, "beside the normal log");
             await CheckBox($"crash_box_{Size.X}x{Size.Y}.png");

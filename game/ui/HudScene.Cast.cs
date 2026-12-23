@@ -912,8 +912,7 @@ public partial class HudScene
         var g = me.GlobalPosition;
         var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
         var own = OwnPcRelation(live);
-        own.Position = pos; own.Body = me.Mount?.Data is { } rd   // PCBase::vfunc_26: the ridee's box
-            ? SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, me.FacingRotZ) : SkillHit.PlayerBody(pos, me.FacingRotZ); own.IsOwner = true; own.Hp = 1;
+        own.Position = pos; own.Body = me.HitBody(pos); own.IsOwner = true; own.Hp = 1;
         own.Lift = me.SequenceLift; own.Riding = me.Riding; own.RideeHeight = me.Mount?.Data?.Height ?? 0f;   // vfunc_26 is the ridee's box (DamageHitEffects.Extent)
         // PCBase::FUN_141678710: the ground point under the player, zero with no ground below
         own.Ground = me.GroundDistance == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, me.GroundDistance);
@@ -2662,9 +2661,22 @@ public partial class HudScene
         }
     }
 
-    /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open.</summary>
-    void BagCooldownStarted(ulong key) => inventory?.OnCooldownStarted(key);
-    void BagCooldownEnded(ulong key) => inventory?.OnCooldownEnded(key);
+    /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open, and the pet's
+    /// auto-use rows (UIItemAutoUseOptionDialog vfunc_oa0_25 / 26, uiitemautouseoptiondialog.cpp:566-582), and the
+    /// pet bag's slots (PetSlot::vfunc_23 / 24, petslot.cpp:360-369).</summary>
+    void BagCooldownStarted(ulong key)
+    {
+        inventory?.OnCooldownStarted(key);
+        itemAutoUse?.OnCooldownStarted(key);
+        petSystem?.OnCooldownStarted(key);
+    }
+
+    void BagCooldownEnded(ulong key)
+    {
+        inventory?.OnCooldownEnded(key);
+        itemAutoUse?.OnCooldownEnded(key);
+        petSystem?.OnCooldownEnded(key);
+    }
 
     Ms2.Ui.Skills.SlotWorld bagCooldownWorld;
     ulong bagCooldownFrame = ulong.MaxValue;

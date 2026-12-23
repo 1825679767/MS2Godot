@@ -213,6 +213,10 @@ public sealed class GameMenuTable
     /// </summary>
     public const int FieldRewardsId = 900, FishingBookId = 901;
 
+    /// <summary>The names of available elements that are no entry here (a feature of the data's own server, say): they are left out.</summary>
+    public IReadOnlyList<string> UnknownNames => unknown;
+    readonly List<string> unknown = new();
+
     /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one; and the two
     /// names of an extended server's data.</summary>
     static readonly Dictionary<string, int> Ids = new(StringComparer.Ordinal)
@@ -264,7 +268,7 @@ public sealed class GameMenuTable
             if (!available(set)) continue;
             int s = SetOf((string)set.Attribute("type"));
             foreach (var menu in set.Elements("menu"))
-                if (available(menu)) sets[s].Add(Load(menu, available));
+                if (available(menu) && Known(menu)) sets[s].Add(Load(menu, available));
         }
         // a table that has the child in the game set under its own feature and locale (the GMS2 one) decides itself
         if (featureOn(SurvivalMenuFeature) && !Names(xml, 50, SetGame)) AddSurvivalChild(sets[SetGame]);
@@ -317,7 +321,7 @@ public sealed class GameMenuTable
         : string.Equals(type, "mushkingRoyalPad", StringComparison.OrdinalIgnoreCase) ? 3 : SetGame;
 
     /// <summary>CGameMenuItem::Load @0x140cf0970: id, filterType, filterValue, row, col, and the available children.</summary>
-    static GameMenuItem Load(XElement e, Func<XElement, bool> available)
+    GameMenuItem Load(XElement e, Func<XElement, bool> available)
     {
         var item = new GameMenuItem
         {
@@ -328,8 +332,18 @@ public sealed class GameMenuTable
             Col = Int((string)e.Attribute("col")),
         };
         foreach (var c in e.Elements("child"))
-            if (available(c)) item.Children.Add(Load(c, available));
+            if (available(c) && Known(c)) item.Children.Add(Load(c, available));
         return item;
+    }
+
+    /// <summary>Whether the element names an entry; a name that is none is kept in <see cref="UnknownNames"/> (the client gives it id 0, which
+    /// shows nothing).</summary>
+    bool Known(XElement e)
+    {
+        string name = (string)e.Attribute("id") ?? "";
+        if (Ids.ContainsKey(name)) return true;
+        if (!unknown.Contains(name)) unknown.Add(name);
+        return false;
     }
 
     static int Int(string s) => int.TryParse(s?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
