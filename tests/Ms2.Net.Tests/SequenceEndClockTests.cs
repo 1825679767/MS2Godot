@@ -68,6 +68,24 @@ public class SequenceEndClockTests
         }
     }
 
+    [Test] public void ASequenceThatStoodStillThrowsItsEndAsMuchLater()
+    {
+        // NiControllerManager.cpp:175-196: each sequence goes on from its place at the resume
+        var clamp = SequenceEndClock.Start(0, 1, 1, false);
+        Assert.That(clamp.Resumed(0, 2).Next(2), Is.EqualTo(3).Within(1e-9), "held at its start");
+        Assert.That(clamp.Resumed(0.4, 2.4).Next(2.4), Is.EqualTo(3).Within(1e-9), "in the middle");
+        Assert.That(clamp.Resumed(0.4, 2.4).Resumed(2.7, 3.7).Next(3.7), Is.EqualTo(4).Within(1e-9), "twice");
+        Assert.That(clamp.Resumed(0.4, 0.4).Next(0.4), Is.EqualTo(1).Within(1e-9), "no time held");
+        Assert.That(double.IsNaN(clamp.Resumed(1, 5).Next(5)), Is.True, "thrown before the pause: not again");
+        Assert.That(double.IsNaN(SequenceEndClock.None.Resumed(1, 5).Next(5)), Is.True);
+
+        var loop = SequenceEndClock.Start(0, 1, 1, true).Resumed(2.25, 10);
+        Assert.That(loop.Thrown(10, 10.7), Is.False);
+        Assert.That(loop.Next(10), Is.EqualTo(10.75).Within(1e-9), "the pass under way ends after what was left of it");
+        Assert.That(loop.Next(10.8), Is.EqualTo(11.75).Within(1e-9), "then once a pass");
+        Assert.That(SequenceEndClock.Start(0, 1, 1, true).Resumed(2, 10).Next(10), Is.EqualTo(11).Within(1e-9), "thrown at the pause itself: the next is a pass later");
+    }
+
     [Test] public void TheEndKeyIsTheKeyNamedEnd()
     {
         Assert.That(SequenceEndClock.EndKey(new[] { (0.0, "start"), (0.01, "loopstart"), (1.25, "loopend"), (1.2667, "end") }), Is.EqualTo(1.2667));
