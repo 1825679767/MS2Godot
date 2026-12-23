@@ -207,6 +207,19 @@ public partial class TalkWindowTests
         Assert.That((w.Words.Find("next"), w.Cards.List.Scroll.Max), Is.EqualTo(((PhonePart)null, 217)));
     }
 
+    /// <summary>A word wider than its card makes the text smaller; it is not broken while a smaller size holds it.</summary>
+    [Test]
+    public void ALongWordStaysWholeOnItsCard()
+    {
+        var (w, kit) = NewPhone();
+        string word = new('n', 36);
+        w.SetPage(new() { Script = "One", Button = "Next", Choices = new TalkChoice[] { new("", "A " + word), new("", "Short") } });
+        w.Settle();
+        var texts = w.Cards.List.Parts[0].Texts;
+        Assert.That(texts.Select(t => t.Text.Trim()), Is.EqualTo(new[] { "A", word }));
+        Assert.That(kit.Advance(word, w.Cards.List.Parts[1].Texts[0].Size), Is.GreaterThan(kit.Advance(word, texts[1].Size)), "the word is not too wide for the usual size: the test tests nothing");
+    }
+
     /// <summary>A finger that lies on a button when the page changes does not press the new page's button.</summary>
     [Test]
     public void APageThatComesUnderTheFingerIsNotAnswered()

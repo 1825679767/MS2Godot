@@ -12,6 +12,8 @@ namespace Ms2.Ui.Phone;
 /// </summary>
 public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
 {
+    /// <summary>The width it needs between the safe edges at the reference height.</summary>
+    public const int ReferenceWidth = 2826;
     /// <summary>The places at the reference height (<see cref="PhoneMetrics.S"/>).</summary>
     const double TopEdge = 760, WordsShare = 1704 / 2826.0, ShortShare = 904 / 2826.0, CloseWidth = 248;
     const int WordsSize = 54, NameSize = 46, StateSize = 38, FirstLine = 26, MostDots = 10, DetailHead = 640;
@@ -247,7 +249,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         BuildButtons(Side);
         int g = M.Gap, left = Side.Box.X + 2 * g, right = Side.Box.Right - 2 * g, first = Inside.Y + M.S(48);
         var reward = Stage.Reward;
-        string name = Stage.Quest?.Name ?? "";
+        // some names carry a line break for the narrow lists of the PC: here the width breaks them
+        string name = string.Join(' ', (Stage.Quest?.Name ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
         int nameRight = right;
         if (!string.IsNullOrEmpty(reward?.Title))
         {
@@ -283,28 +286,37 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int n = Stage.Values.Count;
         if (n == 0) return;
         if (x > Side.Box.X + g) x += g; else x = left;
-        // the amounts in the arrangement in which they are largest
+        // the amounts in the arrangement in which they are largest, each column as wide as it needs
         var (rows, size) = (1, 0);
         foreach (var (r, most) in new[] { (2, NameSize), (3, 40), (4, 32) })
         {
-            int s = M.S(most), columns = (n + r - 1) / r, width = (right - x - (columns - 1) * 2 * g) / columns;
-            while (s > 8 && Widest(s) > width) s--;
+            int s = M.S(most), columns = (n + r - 1) / r;
+            while (s > 8)
+            {
+                double all = (columns - 1) * 2 * g;
+                for (int c = 0; c < columns; c++) all += Widest(c * r, Math.Min(n, (c + 1) * r), s);
+                if (all <= right - x) break;
+                s--;
+            }
             if (s > size) (rows, size) = (r, s);
             if (n <= r) break;
         }
-        int cols = (n + rows - 1) / rows, w = (right - x - (cols - 1) * 2 * g) / cols, used = Math.Min(n, rows), step = used == 1 ? 0 : slot / rows;
-        for (int i = 0; i < n; i++)
+        int used = Math.Min(n, rows), step = used == 1 ? 0 : slot / rows;
+        for (int from = 0; from < n; from += rows)
         {
-            int middle = y + slot / 2 + Rounded((i % rows - (used - 1) / 2.0) * step);
-            Amount(i, size, x + i / rows * (w + 2 * g), middle);
+            int to = Math.Min(n, from + rows);
+            for (int i = from; i < to; i++) Amount(i, size, x, y + slot / 2 + Rounded((i - from - (used - 1) / 2.0) * step));
+            x += Rounded(Widest(from, to, size)) + 2 * g;
         }
     }
 
-    double Widest(int size)
+    /// <summary>The width the widest of these amounts takes.</summary>
+    double Widest(int from, int to, int size)
     {
         double most = 0;
-        foreach (var (gain, text) in Stage.Values)
+        for (int i = from; i < to; i++)
         {
+            var (gain, text) = Stage.Values[i];
             double w = 0;
             foreach (var r in RunsOf(gain, text)) w += Kit.Advance(r.Text, size);
             if (IconOf(gain) is { } icon && !Stage.Reward.ByMaid && Kit.Font.Shape(icon) is > 0 and var shape) w += Rounded(size * shape) + M.Gap;
