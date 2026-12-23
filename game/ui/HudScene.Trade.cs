@@ -40,6 +40,7 @@ public partial class HudScene
         // CGameOption's community block +8 (Unk_CommunityStateB m_bDisableTradeRequest, trademanagerex_1.cpp:388)
         book.RefuseTrade = () => GameOptions.AccountCommunity.DisableTradeRequest;
         book.Dialog = () => TradeOpen ? trade : null;
+        book.CanOpenDialog = () => !GuideRefusesOpen("TradeDialogEx");
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
