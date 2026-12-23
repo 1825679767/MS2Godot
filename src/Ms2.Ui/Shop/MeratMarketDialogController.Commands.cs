@@ -1281,15 +1281,12 @@ public sealed partial class MeratMarketDialogController
         RunQuery();
     }
 
-    /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145): a product without an extra kind (m_n158) opens the coin
-    /// shop of its item. STILL-OPEN: kind 1 toggles the payback dialog, kind 2 opens the product's web page.</summary>
     void OnClickExtraButton(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
-        if (Model == null || prem.Value158 != 0) return;
-        int coinId = MeratMarketRows.CoinShopItem(Model.Tables, prem);
+        int coinId = Model?.Tables.GachaBoxes.CoinItemIdByShopId(prem.ItemId) ?? 0;
         if (coinId != 0) OpenCoinShop?.Invoke(coinId);
     }
 

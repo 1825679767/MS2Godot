@@ -88,29 +88,6 @@ public sealed class GachaBoxTable
     public int PaymentIconTagByShopId(int shopId) => Boxes().Values.FirstOrDefault(b => b.ShopId == shopId)?.PaymentIconTag ?? 0;
     /// <summary>The shop ids of the boxes (shopID other than 0), ascending: every shop a gacha coin shop can be.</summary>
     public IEnumerable<int> ShopIds() => Boxes().Values.Where(b => b.ShopId != 0).Select(b => b.ShopId).Distinct().Order().ToList();
-    /// <summary>GetSeasonByCoinOrBoxItemId (:253): the season of the first box (by id) with that coin item or that box id, else 0.</summary>
-    public uint SeasonByCoinOrBoxItemId(int id) => (uint)(Boxes().Values.FirstOrDefault(b => b.CoinItemId == id || b.Id == id)?.Season ?? 0);
-    /// <summary>
-    /// ItemGachaBoxTable::FUN_14059e6a0 (:177): the coin item of the gacha box an item is, or of the first gacha box among the items an
-    /// item box holds (hidden drops passed over, any gender, no job); 0 without one.
-    /// </summary>
-    public int CoinItemOfItem(int itemId, ItemDataTable items, IndividualDropTable drops)
-    {
-        if (itemId == 0 || items.Get(itemId) is not { } item) return 0;
-        if (item.OpenGachaBoxParam0 is var own and not 0) return Coin(own)?.ItemId ?? 0;
-        var held = new List<ItemDropEntry>();
-        void Add(int boxId) { if (boxId != 0) drops.GetBoxItems(items, boxId, 0, 2, true, held); }
-        if (item.FunctionName == "OpenItemBox") Add(item.FunctionArgInt(0, 0));
-        else if (item.FunctionName == "OpenItemBoxWithKey") Add(item.FunctionArgInt(5, 0));
-        else foreach (string key in BoxKeys) Add(item.HasFunctionXmlKey(key) ? item.FunctionXmlInt(key) : 0);
-        foreach (var drop in held)
-        {
-            if (items.Get(drop.ItemId) is not { } data) return 0;
-            if (data.OpenGachaBoxParam0 is var box and not 0) return Coin(box)?.ItemId ?? 0;
-        }
-        return 0;
-    }
-    static readonly string[] BoxKeys = { "commonBoxId", "unCommonBoxId", "individualDropBoxId" };
     /// <summary>GetBox != null.</summary>
     public bool HasBox(int boxId) => Boxes().ContainsKey(boxId);
     /// <summary>The box's m_nCoinItemID and m_nCoinItemAmount (what LoadGachaBoxes puts in the break table); null for no box.</summary>

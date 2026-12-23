@@ -256,9 +256,9 @@ public static class MeratMarketRows
     /// <summary>
     /// The home row (ASMeratMarketHomeProduct::vfunc_1 @0x1409bfd70): the limited row, productUIType by the product type (6 is
     /// 1, 7 is 2, 8 is 3, else 0), the item fields (FUN_1409c05d0 @0x1409c05d0: sn, itemGrade, iconPath, itemCount when the item
-    /// stacks, ugctag false, itemSeason of a gacha box), isPreview (the event period) and, out of preview, the extra button:
-    /// of m_n158 (2: the changeable label), else the coin shop's when the item is or holds a gacha box with a coin.
-    /// STILL-OPEN: m_n158 1 (PaybackManagerClient::GetMenuButton) and the job filter's disable
+    /// stacks, ugctag false), isPreview (the event period) and, out of preview, the extra button of m_n158 (2: the changeable
+    /// label). STILL-OPEN: m_n158 1 (PaybackManagerClient::GetMenuButton), the gacha coin shop button and itemSeason
+    /// (ItemGachaBoxTable FUN_14059e6a0 / GetSeasonByCoinOrBoxItemId, the table is not loaded) and the job filter's disable
     /// (UIMeratMarketCommon::WeaponType::FUN_140ebb780) are not set.
     /// </summary>
     public static Dictionary<string, object> Home(MeratProduct p, MeratBanner banner, MeratRowEnv env)
@@ -273,7 +273,6 @@ public static class MeratMarketRows
         {
             row["iconPath"] = data.IconPath ?? "";
             if (data.SlotMax > 1) row["itemCount"] = m.Quantity;
-            if (data.OpenGachaBoxParam0 is var box and not 0) row["itemSeason"] = env.Model.Tables.GachaBoxes.SeasonByCoinOrBoxItemId(box);
         }
         row["ugctag"] = false;
         bool preview = MeratProductRules.IsEventPeriod(m, env.Now);
@@ -283,18 +282,8 @@ public static class MeratMarketRows
             row["extraButtonText"] = "$s_meratmarket_text_changeable_extra_button_label";
             row["showExtraButton"] = true;
         }
-        else if (!preview && m.Value158 == 0 && CoinShopItem(env.Model.Tables, m) != 0)
-        {
-            row["extraButtonText"] = "$s_itemgacha_dialog_coinshop_open";
-            row["showExtraButton"] = true;
-        }
         return row;
     }
-
-    /// <summary>The coin item of the coin shop that belongs to a product's item (0: none): what its extra button shows for and opens
-    /// (uimeratmarketdialog.cpp:4145).</summary>
-    public static int CoinShopItem(GameTables tables, MeratPremiumProduct m) =>
-        tables.GachaBoxes.CoinItemOfItem(m.ItemId, tables.Items, tables.IndividualDrops);
 
     /// <summary>
     /// ASMeratMarketLimitedProduct::vfunc_2 (@0x1409be1f0, asitemslot.cpp:2241-2257): partial update row for
