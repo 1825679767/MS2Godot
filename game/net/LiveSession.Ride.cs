@@ -173,6 +173,7 @@ public partial class LiveSession
     public void OwnBuffChanged(int mode, Ms2.Ui.Skills.AdditionalBuff before, Ms2.Ui.Skills.AdditionalBuff after, Func<uint, uint> eventBuffTypeOf)
     {
         if (mode == BuffPacket.Remove && before != null && after == null) OwnBuffRemoved((int)(before.LevelData?.EventBuffType ?? 0));
+        else if (mode == BuffPacket.Add && after != null && after != before && Fishing.CastsOnBuff(eventBuffTypeOf(after.Id))) SendFishingMode9();
     }
 
     /// <summary>AdditionalCliList::Remove's own-pc part (FUN_140974130 @0x140974130, additionalcli_2.cpp:1319-1332) after the
