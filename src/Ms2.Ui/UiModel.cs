@@ -415,6 +415,15 @@ public sealed class UiModel
     public Func<int, int, bool> IsAchieveGradeCleared;
     /// <summary>GetRequireAchieveText(id, grade, "") (<see cref="AchieveTexts.RequireText"/>) for that line; null gives "".</summary>
     public Func<int, int, string> RequireAchieveText;
+    /// <summary>CAchieve::GetValue(grade): when a trophy grade was reached (0: not yet) and the server time beside it, for a
+    /// market product that asks for a trophy; null: none is reached.</summary>
+    public Func<int, int, (long Time, long Now)> AchieveTime;
+    /// <summary>CUIService::FUN_141adcb40: the key that compares a one-handed weapon with the other hand is held; null: never.</summary>
+    public Func<bool> CompareOtherHand;
+    /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
+    /// a music product is made of; null reads the default.</summary>
+    public Func<int> MusicScoreItem;
+    public int MusicScoreItemId => MusicScoreItem?.Invoke() ?? 35100001;
 
     /// <summary>The align widgets (UIAlignWidgetManager) of the movies sharing this model; null lays every movie out by
     /// itself.</summary>

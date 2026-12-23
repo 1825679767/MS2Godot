@@ -617,6 +617,8 @@ public sealed class AdPushDialogTests
         Assert.That(openedBill.FixedPaybackType, Is.EqualTo(0xf));
         Assert.That(openedBill.FixedPayback, Is.EqualTo(25));
         Assert.That(openedBill.Rows, Has.Count.EqualTo(2));
+        model.HasLocalPlayer = true;
+        Assert.That(new[] { 0, 1 }.Select(i => openedBill.Tooltip(new object[] { "row", i }, openedBill)), Is.All.InstanceOf<AsTooltip>(), "each row of the bundle has its tooltip");
 
         // Double-clicking buy while bill is open does not open a second bill or send anything.
         Assert.That(flow.OnClickBuy(bundle), Is.False);

@@ -1416,6 +1416,7 @@ public partial class MeratMarketDialogTests
         Assert.That(c.OnCallback("OnClickBuy", new object[] { h.Obj(("productOID", "U_500")) }), Is.True);
         Assert.That(bill, Is.Not.Null);
         Assert.That((bill.DialogId, bill.SourceKind, bill.Gift), Is.EqualTo((0x4f7f, 1, true)));
+        Assert.That(bill.Tooltip(new object[] { "row", 0 }, bill), Is.InstanceOf<AsTooltip>(), "the bill's row has the product's tooltip");
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(buys.Count, Is.EqualTo(1));
         Assert.That((buys[0].Kind, buys[0].UgcId, buys[0].Price, buys[0].PayType), Is.EqualTo((1, 500L, 300L, 3)));
@@ -1986,12 +1987,12 @@ public partial class MeratMarketDialogTests
             "unused score (RemainUses == MusicPlayCount) is listable");
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(usedScore, 10, t.Items, _ => true), Is.False,
             "partially used score (RemainUses < MusicPlayCount) must be rejected");
-        unusedScore.Record.MusicOwnerId = 11;
         // an account that is not known yet owns nothing (meratmarketbasketinfo.cpp:2617, :2626, :2636: always an exact match)
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 0, t.Items, _ => true), Is.False, "score, no account");
         zeroAccDesign.Record.Ugc.AccountId = 10;
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 10, t.Items, _ => true), Is.True);
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 0, t.Items, _ => true), Is.False, "design, no account");
+        unusedScore.Record.MusicOwnerId = 11;
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.False, "another account's score");
     }
 

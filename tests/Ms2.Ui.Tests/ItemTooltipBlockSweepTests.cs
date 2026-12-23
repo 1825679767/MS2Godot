@@ -8,7 +8,8 @@ namespace Ms2.Ui.Tests;
 /// Which lines the tooltip of every item has, against the client's own conditions written as data: a member that is missing,
 /// that is there without its condition, or that no row names is reported with the item's id. The two lists follow FUN_1409e0d40
 /// (astooltip.cpp:4675, an item) and FUN_1409e1770 (:4808, an item id); the conditions are read from the item data and the
-/// tables, not from the tooltip's own helpers.
+/// tables. Two rows share a lookup with the tooltip, so a fault in it would not show here: a box's drawn items (GetBoxItems) and a
+/// merge stone's slots (ItemMergeOptionTable). Only that a line is there is compared, not its text.
 /// </summary>
 [DataFixture]
 public class ItemTooltipBlockSweepTests
