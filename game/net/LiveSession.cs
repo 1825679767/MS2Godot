@@ -3494,6 +3494,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;   // WorldService::LoadMap (worldservice_1.cpp:3324)
         // a trigger that moves the player with the cinematic key group on leaves it there
         Cinematic.FieldUnloaded();
+        Movie.FieldLeft();      // the trigger that would answer the movie's skip or end stays behind
         FishingFieldLeft();     // FUN_141bbc580 (worldservice_1.cpp:10132) → FUN_140cdac20: fishing ends with the old field
         ClearUgcBanners();      // FUN_141bbc580 empties the banner map m_708 (worldservice_1.cpp:10084)
         ClearQuestUserFind();   // drop polled user_find target, candidates, and caption on field leave / migration

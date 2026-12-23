@@ -114,6 +114,48 @@ public class CutSceneMovieFieldEnterTests
         Assert.That((talks, r.Movie.IsPlaying), Is.EqualTo((1, false)));
     }
 
+    /// <summary>The field left while a trigger's movie plays: it plays on, and its skip or its end (Exit) stops it with nothing sent,
+    /// because the trigger that would answer is in the left field.</summary>
+    [Test]
+    public void ATriggersMovieLeftByAFieldMoveStopsAtItsSkipOrEnd()
+    {
+        var r = new Rig();
+        r.Movie.Start("Cut_Blackstar_Crash.swf", 1);
+        r.Movie.FieldLeft();
+        Assert.That(r.Movie.IsPlaying, Is.True, "the move itself does not cut the movie");
+        r.Movie.Exit();
+        Assert.That((r.Movie.IsPlaying, r.Sent.Count, r.Movie.SoundFaded), Is.EqualTo((false, 0, false)));
+    }
+
+    /// <summary>A skip already sent, or a swf that stands on its last frame, waits for the trigger's stop: the move ends that wait.</summary>
+    [Test]
+    public void AMovieThatWaitsForTheServersStopStopsAtTheFieldMove()
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => talks++;
+        r.Movie.Start(IntroStory, 1);
+        r.Movie.Exit();
+        Assert.That((r.Movie.IsPlaying, r.Sent.Count), Is.EqualTo((true, 1)));
+        r.Movie.FieldLeft();
+        Assert.That((r.Movie.IsPlaying, talks), Is.EqualTo((false, 0)), "stopped, and no talk while the field goes");
+        r.Movie.Start("Common/a.usm", 2);
+        r.Movie.FieldLeft();
+        Assert.That(r.Movie.IsPlaying, Is.True, "the next movie does not inherit the wait");
+    }
+
+    /// <summary>The new field's own movie after a trigger's was left behind: its skip stops it at once.</summary>
+    [Test]
+    public void TheNewFieldsMovieDoesNotKeepTheLeftFieldsId()
+    {
+        var r = new Rig();
+        r.Movie.Start("common/Common_Opening.usm", 1);
+        r.Movie.FieldLeft();
+        r.Movie.PlayCurrentScene(52000056, () => IntroStory);
+        r.Movie.Exit();
+        Assert.That((r.Movie.IsPlaying, r.Sent.Count), Is.EqualTo((false, 0)));
+    }
+
     [Test]
     public void OtherMoviesAndALeavingCharacterStartNoTalk()
     {

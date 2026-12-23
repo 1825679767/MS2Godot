@@ -19,7 +19,8 @@ namespace Ms2.Ui.Hud;
 /// (vfunc_13 @0x14190f510, :246-254) takes Esc to the same box while the button shows and no box is up
 /// (<see cref="AskExitOnEsc"/>); the field's Esc does not skip (FUN_1418fcb70 returns at the playing movie,
 /// uichatballoon.cpp:528-530, <see cref="TakesEsc"/>). Nothing in the client stops the pane on a field change: a usm plays
-/// to its end, a load error, the server's stop or a confirmed skip.
+/// to its end, a load error, the server's stop or a confirmed skip. Here too, but its skip and end no longer wait for the left
+/// field's trigger (<see cref="FieldLeft"/>).
 /// The HUD plays a usm path (<see cref="IsUsm"/>, UICutSceneMovie::Play @0x14190fef0 picks the player by the extension) and
 /// stops the pane at its end or on a load error (<see cref="Stop"/>). A swf path plays in the pane's own movie
 /// (<see cref="CutSceneMovieController"/>, PlaySwf), whose onSwfStop calls <see cref="Exit"/>.
@@ -117,6 +118,7 @@ public sealed class CutSceneMovie
     void Play(string path, float startSeconds)
     {
         Path = path;
+        exitAsked = false;
         StartSeconds = startSeconds;
         ExitShown = !IsIntroStory(path);
         if (!string.IsNullOrEmpty(path))
@@ -228,7 +230,23 @@ public sealed class CutSceneMovie
         AutoFindResume?.Invoke();
         Path = null;
         CutSceneId = 0;
+        exitAsked = false;
         ExitShown = false;
+    }
+
+    bool exitAsked;     // Exit sent its request and the server's stop has not come
+
+    /// <summary>
+    /// The player leaves the field (a field move or a server move). Deviation from the client, which keeps the cut scene id: the stop a
+    /// movie with an id waits for comes from the left field's trigger, so after the move no answer came to the skip or to a swf's
+    /// last frame (<see cref="Exit"/>), and that frame, a black one, covered the new field until a relog. The movie plays on over the
+    /// new field as in the client, but without its id: its skip and its end stop it at once. One that already waits for the stop
+    /// stops here.
+    /// </summary>
+    public void FieldLeft()
+    {
+        if (exitAsked) Stop(hasLocalPlayer: false);
+        else CutSceneId = 0;
     }
 
     /// <summary>UICutSceneMovie::StopIfCutScene (@0x14190f0d0): the id has to be the stored one.</summary>
@@ -241,7 +259,7 @@ public sealed class CutSceneMovie
     public void Exit()
     {
         if (CutSceneId == 0) Stop();
-        else { Sends++; send(new CutSceneExitTrigger(CutSceneId)); }
+        else { Sends++; exitAsked = true; send(new CutSceneExitTrigger(CutSceneId)); }
     }
 
     /// <summary>The pane's own m_exit widget when the pane has one (true while it is visible, false while the movie has no m_exit yet),

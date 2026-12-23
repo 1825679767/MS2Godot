@@ -91,7 +91,7 @@ public partial class HudScene
         {
             ulong opened = Time.GetTicksMsec();
             int id = movie.CutSceneId;
-            c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(id != 0 ? ", Trigger stop request sent" : "")}");
+            c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(movie.IsPlaying ? ", Trigger stop request sent" : "")}");
         }
         cutSceneSwfPane = c;
         if (cutSceneSwfLayer == null) AddChild(cutSceneSwfLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });   // Cutscene (33): over the talk, under the message box
