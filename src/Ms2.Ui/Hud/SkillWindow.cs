@@ -109,8 +109,11 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         return -1;
     }
 
-    /// <summary>The skill can be put on the quick slots by the mouse.</summary>
-    public bool CanDrag(int i) => i >= 0 && i < SkillCount && !skills[i].Disable && !skills[i].Passive && !skills[i].Change && Look(i) is { Learned: true, NoDrag: false, Icon: not null };
+    /// <summary>A right click puts the skill on the quick slots. Asks the tree and not the slot's look: after a tab change the slots
+    /// still are the other tab's.</summary>
+    public bool CanPutOnBar(int i) => i >= 0 && i < SkillCount && skills[i] is { Learn: true, Disable: false, Change: false, Passive: false };
+    /// <summary>The skill can be dragged to the quick slots: every active one, learnt or not, as in the original window.</summary>
+    public bool CanDrag(int i) => i >= 0 && i < SkillCount && Look(i) is { NoDrag: false, Icon: not null };
 
     // ---- drawing again
 
@@ -420,7 +423,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public void LowerSkill(uint skill) { if (IndexOf(skill) is >= 0 and var i && Enabled(new(SkillPart.Prev, i))) Send("onSkillPointDown", skill); }
     public void RaiseSkill(uint skill) { if (IndexOf(skill) is >= 0 and var i && Enabled(new(SkillPart.Next, i))) Send("onSkillPointUp", skill); }
     /// <summary>The skill goes to the first free quick slot.</summary>
-    public void PutOnBar(uint skill) { if (CanDrag(IndexOf(skill))) Send("OnRegisterShortcutkey", skill); }
+    public void PutOnBar(uint skill) { if (CanPutOnBar(IndexOf(skill))) Send("OnRegisterShortcutkey", skill); }
     public void Apply() { if (CanApply) Send("onApplySkill"); }
     public void Reset() { if (CanReset) Send("onResetSkill"); }
     public void Distribute() { if (CanDistribute) Send("onAutoDistribute"); }

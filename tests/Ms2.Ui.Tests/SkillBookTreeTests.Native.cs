@@ -238,7 +238,8 @@ public partial class SkillBookTreeTests
         string slot = n.SlotBindingAt(gx, gy);
         Assert.That(c.BookSkillId(slot), Is.EqualTo(First));
         Assert.That(c.IsDragSlot(slot), Is.True);
-        Assert.That((n.Window.CanDrag(n.Window.IndexOf(First)), n.Window.CanDrag(n.Window.IndexOf(Locked))), Is.EqualTo((true, false)));
+        Assert.That((n.Window.CanPutOnBar(n.Window.IndexOf(First)), n.Window.CanPutOnBar(n.Window.IndexOf(Locked))), Is.EqualTo((true, false)));
+        Assert.That((n.Window.CanDrag(n.Window.IndexOf(First)), n.Window.CanDrag(n.Window.IndexOf(Locked))), Is.EqualTo((true, true)), "a drag takes one that is not learnt yet too");
         bar.SlotDroppedOn(MainPlayerInfoController.SlotBag + ".3", slot, c);
         Assert.That(sent[^1], Is.EqualTo(new KeyTableSetQuickSlotRequest(0, (int)First, 0, 0, 3)));
     }
