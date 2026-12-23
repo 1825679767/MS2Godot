@@ -77,6 +77,10 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public Action<Ms2.Net.Wire.IOutPacket> SendQuest;
     /// <summary>UIDialog m_170 open value: "missionAttack" sets m_214 (uiworldmapdialog.cpp:393-396). Cleared on Close.</summary>
     public string OpenValue;
+    /// <summary>CFieldData::FUN_140374410: whether a field is a home; null = none is.</summary>
+    public Func<int, bool> InHome;
+    /// <summary>MyPC::FUN_14152e950 (@0x14152e950, mypc.cpp:3958): the map the own character entered the home from, 0 for none.</summary>
+    public Func<int> HomeReturnMap;
     /// <summary>m_214: opened in Sky Fortress mission-attack mode.</summary>
     public bool MissionAttack => missionAttack;
     /// <summary>CQuestManager::FUN_1416d0e60 (@0x1416d0e60, questmanager_2.cpp:1788): whether <c>fieldId</c> has an active mission-attack quest.</summary>
@@ -381,10 +385,13 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             SendQuest?.Invoke(new QuestFieldMissionRewardRequest(next));
     }
 
-    /// <summary>GetFieldToShow (:843): the field, else its parent, else the manager's selected field.</summary>
+    /// <summary>GetFieldToShow (@0x141b57410, :843-880): the field, in a home the map the own character came from
+    /// (<see cref="HomeReturnMap"/>), else its parent, else the manager's selected field
+    /// (<see cref="WorldMap.WorldMapFieldTrail"/>).</summary>
     int GetFieldToShow()
     {
         int f = FieldId;
+        if (InHome != null && InHome(f)) f = HomeReturnMap?.Invoke() ?? 0;
         if (Table.FindTile((uint)f) != null) return f;
         if (Table.ParentField(f) is int p) return p;
         uint def = Table.SelectedField;

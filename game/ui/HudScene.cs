@@ -181,6 +181,7 @@ public partial class HudScene : Node, IUiStageHost
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
@@ -2774,6 +2775,7 @@ public partial class HudScene : Node, IUiStageHost
         fieldEnterMoviePending = true;
         fieldNamePending = true;
         houseMarkEntry.FieldMoved();
+        worldMapTrail.Entered(xblockFieldId, worldMapTable);
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
         FieldMoves++;
@@ -4018,6 +4020,7 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog worldMap;
     Ms2.Ui.WorldMap.WorldMapQuests worldMapQuests;      // the quest lines; its npc field table is read once, the character's state each open
     Ms2.Ui.Hud.WorldMapController worldMapSide;     // kept between opens, as the client keeps the dialog (the island indices)
+    readonly Ms2.Ui.WorldMap.WorldMapFieldTrail worldMapTrail = new();     // SelectFieldTile at each field entry
     Ms2.Ui.WorldMap.WorldMapTable worldMapTable;    // WorldMapManager (WindowTables.WorldMap: one per string language)
     static Ms2.Ui.WorldMap.FieldMissionTable fieldMissionTable;    // CFieldMissionTable, read once
     UiAssets.ImageReadAhead worldMapTileReads;    // the open's tile files read on a worker (WorldMapController.TilesQueued)
@@ -4170,8 +4173,11 @@ public partial class HudScene : Node, IUiStageHost
             }
             catch (Exception e) { GD.PushWarning("world map: " + e.Message); return; }
             int fieldId = xblockFieldId;
+            worldMapTrail.Entered(fieldId, worldMapTable);
             worldMapSide = new Ms2.Ui.Hud.WorldMapController
             {
+                InHome = id => HomeOptionHost.FieldIsHome(assets.Packs, id),
+                HomeReturnMap = () => Ms2Godot.Net.LiveSession.Instance?.HomeReturnMap ?? 0,
                 Table = worldMapTable,
                 Meta = meta,
                 NpcFieldOpen = NpcFieldOpen,
