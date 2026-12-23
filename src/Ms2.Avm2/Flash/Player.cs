@@ -356,6 +356,10 @@ namespace Ms2.Avm2.Flash
             }
         }
 
+        /// <summary>Whether the movie or a library it loaded has a symbol of a class name. A library's names also hold the images the
+        /// movie names, which are no symbols: a placement of one makes a bitmap.</summary>
+        public bool DefinesSymbol(string className) => classSymbols.TryGetValue(className, out var cs) && cs.Scope.Get(cs.Id) != null;
+
         AsClass ClassForPlacement(JsonObject pl, SymbolScope scope, out JsonObject sym, out SymbolScope symScope)
         {
             sym = null; symScope = scope;
@@ -379,9 +383,23 @@ namespace Ms2.Avm2.Flash
 
         AsDisplayObject Instantiate(AsContainer parent, JsonObject pl, SymbolScope scope)
         {
-            if (pl["id"] == null && (string)pl["class"] is string img && System.Text.RegularExpressions.Regex.IsMatch(img, @"\.(png|dds|jpe?g|bmp|tga)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            string named = pl["id"] == null && (string)pl["class"] is string word && !DefinesSymbol(word) ? word : null;   // no symbol: an image, if anything
+            if (named != null && ExportedImageSize?.Invoke(scope?.Key ?? Main.Key, named) is { } es)
             {
-                // an image placed by its file name (a bitmap the movie imports from a shared library)
+                // a class name no symbol has, exported as an image by this movie or a library it imports ("icon_new.png",
+                // "exp.png", names without an extension too): AvmSprite::AddDisplayObject (@0x1424e7140, sfr_as3_16z.cpp:1553)
+                // asks MovieImpl::FindExportedResource for the name from the sprite's own movie, and an image resource becomes
+                // a Bitmap character at the image's own size, as one placed by its id below does
+                var xb = NewBitmap(null, (int)Math.Round(es.W), (int)Math.Round(es.H));
+                xb.bitmapData.ImageScope = scope ?? Main; xb.bitmapData.ImageName = named;
+                xb.Placement = pl; xb.Depth = J.Iv(pl["depth"]); ApplyPlacement(xb, pl, initial: true);
+                PlaceChild(parent, xb);
+                if ((string)pl["name"] is string xn && xn.Length > 0) { xb.InstanceName = xn; BindName(parent, xn, xb); }
+                return xb;
+            }
+            if (named is string img && System.Text.RegularExpressions.Regex.IsMatch(img, @"\.(png|dds|jpe?g|bmp|tga)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                // an image placed by its file name that no movie exports
                 var size = ImageSize?.Invoke(img) ?? (0, 0);
                 var bm = NewBitmap(img, size.W, size.H);
                 bm.Placement = pl; bm.Depth = J.Iv(pl["depth"]); ApplyPlacement(bm, pl, initial: true);
@@ -1387,8 +1405,8 @@ namespace Ms2.Avm2.Flash
         /// Without a resolver every load succeeds with a 0x0 image.</summary>
         public Func<string, (int W, int H)?> ImageSize;
 
-        /// <summary>(movie key, export name) → the size of the image a movie's IMG tag url names (MovieImpl::FindExportedResource
-        /// from that movie); null = no image by that name.</summary>
+        /// <summary>(movie key, export name) → the size of the image a movie's IMG tag url or a placement's class name names
+        /// (MovieImpl::FindExportedResource from that movie); null = no image by that name.</summary>
         public Func<string, string, (double W, double H)?> ExportedImageSize;
 
         /// <summary>The size of image resource <paramref name="id"/> of a scope (its atlas rectangle, or the whole image), or null.

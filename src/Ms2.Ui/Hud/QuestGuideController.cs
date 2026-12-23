@@ -132,7 +132,7 @@ public sealed class QuestGuideController : UiController
     protected override void SaveSettings(DialogSettings s)
     {
         if (!RememberState) return;
-        int page = Host?.Entity != null ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) : SavedPageIndex;
+        int page = Host?.Entity != null ? ClientPage(Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex")))) : SavedPageIndex;
         Pages[ResolveCharacterId()] = page;
         s.Set(UtilityPanelState.PanelElement, "missionCollapsed", missionToggle);
         s.Set(UtilityPanelState.PanelElement, "collapsed", Collapsed);
@@ -145,7 +145,7 @@ public sealed class QuestGuideController : UiController
         if (RememberState && Host?.Folder?.Read(TypeName + ".xml") != null) Pages.Remove(ResolveCharacterId());     // the file's page, not this run's
         LoadTransform();
         if (!RememberState || !Loaded) return;
-        Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex);
+        Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
         ApplyCollapsedVisibility();
         BuildAll();
     }
@@ -165,6 +165,101 @@ public sealed class QuestGuideController : UiController
         if (Collapsed && Host.Get(Host.Entity, "m_pageBar") is { } bar && !Rt.IsNullish(bar)) Host.SetVisible(bar, false);
     }
 
+    /// <summary><see cref="SetPageRows"/>: as many as the client has.</summary>
+    public const int AllRows = int.MaxValue;
+    int pageRows = AllRows;
+
+    /// <summary>Port extension for the touch controls: at most this many quests on a page, for a place with less room than the
+    /// client's (its QuestGuidePageCount is the most there are). Not saved.</summary>
+    public void SetPageRows(int listed)
+    {
+        listed = Math.Max(1, listed);
+        // the movie takes the traced quest, which it shows above the list, from the page's count (getPageMaxCount)
+        int rows = listed >= PageCount ? AllRows : listed + (Tracing ? 1 : 0);
+        if (rows >= PageCount) rows = AllRows;
+        if (rows == pageRows) return;
+        int page = Loaded ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) : 0, client = ClientPage(page);
+        bool paged = pageRows != AllRows && page != limitedPage.Movie;   // on this list the player went to another page
+        int first = paged ? page * Listed(pageRows) : client * Listed(AllRows);
+        pageRows = rows;
+        limitedPage = (-1, -1);
+        if (!Loaded) return;
+        Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
+        // the page with the same first quest; the movie's own refreshPage is protected, its page buttons call it
+        int last = Host.GetSlot(Host.Entity, "m_entities") is AsArray { Items.Count: > 0 } all ? all.Items.Count - 1 : 0;
+        page = Math.Min(first, last) / Listed(pageRows);
+        if (pageRows != AllRows && !paged) limitedPage = (client, page);
+        Host.Set(Host.Entity, "m_pageIndex", page + 1);
+        Host.Invoke("onClickPrevPage", (object)null);
+        if (Collapsed) ApplyCollapsedVisibility();
+    }
+
+    /// <summary>The quests the movie lists on a page with this limit (its getPageMaxCount).</summary>
+    int Listed(int rows) => Math.Max(1, Math.Min(PageCount, rows) - (Tracing ? 1 : 0));
+
+    /// <summary>The movie's page as one of the client's pages, and back: what is saved does not know <see cref="SetPageRows"/>.</summary>
+    int ClientPage(int page) => pageRows == AllRows ? page : page == limitedPage.Movie ? limitedPage.Client : page * Listed(pageRows) / Listed(AllRows);
+    int MoviePage(int page)
+    {
+        if (pageRows == AllRows) return page;
+        limitedPage = (page, page * Listed(AllRows) / Listed(pageRows));
+        return limitedPage.Movie;
+    }
+
+    /// <summary>The client's page that the movie's page was made from. Two pages of three quests begin before the client's second
+    /// page of four does: only what is kept here gives that page back while the player has not turned it.</summary>
+    (int Client, int Movie) limitedPage = (-1, -1);
+
+    bool Tracing => TracingEntity() != null;
+
+    /// <summary>The movie's getTracingEntity, which is protected: the entity of the quest row in the top container.</summary>
+    Ms2.Avm2.Flash.AsDisplayObject TracingEntity()
+    {
+        if (!Loaded || Host.GetSlot(Host.Entity, "m_topContainer") is not Ms2.Avm2.Flash.AsContainer top) return null;
+        foreach (var row in top.Children)
+            if (row?.Class?.Name == "qg_movie_guide_entity")
+                return Host.GetSlot(row, "instance") is Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } inner ? inner.Children[0] : null;
+        return null;
+    }
+
+    /// <summary>How far below the guide's top its page bar is: the mission panel's and the traced quest's height.</summary>
+    public float ListTop => Loaded && Host.Get(Host.Entity, "m_pageBar") is Ms2.Avm2.Flash.AsDisplayObject bar ? (float)bar.y : 0f;
+
+    /// <summary>The quests on a full page, whatever <see cref="SetPageRows"/> left of it; 0 with the list folded.</summary>
+    public int ListedRows => !Loaded || Collapsed || Host.GetSlot(Host.Entity, "m_entities") is not AsArray all ? 0
+        : Math.Min(all.Items.Count, PageCount - (Tracing ? 1 : 0));
+
+    /// <summary>The most that a page of this many quests takes below the page bar: the tallest there are, on any page (a title of
+    /// two lines or the dungeon buttons make one taller), each with the 5 the movie's refreshPage leaves below it.</summary>
+    public float ListHeight(int rows)
+    {
+        if (rows <= 0 || !Loaded || Host.GetSlot(Host.Entity, "m_entities") is not AsArray all) return 0f;
+        Span<double> tallest = stackalloc double[Math.Min(rows, MaxPageRows)];
+        tallest.Clear();
+        foreach (object o in all.Items)
+        {
+            // getEntityByMovie; its get height is the height of m_over
+            if (Host.GetSlot(o, "instance") is not Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } movie
+                || Host.GetSlot(movie.Children[0], "m_over") is not Ms2.Avm2.Flash.AsDisplayObject over) continue;
+            double h = over.height + 5;
+            for (int i = 0; i < tallest.Length; i++)
+                if (h > tallest[i]) (h, tallest[i]) = (tallest[i], h);
+        }
+        double sum = 0;
+        foreach (double h in tallest) sum += h;
+        return (float)sum;
+    }
+    const int MaxPageRows = 32;
+
+    /// <summary><see cref="SetPageRows"/> with as many quests as this height below the page bar takes, whichever page shows.</summary>
+    public void SetPageRoom(float height)
+    {
+        int most = ListedRows, rows = 1;
+        if (most == 0) return;
+        while (rows < most && ListHeight(rows + 1) <= height) rows++;
+        SetPageRows(rows >= most ? AllRows : rows);
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x141aa9f60, uiquesteventlistener.cpp:391): UIDialog's, setMaxEntity(QuestGuidePageCount,
     /// QuestGuideMaxCount), the per-character saved page (m_pageIndex.Lookup(DAT_143ab2828), none: 0); with feature 0x77
@@ -174,8 +269,8 @@ public sealed class QuestGuideController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        Host.Invoke("setMaxEntity", PageCount, MaxCount);
-        Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex);
+        Host.Invoke("setMaxEntity", Math.Min(PageCount, pageRows), MaxCount);
+        Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
         recommendQuest = 0;
         navigation = FeatureOn(QuestNavigationFeature);
         if (navigation) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
@@ -198,7 +293,7 @@ public sealed class QuestGuideController : UiController
     public void SavePageIndex(bool persist = true)
     {
         if (!Loaded) return;
-        int page = (int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"));
+        int page = ClientPage((int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex")));
         if (page < 0) page = 0;
         Pages[ResolveCharacterId()] = page;
         if (persist && RememberState) SaveTransform();
@@ -484,7 +579,7 @@ public sealed class QuestGuideController : UiController
             {
                 if (loadedBarsY != null)
                     for (int i = 0; i < Bars.Length; i++) Host.Set(Host.Get(Host.Entity, Bars[i]), "y", loadedBarsY[i]);
-                Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex);
+                Host.Set(Host.Entity, "m_pageIndex", MoviePage(SavedPageIndex));
             }
             fieldEntered = false;
             BuildAll();
@@ -550,7 +645,7 @@ public sealed class QuestGuideController : UiController
     /// <summary>Whether the tracker shows the quest: the page list (hasEntity) or the traced row in the top container
     /// (getTracingEntity); null while the tracker is not loaded.</summary>
     public bool? TrackerHasQuest(int id) => Loaded
-        ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (Host.Invoke("getTracingEntity") is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
+        ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (TracingEntity() is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
         : null;
 
     /// <summary>RemoveQuestEntity (@0x141aac360): the movie's removeEntity with the id.</summary>

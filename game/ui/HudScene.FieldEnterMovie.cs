@@ -38,13 +38,13 @@ public partial class HudScene
         string played = null;
         if (movie != null && assets != null)
         {
-            string before = movie.Path;
+            int before = movie.Plays;
             movie.PlayCurrentScene(field, () =>
             {
                 try { return LoadingImages.MovieFile(field, from, VisitedBeforeThisEntry); }
                 catch (Exception e) { GD.PushWarning("loadingimage: " + e.Message); return ""; }
             });
-            if (movie.IsPlaying && movie.Path != before) played = movie.Path;
+            if (movie.IsPlaying && movie.Plays != before) played = movie.Path;
         }
         LastFieldEnterMovie = $"field {field} from {from}: {played ?? "none"}";
         if (played != null) GD.Print("field enter movie: " + LastFieldEnterMovie);

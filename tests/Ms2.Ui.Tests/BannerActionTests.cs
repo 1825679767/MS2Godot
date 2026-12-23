@@ -200,7 +200,7 @@ public sealed class BannerActionTests
     public void ResetPath_FieldLeaveDropOwnPcResetsBannerAction()
     {
         string live = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.cs"));
-        int idx = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        int idx = live.IndexOf("void DropOwnPc(", StringComparison.Ordinal);
         Assert.That(idx, Is.GreaterThan(0));
         int end = live.IndexOf("\n    }", idx, StringComparison.Ordinal);
         Assert.That(end, Is.GreaterThan(idx));

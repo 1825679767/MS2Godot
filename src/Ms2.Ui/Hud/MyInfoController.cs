@@ -1414,7 +1414,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             int flags = 0x49 | (r.IsLocal ? 4 : 0x400);
             if (ItemSlot.Build(o, item, true, flags, Model, Model.ItemSlotSources))
             {
-                o.Add(("config", r.IsLocal && item.Data.Subtype == 1));
+                o.Add(("config", r.IsLocal && item.Data.GemSubtype == 1));
                 o.Add(("gemSystem", (int)e.GemType));
             }
         }

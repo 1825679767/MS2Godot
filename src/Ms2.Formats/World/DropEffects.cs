@@ -49,6 +49,14 @@ public sealed class DropEffects
         return true;
     }
 
+    /// <summary>SetState(1) of a pet item from a pet trap (dropitem.cpp:467-478): PetTrapDropItemEffect inserted once with the drop as
+    /// its actor, kind 0, as the drop goes to the point it was placed at and hides. Here it plays at that point: the effect service
+    /// has no actor for a drop, whose throw is hidden anyway.</summary>
+    public void Trapped(string effect, Vector3 origin)
+    {
+        if (!string.IsNullOrEmpty(effect)) fx?.Insert(effect, new Xform(new Vec3(origin.X, origin.Y, origin.Z), NoRotation, 1), false, 0);
+    }
+
     /// <summary>SetState(0): the grade effect, then the beEffect when the row names one.</summary>
     public void Rested(string gradeEffect, DropStyle row, Vector3 at)
     {

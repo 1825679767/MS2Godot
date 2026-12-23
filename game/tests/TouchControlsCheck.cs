@@ -162,11 +162,12 @@ public partial class TouchControlsDriver : Node
     }
 
     /// <summary>The offline character's job with its skills learnt, at level 70, and 22 of them on the bars, each aim kind first.</summary>
-    void Seed()
+    internal static UiModel Seed(HudScene hud)
     {
-        model = (UiModel)Get("hudModel");
+        object Get(string field) => typeof(HudScene).GetField(field, Private)!.GetValue(hud);
+        var model = (UiModel)Get("hudModel");
         var t = model.Tables.Skills;
-        Call("EnsureSlotJobs");
+        typeof(HudScene).GetMethod("EnsureSlotJobs", Private)!.Invoke(hud, null);
         var jobs = (JobSystem)Get("slotJobs");
         int group = model.Player.SubJob / 10;
         var pool = t.Jobs.AllJobs.First(j => j.JobGroupId == group).Skills
@@ -196,6 +197,7 @@ public partial class TouchControlsDriver : Node
         keys.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(7, false, null, 0,
             new IReadOnlyList<(int, QuickSlotEntry)>[] { entries })));
         model.ServerKeys = keys;
+        return model;
     }
 
     /// <summary>No slot of the original bar shows, nor its page arrows and minimise buttons.</summary>
@@ -209,7 +211,7 @@ public partial class TouchControlsDriver : Node
         Check(Get("touchView") == null && !(bool)Get("touchUp"), "the controls are up with the option on its default at a desktop");
         long off = Measure(1000);
         Check(off == 0, $"off, 1000 ticks allocate {off} B");
-        Seed();
+        model = Seed(hud);
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return 20;
         Check((bool)Get("touchUp"), "the option on brings nothing up");
@@ -237,7 +239,7 @@ public partial class TouchControlsDriver : Node
                     yield return 2;
                     Shot($"page{page + 1}");
                     yield return 1;
-                    while (reader.Page != page) reader.TurnPage(1, Time.GetTicksMsec());   // a slow picture outlasts the page's 3 s
+                    do reader.TurnPage(1, Time.GetTicksMsec()); while (reader.Page != page);   // a slow picture uses up the page's 3 s: they start again
                 }
                 Clear();
                 Finger(0, At(Place(i)), true);

@@ -12,7 +12,8 @@ public class DropEffectsTests {
         public readonly List<(int Handle, float Seconds)> Faded = new();
         public bool Has(string effect) => true;
         public int Spawn(string effect, Xform at, bool always, int randomIndex) { Spawned.Add((effect, at)); return Spawned.Count; }
-        public void Insert(string effect, Xform at, bool always, int randomIndex) { }
+        public readonly List<(string Name, Xform At)> Inserted = new();
+        public void Insert(string effect, Xform at, bool always, int randomIndex) => Inserted.Add((effect, at));
         public void FadeOut(int handle, float seconds) => Faded.Add((handle, seconds));
     }
 
@@ -37,6 +38,16 @@ public class DropEffectsTests {
             Assert.That(at.R, Is.EqualTo(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }), "DAT_143a09600");
         }
         Assert.That((e.EffectA, e.EffectB), Is.EqualTo((1, 2)));
+    }
+
+    [Test] public void APetTrapsDropInsertsItsEffectOnceWhereItWasPlaced() {
+        var fx = new Fx();
+        var e = new DropEffects(fx, null);
+        e.Trapped("Pet/Eff_PetTrap_DropItem.xml", new Vector3(10, 20, 30));
+        Assert.That(fx.Inserted.Select(s => (s.Name, s.At.T.X, s.At.T.Y, s.At.T.Z)), Is.EqualTo(new[] { ("Pet/Eff_PetTrap_DropItem.xml", 10d, 20d, 30d) }));
+        Assert.That((e.EffectA, e.EffectB, fx.Spawned.Count), Is.EqualTo((0, 0, 0)), "not kept");
+        e.Trapped("", Vector3.Zero);
+        Assert.That(fx.Inserted, Has.Count.EqualTo(1), "no constant, no effect");
     }
 
     [Test] public void NoBeEffectAndNoGradeEffectSpawnNothing() {

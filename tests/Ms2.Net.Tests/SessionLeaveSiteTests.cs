@@ -56,6 +56,20 @@ public class SessionLeaveSiteTests
         Assert.That(self.Groups["b"].Value, Does.Contain("ResetOwnGems();"), "a new MyPC wears no gem effect yet");
     }
 
+    /// <summary>Every field leave, a field move or a server move, tells the cut scene movie that its field's trigger is gone.</summary>
+    [Test]
+    public void AFieldLeaveReachesTheCutSceneMovie()
+    {
+        var net = Path.Combine(GameDir(), "net");
+        Assert.That(Block(File.ReadAllText(Path.Combine(net, "LiveSession.cs")), "void LeaveField()"), Does.Contain("Movie.FieldLeft();"));
+        // a server move: the loading screen's teardown, or the swap of a field that stays (never kept while a movie runs)
+        Assert.That(Block(File.ReadAllText(Path.Combine(net, "LiveSession.Migration.cs")), "void OnGameToGame("), Does.Contain("if (keep == 0) TearDownForMove();"));
+        string seamless = File.ReadAllText(Path.Combine(net, "LiveSession.Seamless.cs"));
+        foreach (string header in new[] { "void TearDownForMove()", "void SwapChannel()" })
+            Assert.That(Block(seamless, header), Does.Contain("LeaveField();"), header);
+        Assert.That(Block(seamless, "string ChannelKeepRefusal()"), Does.Contain("Movie.IsPlaying"));
+    }
+
     [Test]
     public void FieldBuiltWithoutAGameConnectionBuildsNoGameLayers()
     {
