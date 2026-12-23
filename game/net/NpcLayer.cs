@@ -208,6 +208,8 @@ public sealed partial class NpcLayer
         public bool Pet;
         /// <summary>The pet's owner pc (FieldAddPet's owner id).</summary>
         public int PetOwner;
+        /// <summary>CPet::GetKind (m_nKind): the object id of the pc taming the pet, 0 for none (<see cref="SetPetKind"/>).</summary>
+        public int PetKind;
         public Ms2.Net.Packets.FieldAddPet PetAdd;   // the FieldAddPet this pet was made from (its name, for the tag)
         public bool TamingMax;                       // CPet IsTamingPointMax: the tag carries the tamed prefix
         /// <summary>The pet's StateSummonRevive timer, and whether the state was entered (<see cref="PetReviveStep"/>).</summary>
@@ -2401,19 +2403,29 @@ public sealed partial class NpcLayer
     /// <summary>
     /// PCBase::vfunc_52 for a CNpc (pcbase.cpp:1064-1081): the buff list's scale multiplier <paramref name="a8"/> (m_fScaleA8) is the
     /// target the body's scale eases to (3 per second, over the model scale), and the Run_ speed follows it (vfunc_97, <see cref="ScaleRate"/>).
+    /// CPet::vfunc_52 (unit_140b0f4c0_petactor.cpp:346-351) doubles the multiplier while a pc tames the pet. A npc whose body is
+    /// not here yet keeps the ratio for its hit box and for the body that comes (<see cref="BuildBody"/>).
     /// </summary>
     public void SetBuffScale(int id, float a8, float dt)
     {
-        if (!inst.TryGetValue(id, out var i) || i.Visual == null || i.Placeholder) return;
+        if (!inst.TryGetValue(id, out var i) || i.Visual == null) return;
+        if (i.Pet && i.PetKind != 0) a8 *= 2f;
         if (a8 != i.BuffA8) { i.BuffA8 = a8; i.AniSpeed = i.RowAniSpeed * ScaleRateOf(i, a8); }
         if (i.BuffRatio == a8) return;
         i.BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(i.BuffRatio, a8, dt);
-        i.Visual.Scale = Godot.Vector3.One * (i.ScaleAc * i.BuffRatio);
+        if (!i.Placeholder) i.Visual.Scale = Godot.Vector3.One * (i.ScaleAc * i.BuffRatio);
         // the hp bar, the buff and chat balloons and the quest arrow hang on the Eff_UI node under the scaled body (uihudentity.cpp:42,
         // :146, uipartydialog.cpp:2051, uiquestnavigation.cpp:299), so the height they read scales with it; the physics capsule does not
         i.Height = i.HeightBase * i.BuffRatio;
         if (i.Talk != null) i.Talk.Height = i.Height;
         if (i.HpBarNode != null) i.HpBarNode.Position = new Godot.Vector3(0, i.Height + 55, 0);   // the fallback bar (CombatLayer.HpBar)
+    }
+
+    /// <summary>CPet::SetKind (@0x140b107f0) of OnSyncPetTamingPoint (scenestategame.cpp:4070-4080): the pc that tames the
+    /// pet, 0 for none. Nothing for an id that is no pet of the field (FindPetById).</summary>
+    public void SetPetKind(int id, int kind)
+    {
+        if (inst.TryGetValue(id, out var i) && i.Pet) i.PetKind = kind;
     }
 
     /// <summary>The npc body's scale ratio over its model scale (GetScale / GetScaleAC); 1 without an npc.</summary>

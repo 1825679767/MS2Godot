@@ -2174,7 +2174,7 @@ public sealed partial class RemoteLayer : Node3D
                     new Vec3(na.Npc.Position.X, na.Npc.Position.Y, na.Npc.Position.Z));
                 if (na.Pet != null && npcs.Placed(na.Npc.ObjectId) != null) PetAdded?.Invoke(na.Pet);   // OnFieldAddPet after OnObjectCreated (scenestategame.cpp:9710-9731)
                 break;
-            case PetTamingEvent pt: tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
+            case PetTamingEvent pt: npcs.SetPetKind(pt.PetId, pt.Kind); tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
             case NpcRemovedEvent nr:
                 damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
                 npcs.Remove(nr.ObjectId, nr.Dead);
