@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Ms2.Avm2;
 using Ms2.Formats.World;
 using Ms2.Net;
@@ -21,6 +21,9 @@ public sealed class DungeonRoomHooks
     public Func<long> SelfCharacterId;
     /// <summary>GetLanguage: the field order of the open period dates (FUN_14083bab0); the default language without it.</summary>
     public Func<int> Language;
+    /// <summary>The global version only: DungeonRoomTable::GetCurrentSeason at the server time, null outside a season (the season rank
+    /// tab's tooltip). Unset = the KMS version, which shows the common text as it is.</summary>
+    public Func<Ms2.Formats.World.DungeonSeasonData> CurrentSeason;
     /// <summary>pPlayer.IsVip (RefreshLimits, the VIP line).</summary>
     public Func<bool?> IsVip;
     /// <summary>AdditionalCliList::FUN_140970020(id, 0, 0, 1) on the local player's buffs (RefreshLimits :747): the player has the
@@ -296,7 +299,16 @@ public sealed class DungeonRoomInfoPanel
         bool seasonRank = Room.SeasonRankRewardId != 0;
         Show(subTabs[4], seasonRank);
         Show(subPanels[4], seasonRank);
-        if (seasonRank) Host.SetTooltipText(subTabs[4], Common("s_dungeonRoom_seasonRankBar_tooltip"));   // :671
+        if (seasonRank) Host.SetTooltipText(subTabs[4], SeasonRankTooltip());   // :671
+    }
+
+    /// <summary>The season rank tab's tooltip: the common text; the global version (GMS2 uidungeonroomdialog.cpp:697-703) puts the
+    /// week day the current season is counted on into it, and has no text outside a season.</summary>
+    string SeasonRankTooltip()
+    {
+        string text = Common("s_dungeonRoom_seasonRankBar_tooltip");
+        if (Hooks.CurrentSeason == null) return text;
+        return Hooks.CurrentSeason() is { } season ? ClientFormat.Format(text ?? "", DayOfWeekName(season.DayOfWeeks)) : "";
     }
 
     // ---- limits ----

@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -145,6 +145,8 @@ public partial class HudScene
             c.Hooks.AchieveName = id => AchieveTextsFor(live.Achieves).Name(id);
             c.Hooks.Achieves = () => AchieveTextsFor(live.Achieves);                                     // ShowAchieveTooltip :2293
         }
+        if (LobbyFeatures.RegionOf(assets.Packs) == 2)   // the global data
+            c.Hooks.CurrentSeason = () => tables.DungeonRooms.GetCurrentSeason(GuildServerTime(), Ms2.Net.MsTime.CalcZoneOffset);
         c.Hooks.Language = () => GameOptions.Language;                                                  // GetLanguage
         c.Hooks.AdditionalEffectActive = id => ownBuffs?.Has(id, 0, 0, 1);                              // AdditionalCliList::FUN_140970020(id, 0, 0, 1), :747
         c.Hooks.EnterBlocked = () => live?.InDungeonField == true;                                       // FUN_140930b40

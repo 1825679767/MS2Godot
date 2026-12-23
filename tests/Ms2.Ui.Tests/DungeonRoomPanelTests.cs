@@ -1,3 +1,4 @@
+﻿using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -1465,5 +1466,27 @@ public class DungeonRoomPanelTests
         Assert.That(Rt.ToNumber(e.Host.Get(data, "offsetY")), Is.EqualTo(9));
 
         Assert.DoesNotThrow(() => { e.Host.SetTooltipText(null, "x"); e.Host.SetTooltipOffset(null, 1, 1); e.Host.RegisterTooltip(null); });
+    }
+
+    /// <summary>GMS2 uidungeonroomdialog.cpp:697-703: the global version's season rank tab names the week day of the current season and has
+    /// no text outside a season; the KMS version (no season hook) shows the common text as it is.</summary>
+    [Test]
+    [GameData]
+    public void TheSeasonRankTabNamesTheDayOfTheSeasonInTheGlobalVersion()
+    {
+        var room = Room(r => r.GroupType > 0 && r.SeasonRankRewardId != 0, "a season rank reward");
+        string raw = Tables().Common("s_dungeonRoom_seasonRankBar_tooltip");
+        string Shown(Func<DungeonSeasonData> season)
+        {
+            var e = Make(room, before: x => x.C.Hooks.CurrentSeason = season);
+            return Rt.ToString(e.Host.Get(e.Host.Get(Sub(e, "m_subTabButton4"), "_tooltipData"), "text"));
+        }
+        Assert.That(Shown(null), Is.EqualTo(raw));
+        Assert.That(Shown(() => null), Is.EqualTo(""), "outside a season");
+        string day = Tables().Common(0x55c + 5);
+        string text = Shown(() => new DungeonSeasonData { DayOfWeeks = 6 });
+        Assert.That(text, Is.EqualTo(ClientFormat.Format(raw, day)));
+        Assert.That(text, Does.Not.Contain("{0}"));
+        if (raw.Contains("{0}")) Assert.That(text, Does.Contain(day), "the global text has the day in it");
     }
 }
