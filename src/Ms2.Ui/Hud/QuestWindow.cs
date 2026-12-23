@@ -411,6 +411,24 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
 
     public void PressedOutside() { }
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (QuestSpot.None, "no part"), (QuestSpot.Panel, "the options' picture"), (QuestSpot.Body, "the window's picture"), (QuestSpot.DragBar, "the title bar"),
+        (QuestSpot.ListTrack, "a scroll bar's track"), (QuestSpot.DetailTrack, "a scroll bar's track"), (QuestSpot.Detail, "the pane's text"),
+        (QuestSpot.Goal, "an item's slot"), (QuestSpot.Reward, "an item's slot"), (QuestSpot.Link, "a link in a text"));
+    public PressSounds Sounds => PartSounds;
+    /// <summary>A quest clicks, a heading that folds its quests is silent, as in the movie.</summary>
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) && (h.Part != QuestSpot.Row || Row(h.Index).Renderer == QuestRow) ? PartSounds[(int)h.Part] : null;
+
+    /// <summary>The part takes a press: a bar's arrow does not at its end.</summary>
+    public bool Enabled(QuestHit h) => h.Part switch
+    {
+        QuestSpot.ListUp => List.First > 0,
+        QuestSpot.ListDown => List.First < List.Last,
+        QuestSpot.DetailUp => Content.First > 0,
+        QuestSpot.DetailDown => Content.First < Content.Last,
+        _ => true,
+    };
+
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);

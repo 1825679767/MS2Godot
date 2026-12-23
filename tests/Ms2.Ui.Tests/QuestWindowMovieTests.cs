@@ -12,12 +12,20 @@ namespace Ms2.Ui.Tests;
 /// places of everything in the detail pane. What the window does otherwise on purpose is not among the steps (see the window's docs).
 /// </summary>
 [DataFixture]
-public class QuestWindowMovieTests
+public partial class QuestWindowMovieTests
 {
     sealed class Folder : ICharacterFolder { public string Read(string file) => null; public void Write(string file, string text) { } }
 
     const int PlayerLevel = 45, Field = 2000062;
     static readonly string[] EveryButton = { "giveup", "gotoNpc", "gotoDungeon", "gotoReEntry", "gotoDispatch", "partyFind", "partyFindCancel" };
+
+    static (object Packs, QuestTable Table) loaded;
+    /// <summary>The quest table of the packs, read once: nothing writes in it.</summary>
+    static QuestTable Quests(Ms2.Formats.Pack.PackSet packs)
+    {
+        if (loaded.Packs != (object)packs) loaded = (packs, QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f)));
+        return loaded.Table;
+    }
 
     /// <summary>One of the two journals: its controller, its player and what it told and asked.</summary>
     sealed class Journal
@@ -34,7 +42,7 @@ public class QuestWindowMovieTests
         public static Journal Open(bool native, bool factions)
         {
             var packs = TestData.Packs(DataSets.Dir());
-            var table = QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+            var table = Quests(packs);
             var j = new Journal { State = QuestShotState.Played(table, PlayerLevel) };
             var log = new QuestLog(table, j.State)
             {
