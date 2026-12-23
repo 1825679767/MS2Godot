@@ -215,6 +215,50 @@ public partial class ShopTests
         Assert.That(win.Hover, Is.EqualTo(ShopHit.None));
         p.MouseRetest(false); p.Tick();
         Assert.That((win.Hover, tips), Is.EqualTo((on, 2)));
+    /// <summary>An item let go on the shop goes the way of the bag's own sale, with its checks and questions; a shop that waits for
+    /// an answer, and one that is closing, take nothing.</summary>
+    [Test]
+    [GameData]
+    public void NativeShop_SellsWhatIsDroppedOnItOnlyWhileItAnswers([Values(0, 1, 2, 3, 4)] int type)
+    {
+        Packs();
+        var (h, c, n) = LoadNativeHost(type, ThirtyTwo());
+        var (_, _, from) = LoadNativeHost(0, []);
+        var item = Item.Create(c.Model.Tables.Items, 11400003, 1);
+        var asked = new List<string>();
+        int sold = 0;
+        c.FindInventorySlotItem = key => { asked.Add(key); return key == "InventoryDialog.3" ? item : null; };
+        c.SellInventoryItem = i => { Assert.That(i, Is.SameAs(item)); sold++; };
+        c.Request += (name, _) => Assert.That(name, Is.EqualTo("sell"), "sold without the bag's questions");
+        var stage = new UiStage();
+        stage.Add(h, () => (n.Player.MouseX, n.Player.MouseY), () => 0);
+        n.Join(stage);
+        var (left, top) = ((AsDisplayObject)c.Dialog).LocalToGlobal(0, 0);
+        void Drop(string binding, double x, double y)
+        {
+            n.Player.MouseMove(left + x, top + y);
+            var sprite = (AsSprite)from.Player.RT.GetClass("flash.display.Sprite").Construct();
+            stage.StartNativeDrag(from.Player, sprite, binding);
+            stage.EndNativeDrag(from.Player, sprite);
+        }
+        var l = n.Window.Layout;
+        var cell = l.CellAt(1);
+        Drop("InventoryDialog.3", cell.X + 20, cell.Y + 60);
+        Assert.That((sold, asked.Count), Is.EqualTo((1, 1)));
+        Drop("SkillDialog.3", cell.X + 20, cell.Y + 60);
+        Assert.That((sold, asked.Count), Is.EqualTo((1, 2)), "a slot that holds no item of the bag");
+        Drop("InventoryDialog.3", l.Panel.Right + 400, cell.Y);
+        Assert.That(asked, Has.Count.EqualTo(2), "beside the shop");
+        ((IShopWindow)n.Window).SetEnabled(false);
+        Drop("InventoryDialog.3", cell.X + 20, cell.Y + 60);
+        Assert.That(asked, Has.Count.EqualTo(2), "the shop waits for an answer");
+        ((IShopWindow)n.Window).SetEnabled(true);
+        c.RequestClose();
+        Assert.That(n.Running, "it still fades");
+        Drop("InventoryDialog.3", cell.X + 20, cell.Y + 60);
+        Assert.That(asked, Has.Count.EqualTo(2), "the shop is closing");
+    }
+
     }
 
     /// <summary>The shown texts, row by row; <paramref name="row"/>: how far apart the rows are.</summary>

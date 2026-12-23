@@ -631,7 +631,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (!ShowsOnly(row)) Say("onUsePreview", row);
     }
     /// <summary>Sells what a slot of the bag holds, by the slot's binding.</summary>
-    public void Sell(string binding) => Say("onSell", binding);
+    public void Sell(string binding) { if (Enabled) Say("onSell", binding); }
     /// <summary>Searches for the text in the field.</summary>
     public void Search() { if (Enabled) Say("onSearch", SearchText); }
     /// <summary>Shows only what the player can use, or everything again.</summary>

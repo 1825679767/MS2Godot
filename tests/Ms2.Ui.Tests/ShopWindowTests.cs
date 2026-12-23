@@ -186,6 +186,7 @@ public class ShopWindowTests
         foreach (var act in all) act();
         s.W.PickTab(1);
         s.W.PickCategory(1);
+        s.W.Sell("InventoryDialog.0");
         Assert.That(s.Take(), Is.Empty, "the shop waits for an answer");
     }
 

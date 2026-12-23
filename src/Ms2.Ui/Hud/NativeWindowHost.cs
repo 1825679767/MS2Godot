@@ -235,10 +235,11 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         Stage = stage;
         stage.SetNativeSlots(Player, SlotBindingAt);
-        if (TakesDrops) stage.SetNativeDrops(Player, Dropped);
+        if (TakesDrops) stage.SetNativeDrops(Player, binding => { if (motion != Motion.Close) Dropped(binding); });
     }
 
-    /// <summary>Whether the window takes what another window drops anywhere on it (<see cref="Dropped"/>).</summary>
+    /// <summary>Whether the window takes what another window drops anywhere on it (<see cref="Dropped"/>); a window that is
+    /// closing takes none.</summary>
     protected virtual bool TakesDrops => false;
 
     /// <summary>A slot of another window, by its binding, was dropped on this one.</summary>
