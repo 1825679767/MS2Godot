@@ -70,7 +70,7 @@ public sealed class ExpBarController : UiController
             float pct = Math.Min(100f, (float)((Pc.Exp + Pc.RestExp) * 100) / Model.NextLevelExp);
             pct = Math.Max(0.01f, pct);
             var fmt = Model.Tables.Common("s_tooltip_rest_exp");
-            if (fmt != null) text += Format(fmt, Pc.Level, pct, Model.RestExpRatePercent);
+            if (fmt != null) text += Format(fmt, Pc.Level, pct, Model.Tables.RestExpAcquireRate / 100);
         }
         return new Dictionary<string, object> { ["text"] = text };
     }

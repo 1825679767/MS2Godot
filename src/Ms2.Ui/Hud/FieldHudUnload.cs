@@ -56,7 +56,7 @@ public static class FieldHudUnload
     /// transient HUD overlay that outlives the field scene.</summary>
     public static void Unload(in Overlays o)
     {
-        o.KillCount?.Hide();
+        o.KillCount?.Unload();
         o.GuideEvent?.Hide();
         o.ActionTooltip?.HideAction();
         o.GuildFlagTooltip?.Hide();

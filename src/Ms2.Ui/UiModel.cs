@@ -171,10 +171,6 @@ public sealed class UiModel
         if (at >= 0) openDialogs.RemoveAt(at);
     }
 
-    /// <summary>The rest exp bonus in percent shown in the exp tooltip: a client constant (ClientConstants m_6b00) / 100.
-    /// The constant's key in the client's tables is not identified yet; 100 until it is.</summary>
-    public int RestExpRatePercent = 100;
-
     Action<StatusEvent> changed;
     /// <summary>The model whose local player this one shares (see the constructor); null = its own.</summary>
     readonly UiModel localPlayerOf;
