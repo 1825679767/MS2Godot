@@ -36,12 +36,14 @@ public partial class HudTests
         {
             [6] = new() { AccountId = 9006, CharacterId = 6, Name = "FixtureMage", Level = 40 },
             [8] = new() { AccountId = 9008, CharacterId = 8, Name = "FixtureThief", Level = 41 },
+            [PartyFixture.SelfCharacterId] = new() { AccountId = 9001, CharacterId = PartyFixture.SelfCharacterId, Name = m.Player.Name, Level = 50 },
         };
         bool ownHome = false;
         var c = new PopupMenuController
         {
             Buddies = buddies, HomeBlocks = HomeBlockFixture(), SelfCharacterId = PartyFixture.SelfCharacterId,
             ProfileImagePath = (id, code) => $"{id}:{code}", FieldUser = id => users.GetValueOrDefault(id), InOwnHome = () => ownHome,
+            FieldUserByName = name => users.Values.FirstOrDefault(u => u.Name == name),
         };
         var h = Load(c, m);
         Assert.That(h.RT.Errors, Is.Empty);
@@ -80,6 +82,21 @@ public partial class HudTests
         c.ClosePopup();
         c.OpenForNearby(100, 200, 77);
         Assert.That(c.IsClosed, Is.True, "no proxy, nothing");
+
+        // the own character has a proxy as well: the same menu with its kind and account, from the list, the minimap
+        // (uiminimapentity.cpp:2589, m_110 9) and the guild team window (0xb)
+        const long own = PartyFixture.SelfCharacterId;
+        c.OpenForNearby(100, 200, own);
+        Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, PopupMenuController.NearbyMenuKind, 9001L, own)));
+        foreach (long id in new[] { own, 6L })
+        {
+            c.ClosePopup();
+            c.OpenForFieldPlayerById(100, 200, id, m.Player);
+            Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, 9, users[id].AccountId, id)));
+            c.ClosePopup();
+            c.OpenForFieldPlayerByName(100, 200, users[id].Name, m.Player);
+            Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, 0xb, users[id].AccountId, id)));
+        }
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
@@ -158,6 +175,86 @@ public partial class HudTests
         c.OpenForNearby(100, 200, 8);
         c.ItemClick(PopupMenuController.HomeBlockAdd);
         Assert.That(asked, Is.EqualTo(new[] { "0 3 FixtureThief 0 8" }), "no m_d8: home block id 0");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>PopUpMenu (uipartydialog.cpp:2009-2020): the menu on a player in the field keeps its account, its buddy entry and its
+    /// home block, so Unfriend, Unblock, the block memo and Unblock Home name the entry.</summary>
+    [Test]
+    [GameData]
+    public void TheFieldPlayersMenuKeepsItsAccountBuddyAndHomeBlock()
+    {
+        var m = Model();
+        var buddies = new BuddyBook();
+        buddies.Add(new BuddyInfo { Id = 12, CharacterId = 4, Name = "FixturePriest", Blocked = true, Memo = "spam" });
+        var asked = new List<string>();
+        var c = new PopupMenuController
+        {
+            Buddies = buddies, HomeBlocks = HomeBlockFixture(), SelfCharacterId = PartyFixture.SelfCharacterId,
+            ProfileImagePath = (_, _) => "", WorldToMovie = w => (w.X, w.Y), MenuHeightOffset = () => 0, InOwnHome = () => true,
+            BuddyQuery = (r, k, n, b, ch) => asked.Add($"{r} {k} {n} {b} {ch}"),
+        };
+        var h = Load(c, m);
+        c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "FixturePriest", CharacterId = 4, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.BuddyId, c.HomeBlockId), Is.EqualTo((12L, 0L)));
+        c.ItemClick(PopupMenuController.Unblock);
+        c.ItemClick(PopupMenuController.EditBlockReason);
+        Assert.That(asked, Is.EqualTo(new[] { "1 7 FixturePriest 12 4", "0 4 FixturePriest 12 4" }));
+
+        asked.Clear();
+        c.OpenOnFieldPc(98, 2, new PopupMenuTarget { Name = "FixtureMage", CharacterId = 6, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.BuddyId, c.HomeBlockId), Is.EqualTo((0L, 21L)), "the first player's buddy id does not stay");
+        c.ItemClick(PopupMenuController.HomeBlockRemove);
+        Assert.That(asked, Is.EqualTo(new[] { "1 8 FixtureMage 21 6" }));
+
+        c.OpenOnFieldPc(97, 2, new PopupMenuTarget { Name = "FixtureThief", CharacterId = 8, AccountId = 9008, Alive = true, World = new(100, 200, 0) });
+        Assert.That((c.AccountId, c.BuddyId, c.HomeBlockId), Is.EqualTo((9008L, 0L, 0L)));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>UIPopUpMenu::vfunc_15, vfunc_o70_2 and vfunc_4 (uipartydialog.cpp:1845-1926): the menu closes when its player leaves the
+    /// screen past the right or lower edge, when the object goes, and when the character's proxy goes.</summary>
+    [Test]
+    [GameData]
+    public void TheFieldPlayersMenuClosesWhenThePlayerLeaves()
+    {
+        var m = Model();
+        (bool, float, float)? at = (true, 0.5f, 0.5f);
+        var c = new PopupMenuController
+        {
+            SelfCharacterId = PartyFixture.SelfCharacterId, ProfileImagePath = (_, _) => "", WorldToMovie = w => (w.X, w.Y),
+            MenuHeightOffset = () => 0, ScreenPlace = key => key == 99 ? at : null,
+        };
+        var h = Load(c, m);
+        void Open() => c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "Other", CharacterId = 4002, Alive = true, World = new(100, 200, 0) });
+
+        Open();
+        foreach (var stay in new (bool, float, float)?[] { (true, 0.5f, 0.5f), (false, 1.05f, 0.5f), (false, -0.4f, 0.5f), (false, 0.5f, -0.4f), null })
+        {
+            at = stay;
+            c.Update();
+            Assert.That(c.IsClosed, Is.False, $"{stay}");
+        }
+        foreach (var gone in new (bool, float, float)?[] { (false, 1.2f, 0.5f), (false, 0.5f, 1.2f) })
+        {
+            Open();
+            at = gone;
+            c.Update();
+            Assert.That(c.IsClosed, Is.True, $"{gone}");
+        }
+
+        at = (true, 0.5f, 0.5f);
+        Open();
+        c.OnEntityRemoved(98);
+        c.OnProxyRemoved(4003);
+        c.OnProxyRemoved(0);
+        Assert.That(c.IsClosed, Is.False, "another player's removal");
+        c.OnEntityRemoved(99);
+        Assert.That(c.IsClosed, Is.True);
+        Open();
+        c.OnProxyRemoved(4002);
+        Assert.That(c.IsClosed, Is.True);
+        c.OnEntityRemoved(0);
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

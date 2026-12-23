@@ -88,10 +88,13 @@ public partial class HudScene
         UseSkillById((uint)skill);
     }
 
-    int AutoFishingSmartPushBuffId()
+    int AutoFishingSmartPushBuffId() => SmartPushBuffId("AutoFishing");
+
+    /// <summary>The buff a smart push row gives (its action value), 0 without the row.</summary>
+    int SmartPushBuffId(string content)
     {
         foreach (var row in hudModel.Tables.SmartPush.All)
-            if (row.Content == "AutoFishing") return row.ActionValue;
+            if (row.Content == content) return row.ActionValue;
         return 0;
     }
 
@@ -121,6 +124,7 @@ public partial class HudScene
             AutoFishingSaleRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingSale ?? 0,
             SelectAutoFishingPackage = idx => smartPushManager?.SelectPackage("AutoFishing", idx),
             IsFirstUseRedMeratFishing = () => Ms2.Ui.Hud.SmartPushTable.IsFirstUseRedMerat(1, hudModel.IsFeatureEnabled(0x10c)),
+            AutoInstrumentBuffId = () => SmartPushBuffId("AutoPlayInstrument"),
             AutoInstrumentPackages = () => MapPackages(hudModel.Tables.SmartPush.GetPackages(Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentName ?? "AutoPlayInstrument")),
             AutoInstrumentSaleRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentSale ?? 0,
             SelectAutoInstrumentPackage = idx => smartPushManager?.SelectPackage("AutoPlayInstrument", idx),

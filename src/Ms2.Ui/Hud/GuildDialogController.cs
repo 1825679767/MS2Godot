@@ -76,7 +76,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>CGuildXmlData::GetLevelByExp.</summary>
     public Func<int, int> LevelByExp = _ => 0;
     /// <summary>Client::Constants GuildCreatePrice, GuildNameLengthMin, GuildNameLengthMax.</summary>
-    public int CreatePrice = 1000, NameLengthMin = 2, NameLengthMax = 10;
+    public Func<int> CreatePrice = () => 1000, NameLengthMin = () => 2, NameLengthMax = () => 10;
     /// <summary>The local player's name (PCBase vfunc_77), or null without a local player.</summary>
     public Func<string> PlayerName = () => null;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
@@ -108,7 +108,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_140763e10: a number with the thousands separators.</summary>
     public Func<long, string> GroupText = n => Ms2.Ui.NumberText.Group(n.ToString());
     /// <summary>Client::Constants guildDonateMeso.</summary>
-    public int DonateMeso = 10000;
+    public Func<int> DonateMeso = () => 10000;
     /// <summary>CReservedWordTable::ReplaceValueWords.</summary>
     public Func<string, string> ReplaceValueWords = s => s;
     /// <summary>CStringTable::FUN_141812290(effectId, level, tag): an additional effect's "name" or "tooltipDescription".</summary>
@@ -1363,6 +1363,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         ApplyHistoryGuildMarks();
     }
 
+    /// <summary>vfunc_oa0_11 (@0x141976a60, uiguilddialog.cpp:3224): the personal skill page's mesos follow the player's.</summary>
+    public override void OnStatus(StatusEvent e)
+    {
+        base.OnStatus(e);
+        if (e == StatusEvent.Meso && !NoMovie && skillPage2 != null) SetChildText(skillPage2, "m_guildFund", GroupText(Book.Mesos()));
+    }
+
     /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos. A skill whose
     /// own effect still runs (AdditionalCli::GetRemainTicks / 1000, uiguilddialog.cpp:2334-2336) is state 3 with its icon in the
     /// active list and its id in m_1c0; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262);
@@ -1617,6 +1624,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void UpdateGuildInfo()
     {
         string count = ClientFormat.Format(Common(1000), Book.MemberCount, Book.Capacity);
+        if (acceptRequestPage != null) SetChildText(acceptRequestPage, "m_memberCountText", count);   // :1810, with or without the info page
         if (infoPage == null) return;
         bool sm = IsStreamerMode;
         SetChildText(infoPage, "m_guildNameText", Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, sm));
@@ -1982,9 +1990,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             case "onclickcreateguild":
             {
                 if (Model.Blocks?.Blocked(CreateGuildAction, null) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice(.., listener 0)
-                var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice, NameLengthMin, NameLengthMax),
+                var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice(), NameLengthMin(), NameLengthMax()),
                     this, "createGuild");
-                box.SetInput(0, "", NameLengthMax, 0, 0);
+                box.SetInput(0, "", NameLengthMax(), 0, 0);
                 ShowBox(box);
                 return true;
             }
@@ -2085,7 +2093,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (Book.Property(Book.GuildLevel) is not { } property) return false;
                 int count = Book.DonationToday(member), max = property.DonationMax;
                 if (count >= max) { ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_guild_err_donateMax"), null, "")); return true; }
-                string text = ReplaceValueWords(ClientFormat.Format(CommonByKey("s_guild_ui_donate_popup"), GroupText(DonateMeso), count, max));
+                string text = ReplaceValueWords(ClientFormat.Format(CommonByKey("s_guild_ui_donate_popup"), GroupText(DonateMeso()), count, max));
                 Host.Invoke(Host.Entity, "showDonatePopup", count, max, text);
                 return true;
             }

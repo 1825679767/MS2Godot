@@ -1680,8 +1680,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             page = Host.Child("m_registerPage");
             Host.Invoke(page, "initData", Host.Obj(
-                ("minPrice", d.Book.SellMinPrice), ("maxPrice", d.Book.SellMaxPrice),
-                ("tooltipSellPrice", ClientFormat.Format(d.Common(0x94a), Grp(d.Book.SellMinPrice), Grp(d.Book.SellMaxPrice))),
+                ("minPrice", d.Book.SellMinPrice()), ("maxPrice", d.Book.SellMaxPrice()),
+                ("tooltipSellPrice", ClientFormat.Format(d.Common(0x94a), Grp(d.Book.SellMinPrice()), Grp(d.Book.SellMaxPrice()))),
                 ("noticeFee", FeeText())));
             counter = page != null ? Host.Child("m_counter", page) : null;
             var ctl = page != null ? Host.Child("m_registerControl", page) : null;
@@ -1846,7 +1846,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         bool RegisterObj(object ret, Item item)
         {
             if (IsSame(item.ItemId, item.Rarity) && regPrice != 0) Host.Set(ret, "refPrice", Grp(regPrice));
-            Host.Set(ret, "maxPrice", Grp(d.Book.SellMaxPrice));
+            Host.Set(ret, "maxPrice", Grp(d.Book.SellMaxPrice()));
             Host.Set(ret, "defaultPrice", Grp(0));
             Host.Set(ret, "itemGUID", ((ulong)item.Uid).ToString(CultureInfo.InvariantCulture));
             Host.Set(ret, "itemName", d.ColoredName(item));
@@ -1893,7 +1893,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 case BlackMarketBook.RegisterCheck.LackCount: d.ShowText(d.Common(0x931)); return;
                 case BlackMarketBook.RegisterCheck.Blocked: d.BlockNotice(BlackMarketBook.RegisterBlockAction); return;
                 case BlackMarketBook.RegisterCheck.PriceRange:
-                    d.ShowText(ClientFormat.Format(d.Common(0x930), Grp(d.Book.SellMinPrice), Grp(d.Book.SellMaxPrice)));
+                    d.ShowText(ClientFormat.Format(d.Common(0x930), Grp(d.Book.SellMinPrice()), Grp(d.Book.SellMaxPrice())));
                     return;
                 case BlackMarketBook.RegisterCheck.LackDeposit:
                     d.ShowText(d.CommonKey("s_blackmarket_error_register_lack_deposit"));

@@ -272,6 +272,10 @@ public sealed class UiModel
     /// <summary>Our "Show button labels" option: null = what the data set does (<see cref="MainMenuTextFeature"/>),
     /// else captions forced on or off. Null delegate = the data set's.</summary>
     public Func<bool?> MenuButtonLabels;
+
+    /// <summary>CContentShutdown::Get(content): the server's switched-off contents (<see cref="ContentShutdownState"/>); null: none.</summary>
+    public Func<int, bool> ContentShutdown;
+    public bool IsContentShutdown(int content) => ContentShutdown?.Invoke(content) == true;
     /// <summary>Whether the game menu's top entries show their caption: the option when set, else feature 0xc4.</summary>
     public bool MenuLabelsShown() => MenuButtonLabels?.Invoke() ?? IsFeatureEnabled(MainMenuTextFeature);
     /// <summary>

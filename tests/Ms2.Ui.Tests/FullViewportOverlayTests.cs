@@ -29,6 +29,7 @@ public class FullViewportOverlayTests
         typeof(BootyPopupController),
         typeof(UgcCubeNoticePopupController),
         typeof(CubeUgcHeadController),
+        typeof(BlueMarbleGameDialogController),
     };
 
     [Test]

@@ -182,6 +182,8 @@ public sealed partial class NpcTalk : Node
 
     /// <summary>The talk window's GetLowerCutGlobalY (uitalkcinematic.cpp:731): -1 without the window.</summary>
     public int LowerCutGlobalY => side?.GetLowerCutGlobalY() ?? -1;
+    /// <summary>The height of the talk window's stage, which that line is on: 0 without the window.</summary>
+    public double StageH => window?.Player.StageH ?? 0;
     /// <summary>The talk window's GetIllustGlobalX (uitalkcinematic.cpp:739): -1 without the window.</summary>
     public int IllustGlobalX => side?.GetIllustGlobalX() ?? -1;
 
@@ -972,10 +974,11 @@ public sealed partial class NpcTalk : Node
         side.OnServerPage(ContentOf(script.Contents[page]), ButtonsWithoutNpc());
     }
 
-    /// <summary>GetTalkButtonSet (talkscript.cpp:866, @0x140857990) for a talk without an npc: flag 8 gives 5, then the page's own
-    /// set; with no npc data 0; 9 with choices, 4 before the last page, and on the last page by the flags in order: 3 for flags 2 or
-    /// 0x20 (FUN_140855cd0), 7 / 6 / 8 by the quest script's id for flag 4, 3 for flag 0x10, else 0 (no buttons, the talk closes).</summary>
-    int ButtonsWithoutNpc() => script.ButtonSetByFlags(flags, page, FieldContents.Npcs(packs).Find(specialNpc) != null);
+    /// <summary>GetTalkButtonSet (talkscript.cpp:866, @0x140857990) for a talk without an npc (<see cref="NpcScriptTable.Script.ButtonSetByFlags"/>).</summary>
+    int ButtonsWithoutNpc() => script.ButtonSetByFlags(flags, page, FieldContents.Npcs(packs).Find(specialNpc)?.NpcTypeGroup, script == packetScript);
+
+    /// <summary>The last script a packet brought (CTalkScript::m_88).</summary>
+    NpcScriptTable.Script packetScript;
 
 
     // ---- live -------------------------------------------------------------------------------------------------------
@@ -1017,7 +1020,7 @@ public sealed partial class NpcTalk : Node
     NpcScriptTable.Script FindTalkScript(FieldNpcs.Placed npc, int param)
     {
         var n = Scripts(packs).Find(npc.Row.Id);
-        if ((flags & 8) != 0) return n?.Select;                                    // GetNpcPickTalk(npc, 0)
+        if ((flags & 8) != 0) return n?.PickSelect;                                // GetNpcPickTalk(npc, 0)
         if ((flags & 4) != 0) return talkQuests.Count > 0 ? QuestScripts(packs).Find(talkQuests[0], param) : null;   // FindQuestTalk(m_ids[0], param)
         if ((flags & 2) != 0 || (flags & 0x20) != 0) return n?.ById(param);         // FUN_140855cd0 -> FUN_140856820(npc, param)
         if ((flags & 1) != 0) return n?.Scripts.FirstOrDefault(x => x.Kind == "job");   // GetNpcPickTalk(npc, 1)
@@ -1133,7 +1136,7 @@ public sealed partial class NpcTalk : Node
                         case SpecialNpcTalk.Action.Start:
                             GD.Print($"talk: mode 10 sub {s.Sub}: object {s.NpcId} starts the special npc {s.Script.NpcId}'s talk page");
                             specialNpc = s.Script.NpcId; withoutNpc = true;
-                            script = SpecialNpcTalk.ToScript(s.Script);
+                            script = packetScript = SpecialNpcTalk.ToScript(s.Script);
                             flags = 0x10; questId = 0; page = 0;
                             talkQuests.Clear();
                             // FUN_141b200d0 (:1479-1500): m_nNpcId is the packet's npc, whose start sound plays and which end sound and
@@ -1145,7 +1148,7 @@ public sealed partial class NpcTalk : Node
                             return;
                         case SpecialNpcTalk.Action.ShowPage:
                             specialNpc = s.Script.NpcId; withoutNpc = true;
-                            script = SpecialNpcTalk.ToScript(s.Script);
+                            script = packetScript = SpecialNpcTalk.ToScript(s.Script);
                             flags = 0x10; questId = 0; page = 0;
                             if (side == null) return;
                             side.Flags = flags;

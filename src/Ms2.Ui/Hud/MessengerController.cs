@@ -633,6 +633,15 @@ public sealed class MessengerController : UiController
         return rows;
     }
 
+    (uint, uint, uint, uint) shownPrices;                     // of the rows in the target list
+    (uint, uint, uint, uint) Prices => (WorldChatCost, Model.Tables.MeratConsumeWorldChat, ChannelChatCost, Model.Tables.MeratConsumeChannelChat);
+
+    /// <summary>The target list again when the connected server's chat prices came or went; it stays as it is with the same prices.</summary>
+    public void RefreshPrices()
+    {
+        if (subject != null && shownPrices != Prices) RebuildSubjectList();
+    }
+
     /// <summary>
     /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
     /// hidden, at most 8 rows shown, the saved target selected.
@@ -644,6 +653,7 @@ public sealed class MessengerController : UiController
         var dp = Host.Get(subject, "dataProvider") as AsObject;
         if (dp != null) Host.Invoke(dp, "cleanUp");          // ClearItems -> ASDataProvider::CleanUp (asdataprovider.cpp:61)
         Host.Set(subject, "enabled", 1);
+        shownPrices = Prices;
         if (dp != null)
             foreach (var m in SubjectRows()) Host.Invoke(dp, "push", Host.Obj(m));
         if (!subjectIndex.ContainsKey(targetSelectedIndex)) targetSelectedIndex = FirstSubjectIndex();

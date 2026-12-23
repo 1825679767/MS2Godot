@@ -28,13 +28,24 @@ public class ItemEnchantDialogTests
         src = TestData.Movies(packs);
     }
 
+    /// <summary>Mode 9 (scenestategame.cpp:6180): the refund is an OK box (FUN_140d73ff0), no notice.</summary>
+    [GameData]
+    [Test]
+    public void TheRefundIsAnOkBox()
+    {
+        var r = new Rig();
+        r.Book.Apply(new ItemEnchantMessage.Refunded());
+        Assert.That((r.OkBoxes.Count, r.Notices.Count), Is.EqualTo((1, 0)));
+        Assert.That(r.OkBoxes[0], Is.Not.Empty);
+    }
+
     sealed class Rig
     {
         public ItemEnchantDialogController C;
         public ItemEnchantBook Book = new();
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
-        public List<string> Notices = new();
+        public List<string> Notices = new(), OkBoxes = new();
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
@@ -54,6 +65,7 @@ public class ItemEnchantDialogTests
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
             C.NoticeText += Notices.Add;
+            C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;

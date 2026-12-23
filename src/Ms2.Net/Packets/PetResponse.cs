@@ -288,8 +288,12 @@ public sealed record PetResponse(
                 var found = findItem?.Invoke(uid);
                 if (found != null)
                 {
-                    ItemReader.ReadBodyInto(r, found, profile);
+                    // Read once beside the bag, so that a body that does not fit leaves the held item as it was.
+                    var body = new ByteReader(r.Buffer, r.Position);
+                    ItemReader.ReadBodyCopy(r, found, profile);
                     r.ExpectEnd("ResponsePet item data");
+                    found.Rarity = flag;   // FUN_140526bf0(flag) (petmanager.cpp:966, item.cpp:273), then ReadFromStream
+                    ItemReader.ReadBodyInto(body, found, profile);
                 }
                 return o with { OwnerId = owner, Uid = uid, Flag = flag, Item = found == null ? null : new PetItemRef(found.Id, uid, found.Rarity, found) };
             }
