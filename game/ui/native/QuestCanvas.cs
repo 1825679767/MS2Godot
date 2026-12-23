@@ -267,7 +267,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     void DrawFilter()
     {
         filterText.Clear();
-        DrawText(filterText, Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), assets.Str(win.FilterLabel), Vector2.Zero);
+        DrawText(filterText, Beside(Field(Dialog, win.ProgressOnlyShown ? "m_progressOnlyTf" : "m_properLevelTf"), QuestWindow.FilterY, QuestWindow.FilterSize), assets.Str(win.FilterLabel), Vector2.Zero);
         Show(filter, StateOf(new QuestHit(QuestSpot.Filter), win.FilterOn, win.FilterEnabled));
     }
 
@@ -473,10 +473,12 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         var at = At(QuestWindow.BoxX, QuestWindow.BoxY + QuestWindow.BoxInset + p.Index * QuestWindow.BoxStep);
         DrawPicture(p.Layer, pics.Get(WhiteBox, p.Frame, BoxPlace), at);
         var t = BoxText(p.Frame);
-        DrawBlock(p.Layer, t, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index))), at, size: BoxTextSize(t));
+        var block = BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index)));
+        float size = BoxTextSize(t);
+        DrawBlock(p.Layer, t, block, at - new Vector2(0, block.Lower(StyleOf(t)) * size), size: size);
     }
 
-    PictureText BoxText(int frame) => Within(Named(pics.Get(WhiteBox, frame), "textField"), 29, 1, QuestWindow.BoxWidth - 29);
+    PictureText BoxText(int frame) => Beside(Within(Named(pics.Get(WhiteBox, frame), "textField"), 29, 1, QuestWindow.BoxWidth - 29), 0, QuestWindow.CheckSize);
 
     /// <summary>The size all options are drawn at: less than the full one when the widest has no room in the panel.</summary>
     float BoxTextSize(PictureText t)

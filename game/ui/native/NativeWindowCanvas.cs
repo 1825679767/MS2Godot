@@ -324,6 +324,15 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
+    /// <summary>The field moved so that its one line stands halfway down the height from <paramref name="top"/> on, that of what it
+    /// labels, at any text size.</summary>
+    protected PictureText Beside(PictureText t, double top, double height)
+    {
+        var style = StyleOf(t);
+        float line = assets.LineRatios(style.FontClass).Height * style.Size * t.Scale.Y, rim = TextPainter.TextRect(t.Rect, t.Scale).Position.Y - t.Rect.Position.Y;
+        return t with { Rect = new Rect2(new Vector2(t.Rect.Position.X, (float)(top + height / 2) - line / 2 - rim), t.Rect.Size) };
+    }
+
     /// <summary>A text with markup in a picture's field.</summary>
     protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
     {
@@ -368,7 +377,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
     }
 
-    PaintStyle StyleOf(PictureText t)
+    protected PaintStyle StyleOf(PictureText t)
     {
         if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
