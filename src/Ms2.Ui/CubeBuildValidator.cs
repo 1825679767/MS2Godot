@@ -91,6 +91,10 @@ public sealed class CubeBuildContext
     /// <summary>CMIS f1b8 and f1b4, LoadUgcMap's house nE and nD (scenestategame.cpp:2249-2250, :2295-2296; the Maple2
     /// server writes the outdoor plot's map id as nD and its number as nE); 0 without the house info.</summary>
     public int HomeUgcMap, HomeUgcGroup;
+    /// <summary>CMIS f1b0, LoadUgcMap's map id (<see cref="Ms2.Net.CubeMapInfo.MapId"/>): the block the plot owners are found by.</summary>
+    public int CubeMapId;
+    /// <summary>CMIS FUN_1410d27c0's answers, kept while the cube map stays the same.</summary>
+    public readonly CubePlaceLimits Limits = new();
 
     /// <summary>
     /// CubeMapInformationService::FUN_1410d55d0 (@0x1410d55d0, cubemapinformationservice_3.cpp:1176-1184) with the field
@@ -122,7 +126,7 @@ public static class CubeBuildValidator
     public const string OpenHousingTable = "housing table not loaded";
     public const string OpenAdminOnly = "CMIS FUN_1410d55d0: the UGC map table is not loaded";
     public const string OpenHeight = "height: the UGC map table (outdoor group height limit) is not loaded";
-    public const string OpenQuota = "quota: CMIS FUN_1410d27c0 (the group's cells, fd8, and the install counts) is not ported";
+    public const string OpenQuota = "quota: CMIS FUN_1410d27c0: the UGC map table is not loaded";
 
     /// <summary>
     /// FUN_1410ae380 for craft modes 0 and 2 (the look of the guide, m_nCheck): mode 2 is always 1; no item data keeps the
@@ -175,7 +179,7 @@ public static class CubeBuildValidator
         if ((code = Step(Height(c, cell, support), 0x2b, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Step(StackAttach(c, cell, data), 0x3d, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Quotas(c, item, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
-        if ((code = Indoor(c, item, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
+        if ((code = Indoor(c, cell, support.Group, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Step(Lock(c, item.ItemId), 4, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         return open == null ? CubeBuildResult.Passed : CubeBuildResult.Undecided(open);
     }
@@ -201,7 +205,7 @@ public static class CubeBuildValidator
         if ((code = Changeable(c, cell, cube, data)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Step(StackAttach(c, cell, data), 0x3f, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Quotas(c, item, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
-        if ((code = Indoor(c, item, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
+        if ((code = Indoor(c, cell, areaGroup, data, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         if ((code = Step(Lock(c, item.ItemId), 4, ref open)) != 0) return CubeBuildResult.Failed(code, open);
         return open == null ? CubeBuildResult.Passed : CubeBuildResult.Undecided(open);
     }
@@ -355,8 +359,8 @@ public static class CubeBuildValidator
     }
 
     /// <summary>
-    /// vfunc_9 (@0x140881f60, :599-680): the install quotas first (CMIS FUN_1410d27c0 for a type 6 subtype 4 item 0x2d, a
-    /// trigger tool 0x4b, an install npc 99: not kept, open); then in plot mode 1 an npc item (0x5d) or a nurturing cube
+    /// vfunc_9 (@0x140881f60, :599-680): the install quotas first (CMIS FUN_1410d27c0, <see cref="CubePlaceLimits"/>: the own
+    /// plot is at its limit of buildings 0x2d, trigger tools 0x4b or install npcs 99); then in plot mode 1 an npc item (0x5d) or a nurturing cube
     /// (0x65) refuses; in plot mode 3 a doNotInstallBlueprint item or one the price table does not sell (0x5c), one with a
     /// trophy (0x6c), one without a price row (0x6b), or an uploaded look made by another account (look +0x34, 0x6f) refuses.
     /// </summary>
@@ -364,8 +368,9 @@ public static class CubeBuildValidator
     {
         if (!c.HasLocalPc) return 0x2d;
         var fc = FunctionCubeOf(c, data);
-        if ((data.Type == 6 && data.Subtype == 4) || (fc != null && fc.UiFunction == 1) || (fc != null && fc.ControlType == 0xb))
-            open ??= OpenQuota;
+        if (data.Type == 6 && data.Subtype == 4 && !HasRoom(c, CubePlaceLimits.Building, ref open)) return 0x2d;
+        if (fc != null && fc.UiFunction == 1 && !HasRoom(c, CubePlaceLimits.TriggerTool, ref open)) return 0x4b;
+        if (fc != null && fc.ControlType == 0xb && !HasRoom(c, CubePlaceLimits.InstallNpc, ref open)) return 99;
         int plot = c.Cubes.PlotMode;
         if (plot == 1)
         {
@@ -386,12 +391,22 @@ public static class CubeBuildValidator
         return 0;
     }
 
+    /// <summary>CMIS FUN_1410d27c0 for the own account; without the UGC map table the rule is open and the walk goes on.</summary>
+    static bool HasRoom(CubeBuildContext c, int mode, ref string open)
+    {
+        if (c.Limits.HasRoom(c, mode) is { } room) return room;
+        open ??= OpenQuota;
+        return true;
+    }
+
     /// <summary>
     /// vfunc_25 (@0x1408841e0, :1067-1110), codes 0x40 / 0x41, for an item whose install object is an npc cube
-    /// (FUN_1407075a0: control type 4 or 0xb): the field must be indoors and a home (0x40); an npc item also needs its
-    /// install quota (FUN_1410d27c0, open) and a group cube right under the cell (FUN_1410d2da0, 0x41).
+    /// (FUN_1407075a0: control type 4 or 0xb): the field must be indoors and a home (0x40); a maid also needs
+    /// room under the plot's maid limit (FUN_1410d27c0, 0x40), then a ground cube of the group right under the cell
+    /// (FUN_1410d2da0, 0x41). The group (m_pCube's field50) is that of the cube vfunc_34
+    /// finds from the cell down (a replace sets it in vfunc_13, :781).
     /// </summary>
-    static int Indoor(CubeBuildContext c, CubeItemInfo item, ItemData data, ref string open)
+    static int Indoor(CubeBuildContext c, (int X, int Y, int Z) cell, int group, ItemData data, ref string open)
     {
         var fc = FunctionCubeOf(c, data);
         if (!IsNpcCube(fc)) return 0;
@@ -399,8 +414,8 @@ public static class CubeBuildValidator
         if (!c.HasLocalPc || !c.HasCraft) return 0x40;
         if (IsNpc(data, fc))
         {
-            // FUN_1410d27c0 comes first and is not kept; its refusal would give 0x40, so 0x41 waits on it
-            open ??= OpenQuota;
+            if (!HasRoom(c, CubePlaceLimits.Maid, ref open)) return 0x40;
+            if (!c.Cubes.GroupCellBelow(group, cell)) return 0x41;
         }
         if (!c.FieldIsHome) return 0x40;
         return 0;

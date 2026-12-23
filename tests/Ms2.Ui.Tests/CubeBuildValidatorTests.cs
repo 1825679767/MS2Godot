@@ -341,8 +341,8 @@ public class CubeBuildValidatorTests
         // the cube under the cell is group 1 (admin-only)
         IsFail(CubeBuildValidator.Build(c, Cell, Item(id)), 0x5f);
         UgcMaps(group1Admin: false);
-        // past the area rule; outdoors the next stop is the install quota (FUN_1410d27c0, open)
-        IsOpen(CubeBuildValidator.Build(c, Cell, Item(id)), CubeBuildValidator.OpenQuota);
+        // past the area rule; outdoors the next stop is the install quota (FUN_1410d27c0): the group's row allows none
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(id)), 0x4b);
         // the replace: FUN_1410b8790 from the cell finds the cell's own cube, so its group decides
         UgcMaps();
         Place(Cell, Obj, group: 1);
@@ -508,11 +508,109 @@ public class CubeBuildValidatorTests
     // ---- vfunc_9: quotas, plot modes 1 and 3 ----
 
     [Test]
-    public void TheInstallQuotasAreOpen()
+    public void WithoutTheUgcMapTableTheInstallQuotasAreOpen()
     {
         items[Obj].Type = 6;
         items[Obj].Subtype = 4;
         IsOpen(CubeBuildValidator.Build(c, Cell, Item(Obj)), CubeBuildValidator.OpenQuota);
+    }
+
+    // the house map's row with the same limit for every kind, the field the house
+    void HouseLimits(int limit)
+    {
+        c.UgcMaps = new UgcMapTable(new Dictionary<int, XDocument>
+        {
+            [HouseMap] = XDocument.Parse($"<ugcmap><group no=\"1\" adminOnly=\"0\" installableBuildingCount=\"{limit}\" "
+                + $"maidCount=\"{limit}\" triggerCount=\"{limit}\" installNpcCount=\"{limit}\"/></ugcmap>"),
+        });
+        c.FieldId = c.HomeUgcMap = HouseMap;
+        c.HomeUgcGroup = 1;
+    }
+
+    int Limited(string kind)
+    {
+        switch (kind)
+        {
+            case "building":
+                items[Building].Type = 6;
+                return Building;
+            case "maid": return AddFunctionItem(60000011, NpcObj, maid: 3);
+            case "trigger tool": return AddFunctionItem(60000012, TriggerObj);
+            default: return AddFunctionItem(60000013, InstallNpcObj);
+        }
+    }
+
+    // CMIS FUN_1410d27c0 through vfunc_9 (:610-632) and vfunc_25 (:1089-1094): room only while the limit is above the count
+    [TestCase("building", 0x2d)]
+    [TestCase("maid", 0x40)]
+    [TestCase("trigger tool", 0x4b)]
+    [TestCase("install npc", 99)]
+    public void AtThePlotsLimitTheKindIsRefused(string kind, int code)
+    {
+        int id = Limited(kind);
+        HouseLimits(2);
+        Assert.That(CubeBuildValidator.Check(c, Cell, Item(id)), Is.EqualTo(1), "none placed");
+        Place((5, 5, 1), id);
+        Place((7, 7, 1), Obj);
+        Assert.That(CubeBuildValidator.Check(c, Cell, Item(id)), Is.EqualTo(1), "one of two placed");
+        Place((6, 5, 1), id);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(id)), code);
+        Assert.That(CubeBuildValidator.Check(c, Cell, Item(id)), Is.EqualTo(0), "the guide takes the refused look");
+        Assert.That(CubeBuildValidator.Check(c, Cell, Item(Obj)), Is.EqualTo(1), "another kind still has room");
+        Assert.That(map.RemoveCube(CubeCell.Key(5, 5, 1), keep: false), Is.True);
+        Assert.That(CubeBuildValidator.Check(c, Cell, Item(id)), Is.EqualTo(1), "one left the plot");
+        HouseLimits(0);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(id)), code);
+    }
+
+    [Test]
+    public void AMaidNeedsTheGroundRightUnderIt()
+    {
+        int maid = Limited("maid");
+        HouseLimits(2);
+        items[Obj].InstallStackable = 7;
+        Place(Cell, Obj);
+        IsFail(CubeBuildValidator.Build(c, (2, 2, 2), Item(maid)), 0x41);
+        // an install npc without a maid id may stand there
+        Assert.That(CubeBuildValidator.Build(c, (2, 2, 2), Item(Limited("install npc"))).Passes, Is.True);
+    }
+
+    [Test]
+    public void AGuideStepWithoutAMapChangeCountsNothingAndAllocatesNothing()
+    {
+        int maid = Limited("maid");
+        HouseLimits(2);
+        var item = Item(maid);
+        Place((5, 5, 1), maid);
+        Assert.That(CubeBuildValidator.Check(c, Cell, item), Is.EqualTo(1));
+        int walks = c.Limits.Walks;
+        long least = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) CubeBuildValidator.Check(c, (i % 10, 3, 1), item);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.Zero);
+        Assert.That(c.Limits.Walks, Is.EqualTo(walks), "no walk without a change");
+        // each kind of change is seen: a cube in, a cube hidden, the owner gone
+        Place((6, 5, 1), maid);
+        Assert.That(CubeBuildValidator.Check(c, Cell, item), Is.EqualTo(0));
+        Assert.That(c.Limits.Walks, Is.EqualTo(walks + 1));
+        Assert.That(map.SendAway(CubeCell.Key(6, 5, 1), 5000, 0), Is.True);
+        Assert.That(CubeBuildValidator.Check(c, Cell, item), Is.EqualTo(1), "GetCubeAtCell misses a hidden cube");
+        Assert.That(map.TickAway(6000), Is.EqualTo(1));
+        Assert.That(CubeBuildValidator.Check(c, Cell, item), Is.EqualTo(0));
+        map.SetHome(Acct, 10, 0, hasInfo: true);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.True, "no height, no cell counted");
+        map.SetHome(Acct, 10, 5, hasInfo: true);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.False);
+        map.Plots.Apply(new LoadCubesPlots(LoadCubesPlots.ModeStates, new[] { (1, (byte)1) },
+            Array.Empty<LoadCubesPlots.PlotOwner>(), Array.Empty<LoadCubesPlots.PlotSale>()));
+        Assert.That(map.RemoveCube(CubeCell.Key(6, 5, 1), keep: false), Is.True);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.True);
+        Assert.That(map.Plots.RemoveOwner(1, 0, _ => true), Is.True);
+        Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.False, "no own plot, no room");
     }
 
     [Test]
