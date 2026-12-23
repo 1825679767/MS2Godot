@@ -38,10 +38,11 @@ public sealed class ScreenEffects
     }
 
     /// <summary>Starts a post effect part (CPostEffect::vfunc_3 @0x140dbcfd0, ApplyEffect::AddEffect) and gives its node, null
-    /// when the part is refused (<see cref="EffectPostParam.Makes"/>). The node ends by itself or by <see cref="RequestEnd"/>.</summary>
-    public Node3D Play(EffectPart part, in EffectOwner owner)
+    /// when the part is refused (<see cref="EffectPostParam.Makes"/>). The node ends by itself or by <see cref="RequestEnd"/>;
+    /// <paramref name="kept"/> says that the caller will ask for it.</summary>
+    public Node3D Play(EffectPart part, in EffectOwner owner, bool kept)
     {
-        if (!EffectPostParam.Makes(part, owner)) return null;
+        if (!EffectPostParam.Makes(part, owner, kept)) return null;
         if (part.ScreenMask != null)
         {
             // When ReduceFlashing is on, carry the outgoing limiter state across to avoid a 1-frame snap to 0.
@@ -57,6 +58,15 @@ public sealed class ScreenEffects
         next.TakePlaceOf(Running(kind) as ScreenEffectNode);
         host.AddChild(running[kind] = next);
         return next;
+    }
+
+    /// <summary>Takes back a looping effect just made for an insert that keeps no id: the one it replaced is the running one
+    /// again. Nothing for another node, one that has started or one that is not the running one.</summary>
+    public void TakeBack(Node3D node)
+    {
+        if (node is not ScreenEffectNode { Loops: true } n || !GodotObject.IsInstanceValid(n)) return;
+        for (int kind = 0; kind < running.Length; kind++)
+            if (running[kind] == n && !n.Started) { running[kind] = n.GiveBack(); n.QueueFree(); return; }
     }
 
     /// <summary>Asks a post effect's node to end by its own fade out; false for any other node.</summary>

@@ -47,6 +47,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     // the sounds of each kept effect: stopped with it (CSoundEventEffect::vfunc_5), left to play on when it is released
     readonly Dictionary<int, List<(int Voice, bool DoNotStop)>> keptSounds = new();
     readonly HashSet<int> looping = new();   // kept effects with a part whose param loops (CEffect m_b2c, the "loop" attribute)
+    readonly HashSet<int> loopingScreen = new();   // those with a looping full-screen post effect
     readonly ScreenEffects screen;           // the full-screen post effects, one of each kind (ApplyEffect)
     // each kept effect's attach type 1 nif parts hung on its actor: the parts CNifEffect::vfunc_11 moves to the world on a
     // skill state's release (ReleaseFromState)
@@ -475,7 +476,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
 
     /// <summary>Whether a kept effect's handle has a looping part (CEffect m_b2c), including 0%-skipped visual loops.</summary>
-    internal bool IsLooping(int handle) => looping.Contains(handle);
+    internal bool IsLooping(int handle) => looping.Contains(handle) || loopingScreen.Contains(handle);
 
     /// <summary>Tags a kept handle with its remote owner (kind 3 or 4) so mid-fight party join/leave updates its
     /// <c>fx_opacity_group</c> in place with zero per-frame work and zero material duplication.</summary>
@@ -516,10 +517,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>
     /// A kept effect let go of with no release, as the client's InsertEffect keeps no id (the spawn-then-release inserts):
     /// its parts play to their own ends where they are, those on the actor on it. A looping part stops the whole effect at
-    /// once, as a release would (<see cref="ReleaseFromState"/>).
+    /// once, as a release would (<see cref="ReleaseFromState"/>). A looping full-screen post effect is taken back: the client
+    /// makes none for such an insert (<see cref="Ms2.Formats.World.EffectPostParam.Makes"/>), and the one it replaced runs on.
     /// </summary>
     public void Release(int handle)
     {
+        if (loopingScreen.Remove(handle) && kept.TryGetValue(handle, out var made))
+            foreach (var n in made) screen.TakeBack(n);
         if (looping.Contains(handle)) { FadeOut(handle, 0); return; }
         kept.Remove(handle);
         keptOpacityOwners.Remove(handle);
@@ -539,7 +543,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// </summary>
     public void ReleaseFromState(int handle)
     {
-        if (looping.Contains(handle)) { FadeOut(handle, 0); return; }
+        if (IsLooping(handle)) { FadeOut(handle, 0); return; }
         if (onNode.Remove(handle, out var parts))
             foreach (var fx in parts)
                 if (IsInstanceValid(fx) && !fx.Finished && fx.IsInsideTree() && fx.GetParent() is { } host && host != this)
@@ -582,6 +586,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public void FadeOut(int handle, float seconds)
     {
         looping.Remove(handle);
+        loopingScreen.Remove(handle);
         onNode.Remove(handle);
         keptOpacityOwners.Remove(handle);
         if (keptSounds.Remove(handle, out var sounds))
@@ -681,7 +686,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             // a cameraMove part is refused for another PC's effect (CCameraMoveEffectParam::vfunc_7 @0x140afeb90)
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeCameraMove && !Ms2.Formats.World.EffectCameraMoveParam.Makes(part, owner)) continue;
             // a full-screen post effect too (CPostEffectParam::vfunc_7 @0x140dbcf00)
-            if (part.Post != null && !Ms2.Formats.World.EffectPostParam.Makes(part, owner)) continue;
+            if (part.Post != null && !Ms2.Formats.World.EffectPostParam.Makes(part, owner, keep)) continue;
             made++;
         }
         if (made == 0 && all.Count > 0) return null;
@@ -806,9 +811,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // a full-screen post effect (CPostEffect::vfunc_3): the mask, monochrome, radial blur, gaussian blur or
                 // shimmer; a loop holds it until the effect is stopped, a new one of its kind takes its place
-                if (screen.Play(part, owner) is not { } post) continue;
+                if (screen.Play(part, owner, keep) is not { } post) continue;
                 if (keep) nodes.Add(post);
-                if (keep && part.Loop) looping.Add(handle);
+                if (keep && part.Loop) loopingScreen.Add(handle);
                 Spawned++;
                 continue;
             }

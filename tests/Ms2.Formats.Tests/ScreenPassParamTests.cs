@@ -50,8 +50,25 @@ public class ScreenPassParamTests
     {
         var p = Part($"type=\"{type}\" loop=\"true\"");
         for (int kind = 0; kind <= 6; kind++)
-            Assert.That(EffectPostParam.Makes(p, EffectOwner.OfKind(kind)), Is.EqualTo(kind != 3), $"target kind {kind}");
-        Assert.That(EffectPostParam.Makes(Part("type=\"nif\""), EffectOwner.OfKind(1)), Is.False, "not a post effect");
+            Assert.That(EffectPostParam.Makes(p, EffectOwner.OfKind(kind), kept: true), Is.EqualTo(kind != 3), $"target kind {kind}");
+        Assert.That(EffectPostParam.Makes(Part("type=\"nif\""), EffectOwner.OfKind(1), kept: true), Is.False, "not a post effect");
+    }
+
+    // CreateEffect (effectservice.cpp:347-352): an effect nobody keeps the id of would never be stopped
+    [TestCase("monochrome")]
+    [TestCase("radialBlur")]
+    [TestCase("gaussianBlur")]
+    [TestCase("postShimmer")]
+    [TestCase("screenMasking")]
+    public void ALoopIsMadeOnlyForAKeptEffect(string type)
+    {
+        var loop = Part($"type=\"{type}\" loop=\"true\"");
+        var once = Part($"type=\"{type}\" loop=\"false\" duration=\"1\"");
+        var own = EffectOwner.OfKind(1);
+        Assert.That(EffectPostParam.Makes(loop, own, kept: true), Is.True, "a kept loop");
+        Assert.That(EffectPostParam.Makes(loop, own, kept: false), Is.False, "a loop of a hit or a cast");
+        Assert.That(EffectPostParam.Makes(once, own, kept: true), Is.True, "a kept effect with an end");
+        Assert.That(EffectPostParam.Makes(once, own, kept: false), Is.True, "a hit's effect with an end");
     }
 
     [GameData]

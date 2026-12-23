@@ -119,7 +119,7 @@ public partial class ScreenPassShot : Node
             {
                 var parts = table.Get(fx)?.Where(p => p.Post != null).ToList();
                 if (parts is not { Count: > 0 }) { GD.PrintErr($"screen pass shot: FAIL {fx} has no screen part"); return 2; }
-                foreach (var p in parts) ScreenEffects.Current.Play(p, EffectOwner.OfKind(1));
+                foreach (var p in parts) ScreenEffects.Current.Play(p, EffectOwner.OfKind(1), kept: true);
             }
             bool off = set.TryGetValue("screen", out var screen) && screen == "off";
             // the tree is stopped: the effects run here, for the time asked

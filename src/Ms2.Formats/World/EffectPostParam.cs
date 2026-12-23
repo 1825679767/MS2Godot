@@ -32,9 +32,13 @@ public abstract class EffectPostParam
     /// <summary>
     /// Whether CreateEffect makes the part for <paramref name="owner"/>: CPostEffectParam::vfunc_7 (@0x140dbcf00,
     /// posteffectparam.cpp:91-98) refuses a target of kind 3 (another PC) besides CEffectParam::vfunc_7's filters
-    /// (<see cref="EffectPart.SkippedFor"/>): another player's form or skill never changes the own screen.
+    /// (<see cref="EffectPart.SkippedFor"/>): another player's form or skill never changes the own screen. A loop is made only for a
+    /// <paramref name="kept"/> effect, whose id can stop it: for an insert that keeps none (m_bFlag34 set, as NoticeMessage starts;
+    /// FUN_1411a49c0, the kept insert, clears it) CreateEffect logs that a loop must be stopped by its caller and gives no effect
+    /// (effectservice.cpp:347-352).
     /// </summary>
-    public static bool Makes(EffectPart part, in EffectOwner owner) => part.Post != null && !part.SkippedFor(owner) && owner.Kind != 3;
+    public static bool Makes(EffectPart part, in EffectOwner owner, bool kept) =>
+        part.Post is { } post && (kept || !post.Loop) && !part.SkippedFor(owner) && owner.Kind != 3;
 
     private protected void ReadShared(XElement e)
     {

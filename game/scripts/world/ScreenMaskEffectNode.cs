@@ -35,6 +35,7 @@ public sealed partial class ScreenMaskEffectNode : ScreenEffectNode
     readonly TextureRect rect;
     FlashLimiter.ScreenMaskLimiter limiter;
     double clock;
+    readonly bool loops;
     float shown = -1f;
     double nextTrace;
 
@@ -43,6 +44,7 @@ public sealed partial class ScreenMaskEffectNode : ScreenEffectNode
         ScriptKeep.Hold(this);
         effect = new ScreenMaskEffect(param);
         delay = param.StartDelay;
+        loops = param.Loop;
         Name = NodeName;
         var layer = new CanvasLayer { Name = LayerName, Layer = Layer };
         cachedMask = TextureOf(packs, param.Texture);
@@ -95,6 +97,8 @@ public sealed partial class ScreenMaskEffectNode : ScreenEffectNode
         }
         return cachedMask.Lum = lum;
     }
+
+    public override bool Loops => loops;
 
     bool carries;   // the flash limiter's level was carried over: from its first frame this mask shows it, not the one before
 

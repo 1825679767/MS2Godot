@@ -184,6 +184,8 @@ void fragment() {
     /// <summary>The pass draws now.</summary>
     public bool Drawing => layer.Visible;
 
+    public override bool Loops => param.Loop;
+
     public override void RequestEnd()
     {
         if (!Started) { effect.Stop(); FreeReplaced(); QueueFree(); return; }

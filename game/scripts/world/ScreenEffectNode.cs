@@ -17,6 +17,8 @@ public abstract partial class ScreenEffectNode : Node3D
     public bool Replaced { get; private set; }
     /// <summary>Its start delay is over.</summary>
     public bool Started { get; private protected set; }
+    /// <summary>The part loops: only a request ends it.</summary>
+    public abstract bool Loops { get; }
     /// <summary>CScreenEffectBase::vfunc_3 through CEffectService::FUN_1411a6060: the fade out.</summary>
     public abstract void RequestEnd();
 
@@ -27,6 +29,17 @@ public abstract partial class ScreenEffectNode : Node3D
         before = old;
         old.Replaced = true;
         old.SetProcess(false);
+    }
+
+    /// <summary>The replaced one runs again in this one's place; null when there was none.</summary>
+    internal ScreenEffectNode GiveBack()
+    {
+        var old = before;
+        before = null;
+        if (!IsInstanceValid(old)) return null;
+        old.Replaced = false;
+        old.SetProcess(true);
+        return old;
     }
 
     /// <summary>This one has started, or never will: the picture it replaced goes, and with it the one that waited for it.</summary>

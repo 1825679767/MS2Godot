@@ -188,7 +188,7 @@ public partial class ScreenPassCheck : Node
         {
             ui.Visible = false;
             var node = service.GetChildCount();
-            var pass = ScreenEffects.Current.Play(part, EffectOwner.OfKind(1)) as ScreenPassNode;
+            var pass = ScreenEffects.Current.Play(part, EffectOwner.OfKind(1), kept: true) as ScreenPassNode;
             if (pass == null) { fails.Add($"{tag} {name}: not started"); continue; }
             var on = await Shot($"{tag}_{name}");
             int off = 0, seen = 0, changed = 0;
@@ -250,11 +250,46 @@ public partial class ScreenPassCheck : Node
             foreach (int k in AllKinds) ScreenEffects.Current.Running(k)?._Process(0.05);
     }
 
+    /// <summary>A looping screen part of an effect nobody keeps the id of (a hit, a cast, an insert) could never be stopped: it is
+    /// not made, by any of the three ways to play one, and what runs in its place stays.</summary>
+    void Loops(Net.CombatLayer combat, EffectTable table, Node3D actor)
+    {
+        const string Huge = "BG/Common/Eff_Blunt_Hit_Huge.xml", Break = "BG/Common/ScreenMask/Eff_CameraMasking_SkillBreak.xml", Rain = "BG/Weather/Eff_Rain.xml";
+        foreach (var file in new[] { Huge, Break })
+        {
+            if (table.Get(file)?.Any(p => p.Post is { Loop: true }) != true) { fails.Add($"{file}: no looping screen part"); continue; }
+            combat.PlayEffectOn(file, actor, 1);
+            Step(6);
+            if (Running().Any()) fails.Add($"{file} as a hit's effect: {Names(Running())} never ends");
+            Clear();
+            service.Insert(file, Ms2.Formats.Model.Xform.Identity, true, 0, 1);
+            Step(6);
+            if (Running().Any()) fails.Add($"{file} as an insert: {Names(Running())} never ends");
+            Clear();
+        }
+        int rain = service.Spawn(Rain, Ms2.Formats.Model.Xform.Identity, false, 0);
+        Step(0.5);
+        var on = ScreenEffects.Current.Running(EffectSkipTable.TypeMonochrome);
+        service.Release(service.SpawnOn(Break, actor, 1, noCull: true));
+        if (Names(Running()) != Names(new[] { EffectSkipTable.TypeMonochrome }) || ScreenEffects.Current.Running(EffectSkipTable.TypeMonochrome) != on)
+            fails.Add($"an insert with a loop takes the rain's grey away (runs {Names(Running())})");
+        Step(1);
+        if (on is not ScreenPassNode { Drawing: true }) fails.Add("the rain's grey does not run on after the insert");
+        service.FadeOut(rain, 0);
+        Step(1);
+        if (Running().Any()) fails.Add($"after the rain's end {Names(Running())} is on");
+    }
+
+    void Clear()
+    {
+        foreach (int k in AllKinds) ScreenEffects.Current.Running(k)?.QueueFree();
+    }
+
     /// <summary>A new effect of a kind that runs: the picture before stays until the new one starts, so no unchanged frame shows
     /// between them; an end asked for in between leaves nothing. A pass that changes nothing is not drawn.</summary>
     void Replacing()
     {
-        ScreenPassNode Start(string attrs) => ScreenEffects.Current.Play(Part(EffectSkipTable.TypeMonochrome, attrs), EffectOwner.OfKind(1)) as ScreenPassNode;
+        ScreenPassNode Start(string attrs) => ScreenEffects.Current.Play(Part(EffectSkipTable.TypeMonochrome, attrs), EffectOwner.OfKind(1), kept: true) as ScreenPassNode;
         static bool Shown(ScreenPassNode n) => IsInstanceValid(n) && !n.IsQueuedForDeletion() && n.Drawing;
         var a = Start("saturationMax=\"0.3\"");
         Step(0.1);
@@ -276,7 +311,7 @@ public partial class ScreenPassCheck : Node
         {
             string name = kind == EffectSkipTable.TypeMonochrome ? "saturation" : kind == EffectSkipTable.TypeRadialBlur ? "dist" : kind == EffectSkipTable.TypeGaussianBlur ? "offset" : "blending";
             string none = kind == EffectSkipTable.TypeMonochrome ? "1" : "0", some = "0.5";
-            var n = ScreenEffects.Current.Play(Part(kind, $"{name}Min=\"{none}\" {name}Max=\"{some}\" useFade=\"true\" fadeStartDuration=\"1\""), EffectOwner.OfKind(1)) as ScreenPassNode;
+            var n = ScreenEffects.Current.Play(Part(kind, $"{name}Min=\"{none}\" {name}Max=\"{some}\" useFade=\"true\" fadeStartDuration=\"1\""), EffectOwner.OfKind(1), kept: true) as ScreenPassNode;
             n._Process(0.05);
             if (n.Drawing) fails.Add($"kind {kind}: the first frame of its fade changes nothing and is drawn");
             Step(0.5);
@@ -320,6 +355,7 @@ public partial class ScreenPassCheck : Node
         Step(2);
         if (Running().Any()) fails.Add("the cast's blur does not end by itself");
 
+        Loops(combat, table, actor);
         Replacing();
 
         // the area effects: every map's and the seven weathers'

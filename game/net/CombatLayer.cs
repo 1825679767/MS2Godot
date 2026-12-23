@@ -232,8 +232,8 @@ void fragment() {
             if (part.Post != null)
             {
                 // a full-screen post effect: the field's one of its kind (CPostEffect::vfunc_3, ApplyEffect); a hit or a cast keeps
-                // no handle, so a loop runs until another takes its place or the field goes, as in the client
-                if (World.ScreenEffects.Current?.Play(part, owner) == null) EffectsNotNif++;
+                // no handle, so a loop, which nothing could end, is not made (EffectPostParam.Makes)
+                if (World.ScreenEffects.Current?.Play(part, owner, kept: false) == null) EffectsNotNif++;
                 continue;
             }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) { EffectsNotNif++; continue; }
