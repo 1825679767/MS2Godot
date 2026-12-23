@@ -13,7 +13,8 @@ public struct PictureQuad
     public string File;
     public Rect2 Src, Dst;
     public Transform2D Xf;
-    public bool Turned, Add;
+    /// <summary><see cref="Grey"/>: the movie takes its colours out; a canvas that shows such a state draws it with a material.</summary>
+    public bool Turned, Add, Grey;
     public Color Mul;
 }
 
@@ -116,8 +117,8 @@ public sealed partial class NativePictures
     /// <summary>Some of the symbol's own children only: those <paramref name="keep"/> takes by instance name and class
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
     /// those of that child, drawn where the symbol has it and through the symbol's grid.</summary>
-    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null) =>
-        Get(symbol, frame, place, 0, part, keep, within);
+    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null, int nested = 0) =>
+        Get(symbol, frame, place, nested, part, keep, within);
 
     NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null)
     {
@@ -316,14 +317,14 @@ public sealed partial class NativePictures
         return t;
     }
 
-    struct Move { public int Frame; public Transform2D? Xf; public NativeArt.ColorXf? Color; public bool? Visible; }
+    struct Move { public int Frame; public Transform2D? Xf; public NativeArt.ColorXf? Color; public bool? Visible, Grey; }
 
     /// <summary>A child of a sprite's timeline, read once: an effect asks for each of its frames.</summary>
     sealed class Kid
     {
         public string Name, Class;
         public int Id = -1, Depth, First, Last, Clip = -1;
-        public bool Visible, Add;
+        public bool Visible, Add, Grey;
         public Transform2D Xf;
         public NativeArt.ColorXf Color;
         public JsonNode Filters;
@@ -344,7 +345,7 @@ public sealed partial class NativePictures
                 Name = (string)c["name"], Class = (string)c["class"], Id = (int?)c["id"] ?? -1, Depth = (int?)c["depth"] ?? 0,
                 First = (int?)c["first"] ?? 0, Last = (int?)c["last"] ?? int.MaxValue, Clip = (int?)c["clipDepth"] ?? -1,
                 Visible = (bool?)c["visible"] != false, Add = (int?)c["blend"] == 8,   // SWF blend mode 8: add
-                Xf = NativeArt.Matrix(c["matrix"]), Color = NativeArt.ColorXf.From(c["color"]), Filters = c["filters"],
+                Xf = NativeArt.Matrix(c["matrix"]), Color = NativeArt.ColorXf.From(c["color"]), Filters = c["filters"], Grey = TakesColour(c["filters"]),
                 Moves = new Move[moves?.Count ?? 0],
             };
             for (int j = 0; j < k.Moves.Length; j++)
@@ -354,11 +355,26 @@ public sealed partial class NativePictures
                 {
                     Frame = (int)m["frame"], Xf = (bool?)m["hasMatrix"] == true ? NativeArt.Matrix(m["matrix"]) : null,
                     Color = m["color"] is { } mc ? NativeArt.ColorXf.From(mc) : null, Visible = (bool?)m["visible"],
+                    Grey = m["filters"] is { } mf ? TakesColour(mf) : null,
                 };
             }
         }
         // a stable order: what the timeline places at one depth stays in its order
         return kids[sprite] = list.OrderBy(k => k.Depth).ToArray();
+    }
+
+    /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same.</summary>
+    static bool TakesColour(JsonNode filters)
+    {
+        if (filters is not JsonArray list) return false;
+        foreach (var f in list)
+        {
+            if ((string)f["type"] != "colorMatrix" || f["matrix"] is not JsonArray { Count: 20 } m) continue;
+            bool same = true;
+            for (int i = 0; i < 5; i++) same &= NativeArt.Num(m[i], 0) == NativeArt.Num(m[5 + i], 0) && NativeArt.Num(m[i], 0) == NativeArt.Num(m[10 + i], 0);
+            if (same) return true;
+        }
+        return false;
     }
 
     /// <summary>A scale-9 sprite's grid at one placement: the placement's lengths stretch the grid, its turn stays outside.</summary>
@@ -380,6 +396,7 @@ public sealed partial class NativePictures
         /// <summary>The one child to draw, <see cref="Keep"/> and <see cref="Frame"/> are then its; null for the symbol itself.</summary>
         public string Within;
         public int Frame;
+        bool grey;
 
         /// <summary>Deeper than any symbol of the game's movies nests; a loop in broken data ends here.</summary>
         const int MaxDepth = 24;
@@ -418,13 +435,14 @@ public sealed partial class NativePictures
                 if (depth == (Within == null ? 0 : 1) && Keep != null && !Keep(c.Name, c.Class)) continue;
                 var m = c.Xf;
                 var col = c.Color;
-                bool visible = c.Visible;
+                bool visible = c.Visible, takes = c.Grey, before = grey;
                 foreach (var mv in c.Moves)
                 {
                     if (mv.Frame > frame) break;
                     if (mv.Xf is { } mx) m = mx;
                     if (mv.Color is { } mc) col = mc;
                     if (mv.Visible is { } v) visible = v;
+                    if (mv.Grey is { } g) takes = g;
                 }
                 var childScope = scope;
                 int id = c.Id;
@@ -457,8 +475,10 @@ public sealed partial class NativePictures
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
+                grey |= takes;
                 int frames = Nested == 0 ? 1 : (int?)cs["timeline"]?["frames"] ?? 1;
                 Symbol(childScope, id, depth == 0 && Within != null ? Frame : frames > 1 ? Nested % frames : 0, at, m, mul * col.Mul, childAdd, inner, cut, depth + 1);
+                grey = before;
             }
         }
 
@@ -532,7 +552,7 @@ public sealed partial class NativePictures
         void Put(Texture2D tex, string file, Rect2 src, Rect2 local, Transform2D xf, Color mul, bool add, Rect2? clip)
         {
             bool plain = Straight(xf) && xf.X.X > 0 && xf.Y.Y > 0;
-            var q = new PictureQuad { Tex = tex, File = file, Src = src, Mul = mul, Add = add, Turned = !plain, Xf = xf, Dst = local };
+            var q = new PictureQuad { Tex = tex, File = file, Src = src, Mul = mul, Add = add, Grey = grey, Turned = !plain, Xf = xf, Dst = local };
             if (plain) q.Dst = new Rect2(xf.Origin + local.Position * new Vector2(xf.X.X, xf.Y.Y), local.Size * new Vector2(xf.X.X, xf.Y.Y));
             if (clip is { } c)
             {
