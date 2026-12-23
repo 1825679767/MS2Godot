@@ -815,7 +815,7 @@ public sealed partial class NpcTalk : Node
         // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
         PadShotKeys();
         var model = StreamerView.Model(TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup));
-        window = new MovieDialog(ui, side, model, size);
+        window = TalkDialog(model, size);
         layer.AddChild(window);
         Talks++;
         GD.Print($"talk npc {row.Id} {row.Name}{(npc == null ? " (without an npc)" : "")}: script {script.Id} ({script.Contents.Count} page(s)), illust {row.Illust}");

@@ -302,7 +302,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.OriginalRewardToasts = on;
                 OriginalRewardToastsChanged?.Invoke(on);
                 break;
-            case "original_inventory": Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); break;   // the next open of the bag and the next tooltip read it
+            case "original_inventory": Settings.OriginalInventory = on; TooltipLayer.OriginalWindowsChanged(); break;   // the next open of a window and the next tooltip read it
             case "world_map_zoom_glide":
                 Settings.WorldMapZoomGlide = on;
                 WorldMapZoomGlideChanged?.Invoke(on);
