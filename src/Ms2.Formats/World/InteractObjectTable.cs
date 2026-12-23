@@ -17,6 +17,8 @@ public sealed class InteractObjectRow
     /// <summary>1 Mesh, 2 Telescope, 3 UI, 4 Web, 5 DisplayImage, 6 Gathering, 7 GuildPoster, 8 BillBoard, 9 WatchTower.</summary>
     public int Type;
     public int Collection;
+    /// <summary>&lt;reward firstExpType&gt; is "telescope" (experience type 3, commonenum.cpp:1204).</summary>
+    public bool FirstExpTelescope;
     public uint ReactCount;
 
     // <mesh>
@@ -169,6 +171,9 @@ public sealed class InteractObjectTable
                                 break;
                             case "conditionAdditionalEffect":
                                 row.ConditionEffects = ParseConditionEffects(sub.GetAttribute("id"), sub.GetAttribute("level"));
+                                break;
+                            case "reward":
+                                row.FirstExpTelescope = string.Equals(sub.GetAttribute("firstExpType"), "telescope", StringComparison.Ordinal);
                                 break;
                             case "time":
                                 row.ResetTimeMs = UInt(sub.GetAttribute("resetTime"));

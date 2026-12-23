@@ -251,7 +251,7 @@ public sealed class MinimapCallbacksAndTooltipsTests
         Assert.That(portal.UserFunction, Is.Not.Null);
         var portalTip = portal.UserFunction(new object[] { "tooltip" }) as AsObject;
         Assert.That(portalTip, Is.Not.Null);
-        Assert.That(Rt.ToString(host.Get(portalTip, "text")), Is.EqualTo("TriaGate"));
+        Assert.That(Rt.ToString(host.Get(portalTip, "text")), Is.EqualTo(ClientFormat.Format(model.Tables.Common("s_minimap_tooltip_portal"), "TriaGate")));
         portal.UserFunction(new object[] { "click" });
         Assert.That(clickedRoom, Is.EqualTo(77u));
 

@@ -252,6 +252,9 @@ public partial class LiveSession
         catch (Exception e) { GD.PushWarning($"live: special ability table: {e.Message}"); return false; }
     }
 
+    /// <summary>A telescope was used for the first time (its interact row id).</summary>
+    public event Action<int> TelescopeFound;
+
     void NewFieldInteractObjects(int mapId)
     {
         InteractObjects?.CancelCast();
@@ -272,7 +275,8 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering, sharedCollectedIds: Me.UsedInteractIds) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects.TelescopeFound = id => TelescopeFound?.Invoke(id);
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held

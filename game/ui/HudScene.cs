@@ -182,6 +182,7 @@ public partial class HudScene : Node, IUiStageHost
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
@@ -2471,6 +2472,8 @@ public partial class HudScene : Node, IUiStageHost
         }
         var icons = minimapIcons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
+        icons.DungeonRooms = () => hudModel?.Tables.DungeonRooms;
+        c.Icons = icons;
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
         // RegisterPortal's AddProxyObject): an xblock portal the server never lists has no proxy and no mark, a spawned one
@@ -2487,15 +2490,16 @@ public partial class HudScene : Node, IUiStageHost
             {
                 int field = fc.FieldId, target = p.TargetField, type = (int)p.Entity.Number("PortalType"), id = p.Id;
                 bool own = p.Visible && p.Entity.Bool("MinimapIconVisible", true);
-                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible);
+                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id);
                 if (e == null) continue;
                 var at = p.Position;
                 marks.Add(new()
                 {
                     Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
                     PortalVisible = () => own,
-                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible),
+                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id),
                     PortalDest = () => target > 0 && icons.IsIndoor(target) ? target : 0,
+                    PortalTarget = () => target,
                 });
             }
         static bool IsModel(FieldEntity e, string model) =>
@@ -2511,6 +2515,7 @@ public partial class HudScene : Node, IUiStageHost
             Place(MinimapIcons.Taxi(data.FoundTaxis.Contains(fc.FieldId), best, World.TaxiStations.HomeTaxiField(assets.Packs, fc.FieldId) == true,
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
+        MinimapTelescopes(fc, marks);
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;
@@ -2550,6 +2555,25 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>The field's xblock portal ids at the minimap's build (a scripted run compares them with the marks).</summary>
     int[] minimapXblockPortals = Array.Empty<int>();
 
+    /// <summary>
+    /// BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791), after BuildTaxi: a mark for each MS2Telescope of the field whose interact row
+    /// rewards a telescope's first use (<see cref="MinimapIcons.TelescopeMarked"/>), enabled once this character used it.
+    /// </summary>
+    void MinimapTelescopes(World.FieldContents fc, List<Ms2.Ui.Hud.MinimapController.Mark> marks)
+    {
+        // perf-ok: once per field load
+        foreach (var t in MinimapIcons.TelescopeMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(), () => InteractObjectTable.Shared(assets.Packs)))
+        {
+            var (id, at) = t;
+            MinimapIcons.Entity Now() => MinimapIcons.Telescope(Net.LiveSession.Instance?.Me.UsedInteractIds.Contains(id) == true);
+            marks.Add(new()
+            {
+                Entity = Now(), Remade = Now, Position = () => at, GroupType = 3, TelescopeId = id,
+                TooltipText = hudModel.Tables.Common("s_word_telescope"),
+            });
+        }
+    }
+
     /// <summary>The local player for RefreshLocalPlayer: its position, GetPlayerHeading and dead state (none offline).</summary>
     (Vec3, float, bool) LocalMinimapPlayer()
     {
@@ -2561,7 +2585,7 @@ public partial class HudScene : Node, IUiStageHost
         // yaw, not follow m_68): follow ms2yaw = 180 - godotMoveYaw; zero flat dir (straight-down) gives atan2(0,0)=0 -> 270 - rotZ.
         if (field != null && player.Visual != null)
             heading = PlayerHeading(player.CameraYawValid ? 180f - Mathf.RadToDeg(player.CameraYaw) : 0f, player.FacingRotZ);
-        return (ToMs2(player.GlobalPosition), heading, false);
+        return (ToMs2(player.GlobalPosition), heading, Net.LiveSession.Instance?.Me.Dead == true);
     }
 
     /// <summary>
@@ -2781,6 +2805,7 @@ public partial class HudScene : Node, IUiStageHost
         fieldEnterMoviePending = true;
         fieldNamePending = true;
         houseMarkEntry.FieldMoved();
+        worldMapTrail.Entered(xblockFieldId, worldMapTable);
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
         FieldMoves++;
@@ -3439,6 +3464,7 @@ public partial class HudScene : Node, IUiStageHost
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
+        CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
@@ -4030,6 +4056,7 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog worldMap;
     Ms2.Ui.WorldMap.WorldMapQuests worldMapQuests;      // the quest lines; its npc field table is read once, the character's state each open
     Ms2.Ui.Hud.WorldMapController worldMapSide;     // kept between opens, as the client keeps the dialog (the island indices)
+    readonly Ms2.Ui.WorldMap.WorldMapFieldTrail worldMapTrail = new();     // SelectFieldTile at each field entry
     Ms2.Ui.WorldMap.WorldMapTable worldMapTable;    // WorldMapManager (WindowTables.WorldMap: one per string language)
     static Ms2.Ui.WorldMap.FieldMissionTable fieldMissionTable;    // CFieldMissionTable, read once
     UiAssets.ImageReadAhead worldMapTileReads;    // the open's tile files read on a worker (WorldMapController.TilesQueued)
@@ -4183,8 +4210,11 @@ public partial class HudScene : Node, IUiStageHost
             }
             catch (Exception e) { GD.PushWarning("world map: " + e.Message); return; }
             int fieldId = xblockFieldId;
+            worldMapTrail.Entered(fieldId, worldMapTable);
             worldMapSide = new Ms2.Ui.Hud.WorldMapController
             {
+                InHome = id => HomeOptionHost.FieldIsHome(assets.Packs, id),
+                HomeReturnMap = () => Ms2Godot.Net.LiveSession.Instance?.HomeReturnMap ?? 0,
                 Table = worldMapTable,
                 Meta = meta,
                 NpcFieldOpen = NpcFieldOpen,
@@ -4305,6 +4335,7 @@ public partial class HudScene : Node, IUiStageHost
             var qtable = questLog?.Table;
             var attackConstants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
             worldMapSide.IsMissionAttackField = fid => qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
+            worldMapSide.MissionAttackAlliance = fid => qtable?.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) ?? 0;
             worldMapSide.RemainingMissionAttackCount = () => attackConstants.Int("FameContentsMissionAttackCount", 5) - live.Quests.RefreshCount;
             worldMapSide.SendMissionAttack = fid =>
             {
@@ -4325,6 +4356,7 @@ public partial class HudScene : Node, IUiStageHost
         else
         {
             worldMapSide.IsMissionAttackField = _ => false;
+            worldMapSide.MissionAttackAlliance = null;
             worldMapSide.RemainingMissionAttackCount = () => 0;
             worldMapSide.SendMissionAttack = null;
         }
