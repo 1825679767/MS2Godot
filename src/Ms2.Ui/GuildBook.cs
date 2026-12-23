@@ -195,9 +195,9 @@ public sealed class GuildBook
     /// <summary>The constant guildStorageGiftNeedPeriod (default 7, unit_1402ab440_constantsblocks.cpp:952).</summary>
     public Func<int> GuildStorageGiftNeedPeriod = () => 7;
     /// <summary>CItemData::GetSlotMax of an item id (FUN_14053f870 then GetSlotMax); null when there is no item data.
-    /// STILL-OPEN: without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, int?> ItemSlotMax;
-    /// <summary>CItemData::HasStringTag(0xd7) of an item id. STILL-OPEN: without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// <summary>CItemData::HasStringTag(0xd7) of an item id. The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, bool> ItemHasStringTag0xd7;
 
     /// <summary>CGuildInfo::GetStorageItemCount (@0x1404d2db0): the count of (item id, rank), 0 when absent.</summary>

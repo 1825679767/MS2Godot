@@ -358,6 +358,14 @@ public sealed record CustomTriggerStringEvent(int Id, IReadOnlyList<KeyValuePair
 /// children each place one world map event tag (GameEventWorldmapIconCli::OnStart @0x140ce4e00, client/ms2/gameeventcli.cpp:859).</summary>
 public sealed record WorldmapIconEvent(int Id, string Xml);
 
+/// <summary>GameEventOntime (commonfiles/gameevent.cpp:1131): the event id and its end m_38 in unix seconds, the time the on-time notice
+/// counts down to (GameEventOntimeCli::OnStart @0x140ce28a0, client/ms2/gameeventcli.cpp:203).</summary>
+public sealed record OntimeEvent(int Id, long End);
+
+/// <summary>GameEventUpdateString (commonfiles/gameevent.cpp:2625): the event id and an xml of string table rows m_d0
+/// (GameEventUpdateStringCli::OnStart @0x140ce4a20, client/ms2/gameeventcli.cpp:798).</summary>
+public sealed record UpdateStringEvent(int Id, string Xml);
+
 /// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
 /// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet). A PetMastery event
 /// reads two ints (:4069): m_d0 is <paramref name="Rate"/>, m_d4 the <paramref name="TamingRate"/>. A
@@ -1030,8 +1038,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new StringBoardLinkEvent(id, r.ReadUnicodeString()));
                 return true;
             }
-            // id, W: UpdateString (gameevent.cpp:2625), RankDuel (:3075)
-            case "UpdateString": case "RankDuel":
+            // id, W: UpdateString (gameevent.cpp:2625), an xml of string table rows
+            case "UpdateString":
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new UpdateStringEvent(id, r.ReadUnicodeString()));
+                return true;
+            }
+            // id, W: RankDuel (:3075)
+            case "RankDuel":
                 r.ReadInt(); W(r);
                 return true;
 
@@ -1154,8 +1169,15 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 dungeonRoom?.Add(new DungeonBonusRewardEvent(id, dungeonId, group, meso, exp, rolls, boxes));
                 return true;
             }
-            // id, L: Ontime (:1131), ShutdownDummy (:6563)
-            case "Ontime": case "ShutdownDummy":
+            // id, L: Ontime (:1131), its end time
+            case "Ontime":
+            {
+                int id = r.ReadInt();
+                contexts?.Add(new OntimeEvent(id, r.ReadLong()));
+                return true;
+            }
+            // id, L: ShutdownDummy (:6563)
+            case "ShutdownDummy":
                 r.ReadInt(); r.ReadLong();
                 return true;
             case "QuestTag":            // :1245: id, W, L, L

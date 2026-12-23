@@ -169,7 +169,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonRecords), () => DungeonRecords.Clear());
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
-        r.Register(nameof(Factors), () => Factors.Reset());
+        r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
@@ -217,6 +217,8 @@ public partial class LiveSession
         r.Register(nameof(SaleHousings), () => SaleHousings.Clear());
         r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
         r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
+        r.Register(nameof(StringUpdates), () => StringUpdates.Clear());
+        r.Register(nameof(ontime), () => ontime?.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });
