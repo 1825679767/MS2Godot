@@ -255,6 +255,9 @@ public class StoreDialogTests
         Assert.That(w.Boxes, Is.Empty, "found");
         Assert.That((SearchMark(h, c, 20), SearchMark(h, c, 25), SearchMark(h, c, 3)), Is.EqualTo((false, false, true)));
         Assert.That(pushed, Is.EquivalentTo(new[] { 3, 20, 25 }.Select(StoreDialogController.SlotName)), "the last search's marks go off");
+        pushed.Clear();
+        c.OnCallback("OnSelected", new object[] { other });
+        Assert.That(pushed, Is.Empty, "the same search again changes no mark");
         c.OnCallback("OnItemSearch", Array.Empty<object>());
         Assert.That(w.Boxes, Is.Empty, "no argument: nothing");
         Assert.That(w.Sent, Is.Empty);
@@ -391,6 +394,26 @@ public class StoreDialogTests
         long read = Alloc.Least(Read), key = Alloc.Least(() => w.C.FindMatchingItemNames(form));
         TestContext.WriteLine($"{n} items: read {read} B, a key {key} B");
         Assert.That(key - read, Is.LessThan(n * 8), "more than the items' own reads");
+    }
+
+    /// <summary>The client's search only sets every slot's mark. A search that changes no mark draws no slot again: it costs what
+    /// reading the items costs, and the box.</summary>
+    [Test]
+    [GameData]
+    public void ASearchWithoutAMatchDrawsNoSlotAgain()
+    {
+        const int n = 2000;
+        var w = FullBank(n);
+        var tables = w.Model.Tables;
+        void Read() { foreach (var e in w.Book.All) ItemTooltip.FormatName(tables, InventoryController.ToItem(e, tables.Items)); }
+        Load(w.C, w.Model);
+        var pushed = new List<string>();
+        w.C.SlotPushed += pushed.Add;
+        w.C.Search("no such item");
+        Assert.That((pushed.Count, w.Boxes.Count), Is.EqualTo((0, 1)), "no slot, one box");
+        long read = Alloc.Least(Read), search = Alloc.Least(() => w.C.Search("no such item"));
+        TestContext.WriteLine($"{n} items: read {read} B, a search {search} B");
+        Assert.That(search - read, Is.LessThan(n * 200), "more than the items' own reads");
     }
 
     // ---- the sends -------------------------------------------------------------------------------------------------

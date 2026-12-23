@@ -777,24 +777,29 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// </summary>
     public void ScrollToItem(string form)
     {
+        string before = searchText;
         searchText = form ?? "";
         if (Host?.Entity == null) return;
-        int index = FindSlotIndexByItemName(searchText);
+        int index = FindSlotIndexByItemName(searchText, before);
         if (index > -1) Host.Invoke("moveScroll", index);
         else ItemSearch.ShowNoItem(Host, SearchField, ShowData);
     }
 
-    /// <summary>StoreSlotBag's search: every held item's slot is pushed again (its updateIconSearchOn on or off) and the lowest
-    /// slot whose item has the name is returned (-1 for none, and for an empty search).</summary>
-    public int FindSlotIndexByItemName(string form)
+    /// <summary>StoreSlotBag's search (@0x14180b3e0): the client sets updateIconSearchOn on every held item's slot, nothing else of
+    /// it. Here a push builds the whole slot, so only the slots whose mark is another one than <paramref name="before"/>, the
+    /// last search, gave them are pushed. The lowest slot whose item has the name is returned (-1 for none, and for an empty
+    /// search).</summary>
+    public int FindSlotIndexByItemName(string form, string before = "")
     {
         int found = -1;
         if (Book == null || Model == null) return found;
         for (int i = 0; i < Book.SlotCount; i++)
         {
             if (Book.Slot(i) is not { } e) continue;
-            PushSlot(SlotOf(i));
-            if (found < 0 && nameForms.Matches(NameOf(e), form)) found = i;
+            string name = NameOf(e);
+            bool marked = nameForms.Matches(name, form);
+            if (marked != nameForms.Matches(name, before)) PushSlot(SlotOf(i));
+            if (found < 0 && marked) found = i;
         }
         return found;
     }

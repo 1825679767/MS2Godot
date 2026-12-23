@@ -92,9 +92,10 @@ public sealed partial class InventoryController
     /// </summary>
     public void ApplySearch(string form)
     {
+        string before = searchText;
         searchText = form ?? "";
         if (Host?.Entity == null) return;
-        int slot = FindSlotBySearch(searchText);
+        int slot = FindSlotBySearch(searchText, before);
         if (slot > -1)
         {
             // the GMS2 movie's m_itemBag (an ItemBag, a TileCacheList) has the same scrollPosition setter; INFERRED (no GMS2 C++)
@@ -148,11 +149,11 @@ public sealed partial class InventoryController
 
     /// <summary>
     /// InventorySlotBag::FindSlotBySearch @0x14140f620: every slot with an item has MatchSearchName run, which calls the
-    /// slot's updateIconSearchOn with "its name's text form equals the search" (false for an empty search); here the
-    /// slot's binding is pushed again, whose updateIconSearchOn member the slot sets the same way. The lowest matching
-    /// slot, -1 for none. The slots are read as they draw (<see cref="ShownItemAt"/>, ours with a waiting move).
+    /// slot's updateIconSearchOn with "its name's text form equals the search" (false for an empty search); here a push
+    /// builds the slot's whole binding, so only the slots whose mark is another one than <paramref name="before"/>, the last
+    /// search, gave them are pushed. The lowest matching slot, -1 for none. The slots are read as they draw (<see cref="ShownItemAt"/>, ours with a waiting move).
     /// </summary>
-    public int FindSlotBySearch(string form)
+    public int FindSlotBySearch(string form, string before = "")
     {
         int found = -1;
         if (View == null || Model == null) return found;
@@ -160,8 +161,10 @@ public sealed partial class InventoryController
         for (int i = 0; i < n && i < slotCount; i++)
         {
             if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
-            PushSlot(i);
-            if (found < 0 && nameForms.Matches(NameOf(item), form)) found = i;
+            string name = NameOf(item);
+            bool marked = nameForms.Matches(name, form);
+            if (marked != nameForms.Matches(name, before)) PushSlot(i);
+            if (found < 0 && marked) found = i;
         }
         return found;
     }
