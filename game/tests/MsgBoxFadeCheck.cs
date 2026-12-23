@@ -10,13 +10,13 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Windowed check (res://tests/msgbox_fade.tscn) of the message box layer's input grace, close fade and tween rate, with no
+/// Windowed check (res://tests/msgbox_fade.tscn) of the message box layer's input grace, close fade and tween steps, with no
 /// scene under it. It shows a confirm box (type 1), then a second one over it, as a notice that arrives while the first is open:
 /// an Enter at once is dropped (MessageBoxController.InputGraceMs) and the box stays, an Enter after the grace answers it and the
 /// first box comes back (the player's own key: no grace on it). An Enter on that one closes the last box: with the close fade on
 /// (MS2_MSGBOX_CLOSE_FADE, default on) the layer stays drawn while the box's 100 ms close tween runs, takes no mouse, and hides
 /// once the movie's OnEndClose comes; with it off the layer hides at once. It counts the box's distinct (alpha, y) states during
-/// the open and the close tweens (the movie runs at 30 fps; the layer steps the tweens at 60). Args after --: --size WxH,
+/// the open and the close tweens (the movie runs at 60 fps, see UiController.MovieFrameRate). Args after --: --size WxH,
 /// --shots DIR (a shot of the open box, one 50 ms into the close and one at 200 ms), --min-open N and --min-close N (the state counts asked for; 0 skips; a display
 /// that drew fewer frames than that in the tween is asked for four states in five frames, never under three, so a tween that
 /// snaps still fails), --no-grace (the grace off: the check then fails, as the Enter in the grace answers the box). With the key hints on (MS2_MSGBOX_KEY_HINTS=1) the open box's
