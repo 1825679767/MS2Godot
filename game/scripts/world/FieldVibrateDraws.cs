@@ -142,6 +142,18 @@ public sealed class FieldVibrateDraws
         removed.Clear();
     }
 
+    /// <summary>The vibrate objects as the field's load left them, before the same entities are attached again (a channel
+    /// change that keeps the map, <see cref="Field.ResetForChannel"/>): at rest, shown, in their load collision group. The
+    /// model's own clear lets go of the flying debris.</summary>
+    public void ResetToLoad()
+    {
+        foreach (var (id, t, _) in targets.Values) Fader.Stop(id, t, true);
+        if (colliders != null)
+            foreach (var (e, c) in colliders)
+                if (c.Body != null && (removed.Contains(e) || c.Body.Group != c.Group)) c.SetGroup(c.Group);
+        removed.Clear();
+    }
+
     /// <summary>Whether the entity is drawn (null: no drawn instances).</summary>
     public bool? Shown(FieldEntity e) => e != null && targets.TryGetValue(e, out var t) ? t.Target.Shown : null;
 

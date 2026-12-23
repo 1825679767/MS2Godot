@@ -14,6 +14,7 @@ namespace Ms2.Ui.Tests;
 /// ugcbuildvalidator.cpp:250-279) and vfunc_38 (replace, @0x140880e30, :312-339). One test per error code: the house below
 /// passes every rule, each test breaks one.
 /// </summary>
+[DataFixture]
 public class CubeBuildValidatorTests
 {
     const long Acct = 1001, Other = 2002;
@@ -503,6 +504,55 @@ public class CubeBuildValidatorTests
         IsFail(CubeBuildValidator.Replace(c, (2, 2, 0), Item(Floor)), 0x1f);
         items[Floor].InstallStackable = 4;
         Assert.That(CubeBuildValidator.Replace(c, (2, 2, 0), Item(Floor)).Passes, Is.True);
+    }
+
+    /// <summary>
+    /// Every item of the data whose stackable or stackableD differs, against the file's own two values: the GMS2 client takes
+    /// stackableD on a field of indoor type 2 (ItemInstallData @0x140352990 with side 4, ugcbuildvalidator.cpp:616-621), stackable
+    /// elsewhere; the KMS client has stackable only.
+    /// </summary>
+    [Test, GameData]
+    public void WhatMayStandOnAnItemFollowsTheFieldsKind()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        bool gms2 = !DataSets.HoldsKmsData;
+        var table = GameTables.Shared(packs, "en").Items;
+        var rows = new List<(int Id, int Stackable, int StackableD, XElement Install)>();
+        foreach (var entry in packs.List("Xml").Where(e => e.EndsWith(".xml", StringComparison.Ordinal)
+                     && (gms2 ? e.StartsWith("item/5/", StringComparison.Ordinal) : e.StartsWith("itemdata/50", StringComparison.Ordinal))))
+        {
+            var raw = packs.Read("Xml", entry);
+            if (!System.Text.Encoding.UTF8.GetString(raw).Contains("stackable")) continue;
+            foreach (var e in GameStrings.Parse(raw).Descendants("install"))
+            {
+                int S(string a) => int.TryParse((string)e.Attribute(a), out int v) ? v : 0;
+                int id = gms2 ? int.Parse(System.IO.Path.GetFileNameWithoutExtension(entry)) : int.Parse((string)e.Ancestors().First(x => x.Attribute("id") != null).Attribute("id"));
+                if (S("stackable") != S("stackableD")) rows.Add((id, S("stackable"), S("stackableD"), e));
+            }
+        }
+        TestContext.Progress.WriteLine($"stackable is not stackableD ({DataSets.Name}): {rows.Count} items");
+        Assert.That(rows, Is.Not.Empty);
+        Assert.Multiple(() =>
+        {
+            foreach (var (id, stackable, stackableD, install) in rows)
+            {
+                if (table.Get(id) is { } read) Assert.That(read.InstallStackable, Is.EqualTo(stackable), $"item {id}");
+                SetUp();
+                // the item's own install block on a floor item that every other rule passes
+                var d = ItemData.Load(Floor, new XElement("e", install));
+                d.Subtype = 3; d.InstallSpace = 7; d.InstallUnchangeable = 0;
+                if (gms2) d.FillGms2File();
+                items[Floor] = d;
+                Place(Cell, Obj);   // an object: kind 4
+                foreach (int mask in new[] { 2, 4 })
+                {
+                    c.IndoorMask = mask;
+                    bool stacks = ((gms2 && mask == 4 ? stackableD : stackable) & 4) != 0;
+                    var r = CubeBuildValidator.Replace(c, (2, 2, 0), Item(Floor));
+                    Assert.That((r.Passes, r.Outcome == CubeBuildOutcome.Fail ? r.Code : 0), Is.EqualTo((stacks, stacks ? 0 : 0x1f)), $"item {id}, field mask {mask}: {r}");
+                }
+            }
+        });
     }
 
     // ---- vfunc_9: quotas, plot modes 1 and 3 ----

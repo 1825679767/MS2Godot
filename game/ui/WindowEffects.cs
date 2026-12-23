@@ -168,6 +168,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
                 Name = "WindowEffect_" + seed,
                 Delay = part.StartDelay,
                 OffFadeOut = part.OffFadeOut,
+                LoopPeriod = part.LoopPeriod,
             };
             fx.Bird = BirdMovement.For(part);
             if (actor != null && part.AttachKind == 0)

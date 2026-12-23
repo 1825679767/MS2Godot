@@ -150,7 +150,7 @@ public partial class LiveSession
         layer.AddAll(reactors);
         ReactorAdded += layer.Add;
         ReactorRemoved += layer.Remove;
-        field.TreeExiting += () => { ReactorAdded -= layer.Add; ReactorRemoved -= layer.Remove; };
+        layer.TreeExiting += () => { ReactorAdded -= layer.Add; ReactorRemoved -= layer.Remove; };
     }
 
     /// <summary>The field's reactors go with the field (the world's objects are freed on its unload).</summary>

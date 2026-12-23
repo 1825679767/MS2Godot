@@ -698,6 +698,8 @@ public sealed class LiftableObjects
     /// (world/FieldInteractDraws.HighlightLift). Raised on a change only, so a poll that keeps the same lift costs nothing.
     /// Also raised off when a state makes the lift inactive (<see cref="StateSet"/>).</summary>
     public Action<string, bool> HighlightSet;
+    /// <summary>MyPC::FUN_141523c00 (mypc.cpp:1635), <see cref="RideReturn.Pending"/>; null reads false.</summary>
+    public Func<bool> RideReturning;
 
     void SetHighlight(Lift l, bool on)
     {
@@ -710,14 +712,12 @@ public sealed class LiftableObjects
     /// <summary>
     /// LiftCubeAction::vfunc_1 (@0x1409572c0, actionkeyobject.cpp:1279-1294), the action key's poll: the lift the last poll
     /// found loses its highlight when another (or none) is found now, the found lift gets it, and its name is kept. True
-    /// when a lift is in reach. 0 B per poll.
-    /// STILL-OPEN: the poll returns false while the ride to come back to is kept (MyPC::FUN_141523c00, mypc.cpp:1635, m_sp1608;
-    /// actionkeyobject.cpp:1285). A ride off whose action has m_nArg keeps it (MyPC::vfunc_121 -> FUN_14152a310, mypc.cpp:3369) until
-    /// the ride-on request (:4595, :4606). Ride-off requests are sent (<see cref="RideOff.Request"/>), but the ride is not kept
-    /// here, so neither this test nor the return to the ride is ported.
+    /// when a lift is in reach. 0 B per poll. Nothing, before any highlight changes, while a ride item waits to come back
+    /// (<see cref="RideReturning"/>, :1282-1283).
     /// </summary>
     public bool Poll(Vec3 at)
     {
+        if (RideReturning?.Invoke() == true) return false;
         var old = Find(Polled);
         var pick = FindInReach(at);
         if (old != null && old != pick) SetHighlight(old, false);
@@ -734,6 +734,7 @@ public sealed class LiftableObjects
     /// </summary>
     public LiftableRequest Use(Func<bool> rideOff)
     {
+        if (RideReturning?.Invoke() == true) return null;   // :1300-1301
         var l = Find(Polled);
         if (l == null) return null;
         if (rideOff != null && !rideOff()) return null;

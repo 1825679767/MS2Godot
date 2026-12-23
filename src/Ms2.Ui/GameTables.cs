@@ -359,6 +359,7 @@ public sealed partial class GameTables
         MentorRequireLevel = k.UInt("MentorRequireLevel", MentorRequireLevel);
         MenteeRequireLevel = k.UInt("MenteeRequireLevel", MenteeRequireLevel);
         MaxChatLength = k.Int("MaxChatLength", MaxChatLength);
+        RestExpAcquireRate = k.UInt("RestExpAcquireRate", RestExpAcquireRate);
         PetChangeNameMerat = k.Long("PetChangeNameMerat", PetChangeNameMerat);
         DailyPetEnchantMaxCount = k.Int("DailyPetEnchantMaxCount", DailyPetEnchantMaxCount);
         TamingPetEscapeTime = k.Int("TamingPetEscapeTime", TamingPetEscapeTime);
@@ -1163,6 +1164,9 @@ public sealed partial class GameTables
     /// <summary>Client::Constants MaxChatLength, MeratConsumeWorldChat, MeratConsumeChannelChat (Define defaults 50, 5, 2:
     /// unit_1402ab440_constantsblocks.cpp:1121, :970, :971).</summary>
     public int MaxChatLength = 50;
+    /// <summary>Client::Constants RestExpAcquireRate (Define default 0: unit_1402ab440_constantsblocks.cpp:1041): the rested bonus in
+    /// hundredths of a percent.</summary>
+    public uint RestExpAcquireRate;
     /// <summary>PartyVoteReadyTagExpireSeconds (+0xe608, default 10): how long the ready marks stay after a ready check ends.</summary>
     public int PartyVoteReadyTagExpireSeconds = 10;
     /// <summary>Client::Constants PCBangItemDefaultPeriod in minutes (Define default 1440: unit_1402ab440_constantsblocks.cpp:981).</summary>

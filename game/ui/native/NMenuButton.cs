@@ -85,7 +85,7 @@ public partial class NMenuButton : Control
     public override void _GuiInput(InputEvent e)
     {
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
-        if (mb.Pressed) SetState("down");
+        if (mb.Pressed) { Ms2.Ui.UiSound.Play(Ms2.Ui.UiSound.ButtonClick); SetState("down"); }   // as its movie's button, on the press
         else { SetState("over"); if (Items.Count == 0 && !mb.Canceled) EmitSignal(SignalName.Menu, LayerName); }
         AcceptEvent();
     }

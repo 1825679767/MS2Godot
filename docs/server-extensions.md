@@ -56,7 +56,7 @@ The fork has a switch (SERVER_EXTENSIONS=false) that leaves the hello at 19 byte
 | 4 | Lag-compensated hits (reserved with command 8, not built, see below) | Fork | Hits judged at server time |
 | 5 | Session resume (~60 s hold, rejoin into the field, see below) | Fork holds the session; client rejoins with a proof from a key exchange | Retail reconnect path |
 | 6 | Smaller packets: the server's packets come as one compressed stream (see below) | Fork compresses; client unpacks | Plain packets |
-| 7 | Seamless channel switch | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
+| 7 | Seamless channel switch (see below) | Fork moves the session; client keeps the field loaded | Retail channel change with loading screen |
 | 8 | Login by HTTPS ticket: the password goes to an https address, never into a game packet | Fork (web server, World, login server); client | Retail ResponseLogin with the password |
 | 9 | Balance tables at login | Fork sends its tables; client uses them over its own data | Client data tables |
 | 10 | Design Lab scripts: the server sends the owner a project's stored script | Fork sends it; client shows it in the script editor | The editor says it does not show the stored script and asks before a save replaces it |
@@ -167,6 +167,63 @@ hold time is over today's disconnect notice comes up; when the server refuses, t
 
 **Without the bit** nothing of this is on the wire and a lost connection reads as today.
 
+## Seamless channel switch (bit 7)
+
+A player who changes the channel on an open field keeps the world on screen: no loading screen, and the camera, the map, the own
+character and the open windows stay. The other players, npcs, drops and objects of the old channel go, those of the new one come,
+and what the map's triggers, objects and lights had become goes back to what the new channel says. It is the retail channel
+change with three small packets added; every one of its rules and packets stays.
+
+**Wire** (extension command 7, game connections only):
+
+- Client to server: `i16 channel, i32 map id`, the map the client has loaded, right before its Channel request. It counts for the
+  next Channel request only, whatever becomes of it, and only when that names the same channel. Any other length is ignored.
+- The server the player leaves to the client: `i32 map id`, right before GameToGame: this move keeps the field.
+- The server the player comes to: `i32 map id`, right before RequestFieldEnter: the entry is that map, on the same spot.
+
+The client keeps its field only with both words, and both name the map it has loaded.
+
+**Rules of the server:**
+
+- An open field only: field type 0, no instance, no home, no dungeon, no room.
+- A character that is alive, at the request and when it is handed over.
+- The spot and the facing are the server's own, never the client's. The new channel puts the character there and nowhere else.
+- At the earliest 5 seconds after the character came into the field. The loading screen is what slows a player who goes from
+  channel to channel for a boss or a chest; without one this does.
+- The character is saved and handed over exactly as in every channel change, and the checks of the change (combat, death, full or
+  unknown channel) are the retail ones. A "no" to the ask is a retail channel change, never a refusal.
+
+**Rules of the client.** It looks three times: before it asks, when the old server sends the move, and when the new server's entry
+comes. It keeps the field only while all of this holds; anything else is a loading screen:
+
+- The field is an open one, loaded and answered, with nothing in it that cannot be put back: no placed cubes, no destroyed lift, no
+  gravity or light set by the server, no camera or cut scene of a trigger.
+- The own character is alive and stands, walks, jumps, falls or lands: no ride, seat, instrument, fishing rod, carried thing or
+  running interaction, no skill being cast.
+- No photo mode, observer view, minigame, popup menu or message box, and only windows of the own character are open.
+
+From the request on, a line on the screen says that the channel is being changed (the client's own text for it), until the new
+channel has the character or the change is refused. From the move to the new server's own entry of the character the input is
+held. If that server's entry has not come 3 seconds after the move, or the connection fails, the field is torn down and the
+loading screen comes, late but as always. The same happens when the new server's entry came but the character itself
+(FieldAddUser) did not within 5 seconds: the client loads the field and answers the entry a second time, which the server drops
+when it has the first answer. What the server sends for the field in between is kept and applied to the loaded field. The
+character stays where it stands when the new server's place is within 150 units of it, else it is put there.
+
+**What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs,
+trigger states and effects, field properties, interact objects, a ride, an instrument, fishing, furniture in use, a carried
+thing, an open trade, shop or npc window, the weather and the camera effects of the old channel, the minimap's marks, and own
+magics still in flight. The own character looks for its floor again, since it may have stood on something of the old channel.
+The old channel's layers are freed, and the new channel's first npcs and players are built, a few milliseconds in each frame.
+The server sends the new channel's state as in every entry. The windows that belong to the player (bag, character, skills, map,
+chat, party, guild) stay open.
+
+**Failures.** While the new server is not there yet the old picture stays and takes no input. If the new server does not say the
+word, names another map, or cannot be reached at once, the loading screen comes up and the change goes on as the retail one, with
+its retries and messages.
+
+**Without the bit** nothing of this is on the wire and the channel change is the retail one with its loading screen.
+
 ## Balance tables (bit 9)
 
 The client shows many numbers from its own data files that the server decides: experience, prices, costs, limits. When a server
@@ -215,8 +272,8 @@ lays them over its own. Nothing changes in what the server accepts or does.
 - Only numbers. The client takes the constants of its own list only (`BalanceRules` in `src/Ms2.Formats/World`), and no rows its own
   data does not have (it has no name, icon or model for them), but for the experience of further levels up to 999.
 - A constant or a row with a number the client cannot hold is left out, and the client keeps its own: below 0 (but for a buy limit of
-  -1), too large for its type, a factor that is no number, or a 0 for `AdventureLevelLvUpExp` and `BothHandGearScorePenaltyDiv`, which
-  divide.
+  -1), too large for its type, a factor that is no number, a 0 for `AdventureLevelLvUpExp` and `BothHandGearScorePenaltyDiv`, which
+  divide, or a 0 for `MaxChatLength`, which would lift the limit of the chat boxes.
 - A new constant needs a line in both lists: the server's and the client's. An older client leaves it out.
 - At most 256 KB deflated and 1 MB raw. A set that is larger, does not read or has another hash is refused with one warning in
   the log, and the client shows its data files' numbers.

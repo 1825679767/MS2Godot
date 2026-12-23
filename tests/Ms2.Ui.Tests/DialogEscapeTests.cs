@@ -50,6 +50,31 @@ public class DialogEscapeTests
             foreach (var c in cs) c.Host?.Player.Tick();
     }
 
+    /// <summary>A cut scene movie plays over an open window: the movie's pane (layer 2) is asked before the window (layer 4), so Esc asks
+    /// the skip box and the window stays. A pane that does not take the key (no skip button yet) leaves it to the window, and while text is
+    /// typed the pane is not asked.</summary>
+    [Test]
+    [GameData]
+    public void EscAsksAPlayingCutSceneMovieBeforeTheWindowsItCovers()
+    {
+        var guide = new LearningQuestController();
+        Load(guide);
+        UiController[] registry = { guide };
+        int asked = 0;
+        bool takes = true;
+        bool Movie() { asked++; return takes; }
+        bool Esc(bool text = false) => DialogGates.CutSceneMovieKey(registry, text, Movie) || DialogGates.EscapeKey(registry, text);   // HudScene.DialogKeys
+        Assert.That(Esc(), Is.True);
+        Settle(registry);
+        Assert.That((asked, guide.IsClosed), Is.EqualTo((1, false)), "the movie took the key");
+        Esc(text: true);
+        Assert.That(asked, Is.EqualTo(1), "a text field has the focus");
+        takes = false;
+        Assert.That(Esc(), Is.True);
+        Settle(registry);
+        Assert.That((asked, guide.IsClosed), Is.EqualTo((2, true)), "the window took the key the movie left");
+    }
+
     [Test]
     [GameData]
     public void EscClosesTheTopShownClosableDialogAndPassesTheOthers()
@@ -202,6 +227,8 @@ public class DialogEscapeTests
         keys = keys.Replace("Key.Escape && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, true)", "");   // the walk under text focus
         // the open popup menu is in the key walk's layer 0, asked before every dialog (UIPopUpMenu::vfunc_13, AddToLayer(this, 0))
         keys = keys.Replace("Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true", "");
+        // a playing cut scene movie's pane is in the walk's layer 2, asked before the windows of the layers 3 and 4 it covers; it closes none
+        keys = keys.Replace("Key.Escape && (Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie) is { IsPlaying: true } film", "");
         // photo mode is our own full-screen mode, not a walk dialog: Esc leaves it before any dialog sees the key
         keys = keys.Replace("Key.Escape && ExitPhotoModeOnEscape()", "");
         // the optional minimap Tab toggle mode (off by default) is our own: Esc lets go of the toggled large map, as a Tab press would

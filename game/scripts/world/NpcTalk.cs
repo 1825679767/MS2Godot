@@ -503,10 +503,17 @@ public sealed partial class NpcTalk : Node
     /// </summary>
     public FieldNpcs.Placed FindTalkable()
     {
-        if (player == null) return null;
-        var n = FindNearestNpc(2) ?? FindNearestNpc(1);
+        var n = NearestTalkNpc();
         return n != null && n.Root.Visible && HasTalk(n.Row) ? n : null;
     }
+
+    /// <summary>MyPC::FindTalkableNpc alone, without TalkAction's checks of the npc it gives.</summary>
+    FieldNpcs.Placed NearestTalkNpc() => player == null ? null : FindNearestNpc(2) ?? FindNearestNpc(1);
+
+    /// <summary>MyPC::FUN_141529a50(0) (@0x141529a50, mypc.cpp:3013-3025): the talk with <see cref="NearestTalkNpc"/>, which the talk
+    /// start may refuse (<see cref="Start"/>: a talk is open or its request is out, the pc's state). It asks neither that the npc
+    /// is shown nor that it has something to say; the server closes a talk with nothing to say.</summary>
+    public bool StartNearest() => Start(NearestTalkNpc());
 
     /// <summary>
     /// WorldService::FindNearestNpc(friendly, TalkableDistance, TalkableFrontOnly, 1) (worldservice_1.cpp:6438): the npcs of that

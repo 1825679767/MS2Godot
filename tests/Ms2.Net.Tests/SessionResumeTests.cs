@@ -456,11 +456,13 @@ public class SessionResumeTests {
         Assert.That(read, Is.Zero, "the close is the only thing after the last packet");
     }
 
-    [Test] public void OnlyTheFieldLoadAndTheFallAreKeptInTheGap() {
+    [Test] public void OnlyTheFieldLoadTheFallAndAMoviesExitAreKeptInTheGap() {
         Assert.That(TcpTransport.KeptWhileResuming(new ResponseFieldEnter(1)));
         Assert.That(TcpTransport.KeptWhileResuming(new RequestLoadUgcMap(1)));
         Assert.That(TcpTransport.KeptWhileResuming(new UgcLoadBannersRequest(1)));
         Assert.That(TcpTransport.KeptWhileResuming(new StateFallDamageRequest(900)));
+        Assert.That(TcpTransport.KeptWhileResuming(new CutSceneExitTrigger(1)), "the movie stands on its last frame until the server's stop");
+        Assert.That(TcpTransport.KeptWhileResuming(new GuideServerTriggerEvent(1)), Is.False, "another Trigger request");
         Assert.That(TcpTransport.KeptWhileResuming(new RequestQuit(1)), Is.False);
     }
 
