@@ -67,7 +67,22 @@ public class LoadingImageTableTests
         var t = Table(Row(100, "Town_01"), Row(300, "Forest_01"),
             $"<image code=\"{100:D8}\" locale=\"\" {Always} bgLoading=\"\" playOneTime=\"0\" movieFileName=\"Common/Leave.usm\" />");
         Assert.That(t.HasMovie(100, 100), Is.True);
+        Assert.That(t.PickForMove(300, 100, new Random(1), serverMove: true), Is.Null, "the world is still the map left");
+        Assert.That(t.PickForMove(300, 100, new Random(1)), Is.EqualTo("loadingimage/forest_01.dds"),
+            "a field move: the world's field id is the target already (worldservice_1.cpp:3316)");
+    }
+
+    /// <summary>HasSceneVideo at a field move (GetMovieFile(target, map left)): the movie the target's entry will play keeps the field on
+    /// screen until it starts, only when the row has one for the map left, and a playOneTime row only while the target is not visited.</summary>
+    [Test]
+    public void AFieldMoveIntoATransitionMovieKeepsTheScreenshot()
+    {
+        var t = Table(Row(100, "Town_01"), Row(300, "Forest_01"), Row(400, "Cave_01"), MovieRow(300, "100:Common/Gate.usm"), MovieRow(400, "Common/Once.usm", once: 1));
         Assert.That(t.PickForMove(300, 100, new Random(1)), Is.Null);
+        Assert.That(t.PickForMove(300, 100, new Random(1), serverMove: true), Is.EqualTo("loadingimage/forest_01.dds"));
+        Assert.That(t.PickForMove(300, 200, new Random(1)), Is.EqualTo("loadingimage/forest_01.dds"), "no movie from there");
+        Assert.That(t.PickForMove(400, 100, new Random(1), visited: _ => false), Is.Null);
+        Assert.That(t.PickForMove(400, 100, new Random(1), visited: id => id == 400), Is.EqualTo("loadingimage/cave_01.dds"));
     }
 
     [Test]
@@ -120,8 +135,8 @@ public class LoadingImageTableTests
     public void AVisitedOneTimeMovieOfTheMapLeftNoLongerHidesThePicture()
     {
         var t = Table(Row(300, "Forest_01"), MovieRow(100, "Common/Leave.usm", once: 1));
-        Assert.That(t.PickForMove(300, 100, new Random(1), visited: _ => false), Is.Null);
-        Assert.That(t.PickForMove(300, 100, new Random(1), visited: id => id == 100), Is.EqualTo("loadingimage/forest_01.dds"));
+        Assert.That(t.PickForMove(300, 100, new Random(1), visited: _ => false, serverMove: true), Is.Null);
+        Assert.That(t.PickForMove(300, 100, new Random(1), visited: id => id == 100, serverMove: true), Is.EqualTo("loadingimage/forest_01.dds"));
     }
 
     /// <summary>The period rows are held against the time the caller gives (CMsTime now(GetServerTime()), the server's time in
