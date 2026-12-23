@@ -203,9 +203,12 @@ public abstract class NativeWindowHost : INativeWindowHost
         return false;
     }
 
+    /// <summary>The window's parts light up under the mouse while one of its own items is dragged over them.</summary>
+    protected virtual bool HoversInDrag => false;
+
     void Move(AsMouseEvent ev)
     {
-        if (DragBinding != null) return;
+        if (DragBinding != null && !HoversInDrag) return;
         if (!Over(ev) && !window.Pressing) { window.MouseGone(); return; }
         var (x, y) = At();
         window.MouseMove(x, y);
@@ -281,6 +284,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         // used up) must not drop that one
         if (same) Stage?.EndNativeDrag(Player, s); else Stage?.CancelNativeDrag(Player);
         var (x, y) = At();
+        if (HoversInDrag) window.MouseGone();   // the part under the mouse is lit already: its tooltip comes with the move onto it
         if (Player.MouseTarget(Player.MouseX, Player.MouseY) != null) window.MouseMove(x, y);
     }
 
