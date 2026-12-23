@@ -259,8 +259,11 @@ public sealed class QuestDialogController : UiController
     public void OnParty(int mode)
     {
         if (!Open || mode != 0x1e) return;
-        SelectQuest(Rt.ToInt32(Host.Invoke("getSelectedID")));      // GetSelectedID (:958-964)
+        SelectQuest(GetSelectedID());
     }
+
+    /// <summary>GetSelectedID (@0x141a9c950, uiquestdialog.cpp:958-964): the quest of the list's selected row, 0 without one.</summary>
+    public int GetSelectedID() => Native != null ? Native.SelectedId : Rt.ToInt32(Host.Invoke("getSelectedID"));
 
     /// <summary>vfunc_o178_6 @0x141a9ada0 (:630): a quest's tracking changed; RefreshTab when open. vfunc_o178_3 (progress)
     /// is empty.</summary>

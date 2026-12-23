@@ -43,6 +43,7 @@ public class QuestWindowMovieTests
             };
             // the buttons a quest has go by its number, so that every count and every button comes up
             j.C = new QuestDialogController { Log = log, Detail = new QuestDetailContext { FieldId = Field, Buttons = (d, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray() } };
+            j.C.PlaySound = name => j.Said.Add("sound " + name);
             if (native) { j.Native = new QuestWindowHost(j.C); j.P = j.Native.Player; }
             else (_, j.P) = TestData.Movies(packs).Open(j.C.Movie, r => { r.Budget = 200_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
             (j.P.StageW, j.P.StageH) = (1920, 1080);
@@ -258,6 +259,8 @@ public class QuestWindowMovieTests
         {
             string told = Movie.Take(), tells = Window.Take();
             if (told != tells) wrong.Add($"{step}: the movie said {told}\n  the window {tells}");
+            if (!Movie.C.IsClosed && !Window.C.IsClosed && Movie.C.GetSelectedID() != Window.C.GetSelectedID())
+                wrong.Add($"{step}: the selected quest is {Movie.C.GetSelectedID()} in the movie, {Window.C.GetSelectedID()} in the window");
             var movie = Movie.Shown();
             var window = Window.Shown();
             if (byController) { movie.RemoveAll(s => s.StartsWith("paper")); window.RemoveAll(s => s.StartsWith("paper")); }
@@ -304,6 +307,56 @@ public class QuestWindowMovieTests
             }
         }
         p.Done();
+    }
+
+    /// <summary>A party search that starts or ends shows the selected quest again, so that its search button turns over; other party
+    /// news does not, nor any while no quest is selected.</summary>
+    [Test, GameData]
+    public void APartySearchTurnsTheButtonOverAsInTheMovie()
+    {
+        var p = new Pair();
+        bool searching = false;
+        var asked = new List<string>();
+        foreach (var j in new[] { p.Movie, p.Window })
+            j.C.Detail.Buttons = (_, q) => { asked.Add($"{(j.Native == null ? "movie" : "window")} {q.Id}"); return new[] { searching ? "partyFindCancel" : "partyFind" }; };
+        void Party(string step, int mode) => p.Do(step, j => { new QuestEventListeners { QuestLog = () => j.C }.Party(mode); j.Pass(4); });
+        Party("a search, nothing selected", 0x1e);
+        Assert.That(asked, Is.Empty);
+        p.Do("a quest", j => j.Click(RowX, RowY(1)));
+        int id = p.Movie.C.GetSelectedID();
+        Assert.That(id, Is.Not.Zero);
+        Assert.That(p.Window.Native.Window.Actions.Select(a => a.Name), Is.EqualTo(new[] { "partyFind" }));
+        asked.Clear();
+        searching = true;
+        Party("other news", 7);
+        Assert.That(asked, Is.Empty);
+        Party("the search starts", 0x1e);
+        Assert.That(asked, Is.EqualTo(new[] { "movie " + id, "window " + id }));
+        Assert.That(p.Window.Native.Window.Actions.Select(a => a.Name), Is.EqualTo(new[] { "partyFindCancel" }));
+        searching = false;
+        Party("and ends", 0x1e);
+        Assert.That(p.Window.Native.Window.Actions.Select(a => a.Name), Is.EqualTo(new[] { "partyFind" }));
+        p.Done();
+    }
+
+    /// <summary>The quest book sent anew closes the journal, in the time the close motion takes.</summary>
+    [Test, GameData]
+    public void ANewQuestBookClosesBoth()
+    {
+        foreach (bool native in new[] { false, true })
+        {
+            var j = Journal.Open(native, false);
+            var book = new Ms2.Net.Packets.QuestBook();
+            var listeners = new QuestEventListeners { QuestLog = () => j.C };
+            book.Reloaded += listeners.Reloaded;
+            j.Pass(120);
+            Assert.That(j.C.IsClosed, Is.False);
+            book.Apply(new Ms2.Net.Packets.QuestMessage.Load(new List<Ms2.Net.Packets.QuestRecord>()));
+            for (int i = 0; i < 120 && !j.C.IsClosed; i++) j.Pass(1);
+            Assert.That(j.C.IsClosed, native ? "the window closes" : "the movie closes");
+            listeners.Reloaded();        // a closed one stays closed
+            listeners.Party(0x1e);
+        }
     }
 
     [Test, GameData]
