@@ -2350,7 +2350,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         if (followPass && !mountGlide.Idle)
         {   // the mount_glide_camera option: drawn only; the facing and the sync record above keep the placed camera
-            mountGlide.Apply(at, placed - at, zoom.FarthestZoom, out var fl, out var fe);
+            mountGlide.Apply(at, placed - at, zoom.FramingFarthest(ExtraDistance()), out var fl, out var fe);
             look = new Vector3(fl.X, fl.Y, fl.Z);
             e = new Vector3(fe.X, fe.Y, fe.Z);
         }

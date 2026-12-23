@@ -124,8 +124,14 @@ public sealed class TargetCameraZoom
     /// zoom while the eye keeps its place (<see cref="HeightDistance"/>); ours asks the shown distance, so a player who had
     /// zoomed in is not pulled out.
     /// </summary>
-    public void SetExtra(float best, float playerHeight, float scale) =>
+    public void SetExtra(float best, float playerHeight, float scale)
+    {
         pull.Set(best, playerHeight, scale, Distance, MaxZoom, ScaledMaxZoom);
+    }
+
+    /// <summary>The farthest zoom with only the player height on it, for the mount and glide framing: it does not jump as a
+    /// source comes in range, where <see cref="FarthestZoom"/> does.</summary>
+    public float FramingFarthest(float playerHeight) => ScaledMaxZoom + MathF.Min(playerHeight, ExtraDistance);
 
     /// <summary>FUN_14183dfe0 (@0x14183dfe0, targetcameramode.cpp:878-884), from the local camera mode's vfunc_7 when it was
     /// entered from the follow mode (localtargetcameramode.cpp:147-155): m_f8 = 1, the next entry keeps the zoom.</summary>
