@@ -89,3 +89,4 @@ move_camera_relative	-		--field 2000393 --no-npcs
 actor_pick	-			1800
 avatar_instrument	-			1800
 dialog_close_all	headless			1500	--fixed-fps 60
+phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
