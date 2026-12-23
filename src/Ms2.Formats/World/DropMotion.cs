@@ -17,6 +17,8 @@ public sealed class DropConstants
     public float FailTime, FailHeight;
     /// <summary>PetTrapDropVisibleDelay: how long a pet trap's drop stays hidden and unpickable (ms).</summary>
     public uint PetTrapVisibleDelayMs;
+    /// <summary>PetTrapDropItemEffect: the effect a pet trap's drop plays where it was placed while it is hidden.</summary>
+    public string PetTrapEffect;
     /// <summary>moneyTreeDropHeight / Base / Random: what a throw on the money tree fields starts from (<see cref="DropLaunch.Of"/>).</summary>
     public float MoneyTreeHeight, MoneyTreeBase;
     public uint MoneyTreeRandom;
@@ -39,7 +41,7 @@ public sealed class DropConstants
             PickUpVel = c.Float("DropItemPickUpVel", 0f), PickUpGravity = c.Float("DropItemPickUpGravity", 0f),
             RotateTime = c.Float("DropItemPickUpCompleteRotateTime", 0f), RotateVel = c.Float("DropItemPickUpCompleteRotateVel", 0f),
             FailTime = c.Float("DropItemPickFailTime", 0f), FailHeight = c.Float("DropItemPickFailHeight", 0f),
-            PetTrapVisibleDelayMs = (uint)Math.Max(0, c.Int("PetTrapDropVisibleDelay", 0)),
+            PetTrapVisibleDelayMs = (uint)Math.Max(0, c.Int("PetTrapDropVisibleDelay", 0)), PetTrapEffect = c.String("PetTrapDropItemEffect", ""),
             MoneyTreeHeight = c.Float("moneyTreeDropHeight", 0f), MoneyTreeBase = c.Float("moneyTreeDropBase", 0f),
             MoneyTreeRandom = (uint)Math.Max(0, c.Int("moneyTreeDropRandom", 0)),
         };

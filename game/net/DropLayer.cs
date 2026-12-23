@@ -202,7 +202,11 @@ public sealed partial class DropLayer : Node3D
             Type = ItemType(d.ItemId), Set = k, Owner = OwnerNpc(d.SourceObjectId) };
         root.Visible = !drop.Hidden;
         if (drop.Held) root.Position = G(DropMotion.Created70(d.Position));
-        else LaunchDrop(drop);
+        else
+        {
+            LaunchDrop(drop);
+            if (fade != 0) drop.Effects.Trapped(constants.PetTrapEffect, motion.Origin);   // a pet item: the only one hidden and thrown at once
+        }
         drops[d.ObjectId] = drop;
     }
 
