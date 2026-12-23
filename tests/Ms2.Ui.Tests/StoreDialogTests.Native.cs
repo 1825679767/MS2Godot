@@ -98,6 +98,30 @@ public partial class StoreDialogTests
         Assert.That(Rt.ToNumber(h.Get(h.Entity, "y")), Is.EqualTo(y).Within(0.06));
     }
 
+    /// <summary>The game's window is resized while the bag opens: the opening ends, and the bag keeps the place it was given.</summary>
+    [Test]
+    [GameData]
+    public void ABagResizedWhileItOpensKeepsItsPlace([Values] bool nativeBag)
+    {
+        var w = Rig();
+        var (view, _) = BagWith();
+        var bag = new InventoryController { View = view };
+        BagWindowHost native = null;
+        Player player;
+        if (nativeBag) player = (native = new BagWindowHost(bag)).Player;
+        else (_, player) = TestData.Movies(Packs()).Open(bag.Movie, r => r.Budget = 20_000_000);
+        player.StageW = 1922; player.StageH = 1082; player.Translate = k => k.TrimStart('$');
+        var h = new UiHost(player, bag, w.Model);
+        Assert.That(h.Load(), Is.True);
+        player.Tick(); native?.Advance(1 / 30.0);
+        player.StageW = 1602; player.StageH = 902;
+        bag.Resize(1922, 1082, 1602, 902);
+        double y = Rt.ToNumber(h.Get(h.Entity, "y"));
+        for (int i = 0; i < 60; i++) { player.Tick(); native?.Advance(1 / 30.0); }
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "y")), Is.EqualTo(y).Within(0.06));
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "alpha")), Is.EqualTo(1));
+    }
+
     /// <summary>The window opened once more with the same controller (a part of its pictures was missing) hears the store once, and
     /// no more after its close.</summary>
     [Test]

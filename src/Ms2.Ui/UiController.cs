@@ -785,7 +785,7 @@ public abstract class UiController
     {
         if (IsDialog && HasDragBar && !IsClosed)
         {
-            if (closeState == 0 && !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween"))) Host.Invoke("stopOpenTweens");
+            if (Opening) Host.Invoke("stopOpenTweens");
             var (x, y) = Position();
             var (fx, fy) = DialogTransform.Rescale(x, y, oldW, oldH, newW, newH);
             (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);
