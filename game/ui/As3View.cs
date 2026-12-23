@@ -1046,9 +1046,13 @@ public partial class As3View : Node2D
             case AsBitmap bm when bm.bitmapData?.Source is string url: return (url, bm.bitmapData.width, bm.bitmapData.height);
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc: return (isc, ib.bitmapData.ImageId);
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return g2;
+            case AsVideo: return VideoKey;
             default: return null;
         }
     }
+
+    static readonly object VideoKey = new();
+    static readonly StringName VideoSlotName = "VideoSlot";
 
     /// <summary>The content key of a shape drawn through a scale-9 grid: its symbol and the grid context's values.</summary>
     sealed record ShapeNineKey(JsonObject Symbol, Rect2 Grid, Rect2 Bounds, float Sx, float Sy, Transform2D? Chain);
@@ -1072,6 +1076,7 @@ public partial class As3View : Node2D
                 return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
+            case AsVideo: return new Node2D { Name = VideoSlotName };     // the place a MovieVideo draws the picture in
             default: return null;
         }
     }

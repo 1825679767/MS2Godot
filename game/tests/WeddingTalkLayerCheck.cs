@@ -129,6 +129,7 @@ public partial class WeddingTalkLayerDriver : Node
         if ((Get(hud, "hudModel") as UiModel)?.Tables.WeddingHalls.PackageByPlanner(Planner) is > 0)
         {
             await InTalk("the hall reservation", "weddingResvMovie", talkCanvas, Reserve);
+            await HallMovie();
             await Shot("talk-reservation");
             Movie("weddingResvMovie")?.Host.Controller.Close();
             await Until(() => Movie("weddingResvMovie") == null, 120);
@@ -160,6 +161,15 @@ public partial class WeddingTalkLayerDriver : Node
         typeof(MovieDialog).GetMethod("ToLayerFront", Private)!.Invoke(Movie("inventoryMovie"), null);
         Order("the inventory brought to the front of its layer");
         Finish();
+    }
+
+    /// <summary>The hall page's VideoPlayer (WeddingHallReservationPage.setVideo) draws the chosen hall's movie.</summary>
+    async Task HallMovie()
+    {
+        var video = Movie("weddingResvMovie")?.GetChildren().OfType<MovieVideo>().FirstOrDefault();
+        bool drawn = await Until(() => video is { Visible: true, Player.HasFrame: true }, 600);
+        Check(drawn, $"the hall page plays the hall's movie ({video?.Player.MovieName ?? "no player"}, {video?.Player.Size})");
+        Check(video is { DrawnUnderMask: true }, "the hall's movie is drawn under the mask of the page's frame");
     }
 
     async Task InTalk(string what, string movie, CanvasLayer talkCanvas, System.Action open)

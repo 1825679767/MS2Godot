@@ -67,6 +67,7 @@ public partial class HudScene
         c.Unloaded += () => { weddingResvMovie?.Host.Unload(); weddingResvMovie?.QueueFree(); weddingResvMovie = null; };
         weddingResv = c;
         weddingResvMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        weddingResvMovie.AddChild(MovieVideo.ForOwnVideo(weddingResvMovie, assets.Packs));     // the hall page's movie (weddingpackage.xml videoPath)
         uiRoot.AddChild(weddingResvMovie);
     }
 
