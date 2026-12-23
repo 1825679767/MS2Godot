@@ -9,7 +9,7 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// The own avatar and the mouse for the drags of a worn part (<see cref="ItemPartDrag"/>) of the hat edit, beauty shop and dye
-/// windows: the scene's mouse events, the picks on the drawn body and the part's mark (the red outline of the client's
+/// windows: the scene's mouse events, the picks on the drawn body and the part's mark (the outline of the client's
 /// CEquipModel::SetHighlight). No cursor picture belongs to it: the client's item controllers never change the cursor.
 /// </summary>
 public partial class HudScene

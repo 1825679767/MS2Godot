@@ -77,7 +77,7 @@ public sealed class FieldInteractDraws
     readonly Dictionary<string, List<Node>> outlinedLifts = new(StringComparer.Ordinal);     // the highlighted field lifts' (lift name)
     readonly Dictionary<int, List<Node>> outlinedPlaced = new();            // the highlighted placed function cubes' (cell key)
     readonly List<Node> playerOutline = new();                              // the local player's, in black
-    readonly HashSet<MeshInstance3D> ownMarked = new();                     // the own avatar's meshes drawn in red (a part being edited)
+    readonly HashSet<MeshInstance3D> ownMarked = new();                     // the own avatar's meshes with an outline of their own (a part being edited)
     static readonly StandardMaterial3D[] flatInks = new StandardMaterial3D[3];
     static Shader outlineMaskShader, outlineMaskBakedShader;
     static readonly ShaderMaterial[] maskInks = new ShaderMaterial[3], maskInksBaked = new ShaderMaterial[3];
@@ -596,7 +596,7 @@ public sealed class FieldInteractDraws
 
     /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer, shadow-only twins,
     /// effect nodes, particle systems and simple shadows are not drawn entity meshes).</summary>
-    static void CopyMeshes(Node root, Ink ink, List<Node> copies, HashSet<MeshInstance3D> red = null)
+    static void CopyMeshes(Node root, Ink ink, List<Node> copies, HashSet<MeshInstance3D> marked = null)
     {
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
         collectBuf.Clear();
@@ -611,7 +611,7 @@ public sealed class FieldInteractDraws
                     Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = mi.CustomAabb,
                 };
-                bool anyBaked = ApplyOutlineMaterials(copy, mi.Mesh, mi, null, red != null && red.Contains(mi) ? Ink.Red : ink);
+                bool anyBaked = ApplyOutlineMaterials(copy, mi.Mesh, mi, null, marked != null && marked.Contains(mi) ? Ink.Red : ink);
                 mi.AddChild(copy);
                 if (anyBaked)
                 {
@@ -876,7 +876,7 @@ public sealed class FieldInteractDraws
     }
 
     /// <summary>
-    /// CEquipModel::SetHighlight (@0x1411679d0) on a worn item of the own avatar: <paramref name="meshes"/> are outlined in red, the
+    /// CEquipModel::SetHighlight (@0x1411679d0) on a worn item of the own avatar: <paramref name="meshes"/> are outlined in the first outline colour (the mask's red channel, outlineColor0), the
     /// rest of the player stays the black cover; null or none takes the mark off. The item controllers' mark of a part under the
     /// cursor (CItemCustomizeController::vfunc_39 @0x141412500).
     /// </summary>
