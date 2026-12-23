@@ -256,6 +256,19 @@ public partial class StoreWindowDriver : Node
         }
     }
 
+    /// <summary>With both windows closed neither's pictures hold a page of the packs.</summary>
+    void CheckPages()
+    {
+        foreach (string form in new[] { "bankArt", "cubeArt" })
+        {
+            object forms = typeof(HudScene).GetField(form, Private)!.GetValue(hud);
+            var art = forms!.GetType().GetField("Art")!.GetValue(forms) as Ms2Godot.Ui.Native.NativeWindowArt;
+            Check(art != null, $"{form}: the window was never drawn");
+            int pages = art?.Pictures.HeldFiles().Count ?? 0;
+            Check(pages == 0, $"{form}: the closed window holds {pages} pages");
+        }
+    }
+
     /// <summary>A point of the window (its own coordinates) on the screen.</summary>
     Vector2 At(double x, double y)
     {
@@ -395,6 +408,7 @@ public partial class StoreWindowDriver : Node
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
                 case "names": await AlignNames(); break;
+                case "pages": CheckPages(); break;
                 case "cost": await Cost(line.Length > 5 ? line[5..] : ""); break;
                 case "dragged": await Dragged(Num(1), Num(2), Num(3), Num(4)); break;
                 case "flash": await Flash(Num(1), Num(2), Num(3), Num(4)); break;

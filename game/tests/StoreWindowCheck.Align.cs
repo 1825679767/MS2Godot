@@ -111,7 +111,7 @@ public partial class StoreWindowDriver
         Move(new Vector2(3, 3));
         var canvas = typeof(As3View).GetField("NativeContent", Private)!.GetValue(Movie.View);
         IStoreWindow win = (StoreWindow)canvas!.GetType().GetField("win", Private)!.GetValue(canvas)!;
-        win.SetCandidates(new[] { "mmmm 1", "mmmm 2", new string('m', 90), "mmmm 4", "mmmm 5", "mmmm 6", "mmmm 7" });
+        win.SetCandidates(new[] { "mmmm 1", "mmmm 2", new string('m', 90) + " 3", "mmmm 4", "mmmm 5", "mmmm 6", "mmmm 7" });
         await Shot("bank-names");
         using var image = GetViewport().GetTexture().GetImage();
         var ink = new DrawnInk(image);
@@ -133,7 +133,8 @@ public partial class StoreWindowDriver
             var text = Ink($"name {i}", StoreWindow.CandidateX + 2, y + 1, wide - 2, StoreWindow.CandidateHeight - 2);
             first ??= text;
             Check(Math.Abs(text.Position.X - first.Value.Position.X) <= near, $"name {i}: not in one column with the first");
-            Check(Math.Abs(text.Position.Y - y - (first.Value.Position.Y - StoreWindow.CandidateY)) <= near + 1 / pixel, $"name {i}: not as high in its row as the first");
+            // the long name is drawn smaller, so its top differs: the middles are compared
+            Check(Math.Abs(text.GetCenter().Y - y - (first.Value.GetCenter().Y - StoreWindow.CandidateY)) <= near + 1 / pixel, $"name {i}: not as high in its row as the first");
             Check(text.End.X < StoreWindow.CandidateBarX - 0.5, $"name {i} reaches into the scroll bar");
             Check(text.Position.Y > y + 1.5 && text.End.Y < y + StoreWindow.CandidateHeight - 1.5, $"name {i} touches the edge of its row");
         }
