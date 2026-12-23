@@ -1621,6 +1621,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public bool RequestUseItem(Item item, string argument)
     {
+        if (!SendUse(item, argument)) return false;
+        ItemSound?.Invoke(item);      // the material sound, inventory.cpp:1223
+        return true;
+    }
+
+    /// <summary><see cref="RequestUseItem"/> without its sound.</summary>
+    bool SendUse(Item item, string argument)
+    {
         if (item?.Data == null || View == null) return false;
         if (!NoStateCheckFunctions.Contains(item.Data.FunctionName))
         {
@@ -1629,7 +1637,6 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
         if (HasUseError(item)) return false;                                                              // :1212 FUN_140a65e30
         View.RequestUse?.Invoke(item.Uid, argument);
-        ItemSound?.Invoke(item);      // the material sound, inventory.cpp:1223
         return true;
     }
 

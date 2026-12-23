@@ -876,6 +876,8 @@ public partial class InventoryTests
         var raised = new List<string>(); c.Button += raised.Add;
         bool allowed = false;
         c.CanOpenInstrument = _ => allowed;
+        int sounds = 0;
+        c.ItemSound += _ => sounds++;
 
         var item = c.FindItem(52);
         Assert.That(c.UseItem(item, true), Is.False, "a failed check refuses the use");
@@ -884,6 +886,7 @@ public partial class InventoryTests
         Assert.That(c.UseItem(item, true), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { (52L, "") }));
         Assert.That(opened, Is.EqualTo(new[] { 52L }));
+        Assert.That(sounds, Is.EqualTo(0), "its own request (unit_140d1ae30_itemfunctiondispatch.cpp:1961-1970) plays no item sound");
         Assert.That(raised, Is.Empty, "ported: not raised as unported");
     }
 
