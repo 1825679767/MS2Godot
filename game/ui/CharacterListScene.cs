@@ -27,7 +27,7 @@ namespace Ms2Godot.Ui;
 /// Args after `--`: --shots DIR renders shots and quits; with --resize WxH the window is resized after the first shot and
 /// a second one taken; --limit N sets the account's character limit (CharMaxCount), 6 without it or a live session.
 /// </summary>
-public partial class CharacterListScene : LobbyFieldScene
+public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
 {
     PackSet uiPacks;
     CreateTables tables;
@@ -405,13 +405,12 @@ public partial class CharacterListScene : LobbyFieldScene
     public FrontEndOptions Options => options;
 
     /// <summary>OnGameOption (FUN_1418fc760, uichatballoon.cpp:462-476, from UICharacterListDialog::vfunc_28,
-    /// uicharacterlistdialog.cpp:2211): OpenDialog(0x4ef3), simple in this scene (0x620000d).</summary>
-    void OpenGameOption()
+    /// uicharacterlistdialog.cpp:2211): OpenDialog(0x4ef3), simple in this scene (0x620000d). Public for scripted runs.</summary>
+    public void OpenGameOption()
     {
         if (options == null)
         {
             AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Lobby)));
-            options.Host.ReloadForLanguage = ReloadForLanguage;
         }
         options.Open();
     }
@@ -609,10 +608,12 @@ public partial class CharacterListScene : LobbyFieldScene
 
     /// <summary>Ours: a language switch from the options builds the scene again in the new language, the selection kept and
     /// faded over as on a map change.</summary>
-    void ReloadForLanguage()
+    public void ReloadForLanguage()
     {
         if (IsInstanceValid(this) && IsInsideTree()) CrossfadeReload();
     }
+
+    public bool LanguageReloadHeld => controller?.Occupied == true || ILanguageScene.Held(options);
 
     void Reload()
     {

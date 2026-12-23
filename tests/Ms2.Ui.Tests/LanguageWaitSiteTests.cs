@@ -1,0 +1,79 @@
+using System;
+using System.IO;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// Ours: a language chosen in the session waits for its tables. The player can leave the screen meanwhile, so every way into another
+/// scene puts the waiting language to use first, and the screens that build themselves again do so only when nothing is lost by it.
+/// </summary>
+public class LanguageWaitSiteTests
+{
+    static string Source(params string[] path)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "game"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root with game/ not found");
+        return File.ReadAllText(Path.Combine(dir!.FullName, "game", Path.Combine(path)));
+    }
+
+    static string Block(string text, string header)
+    {
+        int i = text.IndexOf(header, StringComparison.Ordinal);
+        Assert.That(i, Is.GreaterThanOrEqualTo(0), $"header not found: {header}");
+        int depth = 0;
+        for (int k = text.IndexOf('{', i); k < text.Length; k++)
+        {
+            if (text[k] == '{') depth++;
+            else if (text[k] == '}' && --depth == 0) return text[i..(k + 1)];
+        }
+        Assert.Fail($"unclosed block: {header}");
+        return "";
+    }
+
+    static void InOrder(string where, string text, params string[] parts)
+    {
+        int at = -1;
+        foreach (var part in parts)
+        {
+            int next = text.IndexOf(part, at + 1, StringComparison.Ordinal);
+            Assert.That(next, Is.GreaterThan(at), $"{where}: '{part}' is missing or comes too early");
+            at = next;
+        }
+    }
+
+    [Test]
+    public void EveryWayIntoAnotherScenePutsTheWaitingLanguageToUseFirst()
+    {
+        var flow = Source("flow", "GameFlow.cs");
+        InOrder("Change", Block(flow, "async void Change(string path)"), "await LanguageReady(", "ChangeSceneToFile(");
+        InOrder("EnterCreate", Block(flow, "async void EnterCreate(int"), "await LanguageReady(", "CharacterCreateScene.Enter(");
+        InOrder("EnterCreateFromScene", Block(flow, "async void EnterCreateFromScene("), "await LanguageReady(", "CharacterCreateScene.Enter(");
+        // the HUD is built once per session: the loading screen stays until the language is in use
+        InOrder("the field's load", Block(flow, "public override void _Process("), "PendingLanguageTables()", "LanguageTablesLine.ShowWhile(", "return;",
+            "ApplyPendingLanguage()", "ChangeSceneToFile(GameScene)");
+        Assert.That(Block(flow, "case State.Create:"), Does.Not.Contain("CharacterCreateScene.Enter("), "Go enters creation through the methods that wait");
+    }
+
+    [Test]
+    public void TheWaitShowsTheLineAndEndsWhenAnotherSceneIsAskedFor()
+    {
+        var wait = Block(Source("flow", "GameFlow.cs"), "async Task<bool> LanguageReady(");
+        InOrder("LanguageReady", wait, "PendingLanguageTables()", "ApplyPendingLanguage()", "LanguageTablesLine.ShowWhile(", "await tables;", "gen != transitionGen");
+    }
+
+    [Test]
+    public void AScreenIsBuiltAgainOnlyWhenNothingIsLostByIt()
+    {
+        InOrder("SwitchWhenBuilt", Block(Source("ui", "GameOptionHost.cs"), "async void SwitchWhenBuilt("),
+            "LanguageTablesLine.ShowWhile(", "await tables;", "GameFlow.Transition == transition", "LanguageReloadHeld: false", "ApplyPendingLanguage()", "ReloadForLanguage");
+        var held = Source("ui", "ILanguageScene.cs");
+        Assert.That(held, Does.Contain("Busy").And.Contain("IsNoPageChanged()").And.Contain("MessageBoxQueue.Current()"));
+        var login = Source("ui", "LoginScene.cs");
+        Assert.That(login, Does.Contain("LanguageReloadHeld => Controller.Connecting || ServerListOpen || ILanguageScene.Held(options)"));
+        Assert.That(Source("ui", "CharacterListScene.cs"), Does.Contain("LanguageReloadHeld => controller?.Occupied == true || ILanguageScene.Held(options)"));
+        InOrder("the login screen's rebuild", Block(login, "public void ReloadForLanguage()"), "Controller.Typed()", "ReloadCurrentScene()");
+        InOrder("the login dialog", Block(login, "void OpenLoginDialog()"), "Controller.Kept = typed;", "typed = null;");
+    }
+}

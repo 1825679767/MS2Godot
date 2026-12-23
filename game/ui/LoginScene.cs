@@ -17,7 +17,7 @@ namespace Ms2Godot.Ui;
 /// Args after `--`: --shots DIR saves login_default.png and, with --type ID, login_id_typed.png (the id typed into the
 /// focused id field) and login_password_typed.png (Tab, then a password), then quits; with --resize WxH the window is then resized and a third shot taken.
 /// </summary>
-public partial class LoginScene : Control
+public partial class LoginScene : Control, ILanguageScene
 {
     UiAssets assets;
     MovieClipNode background;
@@ -157,11 +157,23 @@ public partial class LoginScene : Control
         if (options == null)
         {
             AddChild(options = new FrontEndOptions(assets, global::Ms2Godot.Flow.GameFlow.SceneIdFor(global::Ms2Godot.Flow.GameFlow.State.Login)));
-            // ours: a language switch builds the login screen again in the new language
-            options.Host.ReloadForLanguage = () => { if (IsInstanceValid(this) && IsInsideTree()) GetTree().ReloadCurrentScene(); };
         }
         options.Open();
     }
+
+    /// <summary>Ours: a language switch builds the login screen again in the new language, with what was typed (the tables take a
+    /// while the first time, and the player may type meanwhile).</summary>
+    public void ReloadForLanguage()
+    {
+        if (!IsInstanceValid(this) || !IsInsideTree()) return;
+        if (DialogOpen) typed = Controller.Typed();
+        GetTree().ReloadCurrentScene();
+    }
+
+    /// <summary>What was typed, from the login screen a language switch ends to the one it opens; taken and cleared by <see cref="OpenLoginDialog"/>.</summary>
+    static LoginDialogController.Input? typed;
+
+    public bool LanguageReloadHeld => Controller.Connecting || ServerListOpen || ILanguageScene.Held(options);
 
     /// <summary>
     /// The scene's movie over the backdrop. vfunc_49 (entering the scene) starts the progress; the backdrop is already
@@ -232,6 +244,8 @@ public partial class LoginScene : Control
     {
         if (dialog != null) return;
         Controller.SavedId = Ms2.Formats.Options.StreamerMode.LoginSavedId(GameOptions.Current.ConnectOption.UserName ?? "", Settings.StreamerMode);   // OnLoadComplete: no id given at start-up, so GameOption's saved id
+        Controller.Kept = typed;
+        typed = null;
         dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(dialog);
     }

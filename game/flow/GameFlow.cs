@@ -309,6 +309,8 @@ public partial class GameFlow : Node
     // ---- transitions -------------------------------------------------------------------------------------------
 
     int transitionGen;
+    /// <summary>Counts the state changes (0 without the flow): work that waits sees by it that the player went on.</summary>
+    public static int Transition => instance?.transitionGen ?? 0;
 
     public void Go(State next)
     {
@@ -350,7 +352,7 @@ public partial class GameFlow : Node
                 DiscordPresence.SetMenus();
                 int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
                 if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
-                else CharacterCreateScene.Enter(GetTree(), scriptedJob);
+                else EnterCreate(scriptedJob, gen);
                 break;
             }
             case State.Loading: BeginLoading(); break;
@@ -515,8 +517,14 @@ public partial class GameFlow : Node
         Change(LobbyScene);
     }
 
+    async void EnterCreate(int startJob, int gen)
+    {
+        if (await LanguageReady(gen)) CharacterCreateScene.Enter(GetTree(), startJob);
+    }
+
     async void EnterCreateFromScene(Node fromScene, int startJob, int gen)
     {
+        if (!await LanguageReady(gen)) return;
         var img = await Ui.CharacterListScene.CaptureField(this);
         if (gen != transitionGen || Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
         CharacterCreateScene.EnterFrom = img != null ? ImageTexture.CreateFromImage(img) : null;
@@ -526,15 +534,29 @@ public partial class GameFlow : Node
     async void Change(string path)
     {
         GameTts.Stop();
-        // ours: a language chosen in the field is used from the next scene on; its tables are built first, off this thread
-        if (GameOptions.PendingLanguageTables() is { } tables)
+        if (await LanguageReady(transitionGen)) GetTree().ChangeSceneToFile(path);
+    }
+
+    /// <summary>
+    /// Ours: a language chosen earlier and not in use yet (the field's options, or a build login or character select did not wait for)
+    /// is used from the next scene on; its tables are built first, off this thread, with <see cref="Ui.LanguageTablesLine"/> up. False when
+    /// another state change came meanwhile: that one waits itself.
+    /// </summary>
+    async Task<bool> LanguageReady(int gen)
+    {
+        // again after a wait: another language can be chosen while the old scene is still up
+        while (GameOptions.PendingLanguageTables() is { } tables)
         {
-            int gen = transitionGen;
+            if (tables.IsCompleted)
+            {
+                GameOptions.ApplyPendingLanguage();
+                break;
+            }
+            Ui.LanguageTablesLine.ShowWhile(tables);
             await tables;
-            if (gen != transitionGen || !IsInstanceValid(this) || !IsInsideTree()) return;
-            GameOptions.ApplyPendingLanguage();
+            if (gen != transitionGen || !IsInstanceValid(this) || !IsInsideTree()) return false;
         }
-        GetTree().ChangeSceneToFile(path);
+        return true;
     }
 
     /// <summary>The launcher's Single player: the offline flow, with no live session attached.</summary>
@@ -1081,6 +1103,16 @@ public partial class GameFlow : Node
     public override void _Process(double delta)
     {
         if (loadingFrames < 0) return;
+        // ours: the HUD is built once per session, so a language still waiting is put to use before it, under the loading screen
+        if (loadingFrames == 3 && GameOptions.PendingLanguageTables() is { } tables)
+        {
+            if (!tables.IsCompleted)
+            {
+                Ui.LanguageTablesLine.ShowWhile(tables);
+                return;
+            }
+            GameOptions.ApplyPendingLanguage();
+        }
         loadingFrames++;
         if (loadingFrames == 4) GetTree().ChangeSceneToFile(GameScene);
         else if (loadingFrames > 4 && GetTree().CurrentScene?.SceneFilePath == GameScene)

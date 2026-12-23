@@ -52,15 +52,36 @@ public sealed class LoginDialogController : UiController
     public override void OnLoadComplete()
     {
         if (Host.Get(Host.Entity, "m_inputPW") is { } pw) Host.Set(pw, "displayAsPassword", true);
-        SaveId = SavedId.Length > 0;
+        var kept = Kept;
+        Kept = null;
+        SaveId = kept?.SaveId ?? SavedId.Length > 0;
         SaveIdChanged?.Invoke(SaveId);
-        Host.Invoke(Host.Entity, "initData", SavedId, SaveId, true, RegionCode);
+        Host.Invoke(Host.Entity, "initData", kept?.Id ?? SavedId, SaveId, true, RegionCode);
+        if (kept is not { } input) return;
+        SetInputText("m_inputID", input.Id);
+        SetInputText("m_inputPW", input.Password);
     }
+
+    /// <summary>Ours: what the player has entered, kept over the scene's rebuild for a language switch.</summary>
+    public readonly record struct Input(string Id, string Password, bool SaveId)
+    {
+        /// <summary>Never the password: this text can reach a log.</summary>
+        public override string ToString() => "login input";
+    }
+
+    /// <summary>What the fields hold now.</summary>
+    public Input Typed() => new(Id, Password, SaveId);
+
+    /// <summary>Put into the fields in place of <see cref="SavedId"/> when the movie loads, then dropped.</summary>
+    public Input? Kept { get; set; }
+
+    /// <summary>Ours: from the Login button (OnConnect) to the failure that shows the dialog again.</summary>
+    public bool Connecting { get; private set; }
 
     /// <summary>vfunc_28 (uilogindialog.cpp:330-393).</summary>
     public override bool OnCallback(string name, object[] args)
     {
-        if (Is(name, "OnConnect")) { Connect?.Invoke(); return true; }
+        if (Is(name, "OnConnect")) { Connecting = true; Connect?.Invoke(); return true; }
         if (Is(name, "OnSaveID"))
         {
             if (args.Length == 0) return false;
@@ -97,6 +118,7 @@ public sealed class LoginDialogController : UiController
     /// <summary>ShowConnectFailure (uilogindialog.cpp:500-507): failConnect, popup, only with the dialog's movie loaded (m_30).</summary>
     public void ShowConnectFailure()
     {
+        Connecting = false;
         if (Host?.Entity == null) return;
         Host.Invoke(Host.Entity, "failConnect");
         Host.Invoke(Host.Entity, "popup");
@@ -123,6 +145,11 @@ public sealed class LoginDialogController : UiController
 
     string InputText(string member) =>
         Host?.Entity != null && Host.Get(Host.Entity, member) is { } input && Host.Get(input, "text") is string s ? s : "";
+
+    void SetInputText(string member, string text)
+    {
+        if (Host.Get(Host.Entity, member) is { } input) Host.Set(input, "text", text);
+    }
 
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }
