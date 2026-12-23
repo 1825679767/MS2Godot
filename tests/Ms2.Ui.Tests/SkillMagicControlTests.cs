@@ -432,4 +432,14 @@ public class SkillMagicControlTests
         }
         Assert.That(least, Is.EqualTo(0), "the least of 5 windows of 60 frames");
     }
+
+    /// <summary>A direction with no part along the ground moves the guide nowhere; it must not make its place NaN.</summary>
+    [Test]
+    public void AVerticalDirectionLeavesTheGuideInPlace()
+    {
+        var at = new Vector3(100, 200, 300);
+        var g = new SkillMagicGuide { Local = true, Origin = at, Position = at, Forward = Vector3.UnitY, Speed = 450, MaxDistance = 1200 };
+        Assert.That(g.Step(Vector3.UnitZ, Vector3.Zero, 0.1f), Is.False);
+        Assert.That((g.Position, g.Forward), Is.EqualTo((at, Vector3.UnitY)));
+    }
 }
