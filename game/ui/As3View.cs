@@ -277,7 +277,7 @@ public partial class As3View : Node2D
     {
         if (AutoPlay)
         {
-            int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);
+            int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);   // perf-ok: FramePacer.Take, a struct's own method, no LINQ
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached,
             // then one render event chain for all of them
