@@ -9,10 +9,10 @@ public sealed partial class NativeMinimap
     /// <summary>Half an arrow, the words' line and where they stand under and over the arrow.</summary>
     const double GuideHalf = 9, GuideTextUnder = 9, GuideTextOver = 23;
     public const double GuideTextHeight = 16;
-    /// <summary>What the words' field is wider than they are.</summary>
+    /// <summary>What the words' field is wider than they are; it takes whole units, the nearest.</summary>
     const double GuideTextRoom = 5;
 
-    public static double GuideTextWidth(double text) => Math.Floor(text) + GuideTextRoom;
+    public static double GuideTextWidth(double text) => Math.Floor(text + .5) + GuideTextRoom;
 
     /// <summary>Where a mark's arrow stands, with words of a width; null while the mark's own picture touches the shown part of the map,
     /// and while the whole map shows.</summary>
