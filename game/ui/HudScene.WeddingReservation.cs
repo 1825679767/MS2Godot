@@ -84,7 +84,7 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
         };
-        if (r.Notice(m) is { } notice) { SystemNoticeText(notice); return; }
+        if (r.Notice(m) is { } notice) { ChatLog.AddSystemLine(notice, TalkKind.SystemNotice); return; }   // FUN_1412751b0(.., 0x14): the chat line alone
         if (r.Request(m) is not { } ask) return;
         var box = MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
         {
