@@ -43,6 +43,7 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.Beauty.cs", "new BeautyShopDialogController { CapSlotHidden = () =>", TestName = "BeautyShopKnowsTheHiddenCap")]
     [TestCase("game/ui/HudScene.Beauty.cs", "new BeautyStyleDialogController { CapSlotHidden = () =>", TestName = "StyleWindowKnowsTheHiddenCap")]
     [TestCase("game/ui/HudScene.Beauty.cs", "ItemNoticeText = id =>", TestName = "BeautyShopNamesTheUsedItem")]
+    [TestCase("game/ui/HudScene.QuestNotices.cs", "TicketItemName = () =>", TestName = "AllianceTicketNoticeNamesTheItem")]
     [TestCase("game/ui/HudScene.Attend.cs", "ShowDetail = WebBrowser.Navigate,", TestName = "AttendanceDetailOpensTheBrowser")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
