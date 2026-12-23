@@ -24,7 +24,7 @@ public sealed class PaintStyle
     public readonly bool Multiline, Wrap;
     /// <summary>A field the player types in; the text size option has a rule of its own for these.</summary>
     public bool Input { get; private init; }
-    PaintStyle input;
+    PaintStyle input, wrapped;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
@@ -66,7 +66,7 @@ public sealed class PaintStyle
     /// <summary>The style of a field the window lets the player type in, whatever the layout calls it.</summary>
     public PaintStyle AsInput() => Input ? this : input ??= new(this, Color, Grown) { Input = true };
     /// <summary>The style with long lines broken at the field's width.</summary>
-    public PaintStyle Wrapped() => new(this, Color, Grown, true);
+    public PaintStyle Wrapped() => Wrap ? this : wrapped ??= new(this, Color, Grown, true);
 }
 
 /// <summary>

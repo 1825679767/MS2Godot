@@ -276,6 +276,21 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower, t.Scale);
     }
 
+    /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
+    /// only as far as the field has the height for all its lines.</summary>
+    protected void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        var style = StyleOf(t with { Style = t.Style.Wrapped() });
+        string html = s.Replace("&", "&amp;").Replace("<", "&lt;");
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var own = field.Size / t.Scale;
+        var block = text.Rich(style, html, own.X, static _ => default);
+        while (block.Height > own.Y - 3 && style.Grown > 1)
+            block = text.Rich(style = style.Sized(MathF.Max(1, style.Grown - 0.05f)), html, own.X, static _ => default);
+        text.Draw(block.Height > own.Y - 3 ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, style.Color, l.Pages, stretch: t.Scale);
+    }
+
     /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 
