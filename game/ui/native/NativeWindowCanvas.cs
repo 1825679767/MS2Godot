@@ -293,23 +293,44 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
     }
 
-    /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
-    /// <paramref name="middle"/>: halfway down its field.</summary>
+    /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
+    /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field.</summary>
     protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
     {
-        float width = TextWidth(t, s), size = width <= room ? 1 : room / width;
-        if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
         var style = StyleOf(t);
+        float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Smaller(style, width, room, t.Scale.Y);
+        if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var item = width * size <= room + .1f ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
         if (t.Scale == Vector2.One)
         {
             // the line is laid out at its own size and made smaller as a whole, as the movie's text is
             var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), OneLine, static _ => default);
             float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - MathF.Floor(block.Height * size * 20 + 1e-4f) / 20) / 2) : 0;
-            text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, size, lower);
+            text.Draw(item, style, block, field, t.Start, color ?? style.Color, l.Pages, null, size, lower);
             return;
         }
         if (middle) t = Middle(t, size);
-        text.Draw(l.Id, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+        text.Draw(item, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>How much smaller a line <paramref name="width"/> wide is drawn to fit <paramref name="room"/>, 1 when it does; a line is
+    /// not made lower than six pixels (<see cref="AsTextField.TextAutoSizeScale"/>, "shrink").</summary>
+    static float Smaller(PaintStyle style, float width, float room, float scale)
+    {
+        double high = TextMeasure.LineHeight(style.FontClass, style.Size, 0) * scale;
+        return (float)AsTextField.TextAutoSizeScale("shrink", width, 0, room, 0, high);
+    }
+
+    /// <summary>The width the movies' own layout reads for a text of a field that makes it smaller to fit
+    /// <paramref name="room"/> (the field's textWidth), which does not depend on the screen or the text size: for a place that goes
+    /// by a text's end.</summary>
+    protected static double LaidOut(PictureText t, string s, double room = double.PositiveInfinity)
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        double w = TextMeasure.Width(t.Style.FontClass, t.Style.Size, s);
+        float size = Smaller(t.Style, (float)w, (float)room, 1);
+        return size == 1 ? w : Math.Floor(w * size * 20) / 20;
     }
 
     const float OneLine = 1e5f;
