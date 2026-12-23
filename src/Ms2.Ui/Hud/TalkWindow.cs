@@ -290,12 +290,14 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
         }
     }
     public bool CanNext => !Fading;
+    /// <summary>The page's two buttons are away while the screen fades.</summary>
+    public bool ButtonsShown => !Fading;
 
     void StartFade(TalkFade? fade)
     {
         if (fade is not { } f || f.Action is not ("fadein" or "fadeout")) return;
         (FadeMask, fadeIn, fadeAt, fadeTime) = (f.Movie, f.Action == "fadein", 0, f.Value / 1000.0);
-        Mark(TalkDirty.Fade | TalkDirty.Motion);
+        Mark(TalkDirty.Fade | TalkDirty.Motion | TalkDirty.Buttons);
     }
 
     // ---- a page
@@ -516,7 +518,12 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
 
     public void Advance(double dt)
     {
-        if (Fading) { fadeAt += dt; Mark(TalkDirty.Motion); }
+        if (Fading)
+        {
+            fadeAt += dt;
+            Mark(TalkDirty.Motion);
+            if (!Fading) { Mark(TalkDirty.Buttons); MouseChanged(); }
+        }
         if (scroll.Repeating) scroll.Advance(dt, Hover == Pressed);
         if (!Moving) return;
         // a long frame, as the one that built the window, does not skip its motion
@@ -568,8 +575,8 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
     public TalkHit HitTest(double x, double y)
     {
         if (!Ready) return default;
-        if (EndText != null && In(x, y, EndX, ButtonY, ButtonWidth, ButtonHeight)) return new(TalkSpot.End);
-        if (NextText != null && In(x, y, NextX, ButtonY, ButtonWidth, ButtonHeight)) return new(TalkSpot.Next);
+        if (ButtonsShown && EndText != null && In(x, y, EndX, ButtonY, ButtonWidth, ButtonHeight)) return new(TalkSpot.End);
+        if (ButtonsShown && NextText != null && In(x, y, NextX, ButtonY, ButtonWidth, ButtonHeight)) return new(TalkSpot.Next);
         if (HasScroll && scroll.PartAt(x, y) is var part and not ScrollPart.None)
             return new(part switch { ScrollPart.Up => TalkSpot.ScrollUp, ScrollPart.Down => TalkSpot.ScrollDown, ScrollPart.Thumb => TalkSpot.ScrollThumb, _ => TalkSpot.ScrollTrack });
         if (In(x, y, ViewX, ViewY, ViewWidth, ViewHeight))

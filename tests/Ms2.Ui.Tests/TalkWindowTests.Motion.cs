@@ -71,6 +71,37 @@ public partial class TalkWindowTests
             ("amounts' opacity", () => Alpha(Named(movie, "m_defaultDummy")), () => Out(Came(TalkWindow.ValuesAt))));
     }
 
+    /// <summary>While the screen fades the buttons are away and nothing answers; after it the same click answers once.</summary>
+    [Test]
+    [GameData]
+    public void AFadeHoldsTheButtonsAsInTheOriginal()
+    {
+        string Try(bool native, string action)
+        {
+            var page = Page(4);
+            (page.ScreenEffectMovie, page.ScreenEffectAction, page.ScreenEffectValue) = ("mask_black", action, 300);
+            var t = Open(native, page, 4);
+            string Buttons() => native ? t.Window.ButtonsShown.ToString() : (Named(t, "m_buttons").visible).ToString();
+            t.Run(1);
+            var all = new List<string> { "in the fade: " + Buttons() };
+            foreach (int x in new[] { 1380, 1200 }) t.Click(x, 1170);
+            t.C.Key(TalkCinematicController.TalkKey.Next);
+            all.Add(string.Join(" ", t.Log));
+            if (native) t.Run(20);
+            else for (int i = 0; i < 40; i++) { Thread.Sleep(10); t.Run(1); }     // the original's fade keeps the clock's time
+            all.Add("after it: " + Buttons());
+            t.Click(1380, 1170);
+            all.Add(string.Join(" ", t.Log));
+            return string.Join("\n", all);
+        }
+        foreach (string action in new[] { "fadein", "fadeout" })
+        {
+            string movie = Try(false, action);
+            Assert.That(movie, Does.Contain("in the fade: False").And.Contain("after it: True").And.Contain("SendNext"));
+            Assert.That(Try(true, action), Is.EqualTo(movie), action);
+        }
+    }
+
     static TalkWindowHost Reward(out Talk t)
     {
         t = Open(true, new() { Script = "One", OpenTalkReward = true }, 3, c =>
