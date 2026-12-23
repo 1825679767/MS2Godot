@@ -580,6 +580,9 @@ public sealed class SkillData
     public uint RechargeMaxCount, CooldownGroupId;
     /// <summary>&lt;stateAttr rechargeShareOrigin&gt; (skilloverlapcompare.cpp:870): the charges are kept under the origin skill.</summary>
     public bool RechargeShareOrigin;
+    /// <summary>The GMS2 &lt;stateAttr rechargeOriginSkillID&gt; (skillbasic_gms2.cpp:307), 0 when absent and on a KMS row: the
+    /// skill whose charges this one uses. <see cref="SkillDataTable"/> drops an id without a row.</summary>
+    public uint RechargeOriginSkillId;
     /// <summary>&lt;stateAttr ignoreReduceCooldown&gt; (m_bIgnoreReduceCooldown +0x81, skilloverlapcompare.cpp:868): the own
     /// cast's cooldown keeps out the cooldown-reduce stats (FUN_1417664e0, skillslot.cpp:2288).</summary>
     public bool IgnoreReduceCooldown;
@@ -807,6 +810,7 @@ public sealed class SkillData
             s.RechargeMaxCount = Xml.UInt(state, "rechargeMaxCount");
             s.CooldownGroupId = Xml.UInt(state, "cooldownGroupID");
             s.RechargeShareOrigin = Xml.Bool(state, "rechargeShareOrigin");
+            if (gms2Row) s.RechargeOriginSkillId = Xml.UInt(state, "rechargeOriginSkillID");
             s.IgnoreReduceCooldown = Xml.Bool(state, "ignoreReduceCooldown");
             if (state.Attribute("autoTargeting") != null) s.AutoTargeting = Xml.Int(state, "autoTargeting");
             s.AutoTargetingType = Xml.UInt(state, "autoTargetingType");
@@ -907,8 +911,9 @@ public sealed class SkillData
     /// originSkillID). No skill's levels name two different nonzero origins; one (11000262) has it only in its first 7 levels.
     /// </summary>
     public uint Gms2OriginSkill;
-    /// <summary>GetRechargeId @0x1407e9b90 (skilloverlapcompare.cpp:956): the origin id when the charges are shared, else the id.</summary>
-    public uint RechargeId => RechargeShareOrigin ? OriginId : Id;
+    /// <summary>GetRechargeId @0x1407e9b90 (skilloverlapcompare.cpp:956): the origin id when the charges are shared, else the id.
+    /// GMS2 @0x140464dd0 (skilldata_gms2.cpp:229): the row's rechargeOriginSkillID when that skill exists, else the id.</summary>
+    public uint RechargeId => RechargeOriginSkillId != 0 ? RechargeOriginSkillId : RechargeShareOrigin ? OriginId : Id;
     /// <summary>FUN_1407e9de0 (:1053): main type 6 is a passive skill.</summary>
     public bool IsPassive => MainType == 6;
     /// <summary>IsEmotion @0x1407e9d30 (:1018): main types 14 and 15.</summary>
@@ -1032,7 +1037,25 @@ public sealed class SkillDataTable
                 d[s.Id] = s;
             }
         }
+        if (gms2Rows) ShareCharges(d);
         return d;
+    }
+
+    /// <summary>
+    /// The GMS2 rows that use another skill's charges (<see cref="SkillData.RechargeOriginSkillId"/>): GetRechargeMaxCount
+    /// @0x140464d60 (skilldata_gms2.cpp:217) gives the origin row's own count, whatever origin that row names itself, and an
+    /// origin without a row leaves the skill its own charges.
+    /// </summary>
+    static void ShareCharges(Dictionary<uint, SkillData> d)
+    {
+        var shared = new List<(SkillData Skill, uint Max)>();
+        foreach (var s in d.Values)
+        {
+            if (s.RechargeOriginSkillId == 0) continue;
+            if (d.TryGetValue(s.RechargeOriginSkillId, out var origin)) shared.Add((s, origin.RechargeMaxCount));
+            else s.RechargeOriginSkillId = 0;
+        }
+        foreach (var (s, max) in shared) s.RechargeMaxCount = max;
     }
 
     /// <summary>Every skill read, in no order (the data sweeps).</summary>
