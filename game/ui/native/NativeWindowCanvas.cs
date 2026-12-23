@@ -306,9 +306,6 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected internal float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 
-    /// <summary>The same at the original's own size, which a larger text goes back to when its field is too narrow.</summary>
-    protected float OwnWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(t.Style, s, t.Scale.Y);
-
     /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
     /// brightness; measured against the original window.</summary>
     const float DarkLevel = 0.35f;
