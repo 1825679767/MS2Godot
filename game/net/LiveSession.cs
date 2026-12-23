@@ -1363,6 +1363,8 @@ public partial class LiveSession : Node
     /// <summary>A live npc made (FieldAddNpc) and removed (FieldRemoveNpc, its object id), the quest navigator's notifies.</summary>
     public event Action<FieldNpcs.Placed> NpcAdded;
     public event Action<int> NpcRemoved;
+    /// <summary>An npc left the field: its cut scene balloons go with it (NotifyRemoveGameObject, worldservice_1.cpp:3214).</summary>
+    void OnNpcRemoved(int id) { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); }
     /// <summary>The live field's npcs, dead or not; none before the field is entered.</summary>
     public IEnumerable<FieldNpcs.Placed> LiveNpcs => remote?.Npcs ?? Enumerable.Empty<FieldNpcs.Placed>();
     /// <summary>The live npc of the object id is dead (CNpc IsDead); false when there is none.</summary>
@@ -3211,7 +3213,7 @@ public partial class LiveSession : Node
         expOrbs = BuildExpOrbs(field);
         remote.NpcExpShown = (npc, exp) => { StartExpOrb(npc, exp); NpcExpShown?.Invoke(npc, exp); };
         remote.NpcAdded = npc => NpcAdded?.Invoke(npc);
-        remote.NpcRemoved = id => { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); };
+        remote.NpcRemoved = OnNpcRemoved;
         remote.UseEffectNifs(EffectNifs);
         remote.RegionSkillOf = id => regionSkills.TryGetValue(id, out var s) ? s : null;
         remote.RegionSkillRemoved = id => regionSkills.Remove(id);
