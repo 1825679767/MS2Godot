@@ -802,9 +802,10 @@ public class DungeonRoomPanelTests
     [GameData]
     public void TheExtraRewardBoxOffersTheCouponOfTheBagInTheGlobalVersion()
     {
-        var room = Room(r => r.GroupType > 0 && r.HasExtraRewardTicket && r.UnionRewardId == 0 && Rooms().ExtraRewardTicketCost(r, 0) > 0, "an extra reward ticket with a cost");
-        string old = Rooms().GetCoupon(room).TicketTag;
-        Rooms().GetCoupon(room).TicketTag = "DungeonRewardTicketB";   // the KMS table's rows have other tags
+        var room = Room(r => r.GroupType > 0 && r.RewardRoomId == r.Id, "an own reward");
+        var old = (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount);
+        // the coupon with id 2 (DungeonRewardTicketB) of both data sets; the rooms of an older global table have none
+        (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount) = (Rooms().GetCoupon(2u), 2, 10);
         try
         {
             var tags = new List<int>();
@@ -832,7 +833,7 @@ public class DungeonRoomPanelTests
             box.Callback(0, box);
             Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0) }));
         }
-        finally { Rooms().GetCoupon(room).TicketTag = old; }
+        finally { (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount) = old; }
     }
 
     [Test]
