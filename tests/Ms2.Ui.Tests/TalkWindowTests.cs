@@ -21,6 +21,7 @@ public partial class TalkWindowTests
         public Player Player;
         public Runtime Machine;
         public TalkWindowHost Native;     // null: the movie
+        public Action Tick;               // the phone window's time
         public readonly List<string> Log = new();
 
         public void Run(int frames)
@@ -29,6 +30,7 @@ public partial class TalkWindowTests
             {
                 Player.Tick();
                 Native?.Advance(1 / 60.0);
+                Tick?.Invoke();
             }
         }
 
