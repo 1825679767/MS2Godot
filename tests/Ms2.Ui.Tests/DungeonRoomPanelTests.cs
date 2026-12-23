@@ -804,7 +804,7 @@ public class DungeonRoomPanelTests
     {
         var room = Room(r => r.GroupType > 0 && r.RewardRoomId == r.Id, "an own reward");
         var old = (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount);
-        // the coupon with id 2 (DungeonRewardTicketB) of both data sets; the rooms of an older global table have none
+        // the coupon with id 2 (DungeonRewardTicketB) of both data sets; not every global table has rooms with one
         (room.CouponLink, room.ExtraRewardTicketTableId, room.ExtraRewardTicketBaseCount) = (Rooms().GetCoupon(2u), 2, 10);
         try
         {
