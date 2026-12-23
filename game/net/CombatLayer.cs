@@ -229,6 +229,13 @@ void fragment() {
                 continue;
             }
             if (skipVisual) continue;
+            if (part.Post != null)
+            {
+                // a full-screen post effect: the field's one of its kind (CPostEffect::vfunc_3, ApplyEffect); a hit or a cast keeps
+                // no handle, so a loop runs until another takes its place or the field goes, as in the client
+                if (World.ScreenEffects.Current?.Play(part, owner) == null) EffectsNotNif++;
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) { EffectsNotNif++; continue; }
             // lodSkipLevel above the effect step: the part is not made (CNifEffect::vfunc_3, nifeffectparam.cpp:768-771)
             if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;

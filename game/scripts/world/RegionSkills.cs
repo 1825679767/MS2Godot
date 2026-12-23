@@ -47,7 +47,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     // the sounds of each kept effect: stopped with it (CSoundEventEffect::vfunc_5), left to play on when it is released
     readonly Dictionary<int, List<(int Voice, bool DoNotStop)>> keptSounds = new();
     readonly HashSet<int> looping = new();   // kept effects with a part whose param loops (CEffect m_b2c, the "loop" attribute)
-    ScreenMaskEffectNode screenMask;         // the screen mask now in ApplyEffect's one slot for the post type 0x12
+    readonly ScreenEffects screen;           // the full-screen post effects, one of each kind (ApplyEffect)
     // each kept effect's attach type 1 nif parts hung on its actor: the parts CNifEffect::vfunc_11 moves to the world on a
     // skill state's release (ReleaseFromState)
     readonly Dictionary<int, List<EffectInstance>> onNode = new();
@@ -82,6 +82,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         table = EffectTable.For(packs);
         fadeSeconds = RegionSkillObjects.FadeOutDuration(packs);
         Name = "RegionSkills";
+        screen = new ScreenEffects(this, packs);
     }
 
     SkillTable Skills => SkillTable.For(packs);
@@ -89,6 +90,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public override void _EnterTree()
     {
         Settings.CombatOptionsChanged += OnCombatOptionsChanged;
+        screen.Enter();
         if (LiveSession.Instance is not { } ls) { PlayOfflineRegionSkill(); return; }
         ls.FieldEffects = this;
         foreach (var m in ls.RegionSkillLog) Apply(m);
@@ -103,6 +105,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public override void _ExitTree()
     {
         Settings.CombatOptionsChanged -= OnCombatOptionsChanged;
+        screen.Leave();
         if (projector != null) TearDownProjector();
         if (LiveSession.Instance is { } ls)
         {
@@ -279,6 +282,21 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
 
     public void Insert(string effect, Xform at, bool always, int randomIndex) => Play(effect, at, false, 0, randomIndex: (uint)randomIndex);
+
+    int areaEffect;   // CEffectService::m_nAreaEffect
+
+    /// <summary>
+    /// The field's area effect (its map effect, a field effect event's or a weather property's): CEffectService::OnTick
+    /// (effectservice.cpp:2353-2380) inserts it like any effect, for the world's effect root with kind 0 and the no-cull flag,
+    /// after the one before is stopped (FUN_1411a7e80 :1934-1966 calls FUN_1411a6060). So every part plays: the monochrome of
+    /// the rain, snow and desaturated maps, the shimmer of the underwater maps, the screen mask of maps 80000014 and 80000015. Its
+    /// weather part is the sky object, <see cref="FieldWeather"/>'s. Null or an unknown effect only stops the one before.
+    /// </summary>
+    public void PlayAreaEffect(string effect)
+    {
+        if (areaEffect != 0) FadeOut(areaEffect, 0);
+        areaEffect = string.IsNullOrEmpty(effect) ? 0 : Spawn(effect, Identity, false, 0);
+    }
 
     /// <summary>The view distance table of the graphic quality (FieldAudio's, read once per data).</summary>
     Ms2.Formats.World.EffectSkipTable Skip => FieldAudio.EffectSkip(packs);
@@ -557,8 +575,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <item>Fade (<c>vfunc_6</c>): nif parts ramp material alpha to 0 over <paramref name="seconds"/> via
     /// <see cref="EffectInstance.StartFadeOut"/> (ignored when <c>offFadeOut</c> is set, nifeffectparam.cpp:899-918); other
     /// part types inherit <c>CEffect::vfunc_6</c> -&gt; <c>vfunc_5</c> (effectservice.cpp:385-389) and stop at once.</item>
-    /// <item>Sounds stop via <c>FieldAudio.StopEffectSound</c> (10 s delay for <c>doNotStop</c>); screen masks end by their own
-    /// fade out.</item>
+    /// <item>Sounds stop via <c>FieldAudio.StopEffectSound</c> (10 s delay for <c>doNotStop</c>); the full-screen post effects end by their
+    /// own fade out.</item>
     /// </list>
     /// </summary>
     public void FadeOut(int handle, float seconds)
@@ -575,7 +593,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         foreach (var n in nodes)
         {
             if (!IsInstanceValid(n)) continue;
-            if (n is ScreenMaskEffectNode mask) { mask.RequestEnd(); continue; }   // the post effect ends by its own fade out
+            if (ScreenEffects.RequestEnd(n)) continue;   // a post effect ends by its own fade out
             if (seconds <= 0)
             {
                 if (n is EffectInstance fx && NifEffectFade.SurvivesStop(fx.NotForceStop, fx.LoopPart))
@@ -662,6 +680,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeTextureOverride && !Ms2.Formats.World.EffectTextureOverride.Makes(part, actor != null)) continue;
             // a cameraMove part is refused for another PC's effect (CCameraMoveEffectParam::vfunc_7 @0x140afeb90)
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeCameraMove && !Ms2.Formats.World.EffectCameraMoveParam.Makes(part, owner)) continue;
+            // a full-screen post effect too (CPostEffectParam::vfunc_7 @0x140dbcf00)
+            if (part.Post != null && !Ms2.Formats.World.EffectPostParam.Makes(part, owner)) continue;
             made++;
         }
         if (made == 0 && all.Count > 0) return null;
@@ -782,20 +802,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 Spawned++;
                 continue;
             }
-            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeScreenMasking)
+            if (part.Post != null)
             {
-                // the post effect's full-screen mask (CPostEffect::vfunc_3 type 0x12); a loop holds it until the effect is stopped
-                if (part.ScreenMask == null) continue;
-                // one mask at a time: ApplyEffect::AddEffect (applyeffect.cpp:237) keys its map by the post type (0x12 for
-                // every mask), so a new mask drops the one before at once, held or fading, with no fade out; that one's
-                // later remove finds another effect in the slot and does nothing (FUN_1409a3f80's type test, :297).
-                // When ReduceFlashing is on, carry the outgoing limiter state across to avoid a 1-frame snap to 0.
-                Ms2.Ui.Accessibility.FlashLimiter.ScreenMaskLimiter? carry = Settings.ReduceFlashing && IsInstanceValid(screenMask) ? screenMask.LimiterState : null;
-                var mask = new ScreenMaskEffectNode(part.ScreenMask, packs, carry);
-                if (IsInstanceValid(screenMask)) screenMask.QueueFree();
-                screenMask = mask;
-                AddChild(mask);
-                if (keep) nodes.Add(mask);
+                // a full-screen post effect (CPostEffect::vfunc_3): the mask, monochrome, radial blur, gaussian blur or
+                // shimmer; a loop holds it until the effect is stopped, a new one of its kind takes its place
+                if (screen.Play(part, owner) is not { } post) continue;
+                if (keep) nodes.Add(post);
                 if (keep && part.Loop) looping.Add(handle);
                 Spawned++;
                 continue;

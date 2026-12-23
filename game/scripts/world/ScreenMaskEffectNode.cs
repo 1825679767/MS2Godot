@@ -10,9 +10,10 @@ namespace Ms2Godot.World;
 /// <summary>
 /// A screenMasking effect part (CPostEffect type 0x12, ScreenMaskingEffect @0x140dca1b0): a full-screen picture of the
 /// effect's texture (Image/ScreenMask) over the 3D view at the strength <see cref="ScreenMaskEffect"/> works out each frame
-/// (post step 8, one quad with the mask constant as its blend, ScreenMaskingRenderStep). It sits on canvas layer 2, over the
-/// 3D view and the damage flash (1) and under the name tags (5), the HUD (10) and the cut scene movie (11), as the post
-/// effects run before the 2D movies draw. The effect starts after its startDelay; asked to end (RegionSkills.FadeOut, the
+/// (post step 8, one quad with the mask constant as its blend, ScreenMaskingRenderStep). It sits on a canvas layer
+/// over the 3D view, between the monochrome and the blur passes (post steps 7 and 9, <see cref="ScreenPassNode"/>), and under
+/// every 2D movie, the damage flash (1), the name tags, the HUD and the cut scene movie, as the post effects run before the
+/// movies draw. The effect starts after its startDelay; asked to end (RegionSkills.FadeOut, the
 /// one-time effect's remove) it fades out over its fade end and frees itself when it stops.
 /// When <see cref="Settings.ReduceFlashing"/> is enabled, bright mask textures (mean luminance &gt;= 0.5) are capped and
 /// rate-limited through <see cref="FlashLimiter.ScreenMaskLimiter"/> so brightness changes remain gentle per frame.
@@ -21,7 +22,7 @@ namespace Ms2Godot.World;
 public sealed partial class ScreenMaskEffectNode : Node3D
 {
     /// <summary>The canvas layer of the mask.</summary>
-    public const int Layer = 2;
+    public const int Layer = -8;
     const string Archive = "Resource/Image";
     static readonly bool Trace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
     sealed class CachedMask { public Texture2D Tex; public PackSet Packs; public string Entry; public float Lum = -1f; }
@@ -143,6 +144,9 @@ public sealed partial class ScreenMaskEffectNode : Node3D
             QueueFree();
         }
     }
+
+    /// <summary>A picture of Image/ScreenMask (kept once read), for the mask and the post shimmer.</summary>
+    internal static Texture2D PictureOf(PackSet packs, string name) => TextureOf(packs, name).Tex;
 
     static CachedMask TextureOf(PackSet packs, string name)
     {

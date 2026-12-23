@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// What the player should see: the picture goes black within 0.1 s of the add and stays black while the effect is on (a loop
 /// holds), then the remove fades the black out over its 3 s fade end (CScreenEffectBase::vfunc_3, posteffectparam.cpp:300) and
 /// the screen is clear and the effect gone after it. The mask is a full-screen picture on a canvas layer over the 3D view
-/// and under the HUD (layer 2 of 10).
+/// and under every 2D movie (1 and up).
 /// Frames are stepped by hand at 60 per second. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class ScreenMaskCheck : Node
@@ -47,7 +47,7 @@ public partial class ScreenMaskCheck : Node
         if (mask == null) { fails.Add("the add made no screen mask: the black fade is never drawn"); return; }
         var rect = Rect(mask);
         if (rect == null) { fails.Add("the mask has no picture"); return; }
-        if (mask.FindChild("ScreenMaskLayer", false, false) is CanvasLayer l && l.Layer is < 1 or >= 10) fails.Add($"canvas layer {l.Layer} is not over the 3D view and under the HUD");
+        if (mask.FindChild("ScreenMaskLayer", false, false) is CanvasLayer l && l.Layer is <= -10 or >= 1) fails.Add($"canvas layer {l.Layer} is not over the 3D view and its backdrop (-10) and under the 2D movies (1 and up)");
         if (rect.Visible) fails.Add("the mask shows before its first frame");
 
         double t = 0;
