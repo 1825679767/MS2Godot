@@ -946,10 +946,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// pet dialog is open: box s_err_cannot_destroy_petsystem_opendialog. The score being played: box
     /// s_play_instrument_cant_destroy_score. An item that cannot go on the ground (CanDestroyItem) shows the destroy box
     /// (<see cref="ShowDestroyBox"/>) and gives 0 when it has a reason. No floor under the player: 0. Else 1.
+    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop.
     /// </summary>
     public int CanDragOut(Item item)
     {
         if (item?.Data == null || Model == null) return 0;
+        if (item.Data.Gms2 is { DisableDrop: true }) { ShowCommonBox("s_item_err_drop"); return 0; }
         if (Guide.GuideManager.Current?.IsRestricted(Guide.GuideLimit.ItemDrop) == true)
         {
             SystemNotice?.Invoke(ItemDropLimitNotice);
