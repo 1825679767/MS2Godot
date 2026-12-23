@@ -362,7 +362,8 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         (SkillPart.None, "no part"), (SkillPart.Panel, "the window's picture"), (SkillPart.DragBar, "the title bar"),
         (SkillPart.Point, "a text")).With("System_Skillbook_Point_Use_01", SkillPart.Prev, SkillPart.Next);
     public PressSounds Sounds => PartSounds;
-    public string PressSound(double x, double y) => HitTest(x, y) is var h && Takes(h) ? PartSounds[(int)h.Part] : null;
+    /// <summary>A press on a button that still rests from its last click does nothing, and clicks as the movie's does.</summary>
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
     bool Takes(SkillWindowHit h) => Enabled(h) && !Resting(h.Part);
 
     public void MouseDown(double x, double y)

@@ -42,7 +42,7 @@ public partial class MyInfoTests
             r.Wedding = 2;
             r.Titles.Clear(); r.Titles.AddRange(titles); r.Title = (int)titles[0];
             r.Gems = (r.Gems ?? Array.Empty<EquipItem>()).Where(g => g != null && g.GemType != 1)
-                .Append(new EquipItem { Id = badge != 0 ? badge : 70200001, Uid = 960, GemType = 1, BadgeSlot = 4, IsBadge = true, Amount = 1, Rarity = 1 }).ToList();
+                .Append(new EquipItem { Id = badge, Uid = 960, GemType = 1, BadgeSlot = 4, IsBadge = true, Amount = 1, Rarity = 1 }).ToList();
             return r;
         };
     }
@@ -118,7 +118,8 @@ public partial class MyInfoTests
     {
         var tables = NewModel().Tables;
         uint[] titles = Enumerable.Range(10000001, 5000).Where(i => tables.TitleName(i, 0).Length > 0).Take(20).Select(i => (uint)i).ToArray();
-        int badge = Enumerable.Range(70000000, 1000000).FirstOrDefault(i => tables.Items.Get(i) is { IsGemItem: true, Subtype: 1 });
+        int badge = Enumerable.Range(70000000, 1000000).FirstOrDefault(i => tables.Items.Get(i) is { IsGemItem: true, GemSubtype: 1 });
+        Assert.That(badge, Is.Not.Zero, "a badge with settings");
         var presses = new List<(string, string, double, double, int)>();
         // each state of the window with the parts only it has
         var seen = new HashSet<CharacterSpot>();
@@ -140,11 +141,41 @@ public partial class MyInfoTests
         presses.Add(("", "Slot 0 with the right button", CharacterWindow.SlotX + 30, CharacterWindow.SlotY + 30, Player.RightButton));
         TestContext.Out.WriteLine("not reached: " + string.Join(", ", Enum.GetValues<CharacterSpot>().Except(seen)));
         var absent = new List<CharacterSpot> { CharacterSpot.None, CharacterSpot.News, CharacterSpot.WebGuide };     // the last two are not in every data set
-        if (badge == 0) absent.Add(CharacterSpot.Config);
         Assert.That(Enum.GetValues<CharacterSpot>().Except(seen), Is.SubsetOf(absent));
         var movie = CharacterSounds(false, presses, titles, badge);
         var own = CharacterSounds(true, presses, titles, badge);
         foreach (var (m, n) in movie.Zip(own)) TestContext.Out.WriteLine(m == n ? m : $"MOVIE {m} OWN {n}");
         Assert.That(own, Is.EqualTo(movie));
+    }
+
+    static PressGestures.Side CharacterSide(bool native)
+    {
+        UiHost h; MyInfoController c; CharacterWindowHost n = null;
+        if (native) (n, h, c, _) = LoadNative(); else (h, c, _, _) = Load();
+        var p = h.Player;
+        double now = 60000;
+        p.Clock = () => now;
+        void Wait(int ticks)
+        {
+            for (int i = 0; i < ticks; i++)
+            {
+                now += 1000.0 / 60; p.Tick(); c.Process((int)now);
+                if (n?.Running == true) n.Advance(1 / 60.0);
+                for (int k = 0; k < n?.Window.SlotCount; k++) n.Window.LookOf(k);
+            }
+        }
+        Wait(40);
+        return new(p, (AsDisplayObject)h.Entity, () => Wait(2), h, Wait);
+    }
+
+    [Test, GameData]
+    public void EveryWayToPressTheNativeCharacterWindowSoundsLikeTheMovie()
+    {
+        Packs();
+        var parts = Parts(LoadNative().N.Window).Where(p => p.Hit.Part is CharacterSpot.Tab && p.Hit.Index == 1
+                || p.Hit.Part is CharacterSpot.Title or CharacterSpot.Detail or CharacterSpot.Slot or CharacterSpot.Close or CharacterSpot.Reset || p.Hit.Part == CharacterSpot.StatPlus && p.Hit.Index == 0)
+            .Select(p => ($"{p.Hit.Part} {p.Hit.Index}", p.X, p.Y)).ToArray();
+        Assert.That(parts, Has.Length.GreaterThan(4));
+        PressGestures.Compare(CharacterSide, parts, 300, 20);
     }
 }

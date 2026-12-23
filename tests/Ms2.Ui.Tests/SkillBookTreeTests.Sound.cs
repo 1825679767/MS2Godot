@@ -38,8 +38,7 @@ public partial class SkillBookTreeTests
         try
         {
             var s = Open(native, 10, 2, 60);
-            // a skill's slot asks four times in one step (the movie's nested buttons): heard as one click, so one request here
-            string Take(int ticks = 2) { s.Settle(ticks); string t = string.Join(",", got.Distinct()); got.Clear(); return t; }
+            string Take(int ticks = 2) { s.Settle(ticks); string t = string.Join(",", got); got.Clear(); return t; }
             Take(10);
             void Click(string name, double x, double y, int button = 0)
             {
@@ -80,10 +79,49 @@ public partial class SkillBookTreeTests
         var movie = WindowSounds(false, skills);
         var own = WindowSounds(true, skills);
         foreach (var (m, n) in movie.Zip(own)) TestContext.Out.WriteLine(m == n ? m : $"MOVIE {m} OWN {n}");
+        // a learned skill's slot hands its press on to the icon in it, from where it comes back to the slot: the movie asks again on
+        // every round until the runtime ends it (AsEventDispatcher.MaxNestedFires, the client after 128 script frames). One press
+        // is one sound in the engine's window. No other part does it.
+        for (int i = 0; i < movie.Count; i++) if (movie[i].Contains(" skill Skill:") || movie[i].Contains(" skill with the right button:")) movie[i] = PressGestures.Once(movie[i]);
         Assert.That(own, Is.EqualTo(movie));
         foreach (var name in new[] { "rank 1", "open skill Skill", "closed skill Skill", "tab 0", "add tab", "close" })
             Assert.That(own.Single(l => l.StartsWith(name + ":")), Does.Contain($"down [{UiSound.ButtonClick}]"), name);
         foreach (var name in new[] { "open skill Next", "open skill Prev" })
             Assert.That(own.Last(l => l.StartsWith(name + ":")), Does.Contain("down [System_Skillbook_Point_Use_01]"), name);
+    }
+
+    /// <summary>The window at rest in the first rank's tree, which has a learned skill and one that is not.</summary>
+    static PressGestures.Side SkillSide(bool native)
+    {
+        var s = Open(native, 10, 2, 60);
+        s.Move(SkillWindow.RankX + 30, SkillWindow.RankTop(0) + 50);
+        s.P.MouseButton(true); s.P.MouseButton(false); s.Settle(40);
+        return new(s.P, native ? s.N.Entity : (AsDisplayObject)s.H.Entity, () => { s.Tick(); s.Tick(); }, s.H, n => s.Settle(n));
+    }
+
+    [Test, GameData, NonParallelizable]   // sets UiSound.Requested
+    public void EveryWayToPressTheNativeWindowSoundsLikeTheMovie()
+    {
+        Packs();
+        var s = Open(true, 10, 2, 60);
+        s.Move(SkillWindow.RankX + 30, SkillWindow.RankTop(0) + 50);
+        s.P.MouseButton(true); s.P.MouseButton(false); s.Settle(10);
+        var w = s.N.Window;
+        uint id = Enumerable.Range(0, w.SkillCount).Select(n => w.Skill(n)).First(k => !k.Learn).Id;
+        uint learned = Enumerable.Range(0, w.SkillCount).Where(w.CanPutOnBar).Select(n => w.Skill(n)).First(k => k.CanNext).Id;
+        var (sx, sy) = On(s.N, id);
+        var (lx, ly) = On(s.N, learned);
+        var (nx, ny) = On(s.N, learned, SkillPart.Next);
+        PressGestures.Compare(SkillSide, new (string, double, double)[]
+        {
+            ("rank", SkillWindow.RankX + 30, SkillWindow.RankTop(1) + 50),
+            ("skill", sx, sy),
+            ("learned skill", lx, ly),
+            ("level up", nx, ny),
+            ("distribute", 340, 903),        // rests after a click
+            ("apply", 580, 903),
+            ("tab", SkillWindow.TabX + 30, SkillWindow.TabY + 16),
+            ("close", SkillWindow.CloseX + 8, SkillWindow.CloseY + 8),
+        }, 700, 80, "learned skill");
     }
 }

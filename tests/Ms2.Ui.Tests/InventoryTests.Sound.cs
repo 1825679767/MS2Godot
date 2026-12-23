@@ -100,4 +100,42 @@ public partial class InventoryTests
         foreach (var name in new[] { "arrow up at the top", "arrow down at the end", "track", "empty slot", "tab 3 with the right button" })
             Assert.That(own, Does.Contain($"{name}: over [] down [] up []"), name);
     }
+
+    /// <summary>A bag of 96 slots with 24 items, opened and at rest.</summary>
+    static PressGestures.Side BagSide(bool native)
+    {
+        EquipItem[] Items(UiModel m) => Named(m, 24).Select((id, i) => Bag(id, 100 + i, (short)i, 1)).ToArray();
+        UiHost h; InventoryController c; BagWindowHost n = null;
+        if (native) { (n, c, _, _) = NativeDragBag(96, Items); h = c.Host; }
+        else
+        {
+            var model = NewModel();
+            model.HasLocalPlayer = true;
+            (h, c) = DragBag(model, 96, Items(model));
+        }
+        var p = h.Player;
+        double now = 60000;
+        p.Clock = () => now;
+        void Wait(int ticks) { for (int i = 0; i < ticks; i++) { now += 1000.0 / 60; p.Tick(); c.Process(); if (n?.Running == true) n.Advance(1 / 60.0); } }
+        Wait(40);
+        return new(p, (AsDisplayObject)h.Entity, () => Wait(2), h, Wait);
+    }
+
+    [Test, GameData]
+    public void EveryWayToPressTheNativeBagSoundsLikeTheMovie()
+    {
+        Packs();
+        const double barX = BagWindow.ScrollX + 12;
+        var parts = new (string, double, double)[]
+        {
+            ("tab", BagWindow.TabX + 40, BagWindow.TabY + 3 * BagWindow.TabStep + 14),
+            ("arrow down", barX, BagWindow.ScrollY + BagWindow.ScrollHeight - 10),
+            ("arrow up at the top", barX, BagWindow.ScrollY + 10),
+            ("thumb", barX, BagWindow.ScrollY + BagWindow.ArrowHeight + 30),
+            ("item", BagWindow.SlotX + 30, BagWindow.SlotY + 30),
+            ("button", 220, BagWindow.ButtonY + 14),
+            ("close", BagWindow.CloseX + 8, BagWindow.CloseY + 8),
+        };
+        PressGestures.Compare(BagSide, parts, BagWindow.SlotX + 5 * BagWindow.SlotStep + 30, BagWindow.SlotY + 7 * BagWindow.SlotStep + 30);
+    }
 }
