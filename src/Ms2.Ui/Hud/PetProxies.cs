@@ -22,14 +22,17 @@ public sealed class PetProxies
     public event Action<Proxy> Added;
     public event Action<int> Removed;
 
-    /// <summary><paramref name="skinId"/> is the number after the object id, which makes the proxy a pet's when it is set (CProxyGameObject @0x1416c21c0).</summary>
+    /// <summary>A proxy that comes again replaces the one held (WorldService::AddProxyObject @0x141bc9aa0, worldservice_1.cpp:5180: SetAt).
+    /// <paramref name="skinId"/> is the number after the object id, which makes the proxy a pet's when it is set (CProxyGameObject @0x1416c21c0).</summary>
     public void Apply(byte mode, int objectId, int skinId, int npcId, Vec3 position)
     {
         switch (mode)
         {
             case 9 when skinId != 0:
                 var p = new Proxy { ObjectId = objectId, NpcId = npcId, Position = position };
-                if (all.TryAdd(objectId, p)) Added?.Invoke(p);
+                if (all.Remove(objectId)) Removed?.Invoke(objectId);
+                all[objectId] = p;
+                Added?.Invoke(p);
                 break;
             case 10:
                 if (all.Remove(objectId)) Removed?.Invoke(objectId);

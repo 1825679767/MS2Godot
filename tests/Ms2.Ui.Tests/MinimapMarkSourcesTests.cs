@@ -343,12 +343,14 @@ public sealed class MinimapMarkSourcesTests
         pets.Apply(9, 1, 60000001, 21000001, new Vec3(1, 2, 3));
         pets.Apply(9, 1, 60000001, 21000001, new Vec3(9, 9, 9));
         pets.Apply(9, 2, 0, 21000001, default);
-        Assert.That(log, Is.EqualTo(new[] { "+1:21000001" }), "a second add and one without a skin make nothing");
+        Assert.That(log, Is.EqualTo(new[] { "+1:21000001", "-1", "+1:21000001" }), "a second add replaces the first, one without a skin makes nothing");
+        Assert.That(pets.All.Single().Position, Is.EqualTo(new Vec3(9, 9, 9)));
+        log.Clear();
         pets.Apply(11, 1, 0, 0, new Vec3(4, 5, 6));
         Assert.That(pets.All.Single().Position, Is.EqualTo(new Vec3(4, 5, 6)));
         pets.Apply(10, 3, 0, 0, default);
         pets.Apply(10, 1, 0, 0, default);
-        Assert.That(log, Is.EqualTo(new[] { "+1:21000001", "-1" }));
+        Assert.That(log, Is.EqualTo(new[] { "-1" }));
         pets.Apply(9, 4, 1, 21000001, default);
         pets.Clear();
         Assert.That(pets.All, Is.Empty);
