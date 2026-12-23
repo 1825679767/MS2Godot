@@ -30,7 +30,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     readonly NativeWindowHost shell;
-    readonly IDrawnWindow drawn;
+    readonly IDrawn drawn;
     readonly string movie;
     readonly NativeWindowArt art;
     readonly TextPainter text;
@@ -48,8 +48,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The window has been drawn once.</summary>
     protected bool Filled { get; private set; }
 
-    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.</summary>
-    protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawnWindow window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
+    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have, or of an
+    /// exception that ended the drawing (<see cref="Fails"/>); the owner shows the movie's own instead.
+    /// <paramref name="host"/> is null for a part of the main display: it lies in a movie's own tree and has no window's stage.</summary>
+    protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawn window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
     {
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
@@ -82,6 +84,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         if (made) return;
         made = true;
+        try { Start(); }
+        catch (Exception e) { Fails(e); }
+    }
+
+    void Start()
+    {
         add = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         Make();
         drawn.Changed = Wake;
@@ -95,11 +103,28 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         TellMissing();
     }
 
+    /// <summary>Exceptions end the drawing, not the frame's other work: the canvas hides and never runs again, the log has one
+    /// error, and the owner hears of it like of a missing picture.</summary>
+    void Fails(Exception e)
+    {
+        GD.PushError($"{movie}: its native drawing ends: {e}");
+        Filled = false;
+        if (drawn.Changed == Wake) drawn.Changed = null;
+        art.EndReads();
+        SetProcess(false);
+        Visible = false;
+        Tell(e.Message);
+    }
+
     /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
     void TellMissing()
     {
-        if (missing == null || pics.Broken == null) return;
-        var (tell, what) = (missing, pics.Broken);
+        if (pics.Broken is { } what) Tell(what);
+    }
+
+    void Tell(string what)
+    {
+        if (missing is not { } tell) return;
         missing = null;
         Callable.From(() => tell(what)).CallDeferred();
     }
@@ -138,7 +163,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     public override void _Process(double delta)
     {
-        if (shell.Running) shell.Advance(delta);
+        try { Run(delta); }
+        catch (Exception e) { Fails(e); }
+    }
+
+    void Run(double delta)
+    {
+        if (Hosted) shell.Advance(delta);
         if (IsVisibleInTree())
         {
             Flush();
@@ -147,14 +178,16 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             TellMissing();
         }
         // a hidden window's animations wait: being shown wakes it
-        if (!shell.Running && (!IsVisibleInTree() || late == 0 && running.Count == 0 && glowFrame < 0 && !Moves)) SetProcess(false);
+        if (!Hosted && (!IsVisibleInTree() || late == 0 && running.Count == 0 && glowFrame < 0 && !Moves)) SetProcess(false);
     }
+
+    bool Hosted => shell != null && shell.Running;
 
     void Flush()
     {
         if (!drawn.Dirty) return;
-        Fill();
-        TextPainter.End();
+        try { Fill(); }
+        finally { TextPainter.End(); }
     }
 
     // ---- canvas items
@@ -163,6 +196,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected DrawLayer NewLayer(bool additive = false, DrawLayer under = null)
     {
         var l = new DrawLayer(under?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
+        layers.Add(l);
+        return l;
+    }
+
+    /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
+    protected DrawLayer NewLayer(DrawLayer under)
+    {
+        var l = new DrawLayer(under.Id, layers.Count);
         layers.Add(l);
         return l;
     }
@@ -433,15 +474,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], look.CooldownText(remain), at, whole: true);
     }
 
-    readonly Vector2[] wipe = new Vector2[6];
+    readonly Vector2[] wipe = new Vector2[6], wipeAt = new Vector2[6], wipeUv = new Vector2[6];
+    readonly Color[] wipeColor = new Color[1];
 
     /// <summary>The dark disc over a cooling slot, open clockwise from the top by the steps that passed. The movie turns two half
     /// discs behind masks; here each half is the part of its picture that is left.</summary>
-    void DrawWipe(DrawLayer clocks, in PictureQuad half, Vector2 at, int step)
+    void DrawWipe(DrawLayer clocks, in PictureQuad half, Vector2 at, int step) =>
+        DrawDisc(clocks, half, at, step * MathF.Tau / BagWindow.CooldownSteps, MathF.Tau);
+
+    /// <summary>The part of the dark disc between two angles, clockwise from the top; <paramref name="half"/> is its left half.</summary>
+    protected void DrawDisc(DrawLayer l, in PictureQuad half, Vector2 at, float from, float to)
     {
-        float from = step * MathF.Tau / BagWindow.CooldownSteps;
-        if (from < MathF.PI) Sector(clocks, half, at, from, MathF.PI, true);
-        Sector(clocks, half, at, MathF.Max(from, MathF.PI), MathF.Tau, false);
+        if (from < MathF.PI) Sector(l, half, at, from, MathF.Min(to, MathF.PI), true);
+        if (to > MathF.PI) Sector(l, half, at, MathF.Max(from, MathF.PI), to, false);
     }
 
     void Sector(DrawLayer clocks, in PictureQuad half, Vector2 at, float a, float b, bool right)
@@ -456,18 +501,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
             if (corner > a + 0.001f && corner < b - 0.001f) wipe[n++] = Edge(corner);
         }
         wipe[n++] = Edge(b);
-        var points = new Vector2[n];
-        var uvs = new Vector2[n];
         var page = half.Tex.GetSize();
         for (int k = 0; k < n; k++)
         {
             var q = wipe[k] + new Vector2(30, 30);
-            points[k] = at + q;
+            wipeAt[k] = at + q;
             if (right) q = new Vector2(60, 60) - q;   // the right half is the left one turned over
-            uvs[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
+            wipeUv[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
         }
         clocks.Pages.Add(half.Tex);
-        RenderingServer.CanvasItemAddPolygon(clocks.Id, points, new[] { half.Mul }, uvs, half.Tex.GetRid());
+        wipeColor[0] = half.Mul;
+        RenderingServer.CanvasItemAddPolygon(clocks.Id, wipeAt.AsSpan(0, n), wipeColor, wipeUv.AsSpan(0, n), half.Tex.GetRid());
     }
 
     static Vector2 Edge(float angle)
@@ -510,6 +554,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The node that shows an object of the host's display tree, null when it is not one of the window's own.</summary>
     public Node2D ContentOf(AsDisplayObject o)
     {
+        if (shell == null) return null;
         if (ReferenceEquals(o, shell.Entity)) return this;
         if (ReferenceEquals(o, shell.DragSprite) && DraggedLook is { Icon: { } path } look && image(path) is { } icon)
             return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
@@ -517,7 +562,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>The window's panel and title bar: their pictures are this canvas's.</summary>
-    public virtual bool ForMouseOnly(AsDisplayObject o) => o is AsSprite && !ReferenceEquals(o, shell.Entity) && !ReferenceEquals(o, shell.DragSprite);
+    public virtual bool ForMouseOnly(AsDisplayObject o) => shell != null && o is AsSprite && !ReferenceEquals(o, shell.Entity) && !ReferenceEquals(o, shell.DragSprite);
 
     /// <summary>What of the window's pictures could not be drawn as the movie draws it (for the picture check).</summary>
     public IEnumerable<string> Missing => pics.Missing;

@@ -18,6 +18,12 @@ public partial class As3View : Node2D
     public FlashPlayer Player { get; private set; }
     readonly UiAssets assets;
     readonly Dictionary<SymbolScope, UiScope> scopes = new();
+    readonly HashSet<Texture2D> heldAtlases = new();
+    /// <summary>The view holds every atlas it has drawn from until it is freed (<see cref="Ms2.Ui.UiController.KeepsAtlases"/>).
+    /// Set where the view is made.</summary>
+    public bool KeepAtlases { get; init; }
+    /// <summary>Lets the held atlases go: only what draws one holds it from now on, and the ones drawn from next are held again.</summary>
+    public void ReleaseAtlases() => heldAtlases.Clear();
     readonly HashSet<Entry> entries = new();
     readonly Dictionary<Node, Entry> byNode = new();          // each entry's holder and mask node
     readonly List<Node> detached = new();                     // nodes the sync took out of their parents (Sweep)
@@ -29,7 +35,6 @@ public partial class As3View : Node2D
     Transform2D viewXf;
     bool full = true;
     int fontRev = Settings.UiFontRevision;                    // Settings.UiFontRevision at the last sync
-    bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
     FramePacer pacer;
@@ -107,6 +112,7 @@ public partial class As3View : Node2D
             selField = null;
             selContent = null;
             scopes.Clear();
+            heldAtlases.Clear();
         }
         else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
         else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { rsFilterDirty = true; canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
@@ -160,6 +166,7 @@ public partial class As3View : Node2D
         public Node2D Holder;            // transform, visibility, colour
         public Node2D Content;           // what the object itself draws (shape, text, bitmap, graphics)
         public object ContentKey;
+        public int FontRev;              // the font revision a static text's content was made at (FontStale)
         // the scale-9 contexts last given to the children and to the content (a grid shape's key holds its own): kept
         // while their values stay, so a sync under a grid makes no new ones
         public NineCtx ChildNine, ShapeNine;
@@ -311,8 +318,8 @@ public partial class As3View : Node2D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
         int rev = Settings.UiFontRevision;
-        fontChangedPass = rev != fontRev;
-        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); FontChanged?.Invoke(); }
+        bool fontChangedPass = rev != fontRev;
+        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); NativePartsTextChanged(); FontChanged?.Invoke(); }
         bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
@@ -340,7 +347,6 @@ public partial class As3View : Node2D
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
         else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) { if (Rs) RsSweep(); else Sweep(); }
-        fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
@@ -384,7 +390,11 @@ public partial class As3View : Node2D
                     foreach (var f in fills) Add(sc, (int)f["id"]);
                 }
             }
-            else if (o is AsBitmap { bitmapData: { Source: null, ImageScope: { } isc } bd }) Add(Scope(isc), bd.ImageId);
+            else if (o is AsBitmap { bitmapData: { Source: null, ImageScope: { } isc } bd })
+            {
+                if (bd.ImageName == null) Add(Scope(isc), bd.ImageId);
+                else if (assets.ExportedImageRegion(isc.Key, Player.Main.Key, bd.ImageName) is { File: { Length: > 0 } f } && seen.Add(f)) files.Add(f);
+            }
             if (o is AsContainer c) foreach (var k in c.Children) Visit(k, IsClipMask(k));
             else if (o is AsSimpleButton b) foreach (var st in b.Drawn) Visit(st, false);
         }
@@ -434,6 +444,8 @@ public partial class As3View : Node2D
         void Class(string cls)
         {
             if (main.Symbols.OfClass(cls, out int id) != null) Walk(id);
+            // an image placed by its export name (Player.Instantiate); a library's symbol is not one and names none here
+            else if (!Player.DefinesSymbol(cls) && assets.ExportedImageRegion(main.Key, null, cls) is { File: { Length: > 0 } f } && seen.Add(f)) files.Add(f);
         }
         foreach (var cls in classes) Class(cls);
         firstFrames = false;
@@ -598,7 +610,7 @@ public partial class As3View : Node2D
     /// STILL-OPEN: SetIndirectTransform refuses a mask that is an ancestor of the masked object (no mask then); the
     /// runtime's mask setter does not, so such an object is not drawn here.
     /// </summary>
-    static bool Drawn(AsDisplayObject o) => o.IsVisible && o.MaskOwner == null;
+    static bool Drawn(AsDisplayObject o) => o.IsVisible && !o.OffStage && o.MaskOwner == null;
 
     /// <summary>A timeline mask: an object with a clip depth on a timeline depth (SyncChildren clips the following depths to it).</summary>
     static bool IsClipMask(AsDisplayObject k) => k.ClipDepth is int && k.Depth != int.MinValue;
@@ -608,9 +620,10 @@ public partial class As3View : Node2D
     /// hidden and its subtree is deferred (<see cref="SyncObject"/>), as nothing under it is drawn: a node without
     /// NF_Visible adds nothing to its parent (TreeContainer::NodeData::PropagateUp @0x14261c910, sfr_render_03c.cpp:687) and
     /// its cache node takes the flag on Change_Visible (sfr_render_04p.cpp:248), and a hidden Godot CanvasItem hides its
-    /// children the same way.
+    /// children the same way. An object the host put off the stage (<see cref="AsDisplayObject.OffStage"/>) is deferred like
+    /// a hidden one: no part of it can be seen.
     /// </summary>
-    static bool Defers(AsDisplayObject o, bool clipMask) => !o.IsVisible && !clipMask;
+    static bool Defers(AsDisplayObject o, bool clipMask) => (!o.IsVisible || o.OffStage) && !clipMask;
 
     /// <summary>Whether the sync draws <paramref name="o"/> as the display list stands: it is a visible display object and no
     /// ancestor defers it (a dialog's entity: MovieDialog reads ahead what a shown one draws).</summary>
@@ -966,20 +979,27 @@ public partial class As3View : Node2D
     static Transform2D Xf(Mat m) => new(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty));
     static Mat FromXf(Transform2D t) => new(t.X.X, t.X.Y, t.Y.X, t.Y.Y, t.Origin.X, t.Origin.Y);
 
+    /// <summary>
+    /// A static timeline text takes its font and size when its node is made: it is made again when either changed since. The
+    /// revision is kept per text, as one in a hidden part is not walked in the sync that sees the change.
+    /// </summary>
+    bool FontStale(Entry e) => e.FontRev != fontRev && e.Obj is AsStaticText && e.Content is TextNode;
+
     void SyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
         if (NativeContent != null && SyncNative(e)) return;
+        if (nativeParts != null && SyncNativePart(e)) return;
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
-        // static timeline text nodes (AsStaticText) cache their font at build time: rebuild on the single sync after a font swap
-        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
+        if (FontStale(e)) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
             if (e.Content != null) { (e.Content as FieldText)?.Release(); e.Content.GetParent()?.RemoveChild(e.Content); e.Content.QueueFree(); e.Content = null; }
             e.ContentKey = key;
+            e.FontRev = fontRev;
             e.Content = MakeContent(o, sn);
             if (e.Content != null) e.Holder.AddChild(e.Content);
             e.ContentMaterial = e.Content?.Material;
@@ -1010,7 +1030,8 @@ public partial class As3View : Node2D
             case AsTextField tf: return tf;
             case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return o.Symbol;
             case AsBitmap bm when bm.bitmapData?.Source is string url: return (url, bm.bitmapData.width, bm.bitmapData.height);
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc: return (isc, ib.bitmapData.ImageId);
+            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+                return ib.bitmapData.ImageName == null ? (isc, ib.bitmapData.ImageId) : ib.bitmapData;   // a named image's data never changes: no key to make
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return g2;
             case AsVideo: return VideoKey;
             default: return null;
@@ -1037,9 +1058,9 @@ public partial class As3View : Node2D
                 return new TextNode(Scope(o.Scope), StaticSymbol(o.Symbol, Scope(o.Scope), o.name), st, st);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+            case AsBitmap ib when ib.bitmapData?.ImageScope != null:
                 // an image resource placed on a timeline (Player.Instantiate): its atlas region at its own size
-                return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
+                return LibraryImage(ib.bitmapData) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
             case AsVideo: return new Node2D { Name = VideoSlotName };     // the place a MovieVideo draws the picture in
@@ -1109,12 +1130,20 @@ public partial class As3View : Node2D
     (Texture2D Tex, Rect2 Uv)? BitmapFill(AsBitmapData d)
     {
         if (d.Source is string url) return ResolveImage(url) is { } t ? (t, new Rect2(0, 0, 1, 1)) : null;
-        if (d.ImageScope is { } isc && Scope(isc).Bitmap(d.ImageId) is { } r)
+        if (LibraryImage(d) is { } r)
         {
             var s = r.Tex.GetSize();
             return (r.Tex, new Rect2(r.Region.Position / s, r.Region.Size / s));
         }
         return null;
+    }
+
+    /// <summary>The atlas texture and rectangle of an image placed on a timeline, by its id or its export name (Player.Instantiate).</summary>
+    (Texture2D Tex, Rect2 Region)? LibraryImage(AsBitmapData d)
+    {
+        if (d.ImageScope is not { } scope) return null;
+        if (d.ImageName == null) return Scope(scope).Bitmap(d.ImageId);
+        return assets.ExportedImage(scope.Key, Player.Main.Key, d.ImageName) is { Tex: not null } r ? r : null;
     }
 
     static Vector2 Fit(Texture2D t, AsBitmapData d)
@@ -1125,7 +1154,7 @@ public partial class As3View : Node2D
 
     UiScope Scope(SymbolScope s)
     {
-        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key };
+        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key, Held = KeepAtlases ? heldAtlases : null };
         return u;
     }
 

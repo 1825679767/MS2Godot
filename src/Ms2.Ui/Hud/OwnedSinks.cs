@@ -12,10 +12,14 @@ public sealed class OwnedSinks
 
     public int Count => releases.Count;
 
-    public void Own<T>(Action<T> set, Func<T> get, T mine) where T : class
+    public void Own<T>(Action<T> set, Func<T> get, T mine) where T : class => Own(set, get, mine, null);
+
+    /// <summary>As above for a callback that is called without a test for null: <paramref name="after"/> takes its place at the end
+    /// (static, or it keeps the owner alive as well).</summary>
+    public void Own<T>(Action<T> set, Func<T> get, T mine, T after) where T : class
     {
         set(mine);
-        releases.Add(() => { if (ReferenceEquals(get(), mine)) set(null); });
+        releases.Add(() => { if (ReferenceEquals(get(), mine)) set(after); });
     }
 
     public void ReleaseAll()

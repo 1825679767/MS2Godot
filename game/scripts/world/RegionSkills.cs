@@ -72,6 +72,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public int Spawned;
     /// <summary>The effect objects made (<see cref="EffectObjectNode"/>), counted in <see cref="Spawned"/> too.</summary>
     public int ObjectsSpawned;
+    /// <summary>The field's running fog effects; null where the effects are not a field's (their fog parts then do nothing).</summary>
+    public Ms2.Formats.World.FogEffects Fog;
 
     public RegionSkills(PackSet packs, ModelBuilder builder)
     {
@@ -123,6 +125,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         uint tick = CurrentServerTick;
         if (Objects.Objects.Count > 0) Objects.Update(tick, this);
         if (projector != null) projector.Tick(delta, tick);
+        if (Fog is { Count: > 0 }) Fog.Step((float)delta);
         for (int i = lights.Count - 1; i >= 0; i--)   // a start, an end and a following light's move touch the light data
         {
             var l = lights[i];
@@ -571,6 +574,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         // CLightEffect does not override vfunc_6: both stop and fade end it at once (CEffect::vfunc_6 -> vfunc_5)
         foreach (var l in lights)
             if (l.Handle == handle) l.End = Math.Min(l.End, l.Born);
+        Fog?.Stop(handle);
         if (!kept.Remove(handle, out var nodes)) return;
         foreach (var n in nodes)
         {
@@ -658,6 +662,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeBeam && (actor == null || !BeamEffect.Makes(all, part, points))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeRibbon && (actor == null || !RibbonEffect.Makes(all, part, ribbon))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeVibrate && !CameraShakes.Makes(all, part, owner)) continue;
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog && !Ms2.Formats.World.FogEffects.Makes(part, keep)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight && (actor == null || part.ChaosLight == null)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeTextureOverride && !Ms2.Formats.World.EffectTextureOverride.Makes(part, actor != null)) continue;
             // a cameraMove part is refused for another PC's effect (CCameraMoveEffectParam::vfunc_7 @0x140afeb90)
@@ -709,6 +714,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 // CreateEffect's view test at the target's place (effectservice.cpp:316-330), counted by the pre-pass above
                 if (eye != null && skipTable.PartOutOfView(part, casterKind, N(world.T), eye)) continue;
                 CameraShakes.Play(all, part, owner);   // the camera shake (CVibrateEffect::vfunc_3)
+                continue;
+            }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog)
+            {
+                Fog?.Start(part, keep ? handle : 0);   // the field's depth fog (CFogEffect::vfunc_3 @0x141220d90); no view test, no node
                 continue;
             }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeCameraMove)

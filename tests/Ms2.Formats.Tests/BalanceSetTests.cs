@@ -77,6 +77,9 @@ public class BalanceSetTests
     [TestCase("AdventureLevelLvUpExp", "0", false)]                 // divides the bar
     [TestCase("BothHandGearScorePenaltyDiv", "0", false)]           // divides the gear score
     [TestCase("BothHandGearScorePenaltyDiv", "2.5", true)]
+    [TestCase("MaxChatLength", "0", false)]                         // an input box without a limit
+    [TestCase("MaxChatLength", "100", true)]
+    [TestCase("RestExpAcquireRate", "10000", true)]
     public void AConstantTheClientCannotHoldIsNotTaken(string key, string text, bool taken) =>
         Assert.That(new BalanceBytes().Text(key, text).Set().Constants.ContainsKey(key), Is.EqualTo(taken));
 
