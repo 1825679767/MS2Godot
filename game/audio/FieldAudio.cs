@@ -421,6 +421,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         readonly Action[] slotFinished = new Action[MusicCrossfade.SlotCount];
         readonly bool[] slotChained = new bool[MusicCrossfade.SlotCount];
+        /// <summary>The slots whose piece ended before this node joined the tree (it joins at the end of the frame that made it,
+        /// <see cref="EnsureMusicVoices"/>): a player outside the tree starts nothing, so their next piece waits for
+        /// <see cref="_Ready"/>. They stay chained and stopped, which <see cref="AdoptMusic"/> takes as ended too.</summary>
+        int endedOutside;
 
         public MusicCarrier()
         {
@@ -434,6 +438,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
         public void Attach(CarriedMusic c)
         {
+            endedOutside = 0;
             for (int i = 0; i < c.Players.Length; i++)
             {
                 if ((c.ChainedMask & (1 << i)) == 0) continue;
@@ -451,6 +456,15 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             musicVoicesQueued = false;
             musicVoicesExited = false;
             DetachMusicRootExit();
+        }
+
+        /// <summary>The voices are in the tree with this node: the pieces that ended before go on.</summary>
+        public override void _Ready()
+        {
+            int ended = endedOutside;
+            endedOutside = 0;
+            for (int i = 0; i < slotChained.Length; i++)
+                if ((ended & (1 << i)) != 0 && slotChained[i]) OnSlotFinished(i);
         }
 
         public override void _ExitTree()
@@ -567,6 +581,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         void OnSlotFinished(int slot)
         {
             if (carriedMusic is not { } c) return;
+            if (!IsInsideTree()) { endedOutside |= 1 << slot; return; }
             Unchain(c, slot);
             c.ChainedMask &= ~(1 << slot);
             var action = MusicCarryState.OnParkedSlotFinished(c.CurrentCue[slot], c.Guard);
