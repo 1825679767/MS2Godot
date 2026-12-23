@@ -169,6 +169,17 @@ public sealed class FieldEntity
     /// 0 and 0.0001 take the object away, 0.7 leaves it nearly solid. Parsed at the call, nothing is kept.</summary>
     public float FadeOutAlpha => (float)Number("TransparencyFadeOutAlpha", 0.3);
 
+    /// <summary>The actor stands still in one frame of its InitialSequence: the world start puts that sequence at
+    /// <see cref="PauseTime"/>, updates the scene once and pauses the actor manager (WorldService::FUN_141bcda90,
+    /// worldservice_1.cpp:6712-6752: PauseEnable 0x8e5775cc, InitialSequence 0x3ff293c8). Without a named sequence it is not
+    /// paused.</summary>
+    public bool PausesActor => Bool("PauseEnable") && !string.IsNullOrEmpty(Get("InitialSequence"));
+    /// <summary>The sequence time in seconds a paused actor stands at (0xd7df0b15).</summary>
+    public float PauseTime => (float)Number("PauseTime");
+    /// <summary>The effect xml a paused actor wears from the world start until the field is left (0x86cdf438, played on the
+    /// actor's root, worldservice_1.cpp:6741-6750), null for none.</summary>
+    public string PauseEffect => Get("PauseEffect") is { Length: > 0 } s ? s : null;
+
     public bool Bool(string key, bool def = false)
     {
         var v = Get(key);

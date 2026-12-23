@@ -79,6 +79,8 @@ public sealed class FieldNpcs
     }
 
     public int Actors, Npcs, Missing, Masked;
+    /// <summary>The actors that stand still in one frame (<see cref="Hold"/>).</summary>
+    public int Held;
     /// <summary>The kf reads for a model that plays an animation another model's kf made (<see cref="Anim"/>).</summary>
     public int KfRereads;
 
@@ -247,6 +249,57 @@ public sealed class FieldNpcs
     }
 
     /// <summary>
+    /// An actor placed to stand still (<see cref="FieldEntity.PausesActor"/>; the figures frozen in the ice caves, the lab's
+    /// patients): the world start (WorldService::FUN_141bcda90, worldservice_1.cpp:6712-6752) moves its InitialSequence to
+    /// PauseTime, updates the scene once and pauses its actor manager, then plays PauseEffect on its root. A name the kfm has no
+    /// sequence of leaves it running, without the effect. Its player leaves the <see cref="Gate"/>, which would run it again.
+    /// </summary>
+    bool Hold(Node3D root, ActorModel m, FieldEntity e)
+    {
+        if (!e.PausesActor || Anim(m, e.Get("InitialSequence"), byCycle: true) is not { } a) return false;
+        var body = root.GetNode<Node3D>("Body");
+        var player = body.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        if (string.IsNullOrEmpty(player.AssignedAnimation)) return false;
+        Gate?.Remove(player);
+        double at = KfCycle.TimeAt(e.PauseTime, a.Length, a.LoopMode switch
+        {
+            Godot.Animation.LoopModeEnum.Linear => KfCycle.Run.Loop,
+            Godot.Animation.LoopModeEnum.Pingpong => KfCycle.Run.BackAndForth,
+            _ => KfCycle.Run.Clamp,
+        });
+        at = Math.Min(at, Math.Max(0, a.Length - 1e-4));   // the very end of a clip played as a loop would show its first frame
+        player.Seek(at, true);
+        player.Pause();
+        body.GetNodeOrNull<ActorSeqEffects>(SeqEffectsPath)?.Hold(at);
+        Wear(e.PauseEffect, root);
+        Held++;
+        return true;
+    }
+
+    /// <summary>
+    /// The PauseEffect on the actor until the field goes (the client keeps its id, m_648, and removes it as the field is
+    /// left, worldservice_1.cpp:10041; here it is a child of the actor). The data has one, BG/Common/Eff_Ice.xml: the ice
+    /// texture and the ice blue rim light on the actor's meshes, both looping. Another kind of part would need a place on
+    /// the actor; the data has none (FieldObjectSettingsTests), and one is reported.
+    /// </summary>
+    void Wear(string xml, Node3D actor)
+    {
+        if (xml == null) return;
+        if (EffectTable.For(packs).Get(xml) is not { } parts) { GD.PushWarning($"actor effect {xml}: no such file"); return; }
+        foreach (var part in parts)
+        {
+            Node3D fx = part.TypeId switch
+            {
+                EffectSkipTable.TypeTextureOverride => Net.TextureOverrideEffect.Make(part, actor, builder),
+                EffectSkipTable.TypeChaosLight => Net.ChaosLightEffect.Make(part, actor),
+                _ => null,
+            };
+            if (fx != null) actor.AddChild(fx);
+            else GD.PushWarning($"actor effect {xml}: a {part.Type} part is not made");
+        }
+    }
+
+    /// <summary>
     /// A trigger actor (an Actor entity with the MS2TriggerObject mixin, TriggerObjectActor): its kfm may be a map model
     /// (02000241's quest doors: Resource/Model/Map/.../co_quest_door_a01_ani.kfm). It is drawn even when its IsVisible
     /// property (0xa0b6b179) is unset, hidden, as the Trigger packet's actor events set that flag and play a sequence
@@ -280,6 +333,11 @@ public sealed class FieldNpcs
             seconds = player.CurrentAnimationPosition;
             return true;
         }
+
+        /// <summary>The actor stands still in one frame of its first sequence (<see cref="FieldNpcs.Hold"/>), for good: the
+        /// client never takes the pause off a placed actor (SetPaused(false) is called for game objects only), and a paused
+        /// actor manager's Update returns before it looks at its target (NiActorManager.cpp:452-461).</summary>
+        public bool Held { get; internal set; }
 
         readonly Node3D body;   // Place's "Body": the entity's z rotation turns it
         float yaw = float.NaN;  // the turn Pose last gave the body (radians)
@@ -342,12 +400,15 @@ public sealed class FieldNpcs
         /// reset, NiActorManager.inl:79-86): the play clears the queue. A forced target (Reset first, m_eCurID invalid)
         /// takes no transition; so does a trigger state the field restores on entry (FieldTriggers.Restoring: the actor has no
         /// current sequence yet, so NiActorManager::Update activates the target directly). <see cref="Sequence"/> is the
-        /// target from the call on (m_eTargetID).</para></summary>
+        /// target from the call on (m_eTargetID).</para>
+        /// <para>A <see cref="Held"/> actor takes the new target and keeps its pose, as the client's does. The scripts of both
+        /// data sets only hide such actors, or show them with a sequence that then does not play.</para></summary>
         public bool PlayAnimation(string sequence, bool force)
         {
             if (sequence != null && sequence == Sequence && !force) return true;
             var a = player == null || !GodotObject.IsInstanceValid(player) || string.IsNullOrEmpty(sequence) ? null : owner.Anim(model, sequence, byCycle: true);
             if (a == null) return false;
+            if (Held) { Sequence = sequence; SequenceLength = a.Length; return true; }
             // a stopped (unseen) player first takes the time it missed, then changes sequence from there
             owner.Gate?.Settle(player);
             owner.Gate?.Widen(player, owner.ReachOf(model.Md, a), a);
@@ -458,12 +519,13 @@ public sealed class FieldNpcs
                 var root = Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
                 var t = new TriggerActor(this, m, e, root) { Visible = visible };
                 t.PlayAnimation(seq);
+                t.Held = Hold(root, m, e);
                 if (reaction) ReactionActors[e] = t;
                 if (trigger) TriggerActors.Add(t);
                 else if (interact) InteractActors[e] = t;
                 else if (breakable) BreakableActors[e] = t;
             }
-            else Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, new[] { seq, "Idle_A" }.Where(s => !string.IsNullOrEmpty(s)));
+            else Hold(Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, new[] { seq, "Idle_A" }.Where(s => !string.IsNullOrEmpty(s))), m, e);
             Actors++;
             yield return Actors;
         }

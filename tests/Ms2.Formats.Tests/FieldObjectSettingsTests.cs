@@ -8,8 +8,8 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// The per-entity settings of placed objects over every map: the strength an object fades to in front of the
-/// camera.
+/// The per-entity settings of placed objects over every map: the actors that stand still in one frame, and
+/// the strength an object fades to in front of the camera.
 /// </summary>
 [DataFixture]
 public class FieldObjectSettingsTests
@@ -19,6 +19,7 @@ public class FieldObjectSettingsTests
         public int Entities;
         public readonly SortedDictionary<string, int> Fade = new(StringComparer.Ordinal);
         public readonly List<string> Wrong = new();
+        public readonly List<(string Map, FieldEntity E)> Paused = new();
     }
 
     static readonly PerDataSet<Sweep> swept = new();
@@ -44,6 +45,7 @@ public class FieldObjectSettingsTests
                 float want = string.IsNullOrEmpty(raw) ? 0.3f : float.Parse(raw, CultureInfo.InvariantCulture);
                 if (e.FadeOutAlpha != want) s.Wrong.Add($"{name} {e.Name}: {raw} read as {e.FadeOutAlpha}");
                 if (want != 0.3f) Add(s.Fade, want.ToString(CultureInfo.InvariantCulture));
+                if (e.PausesActor) s.Paused.Add((name, e));
             }
         }
         return s;
@@ -61,4 +63,37 @@ public class FieldObjectSettingsTests
         Assert.That(s.Fade["0"], Is.GreaterThan(2000));
         Assert.That(s.Fade["0.7"], Is.GreaterThan(6000));
     }
+
+    [Test] [GameData]
+    public void EveryPausedActorHasItsFrameAndItsIce()
+    {
+        var s = All();
+        Assert.That(s.Paused, Has.Count.EqualTo(61));
+        var maps = s.Paused.GroupBy(p => p.Map.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Count());
+        Assert.That(maps, Is.EquivalentTo(new Dictionary<string, int>
+        {
+            ["02010052_bf"] = 21, ["02000353_bf"] = 19, ["52010029_qd"] = 9, ["50000006_dl"] = 6, ["02000344_bf"] = 4, ["02000085_bf"] = 1, ["02000093_bf"] = 1,
+        }));
+        Assert.That(s.Paused.Where(p => p.E.PauseTime < 0), Is.Empty);
+        Assert.That(s.Paused.Where(p => p.Map.StartsWith("50000006", StringComparison.Ordinal)).Select(p => p.E.PauseTime).Distinct(), Is.EquivalentTo(new[] { 1200f, 1600f }));
+        // one effect in the data, and only of the two kinds of part the actors' ice is made of
+        var (packs, _) = NifEnv.Open();
+        using var __ = packs;
+        var fx = s.Paused.Select(p => p.E.PauseEffect).Where(x => x != null).Select(x => x.ToLowerInvariant()).Distinct().ToList();
+        Assert.That(fx, Is.EqualTo(new[] { "bg/common/eff_ice.xml" }));
+        var parts = new EffectTable(packs).Get(s.Paused.First(p => p.E.PauseEffect != null).E.PauseEffect);
+        Assert.That(parts, Is.Not.Null.And.Not.Empty);
+        Assert.That(parts.Select(p => p.TypeId).Distinct(), Is.EquivalentTo(new[] { EffectSkipTable.TypeChaosLight, EffectSkipTable.TypeTextureOverride }));
+        Assert.That(s.Paused.Where(p => p.Map.StartsWith("52010029", StringComparison.Ordinal)).Select(p => p.E.PauseEffect), Is.All.Null);
+    }
+
+    [TestCase(0.5, 2.0, KfCycle.Run.Loop, 0.5)]
+    [TestCase(1200, 7.0, KfCycle.Run.Loop, 3.0)]
+    [TestCase(5, 2.0, KfCycle.Run.Clamp, 2.0)]
+    [TestCase(-1, 2.0, KfCycle.Run.Clamp, 0.0)]
+    [TestCase(3, 2.0, KfCycle.Run.BackAndForth, 1.0)]
+    [TestCase(5, 2.0, KfCycle.Run.BackAndForth, 1.0)]
+    [TestCase(1, 0.0, KfCycle.Run.Loop, 0.0)]
+    public void TheFrameAPausedActorStandsIn(double time, double length, KfCycle.Run run, double at) =>
+        Assert.That(KfCycle.TimeAt(time, length, run), Is.EqualTo(at).Within(1e-9));
 }
