@@ -101,6 +101,29 @@ public class MovieRootRateTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
+    /// <summary>The two forms of the rule agree for every controller: the windows drawn without a movie ask by the movie's name, the
+    /// movies by their controller's layer. A new controller that is a root itself must be named in the first.</summary>
+    [Test]
+    public void TheRuleByNameIsTheRuleOfEachController()
+    {
+        const double header = 24;
+        var bad = new List<string>();
+        int seen = 0;
+        foreach (var t in typeof(UiController).Assembly.GetTypes())
+        {
+            if (t.IsAbstract || !typeof(UiController).IsAssignableFrom(t)) continue;
+            var c = (UiController)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t);
+            string movie; double own;
+            try { movie = c.Movie; own = c.MovieFrameRate(header); }
+            catch (NullReferenceException) { continue; }        // both come from its row or book, so it is a loaded window
+            if (string.IsNullOrEmpty(movie)) continue;
+            seen++;
+            if (UiController.MovieFrameRate(movie, header) != own) bad.Add($"{t.Name} ({movie}): {own} by its layer, {UiController.MovieFrameRate(movie, header)} by its name");
+        }
+        Assert.That(seen, Is.GreaterThan(150));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
+
     /// <summary>The tooltip and mouse cursor movies are roots themselves (gfxmanager.cpp:1133, :1151): their own 24.</summary>
     [Test]
     [GameData]
