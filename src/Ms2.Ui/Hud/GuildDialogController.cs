@@ -76,7 +76,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>CGuildXmlData::GetLevelByExp.</summary>
     public Func<int, int> LevelByExp = _ => 0;
     /// <summary>Client::Constants GuildCreatePrice, GuildNameLengthMin, GuildNameLengthMax.</summary>
-    public int CreatePrice = 1000, NameLengthMin = 2, NameLengthMax = 10;
+    public Func<int> CreatePrice = () => 1000, NameLengthMin = () => 2, NameLengthMax = () => 10;
     /// <summary>The local player's name (PCBase vfunc_77), or null without a local player.</summary>
     public Func<string> PlayerName = () => null;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
@@ -108,7 +108,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_140763e10: a number with the thousands separators.</summary>
     public Func<long, string> GroupText = n => Ms2.Ui.NumberText.Group(n.ToString());
     /// <summary>Client::Constants guildDonateMeso.</summary>
-    public int DonateMeso = 10000;
+    public Func<int> DonateMeso = () => 10000;
     /// <summary>CReservedWordTable::ReplaceValueWords.</summary>
     public Func<string, string> ReplaceValueWords = s => s;
     /// <summary>CStringTable::FUN_141812290(effectId, level, tag): an additional effect's "name" or "tooltipDescription".</summary>
@@ -1990,9 +1990,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             case "onclickcreateguild":
             {
                 if (Model.Blocks?.Blocked(CreateGuildAction, null) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice(.., listener 0)
-                var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice, NameLengthMin, NameLengthMax),
+                var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice(), NameLengthMin(), NameLengthMax()),
                     this, "createGuild");
-                box.SetInput(0, "", NameLengthMax, 0, 0);
+                box.SetInput(0, "", NameLengthMax(), 0, 0);
                 ShowBox(box);
                 return true;
             }
@@ -2093,7 +2093,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (Book.Property(Book.GuildLevel) is not { } property) return false;
                 int count = Book.DonationToday(member), max = property.DonationMax;
                 if (count >= max) { ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_guild_err_donateMax"), null, "")); return true; }
-                string text = ReplaceValueWords(ClientFormat.Format(CommonByKey("s_guild_ui_donate_popup"), GroupText(DonateMeso), count, max));
+                string text = ReplaceValueWords(ClientFormat.Format(CommonByKey("s_guild_ui_donate_popup"), GroupText(DonateMeso()), count, max));
                 Host.Invoke(Host.Entity, "showDonatePopup", count, max, text);
                 return true;
             }

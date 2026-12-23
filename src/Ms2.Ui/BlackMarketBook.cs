@@ -129,7 +129,7 @@ public sealed class BlackMarketBook
     public const int OwnProductLimit = 0x1c;
     /// <summary>Client::Constants BlackMarketSellMinPrice / BlackMarketSellMaxPrice (<see cref="GameTables"/>), set by the
     /// HUD.</summary>
-    public long SellMinPrice = 10, SellMaxPrice = 9900000000;
+    public Func<long> SellMinPrice = () => 10, SellMaxPrice = () => 9900000000;
     /// <summary>The data's locale (<see cref="GameTables.Locale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
     public string Locale = "KR";
     /// <summary>g_143ab2a90.FindItemByUid: the inventory item of a uid, or null.</summary>
@@ -227,7 +227,7 @@ public sealed class BlackMarketBook
         if (item.Count < (uint)count) return RegisterCheck.LackCount;
         if (ActionBlocked(RegisterBlockAction)) return RegisterCheck.Blocked;
         long total = price * count;
-        if (total < SellMinPrice || SellMaxPrice < total) return RegisterCheck.PriceRange;
+        if (total < SellMinPrice() || SellMaxPrice() < total) return RegisterCheck.PriceRange;
         deposit = RegisterDeposit(total);
         if (Mesos() < deposit) return RegisterCheck.LackDeposit;
         return own.Count < OwnProductLimit ? RegisterCheck.Terms : RegisterCheck.Full;

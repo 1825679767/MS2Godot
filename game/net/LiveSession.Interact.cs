@@ -1627,6 +1627,8 @@ public partial class LiveSession
         SaleHousings.Apply(m);
         WorldmapEventIcons.Apply(m);
         CustomTriggerStrings.Apply(m);
+        StringUpdates.Apply(m);
+        Ontime.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);

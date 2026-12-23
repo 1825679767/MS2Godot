@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/Alloc.cs" Link="Alloc.cs" />
+    <Compile Include="../Shared/BalanceBytes.cs" Link="BalanceBytes.cs" />
     <Compile Include="../Shared/DataSets.cs" Link="DataSets.cs" />
     <Using Include="Ms2Godot.Tests" />
   </ItemGroup>
