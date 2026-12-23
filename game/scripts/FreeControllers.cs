@@ -21,18 +21,6 @@ public static class FreeControllers
     static readonly StringName Library = "";
     static readonly NodePath PlayerPath = PlayerName, ModelPath = "Model";
 
-    /// <summary>The controllers of the model's nif no sequence in <paramref name="clips"/> (as <see cref="KfAnimation.On"/> leaves
-    /// them) moves, null for none; the nif is read again only when there is one. No engine call: a worker may run it.</summary>
-    public static KfAnimation Read(PackSet packs, NifSpec spec, string archive, string nifEntry, ModelData md, IEnumerable<KfAnimation> clips)
-    {
-        if (md.Controlled.Count == 0) return null;
-        var moved = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var kf in clips) if (kf != null) moved.UnionWith(kf.Channels.Keys);
-        bool any = false;
-        foreach (var n in md.Controlled) if (!moved.Contains(n)) { any = true; break; }
-        return any ? KfAnimation.FreeControllers(NifFile.Load(spec, packs.Read(archive, nifEntry)), md, moved) : null;
-    }
-
     // per model: its free controllers' clip, null for none
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, Made> made = new();
     sealed class Made { public Godot.Animation Clip; public float Reach; }

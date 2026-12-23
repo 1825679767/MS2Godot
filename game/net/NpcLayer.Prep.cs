@@ -178,7 +178,7 @@ public sealed partial class NpcLayer
         public string CompanionEntry;
         public Dictionary<string, List<(double time, string text)>> Companion;
         public Dictionary<int, ClipData> Clips;
-        /// <summary>The nif's own controllers beside them (<see cref="FreeControllers.Read"/>), null for none, and the reach under them.</summary>
+        /// <summary>The nif's own controllers beside them (<see cref="KfAnimation.FreeControllers"/>), null for none, and the reach under them.</summary>
         public KfAnimation Free;
         public float FreeReach;
         public List<string> Warnings;
@@ -209,7 +209,7 @@ public sealed partial class NpcLayer
         {
             var bodies = new List<KfAnimation>(set.Clips.Count);
             foreach (var c in set.Clips.Values) if (c != null) bodies.Add(c.Kf);
-            set.Free = FreeControllers.Read(packs, mb.Spec, NpcArchive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies);
+            set.Free = KfAnimation.FreeControllers(packs, mb.Spec, NpcArchive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies);
             if (set.Free != null) set.FreeReach = World.OffscreenAnimation.Reach(md, set.Free);
         }
         catch (Exception ex) { set.Warnings.Add($"{kfmEntry} controllers: {ex.Message}"); }

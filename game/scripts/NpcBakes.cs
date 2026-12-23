@@ -231,7 +231,7 @@ public sealed class NpcBakes
         }
         var bodies = new List<KfAnimation>(clips.Count);
         foreach (var (_, kf, _) in clips) bodies.Add(kf);
-        if (FreeControllers.Read(packs, spec, Archive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies) is { } free)
+        if (KfAnimation.FreeControllers(packs, spec, Archive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies) is { } free)
             clips.Add((AnimBake.FreeSeq, free, AnimBake.LoopOf(free.Cycle)));
         return clips;
     }

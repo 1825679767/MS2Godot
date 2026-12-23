@@ -1166,6 +1166,18 @@ public sealed partial class KfAnimation
     public static KfAnimation FreeControllers(NifFile nif, ModelData md, ICollection<string> moved) =>
         FromControllers(nif, loopWhenAnyLoops: true, take: name => !moved.Contains(name) && md.Controlled.Contains(name));
 
+    /// <summary>The controllers of the model's nif no sequence in <paramref name="clips"/> (as <see cref="On"/> leaves them) moves,
+    /// null for none; the nif is read again only when there is one.</summary>
+    public static KfAnimation FreeControllers(Pack.PackSet packs, NifSpec spec, string archive, string nifEntry, ModelData md, IEnumerable<KfAnimation> clips)
+    {
+        if (md.Controlled.Count == 0) return null;
+        var moved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var kf in clips) if (kf != null) moved.UnionWith(kf.Channels.Keys);
+        foreach (var n in md.Controlled)
+            if (!moved.Contains(n)) return FreeControllers(NifFile.Load(spec, packs.Read(archive, nifEntry)), md, moved);
+        return null;
+    }
+
     /// <summary>The longest a controllers clip grows to fit its looping controllers' cycles: merged spans and seconds (one
     /// merged span is always allowed).</summary>
     public const int MaxClipSpans = 8;
