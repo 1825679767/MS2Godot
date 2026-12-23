@@ -142,7 +142,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             Book.Restore();
             Book.IsOpen = false;
         }
-        ClearBoxes();                  // vfunc_67 (:490)
+        CloseAskedBoxes();             // vfunc_67 (:490)
         ClearSlots();
         base.Close();
         bagChild = equipBagChild = ani = null;
@@ -562,8 +562,25 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         m.Add(("expText", curExp.ToString(CultureInfo.InvariantCulture) + " / " + maxExp.ToString(CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>FUN_14151f460(1): every message box closes, asked or waiting.</summary>
-    public Action ClearBoxes = () => MessageBoxQueue.Clear(1);
+    /// <summary>Takes back one box of this window.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
+    /// <summary>The boxes this window asked since they were last taken back.</summary>
+    readonly List<MessageBoxData> asked = new();
+
+    void Ask(MessageBoxData box)
+    {
+        asked.RemoveAll(b => !MessageBoxQueue.Contains(b));      // answered ones
+        asked.Add(box);
+        ShowData(box);
+    }
+
+    /// <summary>The window's boxes close, asked or waiting. The client's FUN_14151f460(1) closes every message box, also another
+    /// window's or an invitation's, which would then go unanswered.</summary>
+    void CloseAskedBoxes()
+    {
+        foreach (var box in asked) CloseBox(box);
+        asked.Clear();
+    }
 
     /// <summary>OnEnchantRateEventChanged (@0x1419c6380, uiitemenchantdialog.cpp:1501-1512): a rate event that started or ended draws the
     /// item's chances again and closes the boxes, which name the old ones.</summary>
@@ -571,7 +588,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         if (closing || Host?.Entity == null || eventName != "EnchantRate" || change is not (0 or 1)) return;
         UpdateEnchantInfo();
-        ClearBoxes();
+        CloseAskedBoxes();
     }
 
     void UpdateEnchantInfo()
@@ -767,7 +784,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         var box = MessageBoxQueue.CreateWithCallback(Fmt(key, args), 1, (b, _) => { if (b == 0 && !closing) yes(); return true; });
         box.EnterAllowed = false;
-        ShowData(box);
+        Ask(box);
     }
 
     void AskRefund() => Confirm("s_itemenchant_enchant_exp_refund", Book.ConfirmRefund);
@@ -797,7 +814,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         var box = MessageBoxQueue.CreateWithCallback(text, 1, (b, _) => { if (b == 0 && !closing) Step(Book.ConfirmProtector(v)); return true; });
         box.EnterAllowed = false;
-        ShowData(box);
+        Ask(box);
     }
 
     /// <summary>A protector item box (type 0x1a: the item, button preset 1, checkbox Common 0x961) with the text; its yes gets
@@ -824,7 +841,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (Selected is not { } item) return;
         if (Book.FindProtector(Book.Protector1) is not { } super) { AskNormalProtector(item.Uid); return; }
         long uid = item.Uid;
-        ShowData(ProtectorBox(ProtectorText(item), super, use =>
+        Ask(ProtectorBox(ProtectorText(item), super, use =>
         {
             if (Book.Find(uid) == null) return;
             if (!use) { AskNormalProtector(uid); return; }
@@ -847,7 +864,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         if (Book.Find(uid) is not { } item) return;
         string text = ProtectorText(item);
         if (Book.FindProtector(Book.Protector0) is not { } prot) { AskThenEnchant(text, 0); return; }
-        ShowData(ProtectorBox(text, prot, use =>
+        Ask(ProtectorBox(text, prot, use =>
         {
             if (!use) { AskThenEnchant(T("s_itemenchant_protector_dont_use_warn"), 0); return; }
             if (Book.Find(uid) is not { } it || !HasItemData(Book.ProtectorId0)) return;
@@ -859,7 +876,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
                     Colored(p.ItemId, p.Rarity)), 1, (b, _) => { if (b == 0 && !closing) AskUseWarn(); return true; });
                 warn.SetButtonPreset(1);
                 warn.EnterAllowed = false;   // FUN_141a024a0(0), uiitemenchantdialog.cpp:1306
-                ShowData(warn);
+                Ask(warn);
             }
             else AskThenEnchant(UseWarn(p, ProtectorCount(Book.ProtectorId0)), 1);
         }));
