@@ -96,6 +96,10 @@ public class PoolThreadEngineCallTests
             "through EngineCalls"),
         new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
             "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
+        new("ui/TooltipLayer.cs", "layerModel.Tables.WarmMovies", null,
+            "GameTables.WarmMovies, the indexes of the movie and image archives before the first item tooltip that names a film or a " +
+            "picture: PackSet lookups only (it takes calls from any thread), no engine; the one field it sets is the data's region, " +
+            "the same string from any thread"),
         new("ui/UiAssets.cs", "src.WarmLibrary(k)", null,
             "MovieSource.WarmLibrary of the shared libraries (SwfMovie and ABC parses and their library layouts, as an import " +
             "reads them; no engine objects) and the font bytes; then MovieSource.Warm of the dialogs: SwfMovie and ABC parses and " +
