@@ -5240,6 +5240,7 @@ public partial class HudScene : Node, IUiStageHost
         slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
         slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
         // PC::GetEquipByUid over the worn layers (offline: none worn)
+        slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.Wears = session == null ? null : uid => session.Me is { } me && (WornHas(me.Equips, uid) || WornHas(me.Outfit2, uid) || WornHas(me.Gems, uid));
         WatchLivePlayer(hudModel);
     }
@@ -5588,6 +5589,18 @@ public partial class HudScene : Node, IUiStageHost
     static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
 
     /// <summary>What the loaded data set shows under the game menu's buttons: feature 0xc4 MainMenuText (KMS on, GMS2 off).</summary>
+    readonly RayQuery bagFloorRay = RayQuery.CastRay(Movement.MoveConfig.DownRayGroups);
+
+    /// <summary>InvenSlot::vfunc_26's last check (invenslot.cpp:1491-1502): CPhysXHelper::CastRay from the player's point
+    /// (PCBase::FUN_1416767d0, the ridee's when riding) straight down on groups 0x389 with no length limit. True without a player's
+    /// body: the server decides.</summary>
+    bool FloorBelowPlayer()
+    {
+        if (OwnPlayer() is not { } p || !p.IsInsideTree()) return true;
+        var at = p.Mount?.Visual is { } ridee && IsInstanceValid(ridee) ? ridee.GlobalPosition : p.GlobalPosition;
+        return bagFloorRay.NearestDown(p.GetWorld3D().DirectSpaceState, at, 0f, p.GetRid(), Movement.MoveConfig.DownRayGroups) != null;
+    }
+
     bool MenuButtonLabelsDataDefault() => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs);
 
     /// <summary>"Show button labels" changed (saved, or a settings import): the game menu rebuilds its entries, so its top
@@ -6874,6 +6887,7 @@ public partial class HudScene : Node, IUiStageHost
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
+            FloorBelow = FloorBelowPlayer,
             PreviewItem = item => OpenItemPreview(item, 0),
             SlotWorld = QuickSlotWorld,
             FunctionShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ShutdownItems.IsFunctionShutdown(id) == true,
