@@ -214,6 +214,7 @@ public partial class HudScene
         shop = c; shopMovie = m;
         HookShopAvatar(m, c);
         uiRoot.AddChild(m);
+        c.PlaceBesideInventory(inventory, inventory != null && !inventory.IsClosed);      // as OpenLiveShop
     }
 
     /// <summary>

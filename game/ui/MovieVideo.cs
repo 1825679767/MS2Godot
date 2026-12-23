@@ -117,10 +117,11 @@ public partial class MovieVideo : Node2D
         for (AsDisplayObject o = v; o != null; o = o.Parent) alpha *= o.Color.Am;
         var m = v.ToGlobalMatrix();
         var b = v.LocalBounds();
-        float s = UiScale.For(GetViewport().GetVisibleRect().Size);
+        float s = dialog.Fitted?.Scale ?? (dialog.StageScale is > 0f and var own ? own : UiScale.For(GetViewport().GetVisibleRect().Size));
+        var origin = dialog.Fitted is { } fit ? new Vector2(fit.X, fit.Y) : UiScale.MovieOrigin;
         // stage to window: GFxMovie's placement as MovieDialog does it (the stage origin at MovieOrigin, at the UI scale)
         Transform = new Transform2D(new Vector2((float)m.A, (float)m.B) * s, new Vector2((float)m.C, (float)m.D) * s,
-            UiScale.MovieOrigin + new Vector2((float)m.Tx, (float)m.Ty) * s);
+            origin + new Vector2((float)m.Tx, (float)m.Ty) * s);
         player.Position = new Vector2((float)b.X, (float)b.Y);
         player.Size = new Vector2((float)b.W, (float)b.H);
         Modulate = new Color(1, 1, 1, (float)Math.Clamp(alpha, 0, 1));

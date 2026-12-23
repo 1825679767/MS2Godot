@@ -55,6 +55,9 @@ public partial class FrontEndPadLayer : Node
     /// <summary>Whether the OS virtual keyboard is currently requested shown for a focused text field in pad mode.</summary>
     public static bool VirtualKeyboardShown => instance is { osk.Shown: true };
 
+    /// <summary>The display server has a keyboard of its own (a phone's): it opens for a field without a pad too.</summary>
+    internal static bool NativeKeyboard => Osk == OskPath.Native;
+
     /// <summary>Count of VirtualKeyboardShow / VirtualKeyboardHide calls made by this host (for scene checks).</summary>
     public int VirtualKeyboardShowCount { get; private set; }
     public int VirtualKeyboardHideCount { get; private set; }
@@ -216,7 +219,7 @@ public partial class FrontEndPadLayer : Node
             if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
                 && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
-            SyncVirtualKeyboard(padInUse);
+            SyncVirtualKeyboard(padInUse || NativeKeyboard);
             return;
         }
         bool isFrontEnd = IsFrontEndScene(scene);
@@ -241,9 +244,10 @@ public partial class FrontEndPadLayer : Node
             return;
         }
 
-        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown)
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && (NativeKeyboard || !osk.Shown))
         {
             pendingFirstButtons = 0;
+            if (NativeKeyboard) SyncVirtualKeyboard(true);
             return;
         }
 
@@ -267,7 +271,7 @@ public partial class FrontEndPadLayer : Node
         // close button or B) and is not also Enter; Start and the keyboard's own Enter still submit
         if (step.South && ReopenSteamKeyboard()) step.Confirm = false;
         ApplyNavigation(scene, step);
-        SyncVirtualKeyboard(pad.Present);
+        SyncVirtualKeyboard(pad.Present || NativeKeyboard);
     }
 
     void SyncVirtualKeyboard(bool padInUse)

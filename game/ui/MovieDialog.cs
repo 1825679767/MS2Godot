@@ -238,7 +238,7 @@ public partial class MovieDialog : Node2D
     void Resize(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var stage = UiScale.MovieStage(lw, Option(lw));
+        var stage = MovieStage(lw);
         Player.StageW = stage.X;
         Player.StageH = stage.Y;
     }
@@ -248,9 +248,8 @@ public partial class MovieDialog : Node2D
     public bool Fits(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        float option = Option(lw);
-        var stage = UiScale.MovieStage(lw, option);
-        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == UiScale.For(lw, option);
+        var stage = MovieStage(lw);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && pcScale == MovieScale(lw);
     }
 
     Vector2 window;
@@ -267,8 +266,10 @@ public partial class MovieDialog : Node2D
     {
         this.window = window;
         var (lw, ox) = LayoutWindow(window);
-        view.StageScale = UiScale.For(lw, Option(lw));
-        if (ox > 0f)
+        pcScale = MovieScale(lw);
+        pcOrigin = UiScale.MovieOrigin + new Vector2(ox, 0f);
+        view.StageScale = fit is { } f ? f.Scale : pcScale;
+        if (ox > 0f && fit == null)
         {
             if (clip == null)
             {
@@ -303,7 +304,7 @@ public partial class MovieDialog : Node2D
         {
             var inv = GetCanvasTransform().AffineInverse();
             if (clip != null) clip.GlobalPosition = inv * new Vector2(ox, 0f);
-            view.GlobalPosition = inv * (UiScale.MovieOrigin + new Vector2(ox, 0f));
+            view.GlobalPosition = inv * (fit is { } p ? new Vector2(p.X, p.Y) : pcOrigin);
         }
     }
 
@@ -318,6 +319,7 @@ public partial class MovieDialog : Node2D
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
         if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
+        if (!OwnMovie) Open.Add(this);
         if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
@@ -353,6 +355,7 @@ public partial class MovieDialog : Node2D
         if (left) return;
         left = true;
         native?.Reset();
+        Open.Remove(this);
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;
@@ -509,7 +512,7 @@ public partial class MovieDialog : Node2D
     void SetClientStage(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var s = UiScale.Stage(lw, Option(lw));
+        var s = stageScale > 0f ? lw / stageScale : UiScale.Stage(lw, Option(lw));
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }
@@ -542,11 +545,11 @@ public partial class MovieDialog : Node2D
         var before = (Player.StageW, Player.StageH);
         if (released) return before;     // closed: no stage left to resize
         var from = this.window;
-        float drawn = view.StageScale;
+        float drawn = pcScale;
         Resize(window);
         Place(window);
         // SetViewport notifies a changed viewport or scale; the widest shape setting changes the stage in the same window
-        bool changed = window != from || view.StageScale != drawn || before != (Player.StageW, Player.StageH);
+        bool changed = window != from || pcScale != drawn || before != (Player.StageW, Player.StageH);
         SetClientStage(window);
         if (changed) { resizePending = true; SetProcess(true); }
         return before;
