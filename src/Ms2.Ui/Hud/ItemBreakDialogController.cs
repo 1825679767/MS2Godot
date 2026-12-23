@@ -453,7 +453,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         int rarity = Mgr.MaxItemRarity;
         if (rarity is 5 or 6)
         {
-            string key = rarity == 6 ? "s_itembreak_artifact_item" : "s_itembreak_legendary_item";
+            // UIItemBreakDonationDialog's own texts say donate, not dismantle
+            string key = (donation ? "s_itembreak_donation_" : "s_itembreak_") + (rarity == 6 ? "artifact_item" : "legendary_item");
             var box = MessageBoxQueue.Create(LegendaryBoxType, Model.Tables.Common(key), null, "");
             box.SetButtonPreset(1);
             box.MustCheck = true;

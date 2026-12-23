@@ -300,6 +300,26 @@ public class ItemBreakDialogTests
         Assert.That(r.C.InProgress, Is.True);
     }
 
+    /// <summary>UIItemBreakDonationDialog's rarity 5 and 6 confirms have texts and a checkbox of their own.</summary>
+    [GameData]
+    [TestCase(5, "legendary")]
+    [TestCase(6, "artifact")]
+    public void TheDonationsRarityConfirmAsksToDonate(int rarity, string name)
+    {
+        string[] Texts(bool donation)
+        {
+            var r = new Rig(donation);
+            r.Add(5, rarity); r.Put(5, 0);
+            r.C.ClickBreak();
+            var box = r.Boxes.Single();
+            string key = (donation ? "s_itembreak_donation_" : "s_itembreak_") + name + "_item";
+            Assert.That(new[] { box.Msg, box.Check0 }, Is.EqualTo(new[] { r.Model.Tables.Common(key), r.Model.Tables.Common(key + "_checkbox") }));
+            Assert.That(new[] { box.Msg, box.Check0 }, Has.None.Null.And.None.Empty);
+            return new[] { box.Msg, box.Check0 };
+        }
+        Assert.That(Texts(true), Is.Not.EqualTo(Texts(false)), "the donation is not called a dismantle");
+    }
+
     [GameData]
     [Test]
     public void ResultRowsBindTheRewardsSkipZeroAmountAndEndTheBreak()
