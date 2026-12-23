@@ -118,6 +118,20 @@ public sealed class WeddingFlowTests
         Assert.That(p1e.Available, Is.EqualTo(0));
     }
 
+    /// <summary>WeddingManager::OnResult 0xF / 0x10 / 0x11 (weddingmanager.cpp:584-586, FUN_140d73ff0): an OK box, not a passing notice.</summary>
+    [TestCase(0x0f, "s_wedding_result_send_wedding_hall_reservation")]
+    [TestCase(0x10, "s_wedding_result_send_wedding_hall_reservation_change")]
+    [TestCase(0x11, "s_wedding_result_send_wedding_hall_reservation_cancel")]
+    public void ASentReservationRequestShowsAnOkBox(int result, string key)
+    {
+        var boxes = new List<MessageBoxData>();
+        var notices = new List<string>();
+        var flow = new WeddingFlowController { Manager = new WeddingManagerState(), Str = k => k, ShowBox = boxes.Add, SystemNotice = notices.Add };
+        Assert.That(flow.HandlePacket(new WeddingPacket(0x02) { Result = (byte)result }), Is.True);
+        Assert.That(boxes.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[] { (0, key) }));
+        Assert.That(notices, Is.Empty);
+    }
+
     [Test]
     public void SendProposeEnforcesAllClientPreconditionsAndSendsNothingOnError()
     {

@@ -205,6 +205,56 @@ public class WeddingHallReservationDialogTests
         Assert.That(q.Notice(new WeddingPacket(0xD) { Ticket = t }), Is.Null);
     }
 
+    /// <summary>The texts name the currency themselves ("{2}Meret"): the hall's price and the change's cost go in as bare numbers
+    /// (weddingmanager.cpp:849, 866, 902), only the change request's price is the merat text 0x987 (:883).</summary>
+    [Test]
+    public void OnlyTheChangeRequestsPriceIsFormatted()
+    {
+        var q = Requests(Manager());
+        q.Str = k => k == "s_common_year_month_day_hour" ? "" : "{0}|{1}|{2}|{3}|{4}";
+        q.StrById = id => id == 0x987 ? "price {0}" : "";
+        var t = new WeddingHallTicket(0, 1, 3, Now + 86400, true, 4, Partner, "Gro", "Bri", default, 0);
+        string price = q.Halls.Find(1, 3).Value.Merat.ToString();
+        Assert.That(q.Request(new WeddingPacket(0xD) { Ticket = t }).Value.Text.Split('|')[4], Is.EqualTo(price));
+        Assert.That(q.Notice(new WeddingPacket(0xF) { Ticket = t }).Split('|')[2], Is.EqualTo(price));
+        Assert.That(q.Notice(new WeddingPacket(0x16) { Ticket = t, Cost = 1234 }).Split('|')[2], Is.EqualTo("1234"));
+        Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = t, Cost = 1234 }).Value.Text.Split('|')[4], Is.EqualTo("price 1,234"));
+    }
+
+    [Test]
+    public void AChangeOfAnUnknownHallIsSilent()
+    {
+        var q = Requests(Manager());
+        var t = new WeddingHallTicket(0, 1, 99, Now + 86400, true, 4, Partner, "Gro", "Bri", default, 0);
+        foreach (var ticket in new[] { t, t with { PackageId = 99, HallId = 3 } })
+        {
+            Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = ticket, Cost = 5 }), Is.Null);
+            Assert.That(q.Notice(new WeddingPacket(0x16) { Ticket = ticket, Cost = 5 }), Is.Null);
+        }
+    }
+
+    [Test]
+    public void AnOutcomeIsAChatLineAndTheNoRefundQuestionClosesTheWaitingBox()
+    {
+        var q = Requests(Manager());
+        var did = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        void Show(WeddingPacket m) => q.Show(m, text => did.Add("chat " + text), () => did.Add("next"), b => { did.Add("box"); boxes.Add(b); },
+            p => did.Add("send"));
+        Show(new WeddingPacket(0x13));
+        Assert.That(did, Is.EqualTo(new[] { "chat {s_wedding_hall_reserve_cancel_ok}" }));
+        did.Clear();
+        Show(new WeddingPacket(0x11) { Reason = 10 });
+        Assert.That(did, Is.EqualTo(new[] { "next", "box" }));
+        did.Clear();
+        Show(new WeddingPacket(0x11) { Reason = 5 });
+        Assert.That(did, Is.Empty, "no box for another reason, and the waiting one stays");
+        Show(new WeddingPacket(0x10));
+        Assert.That(did, Is.EqualTo(new[] { "box" }));
+        boxes[^1].InvokeCallback(0, null);
+        Assert.That(did, Is.EqualTo(new[] { "box", "send" }));
+    }
+
     /// <summary>The notice of a changed reservation names the hall of its hour, the day or the night one, as the request does.</summary>
     [Test]
     public void TheNoticeOfAChangeNamesTheHallOfItsHour()

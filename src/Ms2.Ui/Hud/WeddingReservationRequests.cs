@@ -1,5 +1,6 @@
 using Ms2.Net;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
@@ -7,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// <summary>
 /// WeddingManager's answers to the reservation packets (weddingmanager.cpp): the partner's reservation (mode 0xD), cancel (0x10), no-refund
 /// cancel (0x11) and change (0x14) ask a Yes/No message box whose answer goes back as mode 0xE, 0x12, 0x11 or 0x15 (Yes 7/9/0xB, No 8/10/0xC);
-/// the hall's own reserved (0xF), cancelled (0x13) and changed (0x16) show a notice. The texts come from the ticket and the hall table.
+/// the hall's own reserved (0xF), cancelled (0x13) and changed (0x16) are a chat line. The texts come from the ticket and the hall table.
 /// </summary>
 public sealed class WeddingReservationRequests
 {
@@ -34,7 +35,23 @@ public sealed class WeddingReservationRequests
     }
 
     string Hall(WeddingHallTicket t) => HallName(Halls.FieldId(t.PackageId, t.HallId, WeddingHallTable.IsNight(t.Time)));
+    /// <summary>Only the change request's price is formatted (weddingmanager.cpp:883); the other three texts take the bare number, their own
+    /// words name the currency.</summary>
     string MeratText(long v) => ClientFormat.Format(StrById(0x987), v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Shows what the packet brings: an outcome is a chat line only (FUN_1412751b0(text, 0x14), :313, :866, :902), a request a Yes / No
+    /// box; the no-refund question first closes the box that waited for the partner (FUN_14151f200, :632).</summary>
+    public void Show(WeddingPacket m, Action<string> chatLine, Action nextBox, Action<MessageBoxData> showBox, Action<IOutPacket> send)
+    {
+        if (Notice(m) is { } notice) { chatLine(notice); return; }
+        if (Request(m) is not { } ask) return;
+        if (m.Mode == WeddingAction.NoRefundAnswer) nextBox();
+        showBox(MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
+        {
+            send(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));
+            return true;
+        }));
+    }
 
     /// <summary>The box the packet asks, with the mode its answer goes out in; null when the packet asks none (or names no hall).</summary>
     public (string Text, byte AnswerMode)? Request(WeddingPacket m)
@@ -45,7 +62,7 @@ public sealed class WeddingReservationRequests
             {
                 var t = m.Ticket;
                 if (t == null || Halls.Find(t.PackageId, t.HallId) is not { } h) return null;
-                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), MeratText(h.Merat)),
+                return (Fmt("s_wedding_reservation_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), h.Merat),
                         WeddingAction.ReservationAnswer);
             }
             case WeddingAction.ReservationCancel:
@@ -63,7 +80,7 @@ public sealed class WeddingReservationRequests
             case WeddingAction.ReservationChange:
             {
                 var t = m.Ticket;
-                if (t == null) return null;
+                if (t == null || Halls.Find(t.PackageId, t.HallId) == null) return null;
                 return (Fmt("s_wedding_reservation_change_request_messagebox", ShownName(t.Groom), ShownName(t.Bride), Hall(t), DateText(t.Time), MeratText(m.Cost)),
                         WeddingAction.ReservationChangeAnswer);
             }
@@ -77,11 +94,11 @@ public sealed class WeddingReservationRequests
         switch (m.Mode)
         {
             case 0xF when m.Ticket is { } t && Halls.Find(t.PackageId, t.HallId) is { } h:
-                return Fmt("s_wedding_hall_reserve_ok", Hall(t), DateText(t.Time), MeratText(h.Merat));
+                return Fmt("s_wedding_hall_reserve_ok", Hall(t), DateText(t.Time), h.Merat);
             case 0x13:
                 return Str("s_wedding_hall_reserve_cancel_ok");
-            case 0x16 when m.Ticket is { } t:
-                return Fmt("s_wedding_hall_reserve_change_ok", Hall(t), DateText(t.Time), MeratText(m.Cost));
+            case 0x16 when m.Ticket is { } t && Halls.Find(t.PackageId, t.HallId) != null:
+                return Fmt("s_wedding_hall_reserve_change_ok", Hall(t), DateText(t.Time), m.Cost);
         }
         return null;
     }

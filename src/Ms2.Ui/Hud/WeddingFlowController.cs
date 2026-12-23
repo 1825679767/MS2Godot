@@ -130,7 +130,6 @@ public sealed class WeddingFlowController
     public Func<int, string> StrById = _ => "";
     public Action<int> ShowError = _ => { };
     public Action<string> SystemNotice = _ => { };
-    public Action<string> ScreenNotice = _ => { };
     public Action<string, int> ChatNotice = (_, _) => { };
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>FUN_14151f200: dismiss current modal box / show next queued box.</summary>
@@ -200,6 +199,9 @@ public sealed class WeddingFlowController
         }
     }
 
+    /// <summary>FUN_140d73ff0 (unit_140d73aa0_messageboxfactory.cpp:128): an OK box without an answer.</summary>
+    void ResultBox(string key) => ShowBox(MessageBoxQueue.CreateWithCallback(Str(key), 0, null));
+
     /// <summary>WeddingManager::OnResult (@0x141b83b80, weddingmanager.cpp:571-597).</summary>
     void OnResult(byte result)
     {
@@ -215,9 +217,9 @@ public sealed class WeddingFlowController
             case 4: SystemNotice(Str("s_wedding_result_cancel_propose_to")); break;
             case 5: SystemNotice(Fmt("s_wedding_result_cancel_propose_from", ShownName(Manager.Target))); break;
             case 6: SystemNotice(Str("s_wedding_result_cancel_propose_expire")); break;
-            case 0x0f: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation")); break;
-            case 0x10: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_change")); break;
-            case 0x11: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_cancel")); break;
+            case 0x0f: ResultBox("s_wedding_result_send_wedding_hall_reservation"); break;
+            case 0x10: ResultBox("s_wedding_result_send_wedding_hall_reservation_change"); break;
+            case 0x11: ResultBox("s_wedding_result_send_wedding_hall_reservation_cancel"); break;
         }
         if (result is 1 or 2 or 5 or 6)
         {

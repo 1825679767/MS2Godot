@@ -84,14 +84,7 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
         };
-        if (r.Notice(m) is { } notice) { SystemNoticeText(notice); return; }
-        if (r.Request(m) is not { } ask) return;
-        var box = MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
-        {
-            live.SendBirthdayWedding(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));
-            return true;
-        });
-        MessageBoxQueue.Show(box);
+        r.Show(m, text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice), MessageBoxQueue.Next, MessageBoxQueue.Show, live.SendBirthdayWedding);
     }
 
     // the live run's steps
