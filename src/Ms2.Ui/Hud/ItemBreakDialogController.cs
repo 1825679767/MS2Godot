@@ -454,7 +454,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         switch (name.ToLowerInvariant())
         {
             case "onclickbreak": ClickBreak(); return true;
-            case "onsendbreak": Mgr.SendMode3(); return true;
+            case "onsendbreak": SendBreak(); return true;
             case "notifyslotuse": return SlotUse(args);
             case "notifyslotshiftclick": return SlotShiftClick(args);
         }
@@ -479,6 +479,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             return;
         }
         int rarity = Mgr.MaxItemRarity;
+        bool Confirm(int result, MessageBoxData _) => ConfirmStart(result, rarity);
         if (rarity is 5 or 6)
         {
             // UIItemBreakDonationDialog's own texts say donate, not dismantle
@@ -488,22 +489,44 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             box.MustCheck = true;
             box.EnterAllowed = false;
             box.SetCheckbox0(Model.Tables.Common(key + "_checkbox"), false);
-            box.Callback = ConfirmStart;
+            box.Callback = Confirm;
             ShowData(box);
         }
         else if (rarity == 4)
         {
             var box = MessageBoxQueue.Create(CommonBoxType, Model.Tables.Common(donation ? 0x8fa : 0x8f9), null, "");
-            box.Callback = ConfirmStart;
+            box.Callback = Confirm;
             ShowData(box);
         }
-        else StartBreak();
+        else { askedRarity = rarity; StartBreak(); }
     }
 
-    bool ConfirmStart(int result, MessageBoxData box)
+    /// <summary>The highest rarity the running break's question covered (3 and below ask nothing).</summary>
+    int askedRarity;
+    const int UnaskedRarity = 3;
+    bool AskedForAll => Mgr.MaxItemRarity <= Math.Max(askedRarity, UnaskedRarity);
+
+    /// <summary>The answer of a rarity question. A break that runs already is not started again, and an item listed after the question
+    /// (the server's answer came late) that needs a stronger one asks again; the original starts the break in both cases.</summary>
+    bool ConfirmStart(int result, int rarity)
     {
-        if (result == 0 && !closing) StartBreak();
+        if (result != 0 || closing || InProgress) return true;
+        askedRarity = rarity;
+        if (AskedForAll) StartBreak();
+        else ClickBreak();
         return true;
+    }
+
+    /// <summary>onSendBreak, the point of the animation where the original sends the start. Only a running break of the open window
+    /// sends it, and not over an item that joined the list during the animation and needs a question the player was not asked: the
+    /// break is taken back and the question comes. The original sends in every case.</summary>
+    void SendBreak()
+    {
+        if (closing || !InProgress) return;
+        if (AskedForAll) { Mgr.SendMode3(); return; }
+        ResetBreak();
+        RefreshActive();
+        ClickBreak();
     }
 
     // ---- the slots (ItemBreakSlot) -----------------------------------------------------------------------------------

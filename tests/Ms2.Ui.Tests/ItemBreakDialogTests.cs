@@ -566,6 +566,60 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.AddItem(6, 1, -1)), Hex(ItemDismantleRequest.Options(0, 1)) }));
     }
 
+    /// <summary>A valuable item the server lists late, with the break's animation already running or the weaker question still open,
+    /// is not broken without its own question.</summary>
+    [GameData]
+    [TestCase(3, 4)]
+    [TestCase(3, 6)]
+    [TestCase(4, 5)]
+    [TestCase(5, 6)]
+    public void AnItemListedLateIsNotBrokenWithoutItsQuestion(int asked, int late)
+    {
+        foreach (bool donation in new[] { false, true })
+        foreach (bool whileAsking in new[] { false, true })
+        {
+            if (whileAsking && asked == 3) continue;        // nothing is asked for 3 and below
+            var r = new Rig(donation);
+            r.Add(5, asked); r.Put(5, 0);
+            r.C.ClickBreak();
+            r.Add(6, late);
+            if (whileAsking) r.Put(6, 1);
+            if (asked > 3) r.Boxes.Single().Callback(0, r.Boxes.Single());
+            if (!whileAsking) r.Put(6, 1);
+            r.Sent.Clear();
+            r.C.OnCallback("onSendBreak", Array.Empty<object>());
+            Assert.That((r.Sent.Count, r.C.InProgress), Is.EqualTo((0, false)), $"donation {donation}, while asking {whileAsking}");
+            Assert.That(r.Boxes, Has.Count.EqualTo(asked > 3 ? 2 : 1), "the question for the new item");
+            var box = r.Boxes[^1];
+            Assert.That(box.Type, Is.EqualTo(late == 4 ? ItemBreakDialogController.CommonBoxType : ItemBreakDialogController.LegendaryBoxType));
+            box.Callback(0, box);
+            r.C.OnCallback("onSendBreak", Array.Empty<object>());
+            Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Start()) }), "asked: one start");
+        }
+    }
+
+    /// <summary>The start is sent for a running break of the open window only: not by a second answer, nor after a refusal or the close.</summary>
+    [GameData]
+    [Test]
+    public void TheStartIsSentOnlyWhileABreakRuns()
+    {
+        var r = new Rig();
+        r.Add(5, 4); r.Put(5, 0);
+        r.C.ClickBreak(); r.C.ClickBreak();
+        foreach (var box in r.Boxes.ToArray()) box.Callback(0, box);
+        Assert.That(r.Sounds.Count(x => x == "Extract_Progress"), Is.EqualTo(1), "one break runs");
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 5 });
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty, "after the refusal");
+        r.C.ClickBreak();
+        r.Boxes[^1].Callback(0, r.Boxes[^1]);
+        r.C.Close();
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty, "after the close");
+    }
+
     /// <summary>One press, one sound each: the button's own click is the movie's, the start and the end of the break the window's.</summary>
     [GameData]
     [TestCase(false)]
