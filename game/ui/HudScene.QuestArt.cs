@@ -49,7 +49,7 @@ public partial class HudScene
             m.View.ShowNative(questCanvas = new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseQuestArt(what);
-                if (questLog == m) OpenQuestLog();
+                if (questLog == m && IsInsideTree()) OpenQuestLog();
             }));
         return m;
     }
