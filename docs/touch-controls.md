@@ -41,11 +41,38 @@ A tap on a monster marks it with a ring, and the next-target button goes to the 
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
 
+## Windows
+
+On a phone a window is drawn as large as the screen allows between the camera hole and the rounded corners, in the middle
+and dimmed all round, and it does not move. A small box stops growing at a comfortable size. Two windows that belong
+together, like the bag and a shop, stand side by side at the size that fits both. A panel about what is beside it, like the
+beauty shop, dyeing or the house palettes, grows at its own edge of the screen, with nothing dimmed, and can be moved by its
+bar; so does an event's notice, which comes by itself during a fight. The bars and marks that are always there, such as the
+menu icons, are no windows and keep their size. On a tablet a window keeps its place and grows until an item slot is at least 7 mm wide, as far as it fits.
+The talk with an NPC still covers the whole screen; its text and buttons keep between the camera hole and the rounded corners.
+
+| finger | what it does |
+|---|---|
+| tap | presses the nearest button, slot or row within 3 mm |
+| tap on something that buys, sells, deletes or confirms | only when the finger is on it |
+| drag on a list | scrolls it, a flick runs on, a tap stops it |
+| two fingers | scroll, also where one finger would drag something |
+| hold | shows the tooltip; let go for the menu with what the double click and the right button do |
+| hold, then drag | carries an item |
+| back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
+
+Two quick taps are two taps, never a double click, so nothing is worn or used by accident. A tap on the dark beside a
+window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it.
+
+"Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
+a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
+
 ## Options (Controls > Touch)
 
 | option | settings key in `[touch]` | default |
 |---|---|---|
 | On-screen controls | `touch_mode` (`auto`, `on`, `off`) | `auto` |
+| Phone windows | `touch_windows` (`auto`, `on`, `off`) | `auto` |
 | Button size | `touch_size` (90 to 150) | 100 |
 | Button opacity | `touch_opacity` (30 to 100) | 80 |
 | Left-handed layout | `touch_left_handed` | off |
@@ -70,16 +97,25 @@ without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayou
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
+`res://tests/dialog_close_all.tscn` with `MS2_DIALOG_TOUCH` (`off`, `phone` or `tablet`) opens every window once and writes its place,
+its size in mm and its smallest button to `MS2_DIALOG_TOUCH_OUT`; one that needs the server's data is measured by its movie alone.
+
 ## Not covered yet
 
-- Touch inside windows and the chat box. A finger on a window works as a mouse.
-- The on-screen keyboard for chat.
+- Layouts made for a phone. The windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
+- Touch inside the chat box, and its on-screen keyboard.
+- The keyboard over a text field that is in no window, such as the chat's or the login's: it can cover the field.
 - Moving single buttons.
 
 ## Where it is in the code
 
 - `src/Ms2.Ui/Touch`: layout, gesture reader, key holding and touch ownership. No Godot, so the unit tests run it alone.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
+- `game/ui/PhoneWindows*.cs`: the large windows: their place, the dark behind them, the fingers on them, the back key and the keyboard.
+  `game/ui/MovieDialog.Fit.cs` puts one window in its place, `game/ui/FingerMenu.cs` is the menu after a hold,
+  `game/ui/TouchScreen.cs` the screen in mm.
+- `src/Ms2.Ui/Touch/Window*.cs`: the sizes (`WindowFit`), what one finger means (`WindowFinger`), what is under it (`WindowTargets`)
+  and which movies are windows (`WindowMovies`). No Godot here either.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.
