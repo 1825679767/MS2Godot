@@ -364,6 +364,45 @@ public class MeratPackTests
         Assert.That(r.Bill.Paybacks.GetValueOrDefault(0xf), Is.EqualTo(0));
     }
 
+    /// <summary>The same number in another currency, or another grade of the item, is not what the bill showed.</summary>
+    [TestCase(2, 1)]
+    [TestCase(1, 4)]
+    [GameData]
+    public void ACurrencyOrGradeThatChangedUnderTheOpenBillIsNotBought(byte currency, byte grade)
+    {
+        var r = new Rig();
+        r.Page(r.Premium());
+        r.Click("OnClickBuy");
+        r.Pick(1);
+        var newer = r.Premium();
+        foreach (var p in newer.Subs.Append(newer)) { p.Currency = currency; p.Grade = grade; }
+        r.Page(newer);
+        r.BuyClick();
+        Assert.That((r.Buys.Count, r.Boxes.Single().Msg), Is.EqualTo((0, r.PriceChanged)));
+    }
+
+    /// <summary>The bill of a product with merets back shows how many: another rate is another offer.</summary>
+    [TestCase(30, 0)]
+    [TestCase(50, 1)]
+    [GameData]
+    public void APaybackThatChangedUnderTheOpenBillIsNotBought(int rate, int sent)
+    {
+        var r = new Rig();
+        MeratPremiumProduct Payback(int percent)
+        {
+            var m = r.Premium();
+            m.Type = 7; m.RandomRate = (byte)percent; m.Price = m.SalePrice = 1000; m.Subs.Clear();
+            return m;
+        }
+        r.Page(Payback(50));
+        Assert.That(r.Market.OpenBuyBill(new[] { (r.Market.Held.FindProduct(new MeratKey(Product, 0)), 0L, 1) }, 3, 1), Is.True);
+        Assert.That(r.Param.Rows[0].RandomPayback, Is.GreaterThan(0));
+        r.Page(Payback(rate));
+        r.BuyClick();
+        Assert.That(r.Buys, Has.Count.EqualTo(sent));
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(sent == 0 ? new[] { r.PriceChanged } : Array.Empty<string>()));
+    }
+
     /// <summary>MailBook asks the field for its tutorial flag: the HUD hands it over where it takes the session's mails.</summary>
     [Test]
     public void TheHudTellsTheMailBookAboutTutorialFields()

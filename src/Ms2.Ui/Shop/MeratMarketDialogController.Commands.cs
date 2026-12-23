@@ -1527,9 +1527,7 @@ public sealed partial class MeratMarketDialogController
             Name = ProductDisplayName(p),
             Icon = icon,
             // ASMeratMarketBuyBillData::FUN_1409ac6f0 (@0x1409ac6f0, asbilldata.cpp:416-421): type 7 payback amount.
-            RandomPayback = p.Kind == 0 && p.Premium is { Type: 7 } pm
-                ? MeratProductRules.PaybackPrice(pm.SalePrice, pm.RandomRate)
-                : 0,
+            RandomPayback = RandomPayback(p),
             PayType = MeratProductRules.PayTypeOfCurrency(currency),
             SerialId = p.Key.PremiumId != 0 ? p.Key.PremiumId : (int)p.Key.UgcId,
             MarketProduct = p,
@@ -1543,6 +1541,9 @@ public sealed partial class MeratMarketDialogController
         return row;
     }
 
+    static long RandomPayback(MeratProduct p) =>
+        p is { Kind: 0, Premium: { Type: 7 } m } ? MeratProductRules.PaybackPrice(m.SalePrice, m.RandomRate) : 0;
+
     List<MeratPack> PacksOf(MeratPremiumProduct m) => MeratPacks.Of(m, Model?.Tables, SalePrice);
 
     /// <summary>The product as the market holds it now: a page that came while the bill was open brings a newer one.</summary>
@@ -1553,11 +1554,12 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>The bill's price is still the price of what the row names. False when a sale event began or ended, or a newer page changed
-    /// the price or the pieces, or dropped the pack.</summary>
+    /// the price, the currency, the payback or the pieces, or dropped the pack.</summary>
     bool PriceStands(MarketBillRow r) => CurrentProduct(r) switch
     {
         { Kind: 1, Ugc: { } u } => u.Price == r.Price,
-        { Premium: { } m } => MeratPacks.Stands(PacksOf(m), PacksOf(r.MarketProduct.Premium), r.Option, r.Price),
+        { Premium: { } m } now => RandomPayback(now) == r.RandomPayback
+            && MeratPacks.Stands(PacksOf(m), PacksOf(r.MarketProduct.Premium), r.Option, r.Price),
         _ => false,
     };
 

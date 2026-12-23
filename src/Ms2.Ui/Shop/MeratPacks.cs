@@ -5,7 +5,8 @@ namespace Ms2.Ui.Shop;
 
 /// <summary>One choice of a premium product: the product itself (<see cref="Id"/> 0) or one of its sub products, a pack. Its points are 0
 /// without a point price (CDBPremiumProduct::GetPoint).</summary>
-public readonly record struct MeratPack(int Id, int ItemId, int Quantity, int Days, int Bonus, long SalePrice, long Price, bool HasPoint, long Point);
+public readonly record struct MeratPack(int Id, int ItemId, int Quantity, int Days, int Bonus, long SalePrice, long Price, bool HasPoint, long Point,
+    int Currency, int Grade);
 
 /// <summary>A row of the bill's drop down (ASBillData::AddOptionRow @0x1409ad420, asbilldata.cpp:596).</summary>
 public sealed record MarketBillOption(int Id, string Label, string SaleText, long SalePrice, long Price, string StarPointText, long Point);
@@ -22,7 +23,7 @@ public static class MeratPacks
     public static List<MeratPack> Of(MeratPremiumProduct m, GameTables tables, Func<MeratPremiumProduct, long> salePrice)
     {
         MeratPack Pack(MeratPremiumProduct p, int id) =>
-            new(id, p.ItemId, p.Quantity, p.DurationDays, p.BonusQuantity, salePrice(p), p.Price, p.HasPoint, p.HasPoint ? p.Point : 0);
+            new(id, p.ItemId, p.Quantity, p.DurationDays, p.BonusQuantity, salePrice(p), p.Price, p.HasPoint, p.HasPoint ? p.Point : 0, p.Currency, p.Grade);
         return Sorted(Pack(m, 0), Has(m) ? m.Subs.Select(s => Pack(s, s.Id)) : [], tables);
     }
 
@@ -30,7 +31,7 @@ public static class MeratPacks
     public static List<MeratPack> Of(PremiumProduct m, GameTables tables, ShopSaleEvents events)
     {
         MeratPack Pack(PremiumProduct p, int id) =>
-            new(id, p.ItemId, p.ItemCount, p.ItemDays, p.ItemBonus, events.SalePrice(p, id == 0 ? null : m), p.Price, p.PointPrice, p.PointPrice ? p.Point : 0);
+            new(id, p.ItemId, p.ItemCount, p.ItemDays, p.ItemBonus, events.SalePrice(p, id == 0 ? null : m), p.Price, p.PointPrice, p.PointPrice ? p.Point : 0, p.Currency, p.Grade);
         return Sorted(Pack(m, 0), m.Type == 1 ? m.Sub.Select(s => Pack(s, s.Id)) : [], tables);
     }
 
@@ -49,10 +50,10 @@ public static class MeratPacks
         return null;
     }
 
-    /// <summary>The choice still is what the bill showed: the same price, item, count and bonus.</summary>
+    /// <summary>The choice still is what the bill showed: the same price in the same currency, and the same item, grade, count and bonus.</summary>
     public static bool Stands(List<MeratPack> now, List<MeratPack> opened, int option, long price) =>
         Find(now, option) is { } n && n.SalePrice == price && Find(opened, option) is { } o
-        && (n.ItemId, n.Quantity, n.Days, n.Bonus) == (o.ItemId, o.Quantity, o.Days, o.Bonus);
+        && (n.Currency, n.ItemId, n.Grade, n.Quantity, n.Days, n.Bonus) == (o.Currency, o.ItemId, o.Grade, o.Quantity, o.Days, o.Bonus);
 
     /// <summary>CDBPremiumProduct::GetItemKind() == 2 (@0x14069fe40, meratmarketbasketinfo.cpp:765): sold by days, not by pieces.</summary>
     static bool ByDay(MeratPack self, GameTables tables) =>
