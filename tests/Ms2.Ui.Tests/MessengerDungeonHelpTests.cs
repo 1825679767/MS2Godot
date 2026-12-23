@@ -144,4 +144,26 @@ public class MessengerDungeonHelpTests
             Assert.That(System.Text.RegularExpressions.Regex.Replace(line.Msg, "<[^>]*>", ""), Does.Not.Contain("Qwxzv"));
         }
     }
+
+    // ---- the target list
+
+    [Test]
+    [GameData]
+    public void ATargetChoiceChangesTheCurrentWindowOnly()
+    {
+        var m = Model();
+        var browser = new MessengerBrowser { Model = m };
+        var (c0, h0) = Window(m, browser, 0);
+        var (c1, h1) = Window(m, browser, 1);
+        foreach (var (c, h) in new[] { (c0, h0), (c1, h1) })
+        {
+            h.Set(Subject(h), "selectedIndex", 1);
+            c.OnCallback("eventChangeTalkTarget", Array.Empty<object>());
+        }
+        browser.HasSuperChatItem = () => false;
+        browser.MakeCurrent(c1.Name);
+        browser.SelectDefaultSubjects();
+        Assert.That(Selected(h0), Is.EqualTo(1), "the other window keeps its target");
+        Assert.That(Selected(h1), Is.Not.EqualTo(1), "the current window takes the default target");
+    }
 }

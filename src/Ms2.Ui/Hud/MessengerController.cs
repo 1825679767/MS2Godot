@@ -1283,6 +1283,7 @@ public sealed class MessengerController : UiController
     /// the type's row selected, then vfunc_93.</summary>
     void SelectSubject(int type)
     {
+        if (Browser.GetCurrentName() != Name) return;
         if (!InputFocused && InputBlocked()) return;
         if (subject == null) return;
         Host.Set(subject, "selectedIndex", IndexOfType(type));
