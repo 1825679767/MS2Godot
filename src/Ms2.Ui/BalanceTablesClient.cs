@@ -115,6 +115,9 @@ public sealed class BalanceTablesClient
             File.WriteAllBytes(part, raw);
             File.Move(part, path, overwrite: true);
             foreach (var old in new DirectoryInfo(folder).GetFiles("*" + Extension).OrderByDescending(f => f.LastWriteTimeUtc).Skip(Kept)) old.Delete();
+            // what a client that ended while it wrote left behind; a young one can be another client's
+            foreach (var left in new DirectoryInfo(folder).GetFiles("*" + Extension + ".*.tmp"))
+                if (left.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1)) left.Delete();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

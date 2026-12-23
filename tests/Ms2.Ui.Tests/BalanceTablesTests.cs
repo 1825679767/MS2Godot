@@ -183,6 +183,18 @@ public class BalanceTablesTests
         Assert.That((t[1][4], own[1][3]), Is.EqualTo((5L, 5L)), "another level, and the table's own rows");
     }
 
+    // the log line that tells an owner what differs: the client's own number is in its code when the tables have no row
+    [Test]
+    [GameData]
+    public void AZeroForAConstantWithoutARowIsAChange()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        BalanceOverlay.Of(packs).Set(new BalanceBytes().Text("MentorTokenMax", "0").Set());
+        var constants = new ClientConstants(packs, _ => Array.Empty<System.Xml.Linq.XElement>());
+        Assert.That(constants.Int("MentorTokenMax", 10000), Is.Zero);
+        Assert.That(constants.ServerChanges(), Is.EqualTo(new[] { ("MentorTokenMax", (string)null, "0") }));
+    }
+
     // the real tables: every one follows the overlay of its pack set, and the count of rows sees it
     [Test]
     [GameData]

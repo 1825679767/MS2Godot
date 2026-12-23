@@ -30,7 +30,8 @@ public sealed class ClientConstants
         foreach (var (key, text) in overlay.Current.Constants)
         {
             var own = values.GetValueOrDefault(key);
-            if (Ms2.Formats.Text.ArgumentFormat.Atof(own ?? "0") != Ms2.Formats.Text.ArgumentFormat.Atof(text)) yield return (key, own, text);
+            // Without a row the client's own number is in its code, so the server's is always told, a 0 too.
+            if (own == null || Ms2.Formats.Text.ArgumentFormat.Atof(own) != Ms2.Formats.Text.ArgumentFormat.Atof(text)) yield return (key, own, text);
         }
         foreach (var (key, own) in values)
             if (overlay.Current.IsPastCount(key)) yield return (key, own, null);
