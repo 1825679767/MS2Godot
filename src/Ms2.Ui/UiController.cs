@@ -516,6 +516,23 @@ public abstract class UiController
     /// <summary>ASDisplayObject::SetPositionFloat (asdisplayobject.cpp:195) of m_30.</summary>
     void SetPosition(float x, float y) { Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
 
+    /// <summary>The opening motion runs: the movie keeps its tween in a private slot, a window drawn natively in a public one.</summary>
+    bool Opening => closeState == 0 && (!Rt.IsNullish(GetTweenSlot(Host.Entity, ref mainSlotCache, "m_openTween"))
+                                        || !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween")));
+
+    /// <summary>
+    /// The place beside another window. The client docks in vfunc_66, before startOpen takes the height the opening motion comes
+    /// to rest at (uidialog.cpp:701-704). A window placed here while its motion runs already gave that height, so the motion ends,
+    /// the window is placed, and it opens from there.
+    /// </summary>
+    void Dock(float x, float y)
+    {
+        bool opening = Opening;
+        if (opening) Host.Invoke("stopOpenTweens");
+        SetPosition(x, y);
+        if (opening) StartOpenMotion();
+    }
+
     /// <summary>
     /// The width FUN_141275c30 takes for a window: its m_panel member's width rounded up (ASDisplayObject::GetWidthCeil,
     /// asdisplayobject.cpp:539), else ASWindow::GetWindowWidth (aswindow.cpp:55: getWindowWidth() rounded up, 0 when it
@@ -644,9 +661,9 @@ public abstract class UiController
         {
             x += overflow;
             x -= (stageWidth - both) * 0.5f;
-            left.SetPosition(x + leftOffset.X, y + leftOffset.Y);
+            left.Dock(x + leftOffset.X, y + leftOffset.Y);
         }
-        right.SetPosition(x + leftWidth + rightOffset.X, y + rightOffset.Y);
+        right.Dock(x + leftWidth + rightOffset.X, y + rightOffset.Y);
     }
 
     /// <summary>
@@ -658,7 +675,7 @@ public abstract class UiController
         if (Host?.Entity == null || other?.Host?.Entity == null) return;
         var (x, y) = other.Position();
         float width = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
-        SetPosition(x - width, y);
+        Dock(x - width, y);
     }
 
     /// <summary>m_d8 (UIDialog::vfunc_66 @0x141924cb0, uidialog.cpp:597): the dialog's position as it opens, saved before

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
@@ -51,6 +52,50 @@ public partial class StoreDialogTests
         w.Book.Apply(new StorageMessage.Close());
         w.C.Process();
         Assert.That((n.SlotCount, n.Count, n.ExpandPlays), Is.EqualTo((48, "2/48", plays + 1)));
+    }
+
+    /// <summary>A bag that is opened for the store is placed while its opening motion runs, and stands beside the store when the
+    /// motion is over; one that already stands there does not play its opening again.</summary>
+    [Test]
+    [GameData]
+    public void TheBagOpenedForTheStoreComesToRestBesideIt([Values] bool nativeStore, [Values] bool nativeBag)
+    {
+        const double sw = 1922, sh = 1082;
+        var w = Rig();
+        UiHost store;
+        if (nativeStore) store = LoadNative(w.C, w.Model, sw, sh).H;
+        else
+        {
+            var (_, p) = TestData.Movies(Packs()).Open(w.C.Movie, r => r.Budget = 20_000_000);
+            p.StageW = sw; p.StageH = sh; p.Translate = k => k.TrimStart('$');
+            store = new UiHost(p, w.C, w.Model);
+            Assert.That(store.Load(), Is.True);
+            for (int i = 0; i < 60; i++) p.Tick();
+        }
+
+        var (view, _) = BagWith();
+        var bag = new InventoryController { View = view };
+        BagWindowHost native = null;
+        Player player;
+        if (nativeBag) player = (native = new BagWindowHost(bag)).Player;
+        else (_, player) = TestData.Movies(Packs()).Open(bag.Movie, r => r.Budget = 20_000_000);
+        player.StageW = sw; player.StageH = sh; player.Translate = k => k.TrimStart('$');
+        var h = new UiHost(player, bag, w.Model);
+        Assert.That(h.Load(), Is.True);
+        w.C.OpenInventory = () => bag;
+        void Pass() { for (int i = 0; i < 60; i++) { player.Tick(); native?.Advance(1 / 30.0); } }
+
+        w.C.PlaceBesideOpenedInventory();
+        double alpha = Rt.ToNumber(h.Get(h.Entity, "alpha"));
+        Pass();
+        Assert.That(alpha, Is.LessThan(1), "the opening still runs");
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "alpha")), Is.EqualTo(1));
+        double y = Rt.ToNumber(store.Get(store.Entity, "y"));
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "y")), Is.EqualTo(y).Within(0.06), "the bag's top is the store's");
+
+        w.C.PlaceBesideInventory();
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "alpha")), Is.EqualTo(1), "a bag at rest only moves");
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "y")), Is.EqualTo(y).Within(0.06));
     }
 
     /// <summary>The window opened once more with the same controller (a part of its pictures was missing) hears the store once, and
