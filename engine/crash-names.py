@@ -64,12 +64,18 @@ class Symbols:
     def __init__(self, path):
         self.path, self.base, self.id, self.linked = path, 0, None, None
         with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            if data[:4] == b"\x7fELF" and data[4] == 2:
+            if data[:5] == b"\x7fELF\x02":
                 self.id = elf_build_id(data)
             elif data[:2] == b"MZ":
                 self.id, self.linked, self.base = pe_info(data)
             else:
                 raise ValueError("neither a 64-bit ELF nor a PE file")
+
+    def is_of(self, build, linked):
+        """By the id where both sides have one: a link time can be 0 or the same for two builds."""
+        if self.id and build:
+            return self.id == build
+        return bool(linked) and linked.strip("0") != "" and self.linked == linked
 
     def names(self, addresses):
         """{address: "function (file:line) < inlined into ..."}"""
@@ -79,7 +85,13 @@ class Symbols:
             command = [tool, "--output-style=GNU", "--functions", "--inlines", "--demangle", "--addresses", "-e", self.path]
         else:
             command = ["addr2line", "-afiC", "-e", self.path]
-        out = subprocess.run(command, input=text, capture_output=True, text=True, check=True).stdout.splitlines()
+        try:
+            out = subprocess.run(command, input=text, capture_output=True, text=True, check=True).stdout.splitlines()
+        except FileNotFoundError:
+            sys.exit("llvm-symbolizer or addr2line is needed (LLVM, binutils)")
+        except subprocess.CalledProcessError as e:
+            print(f"{self.path}: {e.stderr.strip() or e}", file=sys.stderr)
+            return {}
         found, current = {}, None
         rows = iter(out)
         for row in rows:
@@ -100,15 +112,21 @@ def short(where):
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+    try:
+        lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        sys.exit(f"{sys.argv[1]}: {e.strerror}")
     files = []
     for arg in map(Path, sys.argv[2:]):
-        files += sorted(p for p in arg.iterdir() if p.suffix == ".debugsymbols") if arg.is_dir() else [arg]
+        found = sorted(p for p in arg.iterdir() if p.suffix == ".debugsymbols") if arg.is_dir() else [arg]
+        files += found
+        if not found:
+            print(f"{arg}: no .debugsymbols file in it", file=sys.stderr)
     symbols = []
     for path in files:
         try:
             symbols.append(Symbols(str(path)))
-        except (OSError, ValueError, struct.error) as e:
+        except (OSError, ValueError, OverflowError, struct.error) as e:
             print(f"{path}: {e}", file=sys.stderr)
 
     ids = {m[1]: (m[2], m[3]) for m in map(MODULE.match, lines) if m}
@@ -119,7 +137,7 @@ def main():
     names = {}
     for module, addresses in wanted.items():
         build, linked = ids.get(module, (None, None))
-        match = next((s for s in symbols if (s.id and s.id == build) or (s.linked and s.linked == linked)), None)
+        match = next((s for s in symbols if s.is_of(build, linked)), None)
         if match is None and not ids and not LIBRARY.search(module) and len(symbols) == 1:
             match = symbols[0]
             print(f"{module}: the log gives no build id; {match.path} is taken as its symbol file", file=sys.stderr)
@@ -128,6 +146,8 @@ def main():
                 print(f"{module}: no symbol file with build id {build or '(not in the log)'}", file=sys.stderr)
             continue
         names[module] = match.names(sorted(addresses))
+    if not wanted:
+        print(f"{sys.argv[1]}: no stack line in it", file=sys.stderr)
     for line in lines:
         m = LINE.match(line)
         name = m and names.get(m[5], {}).get(int(m[6], 16) - (m[2] != "#0"))
