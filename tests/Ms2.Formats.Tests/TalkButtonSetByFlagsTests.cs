@@ -78,6 +78,18 @@ public class TalkButtonSetByFlagsTests
     [TestCase(0x1f5, 16)]
     public void TheTypeGroupOfAnNpcKind(int kind, int expected) => Assert.That(new NpcRow { Kind = kind }.NpcTypeGroup, Is.EqualTo(expected));
 
+    /// <summary>LoadNpcTalks (talkscript.cpp:750-778): the pick talk always has a page, for an npc without a select too.</summary>
+    [Test]
+    public void AnNpcWithoutASelectHasAnEmptyPickTalk()
+    {
+        var n = new NpcScriptTable.Npc { Id = 1, Scripts = { Script(10, 2) } };
+        Assert.That(n.PickSelect.Contents, Has.Count.EqualTo(1));
+        n.Scripts.Add(new NpcScriptTable.Script { Kind = "select", Id = 5 });
+        Assert.That((n.PickSelect.Id, n.PickSelect.Contents.Count), Is.EqualTo((5, 1)));
+        n.Select.Contents.Add(new NpcScriptTable.Content { Text = "t" });
+        Assert.That(n.PickSelect, Is.SameAs(n.Select));
+    }
+
     /// <summary>A plain next is decided by the script alone only for a talk or quest script's next page with no choice, function, reward,
     /// redirect or movie in the way; a select talk, a job talk and the last page are the server's.</summary>
     [Test]

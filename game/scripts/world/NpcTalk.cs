@@ -1004,7 +1004,7 @@ public sealed partial class NpcTalk : Node
     NpcScriptTable.Script FindTalkScript(FieldNpcs.Placed npc, int param)
     {
         var n = Scripts(packs).Find(npc.Row.Id);
-        if ((flags & 8) != 0) return n?.Select;                                    // GetNpcPickTalk(npc, 0)
+        if ((flags & 8) != 0) return n?.PickSelect;                                // GetNpcPickTalk(npc, 0)
         if ((flags & 4) != 0) return talkQuests.Count > 0 ? QuestScripts(packs).Find(talkQuests[0], param) : null;   // FindQuestTalk(m_ids[0], param)
         if ((flags & 2) != 0 || (flags & 0x20) != 0) return n?.ById(param);         // FUN_140855cd0 -> FUN_140856820(npc, param)
         if ((flags & 1) != 0) return n?.Scripts.FirstOrDefault(x => x.Kind == "job");   // GetNpcPickTalk(npc, 1)

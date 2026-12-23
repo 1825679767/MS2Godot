@@ -127,6 +127,7 @@ public sealed class NpcScriptTable
             bool byType = (flags & 1) != 0;
             if (c.Distractors.Count > 0 && !(byType && group != 3)) return fromPacket ? 0x13 : 9;
             if (!IsLastPage(page)) return 4;
+            if (byType) return group;
             if ((flags & (2 | 0x20)) != 0) return 3;
             if ((flags & 4) != 0) return Id >= 300 ? 7 : Id >= 100 && Id < 200 ? 6 : 8;
             return (flags & 0x10) != 0 ? 3 : 0;
@@ -167,6 +168,12 @@ public sealed class NpcScriptTable
         public int Id;
         public List<Script> Scripts = new();
         public Script Select => Scripts.FirstOrDefault(s => s.Kind == "select");
+        /// <summary>
+        /// GetNpcPickTalk(npc, 0): the &lt;select&gt; talk as LoadNpcTalks keeps it (talkscript.cpp:735-778). A &lt;select&gt; with no page gets
+        /// one empty page, and an npc without a &lt;select&gt; gets a script of one empty page (its id a random free one, 0 here), so the
+        /// menu of a flag 8 talk opens for every npc the script files name.
+        /// </summary>
+        public Script PickSelect => Select is { Contents.Count: > 0 } s ? s : new Script { Kind = "select", Id = Select?.Id ?? 0, Tag = Select?.Tag ?? "", Contents = { new Content() } };
         public Script ById(int id) => Scripts.FirstOrDefault(s => s.Kind == "script" && s.Id == id);
         /// <summary>FindNpcTalkByTag (@0x140856980, talkscript.cpp:372): the first of the npc's s_npcTalks with the tag. Only &lt;script&gt;
         /// talks are in that list (<see cref="InNpcTalks"/>), so the &lt;select&gt; and &lt;job&gt; talks never match, not even the untagged tag "".</summary>
