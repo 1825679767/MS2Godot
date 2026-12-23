@@ -343,7 +343,8 @@ public partial class HudScene
         if (messengers.Count == 0 || messengers[0].Movie is not { } m || !MovieDialog.IsViewShown(m) || TouchChatLog(m) is not { } log) return;
         float line = TouchRect(m, log).Size.Y / Math.Max(1, log.bottomScrollV - log.scrollV + 1);
         if (line <= 0f) return;
-        int lines = (int)((y - touchScrollY) / line);
+        float moved = (y - touchScrollY) / line;
+        int lines = (int)(moved + MathF.CopySign(0.01f, moved));    // a finger back where it was gives every line back: no rounding error may hold one
         if (lines == 0) return;
         touchScrollY += lines * line;
         log.scrollV = Math.Clamp(log.scrollV - lines, 1, Math.Max(1, log.maxScrollV));
