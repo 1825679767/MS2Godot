@@ -276,6 +276,8 @@ public sealed partial class RemoteLayer : Node3D
         () => r.Pc?.States.Dead ?? false);
     /// <summary>A field pet made (OnFieldAddPet once OnObjectCreated took it): the owner part runs in the session.</summary>
     public Action<Ms2.Net.Packets.FieldAddPet> PetAdded;
+    /// <summary>A field pet about to go (OnFieldRemovePet), its object still here: the owner part runs in the session.</summary>
+    public Action<int> PetRemoving;
     /// <summary>WorldService::FindPCById finds another player of the id.</summary>
     public bool HasUser(int objectId) => users.ContainsKey(objectId);
     /// <summary>AddHideReason / RemoveHideReason on a field npc or pet; false when it is not here.</summary>
@@ -2177,6 +2179,7 @@ public sealed partial class RemoteLayer : Node3D
             case PetTamingEvent pt: npcs.SetPetKind(pt.PetId, pt.Kind); tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
             case NpcRemovedEvent nr:
                 damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
+                if (nr.Pet) PetRemoving?.Invoke(nr.ObjectId);   // before the removal, which takes the pet's owner and hide reasons
                 npcs.Remove(nr.ObjectId, nr.Dead);
                 if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
                 // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)

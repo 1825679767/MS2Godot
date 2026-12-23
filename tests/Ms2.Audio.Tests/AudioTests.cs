@@ -247,6 +247,8 @@ public class AudioTests
         var lib = new SoundLibrary(SoundDir(), voiceLanguage: AudioData.IsKr() ? 0 : 2);
         Assert.That(lib.ResolveEvent("MS2Sound/Sound/Skill/HeavyGunner/02200017"), Is.Not.Null, "effect soundEvent");
         Assert.That(lib.ResolveEvent("ko/Npc/01000022"), Is.Not.Null, "npcSoundStart");
+        foreach (var pet in new[] { "02100199", "02100200", "02100201" })
+            Assert.That(lib.ResolveEvent("ms2sound/sound/system/" + pet), Is.Not.Null, "a pet's coming, going and the tomb hit");
     }
 
     // ---- music parameters, priorities, history and segment/bridge transitions ------------------------------------

@@ -383,7 +383,7 @@ public class FieldTrackerTests {
         Assert.That(t.Events.OfType<NpcRemovedEvent>(), Is.Empty, "a plain npc is no pet: FindPetById finds nothing");
         Assert.That(t.HasObject(5), Is.True);
         Remove(600);
-        Assert.That(t.Events.OfType<NpcRemovedEvent>().Single(), Is.EqualTo(new NpcRemovedEvent(0, 600, false)));
+        Assert.That(t.Events.OfType<NpcRemovedEvent>().Single(), Is.EqualTo(new NpcRemovedEvent(0, 600, false) { Pet = true }));
         Assert.That((t.HasObject(600), t.PetOwnerOf(600)), Is.EqualTo((false, 0)));
         Remove(600);
         Assert.That(t.Events.OfType<NpcRemovedEvent>().Count(), Is.EqualTo(1), "a second remove finds no pet");
