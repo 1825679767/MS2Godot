@@ -127,6 +127,30 @@ public sealed partial class KfAnimation
     }
 
     /// <summary>
+    /// The sequence as a kfm plays it on the model: only what lies under the kfm's model root (<see cref="KfmFile.Root"/>) is
+    /// driven. The client makes an actor's controller manager on the node of that name
+    /// (NiActorManager's CloneOnlyAnimation @0x140d81d00: GetObjectByName(GetModelRoot()); NiActorManager::ChangeNIFRoot,
+    /// NiActorManager.cpp:1435), and the manager finds an evaluator's object by name in that node's branch alone
+    /// (NiDefaultAVObjectPalette, NiControllerManager.cpp:1052). An evaluator that names a node outside it is bound to nothing
+    /// (NiMultiTargetPoseHandler::AddInterpControllerInfos) and that node stays as the nif has it: the ghost stump's root is
+    /// Point01, its sequences key the parent Main_Point01 at 0, and the nif holds it 73.94 up, so the stump stood sunk by that.
+    /// This sequence itself when every node it moves is under the root; else a copy without the others. A root the model does
+    /// not have leaves the sequence as it is.
+    /// </summary>
+    public KfAnimation On(ModelData md, string root)
+    {
+        if (md == null || !md.SequenceRootLimits(root)) return this;
+        List<string> outside = null;
+        foreach (var node in Channels.Keys)
+            if (md.BoneIndex(node) is >= 0 and var b && !md.UnderSequenceRoot(b, root)) (outside ??= new()).Add(node);
+        if (outside == null) return this;
+        var c = (KfAnimation)MemberwiseClone();
+        c.Channels = new Dictionary<string, KfChannel>(Channels, Channels.Comparer);
+        foreach (var node in outside) c.Channels.Remove(node);
+        return c;
+    }
+
+    /// <summary>
     /// An estimate of the managed bytes the sequence keeps: its channels' key arrays (<see cref="KfChannel.KeyBytes"/>),
     /// 160 bytes per channel for the channel object, its curve closures and its map entry, 96 per material alpha or texture
     /// flip curve (their keys are not counted, few sequences have them), and its text keys with their strings.
@@ -1076,7 +1100,8 @@ public sealed partial class KfAnimation
     /// </summary>
     /// <param name="loopWhenAnyLoops">A field prop's clip (FieldBuilder): loop it when any controller loops, see <see cref="Cycle"/>.
     /// Effect and camera clips leave it false and take the first controller's cycle.</param>
-    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false)
+    /// <param name="take">The nodes whose controllers play, by name; null: all of them.</param>
+    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, Func<string, bool> take = null)
     {
         var B = nif.Blocks;
         var ctrls = new List<(NifStruct c, string target, bool mesh, TimeCtl tc)>();
@@ -1089,7 +1114,7 @@ public sealed partial class KfAnimation
             if (it == "NiTransformInterpolator") { if (B[(int)ii].IntOr("Data", -1) < 0) continue; }   // a constant pose, nothing moves
             else if (it != "NiPathInterpolator") continue;
             var name = nif.NodeName((int)ti);
-            if (string.IsNullOrEmpty(name)) continue;
+            if (string.IsNullOrEmpty(name) || take?.Invoke(name) == false) continue;
             var tc = TimeCtl.Of(c);
             if (tc.Freq <= 0) tc.Freq = 1;
             ctrls.Add((c, name, B[(int)ti].Type != "NiNode", tc));
@@ -1129,6 +1154,17 @@ public sealed partial class KfAnimation
         }
         return anim.Channels.Count == 0 ? null : anim;
     }
+
+    /// <summary>
+    /// The transform controllers of a kfm model's nif that go on by themselves while its sequences play: those of the nodes no
+    /// sequence of the kfm moves. The pose handler takes the NiTransformController off each node one of the manager's sequences
+    /// binds (NiMultiTargetPoseHandler::AddInterpControllerInfos, NiMultiTargetPoseHandler.cpp:1033-1046); every other node keeps
+    /// its own, which runs on the scene's update time whatever plays (NiTransformController::Update). The ghost stump's ten bats
+    /// circle and beat their wings so. <paramref name="moved"/>: the nodes the kfm's sequences move, as
+    /// <see cref="On"/> leaves them. Null when no controller is left.
+    /// </summary>
+    public static KfAnimation FreeControllers(NifFile nif, ModelData md, ICollection<string> moved) =>
+        FromControllers(nif, loopWhenAnyLoops: true, take: name => !moved.Contains(name) && md.Controlled.Contains(name));
 
     /// <summary>The longest a controllers clip grows to fit its looping controllers' cycles: merged spans and seconds (one
     /// merged span is always allowed).</summary>

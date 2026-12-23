@@ -174,6 +174,7 @@ public sealed class Mount
         m.BaseScale = d.Scale;
         m.Visual.Scale = Vector3.One * d.Scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        FreeControllers.PlayOn(m.Visual, packs, mb.Spec, nifArchive, m.folder, nifEntry, m.kfm, m.md);   // the ugc jaguar's objects on their paths
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
         m.SeatBone = string.IsNullOrEmpty(d.RideBone) ? -1 : ModelBuilder.FindBone(m.Skeleton, d.RideBone);
         m.model = m.Visual.GetNodeOrNull<Node3D>("Model");
@@ -203,6 +204,7 @@ public sealed class Mount
         m.BaseScale = scale;
         m.Visual.Scale = Vector3.One * scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");   // perf-ok: once per model load
+        FreeControllers.PlayOn(m.Visual, packs, mb.Spec, m.archive, m.folder, nifEntry, m.kfm, m.md);
         m.Skeleton = m.Visual.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
         m.model = m.Visual.GetNodeOrNull<Node3D>("Model");   // perf-ok: once per model load
         m.actions = Actions(packs);
@@ -354,7 +356,7 @@ public sealed class Mount
         string kfName = Path.GetFileName(s.KfPath.Replace('\\', '/'));
         string entry = $"{folder}/{kfName.ToLowerInvariant()}";
         if (!packs.Exists(archive, entry)) return null;
-        var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), s.Name);
+        var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), s.Name).On(md, kfm.Root);
         var keys = new List<(double time, string text)>(kf.TextKeys);
         // the kf's keys, then the xml's, unsorted (NiTextKeyExtraData.cpp:69-72); the xml element is named like the kf file
         if (XmlKeys().TryGetValue(Path.GetFileNameWithoutExtension(kfName), out var extra)) keys.AddRange(extra);

@@ -569,6 +569,11 @@ public sealed class ModelData
     public string RootName;
     public Xform RootLocal;
     public List<ModelBone> Bones = new();
+    /// <summary>The bones the nif holds a moving NiTransformController for (keyed or on a path; one with no keys is a constant
+    /// pose). Its other controllers move no part of the drawn model: a tree the scene root does not hold (a NiPhysX prop's own
+    /// mesh), or a particle system, whose emitter's motion a kfm model does not play (STILL-OPEN: 11820091's two and the dark
+    /// cage's one, clamped).</summary>
+    public List<string> Controlled = new();
     public List<ModelMesh> Meshes = new();
     /// <summary>The line list meshes (<see cref="ModelMesh.Lines"/>): NiMesh blocks of PRIMITIVE_LINES, which the client draws
     /// as D3DPT_LINELIST (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). Read as the triangle
@@ -597,6 +602,20 @@ public sealed class ModelData
     }
 
     public int BoneIndex(string name) => Bones.FindIndex(b => b.Name == name);
+
+    /// <summary>Whether a kfm with model root <paramref name="root"/> drives only a part of this model: the root is one of its
+    /// nodes, not the scene root and not missing (<see cref="KfAnimation.On"/>).</summary>
+    public bool SequenceRootLimits(string root) =>
+        !string.IsNullOrEmpty(root) && root != RootName && Bones.FindIndex(b => b.FileName == root) >= 0;
+
+    /// <summary>Whether bone <paramref name="bone"/> is the node a kfm names as its model root or lies under it: the first node
+    /// of that name, depth first as <see cref="Bones"/> keeps them (NiNode::GetObjectByName).</summary>
+    public bool UnderSequenceRoot(int bone, string root)
+    {
+        int top = Bones.FindIndex(b => b.FileName == root);
+        for (int b = bone; b >= 0; b = Bones[b].Parent) if (b == top) return true;
+        return false;
+    }
 
     /// <summary>
     /// Which meshes an attached nif asset draws: the client attaches only the objects FUN_141422110 (@0x141422110,
@@ -1737,6 +1756,11 @@ public sealed class ModelData
         }
         Add(root, -1, Xform.Identity);
         SkeletonNames.Assign(md.Bones);
+        for (int i = 0; i < B.Count; i++)
+            if (B[i].Type == "NiTransformController" && B[i].IntOr("Target", -1) is >= 0 and var at && boneOf.ContainsKey((int)at) && B[i].IntOr("Interpolator", -1) is >= 0 and var ip
+                && (B[(int)ip].Type == "NiPathInterpolator" || (B[(int)ip].Type == "NiTransformInterpolator" && B[(int)ip].IntOr("Data", -1) >= 0))
+                && nif.NodeName((int)at) is { Length: > 0 } moving)
+                md.Controlled.Add(moving);
 
         var masters = keepMasterParticles || onlyBlock >= 0 ? new HashSet<int>() : MasterParticleBlocks(nif);
         for (int i = onlyBlock >= 0 ? onlyBlock : 0; i < (onlyBlock >= 0 ? Math.Min(onlyBlock + 1, B.Count) : B.Count); i++)

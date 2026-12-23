@@ -608,7 +608,8 @@ public static class ActorPick
         w.Poses = PosesOf(sk, bones, w.Now, w.Frame);
         w.InBone = false;
         w.Clip = null;
-        if (Cull && w.Baked != null && w.Baked.Current != null && !w.Baked.Fading(w.Now))
+        // a bake with bones of the nif's own controllers draws rows of two clips at once: each bone is posed on its own (BoneGlobal)
+        if (Cull && w.Baked != null && w.Baked.Current != null && w.Baked.Bake.FreeBone == null && !w.Baked.Fading(w.Now))
         {
             var inv = w.SkelGlobal.AffineInverse();
             w.SkelStart = inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z);

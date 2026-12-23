@@ -39,6 +39,8 @@ public sealed partial class NpcLayer
         public string CompanionEntry;
         public Dictionary<string, List<(double time, string text)>> Companion;
         public Dictionary<int, ClipData> Clips;
+        public KfAnimation Free;
+        public float FreeReach;
         public List<string> ClipWarnings;
         /// <summary>The row has its model (a step or a spawn took the prep).</summary>
         public bool Taken;
@@ -163,6 +165,7 @@ public sealed partial class NpcLayer
             var read = ReadClips(kfmEntry, folder, md, kfm, null);
             p.CompanionEntry = read.CompanionEntry; p.Companion = read.Companion;
             p.Clips = read.Clips;
+            p.Free = read.Free; p.FreeReach = read.FreeReach;
             p.ClipWarnings = read.Warnings;
         }
         catch (Exception ex) { p.Error = ex.Message; }
@@ -175,6 +178,9 @@ public sealed partial class NpcLayer
         public string CompanionEntry;
         public Dictionary<string, List<(double time, string text)>> Companion;
         public Dictionary<int, ClipData> Clips;
+        /// <summary>The nif's own controllers beside them (<see cref="FreeControllers.Read"/>), null for none, and the reach under them.</summary>
+        public KfAnimation Free;
+        public float FreeReach;
         public List<string> Warnings;
     }
 
@@ -195,9 +201,18 @@ public sealed partial class NpcLayer
         {
             if (prepDropped) break;
             if (set.Clips.ContainsKey(seq.Id)) continue;
-            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, seq, set.Companion); }
+            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, kfm.Root, seq, set.Companion); }
             catch (Exception ex) { set.Clips[seq.Id] = null; set.Warnings.Add($"kf {ClipEntry(folder, seq)}: {ex.Message}"); }
         }
+        if (prepDropped || md.Controlled.Count == 0) return set;
+        try
+        {
+            var bodies = new List<KfAnimation>(set.Clips.Count);
+            foreach (var c in set.Clips.Values) if (c != null) bodies.Add(c.Kf);
+            set.Free = FreeControllers.Read(packs, mb.Spec, NpcArchive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies);
+            if (set.Free != null) set.FreeReach = World.OffscreenAnimation.Reach(md, set.Free);
+        }
+        catch (Exception ex) { set.Warnings.Add($"{kfmEntry} controllers: {ex.Message}"); }
         return set;
     }
 
@@ -238,7 +253,7 @@ public sealed partial class NpcLayer
         else if (p.Data != null)
         {
             foreach (var w in p.Data.Warnings) GD.PushWarning($"model {NpcArchive}/{p.NifEntry}: {w}");
-            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips };
+            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips, Free = p.Free, FreeReach = p.FreeReach };
             PrepReadOff++;
             if (p.ClipWarnings != null) foreach (var w in p.ClipWarnings) GD.PushWarning(w);
             if (p.CompanionEntry != null) companionKeys.TryAdd(p.CompanionEntry, p.Companion);
