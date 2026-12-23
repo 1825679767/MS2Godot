@@ -66,7 +66,7 @@ public static class MeratMarketRows
             ["itemID"] = u.ItemId.ToString(System.Globalization.CultureInfo.InvariantCulture),   // FUN_141b71990: the id as text
             ["isPremium"] = false,
             ["createtime"] = u.CreationTime.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["itemGrade"] = data?.Rank ?? 0,
+            ["itemGrade"] = MeratProductTooltip.ItemGrade(model.Tables, u.ItemId),
             ["gender"] = Gender(u.Gender),
             ["sn"] = u.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture),   // the ugc's +0x20 (asitemslot.cpp:2062), the listing id OnRemoveItem matches
             ["ugctag"] = data != null ? 1 : 0,

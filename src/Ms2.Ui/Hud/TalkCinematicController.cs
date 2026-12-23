@@ -802,7 +802,7 @@ public sealed class TalkCinematicController : UiController
     /// <summary>
     /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the movie's frame rate multiplier the host's view plays it at.
     /// The client plays the open ("show", 29 frames to onShowScript's OnLoadComplete) and the close ("hide", 15 frames to
-    /// OnCloseComplete) at the movie's 30 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
+    /// OnCloseComplete) at the movie's 60 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
     /// themselves (typing, fades, the reward reveal) keep the movie's rate.
     /// </summary>
     public double FrameSpeed => Host?.Entity != null && (closing || !loaded) && FastTalk?.Invoke() == true ? FastTalkSpeed : 1;

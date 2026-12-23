@@ -83,6 +83,10 @@ public sealed class GameRuleSales
     /// popup follows. Raised for each start or stop of such an event, and once when Clear stops them.</summary>
     public event Action AutoActionChanged;
 
+    /// <summary>NotifyGameEventChanged("SaleChat"), which the chat windows answer with a new target list (UIMessenger::FUN_141a0f550,
+    /// uimessenger.cpp:1254). Raised for each start or stop of such an event, and once when Clear stops them.</summary>
+    public event Action ChatSaleChanged;
+
     /// <summary>CGameEventValueMeratMarketOpenTab::GetTab (@0x140424020): the tab name of the last MeratMarketOpenTab event started, "" after a stop.</summary>
     public string MeratMarketOpenTab { get; private set; } = "";
 
@@ -175,8 +179,12 @@ public sealed class GameRuleSales
     /// <summary>GameEventManagerCli::Clear (@0x140ceac00, :98-107): every event's vfunc_6.</summary>
     public void Clear()
     {
-        bool auto = false;
-        foreach (var k in keyOf.Values) auto |= k.Item1 is GameRuleSaleKind.AutoFishing or GameRuleSaleKind.AutoPlayInstrument;
+        bool auto = false, chat = false;
+        foreach (var k in keyOf.Values)
+        {
+            auto |= k.Item1 is GameRuleSaleKind.AutoFishing or GameRuleSaleKind.AutoPlayInstrument;
+            chat |= k.Item1 == GameRuleSaleKind.SuperChat;
+        }
         maps.Clear();
         keyOf.Clear();
         masteryRewards.Clear();
@@ -185,6 +193,7 @@ public sealed class GameRuleSales
         SetAuto(GameRuleSaleKind.AutoFishing, 0, "");
         SetAuto(GameRuleSaleKind.AutoPlayInstrument, 0, "");
         if (auto) AutoActionChanged?.Invoke();
+        if (chat) ChatSaleChanged?.Invoke();
     }
 
     void SetAuto(GameRuleSaleKind kind, int sale, string name)
@@ -241,6 +250,7 @@ public sealed class GameRuleSales
             // SetChatMeratRates: m_d4 on the world map and m_d8 on the channel map, under the same event id
             SetSecond((GameRuleSaleKind.WorldChat, 0), e.Id, e.WorldRate);
             SetSecond((GameRuleSaleKind.ChannelChat, 0), e.Id, e.ChannelRate);
+            ChatSaleChanged?.Invoke();
             return;
         }
         if (e.Kind != GameRuleSaleKind.PetMastery) return;
@@ -276,6 +286,7 @@ public sealed class GameRuleSales
         {
             RemoveSecond((GameRuleSaleKind.WorldChat, 0), id);
             RemoveSecond((GameRuleSaleKind.ChannelChat, 0), id);
+            ChatSaleChanged?.Invoke();
         }
         else if (key.Item1 == GameRuleSaleKind.PetMastery) RemoveSecond((GameRuleSaleKind.PetTaming, 0), id);
     }

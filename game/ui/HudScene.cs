@@ -725,6 +725,9 @@ public partial class HudScene : Node, IUiStageHost
         AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
+        // the chat windows do not go back to their saved places: the browser stacks them (UIMessengerBrowser::vfunc_43)
+        if (messengers.Count > 0 && messengers[0].Side.Host?.Player is { } stage)
+            ChatLog.RestackWindows((int)stage.StageW, (int)stage.StageH, StageMargins.BottomOfStage(hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature)));
         var window = ScreenMode.PixelSize(GetWindow());
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -3103,6 +3106,7 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
+                live.GameRuleSales.ChatSaleChanged += ChatLog.RebuildSubjectLists;     // UIMessenger::FUN_141a0f550
                 // FurnishingStorage mode 5 (scenestategame.cpp:2771-2785): the furnishing storage's obtained notice, the same line
                 var unwatchFurnishing = ChatLog.WatchFurnishing(live.Furnishing);
                 // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
@@ -3138,6 +3142,7 @@ public partial class HudScene : Node, IUiStageHost
                     unwatchAutoEquip();
                     unwatchFurnishing();
                     live.Items.NotifiedNew -= onNew;
+                    live.GameRuleSales.ChatSaleChanged -= ChatLog.RebuildSubjectLists;
                     live.UgcItemLookApplied -= onItemLook;
                     live.UgcBlueprintLookApplied -= onBlueprintLook;
                     live.Items.ErrorReceived -= onError;
@@ -5108,10 +5113,35 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
         hudModel.IsAchieveGradeCleared = (id, grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves.IsGradeCleared(id, grade) == true;
         hudModel.RequireAchieveText = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? AchieveTextsFor(s.Achieves).RequireText(id, grade) : "";
+        hudModel.AchieveTime = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? (s.Achieves.Find(id)?.GetValue(grade) ?? 0, s.ServerTime) : default;
+        hudModel.CompareOtherHand = static () => Input.IsKeyPressed(Key.Shift);
+        int scoreItem = 0;
+        hudModel.MusicScoreItem = () => scoreItem != 0 ? scoreItem
+            : scoreItem = (int)FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);
         // an install item's tooltip price: the SaleHousing events (CGameRule::FUN_14047bc50) and a maid's owned count (FUN_141901d20)
         hudModel.HousingSalePrice = (filter, type, price) => Ms2Godot.Net.LiveSession.Instance is { } sale ? sale.SaleHousings.SalePrice(filter, type, price) : price;
         hudModel.CubeOwnedCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } owned
             ? new Ms2.Ui.Hud.CubePaletteContext { Tables = hudModel.Tables, Stock = owned.Furnishing }.OwnedCount(id, uid, ugc) : 0;
+        // a bag item's guide text: the stock (with the placed cubes while building), the visited house and a billboard's levels
+        hudModel.CubeStockCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } stock
+            ? new Ms2.Ui.Hud.CubePaletteContext
+            {
+                Tables = hudModel.Tables, Stock = stock.Furnishing, PlotMode = () => stock.CubeMap?.PlotMode ?? 0,
+                PlacedById = i => player?.Cubes?.Cells?.CountCubesByItemId(i) ?? 0,
+                PlacedByIdAndOwner = (i, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(i, look) ?? 0,
+                PlacedByUid = i => player?.Cubes?.Cells?.HasInstance(i) ?? 0,
+            }.StockAndPlacedCount(id, uid, ugc) : 0;
+        hudModel.Housing = () => Ms2Godot.Net.LiveSession.Instance?.Housing;
+        hudModel.SpammerMinLevels = () => Ms2Godot.Net.LiveSession.Instance is { } spam ? (spam.SpammerMinLevel, spam.SpammerMinAdventureLevel) : default;
+        // the VIP and wedding limit rows, the UGC market line, a maid item's lines, a blueprint's picture and the break dialogs
+        hudModel.IsVip = () => Ms2Godot.Net.LiveSession.Instance is { } vip && vip.Me.PremiumTime > vip.ServerTime;
+        hudModel.IsWeddingInProgress = () => Ms2Godot.Net.LiveSession.Instance?.Wedding.IsInProgress == true;
+        hudModel.OwnAccountId = () => Ms2Godot.Net.LiveSession.Instance?.OwnAccountId ?? 0;
+        hudModel.Maids = () => Ms2Godot.Net.LiveSession.Instance?.Maids;
+        hudModel.UgcBlueprintImage = url =>
+            Ms2Godot.Net.ProfileImageService.ProductIcons.Request(Ms2.Ui.UgcProductIcons.BlueprintImageKind, url, out string picture, out _) ? null : picture;
+        hudModel.IsItemBreakDialogOpen = id => ItemBreakOpen && itemBreak.Id == id;
+        hudModel.QuestSource = SessionQuestTable;
         hudModel.LocalPlayer = () =>
         {
             var live = Ms2Godot.Net.LiveSession.Instance;
@@ -5796,7 +5826,19 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
         };
         unwatchMyInfo = unwatch;
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        AvatarView view = null;
+        var m = OpenCharacterMovie(c, (m, url) =>
+        {
+            if (!url.StartsWith("img://" + m.Host.Id + ":avatar/", StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
+            if (view == null && AvatarView.SizeOf(url) is { } size
+                && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
+            {
+                AddChild(view);
+                // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
+                view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
+            }
+            return view?.Image;
+        }, m => { if (myInfoMovie == m && IsInsideTree()) OpenMyInfo(); });
         c.Unloaded += () =>
         {
             unwatch();
@@ -5807,20 +5849,6 @@ public partial class HudScene : Node, IUiStageHost
         };
         myInfo = c; myInfoMovie = m;
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
-        string avatar = "img://" + m.Host.Id + ":avatar/";
-        AvatarView view = null;
-        if (m.View is { } v) v.ImageLookup = url =>
-            {
-                if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
-                if (view == null && AvatarView.SizeOf(url) is { } size
-                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
-                {
-                    AddChild(view);
-                    // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
-                    view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
-                }
-                return view?.Image;
-            };
         c.AvatarBuffsDirty += () => view?.MarkBuffsDirty();
         c.Unloaded += () => { view?.QueueFree(); view = null; };
         uiRoot.AddChild(m);
@@ -7913,6 +7941,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();

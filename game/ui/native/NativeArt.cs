@@ -117,23 +117,20 @@ public sealed class NativeArt
         foreach (var m in new[] { movie }.Concat(SharedMovies))
             foreach (var sc in ScopesOf(m))
                 if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
+        // a movie's library holds only the classes its own frames place; an insignia mark is chosen by name
+        if (cls.StartsWith("nametag_", StringComparison.Ordinal))
+            foreach (var sc in ScopesOf("commonNameTag"))
+                if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
         return null;
     }
 
     public JsonObject Symbol(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Symbol(f.Id) : null;
 
-    /// <summary>The frame rate of the movie a symbol is found through (its own movie, else the shared one).</summary>
-    public double Fps(string movie, string symbol)
-    {
-        foreach (var m in new[] { movie }.Concat(SharedMovies))
-        {
-            var sc = ScopesOf(m);
-            if (sc.Count == 0) continue;
-            bool own = sc.Any(s => s.Symbols.Named.Any(n => n.Class == symbol.Split('/')[0])) || symbol.StartsWith('#');
-            if (own) return (double?)sc[0].Layout["fps"] ?? 30;
-        }
-        return 30;
-    }
+    /// <summary>The rate a symbol plays at in the movie: the root movie's (UiController.MovieFrameRate), wherever the symbol is
+    /// defined, so also for one of an imported or shared movie (a root has one FrameTime for all its timelines). For a movie
+    /// that is a root itself (the tooltip) that is the movie's own header, not the header of the movie the symbol comes from.</summary>
+    public double Fps(string movie, string symbol) =>
+        Ms2.Ui.UiController.MovieFrameRate(movie, ScopesOf(movie) is { Count: > 0 } own ? (double?)own[0].Layout["fps"] ?? 30 : 30);
 
     /// <summary>Frame labels of a symbol (name -> first frame) and its frame count.</summary>
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)

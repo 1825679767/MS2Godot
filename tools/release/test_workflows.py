@@ -92,6 +92,14 @@ class EngineWorkflow(unittest.TestCase):
     def test_a_newer_push_stops_the_older_build(self):
         self.assertTrue(self.stops(self.PUSH, self.PUSH))
 
+    def test_an_archive_that_cannot_be_made_stops_the_build(self):
+        """The steps run without pipefail: "tar ... | xz" would publish an empty archive when a file is missing."""
+        text = re.sub(r"\\\n\s*", "", workflow("engine.yml"))
+        archives = [line for line in text.splitlines() if re.search(r"\btar\b.*-c|\bzip -r", line)]
+        self.assertEqual(len(archives), 4)
+        for line in archives:
+            self.assertNotRegex(line, r"\|\s*(xz|$)")
+
 
 class ClientWorkflow(unittest.TestCase):
     """A client release by hand needs a passed CI run of its commit."""
