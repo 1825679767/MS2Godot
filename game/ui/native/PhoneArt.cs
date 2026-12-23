@@ -34,7 +34,15 @@ public sealed class PhoneArt
     {
         ["close"] = "component_v1#export_btn_close_40x40@9:dark", ["search"] = "component_v1#export_btn_search:dark", ["lock"] = "component_v1#export_slot_condition_lock:light",
         ["arrow"] = "component_v1#export_btn_page_next:alpha", ["back"] = "component_v1#export_lobbyicon_prev2:alpha", ["gear"] = "component_v1#export_lobbyicon_option:alpha",
+        // the signs of the money inside the texts
+        ["export_common_icon_meso"] = "component_v1#export_icon_meso", ["export_common_icon_meso_h21"] = "component_v1#export_icon_meso", ["export_common_icon_merat"] = "component_v1#export_icon_merat",
     };
+
+    /// <summary>An engine call the worker makes too: not beside the quit, and none after it.</summary>
+    static T Gated<T>(Func<T> make)
+    {
+        lock (EngineCalls.Gate) return EngineCalls.Closed ? throw new OperationCanceledException() : make();
+    }
 
     /// <summary>Straight-alpha pixels, 4 bytes each.</summary>
     sealed record Pixels(int W, int H, byte[] D)
@@ -59,7 +67,7 @@ public sealed class PhoneArt
             return x1 < 0 ? this : Crop(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
         }
 
-        public Image ToImage() => Image.CreateFromData(W, H, false, Image.Format.Rgba8, D);
+        public Image ToImage() => Gated(() => Image.CreateFromData(W, H, false, Image.Format.Rgba8, D));
 
         public Pixels Sized(int w, int h, Image.Interpolation how)
         {
@@ -68,9 +76,12 @@ public sealed class PhoneArt
             var d = (byte[])D.Clone();
             // the colour of a transparent pixel must not run into its neighbours
             for (int i = 0; i < d.Length; i += 4) for (int c = 0; c < 3; c++) d[i + c] = (byte)((d[i + c] * d[i + 3] + 127) / 255);
-            using var img = Image.CreateFromData(W, H, false, Image.Format.Rgba8, d);
-            img.Resize(w, h, how);
-            d = img.GetData();
+            d = Gated(() =>
+            {
+                using var img = Image.CreateFromData(W, H, false, Image.Format.Rgba8, d);
+                img.Resize(w, h, how);
+                return img.GetData();
+            });
             for (int i = 0; i < d.Length; i += 4) if (d[i + 3] is > 0 and < 255) for (int c = 0; c < 3; c++) d[i + c] = (byte)Math.Min(255, (d[i + c] * 255 + d[i + 3] / 2) / d[i + 3]);
             return new Pixels(w, h, d);
         }
@@ -194,14 +205,15 @@ public sealed class PhoneArt
             var d = assets.Packs.Read("Resource/Gfx", entry);
             if (DdsPixels.IsBlockCompressed(d))
             {
-                using var img = new Image();
-                if (img.LoadDdsFromBuffer(DdsPixels.ForGodotReader(d)) == Error.Ok)
+                p = Gated(() =>
                 {
+                    using var img = new Image();
+                    if (img.LoadDdsFromBuffer(DdsPixels.ForGodotReader(d)) != Error.Ok) return null;
                     img.ClearMipmaps();
                     if (img.IsCompressed()) img.Decompress();
                     img.Convert(Image.Format.Rgba8);
-                    p = new Pixels(img.GetWidth(), img.GetHeight(), img.GetData());
-                }
+                    return new Pixels(img.GetWidth(), img.GetHeight(), img.GetData());
+                });
             }
             else if (DdsPixels.ToRgba(d, out int w, out int h) is { } rgba) p = new Pixels(w, h, rgba);
         }
