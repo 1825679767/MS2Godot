@@ -74,6 +74,17 @@ public class CharacterWindowTests
     static double PlusY(int row) => CharacterWindow.PointY + row * CharacterWindow.PointStep + 10;
 
     [Test]
+    public void TheInsigniaIsItsIconsSmallMark()
+    {
+        var w = new Win();
+        w.I.SetSymbol("Insignia", "guild", false);
+        Assert.That((w.W.SymbolMark, w.W.SymbolOff), Is.EqualTo(("nametag_small_mark_guild", false)));
+        Assert.That(w.Drawn().Parts & CharacterDirty.Buttons, Is.Not.EqualTo(default(CharacterDirty)));
+        w.I.SetSymbol("Insignia", "disabled", true);
+        Assert.That((w.W.SymbolMark, w.W.SymbolOff), Is.EqualTo(("nametag_small_mark_disabled", true)));
+    }
+
+    [Test]
     public void EveryPartIsFoundAtItsPlace()
     {
         var c = new Win();
@@ -250,6 +261,25 @@ public class CharacterWindowTests
         Assert.That(c.Take(), Is.Empty, "the worn title again");
     }
 
+    /// <summary>A new record of the player (a changed item, a level) fills the window again: an open list with the same titles stays
+    /// open where it was scrolled to, other titles close it.</summary>
+    [Test]
+    public void TheOpenTitleListStaysThroughAnUpdateWithTheSameTitles()
+    {
+        var c = new Win();
+        CharacterTitle[] Titles(int n) => Enumerable.Range(0, n).Select(i => new CharacterTitle((uint)i * 100, "t" + i)).ToArray();
+        c.I.SetTitles(Titles(10), 0, 5, true);
+        c.OpenTitles();
+        c.W.TitleBar.MoveTo(3);
+        c.I.SetTitles(Titles(10), 1, 5, true);
+        Assert.That((c.W.TitlesOpen, c.W.FirstTitle, c.W.SelectedTitle), Is.EqualTo((true, 3, 1)));
+        c.Click(RowX, RowY(1));
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onTitleChange(400)" }));
+        c.OpenTitles();
+        c.I.SetTitles(Titles(9), 1, 5, true);
+        Assert.That(c.W.TitlesOpen, Is.False);
+    }
+
     [Test]
     public void APressElsewhereClosesTheTitleListAndADisabledOneStaysClosed()
     {
@@ -285,6 +315,20 @@ public class CharacterWindowTests
         c.W.Advance(0.71); c.Take();
         c.W.MouseGone();
         Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointStop(2)" }), "the window closes while it is held");
+    }
+
+    /// <summary>The game stood still for two seconds with the plus button down: no points were asked for in that time.</summary>
+    [Test]
+    public void AHeldPlusButtonAddsNoPointsForAStandstill()
+    {
+        var c = new Win();
+        c.W.MouseDown(PlusX, PlusY(0));
+        c.W.Advance(2.0);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointRepeat(1)" }));
+        c.W.Advance(0.04);
+        Assert.That(c.Take(), Is.Empty, "the next one is a whole interval away");
+        c.W.Advance(0.02);
+        Assert.That(c.Take(), Is.EqualTo(new[] { "onAddStatPointRepeat(1)" }));
     }
 
     [TestCase(9, 25, 19, 200.0, 692.0)]

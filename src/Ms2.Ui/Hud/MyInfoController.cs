@@ -123,8 +123,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>The record's m_3cc / m_3d0 (vfunc_126: the worn items' levels) where the port's own sum does not know them
     /// (Lua); null leaves the port's sum.</summary>
     public Func<PcInfo, (uint Total, uint Additional)?> ItemLevel;
-    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player (BuildShieldRow reads it in either dialog, also for
-    /// another player's record); null reads 0.</summary>
+    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player, for its own record only; null reads 0.</summary>
     public Func<long> Shield;
     /// <summary>UIMyInfoDialog::vfunc_104 (@0x141a5ae90): CAchieveManager::GetTally()->Sum().</summary>
     public Func<uint> AchieveTally;
@@ -305,6 +304,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         dirty = false; bagDirty = false; statsDueMs = -1;
         avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
         pendingPoints = 0; heldPointsSent = false;   // m_250, m_254 (uimyinfodialog.cpp:266-267)
+        holdRefused = false;
         base.Close();
     }
 
@@ -506,8 +506,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_96 (@0x141333420): the titles sorted by name (qsort CompareTitleNames, wcscmp); the local player's
-    /// list is a "no title" row (id 0) and each title with a name, the shown title selected (its sorted position + 1),
-    /// disabled without titles, min(n + 1, 5) menu rows; another player's is its one title, disabled.</summary>
+    /// list is a "no title" row (id 0) and each title with a name, the shown title selected, disabled without titles, at
+    /// most 5 menu rows; another player's is its one title, disabled. Ours: the client selects the sorted position + 1 and sizes
+    /// the menu by all titles, which is off by the titles without a name; here both go by the rows shown.</summary>
     void Titles()
     {
         var sorted = info.Titles.OrderBy(id => Model.Tables.TitleName((int)id), StringComparer.Ordinal).ToList();
@@ -518,17 +519,18 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (info.IsLocal)
         {
             Host.Invoke(dp, "push", Host.Obj(("label", Model.Tables.TitleName(0)), ("id", 0)));
-            int selected = 0;
-            for (int i = 0; i < sorted.Count; i++)
+            int selected = 0, rows = 1;
+            foreach (uint id in sorted)
             {
-                string label = Model.Tables.TitleName((int)sorted[i]);
+                string label = Model.Tables.TitleName((int)id);
                 if (label.Length == 0) continue;
-                Host.Invoke(dp, "push", Host.Obj(("label", label), ("id", sorted[i])));
-                if (sorted[i] == (uint)info.Title) selected = i + 1;
+                Host.Invoke(dp, "push", Host.Obj(("label", label), ("id", id)));
+                if (id == (uint)info.Title) selected = rows;
+                rows++;
             }
             Host.Set(menu, "selectedIndex", selected);
             if (sorted.Count == 0) Host.Set(menu, "enabled", false);
-            Host.Set(menu, "menuRowCount", (uint)Math.Min(sorted.Count + 1, 5));
+            Host.Set(menu, "menuRowCount", (uint)Math.Min(rows, 5));
         }
         else
         {
@@ -556,14 +558,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         }
         rows.Add(new(0, Model.Tables.TitleName(0)));
         int selected = 0;
-        for (int i = 0; i < sorted.Count; i++)
+        foreach (uint id in sorted)
         {
-            string label = Model.Tables.TitleName((int)sorted[i]);
+            string label = Model.Tables.TitleName((int)id);
             if (label.Length == 0) continue;
-            rows.Add(new(sorted[i], label));
-            if (sorted[i] == (uint)info.Title) selected = i + 1;
+            if (id == (uint)info.Title) selected = rows.Count;
+            rows.Add(new(id, label));
         }
-        Native.SetTitles(rows, selected, Math.Min(sorted.Count + 1, 5), sorted.Count > 0);
+        Native.SetTitles(rows, selected, Math.Min(rows.Count, 5), sorted.Count > 0);
     }
 
     /// <summary>
@@ -903,9 +905,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>BuildShieldRow (@0x1413369a0, uipcinfodialog.cpp:1741-1762): "s_pc_info_name_shield", the local player's
-    /// shield total ("{0}", 0 without a local player), detail "-".</summary>
+    /// shield total ("{0}", 0 without a local player), detail "-". Ours: another player's record says nothing of a shield, so its
+    /// value is "-" too; the client shows the own one there.</summary>
     CharacterStat ShieldRow(int container, int label) =>
-        Row(container, label, Common("s_pc_info_name_shield"), (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture), "-");
+        Row(container, label, Common("s_pc_info_name_shield"), info.IsLocal ? (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture) : "-", "-");
 
     /// <summary>
     /// vfunc_87 (@0x1413322c0): per cost stat (GetCostIds) m_statPoint{i+1}: m_Label the stat name, m_point Stats0[4] for
@@ -971,14 +974,23 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// (PCBase::vfunc_65) the box s_msg_skillbook_set_disable_battle; not without the field's data; in a field whose
     /// limitContent has 0x10 (HasLimitContent(0x10)) the box s_msg_skillbook_set_disable_field. Each refusal is false.
     /// </summary>
-    bool CanChangeStatPoints()
+    /// <remarks>Ours: <paramref name="told"/> leaves the box out. The client opens one for every repeat of a held button.</remarks>
+    bool CanChangeStatPoints(bool told = false)
     {
         if (Model == null || !Model.HasLocalPlayer) return false;
-        if (InBattle()) { ShowBox(MessageBoxQueue.Create(0, Common("s_msg_skillbook_set_disable_battle"), null, "")); return false; }
+        if (InBattle()) return Refuse("s_msg_skillbook_set_disable_battle");
         if (!FieldKnown()) return false;
-        if (FieldLimitsStatPoints()) { ShowBox(MessageBoxQueue.Create(0, Common("s_msg_skillbook_set_disable_field"), null, "")); return false; }
+        if (FieldLimitsStatPoints()) return Refuse("s_msg_skillbook_set_disable_field");
         return true;
+
+        bool Refuse(string key)
+        {
+            if (!told) ShowBox(MessageBoxQueue.Create(0, Common(key), null, ""));
+            return false;
+        }
     }
+
+    bool holdRefused;       // the held plus button was refused, and the player told so
 
     /// <summary>The stat key of row <paramref name="row"/> (GetCostIds); null outside the list.</summary>
     static int? CostId(int row) => row >= 0 && row < StatPointBook.CostIds.Length ? StatPointBook.CostIds[row] : null;
@@ -1014,7 +1026,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     void AddStatPointRepeat(int row)
     {
         if (Model == null || !Model.HasLocalPlayer || info == null || Host.Entity == null || StatPoints == null) return;
-        if (!CanChangeStatPoints()) return;
+        holdRefused = !CanChangeStatPoints(holdRefused);
+        if (holdRefused) return;
         if (CostId(row) is not int stat) return;
         uint total = (uint)(StatPoints.GetStatPoints(stat) + pendingPoints);
         uint remaining = (uint)StatPoints.Remaining;
@@ -1120,18 +1133,28 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         MarkChanged(nowMs);
     }
 
+    /// <summary>The server answered with the stat point book: the held points are no longer waited for, then
+    /// <see cref="MarkChanged"/>. The original waits for another stat only, so points put in health alone, which
+    /// <see cref="OtherStatsChanged"/> does not report, would keep every row waiting until some other stat changes.</summary>
+    void StatPointsChanged(long nowMs)
+    {
+        heldPointsSent = false;
+        MarkChanged(nowMs);
+    }
+
     /// <summary>The own record's hooks while the window is loaded; returns the unwatch. The record's Changed is the client's
     /// status listeners, every one FUN_141a5a560 (<see cref="MarkChanged"/>): among them the level (vfunc_oa0_9 @0x141a59aa0,
     /// uimyinfodialog.cpp:474, status 6 at a level up) and the job (vfunc_oa0_7 @0x141a59b20, :486, status 4 on a job change),
-    /// which <see cref="MyCharacter.Apply(LevelUp)"/> and <see cref="MyCharacter.ApplyJob"/> raise; the stat point book the
-    /// same; put-on / put-off <see cref="MarkDirty"/> (vfunc_21 / vfunc_22); the other stats <see cref="OtherStatsChanged"/>.</summary>
+    /// which <see cref="MyCharacter.Apply(LevelUp)"/> and <see cref="MyCharacter.ApplyJob"/> raise; the stat point book
+    /// <see cref="StatPointsChanged"/>; put-on / put-off <see cref="MarkDirty"/> (vfunc_21 / vfunc_22); the other stats <see cref="OtherStatsChanged"/>.</summary>
     public Action WatchRecord(MyCharacter me, Func<long> nowMs)
     {
         void Changed() => MarkChanged(nowMs());
         void EquipChanged() => MarkDirty(nowMs());
         void OtherStats() => OtherStatsChanged(nowMs());
-        me.Changed += Changed; me.StatPoints.Changed += Changed; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
-        return () => { me.Changed -= Changed; me.StatPoints.Changed -= Changed; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+        void StatPoints() => StatPointsChanged(nowMs());
+        me.Changed += Changed; me.StatPoints.Changed += StatPoints; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
+        return () => { me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
     }
 
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------
@@ -1279,7 +1302,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// for the local record): FUN_1409c3860, then itemBothEquip (asitemslot.cpp:1386: a skin item with a layer-0 item at its
     /// slot, or another item with a layer-1 one; read from the record's maps here, the local player's equipment in the
     /// client); grayColor for a two-handed item in LH or a suit in PA; disable for the local record's layer-2 slots while the
-    /// title layer is not active.
+    /// title layer is not active. Ours: another player's items have the no-drag flag 0x400; the client lets them be dragged onto
+    /// the own bag, where they take off or change the own ones.
     /// </summary>
     object EquipBinding(int slot)
     {
@@ -1293,7 +1317,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (r == null || Model == null || !Model.HasLocalPlayer) return false;
         var item = EquipSlotItem(r, equipBagKind, slot);
         if (item == null) return false;
-        int flags = 0x49 | (r.IsLocal ? 4 : 0);
+        int flags = 0x49 | (r.IsLocal ? 4 : 0x400);
         if (!ItemSlot.Build(o, item, true, flags, Model, Model.ItemSlotSources)) return false;
         var m = EquipMaps(r);
         bool both = item.Data.HasSkinType ? m[0].ContainsKey(slot) : m[1].ContainsKey(slot);
@@ -1340,7 +1364,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>
     /// GemSlot::vfunc_8: null without a record or a local player, or for a valid gem type without an item; else "lock" (not a
     /// valid gem type) and, for a gem item (PCInfo::FindItemByGemType, pcinfo.cpp:113: the first with that gem type),
-    /// FUN_1409c3860 with flags 0x49 (| 4 for the local record), "config" (the local record and subtype 1) and "gemSystem".
+    /// FUN_1409c3860 with flags 0x49 (| 4 for the local record, | 0x400 for another as in <see cref="EquipBinding"/>), "config" (the local record and subtype 1) and "gemSystem".
     /// </summary>
     object GemBinding(int index)
     {
@@ -1360,7 +1384,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         o.Add(("lock", locked));
         if (item != null && item.Data.IsGemItem)
         {
-            int flags = 0x49 | (r.IsLocal ? 4 : 0);
+            int flags = 0x49 | (r.IsLocal ? 4 : 0x400);
             if (ItemSlot.Build(o, item, true, flags, Model, Model.ItemSlotSources))
             {
                 o.Add(("config", r.IsLocal && item.Data.Subtype == 1));
@@ -1647,6 +1671,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
                 if (args.Length > 0) AddStatPointRepeat(Arg(0) - 1);
                 break;
             case "onaddstatpointstop":                                              // (uimyinfodialog.cpp:429)
+                holdRefused = false;
                 if (args.Length > 0) SendHeldPoints(Arg(0) - 1);
                 break;
             case "onchangeprofile":                                                 // CUgcManager::OpenProfileUpload
@@ -1734,16 +1759,15 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>Unk_Inventory::RequestUnequipItem's part after the slot (see <see cref="Unequip"/>) for a worn item of the shown
-    /// equip bag's record.</summary>
+    /// equip bag's record. Another player's record: nothing, also none of the notices the client shows before it looks.</summary>
     public void RequestUnequip(Item item)
     {
-        var r = equipBagRecord;
-        if (item == null || r == null || Model == null) return;
+        if (item == null || equipBagRecord is not { IsLocal: true } || Model == null) return;
         if (Guide.GuideManager.Current?.IsRestricted(Guide.GuideLimit.ItemPutOff) == true)
         { SystemNotice?.Invoke(Guide.GuideManager.ItemPutOnOffNotice); return; }
         if (!Model.HasLocalPlayer) return;
         if (LocalPlayerDead()) { ShowCommonBox(DeadKey); return; }       // inventory.cpp:1282
-        if (!r.IsLocal || Inventory == null) return;
+        if (Inventory == null) return;
         var model = Model.Tables.ItemModels.Get(item.Data.ItemPreset);
         if (model != null && FixedPartGroups.Any(model.HasSlotType))
         {
@@ -1765,6 +1789,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         var item = EquipSlotItem(equipBagRecord, equipBagKind, slot);
         return item == null ? null : (item, (int)(item.Record?.Slot ?? 0), equipBagKind);
     }
+
+    /// <summary>What a drop takes from the slot: nothing of another player's.</summary>
+    (Item Item, int Slot, int Kind)? IEquipSlotOwner.WornSlot(string name) => equipBagRecord is { IsLocal: true } ? WornSlot(name) : null;
 
     // ---- the drag slots (EquipSlot, GemSlot), through NotifyDragSlot -----------------------------------------------
 
@@ -1796,12 +1823,13 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// EquipSlot::vfunc_18 (equipslot.cpp:151). A bag slot (InvenSlot, <see cref="IInvenSlotOwner"/>): FindItemByUid of its
     /// item uid; found and <see cref="CanPutOn"/>: RequestEquipItem(item, m_nSlot, m_nKind, 0). Another equip slot
     /// (FUN_14120d560): its item (vfunc_25) and this slot's; when <see cref="CanSwapEquippedItems"/> over this bag's record
-    /// (m_spPC): the swap request (ItemEquip mode 2: the dragged item's uid, this slot). Any other source: nothing.
+    /// (m_spPC): the swap request (ItemEquip mode 2: the dragged item's uid, this slot). Any other source: nothing. Another
+    /// player's slot takes nothing (the client swaps there too).
     /// </summary>
     void DroppedOnEquipSlot(int slot, string source, IDragSlotOwner sourceOwner)
     {
         var r = equipBagRecord;
-        if (r == null || Model == null) return;
+        if (r is not { IsLocal: true } || Model == null) return;
         if (sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid)
         {
             if (bag.FindItem(uid) is { } item && CanPutOn(item, slot, bag)) bag.RequestEquipItem(item, slot, equipBagKind);
@@ -2008,13 +2036,14 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// The bag slot's item a gem (CItem::IsGem): of another kind (<see cref="GemKind"/>) than the worn gem,
     /// <see cref="UnequipGem"/> of the worn one; the same kind and that kind the slot's gem type (GetGemType),
     /// <see cref="EquipGem"/>(the bag's gem, the worn gem's slot, 0). Any other bag item or an empty cell: UnequipGem. Then
-    /// the gem slot's vfunc_10 (pushed again). The client does not check the record is the local player's here.
+    /// the gem slot's vfunc_10 (pushed again). The client does not check the record is the local player's here, and takes the own
+    /// gem off for another's; here nothing but the push is done for that one.
     /// </summary>
     public bool GemSlotDroppedOnBag(string source, Item mine)
     {
         int index = GemIndexOf(source);
         if (index < 0) return false;
-        if (GemSlotItem(index) is { } gem)
+        if (gemBagRecord.IsLocal && GemSlotItem(index) is { } gem)
         {
             if (mine != null && mine.Data.IsGemItem)
             {

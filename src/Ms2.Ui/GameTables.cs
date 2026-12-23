@@ -672,7 +672,7 @@ public sealed partial class GameTables
     {
         var key = id.ToString(CultureInfo.InvariantCulture);
         if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
-        return n;
+        return ReservedWords.ReplaceGenderForms(n);
     }
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
@@ -738,10 +738,10 @@ public sealed partial class GameTables
     public StoryBookTable StoryBooks => storyBooks ??= packs == null
         ? new StoryBookTable(Array.Empty<System.Xml.Linq.XElement>(), "", null)
         : new StoryBookTable(packs, CommonResource("IMAGE_PATH"), s => ReservedWords.ReplaceObjectWords(s));
-    public string Common(string key) => common(key);
+    public string Common(string key) => ReservedWords.ReplaceGenderForms(common(key));
     /// <summary>GetStringCommon (commonutil.cpp:860): the common string of the id (CommonString::RegisterIds keys); "" when
     /// the id or its key is unknown.</summary>
-    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? common(key) ?? "" : "";
+    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? Common(key) ?? "" : "";
     Hud.ServerStringGroup triggerStrings;
     /// <summary>CServerString m_trigger: string/&lt;language&gt;/stringtrigger.xml, read on first use.</summary>
     public Hud.ServerStringGroup TriggerStrings => triggerStrings ??= packs == null ? Hud.ServerStringGroup.CreateEmpty()
@@ -1618,10 +1618,11 @@ public sealed partial class GameTables
         if (t < 0) return "";
         long key = (long)id << 3 | (uint)t;
         lock (itemDescTexts)
-            if (itemDescTexts.TryGetValue(key, out var kept)) return kept;
+            if (itemDescTexts.TryGetValue(key, out var kept)) return ReservedWords.ReplaceGenderForms(kept);
         string text = ItemDescriptions.Text(id, t) ?? "";
         if (text.Contains('$')) text = ReservedWords.ReplaceObjectWords(text);
-        lock (itemDescTexts) return itemDescTexts.TryAdd(key, text) ? text : itemDescTexts[key];
+        lock (itemDescTexts) if (!itemDescTexts.TryAdd(key, text)) text = itemDescTexts[key];
+        return ReservedWords.ReplaceGenderForms(text);
     }
     readonly Dictionary<long, string> itemDescTexts = new();
     Ms2.Ui.Items.ItemDescriptionTable itemDescriptions;
@@ -1678,7 +1679,8 @@ public sealed partial class GameTables
     Dictionary<string, string> nametagSymbolTitles, nametagSymbolDescs;
     /// <summary>CStringTable::FUN_141811980(0x28, id): string table 40 "nametagSymbolDesc", how a name tag symbol is unlocked; ""
     /// when unknown.</summary>
-    public string NametagSymbolDesc(int id) => Lazy(ref nametagSymbolDescs, "nametagsymboldesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
+    public string NametagSymbolDesc(int id) => Lazy(ref nametagSymbolDescs, "nametagsymboldesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n)
+        ? ReservedWords.ReplaceGenderForms(n) ?? "" : "";
 
     /// <summary>CStringTable::FUN_141811980(2, id): the npc name (string table 2, npcname.xml), "" when unknown.</summary>
     public string NpcName(int id) => (npcNames ??= SharedOrEmpty("npcname")).TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
@@ -2191,7 +2193,7 @@ public sealed partial class GameTables
         if (n == null) return "";
         // CStringTable::Load @0x141810f70 runs the object words over every table at load (stringtable.cpp:640), the name
         // tables too (achievename's "$map:61000001$ Participant")
-        if (n.Contains('$')) n = ObjectWords(n);
+        if (n.Contains('$')) n = ReservedWords.ReplaceGenderForms(ObjectWords(n));
         return n.Replace("\\n", "\n");   // FUN_141814310, LoadRaceNames: each text's written \n is a line break (stringtable.cpp:1066, :1104)
     }
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, string>> numberedTables = new(StringComparer.Ordinal);
