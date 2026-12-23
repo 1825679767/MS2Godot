@@ -317,7 +317,10 @@ public partial class MeratMarketDialogTests
         };
         c.Held.Apply(Answer(0x67, Sale(500, 3), Sale(506, 6), Sale(507, 7)));
         for (int i = 0; i < 5; i++) tick();
-        Assert.That(c.Tab, Is.EqualTo(7));
+        Assert.That(c.LimitedShown, Is.True);
+        c.OnCallback("onChangeTab", new object[] { 7 });   // the ads hold no limited product: the tab is there, the player opens it
+        tick();
+        Assert.That((c.Tab, c.Held.AdProducts.Count), Is.EqualTo((7, 3)));
         Assert.Multiple(() =>
         {
             foreach (int id in new[] { 500, 506, 507 })
