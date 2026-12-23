@@ -112,6 +112,27 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(names, Is.EquivalentTo(new Dictionary<(int, int), string> { [(1, 1)] = "new", [(1, 2)] = "filled", [(1, 3)] = "real", [(1, 4)] = "only here" }));
     }
 
+    /// <summary>GetText asks the portal for its name when the tooltip is asked for (uiminimapentity.cpp:785): a new destination from the
+    /// server is in the next tooltip although the mark itself did not change.</summary>
+    [Test]
+    [GameData]
+    public void APortalsTooltipNamesTheDestinationItHasNow()
+    {
+        var (_, _, icons, _) = Data();
+        var c = New();
+        var lp = new LivePortal { Id = 7, TargetMap = 2000001, Position = new Vec3(100, 100, 0), Minimap = true, Shown = true };
+        var m = MinimapController.PortalMark(icons, 2000062, lp);
+        Assert.That(m.Entity.PortalState, Is.Zero, "a mark with the plain name");
+        c.Marks.Add(m);
+        var (host, model) = Open(c);
+        string Named(int field) => ClientFormat.Format(model.Tables.Common("s_minimap_tooltip_portal"), icons.MapName(field));
+        Assert.That(Tooltip(host, m), Is.EqualTo(Named(2000001)));
+        lp.TargetMap = 2000023;
+        Assume.That(icons.MapName(2000023), Is.Not.EqualTo(icons.MapName(2000001)).And.Not.Empty);
+        c.Process(5000);
+        Assert.That(Tooltip(host, m), Is.EqualTo(Named(2000023)));
+    }
+
     static string Label(UiHost host, AsObject clip) => Rt.ToString(host.Get(clip, "currentLabel"));
 
     /// <summary>The own mark stops on its frame (RefreshLocalPlayer, uiminimapentity.cpp:3004: GotoAndStop): grey and without the

@@ -88,6 +88,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         public Func<int> PortalDest;
         /// <summary>For a portal: the field it leads to now (CPortal's target field), indoor or not.</summary>
         public Func<int> PortalTarget;
+        /// <summary>For a portal: its name now (CPortal::GetName), for the tooltip; null = the entity's label.</summary>
+        public Func<string> PortalName;
         /// <summary>A telescope's interact object id (BuildTelescope, uiminimapentity.cpp:2791), else 0.</summary>
         public int TelescopeId;
         /// <summary>The entity as BuildEntities would make it now, for a mark whose state is read from a list at the build; null = <see cref="Entity"/>

@@ -46,6 +46,7 @@ public sealed partial class MinimapController
         {
             Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
             PortalVisible = Flags, FromPortal = Resolve, PortalInputs = Inputs, PortalDest = Dest, PortalTarget = Target,
+            PortalName = () => icons.PortalName(fieldId, Target(), type, id),
         };
     }
 
@@ -90,15 +91,14 @@ public sealed partial class MinimapController
     /// <summary>
     /// UIMinimapEntityProxyPortal::GetText (vfunc_5 @0x141a33680, uiminimapentity.cpp:767-797) by the entity's m_state: 2 the homes
     /// behind the door (<see cref="BuildHousingText"/>), 1 the people behind it (<see cref="BuildFieldText"/>), else the portal's name
-    /// in s_minimap_tooltip_portal (0x73d); none without a name.
+    /// in s_minimap_tooltip_portal (0x73d), as it is now: the server may have given the portal another destination; none without a name.
     /// </summary>
     string PortalText(Mark m) => m.Entity switch
     {
         null => "",
         { PortalState: 2 } => BuildHousingText(m.PortalDest?.Invoke() ?? 0),
         { PortalState: 1 } e => BuildFieldText(m.PortalTarget?.Invoke() ?? 0, e.Npc, e.NpcQuest),
-        { Label: { Length: > 0 } label } => ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_portal"), label),
-        _ => "",
+        { } e => (m.PortalName != null ? m.PortalName() : e.Label) is { Length: > 0 } name ? ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_portal"), name) : "",
     };
 
     /// <summary>
