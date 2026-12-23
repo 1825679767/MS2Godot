@@ -127,6 +127,7 @@ public partial class HudScene
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
             LinkItem = ChatLog.LinkItem,
+            ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             PreviewItem = item => OpenItemPreview(item, 0),
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
         };

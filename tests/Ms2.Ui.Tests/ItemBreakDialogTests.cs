@@ -39,6 +39,7 @@ public class ItemBreakDialogTests
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
         public List<string> Sounds = new();
+        public List<(string Text, int Kind)> Lines = new();
         public Dictionary<long, Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
@@ -51,7 +52,7 @@ public class ItemBreakDialogTests
             M.Find = u => Inv.GetValueOrDefault(u);
             M.ShowBox = Boxes.Add;
             M.Sound = Sounds.Add;       // as the HUD wires it: the manager and the dialog play through the same sink
-            C = new ItemBreakDialogController(donation) { Mgr = M, ShowData = Boxes.Add };
+            C = new ItemBreakDialogController(donation) { Mgr = M, ShowData = Boxes.Add, ChatLine = (t, k) => Lines.Add((t, k)) };
             C.Sound += Sounds.Add;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -234,14 +235,19 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent, Is.Empty, "no add while a break runs");
     }
 
+    /// <summary>FUN_1412751b0(BlockFormat(0xe6), 0x14) (uiinventorydialog.cpp, both dialogs; uihelpers.cpp:247): a line in the chat
+    /// log, no message box.</summary>
     [GameData]
-    [Test]
-    public void BreakWithNothingListedShowsTheNoticeBoxAndSendsNothing()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BreakWithNothingListedWritesAChatLineAndSendsNothing(bool donation)
     {
-        var r = new Rig();
+        var r = new Rig(donation);
         r.Sent.Clear();
         r.C.ClickBreak();
-        Assert.That(r.Boxes.Single().Type, Is.EqualTo(ItemBreakDialogController.NoItemsBoxType));
+        Assert.That(r.Lines, Is.EqualTo(new[] { (r.Model.Tables.Common(0xe6), TalkKind.SystemNotice) }));
+        Assert.That(r.Lines[0].Text, Is.Not.Empty);
+        Assert.That(r.Boxes, Is.Empty);
         Assert.That(r.Sent, Is.Empty);
         Assert.That(r.C.InProgress, Is.False);
     }

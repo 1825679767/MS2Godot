@@ -81,13 +81,15 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     public const int RewardFlags = 0x401;
     /// <summary>The confirm boxes' types: the rarity 5/6 box with its checkbox, the rarity 4 yes/no.</summary>
     public const int LegendaryBoxType = 0x19, CommonBoxType = 1;
-    /// <summary>The notice id of "nothing to break" (BlockFormat 0xe6, box type 0x14).</summary>
-    public const int NoItemsNotice = 0xe6, NoItemsBoxType = 0x14;
+    /// <summary>The text id of "nothing to break" (BlockFormat 0xe6) and its chat line kind (FUN_1412751b0's 0x14).</summary>
+    public const int NoItemsNotice = 0xe6, NoItemsLineKind = 0x14;
     public const int TabEquip = 0, TabSkin = 1, TabGem = 6, TabPet = 9;
 
     public ItemBreakManager Mgr;
     /// <summary>The box is shown (FUN_140d73c60).</summary>
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
+    /// <summary>FUN_1412751b0(text, kind) (uihelpers.cpp:247): a line in the chat log, no box.</summary>
+    public Action<string, int> ChatLine = (_, _) => { };
     public event Action Closed;
     /// <summary>An inventory slot needs a redraw (UIInventoryDialog::RefreshItemSlot).</summary>
     public event Action<long> InventorySlotRefresh;
@@ -439,14 +441,13 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         return false;
     }
 
-    /// <summary>The break button: nothing listed is the 0xe6 notice box; rarity 5 and 6 ask with a must-check checkbox, rarity 4 a
+    /// <summary>The break button: nothing listed is the 0xe6 chat line; rarity 5 and 6 ask with a must-check checkbox, rarity 4 a
     /// plain yes/no (0x8f9, donation 0x8fa), otherwise the break starts. Yes (result 0) starts it.</summary>
     public void ClickBreak()
     {
         if (!Mgr.HasBreakItems)
         {
-            var none = MessageBoxQueue.Create(NoItemsBoxType, Model.Tables.Common(NoItemsNotice), null, "");
-            ShowData(none);
+            ChatLine(Model.Tables.Common(NoItemsNotice), NoItemsLineKind);
             return;
         }
         int rarity = Mgr.MaxItemRarity;
