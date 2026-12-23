@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Model;
 using Ms2.Formats.World;
 using NUnit.Framework;
 
@@ -10,6 +11,18 @@ public class EffectLightUpdateTests
 {
     static EffectPart Part(string type, string inner) =>
         EffectTable.Parse(XDocument.Parse($"<effects><effect type=\"{type}\" filePath=\"a.nif\">{inner}<light dimmer=\"1\"/></effect></effects>"))[0];
+
+    /// <summary>usePreDataTransform (lighteffectparam.cpp:242, :329-335): at a place, the translate is added as written.</summary>
+    [Test]
+    public void ALightWithUsePreDataTransformIsNotTurnedByThePlace()
+    {
+        var at = new Xform(new Vec3(100, 200, 300), new double[] { 0, -1, 0, 1, 0, 0, 0, 0, 1 }, 2);
+        float[] translate = { 10, 0, 400 };
+        var parts = new[] { "usePreDataTransform=\"true\"", "usePreDataTransform=\"false\"", "" }
+            .Select(a => EffectTable.Parse(XDocument.Parse($"<effects><effect type=\"light\"><light {a}/></effect></effects>"))[0].Light).ToArray();
+        Assert.That(parts.Select(l => l.UsePreDataTransform), Is.EqualTo(new[] { true, false, false }));
+        Assert.That(parts.Select(l => l.PlaceAt(at, translate)), Is.EqualTo(new[] { new Vec3(110, 200, 700), new Vec3(100, 220, 1100), new Vec3(100, 220, 1100) }));
+    }
 
     static (bool, bool, bool) Bits(EffectPart p) => (p.UpdateTranslate, p.UpdateRotation, p.UpdateScale);
 

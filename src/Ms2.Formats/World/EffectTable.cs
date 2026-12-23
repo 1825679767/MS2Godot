@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 
@@ -246,6 +247,17 @@ public sealed class EffectLightParam
 {
     public float[] Diffuse = { 1, 1, 1 }, Specular = { 1, 1, 1 };
     public float Dimmer = 1, Range = 1000, Constant = 1, Linear = 0, Quadratic = 0;
+    /// <summary>&lt;light usePreDataTransform&gt; (lighteffectparam.cpp:242): an effect played at a place, not on a node, puts the
+    /// light there plus the part's translate as written, not turned or scaled by the place (CLightEffect::vfunc_3 @0x14144a2d0,
+    /// :329-335). On a node it changes nothing (the target names no place then, effectparam.h:37).</summary>
+    public bool UsePreDataTransform;
+
+    /// <summary>The light's place of an effect played at <paramref name="at"/> without a node.</summary>
+    public Vec3 PlaceAt(Xform at, float[] translate)
+    {
+        var t = new Vec3(translate[0], translate[1], translate[2]);
+        return UsePreDataTransform ? at.T + t : at.Apply(t);
+    }
 }
 
 /// <summary>Effect definitions on demand from the Xml pack.</summary>
@@ -434,6 +446,7 @@ public sealed class EffectTable
                     lp.Specular = Color((string)li.Attribute("specular"));
                     lp.Dimmer = F((string)li.Attribute("dimmer"), 1f);
                     lp.Range = F((string)li.Attribute("range"), 1000f);
+                    lp.UsePreDataTransform = B((string)li.Attribute("usePreDataTransform"), false);
                 }
                 if (e.Element("attenuation") is { } at)
                 {

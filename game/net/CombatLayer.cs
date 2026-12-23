@@ -349,7 +349,8 @@ void fragment() {
         var follow = actor != null ? LightFollow.On(actor, part) : null;
         if (follow == null || !follow.Place(out var pos))
         {
-            var g = at + rotation * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
+            var turn = part.Light.UsePreDataTransform ? Basis.Identity : rotation;   // EffectLightParam.PlaceAt
+            var g = at + turn * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
             pos = new Ms2.Formats.Model.Vec3(g.X, -g.Z, g.Y);
         }
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
