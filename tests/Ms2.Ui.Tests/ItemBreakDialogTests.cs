@@ -124,6 +124,18 @@ public class ItemBreakDialogTests
         Assert.That(r.Host.Child("m_break"), Is.Not.Null);
     }
 
+    /// <summary>UIItemBreakDonationDialog::vfunc_46 (@0x1419a5050): m_info's tooltip is the donation text.</summary>
+    [GameData]
+    [Test]
+    public void TheDonationsInfoMarkHasTheDonationTooltip()
+    {
+        var r = new Rig(true);
+        Assert.That(r.Host.Child("m_info"), Is.Not.Null);
+        Assert.That(Rt.ToString(r.Host.Get(r.Host.Child("m_info"), "tooltipText")), Is.EqualTo("s_itembreak_donation_tooltip_desc"));
+        var text = new Rig(true, flash: true);
+        Assert.That(Rt.ToString(text.Host.Get(text.Host.Child("m_info"), "tooltipText")), Is.Not.Empty.And.Not.Contains("s_itembreak"), "the data has the text");
+    }
+
     [GameData]
     [Test]
     public void DonationLoadSendsModeTwoUnderItsOwnName()

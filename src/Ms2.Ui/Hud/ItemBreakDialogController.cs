@@ -157,7 +157,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         Mgr.ResetBreak += ResetBreak;
         BindItemBag();
         RefreshActive();
-        if (!donation) { FillDropdowns(); FillTexts(); }
+        if (donation) FillDonationTip();
+        else { FillDropdowns(); FillTexts(); }
         Mgr.SendMode0((byte)(donation ? 2 : 1));
         UpdateCanSend();
         InventoryButtons?.Invoke();
@@ -307,6 +308,12 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             if (socket) tip += "\n" + Loc("s_itembreak_tooltip_socket");
             Host.Set(info, "tooltipText", tip);
         }
+    }
+
+    /// <summary>UIItemBreakDonationDialog::vfunc_46 (@0x1419a5050): only m_info's tooltip, the donation text.</summary>
+    void FillDonationTip()
+    {
+        if (Host.Child("m_info") is { } info) Host.Set(info, "tooltipText", Loc("s_itembreak_donation_tooltip_desc"));
     }
 
     // ---- progress ----------------------------------------------------------------------------------------------------
