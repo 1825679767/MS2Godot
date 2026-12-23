@@ -95,6 +95,22 @@ public class Gms2ItemRulesTests
         }
     }
 
+    [Test]
+    public void ARepackScrollAsksForATradeCount()
+    {
+        var row = new ItemRepackingScrollData(5, 50, 60, new uint[] { 4 }, new uint[] { 0xc }, false);
+        int Check(int type, int count)
+        {
+            var d = Gms2Item($"<limit transferType=\"{type}\" levelLimit=\"50\"/><property type=\"1\" subtype=\"12\" tradableCount=\"{count}\" rePackingLimitCount=\"3\"/>");
+            var it = Item.Create(d, 4);
+            it.Record = new EquipItem { Id = d.Id, Rarity = 4, Transfer = new ItemTransfer { Max = 1 } };
+            return ItemRepackingScroll.Check(it, row, _ => true, 1000);
+        }
+        Assert.That(Check(3, 0), Is.EqualTo(ItemRepackingScroll.NotLimitTradable), "type 3 without a count");
+        Assert.That(Check(3, 1), Is.EqualTo(ItemRepackingScroll.Ok));
+        Assert.That(Check(1, 1), Is.EqualTo(ItemRepackingScroll.Ok), "type 1 with a count");
+    }
+
     static string NotExchange(UiModel m, ItemData d, int rarity)
     {
         var tip = new ItemTooltip(m, 0);

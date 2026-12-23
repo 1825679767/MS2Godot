@@ -59,6 +59,10 @@ public static class ItemTradeRules
     /// (FUN_14053d800), in the GMS2 client the file's tradableCount (itemsocketsystemutil.cpp:3454).</summary>
     public static int NewTradeCount(ItemData d) => d.Gms2?.TradableCount ?? (d.TransferType is 3 or 5 ? 1 : 0);
 
+    /// <summary>The item is traded a counted number of times, so it can be repacked: the KMS client asks for type 3 or 5
+    /// (FUN_14053d800), the GMS2 client for a tradableCount that is not 0 (itemrepackingscrolldata.cpp:199, astooltip.cpp:4136).</summary>
+    public static bool IsTradeCounted(ItemData d) => NewTradeCount(d) != 0;
+
     /// <summary>The transfer type binds (FUN_14053d7c0): 2, 3 and 4, in the GMS2 client 5 and 7 too (ItemLimit::FUN_140350850,
     /// itemdatastruct.cpp:2949).</summary>
     public static bool Binds(ItemData d) => d.TransferType is 2 or 3 or 4 || (d.Gms2 != null && d.TransferType is 5 or 7);

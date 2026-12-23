@@ -397,7 +397,7 @@ public class ItemTooltipExtrasTests
         {
             string text = System.Text.Encoding.UTF8.GetString(Packs().Read("Xml", entry));
             if (!text.Contains("rePackingLimitCount=\"")) continue;
-            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, TransferType: 3 or 5, IsPetItem: false } d)
+            if (m.Tables.Items.Get(id) is { RePackingLimitCount: > 0, IsPetItem: false } d && ItemTradeRules.IsTradeCounted(d))
                 return d.Id;
         }
         return 0;
