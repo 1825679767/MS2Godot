@@ -3683,6 +3683,7 @@ public partial class LiveSession : Node
             // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
+            if (triggerField != null && IsInstanceValid(triggerField)) triggerField.ApplyFieldFog();   // WorldService::OnObjectCreated (worldservice_1.cpp:3135): a fog effect's end values go
             player.EnterAddedAgain();
             return;
         }
