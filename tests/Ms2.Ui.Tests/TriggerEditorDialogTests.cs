@@ -236,13 +236,19 @@ public class TriggerEditorDialogTests
         Assert.That(r.C.OnCallback("OnHelp", Array.Empty<object>()), Is.True);
         Assert.That(r.HelpUrls, Is.EqualTo(new[] { r.C.HelpUrl }));
 
-        // Fold / Unfold gated on textFieldFocused
+        // Fold / Unfold gated on textFieldFocused; the folded dialog is in layer 26 (:415), the unfolded one back in its own (:431)
+        var layers = new List<int>();
+        r.C.DepthLayerSwapped += layers.Add;
         r.C.FoldDialog(textFieldFocused: true);
         Assert.That(r.C.Folded, Is.False);
         r.C.FoldDialog(textFieldFocused: false);
         Assert.That(r.C.Folded, Is.True);
+        Assert.That(layers, Is.EqualTo(new[] { CommonDepth.PopupDialog }));
         r.C.UnfoldDialog();
         Assert.That(r.C.Folded, Is.False);
+        Assert.That(layers, Is.EqualTo(new[] { CommonDepth.PopupDialog, CommonDepth.Dialog }));
+        r.C.UnfoldDialog();
+        Assert.That(layers, Has.Count.EqualTo(2));
 
         // Escape asks confirm with TestArg instead of closing immediately
         r.Boxes.Clear();

@@ -39,6 +39,7 @@ public class ItemExtractionScrollDialogTests
         public ItemExtractionScrollDialogController C = new();
         public List<IOutPacket> Sent = new();
         public List<string> Notices = new();
+        public List<bool> Logged = new();
         public List<MessageBoxData> Boxes = new();
         public List<Item> Stored = new();
         public Dictionary<long, Item> Inv = new();
@@ -67,7 +68,7 @@ public class ItemExtractionScrollDialogTests
             C.FindItem = u => Inv.GetValueOrDefault(u);
             C.Store = it => { Stored.Add(it); Inv[it.Uid] = it; };
             C.ShowData = Boxes.Add;
-            C.NoticeText += Notices.Add;
+            C.NoticeText += (text, log) => { Notices.Add(text); Logged.Add(log); };
             C.InventoryRefresh += () => Refreshes++;
             C.SetScrollUid(ScrollUid);
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
@@ -168,6 +169,7 @@ public class ItemExtractionScrollDialogTests
         r.C.Drop(43);
         r.C.Drop(99);
         Assert.That(r.Notices, Is.EqualTo(new[] { r.T("s_itemextraction_cannot"), r.T("s_itemextraction_cannot") }), "an item not held: nothing");
+        Assert.That(r.Logged, Is.EqualTo(new[] { true, true }), "both are chat lines too (:338, :344)");
         Assert.That((r.C.TargetUid, r.C.Made, r.Sent.Count), Is.EqualTo((0L, (Item)null, 0)));
     }
 
@@ -205,6 +207,7 @@ public class ItemExtractionScrollDialogTests
         Assert.That((r.Inv[MadeUid].Record.Color, r.Inv[MadeUid].Record.Transfer, r.Inv[ItemUid].Record.GlamorForges), Is.EqualTo((color, transfer, (ushort)1)));
         Assert.That(made.Record.Color, Is.Not.EqualTo(color), "the held record is replaced, not edited");
         Assert.That(r.Notices.Single(), Is.EqualTo(r.F("s_itemextraction_success", new ItemTooltip(r.Model, 0).Name(r.Inv[MadeUid]))));
+        Assert.That(r.Logged, Is.EqualTo(new[] { false }), "the success line is not put into the chat log (uiitemextractionscrolldialog.cpp:263)");
         Assert.That(r.C.IsClosed, Is.True);
     }
 
@@ -217,6 +220,7 @@ public class ItemExtractionScrollDialogTests
         r.C.OnPacket(new ItemExtractionPacket(result));
         r.TickClosed();
         Assert.That((r.Notices.Single(), r.C.IsClosed, r.Stored.Count), Is.EqualTo((r.T(key), true, 0)));
+        Assert.That(r.Logged, Is.EqualTo(new[] { true }), "a refusal is also a chat line (:267, :271)");
     }
 
     [GameData]

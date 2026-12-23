@@ -856,6 +856,19 @@ public partial class As3View
     internal (object Key, int Draws, Transform2D Xf)? HolderDrawnOf(AsDisplayObject o) =>
         Rs && EntryOf(o)?.R.Sent is { } s ? (s.DrawKey, s.Draws, s.DrawXf) : null;
 
+    /// <summary>Whether a timeline or script mask clips an object, its own or one above it (checks), both paths.</summary>
+    internal bool MaskedOf(AsDisplayObject o)
+    {
+        if (EntryOf(o) is not { } e) return false;
+        if (Rs)
+        {
+            for (var it = e.R; it != null; it = it.Parent) if (it.Entry is { } ie && it == ie.RMask) return true;
+            return false;
+        }
+        for (Node n = e.Holder; n != null && n != this; n = n.GetParent()) if (n is MaskShape) return true;
+        return false;
+    }
+
     /// <summary>The content key an object's content was made for (checks), both paths; null when the view keeps no entry.</summary>
     internal object ContentKeyOf(AsDisplayObject o) => EntryOf(o)?.ContentKey;
 
