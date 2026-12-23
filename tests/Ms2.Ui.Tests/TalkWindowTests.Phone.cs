@@ -220,6 +220,28 @@ public partial class TalkWindowTests
         Assert.That(kit.Advance(word, w.Cards.List.Parts[1].Texts[0].Size), Is.GreaterThan(kit.Advance(word, texts[1].Size)), "the word is not too wide for the usual size: the test tests nothing");
     }
 
+    /// <summary>Two long amounts in one column leave the short ones beside them their room; a name's own line break is a space.</summary>
+    [Test]
+    public void TheAmountsStandInColumnsAsWideAsTheyNeed()
+    {
+        var (w, kit) = NewPhone();
+        var reward = new TalkPageReward { Title = "Quest Reward" };
+        foreach (var (gain, amount) in new[] { (TalkGain.Exp, "123,456,789"), (TalkGain.Meso, "9,876,543"), (TalkGain.Karma, "3"), (TalkGain.Lu, "4"), (TalkGain.GuildExp, "1,200") }) reward.Gain(gain, amount);
+        w.SetPage(new() { Script = "One", Button = "Next", Quest = new("A long\nname", TalkQuestState.Complete, "Complete/Lv. 5"), Reward = reward });
+        for (int i = 0; i < 200; i++) w.Advance(1 / 60.0);
+        w.Settle();
+        Assert.That(w.Side.Find("quest 0").Texts[0].Text, Is.EqualTo("A long name"));
+        var amounts = Enumerable.Range(0, 5).Select(i => w.Side.Find("amount " + i)).ToList();
+        var starts = amounts.Select((a, i) => w.Side.Find("sign " + i)?.Box.X ?? a.Box.X).Distinct().OrderBy(x => x).ToList();
+        Assert.That(starts, Has.Count.GreaterThan(1));
+        for (int c = 0; c < starts.Count - 1; c++)
+        {
+            int end = amounts.Where((a, i) => (w.Side.Find("sign " + i)?.Box.X ?? a.Box.X) == starts[c]).Max(a => a.Box.Right);
+            Assert.That(starts[c + 1] - end, Is.InRange(2 * kit.M.Gap - 2, 2 * kit.M.Gap + 2), "column " + c);
+        }
+        Assert.That(amounts.Max(a => a.Box.Right), Is.LessThanOrEqualTo(w.Side.Box.Right - 2 * kit.M.Gap));
+    }
+
     /// <summary>A finger that lies on a button when the page changes does not press the new page's button.</summary>
     [Test]
     public void APageThatComesUnderTheFingerIsNotAnswered()
