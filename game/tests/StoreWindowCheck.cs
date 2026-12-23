@@ -228,7 +228,7 @@ public partial class StoreWindowDriver : Node
     };
 
     /// <summary>What 240 frames cost with the window as it is, untouched and then with the mouse going over it: in how many its canvas
-    /// runs, what the main thread allocates in one, and the memory of the pictures.</summary>
+    /// runs, what the main thread allocates in one (a tooltip coming up is a single dear frame), and the memory of the pictures.</summary>
     async Task Cost(string name)
     {
         for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await Seconds(0.3); }
@@ -237,15 +237,21 @@ public partial class StoreWindowDriver : Node
             var canvas = Movie is { } m && IsInstanceValid(m) ? m.FindChildren("*", "", true, false).OfType<Ms2Godot.Ui.Native.NativeWindowCanvas>().FirstOrDefault() : null;
             if (moving && canvas == null) break;
             int ran = 0;
-            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            var each = new long[240];
+            long bytes = GC.GetAllocatedBytesForCurrentThread(), last = bytes;
             for (int i = 0; i < 240; i++)
             {
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 if (canvas?.IsProcessing() == true) ran++;
                 if (moving) Move(At(20 + i, 200));
+                long now = GC.GetAllocatedBytesForCurrentThread();
+                each[i] = now - last;
+                last = now;
             }
+            bytes = last - bytes;
+            Array.Sort(each);
             GD.Print($"   cost {name} {(moving ? "moving" : "still")}: {(canvas == null ? "no window" : $"ran in {ran} of 240 frames")}, " +
-                     $"{(GC.GetAllocatedBytesForCurrentThread() - bytes) / 240} B a frame, pictures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0.0} MB");
+                     $"{bytes / 240} B a frame (half of them under {each[120]}, {each.Count(b => b > 8192)} over 8 KB, the most {each[^1]}), pictures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0.0} MB");
         }
     }
 
