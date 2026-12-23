@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -20,6 +21,12 @@ public partial class NativeRateCheck : Node
     public override void _Process(double delta)
     {
         if (++frame != 2) return;
+        try { Run(); }
+        catch (Exception e) { GD.Print("native rate check: FAILED, ", e); GetTree().Quit(1); }
+    }
+
+    void Run()
+    {
         var assets = new UiAssets(PackSet.Shared(Settings.DataDir));
         var art = new NativeArt(assets);
         var fails = new List<string>();
@@ -36,7 +43,7 @@ public partial class NativeRateCheck : Node
             }
         }
         // everything on the stage of a native window runs at the window's movie's rate
-        foreach (var movie in new[] { "uiinventorydialog", "uishopdialog", "uistoredialog", "uiobjectstoredialog", "uiskilldialog", "uimyinfodialog" })
+        foreach (var movie in new[] { "uiinventorydialog", ShopCanvas.Movie, StoreCanvas.BankMovie, StoreCanvas.CubeMovie, SkillCanvas.Movie, CharacterCanvas.Movie })
         {
             seen++;
             if (new NativePictures(art, movie).Rate is var rate && rate != 60) fails.Add($"{movie}: the window runs at {rate}, not 60");
