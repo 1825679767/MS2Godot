@@ -4625,13 +4625,20 @@ public partial class LiveSession
                         d.Base.Y > c.Base.Y - Movement.MoveConfig.LadderSpan - 10 && new Vector2(d.Base.X - c.Base.X, d.Base.Z - c.Base.Z).Length() < 10);
                     foreach (var c in all.Where(Bottom).OrderBy(c => (c.Base - here).Length()).Take(8).ToList())
                     {
-                        await Goto(c.Base);
                         if (!await Ride()) break;
                         offs = live.ForcedRideOffsSent; backs = live.RideReturnsSent;
-                        hud.DriveScripted(new Vector2(0, 1), false);
-                        await until(OnIt, 120);
-                        if (reached = OnIt()) break;
-                        hud.DriveScripted(Vector2.Zero, false);
+                        await Goto(c.Base);
+                        // touching down beside a ladder already asks for it (statefall.cpp:196-215); else walk into it, and let
+                        // go once it is asked for: a late answer finds a pc that walked on out of reach of it
+                        if (live.ForcedRideOffsSent == offs)
+                        {
+                            hud.DriveScripted(new Vector2(0, 1), false);
+                            await until(() => live.ForcedRideOffsSent != offs, 120);
+                            hud.DriveScripted(Vector2.Zero, false);
+                        }
+                        if (live.ForcedRideOffsSent != offs) await until(OnIt, 60 * 4);
+                        if (reached = OnIt()) { hud.DriveScripted(new Vector2(0, 1), false); break; }
+                        await until(() => live.OwnRidee != null, 60 * 4);
                     }
                     if (reached) { Shot($"ridereturn_{kind}_on.png"); await until(() => !OnIt(), 60 * 20); }
                 }
