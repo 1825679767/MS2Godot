@@ -52,6 +52,11 @@ public partial class MyInfoTests
             Assert.That(Rt.ToString(h.Get(tip, "text")), Is.EqualTo(text));
             Assert.That(text, Does.Not.Contain("{"), "every number is filled in");
             TestContext.WriteLine($"{state}: {text}");
+            c.Model.StreamerMode = () => true;
+            string hidden = c.WeddingTooltipText();
+            Assert.That(hidden, Does.Not.Contain("Partner"), "streamer mode hides the partner's name");
+            Assert.That(hidden.Length > 0, Is.EqualTo(text.Length > 0), "the rest of the text stays");
+            c.Model.StreamerMode = () => false;
         }
         proxy = Wedding(5);
         c.MarkChanged(now); c.Process(now);
@@ -118,6 +123,19 @@ public partial class MyInfoTests
         var after = Looks(root);
         Assert.That(changed.Where(k => after.TryGetValue(k, out var a) && a == during[k]), Is.Empty, "no slot stays lit after the end");
         Assert.That(errors, Is.Empty);
+    }
+
+    /// <summary>The native window's entity has no onDragStart / onDragEnd: the drag calls neither, and its kind is still known.</summary>
+    [Test, GameData]
+    public void DraggingABagItemCallsNothingOfTheNativeWindow()
+    {
+        Packs();
+        var (n, _, c, _) = LoadNative();
+        var top = Item.Create(c.Model.Tables.Items, 11400021, 1);
+        c.OnInventoryDragStart(top);
+        c.OnInventoryDragEnd();
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+        Assert.That(c.DragKind(top), Is.EqualTo("CL"));
     }
 
     /// <summary>FUN_141a5b6c0's wait (uimyinfodialog.cpp:941-967).</summary>

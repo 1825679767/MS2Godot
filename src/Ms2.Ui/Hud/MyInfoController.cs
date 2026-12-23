@@ -487,7 +487,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_106 (@0x141334550): the wedding state's frame (1 promise, 2 marriage, 3 / 4 coolingoff), shown; 0 and 5
-    /// hide it. Its tooltip is <see cref="WeddingTooltip"/>.</summary>
+    /// hide it. Its tooltip is <see cref="WeddingTooltipText"/>.</summary>
     void Wedding()
     {
         int s = info.Wedding;
@@ -521,12 +521,12 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         {
             case 1:
                 var t = Ms2.Net.MsTime.LocalTm(info.PromiseTime + 7 * 86400L);
-                return Format(Common("s_wedding_state_promise"), partner,
+                return Format(Common("s_wedding_state_promise"), ShownName(partner),
                               Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
             case 2:
-                return Format(Common("s_wedding_state_marriage"), partner,
+                return Format(Common("s_wedding_state_marriage"), ShownName(partner),
                               WeddingTable.DayNumberDifference(info.MarriageTime, ServerTime?.Invoke() ?? 0));
-            case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), partner);
+            case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), ShownName(partner));
             default: return "";
         }
     }
@@ -1611,10 +1611,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>UIMyInfoDialog::vfunc_dl_3 (@0x141a5a320, uimyinfodialog.cpp:614-636): a bag item starts dragging; the movie's
     /// onDragStart gets "gem" for a gem (type 7), else the name of the item model's first slot, and lights the slots it fits.
-    /// Only the own window listens (:307).</summary>
+    /// Only the own window listens (:307). The native window has no such calls: <see cref="DragKind"/> is what it would light by.</summary>
     public void OnInventoryDragStart(Items.Item item)
     {
-        if (DragKind(item) is { } kind) Host.Invoke(Host.Entity, "onDragStart", kind);
+        if (Native == null && DragKind(item) is { } kind) Host.Invoke(Host.Entity, "onDragStart", kind);
     }
 
     /// <summary>The kind <see cref="OnInventoryDragStart"/> gives the movie; null when nothing listens or no item is held.</summary>
@@ -1628,7 +1628,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>UIMyInfoDialog::vfunc_dl_4 (@0x141a5a4e0, uimyinfodialog.cpp:639-644): the drag's end, onDragEnd.</summary>
     public void OnInventoryDragEnd()
     {
-        if (PcInfoDialog || IsClosed || Host?.Entity == null) return;
+        if (Native != null || PcInfoDialog || IsClosed || Host?.Entity == null) return;
         Host.Invoke(Host.Entity, "onDragEnd");
     }
 
