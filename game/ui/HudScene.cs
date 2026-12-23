@@ -3552,7 +3552,7 @@ public partial class HudScene : Node, IUiStageHost
         if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden && k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
         // a cut scene movie plays: its pane is asked before the windows it covers, so Esc asks the skip box and closes none of them
         if (k.Keycode == Key.Escape && (Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie) is { IsPlaying: true } film
-            && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, Ms2.Ui.InputBlock.TextFieldFocused(), film.AskExitOnEsc)) return true;
+            && Ms2.Ui.Hud.DialogGates.CutSceneMovieKey(MovieDialog.Live, Ms2.Ui.InputBlock.TextFieldFocused(), film.AskExitOnEsc)) return true;
         if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
         if (ClosetOpen && ViewShown(closetMovie) && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;

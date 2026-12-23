@@ -53,6 +53,7 @@ public static class DialogGates
         (!d.IsDialogEntity || !d.IsClosed) && !d.SwappedClosed && d is not HomeMenuDialogController
         && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>UICutSceneMovie::vfunc_52's AddToLayer(this, 2) (uicutscenemovie.cpp:87).</summary>
     const int CutSceneMovieLayer = 2;
 
     /// <summary>
@@ -64,15 +65,22 @@ public static class DialogGates
     /// with one pass, no allocation: the walk runs only on a key press. True = a dialog took it.
     /// <paramref name="textFocused"/> is IsTextFieldFocused(2): then a dialog without <see cref="UiController.KeysWhileTextFocused"/>
     /// (m_5c) is passed. The IME composition test (UpdateJapaneseImeComposition, every entity passed) has no input here.
-    /// <paramref name="cutSceneMovie"/> is the key of the playing cut scene movie's pane, which is no dialog (<see cref="CutSceneMovie.AskExitOnEsc"/>):
-    /// it is in layer 2 (UICutSceneMovie::vfunc_52, uicutscenemovie.cpp:87), so it is asked after the boxes of layer 0 and before the
-    /// windows of the layers 3 and 4 that the movie covers; it has no m_5c, so not while text is typed.
     /// </summary>
-    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false, Func<bool> cutSceneMovie = null)
+    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false) => Walk(dialogs, textFocused, 5);
+
+    /// <summary>
+    /// The same walk's first part while a cut scene movie plays: the dialogs of the layers under <see cref="CutSceneMovieLayer"/> (the boxes),
+    /// then the movie's pane, which is no dialog (<paramref name="movie"/>, <see cref="CutSceneMovie.AskExitOnEsc"/>). The windows it covers
+    /// are in the layers 3 and 4 and are asked after it (<see cref="EscapeKey"/>), when it does not take the key. The pane has no m_5c, so it is
+    /// not asked while text is typed.
+    /// </summary>
+    public static bool CutSceneMovieKey(IReadOnlyList<UiController> dialogs, bool textFocused, Func<bool> movie) =>
+        !textFocused && (Walk(dialogs, false, CutSceneMovieLayer) || movie());
+
+    static bool Walk(IReadOnlyList<UiController> dialogs, bool textFocused, int layers)
     {
-        for (int layer = 0; layer < 5; layer++)
+        for (int layer = 0; layer < layers; layer++)
         {
-            if (layer == CutSceneMovieLayer && !textFocused && cutSceneMovie?.Invoke() == true) return true;
             long below = long.MaxValue;
             while (true)
             {
