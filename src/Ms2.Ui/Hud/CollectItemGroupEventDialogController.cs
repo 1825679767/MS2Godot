@@ -120,6 +120,12 @@ public sealed class CollectItemGroupEventDialogController : UiController
         }
     }
 
+    /// <summary>A tab's text may name the user.</summary>
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity != null) RefreshEvents();
+    }
+
     /// <summary>SelectEvent @0x140be85f0: an index past the events is ignored; the tab is selected, the others not, then Refresh.</summary>
     public void SelectEvent(int index)
     {

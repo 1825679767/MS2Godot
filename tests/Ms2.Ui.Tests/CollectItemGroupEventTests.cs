@@ -172,6 +172,28 @@ public class CollectItemGroupEventTests
         finally { tables.ReservedWords.LocalPlayerGender = before; tables.GameEventStrings.RemoveString("words"); }
     }
 
+    /// <summary>The window stays open: a tab whose text names the user is written again when streamer mode is switched.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ATabThatNamesTheUserFollowsStreamerMode(string set)
+    {
+        var tables = GameTables.Shared(SetData().Item1, "en");
+        try
+        {
+            tables.GameEventStrings.SetString("words", "$MyPCName$'s snow");
+            var o = Open(set, new Rig(Event() with { Name = "$words$" }));
+            bool on = false;
+            o.Model.Player.Name = "Fixture";
+            o.Model.StreamerMode = () => on;
+            o.C.OnStreamerModeChanged();
+            Assert.That(o.C.ButtonLabel(0), Does.Contain("Fixture's snow"));
+            on = true;
+            o.C.OnStreamerModeChanged();
+            Assert.That(o.C.ButtonLabel(0), Does.Contain("'s snow").And.Not.Contain("Fixture"));
+        }
+        finally { tables.GameEventStrings.RemoveString("words"); }
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheTabsAreTheHeldEventsAndTheFirstIsShownWithItsConditionPanel(string set)
