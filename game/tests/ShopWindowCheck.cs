@@ -289,7 +289,7 @@ public partial class ShopWindowDriver : Node
             var shop = Field<ShopController>("shop");
             switch (a[0])
             {
-                case "form": OpenForm(int.Parse(a[1]), a.Contains("long"), a.Contains("required"), a); Listen(); await Seconds(1.2); break;
+                case "form": openForm = int.Parse(a[1]); OpenForm(openForm, a.Contains("long"), a.Contains("required"), a); Listen(); await Seconds(1.2); break;
                 case "star": StarItems(Field<ShopController>("shop")); break;
                 case "restocked": shop.ReadResetResult(new ShopResetResult(true, 0, 0)); break;
                 case "sold": shop.ReadRepurchaseAdd(new[] { Products(0)[(int)Num(1)] with { Serial = 500 + (int)Num(1) } }); break;
@@ -317,6 +317,7 @@ public partial class ShopWindowDriver : Node
                 case "names": await Names(a.Length > 1 ? (int)Num(1) : 1); break;
                 case "texts": TextFields(); break;
                 case "cuts": NothingCut(); break;
+                case "align": await Align(ShopLayout.Of((ShopForm)openForm)); break;
                 case "frame": await CellFrame(new Rect2((float)Num(1), (float)Num(2), (float)Num(3), (float)Num(4))); break;
                 case "light": await PressLight(Num(1), Num(2), a.Contains("spent")); break;
                 case "dark": await Dark(new Rect2((float)Num(1), (float)Num(2), (float)Num(3), (float)Num(4))); break;
