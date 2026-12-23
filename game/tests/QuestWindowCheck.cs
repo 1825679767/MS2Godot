@@ -45,10 +45,19 @@ public partial class QuestWindowDriver : Node
     {
         // a name a little too long for its row is drawn smaller, the movie cuts its end off
         ["tab1-1"] = 0.015, ["tab1-1-quest"] = 0.015, ["tab3-0-quest"] = 0.015, ["tab3-1"] = 0.015, ["tab3-1-quest"] = 0.015, ["list-end"] = 0.006,
+        ["new-long"] = 0.025,           // and leaves its mark the room, which the movie draws under the state's sign
         ["tab0-2-quest"] = 0.006,       // a done quest's buttons stand over its reward slots, in the movie the slots over the buttons
         ["lu-end"] = 0.013,             // the pane's end is one pixel further than the movie's
         ["items-end"] = 0.08, ["over-item"] = 0.24,     // the movie cuts a sixth reward at the pane's edge, here it begins a second row
     };
+    /// <summary>The labels the native window has lower or higher than the movie, halfway down their boxes: in the comparison their
+    /// places are left out, --part align measures them.</summary>
+    static IEnumerable<Rect2> Labels(string step)
+    {
+        yield return new((float)QuestWindow.FilterTextX, (float)QuestWindow.FilterY, (float)(QuestWindow.FilterX - QuestWindow.FilterTextX - 2), (float)QuestWindow.FilterSize);
+        if (step is "options" or "options-box")
+            yield return new((float)QuestWindow.BoxX + 24, (float)(QuestWindow.BoxY + QuestWindow.BoxInset), (float)QuestWindow.BoxWidth - 24, (float)(QuestWindow.BoxStep * QuestWindowState.Settings));
+    }
     const int PlayerLevel = 45;
     static readonly string[] EveryButton = { "giveup", "gotoNpc", "gotoDungeon", "gotoReEntry", "gotoDispatch", "partyFind", "partyFindCancel" };
 
@@ -134,6 +143,7 @@ public partial class QuestWindowDriver : Node
         for (int i = w.List.First; i < Math.Min(w.RowCount, w.List.First + QuestWindow.ShownRows); i++) if (kind(w.Row(i))) return i;
         return -1;
     }
+    void MarkNew() { Log.Log.Pinned.Clear(); Log.Log.Pinned.AddRange(table.Quests.Select(q => (int)q.Id)); }
     static bool Quest(QuestLogNode n) => n.Renderer == QuestWindowState.QuestRow;
 
     async Task Tab(int tab, int sub)
@@ -172,6 +182,10 @@ public partial class QuestWindowDriver : Node
         Add("list-end", async () => { await Move(Place("list", w => Row(w, w.List.First + 5))); await Wheel(200); await Away(); });
         // with nothing chosen the window asks for a quest again, the movie's paper stays empty: the lists are compared with a quest shown
         Add("filter-off", async () => { await Click(At(QuestWindow.FilterX + 11, QuestWindow.FilterY + 11)); await Click(Place("filter-row", w => Row(w, Math.Max(0, First(w, Quest))))); await Away(); });
+        // the quests of the shown list just taken: the mark stands after each name, short or long
+        Add("new", async () => { MarkNew(); await Tab(1, 1); await Tab(0, 1); });
+        Add("new-long", async () => { await Tab(3, 1); });
+        Add("new-end", async () => { await Tab(0, 1); Log.Log.Pinned.Clear(); await Tab(1, 1); await Tab(0, 1); await Click(Place("filter-row", w => Row(w, Math.Max(0, First(w, Quest))))); await Away(); });
         Add("over-tab", () => Move(At(QuestWindow.TabX + QuestWindow.TabStep + 60, QuestWindow.TabY + 16)));
         Add("over-sub", () => Move(At(QuestWindow.SubX + 60, QuestWindow.SubY + 15)));
         Add("over-close", () => Move(At(1017, 30)));
@@ -330,6 +344,7 @@ public partial class QuestWindowDriver : Node
         byte[] x = a.GetData(), y = b.GetData();
         int w = a.GetWidth(), h = a.GetHeight(), n = 0, cell = Math.Max(4, (int)(16 * scale)), cw = w / cell + 1, ch = h / cell + 1;
         var cells = new int[cw * ch];
+        var labels = Labels(name).ToArray();
         using var diff = Image.CreateEmpty(w, h, false, Image.Format.Rgb8);
         for (int i = 0, p = 0; i < w * h; i++, p += 3)
         {
@@ -337,6 +352,8 @@ public partial class QuestWindowDriver : Node
             if (shotDir != null && d > 4) diff.SetPixel(i % w, i / w, new Color(d / 255f * 2, d > Level ? 1 : 0.2f, 0));
             // the light that runs along the title bar is at another place each time
             if (d <= Level || i / w < 62 * scale) continue;
+            var at = new Vector2((float)(i % w / scale - 8), (float)(i / w / scale - 8));
+            if (labels.Any(r => r.HasPoint(at))) continue;
             n++;
             cells[i / w / cell * cw + i % w / cell]++;
         }

@@ -318,6 +318,13 @@ public class QuestWindowTests
         Assert.That(c.Drawn(), Is.EqualTo((QuestDirty.None, 0u)));
     }
 
+    /// <summary>A quest that was done while it still counted as new has the sign of a done one and no mark.</summary>
+    [TestCase(1, true, true)]
+    [TestCase(1, false, false)]
+    [TestCase(0, true, false)]
+    public void OnlyAQuestInProgressHasTheNewMark(int isNew, bool progress, bool mark)
+        => Assert.That(QuestWindowState.HasNew(new QuestLogNode { IsNew = isNew, Progress = progress }), Is.EqualTo(mark));
+
     /// <summary>More rewards than a row holds stand in a second one, inside the pane.</summary>
     [Test]
     public void ManyRewardsWrap()

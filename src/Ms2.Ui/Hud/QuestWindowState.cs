@@ -171,6 +171,8 @@ public abstract class QuestWindowState : IQuestWindow
     public static bool HasCheck(QuestLogNode n) => n.Renderer == QuestRow && n.Progress;
     public static bool CanCheck(QuestLogNode n) => HasCheck(n) && n.ForceRegist == 0;
     public static bool Checked(QuestLogNode n) => n.Regist != 0 || n.ForceRegist != 0;
+    /// <summary>The row has the mark of a new quest; a done quest has none, as in the original window.</summary>
+    public static bool HasNew(QuestLogNode n) => n.IsNew != 0 && n.Progress;
     /// <summary>The sign at a quest row's end: a quest that is not in progress has the one of a done quest.</summary>
     public static string StateOf(QuestLogNode n) => n.Progress ? n.Icon : "complete";
 

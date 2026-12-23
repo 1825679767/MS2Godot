@@ -91,7 +91,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         Rests(p, Tab, f => { TabFace(p, f, TabPlace); TabFace(p, f, Transform2D.Identity); });
         Rests(p, WhiteBox, f => { p.Get(WhiteBox, f); p.Get(WhiteBox, f, BoxPlace); });
         foreach (string s in new[] { SubTab, CheckBox, Up, Down, Thumb, InfoUp, InfoDown, InfoThumb, Action }) Rests(p, s);
-        foreach (string s in new[] { QuestRow, ChapterRow, ContinentRow, RegionRow }) Rests(p, s, f => { RowFace(p, s, f); RowTexts(p, s, f); });
+        foreach (string s in new[] { QuestRow, ChapterRow, ContinentRow, RegionRow }) Rests(p, s, f => { RowFace(p, s, f); if (s != QuestRow) RowTexts(p, s, f); });
         foreach (string s in new[] { State, Opener }) foreach (int f in p.Timeline(s).Labels.Values) p.Get(s, f);
         foreach (string s in new[] { Name_, GoalLabel, Slot, New, "export_label_title" }) p.Get(s);
         foreach (string s in WindowTexts) Only(p, Dialog, s);
@@ -292,6 +292,9 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         }
     }
 
+    /// <summary>From the end of a new quest's name to its mark.</summary>
+    const float NewGap = 8;
+
     void DrawRow(Part p)
     {
         int row = win.List.First + p.Index;
@@ -300,14 +303,28 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         var at = At(QuestWindow.ListX, QuestWindow.ListY + p.Index * QuestWindow.RowHeight);
         var l = p.Layer;
         DrawPicture(l, RowFace(pics, p.Symbol, p.Frame), at);
-        var texts = RowTexts(pics, p.Symbol, p.Frame);
+        var texts = p.Symbol == QuestRow ? null : RowTexts(pics, p.Symbol, p.Frame);   // a quest's name is a symbol of its own
         switch (p.Symbol)
         {
             case QuestRow:
-                DrawText(l, Named(pics.Get(Name_), "textField"), n.Label, at + (pics.PlaceOf(QuestRow, "m_name") ?? default));
-                if (n.IsNew != 0) DrawPicture(l, pics.Get(New), at + (pics.PlaceOf(QuestRow, "m_new") ?? default));
+                var name = Named(pics.Get(Name_), "textField");
+                var nameAt = pics.PlaceOf(QuestRow, "m_name") ?? default;
+                float end = (float)QuestWindow.RowWidth;
                 if (QuestWindowState.StateOf(n) is { Length: > 0 } state && pics.Timeline(State).Labels.TryGetValue(state, out int frame))
-                    DrawPicture(l, pics.Get(State, frame), at + (pics.PlaceOf(QuestRow, "m_stateIcon") ?? default));
+                {
+                    var stateAt = pics.PlaceOf(QuestRow, "m_stateIcon") ?? default;
+                    var sign = pics.Get(State, frame);
+                    DrawPicture(l, sign, at + stateAt);
+                    if (sign.Bounds.Size.X > 0) end = stateAt.X + sign.Bounds.Position.X;     // some states have none
+                }
+                if (!QuestWindowState.HasNew(n)) { DrawText(l, name, n.Label, at + nameAt); break; }
+                // the mark stands after the name, which leaves it the room before the state's sign
+                var mark = pics.Get(New);
+                var newAt = pics.PlaceOf(QuestRow, "m_new") ?? default;
+                float left = nameAt.X + name.Rect.Position.X, room = end - left - 4 - 2 * NewGap - mark.Bounds.Size.X;
+                if (name.Rect.Size.X - 4 > room) name = name with { Rect = new Rect2(name.Rect.Position, new Vector2(room + 4, name.Rect.Size.Y)) };
+                float width = DrawText(l, name, n.Label, at + nameAt);
+                DrawPicture(l, mark, at + new Vector2(left + 2 + width + NewGap - mark.Bounds.Position.X, newAt.Y));
                 break;
             case ChapterRow:
                 // the texts and the sign go down together with the pressed row
