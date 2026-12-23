@@ -3385,6 +3385,27 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    // the connected server's chat prices come after the window: the target list has them, and stays as it is with the same ones
+    [Test]
+    [GameData]
+    public void TheMessengersPricesFollow()
+    {
+        var m = Model();
+        var c = new MessengerController(m.Tables.DefaultMessengers[0], "messengerdialog0.xml", true);
+        var h = Load(c, m);
+        var rows = (AsObject)h.Get((AsObject)h.Child("m_subject"), "dataProvider");
+        double WorldPrice() => Rt.ToNumber(h.Get((AsObject)h.Invoke(rows, "requestItemAt", 0), "price"));
+        double full = WorldPrice();
+        Assert.That(full, Is.EqualTo(m.Tables.MeratConsumeWorldChat).And.GreaterThan(1));
+        c.Browser.WorldChatRate = () => 5000;
+        h.Invoke(rows, "push", h.Obj(("label", "kept")));
+        c.RefreshPrices();
+        Assert.That((WorldPrice(), Rt.ToNumber(h.Get(rows, "length"))), Is.EqualTo((Math.Floor(full / 2), 6.0)));
+        h.Invoke(rows, "push", h.Obj(("label", "kept")));
+        c.RefreshPrices();
+        Assert.That(Rt.ToNumber(h.Get(rows, "length")), Is.EqualTo(7), "the same prices: not built again");
+    }
+
     [Test, NonParallelizable]   // raises the process-wide loading cover
     [GameData]
     public void ChatKeysWaitWhileInputIsBlocked()

@@ -43,8 +43,8 @@ public partial class HudScene
         book.ShownName = name => hudModel.ShownName(name);
         book.ShownGuild = name => hudModel.ShownGuild(name);
         book.CommonByKey = key => t.Common(key) ?? "";
-        book.NameLengthMin = t.GuildNameLengthMin;
-        book.CreateMinLevel = t.GuildCreateMinLevel;
+        book.NameLengthMin = () => t.GuildNameLengthMin;
+        book.CreateMinLevel = () => t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
         book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
@@ -70,7 +70,7 @@ public partial class HudScene
         book.ItemHasStringTag0xd7 = id => t.Items.Get(id) is { } d && Ms2.Ui.Items.ItemTags.ByName(d.StringTag) == 0xd7;
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
-        book.DonateMeso = t.GuildDonateMeso;
+        book.DonateMeso = () => t.GuildDonateMeso;
         var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set and language (the seasons' names): the session's book takes this scene's
         book.SkillTable = g.Skills;   // CGuildXmlData::LoadGuildBuff
         book.Events = g.Events;   // CGuildXmlData::LoadGuildEvent
@@ -193,9 +193,9 @@ public partial class HudScene
                 CommonByKey = key => t.Common(key) ?? "",
                 TargetGuildName = () => Net.LiveSession.Instance?.PvpTargetGuild.Name ?? "",   // CGuildManager::GetTargetGuildName (Pvp mode 4)
                 LevelByExp = t.GuildLevelByExp,
-                CreatePrice = t.GuildCreatePrice,
-                NameLengthMin = t.GuildNameLengthMin,
-                NameLengthMax = t.GuildNameLengthMax,
+                CreatePrice = () => t.GuildCreatePrice,
+                NameLengthMin = () => t.GuildNameLengthMin,
+                NameLengthMax = () => t.GuildNameLengthMax,
                 PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 GuildChampionshipOpen = ChampionshipOpen,
@@ -209,7 +209,7 @@ public partial class HudScene
                 FieldCapacity = id => Ms2.Formats.World.FieldData.FindById(assets.Packs, id)?.Capacity,   // CFieldDataCli::Find(id)->vfunc_2
                 Events = book.Events,
                 ServerTime = GuildServerTime,
-                DonateMeso = t.GuildDonateMeso,
+                DonateMeso = () => t.GuildDonateMeso,
                 EffectText = t.AdditionalDescription,
                 EffectIcon = (id, lv) => t.Additional.GetLevel(id, lv)?.Icon,   // SkillDataTableCli::FUN_140aafef0, GetIcon
                 DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex()),   // FUN_14083bdc0(time, true, "/", ":")
