@@ -127,6 +127,7 @@ public partial class LiveSession
         if (f == null || !IsInstanceValid(f)) return;
         var guide = CubeCraft.Owner is { IsLocal: true } ? CubeCraft.Guide : null;
         bool onGuide = guideCameraTarget != null && ReferenceEquals(f.CameraTargetOther, guideCameraTarget);
+        var left = guideCameraFocus.Focused as CubeCraftState.ConstructionGuide;
         switch (guideCameraFocus.Tick(guide, onGuide, f.CameraModeType, out bool snap))
         {
             case Ms2.Ui.GuideCameraFocus.Step.Focus:
@@ -144,7 +145,9 @@ public partial class LiveSession
                 guideCameraTarget = null;
                 f.GuideCameraZoom(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Return);
                 f.SetCameraTarget(null, snap);
-                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap}, farthest zoom {f.CameraFarthest})");
+                float fly = left != null && OwnMs2Position() is { } pc
+                    ? f.GuideCameraFlyBack(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Return, pc, left.Position) : 0f;
+                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap}, farthest zoom {f.CameraFarthest}, fly-by {fly:F2} s)");
                 break;
         }
     }
