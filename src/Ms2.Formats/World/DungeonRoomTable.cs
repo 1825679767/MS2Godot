@@ -513,6 +513,8 @@ public sealed class DungeonRoomData
         XmlAttr.UInt(e, "extraRewardTicketBaseCount", ref r.ExtraRewardTicketBaseCount);
         XmlAttr.UInt(e, "lobbyFieldID", ref r.LobbyFieldId);
         XmlAttr.UIntList(e, "fieldIDs", r.FieldIds);
+        XmlAttr.Int(e, "durationTick", ref r.DurationSeconds);            // GMS2's rows: milliseconds
+        r.DurationSeconds /= 1000;
         XmlAttr.Int(e, "durationSeconds", ref r.DurationSeconds);
         XmlAttr.Bool(e, "isExpireTimeOut", ref r.IsExpireTimeOut);
         if (XmlAttr.Str(e, "timerType") is { } tt)

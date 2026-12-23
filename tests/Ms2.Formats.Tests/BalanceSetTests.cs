@@ -199,6 +199,15 @@ public class BalanceSetTests
             "<dungeonRoom dungeonRoomID='2' groupType='1' gearScore='200' limitPlayerLevel='20'/></ms2>"), null, null,
         new ClientConstants(constants.Select(c => new KeyValuePair<string, string>(c.Item1, c.Item2))), overlay);
 
+    // the KMS client's table has the seconds, the GMS2 one milliseconds under another name: the same time as the server's
+    [Test]
+    public void ARoomsTimeIsReadFromBothTables()
+    {
+        var root = XElement.Parse("<ms2><dungeonRoom dungeonRoomID=\"1\" durationSeconds=\"900\"/><dungeonRoom dungeonRoomID=\"2\" durationTick=\"900000\"/><dungeonRoom dungeonRoomID=\"3\"/></ms2>");
+        var t = new DungeonRoomTable(file => file == "DungeonRoom.xml" ? root : null, null, null, null);
+        Assert.That(new uint[] { 1, 2, 3 }.Select(id => t.GetRoom(id).DurationSeconds), Is.EqualTo(new[] { 900, 900, 0 }));
+    }
+
     [Test]
     public void ADungeonRoomShowsTheServersNumbersAndTheListsAreSortedByThem()
     {
