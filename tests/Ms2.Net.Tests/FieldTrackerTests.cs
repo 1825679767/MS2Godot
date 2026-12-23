@@ -389,6 +389,25 @@ public class FieldTrackerTests {
         Assert.That(t.Events.OfType<NpcRemovedEvent>().Count(), Is.EqualTo(1), "a second remove finds no pet");
     }
 
+    /// <summary>OnPlayNpcSound (scenestategame.cpp:7302): an npc's object id and a voice name, on each profile's own number;
+    /// queued behind the npc's add.</summary>
+    [TestCase(false, (ushort) 0x95), TestCase(true, (ushort) 0x97)]
+    public void AnNpcSoundIsQueuedBehindItsNpcsAdd(bool gms2, ushort number) {
+        var profile = gms2 ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
+        Assert.That(profile.Number(Inbound.PlayNpcSound), Is.EqualTo(number));
+        var t = new FieldTracker { NpcLayoutOf = _ => default };
+        AddNpc(t, 5);
+        t.Profile = profile;
+        var w = new ByteWriter();
+        w.WriteInt(5); w.WriteUnicodeString("ko/Npc/01000022");
+        t.Inbound(new RawPacket(number, Bytes(w)));
+        Assert.That(t.Events.Select(e => e.GetType().Name), Is.EqualTo(new[] { nameof(NpcAddedEvent), nameof(NpcSoundEvent) }));
+        Assert.That(t.Events.OfType<NpcSoundEvent>().Single().Sound, Is.EqualTo(new Ms2.Net.Packets.NpcSound(5, "ko/Npc/01000022")));
+        var longer = new ByteWriter();
+        longer.WriteInt(5); longer.WriteUnicodeString("a"); longer.WriteByte(0);
+        Assert.Throws<PacketLayoutException>(() => Ms2.Net.Packets.NpcSound.Read(new ByteReader(Bytes(longer))), "the whole body");
+    }
+
     /// <summary>SetScaleAC only when the packet's scale is not nearly 1 (scenestategame.cpp:9701-9702), else the row's scale.</summary>
     [Test]
     public void APetsScaleReplacesTheRowsOnlyWhenNotOne() {

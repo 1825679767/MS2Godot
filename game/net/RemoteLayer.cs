@@ -2187,6 +2187,10 @@ public sealed partial class RemoteLayer : Node3D
                 if (nr.Dead) LiveSession.Instance?.InteractNpcs?.SetDead(nr.ObjectId, true);
                 else LiveSession.Instance?.InteractNpcs?.Remove(nr.ObjectId);
                 break;
+            case NpcSoundEvent ns:
+                // OnPlayNpcSound (scenestategame.cpp:7302-7310): FindNpcById, then PlayVoiceAt at the npc's position
+                if (npcs.ClientPosition(ns.Sound.ObjectId) is { } mouth) World.NpcTalk.PlayVoiceAt(ns.Sound.Voice, new Vector3(mouth.X, mouth.Z, -mouth.Y));
+                break;
             case NpcMovedEvent nm:
                 npcs.Move(nm);
                 {
