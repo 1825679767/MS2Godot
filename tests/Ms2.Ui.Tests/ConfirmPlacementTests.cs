@@ -507,6 +507,23 @@ public class ConfirmPlacementTests
     }
 
     [Test]
+    public void ARefusedPlaceAnswerPulsesTheActiveCraftsGuide()
+    {
+        // scenestategame.cpp:10012-10021: 0xa's error only (0xf has none), the own pc's, whatever the craft holds; none while dead
+        var c = Craft(2, 0, new Owner());
+        c.OnPlaceAnswer(Answer(ResponseCubePlace.ModePlace, 0x35, 8), 9, dead: false);
+        c.OnPlaceAnswer(Answer(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: true);
+        c.OnPlaceAnswer(Answer(ResponseCubePlace.ModeReplace, 0x35, 9), 9, dead: false);
+        c.OnPlaceAnswer(Answer(ResponseCubePlace.ModePlace, 0, 9), 9, dead: false);
+        Assert.That(c.Current.Pulses, Is.Zero);
+        c.OnPlaceAnswer(Answer(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        Assert.That(c.Current.Pulses, Is.EqualTo(1));
+        var lift = Craft(2, 2, new Owner());
+        lift.OnPlaceAnswer(Answer(ResponseCubePlace.ModePlace, 0x35, 9), 9, dead: false);
+        Assert.That(lift.Current.Pulses, Is.EqualTo(1));
+    }
+
+    [Test]
     public void ARemoveAnswerForThePcShowsTheGuideAgain()
     {
         // scenestategame.cpp:10043-10051: the own pc's active craft shows its guide, then ugc_removeblock

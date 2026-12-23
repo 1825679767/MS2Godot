@@ -30,10 +30,13 @@ public enum CubeGuideAsset : byte
 /// the action key on its cube-mode actions (Unk_ActionKeyManager::GetActiveActionMap @0x140953770,
 /// actionkeyobject.cpp:707-717). The housing service's step for the own pc (FUN_1410cc160, pc.cpp:3083-3089) is the host's
 /// (<see cref="PlotBuildGuides"/>).</para>
-/// STILL-OPEN: what the mode change does besides the craft: the stance change (vfunc_59 5 or 1, pc.cpp:3072-3077), the
-/// weapon effects (FUN_141659000, pc.cpp:2491), MyPC's build HUD dialog 0x4e85 with its sounds and FUN_140ef4330
-/// (mypc.cpp:1364-1397), and the target refresh after SetCraftMode (scenestategame.cpp:7846-7851). The craft's start (<see cref="Start"/>) keeps its cell and its guide's
-/// yaw, not the scale pulse, the effect items or the god mode info. Other pcs' cube modes are not kept.
+/// The rest of the mode change is the host's: the stance (vfunc_59 5 or 1, pc.cpp:3072-3077) and the portrait refresh
+/// (scenestategame.cpp:7846-7851) in game/net/LiveSession.Interact.cs, the build HUD (<see cref="ConstructHelpShown"/>) and the
+/// palette switch FUN_140ef4330 (mypc.cpp:1364-1397) in game/ui/HudScene.ConstructHelp.cs and HudScene.CubePalette.cs. Another
+/// pc's cube mode is kept by game/net/RemoteLayer.cs.
+/// STILL-OPEN: FUN_141659000's cube mode test (pc.cpp:2494) for the own pc, whose weapons stay in the hands when the mode starts in
+/// the battle stance (another pc's go to the sheath: the rig's SetState takes the mode). The craft's start (<see cref="Start"/>)
+/// keeps its cell and its guide's yaw, not the effect items or the god mode info.
 /// </summary>
 public sealed class CubeCraftState
 {
@@ -91,6 +94,14 @@ public sealed class CubeCraftState
             if (Mode == 1) return;
             GuideVisible = visible;
         }
+
+        /// <summary>How many times FUN_1410aa590 (@0x1410aa590, cubecraft_2.cpp:701-704) started m_tPulse, the guide's 200 ms scale
+        /// pulse (<see cref="CubeGuide.Pulse"/>). The drawn guide starts it again on each change (<see cref="CubeGuidePose"/>); a new
+        /// craft has none running (m_tPulse.Reset, :345).</summary>
+        public int Pulses { get; private set; }
+
+        /// <summary>FUN_1410aa590: m_tPulse.Start(200).</summary>
+        public void StartPulse() => Pulses++;
     }
 
     /// <summary>The craft's owner as it reads the local pc. Null while there is no pc to read.</summary>
@@ -151,8 +162,8 @@ public sealed class CubeCraftState
     /// <para>Dialog 0x4e85 follows <see cref="ConstructHelpShown"/>. The system sound MyPC's part plays after the open or the close
     /// (PlaySystemSound, mypc.cpp:1390 / :1396) is returned: <see cref="ChangeModeSound"/> on entering, <see cref="EndModeSound"/>
     /// on leaving, null when the mode did not change or the craft mode is 2; the own pc's caller plays it (a remote pc's
-    /// PC::vfunc_135 plays nothing). Not ported (visuals): the palette dialog switch FUN_140ef4330 and FUN_141adc190 before the
-    /// open.</para></summary>
+    /// PC::vfunc_135 plays nothing). STILL-OPEN: FUN_141adc190 before the open (uiservice.cpp:1521-1541: the open windows close).
+    /// </para></summary>
     public string Set(int cubeMode, int craftMode, CubeItemInfo item, bool dead)
     {
         bool wasIn = InCubeMode;
@@ -262,8 +273,9 @@ public sealed class CubeCraftState
     /// owner, a guide in craft modes 0 and 2 with the build look (common resource cubeMarkEnable, +0x1e8) when m_nCheck is
     /// nonzero, else the move look (cubeMarkDisable, +0x1f0); in craft mode 1 the inventory look (cubeMarkEmpty, +0x1f8);
     /// no guide in another mode. The guide then takes the yaw FUN_1410aa6f0 gives it (:463), which also shows it again
-    /// (SetGuideVisible(true) on both of its paths, :883-916), so a rebuilt guide is drawn even after a placement hid it.
-    /// STILL-OPEN: m_spItem-&gt;Clear() in craft mode 1 (:439); the shift key that keeps it hidden (FUN_1410af770).</summary>
+    /// (SetGuideVisible(true) on both of its paths, :883-916), so a rebuilt guide is drawn even after a placement hid it, but
+    /// not while the player hides the UI (<see cref="UiHidden"/>).
+    /// STILL-OPEN: m_spItem-&gt;Clear() in craft mode 1 (:439).</summary>
     void CreateGuide(Craft c)
     {
         var o = Owner;
@@ -278,7 +290,18 @@ public sealed class CubeCraftState
         if (!c.HasGuide) return;
         c.GuideBuilds++;
         c.GuideYaw = GuideYawOf(o.TargetYaw);
-        c.SetGuideVisible(true);    // FUN_1410aa6f0 (:463) shows it whether or not a cube is in the cell (:883-916)
+        ShowGuideOnCell(c);         // FUN_1410aa6f0 (:463) shows it whether or not a cube is in the cell (:883-916)
+    }
+
+    /// <summary>UISwfEntityManager::FUN_1410af770: the player hid the UI with the hide-UI key (<see cref="MovieLayers.HudHidden"/>);
+    /// null for never. The client's own hide of the guide at the key itself is for region CN only.</summary>
+    public Func<bool> UiHidden { get; set; }
+
+    /// <summary>FUN_1410aa6f0's SetGuideVisible(true) (cubecraft_2.cpp:892-894, :917-919), on both of its paths only while the UI is
+    /// not hidden: a guide a placement hid stays hidden on the next cell in a picture without the UI.</summary>
+    void ShowGuideOnCell(Craft c)
+    {
+        if (UiHidden?.Invoke() != true) c.SetGuideVisible(true);
     }
 
     /// <summary>Unk_PCCubeCraft::FUN_1410ae380 (@0x1410ae380, cubecraft_2.cpp:1336-1404) on the craft's cell:
@@ -820,7 +843,7 @@ public sealed class CubeCraftState
         if (down == c.Cell) return;
         c.Cell = down;                                  // the drawn guide slides there (m_ptLast, m_tSlide.Start(200), :1576-1580: CubeGuide.Slide)
         c.GuideYaw = GuideYawOf(o.TargetYaw);
-        c.SetGuideVisible(true);                        // FUN_1410aa6f0 (:883-890) shows the guide on the new cell
+        ShowGuideOnCell(c);                             // FUN_1410aa6f0 (:883-919) shows the guide on the new cell
     }
 
     /// <summary>FUN_1410aeec0 (@0x1410aeec0, cubecraft_2.cpp:1456-1480): the cell of the point one down, then the cell,
@@ -992,8 +1015,8 @@ public sealed class CubeCraftState
     /// while dead or out of the cube mode) hides its guide (<see cref="Craft.SetGuideVisible"/>), then the place sound.
     /// An error: when the pc's craft holds a lift (PC::FUN_141659690, pc.cpp:1854) the 0x6c9 notice and the NoBuild sound,
     /// else the build notice of the error. <paramref name="selfObject"/> is -1 without a pc.
-    /// <para>Not ported (visual only): 0xa's error starts the active craft's 200 ms scale pulse (FUN_1410aa590,
-    /// cubecraft_2.cpp:701-704; :10021) before the notice.</para>
+    /// <para>0xa's error first starts the active craft's scale pulse (<see cref="Craft.StartPulse"/>, :10017-10019), whatever the
+    /// craft holds; 0xf's does not.</para>
     /// </summary>
     public PlaceAnswer OnPlaceAnswer(ResponseCubePlace m, int selfObject, bool dead)
     {
@@ -1004,6 +1027,7 @@ public sealed class CubeCraftState
             Active(dead)?.SetGuideVisible(false);
             return PlaceAnswer.Placed;
         }
+        if (m.Mode == ResponseCubePlace.ModePlace) Active(dead)?.StartPulse();
         return Current is { HoldsLift: true } ? PlaceAnswer.SameItemHeld : PlaceAnswer.BuildNotice;
     }
 

@@ -25,6 +25,8 @@ public struct CubeGuidePose
         Shown = 4,
         /// <summary>The slide to a new cell moved the model (<see cref="At"/>) this frame.</summary>
         Slide = 8,
+        /// <summary>The pulse of a refused placement changed the model's <see cref="Scale"/> this frame.</summary>
+        Pulse = 16,
     }
 
     /// <summary>The look shown; <see cref="CubeGuideAsset.None"/> while there is no guide.</summary>
@@ -40,21 +42,32 @@ public struct CubeGuidePose
     Vector3 slideFrom;
     long slideStart;
     bool sliding;
+    CubeCraftState.Craft pulseCraft;
+    int pulses;
+    long pulseStart;
+    bool pulsing;
+    float swell;
+
+    /// <summary>The model's scale (vfunc_9): 1, or on the way through <see cref="CubeGuide.Pulse"/>.</summary>
+    public readonly float Scale => 1f + swell;
 
     /// <summary>
     /// <see cref="Follow(CubeCraftState.Craft)"/> plus the slide (Update, cubecraft_2.cpp:1574-1618): a new guide (no look
     /// before) stands on its cell at once (CreateGuide's FUN_1410aa6f0 then UpdateGuidePositions, :463, :567-580); a cell
     /// change of a guide already drawn starts the 200 ms slide from where the model is (m_ptLast = vfunc_3,
     /// m_tSlide.Start(200), :1576-1580) and each later call moves <see cref="At"/> along it (<see cref="CubeGuide.Slide"/>)
-    /// with <see cref="Change.Slide"/>, the guide shown or not. <paramref name="nowMs"/> is a millisecond clock. It
-    /// allocates nothing.
+    /// with <see cref="Change.Slide"/>, the guide shown or not. A pulse the craft started since the last call
+    /// (<see cref="CubeCraftState.Craft.Pulses"/>, m_tPulse) runs the same way through <see cref="Scale"/> with
+    /// <see cref="Change.Pulse"/> (:1624-1640); a start while one runs begins it again. <paramref name="nowMs"/> is a millisecond
+    /// clock. It allocates nothing.
     /// </summary>
     public Change Follow(CubeCraftState.Craft craft, long nowMs)
     {
         var oldLook = Look;
         var oldCell = Cell;
         var change = Follow(craft);
-        if (Look == CubeGuideAsset.None) { sliding = false; return change; }
+        if (!ReferenceEquals(craft, pulseCraft)) { pulseCraft = craft; pulses = 0; pulsing = false; swell = 0f; }
+        if (Look == CubeGuideAsset.None) { sliding = pulsing = false; swell = 0f; pulses = craft?.Pulses ?? 0; return change; }
         if (oldLook == CubeGuideAsset.None) { At = Cell; sliding = false; }
         else if (Cell != oldCell) { slideFrom = At; slideStart = nowMs; sliding = true; }
         if (sliding)
@@ -63,6 +76,14 @@ public struct CubeGuidePose
             At = CubeGuide.Slide(slideFrom, Cell, ms);
             if (ms >= CubeGuide.SlideMs) sliding = false;
             change |= Change.Slide;
+        }
+        if (craft.Pulses != pulses) { pulses = craft.Pulses; pulseStart = nowMs; pulsing = true; }
+        if (pulsing)
+        {
+            long ms = nowMs - pulseStart;
+            pulsing = ms < CubeGuide.PulseMs;
+            swell = pulsing ? CubeGuide.Pulse(ms) - 1f : 0f;
+            change |= Change.Pulse;
         }
         return change;
     }

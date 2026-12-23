@@ -1268,7 +1268,7 @@ public partial class LiveSession : Node
     /// HideVibrate 0x76, ShowVibrate 0x77).</summary>
     public readonly Ms2.Ui.FieldVibrates Vibrates = new();
     /// <summary>The own pc's cube mode and craft (PC::m_nCubeModeFFC, m_pCubeCraft).</summary>
-    public readonly Ms2.Ui.CubeCraftState CubeCraft = new();
+    public readonly Ms2.Ui.CubeCraftState CubeCraft = new() { UiHidden = static () => Ms2Godot.Ui.MovieLayerHost.Layers.HudHidden };
     CubeCraftOwner cubeCraftOwner;
     /// <summary>A Fishing packet that changed <see cref="FishingBook"/>, for the open fishing book (it fills its tab again).</summary>
     public event Action<FishingMessage> FishingReceived;
