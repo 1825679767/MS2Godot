@@ -53,6 +53,8 @@ public static class DialogGates
         (!d.IsDialogEntity || !d.IsClosed) && !d.SwappedClosed && d is not HomeMenuDialogController
         && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase);
 
+    const int CutSceneMovieLayer = 2;
+
     /// <summary>
     /// The dialogs' part of UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:296-330) for a key: layers 0..4 in
     /// turn, each from its tail to its head (<see cref="UiController.EntityLayer"/>, <see cref="UiController.LayerPlace"/>:
@@ -62,11 +64,15 @@ public static class DialogGates
     /// with one pass, no allocation: the walk runs only on a key press. True = a dialog took it.
     /// <paramref name="textFocused"/> is IsTextFieldFocused(2): then a dialog without <see cref="UiController.KeysWhileTextFocused"/>
     /// (m_5c) is passed. The IME composition test (UpdateJapaneseImeComposition, every entity passed) has no input here.
+    /// <paramref name="cutSceneMovie"/> is the key of the playing cut scene movie's pane, which is no dialog (<see cref="CutSceneMovie.AskExitOnEsc"/>):
+    /// it is in layer 2 (UICutSceneMovie::vfunc_52, uicutscenemovie.cpp:87), so it is asked after the boxes of layer 0 and before the
+    /// windows of the layers 3 and 4 that the movie covers; it has no m_5c, so not while text is typed.
     /// </summary>
-    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false)
+    public static bool EscapeKey(IReadOnlyList<UiController> dialogs, bool textFocused = false, Func<bool> cutSceneMovie = null)
     {
         for (int layer = 0; layer < 5; layer++)
         {
+            if (layer == CutSceneMovieLayer && !textFocused && cutSceneMovie?.Invoke() == true) return true;
             long below = long.MaxValue;
             while (true)
             {
