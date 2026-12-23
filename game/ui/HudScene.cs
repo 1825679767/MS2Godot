@@ -1528,7 +1528,7 @@ public partial class HudScene : Node, IUiStageHost
             ExpiringPulse = Settings.BuffExpiringPulse,
             HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
-            BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // uiupperhpbar.cpp:291-293
+            BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // 0x4e96, 0x4ec4 (uiupperhpbar.cpp:293)
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
@@ -1973,6 +1973,7 @@ public partial class HudScene : Node, IUiStageHost
             live.VersionTimeReceived += onVersionTime;
             unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
+            live.StringUpdates.Attach(hudModel.Tables);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
@@ -2603,8 +2604,10 @@ public partial class HudScene : Node, IUiStageHost
                 FishingBiteNone = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.BiteEnd == 0,                  // CFishingManager::FUN_140cdbb90
                 SendFishingMode9 = () => Ms2Godot.Net.LiveSession.Instance?.SendFishingMode9(),                   // CFishingManager::SendFishingMode9
                 SaveAutoFishingMoneyType = kind => { GameOptions.Etc.AutoFishingLastExtendMoneyType = kind; GameOptions.SaveCharacterSettings(); },   // smartpush.cpp:497-498
+                SaveAutoFishingPackage = i => { GameOptions.Etc.AutoFishingLastPackageIndex = i; GameOptions.SaveCharacterSettings(); },   // smartpush.cpp:595-596
+                SaveAutoInstrumentPackage = i => { GameOptions.Etc.AutoPlayInstrumentLastPackageIndex = i; GameOptions.SaveCharacterSettings(); },   // :848-849
+                PlayInstrumentAutoPlay = () => instrumentDialog?.AutoPlay == true,       // UIPlayInstrumentDialog::GetAutoPlay (:698)
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
-                PlayInstrumentAutoPlay = () => instrumentDialog?.AutoPlay == true,   // the play dialog's auto play box (smartpush.cpp:689-701)
                 FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
                 FindNearbyFunctionCubeRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyFunctionCubeRecipeForSmartPush(kind) ?? 0,
                 RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
@@ -3235,6 +3238,7 @@ public partial class HudScene : Node, IUiStageHost
         book.ShownName = name => hudModel.ShownName(name);
         book.LocalName = localName;
         book.Send = live != null ? live.SendGroupChat : packet => GD.Print($"groupchat: offline, not sent: {packet}");
+        book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest;   // m_refuseInvite (groupchatmanager.cpp:634)
         book.ChatLimited = () => live?.FieldHasLimitContent(0x100) ?? false;    // groupchatmanager.cpp:566
         book.BlockedMessage = () => live?.Blocks.BlockedMessage(2);     // FindBlockedAction(2), GetBlockActionMessage
         var b = new GroupMessengerBrowserController
@@ -4056,6 +4060,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         c.HasPlayer = () => Ms2Godot.Net.LiveSession.Instance is { TaxiPlayerReady: true };
         c.PlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.TaxiPlayerDead ?? false;
+        c.PlayerInCubeMode = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.InCubeMode == true;   // MyPC::IsInCubeMode (CheckCashTaxi)
         c.PlayerStateId = () => Ms2Godot.Net.LiveSession.Instance?.TaxiPlayerStateId ?? 0;
         c.CanEnterState = next => Ms2Godot.Net.LiveSession.Instance is { } l && Ms2.Ui.OwnPcState.CanEnterCall(next, l.OwnCurStateIdNow, l.OwnCurSubStateNow);   // FUN_141527160 (mypc.cpp:1873-1882), the sub FUN_14166cc80
         c.PlayerRotation = () => Ms2Godot.Net.LiveSession.Instance?.TaxiPlayerRotation ?? default;
@@ -4088,7 +4093,6 @@ public partial class HudScene : Node, IUiStageHost
         // the air taxi (CheckCashTaxi, FUN_141b614c0, TakeCashTaxi): the live session's bag, VIP time and cash call
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
         c.PlayerVip = () => Ms2Godot.Net.LiveSession.Instance is { } l && l.Me.PremiumTime > l.ServerTime;   // PC::IsVip
-        c.PlayerInCubeMode = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.InCubeMode == true;   // the box 0x92 instead of a move
         c.FeatureEnabled = id => hudModel.IsFeatureEnabled(id);
         c.FreeAirTaxi = () => Ms2Godot.Net.LiveSession.Instance?.EventStates.FreeAirTaxiActive ?? false;   // CGameRule::IsFreeAirTaxiActive
         c.TicketCount = tag => Ms2Godot.Net.LiveSession.Instance?.TicketCount(tag) ?? 0;
@@ -6229,6 +6233,7 @@ public partial class HudScene : Node, IUiStageHost
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
             EditItemUid = editItemUid,
+            MadeSound = () => FieldAudio.Instance?.PlayUi("PC_make_ugcItem"),
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             LackCurrency = UgcItemLackCurrency,   // FUN_1418ff110(price type, price, true)'s notice (uiugcitemeditdialog.cpp:1111-1153)
             Voucher = () => BagFirstByTag(5) is { } v ? hudModel.Tables.ItemName(v.ItemId) ?? "" : null,   // the first tag-5 item (FUN_141b40300)

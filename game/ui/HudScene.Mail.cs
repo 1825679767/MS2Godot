@@ -54,6 +54,7 @@ public partial class HudScene
             int region = lang switch { "KR" => 0, "JP" => 1, "CN" => 3, _ => 2 };   // as NewNotices: assumed from the language
             string Player() => hudModel.ShownSelfName;
             mailTexts.CommonByKey = hudModel.Tables.Common;
+            mailTexts.Updated = hudModel.Tables.UpdatedMail;
             mailTexts.TableString = hudModel.Tables.StringTableText;
             mailTexts.LocalizedText = t => ServerStringGroup.LocalizedText(t, lang, region);
             mailTexts.ReplaceValueWords = t => reserved.ReplaceValueWords(t, Player());
@@ -119,6 +120,7 @@ public partial class HudScene
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ReadMail -= Read;
             book.RefreshRequested -= Refresh; book.MenuCount -= Count; book.Sent -= Sent; book.ErrorCode -= SendError; book.GiftReceived -= Gift;
             live.MailListOpen = () => false;
+            book.HasTutorial = () => false;
             mailsWatched = false;
         };
     }

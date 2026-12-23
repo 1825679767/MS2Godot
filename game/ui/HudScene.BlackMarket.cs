@@ -32,11 +32,11 @@ public partial class HudScene
         book.Common = t.Common;
         book.CommonKey = t.Common;
         book.ItemName = t.ItemName;
+        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
         book.ItemData = t.Items;
         book.Locale = t.Locale;
         book.SellMinPrice = t.BlackMarketSellMinPrice;
         book.SellMaxPrice = t.BlackMarketSellMaxPrice;
-        book.PropertyProtectionTime = () => t.PropertyProtectionTime;   // blackmarketman.cpp:490
         book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         book.Dialog = () => BlackMarketOpen ? blackMarket : null;

@@ -232,8 +232,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public Func<GroupMessengerBrowserController> GroupMessenger = () => null;
     /// <summary>FUN_141028be0 (ugcimagepath.cpp:417) with no download: the character's profile image path for its picture.</summary>
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
-    /// <summary>The own PC's proxy tally summed (FindProxyObject(...)->GetTally()->Sum(), uipartydialog.cpp:2004-2008); 0 without a
-    /// proxy. Not the own party record's trophy.</summary>
+    /// <summary>CAchieveManager::GetTally (the own PC's proxy tally, proxygameobject.cpp:354), summed: the
+    /// tally is RebuildTally over the started achievements (achievemanager.cpp:756); the own party record's trophy is not what
+    /// the client reads.</summary>
     public Func<int> OwnTrophy = () => 0;
     /// <summary>PCBase::IsDead of the local player (the live MyCharacter.Dead); null: no live state, the current health stands in.</summary>
     public Func<bool?> LocalPlayerDead = () => null;

@@ -91,8 +91,7 @@ public partial class HudScene
             ActionKeyDown = CompactActionDown,
             IsPreviewHudOn = () => itemPreviewHudOn,            // ItemPreviewMgr::IsHudOn (uiattendgiftdialog.cpp:628)
             PreviewItem = item => OpenItemPreview(item, 0),     // ItemPreviewMgr::OpenPreview(item, 0) (uiattendgiftdialog.cpp:628)
-            // FUN_1418fe220 (uicommon.cpp:713-721): the in-game browser window; an empty address does nothing
-            ShowDetail = static url => { if (!string.IsNullOrEmpty(url)) WebBrowser.Navigate(url); },
+            ShowDetail = WebBrowser.Navigate,                   // FUN_1418fe220 (uiattendgiftdialog.cpp:294)
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

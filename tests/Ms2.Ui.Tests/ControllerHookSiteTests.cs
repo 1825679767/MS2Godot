@@ -66,7 +66,6 @@ public class ControllerHookSiteTests
         ("For a game master or a debug build only.",
             @"Mastery.IsDebugMode ItemRemakeOptionDialog.DebugResend ServerListDialog.GmGrade Achieve.DebugMode MaidDialog.DebugMode PetSystemDialog.DebugMode
               HouseMark.WorldHides"),
-        (Pending, "UgcItemEditDialog.DesignTooltip UgcItemEditDialog.MadeSound"),
         (InWork, "CharacterCreateSelect.JobShown CharacterCreateSelect.StopMusic"),
         ("The ranking windows' cache is emptied when a session ends, which every way to the server list goes through.",
             "ServerListDialog.ClearRanking"),
@@ -94,10 +93,7 @@ public class ControllerHookSiteTests
         ("Not ported: the basket's bill for a product with choices; the product goes into the basket at once.", "MarketBillParam.Cancel"),
     };
 
-    /// <summary>The one reason whose hooks may be set already: the change that sets them is on its way.</summary>
-    const string Pending = "Set by another change that is not in yet; take the hook out of the list once it is.";
-
-    /// <summary>In work elsewhere; may be set already, as <see cref="Pending"/>.</summary>
+    /// <summary>In work elsewhere; may be set already: take the hook out of the list then.</summary>
     const string InWork = "In work: the character screen's job music.";
 
     const string Generic = @"(?:<(?:[^<>;={}]|<(?:[^<>;={}]|<[^<>;={}]*>)*>)*>)?";
@@ -331,7 +327,7 @@ public class ControllerHookSiteTests
         Assert.That(listed, Is.Unique);
         var found = unset.Except(listed).ToList();
         Assert.That(found, Is.Empty, "nothing sets these hooks: wire them in the host, give them a default, or list them with the reason:\n" + string.Join("\n", found));
-        var stale = Unset.Where(u => u.Reason != Pending && u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(others).Except(unset).ToList();
+        var stale = Unset.Where(u => u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(others).Except(unset).ToList();
         Assert.That(stale, Is.Empty, "these hooks are set or gone, take them out of the list:\n" + string.Join("\n", stale));
     }
 
