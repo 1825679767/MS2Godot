@@ -1,8 +1,11 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Maple2.PacketLib.Tools;
 using Ms2.Formats.Pack;
+using Ms2.Net;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -199,6 +202,25 @@ public class BlueMarbleBoardTests
         Assert.That(b.Visible(b.Host.Entity), Is.True, "after it");
     }
 
+    /// <summary>A board whose message never came (a server without the event) holds nothing of the player's and asks again when it is
+    /// opened again; a filled one does not.</summary>
+    [Test]
+    [GameData]
+    public void ABoardWithoutItsMessageAsksAgainWhenOpenedAgain()
+    {
+        var b = new Board();
+        string load = new MapleopolyRequest(MapleopolyRequest.LoadCommand).ToString();
+        b.Tick(30);
+        Assert.That(b.Sent, Is.EqualTo(new[] { load }));
+        Assert.That((b.C.KeysHeld, b.C.InMiniGameScene), Is.EqualTo((false, false)), "the player can walk and sees the field's windows");
+        b.C.OpenAgain();
+        Assert.That(b.Sent, Is.EqualTo(new[] { load, load }));
+        b.Load(Cells());
+        Assert.That(b.Visible(b.Host.Entity), Is.True);
+        b.C.OpenAgain();
+        Assert.That(b.Sent, Has.Count.EqualTo(2), "a filled board stays as it is");
+    }
+
     /// <summary>The roll's sum is shown once the dice stop, then the piece walks, one cell after another.</summary>
     [Test]
     [GameData]
@@ -222,6 +244,61 @@ public class BlueMarbleBoardTests
         }
         Assert.That(up, Is.InRange(95, 105), "the notice's 100 frames");
         Assert.That(Rt.ToNumber(b.Host.Get(b.Host.Child("m_cursor"), "idx")), Is.EqualTo(5));
+        b.NoErrors();
+    }
+
+    /// <summary>
+    /// Whole turns against a GMS2 server that answers every "shown" with the cell the dice led to and does not keep a move back or
+    /// forward: each roll shows its sum and the dice button comes back, also after such a cell, and the talk ends.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryRollShowsItsSumAndGivesTheButtonBack()
+    {
+        var b = new Board(gms2: true);
+        b.Player.Translate = k => k == "$s_bluemarble_dice_result" ? "sum {0}" : k;
+        var kinds = new Dictionary<int, (short Kind, int Arg)> { [5] = (3, 4), [10] = (2, 3) };
+        int total = 0, answers = 0;
+        void Receive(Action<ByteWriter> write)
+        {
+            var w = new ByteWriter();
+            write(w);
+            b.C.OnMessage(MapleopolyMessage.Read(new ByteReader(w.ToArray()), ProtocolProfile.Gms2));
+        }
+        var inbox = new Queue<Action>();
+        b.C.Send = m =>
+        {
+            if (m is not MapleopolyRequest { Command: MapleopolyRequest.ShownCommand }) return true;
+            answers++;
+            var (kind, arg) = kinds.GetValueOrDefault(total);
+            int to = total + (kind == 3 ? arg : kind == 2 ? -arg : 0);
+            inbox.Enqueue(() => Receive(w => { w.WriteByte(4); w.WriteShort(kind); w.WriteInt(arg); w.WriteInt(to); w.WriteInt(0); w.WriteInt(0); w.WriteByte(0); w.WriteInt(0); }));
+            return true;
+        };
+        b.Load(Cells());
+        var notice = b.Host.Child("m_notifyDice");
+        foreach (var (d1, d2) in new[] { (2, 3), (1, 4), (3, 3), (1, 1) })
+        {
+            answers = 0;
+            b.C.OnCallback("onDice", Array.Empty<object>());
+            total += d1 + d2;
+            Receive(w => { w.WriteByte(2); w.WriteByte(0); w.WriteInt(total); w.WriteInt(d1); w.WriteInt(d2); w.WriteInt(0); });
+            string said = null;
+            int ticks = 0;
+            for (; ticks < 3000 && !Rt.ToBoolean(b.Host.Get(b.Host.Child("m_dice"), "enabled")); ticks++)
+            {
+                if (ticks % 5 == 4 && inbox.TryDequeue(out var answer)) answer();
+                b.Tick(1);
+                if (said == null && b.Visible(notice)) said = Rt.ToString(b.Host.Get(b.Host.Get(b.Host.Get(notice, "result"), "textField"), "text"));
+            }
+            Assert.That(said, Is.EqualTo($"sum {d1 + d2}"), $"the roll to {total}");
+            Assert.That(ticks, Is.LessThan(3000), $"the button after the roll to {total}");
+            Assert.That(answers, Is.LessThanOrEqualTo(2), $"requests after the roll to {total}");
+            Assert.That(inbox, Is.Empty);
+            var (kind, arg) = kinds.GetValueOrDefault(total);
+            Assert.That(b.C.Position, Is.EqualTo(total + (kind == 3 ? arg : kind == 2 ? -arg : 0)));
+            Assert.That(Rt.ToNumber(b.Host.Get(b.Host.Child("m_cursor"), "idx")), Is.EqualTo(b.C.Position % BlueMarbleGameDialogController.LapCells));
+        }
         b.NoErrors();
     }
 

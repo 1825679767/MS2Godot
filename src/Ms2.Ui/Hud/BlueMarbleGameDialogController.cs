@@ -108,6 +108,20 @@ public sealed class BlueMarbleGameDialogController : UiController
         Send(new MapleopolyRequest(MapleopolyRequest.LoadCommand));
     }
 
+    /// <summary>The load message has filled the board.</summary>
+    public bool Filled { get; private set; }
+
+    /// <summary>
+    /// The dialog is opened again while it is up: a board still without its message asks for it again. A server without the event
+    /// answers nothing, and the board then stays hidden, where neither Esc nor its exit button reaches it. The client leaves it so
+    /// (CUIService::OpenDialog keeps an open dialog), and the board does not come up before the next map even when the event has
+    /// begun since (deviation).
+    /// </summary>
+    public void OpenAgain()
+    {
+        if (Loaded && !Filled) Send(new MapleopolyRequest(MapleopolyRequest.LoadCommand));
+    }
+
     /// <summary>vfunc_26 (@0x140f216f0): every bound slot is destroyed (it runs on the unload; the close reaches it as well).</summary>
     public override void Close()
     {
@@ -186,7 +200,8 @@ public sealed class BlueMarbleGameDialogController : UiController
         return key;
     }
 
-    int RankOf(ItemData data, int rank) => IsGms2 ? rank : data.Rank;
+    /// <summary>GMS2 shows the rank the server or the event gives; a message in the KMS layout has none (0), then the data's.</summary>
+    int RankOf(ItemData data, int rank) => IsGms2 && rank > 0 ? rank : data.Rank;
 
     ItemData DataOf(int itemId) => Model.Tables.Items.Get(itemId);
 
@@ -213,6 +228,7 @@ public sealed class BlueMarbleGameDialogController : UiController
         consumeItemId = m.ConsumeItemId;
         consumeItemCount = m.ConsumeItemCount;
         if (!Loaded) return;
+        Filled = true;
         string name = Model.Tables.StringTableText(1, consumeItemId) ?? "";
         // a Flash key: FUN_140f24320("$s_bluemarble_warning", ...) (uibluemarblegamedialog.cpp:201)
         Host.SetChildText("m_warning", ClientFormat.Format(Loc("s_bluemarble_warning"), name, consumeItemCount));
@@ -243,15 +259,22 @@ public sealed class BlueMarbleGameDialogController : UiController
         Send(new MapleopolyRequest(MapleopolyRequest.ShownCommand));
     }
 
+    /// <summary>
+    /// vfunc_79 kind 4 (uibluemarblegamedialog.cpp:228). A move back or forward asks for the next result (kind 3), the one of the
+    /// cell it ends on. A server that has not kept the move answers with the same one again: the walk is then from a cell to
+    /// itself, and the movie's onActionWalk never ends one (move() with no steps calls nothing back), so the client's queue stands,
+    /// the dice button stays off and the two sides send to each other without end. Here such a result ends the turn (deviation).
+    /// </summary>
     void OnResult(MapleopolyMessage m)
     {
         int prev = position;
         int action = m.Action & 0xffff;
         position = m.Position;
         freeDice = m.FreeDice;
-        bool reset = action != 2 && action != 3;
+        bool walk = action == 2 || action == 3, stands = walk && position == prev;
+        bool reset = !walk || stands;
         if (!Loaded) return;
-        ActionNotify(action, m.Arg, prev);
+        if (!stands) ActionNotify(action, m.Arg, prev);
         LapRewards(prev, position);
         if (IsGms2) RewardNotify(m.ItemId, m.Rarity, false);   // @0x140836034: always; an unknown item shows nothing
         else if (action == 10 || action == 9) RewardNotify(m.Arg, m.Arg2, false);

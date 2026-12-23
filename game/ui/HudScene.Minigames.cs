@@ -417,6 +417,7 @@ public partial class HudScene
                 blueMarble = c;
                 MountMini(c, () => blueMarbleMovie, m => blueMarbleMovie = m);
             }
+            else blueMarble.OpenAgain();
             return BlueMarbleOpen ? BlueMarbleGameDialogController.UiId : 0;
         }
         if (name.Equals("CardReverseGameDialog", StringComparison.OrdinalIgnoreCase))
