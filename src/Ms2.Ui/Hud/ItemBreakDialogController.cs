@@ -548,8 +548,15 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         return tip.Data;
     }
 
-    /// <summary>ItemBreakSlot::vfunc_25: GetSlotItemClone(index), the listed item (an empty slot has none).</summary>
-    Item ItemOf(int slot) => Mgr.Uid(slot) is long uid and not 0 ? Mgr.Find(uid) : null;
+    /// <summary>ItemBreakSlot::vfunc_25: CItemBreakManager::GetSlotItemClone(index) (@0x140531ce0), a copy of the inventory's item
+    /// with the listed count, for the slot, its tooltip, the link and the preview (an empty slot has none).</summary>
+    Item ItemOf(int slot)
+    {
+        if (Mgr.Uid(slot) is not (long uid and not 0) || Mgr.Find(uid) is not { } held) return null;
+        var item = held.Clone();
+        item.SetCountClamped((int)Mgr.Count(slot));
+        return item;
+    }
 
     public long? BreakSlotUid(string name) => ParseSlot(name, out int i) && Mgr != null ? Mgr.Uid(i) : null;
     public bool IsBreakSlot(string name) => ParseSlot(name, out _);

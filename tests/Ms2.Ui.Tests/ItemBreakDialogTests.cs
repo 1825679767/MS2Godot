@@ -218,6 +218,47 @@ public class ItemBreakDialogTests
         }
     }
 
+    /// <summary>CItemBreakManager::GetSlotItemClone (@0x140531ce0): 10 of a stack of 50 listed is a slot of 10, in the link and the
+    /// preview too; what is sent is the uid and count the window shows, and the bag's stack is untouched.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void APartlyListedStackShowsAndSendsTheListedCount(bool donation)
+    {
+        var r = new Rig(donation);
+        int id = Enumerable.Range(40200001, 400).First(i => r.Model.Tables.Items.Get(i) is { IsStackable: true, HasSkinType: false, EnableBreak: not 0, SlotMax: >= 50 });
+        var stack = Item.Create(r.Model.Tables.Items, id, 3);
+        stack.Uid = 500; stack.Count = 50;
+        stack.Record = new EquipItem { Id = id, Uid = 500 };
+        r.Inv[500] = stack;
+        r.Sent.Clear();
+        if (donation) r.Put(500, 3, 10);        // a stack is not equipment: the server alone could list it here
+        else
+        {
+            r.M.InputText = _ => "10";
+            Assert.That(r.M.TryAddItem(stack, 3), Is.EqualTo(1));
+            var box = r.Boxes.Single();
+            Assert.That((box.InputDefault, r.Sent.Count), Is.EqualTo(("50", 0)));
+            Assert.That(box.Callback(0, box), Is.True);
+            Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.AddItem(500, 10, 3)) }), "the typed count of this uid");
+            r.Put(500, 3, 10);
+        }
+        Assert.That(Rt.ToString(r.Host.Get(r.C.GetBinding(r.C.SlotName(3)), "itemCount")), Is.EqualTo("10"));
+        Item linked = null, shown = null;
+        r.C.LinkItem = i => linked = i;
+        r.C.PreviewItem = i => shown = i;
+        r.C.OnCallback("notifySlotShiftClick", new object[] { r.C.SlotName(3) });
+        r.C.ActionKeyDown = k => k == 0x49406;
+        r.C.OnCallback("notifySlotUse", new object[] { r.C.SlotName(3), 1 });
+        Assert.That((linked.Uid, linked.ItemId, linked.Count), Is.EqualTo((500L, id, 10u)));
+        Assert.That((shown.Uid, shown.ItemId, shown.Count), Is.EqualTo((500L, id, 10u)));
+        Assert.That(stack.Count, Is.EqualTo(50u), "the bag's item is not changed");
+        r.C.ActionKeyDown = _ => false;
+        r.Sent.Clear();
+        r.C.OnCallback("notifySlotUse", new object[] { r.C.SlotName(3), 1 });
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.RemoveItem(500)) }));
+    }
+
     [GameData]
     [Test]
     public void ABreakSlotShowsNoItemOrTooltipWithoutTheLocalPlayer()
