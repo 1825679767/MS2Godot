@@ -4,6 +4,8 @@ namespace Ms2.Ui.Phone;
 public enum PhoneLook
 {
     None, Window, Panel, Grey, Yellow, Off, Cell, CellOn, Field, Slot, Dim, Divider, Thumb, Clear,
+    /// <summary>A row of a list: one to choose, the head of a group, the chosen one.</summary>
+    Card, CardHead, CardOn,
 }
 
 public enum PhoneAlign { Left, Middle, Right }

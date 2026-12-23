@@ -172,6 +172,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
     readonly List<PhoneMoney> money = new();
     /// <summary>Where the money field and the search field stand: the left and right edge of the area below; no width = none.</summary>
     protected PhoneRect MoneyEdges, SearchEdges, CloseEdges;
+    /// <summary>The edges of what a window puts into the title bar itself (<see cref="BuildOwn"/>).</summary>
+    protected PhoneRect OwnEdges;
+    /// <summary>Puts the window's own parts into the title bar.</summary>
+    protected virtual void BuildOwn(PhoneRect box) { }
 
     protected void SetMoney(IEnumerable<PhoneMoney> amounts) { money.Clear(); money.AddRange(amounts); Mark(Bar); }
 
@@ -213,10 +217,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
             Bar.Parts.Add(p);
             x += w + M.Gap;
         }
-        int end = !MoneyEdges.Empty ? MoneyEdges.X : !SearchEdges.Empty ? SearchEdges.X : CloseEdges.Empty ? M.SafeRight - h : CloseEdges.X;
+        int end = !OwnEdges.Empty ? OwnEdges.X : !MoneyEdges.Empty ? MoneyEdges.X : !SearchEdges.Empty ? SearchEdges.X : CloseEdges.Empty ? M.SafeRight - h : CloseEdges.X;
         Bar.Parts.Add(Kit.Text("title", Title, M.S(56), PhoneKit.White, x, middle, width: end - x - M.Gap));
         if (!MoneyEdges.Empty) BuildMoney(new PhoneRect(MoneyEdges.X, y, MoneyEdges.W, h), middle);
         if (!SearchEdges.Empty) BuildSearch(middle);
+        if (!OwnEdges.Empty) BuildOwn(new PhoneRect(OwnEdges.X, y, OwnEdges.W, h));
         var close = CloseEdges.Empty ? new PhoneRect(M.SafeRight - h, y, h, h) : new PhoneRect(CloseEdges.X, y, CloseEdges.W, h);
         Bar.Parts.Add(Kit.Button("close", close, null, AskClose, icon: "close", iconHeight: M.S(56), row: "title bar"));
     }
