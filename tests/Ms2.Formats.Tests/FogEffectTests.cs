@@ -189,6 +189,65 @@ public class FogEffectTests
         Assert.That(f.Effects.Count, Is.Zero);
     }
 
+    /// <summary>The fog script of 51000003_dg (trigger/51000003_dg/fog.xml): its Round_check turns the round effects off and the
+    /// clearing one on, which was on before, and a round turns its own on. The clearing one starts from the round's fog each time.</summary>
+    [Test, GameData]
+    public void TheRoundsOfTheFogScriptCloseAndClear()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        EffectPart Of(string name) => EffectTable.Parse(PackXml.Parse(packs.Read("Xml", $"effect/bg/common/{name}.xml"))).Single(p => p.Fog != null);
+        var clear = Of("eff_fog_massive_restore");
+        var f = new FieldOf();
+        int handle = 0, clearing = 0;
+        void Run(float seconds) { for (int i = 0; i < seconds * 50; i++) f.Effects.Step(0.02f); }
+        void RoundCheck(int round)   // the trigger object's event: the old effect stops, then it starts when on
+        {
+            f.Effects.Stop(round);
+            f.Effects.Stop(clearing);
+            f.Effects.Start(clear, clearing = ++handle);
+        }
+        RoundCheck(0);
+        Run(25);
+        Assert.That(f.Now, Is.EqualTo(clear.Fog.State));
+        foreach (var name in new[] { "eff_fog_massive", "eff_fog_massive_02", "eff_fog_massive_02", "eff_fog_massive_03", "eff_fog_massive_05" })
+        {
+            var part = Of(name);
+            int round = ++handle;
+            f.Effects.Start(part, round);
+            Run(part.Duration / 2);
+            Assert.That(f.Now.Far, Is.GreaterThan(part.Fog.Far).And.LessThan(clear.Fog.Far), name + " closes in");
+            Run(30 - part.Duration / 2);
+            Assert.That(f.Now, Is.EqualTo(part.Fog.State), name + " stays for its round");
+            RoundCheck(round);
+            Run(clear.Duration / 2);
+            Assert.That(f.Now.Far, Is.EqualTo((part.Fog.Far + clear.Fog.Far) / 2).Within(200f), "it clears from there");
+            Run(25 - clear.Duration / 2);
+            Assert.That((f.Now, f.Effects.Count), Is.EqualTo((clear.Fog.State, 0)), "clear before the next");
+        }
+    }
+
+    /// <summary>The blackout of 02000349_bf covers the player too, by the client's own numbers: the shaders' share is
+    /// (depth - near - the camera mode's distance) / (far - near), and with that field's steep camera the player is farther from
+    /// the eye than its distance on the ground. At the nearest zoom the view is level and the player stays clear.</summary>
+    [Test, GameData]
+    public void TheBlackoutCoversThePlayerAtTheFieldsCameraAndNotAtTheNearestZoom()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var black = EffectTable.Parse(PackXml.Parse(packs.Read("Xml", "effect/bg/common/eff_fog_black_500.xml"))).Single(p => p.Fog != null).Fog.State;
+        var (near, far) = CameraFrustum.GameplayDefault.ShaderFogRange(black.Near, black.Far);
+        var zoom = new TargetCameraZoom { Setting = FieldData.FindByXBlock(packs, "02000349_BF").Camera };
+        zoom.Reset();
+        Assert.That((zoom.Distance, zoom.Setting.VAngleDeg), Is.EqualTo((1100f, 30f)));
+        float Share(float dist, float height)
+        {
+            zoom.Place(System.Numerics.Vector3.Zero, dist, 0, out var eye, out var look, out _);
+            float depth = System.Numerics.Vector3.Dot(new System.Numerics.Vector3(0, height, 0) - eye, System.Numerics.Vector3.Normalize(look - eye));
+            return Math.Clamp((depth - near - dist) / (far - near), 0, 1);
+        }
+        Assert.That((Share(zoom.Distance, 0), Share(zoom.Distance, 150)), Is.EqualTo((1f, 1f)), "feet and head");
+        Assert.That(Share(TargetCameraZoom.Nearest, 60), Is.EqualTo(0f).Within(0.1f), "the nearest zoom");
+    }
+
     /// <summary>Every fog part of the data: it has a &lt;fog&gt;, is made, needs neither a delay nor a loop, and runs from the
     /// field's fog to its own.</summary>
     [Test, GameData]
