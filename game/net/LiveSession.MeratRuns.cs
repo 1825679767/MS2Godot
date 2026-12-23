@@ -10,7 +10,7 @@ namespace Ms2Godot.Net;
 /// <summary>
 /// The live harness's product tooltip step (among the combat steps of MS2_LIVE_MOVES); it only looks, nothing is bought.
 /// merattip  the merat market opened on the first tab with products. The mouse goes over its rows until three of them showed a tooltip;
-///           then two products with different slots are tried on and the mouse goes on their icons. One shot each.
+///           then two products with different slots are tried on and the mouse goes on their icons. One shot each; the market is closed again.
 /// </summary>
 public partial class LiveSession
 {
@@ -50,7 +50,7 @@ public partial class LiveSession
         var tried = MeratHeld.Premium.Where(p => p.Premium is { } m && Wearable(m.ItemId)).ToList();
         int listed = tried.Count;
         if (listed < 2)      // a server may list no premium equip: stand-in products, said in the log
-            tried.AddRange(items.ItemNameIds().Where(i => i / 100000 is 113 or 114 or 115 or 116 or 117).Order().Where(Wearable).Take(400).Select((i, n) => new Ms2.Net.Packets.MeratProduct
+            tried.AddRange(items.ItemNameIds().Where(i => i / 100000 is 113 or 114 or 115 or 116 or 117).Order().Where(Wearable).GroupBy(i => i / 100000).Select(g => g.First()).Select((i, n) => new Ms2.Net.Packets.MeratProduct
             {
                 Kind = 0, Key = new Ms2.Net.Packets.MeratKey(90_000_201 + n, 0),
                 Premium = new Ms2.Net.Packets.MeratPremiumProduct { Id = 90_000_201 + n, Type = 8, ItemId = i, Grade = 1, Currency = 1, Price = 100, SalePrice = 100, Quantity = 1, JobFlags = 0xfff },
@@ -70,6 +70,8 @@ public partial class LiveSession
             check($"merattip: icon {i} shows a tooltip", await Hover(icons[i]));
             shot($"merattip_icon{i}.png");
         }
+        market.CloseAtOnce();   // the next step opens it anew
+        await frames(20);
         return true;
     }
 }
