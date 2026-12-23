@@ -258,9 +258,9 @@ public sealed class ItemOptionTables
 
     /// <summary>
     /// STAND-IN (STILL-OPEN): the stat definitions of a pack that has no statStringTable.xml (the GMS2 data has none, in table/,
-    /// table/na/ or any other entry; LoadStatDefinitions stat.cpp:180 would find none either). These are the 33 rows of
-    /// KMS2_DEV's table/statstringtable.xml (stat id, option name, valueType) copied here, since the pack gives no table of its
-    /// own to read. The texts are inferred from the option name: the GMS2 stringcommon.xml holds the client's own common-string keys
+    /// table/na/ or any other entry; LoadStatDefinitions stat.cpp:180 would find none either). The ids are the GMS2 client's own
+    /// (GMS2_64 @0x1404789b0 builds its 0x23 rows in code): 0-28 and 32 as KMS2_DEV's table/statstringtable.xml, but 29 and 30
+    /// are "dmg" (KMS: bap, bap_pet), 31 "pen", 33 "bap" and 34 "bap_pet". The value types are the KMS rows'. The texts are inferred from the option name: the GMS2 stringcommon.xml holds the client's own common-string keys
     /// s_word_stat_&lt;option&gt; (name) and s_word_stat_&lt;option&gt;_v (value format), which the client lists in its CommonStringTable
     /// (commonstringtable.cpp:2781-2880); <see cref="FallbackStatTexts"/> files them under the ids the table would give.
     /// The pack also has s_word_stat_&lt;option&gt;_r rate texts; LoadStatDefinitions (stat.cpp:180-198) reads only valueStringID,
@@ -270,8 +270,8 @@ public sealed class ItemOptionTables
     {
         ("str", 1), ("dex", 1), ("int", 1), ("luk", 1), ("hp", 1), ("hp_rgp", 1), ("hp_inv", 1), ("sp", 1), ("sp_rgp", 1), ("sp_inv", 1),
         ("ep", 1), ("ep_rgp", 1), ("ep_inv", 1), ("asp", 1), ("msp", 1), ("atp", 1), ("evp", 1), ("cap", 1), ("cad", 1), ("car", 1),
-        ("ndd", 1), ("abp", 2), ("jmp", 2), ("pap", 1), ("map", 1), ("par", 1), ("mar", 1), ("wapmin", 1), ("wapmax", 1), ("bap", 1),
-        ("bap_pet", 1), ("pen", 2), ("rmsp", 1),
+        ("ndd", 1), ("abp", 2), ("jmp", 2), ("pap", 1), ("map", 1), ("par", 1), ("mar", 1), ("wapmin", 1), ("wapmax", 1), ("dmg", 1),
+        ("dmg", 1), ("pen", 2), ("rmsp", 1), ("bap", 1), ("bap_pet", 1),
     };
 
     /// <summary>The common-string key stem of a stat option: the weapon's min and max attack are s_word_stat_wap_d_v and

@@ -34,9 +34,8 @@ public sealed partial class MeratMarketDialogController
     /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
     /// uimeratmarketdialog.cpp:3343): true when blocked (the host shows the box).</summary>
     public Func<int, bool> BlockedAction = _ => false;
-    /// <summary>Tagged achieve title (FUN_14093bad0) and require-achieve tooltip text (GetRequireAchieveText).</summary>
+    /// <summary>Tagged achieve title (FUN_14093bad0).</summary>
     public Func<int, int, string, string> TaggedAchieveTitle = (_, _, _) => "";
-    public Func<int, int, string> RequireAchieveTooltipText = (_, _) => "";
     /// <summary>Blind manager check for UGC product uid (IsBlockedId(3, uid)).</summary>
     public Func<long, bool> IsBlindProduct = _ => false;
     /// <summary>Empty inventory slot count per tab & item tab lookup (FUN_140ebcc20, uimeratmarketcommon.cpp:594).</summary>
@@ -624,7 +623,7 @@ public sealed partial class MeratMarketDialogController
         if (product.Kind == 1 && product.Ugc is { } ugc && IsBlindProduct?.Invoke(ugc.Uid) == true) return;
         SelectedProduct = product;
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
-        int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : (Model?.Tables.Items.Get(itemId)?.Rank ?? 0);
+        int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
         if (itemId != 0 && Model?.Tables.Items.Get(itemId) is { } data && Item.Create(data, rarity) is { } item)
             OpenProduct(product, data, item);
         PreviewChanged?.Invoke();
@@ -1416,19 +1415,7 @@ public sealed partial class MeratMarketDialogController
             7 => Held.FindAdProduct(key),
             _ => Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()),
         };
-        return p == null ? null : BuildProductTooltip(p, Model, Host?.Player?.Translate, RequireAchieveTooltipText);
-    }
-
-    /// <summary>SetProductTooltip (uimeratmarketcommon.cpp:193) + CreateProductItem (:254): builds the item tooltip for a market product.</summary>
-    public static IDictionary<string, object> BuildProductTooltip(MeratProduct p, UiModel model, Func<string, string> localize, Func<int, int, string> requireAchieveText = null)
-    {
-        if (p == null || model == null || !model.HasLocalPlayer) return null;
-        int itemId = p.Kind == 0 ? (p.Premium?.ItemId ?? 0) : (p.Ugc?.ItemId ?? 0);
-        int rarity = p.Kind == 0 ? (p.Premium?.Grade ?? 0) : (model.Tables.Items.Get(itemId)?.Rank ?? 0);
-        var item = Item.Create(model.Tables.Items, itemId, rarity);
-        if (item == null) return null;
-        var tip = new ItemTooltip(model, 0x20) { Localize = k => localize?.Invoke(k) ?? k };
-        return tip.Fill(item) ? tip.Data : null;
+        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);
     }
 
     // ---- Bill preparation & purchase queue (uimeratmarketcommon.cpp:543, 685, 1139; meratmarketman.cpp:3037) ----------
@@ -1470,7 +1457,7 @@ public sealed partial class MeratMarketDialogController
             int payType = MeratProductRules.PayTypeOfCurrency(currency);
             long price = p.Kind == 1 ? (p.Ugc?.Price ?? 0) : SalePrice(p.Premium);
             int itemId = p.Kind == 1 ? (p.Ugc?.ItemId ?? 0) : (p.Premium?.ItemId ?? 0);
-            int rarity = p.Kind == 1 ? (Model?.Tables.Items.Get(itemId)?.Rank ?? 0) : (p.Premium?.Grade ?? 0);
+            int rarity = p.Kind != 1 ? (p.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
             var preview = Model != null ? Item.Create(Model.Tables.Items, itemId, rarity) : null;
             var icon = new List<(string, object)>();
             if (preview != null && Model != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources);
@@ -1506,6 +1493,7 @@ public sealed partial class MeratMarketDialogController
         param.Gift = Feature(0x45) && param.Rows.Any(r => r.EnableGift);
         param.HasUgc = anyUgc;
         param.Buy = (pa, _) => QueueMarketBuys(pa, false, "", "");
+        param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate);
         param.GiftBuy = (pa, _, name, msg) => QueueMarketBuys(pa, true, name, msg);
         OpenMarketBill(param);
         return true;

@@ -130,7 +130,6 @@ public sealed class WeddingFlowController
     public Func<int, string> StrById = _ => "";
     public Action<int> ShowError = _ => { };
     public Action<string> SystemNotice = _ => { };
-    public Action<string> ScreenNotice = _ => { };
     public Action<string, int> ChatNotice = (_, _) => { };
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>FUN_14151f200: dismiss current modal box / show next queued box.</summary>
@@ -215,9 +214,10 @@ public sealed class WeddingFlowController
             case 4: SystemNotice(Str("s_wedding_result_cancel_propose_to")); break;
             case 5: SystemNotice(Fmt("s_wedding_result_cancel_propose_from", ShownName(Manager.Target))); break;
             case 6: SystemNotice(Str("s_wedding_result_cancel_propose_expire")); break;
-            case 0x0f: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation")); break;
-            case 0x10: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_change")); break;
-            case 0x11: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_cancel")); break;
+            // FUN_140d73ff0: an OK box
+            case 0x0f: OkBox("s_wedding_result_send_wedding_hall_reservation"); break;
+            case 0x10: OkBox("s_wedding_result_send_wedding_hall_reservation_change"); break;
+            case 0x11: OkBox("s_wedding_result_send_wedding_hall_reservation_cancel"); break;
         }
         if (result is 1 or 2 or 5 or 6)
         {
@@ -225,6 +225,8 @@ public sealed class WeddingFlowController
             NextBox();
         }
     }
+
+    void OkBox(string key) => ShowBox(MessageBoxQueue.Create(0, Str(key), null, ""));
 
     /// <summary>WeddingManager::OnPropose (@0x141b83f90, weddingmanager.cpp:600-614).</summary>
     void OnPropose(long proposerId, string proposerName)

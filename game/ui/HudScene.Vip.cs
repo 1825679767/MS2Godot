@@ -72,6 +72,7 @@ public partial class HudScene
             ServerTime = () => live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             ShowClaimedBox = benefit => ShowVipClaimedBox(tables, benefit),
             ToggleGoodsShop = ToggleVipGoodsShopHook,
+            WornFor = item => inventory?.WornCompare(item),
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

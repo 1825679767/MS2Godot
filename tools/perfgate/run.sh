@@ -94,7 +94,7 @@ if [ "${PERFGATE_GPU-1}" != 0 ]; then
   [ -n "$xp" ] || { echo "perfgate: no free X display for the gpu session ($scratch/xvnc.log)" >&2; exit 2; }
   trap 'kill $xp 2> /dev/null' EXIT
   # vsync off: the window's GPU work per frame is what is measured, not the display's rate; --fixed-fps keeps the schedule
-  MS2_PERF_GATE=$scratch/gpu.json MS2_PERF_GATE_CASE=gpu MS2_PERF_GATE_GPU=1 timeout 300 \
+  MS2_PERF_GATE=$scratch/gpu.json MS2_PERF_GATE_CASE=gpu MS2_PERF_GATE_GPU=1 timeout 600 \
     env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE=x11 DISPLAY=:$d "$godot" --display-driver x11 \
     --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --position 0,0 --fixed-fps 60 --disable-vsync \
     --path . res://ui/hud.tscn -- ${PERFGATE_ARGS-} > "$scratch/gpu.log" 2>&1

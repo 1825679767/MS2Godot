@@ -319,6 +319,18 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// <summary>The shot fixture's right click on a listing's chief name (the row's sn as the movie sends it).</summary>
     public void RightClickChiefShot(long id) => OnRightClickChiefName(640, 260, id.ToString());
 
+    /// <summary>The content of vfunc_73's shutdown test, and its notice.</summary>
+    public const int ShutdownContent = 0x1b, ShutdownNoticeId = 0x2f7;
+
+    /// <summary>UIPartySearchDialog::vfunc_73 (uipartysearchdialog.cpp:333): with content 0x1b shut down the dialog does not open
+    /// and notice 0x2f7 shows.</summary>
+    public static bool CanOpen(Func<int, bool> isShutdown, Action<int> notice)
+    {
+        if (!isShutdown(ShutdownContent)) return true;
+        notice(ShutdownNoticeId);
+        return false;
+    }
+
     /// <summary>FUN_140f8e790: the chief-name popup menu (see PopupMenuController.OpenForPartySearch).</summary>
     public Action<float, float, long, long, string> ChiefMenu = (_, _, _, _, _) => { };
 

@@ -335,6 +335,31 @@ public class CommunityTests
         Assert.That(c.Online, Is.EqualTo(1));
     }
 
+    /// <summary>vfunc_ugc_1 (uibuddyeventlistener.cpp:706): a picture that arrives is written to the player's row on tab 0;
+    /// the HUD hands every arrived picture to the open list.</summary>
+    [Test]
+    [GameData]
+    public void AnArrivedPictureIsWrittenToItsRow()
+    {
+        var (h, c) = Load(new CommunityController(Book(B(1, "Ann"))) { Common = Text, ShowBox = _ => { }, ProfileImagePath = (id, key) => $"{id}:{key}" });
+        var calls = new List<string>();
+        h.Invoked += (_, method, args) => { if (method == "updateBuddyProfile") calls.Add(string.Join(" ", args)); };
+        c.ChangeTab(0);
+        c.OnProfile(205, "a/b");
+        Assert.That(calls, Is.EqualTo(new[] { "205 205:a/b" }));
+
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); ; d = d.Parent)
+        {
+            Assert.That(d, Is.Not.Null, "no game/ui folder above the test");
+            string hud = Path.Combine(d.FullName, "game", "ui", "HudScene.cs");
+            if (!File.Exists(hud)) continue;
+            string text = File.ReadAllText(hud);
+            int at = text.IndexOf("void ProfileImageReady(", StringComparison.Ordinal);
+            Assert.That(text[at..text.IndexOf("\n    }", at, StringComparison.Ordinal)], Does.Contain("community?.OnProfile("));
+            break;
+        }
+    }
+
     static IEnumerable<AsDisplayObject> Named(AsDisplayObject o, string name)
     {
         if (o.name == name) yield return o;
@@ -374,6 +399,39 @@ public class CommunityTests
         Assert.That(shown, Is.EqualTo(new[] { m.ShownSelfName, m.ShownName("Eve") }));
         if (mode) Assert.That(shown, Is.EqualTo(new[] { m.StreamerNames.Label("Me", true, true), m.StreamerNames.Label("Eve", false, true) }).And.No.Member("Me").And.No.Member("Eve"));
         else Assert.That(shown, Is.EqualTo(new[] { "Me", "Eve" }));
+    }
+
+    [Test]
+    [GameData]
+    public void OnePlayerIsLookedUpAndAskedForWithoutTheWholeList()
+    {
+        int walks = 0;
+        var eve = new NearbyPlayer(205, "Eve", "", 21, 100, "", "", (1, 2, 3));
+        var (h, c) = Load(new CommunityController(Book())
+        {
+            Common = Text, ShowBox = _ => { }, SelfCharacterId = () => 7,
+            NearbyPlayers = () => { walks++; return new[] { eve }; }, FindNearby = id => id == 205 ? eve : null,
+        });
+        c.BuildBuddyList(0);
+        walks = 0;
+        var asked = new List<long>();
+        c.PopupRequested += (_, _, id, _) => asked.Add(id);
+        c.OnCallback("onbuddypopupmenu", new object[] { 1.0, 2.0, "205" });
+        c.OnCallback("onbuddypopupmenu", new object[] { 1.0, 2.0, "206" });
+        Assert.That(asked, Is.EqualTo(new[] { 205L }));
+        Assert.That(walks, Is.Zero, "the menu of one player walks no list");
+
+        // vfunc_5: the position and the state byte write no row; another tab writes none
+        Assert.That((c.ShowsNearby, c.ShowsPlayerUpdate(0), c.ShowsPlayerUpdate(3), c.ShowsPlayerUpdate(4)), Is.EqualTo((true, false, false, true)));
+        var marks = new List<string>();
+        h.Invoked += (_, method, _) => { if (method is "setNew" or "addBuddy") marks.Add(method); };
+        c.OnPlayerAdded(null, true);
+        Assert.That(marks, Is.Empty, "no row on tab 0 without its player");
+        c.ChangeTab(1);
+        marks.Clear();
+        Assert.That((c.ShowsNearby, c.ShowsPlayerUpdate(4)), Is.EqualTo((false, false)));
+        c.OnPlayerAdded(null, true);
+        Assert.That(marks, Is.EqualTo(new[] { "setNew" }), "the mark of tab 0 needs no row");
     }
 
     [Test]

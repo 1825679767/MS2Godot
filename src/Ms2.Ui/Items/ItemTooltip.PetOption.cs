@@ -50,6 +50,11 @@ public sealed partial class ItemTooltip
                 foreach (int s in AtlMapOrder(specials.Keys)) texts.Add(o.SpecialOption(s));
             }
             bool constantPet = i == 0 && petRow != null;
+            void EmptyPetRow(int kind, int stat, int special)       // !BaseOption::HasValue (:1162, :1223): the four texts stay empty
+            {
+                kinds[kind].Append(RandomOptionRow(item, kind, stat, special, 0, ""));
+                kinds[kind].Append(ClientFormat.Format(Common("s_tooltip_itemoption_stat_row_pet_constant_desc"), "", "", ""));
+            }
             foreach (var name in texts)
             {
                 int stat = o.FindStatByName(name);
@@ -62,6 +67,7 @@ public sealed partial class ItemTooltip
                         kinds[i].Append(RandomOptionRow(item, i, stat, 0, v, StatValue(stat, v)));
                         continue;
                     }
+                    if (v == 0) { EmptyPetRow(i, stat, 0); continue; }
                     float rate = (float)Math.Floor((double)ScaleValue(v, petRow.ConstantOptionFactor));
                     long max = (long)(v + rate * (float)(Tables.PetMaxLevel - 1));
                     int shown = (int)(v + rate * (float)(petLevel - 1));
@@ -76,6 +82,7 @@ public sealed partial class ItemTooltip
                     kinds[i].Append(RandomOptionRow(item, i, -1, special, sv, SpecialValue(special, sv, d)));
                     continue;
                 }
+                if (sv == 0) { EmptyPetRow(i, -1, special); continue; }
                 float srate = (float)Math.Floor((double)(int)(sv * (double)petRow.ConstantOptionFactor + 1e-06));   // FUN_1406198a0
                 float smax = sv + srate * (float)(Tables.PetMaxLevel - 1);
                 int sshown = (int)(sv + srate * (float)(petLevel - 1));

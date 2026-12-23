@@ -20,6 +20,7 @@ public partial class HudScene
         if (beautyTalk != null && beautyTalk.Run(dialog, argument)) return;   // BeautyShopDialog / BeautyStyleDialog (uitalkcinematic.cpp:1186-1193): not queued
         if (string.Equals(dialog, "CloseMaidDialog", StringComparison.OrdinalIgnoreCase)) { CloseMaidDialog(); return; }   // CloseDialog(0x4e9d) (:1167)
         if (string.Equals(dialog, "CloseManufactureDialog", StringComparison.OrdinalIgnoreCase)) { CloseManufactureDialog(); return; }   // CloseDialog(0x4ec0) (:1182)
+        if (string.Equals(dialog, "AttendGiftDialog", StringComparison.OrdinalIgnoreCase)) { OpenAttendGiftFromTalk(argument); return; }   // :1201: opened at once, not queued
         Ms2Godot.Net.LiveSession.Instance?.TalkDialogs.Dispatch(dialog, argument);
     }
 

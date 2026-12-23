@@ -78,7 +78,6 @@ public partial class HudScene
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 0),
             LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead ?? false,
-            Shield = () => ownBuffs?.TotalShieldValue() ?? 0,   // BuildShieldRow reads the local player's shield here too
             RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs),
         };
         c.SystemNotice += SystemNotice;
@@ -88,12 +87,10 @@ public partial class HudScene
         // GetProfileImagePath (@0x141336c90): FUN_141028be0(id, picture, 1)
         c.ProfileImagePath = pc => Ms2Godot.Net.ProfileImageService.Images.Path(pc.CharacterId, pc.Picture, true);
         BindBoxAnswers();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        string avatar = "img://" + m.Host.Id + ":avatar/";
         AvatarView view = null;
-        m.View.ImageLookup = url =>
+        var m = OpenCharacterMovie(c, (m, url) =>
         {
-            if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.IsClosed) return null;
+            if (!url.StartsWith("img://" + m.Host.Id + ":avatar/", StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.IsClosed) return null;
             if (view != null && (!IsInstanceValid(view) || view.IsQueuedForDeletion())) view = null;
             if (view == null && AvatarView.SizeOf(url) is { } size
                 && Ms2Godot.Net.CharacterLook.FromPcInfo(c.Info, PcInfoGemHidden(c.Info)) is { } look
@@ -103,7 +100,7 @@ public partial class HudScene
                 AddChild(view);
             }
             return view?.Image;
-        };
+        }, m => { if (pcInfoMovie == m && IsInsideTree()) OpenPcInfo(); });
         c.Unloaded += () =>
         {
             if (view != null)

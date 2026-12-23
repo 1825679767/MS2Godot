@@ -549,7 +549,8 @@ public class ItemBreakManagerTests
 public class ItemBreakManagerDataTests
 {
     /// <summary>Every item row of the data: the break manager refuses exactly the rows whose enableBreak is 0 (and a cube texture skin
-    /// without an open socket slot; PC bang rows skipped), which the bag seals red and the dialog refuses with notice 0x8f6.</summary>
+    /// without an open socket slot, which an item without a record never has; PC bang rows skipped), which
+    /// the bag seals red and the dialog refuses with notice 0x8f6.</summary>
     [Test]
     [GameData]
     public void EveryItemRowWithEnableBreakZeroIsRefused()
@@ -565,7 +566,7 @@ public class ItemBreakManagerDataTests
             if (items.Get(id) is not { } d || d.PCBang) continue;
             rows++;
             var it = Item.Create(d, d.Rank);
-            bool expect = d.EnableBreak != 0 && !(d.HasSkinType && d.HasCubeTextureMesh && it.Record?.Socket is { Gems.Count: 0 });
+            bool expect = d.EnableBreak != 0 && !(d.HasSkinType && d.HasCubeTextureMesh && (it.Record?.Socket?.Gems.Count ?? 0) == 0);
             if (!expect) refused++;
             if (m.CanBreakItem(it) != expect) { wrong++; if (bad.Count < 10) bad.Add(id); }
         }

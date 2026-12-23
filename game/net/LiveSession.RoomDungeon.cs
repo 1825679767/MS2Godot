@@ -61,6 +61,9 @@ public partial class LiveSession
     /// <summary>OnDungeonMatchError (@0x140e146f0): the match error of the server's DungeonMatch packet.</summary>
     public event Action<Ms2.Net.Packets.DungeonMatchError> DungeonMatchErrorReceived;
 
+    /// <summary>UIMessengerBrowser::FUN_141a23060 (@0x141a23060): a party looks for a dungeon helper or for members.</summary>
+    public event Action<Ms2.Net.Packets.DungeonHelpMessage> DungeonHelpReceived;
+
     /// <summary>UIDungeonLobby::OnRoomPacket (@0x140e17930): the server's DungeonWaiting packet, the lobby's room and size.</summary>
     public event Action<Ms2.Net.Packets.DungeonWaiting> DungeonWaitingReceived;
 

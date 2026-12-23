@@ -273,7 +273,7 @@ public sealed class ItemMergeOptionDialogController : UiController
                 ("newOption", ClientFormat.Format(T("s_item_merge_option_new_option"), newText)),
                 ("iconPath", item?.IconPath ?? ""),
                 ("itemGrade", item?.Rarity ?? 0),
-                ("itemName", item == null ? "" : ItemName?.Invoke(item.ItemId) ?? "")));
+                ("itemName", ColoredName(item))));
             Host.Invoke(Host.Entity, "onMerge");
         }
         SetPhase(4);
@@ -292,7 +292,7 @@ public sealed class ItemMergeOptionDialogController : UiController
                 {
                     ("iconPath", item.IconPath ?? ""),
                     ("itemGrade", item.Rarity),
-                    ("itemName", ItemName?.Invoke(item.ItemId) ?? ""),
+                    ("itemName", ColoredName(item)),
                 };
                 for (int step = 1; step <= 5; step++)
                 {
@@ -309,7 +309,7 @@ public sealed class ItemMergeOptionDialogController : UiController
                 Host.Invoke(Host.Entity, "setResult", Host.Obj(
                     ("iconPath", item.IconPath ?? ""),
                     ("itemGrade", item.Rarity),
-                    ("itemName", ItemName?.Invoke(item.ItemId) ?? ""),
+                    ("itemName", ColoredName(item)),
                     ("option", CurrentOptionText(item))));
                 if (!Special) Host.Invoke(Host.Entity, "onMerge");
             }
@@ -531,6 +531,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
         if (!ParseSlot(name, out var list, out int i)) return base.GetSlotTooltip(name);
+        if (Host?.Entity is { } entity && Rt.ToBoolean(Host.Get(entity, "m_merging"))) return new AsTooltip();   // CanShowTooltip (:1074-1080), the slots' check (fusionslotbag.cpp:125)
         var tip = new ItemTooltip(Model, TooltipFlags) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         return tip.Fill(list[i]) ? tip.Data : new AsTooltip();
     }
@@ -643,11 +644,20 @@ public sealed class ItemMergeOptionDialogController : UiController
     string StatValue(int stat, int v) => Model.Tables.ItemOptions.IsStatRate(stat) ? RatePercent(v / 1000.0f) : v.ToString(CultureInfo.InvariantCulture);
     string SpecialValue(int sp, int v) => Model.Tables.ItemOptions.IsSpecialRate(sp) ? RatePercent(v / 1000.0f) : v.ToString(CultureInfo.InvariantCulture);
 
-    string StatOptionText(int stat, int value) => (Model.Tables.StatName(stat) + " " + StatValue(stat, value)).Trim();
+    ItemTooltip Tip => new(Model, 0);
+
+    /// <summary>CItem::FUN_140528160 (selectOption :905, setResult :917): the item's full name (enchant, own design, pet) in its rarity's
+    /// colour.</summary>
+    internal string ColoredName(Item item) => item == null || Model == null ? ""
+        : $"<FONT color='#{Model.Tables.Items.TextColor(item.Rarity):x}'>{ItemTooltip.FormatName(Model.Tables, item)}</FONT>";
+
+    /// <summary>FUN_1409e0bf0 / FUN_1409e0970 (:874-877; FUN_140631600 in GetCurrentOption :1104): the value in the stat's own value text,
+    /// as the item tooltip writes it.</summary>
+    internal string StatOptionText(int stat, int value) => Tip.StatValue(stat, value);
     /// <summary>A skill level-up tier (IsSkillLevelUpTier) shows GetSATypeName alone (FUN_1419d1490, uiitemmergeoptiondialog.cpp:880;
-    /// GetCurrentOption, :1116).</summary>
+    /// GetCurrentOption, :1116); another special its value in its own value text (:884-894, FUN_140631830 :1118).</summary>
     internal string SpecialOptionText(int sp, int value) => Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
-        : (Model.Tables.SpecialAbilityName(sp) + " " + SpecialValue(sp, value)).Trim();
+        : Tip.SpecialValue(sp, value, null);
 
     /// <summary>GetCurrentOption: the item's first valued group 4 stat, else its first valued special; "" without one.</summary>
     internal string CurrentOptionText(Item item) => OptionTextForGroup(item, 4);
@@ -659,59 +669,28 @@ public sealed class ItemMergeOptionDialogController : UiController
         foreach (var (stat, v) in o.Stat[group])
         {
             if (IsGms2 && group < o.StatRate.Length && o.StatRate[group].TryGetValue(stat, out float rate) && rate != 0f)
-                return (Model.Tables.StatName(stat) + " " + RatePercent(rate)).Trim();
+                return Model.Tables.ItemOptions.IsStatRate(stat) ? ClientFormat.Format(Model.Tables.ItemOptions.StatValueText(stat), rate * 100.0f)
+                    : (Model.Tables.StatName(stat) + " " + RatePercent(rate)).Trim();
             return StatOptionText(stat, v);
         }
         foreach (var (sp, v) in o.Special[group])
         {
             if (IsGms2 && group < o.SpecialRate.Length && o.SpecialRate[group].TryGetValue(sp, out float rate) && rate != 0f)
                 return Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
+                    : Model.Tables.ItemOptions.IsSpecialRate(sp) ? ClientFormat.Format(Model.Tables.ItemOptions.SpecialValueText(sp), rate * 100.0f)
                     : (Model.Tables.SpecialAbilityName(sp) + " " + RatePercent(rate)).Trim();
             return SpecialOptionText(sp, v);
         }
         return "";
     }
 
-    /// <summary>ShowOptionPreview: the normal and the special ranges sorted by <see cref="CompareOptions"/>, one line each as
+    /// <summary>ShowOptionPreview: the normal and the special ranges in one list sorted by <see cref="CompareOptions"/>, one line each as
     /// "name min~max" in the current-option wrapper, joined with newlines; KMS setOptionPreview {title, options},
     /// GMS2 (@0x140da4610) setOptionPreview {currentGrade, stepN, optionN} using flat Min~Max or RateMin~RateMax.</summary>
     public void ShowOptionPreview()
     {
         if (Host?.Entity == null || Model == null) return;
-        string Lines(MergeOptionRange[] ranges, bool special)
-        {
-            var rows = ranges.Select(r => (key: special ? (-1, (int)r.Key) : ((int)r.Key, 0), r)).ToList();
-            rows.Sort((a, b) => CompareOptions(a.key, b.key, OptionName));
-            var built = new List<string>(rows.Count);
-            foreach (var row in rows)
-            {
-                string min, max;
-                if (IsGms2)
-                {
-                    if (row.r.Min <= row.r.Max && (row.r.Min != 0 || row.r.Max != 0))
-                    {
-                        min = row.r.Min.ToString(CultureInfo.InvariantCulture);
-                        max = row.r.Max.ToString(CultureInfo.InvariantCulture);
-                    }
-                    else if (row.r.RateMin <= row.r.RateMax && (row.r.RateMin != 0f || row.r.RateMax != 0f))
-                    {
-                        min = RatePercent(row.r.RateMin);
-                        max = RatePercent(row.r.RateMax);
-                    }
-                    else continue;
-                }
-                else
-                {
-                    min = special ? SpecialValue(row.key.Item2, row.r.Min) : StatValue(row.key.Item1, row.r.Min);
-                    max = special ? SpecialValue(row.key.Item2, row.r.Max) : StatValue(row.key.Item1, row.r.Max);
-                }
-                string line = ClientFormat.Format("{0} {1}~{2}", OptionName(row.key), min, max);
-                built.Add(ClientFormat.Format(T("s_item_merge_option_current"), line));
-            }
-            return string.Join("\n", built);
-        }
-        string normal = Lines(Proxy.Normal, false), spec = Lines(Proxy.Special, true);
-        string options = normal.Length > 0 && spec.Length > 0 ? normal + "\n" + spec : normal + spec;
+        string options = PreviewText();
         if (IsGms2)
         {
             int step = Proxy.Step > 0 ? Proxy.Step : 1;
@@ -722,6 +701,43 @@ public sealed class ItemMergeOptionDialogController : UiController
                 ("option" + s, options)));
         }
         else Host.Invoke(Host.Entity, "setOptionPreview", Host.Obj(("title", T("s_item_merge_option_grade_current")), ("options", options)));
+    }
+
+    /// <summary>The preview's lines, joined with newlines.</summary>
+    internal string PreviewText()
+    {
+        // one list of both kinds, then one sort (:688-701)
+        var rows = Proxy.Normal.Select(r => (key: ((int)r.Key, 0), r))
+            .Concat(Proxy.Special.Select(r => (key: (-1, (int)r.Key), r))).ToList();
+        rows.Sort((a, b) => CompareOptions(a.key, b.key, OptionName));
+        var built = new List<string>(rows.Count);
+        foreach (var row in rows)
+        {
+            bool special = row.key.Item1 == -1;
+            string min, max;
+            if (IsGms2)
+            {
+                if (row.r.Min <= row.r.Max && (row.r.Min != 0 || row.r.Max != 0))
+                {
+                    min = row.r.Min.ToString(CultureInfo.InvariantCulture);
+                    max = row.r.Max.ToString(CultureInfo.InvariantCulture);
+                }
+                else if (row.r.RateMin <= row.r.RateMax && (row.r.RateMin != 0f || row.r.RateMax != 0f))
+                {
+                    min = RatePercent(row.r.RateMin);
+                    max = RatePercent(row.r.RateMax);
+                }
+                else continue;
+            }
+            else
+            {
+                min = special ? SpecialValue(row.key.Item2, row.r.Min) : StatValue(row.key.Item1, row.r.Min);
+                max = special ? SpecialValue(row.key.Item2, row.r.Max) : StatValue(row.key.Item1, row.r.Max);
+            }
+            string line = ClientFormat.Format("{0} {1}~{2}", OptionName(row.key), min, max);
+            built.Add(ClientFormat.Format(T("s_item_merge_option_current"), line));
+        }
+        return string.Join("\n", built);
     }
 
     /// <summary>ShowMergePrice (uiitemmergeoptiondialog.cpp:794): the merge button's label is the meso cost text. ASButton::FUN_1422cdfb0
