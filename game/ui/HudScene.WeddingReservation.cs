@@ -91,6 +91,7 @@ public partial class HudScene
             live.SendBirthdayWedding(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));
             return true;
         });
+        if (m.Mode == WeddingAction.NoRefundAnswer) MessageBoxQueue.Next();   // FUN_14151f200 (weddingmanager.cpp:631): the waiting box goes
         MessageBoxQueue.Show(box);
     }
 

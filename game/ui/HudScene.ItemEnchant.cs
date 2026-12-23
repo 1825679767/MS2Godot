@@ -57,6 +57,7 @@ public partial class HudScene
             ExpDivisor = it => Ms2.Ui.Items.ItemEnchantBook.ExpDivisor(it, !isGms2),
         };
         c.NoticeText += SystemNoticeText;
+        c.BoxText += text => MessageBoxQueue.ShowMessageBox(text, 0, null, "");
         c.PlaySystemSound += key => FieldAudio.Instance?.PlayUi(key);
         c.Talk = () => World.NpcTalk.Current?.Cinematic;   // FindTalkCinematic(0x4e40)
         c.TalkBranch += result => Ms2Godot.Net.LiveSession.Instance?.SelectOwnTalkBranch(result);
