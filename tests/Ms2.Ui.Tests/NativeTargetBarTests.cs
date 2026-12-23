@@ -29,8 +29,7 @@ public partial class HudTests
 
         public static UiHost LoadPart(UpperHpBarController c, bool load = true)
         {
-            var part = new NativePartHost(c, 1920, 1080);
-            part.SetArea(NativeTargetBar.Room);
+            var part = NativeTargetBar.NewHost(c);
             var host = new UiHost(part.Player, c, Model());
             if (load) host.Load();
             return host;

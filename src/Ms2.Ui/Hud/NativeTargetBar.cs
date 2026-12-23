@@ -60,8 +60,17 @@ public sealed class NativeTargetBar : NativeHudPart
         };
     }
 
-    /// <summary>The room the bar's root takes without a bar: its place in the middle of the stage goes by it.</summary>
-    public static readonly RectD Room = new(0, 0, 1.2, 90);
+    /// <summary>The size of the bar's movie, and the room its root says it takes, whatever bar it shows: the system texts and the
+    /// lapenshard shield bar stand below that.</summary>
+    const double StageW = 1920, StageH = 1080, RoomW = 1.2, RoomH = 90;
+
+    /// <summary>What <paramref name="bar"/> is loaded with in place of its movie.</summary>
+    public static NativePartHost NewHost(UpperHpBarController bar)
+    {
+        var host = new NativePartHost(bar, StageW, StageH);
+        host.SetArea(new RectD(0, 0, RoomW, RoomH));
+        return host;
+    }
 
     /// <summary>What an emptied bar says in every number format.</summary>
     const string NoHp = "0";
