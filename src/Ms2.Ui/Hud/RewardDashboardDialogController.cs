@@ -69,6 +69,9 @@ public sealed class RewardDashboardDialogController : UiController
         FillList();
     }
 
+    /// <summary>The HUD goes with its windows still open (no unload runs then): the session's book no longer calls this controller.</summary>
+    public void Unwatch() => Watch(null);
+
     void Watch(FieldRewardBook book)
     {
         if (watched != null) watched.Changed -= OnChanged;

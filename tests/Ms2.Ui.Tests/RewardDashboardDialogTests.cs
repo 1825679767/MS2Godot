@@ -164,6 +164,22 @@ public class RewardDashboardDialogTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>The HUD goes with the window open: the book, which lives as long as the session, no longer calls it.</summary>
+    [Test]
+    [GameData]
+    public void AnUnwatchedWindowTakesNoChange()
+    {
+        var book = new FieldRewardBook { Clock = () => 0 };
+        book.Apply(FieldRewardBookTests.Snapshot(1, (2000023, 40, NoItems)));
+        var c = new RewardDashboardDialogController { Book = book, MapLevel = _ => 10 };
+        var (_, _, rt, _) = Open(c);
+        Assert.That(c.SelectedMap, Is.EqualTo(2000023));
+        c.Unwatch();
+        book.Clear();
+        Assert.That(c.SelectedMap, Is.EqualTo(2000023), "the change did not reach it");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void ARewardsTradeCountLimitsAnItem()

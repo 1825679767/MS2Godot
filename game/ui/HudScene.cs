@@ -580,6 +580,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
+        fieldRewards?.Unwatch();
         unwatchMeso?.Invoke();
         unwatchMeso = null;
         unwatchGlobalPortal?.Invoke();

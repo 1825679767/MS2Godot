@@ -85,6 +85,7 @@ public class FieldRewardBookTests
     [TestCase("LiveSession.Quit.cs", "void LeaveGame()", "\n    }\n", TestName = "LeavingTheGameDropsTheFieldRewards")]
     [TestCase("LiveSession.Migration.cs", "void OnGameToGame(", "\n    }\n", TestName = "AServerMoveDropsTheFieldRewards")]
     [TestCase("LiveSession.cs", "if (game.IsDrained)", "\n", TestName = "ALostConnectionDropsTheFieldRewards")]
+    [TestCase("LiveSession.FrontEnd.cs", "void HandOverFailed()", "\n    }\n", TestName = "AFailedHandOverDropsTheFieldRewards")]
     [TestCase("LiveSession.SessionReset.cs", "r.Register(nameof(FieldRewards)", "\n", TestName = "ASessionResetDropsTheFieldRewards")]
     public void EndOfTheConnection(string file, string from, string to)
     {
@@ -93,6 +94,16 @@ public class FieldRewardBookTests
         Assert.That(a, Is.GreaterThanOrEqualTo(0), from + " not found");
         int b = s.IndexOf(to, a + from.Length, StringComparison.Ordinal);
         Assert.That(s[a..b], Does.Contain("FieldRewards.Clear()"));
+    }
+
+    /// <summary>The HUD goes without unloading its open windows; the session's book outlives it and must not hold the window's controller.</summary>
+    [Test]
+    public void TheHudsEndStopsTheWindowFromListening()
+    {
+        string s = File.ReadAllText(Path.Combine(GameDir(), "ui", "HudScene.cs")).Replace("\r\n", "\n");
+        int a = s.IndexOf("public override void _ExitTree()", StringComparison.Ordinal);
+        Assert.That(a, Is.GreaterThan(0));
+        Assert.That(s[a..s.IndexOf("\n    }\n", a, StringComparison.Ordinal)], Does.Contain("fieldRewards?.Unwatch()"));
     }
 
     [Test]
