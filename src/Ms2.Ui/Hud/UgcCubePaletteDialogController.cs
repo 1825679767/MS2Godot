@@ -155,6 +155,7 @@ public sealed class UgcCubePaletteDialogController : UiController
         base.Close();
         focusActive = false;
         timerArmed = false;
+        searchEdited = false;
         Filter = new CubePaletteFilter();
     }
 
@@ -220,6 +221,20 @@ public sealed class UgcCubePaletteDialogController : UiController
         : !DialogGates.IsTop(live, this) ? "not the top of its layer"
         : null;
 
+    bool searchEdited;     // Backspace in the search box: its text is read at the next tick
+
+    /// <summary>
+    /// vfunc_13's Backspace (:926-948, key 0xe), under the gates of <see cref="EnterKey()"/>: with the search box focused its text
+    /// becomes the search at once; the movie itself reports a search only from its button. The movie takes the letter away on
+    /// the same key, so the key is not taken here and the text is read at the next tick, without the letter.
+    /// STILL-OPEN: whether the client reads the box before or after its movie handled the key.
+    /// </summary>
+    public void BackspaceKey(IReadOnlyList<UiController> live, bool shown, bool chatTyping)
+    {
+        if (EnterKeyLeftBy(live, shown, chatTyping) != null || EnterKeyGate() != null) return;
+        if (Host.Child("m_cubeSearch") is { } edit && Rt.ToNumber(Host.Get(edit, "focused")) != 0) searchEdited = true;
+    }
+
     /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): the int member, and losing it clears the stage focus.</summary>
     void SetFocused(object c, int n)
     {
@@ -249,6 +264,11 @@ public sealed class UgcCubePaletteDialogController : UiController
     public void Tick()
     {
         if (!Loaded) return;
+        if (searchEdited)
+        {
+            searchEdited = false;
+            if (Host.Child("m_cubeSearch") is { } edit) SetSearchText(Rt.ToString(Host.Get(edit, "text")));
+        }
         if (focusActive)
         {
             RefreshCubeList(true);

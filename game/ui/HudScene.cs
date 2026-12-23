@@ -3433,6 +3433,7 @@ public partial class HudScene : Node, IUiStageHost
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
+        CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping

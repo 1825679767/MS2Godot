@@ -40,6 +40,13 @@ public partial class HudScene
         e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen
         && cubePalette.EnterKey(MovieDialog.Live, ViewShown(cubePaletteMovie), AnyChatInputActive());
 
+    /// <summary>UIUGCCubePaletteDialog::vfunc_13's Backspace: the search follows the shortened text; the key goes on to the movie.</summary>
+    void CubePaletteBackspaceKey(Godot.InputEvent e)
+    {
+        if (e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Backspace } && !UiFocus.IsTyping && CubePaletteOpen)
+            cubePalette.BackspaceKey(MovieDialog.Live, ViewShown(cubePaletteMovie), AnyChatInputActive());
+    }
+
     /// <summary>A shown chat window (a messenger or a group chat) whose input has the focus.</summary>
     bool AnyChatInputActive()
     {

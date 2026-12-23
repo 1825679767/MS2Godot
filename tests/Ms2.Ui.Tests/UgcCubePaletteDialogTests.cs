@@ -52,7 +52,7 @@ public class UgcCubePaletteDialogTests
         public CubePaletteContext Ctx;
     }
 
-    static Rig Open(bool indoor = true)
+    static Rig Open(bool indoor = true, MemoryFolder folder = null)
     {
         var (packs, src, tables) = Data();
         var r = new Rig();
@@ -77,7 +77,7 @@ public class UgcCubePaletteDialogTests
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 60_000_000);
         p.StageW = 1280; p.StageH = 720;
         r.P = p;
-        r.Host = new UiHost(p, c, model);
+        r.Host = new UiHost(p, c, model) { Folder = folder };
         Assert.That(r.Host.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors) + " missing: " + string.Join(",", rt.Missing));
         p.Tick();
         Assert.That(rt.Errors, Is.Empty);
@@ -155,6 +155,87 @@ public class UgcCubePaletteDialogTests
         r.Craft.Set(0, 0, new CubeItemInfo(), dead: false);
         Assert.That(r.C.EnterKey(), Is.False, "no cube mode, no Enter");
         Assert.That(r.C.Filter.Text, Is.EqualTo("1"));
+    }
+
+    /// <summary>vfunc_13's Backspace (:926-948): in the focused search box its text is the search at once, without Enter or the
+    /// movie's button; the key under the same gates as Enter does nothing.</summary>
+    [Test]
+    [GameData]
+    public void BackspaceInTheSearchBoxSearchesForWhatIsLeft()
+    {
+        var r = Open();
+        var h = r.Host;
+        var edit = h.Child("m_cubeSearch");
+        var live = new List<UiController> { r.C };
+        h.Set(edit, "focused", 1);
+        h.Set(edit, "text", "12");
+        Assert.That(r.C.EnterKey(live, shown: true, chatTyping: false), Is.True);
+        Assert.That(r.C.Filter.Text, Is.EqualTo("12"));
+
+        h.Set(edit, "focused", 1);
+        r.C.BackspaceKey(live, shown: true, chatTyping: false);
+        h.Set(edit, "text", "1");            // the movie's own part of the key
+        r.C.Tick();
+        Assert.That(r.C.Filter.Text, Is.EqualTo("1"));
+        h.Set(edit, "text", "");
+        r.C.Tick();
+        Assert.That(r.C.Filter.Text, Is.EqualTo("1"), "one key, one search");
+        r.C.BackspaceKey(live, shown: true, chatTyping: false);
+        r.C.Tick();
+        Assert.That(r.C.Filter.Text ?? "", Is.Empty, "the last letter gone shows the whole list");
+
+        h.Set(edit, "text", "3");
+        r.C.BackspaceKey(live, shown: false, chatTyping: false);
+        r.C.BackspaceKey(live, shown: true, chatTyping: true);
+        h.Set(edit, "focused", 0);
+        r.C.BackspaceKey(live, shown: true, chatTyping: false);
+        r.C.Tick();
+        Assert.That(r.C.Filter.Text ?? "", Is.Empty, "hidden, a chat input typing, or the box without the focus");
+    }
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>vfunc_53 / vfunc_54 (:754-784): the recent tab's cubes are in the dialog's file, in their order; a file of an
+    /// older version (the place only) leaves the tab as it is.</summary>
+    [Test]
+    [GameData]
+    public void TheRecentTabIsKeptOverTheNextStart()
+    {
+        var folder = new MemoryFolder();
+        var r = Open(folder: folder);
+        r.C.Tick();   // fills the list
+        var ids = r.C.Holder.Cubes.Select(x => x.ItemId).Distinct().Take(3).ToList();
+        Assert.That(ids, Has.Count.EqualTo(3));
+        r.C.Holder.Palette.LoadRecent(ids);
+        r.C.Close();
+        string name = folder.Files.Keys.Single();
+        var root = System.Xml.Linq.XDocument.Parse(folder.Files[name]).Root!;
+        Assert.That(root.Elements("sort").Select(e => (int)e.Attribute("id")), Is.EqualTo(ids));
+
+        var next = Open(folder: folder);
+        Assert.That(next.C.Holder.Palette.BoxItems(CubePalette.RecentBox), Is.EqualTo(ids));
+
+        foreach (var e in root.Elements("sort").ToList()) e.Remove();
+        folder.Files[name] = root.ToString();
+        var old = Open(folder: folder);
+        Assert.That(old.C.Holder.Palette.BoxItems(CubePalette.RecentBox), Is.Empty);
+    }
+
+    /// <summary>RequestCube's row test (:2467-2469): a list without the row asks for nothing and the cube stays in the hand.</summary>
+    [Test]
+    [GameData]
+    public void ARowThatIsNotThereLeavesTheCubeInTheHand()
+    {
+        var r = Open();
+        for (int i = 0; i < 3; i++) { r.Now += 300; r.C.Tick(); }
+        r.Sent.Clear();
+        r.C.RequestCubeByIndex(1_000_000);
+        Assert.That(r.Sent, Is.Empty);
     }
 
     sealed class OtherDialog : UiController
