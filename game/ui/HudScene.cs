@@ -7667,8 +7667,25 @@ public partial class HudScene : Node, IUiStageHost
             case "meratmarket": if (open) OpenMeratMarket(); else meratMarket?.Close(); break;
             case "meratregister": if (open) OpenMeratMarketRegister(); else meratRegister?.Close(); break;
             case "blueprintmarket": if (open) OpenBlueprintMarket(); else blueprintMarket?.Close(); break;
+            case "achieve": ToggleAchieve(); break;
+            case "closet": ToggleCloset(); break;
+            // the bank and the black market open only on a live session: here their movie and controller, with empty books
+            case "bank": PerfOwnWindow(open, () => new StoreDialogController { Book = new() }); break;
+            case "blackmarket":
+                PerfOwnWindow(open, () => new BlackMarketDialogController(new()) { Table = hudModel.Tables.BlackMarket, Searchable = hudModel.Tables.BlackMarketSearchable });
+                break;
         }
     }
+
+    MovieDialog perfOwn;
+
+    void PerfOwnWindow(bool open, Func<UiController> make)
+    {
+        if (perfOwn != null) { perfOwn.Host.Unload(); perfOwn.QueueFree(); perfOwn = null; }
+        if (open) uiRoot.AddChild(perfOwn = new MovieDialog(assets, make(), hudModel, ScreenMode.PixelSize(GetWindow())));
+    }
+
+    GateMark perfOpen;
 
     static readonly int PerfRepeat = int.TryParse(TestHooks.Env(Hook.PERF_REPEAT), out var r) && r >= 2 ? r : 2;
     static readonly bool PerfMem = !string.IsNullOrEmpty(TestHooks.Env(Hook.PERF_MEM));
@@ -7741,13 +7758,22 @@ public partial class HudScene : Node, IUiStageHost
         if (PerfMem) { PerfMemScript(); return; }
         int at = perfFrame - 600, per = 200 * PerfRepeat;
         if (at >= PerfDialogs.Length * per) { PerfTail(at - PerfDialogs.Length * per); return; }
-        if (at < 0 || at % 100 != 0) return;
+        if (at < 0 || at % 100 != 0 && at % 200 != GateOpenFrames) return;
         int i = at / per, step = at / 100 % (2 * PerfRepeat);
         string d = PerfDialogs[i];
+        if (at % 200 == GateOpenFrames)
+        {
+            // the open and its next frames, as the perf gate's window: what they allocated and the tables they had to parse
+            var now = GateMark.Now();
+            PerfLog.Print($"opened {d} ({step / 2 + 1}): main {(now.Main - perfOpen.Main) / 1048576.0:0.00} MB, all threads {(now.Total - perfOpen.Total) / 1048576.0:0.00} MB, " +
+                          $"gc {now.Gc0 - perfOpen.Gc0}, tables parsed {now.CacheParses - perfOpen.CacheParses}{FirstUseNames(perfOpen)}");
+            return;
+        }
         long jit0 = System.Runtime.JitInfo.GetCompiledMethodCount();
         var jitTime0 = System.Runtime.JitInfo.GetCompilationTime();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         bool open = step % 2 == 0;
+        if (open) perfOpen = GateMark.Now();
         PerfToggle(d, open);
         PerfLog.Print($"{(open ? (step == 0 ? "cold open" : step == 2 ? "warm open" : $"open {step / 2 + 1}") : "close")} {d}: call {sw.Elapsed.TotalMilliseconds:0.0} ms, " +
                       $"jit {System.Runtime.JitInfo.GetCompiledMethodCount() - jit0} methods {(System.Runtime.JitInfo.GetCompilationTime() - jitTime0).TotalMilliseconds:0.0} ms");

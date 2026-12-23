@@ -246,10 +246,25 @@ public sealed class CacheStore
         public string Piece, Source, Diff;
         public double ReadMs, ParseMs, WriteMs;
         public long Bytes;
+        /// <summary>What a piece parsed on first use allocated on its thread, the write of its file included.</summary>
+        public long Allocated;
         public override string ToString() =>
-            $"{Piece}: {Source}" + (Bytes > 0 ? $" {Bytes / 1048576.0:F1} MB" : "") + (ReadMs > 0 ? $" read {ReadMs:F0} ms" : "")
+            $"{Piece}: {Source}" + (Allocated > 0 ? $" allocated {Allocated / 1048576.0:F1} MB" : "") + (Bytes > 0 ? $" {Bytes / 1048576.0:F1} MB" : "") + (ReadMs > 0 ? $" read {ReadMs:F0} ms" : "")
             + (ParseMs > 0 ? $" parse {ParseMs:F0} ms" : "") + (WriteMs > 0 ? $" write {WriteMs:F0} ms" : "") + (Diff != null ? $" DIFF {Diff}" : "");
     }
+
+    static readonly List<string> firstUse = new();
+    static int firstUseBuilds;
+
+    /// <summary>
+    /// How many pieces this process has parsed and written on first use (<see cref="Get{T}(string,string,string,Func{T},Action{T},out Outcome)"/>
+    /// without a current file), on any thread. The setup step builds every piece (<see cref="Ensure{T}(string,string,string,Func{T})"/>,
+    /// not counted), so after it this stays 0: a window's open that raises it paid for a table the setup left out.
+    /// </summary>
+    public static int FirstUseBuilds => Volatile.Read(ref firstUseBuilds);
+
+    /// <summary>The names of the <see cref="FirstUseBuilds"/> from the <paramref name="from"/>th on, in the order they were built.</summary>
+    public static string[] FirstUsePieces(int from = 0) { lock (firstUse) return firstUse.Skip(from).ToArray(); }
 
     /// <summary>
     /// The piece from its cache file, else from <paramref name="parse"/> (and the file is written for the next session).
@@ -282,6 +297,7 @@ public sealed class CacheStore
         outcome.ReadMs = sw.Elapsed.TotalMilliseconds;
         if (cached != null && mode != "check") { outcome.Source = "cache"; return cached; }
         sw.Restart();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
         var fresh = parse();
         outcome.ParseMs = sw.Elapsed.TotalMilliseconds;
         if (cached != null)
@@ -301,6 +317,8 @@ public sealed class CacheStore
         }
         catch (Exception e) { outcome.Diff = "not written: " + e.GetType().Name + ": " + e.Message; }   // the parse is returned all the same
         outcome.WriteMs = sw.Elapsed.TotalMilliseconds;
+        outcome.Allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        lock (firstUse) { firstUse.Add(piece); Volatile.Write(ref firstUseBuilds, firstUse.Count); }
         return fresh;
     }
 
