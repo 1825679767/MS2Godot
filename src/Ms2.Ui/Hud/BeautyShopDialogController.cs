@@ -26,10 +26,6 @@ public interface IBeautyCustomize
     bool IsEditItemAppearanceChanged => false;
     bool IsDragging { get; }
     void UpdateEditItems();
-    /// <summary>The window's close: a drag on the avatar ends and its mark goes.</summary>
-    void StopDrag() { }
-    /// <summary>The window a drag on the avatar tells of (Customize's IItemCustomizeEventListener).</summary>
-    IItemDragListener DragListener { get => null; set { } }
     void CommitSlot(int slot);
     void RestoreSlot(int slot);
     /// <summary>Customize::SelectSlot: the slot's worn item becomes the edit item (the item edit dialog selects slot 6 at its load).</summary>
@@ -37,6 +33,10 @@ public interface IBeautyCustomize
     /// <summary>The item controller's set on the edit item (FUN_1418c79f0, FUN_1418c7830, SetPartSize): <paramref name="edit"/> changes
     /// the worn edit item's appearance floats and answers whether it set one. False without an edit item worn.</summary>
     bool ReshapeEditItem(Func<float[], bool> edit) => false;
+    /// <summary>The window's close: a drag on the avatar ends and its mark goes.</summary>
+    void StopDrag() { }
+    /// <summary>The window a drag on the avatar tells of (Customize's IItemCustomizeEventListener).</summary>
+    IItemDragListener DragListener { get => null; set { } }
 }
 
 /// <summary>
