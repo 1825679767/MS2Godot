@@ -219,10 +219,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public FieldData Field;
     /// <summary>WorldService::FUN_141bd1530: the character's PC is in the field (the trade item's test).</summary>
     public Func<long, bool> PlayerInField = _ => false;
-    /// <summary>WorldService::FindProxyObjectByOwner (uipartysearchdialog.cpp:808): the field's user (FieldAddUser) with this
-    /// character id, whose proxy object FUN_141a7eb60 reads; null = none in the field.</summary>
+    /// <summary>WorldService::FindProxyObjectByOwner (uipartysearchdialog.cpp:808): what FUN_141a7eb60 reads of the
+    /// proxy of this character id, the own one included; null = none in the field.</summary>
     public Func<long, UserBlock> FieldUser = _ => null;
-    /// <summary>FindProxyObjectByName over the other players of the field: the user block of that name, null when none.</summary>
+    /// <summary>FindProxyObjectByName: the same by name, null when none.</summary>
     public Func<string, UserBlock> FieldUserByName = _ => null;
     /// <summary>FUN_1418fd280 (uicommon.cpp:353): the current house is the own home (the furnishing rights item): the house
     /// owner (CubeMapInformationService FUN_1410c3180, set by CSceneStateGame::OnLoadUgcMap, scenestategame.cpp:2252) is the own
@@ -385,16 +385,17 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
 
     /// <summary>m_110 of the meret market's seller menu (uimeratmarketdialog.cpp:4413, :4415).</summary>
     public const int MarketSellerMenuKind = 5;
+    /// <summary>m_110 of the minimap's player menu (uiminimapentity.cpp:2589) and of the guild team window's member menu.</summary>
+    public const int MinimapMenuKind = 9, PvpGuildTeamMenuKind = 0xb;
 
     /// <summary>
     /// UIMeratMarketDialog::OnRightClickSeller (@0x141304060, uimeratmarketdialog.cpp:4399-4419): the info (mode 3,
-    /// <see cref="FieldPcFlags"/>, type 0, ""); a seller in the field opens <see cref="OpenForFieldPlayer"/>'s menu, another one the
-    /// menu of the name alone (FUN_141a7f090 with the ids 0). No character id, nothing.
+    /// <see cref="FieldPcFlags"/>, type 0, ""); a seller in the field, the own character too, opens
+    /// <see cref="OpenForFieldPlayer"/>'s menu, another one the menu of the name alone (FUN_141a7f090 with the ids 0). No character id, nothing.
     /// </summary>
     public void OpenForMarketSeller(float x, float y, long characterId, string name, PlayerState self)
     {
         if (characterId <= 0 || self == null) return;
-        if (characterId == SelfCharacterId) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
         if (FieldUser(characterId) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", MarketSellerMenuKind, 0); return; }
         ClosePopup();
         if (string.IsNullOrEmpty(name)) return;
@@ -466,8 +467,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public void OpenForFieldPlayerByName(float x, float y, string name, PlayerState self)
     {
         if (string.IsNullOrEmpty(name)) return;
-        if (self != null && SelfCharacterId != 0 && self.Name == name) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
-        if (FieldUserByName(name) is { } proxy) OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "");
+        if (FieldUserByName(name) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", PvpGuildTeamMenuKind); return; }
+        if (self != null && SelfCharacterId != 0 && self.Name == name) OpenForSelf(x, y, self, FieldPcFlags, "");   // offline: no proxies
     }
 
     /// <summary>
@@ -478,8 +479,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public void OpenForFieldPlayerById(float x, float y, long characterId, PlayerState self)
     {
         if (characterId == 0) return;
-        if (self != null && SelfCharacterId != 0 && characterId == SelfCharacterId) { OpenForSelf(x, y, self, FieldPcFlags, ""); return; }
-        if (FieldUser(characterId) is { } proxy) OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "");
+        if (FieldUser(characterId) is { } proxy) { OpenForFieldPlayer(x, y, proxy, FieldPcFlags, "", MinimapMenuKind); return; }
+        if (self != null && SelfCharacterId != 0 && characterId == SelfCharacterId) OpenForSelf(x, y, self, FieldPcFlags, "");   // offline: no proxies
     }
 
     /// <summary>

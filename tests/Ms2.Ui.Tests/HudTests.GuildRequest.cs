@@ -39,7 +39,12 @@ public partial class HudTests
         var c = new PopupMenuController
         {
             SelfCharacterId = 12, ProfileImagePath = (id, code) => $"{id}:{code}",
-            FieldUser = id => id == 78 ? new Ms2.Net.Packets.UserBlock { CharacterId = 78, Name = "Nearby", Level = 41 } : null,
+            FieldUser = id => id switch
+            {
+                78 => new Ms2.Net.Packets.UserBlock { CharacterId = 78, Name = "Nearby", Level = 41 },
+                12 => new Ms2.Net.Packets.UserBlock { AccountId = 9012, CharacterId = 12, Name = "Me", Level = 50 },   // the own proxy
+                _ => null,
+            },
         };
         var h = Load(c, m);
         c.OpenForMarketSeller(100, 200, 0, "Seller", m.Player);
@@ -49,6 +54,10 @@ public partial class HudTests
         c.ClosePopup();
         c.OpenForMarketSeller(100, 200, 78, "Seller", m.Player);
         Assert.That((c.IsClosed, c.Target.Name, c.Target.CharacterId, c.Target.ByName, c.MenuKind), Is.EqualTo((false, "Nearby", 78L, false, 5)));
+        c.ClosePopup();
+        c.OpenForMarketSeller(100, 200, 12, "Me", m.Player);
+        Assert.That((c.IsClosed, c.Target.Name, c.Target.CharacterId, c.AccountId, c.MenuKind), Is.EqualTo((false, "Me", 12L, 9012L, 5)),
+            "the own listing opens the proxy's menu too");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

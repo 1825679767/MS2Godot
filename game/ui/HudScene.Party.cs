@@ -372,8 +372,8 @@ public partial class HudScene
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
                 // FUN_141bd1530: the field's users. FIXTURE (offline): an online fixture member on the own map and channel
                 PlayerInField = live != null ? live.UserInField : FixtureUserInField,
-                FieldUser = live != null ? live.OtherUserInField : FixtureFieldUser,
-                FieldUserByName = live != null ? live.OtherUserInFieldByName : _ => null,
+                FieldUser = live != null ? live.ProxyUser : FixtureFieldUser,
+                FieldUserByName = live != null ? live.ProxyUserByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open

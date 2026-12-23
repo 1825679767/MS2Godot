@@ -36,12 +36,14 @@ public partial class HudTests
         {
             [6] = new() { AccountId = 9006, CharacterId = 6, Name = "FixtureMage", Level = 40 },
             [8] = new() { AccountId = 9008, CharacterId = 8, Name = "FixtureThief", Level = 41 },
+            [PartyFixture.SelfCharacterId] = new() { AccountId = 9001, CharacterId = PartyFixture.SelfCharacterId, Name = m.Player.Name, Level = 50 },
         };
         bool ownHome = false;
         var c = new PopupMenuController
         {
             Buddies = buddies, HomeBlocks = HomeBlockFixture(), SelfCharacterId = PartyFixture.SelfCharacterId,
             ProfileImagePath = (id, code) => $"{id}:{code}", FieldUser = id => users.GetValueOrDefault(id), InOwnHome = () => ownHome,
+            FieldUserByName = name => users.Values.FirstOrDefault(u => u.Name == name),
         };
         var h = Load(c, m);
         Assert.That(h.RT.Errors, Is.Empty);
@@ -80,6 +82,21 @@ public partial class HudTests
         c.ClosePopup();
         c.OpenForNearby(100, 200, 77);
         Assert.That(c.IsClosed, Is.True, "no proxy, nothing");
+
+        // the own character has a proxy as well: the same menu with its kind and account, from the list, the minimap
+        // (uiminimapentity.cpp:2589, m_110 9) and the guild team window (0xb)
+        const long own = PartyFixture.SelfCharacterId;
+        c.OpenForNearby(100, 200, own);
+        Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, PopupMenuController.NearbyMenuKind, 9001L, own)));
+        foreach (long id in new[] { own, 6L })
+        {
+            c.ClosePopup();
+            c.OpenForFieldPlayerById(100, 200, id, m.Player);
+            Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, 9, users[id].AccountId, id)));
+            c.ClosePopup();
+            c.OpenForFieldPlayerByName(100, 200, users[id].Name, m.Player);
+            Assert.That((c.IsClosed, c.MenuKind, c.AccountId, c.Target.CharacterId), Is.EqualTo((false, 0xb, users[id].AccountId, id)));
+        }
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
