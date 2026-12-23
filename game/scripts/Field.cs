@@ -1518,6 +1518,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov, baseFov);
     }
 
+    /// <summary>For the perf gate: turns the camera round the player by <paramref name="radians"/>.</summary>
+    internal void TurnCamera(float radians) => camYaw += radians;
+
     /// <summary>The effect entities shown up to a distance only.</summary>
     public World.FieldClip Clip { get; private set; }
 
