@@ -302,6 +302,65 @@ public partial class ShopTests
         Assert.That((n.Search.maxChars, n.Search.multiline, n.Search.restrict), Is.EqualTo((movie.maxChars, movie.multiline, movie.restrict)));
     }
 
+    /// <summary>The tooltips stand where the movie's stand: the same place in the window and size asked for with the mouse on the same part.</summary>
+    [Test]
+    [GameData]
+    public void NativeTooltips_AskForTheMoviesPlaces([Values(0, 1, 2, 3, 4)] int type)
+    {
+        Packs();
+        var l = ShopLayout.Of((ShopForm)type);
+        List<(string Part, double X, double Y, double Width, double Height)> Told(UiHost h, ShopController c)
+        {
+            var told = new List<(string, double, double, double, double)>();
+            string part = "";
+            var ext = h.Player.External;
+            h.Player.External = (id, args) =>
+            {
+                if (id == "Tooltip" && "createTooltip".Equals(args[0]) && args[^1] is AsObject at)
+                {
+                    double N(string k) => Convert.ToDouble(at.GetDynamic(k));
+                    var (left, top) = ((AsDisplayObject)c.Dialog).LocalToGlobal(0, 0);
+                    told.Add((part, N("x") - left, N("y") - top, N("width"), N("height")));
+                }
+                return ext(id, args);
+            };
+            void On(string name, double x, double y)
+            {
+                part = name;
+                foreach (var (px, py) in new[] { (5.0, 300.0), (x, y) })
+                {
+                    var (sx, sy) = ((AsDisplayObject)c.Dialog).LocalToGlobal(px, py);
+                    h.Player.MouseMove(sx, sy);
+                    h.Player.Tick();
+                }
+            }
+            void Mid(string name, ShopBox b) => On(name, b.X + b.Width / 2, b.Y + b.Height / 2);
+            for (int i = 0; i < 60; i++) h.Player.Tick();   // the window has come to its place
+            Mid("tab 0", l.TabAt(0));
+            Mid("tab 1", l.TabAt(1));
+            On("check box", l.Usable.Right - 14, l.Usable.Y + 16);
+            On("search", l.Search.X + 60, l.Search.Y + 15);
+            Mid("cell", l.CellAt(1));
+            Mid("restock", l.Reset);
+            Mid("coins", l.Coins);
+            Mid("unequip all", l.UnequipAll);
+            Mid("my equip", l.MyEquip);
+            return told;
+        }
+        var (h, c) = Load(NewModel(), shopType: type);
+        var movie = Told(h, c);
+        var (nh, nc, _) = LoadNative(type, Products());
+        var native = Told(nh, nc);
+        TestContext.WriteLine(string.Join("\n", movie) + "\n---- native\n" + string.Join("\n", native));
+        foreach (var m in movie)
+        {
+            var n = native.SingleOrDefault(t => t.Part == m.Part);
+            // the right edge: the check box grows to the left with its text, which has no words here
+            Assert.That(new[] { n.X + n.Width, n.Y, n.Height }, Is.EqualTo(new[] { m.X + m.Width, m.Y, m.Height }).Within(0.6), m.Part);
+        }
+        Assert.That(movie.Select(t => t.Part), Is.SupersetOf(new[] { "tab 0", "tab 1", "search" }));
+    }
+
     /// <summary>A window opens over the resting mouse and closes again (the item preview after a click): the product under the mouse
     /// lights up and its tooltip comes back, though the mouse did not move.</summary>
     [Test]

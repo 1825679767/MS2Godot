@@ -37,6 +37,9 @@ public sealed class ShopLayout
     public double CategoryStep { get; private init; }
     /// <summary>The right edge of the check box, whose width is its text's.</summary>
     public (double Right, double Y) Usable { get; private init; }
+    /// <summary>The movie gives its tooltips the place of the tab's and the check box's symbol, which lies lower than what the symbol draws.</summary>
+    public double TabTipDrop => Wood ? 6 : 9;
+    public const double UsableTipDrop = 4, CoinsTipHeight = 46;
     public ShopBox Search { get; private init; }
     public ShopBox SearchGo { get; private init; }
     /// <summary>The first cell of the list.</summary>
