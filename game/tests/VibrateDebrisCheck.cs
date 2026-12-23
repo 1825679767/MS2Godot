@@ -243,10 +243,18 @@ public partial class VibrateDebrisCheck : Node3D
             + $"median {Median(frameBytes)} B/frame (mean {perFrame} B/frame, the releases' one-offs), "
             + $"physics frame median {Median(physics):0.###} ms, mask 0x{FieldVibrates.DebrisMask:x}";
 
-        // the field stays for another channel: the broken box is whole and solid again
-        Check(colliders[gen].Body.CollisionLayer == 0, "the broken GeneratePhysX box is solid before the reset to the load");
-        draws.ResetToLoad();
-        Check(colliders[gen].Body.CollisionLayer == 1u << FieldBuilder.GeneratedBoxGroup, $"the GeneratePhysX box is in layer {colliders[gen].Body.CollisionLayer} after the reset to the load");
+        // the field stays for another channel: a box that came back in group 0 and one still broken are in the load's group again
+        void Reset(string box, uint before)
+        {
+            uint l = colliders[gen].Body.CollisionLayer;
+            Check(l == before, $"the {box} GeneratePhysX box is in layer {l} before the reset to the load, not {before}");
+            draws.ResetToLoad();
+            l = colliders[gen].Body.CollisionLayer;
+            Check(l == 1u << FieldBuilder.GeneratedBoxGroup, $"the {box} GeneratePhysX box is in layer {l} after the reset to the load");
+        }
+        Reset("restored", 1u << 0);
+        Break(gen, -100, -4500);
+        Reset("broken", 0);
         Check(draws.Shown(gen) != false && draws.Shown(prop) != false, "a broken box is not drawn after the reset to the load");
 
         draws.Detach();
