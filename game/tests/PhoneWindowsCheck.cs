@@ -244,6 +244,51 @@ public partial class PhoneWindowsDriver : Node
         }
         else Check(false, "the options have no X");
 
+        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. While
+        // a shop is open the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
+        InventoryController BagNow() => Of<InventoryController>()?.Host.Controller as InventoryController;
+        Call("OpenInventory");
+        yield return Settle;
+        Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
+        Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
+        if (BagNow() is { Native: PhoneBagWindow } alone)
+        {
+            alone.ShowTab(2);
+            yield return Settle;
+            Shot("phone-bag");
+            yield return 1;
+            Call("OpenShop");
+            yield return Settle;
+            var (left, right) = (Of<ShopController>(), Of<InventoryController>());
+            Check(left != null && BagNow() is { Native: not PhoneBagWindow }, "beside the shop the bag still covers the screen");
+            Check(Of<MyInfoController>() == null, "the phone bag's character half stayed open");
+            if (left != null && right != null)
+            {
+                InArea(left, "the shop opened over the phone's bag", false);
+                InArea(right, "the bag that gave way to the shop", false);
+                Check(Box(left).End.X <= Box(right).Position.X + 1, "the bag that gave way lies over the shop");
+                Check(BagNow().View.Tab == 2, $"the bag beside the shop is at another tab: {BagNow().View.Tab}");
+                left.Host.Controller.Close();
+                yield return Settle;
+                yield return Settle;
+            }
+            // the shop takes its bag with it or leaves it open; one that is left is the phone's again
+            Note($"after the shop: {(BagNow() == null ? "no bag" : BagNow().Native?.GetType().Name ?? "the movie's bag")}");
+            Check(BagNow() is null or { Native: PhoneBagWindow, View.Tab: 2 }, "after the shop the bag is not the phone's at its tab");
+            if (BagNow() == null) { Call("OpenInventory"); yield return Settle; }
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
+            yield return Settle;
+            var asking = MessageBoxLayer.LayerMovie;
+            Check(!MessageBoxQueue.IsIdle && asking is { Fitted: not null, Dimmed: true }, "a message box over the phone's bag is not over the dark");
+            Back();
+            yield return Settle;
+            Check(MessageBoxQueue.IsIdle && BagNow() is { Native: PhoneBagWindow }, "the back key does not close the message box alone");
+            Back();
+            yield return Settle;
+            Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
+            Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
+        }
+
         // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
         Call("OpenShop");
         yield return Settle;
