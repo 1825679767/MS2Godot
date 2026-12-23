@@ -119,9 +119,7 @@ public partial class MapMarksDriver : Node
         {
             var s = scopes[0];
             GD.Print("map marks: telescope tooltip " + Tooltip(c, s.UserFunction));
-            await Hover(view, s.Clip);
-            await Shot("telescope_before");
-            Check(TooltipsUp() > 0, "the telescope's tooltip did not come up");
+            Check(await TooltipsOver(view, s.Clip, Tooltip(c, s.UserFunction), "telescope_before") == 1, "the telescope's tooltip did not come up");
             session.Me.UsedInteractIds.Add(s.TelescopeId);
             ((Action<int>)Get(session, "TelescopeFound"))?.Invoke(s.TelescopeId);
             Check(s.Entity.Frame == "enabled", "the used telescope's mark did not light");
@@ -141,10 +139,7 @@ public partial class MapMarksDriver : Node
             var clip = (AsDisplayObject)c.Pets[0].Clip;
             GD.Print($"map marks: pet's clip at {clip.LocalToGlobal(0, 0)} visible {clip.visible} size {clip.width}x{clip.height}");
             Check(clip.visible && clip.width > 0, "the pet's clip draws nothing");
-            await Hover(view, clip);
-            await Shot("pet_tooltip");
-            GD.Print($"map marks: over the pet {TooltipsUp()} tooltips");
-            Check(TooltipsUp() == 0, "a pet has no name, but a tooltip came up");
+            Check(await TooltipsOver(view, clip, ((UiModel)Get(hud, "hudModel")).Tables.NpcName(npc), "pet_tooltip") == 0, "a pet has no name, but a tooltip came up");
         }
         Cost(c, "a pet more");
         session.PetProxies.Clear();
@@ -197,10 +192,9 @@ public partial class MapMarksDriver : Node
                 if (DailyMissions != open) typeof(HudScene).GetMethod("ToggleDailyMission", Private)!.Invoke(hud, null);
                 await Frames(60);
                 bool isOpen = DailyMissions;
-                await Hover(view, longest.Clip);
-                await Shot("portal_tooltip" + (isOpen ? "_window" : ""));
-                GD.Print($"map marks: daily missions open {isOpen}, {TooltipsUp()} tooltips, covered by [{string.Join(",", Over(view))}]");
-                Check(TooltipsUp() > 0, $"the portal's tooltip did not come up, daily missions open {isOpen}");
+                int up = await TooltipsOver(view, longest.Clip, Tooltip(c, longest.UserFunction), "portal_tooltip" + (isOpen ? "_window" : ""));
+                GD.Print($"map marks: daily missions open {isOpen}, {up} tooltips, covered by [{string.Join(",", Over(view))}]");
+                Check(up == 1, $"the portal's tooltip did not come up, daily missions open {isOpen}");
             }
         }
 
@@ -248,7 +242,43 @@ public partial class MapMarksDriver : Node
     static string Tooltip(MinimapController c, Func<object[], object> f) =>
         f?.Invoke(new object[] { "tooltip" }) is AsObject tip ? Rt.ToString(c.Host.Get(tip, "text")) : null;
 
-    static int TooltipsUp() => TooltipLayer.Instance?.Controller?.Open.Count ?? 0;
+    /// <summary>The visible text fields of all the movies that hold the text's first line: a tooltip that is up adds one, whichever
+    /// movie draws it.</summary>
+    int FieldsWith(string text)
+    {
+        string line = System.Text.RegularExpressions.Regex.Replace(text ?? "", "</p>|<br ?/?>|\r", "\n");
+        line = System.Text.RegularExpressions.Regex.Replace(line, "<[^>]*>", "").TrimStart('\n').Split('\n')[0].Trim();
+        if (line.Length == 0) return 0;
+        int n = 0;
+        var nodes = new Stack<Node>();
+        nodes.Push(GetTree().Root);
+        while (nodes.Count > 0)
+        {
+            var node = nodes.Pop();
+            foreach (var k in node.GetChildren()) nodes.Push(k);
+            if (node is not As3View { Player.Stage: { } stage }) continue;
+            var todo = new Stack<AsDisplayObject>();
+            todo.Push(stage);
+            while (todo.Count > 0)
+            {
+                var o = todo.Pop();
+                if (!o.visible) continue;
+                if (o is AsTextField t && t.text?.Contains(line, StringComparison.Ordinal) == true) n++;
+                if (o is AsContainer c) foreach (var k in c.Children) todo.Push(k);
+            }
+        }
+        return n;
+    }
+
+    /// <summary>How many more fields show the text's first line with the cursor on the clip than beside it.</summary>
+    async Task<int> TooltipsOver(As3View view, AsObject clip, string text, string shot)
+    {
+        await Away();
+        int before = FieldsWith(text);
+        await Hover(view, clip);
+        await Shot(shot);
+        return FieldsWith(text) - before;
+    }
 
     /// <summary>The other movies with a shape under the cursor.</summary>
     IEnumerable<string> Over(As3View view)
