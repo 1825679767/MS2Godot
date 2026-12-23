@@ -46,5 +46,6 @@ public sealed class DrawLayer
     {
         foreach (var id in cuts) RenderingServer.FreeRid(id);
         RenderingServer.FreeRid(Id);
+        Pages.Clear();
     }
 }

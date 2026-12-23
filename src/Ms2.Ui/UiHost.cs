@@ -84,6 +84,9 @@ public sealed class UiHost
 
     // ---- load -------------------------------------------------------------------------------------------------
 
+    /// <summary>What sets the mouse cursor over this dialog, null where its movie does that itself or has none.</summary>
+    public CursorDelegate Cursor { get; internal set; }
+
     /// <summary>Timing marks of <see cref="Load"/>'s steps (null: none).</summary>
     public Action<string> Mark;
 
@@ -101,7 +104,7 @@ public sealed class UiHost
         // Main.addedToStage's last step, m_mouseCursor = new DelegateMouseCursor(stage): for a movie in main.gfx's layers, not
         // the tooltip and mouse cursor movies of their own nor one of the other root movies (MovieGroup). Made after the
         // document class here, before it in the client
-        if (Player.InGame && Controller.LoadLayer >= 0 && Controller.MovieGroup == UiController.MainGroup) RT.Guard("DelegateMouseCursor " + Id, () => CursorDelegate.Listen(Player));
+        if (Player.InGame && Controller.LoadLayer >= 0 && Controller.MovieGroup == UiController.MainGroup) RT.Guard("DelegateMouseCursor " + Id, () => Cursor = CursorDelegate.Listen(Player));
         if (Controller.LoadLayer >= 0) RT.Guard("scrollbar arrow repeat " + Id, () => UiScrollPolicy.AttachScrollbarArrowRepeat(Player, () => Model.EffectiveUiScrollSpeed));
         Mark?.Invoke("as-construct");
         // The client's Loader path: MovieRoot::ProcessLoadQueueEntry (sfr_as3_18.cpp:8483-8508) queues the INIT / COMPLETE events
@@ -203,6 +206,7 @@ public sealed class UiHost
         Entity = null;
         bindings.Clear();
         tooltipIds?.Clear();
+        Cursor = null;               // it holds the player
         Runtime.Release(Player.RT);
         Player = null;
     }
