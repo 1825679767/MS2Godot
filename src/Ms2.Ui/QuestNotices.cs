@@ -71,6 +71,10 @@ public sealed class QuestNotices
     /// <summary>The name of the alliance quest ticket item (item tag 0xd1, CStringTable::FUN_141811980(1, id)), null when unknown.</summary>
     public Func<string> TicketItemName = () => null;
 
+    /// <summary>The first item with the alliance quest ticket's tag 0xd1 (questmanager_2.cpp:1200-1203), by name; null when the data has none.</summary>
+    public static string TicketName(GameTables tables) =>
+        tables.Items.TagItemId(0xd1) is var id and not 0 ? tables.ItemName(id) : null;
+
     /// <summary>WorldService::GetLocalPlayer() is not null.</summary>
     public Func<bool> HasLocalPlayer = () => true;
     /// <summary>FindRewardNotify(0x4e5d) is not null.</summary>

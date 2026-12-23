@@ -40,6 +40,9 @@ public sealed class SlotWorld
     /// <summary>DAT_143ae9750: while set, a skill slot finds no item and counts none.</summary>
     public bool SkillItemsOff;
 
+    /// <summary>CGuideManager::IsRestricted(kind): the running tutorial holds the limit (<see cref="Guide.GuideLimit"/>).</summary>
+    public Func<int, bool> GuideLimited = Guide.GuideManager.IsLimitActive;
+
     /// <summary>CSkillSystem::GetSkillSet is set.</summary>
     public bool SkillSetActive;
     /// <summary>CSkillSystem::FUN_141765fe0(id, mode): the cooldown left in seconds.</summary>

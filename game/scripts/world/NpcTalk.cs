@@ -182,6 +182,8 @@ public sealed partial class NpcTalk : Node
 
     /// <summary>The talk window's GetLowerCutGlobalY (uitalkcinematic.cpp:731): -1 without the window.</summary>
     public int LowerCutGlobalY => side?.GetLowerCutGlobalY() ?? -1;
+    /// <summary>The height of the talk window's stage, which that line is on: 0 without the window.</summary>
+    public double StageH => window?.Player.StageH ?? 0;
     /// <summary>The talk window's GetIllustGlobalX (uitalkcinematic.cpp:739): -1 without the window.</summary>
     public int IllustGlobalX => side?.GetIllustGlobalX() ?? -1;
 
@@ -656,7 +658,7 @@ public sealed partial class NpcTalk : Node
         var t = GameTables.Shared(packs, GameOptions.StringLanguage);
         long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var cap = Ms2.Ui.Items.WornEquipment.Of(live.Me.ToPcInfo(now), t.Items)?.TopUsable((int)Ms2.Net.Packets.EquipSlot.CP, it => Ms2.Ui.Items.ItemLevels.Usable(it, now));
-        bool hidden = live.Me.Gems?.FirstOrDefault(g => g.GemType == 1)?.GemHidden is { Length: > 0 } h && h[0];
+        bool hidden = Ms2.Ui.Hud.GemEquip.IsSlotHidden(live.Me.Gems, 0);
         int id = Ms2.Ui.Hud.TalkCapCheck.Notice(npc.Row.Kind, cap, t.ItemModels, hidden);
         if (id == 0) return false;
         if (Ms2.Formats.Text.CommonStringIds.Key(id) is { } key && t.Common(key) is { Length: > 0 } text) live.SystemNoticeSink?.Invoke(text);

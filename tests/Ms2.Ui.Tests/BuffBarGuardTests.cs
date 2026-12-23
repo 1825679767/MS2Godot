@@ -19,7 +19,7 @@ namespace Ms2.Ui.Tests;
 /// the remain text's units and the tooltip's remain gate.
 /// </summary>
 [DataFixture]
-public class BuffBarGuardTests
+public partial class BuffBarGuardTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
