@@ -379,10 +379,10 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         Line(Side.Parts, (under ? "unit " : "amount ") + line.At, line.Runs, size, x, middle);
     }
 
-    /// <summary>An amount's number in white, or gold for money, and the words around it in green.</summary>
     /// <summary>A maid's two lines in the colours the original gives them.</summary>
     const uint MaidCloser = 0x7ef2ad, MaidMood = 0xff9cc8;
 
+    /// <summary>An amount's number in white, or gold for money, and the words around it in green.</summary>
     PhoneRun[] RunsOf(TalkGain gain, string text)
     {
         text = Plain(text);
