@@ -101,24 +101,44 @@ public partial class PreviewKeptEffectCheck : Node3D
         if (fx == null || handle() == 0 || !fx.IsKept(handle())) { fails.Add($"{name}: no effect kept"); return; }
         var port = view.FindChildren("*", "SubViewport", true, false).OfType<SubViewport>().First();
         if (fx.GetViewport() != port) fails.Add($"{name}: the effect is not in the view's own world");
+        float best = await Drawn(name, view, port, fx, handle());
+        string where = "";
+        if (best < Least)
+        {
+            // a flat ring on the ground seen from ground level (riding row 99910240: cameraPosition z 0) is no pixel of the portrait:
+            // it must draw when looked at from above
+            var cam = port.GetCamera3D();
+            var (at, d) = (cam.GlobalPosition, cam.GlobalPosition.Length());
+            cam.LookAtFromPosition(new Vector3(at.X, 0f, at.Z).Normalized() * d + Vector3.Up * d, Vector3.Zero, Vector3.Up);
+            best = await Drawn(name + "_above", view, port, fx, handle());
+            where = " (outside the portrait's own frame, seen from above)";
+        }
+        GD.Print($"preview kept effect:   {name}: {fx.Spawned} parts, {best * 100f:F2} % of the picture is the effect's{where}");
+        if (best < Least) fails.Add($"{name}: the effect does not draw");
+    }
+
+    /// <summary>The share of the picture an effect must change: 20 pixels; nothing else changes between the two pictures.</summary>
+    const float Least = 20f / (300 * 300);
+
+    async Task<float> Drawn(string name, Node view, SubViewport port, WindowEffects fx, int handle)
+    {
         float best = 0f;
-        for (int t = 0; t < 6 && best < 0.002f; t++)
+        for (int t = 0; t < 6 && best < Least; t++)
         {
             await Frames(20);
             Engine.TimeScale = 0;
             view.ProcessMode = ProcessModeEnum.Disabled;
             await Frames(2);
             var with = Shot(port, name, "with");
-            fx.SetVisible(handle(), false);
+            fx.SetVisible(handle, false);
             await Frames(2);
             var without = Shot(port, name, "without");
-            fx.SetVisible(handle(), true);
+            fx.SetVisible(handle, true);
             view.ProcessMode = ProcessModeEnum.Inherit;
             Engine.TimeScale = 1;
             best = Mathf.Max(best, Changed(with, without));
         }
-        GD.Print($"preview kept effect:   {name}: {fx.Spawned} parts, {best * 100f:F2} % of the picture is the effect's");
-        if (best < 0.002f) fails.Add($"{name}: the effect does not draw");
+        return best;
     }
 
     /// <summary>A file with chaoslight parts has its layers on the model's meshes, one without has none (the last model's are off).</summary>
