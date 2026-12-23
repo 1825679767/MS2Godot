@@ -841,7 +841,7 @@ public sealed partial class MeratMarketDialogController : UiController
     internal Dictionary<string, object> ProductRow(MeratProduct p)
     {
         if (!Buyer.HasPlayer()) return null;
-        var row = MeratMarketRows.Ugc(p, Model, myShop: true, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), myShop: true, isBlind: IsBlindProduct);
         ApplyProductIcon(p, row);
         return row;
     }

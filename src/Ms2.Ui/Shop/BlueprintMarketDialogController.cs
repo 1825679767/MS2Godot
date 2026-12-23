@@ -92,6 +92,9 @@ public sealed class BlueprintMarketDialogController : UiController
     public Func<long> AccountId = () => 0;
     public Func<long> CharacterId = () => 0;
     public Func<long> BlueBalance = () => 0;
+    /// <summary>GetServerTime, which a row's sold out mark is read against.</summary>
+    public Func<long> ServerTime = () => 0;
+    MeratRowEnv RowEnv() => new() { Model = Model, Now = ServerTime() };
     public Func<int, int> EmptySlotCount = _ => 99;
     public Func<int, int> ItemTab = _ => -1;
     public Func<int, string> InventoryTabName = _ => "";
@@ -317,7 +320,7 @@ public sealed class BlueprintMarketDialogController : UiController
         {
             var p = Products[i];
             if (p.Ugc?.Blueprint == null) continue;
-            var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+            var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
             row["funcClickCalculate"] = (Func<object[], object>)(args => { Host.RT.Guard("blueprint calculate", () => OnRowClick(args, CalculateBlueprint)); return null; });
             row["funcClickModelhouse"] = (Func<object[], object>)(args => { Host.RT.Guard("blueprint model house", () => OnRowClick(args, Preview)); return null; });
             if (RequestProductIcon != null && RequestProductIcon(p)) row["iconPath"] = DefaultUgcIconPath;
@@ -471,7 +474,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (Host?.Entity == null) return false;
         var p = Products.Find(x => x != null && x.Key.Equals(key));
         if (p == null) return false;
-        var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
         if (row != null) Host.Invoke(Host.Entity, "updateItemData", Host.ToAs(row));
         return true;
     }
@@ -482,7 +485,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (p == null || Host?.Entity == null) return;
         int idx = Products.FindIndex(x => x != null && x.Key.Equals(p.Key));
         if (idx >= 0) Products[idx] = p;
-        var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
+        var row = MeratMarketRows.Ugc(p, RowEnv(), isBlind: IsBlindProduct);
         if (row != null) Host.Invoke(Host.Entity, "updateItemData", Host.ToAs(row));
     }
 

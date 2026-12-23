@@ -1504,11 +1504,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>GetStarPointText (uimeratmarketcommon.cpp:1047): with the star point event and a point price, the product's
     /// s_meratmarket_text_add_star_point.</summary>
-    string StarPointText(PremiumProduct p)
-    {
-        if (!Pc.StarPointEvent || !p.PointPrice || p.Point <= 0) return "";
-        return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", (long)p.Point);
-    }
+    string StarPointText(PremiumProduct p) => MeratProductRules.StarPointText(Model, p.PointPrice, p.Point);
 
     /// <summary>
     /// PopulateMerat (@0x141b01480, uishopdialog.cpp:2971): the row of a star item; null without the item data and (outside

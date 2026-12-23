@@ -5,10 +5,9 @@ namespace Ms2.Ui.Shop;
 /// <summary>
 /// ASMeratMarketProduct::vfunc_1 (@asitemslot.cpp:1987-2125), the member map of one market row of the meret market dialogs. The
 /// common members are the product type, the key text (<c>productOID</c>: "P_" and the premium id, "U_" and the design id, "0_0" with
-/// neither), the item id and the premium flag; the user-designed branch follows. STILL-OPEN: createtime (FUN_1407194b0 text), the
-/// icon path of the look and of a music note (the client's local cache path), the can-use flag against the player's job and level
-/// (FUN_140ebb780), saleState / resale (the packet's fields are not named), soldOut (FUN_1408961a0) and saleCountTotal. isBlind
-/// reads the blind list (BlindList type 3) through the caller's isBlind.
+/// neither), the item id and the premium flag; the user-designed branch follows. A design's icon path is the item's here; the
+/// windows put the downloaded picture of the look over it. isBlind reads the blind list (BlindList type 3) through the caller's
+/// isBlind. STILL-OPEN: the icon of a music note (CUgcItemMusicNote::GetIcon).
 /// </summary>
 public static class MeratMarketRows
 {
@@ -56,9 +55,10 @@ public static class MeratMarketRows
     }
 
     /// <summary>The user-designed row of <paramref name="p"/> (null for a premium product or none).</summary>
-    public static Dictionary<string, object> Ugc(MeratProduct p, UiModel model, MeratRowEnv env = null, bool myShop = false, Func<long, bool> isBlind = null)
+    public static Dictionary<string, object> Ugc(MeratProduct p, MeratRowEnv env, bool myShop = false, Func<long, bool> isBlind = null)
     {
         if (p?.Ugc is not { } u) return null;
+        var model = env.Model;
         var data = model.Tables.Items.Get(u.ItemId);
         int currency = MoneyKind(1);
         var row = new Dictionary<string, object>
@@ -67,7 +67,7 @@ public static class MeratMarketRows
             ["productOID"] = Key(p.Key),
             ["itemID"] = u.ItemId.ToString(System.Globalization.CultureInfo.InvariantCulture),   // FUN_141b71990: the id as text
             ["isPremium"] = false,
-            ["createtime"] = u.CreationTime.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["createtime"] = u.Time78.ToString(System.Globalization.CultureInfo.InvariantCulture),   // FUN_1407194b0 (@0x1407194b0) of +0x78: the number as text
             ["itemGrade"] = MeratProductTooltip.ItemGrade(model.Tables, u.ItemId),
             ["gender"] = Gender(u.Gender),
             ["sn"] = u.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture),   // the ugc's +0x20 (asitemslot.cpp:2062), the listing id OnRemoveItem matches
@@ -77,8 +77,8 @@ public static class MeratMarketRows
             ["saleState"] = (int)u.State,
             ["seller"] = model.ShownName(u.SellerName),
             ["sellerCharSN"] = u.User?.CharacterId.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0",
-            ["soldOut"] = u.State == 3,
-            ["saleCount"] = u.SalesCount,
+            ["soldOut"] = u.Time88 > 0 && u.Time88 > env.Now,   // CUgcMarketProduct::FUN_1408961a0 (ugcdef.cpp:2154): the time the sale notice sets
+            ["saleCount"] = u.Value3c,                          // m_n3c (asitemslot.cpp:2117); the total is m_n44
             ["isBlind"] = isBlind?.Invoke(u.Uid) ?? false,
             ["price"] = "",
             ["salePrice"] = ShopController.FormatCurrencyPrice(model.Tables, model.IsFeatureEnabled(Feature.RedMerat), currency, u.Price),
@@ -103,7 +103,7 @@ public static class MeratMarketRows
         Func<int, int, bool> hasAchieve = null, Func<int, int, string, string> taggedAchieveTitle = null, Func<long, bool> isBlind = null)
     {
         if (p == null || env?.Model == null) return null;
-        if (p.Kind == 1) return Ugc(p, env.Model, env, myShop, isBlind);
+        if (p.Kind == 1) return Ugc(p, env, myShop, isBlind);
         if (p.Premium is not { } m) return null;
         var model = env.Model;
         var data = model.Tables.Items.Get(m.ItemId);
@@ -144,6 +144,7 @@ public static class MeratMarketRows
             string fmt = model.Tables.Common(0x308) ?? "";
             row["requireAchieve"] = taggedAchieveTitle?.Invoke(m.AchievementId, m.AchievementRank, fmt) ?? "";
         }
+        if (MeratProductRules.StarPointText(model, m.HasPoint, m.Point) is { Length: > 0 } star) row["starPoint"] = star;   // :2049-2051
         // FUN_1409bd940 (asitemslot.cpp:2138-2174): price, salePrice, saleTagText
         long price = m.Price;
         long sale = env.SalePrice(m);
@@ -231,8 +232,6 @@ public static class MeratMarketRows
     /// (@0x1409bdea0): asProductType (the base vfunc_1 @0x1409bc2c0), productOID, productUIType 4, the banner's look (type
     /// "banner" and its image) or "normal" with bg{m_n9c}; then vfunc_7, the price (FUN_1409be940), SetRemainAndSoldOut, vfunc_8
     /// and isPcBang (m_n10c above 0). The home row's own vfunc_7 / vfunc_8 replace the limited ones.
-    /// STILL-OPEN: desc (vfunc_7 @0x1409be500 / home @0x1409c0170): the dates go through FUN_141b70f90, which has no recovered
-    /// body, and the buy limit / level texts (FUN_1409e3050, GetLevelLimitText) are not ported, so desc is not set.
     /// </summary>
     public static Dictionary<string, object> Limited(MeratProduct p, MeratBanner banner, MeratRowEnv env, int productType = 1)
     {
@@ -246,7 +245,7 @@ public static class MeratMarketRows
         };
         if (banner != null) { row["type"] = "banner"; row["bgPath"] = banner.ImgPath ?? ""; }
         else { row["type"] = "normal"; row["bgPath"] = m.BannerTag > 0 ? "bg" + m.BannerTag.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""; }
-        if (!home) row["itemName"] = m.Name ?? "";   // vfunc_7: GetName; the home vfunc_7 sets only desc
+        Describe(row, m, env, home);
         Price(row, m, env);
         RemainAndSoldOut(row, m, env.Model);
         if (home) HomeTimes(row, m, env.Now);
@@ -300,7 +299,7 @@ public static class MeratMarketRows
         RemainAndSoldOut(row, m, env.Model);
         if (home) HomeTimes(row, m, env.Now);
         else row["expired"] = !MeratProductRules.IsSelling(m, env.Now);
-        if (!home) row["itemName"] = m.Name ?? "";   // vfunc_7: limited sets itemName, home sets only desc
+        Describe(row, m, env, home);
         row["isPcBang"] = m.PcCafe > 0;
         return row;
     }
@@ -320,6 +319,30 @@ public static class MeratMarketRows
 
     /// <summary>ASMeratMarketLimitedProduct::FUN_1409be9b0 (@0x1409be9b0, asitemslot.cpp:2314-2352): regular currency
     /// 1 and 2 prices (and the fallback for expired/unpicked type 7 and 8 rows).</summary>
+    /// <summary>vfunc_7. Limited (@0x1409be500, asitemslot.cpp:2270): the name, and desc: the sale's start and end, how many there
+    /// are, how often one can buy it and for which levels. Home (@0x1409c0170, :2577): desc only, the sale's start and end, for a
+    /// product that shows them (m_b168) and is not of type 6 nor in its preview.</summary>
+    static void Describe(Dictionary<string, object> row, MeratPremiumProduct m, MeratRowEnv env, bool home)
+    {
+        var tables = env.Model.Tables;
+        string Text(string key, params object[] args) => Ms2.Quest.ClientFormat.Format(tables.Common(key) ?? "", args);
+        string At(long time) => Date(time, tables.Common("s_meratmarket_limited_date"));
+        if (home)
+        {
+            row["desc"] = "";   // the GMS2 movie shows its own placeholder in a row without one
+            if (m.Type == 6 || !m.Flag168 || m.StartDate == 0 || m.EndDate == 0 || MeratProductRules.IsEventPeriod(m, env.Now)) return;
+            string period = Text("s_meratmarket_home_desc_period", At(m.StartDate), At(m.EndDate));
+            if (period.Length > 0) row["desc"] = period;
+            return;
+        }
+        row["itemName"] = m.Name ?? "";
+        string buyLimit = m.BuyLimit == 0 ? ""
+            : Text(MeratProductTooltip.BuyLimitKey("s_meratmarket_limited_buylimit", m.BuyLimit, m.BuyLimitReset), m.BuyLimitMax);
+        string levels = m.MinLevel == 0 && m.MaxLevel == 0 ? ""
+            : MeratProductRules.LevelLimitText(m.MinLevel, m.MaxLevel, "s_meratmarket_limited_buylimit_", Text);
+        row["desc"] = Text("s_meratmarket_limited_desc", At(m.StartDate), At(m.EndDate), m.LimitCount, buyLimit, levels);
+    }
+
     static void SetRegularPrice(Dictionary<string, object> row, MeratPremiumProduct m, MeratRowEnv env)
     {
         bool free = false;

@@ -461,6 +461,7 @@ public partial class HudScene
         c.CachedProductIcon = p =>
         {
             if (p?.Ugc?.Look is not { Flag30: 1 } look) return "";
+            ServerTime = () => live?.ServerTime ?? 0,
             string file = UgcProductIcons.FileName(UgcProductIcons.BlueprintIconKind, look.Url);
             return file.Length > 0 && bpIcons.Exists(UgcProductIcons.BlueprintIconKind, file)
                 ? UgcProductIcons.MoviePath(UgcProductIcons.BlueprintIconKind, file)
