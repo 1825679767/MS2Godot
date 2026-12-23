@@ -389,8 +389,6 @@ public sealed class MessageBoxController : UiController
     public bool Fading => fading;
     /// <summary><see cref="Fading"/> changed.</summary>
     public event Action<bool> FadingChanged;
-    /// <summary>A box opened (true) or began its close tween (false): the host can step the movie's tweens finer for a while.</summary>
-    public event Action<bool> Tweening;
 
     /// <summary>The host's fallback for a fade whose OnEndClose did not come (<see cref="CloseFadeLimitMs"/>).</summary>
     public void EndOverdueFade()
@@ -407,11 +405,7 @@ public sealed class MessageBoxController : UiController
         if (!HasRoot) return;
         Host.Invoke(Host.Entity, "endClosingAll");
         Host.SetVisible(Host.Entity, false);
-        Hidden?.Invoke();
     }
-
-    /// <summary>The layer hid with no box after it: the host ends any finer tween steps (<see cref="Tweening"/>).</summary>
-    public event Action Hidden;
 
     /// <summary>The fade is over: hidden (<paramref name="hide"/>) or a new box took the layer; the draw layer follows.</summary>
     void EndFade(bool hide)
@@ -698,7 +692,6 @@ public sealed class MessageBoxController : UiController
         Host.Invoke(Host.Entity, "open", obj);
         if (KeyHints) FitKeyHints(data);
         SetShown(true);
-        Tweening?.Invoke(true);
     }
 
     /// <summary>UI id 0x4e48, vfunc_48: the layer this box takes in s_keyInput.</summary>
@@ -748,7 +741,6 @@ public sealed class MessageBoxController : UiController
             fadeClip = clip;
             fadeFromMs = NowMs();
             FadingChanged?.Invoke(true);
-            Tweening?.Invoke(false);
             MessageBoxQueue.NotifyShownChanged();    // idle now: a banner the box hid comes back over the tween
             return;
         }

@@ -320,13 +320,9 @@ public sealed class CutSceneCinematic
     /// with the game pad option on the pad's cancel key (<see cref="KeyTable.SkipKeyCap"/>).</summary>
     static string SkipKey => KeyTable.Game?.SkipKeyCap("$s_cutscene_skip_key") ?? "$s_cutscene_skip_key";
 
-    /// <summary>The loading screen's fade-in is over. NotifyFadeInComplete is posted by the field's own sub scene only
-    /// (UISceneGamePlay::vfunc_58, uiscenegame.cpp:1161; the fade's end goes to the sub scene that is up, UISceneEntity::vfunc_58), so
-    /// a cut scene that already took the screen keeps its skip, and any other skip left from the field before goes.</summary>
-    public void OnFadeInComplete()
-    {
-        if (!KeyMode) ResetSkipState();
-    }
+    /// <summary>The loading screen's fade-in is over: ResetSkipState, so a skip left from the field before goes. The field's own sub scene
+    /// alone posts it (<see cref="FieldFadeIn"/>): a cut scene that already took the screen keeps its skip.</summary>
+    public void OnFadeInComplete() => ResetSkipState();
 
     /// <summary>NotifyFadeInComplete: ResetSkipState, the state, key, label and message all zero.</summary>
     public void ResetSkipState()

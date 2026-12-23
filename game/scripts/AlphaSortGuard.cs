@@ -30,7 +30,7 @@ public partial class AlphaSortGuard : Node
 
     public override void _EnterTree()
     {
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = new Vector3[3];   // one point three times
         mesh = new ArrayMesh();

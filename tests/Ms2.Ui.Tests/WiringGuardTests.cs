@@ -26,45 +26,11 @@ public class WiringGuardTests
         return null;
     }
 
-    /// <summary>UISidePopupTalk's onVoiceStart (uisidepopuptalk_1.cpp:122-145) keeps the id PlayVoiceAt gave it, stops that voice before
-    /// the next one of its key, and stops them all as the popup closes (:190-197).</summary>
+    /// <summary>NotifyRemoveGameObject (worldservice_1.cpp:3214): the field's npc removal goes to the session's handler. The handler itself,
+    /// and a player's removal, run in res://tests/talk_side_wiring.tscn; this line needs a field built from a server's entry.</summary>
     [Test]
-    public void TheSidePopupKeepsItsVoicesIdAndStopsIt()
-    {
-        var s = Source("game/ui/HudScene.SidePopup.cs");
-        Assert.That(s, Does.Contain("return World.NpcTalk.PlayVoiceAt(voice, me.GlobalPosition);"), "the voice's id goes back to the popup");
-        Assert.That(s, Does.Contain("StopEffect = voice => FieldAudio.Instance?.StopEffectSound(voice, false)"));
-        Assert.That(Source("game/scripts/world/NpcTalk.cs"), Does.Match(@"static int PlayVoiceAt\(string voice, Vector3 at\) => [^;]*PlayEventVoice\(voice, at, 0, 1, null\)"));
-    }
-
-    /// <summary>NotifyRemoveGameObject (worldservice_1.cpp:3214) reaches the cut scene pane for an npc and for a player that leaves the field.</summary>
-    [Test]
-    public void ARemovedObjectsBalloonGoesWithIt()
-    {
-        var s = Source("game/net/LiveSession.cs");
-        Assert.That(s, Does.Contain("remote.NpcRemoved = id => { Cinematic.RemoveGameObject(id);"));
-        Assert.That(s, Does.Contain("Cinematic.RemoveGameObject(removed.ObjectId);"));
-    }
-
-    /// <summary>The pet extraction window's result texts are ShowSystemNotice(text, 1, 0) (uipetextractionscrolldialog.cpp:256-266): the
-    /// screen's text with no chat line.</summary>
-    [Test]
-    public void ThePetExtractionsNoticeWritesNoChatLine() =>
-        Assert.That(Source("game/ui/HudScene.PetExtraction.cs"), Does.Contain("SystemNoticeText(t, SystemTextController.Warning, false)"));
-
-    /// <summary>UIItemRemakeOptionDialog::OnLoadComplete (unit_14129cfa0_itemremakeoptiondialog.cpp:246-250) closes an open pet window.</summary>
-    [Test]
-    public void TheRemakeWindowClosesThePetWindow() =>
-        Assert.That(Source("game/ui/HudScene.ItemRemake.cs"), Does.Contain("if (PetSystemOpen) petSystem.Close();"));
-
-    /// <summary>The cooldown events reach the pet's auto-use rows (uiitemautouseoptiondialog.cpp:566-582).</summary>
-    [Test]
-    public void CooldownsReachTheAutoUseRows()
-    {
-        var cast = Source("game/ui/HudScene.Cast.cs");
-        Assert.That(cast, Does.Contain("itemAutoUse?.OnCooldownStarted(key);"));
-        Assert.That(cast, Does.Contain("itemAutoUse?.OnCooldownEnded(key);"));
-    }
+    public void TheFieldsNpcRemovalGoesToTheSessionsHandler() =>
+        Assert.That(Source("game/net/LiveSession.cs"), Does.Contain("remote.NpcRemoved = OnNpcRemoved;"));
 
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()

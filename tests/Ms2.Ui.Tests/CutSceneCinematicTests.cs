@@ -98,21 +98,27 @@ public class CutSceneCinematicTests
     [Test]
     public void TheFieldsFadeInDropsASkipLeftOverAndKeepsAPlayingCutScenes()
     {
-        var c = new CutSceneCinematic();
+        var layers = new MovieLayers();
+        layers.ResetToField();
+        var c = new CutSceneCinematic { Layers = layers };
         void KeyMode(bool on) => c.Apply(CinematicPacket.Read(R(w => { w.WriteByte(1); w.WriteBool(on); })));
         void Skip() => c.Apply(CinematicPacket.Read(R(w => { w.WriteByte(4); w.WriteByte(1); w.WriteString("scene"); })));
+        void FadeIn() => new FieldFadeIn
+        {
+            InFieldSubScene = () => layers.InFieldSubScene, CutScene = c.OnFadeInComplete,
+            Quests = () => { }, TalkPopup = () => { }, FameNotify = () => { }, SidePopup = () => { }, PkZone = () => { },
+        }.Complete();
         KeyMode(true); Skip();
         Assert.That(c.SkipState, Is.EqualTo(1));
         c.FieldUnloaded();
+        layers.ResetToField();
         Assert.That(c.SkipState, Is.EqualTo(1), "the pane's leave keeps the state 1 (uicutscenecinematic.cpp)");
-        c.OnFadeInComplete();
+        FadeIn();
         Assert.That((c.SkipState, c.SkipMessage), Is.EqualTo((0, "")), "the next field's fade-in resets it");
 
         KeyMode(true); Skip();
-        c.OnFadeInComplete();
+        FadeIn();
         Assert.That(c.SkipState, Is.EqualTo(1), "an entry cut scene that began under the loading screen can still be skipped");
-        string contents = HudSource.File("../scripts/world/FieldContents.cs");
-        Assert.That(contents, Does.Contain("Cinematic.OnFadeInComplete()"), "the loading screen's end tells it");
     }
 
     [Test]

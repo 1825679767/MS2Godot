@@ -778,7 +778,7 @@ public sealed class TalkCinematicController : UiController
     /// <summary>
     /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the movie's frame rate multiplier the host's view plays it at.
     /// The client plays the open ("show", 29 frames to onShowScript's OnLoadComplete) and the close ("hide", 15 frames to
-    /// OnCloseComplete) at the movie's 30 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
+    /// OnCloseComplete) at the movie's 60 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
     /// themselves (typing, fades, the reward reveal) keep the movie's rate.
     /// </summary>
     public double FrameSpeed => Host?.Entity != null && (closing || !loaded) && FastTalk?.Invoke() == true ? FastTalkSpeed : 1;
@@ -788,9 +788,18 @@ public sealed class TalkCinematicController : UiController
 
     double held;
 
+    /// <summary>AutoPressActionKeyDuration (clientconstants.h:805, +0xe0f8), in seconds: the time between two next keys of a held key.</summary>
+    public double AutoPressSeconds { get; init; } = 0.5;
+
+    // m_nextKeyTimer: the time since its last Init or passed Check. A new one has m_nLast 0, so its first Check passes
+    double sinceAutoPress = double.PositiveInfinity;
+
     /// <summary>
-    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the action key held down, each frame with its state and the
-    /// frame's real time. The client takes a press only (UITalkCinematic::vfunc_13 on the key's press). With the option on, a key
+    /// The action key each frame, with its state and the frame's real time: UITalkCinematic::IsNextKeyPressed (@0x141b1c530,
+    /// uitalkcinematic.cpp:644-657). While the key is down, m_nextKeyTimer.Check(<see cref="AutoPressSeconds"/>) gives one more next
+    /// each time it passes, on every page as a press does (<see cref="Message"/>); a frame with the key up starts it again (Init).
+    /// The key that opened the talk and is still down passes the first Check, which the load drops.
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): with the option on this takes the place of that repeat. A key
     /// held for <see cref="HoldDelay"/> presses next once every <see cref="HoldRepeat"/> while the shown page is a plain next
     /// page whose next page is plain too (the host's <see cref="PredictNext"/>, the script's NextPageIsPlain): a press while it
     /// types shows it out, a press on it shown out goes on. It stops on a choice, a reward, a page with a screen effect, the last
@@ -798,7 +807,18 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public void Hold(bool down, double seconds)
     {
-        if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
+        if (!down || !Talking) { ReleaseHold(); return; }
+        if (FastTalk?.Invoke() != true)
+        {
+            held = 0;
+            sinceAutoPress += seconds;
+            if (sinceAutoPress < AutoPressSeconds) return;
+            sinceAutoPress = 0;
+            // the client drops a next while the answer is out (m_nPending); a repeat is not kept as a press is (bufferedNext)
+            if (!(talkComplete && pending && Ahead() == null)) Key(TalkKey.Next);
+            return;
+        }
+        sinceAutoPress = 0;
         held += seconds;
         if (held < HoldDelay) return;
         // one long frame (a hitch) sends one next, never a burst of them on the frames after
@@ -806,13 +826,13 @@ public sealed class TalkCinematicController : UiController
         if (HoldGoesOn()) Key(TalkKey.Next);
     }
 
-    /// <summary>The held key let go without a key read: the option off (the host reads no key then), a close, a talk ui.</summary>
-    public void ReleaseHold() => held = 0;
+    /// <summary>The held key let go: a key up, a close, a talk ui.</summary>
+    public void ReleaseHold() => held = sinceAutoPress = 0;
 
-    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
-    /// loss lets go, the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
-    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
-        fastTalk && appActive && keysOpen && !typing && !coverUp && keyDown;
+    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: the game window active (a focus loss lets go,
+    /// the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
+        appActive && keysOpen && !typing && !coverUp && keyDown;
 
     /// <summary>Whether the added talk keys (the number keys, the held key of fast talk) reach the talk: as the client's key walk
     /// (UISwfEntityManager::FUN_1422d1c20) gives a key to a visible entity only, after the message box layer, the talk window is
@@ -832,7 +852,7 @@ public sealed class TalkCinematicController : UiController
         talkComplete = true;
         loaded = false;
         SetComponent(null);
-        held = 0;
+        ReleaseHold();
         closing = Host?.Entity != null;
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();
@@ -1288,11 +1308,12 @@ public sealed class TalkCinematicController : UiController
     public IReadOnlyList<string> ShownChoices { get; private set; } = Array.Empty<string>();
 
     /// <summary>
-    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 4 each quest of the talk with its
+    /// CSelectableTalkCinematicComponent::vfunc_5 (:849), the choice list: with flag 0x20 the choices of the npc's pick talk
+    /// (<see cref="PickTalkChoices"/>, talk_icon_distractor, :861-880); with flag 4 each quest of the talk with its
     /// state's icon (talk_icon_quest_complete / _progress / _accept, plus the kind suffix) and s_quest_distactor_quest_name
     /// (name, state string, level); with flag 1 the job choice (talk_icon_job, the npc's action name from string table 0xe,
     /// common 0x62d when it has none; this is the shop / bank / function entry, :912-920); with flag 2 the talk choice
-    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e). The pick talk's choices (flag 0x20) are not offered here.
+    /// (talk_icon_distractor, s_action_talk_normal_cinematic 0x62e).
     /// </summary>
     void FillTalkChoices(AsObject page)
     {
@@ -1301,7 +1322,15 @@ public sealed class TalkCinematicController : UiController
         var texts = new List<string>();
         foreach (var kind in ChoiceOrder(Flags))
         {
-            if (kind == ChoiceKind.Quest)
+            if (kind == ChoiceKind.Pick)
+            {
+                foreach (string t in PickTalkChoices?.Invoke() ?? Array.Empty<string>())
+                {
+                    list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t)));
+                    texts.Add(t);
+                }
+            }
+            else if (kind == ChoiceKind.Quest)
             {
                 foreach (int q in QuestIds)
                 {
@@ -1329,12 +1358,16 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>The kinds of entry in the select list (CSelectableTalkCinematicComponent::vfunc_5).</summary>
-    public enum ChoiceKind { Quest, Job, Talk }
+    public enum ChoiceKind { Pick, Quest, Job, Talk }
 
-    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
+    /// <summary>The choices of the talk npc's pick talk (GetNpcPickTalk(npc, 0), its first content's m_distractors), for flag 0x20.</summary>
+    public Func<IReadOnlyList<string>> PickTalkChoices { get; init; }
+
+    /// <summary>The select list's order for a talk type (vfunc_5 :849-930): the pick talk's choices (flag 0x20), the quests (flag 4), the job choice (flag 1), the talk (flag 2).</summary>
     public static IReadOnlyList<ChoiceKind> ChoiceOrder(int flags)
     {
-        var order = new List<ChoiceKind>(3);
+        var order = new List<ChoiceKind>(4);
+        if ((flags & 0x20) != 0) order.Add(ChoiceKind.Pick);
         if ((flags & 4) != 0) order.Add(ChoiceKind.Quest);
         if ((flags & 1) != 0) order.Add(ChoiceKind.Job);
         if ((flags & 2) != 0) order.Add(ChoiceKind.Talk);

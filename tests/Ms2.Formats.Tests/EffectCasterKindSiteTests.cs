@@ -273,12 +273,8 @@ public class EffectCasterKindSiteTests
             "1: Boss_Kill / Boss_EndKill, played for the own PC (CNpc::vfunc_33, unit_14108e1e0_npcactorandvibrate.cpp:1889-1902)"),
         // the npc talk page voice: CEffectService::PlayVoiceAt plays it with kind 0 (effectservice.cpp:1316); the string
         // overload has no kind, the same as PlayEventAt
-        new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, npc.Position, 0, 1, null)", "PlayEventVoice(voice,",
-            "0: the talk npc's page voice, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:356, effectservice.cpp:1316)"),
-        new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, player.GlobalPosition, 0, 1, null)", "PlayEventVoice(voice,",
-            "0: the without-npc talk page voice at the local player, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:455-469, effectservice.cpp:1316)"),
         new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null)", "PlayEventVoice(voice,",
-            "0: the voices of the side popup, the alliance quest dialog and the npc and pet monologues, PlayVoiceAt's kind 0 (uisidepopuptalk_1.cpp:140, effectservice.cpp:1316)"),
+            "0: the voices of the npc talk's page (at the talk npc, or the local player without one), the side popup, the alliance quest dialog and the npc and pet monologues, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:356, :455-469, uisidepopuptalk_1.cpp:140, effectservice.cpp:1316)"),
         new("ui/HudScene.RoomTimer.cs", "live?.SpawnKeptEffectAt(name, System.Numerics.Vector3.Zero)", "RegionSkills.Spawn: CasterSystem",
             "0: the timer dialogs' low-time effect, the target's m_nKind set to 0 with no actor (UITimerDialog::vfunc_72, uitimerdialog.cpp:76-80; UITriggerTimerDialog::vfunc_72, uitriggertimerdialog.cpp:90-94; UIPvPObserverDialog::vfunc_72, uipvpobserverdialog.cpp:147-151)"),
         new("net/LiveSession.BuddyBadge.cs", "=> remote?.SpawnKeptEffectAt(effect, at)", "RegionSkills.Spawn: CasterSystem",

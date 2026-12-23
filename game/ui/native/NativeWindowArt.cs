@@ -6,6 +6,8 @@ namespace Ms2Godot.Ui.Native;
 /// What a native window draws with, kept over its opens: the movie's pictures and the text's glyph runs.
 /// The pictures are flattened on a worker once the first field has loaded (<see cref="Start"/>); the window's first open makes
 /// their textures and draws. An open before that waits for the whole work.
+/// The atlas pages are let go when the last window that draws with them is freed (<see cref="Closed"/>), as the original window's
+/// go with its movie; the next open reads the ones the last open drew first ahead again.
 /// </summary>
 public sealed class NativeWindowArt
 {
@@ -47,7 +49,31 @@ public sealed class NativeWindowArt
     // the movie's atlases, read on the shared readers between the key press and the first frame that draws them
     UiAssets.AtlasReads reads;
 
-    /// <summary>The first window is drawn: an atlas no picture took is let go.</summary>
+    int windows;                // the open ones: a window opened again is made before the one it replaces is freed
+    List<string> firstDrawn;    // the pages the last open drew first: not those of a tab nobody looks at
+
+    /// <summary>A window that draws with this is made. The pages a closed one let go are read ahead for it.</summary>
+    internal void Opened()
+    {
+        if (windows++ == 0 && firstDrawn != null) reads ??= assets.ReadAtlases(firstDrawn, movie);
+    }
+
+    /// <summary>The window is drawn for the first time.</summary>
+    internal void Drawn()
+    {
+        firstDrawn = Pictures.HeldFiles();
+        EndReads();
+    }
+
+    /// <summary>A window that draws with this is freed, drawn or not. With the last one go the pages.</summary>
+    internal void Closed()
+    {
+        if (--windows > 0) return;
+        EndReads();
+        Pictures.LetGoPages();
+    }
+
+    /// <summary>An atlas read ahead that no picture took is let go.</summary>
     public void EndReads()
     {
         UiAssets.DropAtlasReads(reads);

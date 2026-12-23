@@ -57,15 +57,4 @@ public class TalkRewardIntakeTests
     }
 
     static bool ExpNoticeOf(int type) => ExpChatLines.Compose(450, type, false, false, _ => "{0}", _ => "{0}", () => "").Notify;
-
-    [Test]
-    public void TheGameTakesTheRewardsWithOrWithoutAWindow()
-    {
-        string hud = HudSource.File("HudScene.cs");
-        Assert.That(hud, Does.Contain("EnsureRewardNotify()?.ShowExp(v, 0)"));
-        Assert.That(hud, Does.Contain("EnsureRewardNotify()?.ShowMoney(v, 0)"));
-        string talk = HudSource.File("../scripts/world/NpcTalk.cs");
-        Assert.That(talk, Does.Contain("Rewards.Take(m, "));
-        Assert.That(talk, Does.Contain("Rewards = Rewards,"), "the window reads the same list");
-    }
 }

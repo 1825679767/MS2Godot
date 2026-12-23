@@ -79,6 +79,8 @@ public sealed class EquipItem {
     /// <summary>The custom score's play time in milliseconds (m_n18, GetMusicDuration), its recommended instrument category (m_n1c)
     /// and its state byte (m_n38: 0 and 1 are playable, FUN_140528980).</summary>
     public int MusicDuration, MusicCategory; public byte MusicState;
+    /// <summary>The account that wrote the score (CItemCustomMusicScore m_nNoteId), which alone can list it on the market.</summary>
+    public long MusicOwnerId;
     /// <summary>A pet item's name (CItem m_strB8, the pet block's first string, item.cpp:2693); "" for other items.</summary>
     public string PetName = "";
     /// <summary>A pet item's evolution point (CItem m_c8, GetPetEvolutionPoint) and level (m_cc, GetPetLevel), item.cpp:2695-2696.</summary>
@@ -646,7 +648,7 @@ public static class ItemReader {
             // CItemCustomMusicScore::ReadFromStream 0x140632620: i32, i32, string, string, i32, i64, u8, i64, i64
             it.HasMusic = true;
             it.MusicDuration = r.ReadInt(); it.MusicCategory = r.ReadInt(); it.MusicTitle = r.ReadUnicodeString(); it.MusicWriter = r.ReadUnicodeString();
-            r.ReadInt(); r.ReadLong(); it.MusicState = r.ReadByte(); r.ReadLong(); r.ReadLong();
+            r.ReadInt(); it.MusicOwnerId = r.ReadLong(); it.MusicState = r.ReadByte(); r.ReadLong(); r.ReadLong();
         }
         if ((extra & ItemExtra.Pet) != 0) {
             // item.cpp:2655: string, i64, i32, i32 pet level, u8

@@ -40,7 +40,7 @@ public sealed class BagButton
 /// arguments as from the movie. It has no engine reference: the canvas reads it, <see cref="BagWindowHost"/> feeds it.
 /// Every change marks only the parts it touches (<see cref="TakeDirty"/>, <see cref="TakeSlots"/>), so an idle bag draws nothing.
 /// </summary>
-public sealed class BagWindow : IBagWindow
+public sealed class BagWindow : IBagWindow, IDrawnWindow
 {
     public const double Width = 582, Height = 834;
     public const int Columns = 6, ShownRows = 8, ShownSlots = Columns * ShownRows;
@@ -107,7 +107,7 @@ public sealed class BagWindow : IBagWindow
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
     /// <summary>Something needs drawing (once until the marks are taken).</summary>
-    public Action Changed;
+    public Action Changed { get; set; }
 
     BagTab[] tabs = Array.Empty<BagTab>();
     bool[] tabNew = Array.Empty<bool>();
@@ -317,6 +317,7 @@ public sealed class BagWindow : IBagWindow
 
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
     public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
+    public bool Pressing => Pressed.Part != BagPart.None;
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || repeatIn < double.PositiveInfinity;
 
@@ -341,7 +342,7 @@ public sealed class BagWindow : IBagWindow
         foreach (int slot in ended) cooldowns.Remove(slot);
     }
 
-    static int TextStep(float remain) => remain < 1 ? -(int)(remain * 10) : remain < 60 ? (int)remain : 60 + (int)(remain / 60);
+    internal static int TextStep(float remain) => remain < 1 ? -(int)(remain * 10) : remain < 60 ? (int)remain : 60 + (int)(remain / 60);
 
     // ---- what the controller sets
 

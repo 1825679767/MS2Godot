@@ -654,14 +654,13 @@ public partial class LiveSession : Node
             s.ownTailsAgain = false;
         }
         public bool IsBattleRiding => P?.Mount?.Data.Type == Ms2.Ui.RideOff.TypeBattle;   // PCBase::IsBattleRiding (pcbase.cpp:3182-3187)
-        float ratio = 1f;
         public void SetScale(float multiplier, float dt)
         {
             if (P is not { Visual: { } v } p) return;
             p.BuffScaleA8 = multiplier;
-            if (ratio == multiplier) return;
-            ratio = Ms2.Ui.Skills.BuffScale.Ease(ratio, multiplier, dt);
-            v.Scale = Vector3.One * ratio;
+            if (p.BuffRatio == multiplier) return;
+            p.BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(p.BuffRatio, multiplier, dt);
+            v.Scale = Vector3.One * p.BuffRatio;
         }
     }
     /// <summary>The live run's count of the stun buff's entries of StateStun.</summary>
@@ -1363,6 +1362,8 @@ public partial class LiveSession : Node
     /// <summary>A live npc made (FieldAddNpc) and removed (FieldRemoveNpc, its object id), the quest navigator's notifies.</summary>
     public event Action<FieldNpcs.Placed> NpcAdded;
     public event Action<int> NpcRemoved;
+    /// <summary>An npc left the field: its cut scene balloons go with it (NotifyRemoveGameObject, worldservice_1.cpp:3214).</summary>
+    void OnNpcRemoved(int id) { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); }
     /// <summary>The live field's npcs, dead or not; none before the field is entered.</summary>
     public IEnumerable<FieldNpcs.Placed> LiveNpcs => remote?.Npcs ?? Enumerable.Empty<FieldNpcs.Placed>();
     /// <summary>The live npc of the object id is dead (CNpc IsDead); false when there is none.</summary>
@@ -1776,7 +1777,9 @@ public partial class LiveSession : Node
     public event Action TalkEnded;
     /// <summary>The talk's state cleared (m_nTalking 0): by a talk end of ours, the server's close, the npc leaving or its range, or the field's end.</summary>
     public event Action TalkOver;
-    public void RaiseTalkOver() { ResetOwnTalk(); TalkOver?.Invoke(); }
+    /// <summary>UITalkManager::ResetTalk (uitalkcinematic.cpp:1507-1540), which every talk end runs with or without a window: the reward list
+    /// empties too (m_reward, :1537), so what this talk gave is not on the next one's reward page.</summary>
+    public void RaiseTalkOver() { ResetOwnTalk(); talkRewards?.Reward.Clear(); TalkOver?.Invoke(); }
     /// <summary>The Shop packets (0x51, UIShopDialog::OnShopPacket) for the npc shop; live only.</summary>
     public event Action<ShopPacket> ShopReceived;
     /// <summary>The system shop open result (0xA1, CSceneStateGame::OnSystemShop); live only.</summary>
@@ -3209,7 +3212,7 @@ public partial class LiveSession : Node
         expOrbs = BuildExpOrbs(field);
         remote.NpcExpShown = (npc, exp) => { StartExpOrb(npc, exp); NpcExpShown?.Invoke(npc, exp); };
         remote.NpcAdded = npc => NpcAdded?.Invoke(npc);
-        remote.NpcRemoved = id => { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); };
+        remote.NpcRemoved = OnNpcRemoved;
         remote.UseEffectNifs(EffectNifs);
         remote.RegionSkillOf = id => regionSkills.TryGetValue(id, out var s) ? s : null;
         remote.RegionSkillRemoved = id => regionSkills.Remove(id);
@@ -4927,6 +4930,10 @@ public partial class LiveSession : Node
             {
                 var dm = Ms2.Net.Packets.DungeonMatchError.Read(p.Reader());   // OnDungeonMatch (scenestategame.cpp:5184): mode 0 only
                 if (dm != null) { GD.Print($"live: dungeon match error {dm.Error} ({dm.Param}, {dm.Name})"); DungeonMatchErrorReceived?.Invoke(dm); }
+            }
+            else if (game.Is(p, Inbound.DungeonHelp))
+            {
+                if (Ms2.Net.Packets.DungeonHelpMessage.Read(p.Reader()) is { } dh) DungeonHelpReceived?.Invoke(dh);   // uimessenger.cpp:3003
             }
             else if (game.Is(p, Inbound.DungeonWaiting))
             {
