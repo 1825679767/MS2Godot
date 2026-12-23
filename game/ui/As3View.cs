@@ -261,26 +261,6 @@ public partial class As3View : Node2D
     /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
     public double MaxAdvanceDelta;
 
-    /// <summary>For <paramref name="seconds"/>, a game frame that runs no movie frame runs an enterFrame-only step
-    /// (the tween step of <see cref="Ms2.Avm2.Flash.Player.Advance"/>, an enterFrame with no timeline advance) once about 1/<paramref name="hz"/> s has gone by,
-    /// so the movie's time-based tweens (the message box's open and close, which read getTimer on enterFrame) draw at
-    /// <paramref name="hz"/> instead of the movie's frame rate. Timelines and timers keep the movie's own clock.
-    /// Only for a movie whose enterFrame listeners are tweens or one-shot (the message box).</summary>
-    public void StepTweensFor(double hz, double seconds)
-    {
-        if (hz <= 0 || seconds <= 0) return;
-        tweenHz = hz;
-        tweenLeft = Math.Max(tweenLeft, seconds);
-    }
-
-    /// <summary>Ends <see cref="StepTweensFor"/> early (the movie hid before its tween time ran out).</summary>
-    public void StopTweens()
-    {
-        tweenLeft = 0;
-        sinceEnterFrame = 0;
-    }
-    double tweenHz, tweenLeft, sinceEnterFrame;
-
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -299,20 +279,9 @@ public partial class As3View : Node2D
         {
             int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            bool tweenStep = false;
-            if (tweenLeft > 0)
-            {
-                tweenLeft -= delta;
-                if (n > 0) sinceEnterFrame = 0;
-                else if (tweenHz > Player.FrameRate && (sinceEnterFrame += delta) >= 1 / tweenHz - delta / 2)
-                {
-                    sinceEnterFrame = Math.Max(0, sinceEnterFrame - 1 / tweenHz);   // the frame nearest each step, the rest carried
-                    tweenStep = true;
-                }
-            }
-            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached
-            // (and the tween step), then one render event chain for all of them
-            Player.Advance(delta * 1000, n, tweenStep);
+            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached,
+            // then one render event chain for all of them
+            Player.Advance(delta * 1000, n);
             Ticks += n;
             TickMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }

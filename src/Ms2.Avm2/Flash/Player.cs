@@ -1019,9 +1019,8 @@ namespace Ms2.Avm2.Flash
         /// MovieImpl::Advance (sfr_gfx_01i.cpp:3986-4070) for a host on real time: the time the game frame took first, which
         /// runs the interval timers once (<see cref="AdvanceTime"/>), then <paramref name="frames"/> movie frames
         /// (0 when the time has not reached the next frame), then the render events once (<see cref="SendRender"/>).
-        /// <paramref name="tweenStep"/>: one more enterFrame-only step in the same game frame (As3View.StepTweensFor).
         /// </summary>
-        public void Advance(double ms, int frames, bool tweenStep = false)
+        public void Advance(double ms, int frames)
         {
             AdvanceTime(ms);
             // the catch-up loop (sfr_gfx_01i.cpp:4069-4104) runs each frame's AdvanceFrame(true, ...) with no render events in
@@ -1029,7 +1028,6 @@ namespace Ms2.Avm2.Flash
             // is drawn once (UpdateAllRenderNodes, :4123). So a stage invalidated by any of the frames, by the timers or by a
             // host call since the last game frame gets one render event chain per game frame, however far the movie caught up.
             for (int i = 0; i < frames; i++) StepFrame(true);
-            if (tweenStep) StepFrame(false);
             SendRender();
         }
 
