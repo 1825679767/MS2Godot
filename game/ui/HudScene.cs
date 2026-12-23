@@ -2560,7 +2560,7 @@ public partial class HudScene : Node, IUiStageHost
         // yaw, not follow m_68): follow ms2yaw = 180 - godotMoveYaw; zero flat dir (straight-down) gives atan2(0,0)=0 -> 270 - rotZ.
         if (field != null && player.Visual != null)
             heading = PlayerHeading(player.CameraYawValid ? 180f - Mathf.RadToDeg(player.CameraYaw) : 0f, player.FacingRotZ);
-        return (ToMs2(player.GlobalPosition), heading, false);
+        return (ToMs2(player.GlobalPosition), heading, Net.LiveSession.Instance?.Me.Dead == true);
     }
 
     /// <summary>
