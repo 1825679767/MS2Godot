@@ -1,0 +1,156 @@
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+// What the talk's manager gives a page (the rewards, the pick talk, the held key) comes out the same in the native windows.
+public partial class TalkWindowTests
+{
+    static readonly Ms2.Net.Packets.MaidRecord Maid = new(0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, Array.Empty<int>(), Ms2.Net.Packets.MaidProfile.Empty);
+
+    static string[] MaidLines(Talk t)
+    {
+        if (t.Native != null) return t.Window.Values.Select(v => v.Text).ToArray();
+        // one block of lines beside an item, another without one
+        return new[] { "m_maidDummy", "m_maidNoItemDummy" }.Select(n => Named(t, n)).OfType<AsContainer>().SelectMany(b => Enumerable.Range(0, b.numChildren).Select(b.getChildAt))
+            .OfType<AsTextField>().Where(f => f.text.Length > 0 && Alpha(f) > 0.5).OrderBy(f => f.y).Select(f => f.text).ToArray();
+    }
+
+    /// <summary>The mood and affinity a maid's talk gives: an npc that is no maid, a maid, and a maid that went up a level.</summary>
+    [Test]
+    [GameData]
+    public void AMaidsMoodAndAffinityReadAsInTheOriginal([Values(0, 1, 2)] int maidCase, [Values(0, 12, -3)] int mood)
+    {
+        var answers = new List<string>();
+        string[] Lines(bool native)
+        {
+            var t = Open(native, new() { Script = "Here you go.", OpenTalkReward = true }, 4, c =>
+            {
+                if (maidCase != 0) c.TalkMaid = () => Maid;
+                c.Rewards.OnRewardExp(mood);
+                c.Rewards.OnRewardAffinity(35, maidCase == 2);
+            });
+            t.Run(5);
+            t.C.Key(TalkCinematicController.TalkKey.Next);
+            t.Run(5);
+            answers.Add($"{t.Page()} {string.Join(" ", t.Log)}");       // a gain that says nothing keeps nobody waiting
+            t.Run(90);
+            return MaidLines(t);
+        }
+        var original = Lines(false);
+        Assert.That(original, Has.Length.EqualTo((maidCase != 0 ? 1 : 0) + (mood != 0 ? 1 : 0)));
+        Assert.That(Lines(true), Is.EqualTo(original));
+        Assert.That(answers[1], Is.EqualTo(answers[0]));
+        var (phone, window) = OpenPhone(new() { Script = "Here you go.", OpenTalkReward = true }, 4, c =>
+        {
+            if (maidCase != 0) c.TalkMaid = () => Maid;
+            c.Rewards.OnRewardExp(mood);
+            c.Rewards.OnRewardAffinity(35, maidCase == 2);
+        });
+        phone.Run(90);
+        Assert.That(window.Stage.Values.Select(v => v.Text), Is.EqualTo(original), "the phone");
+    }
+
+    /// <summary>A reward that comes with no window up is on the next page that lists rewards, once.</summary>
+    [Test]
+    [GameData]
+    public void ARewardFromBeforeTheWindowShowsOnce()
+    {
+        string Try(int window)
+        {
+            var kept = new TalkRewardIntake();
+            kept.OnRewardMeso(4321);
+            TalkCinematicController.TalkContent Gives() => new() { Script = "Here you go.", OpenTalkReward = true };
+            TalkPhoneWindow phone = null;
+            Talk t;
+            if (window == 2) (t, phone) = OpenPhone(new() { Script = "One" }, 4, c => c.Rewards = kept);
+            else t = Open(window == 1, new() { Script = "One" }, 4, c => c.Rewards = kept);
+            var all = new List<string>();
+            void Note() { t.Run(90); all.Add($"{(window == 0 ? Shown(t) : (phone?.Stage ?? t.Window).Reward != null)} {kept.Reward.Meso}"); }
+            Note();
+            t.C.OnServerPage(Gives(), 4); Note();
+            t.C.OnServerPage(Gives(), 4); Note();
+            return string.Join(", ", all);
+        }
+        static bool Shown(Talk t) => Named(t, "m_rewardTitle") is { } title && Alpha(title) > 0.5;
+        Assert.That(Try(0), Is.EqualTo("False 4321, True 0, False 0"));
+        Assert.That(Try(1), Is.EqualTo(Try(0)));
+        Assert.That(Try(2), Is.EqualTo(Try(0)), "the phone");
+    }
+
+    /// <summary>The pick talk's own choices stand before the quests, the job and the talk, and each answers with its place in that list.</summary>
+    [Test]
+    [GameData]
+    public void ThePickTalksChoicesAnswerAsInTheOriginal()
+    {
+        static void Set(TalkCinematicController c)
+        {
+            c.Flags = 1 | 2 | 4 | 8 | 0x20;
+            c.QuestIds.Add(5);
+            c.QuestOf = q => new("Quest", 10, "");
+            c.QuestStateString = q => 0x5d9;
+        }
+        static string[] Pick() => new[] { "First pick", "Second pick" };
+        var sent = new HashSet<string>();
+        for (int at = 0; at < 5; at++)
+        {
+            string Try(int window, bool key)
+            {
+                TalkPhoneWindow phone = null;
+                Talk t;
+                if (window == 2) (t, phone) = OpenPhone(new() { Script = "Hello." }, 5, Set, pick: Pick);
+                else t = Open(window == 1, new() { Script = "Hello." }, 5, Set, pick: Pick);
+                t.Run(60);
+                string shown = string.Join("/", t.C.ShownChoices);
+                if (key) t.C.ChoiceKey(at + 1);
+                else if (window == 2) Tap(t, phone, "choice " + at);
+                else if (at < 4) { t.Click(900, ChoiceY(at) - 46); t.Click(900, ChoiceY(at) - 46); }
+                else        // under the lowest row
+                {
+                    for (int i = 0; i < at; i++) t.C.Key(TalkCinematicController.TalkKey.Down);
+                    t.Run(1);
+                    t.C.Key(TalkCinematicController.TalkKey.Next);
+                }
+                t.Run(3);
+                return shown + " " + string.Join(" ", t.Log.Where(l => l.StartsWith("Send")));
+            }
+            string original = Try(0, true);
+            Assert.That(original, Does.StartWith("First pick/Second pick/"));
+            sent.Add(original);
+            foreach (int window in new[] { 0, 1, 2 }) foreach (bool key in new[] { true, false })
+                Assert.That(Try(window, key), Is.EqualTo(original), $"choice {at}, window {window}, {(key ? "its number key" : "the mouse or finger")}");
+        }
+        Assert.That(sent, Has.Count.EqualTo(5), "each choice sends its own place");
+    }
+
+    /// <summary>The action key held for three seconds goes on as often, and sends the same, on every kind of page. On the phone a
+    /// reward stands with its page, so the first press answers there and not the second: the same requests, earlier.</summary>
+    [Test]
+    [GameData]
+    public void AHeldKeyGoesOnAsInTheOriginal([ValueSource(nameof(Kinds))] int kind)
+    {
+        (string All, string Sent) Try(int window)
+        {
+            var t = window == 2 ? OpenPhone(Page(kind), kind, c => Setup(c, kind)).Talk : Open(window == 1, Page(kind), kind, c => Setup(c, kind));
+            var all = new List<string>();
+            for (int i = 0; i < 180; i++)
+            {
+                int had = t.Log.Count;
+                t.C.Hold(true, 1 / 60.0);
+                t.Run(1);
+                if (t.Log.Count > had) all.Add($"{i}: " + string.Join(" ", t.Log.Skip(had)));
+                if (i == 100) t.C.OnServerPage(Page(kind), kind);
+            }
+            return (string.Join("\n", all), string.Join(" ", t.Log.Where(l => !l.StartsWith("PlaySystemSound"))));
+        }
+        var original = Try(0);
+        TestContext.WriteLine(original.All);
+        if (kind > 2) Assert.That(original.All, Is.Not.Empty);
+        Assert.That(Try(1), Is.EqualTo(original));
+        var phone = Try(2);
+        if (kind is 3 or 7 or 17) Assert.That(phone.Sent, Is.EqualTo(original.Sent), "the phone");
+        else Assert.That(phone, Is.EqualTo(original), "the phone");
+    }
+}

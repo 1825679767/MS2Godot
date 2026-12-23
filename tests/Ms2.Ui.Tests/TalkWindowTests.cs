@@ -97,7 +97,7 @@ public partial class TalkWindowTests
     }
 
     static Talk Open(bool native, TalkCinematicController.TalkContent page, int buttons, Action<TalkCinematicController> setup = null, bool open = true,
-        (int W, int H, double Scale)? size = null)
+        (int W, int H, double Scale)? size = null, Func<IReadOnlyList<string>> pick = null)
     {
         var t = new Talk();
         void Set(TalkCinematicController c)
@@ -109,10 +109,10 @@ public partial class TalkWindowTests
             t.C = c;
             if (native) t.Native = new TalkWindowHost(c);
         }
-        if (!native) (t.Host, _, t.Player, t.Machine) = TalkCinematicTests.Load(page, buttons, Set, open: open);
+        if (!native) (t.Host, _, t.Player, t.Machine) = TalkCinematicTests.Load(page, buttons, Set, open: open, pick: pick);
         else
         {
-            var c = TalkCinematicTests.NewController(page, buttons);
+            var c = TalkCinematicTests.NewController(page, buttons, pick);
             Set(c);
             t.Player = t.Native.Player;
             t.Host = TalkCinematicTests.NewHost(t.Player, c);

@@ -130,6 +130,14 @@ public partial class TalkPhoneCheck : Node
             talk.ModifyScript("Two", null);
             return Task.CompletedTask;
         });
+        foreach (int count in new[] { 0, 1 })
+            yield return new(count == 0 ? "maid-talk" : "maid-talk-item", 4, new() { Script = "One", OpenTalkReward = true, Pages = 1 }, c =>
+            {
+                c.TalkMaid = () => TalkPortraits.Maid;
+                c.Rewards.OnRewardExp(-1000);
+                c.Rewards.OnRewardAffinity(10000, true);
+                c.Reward.Items.AddRange(items.Take(count).Select(id => Item.Create(tables.Items, id, 1)));
+            });
         yield return new("choices", 9, Page("What brings you here?", "Yes, tell me more.", "No."), Tap: "choice 1", Sends: "next");
         yield return new("choices-many", 9, Page(Words, "Yes, tell me more.", "No.", "A choice so long that it does not fit in the row it stands in, and takes a second line or is made smaller until it does", "Four", "Five", "Six", "Seven"));
         yield return new("choices-german", 9, Page(German, "Ich h\u00e4tte gern mehr \u00fcber die Leuchtturmw\u00e4rtergeschichte erfahren.", "Donaudampfschifffahrtsgesellschaftskapit\u00e4n", "Nein, danke."));

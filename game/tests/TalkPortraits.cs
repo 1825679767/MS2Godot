@@ -14,6 +14,9 @@ sealed class TalkPortraits
     /// <summary>The mean difference between a pixel's strongest and weakest part, 0 to 1, from which a portrait counts as coloured.</summary>
     public const double Coloured = 0.15;
 
+    /// <summary>A maid of the highest level, for the line a talk's gift ends with.</summary>
+    public static readonly Ms2.Net.Packets.MaidRecord Maid = new(0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, System.Array.Empty<int>(), Ms2.Net.Packets.MaidProfile.Empty);
+
     readonly PackSet packs;
     readonly UiAssets assets;
     readonly string folder;

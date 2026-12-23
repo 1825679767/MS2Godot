@@ -17,9 +17,10 @@ public partial class TalkWindowTests
     }
 
     /// <summary>The phone window over a controller, a stage unit a pixel, so that a finger goes the way it goes in the game.</summary>
-    static (Talk Talk, TalkPhoneWindow Window) OpenPhone(TalkCinematicController.TalkContent page, int buttons, Action<TalkCinematicController> setup, PhoneScreen? screen = null, double text = 1)
+    static (Talk Talk, TalkPhoneWindow Window) OpenPhone(TalkCinematicController.TalkContent page, int buttons, Action<TalkCinematicController> setup, PhoneScreen? screen = null, double text = 1,
+        Func<IReadOnlyList<string>> pick = null)
     {
-        var t = new Talk { C = TalkCinematicTests.NewController(page, buttons) };
+        var t = new Talk { C = TalkCinematicTests.NewController(page, buttons, pick) };
         var s = screen ?? Phone;
         Listen(t.C, t.Log);
         t.C.UgcSignRandom = () => 1;

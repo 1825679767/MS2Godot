@@ -155,6 +155,18 @@ public partial class TalkWindowCheck : Node
                 t.LoadedAt = now;
                 foreach (int at in new[] { 12, 22, 34, 46, 70, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
             });
+        // what a maid's own talk gives, as the server's packets bring it; the longest line, after a jackpot
+        foreach (int count in new[] { 0, 1 })
+            yield return new(count == 0 ? "maid talk" : "maid talk item", 4, new() { Script = "One", OpenTalkReward = true }, async t =>
+            {
+                foreach (int at in new[] { 12, 22, 34, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
+            }, c =>
+            {
+                c.TalkMaid = () => TalkPortraits.Maid;
+                c.Rewards.OnRewardExp(-1000);
+                c.Rewards.OnRewardAffinity(10000, true);
+                c.Reward.Items.AddRange(Items(count));
+            });
         yield return new("firework", 4, Page("One"), async t =>
         {
             await Frames(20);
