@@ -211,10 +211,11 @@ public partial class TargetBarLookDriver : Node
             (a.Name, a.Level, a.Race, a.SubJob, a.MaxHp, a.Hp) = (s.Who, s.Level, s.Race, s.Job, 1_234_567, 1_234_567);
             Attack(a, 987_654, Math.Max(0, s.Damage));
             var list = new AdditionalBuffList(table.GetLevel) { OwnerIsNpc = !a.IsPc, OwnerIsBoss = true, UpperBar = () => bar, UpperTargetId = Self, ServerTick = () => tick };
-            for (int i = 0; i < s.Effects && i < effects.Count; i++)
-                list.Apply(new BuffPacket(BuffPacket.Add, Target, 700 + i, Self, 0, new BuffState(0, 0, effects[i].Parent.Id, effects[i].Level, 1 + i % 3, 1), 0));
+            for (int i = 0; i < s.Effects; i++)
+                list.Apply(new BuffPacket(BuffPacket.Add, Target, 700 + i, Self, 0, new BuffState(0, 0, effects[i % effects.Count].Parent.Id, effects[i % effects.Count].Level, 1 + i % 3, 1), 0));
             await Pass(1300);
             seen.Add(await Drawn());
+            if (s.Effects > 2 * RowMax && bar.StripOf(Target) is not { BuffOverflow: > 0, DebuffOverflow: > 0 }) Fail($"{s.Name}: no effect is hidden");
             if (onlyRest) continue;
 
             Attack(a, 1_234_567 * s.Hit / 1000, Math.Max(0, s.Damage) + 400_000);
@@ -249,6 +250,9 @@ public partial class TargetBarLookDriver : Node
         for (int i = 0; i < seen.Count / 2; i++) Judge($"{s.Name}-{times[i]}", seen[i], seen[i + seen.Count / 2]);
         foreach (var p in seen) p.Dispose();
     }
+
+    /// <summary>The bar shows this many buffs, and as many debuffs; the number of the others stands behind them.</summary>
+    const int RowMax = 15;
 
     void ChooseEffects(int wanted)
     {
@@ -312,6 +316,8 @@ public partial class TargetBarLookDriver : Node
         await Case(normal with { Name = "level0", Level = 0, Who = "\uC2AC\uB77C\uC784" }, onlyRest: true);
         await Case(boss with { Name = "many", Tag4 = true, Effects = 14 }, onlyRest: true);
         await Case(boss with { Name = "overflow", Tag4 = true, Effects = 18 }, onlyRest: true);
+        await Case(boss with { Name = "hidden", Tag4 = true, Effects = 66 }, onlyRest: true);
+        await Case(stages with { Name = "stages-many", Effects = 14 }, onlyRest: true);
         Settings.BossHpFormat = BossHpFormat.Raw;
         await Case(boss with { Name = "raw", Effects = 0 }, onlyRest: true);
         Settings.BossHpFormat = format;

@@ -694,6 +694,9 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         e.Pending.Clear();
     }
 
+    /// <summary>The font of the effect icons' texts, for the number of the hidden ones: a bar without a movie has no icon to take it from.</summary>
+    public string IconFont;
+
     /// <summary>The bars made so far, by kind.</summary>
     public IEnumerable<NativeTargetBar> Bars
     {
@@ -810,6 +813,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 TickMs = () => TickMs(),
                 IsUpperTargetId = id => id == LocalTargetId,
                 IsPcCaster = id => FindActor(id) is { IsPc: true },
+                IconFont = IconFont,
             };
             switch (e.Kind)
             {

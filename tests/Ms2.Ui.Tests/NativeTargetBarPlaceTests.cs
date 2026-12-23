@@ -56,4 +56,33 @@ public partial class HudTests
         if (native) Assert.That(Icons(c.Bars.Single()), Is.Zero);
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    /// <summary>More effects than the bar has places for: the number of the hidden ones stands where the movie's stands and looks the same.</summary>
+    [Test, GameData]
+    public void TheNumberOfHiddenEffectsLooksLikeTheMovies()
+    {
+        var says = new List<string>();
+        string font = null;
+        foreach (bool native in new[] { false, true })
+        {
+            uint now = 1000;
+            var c = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => now, IconFont = font };
+            var h = native ? BarRig.LoadPart(c) : LoadWithLibraries(c, Model());
+            TrackedNpc(c, 30, 4, boss: true);
+            var list = new AdditionalBuffList(StripLevel) { OwnerIsNpc = true, OwnerIsBoss = true, UpperBar = () => c, UpperTargetId = TrailRig.Self };
+            c.Damaged(30, TrailRig.Self, TrailRig.Self);
+            for (int i = 0; i < 24; i++) list.Apply(StripAdd(30, 100 + i, StripPlain));
+            for (int i = 0; i < 30; i++) { now += 17; c.Process(); h.Player.Tick(); }
+            var m = c.StripOf(30);
+            var badge = m.BuffOverflowBadge ?? m.DebuffOverflowBadge;
+            Assert.That(badge, Is.Not.Null);
+            var (x, y) = badge.LocalToGlobal(0, 0);
+            says.Add($"{badge.Text} {m.BuffOverflow + m.DebuffOverflow} at {x} {y} seen {badge.visible} font {badge.Format.font} {badge.Format.size} {badge.Format.color} {badge.Format.align} " +
+                $"{badge.antiAliasType} box {badge.Box}");
+            font ??= badge.Format.font as string;
+            Assert.That(h.RT.Errors, Is.Empty);
+        }
+        Assert.That(font, Is.Not.Null.And.Not.Empty);
+        Assert.That(says[1], Is.EqualTo(says[0]));
+    }
 }

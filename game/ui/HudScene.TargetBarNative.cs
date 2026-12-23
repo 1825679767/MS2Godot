@@ -44,6 +44,7 @@ public partial class HudScene
         TargetBar.BarMade = null;
         var window = ScreenMode.PixelSize(GetWindow());
         if (TargetBarArt() == null) return new MovieDialog(assets, TargetBar, NewModel(), window);
+        TargetBar.IconFont = Native.BuffStripCanvas.FontOf(buffArt.Pictures);
         var dialog = new MovieDialog(assets, TargetBar, NewModel(), window, native: NativeTargetBar.NewHost(TargetBar));
         // the load has already brought back the bar of a target that was shown
         TargetBar.BarMade = bar => DrawTargetBar(dialog.View, bar);

@@ -553,6 +553,9 @@ public sealed class BuffEffectManager
             foreach (var e in effects.Values) e.RestoreAlpha();
     }
 
+    /// <summary>The font of the icons' texts where there is no icon of the movie's (a host without it).</summary>
+    public string IconFont { get; init; }
+
     /// <summary>The effects Update walks, copied into one reused list (an AS3 call in the walk may reach the map).</summary>
     readonly List<BuffEffect> walk = new();
 
@@ -736,10 +739,12 @@ public sealed class BuffEffectManager
             if (v is AsObject) sample = Host.Get(v, "m_textField") as AsTextField;
         }
         if (sample?.Symbol != null) tf.FromSymbol(sample.Symbol);
+        else tf.antiAliasType = "normal";   // as the icons' texts are
         if (Host.RT.GetClass("flash.text.TextFormat") is { } fmtCls)
         {
             var fmt = (AsTextFormat)fmtCls.Construct();
             if (sample?.Format != null) fmt.MergeFrom(sample.Format);
+            else fmt.font = IconFont;
             fmt.size = Rt.Num(12);
             fmt.color = Rt.Uint(0xFFE066u);
             fmt.align = "center";
