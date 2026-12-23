@@ -127,6 +127,18 @@ public sealed class FaceEmotion
         return true;
     }
 
+    /// <summary>
+    /// ClonePC::FUN_141087850 (@0x141087850, clonepc.cpp:507-519), each frame of a portrait pc (PortraitPC::vfunc_53
+    /// @0x14169a4f0, portraitpc.cpp:235-252, after its own update): the emotion the source pc last played when it is not this
+    /// one's, not forced and without effects. <paramref name="force"/>: played anew though it is the same, as after the
+    /// portrait's models were made again (PortraitPC::RefreshModelEquipment @0x14169a5e0, :255-267). Nothing without a source.
+    /// </summary>
+    public void Follow(FaceEmotion source, bool force, long nowMs)
+    {
+        if (source == null || source.Current.Length == 0 || (!force && source.Current == Current)) return;
+        Play(source.Current, force, nowMs, effects: false);
+    }
+
     /// <summary>PCBase::ClearEffects (@0x141679e00, pcbase.cpp:3581-3589): each effect the emotions played is removed.</summary>
     public void ClearEffects()
     {
