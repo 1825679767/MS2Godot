@@ -604,6 +604,29 @@ public partial class MyInfoTests
         Assert.That(c.GetBinding(MyInfoController.GemBag + ".0"), Is.Null, "transparency: always valid, no item");
     }
 
+    /// <summary>
+    /// The settings button of the transparency badge: the item's gem subtype is 1 and the character is the player's own (GemSlot
+    /// @0x14126dd30, gemslot.cpp:284). GMS2 data has the gem subtype in the gem system's own column.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheTransparencyBadgeHasASettingsButtonOnTheOwnCharacter()
+    {
+        Packs();
+        var items = NewModel().Tables.Items;
+        int badge = Enumerable.Range(70000000, 1000000).FirstOrDefault(i => items.Get(i) is { IsGemItem: true, GemSubtype: 1 });
+        Assert.That(badge, Is.Not.Zero, "the data has transparency badges");
+        foreach (bool own in new[] { true, false })
+        {
+            var (h, c, _, _) = Load(x => Dress(x, new uint[] { 10000001 }, badge, own ? "" : Another), me => new MyInfoController { PcInfoDialog = !own, Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints });
+            c.OnCallback("onChangeTab", new object[] { 2 });
+            var gem = c.GetBinding((own ? MyInfoController.GemBag : MyInfoController.PcGemBag) + ".0");
+            Assert.That(gem, Is.Not.Null);
+            Assert.That(Rt.ToNumber(h.Get(gem, "itemID")), Is.EqualTo(badge));
+            Assert.That(Rt.ToBoolean(h.Get(gem, "config")), Is.EqualTo(own), own ? "the own character's" : "another player's");
+        }
+    }
+
     [Test]
     [GameData]
     public void GearScoreIsTheWornLayerZeroItemsLevel()
