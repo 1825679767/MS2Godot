@@ -435,11 +435,11 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>RequestResultTalk.</summary>
     public ItemMergeResultTalkRequest ResultTalk() => new(TalkActive(), TalkNpcId(), TalkConstant, (short)TalkId);
 
-    /// <summary>onResetDialog: the bags rebuilt, the price cleared, phase 1.</summary>
+    /// <summary>onResetDialog (uiitemmergeoptiondialog.cpp:565): the bags rebuilt, the button's price written again, phase 1. The
+    /// last preview stays, so the button keeps its price until the next one.</summary>
     public void ResetDialog()
     {
         ResetMergeItems();
-        Proxy = new(0, Array.Empty<MergeIngredient>(), Array.Empty<int>(), Array.Empty<MergeOptionRange>(), Array.Empty<MergeOptionRange>());
         ShowMergePrice();
         SetPhase(1);
     }

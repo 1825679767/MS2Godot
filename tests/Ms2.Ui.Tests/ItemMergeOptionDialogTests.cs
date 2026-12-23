@@ -173,6 +173,8 @@ public class ItemMergeOptionDialogTests
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.Picked(1, 2, 400000);      // the mode 2 preview shows its price
         Assert.That(Label(), Is.EqualTo("400,000 meso"));
+        r.C.OnCallback("onResetDialog", Array.Empty<object>());
+        Assert.That(Label(), Is.EqualTo("400,000 meso"), "m_spProxy is kept by onResetDialog (:565)");
     }
 
     [Test]
@@ -470,7 +472,7 @@ public class ItemMergeOptionDialogTests
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.Picked(1, 2, 500);
         r.C.OnCallback("onResetDialog", Array.Empty<object>());
-        Assert.That((r.C.Phase, r.C.Proxy.Meso), Is.EqualTo((1, 0L)));
+        Assert.That((r.C.Phase, r.C.Proxy.Meso, r.Sent.Count), Is.EqualTo((1, 500L, 0)));
     }
 
     [GameData]
