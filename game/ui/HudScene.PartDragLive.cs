@@ -25,8 +25,8 @@ public partial class HudScene
         return $"window {PartDragWindow ?? "none"} controller {d?.GetType().Name ?? "none"} dragging {d?.Dragging} moving {d?.Moving} turning {d?.Turning} picks {d?.Picks} item {w?.Id} floats [{floats}]";
     }
 
-    /// <summary>The middle of the screen points at which the drawn meshes of the edit item's slot are under the cursor (a coarse
-    /// scan); null when none is.</summary>
+    /// <summary>The middle of the screen points at which the drag takes its part (without one: the drawn meshes of the slot), a
+    /// coarse scan; null when there is none.</summary>
     public Vector2? PartDragPoint(Ms2.Net.Packets.EquipSlot slot)
     {
         if (itemDragHost == null) return null;
@@ -35,7 +35,7 @@ public partial class HudScene
         var hits = new System.Collections.Generic.List<Vector2>();
         for (float y = 20; y < size.Y; y += 20)
             for (float x = 20; x < size.X; x += 20)
-                if (itemDragHost.PickPart(slot, null, x, y, out _)) { var p = new Vector2(x, y); hits.Add(p); sum += p; n++; }
+                if (PartDragScripted is { } d ? d.IsOver(x, y) : itemDragHost.PickPart(slot, null, x, y, out _)) { var p = new Vector2(x, y); hits.Add(p); sum += p; n++; }
         if (n == 0) return null;
         var mid = sum / n;
         return hits.MinBy(p => p.DistanceSquaredTo(mid));

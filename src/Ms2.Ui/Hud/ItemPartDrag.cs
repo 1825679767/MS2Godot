@@ -207,6 +207,9 @@ public abstract class ItemPartDrag
     protected virtual void Settle() { }
     protected EquipSlot Slot => slot;
 
+    /// <summary>A press at a screen point would take the part (the scripted live run looks for such a point).</summary>
+    public bool IsOver(float x, float y) => !closed && Available && Pick(x, y, out _);
+
     protected virtual bool Pick(float x, float y, out ItemDragHit hit) => Host.PickPart(slot, PartNames, x, y, out hit);
     /// <summary>vfunc_30: a left drag begins at the picked point. False: there is nothing to drag.</summary>
     protected virtual bool Begin(in ItemDragHit hit) => true;

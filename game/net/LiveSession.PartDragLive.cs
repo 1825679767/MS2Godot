@@ -14,7 +14,7 @@ namespace Ms2Godot.Net;
 /// worn item of an equip slot (its number); partdrag:left|right:&lt;slot&gt;:&lt;dx&gt;:&lt;dy&gt;:&lt;tag&gt; drags it by so many pixels;
 /// partdrag:wheel:&lt;slot&gt;:&lt;notches&gt; turns the wheel over it; partdrag:save|reset|close:&lt;tag&gt; raise the window's callbacks;
 /// partdrag:dyepick:&lt;slot&gt; chooses the worn item of a slot in the dye window;
-/// partdrag:worn:&lt;slot&gt; logs the floats of the own worn item without a window; partdrag:others:&lt;slot&gt; logs those of the other players.
+/// partdrag:worn:&lt;slot&gt; logs the floats of the own items worn in it, without a window; partdrag:others:&lt;slot&gt; logs those of the other players.
 /// </summary>
 public partial class LiveSession
 {
@@ -39,15 +39,15 @@ public partial class LiveSession
             case "worn":
             {
                 var slot = (EquipSlot)int.Parse(a[2], CultureInfo.InvariantCulture);
-                var w = Me.Outfit2.Concat(Me.Equips).FirstOrDefault(e => e.Slot == slot);
-                GD.Print($"live: partdrag worn {slot}: item {w?.Id} floats [{Floats(w)}]");
+                foreach (var w in Me.Outfit2.Concat(Me.Equips).Where(e => e.Slot == slot))
+                    GD.Print($"live: partdrag worn {slot}: item {w.Id} floats [{Floats(w)}]");
                 shot($"partdrag_worn{a[2]}.png");
                 break;
             }
             case "others":
             {
                 var slot = (EquipSlot)int.Parse(a[2], CultureInfo.InvariantCulture);
-                foreach (var (id, w) in remote?.WornOf(slot) ?? Enumerable.Empty<(int, EquipItem)>())
+                foreach (var (id, w) in remote?.WornInSlot(slot) ?? Enumerable.Empty<(int, EquipItem)>())
                     GD.Print($"live: partdrag others: pc {id} {slot}: item {w?.Id} floats [{Floats(w)}]");
                 shot($"partdrag_others_{tag}.png");
                 break;
