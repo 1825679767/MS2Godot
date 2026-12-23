@@ -4,7 +4,8 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// The field rewards window (<see cref="RewardDashboardDialogController"/>) over the session's <see cref="FieldRewardBook"/>, toggled by the
-/// game menu entry an extended server's data has. Data without its movie has no entry, and a toggle there does nothing.
+/// game menu entry an extended server's data has. Data without its movie has no entry, nor has any data on a server that is not an extended
+/// one (<see cref="FieldRewardsOffered"/>); a toggle there does nothing.
 /// </summary>
 public partial class HudScene
 {
@@ -14,10 +15,13 @@ public partial class HudScene
 
     bool FieldRewardsOpen => fieldRewardsMovie != null && fieldRewards?.IsClosed == false;
 
+    /// <summary>The entry's lock on the server: offline, or on an extended server's game connection.</summary>
+    internal static bool FieldRewardsOffered() => RewardDashboardDialogController.Offered(Ms2Godot.Net.LiveSession.Instance?.ExtendedServer);
+
     void ToggleFieldRewards()
     {
         if (FieldRewardsOpen) fieldRewards.Close();
-        else OpenFieldRewards();
+        else if (FieldRewardsOffered()) OpenFieldRewards();
     }
 
     void OpenFieldRewards()

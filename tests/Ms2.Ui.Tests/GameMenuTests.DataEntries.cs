@@ -45,6 +45,74 @@ public partial class GameMenuTests
         var t = ExtendedTable(ExtendedXml, movie: false);
         Assert.That(t.Find(GameMenuTable.FieldRewardsId), Is.Null, "an entry without a window is not shown");
         Assert.That(t.Find(GameMenuTable.FishingBookId), Is.Not.Null);
+        Assert.That(t.UnknownNames, Is.EqualTo(new[] { "FieldRewards" }), "the start log names what is left out");
+    }
+
+    // ---- the field rewards entry's three locks: the data's table names it (and has its movie), the server is an extended one
+
+    [Test]
+    public void FieldRewardsIsThereOfflineAndOnAnExtendedServer()
+    {
+        Assert.That(RewardDashboardDialogController.Offered(null), Is.True, "no session");
+        Assert.That(RewardDashboardDialogController.Offered(true), Is.True);
+        Assert.That(RewardDashboardDialogController.Offered(false), Is.False, "the same data on any other server");
+        Assert.That(ExtendedTable(ExtendedXml).Find(GameMenuTable.FieldRewardsId).EnabledBy, Is.EqualTo(RewardDashboardDialogController.OfferedName));
+    }
+
+    /// <summary>The extended table in the data's own menu movies: the classic menu's group and the gamepad bar's list.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void TheMenusShowFieldRewardsOnlyWhereItIsOffered(bool offered)
+    {
+        Packs();
+        bool Enabled(GameMenuDef d) => d.EnabledBy != RewardDashboardDialogController.OfferedName || RewardDashboardDialogController.Offered(offered);
+        var both = XDocument.Parse(ExtendedXml);
+        both.Root.Add(XElement.Parse("<menuSet type='gamePad'><menu id='FieldRewards'/><menu id='GameGroup'><child id='FieldRewards'/><child id='FishingBook'/></menu></menuSet>"));
+        var table = new GameMenuTable(both, _ => false, _ => true, _ => true);
+
+        var classic = new GameMenuController { Table = table, EnabledBy = Enabled, FilterPasses = _ => true };
+        SocialAndMenuGapTests.OpenMovie(classic, packs, NewModel());
+        Assert.That(classic.Listed.Contains(GameMenuTable.FieldRewardsId), Is.EqualTo(offered), "classic");
+        Assert.That(classic.Listed, Does.Contain(GameMenuTable.FishingBookId));
+
+        long clock = 0;
+        var pad = new GamePadMenuController { Table = table, EnabledBy = Enabled, FilterPasses = _ => true, Clock = () => clock };
+        var h = SocialAndMenuGapTests.OpenMovie(pad, packs, NewModel());
+        Assert.That(pad.PendingMenus.Contains(GameMenuTable.FieldRewardsId), Is.EqualTo(offered), "gamepad, top");
+        for (int i = 0; pad.PendingMenus.Count > 0 && i < 100; i++) pad.Tick(clock += GamePadMenuController.MoveMs);
+        Assert.That(PadNames(h).Contains("fieldrewards"), Is.EqualTo(offered), "gamepad, movie");
+        Assert.That(PadNames(h), Does.Contain("fishingbook"));
+    }
+
+    static List<string> PadNames(UiHost h)
+    {
+        var names = new List<string>();
+        var menus = h.Child("m_menus");
+        for (int i = 0; i < (int)Rt.ToNumber(h.Get(menus, "numChildren")); i++)
+        {
+            var entry = h.Invoke(menus, "getChildAt", i);
+            names.Add(Rt.ToString(h.Get(entry, "name")));
+            if (h.Invoke(entry, "getChildByName", "m_button") is not AsObject button || h.Get(button, "dataProvider") is not AsObject dp) continue;
+            for (int j = 0; j < (int)Rt.ToNumber(h.Get(dp, "length")); j++) names.Add(Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", j), "name")));
+        }
+        return names.Select(n => n.Replace("_event", "")).ToList();
+    }
+
+    /// <summary>Stock data (either region's) has no entry even on an extended server; data that names it has the movie too.</summary>
+    [Test]
+    [GameData]
+    public void OnlyDataThatNamesFieldRewardsHasIt()
+    {
+        var t = GameMenuTable.Load(Packs(), FeatureOn);
+        bool named = XDocument.Load(new MemoryStream(Packs().Read("Xml", "table/gamemenu.xml"))).Descendants().Any(e => (string)e.Attribute("id") == "FieldRewards");
+        bool movie = Packs().Exists("Resource/Gfx", RewardDashboardDialogController.MovieName + ".gfx");
+        TestContext.Out.WriteLine($"named {named}, movie {movie}");
+        Assert.That(t.Find(GameMenuTable.FieldRewardsId) != null, Is.EqualTo(named && movie));
+        var (_, c) = Load(NewModel(), _ => true);
+        Assert.That(c.Listed.Contains(GameMenuTable.FieldRewardsId), Is.EqualTo(named && movie));
+        (_, c) = Load(NewModel(), d => d.EnabledBy != RewardDashboardDialogController.OfferedName);
+        Assert.That(c.Listed, Does.Not.Contain(GameMenuTable.FieldRewardsId), "a stock server");
     }
 
     [Test]

@@ -15,6 +15,7 @@ public partial class LiveSession
 {
     /// <summary>A GameToGame is in progress: the old connection is gone and the next server's entry has not come yet.</summary>
     public bool Migrating { get; private set; }
+    bool leftExtendedServer;   // the server a move leaves was an extended one (ExtendedServer)
     /// <summary>
     /// WorldService's field id (GetFieldId, m_284): every field entry's map (<see cref="Ms2.Net.FieldEntry.WorldFieldId"/>, set by the
     /// login's and the next server's entry too), except from a GameToGame until the next field entry, where FUN_141bbc580(0, field)
@@ -70,6 +71,7 @@ public partial class LiveSession
         moveClock.Restart();
         ResetReconnect();
         FieldRewards.Clear();    // they are the old server's; the next one sends its own
+        leftExtendedServer = ExtendedServer;
         var old = game;
         game = null;
         gameGeneration++;   // the old transport's late events are not this move's

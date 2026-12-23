@@ -1096,6 +1096,9 @@ public partial class LiveSession : Node
     public event Action<byte[]> BeautyPacketReceived;
     /// <summary>The wire profile of the game session (KMS until one is connected); the beauty readers differ by profile.</summary>
     public ProtocolProfile GameProfile => game?.Profile ?? ProtocolProfile.Kms2525;
+    /// <summary>The game connection is to a server of the extended dialect; false on any other server and with no game connection. Between
+    /// two servers (<see cref="Migrating"/>) it is the left one's answer, so a menu made again in that time keeps its entry.</summary>
+    public bool ExtendedServer => game is { } g ? g.Profile.ExtendedValues : Migrating && leftExtendedServer;
     /// <summary>The adventure data the client keeps in globals (DAT_143ab2958..3318): session-lived, so a field change keeps
     /// the exp, the filled level, the claimed levels and the missions.</summary>
     public readonly Ms2.Ui.AdventureData Adventure = new();

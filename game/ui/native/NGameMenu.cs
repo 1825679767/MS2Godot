@@ -63,8 +63,13 @@ public partial class NGameMenu : Control
 
     public sealed record Entry(string Id, string Name, string Caption, int Col, int Row, List<(string Name, string Caption)> Children);
 
+    /// <summary>Whether the field rewards entry is there (<see cref="HudScene.FieldRewardsOffered"/> with the data's movie).</summary>
+    public System.Func<bool> FieldRewards = () => HudScene.FieldRewardsOffered()
+        && Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir).Exists("Resource/Gfx", Ms2.Ui.Hud.RewardDashboardDialogController.MovieName + ".gfx");
+
     bool Allowed(XElement e)
     {
+        if ((string)e.Attribute("id") == "FieldRewards" && !FieldRewards()) return false;
         var loc = (string)e.Attribute("locale");
         if (loc != null && !string.Equals(loc, Locale, StringComparison.OrdinalIgnoreCase)) return false;
         var feature = (string)e.Attribute("feature");

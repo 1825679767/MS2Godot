@@ -192,7 +192,7 @@ public sealed class GameMenuTable
         new(62, "payback", "$s_gamemenu_btn_payback", "s_tooltip_gamemenu_payback", "", 0, 0x4f93, 0, Action: GameMenuActions.TogglePayback, EnabledBy: "UIPaybackDialog::IsPaybackAvailable"),
         new(63, "wedding", "$s_gamemenu_btn_wedding", "s_tooltip_gamemenu_wedding", "", 0, 0x4f8c, 0),
         new(64, "longtermattendgift", "$s_gamemenu_popup_longtermattendgift", "s_tooltip_gamemenu_longtermattendgift", "", 0, 0x4f98, 0, Action: "OpenLongTermAttendGiftDialog"),
-        new(FieldRewardsId, "fieldrewards", "$s_gamemenu_btn_fieldrewards", "s_tooltip_gamemenu_fieldrewards", "", 0, 0, 0, Action: GameMenuActions.ToggleFieldRewards),
+        new(FieldRewardsId, "fieldrewards", "$s_gamemenu_btn_fieldrewards", "s_tooltip_gamemenu_fieldrewards", "", 0, 0, 0, Action: GameMenuActions.ToggleFieldRewards, EnabledBy: RewardDashboardDialogController.OfferedName),
         new(FishingBookId, "fishingbook", "$s_fishingbook_title", "s_tooltip_gamemenu_fishingbook", "", 0, 0x4ee6, 0),
         new(1000, "marketgroup", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
         new(1001, "charactergroup", "$s_gamemenu_btn_character_group", "", "", 0, 0, 0),
@@ -341,7 +341,7 @@ public sealed class GameMenuTable
     bool Known(XElement e)
     {
         string name = (string)e.Attribute("id") ?? "";
-        if (Ids.ContainsKey(name)) return true;
+        if (Ids.TryGetValue(name, out int id) && (id != FieldRewardsId || defs.ContainsKey(id))) return true;   // field rewards without its movie: no entry
         if (!unknown.Contains(name)) unknown.Add(name);
         return false;
     }
