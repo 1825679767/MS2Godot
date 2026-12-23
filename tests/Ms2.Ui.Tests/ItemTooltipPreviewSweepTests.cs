@@ -14,7 +14,8 @@ public class ItemTooltipPreviewSweepTests
     static PackSet Packs() => packs.Value ??= TestData.Packs(DataSets.Dir());
     static UiModel Model() => model.Value ??= new UiModel(new GameTables(Packs(), "en"));
 
-    static readonly int[] NoFile = { 20900005, 50300011, 70400038, 70700019 };       // in both sets
+    static readonly int[] NoFile = { 50300011, 70400038, 70700019 };       // in every set
+    const int NoFileInSome = 20900005;       // its picture came with a later pack: some KMS and GMS2 sets have it, some do not
     const int NoFileGms2 = 70200142;
 
     static bool IsFilm(string file) => file.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
@@ -65,7 +66,7 @@ public class ItemTooltipPreviewSweepTests
         Assert.That(wrong, Is.Empty);
         Assert.That(films, Is.GreaterThan(500));
         Assert.That(pictures, Is.GreaterThan(500));
-        Assert.That(lacking, Is.EquivalentTo(UiDataRows.IsKr(Packs()) ? NoFile : NoFile.Append(NoFileGms2)));
+        Assert.That(lacking.Where(id => id != NoFileInSome), Is.EquivalentTo(UiDataRows.IsKr(Packs()) ? NoFile : NoFile.Append(NoFileGms2)));
     }
 
     /// <summary>The line under the icon (the badge's kind) is one of the texts a tooltip has only with a local player.</summary>
