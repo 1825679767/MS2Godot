@@ -34,11 +34,14 @@ public abstract class NativeHudPart : IDrawn
         host.Invoke(clip, "addChild", Root);
         Listen("rollOver", () => { inside = true; Over(); });
         Listen("mouseMove", () => { inside = true; Over(); });
-        Listen("rollOut", () => { inside = false; HideTip(); });
-        Listen("click", () => { if (UnderMouse() is { } hit) Press(hit); });
+        Listen("rollOut", () => { inside = false; HideTip(); HoverChanged(null); });
+        Listen("click", Click);
     }
 
-    void Listen(string type, Action then) =>
+    /// <summary>A click on the part; it goes to what is under the mouse.</summary>
+    protected virtual void Click() { if (UnderMouse() is { } hit) Press(hit); }
+
+    protected void Listen(string type, Action then) =>
         Host.Invoke(Root, "addEventListener", type, new AsPlainFunction(Host.RT, new NativeMethod(type, (_, _) => { then(); return Rt.Undef; })));
 
     /// <summary>Takes the part off the stage.</summary>
@@ -89,17 +92,21 @@ public abstract class NativeHudPart : IDrawn
         if (inside) Over();
     }
 
-    object UnderMouse()
+    protected object UnderMouse()
     {
         var (x, y) = Root.GlobalToLocal(Host.Player.MouseX, Host.Player.MouseY);
         return At(x, y);
     }
+
+    /// <summary>The mouse stands over another hit, null when it left the part.</summary>
+    protected virtual void HoverChanged(object hit) { }
 
     void Over()
     {
         var at = UnderMouse();
         if (ReferenceEquals(at, tipOf)) return;
         HideTip();
+        HoverChanged(at);
         if (at == null) return;
         tipOf = at;
         if (TooltipOf(at) is not { } tip) return;
