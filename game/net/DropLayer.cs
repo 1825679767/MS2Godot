@@ -49,10 +49,10 @@ public sealed partial class DropLayer : Node3D
     readonly Dictionary<int, Drop> drops = new();
     readonly Dictionary<string, ModelData> models = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Texture2D> icons = new();
-    readonly Func<System.Numerics.Vector3, float?> ground;
+    readonly DropRay ray;
+    RayQuery query;
     readonly List<Drop> gone = new();
     readonly List<Drop> fading = new();
-    PhysicsRayQueryParameters3D ray;
     readonly PickupPlanner planner = new();
     readonly List<Drop> planned = new();
     readonly List<int> mesoIds = new();
@@ -142,22 +142,36 @@ public sealed partial class DropLayer : Node3D
         this.builder = builder; this.ownCharacterId = ownCharacterId; this.known = known; this.isPet = isPet; this.iconPath = iconPath;
         table = new ItemDropTable(packs);
         constants = DropConstants.From(Ms2.Ui.FeatureElements.Constants(packs));
-        ground = GroundAt;
+        ray = Cast;
         field.AddChild(this);
     }
 
     static Vector3 G(System.Numerics.Vector3 p) => new(p.X, p.Z, -p.Y);
 
-    /// <summary>The downward ray cast of the drop's throw (CPhysXHelper::CastRay): the ground height (client z) under a client-space point, or null.
-    /// The ray's groups are 0x389 (dropitem.cpp:540-564, FUN_14147a500 m_groups), so npc controllers (4, 5) and PCs (2) are not ground.</summary>
-    float? GroundAt(System.Numerics.Vector3 p)
+    /// <summary>One ray of a throw (CPhysXHelper::CastRay): the groups are 0x389 (dropitem.cpp:540-564, FUN_14147a500 m_groups), so npc
+    /// controllers (4, 5) and PCs (2) stop nothing. Called only while a drop is thrown.</summary>
+    System.Numerics.Vector3? Cast(System.Numerics.Vector3 from, System.Numerics.Vector3 dir, float length)
     {
-        var from = G(p);
-        ray ??= PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 4000f, Movement.MoveConfig.DownRayGroups);
-        ray.From = from; ray.To = from + Vector3.Down * 4000f;
-        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        return hit.Count == 0 ? null : ((Vector3)hit[PhysicsKeys.Position]).Y;
+        query ??= RayQuery.CastRay(Movement.MoveConfig.DownRayGroups);
+        var space = GetWorld3D().DirectSpaceState;
+        var o = G(from);
+        var hit = dir == -System.Numerics.Vector3.UnitZ
+            ? query.NearestDown(space, o, length, default, Movement.MoveConfig.DownRayGroups)
+            : query.Nearest(space, o, o + G(dir) * (length > 0f ? length : Movement.MoveConfig.UnlimitedRay), default, Movement.MoveConfig.DownRayGroups);
+        if (hit is not { } h) return null;
+        return new System.Numerics.Vector3(h.Position.X, -h.Position.Z, h.Position.Y);
     }
+
+    /// <summary>The field's id: two fields throw from the money tree constants.</summary>
+    public Func<int> FieldId = () => 0;
+    /// <summary>WorldService::FUN_141bc6090(pos, 0): the row of the interact object nearest to a client position, in reach; null without one.</summary>
+    public Func<System.Numerics.Vector3, InteractObjectRow> InteractAt = _ => null;
+    /// <summary>The facing (vfunc_21's forward) of a player by its object id; null when the id is no player's.</summary>
+    public Func<int, System.Numerics.Vector3?> PcForward = _ => null;
+    /// <summary>The position of a player by its character id (the drop's first owner); null when it is not in the field.</summary>
+    public Func<long, System.Numerics.Vector3?> CharacterPosition = _ => null;
+    /// <summary>The centre of an npc's body box by its object id; null for an npc without a box, or none.</summary>
+    public Func<int, System.Numerics.Vector3?> NpcBoxCentre = _ => null;
 
     /// <summary>FindNpcById(owner)->GetNpcData: the row of the npc with the object id, null when the field has no such npc.</summary>
     public Func<int, NpcRow> OwnerNpc = _ => null;
@@ -196,9 +210,24 @@ public sealed partial class DropLayer : Node3D
     void LaunchDrop(Drop drop)
     {
         var from = DropMotion.Created70(drop.Packet.Position);
-        drop.Motion.Launch(from, DropLaunch.Of(drop.Owner), drop.Packet.FixedThrow, drop.Packet.IsMeso, ground);
+        drop.Motion.Launch(from, Source(drop, from), drop.Packet.FixedThrow, drop.Packet.IsMeso, ray);
         drop.Root.Position = G(drop.Motion.Position);
         if (drop.Motion.State == DropMotion.FlyOut) drop.Effects.Thrown(drop.Style, ObjectKind(drop.Packet.SourceObjectId), from);
+    }
+
+    /// <summary>What the drop's source, its kind and its field say about its throw (<see cref="DropLaunch"/>).</summary>
+    DropLaunch Source(Drop drop, System.Numerics.Vector3 from)
+    {
+        var p = drop.Packet;
+        var launch = DropLaunch.Of(drop.Owner, drop.Owner == null && p.DropKind == DropLaunch.InteractDropKind ? InteractAt(from) : null,
+            DropLaunch.IsMoneyTreeField(FieldId()) ? constants : null);
+        if (p.IsMeso) launch.SourceForward = PcForward(p.SourceObjectId);
+        if (p.ItemId == DropLaunch.OwnerMesoId && drop.Owner != null && NpcBoxCentre(p.SourceObjectId) is { } centre && CharacterPosition(p.OwnerUid) is { } owner)
+        {
+            launch.BoxCentre = centre;
+            launch.OwnerPosition = owner;
+        }
+        return launch;
     }
 
     void PlaySound(string group, string name, int kind, System.Numerics.Vector3 at) => Sound?.Invoke(group + "/" + name, kind, at);

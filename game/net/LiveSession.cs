@@ -3254,6 +3254,17 @@ public partial class LiveSession : Node
         dropLayer.CanStack = DropCanStack;
         dropLayer.Effects = () => FieldEffects;
         dropLayer.OwnerNpc = id => remote?.NpcRowOf(id);
+        dropLayer.FieldId = () => FieldId ?? 0;
+        dropLayer.InteractAt = at => InteractObjects?.FindNearest(new Ms2.Formats.Model.Vec3(at.X, at.Y, at.Z), skipDisabled: false)?.Row;
+        dropLayer.PcForward = id =>
+        {
+            float? rotZ = id == selfObject ? player != null && IsInstanceValid(player) ? player.FacingRotZ : null : remote?.UserRotZ(id);
+            if (rotZ is not { } z) return null;
+            Ms2.Ui.Skills.SkillHit.Axes(z, out var forward, out _);
+            return forward;
+        };
+        dropLayer.CharacterPosition = id => id == entry.Enter.CharacterId ? ClientPositionOf(player) : PcClientPositionOfCharacter(id);
+        dropLayer.NpcBoxCentre = id => remote?.NpcBoxCentre(id);
         dropLayer.ObjectKind = id => remote?.ObjectKind(id, selfObject) ?? (id == selfObject && selfObject != 0 ? 1 : 0);
         dropLayer.Sound = (path, kind, at) =>
         {
