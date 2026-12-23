@@ -548,12 +548,26 @@ public class UgcItemEditDialogTests
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That(r.C.Dirty & 2, Is.EqualTo(0), "no change, no redraw");
         rate = 0;
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That(r.C.EventSale, Is.True, "an edited item keeps it");
-        r.C.EditItemUid = 0;
+        r.C.EditItem = null;
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 2)), "the sale went");
+    }
+
+    /// <summary>vfunc_73 (@0x141b3bca0): the upload carries the edited item's uid in m_itemUid, the first number of its request, and
+    /// keeps it through the design and image pick; a new item's is 0.</summary>
+    [TestCase(77L)]
+    [TestCase(0L)]
+    [GameData]
+    public void TheUploadNamesTheEditedItem(long uid) {
+        var r = new Rig();
+        r.C.EditItem = uid == 0 ? null : Own(uid);
+        Assert.That(r.C.Open(), Is.True);
+        Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid));
+        r.Ready();
+        Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid), "after the picks");
     }
 
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
@@ -585,7 +599,7 @@ public class UgcItemEditDialogTests
         var meso = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 1, 20000, Price: 20000));
         Assert.That(meso["price"], Is.EqualTo(""));
         Assert.That((string)meso["salePrice"], Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
         Assert.That(edit.ContainsKey("price") || edit.ContainsKey("salePrice") || edit.ContainsKey("eventSale"), Is.False);
     }
@@ -615,7 +629,7 @@ public class UgcItemEditDialogTests
         Assert.That(none["saleTag"], Is.EqualTo(0));
         var t = r.C.Model.Tables.UgcDesigns.Get(id);
         Assert.That(t.Info.SaleTag, Is.EqualTo(t.SaleTag));
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
         Assert.That(edit.ContainsKey("saleTag") || edit.ContainsKey("saleTagText"), Is.False);
     }
@@ -837,7 +851,7 @@ public class UgcItemEditDialogTests
     [GameData]
     [Test] public void AnEditClosesAfterTheRenameBox() {
         var r = new Rig();
-        r.C.EditItemUid = 77;
+        r.C.EditItem = Own(77);
         r.Ready();
         r.PickFile();
         r.C.ShowRenameBox(r.MadeItem());
@@ -947,15 +961,13 @@ public class UgcItemEditDialogTests
     [Test] public void AnEditedItemIsTheOnlyRow() {
         Packs();
         var t = GameTables.Shared(packs, "en");
-        // the movie filters the rows by the picked category, so the real category list (the first one's id is 0, all)
-        var tabs = Ms2.Ui.Shop.ShopCategoryTable.Of(packs).StaticTabs(99999).Where(x => x.IsSort)
-            .Select(x => new UgcCategory(t.CategoryName(x.NameId), x.Id, x.SortGender)).ToList();
+        var tabs = DesignTabs(t);
         var ids = t.UgcDesigns.All.Where(d => t.Items.Get(d.ItemId) != null).Select(d => d.ItemId).ToList();
         foreach (int id in new[] { ids[0], ids[ids.Count / 2], ids[^1] })
         {
             var item = Ms2.Ui.Items.Item.Create(t.Items, id, 4);
             item.Uid = 77; item.Count = 3;
-            var r = new Rig(before: c => { c.Categories = () => tabs; c.EditItemUid = 77; c.FindItem = uid => uid == 77 ? item : null; });
+            var r = new Rig(before: c => { c.Categories = () => tabs; c.EditItem = item; });
             var (rows, on) = Shown(r);
             Assert.That((rows.Count, on), Is.EqualTo((1, (false, false))), "item " + id);
             object Of(string k) => r.C.Host.Get(rows[0], k);
@@ -969,9 +981,16 @@ public class UgcItemEditDialogTests
         TestContext.Out.WriteLine($"{ids.Count} designs as the edited item");
         var (designs, keep) = Shown(all);
         Assert.That((designs.Count > 100, keep), Is.EqualTo((true, (true, true))), "a new design keeps the lists");
-        var (none, off) = Shown(new Rig(before: c => { c.Categories = () => tabs; c.EditItemUid = 77; }));
-        Assert.That((none.Count, off), Is.EqualTo((0, (false, false))), "the edited item is gone: an empty list, not the designs");
+        var (none, off) = Shown(new Rig(before: c => { c.Categories = () => tabs; c.EditItem = Own(77); }));
+        Assert.That((none.Count, off), Is.EqualTo((0, (false, false))), "an edited item without a slot: an empty list, not the designs");
     }
+
+    /// <summary>The movie shows only the rows of the picked category, so the real category list (the first one's id is 0, all).</summary>
+    static List<UgcCategory> DesignTabs(GameTables t) => Ms2.Ui.Shop.ShopCategoryTable.Of(packs).StaticTabs(99999).Where(x => x.IsSort)
+        .Select(x => new UgcCategory(t.CategoryName(x.NameId), x.Id, x.SortGender)).ToList();
+
+    /// <summary>An edited item of that uid without data in the item table.</summary>
+    static Ms2.Ui.Items.Item Own(long uid) { var it = Ms2.Ui.Items.Item.Create(new Ms2.Ui.Items.ItemData(), 1); it.Uid = uid; return it; }
 
     /// <summary>The movie's shown design rows, and whether its category and gender lists are on.</summary>
     static (List<AsObject> Rows, (bool Category, bool Gender) On) Shown(Rig r)
@@ -988,9 +1007,9 @@ public class UgcItemEditDialogTests
     [GameData]
     [Test] public void ClosingForgetsTheEditedItem() {
         var r = new Rig();
-        r.C.EditItemUid = 77;
+        r.C.EditItem = Own(77);
         r.C.Close();
-        Assert.That(r.C.EditItemUid, Is.Zero, "the next design is a new item, not the old one's edit");
+        Assert.That(r.C.EditItem, Is.Null, "the next design is a new item, not the old one's edit");
     }
 
     [GameData]

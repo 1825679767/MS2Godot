@@ -6166,7 +6166,7 @@ public partial class HudScene : Node, IUiStageHost
     /// The item upload post is the manager's (<see cref="Ms2.Ui.Hud.UgcManager.SendItemUpload"/>); the design rows are the UGCDesign
     /// table's.
     /// </summary>
-    public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(long editItemUid = 0)
+    public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(Ms2.Ui.Items.Item editItem = null)
     {
         if (ugcItemEdit is { IsClosed: false }) return null;
         if (GuideRefusesOpen("UGCItemEditDialog")) return null;
@@ -6182,8 +6182,7 @@ public partial class HudScene : Node, IUiStageHost
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
-            EditItemUid = editItemUid,
-            FindItem = uid => live?.Items.Get(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null,
+            EditItem = editItem,
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             MadeSound = () => FieldAudio.Instance?.PlayUi(Ms2.Ui.Hud.UgcItemEditDialogController.MakeSound),
             AddGuideTrigger = t => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(t, 0, 0),
@@ -6949,7 +6948,7 @@ public partial class HudScene : Node, IUiStageHost
         c.CanOpenInstrument = item => CanOpenInstrument(c, item);
         c.OpenInstrument = OpenInstrumentItem;
         c.OpenMusicScore = OpenMusicScoreItem;
-        c.OpenUgcItemEdit = item => OpenUgcItemEdit(item.Uid);   // invenslot.cpp:788-795: SetEditItem + OpenDialog(0x4e69) when closed
+        c.OpenUgcItemEdit = item => OpenUgcItemEdit(item);   // invenslot.cpp:788-795: SetEditItem + OpenDialog(0x4e69) when closed
         // OpenDungeonItemBox (@0x140d24e70): DungeonRoomTable::GetRoom, then the record of the room's reward room
         c.DungeonRewardCount = roomId =>
         {

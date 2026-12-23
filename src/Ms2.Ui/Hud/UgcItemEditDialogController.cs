@@ -159,10 +159,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action<string, object[]> PcAvatarEvent;
     /// <summary>A design was picked (FUN_141b3fb60): the avatar wears it; 0 when the design is cleared (SetItem(0)).</summary>
     public Action<int> ItemWorn;
-    /// <summary>m_spEditItem: the item being edited (an upload of one's own item); 0 for a new design.</summary>
-    public long EditItemUid;
-    /// <summary>The bag item of <see cref="EditItemUid"/>; null when it is gone.</summary>
-    public Func<long, Ms2.Ui.Items.Item> FindItem = _ => null;
+    /// <summary>m_spEditItem (SetEditItem @0x141b463b0): the item being edited, as the opener hands it over: the bag's
+    /// (invenslot.cpp:793) or one made from a furniture list row, which is in no bag (uiugccubepalettedialog.cpp:1931-1943); null for
+    /// a new design.</summary>
+    public Ms2.Ui.Items.Item EditItem;
 
     // ---- state ------------------------------------------------------------------------------------------------------------
     /// <summary>m_nKind: the content kind of the picked design (0 none).</summary>
@@ -205,11 +205,12 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     string ByKey(string key) => Model.Tables.Common(key) ?? "";
 
-    /// <summary>vfunc_73 (@0x141b3bca0): OpenEquipUpload; an edited item's uid goes to the upload.</summary>
+    /// <summary>vfunc_73 (@0x141b3bca0, uiugcitemeditdialog.cpp:266-277): OpenEquipUpload; an edited item's uid goes to the upload's
+    /// m_itemUid, the first number of the upload request (SendUGCMode1 @0x141883170, ugcmanager_4.cpp:1441-1456).</summary>
     public bool Open()
     {
         if (!Manager.OpenEquipUpload()) return false;
-        if (EditItemUid != 0 && Manager.Current is { } up) up.Uid = EditItemUid;
+        if (EditItem != null && Manager.Current is { } up) up.ItemUid = EditItem.Uid;
         return true;
     }
 
@@ -242,7 +243,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         for (int i = 0; i < genders.Length; i++)
         {
             genderRows.Add(new Dictionary<string, object> { ["label"] = genders[i].Item2, ["gender"] = genders[i].Item1 });
-            if (EditItemUid == 0 && myGender >= 0 && genders[i].Item1 == myGender + 1) selected = i;
+            if (EditItem == null && myGender >= 0 && genders[i].Item1 == myGender + 1) selected = i;
         }
         int min = Model.Tables.UgcNameLengthMin, max = Model.Tables.UgcNameLengthMax;
         var data = new Dictionary<string, object>
@@ -272,9 +273,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
     void BuildDesignItems()
     {
-        if (EditItemUid != 0)
+        if (EditItem != null)
         {
-            var own = FillEditItemEntry(FindItem(EditItemUid)) is { } edit ? new object[] { edit } : Array.Empty<object>();
+            var own = FillEditItemEntry(EditItem) is { } edit ? new object[] { edit } : Array.Empty<object>();
             Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(own), -1, false);
             return;
         }
@@ -305,15 +306,34 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ["iconData"] = Host.Obj(slot.ToArray()), ["itemID"] = (uint)d.ItemId, ["itemName"] = Model.Tables.ItemName(d.ItemId),
             ["slotMax"] = 1, ["gender"] = GenderCode(data.GenderLimit), ["category"] = d.Category, ["displayOrder"] = d.DpOrder,
         };
-        if (EditItemUid == 0)
-        {
-            long sale = UnitPrice(d);
-            row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
-            row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
-            row["eventSale"] = EventSale;
-            Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
-        }
+        if (EditItem == null) SetDesignPrice(row, d);
         return row;
+    }
+
+    /// <summary>SetDesignPrice (@0x141b3f960, uiugcitemeditdialog.cpp:1000-1016): the price members of a design row.</summary>
+    void SetDesignPrice(IDictionary<string, object> row, UgcDesignInfo d)
+    {
+        long sale = UnitPrice(d);
+        row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
+        row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
+        row["eventSale"] = EventSale;
+        Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
+    }
+
+    /// <summary>
+    /// SetDesignDataImpl (@0x141b44e80, uiugcitemeditdialog.cpp:1936-1958), which the movie calls with a row's data before it draws the
+    /// row: with a new design, a row whose eventSale is not the running one takes its price members again. The design list's
+    /// updateDesignData after a sale came or went draws every shown row through it.
+    /// </summary>
+    internal void SetDesignData(object data)
+    {
+        if (Host?.Entity == null || EditItem != null || data is not AsObject row) return;
+        if (Rt.ToBoolean(Host.Get(row, "eventSale")) == EventSale) return;
+        int id = (int)Rt.ToNumber(Host.Get(row, "itemID"));
+        if (id == 0 || Design(id) is not { } d) return;
+        var price = new Dictionary<string, object>();
+        SetDesignPrice(price, d);
+        foreach (var (key, value) in price) Host.Set(row, key, value);
     }
 
     /// <summary>
@@ -343,7 +363,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// </summary>
     public void OnGameEventChanged(string eventName)
     {
-        if (EditItemUid != 0) return;
+        if (EditItem != null) return;
         if (eventName != "SaleUgcDesign" || IsClosed || Host?.Entity == null) return;
         bool sale = SaleRate() > 0;
         if (EventSale != sale) Dirty |= 2;
@@ -359,7 +379,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         base.Close();
         Manager.OnUploadResult(DialogId);
         // vfunc_67 sets m_spEditItem to 0: the next open is a new design.
-        EditItemUid = 0;
+        EditItem = null;
         Kind = 0; Image = -1; ModelIndex = -1; ItemId = 0; ItemUid = 0; captureState = 0; CaptureRect = default;
         Dirty = 0; EventSale = false; ImagesPerPage = 0; MadeItem = null;
         ReleaseAvatars();
@@ -867,7 +887,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     void Msg(string text) => ShowData(MessageBoxQueue.Create(0, text, null, ""));
 
-    long Price(UgcDesignInfo d, int count) => EditItemUid != 0 ? 0 : UnitPrice(d) * count;
+    long Price(UgcDesignInfo d, int count) => EditItem != null ? 0 : UnitPrice(d) * count;
 
     /// <summary>
     /// OnClickMake (@0x141b43c60): no image (-1) or no design gives box 0x2e0; a zero count its box; a banned name the checker's
@@ -883,7 +903,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var design = Design(ItemId);
         if (design == null) { Msg(ByKey("s_ugc_itemedit_error_invalid_design")); return false; }
         long price = 0;
-        if (EditItemUid == 0)
+        if (EditItem == null)
         {
             price = Price(design, count);
             // uiugcitemeditdialog.cpp:1781-1789: only an item that is not an install item checks the bag
@@ -891,7 +911,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         }
         if (!Manager.IsCurrentUploadFile(image)) { Manager.Box?.Invoke(0x2e2, this, "noexist"); return false; }
         string voucher = price > 0 ? Voucher() : null;
-        string priceText = EditItemUid == 0 ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
+        string priceText = EditItem == null ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
         string title = ClientFormat.Format(Model.Tables.Common(0x9d3) ?? "", priceText);
         string text = Model.Tables.Common(0x9cf) ?? "";
         var box = ShowTermsBox(0, title, text, voucher != null ? OnMeratPriceBox : OnMesoPriceBox);
@@ -1035,7 +1055,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         // OnRenameBox (@0x141b46070, uiugcitemeditdialog.cpp:2112-2127): a failed start closes; then an edit closes, else Restart.
         // The close (vfunc_67) zeroes m_spEditItem, so after a failed start Restart runs too, on the movie still closing.
         if (!Manager.BeginUpload()) Close();
-        if (EditItemUid != 0) Close();
+        if (EditItem != null) Close();
         else Restart();
         return true;
     }

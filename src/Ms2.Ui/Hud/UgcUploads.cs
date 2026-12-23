@@ -317,7 +317,7 @@ public sealed class UgcUploadCtrl
     public string Path { get; set; } = "";
     /// <summary>m_strResult: the file to post.</summary>
     public string Result { get; set; } = "";
-    /// <summary>m_itemId: the item a blueprint upload edits (0 for a new blueprint).</summary>
+    /// <summary>m_itemUid: the item this upload edits, an item's or a blueprint's (0 for a new one).</summary>
     public long ItemUid { get; set; }
     /// <summary>m_spImage (CUgcUploadCtrl::GetImage @0x1418a4100): chained 48x48 icon upload (kind 0xc9 item, 0xd1 blueprint)
     /// built by FUN_1418a3db0 (ugcviewerequip.cpp:1528) and posted before this upload by UploadPendingUgc (soapclient.cpp:108).</summary>
