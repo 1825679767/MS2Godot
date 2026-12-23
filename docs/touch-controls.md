@@ -60,6 +60,22 @@ turns the camera back.
 
 The chain button holds up to four quick slots. Each press uses the first one that is ready: one press, one use.
 
+## The bag on a phone
+
+With phone windows the bag and the character window are one window over the whole screen: the chosen item on the left,
+the worn equipment round the figure, the bag's slots, and its categories at the right edge. The bag key and the
+character key both open it.
+
+- **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped.
+- **The panel's buttons:** the yellow one equips, takes off, uses, opens, sells or stores, as the open windows and the item
+  allow. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
+- **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
+- **A grey button** says why it cannot be used when it is tapped.
+- **Under the slots:** expand, sort, dismantle, and "More" for the rest.
+- **"Character"** shows attribute points, stats, title and motto in the place of the item.
+
+Every action goes through the same controllers as the desktop's windows, so the server gets the same packets.
+
 ## Trying it at a desktop
 
 Set "On-screen controls" to On. The mouse then is one finger. A key press or a game pad hides the controls, and the
@@ -71,9 +87,12 @@ without it a window on a monitor is laid out as on a 10 inch tablet (`TouchLayou
 `MS2_TOUCH_SAFE` (`left,top,right,bottom` in pixels) gives the insets of a safe area, such as a camera hole at one end.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
+`res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows
+and edges in line, margins kept, nothing cut or too small for a finger.
+
 ## Not covered yet
 
-- Touch inside windows and the chat box. A finger on a window works as a mouse.
+- Touch inside the chat box and inside the windows other than the bag and the character window. There a finger works as a mouse.
 - The on-screen keyboard for chat.
 - Moving single buttons.
 

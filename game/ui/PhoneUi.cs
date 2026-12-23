@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Options;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
 using Ms2.Ui.Touch;
 using Ms2Godot.Ui.Native;
@@ -24,7 +25,7 @@ sealed record PhoneSet(PhoneMetrics Metrics, PhoneArt Art, PhoneInk Ink)
 static class PhoneUi
 {
     /// <summary>The windows with a phone layout: the width they need at the reference height, and the client's pictures they show.</summary>
-    static readonly (int Width, string[] Icons)[] Windows = { };
+    static readonly (int Width, string[] Icons)[] Windows = { (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures) };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();
