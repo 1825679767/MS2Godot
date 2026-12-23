@@ -42,6 +42,7 @@ public sealed class StoreWindowHost : NativeWindowHost
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");
         Window.SearchTextSet = text => { if (Search != null && Search.text != text) Search.text = text; };
+        Window.SearchFocus = on => Player.SetFocus(on ? Search : null, null);
         controller.Native = Window;
     }
 

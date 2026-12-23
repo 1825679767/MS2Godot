@@ -60,6 +60,8 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public Action WindowDrag, WindowDrop, CloseAsked;
     /// <summary>Sets the search field, which the host owns.</summary>
     public Action<string> SearchTextSet;
+    /// <summary>The search field gets or loses the cursor.</summary>
+    public Action<bool> SearchFocus;
     /// <summary>The binding name of a slot.</summary>
     public Func<int, string> SlotName = static i => StoreDialogController.SlotName(i);
     /// <summary>A slot's members from the controller; false = no item.</summary>
@@ -431,6 +433,8 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         {
             case StorePart.Close: CloseAsked?.Invoke(); break;
             case StorePart.Button when on.Index < Buttons.Length: Report?.Invoke(Buttons[on.Index].Callback, Array.Empty<object>()); break;
+            // the whole box takes the cursor, also its edge around the text field
+            case StorePart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case StorePart.SearchGo: Report?.Invoke("onItemSearch", new object[] { SearchText }); break;
             case StorePart.Slot when shift: Report?.Invoke("notifySlotShiftClick", new object[] { SlotName(on.Index) }); break;
         }
