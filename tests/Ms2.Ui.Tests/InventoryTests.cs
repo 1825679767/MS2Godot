@@ -2465,6 +2465,29 @@ public partial class InventoryTests
         return ids.Count == n ? ids.ToArray() : Array.Empty<int>();
     }
 
+    /// <summary>Every key typed looks at every item of the bag: a key costs what reading them costs, no string per item.</summary>
+    [Test]
+    [GameData]
+    public void AKeyTypedInTheBagSearchMakesNoTextPerItem()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 100);
+        if (ids.Length == 0) Assert.Ignore("too few named items in this data");
+        const int n = 2000;
+        var (_, c) = DragBag(model, n, Enumerable.Range(0, n).Select(i => Bag(ids[i % ids.Length], 1000 + i, (short)i, 1)).ToArray());
+        void Read() { for (int i = 0; i < n; i++) ItemTooltip.FormatName(model.Tables, c.FindItem(1000 + i)); }
+        const string form = "no such item";
+        Assert.That(c.FindMatchingItemNames(form), Is.Empty);
+        Read();
+        // the shown tab's cells are read once more each, for a move that waits
+        long read = Alloc.Least(Read), shown = Alloc.Least(() => { for (int i = 0; i < n; i++) c.ShownUidAt(i); });
+        long key = Alloc.Least(() => c.FindMatchingItemNames(form));
+        TestContext.WriteLine($"{n} items: read {read} B, shown {shown} B, a key {key} B");
+        Assert.That(key - read - shown, Is.LessThan(n * 8), "more than the items' own reads");
+    }
+
     static string Name(UiModel model, InventoryController c, long uid) => new ItemTooltip(model, 0).Name(c.FindItem(uid));
 
     /// <summary>A-Z of a text upper-cased (what MakeLower undoes).</summary>

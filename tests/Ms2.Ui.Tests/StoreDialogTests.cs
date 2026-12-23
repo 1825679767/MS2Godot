@@ -359,6 +359,40 @@ public class StoreDialogTests
         Assert.That(w.Boxes, Is.Empty);
     }
 
+    /// <summary>A bank of <paramref name="n"/> items, their names as different as the data allows.</summary>
+    static Wire FullBank(int n)
+    {
+        var w = Rig();
+        var ids = new List<int>();
+        var seen = new HashSet<string>();
+        for (int i = 20000000; i < 21000000 && ids.Count < n; i++)
+            if (w.Model.Tables.ItemName(i) is { Length: > 0 } name && w.Model.Tables.Items.Get(i) is { IsPetItem: false, IsScoreItem: false } && seen.Add(name)) ids.Add(i);
+        if (ids.Count == 0) Assert.Ignore("no named items in this data");
+        w.Book.Apply(new StorageMessage.Extend(n));
+        w.Book.Apply(new StorageMessage.ListLoad(0, Enumerable.Range(0, n).Select(i => Item(ids[i % ids.Count], i + 1, (short)i)).ToList()));
+        Assert.That(w.Book.All.Count(), Is.EqualTo(n));
+        return w;
+    }
+
+    /// <summary>Every key typed looks at every stored item. The text form of a name is made once, so a key costs what reading
+    /// the items costs and no string per item.</summary>
+    [Test]
+    [GameData]
+    public void AKeyTypedInTheSearchMakesNoTextPerItem()
+    {
+        const int n = 2000;
+        var w = FullBank(n);
+        var tables = w.Model.Tables;
+        void Read() { foreach (var e in w.Book.All) ItemTooltip.FormatName(tables, InventoryController.ToItem(e, tables.Items)); }
+        const string form = "no such item";
+        Load(w.C, w.Model);
+        Assert.That(w.C.FindMatchingItemNames(form), Is.Empty);
+        Read();
+        long read = Alloc.Least(Read), key = Alloc.Least(() => w.C.FindMatchingItemNames(form));
+        TestContext.WriteLine($"{n} items: read {read} B, a key {key} B");
+        Assert.That(key - read, Is.LessThan(n * 8), "more than the items' own reads");
+    }
+
     // ---- the sends -------------------------------------------------------------------------------------------------
 
     sealed class Wire

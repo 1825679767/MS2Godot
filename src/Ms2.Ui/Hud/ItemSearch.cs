@@ -78,6 +78,36 @@ public sealed class MovieSearchField : IItemSearchField
 }
 
 /// <summary>
+/// The names a window searches, compared in their lower-cased text form. The client makes the form of every name again for each
+/// key and each slot; here a name's is made once and kept while the window lives.
+/// </summary>
+public sealed class ItemNameForms
+{
+    readonly Dictionary<string, string> forms = new(StringComparer.Ordinal);
+    readonly HashSet<string> seen = new(StringComparer.Ordinal);
+
+    string Of(string name)
+    {
+        if (!forms.TryGetValue(name, out string form)) forms[name] = form = JamoSearchText.Lower(JamoSearchText.Of(name));
+        return form;
+    }
+
+    /// <summary>The forms of a name and of the search are equal; never for an empty search.</summary>
+    public bool Matches(string name, string search) => search.Length > 0 && Of(name ?? "") == JamoSearchText.Lower(search);
+
+    /// <summary>The names whose form holds the search's, each once, in their order.</summary>
+    public List<string> Matching(string search, IEnumerable<string> names)
+    {
+        var found = new List<string>();
+        string key = JamoSearchText.Lower(search);
+        seen.Clear();
+        foreach (var n in names)
+            if (seen.Add(n ?? "") && Of(n ?? "").Contains(key, StringComparison.Ordinal)) found.Add(n ?? "");
+        return found;
+    }
+}
+
+/// <summary>
 /// The item search the bag (UIInventoryDialog, uiinventorydialog.cpp) and the bank (UIStoreDialog,
 /// uistatuseventlistener.cpp) have in the same words: the names compared in their text form (<see cref="JamoSearchText"/>)
 /// without case, the candidates while typing, Enter, and the box for no such item.
@@ -88,17 +118,6 @@ public static class ItemSearch
     public const int MaxRows = 5;
     /// <summary>The box of a search that found nothing (s_store_no_item).</summary>
     public const int NoItemText = 0x937;
-
-    /// <summary>The lower-cased text forms of a name and of the search are equal; never for an empty search.</summary>
-    public static bool NameMatches(string name, string form) =>
-        form.Length > 0 && JamoSearchText.Lower(JamoSearchText.Of(name ?? "")) == JamoSearchText.Lower(form);
-
-    /// <summary>Adds a name whose lower-cased text form holds <paramref name="key"/> (lower-cased itself), once.</summary>
-    public static void AddMatching(string name, string key, List<string> names)
-    {
-        name ??= "";
-        if (JamoSearchText.Lower(JamoSearchText.Of(name)).Contains(key, StringComparison.Ordinal) && !names.Contains(name)) names.Add(name);
-    }
 
     /// <summary>
     /// OnSearchTextChanged @0x14199a620 (uiinventorydialog.cpp:1232) and UpdateSearchCandidates @0x141b10bc0

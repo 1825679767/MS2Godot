@@ -744,15 +744,18 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>FUN_141b11a10: the names of all stored items whose text form holds the search, each once.</summary>
     public List<string> FindMatchingItemNames(string form)
     {
-        var names = new List<string>();
-        if (Book == null || Model == null) return names;
-        string key = JamoSearchText.Lower(form);
-        foreach (var e in Book.All)
-            if (NameOf(e) is { } name) ItemSearch.AddMatching(name, key, names);
-        return names;
+        return Book == null || Model == null ? new List<string>() : nameForms.Matching(form, HeldNames());
     }
 
-    string NameOf(EquipItem e) => InventoryController.ToItem(e, Model.Tables.Items) is { } item ? new ItemTooltip(Model, 0).Name(item) : null;
+    IEnumerable<string> HeldNames()
+    {
+        foreach (var e in Book.All)
+            if (NameOf(e) is { } name) yield return name;
+    }
+
+    readonly ItemNameForms nameForms = new();
+
+    string NameOf(EquipItem e) => InventoryController.ToItem(e, Model.Tables.Items) is { } item ? ItemTooltip.FormatName(Model.Tables, item) : null;
 
     /// <summary>
     /// vfunc_13 (@0x141b10290, uistatuseventlistener.cpp:774-808), Enter (DIK 0x1c) while this dialog is the top one: with the
@@ -791,7 +794,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         {
             if (Book.Slot(i) is not { } e) continue;
             PushSlot(SlotOf(i));
-            if (found < 0 && ItemSearch.NameMatches(NameOf(e), form)) found = i;
+            if (found < 0 && nameForms.Matches(NameOf(e), form)) found = i;
         }
         return found;
     }
@@ -823,7 +826,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>StoreSlot::vfunc_8 @0x14180ab10: none without an item; ASSlot(2) built with flags 0x1c01f and the bool
-    /// updateIconSearchOn (<see cref="ItemSearch.NameMatches"/>).</summary>
+    /// updateIconSearchOn (<see cref="ItemNameForms.Matches"/>).</summary>
     public override object GetBinding(string name)
     {
         if (!ParseSlot(name, out int i)) return base.GetBinding(name);
@@ -832,7 +835,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(e, Model.Tables.Items);
         var slot = new List<(string, object)>();
         if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return null;
-        slot.Add(("updateIconSearchOn", searchText.Length > 0 && ItemSearch.NameMatches(new ItemTooltip(Model, 0).Name(item), searchText)));
+        slot.Add(("updateIconSearchOn", searchText.Length > 0 && nameForms.Matches(ItemTooltip.FormatName(Model.Tables, item), searchText)));
         return Host.Obj(slot.ToArray());
     }
 

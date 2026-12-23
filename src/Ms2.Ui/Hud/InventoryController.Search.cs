@@ -49,27 +49,25 @@ public sealed partial class InventoryController
     /// unique item name whose lower-cased text form holds the search.</summary>
     public List<string> FindMatchingItemNames(string form)
     {
-        var names = new List<string>();
-        if (View == null || Model == null) return names;
-        string key = JamoSearchText.Lower(form);
-        var t = new ItemTooltip(Model, 0);
-        CollectMatchingNames(View.Tab, key, t, names);
-        for (int i = 0; i < tabs.Count; i++)
-        {
-            int tab = tabs[i].Tab;
-            if (tab != View.Tab) CollectMatchingNames(tab, key, t, names);
-        }
-        return names;
+        return View == null || Model == null ? new List<string>() : nameForms.Matching(form, HeldNames());
     }
 
-    void CollectMatchingNames(int tab, string key, ItemTooltip tooltip, List<string> names)
+    readonly ItemNameForms nameForms = new();
+
+    string NameOf(Item item) => ItemTooltip.FormatName(Model.Tables, item);
+
+    IEnumerable<string> HeldNames()
     {
-        var cells = View.Cells(tab);
-        for (int i = 0; i < cells.Count; i++)
+        for (int t = -1; t < tabs.Count; t++)
         {
-            long uid = tab == View.Tab ? (ShownItemAt(i)?.Uid ?? 0) : (cells[i].Empty ? 0 : cells[i].Uid);
-            if (uid == 0 || FindItem(uid) is not { } item) continue;
-            ItemSearch.AddMatching(tooltip.Name(item), key, names);
+            int tab = t < 0 ? View.Tab : tabs[t].Tab;
+            if (t >= 0 && tab == View.Tab) continue;
+            var cells = View.Cells(tab);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                long uid = tab == View.Tab ? (ShownItemAt(i)?.Uid ?? 0) : (cells[i].Empty ? 0 : cells[i].Uid);
+                if (uid != 0 && FindItem(uid) is { } item) yield return NameOf(item);
+            }
         }
     }
 
@@ -129,7 +127,6 @@ public sealed partial class InventoryController
         foundTab = -1;
         foundSlot = -1;
         if (View == null || Model == null || form.Length == 0) return false;
-        var t = new ItemTooltip(Model, 0);
         for (int i = 0; i < tabs.Count; i++)
         {
             int tab = tabs[i].Tab;
@@ -138,7 +135,7 @@ public sealed partial class InventoryController
             for (int slot = 0; slot < cells.Count; slot++)
             {
                 if (cells[slot].Empty || FindItem(cells[slot].Uid) is not { } item) continue;
-                if (NameMatches(t.Name(item), form))
+                if (nameForms.Matches(NameOf(item), form))
                 {
                     foundTab = tab;
                     foundSlot = slot;
@@ -159,23 +156,19 @@ public sealed partial class InventoryController
     {
         int found = -1;
         if (View == null || Model == null) return found;
-        var t = new ItemTooltip(Model, 0);
         int n = View.Cells(View.Tab).Count;
         for (int i = 0; i < n && i < slotCount; i++)
         {
             if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
             PushSlot(i);
-            if (found < 0 && form.Length > 0 && NameMatches(t.Name(item), form)) found = i;
+            if (found < 0 && nameForms.Matches(NameOf(item), form)) found = i;
         }
         return found;
     }
 
-    /// <summary>MatchSearchName / FUN_14140c180: the lower-cased text forms are equal.</summary>
-    static bool NameMatches(string name, string form) => ItemSearch.NameMatches(name, form);
-
     /// <summary>InvenSlot::FUN_14140c180 @0x14140c180, the slot binding's updateIconSearchOn: the dialog shown, a search,
     /// and the item's name matching it.</summary>
-    bool SearchOn(Item item) => !IsClosed && searchText.Length > 0 && NameMatches(new ItemTooltip(Model, 0).Name(item), searchText);
+    bool SearchOn(Item item) => !IsClosed && searchText.Length > 0 && nameForms.Matches(NameOf(item), searchText);
 
     /// <summary>
     /// vfunc_13 @0x141999a80, Enter (DIK 0x1c): only while this dialog is the top one (FUN_1422d4e20); with the input
