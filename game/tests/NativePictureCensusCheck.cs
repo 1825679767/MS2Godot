@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Formats.Pack;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, item tooltip)
+/// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
+/// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
+/// <list type="bullet">
+/// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs;</item>
+/// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
+/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves.</item>
+/// </list>
+/// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class NativePictureCensusCheck : Node
+{
+    readonly List<string> fails = new();
+
+    public override void _Ready()
+    {
+        try
+        {
+            string sets = System.Environment.GetEnvironmentVariable("MS2_CENSUS_DATA");
+            int set = 0;
+            foreach (string dir in string.IsNullOrEmpty(sets) ? new[] { Settings.DataDir } : sets.Split(':'))
+                Walk($"set {++set}", new UiAssets(PackSet.Shared(dir)));
+        }
+        catch (Exception e) { fails.Add(e.ToString()); }
+        GD.Print($"native picture census: {(fails.Count == 0 ? "ok" : $"FAIL ({fails.Count})\n  " + string.Join("\n  ", fails))}");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    void Walk(string set, UiAssets assets)
+    {
+        Walk(set, assets, "uiinventorydialog", BagCanvas.Ask, typeof(BagCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, SkillCanvas.Movie, SkillCanvas.Ask, typeof(SkillCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, CharacterCanvas.Movie, CharacterCanvas.Ask, typeof(CharacterCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
+    }
+
+    /// <summary>Whether the symbol is a slot's cooldown clock, or has one somewhere inside.</summary>
+    static bool HoldsClock(NativeArt layouts, string movie, string symbol)
+    {
+        if (symbol.EndsWith("/m_cooldown", StringComparison.Ordinal)) return true;
+        return layouts.Find(movie, symbol) is { } f && f.Scope.Symbol(f.Id)?["timeline"]?["children"] is JsonArray children
+            && children.Select(c => (string)c["name"]).Where(n => !string.IsNullOrEmpty(n)).Distinct().Any(n => HoldsClock(layouts, movie, symbol + "/" + n));
+    }
+
+    void Walk(string set, UiAssets assets, string movie, Action<NativePictures> ask, params Type[] naming)
+    {
+        string at = $"{set} {movie}";
+        var art = NativeWindowArt.Finish(NativeWindowArt.Start(assets, movie, ask), assets, movie, ask);
+        art.EndReads();
+        if (art.Pictures.Broken is { } broken) fails.Add($"{at}: the window does not open: {broken}");
+        foreach (string left in art.Pictures.Missing) fails.Add($"{at}: asked for, not whole: {left}");
+
+        // the names the window's code holds beside the ones it asked for: what is drawn later only
+        var symbols = new HashSet<string>(art.Pictures.Made.Select(m => m.Name.Split(' ')[0]));
+        foreach (var type in naming)
+            foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+                if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && art.Pictures.Has(name)) symbols.Add(name);
+
+        if (movie is "uiinventorydialog" or CharacterCanvas.Movie)
+            foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
+
+        var layouts = new NativeArt(assets);
+        var pics = new NativePictures(layouts, movie);
+        var left_ = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        int frames = 0, quads = 0;
+        var seen = new HashSet<(string, int)>();
+        var queue = new Queue<string>(symbols.Where(s => s.Length > 0).OrderBy(s => s, StringComparer.Ordinal));
+        pics.Prepare(p =>
+        {
+            while (queue.TryDequeue(out string symbol))
+            {
+                if (layouts.Find(movie, symbol) is not { } found || !seen.Add((found.Scope.MovieKey, found.Id))) continue;
+                for (int f = Math.Max(1, p.Timeline(symbol).Frames) - 1; f >= 0; f--)
+                {
+                    var pic = p.Get(symbol, f, Transform2D.Identity, f);
+                    frames++; quads += pic.Quads.Count;
+                    foreach (string what in pic.Left) if (what != "mask" || !HoldsClock(layouts, movie, symbol)) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
+                }
+                if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
+                    foreach (var c in children)
+                        if ((string)c["name"] is { Length: > 0 } child) queue.Enqueue(symbol + "/" + child);
+            }
+        });
+        foreach (var (what, where) in left_) fails.Add($"{at}: {what} ({where})");
+        foreach (string file in pics.AtlasFiles().Concat(art.Pictures.AtlasFiles()).Distinct())
+            if (assets.Packs.FindByFileName("Resource/Gfx", file) == null) fails.Add($"{at}: no atlas {file}");
+        if (seen.Count == 0 || quads == 0) fails.Add($"{at}: nothing walked");
+        GD.Print($"native picture census: {at}: {symbols.Count} names, {seen.Count} symbols, {frames} frames, {quads} pieces, {left_.Count} not whole");
+    }
+}
