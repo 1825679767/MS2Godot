@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
+using Ms2Godot.World;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Display check (res://tests/talk_window.tscn; run with --fixed-fps 60; args after `--`: --size WxH, --only NAME[,NAME], --shot-dir DIR):
+/// the npc talk in the original's movie and in the native window, over the same pages. Both are shown at the same frames and
+/// under the same mouse, and their pictures are compared pixel by pixel; the shots hold the original, the native window and
+/// what differs. Each shot has the share of pixels it may differ in. Quits with 0 when every shot keeps to it.
+/// </summary>
+public partial class TalkWindowCheck : Node
+{
+    /// <summary>A pixel counts as different when a colour is further off than this (of 255).</summary>
+    const int Near = 24;
+
+    /// <summary>One open window: the movie's or the native one.</summary>
+    sealed class Talk
+    {
+        public TalkCinematicController C;
+        public MovieDialog Window;
+        public bool Native;
+        public int LoadedAt;
+        public readonly List<(string Name, Image[] Pictures)> Shots = new();
+    }
+
+    sealed record Case(string Name, int Set, TalkCinematicController.TalkContent Page, Func<Talk, Task> Run, Action<TalkCinematicController> Setup = null, bool FromOpen = false);
+
+    readonly List<string> fails = new();
+    string shotDir;
+    Vector2I size = new(1280, 720);
+    PackSet packs;
+    UiAssets assets;
+    GameTables tables;
+    NativeWindowArt art;
+    NpcScriptTable scripts;
+    Vector2 mouse;
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    static string Arg(string name) => OS.GetCmdlineUserArgs().SkipWhile(a => a != name).Skip(1).FirstOrDefault();
+
+    public override async void _Ready()
+    {
+        if (Arg("--size")?.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
+        if ((shotDir = Arg("--shot-dir")) != null) Directory.CreateDirectory(shotDir);
+        ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
+        try { await Run(); }
+        catch (Exception e) { fails.Add(e.ToString()); }
+        GD.Print($"talk window check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    // ---- what the pages show
+
+    bool ImageExists(string path)
+    {
+        int at = path.IndexOf("resource/image/", StringComparison.OrdinalIgnoreCase);
+        return at >= 0 && packs.Exists("Resource/Image", path[(at + "resource/image/".Length)..].ToLowerInvariant());
+    }
+
+    bool HasIllust(string name) => !string.IsNullOrEmpty(name) && ImageExists(tables.CommonResource("ILLUST_PATH") + name + ".dds");
+
+    const string Words = "You have come at the right time. The road to the harbour is closed,\nand nobody has heard from the lighthouse since the storm.";
+    static readonly string Long = string.Join("\n", Enumerable.Range(1, 9).Select(i => $"Line {i} of a letter that is longer than the window is high."));
+
+    static TalkCinematicController.TalkContent Page(string words, params string[] choices)
+    {
+        var page = new TalkCinematicController.TalkContent { Script = words, QuestId = 5 };
+        foreach (string c in choices) page.Distractors.Add((c, true));
+        return page;
+    }
+
+    static readonly int[] SomeItems = { TalkCinematicController.GuildCoinItem, 20000001, 11300001, 20300001, 30000001, 40100001, 20000024, 11400001, 15000001 };
+
+    List<Item> Items(int count)
+    {
+        var all = SomeItems.Select(id => Item.Create(tables.Items, id, 1)).Where(i => i != null).Take(count).ToList();
+        for (int i = 0; i < all.Count; i++) all[i].Count = new uint[] { 1, 25, 1000 }[i % 3];
+        if (all.Count < count) fails.Add($"only {all.Count} of {count} items in this data");
+        return all;
+    }
+
+    IEnumerable<Case> Cases(string left, string right)
+    {
+        yield return new("open", 4, Page(Words), async t =>
+        {
+            foreach (int at in new[] { 4, 9, 14, 19, 24, 29 }) { await Until(t, at); await Shot(t, "frame" + at); }
+        }, FromOpen: true);
+        yield return new("text", 4, Page(Words), async t =>
+        {
+            await Frames(30); await Shot(t, "rest");
+            await Mouse(t, 1380, 1170); await Shot(t, "over next");
+            await Mouse(t, 1200, 1170); await Shot(t, "over end");
+        });
+        yield return new("rich", 4, Page("A <b>bold</b> word, a <font color='#ff8000'>coloured</font> one,\n<font size='40'>a large</font> one and <i>others</i>\nEin gro\u00dfes \u00dcbel, \u00e7a va, \u0417\u0430\u0439\u043a\u0430"), async t => { await Frames(30); await Shot(t, "rest"); });
+        yield return new("choices", 9, Page("One\nTwo", "Yes, tell me more.", "No.", "A choice so long that it does not fit in the row it stands in, and is made smaller until it does", "Four", "Five", "Six", "Seven"), async t =>
+        {
+            await Frames(30); await Shot(t, "rest");
+            await Mouse(t, 900, ChoiceY(1)); await Shot(t, "over the second");
+            await Mouse(t, 100, 100);
+            for (int i = 0; i < 5; i++) t.C.Key(TalkCinematicController.TalkKey.Down);
+            await Frames(12); await Shot(t, "sixth");
+        });
+        yield return new("quests", 5, Page("What brings you here?"), async t => { await Frames(30); await Shot(t, "rest"); }, c =>
+        {
+            c.Flags = 1 | 2 | 8;
+            c.QuestIds.AddRange(new[] { 1, 2, 3 });
+            c.QuestOf = q => new("Quest " + q, 10, q == 2 ? "_epic" : "");
+            c.QuestStateString = q => q == 3 ? 0x5db : q == 2 ? 0x5da : 0x5d9;
+        });
+        yield return new("long", 4, Page(Long), async t =>
+        {
+            await Frames(30); await Shot(t, "rest");
+            await Mouse(t, 900, 1000);
+            Wheel(false); await Frames(12); await Shot(t, "one down");
+            for (int i = 0; i < 9; i++) { Wheel(false); await Frames(2); }
+            await Frames(12); await Shot(t, "end");
+        });
+        yield return new("accept", 6, Page(Words), async t => { await Frames(30); await Shot(t, "rest"); });
+        yield return new("complete", 7, Page(Words), async t =>
+        {
+            foreach (int at in new[] { 3, 9, 14, 20, 26, 34, 40, 50, 90 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
+        }, c =>
+        {
+            c.QuestOf = q => new("Quest", 10, "");
+            c.QuestRewardOf = q => new() { Exp = 1234567, Meso = 8900, Karma = 3, Lu = 4 };
+        });
+        foreach (var (name, count) in new[] { ("one item", 1), ("four items", 4) })
+            yield return new(name, 3, new() { Script = "One", OpenTalkReward = true }, async t =>
+            {
+                foreach (int at in new[] { 12, 22, 30, 40, 52, 70, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
+                await Mouse(t, 170, 1070, 40); await Shot(t, "over the first");
+            }, c => { c.Reward.Meso = 99; c.Reward.Merat = 5; c.Reward.Exp = count == 1 ? 1000 : 0; c.Reward.Items.AddRange(Items(count)); });
+        foreach (bool lucky in new[] { false, true })
+            yield return new(lucky ? "maid lucky" : "maid", 4, Page("One"), async t =>
+            {
+                await Frames(20);
+                t.C.ShowMaidRewardPage(Items(1), "Reward", "Mood +1", "Affinity +2", lucky);
+                t.C.ModifyScript("Two", null);
+                t.LoadedAt = now;
+                foreach (int at in new[] { 12, 22, 34, 46, 70, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
+            });
+        yield return new("firework", 4, Page("One"), async t =>
+        {
+            await Frames(20);
+            t.C.PlayFireworkEffect();
+            t.LoadedAt = now;
+            foreach (int at in new[] { 3, 12, 24, 40, 50, 60, 100 }) { await Until(t, at, true); await Shot(t, "frame" + at); }
+        });
+        if (left != null)
+            yield return new("faces", 4, new() { Script = Words, LeftIllust = left, RightIllust = right, SpeakerIllust = "right" }, async t =>
+            {
+                foreach (int at in new[] { 2, 8, 16, 40 }) { await Until(t, at, true); await Shot(t, "frame" + at); }
+                t.C.OnServerPage(new() { Script = "Two", LeftIllust = left, RightIllust = right, SpeakerIllust = "left" }, 4);
+                t.LoadedAt = now;
+                foreach (int at in new[] { 4, 34 }) { await Until(t, at, true); await Shot(t, "other speaker " + at); }
+                t.C.OnServerPage(new() { Script = "Three", LeftIllust = right, SpeakerIllust = "left" }, 4);
+                t.LoadedAt = now;
+                foreach (int at in new[] { 6, 36 }) { await Until(t, at, true); await Shot(t, "one leaves " + at); }
+            });
+        // the original's fade keeps the clock's time, not the frames': it is compared as it starts and as it ends
+        foreach (string action in new[] { "fadein", "fadeout" })
+            yield return new(action, 4, new() { Script = "One", ScreenEffectMovie = action == "fadein" ? "mask_black" : "mask_white", ScreenEffectAction = action, ScreenEffectValue = 3000 }, async t =>
+            {
+                await Until(t, 2, true); await Shot(t, "start");
+                ulong end = Time.GetTicksMsec() + 3500;
+                while (t.Native ? !((TalkWindow)t.C.Native).ButtonsShown : Time.GetTicksMsec() < end) await Frames(1);
+                await Frames(2); await Shot(t, "end");
+            });
+        var plates = packs.List("Resource/Image").Where(f => f.StartsWith("questimageplate/", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f, StringComparer.Ordinal).Take(2).Select(f => "Data/Resource/Image/" + f).ToArray();
+        if (plates.Length == 0) fails.Add("no picture for the middle of the window in this data");
+        else
+            yield return new("plate", 4, new() { Script = Words, ImagePlate = plates[0] }, async t =>
+            {
+                foreach (int at in new[] { 2, 6, 12, 40 }) { await Until(t, at, true); await Shot(t, "frame" + at); }
+                t.C.OnServerPage(new() { Script = "Two", ImagePlate = plates[^1] }, 4);
+                t.LoadedAt = now;
+                foreach (int at in new[] { 4, 40 }) { await Until(t, at, true); await Shot(t, "other " + at); }
+                t.C.OnServerPage(new() { Script = "Three" }, 4);
+                t.LoadedAt = now;
+                foreach (int at in new[] { 4, 40 }) { await Until(t, at, true); await Shot(t, "none " + at); }
+            });
+    }
+
+    static double ChoiceY(int at) => 894 + (2 + at) * 46 + 20;
+
+    // ---- the two windows
+
+    Talk Open(Case of, bool native)
+    {
+        var (width, height, scale) = UiScale.ClientSize(GetWindow());
+        var c = new TalkCinematicController
+        {
+            Talking = true, TalkNpcId = 1, Content = of.Page, ButtonSet = of.Set, NpcName = _ => "Harbour Master", NpcIllust = _ => "", FileExists = ImageExists,
+            ClientWidth = width, ClientHeight = height, MovieScale = scale,
+        };
+        of.Setup?.Invoke(c);
+        c.SendNext += _ => { };
+        c.SendEnd += () => { };
+        var t = new Talk { C = c, Native = native };
+        var model = new UiModel(tables);
+        if (!native) t.Window = new MovieDialog(assets, c, model, size);
+        else
+        {
+            var host = new TalkWindowHost(c);
+            t.Window = new MovieDialog(assets, c, model, size, native: host);
+            t.Window.View.ShowNative(new TalkCanvas(host, assets, art, t.Window.View.ResolveImage, what => fails.Add("the canvas lacks " + what)));
+        }
+        AddChild(t.Window);
+        return t;
+    }
+
+    int now;
+    public override void _Process(double delta) => now++;
+    int openedAt;
+
+    /// <summary>Until so many frames after the window was made, or after its page came. The next shot is one of a motion.</summary>
+    async Task Until(Talk t, int frame, bool page = false)
+    {
+        while (now - (page ? t.LoadedAt : openedAt) < frame) await Frames(1);
+        moving = true;
+    }
+
+    /// <summary>A native window's canvas can start a frame after a movie's. In a motion three frames of it are taken, and the one
+    /// nearest to the original's counts: what is compared is the picture, not that frame.</summary>
+    const int Late = 3;
+    bool moving;
+
+    async Task Mouse(Talk t, double x, double y, int wait = 14)
+    {
+        var (gx, gy) = ((AsDisplayObject)t.Window.Host.Entity).LocalToGlobal(x, y);
+        var p = t.Window.View.GetGlobalTransformWithCanvas() * new Vector2((float)gx, (float)gy);
+        GetViewport().WarpMouse(p);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = p, GlobalPosition = p, Relative = p - mouse });
+        mouse = p;
+        await Frames(wait);
+    }
+
+    void Wheel(bool up)
+    {
+        foreach (bool down in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Position = mouse, GlobalPosition = mouse, ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = down, Factor = 1 });
+    }
+
+    /// <summary>The share of pixels (in percent) that may differ: a label that falls between two pixels, and the amounts while
+    /// they shine, whose bright copy our movie view draws without adding it.</summary>
+    const double Same = 0.03, Shine = 0.35;
+    /// <summary>The share allowed in each shot, by its name.</summary>
+    readonly Dictionary<string, double> allowed = new();
+
+    async Task Shot(Talk t, string name, double percent = Same)
+    {
+        int count = moving && t.Native ? Late : 1;
+        moving = false;
+        var taken = new Image[count];
+        for (int i = 0, first = 0; i < count; i++)
+        {
+            // as a frame begins, the picture is the one of the frame before it (the signal itself: a task would go on a frame later)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (i == 0) first = now;
+            else if (now != first + i) fails.Add($"{name}: the pictures are of frames {first} and {now}, not one after the other");
+            taken[i] = GetViewport().GetTexture().GetImage();
+            taken[i].Convert(Image.Format.Rgb8);
+        }
+        t.Shots.Add((name, taken));
+        allowed[name] = percent;
+    }
+
+    async Task Run()
+    {
+        packs = PackSet.Shared(Settings.DataDir);
+        assets = UiAssets.Shared(packs);
+        tables = GameTables.Shared(packs, GameOptions.StringLanguage);
+        scripts = NpcScriptTable.Load(packs, GameOptions.StringLanguage);
+        UiCode.Load(Settings.DataDir);
+        AddChild(new ColorRect { Color = new Color(0.35f, 0.45f, 0.4f), Size = size });
+        art = NativeWindowArt.Finish(NativeWindowArt.Start(assets, TalkCanvas.Movie, TalkCanvas.Ask), assets, TalkCanvas.Movie, TalkCanvas.Ask);
+        if (art.Pictures.Broken is { } broken) { fails.Add("the UI packs lack " + broken); return; }
+        var illusts = scripts.AllNpcs().OrderBy(n => n.Id).SelectMany(n => n.Scripts).SelectMany(s => s.Contents).SelectMany(c => new[] { c.LeftIllust, c.RightIllust, c.Illust })
+            .Where(n => !string.IsNullOrEmpty(n)).Distinct().Where(HasIllust).Take(2).ToList();
+        string[] only = Arg("--only")?.Split(',');
+        await Frames(5);
+        foreach (var of in Cases(illusts.FirstOrDefault(), illusts.LastOrDefault()).ToList())
+        {
+            if (only != null && !only.Contains(of.Name)) continue;
+            var both = new Talk[2];
+            for (int i = 0; i < 2; i++)
+            {
+                mouse = new Vector2(3, 3);
+                GetViewport().WarpMouse(mouse);
+                openedAt = now;
+                var t = both[i] = Open(of, i == 1);
+                if (!of.FromOpen)
+                {
+                    while (!t.C.IsLoaded && now - openedAt < 120) await Frames(1);
+                    t.LoadedAt = now;
+                }
+                await of.Run(t);
+                if (t.Native)
+                {
+                    await Frames(140);
+                    var canvas = t.Window.View.FindChild("TalkCanvas", true, false);
+                    // a lucky gift glows as long as it is shown
+                    if (canvas == null || canvas.IsProcessing() != ((TalkWindow)t.C.Native).Lucky) fails.Add(of.Name + ": the window at rest still runs each frame");
+                }
+                GD.Print($"talk window: {of.Name}, {(t.Native ? "native" : "original")}: page after {t.LoadedAt - openedAt} frames");
+                t.Window.Host.Unload();
+                t.Window.QueueFree();
+                await Frames(2);
+            }
+            for (int i = 0; i < both[0].Shots.Count; i++) Compare(of.Name, both[0].Shots[i], both[1].Shots[i]);
+            allowed.Clear();
+        }
+    }
+
+    void Compare(string of, (string Name, Image[] Pictures) movie, (string Name, Image[] Pictures) native)
+    {
+        var original = movie.Pictures[0];
+        byte[] a = original.GetData();
+        int w = original.GetWidth(), h = original.GetHeight(), best = 0;
+        var off = Off(a, native.Pictures[0].GetData(), w);
+        for (int i = 1; i < native.Pictures.Length; i++)
+            if (Off(a, native.Pictures[i].GetData(), w) is var o && o.Count < off.Count) (off, best) = (o, i);
+        double percent = 100.0 * off.Count / (a.Length / 3);
+        string line = FormattableString.Invariant($"{of}, {movie.Name}: {off.Count} pixels ({percent:0.000}%) differ, by {off.Worst} at most{(off.Count == 0 ? "" : $", in {off.Box}")}{(best > 0 ? $"; {best} later" : "")}");
+        GD.Print("talk window: " + line);
+        if (percent > allowed[movie.Name]) fails.Add(line);
+        if (shotDir == null) return;
+        using var all = Image.CreateEmpty(w, h * 3, false, Image.Format.Rgb8);
+        var whole = new Rect2I(0, 0, w, h);
+        all.BlitRect(original, whole, Vector2I.Zero);
+        all.BlitRect(native.Pictures[best], whole, new Vector2I(0, h));
+        using var diff = Image.CreateFromData(w, h, false, Image.Format.Rgb8, off.Picture);
+        all.BlitRect(diff, whole, new Vector2I(0, 2 * h));
+        all.SavePng(Path.Combine(shotDir, $"{of}-{movie.Name}.png".Replace(' ', '_')));
+    }
+
+    static (int Count, int Worst, string Box, byte[] Picture) Off(byte[] a, byte[] b, int w)
+    {
+        var d = new byte[a.Length];
+        int count = 0, worst = 0, x0 = w, y0 = int.MaxValue, x1 = -1, y1 = -1;
+        for (int i = 0; i < a.Length; i += 3)
+        {
+            int off = Math.Max(Math.Abs(a[i] - b[i]), Math.Max(Math.Abs(a[i + 1] - b[i + 1]), Math.Abs(a[i + 2] - b[i + 2])));
+            d[i] = d[i + 1] = d[i + 2] = (byte)Math.Min(255, off * 3);
+            worst = Math.Max(worst, off);
+            if (off <= Near) continue;
+            int x = i / 3 % w, y = i / 3 / w;
+            count++;
+            (x0, y0, x1, y1) = (Math.Min(x0, x), Math.Min(y0, y), Math.Max(x1, x), Math.Max(y1, y));
+        }
+        return (count, worst, $"{x0},{y0} to {x1},{y1}", d);
+    }
+}
