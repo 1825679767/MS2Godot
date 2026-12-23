@@ -324,6 +324,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected static void AskTitleLight(NativePictures pics, float y = TitleLightY)
     {
         for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace(y));
+        pics.Mask(Efc, EfcPlace(y).Origin);
     }
 
     /// <summary>The light that runs along the title bar. It is the rendering server's own flip book, so it costs no frame here.</summary>
@@ -331,15 +332,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         int frames = pics.Timeline(Efc).Frames;
         Rect2? cut = null;
+        // the light shines on the bar's tiles only
+        var tiles = pics.Mask(Efc, EfcPlace(y).Origin);
+        if (tiles != null) RenderingServer.CanvasItemSetMaterial(sweep.Id, tiles.Light().GetRid());
         DrawPicture(still, pics.Get(Efc, 0, EfcPlace(y)), Vector2.Zero);
         for (int f = 0; f < frames; f++)
         {
             RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
             var pic = pics.Get(Efc, f, EfcPlace(y));
+            if (tiles != null) { NativeMask.Draw(sweep, pic); continue; }
             pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
             if (pic.Cut is { } c) cut = c;
         }
-        // the light is a turned strip under a mask, which only the canvas item itself can cut
+        // a turned strip under a plain box, which only the canvas item itself can cut
         RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
         RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
     }
