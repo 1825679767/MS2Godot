@@ -41,7 +41,7 @@ public class VisitedFieldListTests
     [Test]
     public void TheLoadingScreenOfTheNextMoveSeesTheFieldLeftAsVisited()
     {
-        // HasSceneVideo at a move from 100 (uiloadingprogress.cpp:129-130, GetMovieFile(100, 100)): 100's playOneTime movie is
+        // HasSceneVideo at a move from 100 to another server (uiloadingprogress.cpp:129-130, GetMovieFile(100, 100)): 100's playOneTime movie is
         // gone once 100 is visited, which it is since its entry (FUN_141bd7bf0), so the target's picture shows. The bare set
         // (the old lookup) has not folded the entry in yet and kept the screenshot.
         var t = new LoadingImageTable(XDocument.Parse("<ms2>"
@@ -51,6 +51,6 @@ public class VisitedFieldListTests
         var visited = new HashSet<int>();
         var loaded = new List<int> { 100 };
         Func<int, bool> lookup = id => VisitedFieldList.Contains(id, visited, loaded, Parent, Tile);
-        Assert.That(t.PickForMove(300, 100, new Random(1), visited: lookup), Is.EqualTo("loadingimage/forest_01.dds"));
+        Assert.That(t.PickForMove(300, 100, new Random(1), visited: lookup, serverMove: true), Is.EqualTo("loadingimage/forest_01.dds"));
     }
 }

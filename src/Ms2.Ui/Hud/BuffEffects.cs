@@ -66,6 +66,8 @@ public sealed class BuffEffect
     public AdditionalBuff Buff { get; private set; }
     /// <summary>m_value: the AS object, null until BindChildren made it.</summary>
     public object Value { get; private set; }
+    /// <summary>The icon as values, for a strip the engine draws (ours): in the place of <see cref="Value"/>, never beside it.</summary>
+    public BuffIcon Icon { get; private set; }
     object cooldown, border, textField, countField;
     /// <summary>m_e0: the tooltip align; m_e4: the sort order; m_90: the add tick.</summary>
     public int TooltipAlign, SortOrder;
@@ -93,8 +95,8 @@ public sealed class BuffEffect
         IsTimed = buff.IsActive;
     }
 
-    /// <summary>IsLoaded @0x1409b3300: the value is an object.</summary>
-    public bool IsLoaded => Value is AsObject;
+    /// <summary>IsLoaded @0x1409b3300: the value is an object (or the icon is one of a <see cref="BuffStrip"/>).</summary>
+    public bool IsLoaded => Value is AsObject || Icon != null;
 
     /// <summary>IsBuffType @0x1409b37e0.</summary>
     public bool IsBuffType => Buff.LevelData.IsBuff;
@@ -105,6 +107,11 @@ public sealed class BuffEffect
     public void BindChildren()
     {
         if (IsLoaded) return;
+        if (owner.Strip is { } strip)
+        {
+            Icon = strip.Add(!IsBuffType, GetTooltip);
+            return;
+        }
         var cls = Host.RT.GetClass("export_additional_effect");
         if (cls == null) return;
         object v = null;
@@ -123,9 +130,47 @@ public sealed class BuffEffect
     /// (TooltipManager.unregisterMouseEvent) and clearIcon when loaded.</summary>
     public void Release()
     {
+        if (Icon != null) { Icon.Remove(); return; }
         if (!IsLoaded) return;
         TooltipManager("unregisterMouseEvent");
         Host.Invoke(Value, "clearIcon");
+    }
+
+    /// <summary>Lets the icon go but not the effect: the next Update attaches it again, on the side that draws then.</summary>
+    internal void Unload()
+    {
+        Release();
+        Value = cooldown = border = textField = countField = null;
+        Icon = null;
+        iconDirty = true;
+        shownRemain = -1;
+        stoppedFrame = -1;
+        appliedAlphaStep = 20;
+    }
+
+    internal void Show(bool on)
+    {
+        if (Icon != null) Icon.Visible = on;
+        else Host.SetVisible(Value, on);
+    }
+
+    internal void MoveTo(int x, int y)
+    {
+        if (Icon != null) { Icon.MoveTo(x, y); return; }
+        Host.Set(Value, "x", x);
+        Host.Set(Value, "y", y);
+    }
+
+    void SetText(string text)
+    {
+        if (Icon != null) Icon.Text = text;
+        else Host.Set(textField, "text", text);
+    }
+
+    void SetAlpha(double alpha)
+    {
+        if (Icon != null) Icon.Alpha = alpha;
+        else if (Value is AsDisplayObject d) d.alpha = alpha;
     }
 
     void TooltipManager(string method)
@@ -180,7 +225,7 @@ public sealed class BuffEffect
                 long key = RemainKey(remain);
                 if (key != shownRemain)
                 {
-                    Host.Set(textField, "text", FormatRemainText(remain));
+                    SetText(FormatRemainText(remain));
                     shownRemain = key;
                 }
             }
@@ -192,7 +237,7 @@ public sealed class BuffEffect
         }
         IsTimed = false;
         GotoFrame(0x95);
-        Host.Set(textField, "text", "");
+        SetText("");
         shownRemain = -1;
         RestoreAlpha();
     }
@@ -204,7 +249,7 @@ public sealed class BuffEffect
         int step = Math.Clamp((int)Math.Round(wave * 20.0), 9, 20);
         if (step == appliedAlphaStep) return;
         appliedAlphaStep = step;
-        if (Value is AsDisplayObject d) d.alpha = step * 0.05;
+        SetAlpha(step * 0.05);
     }
 
     /// <summary>Restores icon alpha back to 1.0 when not pulsing (no-op if already 1.0).</summary>
@@ -212,7 +257,7 @@ public sealed class BuffEffect
     {
         if (appliedAlphaStep == 20) return;
         appliedAlphaStep = 20;
-        if (Value is AsDisplayObject d) d.alpha = 1.0;
+        SetAlpha(1.0);
     }
 
     /// <summary>The frame the last gotoAndStop put the ring clip on (stopped there, so it holds), -1 before one.</summary>
@@ -222,6 +267,7 @@ public sealed class BuffEffect
     /// effect, costs no AS property read per frame), else gotoAndStop unless the clip is on it already.</summary>
     void GotoFrame(int frame)
     {
+        if (Icon != null) { Icon.Frame = frame; return; }
         if (frame == stoppedFrame) return;
         if ((int)Rt.ToNumber(Host.Get(cooldown, "currentFrame")) != frame)
         {
@@ -239,9 +285,20 @@ public sealed class BuffEffect
     void UpdateIcon()
     {
         if (!IsLoaded || !iconDirty) return;
+        string count = Buff.OverlapCount > 1 ? Buff.OverlapCount.ToString(CultureInfo.InvariantCulture) : "";
+        if (Icon != null)
+        {
+            Icon.Border = Buff.LevelData.IsBuff ? BuffBorder.None : IsOwnerAlive ? BuffBorder.Yellow : BuffBorder.Red;
+            Icon.Count = count;
+            Icon.Text = "";
+            Icon.Picture = Buff.LevelData.Icon;
+            shownRemain = -1;
+            iconDirty = false;
+            return;
+        }
         string frame = Buff.LevelData.IsBuff ? "none" : IsOwnerAlive ? "yellow" : "red";
         Host.Invoke(border, "gotoAndStop", frame);
-        Host.Set(countField, "text", Buff.OverlapCount > 1 ? Buff.OverlapCount.ToString(CultureInfo.InvariantCulture) : "");
+        Host.Set(countField, "text", count);
         Host.Set(textField, "text", "");
         shownRemain = -1;
         Host.Invoke(Value, "setIcon", Buff.LevelData.Icon);
@@ -400,6 +457,9 @@ public sealed class BuffEffectManager
     /// <summary>The buff (A) and debuff (B) containers.</summary>
     public object ContainerA => a;
     public object ContainerB => b;
+    /// <summary>Whether a child of the clip belongs to the buffs, or to the debuffs: the icons' container or its badge's.</summary>
+    public bool IsBuffSide(object child) => child == a || child == overflowA;
+    public bool IsDebuffSide(object child) => child == b || child == overflowB;
 
     /// <summary>The ctor @0x1409b5200: two flash.display.MovieClip containers added to the clip (preceded by two sibling
     /// containers for "+N" overflow badges so ContainerA/B stay the last two children and hold only icon clips).</summary>
@@ -425,14 +485,46 @@ public sealed class BuffEffectManager
         return v;
     }
 
+    /// <summary>The strip the engine draws the icons of (ours), null while they are the movie's.</summary>
+    public BuffStrip Strip { get; private set; }
+    int posAx, posAy, posBx, posBy;
+
+    /// <summary>
+    /// Gives the icons to <paramref name="strip"/>, or back to the movie with null, also while effects run: every shown effect
+    /// changes sides in the order the rows have (the effects' map has another one), with its time and its start as they were. The
+    /// "+N" of hidden icons stays the movie's own object on both sides.
+    /// </summary>
+    public void SetStrip(BuffStrip strip)
+    {
+        if (Strip == strip) return;
+        walk.Clear();
+        walk.AddRange(buffs);
+        walk.AddRange(debuffs);
+        foreach (var e in walk)
+        {
+            Detach(e);
+            e.Unload();
+        }
+        Strip = strip;
+        strip?.MoveBuffs(posAx, posAy);
+        strip?.MoveDebuffs(posBx, posBy);
+        foreach (var e in walk) Attach(e);
+        walk.Clear();
+        dirty = true;
+    }
+
     /// <summary>SetPosA / SetPosB: the containers' positions.</summary>
     public void SetPosA(int x, int y)
     {
+        (posAx, posAy) = (x, y);
+        Strip?.MoveBuffs(x, y);
         Host.Set(a, "x", x); Host.Set(a, "y", y);
         Host.Set(overflowA, "x", x); Host.Set(overflowA, "y", y);
     }
     public void SetPosB(int x, int y)
     {
+        (posBx, posBy) = (x, y);
+        Strip?.MoveDebuffs(x, y);
         Host.Set(b, "x", x); Host.Set(b, "y", y);
         Host.Set(overflowB, "x", x); Host.Set(overflowB, "y", y);
     }
@@ -484,6 +576,7 @@ public sealed class BuffEffectManager
         if (!dirty) return;
         Layout(buffs, isDebuff: false);
         Layout(debuffs, isDebuff: true);
+        Strip?.Settle();
         dirty = false;
     }
 
@@ -549,20 +642,19 @@ public sealed class BuffEffectManager
             var e = list[i];
             if (!e.IsTimed || (isDebuff && !ShowDebuff(e)))
             {
-                Host.SetVisible(e.Value, false);
+                e.Show(false);
                 continue;
             }
             if (shown < Max)
             {
                 int col = shown % Columns, row = shown / Columns;
-                Host.SetVisible(e.Value, true);
-                Host.Set(e.Value, "x", col * 0x2a);
-                Host.Set(e.Value, "y", Up ? row * -0x2a : row * 0x2a);
+                e.Show(true);
+                e.MoveTo(col * 0x2a, Up ? row * -0x2a : row * 0x2a);
                 shown++;
             }
             else
             {
-                Host.SetVisible(e.Value, false);
+                e.Show(false);
                 overflow++;
             }
         }
@@ -637,6 +729,13 @@ public sealed class BuffEffectManager
         AsTextField sample = null;
         for (int i = 0; i < list.Count; i++)
             if (list[i].TextFieldObj is { } s) { sample = s; break; }
+        // a strip's icons have no text field: one of the movie's icons, never shown, gives its text's look
+        if (sample == null && Strip != null && Host.RT.GetClass("export_additional_effect") is { } icon)
+        {
+            object v = null;
+            Host.RT.Guard("create export_additional_effect", () => v = Host.RT.Construct(icon, Array.Empty<object>()));
+            if (v is AsObject) sample = Host.Get(v, "m_textField") as AsTextField;
+        }
         if (sample?.Symbol != null) tf.FromSymbol(sample.Symbol);
         if (Host.RT.GetClass("flash.text.TextFormat") is { } fmtCls)
         {
@@ -660,12 +759,12 @@ public sealed class BuffEffectManager
         e.BindChildren();
         if (e.IsBuffType)
         {
-            if (e.IsLoaded) Host.Invoke(a, "addChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(a, "addChild", e.Value);
             InsertSorted(buffs, e);
         }
         else
         {
-            if (e.IsLoaded) Host.Invoke(b, "addChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(b, "addChild", e.Value);
             InsertSorted(debuffs, e);
         }
         dirty = true;
@@ -676,12 +775,12 @@ public sealed class BuffEffectManager
     {
         if (e.IsBuffType)
         {
-            Host.Invoke(a, "removeChild", e.Value);
+            if (e.Icon == null) Host.Invoke(a, "removeChild", e.Value);
             buffs.Remove(e);
         }
         else
         {
-            Host.Invoke(b, "removeChild", e.Value);
+            if (e.Icon == null) Host.Invoke(b, "removeChild", e.Value);
             debuffs.Remove(e);
         }
         dirty = true;

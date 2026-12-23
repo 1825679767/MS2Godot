@@ -93,6 +93,9 @@ public partial class HudScene
         c.OpenRoomDialog = id => OpenDungeonRoom(d => { d.OpenRoom(id); return true; });
         c.OpenBossRewardPreview = OpenBossRewardPreview;
         c.WorldChampionReward = WorldChampionMode8;
+        // MapTile::FUN_141b94b90 (wireframemanager.cpp:117): the room's days against GetServerDayOfWeek
+        c.DungeonOpenToday = id => hudModel.Tables.DungeonRooms.GetRoom(id)?.OpenOn(Ms2.Net.MsTime.LocalTm(
+            Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).DayOfWeek) ?? true;
     }
 
     /// <summary>ToggleDialog(0x4ebd): an open window closes (vfunc_67), a closed one opens as it is (no room: the first group that has rooms).</summary>

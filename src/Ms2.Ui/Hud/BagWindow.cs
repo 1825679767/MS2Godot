@@ -437,10 +437,10 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
 
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
-    void IBagWindow.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IBagWindow.FocusWindow(bool on) => WindowFocus?.Invoke(on);
-    void IBagWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
-    void IBagWindow.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
+    void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
+    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
 
     void SetCandidateList(IReadOnlyList<string> names)
     {
@@ -595,6 +595,24 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         SetPressed(BagHit.None);
         rightPressed = lastClick = lastRight = -1;
     }
+
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (BagPart.None, "no part"), (BagPart.Body, "the window's picture"), (BagPart.DragBar, "the title bar"),
+        (BagPart.Slot, "an item slot; its item sounds by itself"), (BagPart.Track, "a scroll bar's track"), (BagPart.CandidateTrack, "a scroll bar's track"),
+        (BagPart.Count, "a text"), (BagPart.Search, "a text field"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
+
+    /// <summary>The part takes a press.</summary>
+    public bool Enabled(BagHit h) => h.Part switch
+    {
+        BagPart.Button => Buttons[h.Index].Enabled,
+        BagPart.ScrollUp => FirstRow > 0,
+        BagPart.ScrollDown => FirstRow < LastRow,
+        BagPart.CandidateUp => FirstCandidate > 0,
+        BagPart.CandidateDown => FirstCandidate < LastCandidate,
+        _ => true,
+    };
 
     public void MouseDown(double x, double y)
     {

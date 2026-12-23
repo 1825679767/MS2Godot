@@ -63,6 +63,16 @@ public static class FittingDollDemolish
         return sent + 1;
     }
 
+    /// <summary>What FittingDollSlot::DestroyDollItem (fittingdollslot_2.cpp:329) asks: 0 when the own player may use the item,
+    /// else FUN_140a66200's reason with the name of the character it is bound to.</summary>
+    public static (int Reason, string OwnerName) DestroyReason(EquipItem item, ItemData data, bool hasPlayer, bool dead, long self,
+        bool skinShare, Func<long, bool> accountHasCharacter)
+    {
+        if (ItemBinding.UsableByOwnPlayer(item, data, hasPlayer, dead, self, skinShare, accountHasCharacter, out int reason)) return (0, "");
+        ItemBinding.UsableBy(item, data, self, out _, out _, out string owner);
+        return (reason, owner);
+    }
+
     /// <summary>The item test of MyPC::FUN_14152f140 (mypc.cpp:4115-4116): FUN_140a66200 refuses it with reason 4 or 5, a
     /// transfer binding or a gem bound to a character the account does not have.</summary>
     public static bool HandBack(EquipItem item, ItemData data, bool hasPlayer, bool dead, long self, bool skinShare,

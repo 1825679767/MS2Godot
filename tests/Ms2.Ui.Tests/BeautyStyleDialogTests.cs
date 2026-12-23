@@ -442,6 +442,32 @@ public class BeautyStyleDialogTests
         Assert.That(r.Cu.Calls, Is.EqualTo(new[] { "restore1" }));
     }
 
+    /// <summary>The notice of another outfit tab (uibeautyshopstyledialog.cpp:1829-1864): a tab that ran out shows a box whose OK looks at the worn cap again, a
+    /// chosen tab does it at once; the hair shop only.</summary>
+    [GameData]
+    [Test]
+    public void AnExpiredOutfitTabAsksAndLooksAtTheCapAgain()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Shop(1));
+        var caps = new List<bool>();
+        int looked = 0;
+        r.C.ApplyCapPreview = caps.Add;
+        r.C.IsEquipCap = () => { looked++; return true; };
+        r.C.PreviewWithCap = true;
+        r.C.OnCodiTabChanged(false);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That((r.Boxes[0].Type, looked), Is.EqualTo((0, 0)));
+        Assert.That(r.Boxes[0].InvokeCallback(1, null), Is.True);
+        Assert.That(looked, Is.Zero, "only OK");
+        Assert.That(r.Boxes[0].InvokeCallback(0, null), Is.True);
+        Assert.That((looked, caps.Single()), Is.EqualTo((1, true)));
+        r.C.PreviewWithCap = false;
+        r.C.OnCodiTabChanged(true);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1), "a chosen tab shows no box");
+        Assert.That((looked, caps[^1]), Is.EqualTo((2, false)));
+    }
+
     /// <summary>OnCheckPreviewWithCap (:960): hair only; a hidden cap slot gives the notice, unchecking none.</summary>
     [GameData]
     [Test]

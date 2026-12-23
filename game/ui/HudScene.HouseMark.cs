@@ -57,7 +57,7 @@ public partial class HudScene
             ShowDistance = k.Int("HouseMarkShowDistance", 2000),
             ClippingUp = k.Float("HouseMarkShowClippingUp", 1500),
             ClippingDown = k.Float("HouseMarkShowClippingDown", 200),
-            SaleWaitingTime = (int)tables.UgcHomeSaleWaitingTime,
+            SaleWaitingTime = () => (int)tables.UgcHomeSaleWaitingTime,
             PopupDuration = k.Int("AddressPopupDuration", 3000),
             PopupDistance = k.Int("HouseMarkPopupDistance", 200),
             ServerTime = MasteryNow,

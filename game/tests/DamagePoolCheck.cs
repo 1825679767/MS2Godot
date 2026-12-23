@@ -6,17 +6,18 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless check (res://tests/damage_pool.tscn): the damage text's pools leave nothing behind when the HUD goes. The
+/// Check on a display (res://tests/damage_pool.tscn): the damage text's pools leave nothing behind when the HUD goes. The
 /// pooled nodes are outside the tree, so the tree's free does not reach them, but for the released clips kept hidden on
-/// the stage, which go with it. It counts the engine's objects, makes a
-/// DamageText (its load fills the pools with one clip of each common look), warms it twice more, frees it with its
-/// parent as hud.tscn's change of scene does, and counts again after a full GC. Fails when the pools were empty after
-/// the warm-up or when the objects did not go back to the first count. Quits with 0 when all hold, else 1.
+/// the stage, which go with it. It runs the same cycle twice: makes a DamageText (its load fills the pools with one clip of
+/// each common look), warms it twice more and frees it with its parent as hud.tscn's change of scene does. The engine's
+/// objects are counted after each cycle and a full GC. The first cycle is not judged: it makes what stays for good, such as
+/// the movies' shared caches and the objects the engine keeps for each shader it loads. Fails when the pools were empty
+/// after the warm-up or when the second cycle left more objects than the first. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class DamagePoolCheck : Node
 {
     int frame, failures;
-    long before;
+    long before = -1;   // the count after the first cycle
     Node holder;
 
     static long Objects()
@@ -34,10 +35,6 @@ public partial class DamagePoolCheck : Node
         {
             var assets = new UiAssets(PackSet.Shared(Settings.DataDir));
             var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
-            // a first DamageText, freed: the movies' shared caches are made once, outside the count
-            var warm = new DamageText(assets, constants, new Vector2(1280, 720));
-            warm.Free();
-            before = Objects();
             holder = new Node();
             AddChild(holder);
             var d = new DamageText(assets, constants, new Vector2(1280, 720));
@@ -53,9 +50,10 @@ public partial class DamagePoolCheck : Node
         }
         else if (frame == 5)
         {
-            long after = Objects();
-            GD.Print($"damage pool: objects {before} before, {after} after the free");
-            if (after > before) Fail($"{after - before} objects left after the HUD went");
+            long now = Objects();
+            if (before < 0) { before = now; frame = 1; return; }
+            GD.Print($"damage pool: objects {before} after the first cycle, {now} after the second");
+            if (now > before) Fail($"{now - before} objects left after the HUD went");
             GD.Print($"damage pool: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
             GetTree().Quit(failures == 0 ? 0 : 1);
         }

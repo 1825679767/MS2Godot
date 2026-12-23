@@ -40,6 +40,6 @@ public partial class HudScene
         return (e.Uid, Ms2.Ui.Items.ItemTooltip.FormatName(hudModel.Tables, Ms2.Ui.Hud.InventoryController.ToItem(e, items)));
     }
 
-    /// <summary>FUN_141add1f0 opens the platform's merat purchase dialog, which is not ported.</summary>
-    static void OpenSkillTabPayment() => NotApplied.Print("skill book: the merat purchase dialog (CUIService::FUN_141add1f0) is not ported");
+    /// <summary>CUIService::FUN_141add1f0 = ShowLackMeratAsk (uiservice.cpp:1101): the box that tells the merat is short.</summary>
+    void OpenSkillTabPayment() => SmartPushNotices.ShowLackMeratAsk();
 }

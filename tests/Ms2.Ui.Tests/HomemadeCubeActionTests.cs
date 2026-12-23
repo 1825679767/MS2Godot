@@ -555,7 +555,7 @@ public sealed class HomemadeCubeActionTests
             Assert.That(liveSession, Does.Contain("player?.LeaveHomemade()"), "UserMoveByPortal cancels StateHomemade");
             Assert.That(liveSession, Does.Contain("Me.StateEntered += LeaveHomemadeForServerState"), "server-set states (stun/freeze/dead) exit StateHomemade");
             Assert.That(liveSession, Does.Contain("player.InInteractionState = inInteractionStateFn"), "BindPlayer wires InInteractionState");
-            Assert.That(liveRide, Does.Contain("InteractObjects?.CancelCast()"), "OwnRideOn cancels StateInteraction");
+            Assert.That(liveRide, Does.Contain("InteractKey.LeaveForRide(InteractObjects, "), "OwnRideOn cancels StateInteraction and the other casts");
             Assert.That(liveRide, Does.Contain("player.LeaveHomemade()"), "OwnRideOn cancels StateHomemade");
             Assert.That(liveReset, Does.Contain("homemadeLimitStateFn = null"), "SessionReset clears cached homemade delegates");
             Assert.That(liveReset, Does.Contain("inInteractionStateFn = null"), "SessionReset clears cached interaction state delegate");

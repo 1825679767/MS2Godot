@@ -587,6 +587,12 @@ public class GroupMessengerTests
         h.Set(h.Child("m_textInput"), "text", "Fay");
         Assert.That(d.OnKey(true), Is.True);
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Fay", 1) }));
+        // a player's streamer mode label in the field invites that player; "You" is a name someone may have
+        sent.Clear();
+        h.Set(h.Child("m_textInput"), "text", h.Model.StreamerNames.Label("Fay", false, true));
+        Assert.That(d.OnKey(true), Is.True);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Fay", 1) }));
+        h.Set(h.Child("m_textInput"), "text", "Fay");
         d.BoxShown = () => true;
         Assert.That(d.OnKey(true), Is.True, "the input is focused");
         h.Set(h.Child("m_textInput"), "focused", false);

@@ -30,7 +30,8 @@ public partial class HudScene
     {
         if (attendWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         attendWatched = true;
-        Ms2Godot.Net.LiveSession.EventStringOf = key => hudModel.Tables.GameEventStrings.GetString(key);
+        sinks.Own(v => Ms2Godot.Net.LiveSession.EventStringOf = v, () => Ms2Godot.Net.LiveSession.EventStringOf,
+            key => hudModel.Tables.GameEventStrings.GetString(key));
         var state = live.AttendDialog;
         state.AttachUi(() => OpenAttendGift(), key => SystemNoticeText(hudModel.Tables.Common(key) ?? ""));
         var attend = live.Attend;
@@ -91,6 +92,7 @@ public partial class HudScene
             ActionKeyDown = CompactActionDown,
             IsPreviewHudOn = () => itemPreviewHudOn,            // ItemPreviewMgr::IsHudOn (uiattendgiftdialog.cpp:628)
             PreviewItem = item => OpenItemPreview(item, 0),     // ItemPreviewMgr::OpenPreview(item, 0) (uiattendgiftdialog.cpp:628)
+            ShowDetail = WebBrowser.Navigate,                   // FUN_1418fe220 (uiattendgiftdialog.cpp:294)
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

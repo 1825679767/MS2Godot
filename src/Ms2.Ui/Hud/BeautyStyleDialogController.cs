@@ -524,6 +524,24 @@ public sealed class BeautyStyleDialogController : UiController
         RefreshButtons();   // FUN_140f08ba0
     }
 
+    /// <summary>The NotifyChangeActiveMyCodiTab handler (@0x140f09380, uibeautyshopstyledialog.cpp:1829): the outfit tab in use ran out, so a
+    /// box says so and its OK looks at the worn cap again; another tab does it at once.</summary>
+    public void OnCodiTabChanged(bool active)
+    {
+        if (Host?.Entity == null || Customize == null) return;
+        if (active) RefreshCapPreview();
+        else ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common("s_beauty_msg_by_expired_codi"), 0,
+            (button, _) => { if (button == 0) RefreshCapPreview(); return true; }));
+    }
+
+    /// <summary>FUN_140f09560 (:1849-1864): the hair shop's cap box follows the cap now worn, and the preview is applied to it.</summary>
+    void RefreshCapPreview()
+    {
+        if (Host?.Entity == null || Customize == null || ShopKind != 1) return;
+        Host.Invoke(Host.Entity, "setEnableCheckPreviewWithCap", IsEquipCap?.Invoke() ?? false);
+        ApplyCapPreview?.Invoke(PreviewWithCap);
+    }
+
     /// <summary>OnCheckPreviewWithCap (:960): the hair shop only; the box is taken, and a hidden cap slot gives the notice 0x270.</summary>
     void CheckPreviewWithCap(object[] args)
     {

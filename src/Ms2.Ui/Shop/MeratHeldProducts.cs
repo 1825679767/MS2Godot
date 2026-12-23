@@ -69,6 +69,8 @@ public sealed class MeratHeldProducts
     public event Action<long> BookMarkUpdated;
     /// <summary>0x1a OnSaleNoticeTimes: UpdateSaleNotice.</summary>
     public event Action SaleNoticeUpdated;
+    /// <summary>0x6b with another number of days until a sale is collectable: UIMeratMarketDialog::OnSellerVisible(true).</summary>
+    public event Action SettleDaysChanged;
     /// <summary>0x1b / 0x20 / 0x21 OnSearchResultPage (meratmarketman.cpp:2498): (page, first, last, total, endPage).</summary>
     public event Action<int, int, int, int, bool> SearchResultArrived;
     /// <summary>0x6e OnHomeRefreshPacket (meratmarketman.cpp:2571).</summary>
@@ -539,6 +541,10 @@ public sealed class MeratHeldProducts
         if (ran && total > 0) settlement?.ShowTotal(total);
     }
 
+    /// <summary>The refused requests whose window empties its result list (HandleErrorByRequestKind, meratmarketman.cpp:2755): every
+    /// search and product lookup.</summary>
+    public static bool ClearsSearch(MeratMarketError error) => error is { Kind: 0x1b or 0x1c or 0x1d or 0x20 or 0x21 or 0x68 or 0x69 };
+
     /// <summary>One MeretMarket answer; the modes of other lists change nothing.</summary>
     public void Apply(MeretMarketBrowse m)
     {
@@ -554,6 +560,12 @@ public sealed class MeratHeldProducts
                         var failed = settlement;
                         settlement = null;
                         failed?.ShowFailed();
+                    }
+                    if (ClearsSearch(m.Error))               // ClearSearchResults (@0x140d60050, :2775-2801)
+                    {
+                        // the blueprint market reads its emptied list in OnBrowse
+                        if (m.Error.BlueprintDialog == 1) blueprintProducts.Clear();
+                        else { searchProducts.Clear(); SearchResultArrived?.Invoke(1, 0, 0, 0, false); }
                     }
                     ErrorReceived?.Invoke(m.Error);
                 }
@@ -678,7 +690,14 @@ public sealed class MeratHeldProducts
                 AdFlags = 0;
                 break;
             case 0x6b:                                       // OnSettleSettings (meratmarketman.cpp:2476)
-                if (m.Settings != null) SettleSettings = m.Settings;
+                if (m.Settings != null)
+                {
+                    int days = SettleDays;
+                    SettleSettings = m.Settings;
+                    if (days == SettleDays) break;
+                    SetSellerState(0);                       // and RecalcSalesSums: the sums are counted when they are read
+                    SettleDaysChanged?.Invoke();
+                }
                 break;
             case 0x6e:                                       // OnHomeRefreshPacket (meratmarketman.cpp:2571)
                 HomeRefreshArrived?.Invoke();

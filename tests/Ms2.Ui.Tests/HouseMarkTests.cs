@@ -121,7 +121,7 @@ public class HouseMarkTests
         {
             TickMs = () => tick,
             ServerTime = () => 1050,
-            SaleWaitingTime = 200,
+            SaleWaitingTime = () => 200,
             PcPosition = () => Pc,
             Project = _ => (320f, 200f),
             IconState = _ => (1, 0),
