@@ -181,6 +181,42 @@ public partial class InventoryTests
         Assert.That(p.Equips, Is.EqualTo(new long[] { 1 }));
     }
 
+    /// <summary>The bag opens over a shop: its items go to the shop all the same, and the character's half does not come between.</summary>
+    [Test, GameData]
+    public void AShopThatWasOpenFirstKeepsTheItemsOfThePhonesBag()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        model.ListOpenDialog(Ms2.Ui.Shop.ShopController.UiId);
+        var p = LoadPhone(model: model);
+        Assert.That(p.C.HeadDialog(), Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId));
+        Assert.That(p.C.ItemsGoTo, Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId));
+        p.Info.BringToFront();
+        Assert.That(p.C.HeadDialog(), Is.EqualTo(Ms2.Ui.Shop.ShopController.UiId), "also after a press");
+        Assert.That(LoadPhone().C.ItemsGoTo, Is.Zero, "with no window beside the bag they go nowhere");
+    }
+
+    /// <summary>Nothing stands beside a window over the whole screen: a dialog that asks for the bag beside it keeps its place.</summary>
+    [Test, GameData]
+    public void ADialogKeepsItsPlaceWhenThePhonesBagOpensForIt()
+    {
+        Packs();
+        var p = LoadPhone();
+        var dialog = new ItemLockDialogController { Book = new ItemLockBook { Send = _ => { } }, OpenInventory = () => p.C };
+        var (rt, player) = src.Open(dialog.Movie, r => r.Budget = 20_000_000);
+        player.StageW = 1280; player.StageH = 720;
+        player.Translate = k => k.TrimStart('$');
+        var h = new UiHost(player, dialog, p.C.Host.Model);
+        Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) player.Tick();
+        (object, object) At() => (h.Get(h.Entity, "x"), h.Get(h.Entity, "y"));
+        var before = At();
+        dialog.PlaceBesideOpenedInventory();
+        dialog.PlaceBesideInventory();
+        Assert.That(At(), Is.EqualTo(before));
+    }
+
     [Test, GameData]
     public void TheChosenItemLeavesThePanelWithItsSlot()
     {

@@ -75,6 +75,14 @@ public partial class HudScene
         inventory = c; inventoryMovie = m; phoneBag = win;
         uiRoot.AddChild(m);
         gameMenu?.OnDialogOpened(0x4e2d);
+        // it fills the screen: the shop, trade or bank that its items go to stays in front and usable
+        if (c.ItemsGoTo is > 0 and var goal) RaiseWindow(MovieDialog.Live.Find(w => w.ListedType == goal && !w.IsClosed));
+    }
+
+    /// <summary>Brings a dialog to the front of its layer, as a press on it does.</summary>
+    static void RaiseWindow(UiController c)
+    {
+        if (c?.Host is { Player.External: { } call } host) call(host.Id, new object[] { "OnTopMostLayer" });
     }
 
     double phoneScreenWait;

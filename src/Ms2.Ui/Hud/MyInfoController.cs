@@ -76,6 +76,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
     protected override bool CoversStage => Native is { CoversStage: true };
+    /// <summary>With the phone bag this is the bag's other half.</summary>
+    protected override bool ListedLast => CoversStage;
 
     protected override bool AlignEntity(double stageW, double stageH)
     {

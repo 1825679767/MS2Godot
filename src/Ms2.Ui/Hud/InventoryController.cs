@@ -2438,6 +2438,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return 0;
     }
 
+    /// <summary>The open window that the bag's items go to (<see cref="UseMode"/>), by its dialog id; 0 while there is none.</summary>
+    public int ItemsGoTo => HeadDialog() is var head && (head == TradeBook.DialogId || head == Ms2.Ui.Shop.ShopController.UiId
+        || head == StoreDialogController.UiId || head == ObjectStoreDialogController.UiId || head == FittingDollDialogController.UiId
+        || head == ItemBreakDialogController.UiId || head == ItemBreakDialogController.DonationUiId || head == ItemLockDialogController.UiId
+        || head == ItemMergeRevertDialogController.UiId || head == ItemExtractionScrollDialogController.UiId || head == BlackMarketDialogController.UiId
+        || head == PlayInstrumentDialogController.UiId || head == PetDialogId) ? head : 0;
+
     /// <summary>
     /// InvenSlot::vfunc_22 (@0x14140b030): the use mode's right-click hint. Mode 6: with feature 0x8e and a skin item
     /// s_msg_rclick_puton_equip_to_coditab, then, when action 0x4940d has a key (CKeyTable::GetActionKeyName(0x4940d, 0)),
