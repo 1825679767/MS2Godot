@@ -92,6 +92,17 @@ public class ShopWindowTests
         Assert.That(s.Take(), Is.EqualTo(new[] { "onBuyItem(serial 5,4)" }), "a row further down");
     }
 
+    /// <summary>The original answers Shift on a price with both: it asks for the purchase and puts the link into the chat.</summary>
+    [Test]
+    public void ShiftOnAPriceBuysAndLinks()
+    {
+        var s = new Shop();
+        s.Click(s.Buy(2), shift: true);
+        Assert.That(s.Take(), Is.EqualTo(new[] { "onBuyItem(serial 3,2)", "onUseLink(serial 3)" }));
+        s.Click(s.Buy(2), shift: true);
+        Assert.That(s.Take(), Is.Empty, "the second press of a double click");
+    }
+
     [Test]
     public void APressIsForTheProductItMet()
     {

@@ -690,7 +690,11 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
                 SearchFocus?.Invoke(false);
                 break;
             case ShopPart.Cell: if (shift) Link(at.Index); else Use(at.Index); break;
-            case ShopPart.Buy: if (TakePress(at.Index)) Buy(at.Index); break;
+            case ShopPart.Buy:
+                if (!TakePress(at.Index)) break;
+                Buy(at.Index);
+                if (shift) Link(at.Index);     // the original asks for both, and the question box stays open under the chat line
+                break;
             case ShopPart.Preview: Preview(at.Index); break;
             case ShopPart.Reset: Restock(); break;
             case ShopPart.Pose: PickPose(at.Index); break;
