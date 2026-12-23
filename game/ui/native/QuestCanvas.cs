@@ -249,6 +249,8 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
             if (i >= win.SubTabs) Hide(subs[i]); else Show(subs[i], StateOf(new QuestHit(QuestSpot.SubTab, i), i == win.SubTab, true));
     }
 
+    const float SubTabRoom = 130;
+
     void DrawSubTab(Part p)
     {
         var at = At(QuestWindow.SubX, QuestWindow.SubY + p.Index * QuestWindow.SubStep);
@@ -256,7 +258,10 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         DrawPicture(p.Layer, pic, at);
         var t = Named(pic, "textField");
         t = t with { Rect = new Rect2(t.Rect.Position.X, t.Rect.Position.Y, 134, 30) };
-        DrawTextWithin(p.Layer, t, assets.Str(win.SubTabLabel(p.Index)), at, 130, null, true);
+        // all lists' names are as large as the widest of them can be
+        float width = TextWidth(t, assets.Str(win.SubTabLabel(p.Index))), widest = SubTabRoom;
+        for (int i = 0; i < win.SubTabs; i++) widest = Math.Max(widest, TextWidth(t, assets.Str(win.SubTabLabel(i))));
+        DrawTextWithin(p.Layer, t, assets.Str(win.SubTabLabel(p.Index)), at, widest > SubTabRoom ? SubTabRoom * width / widest : SubTabRoom, null, true);
     }
 
     void DrawFilter()
