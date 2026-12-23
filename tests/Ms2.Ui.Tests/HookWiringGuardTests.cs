@@ -39,6 +39,8 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.Trade.cs", "book.CanOpenDialog = () => !GuideRefusesOpen(\"TradeDialogEx\");", TestName = "TradeRequestAsksTheDialogLimit")]
     [TestCase("game/ui/HudScene.cs", "MadeSound = () => FieldAudio.Instance?.PlayUi(\"PC_make_ugcItem\"),", TestName = "MakingADesignItemPlaysItsSound")]
     [TestCase("game/ui/HudScene.cs", "DesignTooltip = (id, grade) => Ms2.Ui.Items.ItemTooltip.ById(hudModel, 0, id, grade),", TestName = "DesignRowsHaveATooltip")]
+    [TestCase("game/ui/HudScene.cs", "OpenWebUrl = WebBrowser.Navigate,", TestName = "BannerAddressOpensTheBrowser")]
+    [TestCase("game/ui/HudScene.Attend.cs", "ShowDetail = WebBrowser.Navigate,", TestName = "AttendanceDetailOpensTheBrowser")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
     [TestCase("game/net/LiveSession.cs", "if (first) DataCache.SetQuestRates(Factors.QuestRates);", TestName = "QuestRatesReachTheQuestTables")]
