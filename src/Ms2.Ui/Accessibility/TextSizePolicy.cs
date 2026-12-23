@@ -28,6 +28,7 @@ public static class TextSizePolicy
     /// overlap if enlarged.</summary>
     static readonly HashSet<string> ExcludedFields = new(StringComparer.OrdinalIgnoreCase)
     {
+        "m_salePrice", "m_originalPrice",   // on a buy button
         "m_count", "m_stackCount", "m_quantity", "m_num", "m_itemCount",
         "m_key", "m_hotKey", "m_hotkey", "m_keyText", "m_shortcut",
         "m_cooltime", "m_coolTime", "m_cooldown", "m_time", "m_remainTime",
@@ -35,7 +36,7 @@ public static class TextSizePolicy
         "m_page", "m_pageNum", "m_pageText",
         "m_hp", "m_sp", "m_ep", "m_exp", "m_hpText", "m_spText", "m_epText", "m_expText",
         "m_bagCount", "m_invenCount", "m_slotCount", "m_tabCount",
-        "m_meso", "m_merat", "m_price", "m_salePrice", "m_originalPrice", "m_amount",
+        "m_meso", "m_merat", "m_price", "m_amount",
         "m_title", "title", "m_titleText", "m_windowTitle",
     };
 
