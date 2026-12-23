@@ -1090,9 +1090,8 @@ public sealed class OwnTagMagics
     /// (<see cref="PartPoint"/>), else its position plus extent (<see cref="Extent"/>).</summary>
     static Vector3 RayHitPoint(Magic m, in HitCandidate o) => o.Parts ? PartPoint(m, o) : o.Position + Extent(o);
 
-    /// <summary>vfunc_37 (<see cref="DamageHitEffects.Extent"/>), an npc's or a pet's turned at its body box's facing.</summary>
-    internal static Vector3 Extent(in HitCandidate o) =>
-        DamageHitEffects.Extent(o, o.Kind != HitKind.Pc ? MathF.Atan2(o.Body.AxisX.Y, o.Body.AxisX.X) * (180f / MathF.PI) : 0f);
+    /// <summary>vfunc_37 (<see cref="DamageHitEffects.Extent"/>), an npc's or a pet's turned at its rotation.</summary>
+    internal static Vector3 Extent(in HitCandidate o) => DamageHitEffects.Extent(o, o.RotZ);
 
     /// <summary>
     /// CMagic::FUN_141467100 @0x141467100 (magicdata.cpp:2420-2452) on a target with collision parts: each part's posed centre

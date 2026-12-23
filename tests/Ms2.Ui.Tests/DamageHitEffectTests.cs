@@ -143,6 +143,20 @@ public class DamageHitEffectTests
     }
 
     [Test]
+    public void ACorpsesOffsetTurnsWithTheNpcNotWithItsBox()
+    {
+        // CNpc::vfunc_50 turns the corpse box by the corpse rotation (unit_14108e1e0_npcactorandvibrate.cpp:2183-2208);
+        // vfunc_51 turns the offset by vfunc_20 alone (:2223-2231)
+        var corpse = new HitCandidate
+        {
+            Kind = HitKind.Npc, RotZ = 90f, CollisionOffset = new Vector3(0, 100, 0),
+            Body = SkillHit.CorpseBody(60, 60, 80, 0, Vector3.Zero, 90f + 45f),
+        };
+        var at = OwnTagMagics.Extent(corpse);
+        Assert.That(Vector3.Distance(at, new Vector3(100, 0, 40)), Is.LessThan(1e-3f), $"100 to the front of an npc facing +x: {at}");
+    }
+
+    [Test]
     public void APetsExtentTakesItsCollisionOffsetAsAnNpcs()
     {
         // CPet derives from CNpc and has no vfunc_51 or vfunc_37 of its own

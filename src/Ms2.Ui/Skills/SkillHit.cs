@@ -431,6 +431,9 @@ public struct HitCandidate
 {
     public int Id;
     public Vector3 Position;
+    /// <summary>An npc's or a pet's vfunc_20 z in degrees: vfunc_51 turns the collision offset by it, a corpse's too, whose box is
+    /// turned further (<see cref="SkillHit.CorpseBody"/>).</summary>
+    public float RotZ;
     public HitBox Body;
     public bool IsOwner;
     public HitKind Kind;
