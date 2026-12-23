@@ -241,6 +241,7 @@ public partial class LiveSession
 
         public long PcSummonedUid(int objectId) => Self(objectId) ? s.Me.PetUid : 0;
         public EquipItem InventoryItem(long uid) => uid == 0 ? null : s.Items.Get(uid);
+        public void RenameFieldPet(int ownerObjectId, string name) => s.remote?.RenamePet(ownerObjectId, name);
         public int OwnPetSlotCount() => s.OwnPetSlotCount();
         public void RefreshItemSlot(long uid) => s.PetItemSlotRefresh?.Invoke(uid);
 

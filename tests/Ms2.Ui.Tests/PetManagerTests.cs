@@ -37,6 +37,8 @@ public class PetManagerTests
         public int? Fusion; public bool HasPlayer = true;
         public bool SetFusionCount(int count) { if (!HasPlayer) return false; Fusion = count; return true; }
         public void PlaySystemSound(string name) => Log.Add($"system {name}");
+        public readonly List<string> Renamed = new();
+        public void RenameFieldPet(int owner, string name) => Renamed.Add($"{owner} {name}");
     }
 
     static PetResponse R(PetResponseKind kind, int owner = Me, int value = 0, long uid = 0, byte flag = 0, PetItemRef item = null) =>
@@ -257,8 +259,10 @@ public class PetManagerTests
         var (m, h, ev) = Window();
         m.OnResponsePet(Id(PetResponseKind.Renamed, Other, new PetIdentity("theirs", 0, 0, 1, 1, 1)), h);
         Assert.That(ev, Is.Empty, "another pc's rename");
+        Assert.That(h.Renamed, Is.EqualTo(new[] { $"{Other} theirs" }), "any owner's pet in the field takes the name (petmanager.cpp:873)");
         m.OnResponsePet(Id(PetResponseKind.Renamed, Me, new PetIdentity("new name", 0, 0, 1, 0, 1)), h);
         Assert.That(h.Bag[NewUid].PetName, Is.EqualTo("new name"));
+        Assert.That(h.Renamed, Has.Count.EqualTo(2));
         Assert.That(m.Info.Name, Is.EqualTo("new name"));
         Assert.That(ev, Is.EqualTo(new[] { 0xd }));
     }

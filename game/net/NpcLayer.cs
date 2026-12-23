@@ -2187,6 +2187,22 @@ public sealed partial class NpcLayer
         if (i.Dead) Tags.Died(i.Root);
     }
 
+    /// <summary>CPetManager::OnPetRenamed's first part (@0x140c8a140, petmanager.cpp:873-880): the owner's pet takes the name
+    /// (CPet::vfunc_76) and its tag is built again with it; an empty name shows the pet name table's
+    /// (<see cref="Ms2.Ui.Items.PetActor.TagText"/>). False when the owner has no pet here.</summary>
+    public bool RenamePet(int ownerObjectId, string name)
+    {
+        if (ownerObjectId == 0) return false;
+        foreach (var (id, i) in inst)
+        {
+            if (!i.Pet || i.PetOwner != ownerObjectId || i.PetAdd == null) continue;
+            i.PetAdd = i.PetAdd with { Name = name ?? "" };
+            RetagPet(id, i.TamingMax);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>The FieldAddPet an id's pet was made from; null for none.</summary>
     public Ms2.Net.Packets.FieldAddPet PetAddOf(int id) => inst.TryGetValue(id, out var i) ? i.PetAdd : null;
 

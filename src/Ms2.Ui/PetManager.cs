@@ -34,6 +34,9 @@ public interface IPetResponseHost
     bool OwnPetShown(int ownerObjectId);
     /// <summary>CEffectService::FUN_1411a5110("ms2sound/sound/system", s_strPetSummonSound, "", 1, the owner's position, 1, 0).</summary>
     void PlaySummonSound(int ownerObjectId);
+    /// <summary>GetPlayerPet(owner): the pet object of any pc takes the name (vfunc_76) and its name tag is drawn again
+    /// (vfunc_82()->FUN_140f48d80, petmanager.cpp:873-880); nothing without the pet.</summary>
+    void RenameFieldPet(int ownerObjectId, string name) { }
     /// <summary>g_143ab2a90.FindItemByUid: the own inventory's item of <paramref name="uid"/>, null when not there.</summary>
     EquipItem InventoryItem(long uid) => null;
     /// <summary>PC::FUN_141663a70: the local player's pet compose count of the day (the character packet's PetFusionCount, read
@@ -54,8 +57,7 @@ public interface IPetResponseHost
 /// pet's experience, level and evolution point, 0x11 the item rewrite and 0xc the fusion count; 0x10 another pc's pet goes to
 /// <see cref="OtherPetShown"/>.
 /// 7 / 8 keep the collected pet counts (<see cref="GetCountByKey"/>).
-/// The rest are read and left: 5 potion options, 0x14 the trap skill, 0x15 the pet item rewrite; the pet's own
-/// name tag on a rename is not applied. OnPetLevelUp's effect on the field pet is the live session's (it holds the field).</para>
+/// OnPetLevelUp's effect on the field pet is the live session's (it holds the field).</para>
 /// </summary>
 public sealed class PetManager
 {
@@ -177,12 +179,14 @@ public sealed class PetManager
     }
 
     /// <summary>
-    /// OnPetRenamed (petmanager.cpp:868-892) for the local pc: the summoned item found by m_nSummonUid takes the new name
+    /// OnPetRenamed (petmanager.cpp:868-892): the owner's pet in the field takes the name; for the local pc the summoned item found by m_nSummonUid takes the new name
     /// (FUN_140528b00), m_info.identity the read one (CopyFrom), then event 0xd.
     /// </summary>
     void OnPetRenamed(PetResponse r, IPetResponseHost h)
     {
-        if (r.Identity == null || !h.IsLocalPc(r.OwnerId)) return;
+        if (r.Identity == null) return;
+        h.RenameFieldPet(r.OwnerId, r.Identity.Name ?? "");
+        if (!h.IsLocalPc(r.OwnerId)) return;
         if (h.InventoryItem(SummonUid) is not { } item) return;
         Info = r.Identity;
         item.PetName = r.Identity.Name ?? "";
