@@ -135,6 +135,7 @@ public partial class HudScene
         book.InviteBox += InviteBox;
         book.ChampionGuildConfirmRequested += ChampionConfirm;
         book.ArenaJoinBoxRequested += ArenaJoinBox;
+        book.VsGameBoxRequested += ArenaJoinBox;   // FUN_140d73c60 of both boxes
         book.SayHeldNotice();   // the server enter's guild notice, which came before this HUD
         void MenuCount() => gameMenu?.UpdateNotifyCount(0x4e4f);   // UIGameMenuDialog::FUN_1419381c0
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
@@ -148,7 +149,7 @@ public partial class HudScene
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
-            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
+            book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.VsGameBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
             if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
             guildWatched = false;

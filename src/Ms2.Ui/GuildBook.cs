@@ -63,6 +63,8 @@ public sealed class GuildBook
     public event Action ChampionGuildConfirmRequested;
     /// <summary>CGuildManager::FUN_1413c28e0 (:2399-2407): matched with TargetGuildId != 0 opens the timed modaless "guildArenaJoin" box.</summary>
     public event Action<Hud.MessageBoxData> ArenaJoinBoxRequested;
+    /// <summary>CGuildManager::FUN_1413c45e0 (@0x1413c45e0, guildmanager.cpp:2679): the vs game opened, its timed modaless yes / no box.</summary>
+    public event Action<Hud.MessageBoxData> VsGameBoxRequested;
     /// <summary>CGameRule::IsGuildChampionshipOpen (gamerule.cpp:2605): the GuildChampionship game event is running.</summary>
     public Func<bool> GuildChampionshipOpen = () => false;
     /// <summary>CGameRule::IsGuildVsGameOpen (gamerule.cpp:2679): a GuildVsGameOpen game event is running.</summary>
@@ -555,6 +557,28 @@ public sealed class GuildBook
         if (!VsGameRegistered) return false;
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
         Send(new GuildVsGameUnregisterRequest());
+        return true;
+    }
+
+    /// <summary>The box of FUN_1413c45e0 (guildmanager.cpp:2685-2693): FUN_140d73f20(s_guild_notify_vsGame_open, 1), a yes / no box
+    /// with a 30 s countdown (common 0x2b8), no input block (FUN_141a02460), modaless, not answered by Enter (FUN_141a024a0(0)) nor
+    /// Esc (FUN_141a024c0), and the callback <see cref="SendGuildMode120"/>.</summary>
+    Hud.MessageBoxData VsGameBox()
+    {
+        var box = Hud.MessageBoxQueue.CreateWithCallback(CommonByKey("s_guild_notify_vsGame_open"), 1, SendGuildMode120);
+        box.SetTimer(0x1e, 1, Common(0x2b8));
+        box.NoInputBlock = true;
+        box.Modaless = true;
+        box.EnterAllowed = false;
+        box.NoEscape = true;
+        return box;
+    }
+
+    /// <summary>CGuildManager::SendGuildMode120 (@0x1413c7cb0, guildmanager.cpp:3386-3398), the box's answer: the first button sends
+    /// the enter; the other button or the run out countdown (its button 1) sends nothing.</summary>
+    bool SendGuildMode120(int result, Hud.MessageBoxData box)
+    {
+        if (result == 0 && box.Timer.Button == 0) Send(new GuildVsGameEnterRequest());
         return true;
     }
 
@@ -1129,11 +1153,11 @@ public sealed class GuildBook
                 Notice?.Invoke(CommonByKey("s_guild_notify_vsGame_match_canceled"), 1, true);
                 break;
             case 0x77:
-                // FUN_1413c45e0 (@0x1413c45e0, :2679): f350 = the id, f354 = 0, then the dialog's UpdateEventButtons. STILL-OPEN: the
-                // yes / no box s_guild_notify_vsGame_open (30 s timer, callback SendGuildMode120) is not shown: its message box type
-                // (FUN_140d73f20) is not ported, and the send of mode 120 does nothing.
+                // FUN_1413c45e0 (@0x1413c45e0, :2679): f350 = the id, f354 = 0, then with an id the box that asks whether to enter. The
+                // refresh of the open dialog's buttons is UpdateEventButtons (FUN_141968140).
                 if (Info != null) { Info.F350 = m.Value; Info.F354 = false; }
                 VsGameRefresh?.Invoke();
+                if (m.Value != 0) VsGameBoxRequested?.Invoke(VsGameBox());
                 break;
             case 0x4f:
                 // FUN_1413c4e20 (@0x1413c4e20, guildmanager.cpp:2780): ShowGuildError(kind, code, arg) of the read values.

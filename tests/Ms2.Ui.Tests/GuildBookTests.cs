@@ -1655,6 +1655,30 @@ public class GuildBookTests {
     }
 
     [Test]
+    public void TheOpenedVsGameAsksAndOnlyYesBeforeTheCountdownEnters() {
+        // FUN_1413c45e0 (guildmanager.cpp:2679) and SendGuildMode120 (:3386)
+        var sent = new List<IOutPacket>(); var notices = new List<string>();
+        var b = Book(sent, notices);
+        var boxes = new List<Ms2.Ui.Hud.MessageBoxData>();
+        b.VsGameBoxRequested += boxes.Add;
+        b.Apply(new GuildMessage(0x77) { Value = 0 });
+        Assert.That(boxes, Is.Empty, "no vs game");
+        b.Apply(new GuildMessage(0x77) { Value = 5 });
+        var box = boxes.Single();
+        Assert.That((box.Msg, box.Modaless, box.NoInputBlock, box.EnterAllowed, box.NoEscape, box.HasTimer, box.Timer.Sec),
+            Is.EqualTo(("s_guild_notify_vsGame_open", true, true, false, true, true, 0x1e)));
+        box.Callback(1, box);
+        Assert.That(sent, Is.Empty, "no");
+        box.Callback(0, box);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GuildVsGameEnterRequest() }), "yes");
+        sent.Clear();
+        b.Apply(new GuildMessage(0x77) { Value = 5 });
+        boxes[1].OnPopupTimerComplete(true);
+        boxes[1].Callback(0, boxes[1]);
+        Assert.That(sent, Is.Empty, "the countdown ran out");
+    }
+
+    [Test]
     public void GuildArenaMatchedPromptsWhenInformArenaEnabled() {
         var sent = new List<IOutPacket>(); var notices = new List<string>();
         var b = Book(sent, notices);
