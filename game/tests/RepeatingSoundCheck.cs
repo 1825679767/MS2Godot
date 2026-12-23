@@ -14,6 +14,8 @@ namespace Ms2Godot.Tests;
 ///   stopped or faded out, and starts nothing after that; the same with the node it follows, and with its slot taken by another sound;
 /// - a map's sparks (AMB/11100076, each 4 s) start again too, a short sound (a cat's, whose event plays once) does not;
 /// - a trigger's sparks stay as they are at a second on, and start again at one after their voice was taken;
+/// - a map's sound that plays once starts again when the field stays for another channel, and only when it is over; its sparks
+///   go on through the change, and a trigger's that is off stays off;
 /// - of a voice with a silence (Female/91000069) some plays take no voice, and those that speak take one.
 /// Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
@@ -133,6 +135,39 @@ public partial class RepeatingSoundCheck : Node
                 break;
             case 11:
                 Expect(audio.RepeatsPlayed == before && !audio.HoldsVoice(voice) && audio.Playing3d == 0, $"{audio.RepeatsPlayed - before} sounds after the fade began, {audio.Playing3d} playing");
+                map.Entities.AddRange(new[] { call, sparks });
+                audio.Ambient.Build(map);
+                Expect(audio.Ambient.NotLooping == 3, $"{audio.Ambient.NotLooping} sounds that do not loop, not the trigger's and the map's two");
+                next = clock + 0.1;
+                break;
+            case 12:   // its wave decodes first
+                called = audio.Ambient.VoiceOf(call);
+                voice = audio.Ambient.VoiceOf(sparks);
+                if ((called == 0 || voice == 0) && clock - next < 5) { step--; break; }
+                Expect(audio.VoicePlaying(called) && audio.HoldsVoice(voice), "the map's sounds did not start");
+                audio.Ambient.ResetForChannel();
+                next = clock + 0.1;
+                break;
+            case 13:
+                Expect(audio.Ambient.VoiceOf(call) == called && audio.Ambient.VoiceOf(sparks) == voice, "the change started a sound anew that still went on");
+                next = clock;
+                break;
+            case 14:
+                if (audio.VoicePlaying(called) && clock - next < 10) { step--; break; }
+                Expect(!audio.VoicePlaying(called), "the sheep's call does not end");
+                next = clock + 0.3;
+                break;
+            case 15:
+                Expect(audio.Ambient.VoiceOf(call) == called, "the sheep's call started again by itself");
+                audio.Ambient.ResetForChannel();
+                next = clock + 0.1;
+                break;
+            case 16:
+                Expect(audio.Ambient.VoiceOf(call) != called && audio.VoicePlaying(audio.Ambient.VoiceOf(call)), "after the change the sheep's call does not start");
+                Expect(audio.Ambient.VoiceOf(sparks) == voice && audio.HoldsVoice(voice) && audio.Repeating3d == 1, "the map's sparks did not go on through the change");
+                Expect(audio.Ambient.SoundOn(lamp) == false && audio.Ambient.VoiceOf(lamp) == 0, "the change put a trigger's sparks on");
+                audio.StopEffectSound(audio.Ambient.VoiceOf(call), false);
+                audio.StopEffectSound(voice, false);
                 Voices();
                 Done();
                 break;
@@ -143,10 +178,12 @@ public partial class RepeatingSoundCheck : Node
     {
         var raw = new XEntity { Id = name, ModelName = "MS2Sound", Name = name };
         raw.Props["soundEventID"] = path;
-        return new FieldEntity { Raw = raw };
+        return new FieldEntity { Raw = raw, Flat = new FlatModel { Name = "MS2Sound" } };
     }
 
-    readonly FieldEntity lamp = Sound("lamp", Sparks);
+    readonly FieldEntity lamp = Sound("lamp", Sparks), sparks = Sound("sparks", Sparks), call = Sound("call", Once);
+    readonly FieldMap map = new() { XBlockName = "sounds" };
+    int called;
 
     void Voices()
     {

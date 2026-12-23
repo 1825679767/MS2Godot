@@ -80,6 +80,15 @@ public partial class AmbientSounds : Node3D
     /// two of its sounds too; a newer sound may have taken it).</summary>
     bool GoesOn(Once o) => GetParent() is FieldAudio fa && (library.RepeatsOf(o.Event) == null ? fa.VoicePlaying(o.Voice) : fa.HoldsVoice(o.Voice));
 
+    /// <summary>The field stays for another channel of its map. The client loads the map again there, which starts its sounds
+    /// again (WorldService's load, StartEnvironmentSounds): here the loops and what else still goes on are left as they are, and
+    /// one whose event is over starts again. A trigger's sound that is off stays off.</summary>
+    public void ResetForChannel()
+    {
+        foreach (var o in once.Values)
+            if (o.On && !GoesOn(o)) SetDue(o, true);
+    }
+
     /// <summary>The decoded ones that are due start, once there is a listener to measure their distance from.</summary>
     void StartOnce()
     {

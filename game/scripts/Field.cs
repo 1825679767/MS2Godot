@@ -992,6 +992,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         portalDraws?.Detach();
         spawnedPortals?.Detach();
         Triggers.ResetToLoad();
+        Audio?.Ambient?.ResetForChannel();   // after the triggers put theirs off
         Breakables.ResetToLoad();
         Liftables.ResetToLoad();
         Vibrates.ResetToLoad();
