@@ -1481,8 +1481,8 @@ public sealed partial class MeratMarketDialogController
                 // UGC uses CUgcMarketProduct::FUN_1408963f0 (0x45 && 0x46 && !own);
                 // Premium uses CMeratMarketPremiumProduct::IsGiftable(0) (0x45 && 0x47 && Giftable != 0 && BuyLimit == 0 && Type == 1).
                 EnableGift = p.Kind == 1
-                    ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature)
-                    : MeratProductRules.IsPremiumGiftable(p.Premium, Feature),
+                    ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature, Shutdown)
+                    : MeratProductRules.IsPremiumGiftable(p.Premium, Feature, Shutdown),
             };
             if (p.Kind == 1) anyUgc = true;
             param.Rows.Add(row);
