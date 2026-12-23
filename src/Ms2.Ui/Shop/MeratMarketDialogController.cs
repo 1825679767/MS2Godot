@@ -66,6 +66,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public bool Gms2;
     /// <summary>The feature switches: 0x108 (the home tab layout), 0xec (the model house button).</summary>
     public Func<int, bool> Feature = _ => false;
+    bool Shutdown(int content) => Model?.IsContentShutdown(content) == true;
     /// <summary>FUN_1406a56f0 (the blue shop), IsRedMeratEnabled, IsUgcMarketEnabled.</summary>
     public bool BlueEnabled = true, RedEnabled, UgcEnabled = true;
     /// <summary>CMeratMarketMan's held lists: the ads of mode 0x67 and their request flags, the seller state, the own products.</summary>
@@ -76,7 +77,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public Func<long> BlueBalance = () => 0, RedBalance = () => 0;
     /// <summary>FUN_1409404f0: a balance as text.</summary>
     public Func<long, string> Money = n => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-    /// <summary>CMeratMarketMan::GetMarketNotice.</summary>
+    /// <summary>CMeratMarketMan's notice m_str2d0; empty shows the common string 0xa46 (GetMarketNotice, meratmarketman.cpp:1517).</summary>
     public Func<string> MarketNotice = () => "";
     /// <summary>The local player's gender (0 male, 1 female) and job group (200 none).</summary>
     public Func<int> PlayerGender = () => 0, PlayerJob = () => 200;
@@ -204,6 +205,10 @@ public sealed partial class MeratMarketDialogController : UiController
     /// flavour (mode 0x68), else a category request (mode 0x65, or 0x1b with the condition).</summary>
     public bool SendPending { get; private set; }
     public bool SearchPending { get; private set; }
+    /// <summary>The tab the last search was sent from, -1 before one and after the close. The client fills whatever page is up with any
+    /// answer that comes; here an answer that comes for a search of an earlier window, or of a tab that was left, fills nothing
+    /// (<see cref="ShowSearchPage"/>).</summary>
+    int searchTab = -1;
     /// <summary>The tabs whose page was filled (GetTabCount / MarkTab).</summary>
     readonly bool[] loaded = new bool[TabCount];
     object layerPage;
@@ -258,7 +263,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (RedEnabled) data.Add(("redMerat", Money(RedBalance())));
         data.Add(("dpDropDownSearch", DataProvider(BuildSearchItems())));
         data.Add(("blueMerat", Money(BlueBalance())));
-        data.Add(("notice", MarketNotice()));
+        data.Add(("notice", MarketNotice() is { Length: > 0 } notice ? notice : Common(0xa46)));
         data.Add(("useMeratRefreshButton", false));   // IsRegionCN
         data.Add(("useStarShop", Pc.StarPointEvent));   // IsStarPointEventActive (uimeratmarketdialog.cpp:673)
         Host.Invoke(Host.Entity, "initData", Host.Obj(data.ToArray()));
@@ -311,6 +316,7 @@ public sealed partial class MeratMarketDialogController : UiController
         layerPage = null;
         Array.Clear(loaded);
         SendPending = SearchPending = false;
+        searchTab = -1;
         eventTabAdded = LimitedShown = loadDone = queryOpened = bannersDirty = starShopDirty = false;
         lastTickSecond = lastRandomRefreshTime = 0;
         ClearQuery();
@@ -914,46 +920,8 @@ public sealed partial class MeratMarketDialogController : UiController
         ShowData(box);
     }
 
-    /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
-    /// a music product is made of.</summary>
-    public int MusicScoreItemId = 35100001;
-
-    /// <summary>CreateProductItem (@0x140ebc070, uimeratmarketcommon.cpp:254): a UGC product's item (the score item of the
-    /// constants for music, category 400..499) at the item's grade (m_n1f8 = GetItemGrade, ugcdef.cpp:2091), with the score
-    /// copied in (SetFromScoreInfo, itemsocketsystemutil.cpp:1816) and, when the item has a UGC block, the look and (a type 0x16
-    /// item) the blueprint; a premium product's item at its grade; null for an unknown item.</summary>
-    public Item CreateProductItem(MeratProduct p)
-    {
-        if (Host?.Model is not { } model || p == null) return null;
-        var items = model.Tables.Items;
-        if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
-        if (p.Kind != 1 || p.Ugc is not { } u) return null;
-        bool music = MeratHeldProducts.IsMusicType(u);
-        var data = items.Get(music ? MusicScoreItemId : u.ItemId);
-        if (data == null) return null;
-        var item = Item.Create(data, items.Get(u.ItemId)?.Rank ?? 0);
-        var rec = new Ms2.Net.Packets.EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };
-        if (music && u.Music is { } m)
-        {
-            rec.HasMusic = true;
-            rec.MusicDuration = m.Length; rec.MusicCategory = m.Instrument;      // m_n18 = info.m_n20, m_n1c = info.m_n24
-            rec.MusicTitle = m.Text30 ?? ""; rec.MusicWriter = m.Text28 ?? "";   // m_str28 = info.m_str30, m_str20 = info.m_str28
-            rec.MusicState = 1;                                                  // m_n38 = 1
-        }
-        if (data.HasCubeTextureMesh || data.IsUgcType)
-        {
-            rec.HasUgc = true;
-            rec.Ugc = u.Look;
-            if (data.IsUgcType && u.Blueprint is { } b)                          // CItem::FUN_140526010: GetType() == 0x16
-                rec.Blueprint = new Ms2.Net.Packets.UgcBlueprint
-                {
-                    Uid = b.Uid, Length = b.Length, Width = b.Width, Height = b.Height, CreationTime = b.CreationTime, Type = b.Type,
-                    AccountId = b.AccountId, CharacterId = b.CharacterId, CharacterName = b.Name ?? "",
-                };
-        }
-        item.Record = rec;
-        return item;
-    }
+    /// <summary>The product's item (<see cref="MeratProductTooltip.CreateItem"/>).</summary>
+    public Item CreateProductItem(MeratProduct p) => MeratProductTooltip.CreateItem(Host?.Model, p);
 
     /// <summary>GetPage (@0x14130a410, uimeratmarketdialog.cpp:5500): the layer's child named the tab's name and "Page" (the
     /// movie's createPage adds it with addChild, so it is a child, not a member).</summary>
@@ -1165,6 +1133,13 @@ public sealed partial class MeratMarketDialogController : UiController
         data.Add(("dpDropDownJobSelectedIndex", selected));
     }
 
+    /// <summary>RefreshHome (uimeratmarketdialog.cpp:6527), the 0x6e packet: the open home page asks its list again.</summary>
+    public void RefreshHome()
+    {
+        if (Host?.Entity == null || IsClosed || CloseAsked || Tab != 0) return;
+        SelectCategory(ShopKindOf(Tab), 10);
+    }
+
     /// <summary>SelectCategory (@0x1412f9990): a shop category asks the shop's list.</summary>
     void SelectCategory(int kind, int category)
     {
@@ -1253,7 +1228,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (Tab == 8) { SearchAll(args[0], false); SearchReset = refresh; return true; }
         int category = (int)Rt.ToNumber(Host.Get(args[0], "categoryIndex"));
         Category = category;
-        if (IsShopCategory(category)) return true;
+        if (IsShopCategory(category)) { if (searchTab == Tab) searchTab = -1; return true; }   // the shop's own list: a late search answer does not replace it
         FillSearchData(args[0], false);
         SearchCategory = category;
         SearchText = "";
@@ -1299,6 +1274,7 @@ public sealed partial class MeratMarketDialogController : UiController
         var cond = new MeratSearchCond(SearchCategory, (byte)GenderCode(SearchGender), MeratProductRules.JobBit(SearchLevel), (byte)SearchSort, SearchText,
             page, page, (byte)SearchCurrency, (byte)(SearchReset ? 1 : 0), ConditionTail);
         cond = MeratSearchCond.ForPage(cond, page, SearchBack);
+        searchTab = Tab;
         // SendMeretMarketMode104(m_spSearch, m_spSearch->m_48) (uimeratmarketdialog.cpp:936): the trailer is the condition's tab index
         Send(SearchPending ? new MeretMarketSortedSearchRequest(cond, (byte)SearchTabIndex) : new MeretMarketSearchRequest(cond));
         SearchPending = false;

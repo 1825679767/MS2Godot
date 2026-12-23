@@ -14,6 +14,12 @@ namespace Ms2.Avm2
         /// <summary>Counts the changes a point test reads that are not display marks (hit-test disable, a bitmap's size): with
         /// <see cref="DisplayMarks"/> unchanged too, a point test at the same point has the same answer.</summary>
         public long HitMarks;
+        /// <summary>Counts everything but the timelines' own moves that can change what a script of this movie reads: a script
+        /// method that ran, a property the host set, a call the host made, a mark on a display object. Unchanged since a script
+        /// ran means that nothing but a timeline changed the movie since.</summary>
+        public long Touches;
+        /// <summary>Above 0 while a timeline places and moves its objects: those marks are no <see cref="Touches"/>.</summary>
+        internal int TimelineDepth;
     }
 }
 
@@ -73,7 +79,11 @@ namespace Ms2.Avm2.Flash
         /// here, so a shared one shows each reader the same label. One entry per labelled layout timeline read, bounded by
         /// the movie's symbols, however many clips of it are made.</summary>
         internal readonly Dictionary<List<(int Frame, string Name)>, AsFrameLabel[]> FrameLabels = new(ReferenceEqualityComparer.Instance);
+        /// <summary><c>FrameRate</c>: the rate the timelines run at (Stage.frameRate): the root movie's, which the host sets for a
+        /// movie the client loads into another one.</summary>
         public double StageW, StageH, FrameRate = 30;
+        /// <summary>The rate in the movie's own header (LoaderInfo.frameRate, sfr_as3_07.cpp:4494).</summary>
+        public readonly double HeaderFrameRate;
         public double MouseX, MouseY;
         /// <summary>
         /// The stage this movie shares with other movies, or null. In the client every dialog is loaded into main.gfx's one
@@ -170,7 +180,7 @@ namespace Ms2.Avm2.Flash
             if (rt.GetClass("flash.display.Stage") == null) InstallFlash(rt);
             var st = layout["stage"] as JsonObject;
             StageW = J.D(st?["width"]) ?? 1024; StageH = J.D(st?["height"]) ?? 768;
-            FrameRate = J.D(layout["fps"]) ?? 30;
+            FrameRate = HeaderFrameRate = J.D(layout["fps"]) ?? 30;
             Main = new SymbolScope { Key = (string)layout["movie"], Symbols = Ms2.Swf.LayoutSymbols.Of(layout["symbols"]), Layout = layout };
             if (layout["library"] is JsonObject lib)
                 foreach (var (key, node) in lib)
@@ -346,6 +356,10 @@ namespace Ms2.Avm2.Flash
             }
         }
 
+        /// <summary>Whether the movie or a library it loaded has a symbol of a class name. A library's names also hold the images the
+        /// movie names, which are no symbols: a placement of one makes a bitmap.</summary>
+        public bool DefinesSymbol(string className) => classSymbols.TryGetValue(className, out var cs) && cs.Scope.Get(cs.Id) != null;
+
         AsClass ClassForPlacement(JsonObject pl, SymbolScope scope, out JsonObject sym, out SymbolScope symScope)
         {
             sym = null; symScope = scope;
@@ -369,9 +383,23 @@ namespace Ms2.Avm2.Flash
 
         AsDisplayObject Instantiate(AsContainer parent, JsonObject pl, SymbolScope scope)
         {
-            if (pl["id"] == null && (string)pl["class"] is string img && System.Text.RegularExpressions.Regex.IsMatch(img, @"\.(png|dds|jpe?g|bmp|tga)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            string named = pl["id"] == null && (string)pl["class"] is string word && !DefinesSymbol(word) ? word : null;   // no symbol: an image, if anything
+            if (named != null && ExportedImageSize?.Invoke(scope?.Key ?? Main.Key, named) is { } es)
             {
-                // an image placed by its file name (a bitmap the movie imports from a shared library)
+                // a class name no symbol has, exported as an image by this movie or a library it imports ("icon_new.png",
+                // "exp.png", names without an extension too): AvmSprite::AddDisplayObject (@0x1424e7140, sfr_as3_16z.cpp:1553)
+                // asks MovieImpl::FindExportedResource for the name from the sprite's own movie, and an image resource becomes
+                // a Bitmap character at the image's own size, as one placed by its id below does
+                var xb = NewBitmap(null, (int)Math.Round(es.W), (int)Math.Round(es.H));
+                xb.bitmapData.ImageScope = scope ?? Main; xb.bitmapData.ImageName = named;
+                xb.Placement = pl; xb.Depth = J.Iv(pl["depth"]); ApplyPlacement(xb, pl, initial: true);
+                PlaceChild(parent, xb);
+                if ((string)pl["name"] is string xn && xn.Length > 0) { xb.InstanceName = xn; BindName(parent, xn, xb); }
+                return xb;
+            }
+            if (named is string img && System.Text.RegularExpressions.Regex.IsMatch(img, @"\.(png|dds|jpe?g|bmp|tga)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                // an image placed by its file name that no movie exports
                 var size = ImageSize?.Invoke(img) ?? (0, 0);
                 var bm = NewBitmap(img, size.W, size.H);
                 bm.Placement = pl; bm.Depth = J.Iv(pl["depth"]); ApplyPlacement(bm, pl, initial: true);
@@ -501,6 +529,7 @@ namespace Ms2.Avm2.Flash
         /// </summary>
         void BuildFrame(AsMovieClip mc, int f)
         {
+            mc.SettleMoves();
             int prev = mc.Frame;
             mc.Frame = f;
             if (mc.TL == null) return;
@@ -514,6 +543,7 @@ namespace Ms2.Avm2.Flash
             Dictionary<int, AsDisplayObject> removedAt = null;
             Dictionary<AsDisplayObject, AsDisplayObject> removedNext = null;
             int level = buildLevel++;
+            RT.TimelineDepth++;
             try
             {
                 for (int i = 0; i < pls.Count; i++)
@@ -559,6 +589,7 @@ namespace Ms2.Avm2.Flash
             finally
             {
                 buildLevel--;
+                RT.TimelineDepth--;
                 if (removedAt != null) { removedAt.Clear(); removedNext.Clear(); }
             }
         }
@@ -625,6 +656,66 @@ namespace Ms2.Avm2.Flash
         }
 
         /// <summary>
+        /// Lets a clip nothing draws pass its frame without applying the moves (<see cref="AsMovieClip.MovesHeld"/>). False when
+        /// the frame has to be built: the timeline does more than move, a script took a placed object away, or something under
+        /// the clip masks or stands in for an object elsewhere.
+        /// </summary>
+        static bool HoldFrame(AsMovieClip mc, int next)
+        {
+            if (mc.Lent || !mc.TL.MovesOnly) return false;
+            if (!mc.MovesHeld)
+            {
+                var tracks = mc.TL.Tracks; var live = mc.Live;
+                if (live == null || live.Length < tracks.Length) return false;
+                for (int i = 0; i < tracks.Length; i++) if (live[i] is not { } o || o.Parent != mc) return false;
+                mc.MovesHeld = true; mc.HeldPastEnd = false;
+                var rt = mc.RT;
+                rt.TimelineDepth++;
+                // marked now, once: whatever draws or measures the clip later finds the change without another mark. One still
+                // marked from the last time (nothing drew it since) only ends the bounds a reader made in between
+                for (int i = 0; i < tracks.Length; i++)
+                {
+                    if (tracks[i].Moves == null) continue;
+                    if (live[i].ChangedDeep) live[i].BoundsChanged(); else live[i].MarkChanged(true);
+                    live[i].MovesDue = true;
+                }
+                rt.TimelineDepth--;
+            }
+            if (next == 0) mc.HeldPastEnd = true;
+            mc.Frame = next;
+            return true;
+        }
+
+        /// <summary>
+        /// Applies what the held frames would have left on the clip's children: the moves of its current frame, over those of
+        /// the last frame when the clip went round (a placement without a matrix of its own keeps the one it had until its
+        /// first move). A script's own matrix or colour stays, as in <see cref="ApplyMoves"/>: setting it took the moves first.
+        /// A child nothing drew since the moves were held is no new change: a mouse test that reads the clip's bounds would else
+        /// ask for the next mouse test, and so on for as long as the clip plays unseen.
+        /// </summary>
+        internal static void ApplyHeldMoves(AsMovieClip mc)
+        {
+            mc.MovesHeld = false;
+            var tracks = mc.TL.Tracks; var pls = mc.TL.Placements; var live = mc.Live;
+            for (int i = 0; i < tracks.Length; i++) if (live[i] is { } o) o.MovesDue = false;
+            var rt = mc.RT;
+            rt.TimelineDepth++;
+            try
+            {
+                for (int i = 0; i < tracks.Length; i++)
+                {
+                    if (live[i] is not { } o || tracks[i].Moves == null) continue;
+                    bool marked = o.ChangedDeep;
+                    long marks = rt.DisplayMarks;
+                    if (mc.HeldPastEnd) ApplyMoves(o, pls[i], tracks[i], mc.TL.Frames - 1, MoveSpan.Same);
+                    ApplyMoves(o, pls[i], tracks[i], mc.Frame, MoveSpan.Same);
+                    if (marked) rt.DisplayMarks = marks;     // counted when the moves were first held
+                }
+            }
+            finally { rt.TimelineDepth--; }
+        }
+
+        /// <summary>
         /// The filters, blend mode and ratio the moves give <paramref name="o"/>. Only when a tag sets them
         /// (DisplayList::MoveDisplayObject @0x1425fa410, sfr_gfx_06c.cpp:291): a frame without a move for the object leaves a
         /// script's blendMode and filters as they are, and an object a script moved or coloured (AcceptAnimMoves cleared,
@@ -654,6 +745,8 @@ namespace Ms2.Avm2.Flash
         public void GotoFrame(AsMovieClip mc, int f)
         {
             if (f == mc.Frame) return;
+            RT.Touches++;
+            mc.SettleMoves();
             if (f < mc.Frame && mc.Live is { } placed)
             {
                 // going back: placements first shown after the target frame go; ones shown before it are kept or rebuilt.
@@ -1015,9 +1108,8 @@ namespace Ms2.Avm2.Flash
         /// MovieImpl::Advance (sfr_gfx_01i.cpp:3986-4070) for a host on real time: the time the game frame took first, which
         /// runs the interval timers once (<see cref="AdvanceTime"/>), then <paramref name="frames"/> movie frames
         /// (0 when the time has not reached the next frame), then the render events once (<see cref="SendRender"/>).
-        /// <paramref name="tweenStep"/>: one more enterFrame-only step in the same game frame (As3View.StepTweensFor).
         /// </summary>
-        public void Advance(double ms, int frames, bool tweenStep = false)
+        public void Advance(double ms, int frames)
         {
             AdvanceTime(ms);
             // the catch-up loop (sfr_gfx_01i.cpp:4069-4104) runs each frame's AdvanceFrame(true, ...) with no render events in
@@ -1025,7 +1117,6 @@ namespace Ms2.Avm2.Flash
             // is drawn once (UpdateAllRenderNodes, :4123). So a stage invalidated by any of the frames, by the timers or by a
             // host call since the last game frame gets one render event chain per game frame, however far the movie caught up.
             for (int i = 0; i < frames; i++) StepFrame(true);
-            if (tweenStep) StepFrame(false);
             SendRender();
         }
 
@@ -1172,16 +1263,20 @@ namespace Ms2.Avm2.Flash
             }
             if (any == 0) return;
             advancing = true;
-            try { Advance(Stage); }
+            try { Advance(Stage, false); }
             finally { advancing = false; advanceBuf.Clear(); }
         }
 
-        void Advance(AsDisplayObject o)
+        // unseen: an ancestor is hidden or off the stage, so nothing draws or hits what is under it but a mask or a hit area of something else
+        void Advance(AsDisplayObject o, bool unseen)
         {
+            if ((!o.IsVisible || o.OffStage) && o.ClipDepth is not > 0) unseen = true;
+            if (unseen && o.Lent && (o.MaskOwner != null || o is AsSprite { IsHitAreaOf: not null })) unseen = false;
             if (o is AsMovieClip mc && mc.CanAdvance)
             {
                 int next = (mc.Frame + 1) % mc.totalFrames;
-                if (next == 0)
+                bool held = unseen && HoldFrame(mc, next);
+                if (next == 0 && !held)
                 {
                     bool any = false;
                     var placed = mc.Live; var pls = mc.TL.Placements;
@@ -1206,7 +1301,7 @@ namespace Ms2.Avm2.Flash
                         finally { Array.Clear(wrapBuf, 0, count); }
                     }
                 }
-                BuildFrame(mc, next);
+                if (!held) BuildFrame(mc, next);
                 MarkScript(mc, inOrder: true);
             }
             // the children as they are now (a child added later in this tick is advanced next tick), in a reused buffer; a
@@ -1219,7 +1314,7 @@ namespace Ms2.Avm2.Flash
                 try
                 {
                     for (int i = start; i < start + n; i++)
-                        if (advanceBuf[i].AdvanceEpoch == advanceEpoch) Advance(advanceBuf[i]);
+                        if (advanceBuf[i].AdvanceEpoch == advanceEpoch) Advance(advanceBuf[i], unseen);
                 }
                 finally { advanceBuf.RemoveRange(start, n); }
             }
@@ -1264,6 +1359,7 @@ namespace Ms2.Avm2.Flash
         {
             // the state goes in as an argument and the label is made only on an error (no closure or string per call); a
             // call nested in this one writes callResult first, so it is read only when this call itself finished
+            RT.Touches++;
             bool ok = RT.Guard("invoke", method, (this, target, method, args),
                 static s => s.Item1.callResult = s.Item1.RT.CallProperty(s.target, Name.Public(s.method), s.args));
             var r = ok ? callResult : Rt.Undef;
@@ -1309,8 +1405,8 @@ namespace Ms2.Avm2.Flash
         /// Without a resolver every load succeeds with a 0x0 image.</summary>
         public Func<string, (int W, int H)?> ImageSize;
 
-        /// <summary>(movie key, export name) → the size of the image a movie's IMG tag url names (MovieImpl::FindExportedResource
-        /// from that movie); null = no image by that name.</summary>
+        /// <summary>(movie key, export name) → the size of the image a movie's IMG tag url or a placement's class name names
+        /// (MovieImpl::FindExportedResource from that movie); null = no image by that name.</summary>
         public Func<string, string, (double W, double H)?> ExportedImageSize;
 
         /// <summary>The size of image resource <paramref name="id"/> of a scope (its atlas rectangle, or the whole image), or null.
@@ -1444,7 +1540,7 @@ namespace Ms2.Avm2.Flash
             AsDisplayObject HitIn(AsDisplayObject o, bool area = false)
             {
                 // a script mask takes no hit itself (IsUsedAsMask, sfr_gfx_06d.cpp:300)
-                if (!o.IsVisible && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
+                if ((!o.IsVisible || o.OffStage) && !area || o.HitTestDisabled || o.MaskOwner != null) return null;
                 // the script mask by its shape (DisplayObjContainer::GetTopMostMouseEntity, sfr_gfx_06d.cpp:318: PointTestLocal
                 // with HitTest_TestShape), the hit area by its own shapes (:425)
                 if (o.MaskObject != null && !AreaHit(o.MaskObject, x, y)) return null;
@@ -1669,7 +1765,7 @@ namespace Ms2.Avm2.Flash
         {
             var holder = (c as AsSprite)?.IsHitAreaOf;
             // hidden containers take no mouse events unless they are a hit area; masks never do
-            if (c.HitTestDisabled || (!c.IsVisible && holder == null) || c.MaskOwner != null) return Nothing(d);
+            if (c.HitTestDisabled || ((!c.IsVisible || c.OffStage) && holder == null) || c.MaskOwner != null) return Nothing(d);
             if (d.IgnoreMC == c) return Nothing(d);
             if (!LocalAndCheckBounds(c, gx, gy, out var lx, out var ly)) return TopMostResult.FoundNothing;
             if (c.MaskObject is { } mask && mask.MaskOwner == c && !PointTest(mask, gx, gy, true, false)) return Nothing(d);

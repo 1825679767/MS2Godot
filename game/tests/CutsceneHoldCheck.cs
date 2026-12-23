@@ -13,7 +13,8 @@ namespace Ms2Godot.Tests;
 ///   CMouseController::FUN_140ad3040 (unit_140ad1860_mousecontroller.cpp:700-757) keeps m_vMove, so the walk goes on to the
 ///   clicked point once the flag is gone. While held the controller gives the pc no direction.
 /// - The character quit (LeaveCharacter) gives back the cinematic key mode and the cut scene movie's layer: the layers were
-///   taken for a pc that is gone.
+///   taken for a pc that is gone. Its talk lines and their voice go too (CUIService::FUN_141adb900, uiservice.cpp:1327-1329):
+///   none waits for the next character's first cut scene.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class CutsceneHoldCheck : Node3D
@@ -60,7 +61,9 @@ public partial class CutsceneHoldCheck : Node3D
         ls.Cinematic.Apply(new CinematicPacket.KeyMode(true));
         ls.Movie.Start("Common/a.usm", 7);
         Check(Ms2.Ui.KeyInput.Shared.MoveHeld && ls.Cinematic.KeyMode && ls.Movie.IsPlaying, "the cutscene layers were not taken");
+        ls.Cinematic.Talks.Add(new CinematicPacket.Talk(0, "11000001", "line", 5000, 0));
         typeof(LiveSession).GetMethod("LeaveCharacter", Private).Invoke(ls, null);
+        Check(ls.Cinematic.Talks.Count == 0, "the quit left a cut scene talk line");
         Check(!ls.Cinematic.KeyMode, "the quit left the cinematic key mode");
         Check(!ls.Movie.IsPlaying, "the quit left the cut scene movie");
         Check(!Ms2.Ui.KeyInput.Shared.MoveHeld, "the quit left the move channel held");

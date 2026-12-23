@@ -52,6 +52,7 @@ public partial class HudScene
             Store = item => { if (StoreRemade(live, item)) RefreshOwnWorn(); },                                  // FUN_1411e7660 (:889)
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             IllustGlobalX = () => World.NpcTalk.Current?.IllustGlobalX ?? -1,
+            ClosePetWindow = () => { if (PetSystemOpen) petSystem.Close(); },
         };
         c.NoticeText += SystemNoticeText;
         c.ChatLine += (text, kind) => ChatLog.AddSystemLine(text, kind);

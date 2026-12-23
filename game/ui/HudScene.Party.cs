@@ -380,12 +380,13 @@ public partial class HudScene
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
                 // FUN_141bd1530: the field's users. FIXTURE (offline): an online fixture member on the own map and channel
                 PlayerInField = live != null ? live.UserInField : FixtureUserInField,
-                FieldUser = live != null ? live.OtherUserInField : FixtureFieldUser,
-                FieldUserByName = live != null ? live.OtherUserInFieldByName : _ => null,
+                FieldUser = live != null ? live.ProxyUser : FixtureFieldUser,
+                FieldUserByName = live != null ? live.ProxyUserByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
                 InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
+                OwnTrophy = () => (int)(Ms2Godot.Net.LiveSession.Instance?.AchieveSum ?? 0),   // CAchieveManager::GetTally, summed
                 IsGms2 = Gms2Community,
                 GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
@@ -422,6 +423,7 @@ public partial class HudScene
             // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
             var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
             popupMenu = c; popupMovie = m;
+            if (live != null) WatchFieldPopup(live);
             popupLayer.AddChild(m);
         }
         popupMenu.Field = SlotFieldData();

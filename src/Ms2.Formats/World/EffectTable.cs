@@ -215,6 +215,8 @@ public sealed class EffectPart
     /// textureoverrideeffectparam.cpp:61-65; relative to the resource root, see <see cref="EffectTextureOverride"/>); null for
     /// other parts.</summary>
     public string OverrideTexture;
+    /// <summary>A fog part's end values (<see cref="EffectFogParam"/>); null for other parts.</summary>
+    public EffectFogParam Fog;
     /// <summary>type="weather" fallType: the sky object WeatherEffect::vfunc_4 hands CEffectService::SetSkyObject
     /// (0 clear, 1 snow, 2 heavy snow, 3 rain, 4 heavy rain, 5 sandstorm, 6 cherry blossom, 7 leaf fall).</summary>
     public int FallType;
@@ -377,6 +379,7 @@ public sealed class EffectTable
             else if (p.TypeId == EffectSkipTable.TypeCameraMove) p.CameraMove = EffectCameraMoveParam.Read(e);
             else if (p.TypeId == EffectSkipTable.TypeTextureOverride) p.OverrideTexture = (string)e.Attribute("texturepath") ?? "";
             else if (p.TypeId == EffectSkipTable.TypeStatus) p.StatusCategory = (string)e.Attribute("category") ?? "";   // CStatusEffectParam::vfunc_1 @0x1418010a0
+            if (p.TypeId == EffectSkipTable.TypeFog) p.Fog = EffectFogParam.Read(e);
             if (e.Element("attachInfo") is { } a)
             {
                 p.AttachType = (string)a.Attribute("attachType");

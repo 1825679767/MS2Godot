@@ -30,7 +30,15 @@ public partial class MyInfoTests
         return packs;
     }
 
-    static UiModel NewModel() => new(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f) };
+    [ThreadStatic] static int localGender;     // the local player's, for the "$male:..,female:..$" words; the data sets run side by side
+    [ThreadStatic] static HashSet<string> moreFeatures;     // on beside those of the data set
+    static UiModel NewModel()
+    {
+        var more = moreFeatures;
+        var model = new UiModel(new GameTables(Packs(), "en")) { FeatureEnabledByName = f => more?.Contains(f) == true || LobbyFeatures.IsEnabled(Packs(), f) };
+        model.Tables.ReservedWords.LocalPlayerGender = () => localGender;
+        return model;
+    }
 
     static (UiHost, MyInfoController, MyCharacter, List<string>) Load(Action<MyInfoController> setup = null,
                                                                        Func<MyCharacter, MyInfoController> make = null)
@@ -257,6 +265,35 @@ public partial class MyInfoTests
         c.Close();
         c.OnCallback("onAddStatPointStop", new object[] { 1 });
         Assert.That(probe.Sent, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void HealthPointsAnsweredLetTheRowsGoOnAgain()
+    {
+        // m_254 is cleared by a changed stat other than health, spirit and stamina only, so points held into health would stop
+        // the rows and the held button until the window is opened again: the server's answer to the points ends the wait too
+        Packs();
+        var probe = new StatPointProbe();
+        var (h, c, me, errors) = Load(probe.Hook);
+        Assert.That(errors, Is.Empty);
+        long now = 0;
+        var unwatch = c.WatchRecord(me, () => now);
+        var remain = h.FindNamed("m_remainStatPoint", (AsDisplayObject)h.Child("m_remainPoint"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Is.EqualTo(new[] { new AttributePointAddRequest(4, 1) }));
+        int total = me.StatPoints.Total, spent = me.StatPoints.GetStatPoints(4);
+        var points = StatPointBook.CostIds.Select(id => ((byte)id, me.StatPoints.GetStatPoints(id) + (id == 4 ? 1 : 0))).ToArray();
+        me.StatPoints.Apply(new AttributePointMessage.Stats(total, points));
+        Assert.That(me.StatPoints.GetStatPoints(4), Is.EqualTo(spent + 1));
+        c.Process(0); now = 1000; c.Process(now);
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("2"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("1"), "the next held point counts");
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Has.Count.EqualTo(2));
+        unwatch();
     }
 
     [Test]
@@ -567,6 +604,29 @@ public partial class MyInfoTests
         Assert.That(c.GetBinding(MyInfoController.GemBag + ".0"), Is.Null, "transparency: always valid, no item");
     }
 
+    /// <summary>
+    /// The settings button of the transparency badge: the item's gem subtype is 1 and the character is the player's own (GemSlot
+    /// @0x14126dd30, gemslot.cpp:284). GMS2 data has the gem subtype in the gem system's own column.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheTransparencyBadgeHasASettingsButtonOnTheOwnCharacter()
+    {
+        Packs();
+        var items = NewModel().Tables.Items;
+        int badge = Enumerable.Range(70000000, 1000000).FirstOrDefault(i => items.Get(i) is { IsGemItem: true, GemSubtype: 1 });
+        Assert.That(badge, Is.Not.Zero, "the data has transparency badges");
+        foreach (bool own in new[] { true, false })
+        {
+            var (h, c, _, _) = Load(x => Dress(x, new uint[] { 10000001 }, badge, own ? "" : Another), me => new MyInfoController { PcInfoDialog = !own, Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints });
+            c.OnCallback("onChangeTab", new object[] { 2 });
+            var gem = c.GetBinding((own ? MyInfoController.GemBag : MyInfoController.PcGemBag) + ".0");
+            Assert.That(gem, Is.Not.Null);
+            Assert.That(Rt.ToNumber(h.Get(gem, "itemID")), Is.EqualTo(badge));
+            Assert.That(Rt.ToBoolean(h.Get(gem, "config")), Is.EqualTo(own), own ? "the own character's" : "another player's");
+        }
+    }
+
     [Test]
     [GameData]
     public void GearScoreIsTheWornLayerZeroItemsLevel()
@@ -643,6 +703,13 @@ public partial class MyInfoTests
             Assert.That(Cell(0, 7, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(14)));
         }
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
+        // the GMS2 client's rows: bonus attack is its stat 0x21, and the KMS specials without a name in its data are not sent
+        Assert.That(Cell(1, 1, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(UiDataRows.IsKr(Packs()) ? 0x1d : 0x21)).And.Not.Empty);
+        for (int g = 0; g < 3; g++)
+            for (int i = 0; i < (int)Rt.ToNumber(h.Get(h.Invoke(manager, "getChildAt", g), "numChildren")) - 1; i++)
+                Assert.That(Cell(g, i, "m_statName"), Is.Not.Empty.And.Not.EqualTo("null"), "row " + i + " of group " + g);
+        if (!UiDataRows.IsKr(Packs()))
+            Assert.That((Cell(1, 23, "m_statName"), Cell(2, 17, "m_statName")), Is.EqualTo((c.Model.Tables.SpecialAbilityName(0x36), c.Model.Tables.SpecialAbilityName(0x37))), "the last rows");
     }
 
     /// <summary>KMS only: GMS2 has no shield row (no s_pc_info_name_shield); <see cref="AdvancedShowsTheStatLabels"/> checks that
@@ -775,11 +842,13 @@ public partial class MyInfoTests
         TestContext.WriteLine($"15000001: transferType {wd.TransferType} shopSell {wd.ShopSell} -> {tip.Data["notExchange"]}");
         Assert.That(tip.Data["notExchange"], Is.EqualTo(first + "\n" + bind));
 
-        // a gem in a socket: the gem checks are not ported, so the member is left out
+        // a gem that can be traded in a socket changes nothing, one that cannot makes the item untradable (CanTradeItem's gem check)
         w.Socket.MaxSlot = 1; w.Socket.Gems.Add(new SocketGem { GemId = 40100001 });
         tip = new ItemTooltip(m, 0x200);
         tip.Fill(Ms2.Ui.Hud.InventoryController.ToItem(w, m.Tables.Items));
-        Assert.That(tip.Data.ContainsKey("notExchange"), Is.False);
+        bool gem = ItemTradeRules.GemsTradeable(w.Socket, id => m.Tables.Items.Get(id), new DateTimeOffset(m.Now).ToUnixTimeSeconds());
+        Assert.That(((string)tip.Data["notExchange"]).Contains("Tradable 3 time(s)"), Is.EqualTo(gem));
+        Assert.That(tip.Data["notExchange"], Does.EndWith("\n" + bind));
     }
 
     [Test]
@@ -978,6 +1047,12 @@ public partial class MyInfoTests
         shift = true;
         Assert.That(Rows(Tip(bag))[2], Is.EqualTo(S(0x17) + " value 25 up"));
         shift = false;
+
+        // bonus attack comes right after the attack of a weapon, under the id each client gives it
+        int bonus = UiDataRows.IsKr(Packs()) ? 0x1d : 0x21;
+        bag.Options.Stat[0][bonus] = 7; bag.Options.Stat[0][bonus + 1] = 3;
+        Assert.That(Rows(Tip(bag)).Skip(1).Take(2), Is.EqualTo(new[] { t.Common("s_word_stat_bap") + " value 7 up", S(bonus + 1) + " value 3 up" }));
+        bag.Options.Stat[0].Remove(bonus); bag.Options.Stat[0].Remove(bonus + 1);
 
         // a two-handed weapon replaces both hands: physical attack 0 - (40 + 5)
         Assert.That(Rows(Tip(Rec(15000001, 11, EquipSlot.RH))), Does.Contain(S(0x17) + " value 45 down"));
@@ -1799,6 +1874,35 @@ public partial class MyInfoTests
         var w = c.WornSlot(Slot(4));
         Assert.That((w?.Item.Uid, w?.Slot, w?.Kind), Is.EqualTo(((long?)rh, (int?)5, (int?)0)), "LH shows the RH item: its own slot");
         Assert.That(c.WornSlot(Slot(6)).HasValue || c.WornSlot("InventoryDialog.0").HasValue, Is.False, "an empty slot or another name");
+    }
+
+    /// <summary>EquipSlot::vfunc_20 / vfunc_21 (equipslot.cpp:186-206) and GemSlot's (gemslot.cpp:164-184): the material sound of the
+    /// slot's item as its drag starts and ends.</summary>
+    [Test]
+    [GameData]
+    public void AWornItemAndAWornGemSoundWhenPickedUpAndPutDown()
+    {
+        Packs();
+        var sounds = new List<long>();
+        var (h, c, _, errors) = Load(x => x.ItemSound = i => sounds.Add(i.Uid));
+        Assert.That(errors, Is.Empty);
+        long rh = c.Record().Equips.First(e => e.Id == 15000001).Uid;
+        void Drag(string slot)
+        {
+            NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { slot });
+            NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { slot, slot });
+        }
+        Drag(MyInfoController.EquipBag + ".5");
+        Assert.That(sounds, Is.EqualTo(new[] { rh, rh }));
+        Drag(MyInfoController.EquipBag + ".6");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty equip slot");
+        c.OnCallback("onChangeTab", new object[] { 2 });
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(200 + i * 16); }
+        sounds.Clear();
+        Drag(MyInfoController.GemBag + ".2");
+        Assert.That(sounds, Is.EqualTo(new[] { 2003L, 2003L }), "the worn gem of type 3");
+        Drag(MyInfoController.GemBag + ".1");
+        Assert.That(sounds.Count, Is.EqualTo(2), "an empty gem slot");
     }
 
     /// <summary>An inventory's bag slots, "InventoryDialog.N", over the records given (InvenSlot / Unk_Inventory).</summary>

@@ -557,10 +557,16 @@ public sealed partial class AvatarView : Node
     /// util.cpp:245): applies the preview skin colours (packed ARGB 0xAARRGGBB) and rebuilds the preview copy.</summary>
     public void SetSkinColor(uint color0, uint color1)
     {
+        skinOverride = PackedSkin(color0, color1);
+        Refresh();
+    }
+
+    /// <summary>FUN_141b6dea0 (@0x141b6dea0, util.cpp:245) of the two colours a movie sends.</summary>
+    internal static Ms2.Net.Packets.SkinColor PackedSkin(uint color0, uint color1)
+    {
         var primary = new Ms2.Net.Packets.Rgba((byte)color0, (byte)(color0 >> 8), (byte)(color0 >> 16), 0xFF);
         var secondary = new Ms2.Net.Packets.Rgba((byte)color1, (byte)(color1 >> 8), (byte)(color1 >> 16), 0xFF);
-        skinOverride = new Ms2.Net.Packets.SkinColor(primary, secondary);
-        Refresh();
+        return new Ms2.Net.Packets.SkinColor(primary, secondary);
     }
 
     /// <summary>UIAvatarPC::SetPose / ApplyPose (@0x1418bd860 / @0x1418bcd80, uiavatarbase.cpp:1007,1471,1683;

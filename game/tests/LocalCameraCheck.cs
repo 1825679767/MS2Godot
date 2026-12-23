@@ -55,6 +55,7 @@ public partial class LocalCameraCheck : Node
             }
         }
         public float FollowDistance => 800f;
+        public (float Yaw, float PlayerHeight) FieldView => (0.6f, 200f);
         /// <summary>The follow mode's zoom as Field keeps it: the hand-over and the entry.</summary>
         public readonly TargetCameraZoom Zoom = new() { Setting = new FieldCamera() };
         public int Entries, Snaps;

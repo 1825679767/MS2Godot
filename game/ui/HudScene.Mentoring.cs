@@ -181,9 +181,9 @@ public partial class HudScene
         var c = InviteMentoring();
         if (InviteMentoringOpen) c.Close();
         if (mentorPage) c.ShowMentorPage(); else c.ShowMenteePage();
+        c.Beside = mentoring; // read by the load (OnLoadComplete @0x140c2e2c0 ends with the placing)
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         inviteMentoringMovie = m;
-        c.Beside = mentoring;
         GD.Print($"invite mentoring: load={m.Loaded} mentor={mentorPage}");
         uiRoot.AddChild(m);
     }

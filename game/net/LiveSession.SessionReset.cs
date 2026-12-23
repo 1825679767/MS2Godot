@@ -65,6 +65,8 @@ public partial class LiveSession
         // the login server's dialect: the next login sets it again (FetchServerListAsync), so a single player game started from
         // the launcher after a session on an extended server files items by the stock tab rule
         r.Register("serverDialect", () => Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialect.Stock);
+        // the server's balance numbers: a single player game started after the session has the data files' ones
+        r.Register(nameof(balance), () => { ResetBalance(); balancePacks = null; });
         r.Register(nameof(ChannelLoads), () => { ChannelLoads.Clear(); lastChannelLoadAsk = long.MinValue / 2; });
         r.Register(nameof(LastLoginRefusal), () =>
         {
@@ -105,7 +107,7 @@ public partial class LiveSession
         // 4. Social, community, trade, market, and wedding caches
         r.Register(nameof(Party), () => Party.ClearPartyAndRecruitment());
         r.Register(nameof(guilds), () => guilds?.LeaveGame());
-        r.Register(nameof(GroupChats), () => GroupChats.Clear());
+        r.Register(nameof(groupChats), () => groupChats?.Clear());
         r.Register(nameof(clubs), () => clubs?.Clear());
         r.Register(nameof(mails), () => mails?.Clear());
         r.Register(nameof(buddies), () => buddies?.Clear());
@@ -169,7 +171,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonRecords), () => DungeonRecords.Clear());
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
-        r.Register(nameof(Factors), () => Factors.Reset());
+        r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
@@ -201,6 +203,7 @@ public partial class LiveSession
         r.Register(nameof(PcBang), () => PcBang.ResetSession());
         r.Register(nameof(CashMarket), () => CashMarket.Reset());
         r.Register(nameof(Snowmen), () => { Snowmen.Clear(); snowmanBoard = null; });
+        r.Register(nameof(ItemBuffs), () => ItemBuffs.Clear());
         r.Register(nameof(Bingos), () => { Bingos.Clear(); bingoBoard = null; });
         r.Register(nameof(roulette), () => roulette = null);
         r.Register(nameof(FinishPaybacks), () => FinishPaybacks.Clear());
@@ -216,6 +219,8 @@ public partial class LiveSession
         r.Register(nameof(SaleHousings), () => SaleHousings.Clear());
         r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
         r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
+        r.Register(nameof(StringUpdates), () => StringUpdates.Clear());
+        r.Register(nameof(ontime), () => ontime?.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });
@@ -251,6 +256,7 @@ public partial class LiveSession
         r.Register(nameof(ExchangeScrollSales), () => ExchangeScrollSales.Clear());
         r.Register(nameof(EventFieldPopups), () => EventFieldPopups.Clear());
         r.Register(nameof(ShutdownItems), () => ShutdownItems.Clear());
+        r.Register(nameof(SaleItemsRestricted), () => SaleItemsRestricted.Clear());
         r.Register(nameof(QuestRewards), () => QuestRewards.Clear());
         r.Register(nameof(LevelUpPackage), () => LevelUpPackage.Clear());
         r.Register(nameof(BlueMarble), () => BlueMarble.Clear());
@@ -270,13 +276,14 @@ public partial class LiveSession
         r.Register("termTags", () => TermTagStore.Instance.Clear());
 
         // 7. Field/character transient caches, dialogs, and global UI state
-        r.Register(nameof(proxyHomes), () => { proxyHomes.Clear(); proxyCharacters.Clear(); });
+        r.Register(nameof(playerProxies), () => playerProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
         r.Register(nameof(OwnRideAction), () => OwnRideAction = null);   // PCBase m_spB00 goes with the own pc
         r.Register("ownRideLook", ClearOwnRideLook);   // PCBase m_spB18 (RideeItemInfo) goes with the own pc
+        r.Register(nameof(rideReturn), () => rideReturn.Clear());        // MyPC m_sp1608 goes with the own pc
         r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null);
         r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false);  // PC m_b1224 starts false (pc.cpp:646)
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC
@@ -321,6 +328,7 @@ public partial class LiveSession
         r.Register(nameof(displayRanking), () => { displayRanking = null; guildPosters = null; });
         r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; autoInteraction?.Cancel(); autoInteraction = null; autoGatherRecipeType = null; ResetHomemadeOnLeave(); homemadeCubeAction.Clear(null); nurturingCubeAction.Clear(null); homemadePlayer = null; homemadeLoopAllowed = null; homemadeCanUseNoWatchFn = null; homemadeCanUseWatchFn = null; homemadeLimitStateFn = null; inInteractionStateFn = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
         r.Register(nameof(talkUi), () => { talkUi = null; talkDialogs = null; TalkNpcId = 0; });
+        r.Register(nameof(talkRewards), () => talkRewards = null);   // another character does not get what this one's talk left unshown
         r.Register("hudControllers", () => { TargetBar = null; StanceBar = null; KillCount = null; DuelBar = null; SystemMailNotify.Clear(); });
         r.Register("playerFlags", () =>
         {

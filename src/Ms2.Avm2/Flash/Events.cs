@@ -423,6 +423,18 @@ public class AsStatusEvent : AsEvent { [As] public const string STATUS = "status
 public class AsEventPhase : AsObject { [As] public const int CAPTURING_PHASE = 1, AT_TARGET = 2, BUBBLING_PHASE = 3; }
 
 /// <summary>
+/// What a repeating timer's listener reads that a timeline can change without a script or the host having a part in it. For a
+/// listener that works the same result out each time (<see cref="AsTimer.Inputs"/>).
+/// </summary>
+public interface ITimerInputs
+{
+    /// <summary>Reads the inputs as they are now, before a run; false when this movie's state cannot be judged by them.</summary>
+    bool Take();
+    /// <summary>Whether the inputs are what the last <see cref="Take"/> or Same read; the ones read now are kept. No allocation.</summary>
+    bool Same();
+}
+
+/// <summary>
 /// flash.utils.Timer (Instances::fl_utils::Timer, sfr_as3_14.cpp:863-960). A running timer is a core on the movie's
 /// interval timer list (<see cref="Runtime.IntervalTimer"/>), the same list as setTimeout and setInterval, made at start
 /// with the delay and repeat count of that moment: a delay or repeatCount set while it runs only takes effect at the next
@@ -478,7 +490,31 @@ public class AsTimer : AsEventDispatcher
     internal void ExecuteEvent()
     {
         count = unchecked((int)core.CurrentCount);
+        if (inputs != null && repeatCount == 0) { SendUnlessRepeated(); return; }
         Send("flash.events.TimerEvent", "timer");
         if (count >= repeatCount) Send("flash.events.TimerEvent", "timerComplete");
+    }
+
+    /// <summary>
+    /// Set by the host on an endless timer whose listeners only work out positions from the movie's state: a fire whose run
+    /// would repeat the last one is counted but not sent. That is when the last run changed nothing on the display list, no
+    /// script ran and the host touched nothing since (<see cref="Runtime.Touches"/>), and the inputs are the same.
+    /// </summary>
+    public ITimerInputs Inputs { get => inputs; set { inputs = value; taken = false; seen = -1; } }
+    ITimerInputs inputs;
+    bool taken;
+    long seen = -1;
+
+    void SendUnlessRepeated()
+    {
+        var rt = RT;
+        if (rt.Touches != seen) taken = false;
+        else if (!taken) taken = inputs.Take();
+        else if (inputs.Same()) return;
+        long marks = rt.DisplayMarks;
+        Send("flash.events.TimerEvent", "timer");
+        Send("flash.events.TimerEvent", "timerComplete");
+        if (rt.DisplayMarks != marks) taken = false;     // it moved something: the next run may still move more
+        seen = rt.Touches;
     }
 }

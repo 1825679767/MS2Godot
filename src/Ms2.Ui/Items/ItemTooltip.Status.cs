@@ -10,8 +10,9 @@ namespace Ms2.Ui.Items;
 /// The item data's additional effects (&lt;AdditionalEffect id level&gt;) are rows of the constant kind, and count in the compact
 /// block (<see cref="VisibleAdditionalEffectNames"/>).
 /// A pet item takes the same blocks: its kind rows scaled by its level (<see cref="OptionDescription"/>), the option count row, then
-/// the exp gauge (<see cref="AppendPetExpGauge"/>). STILL-OPEN, left out (no "itemStatus" member): merge items (subtype 2, FUN_1409cb7b0), and the compact block of an item whose socket max count comes from Lua
-/// (no socketDataId).
+/// the exp gauge (<see cref="AppendPetExpGauge"/>). A merge stone has its option
+/// ranges as "itemMerge" instead (<see cref="SetMergeStone"/>). STILL-OPEN, left out: the compact block of an item whose socket max
+/// count comes from Lua (no socketDataId).
 /// </summary>
 public sealed partial class ItemTooltip
 {
@@ -29,14 +30,21 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// FUN_1409c7cc0 (astooltip.cpp:871), "itemMovie": without flag 0x40, the item data's movie, set even when empty. A UGC
-    /// item (type 0x16) uses its UGC look's movie instead, and only when it has UGC info.
-    /// STILL-OPEN: that UGC movie (CUgcManager::FUN_1418859f0, the common resource's UGC movie or the download path of the
-    /// UGC name); a UGC item sets nothing here.
+    /// item (type 0x16) with a design shows the design's picture instead: the default blueprint picture while the file is
+    /// being downloaded (CUgcManager::FUN_1418859f0, <see cref="UiModel.UgcBlueprintImage"/>), else the local file
+    /// (GetDownloadFilePath(9)); without a design the member is left out.
     /// </summary>
     void SetItemMovie(Item item)
     {
         if ((Flags & 0x40) != 0) return;
-        if (item.Data.Type == 0x16) return;
+        if (item.Data.Type == 0x16)
+        {
+            if (item.Record is not { HasUgc: true, Ugc: { Uid: > 0 } look }) return;
+            string file = string.IsNullOrEmpty(look.Url) ? "" : model.UgcBlueprintImage?.Invoke(look.Url);
+            Data["itemMovie"] = string.IsNullOrEmpty(file) && !string.IsNullOrEmpty(look.Url)
+                ? Tables.CommonResource("DEFAULT_BLUEPRINT_TOOLTIP_IMAGE_PATH") ?? "" : file ?? "";
+            return;
+        }
         Data["itemMovie"] = item.Data.Movie;
     }
 
@@ -70,7 +78,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>FUN_140631600 (itemsocketsystemutil.cpp:2203): a stat value in its value text; a rate stat
     /// (IsStatKindTwo) in tenths (FUN_1409e0bf0), else the int (FUN_1409e0970).</summary>
-    string StatValue(int stat, int value)
+    internal string StatValue(int stat, int value)
     {
         var o = Tables.ItemOptions;
         return o.IsStatRate(stat) ? ClientFormat.Format(o.StatValueText(stat), value / 10.0f) : ClientFormat.Format(o.StatValueText(stat), value);
@@ -79,7 +87,7 @@ public sealed partial class ItemTooltip
     /// <summary>FUN_140631830 (itemsocketsystemutil.cpp:2227): a special value in its value text; a rate special
     /// (FUN_14081dcd0) in tenths; a skill level-up tier (IsSkillLevelUpTier, 0x4d-0x5a) its job lines
     /// (<see cref="SkillTierText"/>) for the item data.</summary>
-    string SpecialValue(int special, int value, ItemData data)
+    internal string SpecialValue(int special, int value, ItemData data)
     {
         var o = Tables.ItemOptions;
         if (o.IsSpecialRate(special)) return ClientFormat.Format(o.SpecialValueText(special), value / 10.0f);
@@ -178,7 +186,7 @@ public sealed partial class ItemTooltip
     void SetItemStatusOptions(Item item)
     {
         var d = item.Data;
-        if (d.Subtype == 2) return;                         // FUN_1409cb7b0: STILL-OPEN
+        if (IsMergeStone(d)) { SetMergeStone(d); return; }                 // FUN_1409cb7b0
         var rec = RecordOf(item);
         string separator = Common("s_tooltip_itemoption_kinds_space");   // 0xbf5
         var o = Tables.ItemOptions;

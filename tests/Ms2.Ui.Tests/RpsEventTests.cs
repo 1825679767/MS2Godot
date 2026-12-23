@@ -219,6 +219,33 @@ public class RpsEventTests
         Assert.That(o.Rt.Errors, Is.Empty);
     }
 
+    /// <summary>Esc and the window's close button (UIDialog vfunc_69 / vfunc_70, uidialog.cpp:637 / :645) both run vfunc_71
+    /// (@0x140e82e40) first: the open banner asks, without it the window closes.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void EscAndTheCloseButtonAskWhileTheBannerIsOpen(string set)
+    {
+        foreach (bool esc in new[] { true, false })
+        {
+            var r = new Rig(Event());
+            var o = Open(set, r);
+            var c = o.C;
+            void Ask() { if (esc) c.EscapeClose(); else Assert.That(c.OnCallbackBeforeDialog("onCloseDialog", Array.Empty<object>()), Is.True); }
+            r.Banner = true;
+            c.RefreshBannerButton();
+            Ask();
+            Assert.That(o.Boxes.Select(b => b.Extra), Is.EqualTo(new[] { "askClose" }), $"esc {esc}");
+            Assert.That(c.IsClosed, Is.False, $"esc {esc}: the box decides");
+            r.Banner = false;
+            c.RefreshBannerButton();
+            Ask();
+            for (int i = 0; i < 60; i++) o.P.Tick();   // the close motion
+            Assert.That(o.Boxes, Has.Count.EqualTo(1));
+            Assert.That(c.IsClosed, Is.True, $"esc {esc}: no banner");
+            Assert.That(o.Rt.Errors, Is.Empty);
+        }
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheTooltipIsTheItemByIdAndRank(string set)

@@ -1003,6 +1003,25 @@ public sealed class BeautyShopDialogController : UiController
         if (preview && capHidden) EmitNotice(Model?.Tables.Common(0x270), SystemTextController.Warning, false);
     }
 
+    /// <summary>OnChangeActiveMyCodiTab (@0x1418c9b20, uibeautyshopdialog.cpp:1769): the outfit tab in use ran out, so a box says so and
+    /// its OK looks at the worn cap again; another tab does it at once.</summary>
+    public void OnCodiTabChanged(bool active)
+    {
+        if (Host?.Entity == null) return;
+        if (active) RefreshCapPreview();
+        else ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common("s_beauty_msg_by_expired_codi"), 0,
+            (button, _) => { if (button == 0) RefreshCapPreview(); return true; }));
+    }
+
+    /// <summary>FUN_1418c9610 (:1679-1700): the hair shop's cap box follows the cap now worn, and the preview is applied to it.</summary>
+    void RefreshCapPreview()
+    {
+        if (Host?.Entity == null || Customize == null || ShopKind != KindHair) return;
+        capHidden = CapSlotHidden?.Invoke() ?? false;
+        Host.Invoke(Host.Entity, "setEnableCheckPreviewWithCap", IsEquipCap?.Invoke() ?? false);
+        ApplyCapPreview?.Invoke(PreviewWithCap);
+    }
+
     public override bool OnCallback(string name, object[] args)
     {
         if (BillIsOpen?.Invoke() == true || InputOff) return false;   // behind the modal bill, and after a buy until its answer, the shop takes no input

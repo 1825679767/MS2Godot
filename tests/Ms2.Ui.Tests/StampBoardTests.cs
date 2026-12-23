@@ -198,6 +198,28 @@ public class StampBoardTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>getTooltipItem (uistampeventdialog.cpp:138) is the tooltip by item id, the one form with the sell price line.</summary>
+    [Test]
+    [GameData]
+    public void ARewardsTooltipIsTheOneByItemId()
+    {
+        var (packs, src) = SetData();
+        var model = new UiModel(GameTables.Shared(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+        var c = new StampEventDialogController(Make().Board);
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        Assert.That(new UiHost(p, c, model).Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        var want = Ms2.Ui.Items.ItemTooltip.ById(model, 0x20, Potion, 1);
+        Assert.That(want, Is.Not.Null);
+        var got = c.GetUserData("getTooltipItem", new object[] { Potion, 1 }) as IDictionary<string, object>;
+        Assert.That(got, Is.Not.Null);
+        Assert.That(got.Keys, Is.EquivalentTo(want.Keys));
+        // the item form has other members: the two must not be mixed up
+        var item = new Ms2.Ui.Items.ItemTooltip(model, 0x20);
+        Assert.That(item.Fill(Ms2.Ui.Items.Item.Create(model.Tables.Items, Potion, 1)), Is.True);
+        Assert.That(((IDictionary<string, object>)item.Data).Keys, Is.Not.EquivalentTo(want.Keys));
+    }
+
     /// <summary>OnLoadComplete (uistampeventdialog.cpp:108-111) plays the background clip m_eventBg at the event's title tag
     /// (ASMovieClip::vfunc_13 = GotoAndPlay, asmovieclip.cpp:111): a "halloween" event shows the halloween background.</summary>
     [Test]

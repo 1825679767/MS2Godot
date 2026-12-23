@@ -72,6 +72,8 @@ public partial class HudScene
             ServerTime = () => live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             ShowClaimedBox = benefit => ShowVipClaimedBox(tables, benefit),
             ToggleGoodsShop = ToggleVipGoodsShopHook,
+            ItemUsableState = PremiumItemUsableState,
+            WornFor = item => inventory?.WornCompare(item),
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
@@ -87,6 +89,10 @@ public partial class HudScene
         uiRoot.AddChild(m);
         gameMenu?.OnDialogOpened(0x4f1b);
     }
+
+    /// <summary>GetItemUsableState(CItem(id, rank)) for the rows of the VIP and PC bang windows (uivipdialog.cpp:331, uipcbangdialog.cpp:561).</summary>
+    int PremiumItemUsableState(Ms2.Ui.Items.ItemData data, int rank) =>
+        itemUse != null && Ms2.Ui.Items.Item.Create(data, rank) is { } item ? itemUse.UsableState(item) : 0;
 
     /// <summary>Hook for UIVIPDialog::vfunc_28 onClickBuyGoods (0x4f1d); wired to ToggleVipGoodsShop in the goods shop commit.</summary>
     partial void ToggleVipGoodsShopHook();

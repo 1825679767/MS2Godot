@@ -322,6 +322,11 @@ public partial class CharacterListScene : LobbyFieldScene
         controller.SelectCharacter += OnSelectCharacter;
         controller.GameStart += sn => UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnGameStart, sn);
         controller.CreateCharacter += () => UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnCreatePC);
+        controller.CharacterLimitReached += limit =>
+        {
+            MessageBoxLayer.Ensure(this);
+            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(CharacterListController.LimitText(new GameStrings(assets.Packs, assets.Language).Common(), limit), 0, null, "");
+        };
         controller.DeleteCharacter += () => UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);
         // the delete requests go to the live session; its answers come back to this dialog (GameFlow.Manage)
         controller.DeleteRequest += sn => Flow.GameFlow.Manage(Ms2.Net.Packets.CharacterIdCommand.BeginDelete, sn);

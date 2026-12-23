@@ -61,7 +61,11 @@ public sealed class ItemAutoUseOptionController : UiController, IDragSlotOwner
     /// <summary>The box is shown (FUN_140d73bc0 / ShowMessageBox).</summary>
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
 
+    /// <summary>The state the rows' cooldowns are read from (<see cref="Skills.SkillSlotState"/>); null: no cooldown is told.</summary>
+    public Func<Skills.SlotWorld> SlotWorld;
+
     readonly int[] itemOf = new int[Rows];
+    readonly object[] slotObjects = new object[Rows];    // each row's bound AS slot (m_value18)
     object[] combos = new object[Rows];
 
     public static string SlotName(int i) => Bag + "." + i.ToString(CultureInfo.InvariantCulture);
@@ -184,6 +188,36 @@ public sealed class ItemAutoUseOptionController : UiController, IDragSlotOwner
         else if (state == 1) Host.Set(combos[row], "enabled", true);
         else if (state == 2) { Host.Set(combos[row], "selectedIndex", Thresholds - 1); Host.Set(combos[row], "enabled", false); }
     }
+
+    /// <summary>The bind: the row keeps its AS slot, which the cooldown events call.</summary>
+    public override void OnBindData(string name, object data) { if (ParseSlot(name, out int i)) slotObjects[i] = data; }
+
+    protected internal override void OnUnload()
+    {
+        base.OnUnload();
+        Array.Clear(slotObjects);
+    }
+
+    /// <summary>vfunc_oa0_25 (@0x140f4fa30, uiitemautouseoptiondialog.cpp:568) through the slot bag to Slot::vfunc_23 (:358): a cooldown
+    /// started on <paramref name="key"/>; a row whose found item casts a skill on that key runs its slot's onCooldownStart.</summary>
+    public void OnCooldownStarted(ulong key)
+    {
+        for (int i = 0; i < Rows; i++)
+            if (RowSkill(i) is { } id && SlotWorld?.Invoke() is { } w && Skills.SkillSlotState.NotifyCooldownStart(w, id, key, out float remain, out float total))
+                Host.Invoke(slotObjects[i], "onCooldownStart", (double)remain, (double)total);
+    }
+
+    /// <summary>vfunc_oa0_26 (@0x140f4fa90, :576) through the slot bag to Slot::vfunc_24 (:364): a cooldown ended.</summary>
+    public void OnCooldownEnded(ulong key)
+    {
+        for (int i = 0; i < Rows; i++)
+            if (RowSkill(i) is { } id && SlotWorld?.Invoke() is { } w && Skills.SkillSlotState.NotifyCooldownEnd(w, id, key))
+                Host.Invoke(slotObjects[i], "onCooldownEnd");
+    }
+
+    /// <summary>Slot::FUN_140f4e0e0 (:217): the skill of the row's item, found through the pet manager; null for none.</summary>
+    uint? RowSkill(int row) =>
+        !IsClosed && Host?.Entity != null && slotObjects[row] != null && FindPetItem(itemOf[row])?.Data is { SkillId: > 0 } d ? (uint)d.SkillId : null;
 
     // ---- slots -------------------------------------------------------------------------------------------------------
 

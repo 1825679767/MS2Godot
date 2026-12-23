@@ -332,4 +332,14 @@ public class DungeonRoomTableTests
         if (grouped) Assert.That(t.GetMatchRooms(200, uint.MaxValue), Is.Not.Empty);
         Assert.That(t.RoomList.Where(r => r.GroupType != 0).Count(), Is.EqualTo(Enumerable.Range(0, 20).Sum(g => t.GetGroupRooms(g).Count)));
     }
+
+    // MapTile::FUN_141b94b90 (wireframemanager.cpp:124): the listed days count from 1, Sunday
+    [Test]
+    public void ARoomIsOpenOnItsListedDays()
+    {
+        var t = Rooms("<dungeonRoom dungeonRoomID='1' limitDayOfWeeks='1,7'/><dungeonRoom dungeonRoomID='2'/>");
+        var days = System.Enum.GetValues<System.DayOfWeek>();
+        Assert.That(days.Where(t.GetRoom(1).OpenOn), Is.EqualTo(new[] { System.DayOfWeek.Sunday, System.DayOfWeek.Saturday }));
+        Assert.That(days.All(t.GetRoom(2).OpenOn), Is.True);
+    }
 }

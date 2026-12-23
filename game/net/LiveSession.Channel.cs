@@ -137,6 +137,11 @@ public partial class LiveSession
             catch (Exception ex) { GD.PushWarning("live: extension remote motion does not read: " + ex.Message); }
             return;
         }
+        if (ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.BalanceTables)
+        {
+            OnBalanceTables(agreed, p);
+            return;
+        }
         ChannelLoadAnswer answer;
         DesignLabScriptMessage script;
         try { answer = ChannelLoadAnswer.Accept(agreed, p); script = DesignLabScriptMessage.Accept(agreed, p); }

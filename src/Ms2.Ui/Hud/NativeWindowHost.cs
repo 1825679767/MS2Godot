@@ -26,16 +26,25 @@ public interface INativeWindow
     bool Wheel(double x, double y, int notches);
     /// <summary>The mouse went down beside the window.</summary>
     void PressedOutside();
+
+    /// <summary>What the window's parts sound like. A window that names nothing is silent, which its test does not let pass.</summary>
+    PressSounds Sounds => null;
+    /// <summary>The sound the left button going down at a place asks for: that of its part, null for a silent part and for one
+    /// that takes no press now.</summary>
+    string PressSound(double x, double y) => null;
 }
 
-/// <summary>What the canvas of such a window asks of it: whether something of it has to be drawn again.</summary>
-public interface IDrawnWindow : INativeWindow
+/// <summary>What a canvas asks of what it draws: whether something of it has to be drawn again.</summary>
+public interface IDrawn
 {
     /// <summary>Something needs drawing (once until the marks are taken).</summary>
     Action Changed { get; set; }
     bool Dirty { get; }
     void MarkAll();
 }
+
+/// <summary>A window with a canvas of its own.</summary>
+public interface IDrawnWindow : INativeWindow, IDrawn { }
 
 /// <summary>
 /// The stage side every window drawn by the engine shares. It has no movie: its player holds one empty clip of the window's size
@@ -77,6 +86,8 @@ public abstract class NativeWindowHost : INativeWindowHost
 
     /// <summary>The sizes of the window and of its title bar.</summary>
     protected abstract (double Width, double Height, double BarWidth, double BarHeight) Sizes { get; }
+    /// <summary>Where the window and its title bar begin: a panel may reach above or left of the point the window is placed by.</summary>
+    protected virtual (double X, double Y, double BarX, double BarY) Places => default;
     /// <summary>Puts further objects on the window's clip (a text field).</summary>
     protected virtual void Built(AsMovieClip entity) { }
     /// <summary>The binding of the slot at a place of the window, null where there is none.</summary>
@@ -127,6 +138,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         var panel = Box(e, "m_panel", width, height);
         var bar = Box(e, DragBarName, barWidth, barHeight);
         bar.mouseEnabled = false;
+        (panel.x, panel.y, bar.x, bar.y) = Places;
         e.SetDynamic("m_panel", panel);
         e.SetDynamic(DragBarName, bar);
         Function(e, "setDragBar", _ => { });
@@ -164,9 +176,10 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (Entity == null) return;
         var (width, height, barWidth, barHeight) = Sizes;
-        void Set(string name, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.width = w; s.height = h; } }
-        Set("m_panel", width, height);
-        Set(DragBarName, barWidth, barHeight);
+        var (x, y, barX, barY) = Places;
+        void Set(string name, double x, double y, double w, double h) { if (Entity.GetDynamic(name) is AsSprite s) { s.x = x; s.y = y; s.width = w; s.height = h; } }
+        Set("m_panel", x, y, width, height);
+        Set(DragBarName, barX, barY, barWidth, barHeight);
     }
 
     protected void Function(AsObject on, string name, Action<object[]> f) =>
@@ -205,6 +218,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         HideTooltip();
         Send("OnTopMostLayer");
         var (x, y) = At();
+        UiSound.Play(window.PressSound(x, y));   // before the press: a step to the end of the list switches the arrow off
         window.MouseDown(x, y);
     }
 

@@ -77,6 +77,10 @@ public class CombatScoreTests
         Assert.That(o[10], Is.EqualTo((double)(3f * 0.01f)));
         Assert.That(o[25], Is.EqualTo(100)); Assert.That(o[28], Is.EqualTo(1));
         Assert.That(CombatScore.OffenseArgs(40, stats0, 4, Basic, (s, t) => s == 0x23 ? null : 0f, 1), Is.Null, "a stat not known");
+        float? Bonus(int s) => s switch { 0x1d => 11f, 0x1e => 12f, 0x21 => 21f, 0x22 => 22f, _ => 1f };
+        double[] BonusAttack(bool gms2) => CombatScore.OffenseArgs(40, stats0, 4, Bonus, Special, 1, gms2) is var x ? new[] { x[5], x[29] } : null;
+        Assert.That(BonusAttack(false), Is.EqualTo(new[] { 11.0, 12.0 }));
+        Assert.That(BonusAttack(true), Is.EqualTo(new[] { 21.0, 22.0 }), "GMS2 has bonus attack at 0x21 and 0x22");
         var d = CombatScore.DefenseArgs(40, stats0, Basic, Special);
         Assert.That(d, Has.Length.EqualTo(20));
         Assert.That(d[1], Is.EqualTo(63));

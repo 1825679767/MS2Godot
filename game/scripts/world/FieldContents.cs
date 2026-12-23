@@ -639,11 +639,19 @@ public partial class FieldContents : Node3D
         // fades later; this fade's end neither lowers the cover nor runs the field entry's notifies on the field being left
         if (moving) return;
         Ms2.Ui.FieldMoveCover.Lower();      // the field takes input since StopProgress; a stop without the fade comes here at once
-        (GetTree()?.CurrentScene as HudScene)?.QuestFieldFadeIn();   // UISceneGamePlay::vfunc_58's FUN_1416ca670: the dungeon clear mark cleared, before the notify
-        talk?.OnFadeInComplete();       // UIPopupNpcTalkDialog's NotifyFadeInComplete
-        (GetTree()?.CurrentScene as HudScene)?.FameNotify?.OnFadeInComplete();   // UIFameContentsNotify's
-        (GetTree()?.CurrentScene as HudScene)?.SidePopupOnFadeIn();              // UISidePopupTalk's map entry popup
-        (GetTree()?.CurrentScene as HudScene)?.PkZoneOnFadeIn();                // UISceneGamePlay::vfunc_58's pk zone notice
+        var hud = GetTree()?.CurrentScene as HudScene;
+        var cinematic = offline ? null : Ms2Godot.Net.LiveSession.Instance?.Cinematic;
+        bool ran = new Ms2.Ui.Hud.FieldFadeIn
+        {
+            InFieldSubScene = () => MovieLayerHost.Layers.InFieldSubScene && cinematic?.KeyMode != true,
+            Quests = () => hud?.QuestFieldFadeIn(),
+            CutScene = () => cinematic?.OnFadeInComplete(),
+            TalkPopup = () => talk?.OnFadeInComplete(),
+            FameNotify = () => hud?.FameNotify?.OnFadeInComplete(),
+            SidePopup = () => hud?.SidePopupOnFadeIn(),
+            PkZone = () => hud?.PkZoneOnFadeIn(),
+        }.Complete();
+        if (!ran) GD.Print($"field fade-in: sub scene 0x{MovieLayerHost.Layers.CurrentSubScene:x} is up, no notify");
     }
 
     /// <summary>
