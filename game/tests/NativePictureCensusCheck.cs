@@ -14,7 +14,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, item tooltip)
+/// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, quest journal, item tooltip)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
 /// <list type="bullet">
@@ -48,6 +48,7 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, "uiinventorydialog", BagCanvas.Ask, typeof(BagCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, SkillCanvas.Movie, SkillCanvas.Ask, typeof(SkillCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, CharacterCanvas.Movie, CharacterCanvas.Ask, typeof(CharacterCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
     }
 
@@ -74,7 +75,7 @@ public partial class NativePictureCensusCheck : Node
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && art.Pictures.Has(name)) symbols.Add(name);
 
-        if (movie is "uiinventorydialog" or CharacterCanvas.Movie)
+        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or QuestCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
 
         var layouts = new NativeArt(assets);
