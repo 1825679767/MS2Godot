@@ -10,6 +10,8 @@ public interface INativeWindow
 {
     /// <summary>A mouse button is held on a part of the window.</summary>
     bool Pressing { get; }
+    /// <summary>No tooltip may come now: a button is held, and the mouse did not come back to the part it is held on.</summary>
+    bool TooltipWaits => Pressing;
     /// <summary>Something in the window runs by itself.</summary>
     bool Counting { get; }
     void Advance(double dt);
@@ -316,7 +318,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         HideTooltip();
         if (samePart && uid != 0 && hoverUid != 0 && uid != hoverUid) return false;
         hoverUid = uid;
-        return Host != null && DragBinding == null && !window.Pressing;
+        return Host != null && DragBinding == null && !window.TooltipWaits;
     }
 
     protected void TextTooltip(string text, double x, double y, double width, double height, int align, int offDelay = 60000) =>
