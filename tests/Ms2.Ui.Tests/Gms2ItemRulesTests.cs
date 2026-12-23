@@ -111,6 +111,21 @@ public class Gms2ItemRulesTests
         Assert.That(Check(1, 1), Is.EqualTo(ItemRepackingScroll.Ok), "type 1 with a count");
     }
 
+    [Test]
+    public void DroppingAsksForRuleBitTwo()
+    {
+        bool Drops(ItemData d, int rule)
+        {
+            var it = Item.Create(d, 1);
+            it.Record = new EquipItem { Id = 1, Transfer = new ItemTransfer { Rule = rule } };
+            return ItemTradeRules.CanDrop(it, _ => null, 0);
+        }
+        var gms2 = Gms2Item("<limit transferType=\"6\"/>");
+        Assert.That((Drops(gms2, 4), Drops(gms2, 6), Drops(gms2, 2)), Is.EqualTo((false, true, true)));
+        var kms = new ItemData { Id = 1 };
+        Assert.That((Drops(kms, 4), Drops(kms, 6), Drops(kms, 2)), Is.EqualTo((true, true, false)));
+    }
+
     static string NotExchange(UiModel m, ItemData d, int rarity)
     {
         var tip = new ItemTooltip(m, 0);

@@ -98,7 +98,8 @@ public static class ItemTradeRules
 
     /// <summary>
     /// CanDestroyItem @0x140633700 (itemsocketsystemutil.cpp:2305), the drop on the ground: the transfer's CanDestroy (:2918: not
-    /// bound, FUN_140634cc0 always 1, not locked (FUN_140635870), and the rule bit 4), no set gem, and the enchant's IsEnabled.
+    /// bound, FUN_140634cc0 always 1, not locked (FUN_140635870), and the rule bit 4, in the GMS2 client bit 2), no set gem, and the
+    /// enchant's IsEnabled.
     /// An item without a record has none of the three parts, which pass.
     /// </summary>
     public static bool CanDrop(Item item, Func<int, ItemData> data, long now)
@@ -106,7 +107,7 @@ public static class ItemTradeRules
         if (item == null) return false;
         var r = item.Record;
         if (r == null) return true;
-        if (r.Transfer is { } t && (t.HasBinding || IsLocked(item, now) || (t.Rule & 4) == 0)) return false;
+        if (r.Transfer is { } t && (t.HasBinding || IsLocked(item, now) || (t.Rule & (item.Data?.Gms2 != null ? 2 : 4)) == 0)) return false;
         if (!NoSetGem(r.Socket, data)) return false;
         if (r.Enchant != null && !r.Enchant.HistoryEnabled) return false;
         return true;

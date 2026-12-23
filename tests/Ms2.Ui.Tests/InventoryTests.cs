@@ -2202,7 +2202,8 @@ public partial class InventoryTests
         return (h, c);
     }
 
-    static EquipItem Bag(int id, long uid, short slot, int amount, int rule = 4) =>
+    /// <summary>A bag item; the drop asks for rule bit 4 in the KMS client and bit 2 in the GMS2 client, so it has both.</summary>
+    static EquipItem Bag(int id, long uid, short slot, int amount, int rule = 6) =>
         new() { Id = id, Uid = uid, InventorySlot = slot, Amount = amount, Rarity = 1, Transfer = { Rule = rule } };
 
     [Test]
