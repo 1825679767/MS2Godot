@@ -85,4 +85,38 @@ public partial class MyInfoTests
         return r;
     }
 
+    /// <summary>vfunc_dl_3 / vfunc_dl_4 (uimyinfodialog.cpp:614-644): a bag item's drag lights the equip slot it fits (the item
+    /// model's first slot name), a gem's drag gives "gem", and the end puts every slot back.</summary>
+    [Test]
+    [GameData]
+    public void DraggingABagItemLightsTheSlotItFits()
+    {
+        Packs();
+        var (h, c, _, errors) = Load();
+        var root = (AsDisplayObject)h.Entity;
+        Item Of(int id) => Item.Create(c.Model.Tables.Items, id, 1);
+        var top = Of(11400021);
+        Assert.That(c.DragKind(top), Is.EqualTo("CL"));
+        Assert.That(c.DragKind(Of(70200001)), Is.EqualTo("gem"));
+        // what moves in the window by itself does not count
+        var before = Looks(root);
+        var moving = new HashSet<string>();
+        for (int i = 0; i < 5; i++)
+        {
+            h.Player.Tick();
+            foreach (var (k, look) in Looks(root)) if (!before.TryGetValue(k, out var b) || b != look) moving.Add(k);
+        }
+        before = Looks(root);
+        c.OnInventoryDragStart(top);
+        h.Player.Tick();
+        var during = Looks(root);
+        var changed = during.Where(k => !moving.Contains(k.Key) && (!before.TryGetValue(k.Key, out var b) || b != k.Value)).Select(k => k.Key).ToList();
+        foreach (var s in changed.Take(20)) TestContext.WriteLine($"{s} {before.GetValueOrDefault(s)} -> {during[s]}");
+        Assert.That(changed.Select(k => string.Join('/', k.Split('/').Take(3))).Distinct().Count(), Is.EqualTo(1), "one slot is lit");
+        c.OnInventoryDragEnd();
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var after = Looks(root);
+        Assert.That(changed.Where(k => after.TryGetValue(k, out var a) && a == during[k]), Is.Empty, "no slot stays lit after the end");
+        Assert.That(errors, Is.Empty);
+    }
 }

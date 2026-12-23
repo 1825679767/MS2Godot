@@ -1582,6 +1582,29 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         PeriodText(text, true);
     }
 
+    /// <summary>UIMyInfoDialog::vfunc_dl_3 (@0x141a5a320, uimyinfodialog.cpp:614-636): a bag item starts dragging; the movie's
+    /// onDragStart gets "gem" for a gem (type 7), else the name of the item model's first slot, and lights the slots it fits.
+    /// Only the own window listens (:307).</summary>
+    public void OnInventoryDragStart(Items.Item item)
+    {
+        if (DragKind(item) is { } kind) Host.Invoke(Host.Entity, "onDragStart", kind);
+    }
+
+    /// <summary>The kind <see cref="OnInventoryDragStart"/> gives the movie; null when nothing listens or no item is held.</summary>
+    public string DragKind(Items.Item item)
+    {
+        if (PcInfoDialog || IsClosed || Host?.Entity == null || item?.Data == null) return null;
+        return item.Data.IsGemItem ? "gem"
+            : Items.ItemModelTable.SlotName(Model.Tables.ItemModels.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0);
+    }
+
+    /// <summary>UIMyInfoDialog::vfunc_dl_4 (@0x141a5a4e0, uimyinfodialog.cpp:639-644): the drag's end, onDragEnd.</summary>
+    public void OnInventoryDragEnd()
+    {
+        if (PcInfoDialog || IsClosed || Host?.Entity == null) return;
+        Host.Invoke(Host.Entity, "onDragEnd");
+    }
+
     /// <summary>m_258: m_equip's m_period (SetTextHTMLW for the period, SetTextW("") on another tab).</summary>
     void PeriodText(string text, bool html = false)
     {
