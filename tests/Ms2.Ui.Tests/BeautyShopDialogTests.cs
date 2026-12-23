@@ -36,14 +36,16 @@ public class BeautyShopDialogTests
     sealed class Cust : IBeautyCustomize
     {
         public int EditItemId { get; set; }
-        public bool HasChanges { get; set; }
+        bool changes;
+        public bool HasChanges { get => changes || IsEditItemAdded || IsEditItemColorChanged; set => changes = value; }   // as Customize::FUN_140cd2a00
         public bool HasStyleChanges { get; set; }
         public bool IsEditItemAdded { get; set; }
         public bool IsEditItemColorChanged { get; set; }
         public bool IsDragging { get; set; }
+        public bool CommitSends = true;
         public List<string> Calls = new();
         public void UpdateEditItems() => Calls.Add("update");
-        public void CommitSlot(int s) => Calls.Add("commit" + s);
+        public bool CommitSlot(int s) { Calls.Add("commit" + s); return CommitSends; }
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
     }
 
@@ -310,6 +312,90 @@ public class BeautyShopDialogTests
         Assert.That(r.C.InputOff, Is.True, "a result of 0 keeps it off");
         r.C.OnPacket(new BeautyShopPacket(8) { Result = 0x33 });
         Assert.That(r.C.InputOff, Is.False, "an answer other than 0 turns it on");
+    }
+
+    /// <summary>Every shop kind's slot (hair, makeup, face, and the skin's slot 0) with the avatar's own Customize and the real movie: the save
+    /// button is off while nothing is changed (Customize::FUN_140cd2a00, uibeautyshopdialog.cpp:1401-1431), so a click opens no bill; a change turns
+    /// it on, and taking the change back turns it off again. A bill answered after the change is gone sends nothing and leaves the shop open to
+    /// input (no answer would ever come); with the change the buy goes out and the input waits.</summary>
+    [GameData]
+    [Test]
+    public void SavingAnUnchangedSlotNeverLocksTheShop()
+    {
+        foreach (int kind in new[] { 1, 2, 3, 4 })
+        {
+            string why = "shop kind " + kind;
+            var r = new Rig();
+            int slot = BeautyStyleDialogController.SlotOfKind(kind);
+            var a = new BeautyCustomizeTests.Avatar();
+            foreach (var s in new[] { EquipSlot.HR, EquipSlot.FA, EquipSlot.FD })
+            {
+                a.Items.Add(new EquipItem { Id = 100 + (int)s, Uid = (int)s, Slot = s, Appearance = new[] { 1f, 1f } });
+                a.Real.Add((int)s);
+            }
+            var cust = new BeautyCustomize(a);
+            var bills = new List<BillData>();
+            r.C.SlotOfKind = BeautyStyleDialogController.SlotOfKind;
+            r.C.Customize = cust;
+            r.C.WireCommit(cust);
+            r.C.OpenBill = bills.Add;
+            r.Wallet = long.MaxValue;
+            cust.SelectSlot(slot);
+            var open = Rig.Open(kind == 4 ? BeautyShopDialogController.PageSkin : BeautyShopDialogController.PageItems);
+            open.Shop = open.Shop with { Category = kind };
+            r.C.OnPacket(open);
+            for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+            r.Sent.Clear();
+
+            void Change(bool on)
+            {
+                if (slot == 0) a.Skin[0] = on ? 77 : 10;
+                else
+                {
+                    var item = a.Clone(a.Items.Single(i => (int)i.Slot == slot));
+                    item.Appearance = new[] { on ? 1.2f : 1f, 1f };
+                    a.Equip(item);
+                }
+                r.C.RefreshButtons();
+            }
+            bool SaveOn()
+            {
+                var save = r.Host.Child("m_save");
+                bool on = Ms2.Avm2.Rt.ToBoolean(r.Host.Get(save, "enabled"));
+                Assert.That(Ms2.Avm2.Rt.ToBoolean(r.Host.Get(save, "mouseEnabled")), Is.EqualTo(on), why + ": the movie's button takes the mouse only while it is on");
+                return on;
+            }
+            void ClickSave()
+            {
+                r.Host.Player.Advance(1000, 3);   // the button's ButtonDelayTimer drops a click soon after the last one
+                r.Host.Invoke(r.Host.Child("m_save"), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            }
+
+            Assert.That(SaveOn(), Is.False, why + ": nothing changed");
+            r.C.OnCallback("OnClickSave", System.Array.Empty<object>());
+            Assert.That(bills, Is.Empty, why + ": the save that is off opens no bill");
+            Assert.That(r.C.Buy(), Is.False, why);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((false, false, 0)), why + ": nothing sent, nothing waited for");
+
+            Change(true);
+            Assert.That(SaveOn(), Is.True, why + ": changed");
+            Change(false);
+            Assert.That(SaveOn(), Is.False, why + ": changed and put back");
+
+            Change(true);
+            ClickSave();
+            Assert.That(bills, Has.Count.EqualTo(1), why + ": the click opens the bill");
+            Change(false);   // a server update puts the slot back behind the bill
+            bills[0].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((false, false, 0)), why + ": the change is gone, the shop stays open");
+
+            Change(true);
+            Assert.That(SaveOn(), Is.True, why + ": changed again");
+            ClickSave();
+            Assert.That(bills, Has.Count.EqualTo(2), why + ": the shop still takes a save");
+            bills[1].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((true, true, 1)), why + ": sent, then waiting");
+        }
     }
 
     /// <summary>The item event listeners (vfunc_21/24/25, uibeautyshopdialog.cpp:896-925) run FUN_1418ca240 (:1868): a successful buy

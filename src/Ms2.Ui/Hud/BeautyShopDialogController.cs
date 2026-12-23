@@ -26,7 +26,8 @@ public interface IBeautyCustomize
     bool IsEditItemAppearanceChanged => false;
     bool IsDragging { get; }
     void UpdateEditItems();
-    void CommitSlot(int slot);
+    /// <summary>Customize::CommitSlot; true when a change of the slot (or the skin colour) was sent.</summary>
+    bool CommitSlot(int slot);
     void RestoreSlot(int slot);
     /// <summary>Customize::SelectSlot: the slot's worn item becomes the edit item (the item edit dialog selects slot 6 at its load).</summary>
     void SelectSlot(int slot) { }
@@ -637,24 +638,28 @@ public sealed class BeautyShopDialogController : UiController
     /// <summary>@0x1418c7ab0: the save / reset buttons and the fee row of the page.</summary>
     public void RefreshButtons()
     {
-        var c = Customize;
-        if (c == null) return;
-        bool state = c.HasChanges, save = state, reset = state;
-        if (Page == PageSpecial) save = reset = state = true;
-        else if (picked != null)
-        {
-            // @0x1418c7ab0 :1417-1429: the picked row (m_278) is locked by the player's level or its achieve, or the picked colour is locked
-            bool locked = RowLocked(picked, PlayerLevel())
-                || (PickedColor.Palette > 0 && IsPaletteColorLocked?.Invoke((int)PickedColor.Palette, (int)PickedColor.Color) == true);
-            if (locked) { state = save = false; reset = true; }
-        }
+        if (Customize == null) return;
+        var (save, reset) = ButtonStates();
         if (Host?.Entity != null)
         {
             if (Host.Child("m_save") is { } s) Host.Set(s, "enabled", save);
             if (Host.Child("m_reset") is { } r) Host.Set(r, "enabled", reset);
         }
         var fee = GetFee(out uint price);
-        if (state || price > 0) UpdateFee(fee, price); else UpdateFee(null, 0);
+        if (save || price > 0) UpdateFee(fee, price); else UpdateFee(null, 0);
+    }
+
+    /// <summary>The save and reset buttons of FUN_1418c7ab0 (:1401-1430): both are on when the edit item or the skin colour was changed
+    /// (Customize::FUN_140cd2a00) and always on the special page; a locked pick turns the save off and the reset on.</summary>
+    (bool Save, bool Reset) ButtonStates()
+    {
+        if (Customize is not { } c) return (false, false);
+        if (Page == PageSpecial) return (true, true);
+        // :1417-1429: the picked row (m_278) is locked by the player's level or its achieve, or the picked colour is locked
+        if (picked != null && (RowLocked(picked, PlayerLevel())
+            || (PickedColor.Palette > 0 && IsPaletteColorLocked?.Invoke((int)PickedColor.Palette, (int)PickedColor.Color) == true))) return (false, true);
+        bool changed = c.HasChanges;
+        return (changed, changed);
     }
 
     /// <summary>FUN_140f02860 (@0x140f02860, uibeautyshopstyledialog.cpp:709-725): checks level and achieve requirements;
@@ -860,7 +865,7 @@ public sealed class BeautyShopDialogController : UiController
     /// icon tag, the price) goes to the dialog. The check box's line, warning and state are set only for a shop with a display coupon (m_1d0.m_20).</summary>
     public void ClickSave()
     {
-        if (OpenBill == null) return;
+        if (OpenBill == null || !ButtonStates().Save) return;   // a button that is off gives no click (SetSaveButtonEnabled, :1431)
         var bill = BuildBill();
         if (bill == null) return;
         int kind = ShopKind;
@@ -912,7 +917,9 @@ public sealed class BeautyShopDialogController : UiController
             if (WornItemId?.Invoke(slot) is { } worn) OldItemId = worn;   // m_2b8 (:1840), after the restore
             Send(new BeautyBuyRequest(ev, couponChecked, Context));
         }
-        else c.CommitSlot(slot);
+        // Ours: a commit with nothing to send (the item event of a server update can put the slot back while the bill is open) gets no
+        // answer, so the shop stays open to input. The client locks it here all the same and never opens it again.
+        else if (!c.CommitSlot(slot)) return false;
         InputOff = true;   // FUN_1412761e0(m_30, 0) (:1860)
         Waiting = true;
         return true;
