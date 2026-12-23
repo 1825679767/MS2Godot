@@ -152,8 +152,8 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
             foreach (var child in new[] { "upArrow", "downArrow", "thumb", "track" })
                 if (pics.ClassOf(scroll, child) is { } part) Rests(pics, part);
 
-        AskCell(pics, cell);
-        AskCell(pics, newCell);
+        AskCell(pics, cell, band: form == ShopForm.Gacha);
+        AskCell(pics, newCell, band: true);
         if (pics.ClassOf(dialog, "m_resetGauge") is { } gauge)
         {
             GaugeGround(pics, dialog, gauge);
@@ -166,12 +166,12 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (form == ShopForm.Gacha) AskCapsules(pics, dialog);
     }
 
-    static void AskCell(NativePictures pics, string cell)
+    static void AskCell(NativePictures pics, string cell, bool band)
     {
         if (pics.ClassOf(cell, "m_bg") is { } bg) Rests(pics, bg, f => pics.Get(bg, f, PlaceIn(pics, cell, "m_bg")));
         else ChildAt(pics, cell, "m_bg", 0);
         if (pics.ClassOf(cell, "m_bg_deco") is { } deco) Rests(pics, deco, f => pics.Get(deco, f, PlaceIn(pics, cell, "m_bg_deco")));
-        Band(pics, cell);
+        if (band) Band(pics, cell);
         foreach (var child in new[] { "textField", "m_remain", "m_starPoint", "m_givePoint", "m_soldOut", "m_requireGuildTrophy", "m_requireGuildNpc", "m_requireNoIcon" })
             if (pics.TransformOf(cell, child) != null) ChildAt(pics, cell, child, 0);
         var over = pics.State(cell, "over");
