@@ -156,7 +156,11 @@ public abstract class NativeWindowHost : INativeWindowHost
         Listen(stage, "mouseDown", Down);
         Listen(stage, "mouseUp", Up);
         Listen(stage, "mouseWheel", ev => { if (Over(ev)) { var (x, y) = At(); window.Wheel(x, y, Math.Sign(ev.delta)); } });
-        Listen(stage, "rightMouseDown", ev => { if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightDown(x, y); } });
+        Listen(stage, "rightMouseDown", ev =>
+        {
+            if (DragBinding == null && Over(ev)) { var (x, y) = At(); window.RightDown(x, y); }
+            else window.RightUp(-1, -1);   // an earlier press whose release was never heard is over
+        });
         Listen(stage, "rightMouseUp", ev =>
         {
             if (DragBinding != null) return;

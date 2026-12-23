@@ -72,6 +72,7 @@ public sealed partial class CubeAvatarView : Node
                 Size = size, TransparentBg = true, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             };
             v.AddChild(v.view);
+            AlphaSortGuard.Attach(v.view);
 
             Node3D model = preset;
             if (model == null)
