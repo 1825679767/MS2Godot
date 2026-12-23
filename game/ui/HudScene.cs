@@ -1961,6 +1961,7 @@ public partial class HudScene : Node, IUiStageHost
             // the own magic guide's remove (OnGuideObject mode 1): RemoveCasterModels(tag, 1, 1) on the own magics
             Action<long> onCasterRemoved = tag => ownTagMagics.RemoveCaster(tag);
             live.MagicCasterRemoved += onCasterRemoved;
+            live.OwnServerMagics += OnOwnServerMagics;
             // OnUgc (@0x1418897f0) modes 0, 2 and 4: FUN_14188f450 (the upload error), OnUploadAccepted, CheckUploadResponse then FUN_141883860
             Action<Ms2.Net.Packets.UgcMessage> onUgcAnswer = m =>
             {
@@ -1980,7 +1981,7 @@ public partial class HudScene : Node, IUiStageHost
             live.UgcBannerMessage += onUgcBanner;
             live.OpenUgcBannerRequested += onOpenBanner;
             live.VersionTimeReceived += onVersionTime;
-            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
+            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.OwnServerMagics -= OnOwnServerMagics; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             live.StringUpdates.Attach(hudModel.Tables);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
@@ -2776,6 +2777,7 @@ public partial class HudScene : Node, IUiStageHost
         // the state sync leaves the old PC's banner and rps/dance state while it is still the own PC
         microgame?.ToIdle();
         player = null; field = null;
+        ownTagMagics.Clear();                        // their owner is gone (FindObjectById, magicdata.cpp:1399): no box of theirs in the new field
         playerNameTag?.FieldChanged();
         playerBar?.FieldChanged();
         epGauge?.FieldChanged();

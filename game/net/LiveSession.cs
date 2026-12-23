@@ -1505,7 +1505,11 @@ public partial class LiveSession : Node
     /// <summary>The revive dialog's sends (Revival 0x1F, RequestMoveField): fire and forget like the client's.</summary>
     public void SendRevival(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
     /// <summary>The field breakables' tag pass sends (Breakable 0x27, WorldService::FUN_141bc3560).</summary>
-    public void SendBreakable(Ms2.Net.Packets.BreakableRequest packet) => Send(packet);
+    public void SendBreakable(Ms2.Net.Packets.BreakableRequest packet)
+    {
+        Send(packet);
+        if (LiveCheck) GD.Print($"live: breakable request {packet}");
+    }
     /// <summary>The vibrate objects' tag pass sends (Vibrate 0x26, WorldService::FUN_141bc3560).</summary>
     public void SendVibrate(Ms2.Net.Packets.VibrateRequest packet) => Send(packet);
 
