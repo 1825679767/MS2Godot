@@ -201,8 +201,9 @@ packets in the same order as without the bit.
 - The packet counts of the retail Ping and of the session resume count the packets in a frame, never the frame.
 
 Measured on recordings of the original servers (KMS2 and GMS2, server to client): 21 to 25 % of the bytes are left when packets
-due within 5 ms share a frame, 29 to 38 % when each has its own; a map entry shrinks to about a quarter. Differences between
-packets instead of whole ones ("delta packets") gained nothing on top of the shared stream, so there are none.
+due within 5 ms share a frame, 29 to 38 % when each has its own; a map entry shrinks to about a quarter. On a running fork
+server 27 % were left in a town, 32 % in a fight and 16 % from the login to the first field. Differences between packets instead
+of whole ones ("delta packets") gained nothing on top of the shared stream, so there are none.
 
 ## Logout (bit 1, reserved)
 
