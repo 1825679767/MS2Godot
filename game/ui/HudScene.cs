@@ -5985,7 +5985,7 @@ public partial class HudScene : Node, IUiStageHost
             SendConfirm = c => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcConfirmRequest(UgcHead(c))),
             LobbyProfile = (id, key) => GD.Print($"ugc: the lobby's profile key for {id} is not in the field"),
             SaveBuffer = SaveBackBuffer,
-            OpenWebUrl = WebBrowser.Navigate,   // ugcmanager_4.cpp:693, :712
+            OpenWebUrl = WebBrowser.OpenExternal,   // ugcmanager_4.cpp:693, :712: the address as it is, in the outside browser (uicommon.cpp:705)
         };
         WireBannerPictures(m.BannerPictures);
         return ugc = m;
