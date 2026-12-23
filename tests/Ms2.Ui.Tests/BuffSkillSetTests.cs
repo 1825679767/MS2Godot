@@ -176,6 +176,28 @@ public class BuffSkillSetTests
     }
 
     [Test]
+    public void SetsKeptBackAreAppliedOneByOneSoAnOpenOnesLayoutIsItsOwn()
+    {
+        // CSkillSystem::AddSkillSet saves the current open set's layout (slotLock 0) from the quick slots: they must show that set
+        var table = SkillSetTable.Load(XDocument.Parse("""
+            <ms2><skillSet id="10" slotLock="0" skillIDs="11" skillLevels="1" /><skillSet id="20" skillIDs="22" skillLevels="1" /></ms2>
+            """), _ => true);
+        int onSlots = 0;   // the set the quick slots show, 0 for the player's own
+        var saved = new List<(int Set, int OnSlots)>();
+        SkillSetList sets = null;
+        sets = new SkillSetList { SaveKeySetting = _ => saved.Add((sets.Current.Id, onSlots)) };
+        bool pending = true;
+        var buffs = new BuffSkillSets(sets, () => table, () => onSlots = sets.Current?.Id ?? 0, () => pending);
+        var list = new AdditionalBuffList((id, _) => new AdditionalLevelData { SkillSetId = (int)id * 10 }) { OwnerIsMyPc = true, SkillSets = buffs };
+        AddTo(list, 1, 1);
+        AddTo(list, 2, 2);
+        pending = false;
+        buffs.Flush();
+        Assert.That(saved, Is.EqualTo(new[] { (10, 10) }));
+        Assert.That(onSlots, Is.EqualTo(20));
+    }
+
+    [Test]
     public void AnotherPcsEffectLeavesTheOwnQuickSlotsAlone()
     {
         var o = new Own();

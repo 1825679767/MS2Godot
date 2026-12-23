@@ -202,13 +202,14 @@ public sealed class BuffSkillSets
         apply?.Invoke();
     }
 
-    /// <summary>The body is bound and its mount on it: the sets kept back go on top, in their order.</summary>
+    /// <summary>The body is bound and its mount on it: the sets kept back go on top, in their order, each one applied before the
+    /// next is added as AdditionalCliList::Add does (additionalcli_2.cpp:208-216): the next Add saves an open set's layout from
+    /// the quick slots, which must show that set by then.</summary>
     public void Flush()
     {
         if (waiting.Count == 0) return;
-        foreach (int id in waiting) { given.Add(id); sets.Add(id, table()); }
+        foreach (int id in waiting) { given.Add(id); sets.Add(id, table()); apply?.Invoke(); }
         waiting.Clear();
-        apply?.Invoke();
     }
 
     /// <summary>The skill system went with its sets (<see cref="SkillSetList.Drop"/>): nothing is given any more.</summary>
