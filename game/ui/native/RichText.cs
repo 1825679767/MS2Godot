@@ -344,9 +344,10 @@ public sealed partial class TextPainter
 
     /// <summary>Draws a block into its field. <paramref name="start"/> is the field's corner in its own units, <paramref name="align"/>
     /// the field's own alignment when not given. <paramref name="shrink"/> makes the laid out lines smaller towards the corner of
-    /// the text's room, <paramref name="lower"/> moves them down.</summary>
+    /// the text's room, <paramref name="lower"/> moves them down. <paramref name="top"/> is where the item's own top is on the screen, in its
+    /// pixels, when that is not a whole one: an underline is one row of the screen.</summary>
     public void Draw(Rid ci, PaintStyle style, RichText block, Rect2 field, Vector2 start, Color color, List<Texture2D> pages,
-        HorizontalAlignment? align = null, float shrink = 1, float lower = 0)
+        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, float top = 0)
     {
         if (block.Lines.Length == 0) return;
         int ramp = (int)TextNode.CachedSize(style.Size * Scale, false);
@@ -361,7 +362,7 @@ public sealed partial class TextPainter
         var to = align ?? style.Align;
         bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
         bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left);
-        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, pages);
+        var at = new Placed(ci, field.Position + room + (label - room) * shrink + new Vector2(0, lower), shrink, engine, byLine, top, pages);
         float inner = (field.Size.X - 2 * Gutter) / shrink;
         var ts = TextServerManager.GetPrimaryInterface();
         if (shadow)
@@ -376,7 +377,7 @@ public sealed partial class TextPainter
     }
 
     /// <summary>Where a block is drawn: its label's corner, how much smaller, and the first line's baseline under the corner.</summary>
-    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, List<Texture2D> Pages);
+    readonly record struct Placed(Rid Item, Vector2 At, float Shrink, float Baseline, bool ByLine, float Top, List<Texture2D> Pages);
 
     /// <summary>A line's x: to the twip as the client places it (TextNode.ClientLineX), or in whole raster pixels
     /// (<paramref name="k"/>) as a label places the lines of a text with a shadow.</summary>
@@ -410,12 +411,14 @@ public sealed partial class TextPainter
                 Units(to.Shrink);
                 set = 0;
                 float descent = (assets.LineRatios(style.FontClass).Height - assets.AscentRatio(style.FontClass)) * g.Size, one = 1 / (Scale * to.Shrink);
-                float under = MathF.Floor((corner.Y + (y + descent / 2) * to.Shrink) * Scale) / Scale;
+                float under = (MathF.Floor(to.Top + (corner.Y + (y + descent / 2) * to.Shrink) * Scale) - to.Top) / Scale;
                 RenderingServer.CanvasItemAddRect(ci, new Rect2(x + g.X, (under - corner.Y) / to.Shrink, g.Advance, one), ink);
             }
             if (g.Index == 0) continue;
             if (set != g.K) Units((set = g.K) * to.Shrink);
             var at = new Vector2(x + g.X + g.OffsetX, y + g.OffsetY) / g.K;
+            // a glyph goes to the half pixel and the row its place falls in: a sum that is a hair under one counts as that one
+            at = new Vector2(MathF.Round(at.X * 1024), MathF.Round(at.Y * 1024)) / 1024;
             if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
             var offset = style.ShadowOffset / g.K;
             if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink, Oversampling); continue; }

@@ -281,10 +281,11 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im));
     Func<HtmlImage, TextNode.ImageBox> inline;
 
-    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at)
+    /// <param name="top">Where the layer's top is on the screen, for the rows its underlines take.</param>
+    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at, float top = 0)
     {
         var style = StyleOf(t);
-        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, top: top);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
