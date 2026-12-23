@@ -346,7 +346,7 @@ public partial class Player : CharacterBody3D
         footFallMarked = false;
         ClearSkillInputMove();
         fallStartY = float.NaN;
-        rideOffClimbSentAt = double.NegativeInfinity;
+        rideOffClimbTriedAt = double.NegativeInfinity;
         ropeUpLatch = false;
         nxHit = 0;                        // GameObjectController::ClearCollisionFlags (@0x141241070): no stale ground contact from before the move
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC

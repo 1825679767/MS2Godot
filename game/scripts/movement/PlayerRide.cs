@@ -720,10 +720,13 @@ public partial class Player
     /// LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
     public Func<bool> RequestRideOffAutoClimb;
     /// <summary>MyPC::SendRequestRideMode1(RideOffAction(1)) of <see cref="RideOffOnWater"/>: wired by LiveSession; null offline
-    /// (dismounts directly).</summary>
+    /// (dismounts directly). False when the mount may not be sent off (a battle mount: the refusal is shown): not asked again
+    /// before the mount enters the water state anew.</summary>
     public Func<bool> RequestRideOffWater;
     /// <summary>The mount entered StateIdle on water or StateSwim, or lost what kept it on the water: the ride off is tested
-    /// once, on the next step (not inside the state change, as the offline ride off changes the state again).</summary>
+    /// on the next step (not inside the state change, as the offline ride off changes the state again). It stays due until the
+    /// mount is off, left the water or may stay: the client asks once per state entry, and a request that is held back behind
+    /// another one or gets no answer would leave the mount standing on the water.</summary>
     bool waterRideOffDue;
 
     /// <summary>The own pc's mount on water after its water buff went (FUN_140974130, additionalcli_2.cpp:1326-1330).</summary>
@@ -733,15 +736,15 @@ public partial class Player
     /// water (<see cref="WaterRunner"/>) sends its rider off, with the argument that brings the ride item back on land.</summary>
     void RideOffOnWater()
     {
-        waterRideOffDue = false;
-        if (Mount == null || Mount.Data.EnableSwim || WaterRunner) return;
-        if (RequestRideOffWater != null) RequestRideOffWater();
+        if (Mount == null || !OnWater && State != MoveState.Swim || Mount.Data.EnableSwim || WaterRunner) { waterRideOffDue = false; return; }
+        if (RequestRideOffWater != null) waterRideOffDue = RequestRideOffWater();
         else RideOff();
     }
 
+    // from every try, a refused one too: a held key at a ladder would show a battle mount's refusal on each frame
     const double RideOffClimbCooldownSeconds = 0.5;
-    double rideOffClimbSentAt = double.NegativeInfinity;
-    bool RideOffClimbCooling => gameTime - rideOffClimbSentAt < RideOffClimbCooldownSeconds;
+    double rideOffClimbTriedAt = double.NegativeInfinity;
+    bool RideOffClimbCooling => gameTime - rideOffClimbTriedAt < RideOffClimbCooldownSeconds;
 
     /// <summary>PC::FUN_141659af0: finds a ladder or rope at <paramref name="side"/> and returns its RideOff type constant
     /// (0xbadf0a13 ladder, 0xc13e30c8 rope), or 0 when none is in reach or in cube mode.</summary>
@@ -764,12 +767,9 @@ public partial class Player
         if (RideOffClimbCooling) return false;
         if (RequestRideOffTakeLR != null)
         {
+            rideOffClimbTriedAt = gameTime;
             bool sent = RequestRideOffTakeLR((byte)side, type);
-            if (sent)
-            {
-                rideOffClimbSentAt = gameTime;
-                if (enterIdleOnSend) Enter(MoveState.Idle);
-            }
+            if (sent && enterIdleOnSend) Enter(MoveState.Idle);
             return sent;
         }
         RideOff();
@@ -783,7 +783,7 @@ public partial class Player
         waterRideOffDue = false;
         mountAnimSpeed = riderMountSpeed = 1f;
         mountWalkMode = false;
-        rideOffClimbSentAt = double.NegativeInfinity;
+        rideOffClimbTriedAt = double.NegativeInfinity;
         runXEpAt = runXNoticeAt = runFxUntil = runFx2Until = double.NegativeInfinity;
     }
 

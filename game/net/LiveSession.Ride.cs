@@ -124,26 +124,33 @@ public partial class LiveSession
     public int ForcedRideOffsSent { get; private set; }
     public int RideReturnsSent { get; private set; }
 
-    // RideOffActionTakeLR(1) (stateidle.cpp:251)
-    bool SendRideOffTakeLR(byte side, int type) => SendForcedRideOff(new RideOffTakeLR(1, side, type));
+    // RideOffActionTakeLR(1) (stateidle.cpp:251); the 1 is m_nArg (rideonaction.cpp), m_n20 stays 0
+    bool SendRideOffTakeLR(byte side, int type) => SendForcedRideOff(new RideOffTakeLR(1, side, type), out _);
 
     // RideOffActionAutoClimb(1): type 18 (statejump.cpp:260)
-    bool SendRideOffAutoClimb() => SendForcedRideOff(new RideOffAction(RideOff.AutoClimbActionType, 1));
+    bool SendRideOffAutoClimb() => SendForcedRideOff(new RideOffAction(RideOff.AutoClimbActionType, 1), out _);
 
     // PCBase::FUN_141677f40 (@0x141677f40, pcbase.cpp:4037-4056): RideOffAction(1), type 0
-    bool SendRideOffWater() => SendForcedRideOff(new RideOffAction(0, 1));
+    bool SendRideOffWater() { SendForcedRideOff(WaterRideOff, out bool refused); return !refused; }
+    static readonly RideOffAction WaterRideOff = new(0, 1);   // asked each frame until the mount is off
 
-    /// <summary>A ride off the player did not ask for: its argument 1 (m_n20, mypc.cpp:3575) lets a battle or object mount go
-    /// too, and brings the ride item back later. One at a time (<see cref="RideReturn.MaySend"/>).</summary>
-    bool SendForcedRideOff(RideOffAction action)
+    /// <summary>A ride off the player did not ask for: its argument 1 (m_nArg) brings the ride item back later. m_n20 is 0 for all
+    /// three, so SendRequestRideMode1 (mypc.cpp:3575-3579) refuses them on a battle or object mount with the
+    /// s_action_cant_ride notice and sends nothing. One at a time (<see cref="RideReturn.MaySend"/>).</summary>
+    bool SendForcedRideOff(RideOffAction action, out bool refused)
     {
+        refused = false;
         long now = (long)Time.GetTicksMsec();
         if (!rideReturn.MaySend(now)) return false;
         var ride = player?.Mount?.Data;
-        bool sent = RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
-            action.Type, allowsBattleMount: true, new RideOffSkillRequest(action), Send) == RideOff.Outcome.Sent;
-        if (sent) { rideReturn.Sent(action, now); ForcedRideOffsSent++; }
-        return sent;
+        var outcome = RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
+            action.Type, allowsBattleMount: false, new RideOffSkillRequest(action), Send);
+        refused = outcome == RideOff.Outcome.CantRide;
+        if (refused) SystemNoticeSink?.Invoke(MessageBoxData.Common(RideOff.CantRideNoticeId));
+        if (outcome != RideOff.Outcome.Sent) return false;
+        rideReturn.Sent(action, now);
+        ForcedRideOffsSent++;
+        return true;
     }
 
     /// <summary>
