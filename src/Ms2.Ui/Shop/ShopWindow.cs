@@ -584,6 +584,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         {
             case ShopPart.DragBar: barTaken = true; WindowDrag?.Invoke(); break;
             case ShopPart.Figure: TakeFigure(0, x, y); break;
+            // the whole box takes the cursor, also its edge around the text field
+            case ShopPart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
                 Scroll.Press(ScrollOf(hover.Part), y);
                 if (hover.Part != ShopPart.Thumb) Rehover();

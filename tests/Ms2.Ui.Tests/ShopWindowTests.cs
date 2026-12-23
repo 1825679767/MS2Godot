@@ -103,6 +103,20 @@ public class ShopWindowTests
         Assert.That(s.Take(), Is.Empty, "the second press of a double click");
     }
 
+    [Test]
+    public void TheSearchBoxsEdgeTakesTheCursorToo()
+    {
+        var s = new Shop();
+        double x = s.L.Search.X + 3, y = s.L.Search.Y + 3;
+        s.W.MouseDown(x, y);
+        Assert.That(s.Sent, Does.Contain("focus True"));
+        s.W.MouseUp(x, y, false);
+        s.W.SearchFocusChanged(true);
+        s.Sent.Clear();
+        s.W.MouseDown(x, y);
+        Assert.That(s.Sent, Is.Empty, "it has the cursor already");
+    }
+
     /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
     [Test]
     public void ThePartAPressEndsOnIsHoveredAgain()
