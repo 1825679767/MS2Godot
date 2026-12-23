@@ -1,0 +1,108 @@
+using System.Linq;
+using Godot;
+using Ms2.Formats.World;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2Godot.Net;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>
+/// The HUD's side of a channel change that keeps the field (LiveSession.Seamless, docs/server-extensions.md): the steps of the
+/// field unload (<see cref="WorldUnLoadComplete"/>, <see cref="OnSceneLeft"/>) and of the field entry
+/// (<see cref="WorldLoadComplete"/>) that belong to the old channel's objects and state. The map's own movies (minimap, screen
+/// mask, system text) and the open windows stay; a window that may not stay keeps the change the client's
+/// (<see cref="DialogGates.AllStayForChannel"/>).
+/// </summary>
+public partial class HudScene
+{
+    MinimapIcons minimapIcons;   // the loaded minimap's, for the new channel's portals
+    Action unwatchSeamlessChannel;
+
+    void WatchSeamlessChannel()
+    {
+        UnwatchSeamlessChannel();
+        if (LiveSession.Instance is not { } live) return;
+        Func<bool> keeps = KeepsFieldForChannel;
+        Action left = SeamlessChannelLeft, entered = SeamlessChannelEntered;
+        (live.HudKeepsField, live.HudChannelLeft, live.HudChannelEntered) = (keeps, left, entered);
+        unwatchSeamlessChannel = () =>
+        {
+            if (live.HudKeepsField != keeps) return;   // another HUD has taken over
+            live.HudKeepsField = null;
+            live.HudChannelLeft = live.HudChannelEntered = null;
+        };
+    }
+
+    void UnwatchSeamlessChannel()
+    {
+        unwatchSeamlessChannel?.Invoke();
+        unwatchSeamlessChannel = null;
+    }
+
+    /// <summary>The plain field scene, no minigame, photo mode, spectating or popup, no message box, and only windows that may stay.</summary>
+    internal bool KeepsFieldForChannel() =>
+        StoryTalkSubScene() && microgame?.State is null or MicrogameManager.StateIdle
+        && !photoMode.Active && !stateObserver.Active
+        && (popupMenu == null || popupMenu.IsClosed) && MessageBoxLayer.Instance?.Shown != true
+        && DialogGates.AllStayForChannel(MovieDialog.Live, CurrentFieldEnterReopenContext());
+
+    void SeamlessChannelLeft()
+    {
+        ExitPhotoMode(PhotoModeExitReason.FieldChange);
+        ExitStateObserverCleanly();
+        RestoreHideAndSeekHud();
+        RestorePlayArcadeHud();
+        ResetPvpObserverForFieldExit();
+        TargetBar?.RemoveAllBuffDisplays();
+        damageText?.ClearAll();
+        cinematicLive?.Cinematic?.ClearTalks();
+        RoomTimerMapChange();
+        MovieLayerHost.Layers.SetHudHidden(false);
+        massiveEvent?.ClearStage();
+        gameMenu?.OnFieldUnloaded();
+        UnloadFieldHudOverlays();
+        massiveEvent?.FieldReloaded();
+        microgame?.ToIdle();
+        ResetQuestNavigation();
+        CloseDungeonLobby();
+        CloseBossBar();
+        CloseArcadeOnSceneLeft();
+        ClosingPhotoWindow().OnSceneLeft();
+        RewardWindow().OnSceneLeft();
+        CloseGuildTeamDialogs();
+        CloseMarketAndClearAds();
+    }
+
+    void SeamlessChannelEntered()
+    {
+        slotRefreshWorld = null;
+        slotRefreshStamp.Clear();
+        if (questGuideSide != null) { WaitQuestNavigation(); questGuideSide.FieldEntered(); }
+        houseMarkEntry.FieldMoved();
+        FieldMoves++;
+        fieldHudUnloadGate.Rearm();
+        gameMenu?.RefreshMenu();
+        ApplyTab2HudVisibility();
+        PartyOnFieldEntry();
+        OpenEventWidgets();
+        AdPushOnFieldEntry();
+        ChaosDpsOnEntry();
+        PartyDpsOnEntry();
+        UpdateDiscordPresence();
+        var live = LiveSession.Instance;
+        SwapMinimapPortals(live);
+        if (itemBillboardWatched && live?.InteractObjects is { } objects)
+            objects.OpenBillboardOwner = () => ItemBillboardOpen ? itemBillboard.ActiveBillboardOwner : 0;
+    }
+
+    /// <summary>The portal marks are the old registry's; the new channel's portals make their own.</summary>
+    void SwapMinimapPortals(LiveSession live)
+    {
+        unwatchMinimapPortals?.Invoke();
+        unwatchMinimapPortals = null;
+        if (minimap?.Host.Controller is not MinimapController c || minimapIcons == null || live?.Portals is not { } portals) return;
+        foreach (int id in c.Marks.Where(m => m.HasPortal).Select(m => m.PortalId).ToArray()) c.RemovePortal(id);   // perf-ok: once per channel change
+        unwatchMinimapPortals = c.WatchPortals(portals, minimapIcons, portals.FieldId);
+    }
+}

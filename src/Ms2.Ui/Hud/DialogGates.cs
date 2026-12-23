@@ -237,6 +237,33 @@ public static class DialogGates
     }
 
     /// <summary>
+    /// Whether every open dialog may stay over a channel change that keeps the field (LiveSession.Seamless; not the client's,
+    /// which closes them all with the field): the windows of the own character and account, whose contents come from no object of
+    /// the old channel's field. A shop, a trade, an npc's talk, a mail, a market or any window not named here is tied to it, and
+    /// the change then goes the client's way.
+    /// </summary>
+    public static bool AllStayForChannel(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
+    {
+        for (int i = 0; i < dialogs.Count; i++)
+        {
+            var d = dialogs[i];
+            if (!d.IsDialogEntity || d.IsClosed || d.AlwaysOn || d.KeptAtSceneLeave || d.IsReopenedAtFieldEnter(in ctx)) continue;
+            if (!StaysForChannel.Contains(d.GetType())) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The exact types: a class derived from one of these is another window. The party, the menu, the messengers and the
+    /// channel list itself are always on or reopened, so a field change does not close them either.</summary>
+    static readonly HashSet<Type> StaysForChannel =
+    [
+        typeof(InventoryController), typeof(MyInfoController), typeof(SkillBookTreeController), typeof(QuestDialogController),
+        typeof(WorldMapController), typeof(GameOptionController), typeof(SystemMenuController),
+        typeof(CommunityController), typeof(GuildDialogController), typeof(AchieveController), typeof(KeySettingSelectController),
+        typeof(MasteryController), typeof(FishingBookController), typeof(GameDictionaryController),
+    ];
+
+    /// <summary>
     /// Applies CUIService::FUN_141ad9e50's bTab2 gate (CubeMapInformationService::FUN_1410c3600(2) == 1, uiservice.cpp:728,
     /// :737-740, :778-779) on field entry / OnLoadUgcMap to the three persistent HUD dialogs (0x4e28 GameMenu, 0x4e5f
     /// MainPlayerInfo, 0x4f75 HighlightGameMenu): hides them in PlotMode == 2 and restores them when leaving PlotMode == 2,

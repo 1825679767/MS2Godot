@@ -71,6 +71,42 @@ public class FieldUnloadCloseTests
         Assert.That(() => DialogGates.CloseClosable(list, default), Throws.InvalidOperationException, "without a listener the error is the caller's");
     }
 
+    static UiController Opened(Type t)
+    {
+        var d = (UiController)RuntimeHelpers.GetUninitializedObject(t);
+        typeof(UiController).GetMethod("MarkOpen", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(d, null);
+        return d;
+    }
+
+    /// <summary>A channel change that keeps the field: a window of the own character stays open over it, one tied to the old
+    /// channel's field sends the change the client's way; closed and always-on ones and those the entry reopens do not count.</summary>
+    [Test]
+    public void OnlyTheOwnCharactersWindowsStayOverAChannelChange()
+    {
+        static bool Stay(params UiController[] open) => DialogGates.AllStayForChannel(open, default);
+        Assert.That(Stay(), Is.True);
+        Assert.That(Stay(Opened(typeof(InventoryController)), Opened(typeof(MyInfoController)), Opened(typeof(WorldMapController))), Is.True);
+        Assert.That(Stay(Opened(typeof(InventoryController)), new Dlg()), Is.False, "a window nobody named");
+        Assert.That(Stay(new Dlg(notClosable: true)), Is.False);
+        Assert.That(Stay(new Dlg(open: false), new Dlg(alwaysOn: true), new Dlg(reopened: true)), Is.True);
+    }
+
+    /// <summary>The whole list by name: a window added to it is a decision, not a side effect.</summary>
+    [Test]
+    public void TheWindowsThatStayOverAChannelChange()
+    {
+        var stay = typeof(UiController).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(UiController)) && !t.IsAbstract && !Reopened(t))
+            .Where(t => { var d = Opened(t); return d.IsDialogEntity && !d.AlwaysOn && !d.KeptAtSceneLeave && !d.IsClosed && DialogGates.AllStayForChannel([d], default); })
+            .Select(t => t.Name).ToArray();
+        Assert.That(stay, Is.EquivalentTo(new[]
+        {
+            "InventoryController", "MyInfoController", "SkillBookTreeController", "QuestDialogController", "WorldMapController",
+            "GameOptionController", "SystemMenuController", "CommunityController", "GuildDialogController", "AchieveController",
+            "KeySettingSelectController", "MasteryController", "FishingBookController", "GameDictionaryController",
+        }));
+    }
+
     [Test]
     public void CloseAllStillPassesTheAlwaysOnAndNotClosableOnes()
     {

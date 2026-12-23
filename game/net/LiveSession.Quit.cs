@@ -150,6 +150,9 @@ public partial class LiveSession
         moveCts?.Cancel();
         moveCts?.Dispose();
         moveCts = null;
+        keptMap = 0;
+        channelBody = null;
+        seamless.Clear();
     }
 
     /// <summary>

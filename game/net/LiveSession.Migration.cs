@@ -51,22 +51,15 @@ public partial class LiveSession
         if (!m.Ok)
         {
             GD.Print($"live: GameToGame error {m.Error}");
+            seamless.Clear();
             GameToGameFailed?.Invoke(m.Error);
             Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(m.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
             return;
         }
         NoteServer(m.Address?.ToString());
         GD.Print($"live: GameToGame to {m.Address}:{m.Port} field {m.FieldId} kind {m.Kind}");
-        // FUN_141bbc580: SetMyPC(0), the field's objects go; no input reaches the old field from now
-        Ms2.Ui.FieldMoveCover.Raise();
-        fieldEntry.TornDown();   // m_state = 6: the next server's entry is a fresh load, the cube map values go
-        LeaveField();            // the same FUN_141bbc580 as LoadMap's: region skills, field properties, fishing, ...
-        DropOwnPc();
-        guide?.StopAndUpdate();  // FUN_141bbc580 (worldservice_1.cpp:10021): stop active guide events before SceneLeft hides UIGuideEvent
-        PortalAction.Current = null;
-        // CStateService::FUN_1417e25a0(0x620003b) runs FUN_14151f460(1) before the scene switch (networkservice.cpp:953):
-        // no message box stays up over the move
-        Ms2.Ui.Hud.SceneChange.StateChanged();
+        int keep = seamless.Take(m, KeepableMap());   // both servers' word on it: the field stays until the next one's entry
+        if (keep == 0) TearDownForMove();
         moveClock.Restart();
         ResetReconnect();
         var old = game;
@@ -76,7 +69,9 @@ public partial class LiveSession
         Migrating = true;
         ServerLeft?.Invoke();
         int ticket = NextMove(out var moveCt);
-        Ms2Godot.World.FieldContents.ServerMove(GetTree(), m.FieldId, () => !Migrating, () => ticket != moveTicket);
+        keptMap = keep;
+        if (keep == 0) Ms2Godot.World.FieldContents.ServerMove(GetTree(), m.FieldId, () => !Migrating, () => ticket != moveTicket);
+        else LimitKeptMove(m.FieldId, ticket);
         _ = MigrateAsync(m, ticket, moveCt);
     }
 
@@ -118,11 +113,14 @@ public partial class LiveSession
                 var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied);
                 // the move was given up while the entry ran: nothing is taken, the connection goes
                 if (Stale()) { t.Dispose(); return; }
+                bool swap = keptMap != 0 && SeamlessChannelMove.Kept(e, keptMap) && KeepableMap() == keptMap;
+                if (!swap) DropKeptField(m.FieldId, ticket);
                 (entry, game) = (e, t);
                 NoteGameEndpoint(targetHost, targetPort);
                 AttachGameReconnect(game);
                 Migrations++;
-                GD.Print($"live: GameToGame entry after {moveClock.ElapsedMilliseconds} ms ({attempt + 1} attempt(s))");
+                GD.Print($"live: GameToGame entry after {moveClock.ElapsedMilliseconds} ms ({attempt + 1} attempt(s)){(swap ? ", the field stays" : "")}");
+                if (swap) { SwapChannel(); return; }
                 TakeEntry();
                 // the loading screen was for the GameToGame's field (DAT_143ab2890); the field built is the entry's
                 if (entry.Field.MapId != m.FieldId) Ms2Godot.World.FieldContents.ServerMove(GetTree(), entry.Field.MapId, abandoned: () => ticket != moveTicket);
@@ -133,6 +131,7 @@ public partial class LiveSession
             catch (MoveRefusedException e)
             {
                 if (Stale()) return;
+                DropKeptField(m.FieldId, ticket);
                 GD.Print($"live: GameToGame key refused, move error {e.Error}");
                 ReturnToLoginScene();
                 Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
@@ -141,6 +140,7 @@ public partial class LiveSession
             catch (System.Net.Sockets.SocketException e) when (attempt < ReconnectRetries)
             {
                 if (Stale()) return;
+                DropKeptField(m.FieldId, ticket);
                 GD.PushWarning($"live: GameToGame connect attempt {attempt + 1} failed: {e.Message}");
                 int left = ReconnectWaitMs - (int)clock.ElapsedMilliseconds;
                 try { if (left > 0) await Task.Delay(left, ct); }
@@ -154,6 +154,7 @@ public partial class LiveSession
             catch (System.Net.Sockets.SocketException e)
             {
                 if (Stale()) return;
+                DropKeptField(m.FieldId, ticket);
                 GD.PushWarning($"live: GameToGame connect attempt {attempt + 1} failed: {e.Message}");
                 // CSceneStateMove::OnUpdate (scenestatemove.cpp:95-110): kind 0x11 restores the saved server address once before giving up
                 if (savedAddress.TryRestore(m.Kind, ref restored, out targetHost, out targetPort))
@@ -170,6 +171,7 @@ public partial class LiveSession
             catch (Exception e)
             {
                 if (Stale()) return;   // the session's teardown (a disposed socket) or a later move: not this session's disconnect
+                DropKeptField(m.FieldId, ticket);
                 GD.PushWarning($"live: GameToGame failed: {e.Message}");
                 ShowDisconnect(DisconnectCode(e));
                 return;

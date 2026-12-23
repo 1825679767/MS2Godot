@@ -411,6 +411,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchPvpTeam();
         UnwatchPvpGuildTeam();
         UnwatchStateObserver();
+        UnwatchSeamlessChannel();
         UnwatchHideAndSeek();
         UnwatchWorldChampion();
         UnwatchQuiz();
@@ -852,6 +853,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchPvpTeam();
         WatchPvpGuildTeam();
         WatchStateObserver();
+        WatchSeamlessChannel();
         WatchHideAndSeek();
         WatchWorldChampion();
         WatchQuiz();
@@ -2444,7 +2446,7 @@ public partial class HudScene : Node, IUiStageHost
             c.NpcFieldOpen = NpcFieldOpen;
             c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
         }
-        var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
+        var icons = minimapIcons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,

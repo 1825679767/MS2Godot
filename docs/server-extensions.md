@@ -184,9 +184,18 @@ The client keeps its field only with both words, and both name the map it has lo
 - The character is saved and handed over exactly as in every channel change, and the checks of the change (combat, death, full or
   unknown channel) are the retail ones. A "no" to the ask is a retail channel change, never a refusal.
 
-**Rules of the client.** It asks, and later keeps, only when the field is loaded and nothing on it is in a state that cannot be put
-back: no placed cubes or plots, no lift that was taken away, no cut scene, talk, beauty shop, photo or observer view. Anything
-unclear is a loading screen.
+**Rules of the client.** It looks three times: before it asks, when the old server sends the move, and when the new server's entry
+comes. It keeps the field only while all of this holds; anything else is a loading screen:
+
+- The field is an open one, loaded and answered, with nothing in it that cannot be put back: no placed cubes, no destroyed lift, no
+  gravity or light set by the server, no camera or cut scene of a trigger.
+- The own character is alive and stands, walks, jumps, falls or lands: no ride, seat, instrument, fishing rod, carried thing or
+  running interaction, no skill being cast.
+- No photo mode, observer view, minigame, popup menu or message box, and only windows of the own character are open.
+
+From the move to the new server's own entry of the character the input is held. If that server's entry has not come 3 seconds after
+the move, or the connection fails, the field is torn down and the loading screen comes, late but as always. The character stays
+where it stands when the new server's place is within 150 units of it, else it is put there.
 
 **What goes and what stays.** Everything a channel change resets is reset: other players, npcs, pets, drops, field buffs, trigger
 states and effects, field properties, interact objects, a ride, an instrument, fishing, furniture in use, a carried thing, an open
