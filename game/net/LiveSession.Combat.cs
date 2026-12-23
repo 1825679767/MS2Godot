@@ -462,10 +462,12 @@ public partial class LiveSession
             if (await live.LeftoverStep(step, hud, frames, until, Shot, Check)) continue;     // the small UI leftover steps (LiveSession.LeftoverRuns.cs)
             if (await live.HomeInfoStep(step, hud, frames, until, Shot, Check)) continue;     // the home info steps (LiveSession.HomeInfoRuns.cs)
             if (await live.LinkStep(step, hud, frames, until, Shot, Check)) continue;     // the text link clicks (LiveSession.LinkRuns.cs)
+            if (await live.MeratPackStep(step, hud, frames, until, Shot, Check)) continue;     // a pack of a merat product (LiveSession.MeratPackRuns.cs)
             if (await live.WebBrowserStep(step, hud, frames, until, Shot, Check)) continue;     // the web browser windows (LiveSession.WebBrowserRuns.cs)
             if (await live.HarnessStep(step, hud, frames, until, Shot, Check)) continue;     // place, sysshop, displayimage, trigger (LiveSession.HarnessRuns.cs)
             if (await live.HousingStep(step, hud, frames, until, Shot, Check)) continue;     // the housing checks (LiveSession.HousingRuns.cs)
             if (await live.UgcDesignStep(step, hud, frames, until, Shot, Check)) continue;     // the item design make (LiveSession.UgcDesignRuns.cs)
+            if (await live.MeratTipStep(step, hud, frames, until, Shot, Check)) continue;     // the merat market's tooltips and icons (LiveSession.MeratRuns.cs)
             if (await live.DungeonSweepStep(step, hud, frames, until, Shot, Check, () => FieldServerNpcs().Where(x => HitNpc(x.ObjectId) && Alive(x)).Select(x => x.ObjectId))) continue;     // the dungeon room sweep and the search dialog match (LiveSession.DungeonSweep.cs)
             if (await live.DungeonMatchStep(step, hud, frames, until, Shot, Check)) continue;
             if (step.StartsWith("warp:"))

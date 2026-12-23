@@ -173,6 +173,10 @@ public sealed partial class PortraitView : Node
         public bool Key(double time, string key) { Face.TextKey(key, Ms); return true; }
     }
 
+    /// <summary>The own pc's face (ClonePC's source pc), null without a field: the emotes, hurt, stun and trigger faces it plays show
+    /// on the portrait's too (<see cref="Ms2.Ui.FaceEmotion.Follow"/>).</summary>
+    static Ms2.Ui.FaceEmotion OwnFace() => Ms2Godot.Net.LiveSession.Instance?.OwnPlayer is { } own && IsInstanceValid(own) ? own.FaceEmotion : null;
+
     void OnBattleStance(int id, int emotion)
     {
         if (id == Ms2Godot.Net.LiveSession.Instance?.SelfObjectId) SetBattle(emotion != 0);
@@ -208,6 +212,7 @@ public sealed partial class PortraitView : Node
 #if MS2_TESTHOOKS
     /// <summary>The copy the view shows (the PortraitPC).</summary>
     public Node3D CopyForTests => copy;
+    public Ms2.Ui.FaceEmotion FaceForTests => faceRest?.Face;
 #endif
 
     void Recopy()
@@ -218,6 +223,7 @@ public sealed partial class PortraitView : Node
         Recopies++;
         OwnLights(copy, PortraitLightDir);
         faceRest?.Dress(Look.PlayerLook.FaceItemOn(copy));
+        faceRest?.Face?.Follow(OwnFace(), true, (long)Time.GetTicksMsec());
         if (InBattle) { InBattle = false; SetBattle(true); }
     }
 
@@ -300,6 +306,7 @@ public sealed partial class PortraitView : Node
         if (Ms2Godot.Net.LiveSession.Instance != subscribed) Subscribe(Ms2Godot.Net.LiveSession.Instance);
         if (dirty) Recopy();
         FaceKeys();
+        faceRest?.Face?.Follow(OwnFace(), false, (long)Time.GetTicksMsec());
         // UIPortrait::vfunc_2: target = head + (0, 0, 25), eye = target + forward * 130, looking at the target, Z up
         var target = (skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(head)).Origin + new Vector3(0, HeadRaise, 0);
         var forward = copy.GlobalBasis.Z.Normalized();          // the model faces +Z (MS2 -Y)

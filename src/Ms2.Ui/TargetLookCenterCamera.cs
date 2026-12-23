@@ -65,6 +65,13 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
     public float Distance => zoom.Distance;
     public float Pitch => zoom.PlacedPitch;
 
+    /// <summary>m_b4: the extra distance over the farthest zoom.</summary>
+    public float ExtraDistance => zoom.ExtraDistance;
+
+    /// <summary>The world update's extra distance (worldservice_1.cpp:9844-9870): the client's class derives from
+    /// CTargetCameraMode, so the rule and the glide are the follow camera's (<see cref="TargetCameraZoom.SetExtra"/>).</summary>
+    public void SetExtra(float best, float playerHeight, float scale) => zoom.SetExtra(best, playerHeight, scale);
+
     /// <summary>vfunc_38 (CTargetCameraMode's, @0x14183cec0): whether the shown camera's near plane is blocked from the look
     /// point (MS2 axes); the next pass then pushes the eye out. Null (no field) never blocks.</summary>
     public Func<CameraPose, Vector3, bool> Blocked;

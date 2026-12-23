@@ -19,9 +19,7 @@ namespace Ms2.Ui.Shop;
 /// <item>The ridee avatar (3): only ShowRideeItem gives it data and nothing in this client calls it (nor ShowPetItem), so
 /// index 3 never has an object; its EquipPreview scale (the riding table's collision depth x 0.018) is ported in
 /// <see cref="MeratPreviewCamera"/> with the depth injected (<see cref="RideeCollisionDepth"/>), no table reads it here.</item>
-/// <item>The movie's equip icons, a box's package icon (EquipPackageIcon) with them: the containers are held
-/// (<c>MeratMarketDialogController.Icons.cs</c>), the clip is not told of them.</item>
-/// <item>The movie's shift key handling of a selection (FUN_140d2ce40) and the UGC look's same-look early return.</item>
+/// <item>The UGC look's same-look early return.</item>
 /// <item>The cube's camera: <see cref="MeratPreviewCamera"/> keeps the m_camCube preset; the cube view frames the cube by its
 /// bounds.</item>
 /// </list>

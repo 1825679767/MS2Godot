@@ -18,6 +18,7 @@ public class HarnessStepsTests
     [TestCase("displayimage:<a name=\"x\"/>")]
     [TestCase("trigger:camera:first:1")]
     [TestCase("labx:trade:Someone")]
+    [TestCase("chanx:other:kept")]
     [TestCase("reactable:5")]
     [TestCase("telescope:1")]
     [TestCase("learningauto:off")]
@@ -28,6 +29,7 @@ public class HarnessStepsTests
     [TestCase("trigger:summary:20003314:show")]
     [TestCase("dismantle:20000680")]
     [TestCase("guidesummary:gone")]
+    [TestCase("breakrun:break:3")]
     public void ObjectStepsRunAmongMoves(string step) => Assert.That(HarnessSteps.RunsAmongMoves(step), Is.True);
 
     [TestCase("warp:2000062")]

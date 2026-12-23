@@ -150,6 +150,10 @@ public partial class LiveSession
         moveCts?.Cancel();
         moveCts?.Dispose();
         moveCts = null;
+        keptMap = 0;
+        channelBody = null;
+        entryHold.Clear();
+        seamless.Clear();
     }
 
     /// <summary>
@@ -169,6 +173,7 @@ public partial class LiveSession
         ResetCubeService();
         PortalAction.Current = null;
         ClearUgcBanners();
+        FieldRewards.Clear();
         pendingDtTimeSync = false;     // a time sync queued for this game state's popup does not reach the next character's
         attendDialog?.DropPending();   // nor an attendance open or notice queued for its HUD
     }

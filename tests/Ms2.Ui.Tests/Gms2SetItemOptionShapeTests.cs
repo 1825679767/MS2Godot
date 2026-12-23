@@ -44,6 +44,20 @@ public class Gms2SetItemOptionShapeTests
         + "<part count=\"4\" additionalEffectID=\"0\" additionalEffectLevel=\"1\" pap_value_base=\"6\"/>"
         + "<part count=\"5\" additionalEffectID=\"0\" additionalEffectLevel=\"1\" pen_rate_base=\"0.02\"/></option></ms2>"));
 
+    /// <summary>XmlQuery(..., bool&amp;) (setiteminfo.cpp:44-46): the two flags of a set are yes/no texts; the data writes "true".</summary>
+    [TestCase("true", true)]
+    [TestCase("TRUE", true)]
+    [TestCase("yes", true)]
+    [TestCase("1", true)]
+    [TestCase("false", false)]
+    [TestCase("0", false)]
+    [TestCase("", false)]
+    public void TheSetsFlagsAreYesNoTexts(string text, bool on)
+    {
+        var s = Table($"<ms2><set id=\"1\" itemIDs=\"5\" isDisableTooltip=\"{text}\" showEffectIfItsSetItemMotion=\"{text}\"/></ms2>", null).Get(1);
+        Assert.That((s.DisableTooltip, s.ShowEffect), Is.EqualTo((on, on)));
+    }
+
     [Test]
     public void ASetWithItsOwnPartsKeepsThem()
     {

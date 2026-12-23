@@ -981,6 +981,108 @@ public sealed class UiAssets
     string ImageRegion => imageRegion ??= TablePath.Region(e => Packs.Exists("Xml", e));
     string imageRegion;
 
+    /// <summary>One image a worker reads and decodes for <see cref="ImageSoon"/>, until it arrives or its owner lets it go
+    /// (<see cref="DropImage"/>).</summary>
+    public sealed class ImageLoad
+    {
+        internal string Entry;
+        internal Action<Texture2D> Arrived;
+        internal Image Decoded;             // read and written under the load's lock
+        internal volatile bool Dropped;
+    }
+
+    /// <summary>
+    /// The image <see cref="ImageFile"/> gives, without its read and decode on the main thread: a known one is returned at once
+    /// (null when known to be absent) and <paramref name="load"/> is null; for any other one a worker reads and decodes the file,
+    /// and <paramref name="arrived"/> gets the texture on the main thread (null when the file is absent or broken), unless
+    /// <see cref="DropImage"/> let the load go before. The texture is one of the recent images from then on. One image is read and
+    /// decoded at a time, and one let go before its turn not at all: the mouse passes over a bag faster than they decode. Main thread.
+    /// </summary>
+    public Texture2D ImageSoon(string entry, Action<Texture2D> arrived, out ImageLoad load)
+    {
+        load = null;
+        if (string.IsNullOrEmpty(entry)) return null;
+        if (KnownImage(entry, out var tex, out var known))
+        {
+            if (known != null) Use(entry, known, tex);
+            return tex;
+        }
+        string region = ImageRegion, language = Language;       // read on the main thread
+        var made = load = new ImageLoad { Entry = entry, Arrived = arrived };
+        System.Threading.Tasks.Task.Run(() => DecodeSoon(made, region, language));
+        return null;
+    }
+
+    /// <summary>Held by the worker that reads and decodes for <see cref="ImageSoon"/>.</summary>
+    internal static readonly System.Threading.SemaphoreSlim ImageTurn = new(1, 1);
+    /// <summary>The files <see cref="ImageSoon"/>'s workers read so far, arrived or let go (checks).</summary>
+    internal int ImagesSoonRead;
+
+    async System.Threading.Tasks.Task DecodeSoon(ImageLoad load, string region, string language)
+    {
+        await ImageTurn.WaitAsync();
+        try { DecodeInTurn(load, region, language); }
+        finally { ImageTurn.Release(); }
+    }
+
+    // on a worker: the read outside the gate, the decode and the word to the main thread inside it
+    void DecodeInTurn(ImageLoad load, string region, string language)
+    {
+        string name = null;
+        byte[] file = null;
+        try
+        {
+            if (load.Dropped) return;
+            name = ImageName(load.Entry, region, language);
+            System.Threading.Interlocked.Increment(ref ImagesSoonRead);
+            if (name != null) file = Packs.Read("Resource/Image", name);
+        }
+        catch (Exception e) { EngineCalls.Warn($"image {load.Entry}: {e.Message}"); }
+        lock (EngineCalls.Gate)
+        {
+            if (EngineCalls.Closed || load.Dropped) return;
+            Image img = null;
+            try { if (file != null) img = ImageOf(name, file); }
+            catch (Exception e) { EngineCalls.Warn($"image {load.Entry}: {e.Message}"); }
+            lock (load)
+            {
+                if (load.Dropped) { img?.Dispose(); return; }
+                load.Decoded = img;
+            }
+            Callable.From(() => Arrive(load)).CallDeferred();
+        }
+    }
+
+    void Arrive(ImageLoad load)
+    {
+        if (load.Dropped) return;
+        Image img;
+        lock (load) (img, load.Decoded) = (load.Decoded, null);
+        ImagesSoon++;
+        if (KnownImage(load.Entry, out var tex, out var known)) { if (known != null) Use(load.Entry, known, tex); }     // another load brought it
+        else
+        {
+            var r = img == null ? null : new ImageRef(tex = ImageTexture.CreateFromImage(img), img.GetDataSize());
+            images[load.Entry] = r;
+            if (r != null) Use(load.Entry, r, tex);
+        }
+        img?.Dispose();         // the texture copied the pixels
+        load.Arrived(tex);
+    }
+
+    /// <summary>Lets go of a load nobody waits for any more: its owner hears nothing of it, a decoded image is freed, and a worker
+    /// that has not come to it does nothing. Main thread.</summary>
+    public static void DropImage(ImageLoad load)
+    {
+        if (load == null) return;
+        lock (load)
+        {
+            load.Dropped = true;
+            load.Decoded?.Dispose();
+            load.Decoded = null;
+        }
+    }
+
     /// <summary>
     /// The same read as <see cref="ImageFile"/> (a DDS or PNG of Resource/Image, null when absent) without the session
     /// cache: for a caller that keeps its own small cache and draws nothing for a missing image (the debug item browser
@@ -993,9 +1095,29 @@ public sealed class UiAssets
     Texture2D Decode(string entry, out long bytes)
     {
         bytes = 0;
+        if (ReadImage(entry) is not { } img) return null;
+        bytes = img.GetDataSize();
+        var tex = ImageTexture.CreateFromImage(img);
+        img.Dispose();   // the texture copies the pixels
+        return tex;
+    }
+
+    /// <summary>
+    /// The part of a Resource/Image picture that is not wholly transparent, and the picture's size (both 0 when absent). It
+    /// reads the file once more: asking the texture for its pixels would make the renderer wait. For a caller that keeps the answer.
+    /// </summary>
+    public (Rect2I Used, Vector2I Size) ImageInk(string entry)
+    {
+        using var img = ReadImage(entry);
+        if (img == null || (img.IsCompressed() && img.Decompress() != Error.Ok)) return default;
+        return (img.GetUsedRect(), img.GetSize());
+    }
+
+    Image ReadImage(string entry)
+    {
         if (string.IsNullOrEmpty(entry)) return null;
         ImageDecodes++;
-        Texture2D tex = null;
+        Image img = null;
         try
         {
             var name = ImageName(entry);
@@ -1003,14 +1125,21 @@ public sealed class UiAssets
             {
                 var file = TakePrefetched(name);
                 if (file == null) { ImageArchiveReads++; file = Packs.Read("Resource/Image", name); }
-                Image img;
-                if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { img = new Image(); if (img.LoadPngFromBuffer(file) != Error.Ok) img = null; }
-                else img = DdsLoader.Load(file, $"Resource/Image/{name}");
-                if (img != null) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); img.Dispose(); }   // the texture copies the pixels
+                img = ImageOf(name, file);
             }
         }
         catch (Exception e) { GD.PushWarning($"image {entry}: {e.Message}"); }
-        return tex;
+        return img;
+    }
+
+    // the decoded file of a Resource/Image entry, null when no reader takes it
+    static Image ImageOf(string name, byte[] file)
+    {
+        if (!name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return DdsLoader.Load(file, $"Resource/Image/{name}");
+        var img = new Image();
+        if (img.LoadPngFromBuffer(file) == Error.Ok) return img;
+        img.Dispose();
+        return null;
     }
 
     /// <summary>
@@ -1018,8 +1147,10 @@ public sealed class UiAssets
     /// then the data's locale folder (the GMS2 story book pages are only in "&lt;book&gt;/na/"), then the plain entry; then the
     /// same file name elsewhere, story book pages excepted.
     /// </summary>
-    string ImageName(string entry) =>
-        TablePath.ImageEntry(e => Packs.Exists("Resource/Image", e), e => Packs.FindByFileName("Resource/Image", e), entry, ImageRegion, Language);
+    string ImageName(string entry) => ImageName(entry, ImageRegion, Language);
+
+    string ImageName(string entry, string region, string language) =>
+        TablePath.ImageEntry(e => Packs.Exists("Resource/Image", e), e => Packs.FindByFileName("Resource/Image", e), entry, region, language);
 
     // Resource/Image files read on a worker ahead of their first use (by archive entry); the read that uses one takes it
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> prefetched = new(StringComparer.OrdinalIgnoreCase);
@@ -1030,6 +1161,8 @@ public sealed class UiAssets
     internal int ImageWorkerReads;
     /// <summary>The reads and decodes <see cref="ImageFile"/> and <see cref="ImageFileUncached"/> ran (a cache hit runs none).</summary>
     internal int ImageDecodes;
+    /// <summary>The images <see cref="ImageSoon"/>'s workers read and decoded that arrived.</summary>
+    internal int ImagesSoon;
     /// <summary>The most file bytes <see cref="PrefetchImages"/> keeps unused (a field's npc portraits are a few MB).</summary>
     public const long PrefetchCapBytes = 16 << 20;
 

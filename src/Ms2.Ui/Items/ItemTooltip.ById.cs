@@ -31,7 +31,7 @@ public sealed partial class ItemTooltip
         Data["itemName"] = Tables.ItemName(itemId);                               // SetItemNameById: FUN_141811980(1, id)
         Data["itemGrade"] = rank != 0 ? rank : 1;                                 // FUN_1409d55a0
         Data["itemKinds"] = Kinds(d.IconCode);                                    // FUN_1409d5610
-        if ((Flags & 0x40) == 0) Data["itemMovie"] = d.Movie;                     // SetItemMovie(int) (:2855)
+        if ((Flags & 0x40) == 0) Data["itemMovie"] = Tables.TooltipMovie(d);       // SetItemMovie(int) (:2855)
         SetHousingSetItem(itemId);                                                // FUN_1409c8df0
         Data["iconPath"] = d.IconPath;                                            // FUN_1409d5770
         var made = Item.Create(d, rank);
