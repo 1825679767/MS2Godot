@@ -209,6 +209,10 @@ public sealed class EffectPart
     public EffectCameraMoveParam CameraMove;
     /// <summary>A screenMasking part's values (<see cref="EffectScreenMaskParam"/>); null for other parts.</summary>
     public EffectScreenMaskParam ScreenMask;
+    /// <summary>A monochrome, radialBlur, gaussianBlur or postShimmer part's values; null for other parts.</summary>
+    public EffectScreenPassParam ScreenPass;
+    /// <summary>The values of a full-screen post effect part of any kind (<see cref="ScreenMask"/> or <see cref="ScreenPass"/>).</summary>
+    public EffectPostParam Post => (EffectPostParam)ScreenMask ?? ScreenPass;
     /// <summary>A status part's category (statuseffectparam.cpp:101-105); null for other parts.</summary>
     public string StatusCategory;
     /// <summary>A textureoverride part's "texturepath" (TextureOverrideEffectParam::vfunc_1 @0x14184b590,
@@ -376,6 +380,7 @@ public sealed class EffectTable
                 p.VibrateDampingTime = F((string)e.Attribute("dampingTime"));
             }
             else if (p.TypeId == EffectSkipTable.TypeScreenMasking) p.ScreenMask = EffectScreenMaskParam.Read(e);
+            else if (EffectScreenPassParam.IsKind(p.TypeId)) p.ScreenPass = EffectScreenPassParam.Read(p.TypeId, e);
             else if (p.TypeId == EffectSkipTable.TypeCameraMove) p.CameraMove = EffectCameraMoveParam.Read(e);
             else if (p.TypeId == EffectSkipTable.TypeTextureOverride) p.OverrideTexture = (string)e.Attribute("texturepath") ?? "";
             else if (p.TypeId == EffectSkipTable.TypeStatus) p.StatusCategory = (string)e.Attribute("category") ?? "";   // CStatusEffectParam::vfunc_1 @0x1418010a0
