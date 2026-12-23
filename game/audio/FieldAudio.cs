@@ -2089,6 +2089,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (voices3d[slot] is not { } v || !IsInstanceValid(v) || !v.Playing) { StopEffectSound(voice, false); return; }
         double seconds = Math.Max(fadeOutMs3d[slot] / 1000.0, MinFadeOutSeconds);
         float from = v.VolumeDb;
+        EndRepeats(slot);   // the next sound of a repeating event would come in at its full volume
         var tween = CreateTween();
         tween.TweenMethod(Callable.From<float>(t =>
         {

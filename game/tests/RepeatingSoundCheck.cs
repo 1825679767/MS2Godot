@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/repeating_sound.tscn) of the event sounds that start again by themselves and of the voices that
 /// may say nothing, on the field's 3D voices:
 /// - the Rune Blader's lasting field (Skill/RuneBlader/04500093: a sound of 1.13 s each 0.68 s, two at once) goes on until it is
-///   stopped, and starts nothing after that; the same with the node it follows, and with its slot taken by another sound;
+///   stopped or faded out, and starts nothing after that; the same with the node it follows, and with its slot taken by another sound;
 /// - a map's sparks (AMB/11100076, each 4 s) start again too, a short sound (a cat's, whose event plays once) does not;
 /// - a trigger's sparks stay as they are at a second on, and start again at one after their voice was taken;
 /// - of a voice with a silence (Female/91000069) some plays take no voice, and those that speak take one.
@@ -121,6 +121,18 @@ public partial class RepeatingSoundCheck : Node
                 Expect(audio.Ambient.VoiceOf(lamp) != voice && audio.HoldsVoice(audio.Ambient.VoiceOf(lamp)), "an on after the sparks lost their voice started nothing");
                 audio.Ambient.SetTriggerSound(lamp, false);
                 Expect(audio.Repeating3d == 0, "the sparks go on after their off");
+                voice = Play(Blade);
+                next = clock + 0.3;
+                break;
+            case 10:
+                Expect(audio.VoicePlaying(voice) && audio.Repeating3d == 1, "the lasting field's sound does not play before its fade");
+                before = audio.RepeatsPlayed;
+                audio.FadeOutEffectSound(voice);
+                Expect(audio.Repeating3d == 0, "fading out, and still repeating");
+                next = clock + 1.6;
+                break;
+            case 11:
+                Expect(audio.RepeatsPlayed == before && !audio.HoldsVoice(voice) && audio.Playing3d == 0, $"{audio.RepeatsPlayed - before} sounds after the fade began, {audio.Playing3d} playing");
                 Voices();
                 Done();
                 break;
