@@ -334,6 +334,28 @@ public partial class BagWindowDriver : Node
         Forget(null);
     }
 
+    /// <summary>Items that came into a closed tab (a box opened in the bag gives them) mark that tab as new, whichever state it is drawn
+    /// in; the native window draws the mark and stays the window the next open shows.</summary>
+    async Task CheckNewMarks()
+    {
+        IInventoryBinding bag = Field<InventoryController>("inventory");
+        for (int t = 0; t < 6; t++) bag.setNew(t, true);
+        Move(new Vector2(5, 5)); await Seconds(0.3); await Shot("new-marks");
+        foreach (int t in new[] { 0, 4 })
+        {
+            Move(At(BagWindow.TabX + 40, BagWindow.TabY + t * BagWindow.TabStep + 14)); await Seconds(0.3);
+            Button(MouseButton.Left, true); await Seconds(0.2);
+            Move(new Vector2(5, 5), MouseButtonMask.Left); await Frames(2);
+            Button(MouseButton.Left, false); await Seconds(0.2);
+        }
+        await Shot("new-marks-after");
+        var art = Field<NativeWindowArt>("bagArt");
+        Check(Settings.OriginalInventory || art is { Pictures.Broken: null }, "the new marks are drawn: " + (art == null ? "the original window opens from now on" : art.Pictures.Broken));
+        if (!Settings.OriginalInventory)
+            Check(art?.Pictures.Made.Any(p => p.Name.Contains(" new ") && p.Picture.Quads.Count > 0) == true, "the mark has a picture");
+        for (int t = 0; t < 6; t++) bag.setNew(t, false);
+    }
+
     /// <summary>The window's own clicks are heard: what the UI's sound player really started while the bag opens, its tabs, an arrow
     /// and the wheel are used and it closes. Nothing else was opened or used before.</summary>
     async Task CheckSounds()
@@ -459,6 +481,8 @@ public partial class BagWindowDriver : Node
         Button(MouseButton.Left, false); await Seconds(0.4);
         Check(asked.Contains("move 1001 38"), "a drop on a free slot asks one move: " + string.Join(", ", asked));
         await Shot("dropped");
+
+        await CheckNewMarks();
 
         // the full tab, its scroll bar
         await Click(At(BagWindow.TabX + 40, BagWindow.TabY + BagWindow.TabStep + 14));
