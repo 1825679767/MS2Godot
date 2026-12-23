@@ -384,7 +384,9 @@ public sealed class PhoneMeasure
         if (solid.Count == 0 || a.Box.Empty) return;
         int left = solid.Min(s => s.Box.X) - a.Box.X, right = a.Box.Right - solid.Max(s => s.Box.Right);
         var first = solid.MinBy(s => s.Box.X).Part;
-        if (Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
+        // a row of slots that is not full ends where its last slot does
+        bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
+        if (open ? right < left - 1 : Math.Abs(left - right) > 1) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
         int top = solid.Min(s => s.Box.Y) - a.Box.Y, bottom = a.Box.Bottom - solid.Max(s => s.Box.Bottom);
         if (left < 0 || top < 0 || bottom < 0) Fault(a, NameOf(first), "leaves its area");
     }
