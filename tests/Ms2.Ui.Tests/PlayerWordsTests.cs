@@ -73,10 +73,10 @@ public class PlayerWordsTests
         using var packs = new PackSet(DataSets.Dir());
         int titles = 0, words = 0;
         var bad = new List<string>();
-        foreach (string lang in new[] { "kr", "en", "de", "pt", "jp", "cn" })
+        var entries = packs.List("Xml").Where(n => Regex.IsMatch(n, "^string/[^/]+/titlename\\.xml$", RegexOptions.IgnoreCase)).ToList();
+        foreach (string entry in entries)
         {
-            string entry = $"string/{lang}/titlename.xml";
-            if (!packs.Exists("Xml", entry)) continue;
+            string lang = entry.Split('/')[1];
             var tables = new GameTables(packs, lang);
             int? self = 0;
             tables.ReservedWords.LocalPlayerGender = () => self;
@@ -96,7 +96,7 @@ public class PlayerWordsTests
                 self = 0;
             }
         }
-        TestContext.Out.WriteLine($"{DataSets.Var}: {titles} titles, {words} with a gender word");
+        TestContext.Out.WriteLine($"{DataSets.Var}: {titles} titles in {entries.Count} languages, {words} with a gender word");
         Assert.That(words, Is.GreaterThan(0));
         Assert.That(bad, Is.Empty, $"{bad.Count} titles");
     }
