@@ -59,6 +59,7 @@ public partial class TalkWindowCheck : Node
         if (Arg("--size")?.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
         if ((shotDir = Arg("--shot-dir")) != null) Directory.CreateDirectory(shotDir);
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
+        ScreenMode.UseWindowPixels(GetWindow());
         try { await Run(); }
         catch (Exception e) { fails.Add(e.ToString()); }
         GD.Print($"talk window check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
@@ -295,6 +296,8 @@ public partial class TalkWindowCheck : Node
             .Where(n => !string.IsNullOrEmpty(n)).Distinct().Where(HasIllust).Take(2).ToList();
         string[] only = Arg("--only")?.Split(',');
         await Frames(5);
+        // else part of the window lies beside the picture, and what is not in it is not compared
+        if (GetViewport().GetVisibleRect().Size != size) { fails.Add($"the picture is {GetViewport().GetVisibleRect().Size}, not {size}"); return; }
         foreach (var of in Cases(illusts.FirstOrDefault(), illusts.LastOrDefault()).ToList())
         {
             if (only != null && !only.Contains(of.Name)) continue;
@@ -328,6 +331,14 @@ public partial class TalkWindowCheck : Node
         }
     }
 
+    /// <summary>The window's bar at the bottom: dark over the whole width, in place of the ground's green.</summary>
+    static bool Shows(Image picture)
+    {
+        int w = picture.GetWidth(), y = picture.GetHeight() * 93 / 100, dark = 0;
+        for (int x = 0; x < w; x += 8) { var c = picture.GetPixel(x, y); if (c.G < 0.3f) dark++; }
+        return dark > w / 8 * 6 / 10;
+    }
+
     void Compare(string of, (string Name, Image[] Pictures) movie, (string Name, Image[] Pictures) native)
     {
         var original = movie.Pictures[0];
@@ -337,6 +348,7 @@ public partial class TalkWindowCheck : Node
         for (int i = 1; i < native.Pictures.Length; i++)
             if (Off(a, native.Pictures[i].GetData(), w) is var o && o.Count < off.Count) (off, best) = (o, i);
         double percent = 100.0 * off.Count / (a.Length / 3);
+        if (!Shows(original)) fails.Add($"{of}, {movie.Name}: the picture does not show the window");
         string line = FormattableString.Invariant($"{of}, {movie.Name}: {off.Count} pixels ({percent:0.000}%) differ, by {off.Worst} at most{(off.Count == 0 ? "" : $", in {off.Box}")}{(best > 0 ? $"; {best} later" : "")}");
         GD.Print("talk window: " + line);
         if (percent > allowed[movie.Name]) fails.Add(line);
