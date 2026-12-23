@@ -4914,6 +4914,10 @@ public partial class LiveSession : Node
                 var dm = Ms2.Net.Packets.DungeonMatchError.Read(p.Reader());   // OnDungeonMatch (scenestategame.cpp:5184): mode 0 only
                 if (dm != null) { GD.Print($"live: dungeon match error {dm.Error} ({dm.Param}, {dm.Name})"); DungeonMatchErrorReceived?.Invoke(dm); }
             }
+            else if (game.Is(p, Inbound.DungeonHelp))
+            {
+                if (Ms2.Net.Packets.DungeonHelpMessage.Read(p.Reader()) is { } dh) DungeonHelpReceived?.Invoke(dh);   // uimessenger.cpp:3003
+            }
             else if (game.Is(p, Inbound.DungeonWaiting))
             {
                 var dw = Ms2.Net.Packets.DungeonWaiting.Read(p.Reader());   // UIDungeonLobby::OnRoomPacket (uidungeonlobby.cpp:68)

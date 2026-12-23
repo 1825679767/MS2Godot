@@ -728,6 +728,10 @@ public class ShopTests
         Assert.That(bill, Is.Not.Null);
         Assert.That((bill.Type, bill.DialogId, bill.SourceKind, bill.ShopId, bill.Rows.Count), Is.EqualTo((3, 0x4e3b, 4, c.Info.ShopId, 1)));
         Assert.That((bill.Rows[0].SerialId, bill.Rows[0].Price, bill.Rows[0].PayType), Is.EqualTo((7101, 400L, 3)));
+        // BillTooltip (uishopdialog.cpp:1483): the star item by the row object's serialID
+        Assert.That(bill.Tooltip(new object[] { h.Obj(("serialID", 7101)), 0 }, bill)?["itemName"],
+            Is.EqualTo(c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) })["itemName"]));
+        Assert.That(bill.Tooltip(new object[] { h.Obj(("serialID", 7199)), 0 }, bill), Is.Null);
 
         bill.Buy(bill, new Dictionary<int, long>());
         Assert.That(sent.Count, Is.EqualTo(1));
@@ -2109,7 +2113,37 @@ public class ShopTests
         Assert.That(tip, Is.Not.Null);
         Assert.That(tip.ContainsKey("itemGuideDescription"), Is.True);
         Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
+        Assert.That(tip["enablePuton"], Is.EqualTo(model.Tables.Common(0x758)), "the right click buys");
         Assert.That(c.GetTooltip(new object[] { "m_coinInfo" }), Is.Null, "non-gacha shop has no coin tooltip");
+    }
+
+    [Test]
+    [GameData]
+    public void AShopEquipStandsBesideTheWornOneInEveryShop()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = Load(model);
+        var prem = new PremiumProduct { Id = 7101, Type = 1, ItemId = 11400003, Grade = 2, Currency = 0, Price = 500, SalePrice = 500 };
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = prem, DisplayOrder = 1 } });
+        var row = c.Products(0).Values.First(p => p.Item?.Data.IsEquipItem == true);
+        int serial = c.Products(0).First(p => p.Value == row).Key;
+        PcInfo Wearing(int id) => new()
+        {
+            Equips = new List<EquipItem> { new() { Id = id, Uid = 999, Rarity = 1, Slot = (EquipSlot)model.Tables.ItemModels.Get(model.Tables.Items.Get(id).ItemPreset).FirstSlotType } },
+        };
+        c.Wearer = () => Wearing(row.Item.ItemId);
+        foreach (bool compares in new[] { false, true })
+        {
+            c.Info.ComparesItems = compares;
+            Assert.That(c.GetTooltip(new object[] { "", h.Obj(("serialID", serial), ("productType", 0)) })["tooltip"],
+                Is.EqualTo("export_common_tooltip_tooltipCompare"), "compares " + compares);
+        }
+        c.Wearer = () => Wearing(11400003);
+        var star = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
+        Assert.That(star["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+        Assert.That(((IDictionary<string, object>)star["rhsTooltip"])["enablePuton"], Is.EqualTo(model.Tables.Common(0x758)));
     }
 
     [Test]
@@ -2126,10 +2160,10 @@ public class ShopTests
         c.HasAchieve = (_, _) => reached;
         c.RequireAchieveTooltipText = (_, _) => "Test Trophy";
 
-        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip, no compare, the achieve line
+        // vfunc_49 productType 1 (uishopdialog.cpp:1311-1327): the preview item's tooltip (nothing worn to compare), the achieve line
         var tip = c.GetTooltip(new object[] { "", h.Obj(("serialID", 7101), ("productType", 1)) });
         Assert.That(tip, Is.Not.Null);
-        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "flags 4: no compare side");
+        Assert.That(tip.ContainsKey("lhsTooltip"), Is.False, "nothing worn");
         Assert.That(tip["itemGuideDescription"]?.ToString(), Does.Contain("Test Trophy"));
         Assert.That(c.FindMeratItem(7101).Preview, Is.Not.Null.And.Property("ItemId").EqualTo(11400003), "the row's preview item, built once");
 

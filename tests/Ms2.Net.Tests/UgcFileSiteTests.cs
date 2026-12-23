@@ -33,7 +33,7 @@ public class UgcFileSiteTests
                     "flow/FrontEndBoxes.cs" => lines[i].Contains("LoginRefusalBox.FoundersUrl"),
                     "flow/GameFlow.cs" => lines[i].Contains("onExternalBlock"),
                     // the crash box's Log Folder button: the replaceable opener, called only with the engine's own log folder
-                    "scripts/CrashReport.cs" => lines[i].Contains("OpenFolder = path => OS.ShellOpen(path);")
+                    "scripts/CrashReport.cs" => lines[i].Contains("OpenFolder = path => RuntimeStderr.ForChild(() => OS.ShellOpen(path));")
                         && Regex.Matches(File.ReadAllText(path), @"\bOpenFolder\(").Count == 1
                         && File.ReadAllText(path).Contains("OpenFolder(LogFolder);"),
                     _ => false,

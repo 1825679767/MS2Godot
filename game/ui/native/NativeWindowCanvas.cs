@@ -69,6 +69,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>Draws one of the shown slots, and what it shows (<see cref="DrawSlotLook"/>).</summary>
     protected virtual void DrawSlot(int shown) { }
     protected virtual BagSlotLook ShownLook(int shown) => null;
+    /// <summary>The light over the slot under the mouse.</summary>
+    protected virtual string SlotLight => SlotOver;
     /// <summary>What an object of the host's display tree shows beside the window and the dragged item.</summary>
     protected virtual Node2D OwnContentOf(AsDisplayObject o) => null;
     /// <summary>The slot whose item is dragged, as it looks.</summary>
@@ -201,7 +203,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (glowFrame >= 0)
         {
             glowTime += delta;
-            int last = pics.Timeline(SlotOver).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
+            int last = pics.Timeline(SlotLight).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
             if (f != glowFrame) DrawGlow(f);
             if (f >= last) glowFrame = -1;   // it stays as it is
         }
@@ -236,6 +238,68 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
         text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
     }
+
+    /// <summary><see cref="DrawText"/> for a field that breaks long lines: the words that find no room go to the next line, and only
+    /// the lines the field has the height for show.</summary>
+    protected void DrawWrapped(DrawLayer l, PictureText t, string s, Vector2 at)
+    {
+        var style = StyleOf(t);
+        if (!style.Wrap || t.Scale != Vector2.One || TextWidth(t, s) <= t.Rect.Size.X - 4) { DrawText(l, t, s, at); return; }
+        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), t.Rect.Size.X, static _ => default);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var room = TextPainter.TextRect(field, t.Scale);
+        room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
+        text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
+    }
+
+    /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
+    /// <paramref name="middle"/>: halfway down its field.</summary>
+    protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    {
+        float width = TextWidth(t, s), size = width <= room ? 1 : room / width;
+        if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
+        var style = StyleOf(t);
+        if (t.Scale == Vector2.One)
+        {
+            // the line is laid out at its own size and made smaller as a whole, as the movie's text is
+            var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), OneLine, static _ => default);
+            float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - MathF.Floor(block.Height * size * 20 + 1e-4f) / 20) / 2) : 0;
+            text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, size, lower);
+            return;
+        }
+        if (middle) t = Middle(t, size);
+        text.Draw(l.Id, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+    }
+
+    const float OneLine = 1e5f;
+
+    /// <summary>The field moved so that its one line, drawn <paramref name="size"/> times as large, stands halfway down it
+    /// (TextFieldEx.setVerticalAlign "center").</summary>
+    protected PictureText Middle(PictureText t, float size = 1)
+    {
+        var style = StyleOf(t);
+        float room = TextPainter.TextRect(t.Rect, t.Scale).Size.Y - assets.LineRatios(style.FontClass).Height * style.Size * size * t.Scale.Y;
+        return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
+    }
+
+    /// <summary>A text with markup in a picture's field.</summary>
+    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
+    {
+        if (string.IsNullOrEmpty(html)) return;
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
+    protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
+    /// brightness; measured against the original window.</summary>
+    const float DarkLevel = 0.35f;
+
+    /// <summary>Whether a layer shows its pictures darkened.</summary>
+    protected static void SetDark(DrawLayer l, bool dark) =>
+        RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
 
     /// <summary>The least part of the movie's size a caption is drawn at so that none of it is lost.</summary>
     const float LeastCaption = 0.6f;
@@ -325,7 +389,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     ulong late;
     double lateTime;
     const double LateStep = 0.5;
-    static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
+    protected static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
 
     void LookForLatePictures(double delta)
     {
@@ -422,7 +486,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         glowFrame = f;
         glow.Clear(); glowAdd.Clear();
-        var pic = pics.Get(SlotOver, f);
+        var pic = pics.Get(SlotLight, f);
         pic.Draw(glow.Id, glowAt, Colors.White);
         pic.Draw(glowAdd.Id, glowAt, Colors.White, true);
     }

@@ -491,12 +491,23 @@ public sealed class MessengerController : UiController
     /// <summary>vfunc_43 (:799): with m_60 clear the window is placed by its align type and offsets (ASDisplayObject::vfunc_2).</summary>
     public override void Layout(double stageW, double stageH) => Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
 
+    /// <summary>One window of <see cref="MessengerBrowser.RestackWindows"/>: put at (x, y) from the bottom left corner
+    /// (ASDisplayObject::vfunc_2 with align type 7), its align type and offsets taken from there; gives its height, rounded up.</summary>
+    internal int PlaceAtBottomLeft(int x, int y)
+    {
+        Host.Align(Host.Entity, 7, x, y);
+        UpdateAlignAndOffset();
+        return (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
+    }
+
     /// <summary>OnLoadComplete (:763), after UIDialog's.</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
         Host.Invoke("setTopMostEnable", 1);                  // FUN_141923680(1) -> ASWindow::SetTopMostEnable (aswindow.cpp:31)
         RebuildSubjectList();
+        // vfunc_46 (@0x141a0c9f0, :4081): the target button's tooltip lists the chat commands
+        if (subject != null) Host.SetTooltipText(subject, Commands.Tooltip());
         if (textInput != null) Host.Set(textInput, "maxChars", (double)(float)Model.Tables.MaxChatLength);    // SetMaxChars
         if (buttonBar != null)
         {
@@ -626,7 +637,7 @@ public sealed class MessengerController : UiController
     /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
     /// hidden, at most 8 rows shown, the saved target selected.
     /// </summary>
-    void RebuildSubjectList()
+    internal void RebuildSubjectList()
     {
         BuildSubjectList();
         if (subject == null) return;
@@ -1283,6 +1294,7 @@ public sealed class MessengerController : UiController
     /// the type's row selected, then vfunc_93.</summary>
     void SelectSubject(int type)
     {
+        if (Browser.GetCurrentName() != Name) return;
         if (!InputFocused && InputBlocked()) return;
         if (subject == null) return;
         Host.Set(subject, "selectedIndex", IndexOfType(type));
