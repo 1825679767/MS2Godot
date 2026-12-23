@@ -153,9 +153,6 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action<string> Notice = _ => { };
     /// <summary>The model radio changed (OnChangeModel): the avatar side.</summary>
     public Action<int> ModelChanged;
-    /// <summary>The models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): its OnAvatarSkinColor (the two colours) and
-    /// OnAvatarClickPose (SetPose) go to the host's avatar.</summary>
-    public Action<string, object[]> PcAvatarEvent;
     /// <summary>A design was picked (FUN_141b3fb60): the avatar wears it; 0 when the design is cleared (SetItem(0)).</summary>
     public Action<int> ItemWorn;
     /// <summary>m_spEditItem: the item being edited (an upload of one's own item); 0 for a new design.</summary>
@@ -391,13 +388,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     {
         int Arg() => (int)Rt.ToNumber(args.ElementAtOrDefault(0));
         // m_spAvatar->vfunc_27 before the dialog's own names (vfunc_28 @0x141b3c3d0, uiugcitemeditdialog.cpp:326)
-        if (Avatar != null && Avatar.OnCallback(name, args ?? Array.Empty<object>())) return true;
-        if (avatarModel is >= 0 and <= 2 && (name.Equals("OnAvatarSkinColor", StringComparison.OrdinalIgnoreCase)
-                                           || name.Equals("OnAvatarClickPose", StringComparison.OrdinalIgnoreCase)))
-        {
-            PcAvatarEvent?.Invoke(name, args);  // UIAvatarPC::vfunc_27 @0x1418bac20 (uiavatarbase.cpp:990, :1001)
-            return true;
-        }
+        // the models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): the skin colour and the pose are theirs (vfunc_27 @0x1418bac20)
+        if (Avatar is { } avatar && (avatarModel is >= 0 and <= 2 ? avatar.OnPcCallback(name, args ?? Array.Empty<object>())
+                : avatar.OnCallback(name, args ?? Array.Empty<object>()))) return true;
         switch (name.ToLowerInvariant())
         {
             case "onchangemodel": if (args.Length > 0) OnChangeModel(Arg()); return true;
