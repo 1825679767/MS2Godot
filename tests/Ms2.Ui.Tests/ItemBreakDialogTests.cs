@@ -441,6 +441,128 @@ public class ItemBreakDialogTests
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith(Reward)), Is.Empty, "close releases both");
     }
 
+    const string RewardBind = "ItemBreakDialog_", PreviewBind = "ItemBreakDialog_preview_";
+
+    static int[] RewardIds(Rig r, int n)
+    {
+        int[] ids = Enumerable.Range(40100001, 400).Where(i => r.Model.Tables.Items.Get(i) != null).Take(n).ToArray();
+        Assert.That(ids, Has.Length.EqualTo(n));
+        return ids;
+    }
+
+    static void Ticks(Rig r, int n) { for (int i = 0; i < n; i++) r.Host.Player.Tick(); }
+
+    /// <summary>The rows the list shows, by their slot's binding, and whether each has its item (the icon) in it.</summary>
+    static string Rows(Rig r, string list)
+    {
+        var clip = r.Host.Child(list);
+        int count = Rt.ToInt32(r.Host.Get(r.Host.Get(clip, "dataProvider"), "length"));
+        var rows = new List<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var row = r.Host.Invoke(clip, "getRendererAt", i);
+            if (Rt.IsNullish(row)) continue;
+            var slot = r.Host.Get(row, "m_slot");
+            bool icon = r.Host.Get(slot, "data") is { } d && !Rt.IsNullish(d) && !string.IsNullOrEmpty(Rt.ToString(r.Host.Get(d, "iconPath")));
+            rows.Add(Rt.ToString(r.Host.Get(slot, "binding")) + (icon ? "+" : "-"));
+        }
+        return string.Join(",", rows);
+    }
+
+    static string All(string bind, IEnumerable<int> ids) => string.Join(",", ids.Select(i => bind + i + "+"));
+
+    static void Result(Rig r, params int[] ids) =>
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = ids.Select(i => new DismantleReward(i, 4)).ToArray() });
+    static void Preview(Rig r, params int[] ids) =>
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = ids.Select(i => new DismantlePreview(i, 4, 4)).ToArray() });
+
+    /// <summary>One dismantle as the server answers it: the item listed with its preview, the break, then the packets of
+    /// <paramref name="order"/> (R the result, P the preview again, E the empty preview, F a refusal), with <paramref name="gap"/>
+    /// frames between them. The result's rows are checked on the movie's own row clips.</summary>
+    static void Dismantle(Rig r, long uid, string order, int gap, int[] ids, string step)
+    {
+        r.Add(uid); r.Put(uid, 0);
+        Preview(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(All(PreviewBind, ids.Order())), step + ": the preview");
+        r.C.ClickBreak();
+        Assert.That(r.C.InProgress, Is.True, step);
+        r.Inv.Remove(uid);
+        foreach (char c in order)
+        {
+            if (c == 'R') Result(r, ids);
+            else if (c == 'F') r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+            else Preview(r, c == 'E' ? Array.Empty<int>() : ids);
+            Ticks(r, gap);
+        }
+        Ticks(r, 3);
+    }
+
+    /// <summary>The result keeps its icons in every order of the server's packets, at once or frames apart, while its rows come in and
+    /// after, and again for a second dismantle of the same or of other items right after the first.</summary>
+    [GameData]
+    [Test, Combinatorial]
+    public void TheResultKeepsItsIconsInEveryOrder([Values("R", "RE", "ER", "RP", "PR", "ERE", "RR", "FR", "FER")] string order, [Values(0, 1, 40)] int gap)
+    {
+        var r = new Rig(flash: true);
+        int[] ids = RewardIds(r, 5), first = ids[..3], second = { ids[0], ids[3], ids[4] };
+        Dismantle(r, 500, order, gap, first, "first");
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, first)), "the first result");
+        Ticks(r, 200);
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, first)), "its rows all shown");
+
+        foreach (var next in new[] { first, second })
+        {
+            r.Host.Invoke(r.Host.Entity, "resetBreak");     // the button on a result: the movie's own reset (onClickBreak)
+            r.C.OnCallback("onResetBreak", Array.Empty<object>());
+            Dismantle(r, 501, order, gap, next, "again");
+            Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, next)), "the next result");
+            Assert.That(r.Model.ItemSlots.Keys.Count(k => k.StartsWith(RewardBind) && !k.StartsWith(PreviewBind)), Is.EqualTo(3), "no slot of an older result stays");
+        }
+    }
+
+    /// <summary>Part of the list refused (mode 4 with the break running): the bag comes back with its preview's icons, the items stay
+    /// listed, and the next try shows its result.</summary>
+    [GameData]
+    [Test]
+    public void ARefusedBreakKeepsTheListAndThePreviewsIcons()
+    {
+        var r = new Rig(flash: true);
+        int[] ids = RewardIds(r, 3);
+        r.Add(500); r.Put(500, 0);
+        Preview(r, ids);
+        r.C.ClickBreak();
+        Ticks(r, 2);
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+        Assert.That((r.C.InProgress, r.M.HasBreakItems), Is.EqualTo((false, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Child("m_break"), "enabled")), Is.True, "the button works again");
+        Preview(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(All(PreviewBind, ids)));
+        r.C.ClickBreak();
+        Result(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, ids)));
+    }
+
+    /// <summary>One press, one sound each: the button's own click is the movie's, the start and the end of the break the window's.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ABreakPlaysItsStartAndItsEndOnce(bool donation)
+    {
+        var r = new Rig(donation);
+        r.Add(5); r.Put(5, 0);
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_ItemChoice" }));
+        r.Sounds.Clear();
+        r.C.ClickBreak();
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_Progress" }));
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = (byte)(donation ? 2 : 1), Rewards = Array.Empty<DismantleReward>() });
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = Array.Empty<DismantlePreview>() });
+        Ticks(r, 60);
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_Progress", "Extract_End" }));
+    }
+
     [GameData]
     [Test]
     public void PreviewSkipsEmptyRangesAndBindsPerItem()
