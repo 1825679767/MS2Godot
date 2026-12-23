@@ -112,6 +112,28 @@ public partial class MyInfoTests
         }
     }
 
+    /// <summary>A notch moves the stat list and the open title list by the lines of the scroll speed option, once and not by their square.</summary>
+    [Test, GameData]
+    public void AWheelNotchMovesTheNativeListsByTheLinesOfTheOption()
+    {
+        Packs();
+        var (n, h, _, _) = LoadNative();
+        h.Model.UiScrollSpeed = () => 3;
+        LongLists(n);
+        void Notch(double x, double y)
+        {
+            var (sx, sy) = n.Entity.LocalToGlobal(x, y);
+            n.Player.MouseMove(sx, sy); n.Player.Tick();
+            UiScrollPolicy.DispatchWheel(n.Player, -1, 3);
+            n.Player.Tick();
+        }
+        Notch(CharacterWindow.StatX + 50, CharacterWindow.StatY + 100);
+        Assert.That(n.Window.StatScroll, Is.EqualTo(3));
+        ClickAt(n, CharacterWindow.TitleX + 20, CharacterWindow.TitleY + 10);
+        Notch(CharacterWindow.ListX + 20, CharacterWindow.ListY + 10);
+        Assert.That(n.Window.FirstTitle, Is.EqualTo(3));
+    }
+
     [Test, GameData]
     public void ATooltipIsThereWithoutTheMouse()
     {

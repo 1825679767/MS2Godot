@@ -23,7 +23,7 @@ public sealed class ListScroll
     public int First { get; private set; }
     public int Last => Math.Max(0, Rows - ShownRows);
 
-    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
+    /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
     /// <summary>The first shown row changed.</summary>
     public Action Moved;
@@ -113,7 +113,8 @@ public sealed class ListScroll
         if (Dragging && free > 0) MoveTo((int)Math.Round((y - grab - Y - Arrow) / free * Last));
     }
 
-    public void Wheel(int notches) => MoveTo(First - notches * Speed);
+    /// <summary>One row for each step: a notch already comes as so many steps as the scroll speed option says.</summary>
+    public void Wheel(int steps) => MoveTo(First - steps);
 
     void Step() => MoveTo(First + (held == ScrollPart.Up ? -1 : 1));
 

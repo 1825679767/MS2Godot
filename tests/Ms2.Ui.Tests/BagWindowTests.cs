@@ -247,7 +247,7 @@ public class BagWindowTests
         Assert.That(b.W.FirstRow, Is.EqualTo(2));
         speed = 3;
         b.W.Wheel(300, 300, -1);
-        Assert.That(b.W.FirstRow, Is.EqualTo(5), "the scroll speed option");
+        Assert.That(b.W.FirstRow, Is.EqualTo(3), "one row a step: the scroll speed option is in the number of steps");
         b.W.Wheel(300, 300, 9);
         Assert.That(b.W.FirstRow, Is.EqualTo(0), "stops at the top");
         Assert.That(b.W.Wheel(30, 80, -1), Is.False, "not over the tabs");

@@ -24,7 +24,7 @@ public interface INativeWindow
     void RightDown(double x, double y);
     void RightUp(double x, double y);
     /// <summary>Returns whether something under the mouse scrolls.</summary>
-    bool Wheel(double x, double y, int notches);
+    bool Wheel(double x, double y, int steps);
     /// <summary>The mouse went down beside the window.</summary>
     void PressedOutside();
 }

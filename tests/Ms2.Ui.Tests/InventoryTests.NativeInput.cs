@@ -47,6 +47,22 @@ public partial class InventoryTests
         Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
     }
 
+    /// <summary>A notch moves the bag by the lines of the scroll speed option, once and not by their square.</summary>
+    [Test, GameData]
+    public void AWheelNotchMovesTheNativeBagByTheLinesOfTheOption()
+    {
+        Packs();
+        var (n, _, model, _) = NativeDragBag(96, _ => Array.Empty<EquipItem>());
+        model.UiScrollSpeed = () => 3;
+        Assert.That(n.Window.LastRow, Is.GreaterThan(6));
+        MoveToSlot(n, 0); n.Player.Tick();
+        Assert.That(UiScrollPolicy.DispatchWheel(n.Player, -1, 3), Is.EqualTo(3));
+        n.Player.Tick();
+        Assert.That(n.Window.FirstRow, Is.EqualTo(3));
+        n.Player.Wheel(-1); n.Player.Tick();
+        Assert.That(n.Window.FirstRow, Is.EqualTo(4), "a finger's step");
+    }
+
     /// <summary>The same in the client's own movie: a slot says it is one, and the list under it scrolls by its rows.</summary>
     [Test, GameData]
     public void AFingerFindsTheMovieBagsSlot()
