@@ -24,7 +24,7 @@ public sealed class PremiumProduct {
     public int Currency;
     public long Price;
     public long SalePrice;
-    int Field58;
+    public int Giftable;            // m_n58 (u8), read by IsGiftable @0x1406a1c70 (meratmarketbasketinfo.cpp:1384)
     public long StartDate, EndDate; // full only (CMsTime ticks)
     int Field80, Field84;
     public int BuyLimit;            // u8
@@ -73,7 +73,7 @@ public sealed class PremiumProduct {
         var p = new PremiumProduct();
         p.Id = r.ReadInt(); p.Kind = r.ReadByte(); p.Name = r.ReadUnicodeString(); p.Type = r.ReadByte();
         p.Flags = r.ReadInt(); p.CouponFlags = r.ReadInt(); p.Visible = r.ReadByte(); p.SaleTag = r.ReadByte(); p.Currency = r.ReadByte();
-        p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Field58 = r.ReadByte();
+        p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Giftable = r.ReadByte();
         p.Field80 = r.ReadInt(); p.Field84 = r.ReadInt(); p.BuyLimit = r.ReadByte(); p.BuyLimitMax = r.ReadInt(); p.Field90 = r.ReadByte();
         p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort(); p.JobMask = r.ReadInt(); p.ItemId = r.ReadInt(); p.Grade = r.ReadByte();
         p.ItemCount = r.ReadInt(); p.ItemDays = r.ReadInt(); p.ItemBonus = r.ReadInt(); p.CategoryId = r.ReadInt();
@@ -101,7 +101,7 @@ public sealed class PremiumProduct {
         var p = new PremiumProduct();
         p.Id = r.ReadInt(); p.Kind = r.ReadByte(); p.Name = r.ReadUnicodeString(); p.Type = r.ReadByte();
         p.Flags = r.ReadInt(); p.ChartOrder = r.ReadInt(); p.CouponFlags = r.ReadInt(); p.Visible = r.ReadByte(); p.SaleTag = r.ReadByte();
-        p.Currency = r.ReadByte(); p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Field58 = r.ReadByte();
+        p.Currency = r.ReadByte(); p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Giftable = r.ReadByte();
         p.StartDate = r.ReadLong(); p.EndDate = r.ReadLong(); p.Field80 = r.ReadInt(); p.Field84 = r.ReadInt();
         p.BuyLimit = r.ReadByte(); p.BuyLimitMax = r.ReadInt(); p.Field90 = r.ReadByte(); p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort();
         p.JobMask = r.ReadInt(); p.ItemId = r.ReadInt(); p.Grade = r.ReadByte(); p.ItemCount = r.ReadInt(); p.ItemDays = r.ReadInt();

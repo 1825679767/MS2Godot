@@ -32,7 +32,7 @@ public partial class HudScene
             },
             HasPlayer = () => HasLocalPlayerNode,
             FieldId = () => Ms2Godot.Net.LiveSession.Instance?.FieldId ?? 0,
-            CanMoveFromHere = BeautyCanMoveFromHere,
+            CanMoveFromHere = MayMoveFromHere,
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

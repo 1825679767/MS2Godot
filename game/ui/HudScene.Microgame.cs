@@ -4,6 +4,7 @@ using Godot;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
 
 namespace Ms2Godot.Ui;
 
@@ -59,6 +60,25 @@ public partial class HudScene
 
     string MicroText(string key) => hudModel.Tables?.Common(key) ?? "";
 
+    /// <summary>FUN_140b7f400 / FUN_140b887b0 of the own player: its state lets it take part.</summary>
+    bool MicroGameStateOk() => player == null || !IsInstanceValid(player) || BannerState.CanJoinMicroGame(Net.LiveSession.Instance?.OwnCurStateIdNow ?? 0,
+        player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop);
+
+    /// <summary>FUN_140b884e0 (@0x140b884e0, statemicrogame.cpp:633) at the own player's place: ground within 10, nothing in the
+    /// way, and no water or breakable below, as the couple emotion's place test.</summary>
+    bool MicroGamePositionOk()
+    {
+        if (player == null || !IsInstanceValid(player)) return true;
+        var g = player.GlobalPosition;
+        return CoupleEmotionCast.Placeable(new CouplePlaceProbe(player.GetWorld3D().DirectSpaceState), new System.Numerics.Vector3(g.X, -g.Z, g.Y));
+    }
+
+    /// <summary>onOpenBanner's checks (uicoupledanceeventdialog.cpp:245-257): the state, then the place. The action key mode between
+    /// them (0x1e) has no counterpart here: the rock paper scissors window counts it as met too.</summary>
+    string CoupleDanceBannerRefusal() =>
+        !MicroGameStateOk() ? "s_microgame_couple_dance_open_banner_failed_wrong_state"
+        : !MicroGamePositionOk() ? "s_microgame_couple_dance_request_failed_wrong_position" : null;
+
     void WatchMicrogame()
     {
         UnwatchMicrogame();
@@ -79,7 +99,9 @@ public partial class HudScene
             RpsCheckA = live.RpsTicket,
             TargetWithinDistance = live.IsWithinMicroGameDistanceOf,
             RequestsRefused = () => player != null && IsInstanceValid(player) && (player.Craft.CubeMode1 || MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
-            StateOk = () => player == null || !IsInstanceValid(player) || BannerState.CanJoinMicroGame(live.OwnCurStateIdNow, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
+            RewardDialogOpen = () => true,   // the reward toasts (0x4e5d) are up as long as the HUD is
+            StateOk = MicroGameStateOk,
+            PositionOk = MicroGamePositionOk,
             BoxSeconds = assets?.Packs != null ? Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("MicroGameRequestDuration", 20) : 20,
             ShowBox = ShowMicrogameBox,
             CloseBox = CloseMicrogameBox,
@@ -129,6 +151,8 @@ public partial class HudScene
         Action<GameEventVariable> steps = _ => OnCoupleDanceSteps();
         m.RpsRoundReset += reset;
         m.RpsCardPlay += card;
+        // case 10 (microgamemanagercli.cpp:375-388): each won item is a reward toast
+        m.RpsRewardList += items => { foreach (var (id, grade) in items) EnsureRewardNotify().ShowItemReward(id, grade); };
         m.StateChanged += state;
         m.DanceStarted += start;
         m.DanceAnswered += answer;
@@ -461,6 +485,7 @@ public partial class HudScene
             StepStates = () => Net.LiveSession.Instance?.UserValues.GetString(0, CoupleDanceEventDialogController.StepsValueType,
                 Net.LiveSession.Instance.CoupleDanceValue.Get()?.EventId ?? 0),
             Notice = key => SystemNoticeText(MicroText(key)),
+            OpenBannerCheck = CoupleDanceBannerRefusal,
             BannerOpenFlag = () => microgame?.State == MicrogameManager.StateBanner && microgame.BannerId == MicrogameManager.BannerDance,
             CloseInBannerState = () => { if (microgame?.State == MicrogameManager.StateBanner) microgame.ToIdle(); },
             CloseBannerBox = () => ShowMicrogameBox(new MicrogameBox(MicrogameManager.BannerCloseTag, MicroText("s_microgame_couple_dance_close"), "", 0, 0L, 0, 0)),

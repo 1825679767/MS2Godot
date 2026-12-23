@@ -12,6 +12,7 @@ namespace Ms2Godot.Net;
 /// guild:invite:&lt;character&gt;  the invite, then the wait for the character in the member list.
 /// guild:accept  the wait for an invite, then its acceptance.
 /// guild:expel:&lt;character&gt;  the expulsion, then the wait until the member is gone.
+/// guild:gift:&lt;character&gt;  the master gives one of the first item in the guild storage, then the wait until the storage has one less.
 /// </summary>
 public partial class LiveSession
 {
@@ -44,6 +45,17 @@ public partial class LiveSession
                 if (Member()) book.Expel(name);
                 await until(() => !Member(), 60 * 10);
                 ok = book.InGuild && !Member();
+                break;
+            case "gift":
+                await until(() => book.InGuild && Member() && book.Info.StorageItems.Count > 0, 60 * 20);
+                ok = false;
+                if (book.Info?.StorageItems is not { Count: > 0 } stored) break;
+                var gift = stored[0];
+                bool sent = book.SendStorageGift(gift with { Count = 1 }, name);
+                await until(() => book.StorageItemCount(gift.ItemId, gift.Rank) == gift.Count - 1, 60 * 10);
+                int left = book.StorageItemCount(gift.ItemId, gift.Rank);
+                GD.Print($"live: guild gift of item {gift.ItemId} rank {gift.Rank}: sent {sent}, stored {gift.Count} -> {left}");
+                ok = sent && left == gift.Count - 1;
                 break;
             default:
                 return false;

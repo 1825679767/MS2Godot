@@ -223,10 +223,28 @@ public sealed class PetExpTable
     static readonly string[] Rows = { "normal", "rare", "elite", "excellent", "legendary", "artifact" };
     readonly PackSet packs;
     long[][] petExp;                    // m_petExp[row 0..6][level 0..99]
+    readonly BalanceView<long[][]> inUse;   // the same with the connected server's numbers
 
     public static readonly PetExpTable Empty = new(null);
 
-    public PetExpTable(PackSet packs) { this.packs = packs; }
+    public PetExpTable(PackSet packs)
+    {
+        this.packs = packs;
+        inUse = new(BalanceOverlay.Of(packs), set => WithNumbers(petExp ??= Load(), set));
+    }
+
+    /// <summary>A server row is a level's exp for each rarity from 1.</summary>
+    internal static long[][] WithNumbers(long[][] own, BalanceSet set)
+    {
+        var levels = set.Section(BalanceSection.PetExp);
+        if (levels.Count == 0) return own;
+        var t = own.Select(row => (long[])row.Clone()).ToArray();
+        foreach (var (level, exp) in levels)
+            for (int r = 1; level is >= 1 and <= 99 && r < t.Length && r <= exp.Length; r++) t[r][level] = exp[r - 1];
+        set.Compare(nameof(BalanceSection.PetExp), Enumerable.Range(1, 99).Select(level =>
+            (levels.ContainsKey(level), string.Join(',', own.Select(r => r[level])), string.Join(',', t.Select(r => r[level])))));
+        return t;
+    }
 
     long[][] Load()
     {
@@ -253,7 +271,7 @@ public sealed class PetExpTable
         if (row >= 7) return long.MaxValue;
         if (level > 0x32) return long.MaxValue;
         if ((uint)row >= 7) return 0;                                       // STILL-OPEN: the client indexes m_petExp[row] out of range
-        return CalcPetExp((petExp ??= Load())[row][level], arg);
+        return CalcPetExp(inUse.Value[row][level], arg);
     }
 
     /// <summary>calc_petExp(exp, arg) of lua/Precompiled.m2d (source line 1047): the exp times 1.5 for an item level limit of 60,

@@ -83,10 +83,10 @@ public sealed class RideOffAndWaterMountTests
         Assert.That(RideItemUse.CanUseItem(f, out int id, out string key, out bool box), Is.True);
         Assert.That((id, key, box), Is.EqualTo((0, (string)null, false)));
 
-        // Cooldown checked first (0x55)
+        // Cooldown checked first (0x55); every refusal but the level's is an OK box (FUN_140d73bc0)
         f.Cooling = true;
         Assert.That(RideItemUse.CanUseItem(f, out id, out key, out box), Is.False);
-        Assert.That((id, key, box), Is.EqualTo((RideItemUse.CooldownNotice, (string)null, false)));
+        Assert.That((id, key, box), Is.EqualTo((RideItemUse.CooldownNotice, (string)null, true)));
 
         // Unusable non-expired -> 0xea; expired -> 0xe1
         f = Passing(); f.ItemUsable = false;
@@ -96,7 +96,7 @@ public sealed class RideOffAndWaterMountTests
         Assert.That(RideItemUse.CanUseItem(f, out id, out _, out _), Is.False);
         Assert.That(id, Is.EqualTo(RideItemUse.ExpiredNotice));
 
-        // Level (notice), Job (box), Gender (0x2d), Owner bind (0xfe)
+        // Level (notice), Job, Gender (0x2d), Owner bind (0xfe): boxes
         f = Passing(); f.LevelAllowed = false;
         Assert.That(RideItemUse.CanUseItem(f, out id, out key, out box), Is.False);
         Assert.That((id, key, box), Is.EqualTo((0, RideItemUse.LevelKey, false)));
@@ -107,11 +107,11 @@ public sealed class RideOffAndWaterMountTests
 
         f = Passing(); f.GenderAllowed = false;
         Assert.That(RideItemUse.CanUseItem(f, out id, out key, out box), Is.False);
-        Assert.That((id, key, box), Is.EqualTo((RideItemUse.GenderNotice, (string)null, false)));
+        Assert.That((id, key, box), Is.EqualTo((RideItemUse.GenderNotice, (string)null, true)));
 
         f = Passing(); f.BindRefused = true;
         Assert.That(RideItemUse.CanUseItem(f, out id, out key, out box), Is.False);
-        Assert.That((id, key, box), Is.EqualTo((RideItemUse.BindNotice, (string)null, false)));
+        Assert.That((id, key, box), Is.EqualTo((RideItemUse.BindNotice, (string)null, true)));
     }
 
     [Test]
