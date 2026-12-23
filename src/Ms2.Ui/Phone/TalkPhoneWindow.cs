@@ -249,8 +249,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         BuildButtons(Side);
         int g = M.Gap, left = Side.Box.X + 2 * g, right = Side.Box.Right - 2 * g;
         var reward = Stage.Reward;
-        // over a reward the name stands in the middle of what the slots leave
-        int first = reward == null ? Inside.Y + M.S(48) : (Inside.Y + FootTop - g - M.Foot) / 2;
+        // over a reward the name stands in the middle of what the slots leave, on a high screen near the top all the same
+        int first = Inside.Y + (reward == null ? M.S(48) : Math.Min(M.S(56), (FootTop - g - M.Foot - Inside.Y) / 2));
         // some names carry a line break for the narrow lists of the PC: here the width breaks them
         string name = string.Join(' ', (Stage.Quest?.Name ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
         int nameRight = right, nameHeight = M.S(96);
