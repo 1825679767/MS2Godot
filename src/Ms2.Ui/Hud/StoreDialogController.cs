@@ -90,6 +90,22 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>vfunc_48: the window's UI id (<see cref="UiId"/> for the bank).</summary>
     protected virtual int DialogId => UiId;
 
+    /// <summary>The window drawn without its movie, null when the movie is the window.</summary>
+    public IStoreWindow Native { get; set; }
+    protected virtual StoreForm NativeForm => StoreForm.Bank;
+    protected virtual int NativeRows => StoreWindow.MostRows;
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host, NativeForm, NativeRows) : base.FindEntity();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     /// <summary>The slot bag's id (the StoreSlotBag the window binds): <see cref="Bag"/> for the bank.</summary>
     protected virtual string BagId => Bag;
 
@@ -112,7 +128,11 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     protected string MesoDigits => Book.Meso.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The bank's initData(m_188, the bank's meso).</summary>
-    protected virtual void InitData() => Host.Invoke("initData", new object[] { Bag, MesoDigits });
+    protected virtual void InitData()
+    {
+        if (Native != null) Native.SetMesos(Group(Book.Meso));
+        else Host.Invoke("initData", new object[] { Bag, MesoDigits });
+    }
 
     /// <summary>vfunc_67 :541 before the window goes: SendNpcTalkMode0 while a talk is open, then the sort request.</summary>
     protected virtual void OnClosing()
@@ -178,7 +198,13 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     void PushSlot(string name)
     {
         SlotPushed?.Invoke(name);
-        if (Host?.Entity != null) Host.Push(name);
+        if (Host?.Entity != null) Push(name);
+    }
+
+    void Push(string name)
+    {
+        if (Native == null) Host.Push(name);
+        else if (ParseSlot(name, out int slot)) Native.SlotChanged(slot);
     }
 
     /// <summary>The slots as the bag was built: every held item's slot.</summary>
@@ -194,7 +220,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>vfunc_oa0_13: Invoke("changeMoney", the meso's digits) (uistatuseventlistener.cpp:839).</summary>
     void OnMeso(long meso)
     {
-        if (Host?.Entity != null) Host.Invoke("changeMoney", new object[] { MesoDigits });
+        if (Host?.Entity == null) return;
+        if (Native != null) Native.SetMesos(Group(Book.Meso));
+        else Host.Invoke("changeMoney", new object[] { MesoDigits });
     }
 
     /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays; the expand sound.</summary>
@@ -202,8 +230,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (Host?.Entity == null) return;
         pending = PendingText | PendingBag;
-        expandEffect ??= Host.Child("m_expandEff");
-        if (expandEffect != null)
+        if (Native != null) Native.PlayExpandEffect();
+        else if ((expandEffect ??= Host.Child("m_expandEff")) != null)
         {
             Host.SetVisible(expandEffect, true);
             Host.Invoke(expandEffect, "gotoAndPlay", 1);
@@ -221,15 +249,17 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if ((pending & PendingBag) != 0)
         {
             pending &= ~PendingBag;
-            Host.Invoke("updateBag");
+            if (Native != null) Native.SetSlots(Book.Capacity);
+            else Host.Invoke("updateBag");
         }
         if ((pending & PendingText) != 0)
         {
             pending &= ~PendingText;
-            expandText ??= Host.Child("m_expand");
-            if (expandText != null)
+            string count = Book.Count.ToString(CultureInfo.InvariantCulture) + "/" + Book.Capacity.ToString(CultureInfo.InvariantCulture);
+            if (Native != null) Native.SetCount(count);
+            else if ((expandText ??= Host.Child("m_expand")) != null)
             {
-                Host.Set(expandText, "text", Book.Count.ToString(CultureInfo.InvariantCulture) + "/" + Book.Capacity.ToString(CultureInfo.InvariantCulture));
+                Host.Set(expandText, "text", count);
                 Host.Invoke(expandText, "invalidate");
             }
         }
@@ -712,11 +742,12 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         int index = FindSlotIndexByItemName(searchText);
         if (index > -1)
         {
-            Host.Invoke("moveScroll", index);
+            if (Native != null) Native.ShowFound(index);
+            else Host.Invoke("moveScroll", index);
             return;
         }
-        var input = Host.Child("m_inputSearch");
-        if (input != null) Host.Set(input, "text", "");
+        if (Native != null) Native.ClearSearch();
+        else if (Host.Child("m_inputSearch") is { } input) Host.Set(input, "text", "");
         ShowBox(Model.Tables.Common(0x937) ?? "", 0);
     }
 
@@ -734,7 +765,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
             var e = Book.Slot(i);
             if (e == null || Normalize(Model.Tables.ItemName(e.Id) ?? "") != key) continue;
             if (best < 0) best = i;
-            Host.Push(SlotOf(i));
+            Push(SlotOf(i));
         }
         return best;
     }
@@ -770,13 +801,19 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public override object GetBinding(string name)
     {
         if (!ParseSlot(name, out int i)) return base.GetBinding(name);
-        var e = Book?.Slot(i);
-        if (e == null || Model == null) return null;
-        var item = InventoryController.ToItem(e, Model.Tables.Items);
         var slot = new List<(string, object)>();
-        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return null;
+        return BuildSlotMembers(i, slot) ? Host.Obj(slot.ToArray()) : null;
+    }
+
+    /// <summary>A slot's members as <see cref="GetBinding"/> hands them out; false without an item.</summary>
+    public bool BuildSlotMembers(int i, List<(string, object)> slot)
+    {
+        var e = Book?.Slot(i);
+        if (e == null || Model == null) return false;
+        var item = InventoryController.ToItem(e, Model.Tables.Items);
+        if (!ItemSlot.Build(slot, item, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources)) return false;
         slot.Add(("updateIconSearchOn", searchText.Length > 0 && Normalize(searchText) == Normalize(Model.Tables.ItemName(e.Id) ?? "")));
-        return Host.Obj(slot.ToArray());
+        return true;
     }
 
     /// <summary>StoreSlot::vfunc_0 @0x14180a970: ASTooltip(the local player, 0x80, 2); enablePuton Common 0x754; the preview.</summary>
@@ -799,7 +836,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     public void RefreshSlot(string name)
     {
-        if (ParseSlot(name, out _)) Host.Push(name);
+        if (ParseSlot(name, out _)) Push(name);
     }
 
     public void SlotDragStarted(string name) { }

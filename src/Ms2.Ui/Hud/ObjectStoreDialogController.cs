@@ -89,13 +89,20 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     /// <summary>The bank's slot count of the item (GetBankSlotCount) and the rows initData shows (/ 6).</summary>
     public int SlotCount => Model?.Tables.BankSlotCount(ItemType) ?? 0;
 
+    protected override StoreForm NativeForm => StoreForm.Cube;
+    protected override int NativeRows => SlotCount / StoreWindow.Columns;
+
     protected override void InitData()
     {
         var t = Model.Tables;
-        Host.Invoke("initData", new object[]
+        string name = t.ItemName(ItemType) ?? "", description = t.ItemDescription(ItemType, "functionDescription") ?? "";
+        if (Native != null)
         {
-            BagId, MesoDigits, t.ItemName(ItemType) ?? "", t.ItemDescription(ItemType, "functionDescription") ?? "", 1, SlotCount / 6,
-        });
+            Native.SetItem(name, description);
+            Native.SetSlots(SlotCount);
+            return;
+        }
+        Host.Invoke("initData", new object[] { BagId, MesoDigits, name, description, 1, SlotCount / 6 });
     }
 
     /// <summary>vfunc_67: FunctionCube mode 7 with the key; the key and item type cleared.</summary>

@@ -128,7 +128,7 @@ public partial class HudScene
     /// <summary>The window itself, with the hooks that need no session: its movie, placed beside the inventory.</summary>
     void ShowStoreWindow(StoreDialogController c)
     {
-        if (storeMovie != null) { storeMovie.Host.Unload(); storeMovie.QueueFree(); storeMovie = null; }
+        CloseStoreView();
         c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
         c.ActionKeyDown = ActionKeyDown;
         c.IsPreviewHudOn = () => itemPreviewHudOn;
@@ -146,14 +146,22 @@ public partial class HudScene
         };
         c.NoticeText += SystemNoticeText;
         c.Button += name => GD.Print($"storage: {name} is not ported");
-        c.Unloaded += () =>
-        {
-            storeMovie?.Host.Unload(); storeMovie?.QueueFree(); storeMovie = null;
-        };
+        c.Unloaded += CloseStoreView;
         store = c;
-        storeMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        OpenStoreView(c);
+    }
+
+    void OpenStoreView(StoreDialogController c)
+    {
+        CloseStoreView();
+        storeMovie = NewStoreView(c, () => OpenStoreView(c));
         GD.Print($"storage: {c.TypeName} load={storeMovie.Loaded}");
         uiRoot.AddChild(storeMovie);
         c.PlaceBesideInventory();
+    }
+
+    void CloseStoreView()
+    {
+        storeMovie?.Host.Unload(); storeMovie?.QueueFree(); storeMovie = null;
     }
 }

@@ -152,12 +152,38 @@ public partial class StoreWindowDriver : Node
         c.InventoryBag = () => Field<InventoryView>("offlineInventory");
         c.ShowData = d => asked.Add($"box {d.Type} \"{d.Msg}\"");
         c.ShowBox = (text, type) => asked.Add($"box {type} \"{text}\"");
+        if (!cube) await Prepared();
         var watch = Stopwatch.StartNew();
         typeof(HudScene).GetMethod("ShowStoreWindow", Private, new[] { typeof(StoreDialogController) })!.Invoke(hud, new object[] { c });
         double ms = watch.Elapsed.TotalMilliseconds;
         await Frames(2);
+        Check(c.Native == null == Settings.OriginalInventory, $"the {(cube ? "cube" : "bank")} opened {(c.Native == null ? "as the movie" : "natively")}");
         GD.Print($"   opened in {ms:0.0} ms, {(Movie == null ? 0 : 1 + Movie.View.NodeCount())} nodes");
         Listen();
+    }
+
+    void PrintPlace()
+    {
+        var c = Store;
+        GD.Print($"   placed at {PlaceOf(c)}, stage {c.Host.Get(c.Host.Player.Stage, "stageWidth")}x{c.Host.Get(c.Host.Player.Stage, "stageHeight")}"
+            + (Field<InventoryController>("inventory") is { Host: not null } bag ? $"; bag at {PlaceOf(bag)}" : ""));
+    }
+
+    /// <summary>A window's place and the width the client puts another window beside it by.</summary>
+    static string PlaceOf(Ms2.Ui.UiController c)
+    {
+        var h = c.Host;
+        object width = h.Get(h.Entity, "m_panel") is Ms2.Avm2.AsObject panel ? h.Get(panel, "width") : h.Invoke(h.Entity, "getWindowWidth");
+        return $"{h.Get(h.Entity, "x")},{h.Get(h.Entity, "y")} width {width}";
+    }
+
+    /// <summary>The bank's pictures are ready, as they are when a player opens it some time after the field loaded.</summary>
+    async Task Prepared()
+    {
+        if (Settings.OriginalInventory) return;
+        typeof(HudScene).GetMethod("PrepareStoreArt", Private)!.Invoke(hud, null);
+        var forms = typeof(HudScene).GetField("bankArt", Private)!.GetValue(hud);
+        if (forms!.GetType().GetField("Started")!.GetValue(forms) is Task started) await started;
     }
 
     void Listen()
@@ -261,6 +287,7 @@ public partial class StoreWindowDriver : Node
                 case "clear": if (book.Slot((int)Num(1)) is { } there) book.Apply(new StorageMessage.Remove(0, there.Uid)); break;
                 case "remove": book.Apply(new StorageMessage.Remove(0, book.Slot((int)Num(1)).Uid)); break;
                 case "count": book.Apply(new StorageMessage.CountSet(0, book.Slot((int)Num(1)).Uid, (int)Num(2))); break;
+                case "place": PrintPlace(); break;
                 case "meso": book.Apply(new StorageMessage.Currency((long)Num(1))); break;
                 case "expanded": book.Apply(new StorageMessage.Extend((int)Num(1))); book.Apply(new StorageMessage.Close()); break;
                 case "bag": Call("OfflineInventory"); Call("OpenInventory"); break;
