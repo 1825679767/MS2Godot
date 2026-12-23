@@ -377,6 +377,10 @@ public sealed class TalkCinematicController : UiController
     public double MovieScale = 1;
     /// <summary>Reads the client size and the movie scale again at each layout, as vfunc_43 does; null keeps the three values above.</summary>
     public Func<(int Width, int Height, double MovieScale)> ClientSize;
+    /// <summary>Port extension, not in the client: the pixels left of the part of the screen <see cref="ClientSize"/> tells of,
+    /// when that is not all of it (a touch screen's safe area).</summary>
+    public Func<double> ClientLeft;
+    double clientLeft;
 
     // ---- UITalkCinematic ---------------------------------------------------------------------------------------------
 
@@ -410,6 +414,8 @@ public sealed class TalkCinematicController : UiController
         if (ClientSize != null) (ClientWidth, ClientHeight, MovieScale) = ClientSize();
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
+        clientLeft = ClientLeft?.Invoke() ?? 0;
+        if (clientLeft > 0) Host.Set(Host.Entity, "x", Rt.ToNumber(Host.Get(Host.Entity, "x")) + clientLeft * MovieScale);
         FitLetterbox(stageW);
         FitScreenEffect(stageW, stageH);
     }
@@ -441,11 +447,11 @@ public sealed class TalkCinematicController : UiController
     /// own units, which are the stage's divided by m_scale: at 2560x1080 (m_scale 0.9) the bars cover only 41..2347 of the
     /// 2560 px, and at a larger m_scale they reach past the edges. Here the two bars are laid over the whole stage in their
     /// own units. An improvement over the original (whose movie leaves the gaps); 16:9, 16:10 and 4:3 take the other
-    /// branch and are left as they are.
+    /// branch and are left as they are, unless the talk has only a part of the screen (<see cref="ClientLeft"/>).
     /// </summary>
     void FitLetterbox(double stageW)
     {
-        if (!(ClientHeight * 1.6 < ClientWidth && (double)ClientHeight / ClientWidth <= 0.5)) return;
+        if (!(clientLeft > 0) && !(ClientHeight * 1.6 < ClientWidth && (double)ClientHeight / ClientWidth <= 0.5)) return;
         var container = Host.Get(Host.Entity, "m_container");
         foreach (var name in LetterboxBars)
         {
