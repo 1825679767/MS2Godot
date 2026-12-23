@@ -1,3 +1,4 @@
+using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -35,14 +36,16 @@ public class BeautyShopDialogTests
     sealed class Cust : IBeautyCustomize
     {
         public int EditItemId { get; set; }
-        public bool HasChanges { get; set; }
+        bool changes;
+        public bool HasChanges { get => changes || IsEditItemAdded || IsEditItemColorChanged; set => changes = value; }   // as Customize::FUN_140cd2a00
         public bool HasStyleChanges { get; set; }
         public bool IsEditItemAdded { get; set; }
         public bool IsEditItemColorChanged { get; set; }
         public bool IsDragging { get; set; }
+        public bool CommitSends = true;
         public List<string> Calls = new();
         public void UpdateEditItems() => Calls.Add("update");
-        public void CommitSlot(int s) => Calls.Add("commit" + s);
+        public bool CommitSlot(int s) { Calls.Add("commit" + s); return CommitSends; }
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
     }
 
@@ -309,6 +312,97 @@ public class BeautyShopDialogTests
         Assert.That(r.C.InputOff, Is.True, "a result of 0 keeps it off");
         r.C.OnPacket(new BeautyShopPacket(8) { Result = 0x33 });
         Assert.That(r.C.InputOff, Is.False, "an answer other than 0 turns it on");
+    }
+
+    /// <summary>Every shop kind's slot (hair, makeup, face, and the skin's slot 0) with the avatar's own Customize and the real movie: the save
+    /// button is off while nothing is changed (Customize::FUN_140cd2a00, uibeautyshopdialog.cpp:1401-1431), so a click opens no bill; a change turns
+    /// it on, and taking the change back turns it off again. A bill answered after the change is gone sends nothing and leaves the shop open to
+    /// input (no answer would ever come); with the change the buy goes out and the input waits.</summary>
+    [GameData]
+    [Test]
+    public void SavingAnUnchangedSlotNeverLocksTheShop()
+    {
+        foreach (int kind in new[] { 1, 2, 3, 4 })
+        {
+            string why = "shop kind " + kind;
+            var r = new Rig();
+            int slot = BeautyStyleDialogController.SlotOfKind(kind);
+            var a = new BeautyCustomizeTests.Avatar();
+            foreach (var s in new[] { EquipSlot.HR, EquipSlot.FA, EquipSlot.FD })
+            {
+                a.Items.Add(new EquipItem { Id = 100 + (int)s, Uid = (int)s, Slot = s, Appearance = new[] { 1f, 1f } });
+                a.Real.Add((int)s);
+            }
+            var cust = new BeautyCustomize(a);
+            var bills = new List<BillData>();
+            r.C.SlotOfKind = BeautyStyleDialogController.SlotOfKind;
+            r.C.Customize = cust;
+            r.C.WireCommit(cust);
+            r.C.OpenBill = bills.Add;
+            r.Wallet = long.MaxValue;
+            cust.SelectSlot(slot);
+            var open = Rig.Open(kind == 4 ? BeautyShopDialogController.PageSkin : BeautyShopDialogController.PageItems);
+            open.Shop = open.Shop with { Category = kind };
+            r.C.OnPacket(open);
+            for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+            r.Sent.Clear();
+
+            void Change(bool on, bool refresh = true)
+            {
+                if (slot == 0) a.Skin[0] = on ? 77 : 10;
+                else
+                {
+                    var item = a.Clone(a.Items.Single(i => (int)i.Slot == slot));
+                    item.Appearance = new[] { on ? 1.2f : 1f, 1f };
+                    a.Equip(item);
+                }
+                if (refresh) r.C.RefreshButtons();
+            }
+            bool SaveOn()
+            {
+                var save = r.Host.Child("m_save");
+                bool on = Ms2.Avm2.Rt.ToBoolean(r.Host.Get(save, "enabled"));
+                Assert.That(Ms2.Avm2.Rt.ToBoolean(r.Host.Get(save, "mouseEnabled")), Is.EqualTo(on), why + ": the movie's button takes the mouse only while it is on");
+                return on;
+            }
+            void ClickSave()
+            {
+                r.Host.Player.Advance(1000, 3);   // the button's ButtonDelayTimer drops a click soon after the last one
+                r.Host.Invoke(r.Host.Child("m_save"), "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            }
+
+            Assert.That(SaveOn(), Is.False, why + ": nothing changed");
+            r.C.OnCallback("OnClickSave", System.Array.Empty<object>());
+            Assert.That(bills, Is.Empty, why + ": the save that is off opens no bill");
+            Assert.That(r.C.Buy(), Is.False, why);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((false, false, 0)), why + ": nothing sent, nothing waited for");
+
+            Change(true);
+            Assert.That(SaveOn(), Is.True, why + ": changed");
+            Change(false);
+            Assert.That(SaveOn(), Is.False, why + ": changed and put back");
+
+            Change(true);
+            Change(false, refresh: false);   // the change goes without a word to the shop
+            Assert.That(SaveOn(), Is.True, why + ": the button is still lit");
+            ClickSave();
+            Assert.That((bills.Count, SaveOn()), Is.EqualTo((0, false)), why + ": no bill, and the button goes off instead of doing nothing for ever");
+
+            Change(true);
+            ClickSave();
+            Assert.That(bills, Has.Count.EqualTo(1), why + ": the click opens the bill");
+            Change(false, refresh: false);   // a server update puts the slot back behind the bill
+            bills[0].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((false, false, 0)), why + ": the change is gone, the shop stays open");
+            Assert.That(SaveOn(), Is.False, why + ": with nothing left to save the button is off");
+
+            Change(true);
+            Assert.That(SaveOn(), Is.True, why + ": changed again");
+            ClickSave();
+            Assert.That(bills, Has.Count.EqualTo(2), why + ": the shop still takes a save");
+            bills[1].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting, r.Sent.Count), Is.EqualTo((true, true, 1)), why + ": sent, then waiting");
+        }
     }
 
     /// <summary>The item event listeners (vfunc_21/24/25, uibeautyshopdialog.cpp:896-925) run FUN_1418ca240 (:1868): a successful buy
@@ -703,11 +797,44 @@ public class BeautyShopDialogTests
     public void ABillAnswerOfZeroBuysAndOtherAnswersDoNot()
     {
         var r = new Rig();
-        r.C.OnPacket(Rig.Open(2));
+        r.C.OnPacket(WithCoupon(Rig.Open(2)));
+        r.C.HasItemWithTag = t => t == 9;
         r.C.OnBillAnswer(1, false);
         Assert.That(r.Sent, Is.Empty);
         r.C.OnBillAnswer(0, true);
         Assert.That(r.Sent.Select(Bytes).Single(), Is.EqualTo(Bytes(new BeautyBuyRequest(7, true, 0x1122334455L))));
+    }
+
+    static BeautyShopPacket WithCoupon(BeautyShopPacket p) { p.Shop = p.Shop with { SaleCouponTag = 9 }; return p; }
+
+    /// <summary>A bill answered with the coupon ticked when the bag no longer holds one (used up, expired, sold): nothing is sent and no money
+    /// is taken, a notice says why and the shop stays open; the next save without the coupon goes out. On the item page and the special page.</summary>
+    [GameData]
+    [Test]
+    public void ACouponGoneBehindTheBillSendsNothingAndKeepsTheShopOpen()
+    {
+        foreach (int page in new[] { BeautyShopDialogController.PageItems, BeautyShopDialogController.PageSpecial })
+        {
+            var r = new Rig();
+            bool held = true;
+            var bills = new List<BillData>();
+            r.C.OpenBill = bills.Add;
+            r.C.HasItemWithTag = t => held && t == 9;
+            r.C.OnPacket(WithCoupon(Rig.Open(page)));
+            r.Cu.IsEditItemColorChanged = true;
+            r.Wallet = long.MaxValue;   // the fee could be paid: the bill did not say so
+            r.C.ClickSave();
+            held = false;
+            r.Cu.Calls.Clear();
+            bills.Single().Answer(0, true);
+            Assert.That((r.Sent.Count, r.C.InputOff, r.C.Waiting), Is.EqualTo((0, false, false)), "page " + page);
+            Assert.That(r.Cu.Calls, Is.Empty, "the change stays on the avatar");
+            Assert.That((r.Notices.Count, r.NotEnoughCalls), Is.EqualTo((1, 0)));
+            Assert.That(r.Notices[0], Is.Not.Empty);
+            r.C.ClickSave();
+            bills[1].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting), Is.EqualTo((true, true)), "the shop still sells, page " + page);
+        }
     }
 
     [GameData]
@@ -1124,7 +1251,8 @@ public class BeautyShopDialogTests
 
         var open = Rig.Open(BeautyShopDialogController.PageItems);
         open.Context = 0x1122334455667788L;
-        r.C.OnPacket(open);
+        r.C.HasItemWithTag = t => t == 9;
+        r.C.OnPacket(WithCoupon(open));
 
         // Preview a new hair (added item)
         var addedHair = cust.CreateItem(10200099);
@@ -2167,5 +2295,86 @@ public class BeautyShopDialogTests
         Assert.That(app[12], Is.EqualTo(want).Within(1e-5));
         Assert.That(sized.GetSize(app, 0), Is.EqualTo(want).Within(1e-5));
         Assert.That(turned.SetSize(app, 0, v), Is.False, "no size flag");
+    }
+
+    static AsTooltip RowTip(Rig r, int index) => r.C.GetUserValue("getTooltip", new object[] { index, null }) as AsTooltip;
+
+    /// <summary>vfunc_45 "getTooltipFee" (@0x1418c5410, uibeautyshopdialog.cpp:853-867): the movie's onRollOverFee fills its fee tooltip from
+    /// the bill rows. Before, the call was not answered and the tooltip stayed hidden.</summary>
+    [Test]
+    [GameData]
+    public void TheFeeTooltipShowsTheBillRowOnRollOver()
+    {
+        var r = new Rig();
+        r.C.ItemName = id => "item" + id;
+        r.C.OnPacket(Rig.Open());
+        r.Cu.EditItemId = 100; r.Cu.IsEditItemAdded = r.Cu.HasChanges = true;
+        var h = r.Host;
+        h.Invoke(h.Entity, "onRollOverFee", (object)null);
+        var tip = h.Get(h.Entity, "m_tooltip");
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(Rt.ToBoolean(h.Get(tip, "visible")), Is.True, "the fee tooltip shows");
+        var bill = r.C.GetUserValue("getTooltipFee", Array.Empty<object>());
+        Assert.That(Rt.ToString(h.Get(bill, "category")), Is.EqualTo("item100"));
+        var list = h.Get(bill, "list");
+        Assert.That(Rt.ToInt32(h.Get(list, "length")), Is.EqualTo(1));
+        Assert.That(Rt.ToString(h.Get(h.Get(list, "0"), "strPrice")), Is.EqualTo("p9000"), "the row's own price");
+        r.C.Customize = null;
+        Assert.That(r.C.GetUserValue("getTooltipFee", Array.Empty<object>()), Is.Null, "nothing without a Customize");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>vfunc_45 "getTooltip" (:868-885) -> FUN_140f01eb0 (uibeautyshopstyledialog.cpp:604-629): the name and the price of a row;
+    /// a locked row names the level, or the trophy when it needs no level; the special page charges the shop's payment.</summary>
+    [Test]
+    [GameData]
+    public void ARowsTooltipShowsItsPriceAndWhatALockedRowNeeds()
+    {
+        var r = new Rig();
+        r.C.ItemName = id => "item" + id;
+        r.C.PlayerLevel = () => 10;
+        r.C.AchieveLocked = (id, _) => id == 77;
+        r.Model.RequireAchieveText = (id, grade) => $"need-{id}-{grade}";
+        var pay = new BeautyPayment(1, 0, 9000, "");
+        r.C.OnPacket(Rig.Open() with
+        {
+            Items = new[]
+            {
+                new BeautyShopItem(100, 0, 0, 0, 0, pay), new BeautyShopItem(101, 0, 47, 0, 0, pay), new BeautyShopItem(102, 0, 0, 77, 3, pay),
+                new BeautyShopItem(103, 0, 10, 78, 1, pay),
+            },
+        });
+        string Common(string key) => r.Model.Tables.Common(key);
+        Assert.That(RowTip(r, 0)["text"], Is.EqualTo(ClientFormat.Format(r.Model.Tables.Common(0x274), "item100", "p9000")));
+        Assert.That(RowTip(r, 0)["tooltipAlign"], Is.EqualTo(5));
+        Assert.That(RowTip(r, 1)["text"], Is.EqualTo(ClientFormat.Format(Common("s_beauty_tooltip_price_with_requirelevel"), "item101", 47, "p9000")));
+        Assert.That((string)RowTip(r, 1)["text"], Does.Contain("47").And.Contain("p9000"));
+        Assert.That(RowTip(r, 2)["text"], Is.EqualTo(ClientFormat.Format(Common("s_beauty_tooltip_price_with_achieve"), "item102", "need-77-3", "p9000")));
+        Assert.That((string)RowTip(r, 2)["text"], Does.Contain("need-77-3"));
+        Assert.That(RowTip(r, 3)["text"], Is.EqualTo(ClientFormat.Format(r.Model.Tables.Common(0x274), "item103", "p9000")), "a met level and trophy lock nothing");
+        Assert.That(RowTip(r, 4), Is.Null, "past the list");
+        Assert.That(RowTip(r, -1), Is.Null, "the worn item that is not sold");
+        r.C.Page = BeautyShopDialogController.PageSpecial;
+        Assert.That((string)RowTip(r, 0)["text"], Does.Contain("p5000"), "the special page: the shop's payment");
+        r.Model.HasLocalPlayer = false;
+        Assert.That(RowTip(r, 0), Is.Null, "no local player");
+    }
+
+    /// <summary>vfunc_45 "getTooltipColor" (:886-892): the colour's tooltip, as the dye workshop's.</summary>
+    [Test]
+    [GameData]
+    public void AColourOfThePaletteHasItsTooltip()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open());
+        var t = r.Model.Tables.ColorPalettes;
+        var colour = t.Ids.SelectMany(t.Rows).First(c => c.AchieveId == 0);
+        var data = r.Host.Obj(("paletteID", (uint)colour.PaletteId), ("colorSN", (uint)colour.ColorSN));
+        r.C.IsFeatureEnabled = _ => false;
+        var tip = r.C.GetUserValue("getTooltipColor", new object[] { 255u, 128u, 64u, 0u, data }) as AsTooltip;
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(tip["tooltipAlign"], Is.EqualTo(1));
+        Assert.That((string)tip["text"], Does.Contain("255").And.Contain("128").And.Contain("64"));
+        Assert.That(r.C.GetUserValue("getTooltipColor", new object[] { 1u }), Is.Null, "too few arguments");
     }
 }

@@ -144,7 +144,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// with UIItemGetOptionDialog (uiinventorydialog.cpp:858-866).</summary>
     public event Action<int, int> OpenDialogMode;
     /// <summary>A button whose client path sends a request or opens a part not here (by its callback name): OnClickSort,
-    /// onClickSlotExpand, onClickOpenBank, onClickItemMerge, onClickItemRemakeOption, onClickItemEnchantTransform,
+    /// onClickSlotExpand, onClickItemMerge, onClickItemRemakeOption, onClickItemEnchantTransform,
     /// onClickUnlimitedEnchant (as the movie spells it; compare without case), notifySlotUse (the double click, the preview and the
     /// right-click modes other than put-on).</summary>
     public event Action<string> Button;
@@ -612,8 +612,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             // these two fall through to "return 0" in the client (:945-951, :979-981)
             // :945: MyPC::FUN_141528970 (mypc.cpp:2699) begins the talk and opens the Change Attributes window, then the client falls through to 0
             case "onclickitemremakeoption": OnClickItemRemakeOption(name); return false;
-            case "onclickopenbank":
-                Button?.Invoke(name); return false;
+            case "onclickopenbank": OnClickOpenBank(); return false;
             // the movie raises these too; UIInventoryDialog::vfunc_28 (@0x141998680, :832-981) has no branch for them and UIDialog's
             // does not either, so the client answers 0 and nothing happens: onClickMesoDrop (the meso drop button; the drop is the
             // slot drag's, notifySlotDragEnd) and OnSelected (a pick in the search input's candidate list; the search itself runs
