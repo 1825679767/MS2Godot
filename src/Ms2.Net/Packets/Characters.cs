@@ -157,6 +157,8 @@ public sealed class UserBlock {
     /// <summary>Read as i32 in the character list; the own Stat (i64 health pair) then fills them, so they are long.</summary>
     public long HpMax, HpCurrent;
     public short DeathCount;
+    /// <summary>proxy.m_50: the server time in seconds the dungeon entry ends at, 0 without one (<see cref="MyCharacter.DungeonExpire"/>).</summary>
+    public long DungeonExpire;
     public long StorageCooldown, DoctorCooldown;
     public int ReturnMap; public Vector3 ReturnPosition;
     public int GearScore;
@@ -185,7 +187,7 @@ public sealed class UserBlock {
         u.JobCode = r.ReadInt(); u.Job = r.ReadInt();
         u.HpMax = r.ReadInt(); u.HpCurrent = r.ReadInt();
         u.DeathCount = r.ReadShort();
-        r.ReadLong();
+        u.DungeonExpire = r.ReadLong();
         u.StorageCooldown = r.ReadLong(); u.DoctorCooldown = r.ReadLong();
         u.ReturnMap = r.ReadInt(); u.ReturnPosition = r.ReadVec3();
         u.GearScore = r.ReadInt();

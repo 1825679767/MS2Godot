@@ -1226,21 +1226,41 @@ public sealed partial class MeratMarketDialogController
     /// expired when RandomSale == 0 or RandomSaleDay is not on the current server day (IsNotRecentDayChange).</summary>
     public bool IsRandomSaleExpired(MeratPremiumProduct p) => MeratProductRules.IsRandomSaleExpired(p, Buyer.ServerTime());
 
+    /// <summary>OnClickBuy (@0x1412ffb80, uimeratmarketdialog.cpp:3819-3860). The limited tab goes its own way (OnBuyProduct
+    /// @0x141305ce0, ShowBuyBill @0x1413061b0, :4640-4700): the ad product's bill of type 3 at once, no word to the server first, no random
+    /// sale kept in the bill and no preview.</summary>
     void OnClickBuy(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
+        if (Tab == 7)
+        {
+            if (Held.FindAdProduct(key) is { } ad) OpenBuyBill(new[] { (ad, 0L, ExtractPriceType(args[0], ad)) }, 3, 1);
+            return;
+        }
         long seller = CurrentSearchId();
-        var product = Tab == 7 ? Held.FindAdProduct(key) : Held.FindProduct(key, seller, IsCurrentShopTab());
+        var product = Held.FindProduct(key, seller, IsCurrentShopTab());
         if (product == null) return;
+        SendRandomSaleRequest(product);
         if (product.Kind == 0 && product.Premium is { Type: 7 or 8 } rand && IsRandomSaleExpired(rand))
         {
             Notice(CommonKey("s_meratmarket_error_random_expired"));
             return;
         }
         int currency = ExtractPriceType(args[0], product);
-        OpenBuyBill(new[] { (product, seller, currency) }, 1, 1);
+        OpenBuyBill(new[] { (product, seller, currency) }, 1, 1, clicked: product);
         ShowProduct(product);
+    }
+
+    /// <summary>SendRandomSaleRequest (uimeratmarketdialog.cpp:2801-2849): the buy click on a product, told to the server before anything
+    /// is checked: mode 0x6f for a type 6 product, 0x73 for type 7 / 8, else 0x76. A UGC product has an empty premium part, so its 0x76
+    /// holds two zeros. The client waits for no answer.</summary>
+    void SendRandomSaleRequest(MeratProduct product)
+    {
+        var p = product.Kind == 0 ? product.Premium : null;
+        if (p is { Type: 6 }) Send(MeretMarketRandomSaleRequest.From(0x6f, p, Buyer.ServerTime()));
+        else if (p is { Type: 7 or 8 }) Send(MeretMarketRandomCouponRequest.From(0x73, p));
+        else Send(new MeretMarketSaleProductRequest(p?.Id ?? 0, p?.ParentId ?? 0));
     }
 
     /// <summary>OnClickRandomSalePick (@0x1413000d0, uimeratmarketdialog.cpp:3867): sends mode 0x72 for type 7 / 8.</summary>
@@ -1543,9 +1563,10 @@ public sealed partial class MeratMarketDialogController
 
     /// <summary>FUN_140ec0c70 (uimeratmarketcommon.cpp:1139) + CreateBillParam (uimeratmarketdialog.cpp:5015):
     /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).
-    /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).</summary>
+    /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).
+    /// <paramref name="clicked"/>: the product of the buy click, which the bill keeps when it is a random sale or a random coupon.</summary>
     public bool OpenBuyBill(IReadOnlyList<(MeratProduct Product, long SellerId, int Currency)> entries, int billType, int sourceKind,
-        IReadOnlyList<MeratBasketEntry> basketLines = null, bool validate = true)
+        IReadOnlyList<MeratBasketEntry> basketLines = null, bool validate = true, MeratProduct clicked = null)
     {
         if (entries == null || entries.Count == 0 || OpenMarketBill == null) return false;
         var param = new MarketBillParam
@@ -1555,6 +1576,8 @@ public sealed partial class MeratMarketDialogController
             Currency = MeratProductRules.PayTypeOfCurrency(entries[0].Currency),
             SourceKind = sourceKind,
             Gift = false,
+            RandomSaleProduct = clicked is { Kind: 0, Premium.Type: 6 } ? clicked : null,
+            RandomCouponProduct = clicked is { Kind: 0, Premium.Type: 7 or 8 } ? clicked : null,
         };
         bool anyUgc = false;
         for (int entryIndex = 0; entryIndex < entries.Count; entryIndex++)
@@ -1730,6 +1753,16 @@ public sealed partial class MeratMarketDialogController
         {
             ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_result_buy_change_price"), null, ""));
             return;
+        }
+        if (!gift)
+        {
+            // FUN_140ebded0 (uimeratmarketcommon.cpp:554-590): the random sale's or coupon's packet goes before every check of the payment
+            if (pa.RandomSaleProduct?.Premium is { } sale) Send(MeretMarketRandomSaleRequest.From(0x70, sale, Buyer.ServerTime()));
+            if (pa.RandomCouponProduct?.Premium is { } coupon)
+            {
+                if (IsRandomSaleExpired(coupon)) { Notice(CommonKey("s_meratmarket_error_random_expired")); return; }
+                Send(MeretMarketRandomCouponRequest.From(0x74, coupon));
+            }
         }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;

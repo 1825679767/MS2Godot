@@ -65,9 +65,11 @@ public abstract record QuestMessage {
     /// <summary>Modes 0x22 (accept all) and 0x23 (complete all), u16 alliance: the server has done the alliance dialog's request for
     /// every quest (questmanager_2.cpp:1159-1171). Nothing of the book changes with it; the dialog closes and a side popup tells it.</summary>
     public sealed record AllianceAll(bool Completed, int Alliance) : QuestMessage;
-    /// <summary>Modes the quest book does not apply. 0x19 (drop the guide 3/4 and expired
-    /// guide 5 type 3 quests, questmanager_2.cpp:1083-1107) changes the client's book and is not applied here yet (it needs the
-    /// quest table's guide type).</summary>
+    /// <summary>Mode 0x19, i64 the server's time: the daily reset of the daily missions (questmanager_2.cpp:1083-1107), the quests of
+    /// type 3: every daily pick (guide type 3 and 4) is removed, and a mission point quest (5) whose week has ended by then
+    /// (NextWeekdayStart(6) of its start time), whatever their state.</summary>
+    public sealed record ResetDailyMissions(long Now) : QuestMessage;
+    /// <summary>Modes the quest book does not apply.</summary>
     public sealed record Other(int Mode) : QuestMessage;
 
     /// <summary>i32 count, then the ids; a count the packet cannot hold sizes nothing (the read ends the packet).</summary>
@@ -115,6 +117,7 @@ public abstract record QuestMessage {
                 return new Load(l) { Skipped = skipped, Overrun = overrun };
             }
             case 0x17: return new Pinned(IdList(r));
+            case 0x19: return new ResetDailyMissions(r.ReadLong());
             case 0x1a: return new ExplorationReward(r.ReadInt());
             case 0x1e: return new ResetDailyField();
             case 0x22: case 0x23: return new AllianceAll(mode == 0x23, (ushort) r.ReadShort());
@@ -194,7 +197,7 @@ public sealed class QuestBook {
     /// <summary>
     /// The client's CQuest object for this quest is freed or replaced without a RemoveQuest: an entry of the mode 0x16 list
     /// (CreateQuestByType then AddQuest, whose SetAt replaces the old object, questmanager_2.cpp:959-981 and :843-856), or a
-    /// quest that RemoveQuestsByTypeAndState drops for modes 0x1f / 0x20. Per-object state (a story quest's m_7c) goes with it;
+    /// quest that a reset drops (modes 0x19, 0x1e, 0x1f, 0x20 and 0x26). Per-object state (a story quest's m_7c) goes with it;
     /// other quests keep theirs.
     /// </summary>
     public event Action<int> Dropped;
@@ -213,10 +216,18 @@ public sealed class QuestBook {
         return n;
     }
 
-    /// <summary>Per-quest table data the client reads from the quest XML: basic questType, basic repeatable, require groupID.</summary>
-    public readonly record struct QuestInfoRow(int Type, int Repeatable, int GroupId);
+    /// <summary>Per-quest table data the client reads from the quest XML: basic questType, basic repeatable, require groupID and
+    /// guide guideType (3 and 4 the daily picks, 5 the mission points; 0 none).</summary>
+    public readonly record struct QuestInfoRow(int Type, int Repeatable, int GroupId, int GuideType = 0);
     /// <summary>Quest table lookup (null row = quest not in the table). Without it the count packets only replace the count sets.</summary>
     public Func<int, QuestInfoRow?> QuestInfo { get; set; }
+
+    /// <summary>NextWeekdayStart (timeutil.cpp @0x14086b190) in the client's time zone: the weekday (1 Sunday .. 7 Saturday) and the
+    /// time; the start of the next such day. Without it a reset keeps the mission point quests.</summary>
+    public Func<int, long, long> NextWeekdayStart { get; set; }
+    /// <summary>After <see cref="Changed"/> for OnQuest mode 0x19 (<see cref="QuestMessage.ResetDailyMissions"/>): DAT_143abdf50 = 7
+    /// (questmanager_2.cpp:1107), the daily mission window's refresh of its bar, list and counts.</summary>
+    public event Action DailyMissionsReset;
 
     /// <summary>One condition of a quest as the recount reads it: CConditionCommonData m_nType, m_nGoal, the first value of m_code
     /// (GetFirstValue) and all of its ids.</summary>
@@ -386,6 +397,17 @@ public sealed class QuestBook {
                 Changed?.Invoke(0);
                 foreach (int id in dropped) Dropped?.Invoke(id);
                 Reloaded?.Invoke();
+                break; }
+            case QuestMessage.ResetDailyMissions x: {
+                var dropped = new List<int>();
+                if (QuestInfo != null)
+                    foreach (int id in quests.Keys.ToList())
+                        if (QuestInfo(id) is { Type: 3 } row
+                            && (row.GuideType is 3 or 4 || row.GuideType == 5 && NextWeekdayStart != null && x.Now >= NextWeekdayStart(6, quests[id].StartTime))
+                            && quests.Remove(id)) dropped.Add(id);
+                Changed?.Invoke(0);
+                foreach (int id in dropped) Dropped?.Invoke(id);
+                DailyMissionsReset?.Invoke();
                 break; }
             case QuestMessage.DropType10: {
                 // OnQuest mode 0x26: the type 10 list is emptied and its ids leave the id map (questmanager_2.cpp:1172-1180)

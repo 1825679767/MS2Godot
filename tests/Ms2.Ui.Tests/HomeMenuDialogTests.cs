@@ -34,6 +34,7 @@ public class HomeMenuDialogTests
         public void BeforeDemolish() => Log.Add("prelude");
         public void SendDemolish() => Log.Add("demolish");
         public void SetFreeCamera(bool on) => Log.Add("camera " + on);
+        public void TakeScreenshot() => Log.Add("screenshot");
         public void SetSaveSlotMode(bool save) => Log.Add("slots " + (save ? "save" : "load"));
         public void SearchMeratMarket(int tab, int category) => Log.Add($"market {tab} {category:x}");
     }
@@ -78,6 +79,18 @@ public class HomeMenuDialogTests
         c.OnCallback("OnHomeAttribute", null);
         Assert.That(h.Log, Is.Empty);
         Assert.That(notices, Is.EqualTo(new[] { "common1761", "common1761" }), "common 0x6e1 twice");
+    }
+
+    // OnScreenshot @0x140c29c70: the plain branch, one picture per click, with no box and no question first
+    [Test] public void TheCameraButtonTakesAScreenshot()
+    {
+        var (c, h, notices, boxes, _, _) = Make();
+        Assert.That(c.OnCallback("OnScreenshot", null), Is.True);
+        Assert.That(h.Log, Is.EqualTo(new[] { "screenshot" }));
+        Assert.That(boxes.Count + notices.Count, Is.EqualTo(0));
+        h.HasPlayer = false; h.OwnsHome = false;
+        c.OnCallback("onscreenshot", null);
+        Assert.That(h.Log.Count, Is.EqualTo(2), "a guest takes one as well");
     }
 
     [Test] public void HomeAttributeTogglesDialog4f7a()
