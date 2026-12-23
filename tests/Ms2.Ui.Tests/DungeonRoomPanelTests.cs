@@ -816,7 +816,7 @@ public class DungeonRoomPanelTests
 
             var box = Ask();
             Assert.That(tags, Is.EqualTo(new[] { Ms2.Ui.Items.ItemTags.ByName("DungeonRewardTicketB") }));
-            Assert.That((box.Type, box.Check0Selected, box.Flags & 8), Is.EqualTo((0x18, true, 8)));
+            Assert.That((MessageBoxData.BoxTypeName(box.Type), box.Check0Selected, box.Flags & 8), Is.EqualTo(("checkBox", true, 8)), "GMS2 type 0x18");
             box.Callback(1, box);
             Assert.That(e.Sent, Is.Empty, "no");
             box.Callback(0, box);

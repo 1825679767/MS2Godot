@@ -927,8 +927,8 @@ public sealed class DungeonRoomInfoPanel
 
     /// <summary>OnAddExtraRewardCount (@0x1412b4410): the extra reward ticket box of the reward room; no ticket gives the "cannot use" box.
     /// The global version (GMS2 @0x1412b4480, uidungeonroomdialog.cpp:1380-1430) looks for a bag item with the coupon's ticket tag; with one
-    /// the box is type 0x18, with a checked check box that names the item. The answer (OnUseExtraRewardItem, :1553-1575) sends the item's
-    /// uid, 0 when the box is unchecked or there is no item.</summary>
+    /// the box is a check box one ("checkBox": 0x18 in GMS2's numbering, 0x19 in ours, GMS2 uimessageboxdata.cpp:700-701), checked, naming
+    /// the item. The answer (OnUseExtraRewardItem, :1553-1575) sends the item's uid, 0 when the box is unchecked or there is no item.</summary>
     public void OnAddExtraRewardCount()
     {
         var room = Room;
@@ -947,7 +947,7 @@ public sealed class DungeonRoomInfoPanel
         string item = Model.Tables.ItemName((int) owner.Table.CouponBaseItemId(rr)) ?? "";
         string name = Model.Tables.FieldEnteranceName((int) rr.Id) ?? "";
         string text = F(rr.CooldownType == 1 ? "s_dungeonRoom_use_extra_count_item_week" : "s_dungeonRoom_use_extra_count_item", item, (int) cost, name);
-        var box = MessageBoxQueue.CreateWithCallback(text, coupon != null ? 0x18 : 1, (button, b) =>
+        var box = MessageBoxQueue.CreateWithCallback(text, coupon != null ? 0x19 : 1, (button, b) =>
         {
             if (button == 0) Send(new RoomDungeonUseExtraRewardRequest(rr.Id, b.Check0Selected ? b.ArgLong(1, 0) : 0));
             return true;
