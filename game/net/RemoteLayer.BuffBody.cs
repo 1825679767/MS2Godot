@@ -62,13 +62,12 @@ public sealed partial class RemoteLayer
             layer.tags.SetBuffHidden(r.Root, hidden);
             layer.FeedHud(r);
         }
-        float ratio = 1f;
         public void SetScale(float multiplier, float dt)
         {
             r.Pc.ScaleA8 = multiplier;
-            if (ratio == multiplier) return;
-            ratio = BuffScale.Ease(ratio, multiplier, dt);
-            r.Visual.Scale = Vector3.One * ratio;
+            if (r.Pc.BuffRatio == multiplier) return;
+            r.Pc.BuffRatio = BuffScale.Ease(r.Pc.BuffRatio, multiplier, dt);
+            r.Visual.Scale = Vector3.One * r.Pc.BuffRatio;
         }
     }
 

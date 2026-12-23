@@ -127,6 +127,9 @@ public partial class HudScene
     internal bool RealEstateIsOpen => RealEstateOpen;
     internal int HouseMarkCount => houseMark?.Marks.Count ?? 0;
 
+    /// <summary>The distance the scripted notice gets: read from 675 units, so the popup shows at the home's entry.</summary>
+    internal const byte CubeNoticeScriptedDistance = 5;
+
     /// <summary>Types <paramref name="text"/> into the open notice cube dialog and presses its apply (the movie's OnApply reads
     /// the text and the distance slider); false when it is not open.</summary>
     internal bool CubeNoticeApplyScripted(string text)
@@ -134,6 +137,7 @@ public partial class HudScene
         if (!CubeNoticeOpen || cubeNotice.Host?.Entity == null) return false;
         var h = cubeNotice.Host;
         if (h.Child("m_textMessage") is { } t) h.Set(t, "text", text);
+        if (h.Child("m_sliderDistance") is { } s) h.Set(s, "value", (double)CubeNoticeScriptedDistance);
         return cubeNotice.OnCallback("OnApply", Array.Empty<object>());
     }
 

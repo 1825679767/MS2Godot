@@ -1279,6 +1279,30 @@ public class GuildBookTests {
             ("c3ab(bo,{1})", 0xd), ("s_guild_notify_change_poster(bo,{1},{2})", 0xd) }));
     }
 
+    /// <summary>The offline expel list comes with the login, before the HUD listens: its lines show once, with the HUD's
+    /// strings, when it does.</summary>
+    [Test]
+    public void AnExpelListBeforeTheChatLogIsThereShowsWithIt() {
+        var lines = new List<(string, int)>();
+        var book = new GuildBook();
+        book.Apply(new GuildMessage(0x4c) { Expelled = new[] { ("bo", "expeled", 1L), ("zz", "left", 1L), ("cy", "expeled", 1L) } });
+        book.ShowHeldLines();
+        book.Common = id => $"c{id:x}({{0}})";
+        book.ChatLine += (t, k) => lines.Add((t, k));
+        book.ShowHeldLines();
+        book.ShowHeldLines();
+        Assert.That(lines, Is.EqualTo(new[] { ("c3ab(bo)", 0xd), ("c3ab(cy)", 0xd) }));
+
+        // a login that ends before a HUD: the next character's log does not get the lines
+        var left = new GuildBook();
+        left.Apply(new GuildMessage(0x4c) { Expelled = new[] { ("bo", "expeled", 1L) } });
+        left.LeaveGame();
+        lines.Clear();
+        left.ChatLine += (t, k) => lines.Add((t, k));
+        left.ShowHeldLines();
+        Assert.That(lines, Is.Empty);
+    }
+
     /// <summary>The guild battle (no in-guild check): FUN_1413c28e0 0x28 (the sounds, then the notice 0x3bf / 0x3c0),
     /// OnPacketBattleResult 0x2a (0x3bb won / 0x3bc lost, an empty name "Unknown"), 0x2b (0x3b9 and the apply sound), 0x2c
     /// (0x3ba); the remain-time notice 0x50; the head names 0x4d / 0x4e.</summary>

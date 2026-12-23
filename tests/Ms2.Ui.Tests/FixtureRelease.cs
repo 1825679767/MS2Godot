@@ -25,7 +25,7 @@ public sealed class FixtureReleaseAttribute : Attribute, ITestAction
     static readonly System.Collections.Generic.Dictionary<string, Type> pending = new();
     static readonly object gate = new();
 
-    public void BeforeTest(ITest test) { }
+    public void BeforeTest(ITest test) => RunHeap.Watch();
 
     public void AfterTest(ITest test)
     {
@@ -35,6 +35,7 @@ public sealed class FixtureReleaseAttribute : Attribute, ITestAction
             Type[] rest;
             lock (gate) { rest = pending.Values.Distinct().ToArray(); pending.Clear(); }
             foreach (var r in rest) Release(r);
+            RunHeap.Report();
             return;
         }
         var t = test.TypeInfo?.Type;
@@ -50,6 +51,7 @@ public sealed class FixtureReleaseAttribute : Attribute, ITestAction
             if (last && !HasTearDown(t)) pending.Remove(key);
         }
         if (last && !HasTearDown(t)) Release(t);
+        if (last) RunHeap.Ended(t.Name);
     }
 
     static bool HasTearDown(Type t) =>
