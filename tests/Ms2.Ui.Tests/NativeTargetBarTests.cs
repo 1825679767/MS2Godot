@@ -17,14 +17,17 @@ public partial class HudTests
         public readonly UpperHpBarController C;
         public readonly UiHost H;
         public readonly bool Native;
-        public uint Tick;
+        /// <summary>The clock both the controller and the movie read.</summary>
+        public double Now = 1000;
+        double due;
 
         public BarRig(bool native, Action<UpperHpBarController> setUp = null)
         {
             Native = native;
-            C = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => Tick };
+            C = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => (uint)Now };
             setUp?.Invoke(C);
             H = native ? LoadPart(C) : Load(C, Model());
+            H.Player.Clock = () => Now;
         }
 
         public static UiHost LoadPart(UpperHpBarController c, bool load = true)
@@ -35,10 +38,18 @@ public partial class HudTests
             return host;
         }
 
-        public void Frame()
+        /// <summary>One frame of the game, <paramref name="ms"/> after the last: what the server sent (<paramref name="comes"/>), the
+        /// controller, then the movie with as many of its own frames as the time has reached (As3View.Advance).</summary>
+        public void Frame(double ms = 1000.0 / 60, Action comes = null)
         {
+            Now += ms;
+            comes?.Invoke();
             C.Process();
-            H.Player.Tick();
+            due += ms;
+            int n = 0;
+            while (due >= 1000.0 / 60 - 1e-6 && n < 4) { due -= 1000.0 / 60; n++; }
+            if (due > 1000.0 / 60) due = 0;
+            H.Player.Advance(ms, n);
         }
 
         public NativeTargetBar Bar(int kind) => C.Bars.FirstOrDefault(b => b.Is.Kind == kind);
@@ -75,12 +86,10 @@ public partial class HudTests
 
     static readonly string[] BarFields = { "m_accumDamage", "m_boss", "m_elite", "m_normal" };
 
-    /// <summary>One frame of the movie's bar and one of ours, by the movie's clock (whole milliseconds).</summary>
-    static void Together(BarRig[] rigs)
+    /// <summary>One frame of the game for the movie's bar and for ours.</summary>
+    static void Together(BarRig[] rigs, double ms = 1000.0 / 60, Action<BarRig> comes = null)
     {
-        rigs[0].Frame();
-        rigs[1].Tick = (uint)rigs[0].H.Player.ASTimerMs;
-        rigs[1].Frame();
+        foreach (var r in rigs) r.Frame(ms, comes == null ? null : () => comes(r));
     }
 
     /// <summary>The movie's clips by kind, in the order the controller asked for them.</summary>
@@ -113,6 +122,19 @@ public partial class HudTests
         var (want, got) = (Enumerable.Range(0, 4).Select(_ => new List<string>()).ToArray(), Enumerable.Range(0, 4).Select(_ => new List<string>()).ToArray());
         int apart = 0;
         Together(rigs);
+        // the movie's first move of each form starts at its hit, every later one at the frame before the hit: begin with one each
+        foreach (int t in new[] { 0, 2, 3, 6 })
+        {
+            foreach (long hp in new[] { 900L, 800 })
+            {
+                foreach (var a in who[t]) (a.PrevHp, a.Hp, a.AccumDamage) = (a.Hp, hp, hp * 5);
+                Together(rigs, 1000.0 / 60, r => r.C.Damaged(who[t][0].ObjectId, TrailRig.Self, TrailRig.Self));
+                for (int i = 0; i < 40; i++) Together(rigs);
+            }
+            made.Add(rigs[1].C.Bars.First(b => !made.Contains(b.Is.Kind)).Is.Kind);
+            Together(rigs, 1000.0 / 60, r => r.C.Remove(who[t][Array.IndexOf(rigs, r)]));
+            for (int i = 0; i < 40; i++) Together(rigs);
+        }
         for (int step = 0; step < 60; step++)
         {
             int t = rnd.Next(targets);
@@ -122,22 +144,22 @@ public partial class HudTests
             int what = rnd.Next(12);
             double share = rnd.Next(0, 6) == 0 ? 0 : rnd.Next(1, 1001) / 1000.0;
             string did;
+            Action<BarRig> comes = null;
             if (what < 8)
             {
                 foreach (var a in pair) { a.PrevHp = a.Hp; a.Hp = (long)(a.MaxHp * share); a.Dead = share == 0; a.AccumDamage = (long)(a.MaxHp * share * 7); }
                 did = $"hit {t} {share}";
                 shown = t;
-                foreach (var (r, a) in rigs.Zip(pair)) r.C.Damaged(a.ObjectId, TrailRig.Self, TrailRig.Self);
+                comes = r => r.C.Damaged(pair[0].ObjectId, TrailRig.Self, TrailRig.Self);
             }
             else if (what < 10)
             {
                 foreach (var a in pair) { a.PrevHp = a.Hp; a.Hp = (long)(a.MaxHp * share); a.Dead = share == 0; a.AccumDamage = (long)(a.MaxHp * share * 7); }
                 did = $"changes {t} {share}";
             }
-            else if (what == 10) { foreach (var (r, a) in rigs.Zip(pair)) r.C.Remove(a); did = $"leaves {t}"; }
+            else if (what == 10) { comes = r => r.C.Remove(pair[Array.IndexOf(rigs, r)]); did = $"leaves {t}"; }
             else { bool d = t < 5 && rnd.Next(2) == 0; foreach (var a in pair) a.DelayHide = d; did = $"holds {t} {d}"; }
             log.Add(did);
-            foreach (var b in rigs[1].C.Bars) if (!made.Contains(b.Is.Kind)) made.Add(b.Is.Kind);
             int frames = rnd.Next(6) switch { 0 => 1, 1 => rnd.Next(2, 6), 2 => rnd.Next(6, 20), 3 => rnd.Next(20, 60), 4 => rnd.Next(60, 200), _ => rnd.Next(150, 260) };
             // the movie's fill ends a frame or two late: nothing happens in those frames
             if (frames is >= 17 and <= 20) frames = 21;
@@ -146,7 +168,8 @@ public partial class HudTests
             log[^1] += $" ({frames})";
             for (int f = 1; f <= frames; f++)
             {
-                Together(rigs);
+                Together(rigs, 1000.0 / 60, f == 1 ? comes : null);
+                foreach (var b in rigs[1].C.Bars) if (!made.Contains(b.Is.Kind)) made.Add(b.Is.Kind);
                 for (int k = 0; k < 4; k++)
                 {
                     // the movie's fill ends a frame or two late, one layer after the other
@@ -196,7 +219,7 @@ public partial class HudTests
             var rig = new BarRig(native);
             var a = TrackedNpc(rig.C, 30, form == StagedBoss ? 4 : form, boss: form != 1, tag5: form == StagedBoss);
             rig.C.Damaged(30, TrailRig.Self, TrailRig.Self);
-            for (int i = 0; i < 40; i++) { rig.Tick += 17; rig.Frame(); }
+            for (int i = 0; i < 40; i++) rig.Frame(17);
             HashSet<(int, int)> Kept()
             {
                 var at = new HashSet<(int, int)>();
@@ -206,7 +229,7 @@ public partial class HudTests
             seen.Add(Kept());
             Assert.That(seen[^1], Is.Not.Empty, $"native {native}");
             rig.C.Untrack(a.ObjectId);
-            for (int i = 0; i < 400; i++) { rig.Tick += 17; rig.Frame(); }
+            for (int i = 0; i < 400; i++) rig.Frame(17);
             Assert.That(Kept(), Is.Empty, $"native {native}, the bar has gone");
         }
         var apart = seen[0].Except(seen[1]).Select(p => ("movie", p)).Concat(seen[1].Except(seen[0]).Select(p => ("ours", p))).ToList();
