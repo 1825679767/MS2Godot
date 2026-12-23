@@ -228,6 +228,7 @@ public class SessionResetTests
         // Process-lifetime infrastructure & log redaction
         ["machine"] = "process-lifetime machine id bytes",
         ["exitCts"] = "node lifetime cancellation token source (cancelled on _ExitTree)",
+        ["leavesTree"] = "the last built field's own handler: it runs when that field leaves the tree and is taken off when the field is built again",
         ["moveCts"] = "cancelled and disposed inside CancelPendingMove() at top of ResetSessionCaches()",
         ["sessionResets"] = "the session reset registry itself",
         ["serverAddresses"] = "process-lifetime log redaction set for bug reports",

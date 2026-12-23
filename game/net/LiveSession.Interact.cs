@@ -279,6 +279,7 @@ public partial class LiveSession
     /// 0x63, Breakable and Liftable messages.</summary>
     public void AttachInteractObjects(string xblock, IReadOnlyList<FieldEntity> entities)
     {
+        attachedField = (xblock, entities);
         if (InteractObjects == null || InteractObjects.Attached) return;
         string want = null;
         try { want = FieldData.FindById(PackSet.Shared(Settings.DataDir), fieldEntry.Current?.MapId ?? 0)?.XBlock; } catch { }

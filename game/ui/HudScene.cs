@@ -416,6 +416,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchPvpTeam();
         UnwatchPvpGuildTeam();
         UnwatchStateObserver();
+        UnwatchSeamlessChannel();
         UnwatchHideAndSeek();
         UnwatchWorldChampion();
         UnwatchQuiz();
@@ -857,6 +858,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchPvpTeam();
         WatchPvpGuildTeam();
         WatchStateObserver();
+        WatchSeamlessChannel();
         WatchHideAndSeek();
         WatchWorldChampion();
         WatchQuiz();
@@ -2467,7 +2469,7 @@ public partial class HudScene : Node, IUiStageHost
             c.NpcFieldOpen = NpcFieldOpen;
             c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
         }
-        var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
+        var icons = minimapIcons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
@@ -7944,6 +7946,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickChannelNotice();                                  // a channel change without a loading screen
         TickReconnectNotify();                                // over the loading cover while that is up
         TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
