@@ -329,6 +329,7 @@ public sealed partial class GameTables
         MesoMarketIconType = k.Int("MesoMarketIconType", MesoMarketIconType);
         MesoMarketBuyPayType = k.Int("MesoMarketBuyPayType", MesoMarketBuyPayType);
         MesoMarketTokenDetailUrl = k.String("MesoMarketTokenDetailUrl", MesoMarketTokenDetailUrl);
+        GuildStorageGiftNeedPeriod = k.Int("guildStorageGiftNeedPeriod", GuildStorageGiftNeedPeriod);
         GuildNameLengthMin = k.Int("GuildNameLengthMin", GuildNameLengthMin);
         GuildNameLengthMax = k.Int("GuildNameLengthMax", GuildNameLengthMax);
         UGCImgUploadSizeLimit = k.Int("UGCImgUploadSizeLimit", UGCImgUploadSizeLimit);
@@ -1119,6 +1120,9 @@ public sealed partial class GameTables
     /// the guild create box (UIGuildDialog::OnClickCreateGuild), the create send (CGuildManager::FUN_1413b6d10) and
     /// CBanTextChecker::CheckGuildName.</summary>
     public int GuildCreatePrice = 1000, GuildCreateMinLevel = 0, GuildNameLengthMin = 2, GuildNameLengthMax = 10;
+    /// <summary>Client::Constants guildStorageGiftNeedPeriod (Define default 7: unit_1402ab440_constantsblocks.cpp:952): the days a
+    /// member must have been in the guild for a gift out of its storage (guildmanager.cpp:2972).</summary>
+    public int GuildStorageGiftNeedPeriod = 7;
     /// <summary>Client::Constants guildDonateMeso (Define default 10000: unit_1402ab440_constantsblocks.cpp:951): the meso of
     /// one guild donation (CGuildManager::FUN_1413b8540, UIGuildDialog's onClickDonate).</summary>
     public int GuildDonateMeso = 10000;

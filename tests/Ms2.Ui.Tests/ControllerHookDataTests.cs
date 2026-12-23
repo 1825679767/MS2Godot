@@ -96,6 +96,20 @@ public sealed class ControllerHookDataTests
         Assert.That(text, Does.Contain("37").And.Not.Contain("{0"));
     }
 
+    /// <summary>The numbers and texts the wired hooks read: the days before a storage gift (guildmanager.cpp:2972), the market's notice
+    /// line (meratmarketman.cpp:1517) and the buff lines of the two extend boxes.</summary>
+    [Test, GameData]
+    public void TheWiredHooksHaveTheirConstantsAndTexts()
+    {
+        var t = Tables();
+        var k = FeatureElements.Constants(TestData.Packs(DataSets.Dir()));
+        Assert.That(t.GuildStorageGiftNeedPeriod, Is.EqualTo(k.Int("guildStorageGiftNeedPeriod", 7)).And.Positive);
+        Assert.That(t.PropertyProtectionTime, Is.EqualTo(k.Int("PropertyProtectionTime", 0)));
+        Assert.That(t.Common(0xa46), Is.Not.Null.And.Not.Empty);
+        foreach (string key in new[] { "s_msg_auto_play_instrument_extend_showcurrentduration_buff_desc", "s_msg_autofishing_extend_showcurrentduration_buff_desc" })
+            Assert.That(t.Common(key), Is.Not.Null.And.Not.Empty, key);
+    }
+
     /// <summary>PCGemEquip::IsSlotHidden (@0x1412706f0, gemslot_2.cpp:219): the first transparency gem answers for the slot.</summary>
     [Test]
     public void ATransparencyGemHidesTheSlotsItNames()
