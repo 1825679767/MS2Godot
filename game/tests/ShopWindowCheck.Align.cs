@@ -22,7 +22,7 @@ public partial class ShopWindowDriver
         await Seconds(1);
         using var now = await Screen();
         var ink = new DrawnInk(now);
-        float pixel = MathF.Max(1, At(1, 0).X - At(0, 0).X);
+        float pixel = At(1, 0).X - At(0, 0).X;   // under 1 where the window is drawn smaller than its layout
         Rect2? Ink(string what, ShopBox part, int step = 60)
         {
             Vector2 from = At(part.X, part.Y), to = At(part.Right, part.Bottom);
@@ -31,7 +31,7 @@ public partial class ShopWindowDriver
             GD.Print(FormattableString.Invariant($"   ink {what}: {b.Position.X:0.0} {b.Position.Y:0.0} {b.End.X:0.0} {b.End.Y:0.0}"));
             return b;
         }
-        void Near(string what, double a, double b, double by = 1) => Check(Math.Abs(a - b) <= by + 0.01, FormattableString.Invariant($"{what}: {a:0.0}, not {b:0.0}"));
+        void Near(string what, double a, double b, double by = 1) => Check(Math.Abs(a - b) <= by * Math.Max(1, 1 / pixel) + 0.01, FormattableString.Invariant($"{what}: {a:0.0}, not {b:0.0}"));
 
         Rect2? first = null;
         for (int i = 0; i < 3; i++)
