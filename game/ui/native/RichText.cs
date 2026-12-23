@@ -361,7 +361,8 @@ public sealed partial class TextPainter
     /// <summary>
     /// A glyph's place in raster pixels, back on the 1/64 the engine's advances are whole in when only the way through the field's
     /// units took it off. The engine draws a glyph at the half or quarter pixel under its place, and most places are on one: a hair
-    /// less moved the glyph, and with it the rest of the line, a step to the left of the original's.
+    /// less moved the glyph, and with it the rest of the line, a step to the left of the original's. Only the place within the line:
+    /// where the line starts is the client's twip (<see cref="Slack"/>), which the original's text keeps as it is.
     /// </summary>
     static float OnGrid(float x)
     {
@@ -396,7 +397,7 @@ public sealed partial class TextPainter
             }
             if (g.Index == 0) continue;
             if (set != g.K) Units((set = g.K) * to.Shrink);
-            var at = new Vector2(OnGrid((x + g.X + g.OffsetX) / g.K), (y + g.OffsetY) / g.K);
+            var at = new Vector2(x / g.K + OnGrid((g.X + g.OffsetX) / g.K), (y + g.OffsetY) / g.K);
             if (!shadow) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + g.Faux, g.Index, ink, Oversampling); continue; }
             var offset = style.ShadowOffset / g.K;
             if (style.Blur <= 0) { ts.FontDrawGlyph(g.Font, ci, g.Raster, at + offset + g.Faux, g.Index, ink, Oversampling); continue; }
