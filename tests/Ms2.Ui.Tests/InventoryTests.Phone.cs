@@ -321,6 +321,24 @@ public partial class InventoryTests
     }
 
     [Test, GameData]
+    public void AChangeOfThePhonesBagIsForTheItemThatItShows()
+    {
+        Packs();
+        var p = LoadPhone();
+        long during = -1;
+        p.C.WithItem(7, () => during = p.C.ChangeItem);
+        Assert.That((during, p.C.ChangeItem), Is.EqualTo((7L, 0L)));
+        Assert.Throws<InvalidOperationException>(() => p.C.WithItem(7, () => throw new InvalidOperationException()));
+        Assert.That(p.C.ChangeItem, Is.Zero, "the next press is for none");
+        var uids = new List<long>();
+        p.C.ToggleDialog += _ => uids.Add(p.C.ChangeItem);
+        p.W.ChooseSlot(0);
+        Assert.That(p.Part(p.W.Details, "lock"), Is.Not.Null);
+        p.Tap(p.W.Details, "lock");
+        Assert.That(uids, Is.EqualTo(new long[] { 1 }));
+    }
+
+    [Test, GameData]
     public void ATitleIsChosenByWhatItIsAndNotByItsRow()
     {
         Packs();

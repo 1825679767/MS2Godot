@@ -129,6 +129,17 @@ public sealed partial class InventoryController
     /// <summary>The option group Change Attributes rolls, as its dialog asks for it.</summary>
     const int BonusAttributes = 2;
 
+    /// <summary>The item a change is started for, while its button is pressed; 0 for a press that is for none.</summary>
+    public long ChangeItem { get; private set; }
+
+    /// <summary>Presses a button for an item: the dialog that opens has the item in it.</summary>
+    public void WithItem(long uid, Action press)
+    {
+        ChangeItem = uid;
+        try { press(); }
+        finally { ChangeItem = 0; }
+    }
+
     /// <summary>The label of a change: the bag's own button text.</summary>
     public string ChangeLabel(BagChange change) => Localize(change switch
     {

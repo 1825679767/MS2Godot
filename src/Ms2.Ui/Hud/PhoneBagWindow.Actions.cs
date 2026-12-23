@@ -80,8 +80,8 @@ public sealed partial class PhoneBagWindow
         new("change " + change, bag.ChangeLabel(change), () => ForItem(at, id, () => Report?.Invoke(InventoryController.ChangeCall(change), Array.Empty<object>())),
             Key: "of " + id);
 
-    /// <summary>Presses a button of the bag for the item it was shown with.</summary>
-    void ForItem(int at, long id, Action press) { if (Still(at, id)) press(); }
+    /// <summary>Presses a button of the bag for the item it was shown with: the dialog opens with the item in it.</summary>
+    void ForItem(int at, long id, Action press) { if (Still(at, id)) bag.WithItem(id, press); }
 
     void ShowTab(int i)
     {

@@ -127,6 +127,22 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
         Book.Load();
         BindEnchantable();
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        if (FirstItem == 0 || Book == null || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        Step(Book.Select(uid));
     }
 
     public override void Close()

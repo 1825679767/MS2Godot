@@ -166,6 +166,23 @@ public sealed class ItemMergeOptionDialogController : UiController
         ResetMergeItems();
         ShowMergePrice();
         if (!IsGms2) Send(ItemMergeRequest.Info());
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        // before the open answer, and while it waits for one or merges, the window takes none
+        if (FirstItem == 0 || Phase == 0 || !CanClose || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        if (mergeItems.Exists(i => i.Uid == uid)) SelectItem(uid);
     }
 
     /// <summary>vfunc_13: Escape or the action key may close the dialog except while waiting for the answer (4) or merging (5).</summary>
@@ -225,13 +242,15 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// notice and phase 1; found is the picked item with the previous option (setPrevMergeOption).</summary>
     void OnInfo(ItemMergePacket p)
     {
-        if (p.Sub == 0) { SetPhase(1); return; }
+        if (p.Sub == 0) { SetPhase(1); PickFirst(); return; }
         if (p.Sub == 2 || Find(p.Uid) == null)
         {
             ShowMissingItem(p.ItemId);
             SetPhase(1);
+            PickFirst();
             return;
         }
+        FirstItem = 0;      // the old result is to be answered first
         ItemUid = p.Uid;
         Special = true;
         if (Host?.Entity != null)
