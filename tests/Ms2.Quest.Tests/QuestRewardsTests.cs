@@ -187,4 +187,16 @@ public class QuestRewardsTests
         overlay.Clear();
         Assert.That(r.GetNextExp(2), Is.EqualTo(300));
     }
+
+    [Test]
+    public void AQuestsMesosTakeTheConnectedServersFactor()
+    {
+        var overlay = new BalanceBytes().Row(BalanceSection.Factor, 5004, BitConverter.SingleToInt32Bits(0.5f)).Row(BalanceSection.Factor, 5007, 0).Overlay();
+        var r = new QuestRewards(balance: overlay);
+        r.LoadMultiControl(XDocument.Parse(@"<ms2><multi type=""questRewardMeso"" key=""4"" value=""0"" /><multi type=""questRewardMeso"" key=""2"" value=""3"" /></ms2>"));
+        float[] Factors() => new[] { 2, 4, 7 }.Select(type => r.GetMultiControlFactor(QuestRewards.MultiQuestRewardMeso, type)).ToArray();
+        Assert.That(Factors(), Is.EqualTo(new[] { 3f, 0.5f, 0f }));
+        overlay.Clear();
+        Assert.That(Factors(), Is.EqualTo(new[] { 3f, 0f, 1f }));
+    }
 }

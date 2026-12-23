@@ -57,6 +57,14 @@ public class BalanceSetTests
     }
 
     [Test]
+    public void AFactorIsTheServersWhenItSentOne()
+    {
+        var set = new BalanceBytes().Row(BalanceSection.Factor, 3001, BitConverter.SingleToInt32Bits(0.25f)).Row(BalanceSection.Factor, 5004, 0).Set();
+        Assert.That((set.Factor(3, 1, 0.5f), set.Factor(5, 4, 1f), set.Factor(3, 2, 0.5f)), Is.EqualTo((0.25f, 0f, 0.5f)));
+        Assert.That(BalanceSet.Empty.Factor(3, 1, 0.5f), Is.EqualTo(0.5f));
+    }
+
+    [Test]
     public void AnythingThatIsNotTheNamedSetIsRefused()
     {
         var raw = new BalanceBytes().Row(BalanceSection.NextExp, 1, 300).Raw();

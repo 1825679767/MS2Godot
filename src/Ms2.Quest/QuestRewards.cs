@@ -35,10 +35,12 @@ public sealed class QuestRewards
 
     public const int MultiQuestRewardMeso = 5;                          // CGloabalFactor::MULTI_QUEST_REWARD_MESO
 
+    readonly BalanceOverlay balance;
     readonly string locale;                                            // what set_locale of the client Lua is called with
 
     public QuestRewards(string locale = "KR", BalanceOverlay balance = null)
     {
+        this.balance = balance;
         nextExpInUse = new(balance, set =>
         {
             var levels = set.Section(BalanceSection.NextExp);
@@ -369,9 +371,13 @@ public sealed class QuestRewards
         }
     }
 
-    /// <summary>CGloabalFactor::GetMultiControlFactor: the factor of a type and key, 1 when it has none.</summary>
-    public float GetMultiControlFactor(int type, int key) =>
-        type == 0 || type >= 6 || !multi[type].TryGetValue(key, out var v) ? 1.0f : v;
+    /// <summary>CGloabalFactor::GetMultiControlFactor: the factor of a type and key, 1 when it has none; the connected server's
+    /// (<see cref="BalanceSet.Factor"/>) when it sent one.</summary>
+    public float GetMultiControlFactor(int type, int key)
+    {
+        float own = type == 0 || type >= 6 || !multi[type].TryGetValue(key, out var v) ? 1.0f : v;
+        return balance?.Current.Factor(type, key, own) ?? own;
+    }
 
     // ReadMultiType (gloabalfactor.cpp)
     static int ParseMultiType(string s)

@@ -201,6 +201,14 @@ public class BalanceTablesTests
         Assert.That(compared["NextExp"], Is.EqualTo((2, 1)));
         Assert.That(compared["Gemstone"], Is.EqualTo((1, 1)));
 
+        // what equipment sells for: the rank's constant and factor
+        var (most, rate) = (tables.SellPriceMax(4), tables.EquipmentSellRate(4));
+        BalanceOverlay.Of(packs).Set(new BalanceBytes().Text("SellPriceExcellentMax", (most + 7).ToString())
+            .Row(BalanceSection.Factor, 3004, BitConverter.SingleToInt32Bits(rate + 1)).Set());
+        GameTables.RefreshBalance(packs);
+        Assert.That((tables.SellPriceMax(4), tables.EquipmentSellRate(4)), Is.EqualTo((most + 7, rate + 1)));
+        Assert.That(tables.CompareBalance()["SellFactor"], Is.EqualTo((1, 1)));
+
         // the meso amounts: another first one, and none after it
         BalanceOverlay.Of(packs).Set(new BalanceBytes().Text("MesoMarketProductUnit0", "7000000").Text("count/MesoMarketProductUnit", "1").Set());
         GameTables.RefreshBalance(packs);
@@ -213,5 +221,6 @@ public class BalanceTablesTests
         GameTables.RefreshBalance(packs);
         Assert.That((tables.NextExp(1), tables.MaidNameLengthMax), Is.EqualTo((exp, fee)));
         Assert.That(tables.MesoMarketProductUnit, Is.EqualTo(units));
+        Assert.That((tables.SellPriceMax(4), tables.EquipmentSellRate(4)), Is.EqualTo((most, rate)));
     }
 }

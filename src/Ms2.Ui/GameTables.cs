@@ -185,6 +185,9 @@ public sealed partial class GameTables
         foreach (var (key, i) in new[] { ("str", 0), ("dex", 1), ("int", 2), ("luk", 3), ("hp", 4), ("cap", 0x11) })
             StatPointLimit[i] = k.Int("StatPointLimit_" + key, Empty.StatPointLimit[i]);
         foreach (var (cur, key) in TokenCapKeys) TokenCaps[cur] = k.Long(key, Empty.TokenCaps[cur]);
+        foreach (var (key, rank) in new[] { ("SellPriceNormalMax", 1), ("SellPriceRareMax", 2), ("SellPriceEliteMax", 3),
+            ("SellPriceExcellentMax", 4), ("SellPriceLegendaryMax", 5), ("SellPriceArtifactMax", 6) })
+            sellPriceMax[rank] = k.UInt(key, Empty.sellPriceMax[rank]);
         // Value<__int64> BlackMarketSellMinPrice / BlackMarketSellMaxPrice (read whole: an integer text), min clamped to 0 and
         // max raised to min (unit_1402ab440_constantsblocks.cpp:942-945)
         (BlackMarketSellMinPrice, BlackMarketSellMaxPrice) = BlackMarketPrices(k.String, Empty.BlackMarketSellMinPrice, Empty.BlackMarketSellMaxPrice);
@@ -215,6 +218,8 @@ public sealed partial class GameTables
         PetEvolution(0, 0);
         set.Compare(nameof(BalanceSection.PetEvolution), petEvolution.SelectMany(own => Enumerable.Range(1, 4).Select(grade =>
             (set.Row(BalanceSection.PetEvolution, own.Key, grade) != null, own.Value[grade], PetEvolution(own.Key, grade)))));
+        set.Compare("SellFactor", Enumerable.Range(1, 6).Select(rank =>
+            (set.Row(BalanceSection.Factor, BalanceSet.Pair(MultiEquipmentSellPrice, rank), 1) != null, OwnSellRate(rank), EquipmentSellRate(rank))));
         return set.Compared;
     }
 
@@ -382,9 +387,6 @@ public sealed partial class GameTables
         ChangeJobLevel = k.Int("ChangeJobLevel", ChangeJobLevel);
         ShopBuyConfirmPrice = k.UInt("ShopBuyConfirmPrice", ShopBuyConfirmPrice);
         ShopSellConfirmPrice = k.UInt("ShopSellConfirmPrice", ShopSellConfirmPrice);
-        foreach (var (key, rank) in new[] { ("SellPriceNormalMax", 1), ("SellPriceRareMax", 2), ("SellPriceEliteMax", 3),
-            ("SellPriceExcellentMax", 4), ("SellPriceLegendaryMax", 5), ("SellPriceArtifactMax", 6) })
-            sellPriceMax[rank] = k.UInt(key, sellPriceMax[rank]);
         ExtendAutoFishMaxCount = k.UInt("extendAutoFishMaxCount", ExtendAutoFishMaxCount);
         ExtendAutoPlayInstrumentMaxCount = k.UInt("extendAutoPlayInstrumentMaxCount", ExtendAutoPlayInstrumentMaxCount);
         PropertyProtectionTime = k.Int("PropertyProtectionTime", PropertyProtectionTime);
@@ -850,8 +852,12 @@ public sealed partial class GameTables
     readonly Dictionary<int, float> equipmentSellRates = new();
     /// <summary>CGloabalFactor::GetMultiControlFactor(1, 0): the enchantScrollReceipe factor of the recipes' meso, 1 when none.</summary>
     float enchantScrollRecipeFactor = 1f;
-    /// <summary>CGloabalFactor::GetMultiControlFactor(3, rank) (gloabalfactor.cpp:189): the equipmentSellPrice rate, 1 when none.</summary>
-    public float EquipmentSellRate(int rank) => equipmentSellRates.TryGetValue(rank, out var v) ? v : 1f;
+    const int MultiEquipmentSellPrice = 3;
+    float OwnSellRate(int rank) => equipmentSellRates.TryGetValue(rank, out var v) ? v : 1f;
+    /// <summary>CGloabalFactor::GetMultiControlFactor(3, rank) (gloabalfactor.cpp:189): the equipmentSellPrice rate, 1 when none;
+    /// the connected server's (<see cref="BalanceSet.Factor"/>) when it sent one.</summary>
+    public float EquipmentSellRate(int rank) =>
+        (balance?.Current ?? BalanceSet.Empty).Factor(MultiEquipmentSellPrice, rank, OwnSellRate(rank));
 
     readonly uint[] sellPriceMax = new uint[7];
     /// <summary>Client::Constants SellPriceNormalMax .. SellPriceArtifactMax (Define defaults 0u,

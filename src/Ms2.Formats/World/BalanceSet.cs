@@ -36,6 +36,9 @@ public enum BalanceSection : byte
     GuildNpc = 13,
     /// <summary>guild level: experience, funds at most, donations at most</summary>
     GuildProperty = 14,
+    /// <summary>multicontrol type (3: an equipment's sell price by rarity, 5: a quest's mesos by quest type) and key: factor (float
+    /// bits)</summary>
+    Factor = 15,
 }
 
 /// <summary>
@@ -114,6 +117,10 @@ public sealed class BalanceSet
     /// <summary>The row of a section, null without one or when it has fewer than <paramref name="fields"/> numbers.</summary>
     public long[] Row(BalanceSection id, long key, int fields) =>
         Section(id).TryGetValue(key, out var row) && row.Length >= fields ? row : null;
+
+    /// <summary>The factor of a multicontrol type and key: the server's, else <paramref name="own"/>.</summary>
+    public float Factor(int type, int key, float own) =>
+        Row(BalanceSection.Factor, Pair(type, key), 1) is { } row ? BitConverter.Int32BitsToSingle((int)row[0]) : own;
 
     /// <summary>The key of a row found by two numbers.</summary>
     public static long Pair(int first, int second) => first * 1000L + second;

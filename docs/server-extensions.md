@@ -212,6 +212,7 @@ lays them over its own. Nothing changes in what the server accepts or does.
 | 12 GuildHouse | rank * 1000 + theme | guild level, upgrade price, theme price |
 | 13 GuildNpc | type * 1000 + level | guild level, house level, upgrade price |
 | 14 GuildProperty | guild level | experience, funds at most, donations at most |
+| 15 Factor | type * 1000 + key: type 3 an equipment's sell price by rarity, 5 a quest's mesos by quest type | factor (float bits), 1 for one the server's tables do not have |
 
 **Rules:**
 
@@ -222,8 +223,9 @@ lays them over its own. Nothing changes in what the server accepts or does.
 - The client keeps the last 16 sets under `user://balance`, each under its hash, and checks the hash again when it reads one. The
   game data is never written.
 - The numbers belong to the connected server: they go when a login starts and when a game connection does not agree on the bit.
-- Not in the set, since packets carry them already: enchant rates and costs. Not in it for its size: skill and buff values and
-  item option ranges.
+- Not in the set, since packets carry them already: enchant rates and costs, shop prices, and the experience and meso rates. Not
+  in it for its size: skill and buff values, item option ranges and each item's own sell price. Not in it because no window shows
+  them: drop rates.
 
 **Without the bit** nothing of this is on the wire and the client shows its data files' numbers, as the original does.
 
