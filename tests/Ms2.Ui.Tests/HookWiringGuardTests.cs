@@ -18,6 +18,7 @@ public class HookWiringGuardTests
         return null;
     }
 
+    [TestCase("game/ui/HudScene.TypingGame.cs", "Input.IsPhysicalKeyPressed(Key.Key0 + i), pad = Input.IsPhysicalKeyPressed(Key.Kp0 + i)", TestName = "TypingGameReadsKeysByPosition")]
     [TestCase("game/net/LiveSession.cs", "if (first) DataCache.SetQuestRates(Factors.QuestRates);", TestName = "QuestRatesReachTheQuestTables")]
     [TestCase("game/scripts/Field.cs", "TriggerCamera.LookCenterBlocked = NearPlaneBlocked;", TestName = "LookCenterCameraTestsTheNearPlane")]
     [TestCase("game/scripts/Field.cs", "TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(", TestName = "LookCenterCameraGetsTheZoomAndTheKeys")]
