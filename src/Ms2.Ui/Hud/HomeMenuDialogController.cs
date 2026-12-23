@@ -52,6 +52,8 @@ public interface IHomeMenuHost
     void SearchMeratMarket(int tab, int category);
     /// <summary>UIHomeMenuDialog::SetFreeCamera's camera and dialog work (CameraMgr mode 6 and 0x4f3e, or the saved camera back).</summary>
     void SetFreeCamera(bool on);
+    /// <summary>TakeScreenshot(): the picture with the UI, as the screenshot key takes it.</summary>
+    void TakeScreenshot();
     /// <summary>CameraMgr::GetModeType() == 1.</summary>
     bool FreeCameraActive { get; }
 }
@@ -60,8 +62,8 @@ public interface IHomeMenuHost
 /// UIHomeMenuDialog (uihomemenudialog.cpp; dialog 0x4f7c, movie uihomemenudialog, GetTypeName "HomeMenuDialog"): the state frame the movie
 /// shows after the load (Refresh @0x140c29600), the button states (FUN_140c2a780), and the movie's calls (vfunc_28 @0x140c29340, matched
 /// without case).
-/// STILL-OPEN: OnScreenshot (@0x140c29c70, the upload box and the render pass of FUN_140c2b180), the 0x4f7a (home attribute) and 0x4f7b (blueprint export) dialogs behind their
-/// ToggleDialog calls, and the camera work of <see cref="IHomeMenuHost.SetFreeCamera"/>. Those calls do nothing here.
+/// OnScreenshot (@0x140c29c70, uihomemenudialog.cpp:442-457) takes a plain screenshot unless the publisher's platform is 1: that branch asks
+/// (s_msg_ugc_home_upload_screenshot) and FUN_140c2b180 uploads the picture to the publisher's home page, which no server has, so it is left out.
 /// </summary>
 public class HomeMenuDialogController : UiController, IMessageBoxListener
 {
@@ -195,7 +197,7 @@ public class HomeMenuDialogController : UiController, IMessageBoxListener
         else if (Is(name, "OnDesignSave")) OnDesignSave();
         else if (Is(name, "OnBlueprintSave")) OnBlueprintSave();
         else if (Is(name, "OnBlueprintShop")) OnBlueprintShop();
-        else if (Is(name, "OnScreenshot")) { }   // STILL-OPEN, see the class doc
+        else if (Is(name, "OnScreenshot")) host.TakeScreenshot();   // @0x140c29c70, see the class doc
         else return false;
         return true;
     }
