@@ -115,7 +115,7 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
     {
         foreach (var t in p.Texts) if (t.Name == name) return t;
         pics.Fail("no text field " + name);
-        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, default);
+        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, default, "");
     }
 
     PictureText bodyField;

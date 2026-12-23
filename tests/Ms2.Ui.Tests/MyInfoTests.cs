@@ -267,6 +267,35 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void HealthPointsAnsweredLetTheRowsGoOnAgain()
+    {
+        // m_254 is cleared by a changed stat other than health, spirit and stamina only, so points held into health would stop
+        // the rows and the held button until the window is opened again: the server's answer to the points ends the wait too
+        Packs();
+        var probe = new StatPointProbe();
+        var (h, c, me, errors) = Load(probe.Hook);
+        Assert.That(errors, Is.Empty);
+        long now = 0;
+        var unwatch = c.WatchRecord(me, () => now);
+        var remain = h.FindNamed("m_remainStatPoint", (AsDisplayObject)h.Child("m_remainPoint"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Is.EqualTo(new[] { new AttributePointAddRequest(4, 1) }));
+        int total = me.StatPoints.Total, spent = me.StatPoints.GetStatPoints(4);
+        var points = StatPointBook.CostIds.Select(id => ((byte)id, me.StatPoints.GetStatPoints(id) + (id == 4 ? 1 : 0))).ToArray();
+        me.StatPoints.Apply(new AttributePointMessage.Stats(total, points));
+        Assert.That(me.StatPoints.GetStatPoints(4), Is.EqualTo(spent + 1));
+        c.Process(0); now = 1000; c.Process(now);
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("2"));
+        c.OnCallback("onAddStatPointRepeat", new object[] { 5 });
+        Assert.That(Rt.ToString(h.Get(remain, "text")), Is.EqualTo("1"), "the next held point counts");
+        c.OnCallback("onAddStatPointStop", new object[] { 5 });
+        Assert.That(probe.Sent, Has.Count.EqualTo(2));
+        unwatch();
+    }
+
+    [Test]
+    [GameData]
     public void PlusButtonOverTheStatsCapSendsNothing()
     {
         // CStatPointManager::RequestAdd (statpointmanager.cpp:128-131): past StatPointLimit[stat] the system notice
@@ -788,11 +817,13 @@ public partial class MyInfoTests
         TestContext.WriteLine($"15000001: transferType {wd.TransferType} shopSell {wd.ShopSell} -> {tip.Data["notExchange"]}");
         Assert.That(tip.Data["notExchange"], Is.EqualTo(first + "\n" + bind));
 
-        // a gem in a socket: the gem checks are not ported, so the member is left out
+        // a gem that can be traded in a socket changes nothing, one that cannot makes the item untradable (CanTradeItem's gem check)
         w.Socket.MaxSlot = 1; w.Socket.Gems.Add(new SocketGem { GemId = 40100001 });
         tip = new ItemTooltip(m, 0x200);
         tip.Fill(Ms2.Ui.Hud.InventoryController.ToItem(w, m.Tables.Items));
-        Assert.That(tip.Data.ContainsKey("notExchange"), Is.False);
+        bool gem = ItemTradeRules.GemsTradeable(w.Socket, id => m.Tables.Items.Get(id), new DateTimeOffset(m.Now).ToUnixTimeSeconds());
+        Assert.That(((string)tip.Data["notExchange"]).Contains("Tradable 3 time(s)"), Is.EqualTo(gem));
+        Assert.That(tip.Data["notExchange"], Does.EndWith("\n" + bind));
     }
 
     [Test]

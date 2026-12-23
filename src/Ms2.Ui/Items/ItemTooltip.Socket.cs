@@ -84,13 +84,13 @@ public sealed partial class ItemTooltip
 
     /// <summary>GetGemstoneOptionText (itemsocketsystemutil.cpp:1284): FUN_14062aeb0 makes the gem's option at its rank
     /// (CItemOptionTable::CreateOption, a gem's constant options) and FUN_14062b020 gives the first group 0 stat's value
-    /// text (FUN_140631600), else the first special's (FUN_140631830), else nothing. The maps are CAtlMaps of small int
-    /// keys, so the first is the lowest key.</summary>
+    /// text (FUN_140631600), else the first special's (FUN_140631830), else nothing. The first is the one at the
+    /// CAtlMap's start position (<see cref="FirstOption"/>), which is not the lowest key once a key is 17 or more.</summary>
     internal string GemOptionText(ItemData gd)
     {
         if (Tables.ItemOptions.ConstantOptions(gd, gd.Rank) is not { } c) return "";
-        if (c.Stat.Count != 0) return StatValue(c.Stat.Keys.Min(), c.Stat[c.Stat.Keys.Min()]);
-        if (c.Special.Count != 0) return SpecialValue(c.Special.Keys.Min(), c.Special[c.Special.Keys.Min()], null);
+        if (FirstOption(c.Stat) is (int stat, int value)) return StatValue(stat, value);
+        if (FirstOption(c.Special) is (int special, int amount)) return SpecialValue(special, amount, null);
         return "";
     }
 

@@ -141,7 +141,7 @@ public partial class GameFlow : Node
         };
         Ui.MessageBoxLayer.AlreadyReconnect += onAlreadyReconnect;
         // HandleExternalBlockButton: ShellExecuteEx of the page; type 0 then quits as the maintenance exit does
-        onExternalBlock = (url, quit) => { OS.ShellOpen(url); if (quit) QuitNow(); };
+        onExternalBlock = (url, quit) => { Ms2.Ui.RuntimeStderr.ForChild(() => OS.ShellOpen(url)); if (quit) QuitNow(); };
         Ui.MessageBoxLayer.ExternalBlock += onExternalBlock;
         // HandleChangeInvalidCharNameButton: the rename request (SendCharacterManagementMode5), or the cancel (FUN_1418f20d0)
         onRename = RenameLive;
