@@ -209,12 +209,18 @@ public sealed class EffectPart
     public EffectCameraMoveParam CameraMove;
     /// <summary>A screenMasking part's values (<see cref="EffectScreenMaskParam"/>); null for other parts.</summary>
     public EffectScreenMaskParam ScreenMask;
+    /// <summary>A monochrome, radialBlur, gaussianBlur or postShimmer part's values; null for other parts.</summary>
+    public EffectScreenPassParam ScreenPass;
+    /// <summary>The values of a full-screen post effect part of any kind (<see cref="ScreenMask"/> or <see cref="ScreenPass"/>).</summary>
+    public EffectPostParam Post => (EffectPostParam)ScreenMask ?? ScreenPass;
     /// <summary>A status part's category (statuseffectparam.cpp:101-105); null for other parts.</summary>
     public string StatusCategory;
     /// <summary>A textureoverride part's "texturepath" (TextureOverrideEffectParam::vfunc_1 @0x14184b590,
     /// textureoverrideeffectparam.cpp:61-65; relative to the resource root, see <see cref="EffectTextureOverride"/>); null for
     /// other parts.</summary>
     public string OverrideTexture;
+    /// <summary>A fog part's end values (<see cref="EffectFogParam"/>); null for other parts.</summary>
+    public EffectFogParam Fog;
     /// <summary>type="weather" fallType: the sky object WeatherEffect::vfunc_4 hands CEffectService::SetSkyObject
     /// (0 clear, 1 snow, 2 heavy snow, 3 rain, 4 heavy rain, 5 sandstorm, 6 cherry blossom, 7 leaf fall).</summary>
     public int FallType;
@@ -374,9 +380,11 @@ public sealed class EffectTable
                 p.VibrateDampingTime = F((string)e.Attribute("dampingTime"));
             }
             else if (p.TypeId == EffectSkipTable.TypeScreenMasking) p.ScreenMask = EffectScreenMaskParam.Read(e);
+            else if (EffectScreenPassParam.IsKind(p.TypeId)) p.ScreenPass = EffectScreenPassParam.Read(p.TypeId, e);
             else if (p.TypeId == EffectSkipTable.TypeCameraMove) p.CameraMove = EffectCameraMoveParam.Read(e);
             else if (p.TypeId == EffectSkipTable.TypeTextureOverride) p.OverrideTexture = (string)e.Attribute("texturepath") ?? "";
             else if (p.TypeId == EffectSkipTable.TypeStatus) p.StatusCategory = (string)e.Attribute("category") ?? "";   // CStatusEffectParam::vfunc_1 @0x1418010a0
+            if (p.TypeId == EffectSkipTable.TypeFog) p.Fog = EffectFogParam.Read(e);
             if (e.Element("attachInfo") is { } a)
             {
                 p.AttachType = (string)a.Attribute("attachType");

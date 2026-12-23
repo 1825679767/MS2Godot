@@ -2,7 +2,6 @@ using System;
 using Godot;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
-using Ms2.Ui.Skills;
 using Act = Ms2Godot.Movement.ActionAnims.Act;
 
 namespace Ms2Godot;
@@ -12,7 +11,7 @@ namespace Ms2Godot;
 /// entered by MicrogameManager with the partner's object id (sub 0xa9 waiting); DanceStartMessage drives
 /// sub 0xaa -> 0xab -> 0xac (picker), DanceAnswerMessage drives 0xad -> 0xae -> 0xaf (stage result) -> next stage or
 /// 0xb0 (finish) -> 0xb1 (done, opens event dialog and leaves to Idle). Each frame faces the partner, checks partner
-/// state (FUN_140b89ed0), advances deadlines, plays the step's emotion or idle, and leaves cleanly on exit, hit (vfunc_6),
+/// state (FUN_140b89ed0), advances deadlines, plays the step's sequence or idle, and leaves cleanly on exit, hit (vfunc_6),
 /// death, field change, or move in sub 0xb1 (vfunc_8).
 /// </summary>
 public partial class Player
@@ -111,10 +110,9 @@ public partial class Player
             if (PlayAct(InBattle ? Act.BattleIdle : Act.Idle)) RestFace();
             return;
         }
-        string anim = EmotionCast.Animation(FaceEmotion?.Group, Dance.Action, 0);
-        if (anim == null) return;
-        PlayEmotion(anim, false);
-        if (EmotionSequenceEnded(dt) && Anims?.Sequence(anim) == CurrentAnim)
+        // the event's names are the body's sequence names: PlayAnimation(m_str) with no emotion table (:811)
+        PlayEmotion(Dance.Action, false);
+        if (EmotionSequenceEnded(dt) && Anims?.Sequence(Dance.Action) == CurrentAnim)
             Dance.OnSequenceEnded(Dance.Action);
     }
 }

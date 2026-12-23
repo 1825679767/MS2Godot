@@ -14,7 +14,8 @@ namespace Ms2.Ui.Hud;
 /// code 2, 1, 3 for the dance slot 0, 1, 2; SendPlayArcade @0x140e64a90) the owner wires to <see cref="PlayArcade"/>.
 /// STILL-OPEN: the dance list's shuffle
 /// (FUN_140e64270) builds its vector with the event's dance count of leading zeros and then pushes 0..n-1, which is read here as the
-/// plain 0..n-1 shuffle. The dialog's place (UpdatePosition) is the owner's.
+/// plain 0..n-1 shuffle. The place (UpdatePosition @0x140e648d0, from Show and from vfunc_15 while the dialog need not hide) is the
+/// rock paper scissors dialog's: the stage centre plus the action tooltip's two Client::Constants offsets, the Y one less 0x32.
 /// </summary>
 public sealed class MicroGameCoupleDanceController : UiController
 {
@@ -50,12 +51,39 @@ public sealed class MicroGameCoupleDanceController : UiController
     public IReadOnlyList<int> Dances => dances;
     /// <summary>The dance of the last time-up send (mode 0).</summary>
     public int LastSent { get; private set; } = -1;
+    int seconds;    // the arcade popUp's countdown, for a movie that loads after the show
+
+    /// <summary>The Client::Constants offsets +0xc768 / +0xc7c0 (<see cref="MicroGameRpsController.OffsetX"/>).</summary>
+    public int OffsetX = ActionTooltipController.DefaultOffsetX, OffsetY = ActionTooltipController.DefaultOffsetY;
+    /// <summary>The entity's last place (SetPositionInt).</summary>
+    public (int X, int Y) Place { get; private set; }
+    bool placed;
+
+    /// <summary>vfunc_15 @0x140e63f70 while the dialog need not hide (the owner hides it otherwise): placed again.</summary>
+    public void Process()
+    {
+        if (Shown) PlaceEntity();
+    }
+
+    /// <summary>UpdatePosition @0x140e648d0.</summary>
+    void PlaceEntity()
+    {
+        if (Host?.Entity == null) return;
+        var (x, y) = MicroGameRpsController.PlaceOf(Host, OffsetX, OffsetY);
+        if (placed && Place == (x, y)) return;
+        placed = true;
+        Place = (x, y);
+        Host.Set(Host.Entity, "x", (double)x);
+        Host.Set(Host.Entity, "y", (double)y);
+    }
 
     /// <summary>Show @0x140e641d0.</summary>
     public void Show(int mode, int time)
     {
-        Mode = mode;
         Shown = true;
+        PlaceEntity();
+        Mode = mode;
+        seconds = time;
         if (mode == 0) ShowMicroGame();
         else ShowArcade(time);
     }
@@ -109,8 +137,10 @@ public sealed class MicroGameCoupleDanceController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        if (Shown && Host?.Entity != null)
-            Host.Invoke(Host.Entity, "popUp", dances[0], dances[1], dances[2], Mode == 0 ? MicroGameSeconds : 0);
+        placed = false;     // another movie
+        if (!Shown || Host?.Entity == null) return;
+        PlaceEntity();
+        Host.Invoke(Host.Entity, "popUp", dances[0], dances[1], dances[2], Mode == 0 ? MicroGameSeconds : seconds);
     }
 
     /// <summary>SelectDance: the pick is kept only when it is one of the three shown.</summary>

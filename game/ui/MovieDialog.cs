@@ -94,7 +94,8 @@ public partial class MovieDialog : Node2D
         Player = p;
         stageController = controller;
         Resize(window);
-        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie) };
+        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie), KeepAtlases = controller.KeepsAtlases };
+        if (controller.KeepsAtlases) controller.ReleaseAtlases = () => view?.ReleaseAtlases();
         AddChild(view);
         Place(window);
         perf?.Step("view");
@@ -464,6 +465,21 @@ public partial class MovieDialog : Node2D
     void ToLayerFront()
     {
         if (GetParent() is { } parent) DialogLayerOrder.ToLayerEnd(parent, this, LayerOf);
+    }
+
+    /// <summary>
+    /// FUN_1422dc260 (CommonDepth.swapDepthLayer) of an open dialog: the movie goes to the top of <paramref name="layer"/>, drawn
+    /// and hit over every dialog of a lower layer and under those of a higher one, and follows that layer's visible.
+    /// </summary>
+    public void SwapDepthLayer(int layer)
+    {
+        if (released || Player == null) return;
+        DepthLayer = layer;
+        Player.HostLayer = layer;
+        stage?.SwapLayer(Player, layer);
+        if (GetParent() is not { } parent) return;
+        parent.MoveChild(this, parent.GetChildCount() - 1);
+        DialogLayerOrder.Added(parent, this, LayerOf);
     }
 
     /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a

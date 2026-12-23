@@ -50,6 +50,8 @@ public sealed class CombatLayer
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal System.Func<System.Numerics.Vector3?> ViewerOf;
+    /// <summary>The field's running fog effects (its effect service's); a check sets its own.</summary>
+    internal System.Func<Ms2.Formats.World.FogEffects> FogOf = static () => LiveSession.Instance?.FieldEffects?.Fog;
     public readonly HashSet<string> MissingEffects = new();
     public readonly HashSet<string> ParticleEffects = new();
     public bool ShowEffects = true;
@@ -208,6 +210,12 @@ void fragment() {
                 if (!CameraShakes.Play(parts, part, owner)) EffectsNotNif++;   // the camera shake (CVibrateEffect::vfunc_3)
                 continue;
             }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog)
+            {
+                // the field's depth fog (CFogEffect::vfunc_3 @0x141220d90), run by the field's effect service
+                if (FogOf()?.Start(part, 0) != true) EffectsNotNif++;
+                continue;
+            }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
             {
                 // the rim light on the actor's character meshes (ChaosLightEffect::vfunc_3: none without an owner)
@@ -229,6 +237,13 @@ void fragment() {
                 continue;
             }
             if (skipVisual) continue;
+            if (part.Post != null)
+            {
+                // a full-screen post effect: the field's one of its kind (CPostEffect::vfunc_3, ApplyEffect); a hit or a cast keeps
+                // no handle, so a loop, which nothing could end, is not made (EffectPostParam.Makes)
+                if (World.ScreenEffects.Current?.Play(part, owner, kept: false) == null) EffectsNotNif++;
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) { EffectsNotNif++; continue; }
             // lodSkipLevel above the effect step: the part is not made (CNifEffect::vfunc_3, nifeffectparam.cpp:768-771)
             if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;

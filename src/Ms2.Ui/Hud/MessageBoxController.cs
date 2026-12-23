@@ -206,6 +206,25 @@ public static class MessageBoxQueue
         return box;
     }
 
+    /// <summary>
+    /// FUN_140d74b20: the terms box with a second check box (type 0x1c, "MessageBoxTermsCoupon"), checked, labelled
+    /// <paramref name="coupon"/> (the caller's s_ugc_edit_terms_coupon_agree with the voucher's name); shown now.
+    /// </summary>
+    public static MessageBoxData ShowTermsCouponWithCallback(int bit, string title, string coupon, string text,
+        Func<int, MessageBoxData, bool> callback)
+    {
+        termsBit = bit;
+        var box = new MessageBoxData(0x1c) { Msg = text ?? "", Extra = "terms" };
+        box.SetButtonPreset(1);
+        box.Title = title ?? "";
+        box.SetCheckbox0(MessageBoxData.Common(0x9d0), true);
+        box.SetCheckbox1(coupon ?? "", true);
+        box.SetAgreement(IsAgreed(bit));
+        box.Callback = callback;
+        Show(box);
+        return box;
+    }
+
     /// <summary>FUN_140d74e50: mark terms bit <paramref name="bit"/> agreed.</summary>
     public static void Agree(int bit) { lock (agreedTerms) agreedTerms.Add(bit); }
 

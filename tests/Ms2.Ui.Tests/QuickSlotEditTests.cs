@@ -139,7 +139,7 @@ public class QuickSlotEditTests
         var w = World();
         w.SkillSetActive = true;
         Assert.That(QuickSlotEdit.Add(w, _ => false, sent.Add, null, 100, 0, 0, 0, 1), Is.True);
-        Assert.That(QuickSlotEdit.Remove(w, sent.Add, 100, 0, 0, 0, 1), Is.True);
+        Assert.That(QuickSlotEdit.Remove(w, sent.Add, null, 100, 0, 0, 0, 1), Is.True);
         Assert.That(sent, Is.Empty);
     }
 
@@ -165,8 +165,8 @@ public class QuickSlotEditTests
     public void RemoveSendsMode5UnlessTheSlotIsEmpty()
     {
         var sent = new List<IOutPacket>();
-        Assert.That(QuickSlotEdit.Remove(World(), sent.Add, 0, 0, 0, 2, 6), Is.False);
-        Assert.That(QuickSlotEdit.Remove(World(), sent.Add, 100, 20000001, 55, 2, 6), Is.True);
+        Assert.That(QuickSlotEdit.Remove(World(), sent.Add, null, 0, 0, 0, 2, 6), Is.False);
+        Assert.That(QuickSlotEdit.Remove(World(), sent.Add, null, 100, 20000001, 55, 2, 6), Is.True);
         Assert.That(sent, Has.Count.EqualTo(1));
         var w = new ByteWriter();
         w.WriteByte(5); w.WriteShort(2); w.WriteInt(100); w.WriteLong(55);         // no item id, no slot index

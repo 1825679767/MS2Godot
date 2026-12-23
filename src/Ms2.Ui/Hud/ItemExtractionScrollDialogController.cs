@@ -54,8 +54,8 @@ public sealed class ItemExtractionScrollDialogController : UiController, IDragSl
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     /// <summary>The inventory's RefreshInventoryDialog (@0x140e4b340: UpdateButtonState and FUN_141999e00 of 0x4e2d).</summary>
     public event Action InventoryRefresh;
-    /// <summary>ShowSystemNotice(text, 1, ...).</summary>
-    public event Action<string> NoticeText;
+    /// <summary>ShowSystemNotice(text, 1, log): the text and whether it also goes into the chat log (the success line does not).</summary>
+    public event Action<string, bool> NoticeText;
 
     readonly List<string> slots = new();
     bool closing;
@@ -146,9 +146,9 @@ public sealed class ItemExtractionScrollDialogController : UiController, IDragSl
     {
         if (IsClosed || Model == null) return;
         if (FindItem(uid) is not { } item) return;
-        if (Tries(item) < 1) { NoticeText?.Invoke(T("s_itemextraction_cannot")); return; }
+        if (Tries(item) < 1) { NoticeText?.Invoke(T("s_itemextraction_cannot"), true); return; }
         var table = Model.Tables.Extraction;
-        if (table.ScrollCount(item.ItemId) is not { } count) { NoticeText?.Invoke(T("s_itemextraction_cannot")); return; }
+        if (table.ScrollCount(item.ItemId) is not { } count) { NoticeText?.Invoke(T("s_itemextraction_cannot"), true); return; }
         int resultId = table.ResultItemId(item.ItemId);
         var made = Item.Create(Model.Tables.Items, resultId, ItemTooltip.ItemRank(Model.Tables.Items, resultId));
         if (made?.Data == null) return;
@@ -211,10 +211,10 @@ public sealed class ItemExtractionScrollDialogController : UiController, IDragSl
                 itemCopy.Record.GlamorForges = p.Count;
                 Store(itemCopy);
             }
-            NoticeText?.Invoke(Fmt("s_itemextraction_success", Tip.Name(madeCopy)));
+            NoticeText?.Invoke(Fmt("s_itemextraction_success", Tip.Name(madeCopy)), false);   // uiitemextractionscrolldialog.cpp:263: bLog 0
         }
-        else if (p.Result == ItemExtractionPacket.InventoryFull) NoticeText?.Invoke(T("s_itemextraction_inventoryfull"));
-        else if (p.Result == ItemExtractionPacket.LackScroll) NoticeText?.Invoke(T("s_itemextraction_lack_scroll"));
+        else if (p.Result == ItemExtractionPacket.InventoryFull) NoticeText?.Invoke(T("s_itemextraction_inventoryfull"), true);
+        else if (p.Result == ItemExtractionPacket.LackScroll) NoticeText?.Invoke(T("s_itemextraction_lack_scroll"), true);
         Close();
     }
 

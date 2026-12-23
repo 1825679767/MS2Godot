@@ -876,6 +876,8 @@ public partial class InventoryTests
         var raised = new List<string>(); c.Button += raised.Add;
         bool allowed = false;
         c.CanOpenInstrument = _ => allowed;
+        int sounds = 0;
+        c.ItemSound += _ => sounds++;
 
         var item = c.FindItem(52);
         Assert.That(c.UseItem(item, true), Is.False, "a failed check refuses the use");
@@ -884,6 +886,7 @@ public partial class InventoryTests
         Assert.That(c.UseItem(item, true), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { (52L, "") }));
         Assert.That(opened, Is.EqualTo(new[] { 52L }));
+        Assert.That(sounds, Is.EqualTo(0), "its own request (unit_140d1ae30_itemfunctiondispatch.cpp:1961-1970) plays no item sound");
         Assert.That(raised, Is.Empty, "ported: not raised as unported");
     }
 
@@ -2462,6 +2465,58 @@ public partial class InventoryTests
         return ids.Count == n ? ids.ToArray() : Array.Empty<int>();
     }
 
+    /// <summary>Every key typed looks at every item of the bag: a key costs what reading them costs, no string per item.</summary>
+    [Test]
+    [GameData]
+    public void AKeyTypedInTheBagSearchMakesNoTextPerItem()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 100);
+        if (ids.Length == 0) Assert.Ignore("too few named items in this data");
+        const int n = 2000;
+        var (_, c) = DragBag(model, n, Enumerable.Range(0, n).Select(i => Bag(ids[i % ids.Length], 1000 + i, (short)i, 1)).ToArray());
+        void Read() { for (int i = 0; i < n; i++) ItemTooltip.FormatName(model.Tables, c.FindItem(1000 + i)); }
+        const string form = "no such item";
+        Assert.That(c.FindMatchingItemNames(form), Is.Empty);
+        Read();
+        // the shown tab's cells are read once more each, for a move that waits
+        long read = Alloc.Least(Read), shown = Alloc.Least(() => { for (int i = 0; i < n; i++) c.ShownUidAt(i); });
+        long key = Alloc.Least(() => c.FindMatchingItemNames(form));
+        TestContext.WriteLine($"{n} items: read {read} B, shown {shown} B, a key {key} B");
+        Assert.That(key - read - shown, Is.LessThan(n * 8), "more than the items' own reads");
+    }
+
+    /// <summary>A search draws again the slots whose mark it changes: those that get one and those that lose the last one.</summary>
+    [Test]
+    [GameData]
+    public void ASearchDrawsAgainOnlyTheSlotsWhoseMarkChanges()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 2);
+        if (ids.Length == 0) Assert.Ignore("too few named items in this data");
+        var (h, c) = DragBag(model, Bag(ids[0], 64, 0, 1), Bag(ids[1], 65, 1, 1), Bag(ids[0], 66, 2, 1));
+        c.ShowBox = _ => { };
+        var pushed = new List<int>();
+        var create = (AsFunction)h.RT.GetProperty(h.RT.GetClass("scaleform.clik.data.DataBinding"), Ms2.Avm2.Name.Public("createBindingImpl"));
+        for (int i = 0; i < 8; i++)
+        {
+            int slot = i;
+            create.Call(null, new object[] { InventoryController.SlotName(i), new AsPlainFunction(h.RT, new NativeMethod("seen", (_, _) => { pushed.Add(slot); return null; })), null });
+        }
+        string first = Name(model, c, 64), second = Name(model, c, 65);
+        int[] Search(string text) { pushed.Clear(); c.Search(text); return pushed.Distinct().Order().ToArray(); }
+        Assert.That(Search("no such item"), Is.Empty, "no mark, none before");
+        Assert.That(Search(first), Is.EqualTo(new[] { 0, 2 }), "the two get their marks");
+        Assert.That(Search(first), Is.Empty, "the same search again");
+        Assert.That(Search(second), Is.EqualTo(new[] { 0, 1, 2 }), "the last marks go off");
+        Assert.That(Search("no such item"), Is.EqualTo(new[] { 1 }), "its mark goes off");
+        Assert.That(SearchOn(h, c, 1), Is.False);
+    }
+
     static string Name(UiModel model, InventoryController c, long uid) => new ItemTooltip(model, 0).Name(c.FindItem(uid));
 
     /// <summary>A-Z of a text upper-cased (what MakeLower undoes).</summary>
@@ -2654,8 +2709,14 @@ public partial class InventoryTests
         var sounds = new List<long>(); c.ItemSound += i => sounds.Add(i.Uid);
         int destroySounds = 0; c.DestroySound += () => destroySounds++;
         c.View.RequestMove = (_, _) => { };
+        NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { "InventoryDialog.1" });
+        NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "InventoryDialog.1", "InventoryDialog.1" });
+        Assert.That(sounds, Is.Empty, "an empty cell");
+        NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { "InventoryDialog.0" });
+        Assert.That(sounds, Is.EqualTo(new[] { 70L }), "picked up: InvenSlot::vfunc_20 (invenslot.cpp:1299)");
         NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "InventoryDialog.0", "InventoryDialog.4" });
-        Assert.That(sounds, Is.EqualTo(new[] { 70L }), "the move: PlayItemSoundByUid");
+        Assert.That(sounds, Is.EqualTo(new[] { 70L, 70L, 70L }), "the move (PlayItemSoundByUid), then the drag's end (vfunc_21, :1316)");
+        sounds.RemoveRange(1, 2);
         var used = new List<long>(); c.View.RequestUse = (u, _) => used.Add(u);
         Assert.That(c.RequestUseItem(c.FindItem(70), ""), Is.True);
         Assert.That((used.Single(), sounds.Count), Is.EqualTo((70L, 2)), "the use: the material sound after the request");
