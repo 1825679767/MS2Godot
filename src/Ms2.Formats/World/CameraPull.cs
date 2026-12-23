@@ -123,8 +123,7 @@ public struct CameraPull
     public float Scale;
     /// <summary>m_98 while m_5c is set: the distance the camera glides to, null for none.</summary>
     public float? To;
-    // the wider zoom option: the player's own distance, between the original's farthest zoom and the wider one, from which a
-    // source pulled the camera; it goes back there
+    // the player's own distance, from which a source pulled the camera; it goes back there
     float? own;
     bool returning;
 
@@ -136,7 +135,10 @@ public struct CameraPull
     /// (best is the player height), not from a larger source to a smaller one. The camera glides (vfunc_21) when the zoom is at
     /// or past the farthest (m_50 &gt;= m_54), else only the limit moves. <paramref name="wide"/> is the farthest zoom of the
     /// wider zoom option (<paramref name="farthest"/> when it is off): a player who stands between the two is pulled as far as
-    /// the original goes, never inwards, and goes back to where they stood.
+    /// the original goes, never inwards.
+    /// Deviation: the camera goes back to the distance the player had. The client always glides to the farthest zoom with the
+    /// player height on it, so a view at 1100 ends at 1300 after a boss, and one the player had zoomed in to 1150 near the
+    /// boss is pushed out as the boss leaves.
     /// </summary>
     public void Set(float best, float playerHeight, float scale, float distance, float farthest, float wide)
     {
@@ -145,19 +147,24 @@ public struct CameraPull
         if (!grow && !(Extra > best && playerHeight >= best)) return;
         Extra = best;
         if (distance < farthest) return;
-        if (!(wide > farthest)) { To = farthest + best; return; }
+        float limit = wide + best;
         if (grow)
         {
             float from = own ??= distance;
             returning = false;
-            To = from >= wide ? wide + best : MathF.Max(distance, farthest + best);
+            To = from >= wide ? limit : MathF.Max(distance, farthest + best);
         }
         else if (own is { } back)
         {
             returning = true;
-            To = back >= wide ? wide + best : MathF.Max(back, farthest + best);
+            To = MathF.Min(back, limit);
         }
-        else if (distance > wide + best) To = wide + best;
+        else if (distance > limit) To = limit;
+        if (To == distance)
+        {   // there already: no glide, and a zoom by hand under way goes on
+            To = null;
+            if (returning) Stop();
+        }
     }
 
     /// <summary>

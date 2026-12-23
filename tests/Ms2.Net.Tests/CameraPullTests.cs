@@ -29,13 +29,20 @@ public class CameraPullTests
         int way;
 
         public Sim() => Zoom.Reset();
-        public bool Show(Vector3 eye, Vector3 look, Vector3 offset, float dt) { Shows++; return BlockedView; }
+        public bool BlockOnce;            // the next pass's view is blocked
+        public bool Show(Vector3 eye, Vector3 look, Vector3 offset, float dt)
+        {
+            Shows++;
+            bool b = BlockedView || BlockOnce;
+            BlockOnce = false;
+            return b;
+        }
 
-        public void Frame(float dt = 1f / 60f, int wheel = 0, bool followRuns = true)
+        public void Frame(float dt = 1f / 60f, int wheel = 0, bool followRuns = true, int zoom = 0)
         {
             if (!followRuns) return;
             float before = Zoom.Distance;
-            Zoom.Update(Own, Yaw, dt, 0, this, wheel);
+            Zoom.Update(Own, Yaw, dt, zoom, this, wheel);
             float d = Zoom.Distance - before;
             Biggest = MathF.Max(Biggest, MathF.Abs(d));
             Moved += MathF.Abs(d);
@@ -78,8 +85,8 @@ public class CameraPullTests
         Assert.That(outFrames, Is.EqualTo((int)MathF.Ceiling(extra / Step(s.Zoom, NpcScale))), "frames out");
         s.Own = new Vector3(-400f, 0, 0);   // 2800 away: out of the range and its edge
         int back = s.UntilStill();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
-        Assert.That(back, Is.EqualTo((int)MathF.Ceiling((extra - Height) / Step(s.Zoom, PropScale))), "frames back");
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far), "the zoom the player had");
+        Assert.That(back, Is.EqualTo((int)MathF.Ceiling(extra / Step(s.Zoom, PropScale))), "frames back");
         Assert.That(s.Turns, Is.EqualTo(1), "one way out, one way back");
         Assert.That(s.Biggest, Is.LessThanOrEqualTo(Step(s.Zoom, NpcScale) + 0.01f), "the largest step of a frame");
     }
@@ -117,7 +124,7 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 600f), "not from a larger to a smaller one (:9858: playerHeight >= best)");
         s.Npcs.Remove(small);
         s.UntilStill();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far));
     }
 
     [Test]
@@ -130,7 +137,7 @@ public class CameraPullTests
         s.Npcs.Remove(boss);   // a second removal is nothing
         boss.Move(5f, 5f);
         s.UntilStill();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far));
         Assert.That(s.Npcs.Count, Is.Zero);
     }
 
@@ -204,10 +211,10 @@ public class CameraPullTests
     }
 
     /// <summary>The wider zoom option: out to 2200 here. The pull is as far as the original's, never inwards.</summary>
-    [TestCase(1100f, 1600f, 1300f)]   // at the original's farthest: as the original
+    [TestCase(1100f, 1600f, 1100f)]   // at the original's farthest: out as far as the original
     [TestCase(1450f, 1600f, 1450f)]   // between: out to the original's place, then back to the player's own
     [TestCase(1800f, 1800f, 1800f)]   // already farther than the original goes: nothing moves
-    [TestCase(2200f, 2700f, 2400f)]   // at the wide limit: the extra on top of it
+    [TestCase(2200f, 2700f, 2200f)]   // at the wide limit: the extra on top of it
     [TestCase(2400f, 2700f, 2400f)]
     public void AWiderZoomIsNeverPulledInwards(float own, float near, float after)
     {
@@ -251,6 +258,76 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(own));
     }
 
+    /// <summary>The zoom the player had comes back exactly, for every distance the original pulls out from, also after a second and
+    /// a larger boss and with one coming in the way back. A view zoomed in near the boss is not pushed out as it leaves.</summary>
+    [TestCase(1100f)]
+    [TestCase(1150f)]
+    [TestCase(1234.5f)]
+    [TestCase(1300f)]
+    public void TheZoomThePlayerHadComesBackExactly(float own)
+    {
+        var s = new Sim();
+        s.Frame();
+        s.Zoom.SetView(own, null);
+        var boss = s.Npcs.Add(500f, 2500f, 0f, 0f);
+        s.UntilStill();
+        var bigger = s.Npcs.Add(600f, 2500f, 0f, 0f);
+        s.UntilStill();
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 600f));
+        s.Npcs.Remove(bigger);
+        s.Npcs.Remove(boss);
+        for (int i = 0; i < 6; i++) s.Frame();
+        boss = s.Npcs.Add(500f, 2500f, 0f, 0f);
+        s.UntilStill();
+        s.Npcs.Remove(boss);
+        s.UntilStill();
+        Assert.That(s.Zoom.Distance, Is.EqualTo(own));
+
+        boss = s.Npcs.Add(500f, 2500f, 0f, 0f);
+        s.UntilStill();
+        s.Zoom.SetView(own, null);   // by hand, near the boss
+        s.Npcs.Remove(boss);
+        s.UntilStill();
+        Assert.That(s.Zoom.Distance, Is.EqualTo(own));
+    }
+
+    /// <summary>A boss that jumps out of its range and back, at a high, a normal and a very low frame rate: the view follows
+    /// with the glide's own steps only and ends where it was.</summary>
+    [TestCase(1f / 240f)]
+    [TestCase(1f / 60f)]
+    [TestCase(1f / 5f)]
+    public void ABossThatTeleportsNeverMakesTheViewJump(float dt)
+    {
+        var s = new Sim();
+        s.Frame(dt);
+        var boss = s.Npcs.Add(500f, 1500f, 0f, 0f);
+        for (int jump = 0; jump < 10; jump++)
+        {
+            for (float t = 0; t < 0.4f; t += dt) s.Frame(dt);
+            boss.Move(jump % 2 == 0 ? 9000f : 0f, 0f);
+        }
+        s.Npcs.Remove(boss);
+        s.UntilStill(dt);
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far));
+        Assert.That(s.Biggest, Is.LessThanOrEqualTo(Step(s.Zoom, NpcScale) * MathF.Min(dt, 1f / 15f) * 60f + 0.01f));
+    }
+
+    /// <summary>The largest step of a slow frame whose view is blocked once: two passes, each at most 1/15 s of the glide
+    /// (vfunc_8's nLoop, targetcameramode.cpp:296-299), the second without the decay. At the props' speed and the farthest
+    /// zoom's 30 degrees that is 4 * (18 + 20) / 1.323 = 114.8, which over a frame of 103 ms reads as 18.5 per 60 fps frame.</summary>
+    [Test]
+    public void ABlockedPassInASlowFrameIsASecondStep()
+    {
+        var s = new Sim();
+        s.Props.Add(600f, 150f, 0f, 0f);
+        s.Frame();
+        float before = s.Zoom.Distance;
+        s.BlockOnce = true;
+        s.Frame(0.1034f);
+        float unit = MathF.Sqrt(1f + MathF.Pow(MathF.Cos(s.Zoom.PitchOf(Far)), 2));
+        Assert.That(s.Zoom.Distance - before, Is.EqualTo(4f * (18f + 20f) / unit).Within(0.1f));
+    }
+
     [Test]
     public void AZoomInByHandEndsTheGlide()
     {
@@ -276,7 +353,7 @@ public class CameraPullTests
         s.Biggest = 0;
         for (int i = 0; i < 200; i++) s.Frame(wheel: i == 0 ? wheel : 0);
         Assert.That(s.Zoom.Distance, Is.LessThanOrEqualTo(Far + Height));
-        if (wheel < 0) Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        if (wheel < 0) Assert.That(s.Zoom.Distance, Is.EqualTo(Far), "swallowed: back to the zoom the player had");
         Assert.That(s.Biggest, Is.LessThan(40f), "the largest step of a frame");
     }
 
@@ -291,7 +368,7 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 500f));
         s.Npcs.Remove(boss);
         for (int i = 0; i < 5; i++) s.Frame();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height), "back, then pushed out to the limit");
         s.BlockedView = false;
         s.UntilStill();
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
@@ -316,7 +393,7 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 500f));
         s.Zoom.Enter();
         s.UntilStill();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far));
     }
 
     [Test]
@@ -366,7 +443,7 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 1200f));
         s.BaseHeight = Height;
         s.UntilStill();
-        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height));
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far));
     }
 
     [Test]

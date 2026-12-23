@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Check (res://tests/camera_pull.tscn) of the camera's pull near a prop or an npc that asks for it (Field.PullCameraBack) in a
 /// real field: on the cargo car's floor in 02010086 (112 panels with CameraExtraDistance 600 and checkCameraDistance 150) the
-/// view at the farthest zoom glides 600 out and back to 200 past it, without a step larger than the glide's own; an npc's pull
+/// view at the farthest zoom glides 600 out and back to where it was, without a step larger than the glide's own; an npc's pull
 /// does the same; while the lock camera, the free camera, the photo mode or the home camera runs nothing moves and
 /// the glide follows the return; the look-center camera glides itself; the camera on someone else still asks the own player's
 /// place; the wider zoom option never brings the view nearer.
@@ -75,6 +75,8 @@ public partial class CameraPullCheck : Node
     }
 
     bool At(float extra) => MathF.Abs(zoom.Distance - (far + extra)) < 0.01f && zoom.ExtraDistance == extra;
+    /// <summary>The source is gone: the limit is the player height's again and the view stands where the player had it.</summary>
+    bool Back => MathF.Abs(zoom.Distance - far) < 0.01f && zoom.ExtraDistance == 200f;
     string Now => $"distance {zoom.Distance:F1} (farthest {far:F0}), extra {zoom.ExtraDistance:F0}";
 
     /// <summary>The view at the farthest zoom with nothing in range, as a field starts.</summary>
@@ -134,7 +136,7 @@ public partial class CameraPullCheck : Node
         player.GlobalPosition = off;
         biggest = 0;
         await Seconds(3f);
-        Check(At(200f), "off the car again: " + Now);
+        Check(Back, "off the car again: " + Now);
         Check(biggest is > 1f and <= 18.1f, $"the largest step back {biggest:F1}: {worst}");
 
         // an npc's pull, and the other camera modes over it
@@ -156,7 +158,7 @@ public partial class CameraPullCheck : Node
             Check(biggest <= 27.1f, $"{what}: the largest step {biggest:F1}: {worst}");
             npcs.Remove(boss);
             await Seconds(2f);
-            Check(At(200f), $"{what}: back, {Now}");
+            Check(Back, $"{what}: back, {Now}");
         }
         tc.SetSetting(tc.TargetSetting);
         await Under("the lock camera", () => tc.SetMode(TriggerCamera.Lock, false), () => tc.SetMode(TriggerCamera.Target, false));
@@ -183,7 +185,7 @@ public partial class CameraPullCheck : Node
         Check(look.Distance == far + 500f, $"the look-center camera made near the npc: {look.Distance:F0}");
         npcs.Remove(source);
         await Seconds(2f);
-        Check(look.Distance == far + 200f, $"the look-center camera back: {look.Distance:F0}");
+        Check(look.Distance == far, $"the look-center camera back: {look.Distance:F0}");
         tc.SetMode(TriggerCamera.Target, false);
 
         // the camera on someone else: the own player's place counts
@@ -196,7 +198,7 @@ public partial class CameraPullCheck : Node
         npcs.Remove(source);
         source = npcs.Add(400f, 2500f, other.X, other.Z);
         await Seconds(2f);
-        Check(At(200f), "the npc near the watched one only: " + Now);
+        Check(Back, "the npc near the watched one only: " + Now);
         npcs.Remove(source);
         field.SetCameraTarget(null, false);
 
@@ -220,6 +222,6 @@ public partial class CameraPullCheck : Node
         field.ApplyExperimentalCamera();
         Check(gliding > far + 200f && zoom.Distance == gliding, $"the option page saved in the glide back: {gliding:F1} to {zoom.Distance:F1}");
         await Seconds(2f);
-        Check(At(200f), "and it glides on: " + Now);
+        Check(Back, "and it glides on: " + Now);
     }
 }

@@ -194,6 +194,7 @@ public sealed class TargetCameraZoom
     public void Push(float velocity)
     {
         if (pull.To != null) return;
+        pull.Stop();   // the guide moves the distance: the one from before a source is no longer the player's
         Velocity = velocity;
         coastLeft = CoastFrames(Velocity);
         coastDist = Distance;

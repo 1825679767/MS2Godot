@@ -342,7 +342,7 @@ public class TargetLookCenterCameraTests
         Assert.That(cam.ExtraDistance, Is.EqualTo(600f));
         Assert.That(step, Is.InRange(1f, 27f));
         Run(cam, 200f, 2f);
-        Assert.That(cam.Distance, Is.EqualTo(1400f));
+        Assert.That(cam.Distance, Is.EqualTo(1200f), "the distance it had");
 
         var near = Entered();
         near.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, Wheel: 6));
