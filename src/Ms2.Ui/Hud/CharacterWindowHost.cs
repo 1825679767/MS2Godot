@@ -54,7 +54,7 @@ public sealed class CharacterWindowHost : NativeWindowHost
 
     /// <summary>A double click on a slot does nothing here; a right click takes the item off, one's own only. A stat point is spent by
     /// its plus, so that button wants to be hit itself.</summary>
-    protected override WindowLook Finds(double x, double y)
+    protected override WindowLook? Finds(double x, double y)
     {
         var h = Window.HitTest(x, y);
         double row = Window.Wide && Window.LastStatScroll > 0 && x >= CharacterWindow.StatX && x < CharacterWindow.StatX + CharacterWindow.StatWidth

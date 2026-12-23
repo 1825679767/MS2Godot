@@ -73,7 +73,7 @@ public sealed class BagWindowHost : NativeWindowHost
         Window.HitTest(x, y) is { Part: BagPart.Slot } h ? InventoryController.SlotName(h.Index) : null;
 
     /// <summary>The wheel moves the bag by a row of slots.</summary>
-    protected override WindowLook Finds(double x, double y)
+    protected override WindowLook? Finds(double x, double y)
     {
         var h = Window.HitTest(x, y);
         double row = Window.LastRow > 0 && y >= Window.SlotTop && y < Window.SlotTop + BagWindow.ShownRows * BagWindow.SlotStep ? BagWindow.SlotStep : 0;

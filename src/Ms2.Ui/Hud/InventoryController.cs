@@ -83,7 +83,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Model used by <see cref="Use"/> and box confirmations before the inventory movie has ever been opened.</summary>
     public UiModel BoundModel;
     new UiModel Model => Host != null && !IsClosed ? Host.Model : BoundModel;
-    new PlayerState Pc => Model?.Player;
+    public new PlayerState Pc => Model?.Player;
     /// <summary>True while this dialog controller is open and still bound to <paramref name="view"/> and <paramref name="model"/>.</summary>
     public bool IsOpenFor(InventoryView view, UiModel model) =>
         !IsClosed && ReferenceEquals(View, view) && ReferenceEquals(BoundModel, model);
@@ -129,9 +129,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else Host.Invoke("setCanDrag", false);
     }
 
+    public override bool CoversStage => Native is { FillsStage: true };
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -1827,7 +1830,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <see cref="UiModel.OpenDialogHead"/>), the latest opened or raised.</summary>
     public Func<int> DialogHead;
 
-    int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
+    internal int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
     /// <summary>Unk_ImGetDialog&lt;UIPlayInstrumentDialog&gt;(0x4eec) of case 13: the open play instrument dialog, else null.</summary>
     public Func<PlayInstrumentDialogController> InstrumentDialog;
     /// <summary>GetItemUseDialog&lt;UIItemExtractionScrollDialog&gt;(0x4f49)->FUN_140e4a920(uid) of case 18: gives the open extraction

@@ -89,8 +89,9 @@ public abstract class NativeWindowHost : INativeWindowHost
     protected virtual string SlotAt(double x, double y) => null;
     /// <summary>The title bar lies at a place of the window: the mouse is the move cursor there.</summary>
     protected virtual bool BarAt(double x, double y) => false;
-    /// <summary>What a finger finds at a place of the window: what a tap takes, what a drag scrolls, and which other clicks it has.</summary>
-    protected abstract WindowLook Finds(double x, double y);
+    /// <summary>What a finger finds at a place of the window: what a tap takes, what a drag scrolls, and which other clicks it has.
+    /// Null for a window made for fingers: it gets them as the mouse and finds its parts itself.</summary>
+    protected abstract WindowLook? Finds(double x, double y);
     /// <summary>The item in a slot, 0 for none.</summary>
     protected virtual long ItemIn(string binding) => 0;
     /// <summary>The slot whose item is being dragged changed (null: no drag).</summary>
@@ -197,7 +198,7 @@ public abstract class NativeWindowHost : INativeWindowHost
     {
         if (Entity == null || motion == Motion.Close) return default;
         var (lx, ly) = Entity.GlobalToLocal(x, y);
-        var look = Finds(lx, ly);
+        if (Finds(lx, ly) is not { } look) return default;
         // the window's own ground is a place on it too: only beside a window is the finger the mouse
         return look.Spot == FingerSpot.Raw ? look with { Spot = FingerSpot.Plain } : look;
     }
