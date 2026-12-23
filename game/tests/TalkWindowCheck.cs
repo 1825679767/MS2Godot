@@ -214,7 +214,8 @@ public partial class TalkWindowCheck : Node
         c.SendNext += _ => { };
         c.SendEnd += () => { };
         var t = new Talk { C = c, Native = native };
-        var model = new UiModel(tables);
+        // as in a field: the items explain themselves only to a local player
+        var model = TalkCinematicController.FieldModel(tables, "Player", 50, new UiModel(tables).Player.JobGroup);
         if (!native) t.Window = new MovieDialog(assets, c, model, size);
         else
         {
@@ -289,7 +290,7 @@ public partial class TalkWindowCheck : Node
         tables = GameTables.Shared(packs, GameOptions.StringLanguage);
         scripts = NpcScriptTable.Load(packs, GameOptions.StringLanguage);
         UiCode.Load(Settings.DataDir);
-        AddChild(new ColorRect { Color = new Color(0.35f, 0.45f, 0.4f), Size = size });
+        AddChild(new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.35f, 0.45f, 0.4f), Size = size });
         art = NativeWindowArt.Finish(NativeWindowArt.Start(assets, TalkCanvas.Movie, TalkCanvas.Ask), assets, TalkCanvas.Movie, TalkCanvas.Ask);
         if (art.Pictures.Broken is { } broken) { fails.Add("the UI packs lack " + broken); return; }
         var illusts = scripts.AllNpcs().OrderBy(n => n.Id).SelectMany(n => n.Scripts).SelectMany(s => s.Contents).SelectMany(c => new[] { c.LeftIllust, c.RightIllust, c.Illust })
@@ -326,7 +327,14 @@ public partial class TalkWindowCheck : Node
                 t.Window.QueueFree();
                 await Frames(2);
             }
-            for (int i = 0; i < both[0].Shots.Count; i++) Compare(of.Name, both[0].Shots[i], both[1].Shots[i]);
+            for (int i = 0; i < both[0].Shots.Count; i++)
+            {
+                Compare(of.Name, both[0].Shots[i], both[1].Shots[i]);
+                // a mouse that does not reach the windows would show nothing in either
+                var (name, pictures) = both[0].Shots[i];
+                if (name.StartsWith("over ") && Off(pictures[0].GetData(), both[0].Shots[i - 1].Pictures[0].GetData(), pictures[0].GetWidth()).Count == 0)
+                    fails.Add($"{of.Name}, {name}: the mouse over it changes nothing in the original");
+            }
             allowed.Clear();
         }
     }
