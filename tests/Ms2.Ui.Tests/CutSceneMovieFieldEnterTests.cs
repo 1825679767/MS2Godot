@@ -156,6 +156,38 @@ public class CutSceneMovieFieldEnterTests
         Assert.That((r.Movie.IsPlaying, r.Sent.Count), Is.EqualTo((false, 0)));
     }
 
+    /// <summary>The intro story plays on over a field move: its end is in another field, whose npc starts no talk. The next intro does.</summary>
+    [TestCase("end")]
+    [TestCase("skip")]
+    public void AnIntroStoryLeftByAFieldMoveStartsNoTalkInTheNewField(string how)
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => talks++;
+        r.Movie.PlayCurrentScene(52000056, () => IntroStory);
+        r.Movie.FieldLeft();
+        Assert.That(r.Movie.IsPlaying, Is.True);
+        if (how == "skip") r.Movie.Exit(); else r.Movie.Stop();
+        Assert.That((r.Movie.IsPlaying, talks), Is.EqualTo((false, 0)));
+        r.Movie.PlayCurrentScene(52000056, () => IntroStory);
+        r.Movie.Stop();
+        Assert.That(talks, Is.EqualTo(1), "an intro story of the field the player is in");
+    }
+
+    /// <summary>A field cut scene holds the keys when the intro story stops: the talk's scene would end it, so none starts.</summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void TheIntroStorysStopStartsNoTalkInACutScene(bool keyMode, int expected)
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => talks++;
+        r.Movie.CutSceneHoldsKeys = () => keyMode;
+        r.Movie.PlayCurrentScene(52000056, () => IntroStory);
+        r.Movie.Stop();
+        Assert.That((r.Movie.IsPlaying, talks), Is.EqualTo((false, expected)));
+    }
+
     [Test]
     public void OtherMoviesAndALeavingCharacterStartNoTalk()
     {

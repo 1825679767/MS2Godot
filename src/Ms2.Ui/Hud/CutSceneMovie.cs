@@ -119,6 +119,7 @@ public sealed class CutSceneMovie
     {
         Path = path;
         exitAsked = false;
+        introTalk = IsIntroStory(path);
         StartSeconds = startSeconds;
         ExitShown = !IsIntroStory(path);
         if (!string.IsNullOrEmpty(path))
@@ -206,6 +207,11 @@ public sealed class CutSceneMovie
     /// start allows it. <see cref="Stop"/> calls it after the intro story.</summary>
     public Action TalkToNearestNpc { get; set; }
 
+    /// <summary>A field cut scene has the cinematic key group on (<see cref="CutSceneCinematic.KeyMode"/>): the intro story's stop starts no talk.</summary>
+    public Func<bool> CutSceneHoldsKeys { get; set; }
+
+    bool introTalk;     // the intro story plays in the field it started in
+
     /// <summary>vfunc_53 (@0x14190ed50): stops the movie, SetSoundFade(false) (:113), shows the next queued box or closes the shown one
     /// (FUN_14151f200, :114), resumes the taxi auto-find (CAutoFindTaxiStation::Resume, :122, <see cref="AutoFindResume"/>: the
     /// pause of <see cref="PlayDefaultScene"/>) and clears the cut scene id (m_nCutSceneId = 0, uicutscenemovie.cpp:124).
@@ -214,10 +220,12 @@ public sealed class CutSceneMovie
     /// generic idle bore, no Scaleform Advance).
     /// After the intro story, and with a local player (<paramref name="hasLocalPlayer"/>), the talk with the nearest talkable npc starts
     /// (:118-119, <see cref="TalkToNearestNpc"/>), whichever way it stops: its end, the skip, or a file that is missing or cannot be
-    /// played. The client asks m_bIntroStory alone, which stays set after the stop; here a stop without a movie starts no talk.</summary>
+    /// played. The client asks m_bIntroStory alone, which stays set after the stop; here a stop without a movie starts no talk.
+    /// Two more deviations: no talk once the player has left the field the intro played in (<see cref="FieldLeft"/>), whose npc the talk
+    /// is with, and none while a cut scene holds the keys (<see cref="CutSceneHoldsKeys"/>), which the talk's scene would end.</summary>
     public void Stop(bool hasLocalPlayer = true)
     {
-        bool introStory = IsPlaying && IsIntroStory(Path);
+        bool talk = IsPlaying && introTalk && hasLocalPlayer && CutSceneHoldsKeys?.Invoke() != true;
         SetSoundFade(false);
         // vfunc_53's FUN_14151f200 (:114): the next queued box, else the shown one closes, so a skip box still open when the movie
         // ends or the server stops it does not stay up in the box's own layer, which the cut scene sub scene hides (GitHub issue #65).
@@ -226,7 +234,7 @@ public sealed class CutSceneMovie
         KeyInput.Move(true, KeyLayer);
         SetPlayLayers(true);      // FUN_141adb7b0(1) (:109)
         BoxOverMovie(false);
-        if (introStory && hasLocalPlayer) TalkToNearestNpc?.Invoke();
+        if (talk) TalkToNearestNpc?.Invoke();
         AutoFindResume?.Invoke();
         Path = null;
         CutSceneId = 0;
@@ -241,10 +249,11 @@ public sealed class CutSceneMovie
     /// movie with an id waits for comes from the left field's trigger, so after the move no answer came to the skip or to a swf's
     /// last frame (<see cref="Exit"/>), and that frame, a black one, covered the new field until a relog. The movie plays on over the
     /// new field as in the client, but without its id: its skip and its end stop it at once. One that already waits for the stop
-    /// stops here.
+    /// stops here. An intro story that plays on starts no talk at its end: its npc is in the left field.
     /// </summary>
     public void FieldLeft()
     {
+        introTalk = false;
         if (exitAsked) Stop(hasLocalPlayer: false);
         else CutSceneId = 0;
     }
