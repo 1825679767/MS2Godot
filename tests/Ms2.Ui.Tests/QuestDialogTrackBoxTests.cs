@@ -175,6 +175,30 @@ public class QuestDialogTrackBoxTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>CloseQuestDialogs (questmanager_2.cpp:2270-2281): the open quest log and the open world map close and the talk popup's
+    /// opened quests go; closed ones stay as they are.</summary>
+    [Test]
+    [GameData]
+    public void AReloadedBookClosesTheOpenQuestWindows()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        var (map, _, mapHost, _, _, _) = Setup(1);      // any window: the listener only closes it
+        (bool, bool) Closed()                           // the close tween runs first
+        {
+            for (int i = 0; i < 120; i++) { h.Player.Tick(); mapHost.Player.Tick(); }
+            return (log.IsClosed, map.IsClosed);
+        }
+        int cleared = 0;
+        var book = new Ms2.Net.Packets.QuestBook();
+        var listeners = new QuestEventListeners { QuestLog = () => log, WorldMap = () => map, ClearOpenedTalks = () => cleared++ };
+        book.Reloaded += listeners.Reloaded;
+        book.Apply(new Ms2.Net.Packets.QuestMessage.DropType10());
+        Assert.That((Closed(), cleared), Is.EqualTo(((false, false), 0)));
+        book.Apply(new Ms2.Net.Packets.QuestMessage.Load(new List<Ms2.Net.Packets.QuestRecord>()));
+        Assert.That((Closed(), cleared), Is.EqualTo(((true, true), 1)));
+        new QuestEventListeners().Reloaded();      // neither window made yet
+    }
+
     /// <summary>The settings pane shows the character's stored display flags (initializeSetting, uiquestdialog.cpp:335-337) and
     /// its OK writes them back to the same options and tells the host (onOkSetting :443-461).</summary>
     [Test]

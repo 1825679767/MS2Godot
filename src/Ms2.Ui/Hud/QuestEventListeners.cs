@@ -16,6 +16,10 @@ public sealed class QuestEventListeners
     /// <summary>The quest log's controller, null before the log first opens.</summary>
     public Func<QuestDialogController> QuestLog = () => null;
     public Func<MinimapController> Minimap = () => null;
+    /// <summary>The world map's window (0x4e42), null before it first opens.</summary>
+    public Func<UiController> WorldMap = () => null;
+    /// <summary>UIPopupNpcTalkDialog::ClearOpenedQuests: the field quests whose popup has shown may show again.</summary>
+    public Action ClearOpenedTalks = () => { };
 
     /// <summary>UIQuestDialog's m_pinned. The client's dialog listens from the HUD's start; the quests taken before the log
     /// first opens are kept here, and the log's <see cref="Ms2.Quest.QuestLog.Pinned"/> is this list.</summary>
@@ -75,6 +79,19 @@ public sealed class QuestEventListeners
     }
 
     public void Result(int id, int result) => Minimap()?.OnQuestResult();
+
+    /// <summary>
+    /// CloseQuestDialogs (@0x1416d37c0, questmanager_2.cpp:2270-2281) but for the tracker's rebuild, which the tracker hears
+    /// itself: the open quest log and world map close (vfunc_67) and the popup's opened quests are cleared. The quest book
+    /// raises <see cref="Ms2.Net.Packets.QuestBook.Reloaded"/> where the client calls it.
+    /// </summary>
+    public void Reloaded()
+    {
+        if (QuestLog() is { IsClosed: false } log) log.Close();
+        if (WorldMap() is { IsClosed: false } map) map.Close();
+        ClearOpenedTalks();
+    }
+
     /// <summary>The party packet (0x53), after the party has taken it: the open log's own handler (uiquestdialog.cpp:300).</summary>
     public void Party(int mode) => QuestLog()?.OnParty(mode);
 }

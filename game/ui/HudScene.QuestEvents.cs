@@ -22,6 +22,8 @@ public partial class HudScene
         };
         l.QuestLog = () => questLogSide;
         l.Minimap = () => minimapSide;
+        l.WorldMap = () => worldMap != null ? worldMapSide : null;
+        l.ClearOpenedTalks = World.NpcTalk.ClearOpenedQuests;
         Action<int> started = l.Started, progress = l.Progress, rewarded = l.Rewarded, removed = l.Removed, tracking = l.Tracking;
         // the sounds play inside DecodeStart / DecodeProgress / Complete, before the dispatcher's listeners
         var sounds = questSounds;
@@ -61,6 +63,8 @@ public partial class HudScene
         live.Quests.ResultReceived += result;
         Action<Ms2.Net.Packets.PartyMessage> party = m => l.Party(m.Mode);
         live.Party.Applied += party;
+        Action reloaded = l.Reloaded;
+        live.Quests.Reloaded += reloaded;
         // UpdateQuestProgress's rise (questmanager_2.cpp:1418-1425): the progress text, the sound, the guide trigger 0x1d
         var unwatchRecount = Ms2.Ui.QuestRecountShow.Watch(live.Quests, notices, sounds, () => live.Guide);
         unwatchQuestEvents = () =>
@@ -74,6 +78,7 @@ public partial class HudScene
             live.Quests.TrackingChanged -= tracking;
             live.Quests.ResultReceived -= result;
             live.Party.Applied -= party;
+            live.Quests.Reloaded -= reloaded;
             live.Quests.ExplorationRewarded -= exploration;
             if (notices != null)
             {
