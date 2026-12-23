@@ -157,14 +157,35 @@ public partial class ShopWindowDriver
     /// <summary>What the canvas' own drawing of a name comes to (NativeWindowCanvas.DrawRich).</summary>
     static string InCanvas(ShopCanvas canvas, string html)
     {
-        var skin = typeof(ShopCanvas).GetField("skin", Private)!.GetValue(canvas);
-        var field = (PictureText)typeof(ShopCanvas).GetMethod("NameField", Private)!.Invoke(canvas, new[] { skin.GetType().GetProperty("Cell")!.GetValue(skin) });
-        var style = (PaintStyle)typeof(NativeWindowCanvas).GetMethod("StyleOf", Private)!.Invoke(canvas, new object[] { field });
-        var text = (TextPainter)typeof(NativeWindowCanvas).GetField("text", Private)!.GetValue(canvas);
-        var room = field.Rect.Size / field.Scale - new Vector2(4, 4);
-        var block = text.Rich(style, html, room.X + 4, null);
-        float shrink = (float)typeof(NativeWindowCanvas).GetMethod("SizeOf", Private | BindingFlags.Static)!.Invoke(null, new object[] { style, block, room, true })!;
+        var (block, shrink, room) = LaidOut(canvas, (PictureText)typeof(ShopCanvas).GetMethod("NameField", Private)!.Invoke(canvas, new[] { CellOf(canvas) }), html);
         return Told(block.Count, shrink, block.Height * shrink > room.Y + 1, block.Lines.Select(l => l.Width));
+    }
+
+    static object CellOf(ShopCanvas canvas)
+    {
+        var skin = typeof(ShopCanvas).GetField("skin", Private)!.GetValue(canvas);
+        return skin.GetType().GetProperty("Cell")!.GetValue(skin);
+    }
+
+    static (RichText Block, float Size, Vector2 Room) LaidOut(ShopCanvas canvas, PictureText field, string html)
+    {
+        var style = (PaintStyle)typeof(NativeWindowCanvas).GetMethod("StyleOf", Private)!.Invoke(canvas, new object[] { field });
+        var room = field.Rect.Size / field.Scale - new Vector2(4, 4);
+        var (block, size) = ((RichText, float))typeof(NativeWindowCanvas).GetMethod("LaidOut", Private)!.Invoke(canvas, new object[] { style, html, room.X + 4, room, true })!;
+        return (block, size, room);
+    }
+
+    /// <summary>The label of a sold out product stands on one line of its button, in letters that can be read.</summary>
+    void SoldOutLabel()
+    {
+        if (Descendants(Field<MovieDialog>("shopMovie")).OfType<ShopCanvas>().FirstOrDefault() is not { } canvas) return;
+        string label = ((UiAssets)typeof(NativeWindowCanvas).GetField("assets", Private)!.GetValue(canvas)!).Str("$s_shop_soldout");
+        var pic = (NativePicture)typeof(ShopCanvas).GetMethod("ChildAt", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new[] { typeof(ShopCanvas).GetField("pics", Private)!.GetValue(canvas), CellOf(canvas), "m_soldOut", 0 });
+        if (pic.Texts.Count == 0) { GD.Print("   sold out label: none in this shop's cells"); return; }
+        var (block, size, _) = LaidOut(canvas, pic.Texts[0], label);
+        GD.Print($"   sold out label \"{label}\": {block.Count} lines x{size:0.00}");
+        Check(block.Count == 1 && size > 0.6f, "the sold out label is one readable line");
     }
 
     static IEnumerable<Node> Descendants(Node of)

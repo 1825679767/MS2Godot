@@ -267,12 +267,24 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         // the block is laid out in the field's own units
         var own = field.Size / t.Scale;
-        var block = text.Rich(style, html, own.X, box);
         var room = own - new Vector2(4, 4);
-        float shrink = SizeOf(style, block, room, shrinks), lower = 0;
+        var (block, shrink) = LaidOut(style, html, own.X, room, shrinks);
+        float lower = 0;
         if (middle) lower = Math.Max(0, (room.Y - block.Height * shrink) / 2);
         bool over = block.Height * shrink > own.Y - 3 || !style.Wrap && block.Width * shrink > own.X - 3;
         text.Draw(over ? l.Cut(TextPainter.TextRect(field, t.Scale)) : l.Id, style, block, field, t.Start, color ?? style.Color, l.Pages, null, shrink, lower, t.Scale);
+    }
+
+    /// <summary>A text laid out for a field <paramref name="width"/> wide, and how large it is drawn there. In a field with the
+    /// height of one line, a label that breaks into more would become tiny: it stays on one line when that is larger.</summary>
+    (RichText Block, float Size) LaidOut(PaintStyle style, string html, float width, Vector2 room, bool shrinks)
+    {
+        var block = text.Rich(style, html, width, box);
+        float size = SizeOf(style, block, room, shrinks);
+        if (!shrinks || size >= 1 || block.Count < 2 || room.Y >= 2 * block.LineHeight) return (block, size);
+        var line = text.Rich(style, html, OneLine, box);
+        float whole = SizeOf(style, line, room, true);
+        return whole > size ? (line, whole) : (block, size);
     }
 
     /// <summary>How large a laid out text is drawn in its field, 1 being its own size.</summary>
