@@ -73,10 +73,11 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the voucher box's layout (FUN_140d74b20).
+/// The screenshot box and SaveScreenshot never run: the client's platform check answers 0 (CClientPlatformBase::vfunc_2,
+/// ms2clientplatformbase.cpp:191), so <see cref="ScreenshotMode"/> stays false.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
-/// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
+/// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired.
 /// <see cref="ShowRenameBox"/> is called by CUgcManager::OnItemLookChanged (UGC modes 0xd-0xf, ugcmanager_4.cpp:3665-3667) through the
 /// host, and the upload's 0x7c answer clears the typed name (<see cref="ClearItemName"/>, ugcmanager_4.cpp:3825). The make result
 /// (<see cref="OnMakeResult"/>) arrives through UgcManager.ShowUploadResult.
