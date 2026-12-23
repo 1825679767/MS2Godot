@@ -536,6 +536,30 @@ public abstract class ItemSocketSystemPage
         for (int i = 0; i < b.Items.Count; i++) Host.Push(Idx(name, i));
     }
 
+    /// <summary>AddItemToBag (@0x140f6db00, itemsocketsystempagesbase.cpp:683): the item at the end of the list, the movie list's
+    /// "add"(index) (astilelist.cpp:149), which makes the entry for it, then its slot.</summary>
+    protected void AddItemToBag(Item item, string name, List<Item> items, object control)
+    {
+        if (Host == null || !bags.ContainsKey(name)) return;
+        int index = items.Count;
+        items.Add(item);
+        if (control != null) Host.Invoke(control, "add", index);
+        Host.Push(Idx(name, index));
+    }
+
+    /// <summary>RemoveItemAt (@0x140f6d9a0, itemsocketsystempagesbase.cpp:661): the item off the list, the bag one slot shorter
+    /// (ResizeItemSlotBag @0x14141ff80: the last slot unregistered, the others filled again), then the movie list's "update"
+    /// (astilelist.cpp:163), which reads the bag's slots again. Without it the list keeps an empty entry at its end.</summary>
+    protected void RemoveItemAt(int index, string name, List<Item> items, object control)
+    {
+        if (index < 0 || index >= items.Count) return;
+        items.RemoveAt(index);
+        if (Host == null || !bags.ContainsKey(name)) return;
+        Model?.UnregisterBinding(Idx(name, items.Count));
+        RefreshBag(name);
+        if (control != null) Host.Invoke(control, "update");
+    }
+
     /// <summary>DestroyItemSlotBag: DragSlotBag::ClearSlots -> Unk_NotifyContext::UnregisterBinding per slot (dragslotbag.cpp:42).</summary>
     protected void DestroyItemSlotBag(string name)
     {

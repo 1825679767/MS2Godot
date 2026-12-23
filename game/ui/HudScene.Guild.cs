@@ -139,6 +139,7 @@ public partial class HudScene
         void ExpEvent(bool show) => guild?.SetGuildExpEvent(show);   // GameEventGuildExp::OnStart / vfunc_6 -> CGuildManager::SetGuildExpEvent
         if (guildEvents != null) guildEvents.ExpEventChanged += ExpEvent;
         if (buffs != null) buffs.OwnEffectAdded += OwnEffect;
+        book.ShowHeldLines();   // the login's expulsion lines
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;

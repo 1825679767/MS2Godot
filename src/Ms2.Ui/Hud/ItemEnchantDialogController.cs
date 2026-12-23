@@ -166,11 +166,12 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     // ---- the bags ----------------------------------------------------------------------------------------------------
 
-    /// <summary>The worn items of layer 0 as UI items (CEquipment::CollectShownItemsInLayer(list, 0), uiitemenchantdialog.cpp:887):
+    /// <summary>The worn items of a layer (0 without one) as UI items (CEquipment::CollectShownItemsInLayer(list, 0), uiitemenchantdialog.cpp:887):
     /// the worn list put in the slots as ApplyEquipItem does (<see cref="EquipmentSlots.Of(IEnumerable{EquipItem}, IEnumerable{EquipItem}, ItemDataTable, ItemModelTable)"/>),
-    /// then the slots shown at layer 0 in slot order (m_bShown, equipment.cpp:873).</summary>
-    public static IEnumerable<Item> WornLayerItems(IEnumerable<EquipItem> worn, ItemDataTable table, ItemModelTable models) =>
-        worn == null ? Array.Empty<Item>() : EquipmentSlots.Of(worn, null, table, models).ShownInLayer(0);
+    /// then the slots shown at the layer in slot order (m_bShown, equipment.cpp:873). The layers are 0 (gear) and 1 (outfits): the second
+    /// outfit set is layer 2 and no caller's list holds it.</summary>
+    public static IEnumerable<Item> WornLayerItems(IEnumerable<EquipItem> worn, ItemDataTable table, ItemModelTable models, int layer = 0) =>
+        worn == null ? Array.Empty<Item>() : EquipmentSlots.Of(worn, null, table, models).ShownInLayer(layer);
 
     /// <summary>FUN_1419be700 (the dialog's FindItemByUid, @0x1419bef70): the inventory's item of the uid, else the worn one.</summary>
     public static Item FindHeld(long uid, Func<long, EquipItem> inventory, IEnumerable<EquipItem> worn, ItemDataTable table)

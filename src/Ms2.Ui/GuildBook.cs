@@ -90,6 +90,18 @@ public sealed class GuildBook
     public event Action<string, int, bool> Notice;
     /// <summary>FUN_1412751b0(text, 0xd): a chat log line of the kind.</summary>
     public event Action<string, int> ChatLine;
+    /// <summary>The members expelled while offline (0x4c) whose chat lines are still to be shown.</summary>
+    readonly List<string> expelledOffline = new();
+
+    /// <summary>Shows the lines of a 0x4c that came before anyone listened to <see cref="ChatLine"/>; the HUD calls it once it
+    /// listens and the strings are set.</summary>
+    public void ShowHeldLines()
+    {
+        if (ChatLine == null) return;
+        foreach (string name in expelledOffline) ChatLine(ClientFormat.Format(Common(0x3ab), ShownName(name)), 0xd);
+        expelledOffline.Clear();
+    }
+
     /// <summary>PlaySystemSound(key).</summary>
     public event Action<string> Sound;
     /// <summary>ShowMessageBox(text, 0, null, ""): a message box.</summary>
@@ -1599,8 +1611,11 @@ public sealed class GuildBook
                 break;
             case 0x4c:
                 // OnPacketExpelledOfflineMembers (:2758): each entry of the reason "expeled" is FormatStringId(0x3ab, name).
+                // The server sends it once, at the login: the client's chat log is there (CreateAllDialogs in CUIService::OnInit),
+                // ours comes with the HUD, so the names wait for it.
                 foreach (var e in m.Expelled)
-                    if (e.Reason == "expeled") ChatLine?.Invoke(ClientFormat.Format(Common(0x3ab), ShownName(e.Name)), 0xd);
+                    if (e.Reason == "expeled") expelledOffline.Add(e.Name);
+                ShowHeldLines();
                 break;
             case 0x47:
                 // FUN_1413c4dd0 (:2773): FUN_140d73bc0(0x228), the box of the common string 0x228.
@@ -1672,6 +1687,7 @@ public sealed class GuildBook
     /// uiscenegame.cpp:213): in a guild, its Reset, the pvp histories and m_3e0 / m_400 cleared; outside one nothing.</summary>
     public void LeaveGame()
     {
+        expelledOffline.Clear();   // lines of a login that never reached the HUD are not the next character's
         if (!InGuild) return;
         ResetGuild();
         StorageHistoryReceived = false;

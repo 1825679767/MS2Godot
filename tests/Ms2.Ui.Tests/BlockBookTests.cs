@@ -39,6 +39,25 @@ public class BlockBookTests
         }
     }
 
+    /// <summary>The account blocks come with the login, before a HUD shows the notices: they show once, with the HUD's strings,
+    /// when it does; the blocks themselves count at once.</summary>
+    [Test]
+    public void NoticesBeforeTheChatLogIsThereShowWithIt()
+    {
+        var r = new Rig();
+        var strings = r.Book.Common;
+        r.Book.Notice = null;
+        r.Book.Common = _ => null;
+        r.Book.Apply(new AdminBlockPacket.Blocks(new[] { Block(1, 2), Block(2, 4), Block(3, 10) }));
+        Assert.That(r.Book.FindBlockedAction(33), Is.Not.Null);
+        r.Book.ShowHeldNotices();
+        r.Book.Common = strings;
+        r.Book.Notice = r.Notices.Add;
+        r.Book.ShowHeldNotices();
+        r.Book.ShowHeldNotices();
+        Assert.That(r.Notices, Is.EqualTo(new[] { "#434", "#439", "s_admin_block_cash_out 3|5" }));
+    }
+
     static AccountBlock Block(long id, int kind, string reason = "r") => new(id, kind, 0, reason, T0, T1);
 
     /// <summary>The client's sets (IsBlockedAction @0x1401ca7a0's switch), restated per kind.</summary>

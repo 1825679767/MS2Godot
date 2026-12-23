@@ -575,6 +575,14 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>The rank of an item id (the table's rank).</summary>
     int RankOfId(int id) => Model?.Tables.Items.Get(id)?.Rank ?? 0;
 
+    /// <summary>The window's item events, from its load until it goes (the dispatcher, uiitemmergeoptiondialog.cpp:406, :426): an item
+    /// that came into the bag (vfunc_2 @0x1419ce4f0) or changed there (vfunc_4 @0x1419ce5b0) counts the ingredients again while the
+    /// picked item is held. An item that left does nothing (vfunc_3 @0x1419ce590 is empty).</summary>
+    public void OnBagItemAddedOrUpdated()
+    {
+        if (!IsClosed && Find(ItemUid) != null) ApplyMergeItem();
+    }
+
     /// <summary>ApplyMergeItem: a row per proxy ingredient (icon, grade, "have / need" in the enable or disable text, id), the
     /// list "ingredient&lt;n&gt;" and "ready" (false when any is short); setStaticIngredient.</summary>
     public void ApplyMergeItem()
