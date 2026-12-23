@@ -4574,6 +4574,11 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
+            {
+                // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
+                // a debug range shape) and OnItemOptionSimulator (:4937); known, so no unknown packet line
+            }
             else if (game.Is(p, Inbound.DynamicBanword))
             {
                 BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)

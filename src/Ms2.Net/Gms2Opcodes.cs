@@ -117,6 +117,7 @@ static class Gms2Opcodes {
         [Inbound.ItemSocketSystem] = 0xE0,   // the upstream server's SendOp table (KMS + 2 in this range)
         [Inbound.ItemSocketScroll] = 0xE5,
         [Inbound.ItemRepackage] = 0xE6,
+        [Inbound.ItemOptionSimulator] = 0x103,   // recv 0x101 -> 0x103, the shift of its neighbours (0x102 DungeonMission, 0x104 ItemExchange); no upstream row
         [Inbound.ItemExchange] = 0x104,
         [Inbound.TransferEnchant] = 0x106,
         [Inbound.GlamourAnvil] = 0x109,

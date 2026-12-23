@@ -132,4 +132,12 @@ public class ProfileTests {
 
     static bool TryNumber(ProtocolProfile p, Inbound o) { try { p.Number(o); return true; } catch (KeyNotFoundException) { return false; } }
     static bool TryNumber(ProtocolProfile p, Outbound o) { try { p.Number(o); return true; } catch (KeyNotFoundException) { return false; } }
+
+    /// <summary>The debug tools' packets the client reads and shows nothing for: known, so the session writes no unknown packet line.</summary>
+    [Test]
+    public void TheDebugToolPacketsAreKnown() {
+        Assert.That(ProtocolProfile.Kms2525.Is(0x101, Inbound.ItemOptionSimulator), Is.True);
+        Assert.That(ProtocolProfile.Gms2.Is(0x103, Inbound.ItemOptionSimulator), Is.True);
+        Assert.That(ProtocolProfile.Kms2525.Is(0x130, Inbound.NpcSkillSpread), Is.True);
+    }
 }

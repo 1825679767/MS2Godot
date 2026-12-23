@@ -106,6 +106,7 @@ public enum Inbound : ushort {
     ItemSocketSystem = 0xDE,   // RecvOp::ItemSocketSystem (commonfiles/opcodes.h): UIItemSocketSystemDialog (uiitemsocketsystemdialog.cpp)
     ItemSocketScroll = 0xE3,   // RecvOp::ItemSocketScroll (commonfiles/opcodes.h): UIItemSocketScrollDialog::OnItemSocketScrollPacket (@0x140f64a20)
     ItemRepackage = 0xE4,      // RecvOp::ItemRepackage (commonfiles/opcodes.h): UIItemRepackingScrollDialog (uiitemrepackingscrolldialog.cpp)
+    ItemOptionSimulator = 0x101, // CSceneStateGame::OnItemOptionSimulator @0x14173a0f0 (scenestategame.cpp:4937): a debug tool's option list, nothing is shown
     ItemExchange = 0x102,      // RecvOp::ItemExchange (commonfiles/opcodes.h): UIItemExchangeScrollDialog (uiitemexchangescrolldialog.cpp)
     TransferEnchant = 0x104,   // RecvOp::TransferEnchant (commonfiles/opcodes.h): UIItemEnchantTransformDialog (uiitemenchanttransformdialog.cpp)
     LimitBreak = 0x12E,        // RecvOp::LimitBreak (commonfiles/opcodes.h): UIUnlimitedEnchantDialog (uiunlimitedenchantdialog.cpp)
