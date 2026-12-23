@@ -250,7 +250,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var room = TextPainter.TextRect(field, t.Scale);
         room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
-        text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
+        text.Draw(block.Height <= room.Size.Y ? l.Id : l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
     }
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
@@ -297,10 +297,11 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     Func<HtmlImage, TextNode.ImageBox> inline;
 
     /// <param name="top">Where the layer's top is on the screen, for the rows its underlines take.</param>
-    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at, float top = 0)
+    /// <param name="size">How much of its size the text is drawn at, in the middle of the height it would have.</param>
+    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at, float top = 0, float size = 1)
     {
         var style = StyleOf(t);
-        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, top: top);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size, (1 - size) / 2 * block.Height, top);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>

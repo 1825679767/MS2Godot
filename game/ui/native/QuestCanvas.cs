@@ -467,8 +467,17 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     {
         var at = At(QuestWindow.BoxX, QuestWindow.BoxY + QuestWindow.BoxInset + p.Index * QuestWindow.BoxStep);
         DrawPicture(p.Layer, pics.Get(WhiteBox, p.Frame, BoxPlace), at);
-        var t = Named(pics.Get(WhiteBox, p.Frame), "textField");
-        t = Within(t, 29, 1, QuestWindow.BoxWidth - 29);
-        DrawBlock(p.Layer, t, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index))), at);
+        var t = BoxText(p.Frame);
+        DrawBlock(p.Layer, t, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(p.Index))), at, size: BoxTextSize(t));
+    }
+
+    PictureText BoxText(int frame) => Within(Named(pics.Get(WhiteBox, frame), "textField"), 29, 1, QuestWindow.BoxWidth - 29);
+
+    /// <summary>The size all options are drawn at: less than the full one when the widest has no room in the panel.</summary>
+    float BoxTextSize(PictureText t)
+    {
+        float widest = 1;
+        for (int i = 0; i < QuestWindowState.Settings; i++) widest = Math.Max(widest, BlockOf(t, assets.Str(QuestWindowState.SettingLabel(i))).Width);
+        return Math.Min(1, (t.Rect.Size.X - 4) / widest);
     }
 }
