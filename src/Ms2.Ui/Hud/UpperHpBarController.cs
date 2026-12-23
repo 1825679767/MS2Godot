@@ -280,7 +280,10 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// flag only (no AS3 show event).</summary>
     public override void Layout(double stageW, double stageH)
     {
-        Host.Align(Host.Entity, 1, 0, 0);
+        // the movie's clip measures 1.2 across, whatever bar it shows, and the bars stand about its zero: the native clip, as wide
+        // as the bar it shows, would go half a bar to the left
+        if (PartHost != null) Host.Align(Host.Entity, 1, 0, 0, 1, 0);
+        else Host.Align(Host.Entity, 1, 0, 0);
         Host.SetDisplayVisible(Host.Entity, true);
     }
 

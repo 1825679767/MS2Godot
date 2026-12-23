@@ -81,6 +81,27 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The window is laid out again while a bar is up (its size changed): the clip in it is as wide as the bar, the place is not to go by it.</summary>
+    [Test, GameData]
+    public void TheBarStaysInTheMiddleOfTheStageWhateverBarItShows([Values] bool native, [Values(1, 3, 4)] int npcClass)
+    {
+        var c = new UpperHpBarController { LocalTargetId = TrailRig.Self, TickMs = () => 1000 };
+        var h = native ? BarRig.LoadPart(c) : LoadWithLibraries(c, Model());
+        var place = Place();
+        Assert.That(place, Is.EqualTo((1920 / 2.0, 0.0)).Within(1), "before a target");
+        TrackedNpc(c, 30, npcClass, boss: npcClass != 1);
+        c.Damaged(30, TrailRig.Self, TrailRig.Self);
+        c.Process();
+        Assert.That(c.Shown, Is.EqualTo(30));
+        Assert.That(Place(), Is.EqualTo(place), "with a bar up");
+
+        (double, double) Place()
+        {
+            c.Layout(1920, 1080);
+            return (Rt.ToNumber(h.Get(h.Entity, "x")), Rt.ToNumber(h.Get(h.Entity, "y")));
+        }
+    }
+
     [Test, GameData]
     public void TheHpNumberOptionHoldsForTheBarSwitchedTo([Values] bool native)
     {
