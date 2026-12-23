@@ -3683,8 +3683,8 @@ public partial class LiveSession : Node
             // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
-            ownBuffSkillSets?.Flush();
             player.EnterAddedAgain();
+            ownBuffSkillSets?.Flush();   // above the mount's set (ReapplyOwnRideOnAddedAgain)
             return;
         }
         BindPlayer(found);

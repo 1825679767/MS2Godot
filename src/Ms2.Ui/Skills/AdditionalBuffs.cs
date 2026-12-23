@@ -1241,8 +1241,8 @@ public sealed class AdditionalBuffList
         }
         map.Clear();
         if (Body is { IsPc: true } pc) { pc.ClearCostumeSet(); pc.ClearTails(); }
-        SkillSets?.Clear();     // the old MyPC's skill system went with it
         Bump();
+        SkillSets?.Clear();     // the old MyPC's skill system went with it
         ShieldBuff = null;      // (:470)
         dirty = true;   // SetDirty (:471)
     }
