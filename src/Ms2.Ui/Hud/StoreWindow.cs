@@ -44,6 +44,8 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public const double ButtonY = 536, IconSize = 28, LabelX = -36, LabelY = 32, LabelWidth = 100, LabelHeight = 21;
     /// <summary>The grip at the cube window's lower right corner: it lights up, the window has one size.</summary>
     public const double GripSize = 30, GripRight = 30.4, GripBottom = 30.4;
+    /// <summary>The grip is a triangle in its corner: across and down together, this much of its box is empty.</summary>
+    public const double GripCut = 25.5;
 
     public readonly StoreButton[] Buttons =
     {
@@ -378,7 +380,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
             return x - SlotX - column * SlotStep < SlotSize && y - SlotY - row * SlotStep < SlotSize && SlotAt(row * Columns + column) is >= 0 and var slot
                 ? new(StorePart.Slot, slot) : new(StorePart.Body);
         }
-        if (!Bank) return In(x, y, GripPlace.X, GripPlace.Y, GripSize, GripSize) ? new(StorePart.Grip) : new(StorePart.Body);
+        if (!Bank) return In(x, y, GripPlace.X, GripPlace.Y, GripSize, GripSize) && x - GripPlace.X + y - GripPlace.Y >= GripCut ? new(StorePart.Grip) : new(StorePart.Body);
         if (In(x, y, GoX, GoY, GoWidth, GoHeight)) return new(StorePart.SearchGo);
         if (In(x, y, SearchX, SearchY, SearchWidth, SearchHeight)) return new(StorePart.Search);
         if (In(x, y, CountX, CountY, CountWidth, CountHeight)) return new(StorePart.Count);
