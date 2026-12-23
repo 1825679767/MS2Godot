@@ -26,6 +26,12 @@ public interface INativeWindow
     bool Wheel(double x, double y, int notches);
     /// <summary>The mouse went down beside the window.</summary>
     void PressedOutside();
+
+    /// <summary>What the window's parts sound like. A window that names nothing is silent, which its test does not let pass.</summary>
+    PressSounds Sounds => null;
+    /// <summary>The sound the left button going down at a place asks for: that of its part, null for a silent part and for one
+    /// that takes no press now.</summary>
+    string PressSound(double x, double y) => null;
 }
 
 /// <summary>What a canvas asks of what it draws: whether something of it has to be drawn again.</summary>
@@ -212,6 +218,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         HideTooltip();
         Send("OnTopMostLayer");
         var (x, y) = At();
+        UiSound.Play(window.PressSound(x, y));   // before the press: a step to the end of the list switches the arrow off
         window.MouseDown(x, y);
     }
 
