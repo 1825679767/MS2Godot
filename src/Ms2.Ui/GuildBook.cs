@@ -1688,10 +1688,37 @@ public sealed class GuildBook
     public void LeaveGame()
     {
         expelledOffline.Clear();   // lines of a login that never reached the HUD are not the next character's
+        heldNotice = "";
         if (!InGuild) return;
         ResetGuild();
         StorageHistoryReceived = false;
         nextRefreshTime = 0;
+    }
+
+    /// <summary>DAT_143ad9140: the character whose login last had the guild's notice. A static of the client's, so it outlives the
+    /// game state: the same character again (a channel or server move, a relog) is not told twice.</summary>
+    long noticeCharacterId;
+    string heldNotice = "";
+
+    /// <summary>NotifyGuildNoticeIfChanged (@0x1413bcd10, guildmanager.cpp:1394), which the server enter calls (OnServerEnter,
+    /// scenestategame.cpp:2126): in a guild, for another character than the last one, the guild's notice in
+    /// s_guild_notify_notify_message, chat kind 0xd. The first HUD is built after the server enter, so the text is kept until
+    /// <see cref="SayHeldNotice"/>.</summary>
+    public void NotifyNoticeIfChanged(long characterId)
+    {
+        if (!InGuild || noticeCharacterId == characterId) return;
+        heldNotice = GuildNotice;
+        noticeCharacterId = characterId;
+        SayHeldNotice();
+    }
+
+    /// <summary>The kept notice's chat line, once a chat log listens.</summary>
+    public void SayHeldNotice()
+    {
+        if (heldNotice.Length == 0 || ChatLine == null) return;
+        string notice = heldNotice;
+        heldNotice = "";
+        ChatLine(ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), notice), 0xd);
     }
 
     /// <summary>m_nextRefreshTime: the last day check's server time, set by the guild info (:1546) and by Update, 0 after

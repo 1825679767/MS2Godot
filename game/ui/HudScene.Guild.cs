@@ -130,6 +130,7 @@ public partial class HudScene
         book.InviteBox += InviteBox;
         book.ChampionGuildConfirmRequested += ChampionConfirm;
         book.ArenaJoinBoxRequested += ArenaJoinBox;
+        book.SayHeldNotice();   // the server enter's guild notice, which came before this HUD
         void MenuCount() => gameMenu?.UpdateNotifyCount(0x4e4f);   // UIGameMenuDialog::FUN_1419381c0
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
         var buffs = ownBuffs;

@@ -2820,6 +2820,7 @@ public partial class LiveSession : Node
             StubHudData.Instance.VisitedFields = entry.Enter?.UnlockedMaps is { } maps ? new HashSet<int>(maps) : new HashSet<int>();   // DAT_143ab3058 (:2108-2114)
             StubHudData.Instance.LoadedFields.Clear();
             Me.Apply(entry.Enter);                 // the exp counters (OnServerEnter, scenestategame.cpp:2085-2086)
+            if (entry.Enter is { } enter) Guilds.NotifyNoticeIfChanged(enter.CharacterId);   // scenestategame.cpp:2126
         });
         GD.Print($"live: {entry.Early.Count} packets before the field: {Quests.All.Count} quests, {Items.All.Count} items, adventure claimed {Adventure.Claimed.Count}, missions {Adventure.Missions.Count}");
         Ms2.Ui.FieldEnter.Take(fieldEntry, entry.Field, Breakables, Liftables, LiftTargets, Vibrates);   // the login's field: its breakables and lifts wait for its entities

@@ -1327,6 +1327,42 @@ public class GuildBookTests {
         Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd) }));
     }
 
+    /// <summary>NotifyGuildNoticeIfChanged (guildmanager.cpp:1394): the notice is one chat line per character entering, kept
+    /// until a chat log listens; the same character's next server says nothing, no guild or an empty notice neither.</summary>
+    [Test]
+    public void TheGuildNoticeIsToldOncePerCharacter() {
+        static GuildBook In(string notice) {
+            var b = new GuildBook { CommonByKey = k => k + " {0}" };
+            b.Apply(new GuildMessage((byte) 0) { GuildId = 7, Info = new GuildInfo { Id = 7, Name = "Gd", Notice = notice } });
+            return b;
+        }
+        var lines = new List<(string, int)>();
+        var b = In("Raid at 8 {0}");
+        b.NotifyNoticeIfChanged(1);                 // the login's enter: no HUD yet
+        b.ChatLine += (t, k) => lines.Add((t, k));
+        b.SayHeldNotice();
+        b.SayHeldNotice();
+        Assert.That(lines, Is.EqualTo(new[] { ("s_guild_notify_notify_message Raid at 8 {0}", 0xd) }));
+        b.NotifyNoticeIfChanged(1);                 // the next server or channel
+        Assert.That(lines.Count, Is.EqualTo(1));
+        b.NotifyNoticeIfChanged(2);
+        Assert.That(lines.Count, Is.EqualTo(2), "another character");
+
+        lines.Clear();
+        var empty = In("");
+        empty.ChatLine += (t, k) => lines.Add((t, k));
+        empty.NotifyNoticeIfChanged(1);
+        var none = new GuildBook { CommonByKey = k => k };
+        none.ChatLine += (t, k) => lines.Add((t, k));
+        none.NotifyNoticeIfChanged(1);
+        var left = In("n");
+        left.NotifyNoticeIfChanged(1);
+        left.LeaveGame();
+        left.ChatLine += (t, k) => lines.Add((t, k));
+        left.SayHeldNotice();
+        Assert.That(lines, Is.Empty);
+    }
+
     /// <summary>Out of a guild the in-guild modes change nothing.</summary>
     [Test]
     public void OutOfAGuildTheInGuildModesDoNothing() {
