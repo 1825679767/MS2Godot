@@ -5499,6 +5499,15 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog gameMenuMovie;
     static Ms2.Ui.Hud.GameMenuTable gameMenuTable;    // CGameMenuTable, read once
 
+    /// <summary>The game menu's table, read at its first use; names in the data that are no entry here go to the log then.</summary>
+    Ms2.Ui.Hud.GameMenuTable LoadGameMenuTable()
+    {
+        if (gameMenuTable != null) return gameMenuTable;
+        gameMenuTable = Ms2.Ui.Hud.GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
+        if (gameMenuTable.UnknownNames.Count > 0) GD.Print("game menu: entries of the data not known here, left out: " + string.Join(", ", gameMenuTable.UnknownNames));
+        return gameMenuTable;
+    }
+
     /// <summary>The game scene's HUD set opens with a local player (<see cref="Ms2.Ui.Hud.GameSceneHudOpen"/>): live, the field
     /// scene loads before the own FieldAddUser, whose MyPC opens it; offline the fixture is the player.</summary>
     Ms2.Ui.Hud.GameSceneHudOpen hudOpen;
@@ -5576,7 +5585,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void OpenGameMenu(Control slot)
     {
-        gameMenuTable ??= Ms2.Ui.Hud.GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
+        LoadGameMenuTable();
         var c = gameMenu = new Ms2.Ui.Hud.GameMenuController
         {
             Table = gameMenuTable, NotifyCount = CommunityNotifyCount, EnabledBy = GameMenuEnabledBy, NewBy = GameMenuNewBy, FilterPasses = GameMenuFilterPasses, ChangeJobStartQuest = ChangeJobStartQuest,
@@ -5677,6 +5686,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (id == Ms2.Ui.Hud.LapenshardSystemController.UiId) ToggleLapenshard();
         else if (id == GameMenuController.CharacterAbilityUiId) ToggleCharacterAbility();
         else if (id == 0x4f1e) ToggleMastery();
+        else if (id == 0x4ee6) ToggleFishingBook();     // an extended server's entry "fishingbook"
         else if (id == 0x4e7a) ToggleDynamicAction();   // UIDynamicActionDialog
         else if (id == 0x4f80) ToggleChatEmoticon();    // UIChatEmoticonDialog
         else if (id == BeautyListDialogController.UiId) ToggleBeautyList();   // entry 17 "beauty", key row 400024
