@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
@@ -181,6 +183,30 @@ public class BalanceTablesTests
         var t = PetExpTable.WithNumbers(own, new BalanceBytes().Row(BalanceSection.PetExp, 3, 10, 20, 30, 40, 50, 60).Row(BalanceSection.PetExp, 200, 1).Set());
         Assert.That(t.Select(r => r[3]).Skip(1), Is.EqualTo(new long[] { 10, 20, 30, 40, 50, 60 }));
         Assert.That((t[1][4], own[1][3]), Is.EqualTo((5L, 5L)), "another level, and the table's own rows");
+    }
+
+    // The other numbers of the tables a window reads from GameTables itself. One that keeps its own copy goes on with the old number
+    // after the server's came, so the hud gives it a function.
+    [Test]
+    public void TheHudCopiesNoNumberAServerCanChange()
+    {
+        string read = HudSource.Body("../../src/Ms2.Ui/GameTables.cs", "void ReadServerConstants(");
+        var names = Regex.Matches(read, @"^        (\w+) = ", RegexOptions.Multiline).Select(m => m.Groups[1].Value).Append("BlackMarketSellMinPrice").Append("BlackMarketSellMaxPrice").ToHashSet();
+        Assert.That(names, Has.Count.GreaterThan(40).And.Contains("StoreDepositMax"));
+        var copies = new List<string>();
+        foreach (var file in Directory.GetFiles(HudSource.Folder(), "*.cs"))
+            foreach (Match m in Regex.Matches(System.IO.File.ReadAllText(file), @"^\s*(?:\w+\.)*\w+ = (?:\([a-z]+\))?(?:\w+\.)*(?:[tT]ables|t)\.(\w+)[;,]", RegexOptions.Multiline))
+                if (names.Contains(m.Groups[1].Value)) copies.Add(Path.GetFileName(file) + ": " + m.Value.Trim());
+        Assert.That(copies, Is.Empty);
+    }
+
+    // what is on the screen before the server's numbers come
+    [Test]
+    public void TheHudDrawsTheBarsAndChatPricesAgain()
+    {
+        Assert.That(HudSource.File("HudScene.cs"), Does.Contain("BalanceNumbersChanged += BalanceNumbersChanged").And.Contain("BalanceNumbersChanged -= BalanceNumbersChanged"));
+        string body = HudSource.Body("HudScene.cs", "void BalanceNumbersChanged(");
+        Assert.That(body, Does.Contain("bar.UpdateExp(3)").And.Contain("RefreshPoint()").And.Contain("RefreshPrices()"));
     }
 
     // the log line that tells an owner what differs: the client's own number is in its code when the tables have no row

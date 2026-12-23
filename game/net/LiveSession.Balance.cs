@@ -14,12 +14,16 @@ public partial class LiveSession
     BalanceTablesClient balance;
     PackSet balancePacks;
 
+    /// <summary>Main thread: the server's numbers came, changed or went. For what is on the screen already; the tables follow by themselves.</summary>
+    public event Action BalanceNumbersChanged;
+
     /// <summary>The numbers' client over the session's pack set; null without data.</summary>
     BalanceTablesClient Balance()
     {
         try
         {
             var packs = PackSet.Shared(Settings.DataDir);
+            if (balancePacks != null && balancePacks != packs) ResetBalance();       // the other data set shows its own numbers again
             if (balance == null || balancePacks != packs)
                 (balance, balancePacks) = (new BalanceTablesClient(BalanceOverlay.Of(packs), ProjectSettings.GlobalizePath("user://balance")), packs);
             return balance;
@@ -61,6 +65,7 @@ public partial class LiveSession
         ReadHomeCooltimes();
         var constants = Constants();
         if (constants != null && LiveTamingBars.Live is { } bars) bars.ReadMaxPoint(constants);
+        BalanceNumbersChanged?.Invoke();
         if (LogPackets && !BalanceOverlay.Of(balancePacks).Current.IsEmpty) LogBalance(balancePacks, constants);
     }
 

@@ -208,6 +208,7 @@ public partial class HudScene : Node, IUiStageHost
             livePortals.ChannelNoticeSink = ChannelNotice;
             livePortals.ChannelsChanged += ChannelsChanged;
             livePortals.ChannelLoadsChanged += ChannelLoadsChanged;
+            livePortals.BalanceNumbersChanged += BalanceNumbersChanged;
             livePortals.GameToGameFailed += OnGameToGameFailed;
             livePortals.CastingBar = CastingBar;
             sinks.Own(v => livePortals.ItemRank = v, () => livePortals.ItemRank, (Func<int, int>)(id => hudModel?.Tables?.Items?.Get(id)?.Rank ?? 0));
@@ -442,7 +443,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchMinimapNpcs = null;
         unwatchMinimapPortals?.Invoke();
         unwatchMinimapPortals = null;
-        if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.ChannelLoadsChanged -= ChannelLoadsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
+        if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.ChannelLoadsChanged -= ChannelLoadsChanged; liveChannel.BalanceNumbersChanged -= BalanceNumbersChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
         UnwatchReconnect();
         RevivalUnwatch();
         UnwatchDungeonReviveCounter();
@@ -1026,6 +1027,14 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>Server extension ChannelLoad answer: the lists rebuild with the load words; the minimap's list stays open when the
     /// player opened it (its buildChannelList closes it, and the ask went out on that open).</summary>
     void ChannelLoadsChanged() => RebuildChannelLists(keepMinimapListOpen: true);
+
+    /// <summary>The connected server's balance numbers came or went: the bars and the chat prices already drawn from the old ones.</summary>
+    void BalanceNumbersChanged()
+    {
+        if (expBarMovie?.Host is { Entity: not null, Controller: Ms2.Ui.Hud.ExpBarController bar }) bar.UpdateExp(3);
+        adventureBar?.RefreshPoint();
+        foreach (var window in ChatLog.Windows) window?.RefreshPrices();
+    }
 
     void RebuildChannelLists(bool keepMinimapListOpen)
     {

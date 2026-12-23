@@ -645,7 +645,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (Sender == null || Model == null) return;
         if (!Sender.CanStartMeso()) { Sender.Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x42, null)); return; }   // FUN_141275260(0x42, 1, 1)
         var box = MessageBoxQueue.Create(7, Model.Tables.Common(deposit ? 0x2a9 : 0x2aa), null, deposit ? "deposit" : "withdraw");
-        long max = deposit ? Sender.DepositMax : Sender.WithdrawMax;
+        long max = deposit ? Sender.DepositMax() : Sender.WithdrawMax();
         box.SetInput(1, "", Group(max).Length, 0, 0);
         box.Callback = (button, b) => OnMesoAnswer(button, b.ClickedTag);
         ShowData(box);

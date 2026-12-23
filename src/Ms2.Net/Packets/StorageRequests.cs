@@ -94,7 +94,7 @@ public sealed class StorageSender {
     /// <summary>The s_item_err_binditem_by_playing_score / _by_summon_pet system notices.</summary>
     public Action<bool> BindNotice;
     /// <summary>The configured limits of one meso move (the StoreDepositMax / StoreWithdrawMax constants).</summary>
-    public long DepositMax = long.MaxValue, WithdrawMax = long.MaxValue;
+    public Func<long> DepositMax = () => long.MaxValue, WithdrawMax = () => long.MaxValue;
     /// <summary>ExpandSlots' platform test (vfunc_40(StoreExpandPrice1Row) == 1); false asks the service dialog instead.</summary>
     public Func<bool> PlatformCanBuy = () => true;
     /// <summary>CUIService::FUN_141add1f0: the client's own purchase dialog (code 0xf of the error packet).</summary>
@@ -137,9 +137,9 @@ public sealed class StorageSender {
     public bool DepositMesos(long amount) {
         long inv = InventoryMeso();
         if (inv < amount) { Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x2b6, null)); return false; }
-        if (amount <= 0 || amount > DepositMax) {
+        if (amount <= 0 || amount > DepositMax()) {
             if (amount == 0) Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x2b2, null));
-            else Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0xee, Math.Min(DepositMax, inv)));
+            else Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0xee, Math.Min(DepositMax(), inv)));
             return false;
         }
         if (book.Meso + amount > StorageBook.MesoLimit) { Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x2b3, StorageBook.MesoLimit)); return false; }
@@ -150,9 +150,9 @@ public sealed class StorageSender {
     /// <summary>UIStoreDialog::WithdrawMesos (@0x141b11350).</summary>
     public bool WithdrawMesos(long amount) {
         if (book.Meso < amount) { Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x2b5, null)); return false; }
-        if (amount <= 0 || amount > WithdrawMax) {
+        if (amount <= 0 || amount > WithdrawMax()) {
             if (amount == 0) Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0x2b4, null));
-            else Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0xee, Math.Min(WithdrawMax, book.Meso)));
+            else Notify?.Invoke(new StorageErrorText(StorageErrorKind.Notice, 0xee, Math.Min(WithdrawMax(), book.Meso)));
             return false;
         }
         Send?.Invoke(new StorageMesoRequest(book.Id, 0, amount));

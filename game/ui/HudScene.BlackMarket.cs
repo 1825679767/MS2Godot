@@ -34,8 +34,8 @@ public partial class HudScene
         book.ItemName = t.ItemName;
         book.ItemData = t.Items;
         book.Locale = t.Locale;
-        book.SellMinPrice = t.BlackMarketSellMinPrice;
-        book.SellMaxPrice = t.BlackMarketSellMaxPrice;
+        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
+        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
         book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         book.Dialog = () => BlackMarketOpen ? blackMarket : null;
