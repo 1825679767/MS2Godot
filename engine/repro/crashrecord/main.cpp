@@ -7,7 +7,9 @@
 #define UNDER_THREAD_EXIT
 #else
 #include "crash_record_linuxbsd.h"
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #define UNDER_THREAD_EXIT CrashRecord::thread_exit()
 #endif
@@ -23,6 +25,22 @@ static const bool with_record = !getenv("NOREC");
 static volatile int zero = 0, sink = 0;
 static int *volatile bad = (int *)16;
 static void (*volatile no_function)() = nullptr;
+
+#ifndef _WIN32
+// Code from a file that is no ELF file, as the .NET runtime maps its own libraries.
+NOINLINE void in_other_file() {
+	static const unsigned char CODE[] = { 0x55, 0x48, 0x89, 0xE5, 0xC7, 0x04, 0x25, 0x10, 0, 0, 0, 1, 0, 0, 0, 0x5D, 0xC3 }; // push rbp; mov rbp, rsp; mov dword ptr [16], 1; pop rbp; ret
+	char path[] = "other-XXXXXX";
+	const int file = mkstemp(path);
+	if (file < 0 || ftruncate(file, 4096) || pwrite(file, "MZ", 2, 0) != 2 || pwrite(file, CODE, sizeof(CODE), 0x40) != sizeof(CODE)) {
+		return;
+	}
+	char *code = (char *)mmap(nullptr, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE, file, 0);
+	rename(path, "other.dll");
+	((void (*)())(code + 0x40))();
+	sink = sink + 1;
+}
+#endif
 
 NOINLINE void leaf() {
 	*bad = 1;
@@ -98,6 +116,8 @@ NOINLINE void run(const char *c) {
 		for (int i = 0; i < 200; i++) {
 			p[i] = 0x55;
 		}
+	} else if (!strcmp(c, "other")) {
+		in_other_file();
 	} else if (!strcmp(c, "sent")) {
 		kill(getpid(), SIGSEGV);
 #endif

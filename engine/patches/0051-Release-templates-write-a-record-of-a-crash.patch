@@ -30,7 +30,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  platform/linuxbsd/SCsub                           |    1 +
  platform/linuxbsd/crash_handler_linuxbsd.cpp      |   22 +
  platform/linuxbsd/crash_handler_linuxbsd.h        |    3 +
- platform/linuxbsd/crash_record_linuxbsd.cpp       | 1248 +++++++++++++++++++++++++++++++++++++++++
+ platform/linuxbsd/crash_record_linuxbsd.cpp       | 1249 +++++++++++++++++++++++++++++++++++++++++
  platform/linuxbsd/crash_record_linuxbsd.h         |   60 ++
  platform/linuxbsd/os_linuxbsd.cpp                 |   10 +
  platform/linuxbsd/os_linuxbsd.h                   |    1 +
@@ -42,7 +42,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  platform/windows/crash_record_windows.h           |   57 ++
  platform/windows/os_windows.cpp                   |    9 +
  platform/windows/os_windows.h                     |    1 +
- 20 files changed, 2215 insertions(+)
+ 20 files changed, 2216 insertions(+)
  create mode 100644 core/os/crash_record_text.h
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.cpp
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.h
@@ -351,10 +351,10 @@ index 1325bb5..b3d14f8 100644
  	CrashHandler();
 diff --git a/platform/linuxbsd/crash_record_linuxbsd.cpp b/platform/linuxbsd/crash_record_linuxbsd.cpp
 new file mode 100644
-index 0000000..1bb725a
+index 0000000..9885d23
 --- /dev/null
 +++ b/platform/linuxbsd/crash_record_linuxbsd.cpp
-@@ -0,0 +1,1248 @@
+@@ -0,0 +1,1249 @@
 +/**************************************************************************/
 +/*  crash_record_linuxbsd.cpp                                               */
 +/**************************************************************************/
@@ -604,6 +604,7 @@ index 0000000..1bb725a
 +		return;
 +	}
 +	p_module.read = true;
++	p_module.bias = p_module.base; // For a file of another kind, such as a library of the .NET runtime's.
 +	uint32_t magic = 0;
 +	uint64_t headers = 0;
 +	uint16_t count = 0;

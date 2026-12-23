@@ -12,7 +12,8 @@ ulimit -c 0
 "${CXX:-g++}" -std=c++17 -O2 -g -Wall -Wextra -Wno-infinite-recursion -pthread -I"$src" -I"$src/platform/linuxbsd" \
     "$here/main.cpp" "$src/platform/linuxbsd/crash_record_linuxbsd.cpp" -o "$out/crashrecord" || exit 2
 failed=0
-for c in fault text aligned library null_call divide illegal breakpoint abort double_free overflow throw smashed sent many; do
+cd "$out" || exit 2
+for c in fault text aligned library other null_call divide illegal breakpoint abort double_free overflow throw smashed sent many; do
     for thread in "" thread; do
         (NOREC=1 exec "$out/crashrecord" "$out" $c $thread) > /dev/null 2>&1; want=$?
         "$out/crashrecord" "$out" $c $thread > "$out/$c$thread.out" 2>&1 & pid=$!
@@ -23,6 +24,7 @@ for c in fault text aligned library null_call divide illegal breakpoint abort do
         [ "$(tail -n 1 "$record")" = "End of the record" ] || bad="$bad, no whole record"
         [ "$frames" -ge 3 ] || bad="$bad, no stack"
         [ $c = smashed ] || ! grep -q "not complete" "$record" || bad="$bad, stack not complete"
+        [ $c != other ] || grep -q "^   #0 .*(other.dll + 0x44)$" "$record" || bad="$bad, wrong place in the library"
         [ $c != text ] || ! grep -qi 4142434445464748 "$record" || bad="$bad, text in the record"
         [ -z "$bad" ] || failed=1
         echo "$c ${thread:-main}: rc=$rc frames=$frames ${bad:+FAIL${bad#,}}"

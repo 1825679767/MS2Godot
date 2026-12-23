@@ -467,7 +467,7 @@ names in it, a release build has none. The next start of the game moves it into 
 ids), and another build of the same source does not replace it, so it has to be kept for each engine release: it is in the
 release's `symbols` archives.
 
-`engine/repro/crashrecord/run.sh <Godot source> <out dir>` forces 15 kinds of crash on two threads and checks the
+`engine/repro/crashrecord/run.sh <Godot source> <out dir>` forces 16 kinds of crash on two threads and checks the
 record and the exit code of each, without an engine build. `run-windows.sh` beside it does so for what is special on Windows,
 with a MinGW-w64 and Wine: faults that a library takes itself, below C# code and with a damaged stack, and a crash while
 other threads take theirs.
