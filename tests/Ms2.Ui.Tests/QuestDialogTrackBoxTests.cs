@@ -129,6 +129,35 @@ public class QuestDialogTrackBoxTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
     }
 
+    /// <summary>OnPacketParty (uiquestdialog.cpp:1856-1875): a match search that starts or ends (mode 0x1e) fills the shown quest's pane again,
+    /// so its party search button turns over; no other mode does, and a log with no quest shown or a closed one does nothing.</summary>
+    [Test]
+    [GameData]
+    public void ASearchThatStartsOrEndsShowsTheQuestAgain()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        bool searching = false;
+        var asked = new List<string>();
+        log.Detail.Buttons = (d, _) => { asked.Add($"{d.Id} {(searching ? "partyFindCancel" : "partyFind")}"); return new[] { searching ? "partyFindCancel" : "partyFind" }; };
+        var listeners = new QuestEventListeners { QuestLog = () => log };
+        listeners.Party(0x1e);
+        Assert.That(asked, Is.Empty, "no quest is shown yet");
+
+        h.Player.Call(Row(h, IdOf(0)), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.MouseEvent").Construct("click", true, false) });
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Invoke("getSelectedID")), Is.EqualTo(IdOf(0)), "the click selects the row");
+        asked.Clear();
+        searching = true;
+        listeners.Party(0x1e);
+        Assert.That(asked, Is.EqualTo(new[] { $"{IdOf(0)} partyFindCancel" }));
+        foreach (int mode in new[] { 0, 1, 2, 3, 7, 8, 9, 0x1d, 0x1f }) listeners.Party(mode);
+        Assert.That(asked, Has.Count.EqualTo(1), "the other party modes leave the pane");
+        log.CloseAtOnce();
+        listeners.Party(0x1e);
+        Assert.That(asked, Has.Count.EqualTo(1), "a closed log hears nothing");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The settings pane shows the character's stored display flags (initializeSetting, uiquestdialog.cpp:335-337) and
     /// its OK writes them back to the same options and tells the host (onOkSetting :443-461).</summary>
     [Test]

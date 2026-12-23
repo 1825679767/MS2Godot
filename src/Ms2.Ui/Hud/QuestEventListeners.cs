@@ -75,4 +75,6 @@ public sealed class QuestEventListeners
     }
 
     public void Result(int id, int result) => Minimap()?.OnQuestResult();
+    /// <summary>The party packet (0x53), after the party has taken it: the open log's own handler (uiquestdialog.cpp:300).</summary>
+    public void Party(int mode) => QuestLog()?.OnParty(mode);
 }

@@ -218,6 +218,14 @@ public sealed class QuestDialogController : UiController
         if (Open) RefreshAll();
     }
 
+    /// <summary>OnPacketParty (uiquestdialog.cpp:1856-1875), the open log's party packet handler (OnLoadInit :300): a match search
+    /// that starts or ends (mode 0x1e) selects the shown quest again, so its party search button follows the search.</summary>
+    public void OnParty(int mode)
+    {
+        if (!Open || mode != 0x1e) return;
+        SelectQuest(Rt.ToInt32(Host.Invoke("getSelectedID")));      // GetSelectedID (:958-964)
+    }
+
     /// <summary>vfunc_o178_6 @0x141a9ada0 (:630): a quest's tracking changed; RefreshTab when open. vfunc_o178_3 (progress)
     /// is empty.</summary>
     public void OnQuestTracking()

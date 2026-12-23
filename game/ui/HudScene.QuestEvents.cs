@@ -59,6 +59,8 @@ public partial class HudScene
         live.Quests.Removed += removed;
         live.Quests.TrackingChanged += tracking;
         live.Quests.ResultReceived += result;
+        Action<Ms2.Net.Packets.PartyMessage> party = m => l.Party(m.Mode);
+        live.Party.Applied += party;
         // UpdateQuestProgress's rise (questmanager_2.cpp:1418-1425): the progress text, the sound, the guide trigger 0x1d
         var unwatchRecount = Ms2.Ui.QuestRecountShow.Watch(live.Quests, notices, sounds, () => live.Guide);
         unwatchQuestEvents = () =>
@@ -71,6 +73,7 @@ public partial class HudScene
             live.Quests.Removed -= removed;
             live.Quests.TrackingChanged -= tracking;
             live.Quests.ResultReceived -= result;
+            live.Party.Applied -= party;
             live.Quests.ExplorationRewarded -= exploration;
             if (notices != null)
             {
