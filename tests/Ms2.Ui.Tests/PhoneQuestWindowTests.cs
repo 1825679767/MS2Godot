@@ -107,6 +107,18 @@ public class PhoneQuestWindowTests
         Assert.That(c.Take(), Is.EqualTo("close"));
     }
 
+    /// <summary>A button's picture has its own colours; only a shape has the colour of the label beside it.</summary>
+    [TestCase("a#box@up:all", PhoneKit.White)]
+    [TestCase("a#sign@30", PhoneKit.White)]
+    [TestCase("a#cross@9:dark", PhoneKit.Ink)]
+    [TestCase("back", PhoneKit.Ink)]
+    public void AButtonsPictureKeepsItsColours(string icon, uint color)
+    {
+        var kit = new Win(1).W.Kit;
+        Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, icon: icon).Icons.Single().Color, Is.EqualTo(color));
+        Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, why: "no", icon: icon).Icons.Single().Color, Is.Not.EqualTo(PhoneKit.White), "off");
+    }
+
     [Test]
     public void TheCategoriesAreFourWithTheFactions()
     {

@@ -104,7 +104,25 @@ public partial class PhoneQuestDriver : Node
         var c = PhoneMeasure.Of(Win, set.Ink, set.Art, image);
         GD.Print($"phone quests {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
         foreach (var f in c.Faults) Check(false, $"{name}: {f}");
+        Ticks(name, image);
     }
+
+    /// <summary>A ticked box has a tick that is seen: white on black. An open popup dims what lies under it.</summary>
+    void Ticks(string name, Image image)
+    {
+        foreach (var a in Win.Popup.Hidden ? Win.Areas.Where(a => !a.Hidden) : new[] { Win.Popup })
+            foreach (var p in a.Parts.Where(p => !p.Off))
+                foreach (var i in p.Icons.Where(i => i.Name.Contains("#export_checkbox")))
+                {
+                    float light = 0;
+                    for (int y = i.Box.Y + i.Box.H / 4; y < i.Box.Bottom - i.Box.H / 4; y++)
+                        for (int x = i.Box.X + i.Box.W / 4; x < i.Box.Right - i.Box.W / 4; x++) light = Math.Max(light, image.GetPixel(x, y).Luminance);
+                    bool on = i.Name.Contains("selected");
+                    ticks += on ? 1 : 0;
+                    Check(on ? light > 0.8f : light < 0.4f, $"{name}: the box of {p.Name} is {(on ? "ticked" : "not ticked")}, its lightest pixel has {light:0.00}");
+                }
+    }
+    int ticks;
 
     public override void _Ready()
     {
@@ -190,6 +208,7 @@ public partial class PhoneQuestDriver : Node
         await Look("options");
         await Tap(Win.Popup, "option 1");
         await Look("options-one-turned");
+        Check(ticks > 0, "no ticked box was seen");
         await Tap(Win.Popup, "save options");
         await Tap(Win.List, "state 2");
         Win.List.List.Scroll.Jump(Win.List.List.Scroll.Max); Win.Mark(Win.List);

@@ -185,18 +185,26 @@ public sealed class PhoneArt
 
     // ---- the client's sprites
 
-    /// <summary>A sprite of the client: "movie#symbol" or "movie#symbol@frame", the symbol by its class, or a child of it as "class/child"
+    /// <summary>A sprite of the client: "movie#symbol", "movie#symbol@frame" or "movie#symbol@state" (a button's state at rest), the symbol by its class, or a
+    /// child of it as "class/child"
     /// (the classes are the same in every data set, the sprites' numbers are not).</summary>
     Pixels Sprite(string name, bool all = false)
     {
         int at = name.IndexOf('#'), end = name.IndexOf('@');
         string movie = name[..at], symbol = end < 0 ? name[(at + 1)..] : name[(at + 1)..end];
-        int frame = end < 0 ? 0 : int.Parse(name[(end + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        string when = end < 0 ? "" : name[(end + 1)..];
+        bool state = when.Length > 0 && !char.IsAsciiDigit(when[0]);
+        int frame = when.Length == 0 || state ? 0 : int.Parse(when, System.Globalization.CultureInfo.InvariantCulture);
         if (!movies.TryGetValue(movie, out var pics)) movies[movie] = pics = new NativePictures(layouts, movie);
         NativePicture pic = null;
-        pics.Prepare(p => pic = p.Get(symbol, frame));
+        pics.Prepare(p => pic = p.Get(symbol, state ? p.State(symbol, when).End : frame));
         if (pic == null || pic.Quads.Count == 0 || pic.Quads[0].File is not { } file || Page(file) is not { } page) { Missing.Add(name); return null; }
-        if (all && Together(pic) is { } whole) return whole;
+        if (all)
+        {
+            if (Together(pic) is { } whole) return whole;
+            Missing.Add(name);       // a layer of it alone would show the wrong thing
+            return null;
+        }
         // a symbol with a grid gives its sprite in parts, which lie to each other in the picture as they do in the file
         var (src, first) = (pic.Quads[0].Src, pic.Quads[0]);
         foreach (var q in pic.Quads)
@@ -209,10 +217,10 @@ public sealed class PhoneArt
         return page.Crop((int)Math.Round(src.Position.X), (int)Math.Round(src.Position.Y), (int)Math.Round(src.Size.X), (int)Math.Round(src.Size.Y));
     }
 
-    /// <summary>All pieces of a picture on each other, a unit of it as a pixel; null when one of them is turned or lacks its page.</summary>
+    /// <summary>All pieces of a picture on each other, a unit of it as a pixel; null when one of them is turned, adds its light or lacks its page.</summary>
     Pixels Together(NativePicture pic)
     {
-        var places = pic.Quads.Select(q => q.Xf * q.Dst).ToList();
+        var places = pic.Quads.Select(q => q.Dst).ToList();
         var edges = places.Aggregate((a, b) => a.Merge(b));
         int w = (int)Math.Ceiling(edges.Size.X), h = (int)Math.Ceiling(edges.Size.Y);
         if (w <= 0 || h <= 0) return null;
@@ -220,7 +228,7 @@ public sealed class PhoneArt
         for (int k = 0; k < places.Count; k++)
         {
             var (q, to) = (pic.Quads[k], places[k]);
-            if (q.Turned || q.Add || Math.Abs(q.Xf.X.Y) > 0.001f || Math.Abs(q.Xf.Y.X) > 0.001f || q.File == null || Page(q.File) is not { } page) return null;
+            if (q.Turned || q.Add || q.File == null || Page(q.File) is not { } page) return null;
             var part = page.Crop((int)Math.Round(q.Src.Position.X), (int)Math.Round(q.Src.Position.Y), (int)Math.Round(q.Src.Size.X), (int)Math.Round(q.Src.Size.Y))
                 .Sized((int)Math.Round(to.Size.X), (int)Math.Round(to.Size.Y), Image.Interpolation.Lanczos);
             int left = (int)Math.Round(to.Position.X - edges.Position.X), top = (int)Math.Round(to.Position.Y - edges.Position.Y);

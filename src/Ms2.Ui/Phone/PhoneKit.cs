@@ -140,8 +140,11 @@ public sealed class PhoneKit
     {
         if (why != null) look = PhoneLook.Off;
         var p = new PhonePart { Name = name, Kind = kind, Look = look, Box = box, Tap = tap ?? Nothing, Why = why, Row = row };
-        return Face(p, label, size > 0 ? size : M.Small, InkOn(look), icon, iconHeight, column, InkOn(look));
+        return Face(p, label, size > 0 ? size : M.Small, InkOn(look), icon, iconHeight, column, look == PhoneLook.Off || IsShape(icon) ? InkOn(look) : White);
     }
+
+    /// <summary>A picture of which only the shape is wanted has its label's colour; any other one keeps its own, unless its button is off.</summary>
+    static bool IsShape(string icon) => icon != null && (icon.IndexOf('#') is var movie && movie < 0 || icon.IndexOf(':', movie) >= 0 && !icon.EndsWith(":all", StringComparison.Ordinal));
 
     static readonly Action Nothing = () => { };
 
