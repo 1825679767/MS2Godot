@@ -196,13 +196,16 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
         };
         public double Alpha => move switch
         {
-            Move.Come => Out(at / Time), Move.LeaveSpeaking => 1 - Math.Pow(Math.Min(1, at / Time), 2), Move.LeaveListening => 1 - Math.Min(1, at / Time), Move.Gone => 0, _ => 1,
+            Move.Come => Out(at / Time), Move.LeaveSpeaking => 1 - Out(at / Time), Move.LeaveListening => 1 - Math.Min(1, at / Time), Move.Gone => 0, _ => 1,
         };
+
+        /// <summary>How much of its colour the portrait has: the one who listens is grey.</summary>
+        public double Colour => move switch { Move.Speak or Move.Listen => Shift / Way, Move.LeaveListening => 0, _ => 1 };
 
         /// <summary>Whether the picture is another one.</summary>
         public bool To(TalkFace? face)
         {
-            if (face is not { Picture.Length: > 0 } f) { Leave(); return false; }
+            if (face is not { Picture: not (null or "" or "empty") } f) { Leave(); return false; }
             bool gone = move is Move.Gone or Move.LeaveSpeaking or Move.LeaveListening, other = Picture != f.Picture;
             if (!gone && !other && Speaks == f.Speaks) return false;
             move = f.Speaks ? gone ? Move.Come : Move.Speak : Move.Listen;
@@ -268,7 +271,8 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
             (Picture, Leaving) = (null, false);
             return true;
         }
-        public double Alpha => Picture == null ? 0 : Leaving ? 1 - At / Time : At / Time;
+        /// <summary>The clip comes in a tenth a frame and stops before its last: it stays a little translucent, and goes from full.</summary>
+        public double Alpha => Picture == null ? 0 : Leaving ? 1 - At / Time : At / (Time + 1);
     }
     readonly PlatePicture plate = new();
     public string PlateImage => plate.Picture;
@@ -452,7 +456,7 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
         if (reward.ByMaid)
         {
             if (!string.IsNullOrEmpty(reward.Affinity)) values.Add((TalkGain.Exp, reward.Affinity, MaidY));
-            if (!string.IsNullOrEmpty(reward.Mood)) values.Add((TalkGain.Fame, reward.Mood, MaidY + MaidPitch));
+            if (!string.IsNullOrEmpty(reward.Mood)) values.Add((TalkGain.Fame, reward.Mood, MaidY + values.Count * MaidPitch));
         }
         else
         {
@@ -465,7 +469,14 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
         if (values.Count == 0 && reward.Items.TrueForAll(static i => i == null)) return;
         Reward = reward;
         (RewardFrame, rewardTold) = (0, false);
+        LuckyFrame = 0;
+        if (Lucky) PlayFirework();
     }
+
+    /// <summary>A maid's lucky gift: it comes with the firework, and its glow runs as long as it is shown.</summary>
+    public bool Lucky => Reward is { ByMaid: true, Jackpot: true } && ItemCount > 0;
+    /// <summary>The frames since the lucky gift came: its glow starts over at its end.</summary>
+    public double LuckyFrame { get; private set; }
 
     /// <summary>The amounts from top to bottom.</summary>
     static readonly TalkGain[] ListedGains =
@@ -512,7 +523,7 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
 
     /// <summary>Something slides, fades or plays.</summary>
     public bool Moving => phase is Phase.Opening or Phase.Closing || Left.Moving || Right.Moving || plate.Moving || Fading || RewardMoving || FireworkFrame >= 0;
-    public bool RewardMoving => Reward != null && RewardFrame < End + EffectsTime;
+    public bool RewardMoving => Reward != null && (RewardFrame < End + EffectsTime || Lucky);
     public bool Counting => Moving || scroll.Repeating;
     public bool Pressing => Pressed.Part != TalkSpot.None;
 
@@ -536,6 +547,7 @@ public class TalkWindow : ITalkWindow, IDrawnWindow
         {
             int there = ItemsThere();
             RewardFrame += frames;
+            LuckyFrame += frames;
             if (ItemsThere() != there) { Mark(TalkDirty.Items); MouseChanged(); }
             if (RewardFrame >= End) TellReward();
         }

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -100,6 +101,126 @@ public partial class TalkWindowTests
             Assert.That(movie, Does.Contain("in the fade: False").And.Contain("after it: True").And.Contain("SendNext"));
             Assert.That(Try(true, action), Is.EqualTo(movie), action);
         }
+    }
+
+    /// <summary>The share of its colour a portrait of the original is drawn with, by the red of its gray scale filter.</summary>
+    static double Colour(AsDisplayObject side)
+    {
+        var face = ((AsContainer)side).getChildAt(0);
+        return face.Filters is AsArray { Items.Count: > 0 } f && f.Items[0] is AsColorMatrixFilter { Matrix: { Items.Count: >= 20 } m }
+            ? (Rt.ToNumber(m.Items[0]) - 0.3086) / (1 - 0.3086) : face.PlaceFilters is System.Text.Json.Nodes.JsonArray { Count: > 0 } p ? ((double)p[0]["matrix"][0] - 0.3086) / (1 - 0.3086) : 1;
+    }
+
+    static double FaceX(AsDisplayObject side) => ((AsContainer)side).getChildAt(0).x;
+
+    /// <summary>The listening portrait steps back and turns grey, the speaking one comes forward and gets its colours.</summary>
+    [Test]
+    [GameData]
+    public void ThePortraitsTakeTurnsAsInTheOriginal()
+    {
+        static TalkCinematicController.TalkContent Of(string left, string right, string speaks) => new() { Script = "One", LeftIllust = left, RightIllust = right, SpeakerIllust = speaks };
+        static void Files(TalkCinematicController c) => c.FileExists = p => !p.Contains("none");
+        Talk movie = Open(false, Of("a", "b", "b"), 4, Files), native = Open(true, Of("a", "b", "b"), 4, Files);
+        movie.Run(30);
+        native.Run(30);
+        foreach (var (page, what) in new[] { (Of("a", "b", "a"), "the left one speaks"), (Of("c", "b", "b"), "another left one listens"), (Of("", "b", "b"), "the left one leaves"), (Of("a", "", "a"), "the right one leaves"),
+            (Of("none", "b", "b"), "the left one has no picture"), (Of("a", "b", "a"), "it has one again"), (Of("none", "none", "none"), "neither has one"), (Of("a", "b", "b"), "both have") })
+        {
+            movie.C.OnServerPage(page, 4);
+            native.C.OnServerPage(page, 4);
+            var wrong = new List<string>();
+            for (int i = 0; i < 14; i++)
+            {
+                foreach (var (name, face) in new[] { ("m_lNpc", native.Window.Left), ("m_rNpc", native.Window.Right) })
+                {
+                    var side = Named(movie, name);
+                    double alpha = ((AsContainer)side).getChildAt(0).alpha;
+                    string at = FormattableString.Invariant($"{i} {name}: colour {Colour(side):0.##} / {face.Colour:0.##}, x {FaceX(side):0.#} / {face.Shift:0.#}, opacity {alpha:0.##} / {face.Alpha:0.##}");
+                    if (Math.Abs(alpha - face.Alpha) > Near || alpha > 0 && (Math.Abs(Colour(side) - face.Colour) > Near || Math.Abs(FaceX(side) - face.Shift) > 1)) wrong.Add(at);
+                }
+                movie.Run(1);
+                native.Run(1);
+            }
+            Assert.That(wrong, Is.Empty, what + " (original / native)\n" + string.Join("\n", wrong));
+        }
+    }
+
+    /// <summary>The picture over the talk comes in and stays as translucent as the original leaves it.</summary>
+    [Test]
+    [GameData]
+    public void ThePictureComesAndGoesAsInTheOriginal()
+    {
+        Talk movie = Open(false, Page(4), 4), native = Open(true, Page(4), 4);
+        double Plate() => Named(movie, "m_imagePlate") is AsContainer { visible: true, numChildren: > 0 } p ? p.getChildAt(0).alpha : 0;
+        void Both(TalkCinematicController.TalkContent page) { movie.C.OnServerPage(page, 4); native.C.OnServerPage(page, 4); }
+        Both(new() { Script = "One", ImagePlate = "Data/Resource/Image/a.dds" });
+        SameMotion(movie, native, 20, ("opacity coming", Plate, () => native.Window.PlateAlpha));
+        Assert.That(native.Window.PlateAlpha, Is.EqualTo(0.9).Within(1e-6));
+        Both(new() { Script = "Two" });
+        SameMotion(movie, native, 20, ("opacity going", Plate, () => native.Window.PlateAlpha));
+    }
+
+    /// <summary>A maid's line stands at the top when it is alone.</summary>
+    [Test]
+    [GameData]
+    public void AMaidsLinesStandWhereTheOriginalHasThem()
+    {
+        foreach (var (mood, affinity) in new[] { ("Mood", ""), ("Mood", "Affinity") })
+        {
+            string[] Lines(bool native)
+            {
+                var t = Open(native, Page(4), 4);
+                t.C.ShowMaidRewardPage(new[] { Item.Create(GameTables.Shared(TalkCinematicTests.Packs(), "en").Items, 20000001, 1) }, "Reward", mood, affinity, false);
+                t.C.ModifyScript("Two", null);
+                t.Run(90);
+                if (native) return t.Window.Values.Select(v => FormattableString.Invariant($"{v.Text} {v.Y - TalkWindow.MaidY:0.#}")).ToArray();
+                var box = (AsContainer)Named(t, "m_maidDummy");
+                return Enumerable.Range(0, box.numChildren).Select(box.getChildAt).OfType<AsTextField>().Where(f => f.visible && f.text.Length > 0).OrderBy(f => f.y)
+                    .Select(f => FormattableString.Invariant($"{f.text} {f.y:0.#}")).ToArray();
+            }
+            Assert.That(Lines(true), Is.EqualTo(Lines(false)), $"'{mood}' '{affinity}'");
+        }
+    }
+
+    /// <summary>A maid's lucky gift sets off the firework, and its glow goes on for as long as it is shown.</summary>
+    [Test]
+    [GameData]
+    public void AMaidsLuckyGiftShinesAsInTheOriginal()
+    {
+        foreach (bool lucky in new[] { true, false })
+        {
+            string[] Frames(bool native)
+            {
+                var t = Open(native, Page(4), 4);
+                t.Run(20);
+                t.C.ShowMaidRewardPage(new[] { Item.Create(GameTables.Shared(TalkCinematicTests.Packs(), "en").Items, 20000001, 1) }, "Reward", "Mood", "Affinity", lucky);
+                t.C.ModifyScript("Two", null);
+                var seen = new List<string>();
+                foreach (int run in new[] { 2, 28, 50, 60, 45 })
+                {
+                    t.Run(run);
+                    double fire, glow;
+                    if (native) (fire, glow) = (t.Window.FireworkFrame, t.Window.Lucky ? t.Window.LuckyFrame % 90 : -1);
+                    else (fire, glow) = (FrameOf(t, "talk_movie_firework"), FrameOf(t, "export_effect_particle3"));
+                    seen.Add(FormattableString.Invariant($"{fire:0} {glow:0}"));
+                }
+                return seen.ToArray();
+            }
+            Assert.That(Frames(true), Is.EqualTo(Frames(false)), lucky ? "lucky" : "plain");
+        }
+    }
+
+    /// <summary>The frame, from 0, the movie's clip of a class shows, -1 without one.</summary>
+    static double FrameOf(Talk t, string type)
+    {
+        double found = -1;
+        void Look(AsDisplayObject o)
+        {
+            if (o is AsMovieClip m && t.Host.RT.ClassOf(m)?.LocalName == type) found = m.currentFrame - 1;
+            if (o is AsContainer c) for (int i = 0; i < c.numChildren; i++) Look(c.getChildAt(i));
+        }
+        Look(((AsDisplayObject)t.Host.Entity).Parent ?? (AsDisplayObject)t.Host.Entity);
+        return found;
     }
 
     static TalkWindowHost Reward(out Talk t)
