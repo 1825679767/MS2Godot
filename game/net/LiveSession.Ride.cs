@@ -41,9 +41,16 @@ public partial class LiveSession
     public bool SendRideOffFromUi()
     {
         if (game == null || player == null || !IsInstanceValid(player)) return false;
-        var ride = player.Mount?.Data;
-        return RideOff.RequestFromUi(player.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false, Send) == RideOff.Outcome.Sent;
+        var mount = player.Mount;
+        var ride = mount?.Data;
+        long now = System.Environment.TickCount64;
+        if (!rideOffButton.MayAsk(mount, now)) return false;
+        if (RideOff.RequestFromUi(mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false, Send) != RideOff.Outcome.Sent) return false;
+        rideOffButton.Asked(mount, now);
+        return true;
     }
+
+    readonly RideOff.UiButtonGate rideOffButton = new();
 
     /// <summary>The attack key (action 0x49401) as held state, which the HUD's key events set (Unk_PCMove::IsActionKeyDown).</summary>
     public bool AttackKeyHeld;

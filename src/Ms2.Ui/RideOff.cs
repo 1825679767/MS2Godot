@@ -58,6 +58,25 @@ public static class RideOff
         Request(riding, hasRideeData, rideeType, enableRideOffUI, ActionTypeUi, allowsBattleMount: true,
             new Ms2.Net.Packets.RideOffSkillRequest(new Ms2.Net.Packets.RideOffAction(ActionTypeUi, 0)), send);
 
+    /// <summary>
+    /// Ours: the client sends the button's request on every click until the answer takes the mount away, so a double click asks
+    /// twice, and the second one can reach a server that has the player on foot, or on the next mount. A click on a mount
+    /// already asked for is dropped for <see cref="WaitMs"/>; after that the request counts as unanswered and may go again.
+    /// </summary>
+    public sealed class UiButtonGate
+    {
+        public const long WaitMs = 2000;
+        object asked;
+        long askedAt;
+
+        /// <summary>Whether a click may ask for <paramref name="mount"/> (the ride's own object: the next ride has another).</summary>
+        public bool MayAsk(object mount, long nowMs) => mount == null || !ReferenceEquals(mount, asked) || nowMs - askedAt >= WaitMs;
+
+        public void Asked(object mount, long nowMs) { asked = mount; askedAt = nowMs; }
+
+        public void Clear() { asked = null; askedAt = 0; }
+    }
+
     /// <summary>MyPC::TryUseChairOrBed (@0x1415248d0, mypc.cpp:1734-1759) type constants for ladder and rope (RideOffTakeLR m_n2c).</summary>
     public const int LadderType = unchecked((int)0xbadf0a13), RopeType = unchecked((int)0xc13e30c8);
     /// <summary>RideOffActionAutoClimb m_nType (0x12 = 18, commonfiles/rideonaction.cpp:470, mypc.cpp:3522-3528).</summary>

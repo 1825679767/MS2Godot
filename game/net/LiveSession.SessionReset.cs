@@ -148,6 +148,7 @@ public partial class LiveSession
         r.Register(nameof(BattleRecords), () => BattleRecords.ClearAll());
         r.Register(nameof(OwnSkillSets), () => OwnSkillSets.Drop(null, KeyTable));
         r.Register(nameof(ownBuffSkillSets), () => ownBuffSkillSets?.Forget());
+        r.Register(nameof(rideOffButton), () => rideOffButton.Clear());
         r.Register(nameof(KeyTable), () => KeyTable.Reset());
         r.Register(nameof(SkillPoints), () => SkillPoints.Clear());
         r.Register(nameof(SkillBook), () => SkillBook = null);

@@ -74,6 +74,30 @@ public class RideOffTests
         Assert.That(sent, Is.Empty);
     }
 
+    /// <summary>Clicks on the dismount button while the request is on its way ask once; the next mount, or no answer in time, asks again.</summary>
+    [Test]
+    public void ASecondClickOnTheDismountButtonWaitsForTheAnswer()
+    {
+        var gate = new RideOff.UiButtonGate();
+        object mount = new(), next = new();
+        var asked = new List<long>();
+        void Click(object m, long now)
+        {
+            if (!gate.MayAsk(m, now)) return;
+            asked.Add(now);
+            gate.Asked(m, now);
+        }
+        Click(mount, 5);
+        Click(mount, 105);
+        Click(mount, 5 + RideOff.UiButtonGate.WaitMs - 1);
+        Assert.That(asked, Is.EqualTo(new long[] { 5 }));
+        Click(mount, 5 + RideOff.UiButtonGate.WaitMs);
+        Assert.That(asked, Has.Count.EqualTo(2), "no answer came");
+        Click(next, 6 + RideOff.UiButtonGate.WaitMs);
+        Assert.That(asked, Has.Count.EqualTo(3), "another mount");
+        Assert.That(gate.MayAsk(null, 0), Is.True, "on foot: the request's own check answers");
+    }
+
     [Test]
     public void BasicTypeNames()
     {
