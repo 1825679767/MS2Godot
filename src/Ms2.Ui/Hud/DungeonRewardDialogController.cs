@@ -41,6 +41,7 @@ public sealed class DungeonRewardDialogController : UiController
     public const int GuildRaidGroup = 6;
 
     public override string Movie => "uidungeonrewarddialog";
+    public override int LoadLayer => CommonDepth.CinematicDialog;   // m_2c = 0x1b (uidungeonrewarddialog.cpp:294)
     protected override string EntityMethod => "alignment";
     /// <summary>
     /// The round boxes (dungeon_reward_numLeft, numCenter, numRight) draw their digits with the image font massive_common_fontimage,

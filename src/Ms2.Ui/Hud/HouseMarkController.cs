@@ -35,7 +35,7 @@ public sealed class HouseMarkController : UiController
     /// <summary>HouseMarkShowClippingDown (+0x12f0, 200, constantsblocks.cpp:786).</summary>
     public float ClippingDown = 200;
     /// <summary>UgcHomeSaleWaitingTime (+0x4180, 0, constantsblocks.cpp:920).</summary>
-    public int SaleWaitingTime;
+    public Func<int> SaleWaitingTime = () => 0;
     /// <summary>AddressPopupDuration (+0x4390, 3000, constantsblocks.cpp:926).</summary>
     public int PopupDuration = 3000;
     /// <summary>HouseMarkPopupDistance (+0x1348, int 200, constantsblocks.cpp:786; 160 in the data): the plot popup's
@@ -308,7 +308,7 @@ public sealed class HouseMarkController : UiController
         }
         if (state == 1 && SaleState(m.Group) is { State: 4 } s)
         {
-            int n = WaitingProgress(s.Value, SaleWaitingTime, ServerTime());
+            int n = WaitingProgress(s.Value, SaleWaitingTime(), ServerTime());
             if (n != m.WaitingProgress) SetWaitingProgress(m, n);
         }
     }

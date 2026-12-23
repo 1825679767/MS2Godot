@@ -32,7 +32,8 @@ public partial class As3View : Node2D
     bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
-    double frameTime, caretTime;
+    FramePacer pacer;
+    double caretTime;
 
     /// <summary>The movie frames per second over the movie's own rate (the fast talk's open and close,
     /// TalkCinematicController.FrameSpeed); 1 for every other movie. Interval timers keep the real time.</summary>
@@ -263,26 +264,6 @@ public partial class As3View : Node2D
     /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
     public double MaxAdvanceDelta;
 
-    /// <summary>For <paramref name="seconds"/>, a game frame that runs no movie frame runs an enterFrame-only step
-    /// (the tween step of <see cref="Ms2.Avm2.Flash.Player.Advance"/>, an enterFrame with no timeline advance) once about 1/<paramref name="hz"/> s has gone by,
-    /// so the movie's time-based tweens (the message box's open and close, which read getTimer on enterFrame) draw at
-    /// <paramref name="hz"/> instead of the movie's frame rate. Timelines and timers keep the movie's own clock.
-    /// Only for a movie whose enterFrame listeners are tweens or one-shot (the message box).</summary>
-    public void StepTweensFor(double hz, double seconds)
-    {
-        if (hz <= 0 || seconds <= 0) return;
-        tweenHz = hz;
-        tweenLeft = Math.Max(tweenLeft, seconds);
-    }
-
-    /// <summary>Ends <see cref="StepTweensFor"/> early (the movie hid before its tween time ran out).</summary>
-    public void StopTweens()
-    {
-        tweenLeft = 0;
-        sinceEnterFrame = 0;
-    }
-    double tweenHz, tweenLeft, sinceEnterFrame;
-
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -299,26 +280,11 @@ public partial class As3View : Node2D
     {
         if (AutoPlay)
         {
-            frameTime += delta * FrameSpeed;
-            double step = 1.0 / Math.Max(1, Player.FrameRate);
-            int n = 0;
-            while (frameTime >= step && n < 4) { frameTime -= step; n++; }
-            if (frameTime > step) frameTime = 0;
+            int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);   // perf-ok: FramePacer.Take, a struct's own method, no LINQ
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            bool tweenStep = false;
-            if (tweenLeft > 0)
-            {
-                tweenLeft -= delta;
-                if (n > 0) sinceEnterFrame = 0;
-                else if (tweenHz > Player.FrameRate && (sinceEnterFrame += delta) >= 1 / tweenHz - delta / 2)
-                {
-                    sinceEnterFrame = Math.Max(0, sinceEnterFrame - 1 / tweenHz);   // the frame nearest each step, the rest carried
-                    tweenStep = true;
-                }
-            }
-            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached
-            // (and the tween step), then one render event chain for all of them
-            Player.Advance(delta * 1000, n, tweenStep);
+            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached,
+            // then one render event chain for all of them
+            Player.Advance(delta * 1000, n);
             Ticks += n;
             TickMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
@@ -1047,9 +1013,13 @@ public partial class As3View : Node2D
             case AsBitmap bm when bm.bitmapData?.Source is string url: return (url, bm.bitmapData.width, bm.bitmapData.height);
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc: return (isc, ib.bitmapData.ImageId);
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return g2;
+            case AsVideo: return VideoKey;
             default: return null;
         }
     }
+
+    static readonly object VideoKey = new();
+    static readonly StringName VideoSlotName = "VideoSlot";
 
     /// <summary>The content key of a shape drawn through a scale-9 grid: its symbol and the grid context's values.</summary>
     sealed record ShapeNineKey(JsonObject Symbol, Rect2 Grid, Rect2 Bounds, float Sx, float Sy, Transform2D? Chain);
@@ -1073,6 +1043,7 @@ public partial class As3View : Node2D
                 return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
+            case AsVideo: return new Node2D { Name = VideoSlotName };     // the place a MovieVideo draws the picture in
             default: return null;
         }
     }

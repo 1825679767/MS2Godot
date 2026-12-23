@@ -67,6 +67,15 @@ public partial class HudScene
         OpenAttendGift();
     }
 
+    /// <summary>The talk's action on this window (<see cref="AttendGiftState.OpenFromTalk"/>).</summary>
+    void OpenAttendGiftFromTalk(string argument)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        WatchAttend();
+        live.AttendDialog.OpenFromTalk(argument, () => attendGift?.CloseAtOnce(),
+            key => MessageBoxQueue.ShowMessageBox(hudModel.Tables.Common(key) ?? "", 0, null, ""), live.EndTalkMode0);
+    }
+
     void OpenAttendGift()
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
@@ -83,6 +92,7 @@ public partial class HudScene
             ActionKeyDown = CompactActionDown,
             IsPreviewHudOn = () => itemPreviewHudOn,            // ItemPreviewMgr::IsHudOn (uiattendgiftdialog.cpp:628)
             PreviewItem = item => OpenItemPreview(item, 0),     // ItemPreviewMgr::OpenPreview(item, 0) (uiattendgiftdialog.cpp:628)
+            ShowDetail = WebBrowser.Navigate,                   // FUN_1418fe220 (uiattendgiftdialog.cpp:294)
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

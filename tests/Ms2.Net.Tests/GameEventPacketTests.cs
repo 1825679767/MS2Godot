@@ -81,6 +81,25 @@ public class GameEventPacketTests
     }
 
     [Test]
+    public void SaleItemsRestrictedKeepsItsItemIds()
+    {
+        // vfunc_4 (@0x1403c9630, gameevent.cpp:3872-3877): id, i32 count, count x i32; the ids used to be read and thrown away
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(3);
+            w.WriteUnicodeString("SaleItemsRestricted"); w.WriteInt(31); w.WriteInt(2); w.WriteInt(20000001); w.WriteInt(20000002);
+            w.WriteUnicodeString("SaleItemsRestricted"); w.WriteInt(32); w.WriteInt(0);
+            Shutdown(w, 8, (2000006, 1));
+        }));
+        Assert.That(m.Truncated, Is.False);
+        var events = m.EventContexts.OfType<SaleItemsRestrictedEvent>().ToList();
+        Assert.That(events.Select(e => e.Id), Is.EqualTo(new[] { 31, 32 }));
+        Assert.That(events[0].ItemIds, Is.EqualTo(new[] { 20000001, 20000002 }));
+        Assert.That(events[1].ItemIds, Is.Empty);
+        Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 8 }), "the entry after them is still read");
+    }
+
+    [Test]
     public void OtherTypesBeforeTheShutdownAreRead()
     {
         // the client reads every entry with its type's vfunc_4 (Packet1, gameeventmanagercli.cpp:131-170)
@@ -271,17 +290,37 @@ public class GameEventPacketTests
     public void StringBoardAndLinkEventsKeepTheirTextAndAddress()
     {
         // GameEventStringBoard (gameeventstringboard.cpp:70): id, I string id, W text; StringBoardLink (:109): id, W address.
-        // The same-shaped event UpdateString (id, W) is read past, not kept.
+        // The same-shaped event RankDuel (id, W) is read past, not kept.
         var m = GameEventMessage.Read(Reader(w =>
         {
             w.WriteByte(1); w.WriteInt(3);
             w.WriteUnicodeString("StringBoard"); w.WriteInt(21); w.WriteInt(0); w.WriteUnicodeString("Welcome to the server");
             w.WriteUnicodeString("StringBoardLink"); w.WriteInt(23); w.WriteUnicodeString("https://example.invalid/news");
-            w.WriteUnicodeString("UpdateString"); w.WriteInt(24); w.WriteUnicodeString("no");
+            w.WriteUnicodeString("RankDuel"); w.WriteInt(24); w.WriteUnicodeString("no");
         }));
         Assert.That(m.Truncated, Is.False);
         Assert.That(m.EventContexts.OfType<StringBoardEvent>(), Is.EqualTo(new[] { new StringBoardEvent(21, 0, "Welcome to the server") }));
         Assert.That(m.EventContexts.OfType<StringBoardLinkEvent>(), Is.EqualTo(new[] { new StringBoardLinkEvent(23, "https://example.invalid/news") }));
+    }
+
+    /// <summary>GameEventOntime (gameevent.cpp:1131): id, L the end; GameEventUpdateString (:2625): id, W the rows' xml. The events behind them
+    /// are still read at the right place.</summary>
+    [Test]
+    public void OntimeAndUpdateStringEventsKeepTheirEndAndTheirRows()
+    {
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(1); w.WriteInt(4);
+            w.WriteUnicodeString("Ontime"); w.WriteInt(51); w.WriteLong(1_700_000_600);
+            w.WriteUnicodeString("UpdateString"); w.WriteInt(52); w.WriteUnicodeString("<ms2/>");
+            w.WriteUnicodeString("ShutdownDummy"); w.WriteInt(53); w.WriteLong(7);
+            w.WriteUnicodeString("StringBoardLink"); w.WriteInt(54); w.WriteUnicodeString("https://example.invalid/news");
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.EventContexts, Is.EqualTo(new object[]
+        {
+            new OntimeEvent(51, 1_700_000_600), new UpdateStringEvent(52, "<ms2/>"), new StringBoardLinkEvent(54, "https://example.invalid/news"),
+        }));
     }
 
     [Test]

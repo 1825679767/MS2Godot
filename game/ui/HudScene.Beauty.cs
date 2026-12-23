@@ -145,10 +145,12 @@ public partial class HudScene
             (beautyStyleFlow.Current?.Customize as BeautyCustomize)?.SaveColors();
             beautyFlow.Current?.OnItemEvent();
         }
-        void OnOwnCodiTabChanged(bool active)   // NotifyChangeActiveMyCodiTab (uiitemcoloringdialog.cpp:561, uiitemeditdialog.cpp)
+        void OnOwnCodiTabChanged(bool active)   // NotifyChangeActiveMyCodiTab (uiitemcoloringdialog.cpp:561, uiitemeditdialog.cpp, and the two beauty windows)
         {
             itemColoringFlow.Current?.OnActiveMyCodiTabChanged(active);
             itemEditFlow.Current?.OnCodiTabChanged(active);
+            beautyFlow.Current?.OnCodiTabChanged(active);        // uibeautyshopdialog.cpp:558
+            beautyStyleFlow.Current?.OnCodiTabChanged(active);   // uibeautyshopstyledialog.cpp:1399
         }
         void CloseBeautyAll()
         {
@@ -217,8 +219,11 @@ public partial class HudScene
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
             NotEnough = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                          // FUN_14134a2e0 @0x14134a2e0
             Unavailable = () => ColoringShop(live).ShowLackCurrency(4, 0, 0),                                          // FUN_14134a120(4, 0, 0) (result 0x14)
+            // packet mode 9 (uibeautyshopdialog.cpp:1538-1543): the item's name in the common string 0x996
+            ItemNoticeText = id => hudModel.Tables.Common(0x996) is { Length: > 0 } t ? Ms2.Quest.ClientFormat.Format(t, hudModel.Tables.ItemName(id)) : null,
             // CanPayFee @0x14134a1d0 (unit_141347b10.cpp:574-620): the wallet of the fee's currency against the unsigned price
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),
+            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             IsEquipCap = () => live.Me.User != null
                 && ((live.Me.Outfit2?.Any(e => e.Slot == EquipSlot.CP) ?? false) || (live.Me.Equips?.Any(e => e.Slot == EquipSlot.CP) ?? false)),
             // PC::FUN_141655e10 (pc.cpp:1364, @0x141655e10) = CEquipment::FUN_1411e1860(slot, 6, 0) (equipment.cpp:820-834): layers 5 down to 0,
@@ -252,7 +257,7 @@ public partial class HudScene
             IsItemShown = id => live.Me.User != null
                 && ((live.Me.Equips?.Any(e => e.Id == id) ?? false) || (live.Me.Outfit2?.Any(e => e.Id == id) ?? false)),
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),   // EditItems::SelectId @0x140ccb680
-            PlayHairApplyEffect = () => PlayHairApply(live),
+            PlayHairApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubHair),
             // Customize::ApplyPalette @0x140cd3220 / Customize::SetColors @0x140cd32f0 on the edit item
             ApplyPalette = (palette, color) => BeautyColorEdit(cRef)?.ApplyPalette(palette, color),
             SetColors = (value, slot) => BeautyColorEdit(cRef)?.SetColors(value, slot),
@@ -290,6 +295,11 @@ public partial class HudScene
             Customize = tables.ItemModels.CustomizeFor,
             Tables = tables,   // InitColorsFromPalette
         };
+        // FUN_141420b30 over what the own player wears (unit_141420a70.cpp:39)
+        EquipItem Hand(int slot, int layer, bool usable) => live.Me.Equips?.FirstOrDefault(w => (int)w.Slot == slot
+            && WornEquips.Layer(w, Ms2Godot.Net.LiveSession.WornLayer) == layer && (!usable || live.CanUseOwnItem(w)));
+        slots.WornPairSlot = d => slots.PairSlotOf(d, (slot, layer) => Hand(slot, layer, false), slot => Hand(slot, 1, true) ?? Hand(slot, 0, true),
+            hudModel.IsFeatureEnabled(0xda), w => ItemLevels.Of(InventoryController.ToItem(w, tables.Items))?.Total ?? 0);
         var avatar = new BeautyOwnAvatar(live.Me, Ms2Godot.Net.LiveSession.WornLayer,
             id => WornEquipment.IsCustomizeKind(tables.Items.Get(id), tables.ItemModels))
         {
@@ -389,6 +399,7 @@ public partial class HudScene
             ItemName = id => hudModel.Tables.ItemName(id),
             ItemInfo = BuildBeautyItemInfo,
             CloneWorn = uid => (live.Me.Outfit2?.FirstOrDefault(e => e.Uid == uid) ?? live.Me.Equips?.FirstOrDefault(e => e.Uid == uid))?.Clone(),
+            CapSlotHidden = () => GemEquip.IsSlotHidden(live.Me.Gems, 0),   // PCGemEquip::IsSlotHidden (gemslot_2.cpp:219)
             IsEquipCap = () => live.Me.User != null
                 && ((live.Me.Outfit2?.Any(e => e.Slot == EquipSlot.CP) ?? false) || (live.Me.Equips?.Any(e => e.Slot == EquipSlot.CP) ?? false)),
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
@@ -411,7 +422,7 @@ public partial class HudScene
                 return true;
             },
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),
-            PlayHairApplyEffect = () => PlayHairApply(live),
+            PlayHairApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubHair),
             ApplyCapPreview = show =>
             {
                 if (cRef.Customize is not BeautyCustomize cap) return;
@@ -429,12 +440,13 @@ public partial class HudScene
         return c;
     }
 
-    /// <summary>PlayHairApplyEffect (@0x140f01350): with a local player, state 0xe if it is not in it, PCBase::FUN_14166cc40(0x50) (the hair
-    /// sub-state), then the CommonResource +0x2e0 effect (<see cref="WaitingSelectState.CustomizingFinishEffectKey"/>) on it.</summary>
-    void PlayHairApply(Ms2Godot.Net.LiveSession live)
+    /// <summary>PlayHairApplyEffect (@0x140f01350, the hair sub-state 0x50) and the item edit's vfunc_24 (@0x1419bd210,
+    /// uiitemeditdialog.cpp:350-371, the cap sub-state 0x4c): with a local player, state 0xe if it is not in it, the sub-state
+    /// (PCBase::FUN_14166cc40), then the CommonResource +0x2e0 effect (<see cref="WaitingSelectState.CustomizingFinishEffectKey"/>) on it.</summary>
+    void PlayApplyEffect(Ms2Godot.Net.LiveSession live, int subState)
     {
-        if (OwnPlayer() is not { } pc) return;
-        pc.EnsureWaitingSelectAndSub(WaitingSelectState.SubHair);
+        if (live == null || OwnPlayer() is not { } pc) return;
+        pc.EnsureWaitingSelectAndSub(subState);
         live.PlayOwnCommonEffect(WaitingSelectState.CustomizingFinishEffectKey);
     }
 
@@ -547,6 +559,8 @@ public partial class HudScene
         EndTalk = () => live?.EndTalk(),
         CameraEditOpen = SetCameraEdit,               // m_1a8 = FindCameraEditDialog(0x4ef2) (uiitemeditdialog.cpp:252)
         CameraEnable = CameraEditEnable,              // m_1a8->SetEnableFlagIfHidden (vfunc_15 @0x1419bcd90)
+        PlayApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubCap),   // vfunc_24 (:350-371)
+        GuideText = () => Ms2.Ui.FeatureElements.Constants(assets.Packs).String("mirrorGuideMoviePath", ""),   // the guide movie's path (:247)
     };
 
     void ShowItemEdit(ItemEditDialogController c)

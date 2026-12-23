@@ -581,7 +581,15 @@ public sealed class MessengerBrowser
 
     /// <summary>FUN_1412750f0(item, count, 0x2ba, 0x2b9) itself, with no UGC-type skip: the blueprint result
     /// (UIItemBlueprintCreateDialog::OnItemEditComplete, uiitemblueprintcreatedialog.cpp:5319) calls it for its made item.</summary>
-    public void AddTakeItemLine(Item item, uint count)
+    public void AddTakeItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x2ba, 0x2b9);
+
+    /// <summary>FUN_1412750f0(item, count, 0x28b, 0x28a) at the end of RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1106): the
+    /// line of an item sold to a shop.</summary>
+    public void AddSoldItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x28b, 0x28a);
+
+    /// <summary>FUN_141a24890 (uimessenger.cpp:3258): the caller's string for a count over 1 and the one for a single item; an
+    /// install item always takes the _ugc_cube pair (700 / 699), so a sold one writes the line of a taken one, as the client does.</summary>
+    void AddItemCountLine(Item item, uint count, int manyId, int oneId)
     {
         if (item?.Data == null) return;
         var t = Tables;
@@ -590,8 +598,8 @@ public sealed class MessengerBrowser
             (uint)GlobalScreen.FontSize, ClientFormat.Format(t.Common("s_format_item"), name));
         bool install = item.Data.IsInstallItem;
         string text = count > 1
-            ? ClientFormat.Format(t.Common(install ? "s_msg_take_item_count_ugc_cube" : "s_msg_take_item_count"), html, count)
-            : ClientFormat.Format(t.Common(install ? "s_msg_take_item_ugc_cube" : "s_msg_take_item"), html);
+            ? ClientFormat.Format(t.Common(install ? 700 : manyId), html, count)
+            : ClientFormat.Format(t.Common(install ? 699 : oneId), html);
         AddSystemLine(text, TalkKind.Item);
     }
 

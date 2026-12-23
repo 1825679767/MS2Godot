@@ -9,6 +9,7 @@ namespace Ms2.Ui.Hud;
 /// stop it (vfunc_53, uiscenelogin.cpp:154-156, uiscenemodeselect.cpp:83-85). OnLoadInit (@0x1419952a0) loads the playlist and sets the
 /// player to maintainAspectRatio 16:9 at its own size. The playlist, Esc, the end times and the stream status are
 /// <see cref="IntroMovie"/>.
+/// Nothing in the game creates this controller, on purpose: the original's company intro movie is not played at the start.
 /// The movie raises two player calls. OnMovieStatus (vfunc_30 @0x1419956b0) is <see cref="IntroMovie.Status"/>: the stream's stop or an
 /// error of the playing url goes to the next scene. onMovieCuePoint (vfunc_31 @0x141995760) is UISwfEntity's, which does nothing with it.
 /// </summary>
@@ -18,6 +19,7 @@ public sealed class IntroMovieController : UiController
     const string EntityClass = "scaleform.ms2.video.IntroMovie";
 
     public override string Movie => "uiintromovie";
+    public override int LoadLayer => CommonDepth.Scene;   // m_2c = 0xc (UIVideoContents, uiupperhuddialog.cpp:1051)
     protected override string EntityMethod => "";
     protected override bool IsDialog => false;      // a UISwfEntity on layer 2 (vfunc_52 AddToLayer(this, 2))
     public override AsObject FindEntity() => FindByClass(EntityClass);

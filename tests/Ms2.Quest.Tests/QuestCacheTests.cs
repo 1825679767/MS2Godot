@@ -39,6 +39,50 @@ public class QuestCacheTests
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
+
+    /// <summary>
+    /// The connected server's numbers (the server extension BalanceTables) are the session's: a table parsed while a server
+    /// sent some writes the same file as without, and a table read from the file gives them as a parsed one does.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ACachedTableFollowsTheConnectedServersNumbers()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var languages = new GameStrings(packs, "en").Languages;
+        var locale = Ms2.Ui.LobbyFeatures.LocaleOf(packs);
+        var on = Ms2.Ui.LobbyFeatures.Enabled(packs);
+        var set = new Ms2Godot.Tests.BalanceBytes().Row(BalanceSection.NextExp, 2, 777)
+            .Row(BalanceSection.Factor, QuestRewards.MultiQuestRewardMeso * 1000 + 4, BitConverter.SingleToInt32Bits(0.25f)).Set();
+        var overlay = BalanceOverlay.Of(packs);
+        var dir = Path.Combine(Path.GetTempPath(), "ms2-questcache-bal-" + Guid.NewGuid().ToString("N"));
+        (long, float) Numbers(QuestTable t) => (t.Rewards.GetNextExp(2), t.Rewards.GetMultiControlFactor(QuestRewards.MultiQuestRewardMeso, 4));
+        try
+        {
+            var parsed = QuestTable.LoadEnabled(packs, languages, locale, on, null, out _);
+            var own = Numbers(parsed);
+            Assert.That(own.Item1, Is.Not.EqualTo(777));
+            Assert.That(own.Item2, Is.Not.EqualTo(0.25f));
+            var store = new CacheStore(dir);
+            overlay.Set(set);
+            Assert.That(QuestTable.BuildCacheEnabled(packs, languages, locale, on, store), Is.True);
+            var cached = QuestTable.LoadEnabled(packs, languages, locale, on, store, out var outcome);
+            Assert.That(outcome.Source, Is.EqualTo("cache"));
+            Assert.That(Numbers(cached), Is.EqualTo((777L, 0.25f)));
+            Assert.That(Numbers(parsed), Is.EqualTo((777L, 0.25f)));
+            overlay.Clear();
+            Assert.That(Numbers(cached), Is.EqualTo(own), "the file holds the client's own numbers");
+            Assert.That(Snapshot.Diff(parsed, cached), Is.Null);
+            // read without a pack set: the table's own numbers
+            Assert.That(Numbers(QuestTable.FromSnapshot(Snapshot.Write(parsed), _ => true)), Is.EqualTo(own));
+        }
+        finally
+        {
+            overlay.Clear();
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>The field meta table, its map graph and the field missions read back from their files are the parsed ones.</summary>
     [Test]
     [GameData]

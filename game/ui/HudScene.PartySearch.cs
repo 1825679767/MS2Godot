@@ -36,10 +36,11 @@ public partial class HudScene
             SystemNoticeText(args is { Length: > 0 } ? Ms2.Quest.ClientFormat.Format(t.Common(id), args) : t.Common(id));
         Action<int> box = id => MessageBoxQueue.Show(MessageBoxQueue.Create(0, t.Common(id), null, ""));
         Action<string> boxByKey = key => MessageBoxQueue.Show(MessageBoxQueue.Create(0, t.Common(key) ?? "", null, ""));
-        book.Notice += notice; book.Box += box; book.BoxByKey += boxByKey;
+        Action<int, int> line = (id, kind) => ChatLog.AddSystemLine(t.Common(id), kind);
+        book.Notice += notice; book.Box += box; book.BoxByKey += boxByKey; book.ChatLine += line;
         unwatchPartySearch = () =>
         {
-            book.Notice -= notice; book.Box -= box; book.BoxByKey -= boxByKey;
+            book.Notice -= notice; book.Box -= box; book.BoxByKey -= boxByKey; book.ChatLine -= line;
             partySearch?.Detach();
             partySearchRegister?.Detach();
         };
@@ -54,6 +55,7 @@ public partial class HudScene
     /// <summary>OpenDialog(0x4eda): the search window, one search sent after its delay (Tick).</summary>
     void OpenPartySearch()
     {
+        if (!PartySearchOpen && !PartySearchDialogController.CanOpen(id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true, id => SystemNoticeText(hudModel.Tables.Common(id) ?? ""))) return;
         if (GuideRefusesOpen("PartySearchDialog")) return;
         if (PartySearchOpen || partyBook == null) return;
         WatchPartySearch();

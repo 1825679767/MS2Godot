@@ -431,6 +431,25 @@ public class DontAskConfirmBoxTests
         Assert.That(errors, Is.Empty);
     }
 
+    /// <summary>In the NA region the ticks go with the account file's load (gameoption.cpp:1773-1780) and at each character select
+    /// (scenestatemulti.cpp:354-361).</summary>
+    [Test]
+    public void TheNaRegionAsksAgainAfterALoginAndACharacterSelect()
+    {
+        var c = new GameOption.AccountCommunity { DisplayChatComfirmSuper = false, DisplayChatComfirmWorld = false, DisplayChatComfirmChannel = false, DisableBuddyRequest = true };
+        c.AskChatsAgain();
+        Assert.That((c.DisplayChatComfirmSuper, c.DisplayChatComfirmWorld, c.DisplayChatComfirmChannel, c.DisableBuddyRequest), Is.EqualTo((true, true, true, true)));
+
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        string Source(params string[] p) => System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine(p.Prepend(dir.FullName).ToArray())), @"\s+", " ");
+        string options = Source("game", "scripts", "GameOptions.cs");
+        Assert.That(options, Does.Contain("accountCommunity.Load(accountDoc); if (RegionNa()) accountCommunity.AskChatsAgain();"));
+        Assert.That(options, Does.Contain("AccountCommunity.AskChatsAgain(); Etc.LastCheckDontAskCubeBuy = 0; if (characterPath != null) SaveCharacterSettings();"));
+        string flow = Source("game", "flow", "GameFlow.cs");
+        Assert.That(flow[flow.IndexOf("case State.Lobby: DiscordPresence", StringComparison.Ordinal)..], Does.Match("^case State.Lobby: .*?AskAgainAtCharacterSelect\\(\\);.*?break;"));
+    }
+
     [Test]
     public void HudSceneWiresRegionJpForDontAskConfirmBoxes()
     {

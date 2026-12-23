@@ -71,6 +71,12 @@ public sealed class AdventureLevelExpBarController : UiController
         }
     }
 
+    /// <summary>The bar again after the connected server's experience per level came or went.</summary>
+    public void RefreshPoint()
+    {
+        if (Host?.Entity != null && Model.IsFeatureEnabled(Feature)) SetPoint(0);
+    }
+
     /// <summary>SetPoint (@0x140ba6cf0): setPoint(cur %, displayed %, StringFormat("0", gain) = "0", level &gt;=
     /// AdventureLevelStartLevel).</summary>
     public void SetPoint(long gain)

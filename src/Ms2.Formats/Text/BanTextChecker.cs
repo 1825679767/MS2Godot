@@ -506,6 +506,15 @@ public sealed class BanTextChecker
         Check(title, (Checks)0xd1, new Limit(3, 14, true, false, false, false, false), out message, "s_ban_check_title_err_any_word",
             TitleLimitKeys);
 
+    /// <summary>CBanTextChecker::CheckBillboardTitle (@0x140226440, commonstringtable.cpp:902): the options (0xd8, true), kind 3 = 0x8c1
+    /// (s_ban_check_title_err_any_word) and kind 4 = 0x8c2; a word hit shows the title text.</summary>
+    public int CheckBillboardTitle(string title, out string message) =>
+        Check(title, (Checks)0xd8, default, out message, "s_ban_check_title_err_any_word");
+
+    /// <summary>CBanTextChecker::CheckBillboardDescription (@0x140226590, commonstringtable.cpp:913): the same strings and options as
+    /// <see cref="CheckContentText"/>.</summary>
+    public int CheckBillboardDescription(string description, out string message) => CheckContentText(description, out message);
+
     /// <summary>CBanTextChecker::CheckContentText (@0x140225de0, commonstringtable.cpp:880): the same with kind 3 = 0x8c3
     /// (s_ban_check_comment_err_any_word) and kind 4 = 0x8c4; a word hit shows the content text.</summary>
     public int CheckContentText(string content, out string message) =>

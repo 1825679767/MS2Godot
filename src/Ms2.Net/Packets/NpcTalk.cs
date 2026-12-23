@@ -33,11 +33,11 @@ public abstract record NpcTalkMessage {
     /// <summary>Mode 3 sub 5 (OnRewardItems, uitalkcinematic.cpp:1250): i32 count, each i32 item id, u8 rarity, i32 amount, then the item body
     /// when the item data knows the id (CItem::FUN_140523c40; an unknown id reads no body).</summary>
     public sealed record RewardItems(IReadOnlyList<(int ItemId, int Rarity, int Amount)> Items) : NpcTalkMessage;
-    /// <summary>Mode 3 sub 6 (OnRewardMerat): i64.</summary>
+    /// <summary>Mode 3 sub 6 (OnRewardMerat): i64, the talk's exp: the page and the reward notice show it as exp.</summary>
     public sealed record RewardMerat(long Amount) : NpcTalkMessage;
     /// <summary>Mode 3 sub 7 (OnRewardMeso): i64.</summary>
     public sealed record RewardMeso(long Amount) : NpcTalkMessage;
-    /// <summary>Mode 3 sub 8 (OnRewardExp): i32. The Maple2 server writes an i64; the client reads the low half and ignores the rest.</summary>
+    /// <summary>Mode 3 sub 8 (OnRewardExp): i32, the talking maid's mood. The Maple2 server writes an i64; the client reads the low half and ignores the rest.</summary>
     public sealed record RewardExp(int Amount) : NpcTalkMessage;
     /// <summary>Mode 3 sub 9 (OnRewardAffinity): i32, u8 jackpot.</summary>
     public sealed record RewardAffinity(int Amount, bool Jackpot) : NpcTalkMessage;
