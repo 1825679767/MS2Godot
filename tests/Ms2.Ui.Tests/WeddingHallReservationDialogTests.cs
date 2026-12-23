@@ -324,6 +324,29 @@ public class WeddingHallReservationDialogTests
         Assert.That(run.C.Hall, Is.Not.EqualTo(1), "never the first enabled hall by the page itself");
     }
 
+    /// <summary>uiweddinghallreservationpageselect.cpp:113-116, :256-259: the night test runs only on a picked time. In a zone where time 0 is
+    /// at night the page still names the day halls.</summary>
+    [Test, GameData, NonParallelizable]
+    public void NoPickedTimeShowsTheDayHallsInEveryZone()
+    {
+        var zone = MsTime.Save();
+        try
+        {
+            MsTime.SetTimeZone(0, 0);
+            Assert.That(WeddingHallTable.IsNight(0), Is.True, "0 o'clock in this zone");
+            var run = Start(0, Manager());
+            var named = new List<string>();
+            run.C.HallName = id => { named.Add("map" + id); return "map" + id; };
+            run.C.AddPage("PageSelect");
+            run.Tick();
+            run.C.SelectHall(2);
+            Assert.That(run.C.Time, Is.Zero);
+            Assert.That(named, Is.SupersetOf(new[] { "map2000001", "map2000003", "map2000005" }));
+            Assert.That(named, Has.None.AnyOf("map2000002", "map2000004", "map2000006"), "the night halls");
+        }
+        finally { MsTime.Restore(zone); }
+    }
+
     [Test]
     [GameData]
     public void TheSelectedHallBindsEveryRewardItem()

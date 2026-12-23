@@ -72,6 +72,7 @@ public partial class HudScene
             OpenBilling = OpenSmartRecommendBilling,
             ServerTick = () => (uint)Math.Max(0, live?.ServerTick ?? 0),
             CloseDelayMs = () => delayMs,
+            PlaySound = key => FieldAudio.Instance?.PlayUi(key),
         };
         c.SetItem(item);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));

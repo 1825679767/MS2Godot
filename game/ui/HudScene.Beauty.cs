@@ -207,6 +207,7 @@ public partial class HudScene
         BeautyShopDialogController cRef = null;
         var c = cRef = new BeautyShopDialogController
         {
+            CapSlotHidden = () => live.Me.Gems?.FirstOrDefault(g => g.GemType == 1)?.GemHidden is { Length: > 0 } h && h[0],   // the gem equip's cap slot 0
             IsGms2 = live.GameProfile.IsGms2,
             CommitSendsPorted = true,
             StyleSelectPorted = true,
@@ -216,6 +217,7 @@ public partial class HudScene
             Send = live.SendBeauty,
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
             NotEnough = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                          // FUN_14134a2e0 @0x14134a2e0
+            ItemNoticeText = id => Ms2.Quest.ClientFormat.Format(tables.Common(0x996) ?? "", tables.ItemName(id) ?? ""),   // uibeautyshopdialog.cpp:1543
             Unavailable = () => ColoringShop(live).ShowLackCurrency(4, 0, 0),                                          // FUN_14134a120(4, 0, 0) (result 0x14)
             // CanPayFee @0x14134a1d0 (unit_141347b10.cpp:574-620): the wallet of the fee's currency against the unsigned price
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),
@@ -383,6 +385,7 @@ public partial class HudScene
         BeautyStyleDialogController cRef = null;
         var c = cRef = new BeautyStyleDialogController
         {
+            CapSlotHidden = () => live.Me.Gems?.FirstOrDefault(g => g.GemType == 1)?.GemHidden is { Length: > 0 } h && h[0],   // the gem equip's cap slot 0
             Send = live.SendBeauty,
             Sales = live.BeautySales,
             PlayerLevel = () => live.Me.User?.Level ?? 0,

@@ -2215,6 +2215,7 @@ public partial class LiveSession : Node
             if (args.HasAddress) { host = args.Host; port = args.Port; }
             else { host = launchHost; port = launchPort; }
             if (string.IsNullOrEmpty(host) || port <= 0) { GD.PushWarning("live: no login server"); return null; }
+            ResetBalance();
             NoteServer(host);
             Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(host, args.Dialect);   // the login, game and reconnect hellos read in it
             if (Ms2.Net.ServerDialects.Current != Ms2.Net.ServerDialect.Stock) GD.Print($"live: server dialect {Ms2.Net.ServerDialects.Current}");
@@ -2313,6 +2314,7 @@ public partial class LiveSession : Node
             BannerImageService.ReleaseAll();
             AdBanners.Clear();
             gameRanking?.Clear();
+            ResetBalance();
             login?.Dispose();
             UseLogin(new TcpTransport());
             var o = await new LoginClient(login)
@@ -2812,6 +2814,8 @@ public partial class LiveSession : Node
         SaleHousings.Clear();
         WorldmapEventIcons.Clear();
         CustomTriggerStrings.Clear();
+        StringUpdates.Clear();
+        Ontime.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -5306,7 +5310,8 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.GlobalFactor))
             {
-                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
+                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
+                if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
             }
             else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)

@@ -280,6 +280,53 @@ public class SessionResumeTests {
         Assert.That(got[4].body, Is.EqualTo(new byte[] { 3 }));
     }
 
+    /// <summary>With compressed packets (bit 6) the client counts the packets in a frame, and the next connection's frames are a new stream.</summary>
+    [Test] public async Task CompressedPacketsAreCountedOneByOneAndTheNextConnectionStartsAStream() {
+        using var rig = new Rig(ExtensionSet.Of(ServerExtension.SessionResume, ServerExtension.PacketCompression));
+        int[] Notices() => rig.T.Incoming.Where(p => p.Opcode == (ushort) Inbound.Notice).Select(p => BitConverter.ToInt32(p.Body)).ToArray();
+        await rig.Enter();
+        (Inbound, byte[]) Numbered(int n) => (Inbound.Notice, [.. BitConverter.GetBytes(n), .. new byte[40]]);
+        Task Compressed(PacketCompressionTests.Packer packer, params (Inbound, byte[])[] packets) => rig.Send(Inbound.Extension, w => w.WriteBytes(packer.Pack(packets)));
+        int before = rig.T.Session.ReceivedCount;
+        var first = new PacketCompressionTests.Packer();
+        await Compressed(first, Numbered(1), Numbered(2), Numbered(3));
+        await Compressed(first, Numbered(4));
+        await WaitFor(() => rig.T.Session.ReceivedCount == before + 4);
+        rig.Cut();
+        await WaitFor(() => rig.Shown > 0);
+        var request = await rig.Resume();
+        Assert.That(BitConverter.ToInt32(request, 21), Is.EqualTo(before + 4), "the request's sequence");
+        var second = new PacketCompressionTests.Packer();
+        await Compressed(second, (Inbound.FinalizeReconnect, [.. BitConverter.GetBytes(before + 4), .. BitConverter.GetBytes(1)]),
+            (Inbound.Reconnect, [ReconnectNotice.KindResult, 1, 0, 0, 0]), Numbered(5));
+        await Compressed(second, Numbered(6));
+        await WaitFor(() => Notices().Length == 6);
+        Assert.That(Notices(), Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6 }));
+        Assert.That((rig.Hidden, rig.Ended), Is.EqualTo((1, 0)));
+    }
+
+    /// <summary>A frame that does not read ends the connection. The resume brings the same packets again, so the session comes back without
+    /// compression, and stays without: a stream that breaks on one of them would break for ever.</summary>
+    [Test] public async Task ABrokenFrameComesBackWithoutCompression() {
+        using var rig = new Rig(ExtensionSet.Of(ServerExtension.SessionResume, ServerExtension.PacketCompression));
+        await rig.Enter();
+        Assert.That(rig.T.Session.Extensions.Has(ServerExtension.PacketCompression), Is.True);
+        int before = rig.T.Session.ReceivedCount;
+        await rig.Send(Inbound.Extension, w => w.WriteBytes([(byte) ExtensionCommand.Compressed, 4, 0xFF, 0xFF, 0xFF, 0xFF]));
+        await WaitFor(() => rig.Shown > 0);
+        for (int i = 0; i < 2; i++) {
+            var request = await rig.Resume();
+            Assert.That(BitConverter.ToInt32(request, 21), Is.EqualTo(before), "the frame's packets are asked for again");
+            Assert.That(rig.T.Session.Extensions.Bits, Is.EqualTo(ExtensionSet.Of(ServerExtension.SessionResume).Bits));
+            await rig.Take(before, 1);
+            await WaitFor(() => rig.Hidden == i + 1);
+            before = rig.T.Session.ReceivedCount;
+            if (i == 0) rig.Cut();
+        }
+        Assert.That(rig.T.LastFault, Does.Contain("compress"));
+        Assert.That(rig.T.IsClosed, Is.False);
+    }
+
     /// <summary>The kept field answer must not overtake the server's result: it is numbered after the retransmit.</summary>
     [Test] public async Task AKeptPacketWaitsForTheServersResult() {
         using var rig = new Rig(Bit);

@@ -32,10 +32,11 @@ public partial class HudScene
         book.Common = t.Common;
         book.CommonKey = t.Common;
         book.ItemName = t.ItemName;
+        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
         book.ItemData = t.Items;
         book.Locale = t.Locale;
-        book.SellMinPrice = t.BlackMarketSellMinPrice;
-        book.SellMaxPrice = t.BlackMarketSellMaxPrice;
+        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
+        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
         book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         book.Dialog = () => BlackMarketOpen ? blackMarket : null;
@@ -86,6 +87,7 @@ public partial class HudScene
     /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
     void BlackMarketTick()
     {
+        if (BlackMarketOpen) blackMarket.CheckDead();        // UIBlackMarketDialog::vfunc_72
         if (!BlackMarketOpen) { blackMarketTyped = false; return; }
         blackMarket.Process();
         if (!blackMarketTyped) return;
@@ -131,6 +133,7 @@ public partial class HudScene
                 Table = t.BlackMarket,
                 Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
+                IsDead = () => live.Me.Dead,                                  // uiblackmarketdialog.cpp:161, :175
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,

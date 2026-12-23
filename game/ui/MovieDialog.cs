@@ -103,9 +103,12 @@ public partial class MovieDialog : Node2D
         model.WindowAnimation ??= ReadWindowAnimation;
         model.UiScrollSpeed ??= ReadUiScrollSpeed;
         model.CollectSiblingDialogs ??= CollectSiblingDialogs;
-        Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step };
+        Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step, HoldUnloadedInLoad = true };
         SetClientStage(window);
         Loaded = Host.Load();
+        // closed at once inside its own load: its owner subscribes to Unloaded and adds the dialog to the tree only after this
+        // constructor, so the event is raised at the end of this step, before the dialog is drawn
+        if (Host.UnloadedHeld) Callable.From(Host.RaiseHeldUnloaded).CallDeferred();
         // the atlases the first frame's sync draws, as the load left the display list, are read and decoded on the shared
         // readers while the frame goes on; that sync makes their images (UiAssets.ReadAtlases). A dialog the load shows
         // (VisibleOnLoad) but its controller hid until its data comes (the skill book until its tab packet) names what it

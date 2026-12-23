@@ -1367,6 +1367,7 @@ public partial class MeratMarketDialogTests
     public void BlueprintMarketBuyCalculateSavedQueryReportSelfCheckAndTooltip()
     {
         var (t, model) = Tables();
+        model.FeatureEnabledByName = f => f == FeatureTable.Names[0x45 - 1] || f == FeatureTable.Names[0x46 - 1];   // the gift of a design
         var sent = new List<IOutPacket>();
         var boxes = new List<MessageBoxData>();
         var notices = new List<string>();
