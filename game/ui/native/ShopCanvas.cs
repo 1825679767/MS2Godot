@@ -303,9 +303,9 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (form != ShopForm.Gacha) return;
         if ((d & ShopDirty.Buttons) != 0)
         {
-            Show(unequip, StateOf(new ShopHit(ShopPart.UnequipAll)));
-            Show(myEquip, StateOf(new ShopHit(ShopPart.MyEquip)));
-            if (win.MainItemsShown) Show(mainItems, StateOf(new ShopHit(ShopPart.MainItems))); else Hide(mainItems);
+            Press(unequip, StateOf(new ShopHit(ShopPart.UnequipAll)), true);
+            Press(myEquip, StateOf(new ShopHit(ShopPart.MyEquip)), true);
+            if (win.MainItemsShown) Press(mainItems, StateOf(new ShopHit(ShopPart.MainItems)), true); else Hide(mainItems);
         }
         if ((d & ShopDirty.Poses) != 0) DrawPoses();
         if ((d & ShopDirty.Worn) != 0) DrawWorn();
@@ -314,6 +314,17 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
 
     /// <summary>A part drawn again only when its state is another one, unless what it says changed too.</summary>
     void Turn(Part p, string state, bool all) { if (all || p.State != state) Show(p, state); }
+
+    /// <summary><see cref="Turn"/> for a button with a "release" state. The movie lets "down" run on into it where the two follow each
+    /// other, so a held button rests at the end of "release"; let go under the mouse it shows "release", not "over" from its dark start,
+    /// and keeps it while the shop waits for its answer.</summary>
+    void Press(Part p, string state, bool all)
+    {
+        if (!pics.Timeline(p.Symbol).Labels.ContainsKey("release")) { Turn(p, state, all); return; }
+        if ((state == "over" || !win.Enabled) && p.State is ("down" or "release")) state = "release";
+        Turn(p, state, all);
+        if (state == "down" && pics.State(p.Symbol, "down").End + 1 == pics.State(p.Symbol, "release").First) p.Rest = pics.State(p.Symbol, "release").End;
+    }
 
     void DrawChild(Part p, string child) => DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero);
 
@@ -642,7 +653,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         int index = win.FirstCell + i;
         bool isNew = ShopWindow.ShowsOnly(row);
         if (isNew || win.IsSoldOut(row)) { if (all) { Hide(c.Buy); c.BuyLight.Clear(); } }
-        else Turn(c.Buy, StateOf(new ShopHit(ShopPart.Buy, index)), all);
+        else Press(c.Buy, StateOf(new ShopHit(ShopPart.Buy, index)), all);
         LightButton(c.Preview, ShopPart.Preview, win.HasPreview(row));
         // the frame around the product under the mouse, also while the mouse is on one of its buttons
         if (win.Hover.OnProduct && win.Hover.Index == index) Turn(c.Frame, "over", all); else PutOut(c.Frame);
@@ -725,7 +736,12 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     void DrawReset(bool texts)
     {
         int frame = BackFrame(pics, skin.Dialog, true);
-        if (win.ResetButtonShown && reset != null) Show(reset, StateOf(new ShopHit(ShopPart.Reset))); else if (reset != null) { Hide(reset); resetLight.Clear(); }
+        if (win.ResetButtonShown && reset != null)
+        {
+            // a click puts this one out at once: it is dark for as long as the shop waits for its answer, where a price button stays lit
+            if (win.Enabled) Press(reset, StateOf(new ShopHit(ShopPart.Reset)), true); else Turn(reset, "up", true);
+        }
+        else if (reset != null) { Hide(reset); resetLight.Clear(); }
         resetTexts.Clear();
         resetPrice?.Clear();
         if (win.ResetLine is not { } line || !win.GaugeShown) return;
@@ -824,7 +840,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         {
             var w = worn[i];
             if (i >= win.Worn.Count) { Hide(w.Base); Hide(w.Delete); w.Slot.Clear(); continue; }
-            Show(w.Base, StateOf(new ShopHit(ShopPart.Worn, i)));
+            Press(w.Base, StateOf(new ShopHit(ShopPart.Worn, i)), true);
             Show(w.Delete, StateOf(new ShopHit(ShopPart.WornDelete, i)));
             DrawSlot(cells.Length + i);
         }
