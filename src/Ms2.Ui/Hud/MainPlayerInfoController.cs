@@ -1572,6 +1572,47 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// true when the local PC's skill system has a skill set (<see cref="UiModel.SkillSets"/>), blocking quick-slot page changes.</summary>
     public Func<bool> HasSkillSet;
 
+    /// <summary>One of the two extra quick slot rows was folded or unfolded. Ours: a change is written at once, the client writes the
+    /// file when the bar goes.</summary>
+    bool FoldRow(ref bool folded, object[] args)
+    {
+        if (args.Length == 0) return true;
+        bool now = Ms2.Avm2.Rt.ToBoolean(args[0]);
+        if (now == folded) return true;
+        folded = now;
+        SaveTransform();
+        return true;
+    }
+
+    /// <summary>UIMainPlayerInfo::vfunc_53 (@0x1419eeb20, uimainplayerinfo.cpp:435-440).</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        s.SetAttr("skillMinimize", SkillMinimize);
+        s.SetAttr("commonMinimize", CommonMinimize);
+    }
+
+    /// <summary>UIMainPlayerInfo::vfunc_54 (@0x1419eeb80, :443-448): a file without the two attributes leaves both rows as they are.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        s.GetAttr("skillMinimize", ref SkillMinimize);
+        s.GetAttr("commonMinimize", ref CommonMinimize);
+    }
+
+    /// <summary>vfunc_53 does not call UIDialog's: the bar's file holds the two rows and no position.</summary>
+    public override void SaveTransform()
+    {
+        if (Host?.Entity == null || Host.Folder == null) return;
+        var s = new DialogSettings(TypeName);
+        SaveSettings(s);
+        Host.Folder.Write(TypeName + ".xml", s.ToString());
+    }
+
+    public override void ReloadAfterImport()
+    {
+        base.ReloadAfterImport();
+        Host.Invoke("expansionSlotActive", SkillMinimize, CommonMinimize);
+    }
+
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;
 
     /// <summary>The quick slot page keys (key options, category 11): 300046 to 300048 show page 1 to 3, 300049 the next one. Neither
@@ -1652,8 +1693,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             case "onNextPage": NextPage(); return true;
             case "onPrevPage": PrevPage(); return true;
             case "onRideOff": RideOffRequested?.Invoke(); return true;   // UIMainPlayerInfo::OnRideOff (@0x1419f3370, :1446-1452)
-            case "OnToggleSkillExpansionSlot": SkillMinimize = !SkillMinimize; return true;
-            case "OnToggleCommonExpansionSlot": CommonMinimize = !CommonMinimize; return true;
+            // :588-598: the toggle's argument is its new state, true for folded; without one nothing changes
+            case "OnToggleSkillExpansionSlot": return FoldRow(ref SkillMinimize, args);
+            case "OnToggleCommonExpansionSlot": return FoldRow(ref CommonMinimize, args);
         }
         return false;
     }

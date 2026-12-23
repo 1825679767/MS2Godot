@@ -336,6 +336,54 @@ public partial class HudTests
         Assert.That(c.PageKey(m.Keys, Enumerable.Range(1, 0x91).First(Free), false, false), Is.False, "a free key is not the bar's");
     }
 
+    /// <summary>UIMainPlayerInfo::vfunc_53 / vfunc_54 (uimainplayerinfo.cpp:435-448): the folded state of the two extra slot rows is kept
+    /// in the bar's file; a file without the two attributes changes nothing.</summary>
+    [Test]
+    [GameData]
+    public void TheFoldedSlotRowsAreKeptInTheBarsFile()
+    {
+        var folder = new Folder();
+        (MainPlayerInfoController, UiHost) Bar()
+        {
+            var bar = new MainPlayerInfoController();
+            var (rt, p) = src.Open(bar.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1920; p.StageH = 1080;
+            var host = new UiHost(p, bar, Model()) { Folder = folder };
+            Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 30; i++) p.Tick();
+            return (bar, host);
+        }
+        static bool Folded(UiHost host, string row) => Rt.ToBoolean(host.Get(host.Get(host.Get(host.Get(host.Get(
+            host.Entity, "m_slot"), "m_skillCommon"), row), "m_toggle"), "selected"));
+        static (double, double) Place(UiHost host) => (Rt.ToNumber(host.Get(host.Entity, "x")), Rt.ToNumber(host.Get(host.Entity, "y")));
+
+        var (c, h) = Bar();
+        var place = Place(h);
+        Assert.That((c.SkillMinimize, c.CommonMinimize), Is.EqualTo((false, false)));
+        c.OnCallback("OnToggleSkillExpansionSlot", new object[] { false });
+        Assert.That(c.SkillMinimize, Is.False, "the argument is the new state, not a request to turn it round");
+        Assert.That(folder.Files, Is.Empty);
+        c.OnCallback("OnToggleSkillExpansionSlot", new object[] { true });
+        var root = System.Xml.Linq.XDocument.Parse(folder.Files["MainPlayerInfo.xml"]).Root;
+        Assert.That(root.Name.LocalName, Is.EqualTo("MainPlayerInfo"));
+        Assert.That(root.Attributes().Select(a => a.Name.LocalName), Is.EquivalentTo(new[] { "skillMinimize", "commonMinimize" }));
+        Assert.That(root.HasElements, Is.False, "the bar saves no position");
+
+        var (c2, h2) = Bar();
+        Assert.That((c2.SkillMinimize, c2.CommonMinimize), Is.EqualTo((true, false)), "the next session");
+        Assert.That(Place(h2), Is.EqualTo(place), "the file does not move the bar");
+        Assert.That((Folded(h2, "m_skillExpansion"), Folded(h2, "m_commonExpansion")), Is.EqualTo((true, false)), "the movie shows it");
+        c2.OnCallback("OnToggleSkillExpansionSlot", new object[] { false });
+        c2.OnCallback("OnToggleCommonExpansionSlot", new object[] { true });
+        var (c3, _) = Bar();
+        Assert.That((c3.SkillMinimize, c3.CommonMinimize), Is.EqualTo((false, true)));
+
+        folder.Files["MainPlayerInfo.xml"] = """<MainPlayerInfo><transform editAlign="0" x="5" y="6" /></MainPlayerInfo>""";
+        var (c4, h4) = Bar();
+        Assert.That((c4.SkillMinimize, c4.CommonMinimize), Is.EqualTo((false, false)), "an older file");
+        Assert.That(Place(h4), Is.EqualTo(place));
+    }
+
     [Test]
     [GameData]
     public void MainPlayerInfoPageNavigationWrapsAndEmitsSetPage()
