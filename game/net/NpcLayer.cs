@@ -1691,6 +1691,15 @@ public sealed partial class NpcLayer
         return new System.Numerics.Vector3(g.X, -g.Z, g.Y);
     }
 
+    /// <summary>The centre of the npc's body box (CNpc::GetCollision's CBoxCollision, dropitem.cpp:503-513) in client space; null for an
+    /// npc that is not here or whose row has no box.</summary>
+    public System.Numerics.Vector3? BoxCentre(int id)
+    {
+        if (ClientPosition(id) is not { } p || !inst.TryGetValue(id, out var i) || (i.Talk?.Row ?? i.Model?.Row) is not { CollisionShape: "box" } row) return null;
+        System.Numerics.Vector3? bound = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null;
+        return Ms2.Ui.Skills.SkillHit.NpcBody(row, p, i.Yaw, i.ScaleAc * i.BuffRatio, bound, SequenceLift(i)).Center;
+    }
+
     /// <summary>
     /// The live npcs' body boxes for an own attack's area pick, in client space (z up): CNpc::BuildCollision
     /// (unit_14108e1e0_npcactorandvibrate.cpp:1648) gives a box only to an npc whose collision shape is "box". The box stands

@@ -18,8 +18,9 @@ public readonly record struct CouplePartnerView(System.Numerics.Vector3 Position
 /// Another PC's warp (PC::FUN_1416629d0, pc.cpp:3313-3354, from CSceneStateGame::OnUserMoveByPortal for a non-MyPC object)
 /// is not ported: the server sends UserMoveByPortal only to the moved player's own session, so no other PC is warped
 /// that way and nothing differs on screen.
-/// STILL-OPEN: the loop effects on the path's centre node (the text keys loopstart_effect_ / loopend_effect_ /
-/// loopreset_effect_, AddEffect / RemoveEffect), SendRequestCube with a held item on the enter, and the base cast poll
+/// The loop effects on the path's centre node (the text keys loopstart_effect_ / loopend_effect_ / loopreset_effect_,
+/// AddEffect / RemoveEffect) are not ported: no couple sequence of either data set has such a key (CoupleEmotionTableTests).
+/// STILL-OPEN: SendRequestCube with a held item on the enter, and the base cast poll
 /// (FUN_1417b9460) in vfunc_8.
 /// </summary>
 public partial class Player
