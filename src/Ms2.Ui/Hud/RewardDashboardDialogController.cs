@@ -40,6 +40,7 @@ public sealed class RewardDashboardDialogController : UiController
     readonly List<Item> items = new();
     readonly List<int> amounts = new();
     FieldRewardBook watched;
+    int bagMap = -1;      // the map the bag shows, -1 for none
 
     public IReadOnlyList<Item> Items => items;
     public IReadOnlyList<int> Amounts => amounts;
@@ -75,11 +76,23 @@ public sealed class RewardDashboardDialogController : UiController
         if (watched != null) watched.Changed += OnChanged;
     }
 
-    /// <summary>A new snapshot fills the list again; an update only the picked field's side.</summary>
+    /// <summary>A new snapshot fills the list again; an update only the picked field's numbers.</summary>
     void OnChanged(int mapId)
     {
         if (mapId < 0) FillList();
-        else if (mapId == SelectedMap) ShowField(mapId);
+        else if (mapId == SelectedMap) ShowNumbers(mapId);
+    }
+
+    /// <summary>An update changes amounts and drops, never the items: the slots stay as they are, so an item's tooltip stays up.</summary>
+    void ShowNumbers(int mapId)
+    {
+        if (Host?.Entity == null) return;
+        if (bagMap != mapId || Book?.Find(mapId) is not { } f) { ShowField(mapId); return; }
+        SetInfo(f, MapLevel(mapId));
+        for (int i = 0; i < items.Count; i++)
+            foreach (var e in f.Items)
+                if (e.ItemId == items[i].ItemId) amounts[i] = e.Amount;
+        Host.Invoke(Host.Entity, "setAmounts", amounts);
     }
 
     /// <summary>setFieldList: a heading row (id -1) per band, then its maps, and the picked map. The movie picks that map, or the first
@@ -110,12 +123,18 @@ public sealed class RewardDashboardDialogController : UiController
         SelectedMap = mapId;
         int level = MapLevel(mapId);
         if (Book?.Find(mapId) is not { } f || level <= 0) { ClearField(); return; }
+        SetInfo(f, level);
+        FillBag(f.Items);
+        bagMap = mapId;
+        Host.Invoke(Host.Entity, "setAmounts", amounts);
+    }
+
+    void SetInfo(FieldRewardField f, int level)
+    {
         var band = Band(level);
-        Host.Invoke(Host.Entity, "setFieldInfo", Row(("mapId", mapId), ("name", Model.Tables.MapName(mapId) ?? ""),
+        Host.Invoke(Host.Entity, "setFieldInfo", Row(("mapId", f.MapId), ("name", Model.Tables.MapName(f.MapId) ?? ""),
             ("levelMin", band.Min), ("levelMax", band.Max), ("secondsLeft", Book.SecondsLeft), ("dropsLeft", f.DropsLeft),
             ("nextRefillSeconds", Book.NextRefillSeconds), ("refills", Book.Refills), ("refilled", Book.Refilled)));
-        FillBag(f.Items);
-        Host.Invoke(Host.Entity, "setAmounts", amounts);
     }
 
     void ClearField()
@@ -152,6 +171,7 @@ public sealed class RewardDashboardDialogController : UiController
         slots.Clear();
         items.Clear();
         amounts.Clear();
+        bagMap = -1;
     }
 
     public override IEnumerable<string> GetBagSlotBindings(string bag) => bag == Name ? slots : Array.Empty<string>();

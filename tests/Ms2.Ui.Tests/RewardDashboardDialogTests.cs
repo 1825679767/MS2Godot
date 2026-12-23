@@ -72,7 +72,7 @@ public class RewardDashboardDialogTests
         var model = new UiModel(tables) { HasLocalPlayer = true };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
-        p.Translate = k => k.TrimStart('$');
+        p.Translate = k => k.StartsWith('$') ? k[1..] + " {0} {1}" : k;
         var h = new UiHost(p, c, model);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 10; i++) p.Tick();
@@ -98,8 +98,14 @@ public class RewardDashboardDialogTests
         Assert.That(c.Slots, Has.Count.EqualTo(BossRewardPreviewDialogController.SlotCount));
         Assert.That(c.Slots.Select(s => model.ItemSlots[s].Item).Count(i => i != null), Is.EqualTo(2));
 
+        var slotsBefore = c.Slots.Select(s => model.ItemSlots[s]).ToList();
         book.Apply(FieldRewardBookTests.Update(7, maps[0], ids[0], 4, 39));
         Assert.That(Amount(0), Is.EqualTo("4"), "an update shows at once");
+        Assert.That(Amount(1), Is.EqualTo("1234"));
+        Assert.That(Text("m_footer"), Does.Contain("39"), "its drops too");
+        Assert.That(c.Slots.Select(s => model.ItemSlots[s]), Is.EqualTo(slotsBefore), "the slots stay, and with them a tooltip that is up");
+        book.Apply(FieldRewardBookTests.Update(7, maps[0], 999999999, 1, 38));
+        Assert.That((Amount(0), Amount(1), Amount(2)), Is.EqualTo(("4", "1234", "")), "the item without data shifts no amount");
         book.Apply(FieldRewardBookTests.Snapshot(8, (maps[2], 5, NoItems), (maps[0], 5, NoItems)));
         Assert.That(c.SelectedMap, Is.EqualTo(maps[0]), "a new list keeps the pick");
         book.Clear();
@@ -110,6 +116,51 @@ public class RewardDashboardDialogTests
         Assert.That(c.Slots, Is.Empty);
         Assert.That(model.ItemSlots.ContainsKey("RewardDashboardDialog.0"), Is.False);
         Assert.That(() => book.Apply(FieldRewardBookTests.Snapshot(9, (maps[0], 5, NoItems))), Throws.Nothing, "a closed window no longer listens");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    (UiHost Host, UiModel Model, Runtime Rt, Player Player) Open(RewardDashboardDialogController c)
+    {
+        Packs();
+        if (!packs.Exists("Resource/Gfx", RewardDashboardDialogController.MovieName + ".gfx")) Assert.Ignore("the data has no field rewards window");
+        var model = new UiModel(tables) { HasLocalPlayer = true };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        p.Translate = k => k.StartsWith('$') ? k[1..] + " {0} {1}" : k;
+        var h = new UiHost(p, c, model);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        return (h, model, rt, p);
+    }
+
+    /// <summary>What the packet's reader lets through: any map, item, rarity and time. The window shows what it knows and throws nothing.</summary>
+    [Test]
+    [GameData]
+    public void OddValuesDoNoHarm()
+    {
+        Packs();
+        int id = UiFixture.InventoryItems().Select(i => i.Id).First(i => tables.Items.Get(i) != null);
+        var book = new FieldRewardBook { Clock = () => 0 };
+        int[] rarities = { int.MinValue, -5, 0, 7, 100, int.MaxValue };
+        var m = FieldRewardBookTests.Snapshot(1, rarities.Select((r, i) => (2000023 + i, int.MaxValue, new FieldRewardItem[] { new(id, r, int.MaxValue, int.MaxValue), new(-1, r, 1, 0), new(0, r, 1, 0) }))
+            .Append((-5, 1, NoItems)).Append((0, 1, NoItems)).ToArray());
+        m.SecondsLeft = -1;
+        book.Apply(m);
+        var c = new RewardDashboardDialogController { Book = book, MapLevel = map => map > 0 ? 10 : 0 };
+        var (h, model, rt, p) = Open(c);
+        Assert.That(c.Listed(), Has.Count.EqualTo(rarities.Length), "an unknown map has no level and is not listed");
+        for (int i = 0; i < rarities.Length; i++)
+        {
+            h.Invoke(h.Entity, "selectField", 2000023 + i);
+            for (int t = 0; t < 3; t++) p.Tick();
+            Assert.That(c.Items, Has.Count.EqualTo(1), $"rarity {rarities[i]}");
+            var slot = model.ItemSlots[c.Slots[0]];
+            Assert.That(() => slot.Tooltip(model), Throws.Nothing, $"rarity {rarities[i]}");
+            Assert.That(slot.Value(h, model), Is.Not.Null, $"rarity {rarities[i]}");
+        }
+        m.SecondsLeft = int.MaxValue;
+        Assert.That(() => book.Apply(m), Throws.Nothing);
+        for (int t = 0; t < 40; t++) p.Tick();
         Assert.That(rt.Errors, Is.Empty);
     }
 
