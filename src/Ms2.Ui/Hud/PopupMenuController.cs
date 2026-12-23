@@ -980,6 +980,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// <summary>AddPopupMenu (:2890): only ids with a handler.</summary>
     void Add(int id) { if (Registered(id)) items.Add(id); }
 
+    /// <summary>The open menu's list, a new one at each open; null while none is shown.</summary>
+    public Avm2.Flash.AsDisplayObject ShownList =>
+        !closed && list is Avm2.Flash.AsDisplayObject o && Avm2.Rt.ToBoolean(Host.Get(list, "visible")) ? o : null;
+
     /// <summary>ClosePopup (:2337): the list's close and the state reset.</summary>
     public void ClosePopup()
     {

@@ -24,7 +24,7 @@ public class TalkRewardTooltipTests
     }
 
     [TearDown]
-    public void Drop() => UiHost.Tooltips = null;
+    public void Drop() => (UiHost.Tooltips, UiHost.TooltipPlace) = (null, null);
 
     /// <summary>The display object bound as <paramref name="binding"/> (the slot's own "binding" property).</summary>
     static AsDisplayObject Bound(UiHost h, string binding)
@@ -154,5 +154,43 @@ public class TalkRewardTooltipTests
         Assert.That(created, Is.Not.Empty, "the hover asks the tooltip movie for a tooltip");
         Assert.That(created.Any(x => x.Args.Any(a => Mentions(a, name))), Is.True, "the created tooltip carries the reward item");
         Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A touch screen draws the windows larger and elsewhere: the rectangle the tooltip stands beside goes to the tooltip
+    /// movie's own units. Without that (a PC) it goes over as the movie gives it.</summary>
+    [Test]
+    [GameData]
+    public void ATooltipStandsBesideAWindowDrawnElsewhere()
+    {
+        var tips = new RecordingTooltips();
+        UiHost.Tooltips = tips;
+        var (h, c, p, _) = TalkCinematicTests.Load(new() { Script = "Well done.", QuestId = TalkCinematicTests.Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == TalkCinematicTests.Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == TalkCinematicTests.Quest ? TalkCinematicTests.NewPathReward() : null;
+        });
+        h.Model.HasLocalPlayer = true;
+        for (int i = 0; i < 120 && !c.IsTalkComplete; i++) p.Tick();
+        var slot = Bound(h, "TalkCinematic_0");
+
+        (double X, double Y, double W, double H) Owner()
+        {
+            tips.Calls.Clear();
+            foreach (var type in new[] { "rollOut", "rollOver" })
+            {
+                h.Invoke(slot, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { type, true }));
+                for (int i = 0; i < 30; i++) p.Tick();
+            }
+            var o = (IDictionary<string, object>)tips.Calls.Last(x => x.Method.Equals("createTooltip", StringComparison.OrdinalIgnoreCase)).Args[2];
+            return (Rt.ToNumber(o["x"]), Rt.ToNumber(o["y"]), Rt.ToNumber(o["width"]), Rt.ToNumber(o["height"]));
+        }
+
+        var pc = Owner();
+        Assert.That(pc.W * pc.H, Is.GreaterThan(0));
+        UiHost.TooltipPlace = (host, x, y) => host == h ? (x * 2 + 10, y * 2 - 20) : (x, y);
+        var phone = Owner();
+        Assert.That(phone.X, Is.EqualTo(pc.X * 2 + 10).Within(1e-6));
+        Assert.That(phone.Y, Is.EqualTo(pc.Y * 2 - 20).Within(1e-6));
+        Assert.That((phone.W, phone.H), Is.EqualTo((pc.W * 2, pc.H * 2)));
     }
 }

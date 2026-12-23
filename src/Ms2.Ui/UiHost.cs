@@ -285,6 +285,23 @@ public sealed class UiHost
         return ret == null ? null : ToAs(ret);
     }
 
+    /// <summary>Port extension, not in the client: where the movies' stages lie on one another while a touch screen draws the
+    /// windows larger. It takes a movie's stage point to the tooltip movie's; null while every movie is drawn at one place, as
+    /// in the client, whose movies hand their stage's numbers over as they are.</summary>
+    public static Func<UiHost, double, double, (double X, double Y)> TooltipPlace;
+
+    /// <summary>The rectangle a tooltip belongs to ("x", "y", "width", "height"), in the tooltip movie's units.</summary>
+    void PlaceOwner(Func<UiHost, double, double, (double X, double Y)> place, Dictionary<string, object> owner)
+    {
+        double Of(string key) => owner.TryGetValue(key, out var v) && v is not null ? Rt.ToNumber(v) : 0;
+        double x = Of("x"), y = Of("y");
+        var (left, top) = place(this, x, y);
+        var (right, bottom) = place(this, x + Of("width"), y + Of("height"));
+        (owner["x"], owner["y"]) = (left, top);
+        if (owner.ContainsKey("width")) owner["width"] = right - left;
+        if (owner.ContainsKey("height")) owner["height"] = bottom - top;
+    }
+
     static bool IsNumericTooltipId(object v) => v is int or uint or double or float or long;
 
     void ForwardTooltip(ITooltipMovie target, object[] args)
@@ -302,6 +319,7 @@ public sealed class UiHost
             var forwarded = new object[n];
             forwarded[0] = globalId;
             for (int i = 1; i < n; i++) forwarded[i] = FromAs(args[i + 1]);
+            if (TooltipPlace is { } place && n > 2 && forwarded[2] is Dictionary<string, object> owner) PlaceOwner(place, owner);
             target.Call(method, forwarded);
             return;
         }
