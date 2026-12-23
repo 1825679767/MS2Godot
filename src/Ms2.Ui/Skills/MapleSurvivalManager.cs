@@ -83,6 +83,8 @@ public sealed class MapleSurvivalManager
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>FUN_140710590: the packet sent.</summary>
     public Action<IOutPacket> Send = _ => { };
+    /// <summary>The session speaks the global client's protocol: the global version's own rules hold (its maplesurvival.cpp).</summary>
+    public Func<bool> Gms2 = () => false;
     public Func<long> NowMsec = () => Environment.TickCount64;
     public PacketThrottle Throttle = PacketThrottle.Global;
     /// <summary>IsPassMode: feature <see cref="PassModeFeature"/>.</summary>
@@ -158,6 +160,20 @@ public sealed class MapleSurvivalManager
         Throttled(MapleSurvivalRequest.SquadMatch, 1000);
         return true;
     }
+    /// <summary>
+    /// The squad mode's unregister. Global CancelSquadMatch (@0x1405822c0): nothing from a party member who is not the chief, else its
+    /// own request 5 throttled 1000 ms under key 5. The Korean version sends the solo cancel in both modes, at once.
+    /// </summary>
+    public bool CancelSquadMatch()
+    {
+        if (!Gms2()) { Send(new MapleSurvivalSquadCancel()); return true; }
+        if (Party() is { InParty: true, IsLeader: false }) return false;
+        Throttle.Send(new MapleSurvivalSquadCancel(), MapleSurvivalSquadCancel.GlobalMode, 1000, NowMsec(), Send);
+        return true;
+    }
+    /// <summary>The pass window's buy box: the season's price (<see cref="MapleSurvivalBuyPass.PassBox"/>), throttled as BuyPass.</summary>
+    public void BuySeasonPass(long price) =>
+        Throttle.Send(new MapleSurvivalBuyPass(true, price) { PassBox = true }, MapleSurvivalBuyPass.Mode, 1000, NowMsec(), Send);
     /// <summary>BuyPass (:447-453): mode 0x22, throttled 1000 ms under key 0x22.</summary>
     public void BuyPass(bool paid, long price) =>
         Throttle.Send(new MapleSurvivalBuyPass(paid, price), MapleSurvivalBuyPass.Mode, 1000, NowMsec(), Send);

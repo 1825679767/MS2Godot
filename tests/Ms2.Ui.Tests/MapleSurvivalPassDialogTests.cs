@@ -32,6 +32,13 @@ public class MapleSurvivalPassDialogTests
         return dataBySet.Value;
     }
 
+    static byte[] GlobalBytes(IOutPacket p)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.Wire.ProtocolProfile.Gms2); else p.Write(w);
+        return w.Buffer.AsSpan(0, w.Length).ToArray();
+    }
+
     static byte[] Bytes(IOutPacket p) { var w = new Maple2.PacketLib.Tools.ByteWriter(); p.Write(w); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
 
     sealed class Rig
@@ -161,6 +168,27 @@ public class MapleSurvivalPassDialogTests
         r.Click(r.Find("m_settingButton", r.Main));
         Assert.That(r.Notices, Is.EqualTo(new[] { r.Model.Tables.Common("s_maple_survival_ui_info_mode_cant_registed") ?? "" }));
         Assert.That(r.Visible(r.Find("m_modeSelector")), Is.False);
+    }
+
+    /// <summary>The unregister button in squad mode: the global client's squad cancel (5), only from the chief of a party and once a
+    /// second; in solo mode its solo cancel (1). A Korean session sends 2 in both modes.</summary>
+    [Test]
+    [GameData]
+    public void SquadUnregisterSendsTheSquadCancelOnAGlobalSession()
+    {
+        var r = Open(party: new MapleSurvivalManager.SquadParty(false, false, 0, false));
+        r.C.OnSelectMode(2);
+        r.C.OnUnregister();
+        Assert.That(r.SentBytes, Is.EqualTo(new[] { new byte[] { 0x02 } }), "a Korean session");
+        r.Sent.Clear();
+        r.M.Gms2 = () => true;
+        r.Party = new MapleSurvivalManager.SquadParty(true, false, 3, true);
+        r.C.OnUnregister();
+        Assert.That(r.Sent, Is.Empty, "not the chief");
+        r.Party = new MapleSurvivalManager.SquadParty(true, true, 3, true);
+        r.C.OnUnregister();
+        r.C.OnUnregister();
+        Assert.That(r.Sent.Select(GlobalBytes), Is.EqualTo(new[] { new byte[] { 0x05 } }));
     }
 
     static string MapleSurvivalPassDialogControllerText(Rig r, string key, int count) => ClientFormat.Format(r.Model.Tables.Common(key) ?? "", count, MapleSurvivalPassDialogController.SquadSize);
