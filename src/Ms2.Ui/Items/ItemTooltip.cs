@@ -713,8 +713,8 @@ public sealed partial class ItemTooltip
     /// trade, bind and move lines (:5397), then FUN_1409d98a0's dismantle line (:3553), the socket transfer line
     /// (feature 0xa7 ItemSocketTransfer01, a skin item that cannot transfer its socket), the pet line (feature 0x8d) and the
     /// couple partner, joined with line breaks. The member is left out where an
-    /// input is not ported: a UGC block, a socket with a gem (the gem checks), a gacha dismantle id or a pet
-    /// item (the dismantle check), a move-disabled item's stored character and a skin item's dismantle reward (CItemBreakManager::HasBreakReward's ingredient table and Lua).
+    /// input is not ported: a UGC block, a socket with a gem (the gem checks), a pet item (the dismantle
+    /// check), a move-disabled item's stored character, and without a break manager a gacha dismantle id or a skin item's dismantle reward.
     /// A made item (no record) has the transfer block the constructor's InitFromItem gives it (<see cref="MadeRecord"/>), as every CItem does.
     /// </summary>
     public void SetNotExchange(Item item)
@@ -1005,7 +1005,8 @@ public sealed partial class ItemTooltip
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
     /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
     /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (FUN_14062d980, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
+    /// (FUN_14062d980, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
+    /// <see cref="Item.MadeGachaId"/> (CItem::SetGachaId). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
@@ -1015,7 +1016,7 @@ public sealed partial class ItemTooltip
         int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
         var made = new Ms2.Net.Packets.EquipItem
         {
-            Id = d.Id, Rarity = item.Rarity,
+            Id = d.Id, Rarity = item.Rarity, GachaDismantleId = item.MadeGachaId,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
         };
         if (item.MadeBinding is { } bind)
@@ -1059,21 +1060,22 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>
-    /// CItemBreakManager::CanBreakItem (itembreakmanager.cpp:276) for an item without gems; null where it needs what is not
-    /// ported: a gacha dismantle id (FUN_140531510: the gacha box and the content shutdown flag 0x71), the summoned pet
-    /// (FUN_140531630, a pet item) and a skin item's reward (HasBreakReward).
+    /// CItemBreakManager::CanBreakItem (itembreakmanager.cpp:276) for an item without gems. An item with a gacha id (FUN_140531510:
+    /// the gacha's coin and the content shutdown flag 0x71) and a skin item's reward (HasBreakReward) are asked of the break manager
+    /// (<see cref="UiModel.CanBreakItem"/>); null without one, and for the summoned pet (FUN_140531630, a pet item), not ported.
     /// </summary>
     bool? CanBreak(Item item, Ms2.Net.Packets.EquipItem r, bool locked)
     {
         var d = item.Data;
         if (locked) return false;
-        if (r.GachaDismantleId != 0 || d.IsPetItem) return null;
+        if (d.IsPetItem) return null;
+        if (r.GachaDismantleId != 0) return model.CanBreakItem?.Invoke(item);      // FUN_140531510: a gacha box item breaks for its coin
         // FUN_140633bf0: CItemTransfer::CanBreak (m_b3F, InitFromItem's m_b3E = enableBreak 0, a PC bang item, locked,
         // a skin item with feature 0x3a off or a cube mesh with no socket slots), then the gems (none here)
         if (r.Transfer.BreakDisabled || d.EnableBreak == 0 || d.PCBang) return false;
         if (d.HasSkinType && !model.IsFeatureEnabled(0x3a)) return false;
         if (d.HasSkinType && d.HasCubeTextureMesh && r.Socket.Gems.Count == 0) return false;
-        if (d.HasSkinType) return null;                                            // HasBreakReward
+        if (d.HasSkinType) return model.CanBreakItem?.Invoke(item);                // HasBreakReward
         return true;
     }
 
