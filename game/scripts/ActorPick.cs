@@ -838,6 +838,8 @@ public static class ActorPick
         {
             int b = p.Bones[k];
             if (b < 0 || b >= bake.BoneEntry.Length) { p.Entries[k] = -1; continue; }
+            // a bone of the nif's own controllers on a bone the sequences move is where neither clip's rows have it
+            if (bake.FreeUnder != null && bake.FreeUnder[b] >= 0) { p.Entries[k] = -1; continue; }
             int e = bake.BoneEntry[b];
             var ib = bake.InverseBindOf(e);
             var u = ib * new Vector3(p.Centres[k].X, p.Centres[k].Y, p.Centres[k].Z);
