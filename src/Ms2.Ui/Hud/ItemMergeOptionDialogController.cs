@@ -110,6 +110,9 @@ public sealed class ItemMergeOptionDialogController : UiController
     readonly List<long> materials = new();
     readonly List<Item> mergeItems = new(), materialItems = new();
     bool closing;
+    /// <summary>A merge is sent and not answered. The movie keeps its button until the answer, and the original sends again on every
+    /// press: the second merge of a fresh item took another crystal and its materials without the question a merged item gets.</summary>
+    bool mergeSent;
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
     string Loc(string key) => Host.Player.Translate?.Invoke("$" + key) ?? key;
@@ -262,6 +265,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>FUN_1419d1490 (mode 4 and the previous-option path): the old option text next to the new one, then onMerge; phase 4.</summary>
     void OnOptionChoice(int normal, int special, int value)
     {
+        mergeSent = false;
         var item = Find(ItemUid);
         if (item == null) return;                         // FindMergeItem(m_nItemUid) == 0: back before the phase
         if (Host?.Entity != null)
@@ -284,6 +288,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     public void ShowMergeResult(Item item)
     {
         if (closing || item == null) return;
+        mergeSent = false;
         if (Host?.Entity != null)
         {
             if (IsGms2)
@@ -321,6 +326,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>ShowMergeError: the notice of the code (an unknown code shows nothing).</summary>
     public void ShowMergeError(int error)
     {
+        mergeSent = false;
         string key = error switch
         {
             3 => "s_item_merge_option_error_invalid_mergeitem",
@@ -370,6 +376,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     public void SelectItem(long uid)
     {
         if (Phase == 0) return;
+        mergeSent = false;
         ItemUid = uid;
         if (Find(uid) is { } found) Special = HasMergedOptions(found);     // not found: m_bSpecial is kept
         SetPhase(2);
@@ -379,6 +386,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>onMaterialItemSelect: the material is kept, phase 3, RequestPreview (mode 2).</summary>
     public void SelectMaterial(long uid)
     {
+        mergeSent = false;
         MaterialUid = uid;
         SetPhase(3);
         Send(ItemMergeRequest.Preview(ItemUid, uid));
@@ -406,6 +414,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// phase 4; its first button merges), else the merge is sent (mode 3) and the phase is 5.</summary>
     public void ClickMerge()
     {
+        if (mergeSent) return;
         int err = CheckMerge();
         if (err != CheckOk) { ShowMergeError(err); return; }
         if (HasMergedOptions(Find(ItemUid)))
@@ -428,6 +437,8 @@ public sealed class ItemMergeOptionDialogController : UiController
 
     void RequestMerge()
     {
+        if (mergeSent) return;
+        mergeSent = true;
         Send(ItemMergeRequest.Merge(ItemUid, MaterialUid));
         SetPhase(5);
     }
@@ -439,6 +450,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// last preview stays, so the button keeps its price until the next one.</summary>
     public void ResetDialog()
     {
+        mergeSent = false;
         ResetMergeItems();
         ShowMergePrice();
         SetPhase(1);

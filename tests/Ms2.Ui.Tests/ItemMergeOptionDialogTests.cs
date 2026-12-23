@@ -349,6 +349,51 @@ public class ItemMergeOptionDialogTests
         Assert.That((r.C.Phase, r.C.CanClose), Is.EqualTo((5, false)));
     }
 
+    /// <summary>A second press before the server's answer sends nothing: the movie leaves its button on until then, and the server would
+    /// take a second crystal and its materials for an item merged a moment ago, with no question. The answer, a refusal or a new pick
+    /// opens it again.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AMergeIsSentOncePerAnswer(bool isGms2)
+    {
+        var r = new Rig(isGms2);
+        var item = r.Add(1); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        string merge = Hex(ItemMergeRequest.Merge(1, 2));
+        int Merges() { int n = r.Sent.Select(Hex).Count(h => h == merge); r.Sent.Clear(); return n; }
+        r.Picked(1, 2);
+        r.C.OnCallback("onMerge", Array.Empty<object>());
+        r.C.OnCallback("onMerge", Array.Empty<object>());
+        r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "three presses");
+        r.C.ShowMergeError(1);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after a refusal");
+        r.C.ShowMergeResult(item);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after the result");
+        r.C.ResetDialog();
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after a new pick");
+        Assert.That(r.Notices, Is.EqualTo(new[] { "s_item_merge_option_error_lack_material" }), "a dropped press says nothing");
+    }
+
+    /// <summary>Two answers to the question of a merged item send one merge.</summary>
+    [GameData]
+    [Test]
+    public void TheMergedItemsQuestionSendsOneMerge()
+    {
+        var r = new Rig();
+        r.Add(1, merged: true); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        foreach (var box in r.Boxes.ToArray()) box.Callback(0, box);
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
+    }
+
     [GameData]
     [Test]
     public void MergedItemAsksFirstAndTheFirstButtonSends()
