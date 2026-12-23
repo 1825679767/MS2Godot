@@ -559,6 +559,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<bool> MergeShutdown = () => false;
     /// <summary>CGameEventValueManager::ShutdownFunctionItem()->IsShutdown(item id) (itemfunctiondispatch.cpp:500). Default: none.</summary>
     public Func<int, bool> FunctionShutdown = _ => false;
+    /// <summary>FUN_140a661e0 of an item id: true (after its notice) when a Mushking Royale field closes the item's tab
+    /// (<see cref="Ms2.Ui.Items.SurvivalItemRule"/>).</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>MyPC::vfunc_65 == 1 (the local player is in the state that refuses a forced talk).</summary>
     public Func<bool> TalkRefused = () => false;
 
@@ -1582,6 +1585,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var d = item.Data;
         // :500-504: a function item an event shut down shows the notice and is not used (the player and item data are set here)
         if (FunctionShutdown(d.Id)) { NoticeText?.Invoke(Model.Tables.Common(0x2f7) ?? ""); return false; }
+        if (SurvivalRefused(d.Id)) return false;
         if (!confirmed && NeedsBindConfirm(item))
         {
             ShowBox(BindBox(item, BindOnUseKey, BindOnUseBox));
@@ -2142,6 +2146,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         SystemNotice = key => SystemNotice?.Invoke(key), ShowBox = box => ShowBox(box),
         SystemNoticeId = id => NoticeText?.Invoke(Model?.Tables.Common(id) ?? ""),
         WarningSound = key => WarningSound?.Invoke(key), ItemSound = item => ItemSound?.Invoke(item),
+        SurvivalRefused = id => SurvivalRefused(id),
     };
     InventoryEquip equip;
 

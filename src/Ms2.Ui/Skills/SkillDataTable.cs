@@ -402,6 +402,9 @@ public readonly record struct SkillWeapon(int LeftHand, int RightHand);
 public sealed class SkillCondition
 {
     public bool UseCoolDownShowUI, OnlyShadowWorld, OnlyFlyableMap, AllowBattleRidingState, OnlyBattleRidingState;
+    /// <summary>The GMS2 &lt;beginCondition allowMapleSurvival&gt;: the skill can be cast on a Mushking Royale field. The Korean
+    /// client has no such attribute.</summary>
+    public bool AllowMapleSurvival;
     public int Sp;
     /// <summary>"defaultRechargingCooldownTime" (:528): the seconds between two uses of a charge skill (CanUseRechargeSkill).</summary>
     public float DefaultRechargingCooldownTime;
@@ -721,6 +724,7 @@ public sealed class SkillData
         c.OnlyFlyableMap = Xml.Bool(cond, "onlyFlyableMap");
         c.AllowBattleRidingState = Xml.Bool(cond, "allowBattleRidingState");
         c.OnlyBattleRidingState = Xml.Bool(cond, "onlyBattleRidingState");
+        c.AllowMapleSurvival = Xml.Bool(cond, "allowMapleSurvival");
         c.Sp = Xml.Int(cond, "sp");
         // the GMS2 per-skill files keep it as <beginCondition><stat sp>; the KMS attribute stays first
         if (c.Sp == 0 && cond.Element("stat") is { } condStat) c.Sp = Xml.Int(condStat, "sp");
@@ -735,7 +739,7 @@ public sealed class SkillData
     static bool SameCondition(SkillCondition a, SkillCondition b) =>
         a.UseCoolDownShowUI == b.UseCoolDownShowUI && a.OnlyShadowWorld == b.OnlyShadowWorld
         && a.OnlyFlyableMap == b.OnlyFlyableMap && a.AllowBattleRidingState == b.AllowBattleRidingState
-        && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.Sp == b.Sp
+        && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.AllowMapleSurvival == b.AllowMapleSurvival && a.Sp == b.Sp
         && a.DefaultRechargingCooldownTime == b.DefaultRechargingCooldownTime
         && a.RequireEffect.SequenceEqual(b.RequireEffect) && a.RequireMapCodes.SequenceEqual(b.RequireMapCodes)
         && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup);

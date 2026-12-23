@@ -65,6 +65,7 @@ public partial class HudScene
             PlayingScoreUid = PlayingScoreUid,
             SummonUid = () => live.Me?.Pet?.Uid ?? 0,
             IsPetItem = id => hudModel.Tables.Items.Get(id)?.IsPetItem ?? false,
+            SurvivalRefused = SurvivalItemRefused,
             BindNotice = score => SystemNoticeText(hudModel.Tables.Common(score ? "s_item_err_binditem_by_playing_score" : "s_item_err_binditem_by_summon_pet") ?? ""),
             DepositMax = () => hudModel.Tables.StoreDepositMax,
             WithdrawMax = () => hudModel.Tables.StoreWithdrawMax,
@@ -98,7 +99,7 @@ public partial class HudScene
     void OpenStore()
     {
         if (StoreOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
-        ShowStoreWindow(new StoreDialogController { Book = live.Storage }, live);
+        ShowStoreWindow(new StoreDialogController { Book = live.Storage, SurvivalRefused = SurvivalItemRefused }, live);
     }
 
     /// <summary>

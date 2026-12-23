@@ -1535,6 +1535,7 @@ public partial class HudScene : Node, IUiStageHost
             HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
             BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // 0x4e96, 0x4ec4 (uiupperhpbar.cpp:293)
+            OnSurvivalField = OnGlobalSurvivalField,
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
@@ -5831,6 +5832,7 @@ public partial class HudScene : Node, IUiStageHost
             InBattle = () => live?.SelfInBattle ?? false,
             FieldKnown = () => live?.FieldDataKnown ?? false,
             FieldLimitsStatPoints = () => live?.FieldHasLimitContent(0x10) ?? false,    // uimyinfodialog.cpp:896
+            OnSurvivalField = OnGlobalSurvivalField,
             UseOpenAnim = () => live?.MyInfoUseOpenAnim ?? 0,
         };
         if (live != null) c.Send = live.SendAttributePoint;   // the stat points, the motto and the title (MyInfo)
@@ -6908,6 +6910,7 @@ public partial class HudScene : Node, IUiStageHost
             PreviewItem = item => OpenItemPreview(item, 0),
             SlotWorld = QuickSlotWorld,
             FunctionShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ShutdownItems.IsFunctionShutdown(id) == true,
+            SurvivalRefused = SurvivalItemRefused,
             MergeShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x39) == true,   // uiinventorydialog.cpp:922
             OpenBoxShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(Ms2.Ui.Hud.InventoryController.OpenBoxShutdownContent) == true,   // itemfunctiondispatch.cpp:694
             LinkItem = ChatLog.LinkItem,                  // InvenSlot::vfunc_15: Shift+click links the item into the chat input
@@ -7470,6 +7473,7 @@ public partial class HudScene : Node, IUiStageHost
             {
                 Id = fd.Id, MapType = fd.MapType, CheckFly = fd.CheckFly, CheckClimb = fd.CheckClimb,
                 UseEPSkill = fd.UseEPSkill, UsePet = fd.UsePet, SkillUseDisableMask = fd.SkillUseDisableMask, PkMode = fd.PkMode,
+                SurvivalRules = fd.MapType is 15 or 16 && Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA",
             };
         }
         var p = hudModel.Player;
@@ -7635,6 +7639,8 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void OpenSkillBook()
     {
+        // vfunc_73 (uiskillbookautodistributedialog.cpp:543-556): with SurvivalContents01 the window does not open on a survival field
+        if (hudModel.IsFeatureEnabled(158) && OnGlobalSurvivalField()) return;
         if (GuideRefusesOpen(hudModel.IsFeatureEnabled(0xca) ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog")) return;
         if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;

@@ -66,6 +66,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<int, long> ItemTagCount = _ => 0;
     /// <summary>Unk_Inventory::GetEmptySlotCount(tab): empty inventory slots for cube-mesh max buy count.</summary>
     public Func<int, int> EmptySlotCount = _ => 1;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="SurvivalItemRule"/>): refused, its notice shown.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
 
     /// <summary>The inventory tab of an item id (FUN_140ec2ac0 over the inventory) and the tab's name (GetInventoryTabName); -1 without an inventory.</summary>
     public Func<int, int> ItemTab = _ => -1;
@@ -2350,7 +2352,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     void ShowPurchaseBill(Product p, int rowIndex)
     {
-        if (p?.Item == null || Model == null) return;
+        if (p?.Item == null || Model == null || SurvivalRefused(p.Item.ItemId)) return;
         int serial = p.Record.Serial;
         int max = MaxBuyCount(p);
         if (max > 1)

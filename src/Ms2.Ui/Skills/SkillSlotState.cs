@@ -209,6 +209,9 @@ public sealed class SlotField
     public int Id;
     public bool UseEPSkill = true, UsePet = true, CheckFly, CheckClimb = true;
     public int MapType, ShadowContinent;
+    /// <summary>A Mushking Royale field (map types 15 and 16) of the global client, where only skills with
+    /// <see cref="SkillCondition.AllowMapleSurvival"/> can be cast; the Korean client has no such check.</summary>
+    public bool SurvivalRules;
     public uint SkillUseDisableMask;
     /// <summary>CFieldData::GetPkMode (&lt;property pkMode&gt;): PCs are hostile to each other (PC::vfunc_122).</summary>
     public int PkMode;
@@ -312,6 +315,8 @@ public static class CastGate
         if (c.OnlyShadowWorld && map.ShadowContinent == 0) return 0x15;
         if (c.OnlyFlyableMap && !map.CheckFly) return 0x16;
         if (c.RequireMapCodes.Count != 0 && !InMapCodes(c.RequireMapCodes, map.Id)) return 0x17;
+        // skillsystem_gms2.cpp:710: the same notice and sound as a skill of other maps
+        if (map.SurvivalRules && !c.AllowMapleSurvival) return 0x17;
         foreach (var g in c.HasNotAdditionalEffectGroup)
             if (w.HasEnabledEffectGroup(g)) return 0x18;
         if (w.IsBattleRiding && !c.AllowBattleRidingState) return 0x19;

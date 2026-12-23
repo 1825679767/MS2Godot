@@ -1284,6 +1284,10 @@ public class ShopTests
         c.CloseBox = () => closed = true;
 
         var row = h.Obj(("serialID", 1), ("productType", 0));
+        c.SurvivalRefused = _ => true;
+        c.OnCallback("OnBuyItem", new object[] { row, 0 });
+        Assert.That((sent.Count, boxes.Count), Is.EqualTo((0, 0)), "a closed survival tab: no bill");
+        c.SurvivalRefused = _ => false;
         c.OnCallback("OnBuyItem", new object[] { row, 0 });
         Assert.That(sent, Is.Empty, "confirmation required before sending");
         Assert.That(boxes, Has.Count.EqualTo(1));

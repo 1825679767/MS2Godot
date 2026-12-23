@@ -60,6 +60,21 @@ public partial class MyInfoTests
         Enumerable.Range(0, (int)Rt.ToNumber(h.Get(dp, "length"))).Select(i => h.Invoke(dp, "requestItemAt", i)).ToList();
 
     [Test]
+    [GameData("gms2")]
+    public void AVeilCoversTheStatPointsOnASurvivalField()
+    {
+        Packs();
+        bool Veil(bool field)
+        {
+            var (h, _, _, errors) = Load(c => c.OnSurvivalField = () => field);
+            Assert.That(errors, Is.Empty);
+            Assert.That(h.Child("m_veilPanelOfEditStatPoint"), Is.Not.Null, "the global movie has the veil");
+            return Rt.ToBoolean(h.Get(h.Child("m_veilPanelOfEditStatPoint"), "visible"));
+        }
+        Assert.That((Veil(true), Veil(false)), Is.EqualTo((true, false)));
+    }
+
+    [Test]
     [GameData]
     public void TabsAreTheClientsTabList()
     {

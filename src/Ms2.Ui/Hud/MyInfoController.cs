@@ -160,6 +160,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public Func<bool> FieldKnown = () => false;
     /// <summary>CFieldDataCli::HasLimitContent(0x10) of the current field (uimyinfodialog.cpp:896).</summary>
     public Func<bool> FieldLimitsStatPoints = () => false;
+    /// <summary>The own field is a Mushking Royale field of the global client: the stat points cannot be spent there and a veil
+    /// covers their panel (uimyinfodialog.cpp:333-342).</summary>
+    public Func<bool> OnSurvivalField = () => false;
     /// <summary>FUN_140710590 of the stat point requests; false when the packet went nowhere. Null: nothing is sent.</summary>
     public Func<Ms2.Net.Wire.IOutPacket, bool> Send;
 
@@ -223,9 +226,12 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             Func<object[], object> open = _ => { Host.RT.Guard("closet button", () => ToggleDialog?.Invoke(0x4f76)); return null; };
             Host.Invoke(closet, "addEventListener", "buttonClick", open, false, 0, false);
         }
+        if (Veiled && Child("m_veilPanelOfEditStatPoint") is { } veil) Host.SetVisible(veil, true);
         HideFeatureButtons();
         LoadRenderTarget();
     }
+
+    bool Veiled => !PcInfoDialog && OnSurvivalField();
 
     /// <summary>The native window's buttons as <see cref="OnLoadComplete"/> and <see cref="HideFeatureButtons"/> leave the movie's.</summary>
     void NativeParts()
@@ -929,8 +935,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (Native != null)
         {
             for (int i = 0; i < ids.Length; i++)
-                Native.SetStatPoint(i, Model.Tables.StatName(ids[i]), StatPointValue(ids[i], 0), info.IsLocal && (uint)StatPoints.GetStatPoints(ids[i]) > 0, (uint)remaining != 0);
-            Native.SetStatPoints(info.IsLocal ? (uint)remaining : null, (uint)used > 0);
+                Native.SetStatPoint(i, Model.Tables.StatName(ids[i]), StatPointValue(ids[i], 0), info.IsLocal && (uint)StatPoints.GetStatPoints(ids[i]) > 0, (uint)remaining != 0 && !Veiled);
+            Native.SetStatPoints(info.IsLocal ? (uint)remaining : null, (uint)used > 0 && !Veiled);
             return;
         }
         for (int i = 0; i < ids.Length; i++)

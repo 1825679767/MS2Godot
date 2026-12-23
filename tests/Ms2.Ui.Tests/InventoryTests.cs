@@ -1608,6 +1608,10 @@ public partial class InventoryTests
         Assert.That((sent.Count, raised.Count, notices.Count > 0 ? notices[^1] : null, boxes.Count), Is.EqualTo((0, 0, t.Common(0x2f7), 0)),
             "shut down: the notice, nothing sent, no handler, no box");
         shut = false;
+        c.SurvivalRefused = i => i == id;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
+        Assert.That((sent.Count, raised.Count, notices.Count, boxes.Count), Is.EqualTo((0, 0, 1, 0)), "a closed survival tab: nothing, not even the bind box");
+        c.SurvivalRefused = _ => false;
         c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
         TestContext.WriteLine($"function item {id}: {t.Items.Get(id).FunctionName}; boxes {string.Join("|", boxes)}");
         Assert.That((sent.Count + raised.Count, notices.Count), Is.EqualTo((1, 1)), "not listed: the use goes on, no second notice");

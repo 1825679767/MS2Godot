@@ -1210,6 +1210,7 @@ public partial class HudScene
             EmotionLearned = (id, lv) => Net.LiveSession.Instance is { } s && s.Emotions.IsLearned((int)id, lv, s.ServerTime),
             HasEnabledEffect = id => ownBuffs?.Has(id, 0, 0, 0) == true,
             ItemIdOfUid = uid => Net.LiveSession.Instance?.Inventory?.FindByUid(uid)?.Id ?? 0,
+            SurvivalRefused = SurvivalItemRefused,
             SkillItemShutdown = id => Net.LiveSession.Instance?.ShutdownItems.IsSkillShutdown(id) == true,
         };
         var w = ownUseCheck;
