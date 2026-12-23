@@ -86,13 +86,20 @@ public partial class PhoneBagDriver : Node
 
     async Task<PhoneMeasure> Look(string name)
     {
+        // a finger has no cursor, and this one would lie over what is measured
+        if (MouseCursorLayer.Instance is { } cursor) cursor.Visible = false;
         await Frames(4);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
         if (shotDir != null && name != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
         var set = PhoneUi.For(Field<UiAssets>("assets"), GetWindow(), PhoneBagWindow.LayoutWidth);
-        return PhoneMeasure.Of(Win, set.Ink, set.Art, image, HasPicture);
+        var c = PhoneMeasure.Of(Win, set.Ink, set.Art, image, HasPicture);
+        if (Win.Worn.FigureShown && Win.Popup.Hidden && Win.Note.Hidden) c.Whole(Win.Middle, "figure", figureBox ?? Win.Figure, Win.Figure);
+        return c;
     }
+
+    /// <summary>Measured in place of the figure's box, to see that a cut figure is found.</summary>
+    PhoneRect? figureBox;
 
     async Task State(string name, Action into = null, Action back = null)
     {
@@ -351,8 +358,12 @@ public partial class PhoneBagDriver : Node
         }
         Shift(Win.Bar.Find("close"), -5);
         Shift(Win.Grid.Find("sort"), 4);
+        // as if the picture ended where the figure's body is
+        var f = Win.Figure;
+        figureBox = new PhoneRect(f.X + f.W * 2 / 5, f.Y, f.W / 5, f.H);
         var c = await Look(null);
-        foreach (var part in new[] { "title bar / close", "bag / " }) Check(c.Faults.Any(f => f.StartsWith(part)), $"a moved {part} is not found: {string.Join("; ", c.Faults.Take(5))}");
+        figureBox = null;
+        foreach (var part in new[] { "title bar / close", "bag / ", "character / figure" }) Check(c.Faults.Any(f => f.StartsWith(part)), $"a moved {part} is not found: {string.Join("; ", c.Faults.Take(5))}");
         Win.MarkAll();
         await State("after-planted");
     }
