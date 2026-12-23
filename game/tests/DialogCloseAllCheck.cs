@@ -40,6 +40,7 @@ namespace Ms2Godot.Tests;
 /// MS2_DIALOG_CLOSE_SIZE (WxH, default 1280x720) runs it at another window size; MS2_DIALOG_BOUNDS_OUT appends one row per
 /// window and HUD movie (shown bounds in window pixels, the window, the edges it crosses); MS2_DIALOG_SHOT_DIR saves the screen
 /// once per window when the run has a display.
+/// MS2_DIALOG_TOUCH opens every window once in a form for fingers and measures it, with no closes (DialogTouchCensus.cs).
 /// Its waits count frames, so the list runs it with --fixed-fps 60 and no display (scenes.tsv): every frame is a 60th of a
 /// second to the game and none waits for a screen (38 minutes a data set on a 60 Hz display). The movies' getTimer follows
 /// those frames too (<see cref="Ms2.Avm2.Flash.Player.TestClock"/>), or a close tween would need more frames the faster they go.
@@ -93,6 +94,8 @@ public partial class DialogCloseAllDriver : Node
         public string Name;              // the route (HUD method) or the controller type
         public MethodInfo Route;         // null: a controller made directly
         public Type Controller;          // the window's controller type (from the first open)
+        public UiController Bare;        // the touch census: the window's movie alone, as this controller loads it
+        public bool Counts;              // the touch census: a window on a touch screen, listed also with nothing to press
         public readonly List<Close> Closes = new();
     }
 
@@ -139,7 +142,7 @@ public partial class DialogCloseAllDriver : Node
     T Get<T>(string field) => (T)typeof(HudScene).GetField(field, Private)!.GetValue(hud);
     object Call(string method, params object[] args) => typeof(HudScene).GetMethod(method, Private)!.Invoke(hud, args);
     bool AnyClosableDialogOpen() => (bool)Call("AnyClosableDialogOpen");
-    static bool IsDialogEntity(UiController d) => (bool)typeof(UiController).GetProperty("IsDialogEntity", Any)!.GetValue(d)!;
+    static bool IsDialogEntity(UiController d) => d.IsDialogEntity;
     /// <summary>A field move keeps the window: flag 2, or it is opened again at the next entry (DialogGates.CloseClosable).</summary>
     bool KeptByMove(UiController d) => d.KeptAtSceneLeave || d.IsReopenedAtFieldEnter((FieldEnterReopenContext)Call("CurrentFieldEnterReopenContext"));
     bool MenuOpen => Get<SystemMenuController>("systemMenu") is { IsClosed: false };
@@ -318,7 +321,7 @@ public partial class DialogCloseAllDriver : Node
         int n = 0;
         foreach (var t in types)
         {
-            if (seenTypes.Contains(t)) continue;
+            if (t == typeof(BareWindow) || seenTypes.Contains(t)) continue;
             if (keep != null && !keep.Contains(t.Name)) continue;
             if (OutsideGame.TryGetValue(t.Name, out var why)) { listed[t.Name] = why; continue; }
             cases.Add(new Case { Name = t.Name, Controller = t });
@@ -369,7 +372,7 @@ public partial class DialogCloseAllDriver : Node
             if (k.Route != null) k.Route.Invoke(hud, null);
             else
             {
-                var made = MakeForCase(k.Controller);
+                var made = k.Bare ?? MakeForCase(k.Controller);
                 if (made == null) { why = "no constructor"; return false; }
                 if (string.IsNullOrEmpty(made.Movie)) { why = "no movie (not a window)"; return false; }
                 c = made;
@@ -389,6 +392,7 @@ public partial class DialogCloseAllDriver : Node
         if (k.Route == null)
         {
             if (!m.Loaded) { why = "no movie offline"; return false; }
+            if (k.Bare != null) return true;
             if (!IsDialogEntity(c)) { why = "not a dialog (IsDialog false: no open state, no close)"; return false; }
             if (c.IsClosed && madeUnloaded) { why = "closed itself right after its open (it waits for its data)"; return false; }
             if (c.IsClosed && NotOpenedAsDialog.TryGetValue(c.GetType().Name, out var how)) { why = "not opened as a dialog: " + how; return false; }
@@ -436,7 +440,7 @@ public partial class DialogCloseAllDriver : Node
         k.Closes.Add(Close.FieldMove);
     }
 
-    string CaseName => $"{cases[ci].Name}{(cases[ci].Route != null && c != null ? " -> " + c.GetType().Name : "")} ({(ki < cases[ci].Closes.Count ? cases[ci].Closes[ki].ToString() : "open")})";
+    string CaseName => $"{cases[ci].Name}{(cases[ci].Route != null && c != null ? " -> " + c.GetType().Name : "")} ({(ki >= 0 && ki < cases[ci].Closes.Count ? cases[ci].Closes[ki].ToString() : "open")})";
 
     void DropWindow()
     {
@@ -544,6 +548,7 @@ public partial class DialogCloseAllDriver : Node
                 exceptions = new Exceptions();
                 OS.AddLogger(exceptions);
                 BuildList();
+                StartTouchCensus();
                 Shot("hud");
                 foreach (var hm in h.FindChildren("*", "", true, false).OfType<MovieDialog>())
                     if (hm.Visible && hm.Host?.Controller is { } hc) Bounds("hud", hc, hm);
@@ -555,6 +560,7 @@ public partial class DialogCloseAllDriver : Node
                 if (ci >= cases.Count)
                 {
                     if (!addedControllers) { addedControllers = true; AddControllerCases(); stage = 1; return; }
+                    if (OpenOnly && !addedBare) { addedBare = true; AddBareCases(); stage = 1; return; }
                     Finish($"{closesDone} closes, {reopens} reopens over {passedWindows.Count} windows");
                     return;
                 }
@@ -599,16 +605,28 @@ public partial class DialogCloseAllDriver : Node
                 if (ki < 0)
                 {
                     if (!BoxSettled(m) && wait < OpenFrames + SettleFrames) return;
+                    if (OpenOnly && wait < TouchFrames) return;
                     var newExc = exceptions.Since(exceptionsAtClose);
-                    if (newExc.Count > 0 && k.Route == null) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
-                    if (newExc.Count > 0) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
+                    if (newExc.Count > 0 && k.Route == null && !OpenOnly) { listed[k.Name] = "the open threw without its data: " + newExc[0]; DropWindow(); NextCase(); return; }
+                    if (newExc.Count > 0 && !OpenOnly) Fail($"{k.Name}: {newExc.Count} script exceptions at the open: {string.Join("; ", newExc.Distinct().Take(3))}");
                     k.Controller ??= c.GetType();
-                    // the shot waits 2 more process frames: the last drawn frame can still be the one before the window's
+                    // the shot waits some process frames: the last drawn frame can still be the one before the window's
                     // first draw (the skill book tree showed only the HUD)
-                    if (ShotWanted(c.GetType().Name) && ++shotWait <= ShotFrames) return;
+                    string shown = k.Bare != null ? k.Name : c.GetType().Name;
+                    if (ShotWanted(shown) && ++shotWait <= ShotFrames) return;
                     shotWait = 0;
                     Bounds("open", c, m);
-                    Shot(c.GetType().Name);
+                    Shot(shown);
+                    if (OpenOnly)
+                    {
+                        TouchRow(c, m);
+                        seenTypes.Add(k.Bare != null ? k.Controller : c.GetType());
+                        passedWindows.Add(k.Name);
+                        DropWindow();
+                        Clean();
+                        NextCase();
+                        return;
+                    }
                     seenTypes.Add(c.GetType());
                     if (k.Route != null) routeOf[c.GetType().Name] = routeOf.TryGetValue(c.GetType().Name, out var r) ? r + ", " + k.Name : k.Name;
                     if (c.NotClosable) notClosable.Add(c.GetType().Name);
@@ -800,7 +818,7 @@ public partial class DialogCloseAllDriver : Node
 
     readonly string shotDir = System.Environment.GetEnvironmentVariable("MS2_DIALOG_SHOT_DIR");
 
-    const int ShotFrames = 2;
+    const int ShotFrames = 40;
     int shotWait;
 
     bool ShotWanted(string name) => shotDir != null && DisplayServer.GetName() != "headless" && !boundsSeen.Contains("shot" + name);
