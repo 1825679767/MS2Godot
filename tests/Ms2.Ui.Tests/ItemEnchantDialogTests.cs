@@ -38,7 +38,7 @@ public class ItemEnchantDialogTests
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
-        public int Closed;
+        public int Closed, ClearedBoxes;
 
         public Rig(byte expMode = 1)
         {
@@ -54,6 +54,7 @@ public class ItemEnchantDialogTests
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
             C.NoticeText += Notices.Add;
+            C.ClearBoxes = () => ClearedBoxes++;
             C.Closed += () => Closed++;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -114,6 +115,40 @@ public class ItemEnchantDialogTests
         Assert.That(Rt.ToString(r.Host.Get(r.Host.Child("m_itemBag", r.Host.Child("m_enchantAni")), "bagId")), Is.EqualTo(ItemEnchantDialogController.Bag));
         foreach (var n in new[] { "m_compareEnchant", "m_debugEnchantCount" })
             if (r.Host.Child(n, r.Host.Child("m_enchantAni")) is { } c) Assert.That(Rt.ToBoolean(r.Host.Get(c, "visible")), Is.False, n);
+    }
+
+    /// <summary>OnEnchantRateEventChanged (uiitemenchantdialog.cpp:1501-1512): a started or ended rate event draws the chances again and
+    /// closes the open boxes; an update or another event does nothing.</summary>
+    [GameData]
+    [Test]
+    public void ARateEventRefreshesTheChancesAndClosesTheBoxes()
+    {
+        var r = new Rig();
+        r.Add(5);
+        int asked = 0;
+        r.C.EventRateBonus = _ => { asked++; return 500; };
+        r.Select(5, r.Info(5));
+        asked = 0;
+        r.C.OnGameEventChanged("SaleEnchant", 0);
+        r.C.OnGameEventChanged("EnchantRate", 2);
+        Assert.That((asked, r.ClearedBoxes), Is.EqualTo((0, 0)));
+        r.C.OnGameEventChanged("EnchantRate", 0);
+        Assert.That(asked, Is.GreaterThan(0), "the info is built with the new rate");
+        Assert.That(r.ClearedBoxes, Is.EqualTo(1));
+        r.C.OnGameEventChanged("EnchantRate", 1);
+        Assert.That(r.ClearedBoxes, Is.EqualTo(2));
+    }
+
+    /// <summary>UIItemEnchantDialog::vfunc_67 (:490): the window's boxes close with it.</summary>
+    [GameData]
+    [Test]
+    public void ClosingTheWindowClosesItsBoxes()
+    {
+        var r = new Rig();
+        r.C.Close();
+        Assert.That(r.ClearedBoxes, Is.EqualTo(1));
+        r.C.OnGameEventChanged("EnchantRate", 0);
+        Assert.That(r.ClearedBoxes, Is.EqualTo(1), "closed");
     }
 
     [GameData]

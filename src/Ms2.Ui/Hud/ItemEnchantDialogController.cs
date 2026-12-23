@@ -142,6 +142,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             Book.Restore();
             Book.IsOpen = false;
         }
+        ClearBoxes();                  // vfunc_67 (:490)
         ClearSlots();
         base.Close();
         bagChild = equipBagChild = ani = null;
@@ -559,6 +560,18 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         }
         m.Add(("expPercent", percent));
         m.Add(("expText", curExp.ToString(CultureInfo.InvariantCulture) + " / " + maxExp.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>FUN_14151f460(1): every message box closes, asked or waiting.</summary>
+    public Action ClearBoxes = () => MessageBoxQueue.Clear(1);
+
+    /// <summary>OnEnchantRateEventChanged (@0x1419c6380, uiitemenchantdialog.cpp:1501-1512): a rate event that started or ended draws the
+    /// item's chances again and closes the boxes, which name the old ones.</summary>
+    public void OnGameEventChanged(string eventName, int change)
+    {
+        if (closing || Host?.Entity == null || eventName != "EnchantRate" || change is not (0 or 1)) return;
+        UpdateEnchantInfo();
+        ClearBoxes();
     }
 
     void UpdateEnchantInfo()
