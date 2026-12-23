@@ -18,6 +18,8 @@ public sealed class TouchSlot
     public bool Empty = true, IsItem, IconAsked;
     public TouchSkill Skill;
     public Texture2D Icon;
+    /// <summary>How far the visible picture's middle is from the image's, in shares of the image.</summary>
+    public Vector2 IconOff;
     /// <summary>The item count or the charges left, -1 for neither.</summary>
     public int Count = -1;
     public SlotDisableReason Reason;
@@ -65,9 +67,9 @@ public sealed partial class TouchView : Node2D
     readonly TouchReader reader;
     readonly TouchSlot[] slots;
     readonly UiAssets assets;
-    readonly Dictionary<string, Texture2D> icons = new();
+    readonly Dictionary<string, (Texture2D Tex, Vector2 Off)> icons = new();
     readonly TouchPaint cool, live;
-    readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
+    readonly Vector2[] unit = new Vector2[RoundPoints], round = new Vector2[RoundPoints], uvs = new Vector2[RoundPoints], iconUvs = new Vector2[RoundPoints], ring = new Vector2[RoundPoints + 1];
     readonly Vector2[] tri = new Vector2[3];
     readonly Color[] one = new Color[1];
     readonly int[] coolDrawn = new int[TouchLayout.Buttons];
@@ -106,12 +108,32 @@ public sealed partial class TouchView : Node2D
 
     public override void _EnterTree() => font = UiAssets.ControlFont(ThemeDB.FallbackFont);
 
-    public Texture2D IconOf(string path)
+    /// <summary>A slot's picture, and how far to move it so that what is visible of it sits in the middle of a button.</summary>
+    public Texture2D IconOf(string path, bool item, out Vector2 off)
     {
+        off = default;
         if (assets == null || string.IsNullOrEmpty(path)) return null;
-        if (!icons.TryGetValue(path, out var tex) || (tex != null && !IsInstanceValid(tex)))
-            icons[path] = tex = assets.ImageFile(ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(path)));
-        return tex;
+        if (!icons.TryGetValue(path, out var icon) || (icon.Tex != null && !IsInstanceValid(icon.Tex)))
+        {
+            string entry = ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(path));
+            icon.Tex = assets.ImageFile(entry);
+            var (used, size) = icon.Tex == null ? default : assets.ImageInk(entry);
+            icon.Off = IconOffOf(used, size, item);
+            icons[path] = icon;
+        }
+        off = icon.Off;
+        return icon.Tex;
+    }
+
+    /// <summary>
+    /// A skill's picture is a hexagon of 44x50 in an image of 60x60, a few of them 1 or 2 pixels off the middle. One with a badge
+    /// on its rim is larger and stays where it is: its hexagon is in the middle already.
+    /// </summary>
+    static Vector2 IconOffOf(Rect2I used, Vector2I size, bool item)
+    {
+        if (size.X <= 0 || size.Y <= 0 || used.Size.X <= 0) return default;
+        if (!item && (used.Size.X * 60 > 46 * size.X || used.Size.Y * 60 > 52 * size.Y)) return default;
+        return ((Vector2)used.Position + (Vector2)used.Size * 0.5f) / size - new Vector2(0.5f, 0.5f);
     }
 
     /// <summary>The quick slot a button shows now, -1 for none.</summary>
@@ -202,9 +224,9 @@ public sealed partial class TouchView : Node2D
         var tint = t.Reason is SlotDisableReason.None or SlotDisableReason.Cooldown ? White : Gray;
         if (t.Icon != null && IsInstanceValid(t.Icon))
         {
-            for (int i = 0; i < RoundPoints; i++) round[i] = c + unit[i] * (r * 0.92f);
+            for (int i = 0; i < RoundPoints; i++) (round[i], iconUvs[i]) = (c + unit[i] * (r * 0.92f), uvs[i] + t.IconOff);
             one[0] = tint;
-            DrawPolygon(round, one, uvs, t.Icon);
+            DrawPolygon(round, one, iconUvs, t.Icon);
         }
         if (t.Count >= 0)
             Text(this, NumberText(t.Count), c + new Vector2(0f, r * 0.62f), r * 0.52f, White);
@@ -350,21 +372,19 @@ public sealed partial class TouchView : Node2D
         var box = new Rect2();
         bool any = false;
         float pen = 0f;
-        foreach (var g in ts.ShapedTextGetGlyphs(line.GetRid()))
+        var gs = new Vector2I(px, 0);
+        foreach (ref readonly var g in ShapedGlyphs.Read(ts, line.GetRid()))
         {
-            var rid = g["font_rid"].AsRid();
-            int index = g["index"].AsInt32(), sizePx = g["font_size"].AsInt32();
-            if (rid.IsValid && index != 0)
+            if (g.FontRid.IsValid && g.Index != 0)
             {
-                var gs = new Vector2I(sizePx, 0);
-                var part = new Rect2(new Vector2(pen, 0f) + g["offset"].AsVector2() + ts.FontGetGlyphOffset(rid, gs, index), ts.FontGetGlyphSize(rid, gs, index));
+                var part = new Rect2(new Vector2(pen, 0f) + g.Offset + ts.FontGetGlyphOffset(g.FontRid, gs, g.Index), ts.FontGetGlyphSize(g.FontRid, gs, g.Index));
                 if (part.Size.X > 0f && part.Size.Y > 0f)
                 {
                     box = any ? box.Merge(part) : part;
                     any = true;
                 }
             }
-            pen += g["advance"].AsSingle();
+            pen += g.Advance;
         }
         return any ? box : new Rect2(0f, -px * 0.7f, pen, px * 0.7f);
     }

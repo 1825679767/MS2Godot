@@ -476,7 +476,8 @@ public partial class HudScene
                 (t.Empty, t.IsItem, t.SkillId, t.ItemId, t.ItemUid, t.Effective, t.Level) = (empty, item, e.SkillId, e.ItemId, e.ItemUid, id, level);
                 var had = t.Icon;
                 t.IconAsked = true;
-                t.Icon = empty ? null : touchView.IconOf(playerInfo.SlotIconName(i));
+                t.IconOff = default;
+                t.Icon = empty ? null : touchView.IconOf(playerInfo.SlotIconName(i), item, out t.IconOff);
                 changed |= had != t.Icon;
                 t.Skill = id == 0 ? default : TouchSkills.Of(w.Tables.GetSkillData(id), level, hudModel.Tables.MagicPaths);
                 touchReader.Uses[i] = empty ? TouchUse.Empty : item ? TouchUse.Press : t.Skill.Use;
