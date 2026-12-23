@@ -16,7 +16,7 @@ public sealed class FieldProps
     readonly ModelBuilder builder;
     readonly Dictionary<string, (ModelData md, KfAnimation anim)> byLlid = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<(ModelData, int, Color, bool, int), ArrayMesh> meshes = new();
-    readonly Dictionary<ModelData, Godot.Animation> anims = new();
+    readonly Dictionary<KfAnimation, Godot.Animation> anims = new(ReferenceEqualityComparer.Instance);
     public readonly List<FieldEntity> Entities = new();
     /// <summary>The entities that receive no sun shadow (FieldBuilder.NotReceivingElsewhere).</summary>
     public readonly HashSet<FieldEntity> NotReceiving = new();
@@ -65,6 +65,9 @@ public sealed class FieldProps
         return true;
     }
 
+    // SupportBipedLoop: every controller of the entity's scene loops, whatever cycle its file gives it
+    static KfAnimation AnimOf(FieldEntity e, KfAnimation anim) => anim.Looping != null && e.LoopsControllers ? anim.Looping : anim;
+
     /// <summary>Builds the taken-over entities under a Z-up parent (the field's World node convention).</summary>
     public Node3D Build()
     {
@@ -95,6 +98,7 @@ public sealed class FieldProps
         {
             var llid = e.Get("NifAsset");
             if (llid == null || !byLlid.TryGetValue(llid, out var m)) continue;
+            m.anim = AnimOf(e, m.anim);
             // the entity's tint (EntityTint), or alpha 0: the NIF material's own ambient and diffuse (FieldBuilder.InstanceColor)
             var col = FieldBuilder.ColorOf(e);
             bool frozen = FieldBuilder.IsStatic(e);
@@ -144,6 +148,7 @@ public sealed class FieldProps
     public Node3D BuildSpawned(string llid, FieldEntity e)
     {
         if (e == null || llid == null || builtRoot == null || !GodotObject.IsInstanceValid(builtRoot) || !byLlid.TryGetValue(llid, out var m)) return null;
+        m.anim = AnimOf(e, m.anim);
         var list = new List<PropMesh>();
         var node = BuildOne(m.md, m.anim, FieldBuilder.ColorOf(e), e.Name ?? e.ModelName, e.CastsShadow && FieldShadows.MapObjects, true, false, 0, false,
                             list);
@@ -174,6 +179,7 @@ public sealed class FieldProps
     public Node3D BuildPlaced(string key, FieldEntity e, Node3D parent, bool traced)
     {
         if (e == null || key == null || parent == null || !byLlid.TryGetValue(key, out var m)) return null;
+        m.anim = AnimOf(e, m.anim);
         var list = new List<PropMesh>();
         bool frozen = FieldBuilder.IsStatic(e);
         var node = BuildOne(m.md, m.anim, FieldBuilder.ColorOf(e), e.Name ?? e.ModelName, e.CastsShadow && FieldShadows.MapObjects, true, frozen, 0, traced, list);
@@ -363,7 +369,7 @@ public sealed class FieldProps
 
     Godot.Animation Anim(ModelData md, KfAnimation kf, Dictionary<string, string> meshPaths)
     {
-        if (anims.TryGetValue(md, out var a)) return a;
+        if (anims.TryGetValue(kf, out var a)) return a;
         a = ClipCache.Build(kf, md);
         // controllers on rigid meshes: node tracks on the mesh instance (its transform relative to the parent node)
         int nfr = Math.Max(2, (int)Math.Round(kf.Duration * 30) + 1);
@@ -388,7 +394,7 @@ public sealed class FieldProps
             if (ch.S != null) { int tr = a.AddTrack(Godot.Animation.TrackType.Scale3D); a.TrackSetPath(tr, np); for (int f = 0; f < nfr; f++) { double t = kf.Duration * f / (nfr - 1); float s = (float)ch.S(t); a.ScaleTrackInsertKey(tr, t, new Vector3(s, s, s)); } }
         }
         if (a.GetTrackCount() == 0) a = null;
-        return anims[md] = a;
+        return anims[kf] = a;
     }
 
     /// <summary>The field mesh with the entity's material colour as the vertex COLOR (field_lit reads the material from COLOR);

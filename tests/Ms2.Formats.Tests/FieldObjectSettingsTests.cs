@@ -8,8 +8,8 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// The per-entity settings of placed objects over every map: the actors that stand still in one frame, and
-/// the strength an object fades to in front of the camera.
+/// The per-entity settings of placed objects over every map: the actors that stand still in one frame, the
+/// strength an object fades to in front of the camera, and the models whose controllers all loop.
 /// </summary>
 [DataFixture]
 public class FieldObjectSettingsTests
@@ -19,7 +19,7 @@ public class FieldObjectSettingsTests
         public int Entities;
         public readonly SortedDictionary<string, int> Fade = new(StringComparer.Ordinal);
         public readonly List<string> Wrong = new();
-        public readonly List<(string Map, FieldEntity E)> Paused = new();
+        public readonly List<(string Map, FieldEntity E)> Paused = new(), Biped = new();
     }
 
     static readonly PerDataSet<Sweep> swept = new();
@@ -46,6 +46,7 @@ public class FieldObjectSettingsTests
                 if (e.FadeOutAlpha != want) s.Wrong.Add($"{name} {e.Name}: {raw} read as {e.FadeOutAlpha}");
                 if (want != 0.3f) Add(s.Fade, want.ToString(CultureInfo.InvariantCulture));
                 if (e.PausesActor) s.Paused.Add((name, e));
+                if (e.LoopsControllers) s.Biped.Add((name, e));
             }
         }
         return s;
@@ -85,6 +86,70 @@ public class FieldObjectSettingsTests
         Assert.That(parts, Is.Not.Null.And.Not.Empty);
         Assert.That(parts.Select(p => p.TypeId).Distinct(), Is.EquivalentTo(new[] { EffectSkipTable.TypeChaosLight, EffectSkipTable.TypeTextureOverride }));
         Assert.That(s.Paused.Where(p => p.Map.StartsWith("52010029", StringComparison.Ordinal)).Select(p => p.E.PauseEffect), Is.All.Null);
+    }
+
+    [Test] [GameData]
+    public void EveryControllerOfASupportBipedLoopModelLoops()
+    {
+        var s = All();
+        Assert.That(s.Biped, Has.Count.GreaterThanOrEqualTo(24));
+        var (packs, spec) = NifEnv.Open();
+        using var _ = packs;
+        var assets = AssetIndex.For(packs);
+        int clamped = 0;
+        foreach (var g in s.Biped.GroupBy(p => p.E.Get("NifAsset"), StringComparer.OrdinalIgnoreCase))
+        {
+            var (a, en) = assets.Resolve(g.Key);
+            var nif = NifFile.Load(spec, packs.Read(a, en));
+            var own = KfAnimation.PropControllers(nif);
+            Assert.That(own, Is.Not.Null, en);
+            var clip = own.Looping ?? own;
+            Assert.That(clip.Cycle, Is.Zero, en);
+            Assert.That(clip.Channels.Keys, Is.EquivalentTo(own.Channels.Keys), en);
+            if (own.Looping != null)
+            {
+                clamped += g.Count();
+                Assert.That(own.Cycle, Is.EqualTo(2), en);   // the clip any other entity with the model plays stays clamped
+            }
+            else   // the clip loops by another controller: the clamped ones start again with it, so each has to fill it (or hold one key)
+                foreach (var b in nif.Blocks.Where(b => b.Type == "NiTransformController" && ((b.IntOr("Flags", 0) >> 1) & 3) == 2))
+                {
+                    double span = b.Float("Stop Time") - b.Float("Start Time");
+                    Assert.That(span < 1e-4 || Math.Abs(span - own.Duration) < 1e-3, Is.True, $"{en}: {span} of {own.Duration}");
+                }
+        }
+        Assert.That(clamped, Is.GreaterThanOrEqualTo(17));   // the cats
+    }
+
+    /// <summary>A looping clip whose controllers differ in length runs each on its own span; the one it is made from clamps.</summary>
+    [Test] [GameData]
+    public void ACatKeepsMovingPastItsClipsEnd()
+    {
+        var (packs, spec) = NifEnv.Open();
+        using var _ = packs;
+        var assets = AssetIndex.For(packs);
+        int cats = 0;
+        foreach (string llid in All().Biped.Select(p => p.E.Get("NifAsset")).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var (a, en) = assets.Resolve(llid);
+            if (KfAnimation.PropControllers(NifFile.Load(spec, packs.Read(a, en))) is not { Looping: { } looping } own) continue;
+            int still = 0, moving = 0;
+            foreach (var (name, ch) in looping.Channels)
+            {
+                if (ch.R == null) continue;
+                var clamped = own.Channels[name];
+                double after = own.Duration * 2;
+                if (Enumerable.Range(1, 8).All(i => Same(At(own, clamped, own.Duration * (1 + i * 0.11)), At(own, clamped, after)))) still++;
+                if (Enumerable.Range(1, 8).Any(i => !Same(At(looping, ch, own.Duration * (1 + i * 0.11)), At(looping, ch, after)))) moving++;
+            }
+            Assert.That(still, Is.EqualTo(looping.Channels.Count(c => c.Value.R != null)), $"{en}: at rest past the end when clamped");
+            Assert.That(moving, Is.GreaterThan(0), en);
+            cats++;
+        }
+        Assert.That(cats, Is.GreaterThan(0));
+        // where a player of the clip is at that time: around again in a looping one, held at the end of a clamped one
+        static Quat At(KfAnimation clip, KfChannel ch, double t) => ch.R(clip.Cycle == 0 ? t % clip.Duration : Math.Min(t, clip.Duration));
+        static bool Same(Quat a, Quat b) => Math.Abs(a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W) > 1 - 1e-6;   // the keys are floats
     }
 
     [TestCase(0.5, 2.0, KfCycle.Run.Loop, 0.5)]

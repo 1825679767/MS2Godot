@@ -180,6 +180,10 @@ public sealed class FieldEntity
     /// actor's root, worldservice_1.cpp:6741-6750), null for none.</summary>
     public string PauseEffect => Get("PauseEffect") is { Length: > 0 } s ? s : null;
 
+    /// <summary>Every time controller of the entity's model loops, whatever its nif says (SupportBipedLoop 0xc6cacb36,
+    /// worldservice_1.cpp:10406-10413: FUN_141852050 sets each controller's cycle type to LOOP).</summary>
+    public bool LoopsControllers => Bool("SupportBipedLoop");
+
     public bool Bool(string key, bool def = false)
     {
         var v = Get(key);

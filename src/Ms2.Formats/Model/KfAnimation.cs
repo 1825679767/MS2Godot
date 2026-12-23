@@ -1076,7 +1076,8 @@ public sealed partial class KfAnimation
     /// </summary>
     /// <param name="loopWhenAnyLoops">A field prop's clip (FieldBuilder): loop it when any controller loops, see <see cref="Cycle"/>.
     /// Effect and camera clips leave it false and take the first controller's cycle.</param>
-    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false)
+    /// <param name="loopAll">Every controller loops, whatever cycle its flags give it (<see cref="Looping"/>).</param>
+    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, bool loopAll = false)
     {
         var B = nif.Blocks;
         var ctrls = new List<(NifStruct c, string target, bool mesh, TimeCtl tc)>();
@@ -1092,6 +1093,7 @@ public sealed partial class KfAnimation
             if (string.IsNullOrEmpty(name)) continue;
             var tc = TimeCtl.Of(c);
             if (tc.Freq <= 0) tc.Freq = 1;
+            if (loopAll) tc.Cycle = 0;
             ctrls.Add((c, name, B[(int)ti].Type != "NiNode", tc));
         }
         if (ctrls.Count == 0) return null;
@@ -1129,6 +1131,23 @@ public sealed partial class KfAnimation
         }
         return anim.Channels.Count == 0 ? null : anim;
     }
+
+    /// <summary>
+    /// A field prop's controllers clip, with <see cref="Looping"/> beside it when it is a clamped one. (A clip that loops
+    /// already runs its clamped controllers over again with it; every one in the data on an entity that asks for loops spans the
+    /// whole clip, FieldObjectSettingsTests.)
+    /// </summary>
+    public static KfAnimation PropControllers(NifFile nif)
+    {
+        var anim = FromControllers(nif, loopWhenAnyLoops: true);
+        if (anim is { Cycle: 2 }) anim.Looping = FromControllers(nif, loopWhenAnyLoops: true, loopAll: true);
+        return anim;
+    }
+
+    /// <summary>A clamped field prop's clip with every controller looping on its own span, for an entity with SupportBipedLoop
+    /// (<see cref="World.FieldEntity.LoopsControllers"/>: the client sets LOOP on every controller of its scene,
+    /// worldservice_1.cpp:10406-10413); null when the clip loops as it is.</summary>
+    public KfAnimation Looping;
 
     /// <summary>The longest a controllers clip grows to fit its looping controllers' cycles: merged spans and seconds (one
     /// merged span is always allowed).</summary>
