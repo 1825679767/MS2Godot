@@ -79,6 +79,8 @@ public partial class LiveSession
     public readonly Ms2.Ui.WorldmapEventIcons WorldmapEventIcons = new();
     /// <summary>The running custom trigger string events (GameEventCustomTriggerString); the HUD attaches the trigger string group.</summary>
     public readonly Ms2.Ui.CustomTriggerStrings CustomTriggerStrings = new();
+    /// <summary>The string update events (GameEventUpdateString) and the rows they wrote; the HUD attaches its tables.</summary>
+    public readonly Ms2.Ui.StringUpdates StringUpdates = new();
     /// <summary>The running on-time events (GameEventOntime) and their notice on the system mail popup.</summary>
     public Ms2.Ui.OntimeNotice Ontime => ontime ??= new Ms2.Ui.OntimeNotice(SystemMailNotify,
         () => UserValues.Has(0, Ms2.Ui.Hud.SystemMailNotifyDialogController.OnTimeValue), () => ServerTime);

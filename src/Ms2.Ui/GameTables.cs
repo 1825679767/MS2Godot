@@ -736,10 +736,10 @@ public sealed partial class GameTables
     public StoryBookTable StoryBooks => storyBooks ??= packs == null
         ? new StoryBookTable(Array.Empty<System.Xml.Linq.XElement>(), "", null)
         : new StoryBookTable(packs, CommonResource("IMAGE_PATH"), s => ReservedWords.ReplaceObjectWords(s));
-    public string Common(string key) => common(key);
+    public string Common(string key) => updated is { } u && key != null && u.Common.TryGetValue(key, out var v) ? v : common(key);
     /// <summary>GetStringCommon (commonutil.cpp:860): the common string of the id (CommonString::RegisterIds keys); "" when
     /// the id or its key is unknown.</summary>
-    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? common(key) ?? "" : "";
+    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? Common(key) ?? "" : "";
     Hud.ServerStringGroup triggerStrings;
     /// <summary>CServerString m_trigger: string/&lt;language&gt;/stringtrigger.xml, read on first use.</summary>
     public Hud.ServerStringGroup TriggerStrings => triggerStrings ??= packs == null ? Hud.ServerStringGroup.CreateEmpty()
@@ -1406,6 +1406,7 @@ public sealed partial class GameTables
             }
             levelDescs.TryGetValue(id, out byLevel);
         }
+        byLevel = WithUpdatedLevels(id, byLevel);
         string text = "";
         if (byLevel != null)
         {
@@ -1554,7 +1555,7 @@ public sealed partial class GameTables
     public string SlotName(int id) => Lazy(ref slotNames, "slotname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
     /// <summary>The "name" text of the skill's row in stringSkillDescription.xml (CStringTable::GetSkillDescription
     /// @stringtable.cpp:750 reads the tag "name"); null when the skill has no row.</summary>
-    public string SkillDescriptionText(uint id) => Lazy(ref skillDescs, "stringskilldescription", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : null;
+    public string SkillDescriptionText(uint id) => updated is { } u && u.SkillNames.TryGetValue((int)id, out var now) ? now : Lazy(ref skillDescs, "stringskilldescription", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : null;
 
     /// <summary>
     /// The GMS2 data's skill description of a level: it has no stringSkillDescription.xml in any language, only
@@ -1617,9 +1618,10 @@ public sealed partial class GameTables
         long key = (long)id << 3 | (uint)t;
         lock (itemDescTexts)
             if (itemDescTexts.TryGetValue(key, out var kept)) return kept;
-        string text = ItemDescriptions.Text(id, t) ?? "";
+        var up = updated;
+        string text = (up != null && up.Items.TryGetValue(id, out var row) ? row.GetValueOrDefault(tag) : ItemDescriptions.Text(id, t)) ?? "";
         if (text.Contains('$')) text = ReservedWords.ReplaceObjectWords(text);
-        lock (itemDescTexts) return itemDescTexts.TryAdd(key, text) ? text : itemDescTexts[key];
+        lock (itemDescTexts) return up != updated ? text : itemDescTexts.TryAdd(key, text) ? text : itemDescTexts[key];
     }
     readonly Dictionary<long, string> itemDescTexts = new();
     Ms2.Ui.Items.ItemDescriptionTable itemDescriptions;
