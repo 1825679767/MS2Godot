@@ -198,6 +198,17 @@ public class ReservedWordsTests
         }
     }
 
+    /// <summary>Two slips of the shipped talk texts read as the word they stand for; the client's case sensitive map shows them raw.</summary>
+    [Test]
+    public void TheMisspelledWordsOfTheShippedTextsAreRead()
+    {
+        var rw = new ReservedWords(null, null);
+        Assert.That(rw.ReplaceValueWords("Well done, $MyPcName$!", "Mia", 0), Is.EqualTo("Well done, Mia!"));
+        Assert.That(rw.ReplaceValueWords("$MYPCNAME$", "Mia", 0), Is.EqualTo("$MYPCNAME$"), "no other spelling");
+        Assert.That(rw.ReplaceValueWords("$malechateado:,female:chateada$?", "Mia", 0), Is.EqualTo(rw.ReplaceValueWords("$male:chateado,female:chateada$?", "Mia", 0)));
+        Assert.That(rw.ReplaceValueWords("$malechateado:,female:chateada$?", "Mia", 1), Is.EqualTo("chateada?"));
+    }
+
     // the whole list: every registered word in every xml of the data goes through the two passes (the hooks answering) and
     // none stays raw; the words the table has no formatter for are counted and listed
     [Test, GameData]
@@ -210,6 +221,9 @@ public class ReservedWordsTests
             QuestName = id => "q", KeyName = id => "k", LocalPlayerHp = () => 1, LocalPlayerLevel = () => 2, PenaltyPrice = () => 3,
             Roulette = () => (4, 5),
         };
+        // the shipped slip of $itemPlural reads the plural item names
+        int plural = strings.SharedIds("itemnameplural").Keys.First();
+        Assert.That(rw.ReplaceObjectWords($"$itemPlayer:{plural}$"), Is.EqualTo(strings.SharedIds("itemnameplural")[plural]));
         // the client's registration (CReservedWordTable's constructor, reservedwordtable.cpp:169-205): m_mapValue then m_mapObject
         var registered = new HashSet<string>(StringComparer.Ordinal)
         {
