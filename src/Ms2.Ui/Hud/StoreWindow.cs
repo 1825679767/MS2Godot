@@ -137,6 +137,9 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public int Rows => (SlotCount + Columns - 1) / Columns;
     public StoreHit Hover => hover;
     public StoreHit Pressed => pressed;
+    bool strayed;
+    /// <summary>The part that looks pressed: until the held mouse has left it once; back on it, it looks as any part under the mouse.</summary>
+    public StoreHit Down => strayed ? default : pressed;
     /// <summary>Goes up at each play of the slot expansion effect.</summary>
     public int ExpandPlays { get; private set; }
     /// <summary>The slot whose item is being dragged (its icon is dimmed), -1 for none.</summary>
@@ -252,6 +255,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
     public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
     public bool Pressing => pressed.Part != StorePart.None;
+    public bool TooltipWaits => Pressing && !(strayed && hover == pressed);
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || Scroll.Repeating;
 
@@ -344,6 +348,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         if (to == hover) return;
         var from = hover;
         hover = to;
+        if (from == pressed) strayed = true;
         if ((PartDirty(from) | PartDirty(to)) is not StoreDirty.None and var what) Mark(what);
         Hovered?.Invoke(from, to);
     }
@@ -363,7 +368,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     {
         if (to == pressed) return;
         if ((PartDirty(pressed) | PartDirty(to)) is not StoreDirty.None and var what) Mark(what);
-        pressed = to;
+        (pressed, strayed) = (to, false);
     }
 
     public void MouseMove(double x, double y)

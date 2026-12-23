@@ -223,6 +223,21 @@ public partial class BagWindowDriver : Node
         return part.GetData();
     }
 
+    /// <summary>The look of the button in this box of the window while it is held, left and met again.</summary>
+    async Task Held(string what, double x, double y, double w, double h)
+    {
+        var part = new Rect2(At(x, y), At(x + w, y + h) - At(x, y));
+        var player = Field<MovieDialog>("inventoryMovie").Host.Player;
+        var to = player.External;
+        int tooltips = 0;
+        player.External = (name, args) => { if (name == "Tooltip" && args[0] is "createTooltip") tooltips++; return to(name, args); };
+        var wrong = await HeldLight.Wrong(this, what, part, At(300, 20),
+            (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+        player.External = to;
+        GD.Print($"   held {what}: {tooltips} tooltips");
+        Check(wrong == null, wrong);
+    }
+
     /// <summary>The native window redraws its texts when the interface font or the text size changes: while it is open with the
     /// mouse away (nothing else wakes it), and at the next open when it was closed.</summary>
     async Task CheckFontChange()
@@ -403,6 +418,10 @@ public partial class BagWindowDriver : Node
         Button(MouseButton.Left, true); await Seconds(0.2); await Shot("press-button");
         Move(At(300, 20), MouseButtonMask.Left); await Frames(2); Button(MouseButton.Left, false); await Seconds(0.2);
         await Shot("released-outside");
+        await Held("close", BagWindow.CloseX, BagWindow.CloseY, BagWindow.CloseWidth, BagWindow.CloseHeight);
+        await Held("tab", BagWindow.TabX, BagWindow.TabY + 3 * BagWindow.TabStep, BagWindow.TabWidth, BagWindow.TabStep - 2);
+        await Held("button", 23, BagWindow.ButtonY, BagWindow.ButtonWidth, BagWindow.ButtonHeight);
+        await Held("search button", BagWindow.GoX, BagWindow.GoY, BagWindow.GoWidth, BagWindow.GoHeight);
         Move(At(BagWindow.CloseX + 8, BagWindow.CloseY + 8)); await Seconds(0.3); await Shot("hover-close");
 
         // drag of slot 0 to the first free slot of the tab

@@ -147,6 +147,9 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public int LastRow => Math.Max(0, Rows - ShownRows);
     public BagHit Hover => hover;
     public BagHit Pressed => pressed;
+    bool strayed;
+    /// <summary>The part that looks pressed: until the held mouse has left it once; back on it, it looks as any part under the mouse.</summary>
+    public BagHit Down => strayed ? default : pressed;
     public bool CanDrag { get; private set; } = true;
     /// <summary>The slot whose item is being dragged (its icon is dimmed), -1 for none.</summary>
     public int Dragged { get; private set; } = -1;
@@ -318,6 +321,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
     public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
     public bool Pressing => Pressed.Part != BagPart.None;
+    public bool TooltipWaits => Pressing && !(strayed && hover == pressed);
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || repeatIn < double.PositiveInfinity;
 
@@ -537,6 +541,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         if (to == hover) return;
         var from = hover;
         hover = to;
+        if (from == pressed) strayed = true;
         Mark(PartDirty(from) | PartDirty(to));
         Hovered?.Invoke(from, to);
     }
@@ -557,7 +562,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     {
         if (to == pressed) return;
         Mark(PartDirty(pressed) | PartDirty(to));
-        pressed = to;
+        (pressed, strayed) = (to, false);
     }
 
     public void MouseMove(double x, double y)

@@ -54,6 +54,24 @@ public class BagWindowTests
 
     const double BarX = BagWindow.ScrollX + 12;
 
+    /// <summary>A part looks pressed until the held mouse has left it once; back on it, it is a part under the mouse again, with its tooltip.</summary>
+    [Test]
+    public void AHeldPartLooksPressedOnlyUntilTheMouseLeavesIt()
+    {
+        var b = new Bag();
+        b.W.MouseMove(20, 70);
+        b.W.MouseDown(20, 70);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((b.W.Hover, true)));
+        b.W.MouseMove(300, 20);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((BagHit.None, true)), "away");
+        b.W.MouseMove(20, 70);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((BagHit.None, false)), "back");
+        Assert.That(b.W.Pressed, Is.EqualTo(b.W.Hover), "letting go is still its click");
+        b.W.MouseUp(20, 70, false);
+        b.W.MouseDown(20, 70);
+        Assert.That(b.W.Down, Is.EqualTo(b.W.Hover), "a new press");
+    }
+
     /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
     [Test]
     public void ThePartAPressEndsOnIsHoveredAgain()

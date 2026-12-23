@@ -56,7 +56,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     }
 
     string StateOf(StoreHit hit, bool enabled) =>
-        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
+        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
 
     protected override bool Moves => expandFrame >= 0;
 

@@ -118,6 +118,14 @@ public partial class ShopWindowDriver
         Check(Math.Min(letGo, answered) > rest - 0.01f, "the light stays when the button is let go");
     }
 
+    /// <summary>The look of the button in this box of the window while it is held, left and met again.</summary>
+    async Task Held(string what, Rect2 box)
+    {
+        var part = new Rect2(At(box.Position.X, box.Position.Y), At(box.End.X, box.End.Y) - At(box.Position.X, box.Position.Y));
+        var wrong = await HeldLight.Wrong(this, what, part, At(200, 8), (p, _) => Move(p), down => Button(MouseButton.Left, down));
+        Check(wrong == null, wrong);
+    }
+
     /// <summary>The square of the check box is seen whole, whatever stands beside it.</summary>
     async Task Dark(Rect2 square)
     {

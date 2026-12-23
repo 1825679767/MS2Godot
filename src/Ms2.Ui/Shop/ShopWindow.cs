@@ -444,6 +444,9 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     ShopHit hover, pressed;
     public ShopHit Hover => hover;
     public ShopHit Pressed => pressed;
+    bool strayed;
+    /// <summary>The part that looks pressed: until the held mouse has left it once; back on it, it looks as any part under the mouse.</summary>
+    public ShopHit Down => strayed ? default : pressed;
     double mouseX = -1, mouseY = -1, pressX, pressY;
     // a press is for the product, the worn item or the category it began on: the list can change before the button is let go
     object pressedOn;
@@ -453,6 +456,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     bool barTaken;
 
     public bool Pressing => pressed.Part != ShopPart.None || figureButton >= 0;
+    public bool TooltipWaits => Pressing && !(strayed && hover == pressed);
     public bool Counting => Scroll.Repeating;
 
     object On(ShopHit h) => h.OnProduct && h.Index < rows.Count ? (long)rows[h.Index].Kind << 32 | (uint)rows[h.Index].Serial
@@ -527,6 +531,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (to == hover) return;
         var from = hover;
         hover = to;
+        if (from == pressed) strayed = true;
         MarkHit(from);
         MarkHit(to);
         Hovered?.Invoke(from, to);
@@ -536,7 +541,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (to == pressed) return;
         MarkHit(pressed);
         MarkHit(to);
-        pressed = to;
+        (pressed, strayed) = (to, false);
     }
 
     // ends what a held button does, without its click

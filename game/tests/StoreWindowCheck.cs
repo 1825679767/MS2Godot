@@ -160,6 +160,8 @@ public partial class StoreWindowDriver : Node
         Check(c.Native == null == Settings.OriginalInventory, $"the {(cube ? "cube" : "bank")} opened {(c.Native == null ? "as the movie" : "natively")}");
         GD.Print($"   opened in {ms:0.0} ms, {(Movie == null ? 0 : 1 + Movie.View.NodeCount())} nodes");
         Listen();
+        var link = c.LinkItem;
+        c.LinkItem = item => { asked.Add($"link {item.Uid}"); link?.Invoke(item); };
     }
 
     void PrintPlace()
@@ -261,6 +263,14 @@ public partial class StoreWindowDriver : Node
         for (int i = 1; i <= 8; i++) { Move(from.Lerp(to, i / 8f)); await Frames(3); }
         if (shot != null) await Shot(shot);
         Button(MouseButton.Left, false); await Frames(3);
+    }
+
+    /// <summary>The look of the button in this box of the window while it is held, left and met again.</summary>
+    async Task Held(string what, double x, double y, double w, double h)
+    {
+        var part = new Rect2(At(x, y), At(x + w, y + h) - At(x, y));
+        var wrong = await HeldLight.Wrong(this, what, part, At(200, 8), (p, _) => Move(p), down => Button(MouseButton.Left, down));
+        Check(wrong == null, wrong);
     }
 
     Vector2 BagSlot(int slot)
@@ -372,6 +382,7 @@ public partial class StoreWindowDriver : Node
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
+                case "held": await Held(a[1], Num(2), Num(3), Num(4), Num(5)); break;
                 default: Check(false, "unknown step " + line); break;
             }
             await Seconds(0.35);

@@ -403,6 +403,25 @@ public class StoreWindowTests
         Assert.That(told, Is.EqualTo(2));
     }
 
+    /// <summary>A part looks pressed until the held mouse has left it once; back on it, it is a part under the mouse again, with its tooltip.</summary>
+    [Test]
+    public void AHeldPartLooksPressedOnlyUntilTheMouseLeavesIt()
+    {
+        var s = new Store(items: 3);
+        double x = s.W.Buttons[0].X + 14;
+        s.W.MouseMove(x, 550);
+        s.W.MouseDown(x, 550);
+        Assert.That((s.W.Down, s.W.TooltipWaits), Is.EqualTo((s.W.Hover, true)));
+        s.W.MouseMove(200, 20);
+        Assert.That((s.W.Down, s.W.TooltipWaits), Is.EqualTo((StoreHit.None, true)), "away");
+        s.W.MouseMove(x, 550);
+        Assert.That((s.W.Down, s.W.TooltipWaits), Is.EqualTo((StoreHit.None, false)), "back");
+        Assert.That(s.W.Pressed, Is.EqualTo(s.W.Hover), "letting go is still its click");
+        s.W.MouseUp(x, 550, false);
+        s.W.MouseDown(x, 550);
+        Assert.That(s.W.Down, Is.EqualTo(s.W.Hover), "a new press");
+    }
+
     /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
     [Test]
     public void ThePartAPressEndsOnIsHoveredAgain()

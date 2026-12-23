@@ -276,8 +276,8 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     static Vector2 V(ShopBox b) => new((float)b.X, (float)b.Y);
     Vector2 CellAt(int shown) => V(at.CellAt(shown));
 
-    string StateOf(ShopHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
-    string SelectedStateOf(ShopHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
+    string StateOf(ShopHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string SelectedStateOf(ShopHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
 
     protected override void Fill()
     {

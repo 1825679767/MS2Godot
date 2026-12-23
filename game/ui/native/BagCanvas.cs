@@ -71,8 +71,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
     readonly DrawLayer[] tabLayers = new DrawLayer[TabLayers];
 
     string StateOf(BagHit hit, bool enabled) =>
-        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
-    string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
+        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
 
     protected override bool Moves => expandFrame >= 0;
 
