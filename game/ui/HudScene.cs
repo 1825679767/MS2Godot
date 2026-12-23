@@ -2595,6 +2595,7 @@ public partial class HudScene : Node, IUiStageHost
                 SaveAutoFishingMoneyType = kind => { GameOptions.Etc.AutoFishingLastExtendMoneyType = kind; GameOptions.SaveCharacterSettings(); },   // smartpush.cpp:497-498
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
                 FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
+                PlayInstrumentAutoPlay = () => instrumentDialog?.AutoPlay == true,   // the play dialog's auto play box (smartpush.cpp:689-701)
                 FindNearbyFunctionCubeRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyFunctionCubeRecipeForSmartPush(kind) ?? 0,
                 RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
                 RecipeMaxGatherCount = id => hudModel.Tables.MasteryRecipes.MaxGatherCount(id),
