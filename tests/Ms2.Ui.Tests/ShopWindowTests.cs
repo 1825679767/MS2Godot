@@ -122,6 +122,8 @@ public class ShopWindowTests
         var s = new Shop(form: form);
         s.RightClick(s.Buy(1));
         Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
+    }
+
     [Test]
     public void ADoubleClickOnAPriceBuysOnce()
     {

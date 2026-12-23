@@ -289,6 +289,19 @@ public partial class ShopTests
         Assert.That(native, Is.EqualTo(movie));
     }
 
+    /// <summary>The search field takes what the movie's takes.</summary>
+    [Test]
+    [GameData]
+    public void NativeSearch_TakesAsMuchTextAsTheMovies([Values(0, 1, 2, 3, 4)] int type)
+    {
+        Packs();
+        static AsTextField Input(object o) => o is AsTextField { type: "input" } f ? f : o is AsContainer k ? k.Children.ToArray().Select(Input).FirstOrDefault(x => x != null) : null;
+        var (_, c) = Load(NewModel(), shopType: type);
+        var (_, _, n) = LoadNativeHost(type, Products());
+        var movie = Input(c.Dialog);
+        Assert.That((n.Search.maxChars, n.Search.multiline, n.Search.restrict), Is.EqualTo((movie.maxChars, movie.multiline, movie.restrict)));
+    }
+
     /// <summary>A window opens over the resting mouse and closes again (the item preview after a click): the product under the mouse
     /// lights up and its tooltip comes back, though the mouse did not move.</summary>
     [Test]

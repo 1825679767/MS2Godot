@@ -74,6 +74,7 @@ public sealed class ShopWindowHost : NativeWindowHost
         var f = Search = Make<AsTextField>("flash.text.TextField");
         f.name = "m_inputSearch";
         f.type = "input";
+        f.maxChars = ShopWindow.SearchMaxChars;
         var format = Make<AsTextFormat>("flash.text.TextFormat");
         format.font = "$Font_SD_Neo_1";
         format.size = 15;

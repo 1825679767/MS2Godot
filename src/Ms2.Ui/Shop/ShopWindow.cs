@@ -308,6 +308,9 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public double UsableWidth { get => usableWidth; set { if (usableWidth == value) return; usableWidth = value; Mark(ShopDirty.Usable); } }
     public ShopBox UsableBox => new(Layout.Usable.Right - usableWidth, Layout.Usable.Y, usableWidth, 31);
 
+    /// <summary>The longest text the original search field takes.</summary>
+    public const int SearchMaxChars = 15;
+
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
     void IShopWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
