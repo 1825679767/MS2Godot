@@ -200,6 +200,7 @@ public partial class LiveSession
                 await frames(20);
                 shot("minigames_survival_queued.png");
                 check("minigames: the server queues the player (state 1)", MapleSurvival.State == 1);
+                if (MapleSurvival.State != 1) break;     // refused: nothing to leave
                 lobby.OnUnregister();
                 await until(() => MapleSurvival.State == 0, 300);
                 await frames(20);
