@@ -429,14 +429,16 @@ public sealed class GuideManager
     }
 
     /// <summary>ReceiveStates (@0x14138b280): every event cleared, the steps set (save id 0 skipped; the steps already
-    /// kept stay), and the bits.</summary>
+    /// kept stay), and the bits.
+    /// <para>Not in the client: a 0 of a save id with an event that names no step reads as 1. This port saved such an event as
+    /// 0 before its default was the client's 1, and a character with those records would see its finished guides again.</para></summary>
     public void ReceiveStates(GuideRecordIn record)
     {
         ClearEntities();
         foreach (var (key, value) in record.Steps)
         {
             if (key == 0) continue;
-            steps[key] = value;
+            steps[key] = value == 0 && entities.Values.Any(e => e.SaveId == key && e.DefaultSaveStep) ? 1 : value;
         }
         RecordBits = record.Bits;
     }

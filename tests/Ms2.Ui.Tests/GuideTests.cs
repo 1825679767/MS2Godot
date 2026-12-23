@@ -248,6 +248,58 @@ public class GuideTests
         Assert.That(g.IsCleared(10), Is.False);
     }
 
+    const string StepTable = """
+        <ms2>
+          <event id="50" saveId="50"><close><condition type="false" /></close></event>
+          <event id="60" saveId="60" saveStep="1"><close><condition type="false" /></close></event>
+          <event id="61" saveId="60" saveStep="2"><close><condition type="false" /></close></event>
+        </ms2>
+        """;
+
+    [Test]
+    public void AnEventWithoutASaveStepSavesStepOne()
+    {
+        // CGuideEntity's ctor (@0x1413a2a50) starts m_nSaveStep at 1: a record of 0 leaves the event open for the client
+        var g = Make(new World(), StepTable);
+        g.FinishById(50);
+        Assert.That(g.SendStates().Steps, Is.EqualTo(new[] { (50, 1) }));
+    }
+
+    [Test]
+    public void ASavedZeroOfAnEventWithoutASaveStepStaysFinished()
+    {
+        var g = Make(new World(), StepTable);
+        g.ReceiveStates(new GuideRecordIn(new[] { (50, 0), (60, 0), (70, 0) }, 0));
+        Assert.That((g.IsCleared(50), g.IsCleared(60), g.IsCleared(61)), Is.EqualTo((true, false, false)));
+        Assert.That(g.SavedSteps.Select(p => (p.Key, p.Value)), Is.EqualTo(new[] { (50, 1), (60, 0), (70, 0) }),
+            "only the 0 this port wrote for an event without a step reads as 1");
+    }
+
+    [Test]
+    [GameData]
+    public void EveryDataEventSavesAStepTheClientReadsAsFinished()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var ids = new GuideManager(new World());
+        ids.Load(GuideTable.Load(packs));
+        int noStep = 0; var bad = new List<int>(); var old = new List<int>();
+        foreach (var e in ids.Entities.Where(e => !e.IsSaveSkipped))
+        {
+            if (!e.DefaultSaveStep) continue;
+            noStep++;
+            ids.ClearStates();
+            ids.FinishById(e.Id);
+            if (ids.SavedSteps.Single().Value != 1) bad.Add(e.Id);
+            ids.ClearStates();
+            ids.ReceiveStates(new GuideRecordIn(new[] { (e.SaveId, 0) }, 0));
+            if (!ids.IsCleared(e.Id)) old.Add(e.Id);
+        }
+        TestContext.Out.WriteLine($"{noStep} saved events without a step");
+        Assert.That(noStep, Is.GreaterThan(100));
+        Assert.That(bad, Is.Empty, "saved as step 1");
+        Assert.That(old, Is.Empty, "a 0 saved before still counts as finished");
+    }
+
     [Test]
     public void LimitsCountTheEventsHoldingThem()
     {
