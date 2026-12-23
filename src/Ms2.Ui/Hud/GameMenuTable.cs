@@ -263,7 +263,8 @@ public sealed class GameMenuTable
             foreach (var menu in set.Elements("menu"))
                 if (available(menu) && Known(menu)) sets[s].Add(Load(menu, available));
         }
-        if (featureOn(SurvivalMenuFeature)) AddSurvivalChild(sets[SetGame]);
+        // a table that has the child in the game set under its own feature and locale (the GMS2 one) decides itself
+        if (featureOn(SurvivalMenuFeature) && !Names(xml, 50, SetGame)) AddSurvivalChild(sets[SetGame]);
     }
 
     /// <summary>Whether the table has an element of the id, available or not, in any set or in <paramref name="set"/>.</summary>

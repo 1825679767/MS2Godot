@@ -48,6 +48,15 @@ public partial class GameMenuTests
     }
 
     [Test]
+    public void ATableWithItsOwnSurvivalChildDecidesItself()
+    {
+        const string gated = "<ms2><menuSet type='game'><menu id='ContentsGroup'><child id='IndividualBattle'/><child id='SurvivalMap' feature='Off'/></menu></menuSet></ms2>";
+        var t = new GameMenuTable(XDocument.Parse(gated), f => f == GameMenuTable.SurvivalMenuFeature, e => (string)e.Attribute("feature") != "Off");
+        Assert.That(ChildIds(t, 1002), Is.EqualTo(new[] { 19 }), "its child is off by its own feature");
+        Assert.That(ChildIds(SurvivalTable(SurvivalXml, GameMenuTable.SurvivalMenuFeature), 1002), Does.Contain(50), "a table that names it in the gamepad set only");
+    }
+
+    [Test]
     [GameData]
     public void OnlyFieldRewardsOfTheDatasTableIsNoEntry()
     {
