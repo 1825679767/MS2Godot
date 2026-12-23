@@ -266,15 +266,36 @@ public class ItemMergeOptionDialogTests
         r.Host.Invoked += (_, method, args) => { if (method == "setStaticIngredient") ready.Add(Rt.ToBoolean(r.Host.Get(args[0], "ready"))); };
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Is.Empty, "no item picked");
-        r.Picked(1, 2, 500, new MergeIngredient(20000001, 0, 3));
+        r.Picked(1, 2, 500, new MergeIngredient(20000004, 0, 3));
         Assert.That(ready, Is.EqualTo(new[] { false }), "the preview, none held");
-        r.ById[20000001] = 3;
+        r.ById[20000004] = 3;
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Is.EqualTo(new[] { false, true }), "three came into the bag");
         r.Inv.Remove(1);
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Has.Count.EqualTo(2), "the picked item is gone");
         Assert.That(r.Sent, Is.Empty);
+    }
+
+    /// <summary>ApplyMergeItem (uiitemmergeoptiondialog.cpp:669): an ingredient without item data has no row and leaves "ready"
+    /// alone; the next one keeps its number.</summary>
+    [GameData]
+    [Test]
+    public void AnIngredientWithoutItemDataHasNoRow()
+    {
+        var r = new Rig();
+        r.Add(1); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        object rows = null;
+        r.Host.Invoked += (_, method, args) => { if (method == "setStaticIngredient") rows = args[0]; };
+        const int Unknown = 1999999999;
+        Assert.That(r.Model.Tables.Items.Get(Unknown), Is.Null);
+        r.ById[20000004] = 3;
+        r.Picked(1, 2, 500, new MergeIngredient(Unknown, 0, 3), new MergeIngredient(20000004, 0, 3));
+        Assert.That(Rt.IsNullish(r.Host.Get(rows, "ingredient1")), Is.True);
+        Assert.That(Rt.ToInt32(r.Host.Get(r.Host.Get(rows, "ingredient2"), "itemID")), Is.EqualTo(20000004));
+        Assert.That(Rt.ToBoolean(r.Host.Get(rows, "ready")), Is.True);
+        Assert.That(r.C.CheckMerge(), Is.EqualTo(ItemMergeOptionDialogController.CheckLackMaterial), "the merge itself still asks for it");
     }
 
     [GameData]

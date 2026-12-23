@@ -584,7 +584,8 @@ public sealed class ItemMergeOptionDialogController : UiController
     }
 
     /// <summary>ApplyMergeItem: a row per proxy ingredient (icon, grade, "have / need" in the enable or disable text, id), the
-    /// list "ingredient&lt;n&gt;" and "ready" (false when any is short); setStaticIngredient.</summary>
+    /// list "ingredient&lt;n&gt;" and "ready" (false when any is short); setStaticIngredient. An ingredient without item data has
+    /// no row and does not count for "ready" (uiitemmergeoptiondialog.cpp:669); the others keep their numbers.</summary>
     public void ApplyMergeItem()
     {
         if (Host?.Entity == null) return;
@@ -593,15 +594,15 @@ public sealed class ItemMergeOptionDialogController : UiController
         for (int i = 0; i < Proxy.Ingredients.Length; i++)
         {
             var ing = Proxy.Ingredients[i];
+            int tag = ItemTags.FromWire(ing.B, IsGms2);
+            int itemId = ing.A != 0 ? ing.A : Model?.Tables.Items.TagItemId(tag) ?? 0;   // CIngredientInfo::GetItemId (@0x14026b500)
+            if (Model?.Tables.Items.Get(itemId) is not { } data) continue;
             int have = Have(ing);
             bool enough = have >= ing.C;
             if (!enough) ready = false;
             string text = ClientFormat.Format(T(enough ? "s_item_merge_option_material_count_enable" : "s_item_merge_option_material_count_disable"), have, ing.C);
-            int tag = ItemTags.FromWire(ing.B, IsGms2);
-            int itemId = ing.A != 0 ? ing.A : Model?.Tables.Items.TagItemId(tag) ?? 0;   // CIngredientInfo::GetItemId (@0x14026b500)
-            var data = Model?.Tables.Items.Get(itemId);
             args.Add(("ingredient" + (i + 1).ToString(CultureInfo.InvariantCulture),
-                Host.Obj(("iconPath", data?.IconPath ?? ""), ("itemGrade", RankOfId(itemId)), ("itemCount", text), ("itemID", itemId))));
+                Host.Obj(("iconPath", data.IconPath), ("itemGrade", RankOfId(itemId)), ("itemCount", text), ("itemID", itemId))));
         }
         args.Add(("ready", ready));
         Host.Invoke(Host.Entity, "setStaticIngredient", Host.Obj(args.ToArray()));
