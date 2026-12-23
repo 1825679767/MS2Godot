@@ -26,6 +26,8 @@ public enum TouchHudPart : sbyte
     /// <summary>The two strips of icons beside the health globe.</summary>
     Buffs, Debuffs,
     Chat, Quests, GroupChat, Notice, MenuIcons, Portrait, CastBar,
+    /// <summary>The kill combo: comes and goes in a fight, so it is last and moves nothing else.</summary>
+    KillCount,
 }
 
 /// <summary>The class of screen a place is for: a phone's short side is under <see cref="TouchHudPlaces.PhoneShortMm"/>.</summary>
@@ -51,7 +53,7 @@ public readonly record struct TouchHudPlace(TouchHudPart Part, TouchScreen Scree
 /// </summary>
 public sealed class TouchHudPlaces
 {
-    public const int Parts = (int)TouchHudPart.CastBar + 1;
+    public const int Parts = (int)TouchHudPart.KillCount + 1;
     public const TouchHudPart FirstPlaced = TouchHudPart.Party;
     /// <summary>A screen with a shorter side than this, in millimetres, is a phone's.</summary>
     public const float PhoneShortMm = 100f;
@@ -122,6 +124,12 @@ public sealed class TouchHudPlaces
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Debuffs, 0f, 1f, -4f)),
         new(TouchHudPart.CastBar, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Buffs, 0f, 1f, -4f)),
 
+        // the kill combo: over the player's head, under the boss bar's place
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, Stay, Stay),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Fixed, A(TouchHudPart.Screen, .5f, .5f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Buttons, 0f, 1f, -4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 145f)),
+        new(TouchHudPart.KillCount, TouchScreen.Any, TouchSide.Follows, A(TouchHudPart.Quests, 1f, 0f, 4f), A(TouchHudPart.Screen, 0f, 0f, 245f)),
     };
 
     struct Box

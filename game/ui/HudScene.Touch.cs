@@ -139,6 +139,9 @@ public partial class HudScene
                     SendTouchButton(vp, at, true);
                 }
                 break;
+            case TouchOwner.Action:
+                if (touchActionFinger < 0) { touchActionFinger = f; HoldFishing(true); }
+                break;
             case TouchOwner.Scroll:
                 if (touchScrollFinger < 0) (touchScrollFinger, touchScrolling, touchScrollY, touchScrollMovie) = (f, false, at.Y, TouchChatAt(at));
                 break;
@@ -196,6 +199,9 @@ public partial class HudScene
                 if (f == TouchMouse) return false;
                 if (f == touchUiFinger) { touchUiFinger = -1; SendTouchButton(vp, lost ? touchFrom[f] : at, false, lost); }
                 break;
+            case TouchOwner.Action:
+                if (f == touchActionFinger) { touchActionFinger = -1; HoldFishing(false); }
+                break;
             case TouchOwner.Scroll:
                 if (f != touchScrollFinger) break;
                 touchScrollFinger = -1;
@@ -215,7 +221,7 @@ public partial class HudScene
 
     TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) =>
         TouchRoute.Of(As3View.TopLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
-            touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at));
+            touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown);
 
     /// <summary>The test mouse's owner, decided once per press: the click move may see the press before this scene does.</summary>
     TouchOwner MouseOwner(Viewport vp, Vector2 at)
@@ -230,9 +236,9 @@ public partial class HudScene
     {
         if (!touchUp || !touchMouseMode || e.Device == InputEvent.DeviceIdEmulation) return false;
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb)
-            return MouseOwner(GetViewport(), mb.Position) is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll;
+            return MouseOwner(GetViewport(), mb.Position) is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll or TouchOwner.Action;
         return e is InputEventMouseButton { ButtonIndex: MouseButton.Left } or InputEventMouseMotion { ButtonMask: MouseButtonMask.Left }
-            && touchOwner[TouchMouse] is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll;
+            && touchOwner[TouchMouse] is TouchOwner.Controls or TouchOwner.Either or TouchOwner.Scroll or TouchOwner.Action;
     }
 
     static void SendTouchMouse(Viewport vp, Vector2 at, MouseButtonMask mask)
@@ -412,6 +418,8 @@ public partial class HudScene
         if (touchUiFinger >= 0) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
         touchUiFinger = -1;
         touchScrollFinger = -1;
+        if (touchActionFinger >= 0) HoldFishing(false);
+        touchActionFinger = -1;
         touchDown = 0;
         touchMouseSeen = false;
     }

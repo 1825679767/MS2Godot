@@ -34,6 +34,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | buffs, debuffs | the strip on the buttons' side goes above the other one |
 | portrait and menu icons | the icons go under the minimap; the portrait goes beside the large button, or to the top beside the minimap |
 | cast bar | up, or beside the buttons, if a button would lie on it |
+| kill combo | to the middle, under the boss bar, or beside the quest tracker |
 | party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way |
 
@@ -71,6 +72,8 @@ A tap on a monster marks it with a ring, and the next-target button goes to the 
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
 
+In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
+
 ## Options (Controls > Touch)
 
 | option | settings key in `[touch]` | default |
@@ -106,6 +109,9 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 ## Not covered yet
 
 - Touch inside windows. A finger on a window works as a mouse.
+- The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
+- An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
+  still take the finger.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - The on-screen keyboard for chat.
 - Moving single buttons.

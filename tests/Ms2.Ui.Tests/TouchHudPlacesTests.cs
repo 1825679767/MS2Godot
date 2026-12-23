@@ -63,6 +63,7 @@ public class TouchHudPlacesTests
         Set(P.MenuIcons, s.W - 226 * u, s.H - 180 * u, 224, 120);
         Set(P.Portrait, s.W - 466 * u, s.H - 162 * u, 111, 121);
         Set(P.CastBar, s.W / 2 - 195 * u, s.H - 331 * u, 390, 44);
+        Set(P.KillCount, s.W - 681 * u, s.H * .525f, 384, 114);
         p.Resolve(layout, u);
     }
 
@@ -192,6 +193,15 @@ public class TouchHudPlacesTests
         var fresh = new TouchHudPlaces();
         Round(fresh, layout, s, party: false);
         Assert.That(without, Is.EqualTo(At(fresh)));
+    }
+
+    /// <summary>The kill combo has the client's place on the skill buttons: a phone shows it under the boss bar's place.</summary>
+    [Test]
+    public void The_kill_combo_is_off_the_buttons([ValueSource(nameof(Screens))] Screen s, [Values] bool left, [Values] bool party)
+    {
+        var (l, p) = Place(s, left, party);
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) Assert.That(Meets(p, P.KillCount, l, b), Is.False, $"{b}");
+        Assert.That(p.Y(P.KillCount) + p.Height(P.KillCount), Is.LessThan(s.H * .75f));
     }
 
     /// <summary>A button that comes or goes moves nothing; a new layout does.</summary>

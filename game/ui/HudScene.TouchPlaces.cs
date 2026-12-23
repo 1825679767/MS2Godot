@@ -28,6 +28,8 @@ public partial class HudScene
     const float QuestWidth = 298f, QuestBar = 36f, NoticeHandleW = 40f, NoticeHandleH = 100f, MenuBottomRow = 90f, MenuRowTop = 108f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
     const float GlobeWidth = 140f, BuffRowW = 292f, BuffRowH = 40f;
+    /// <summary>Stage units: the kill combo with its bar.</summary>
+    const float KillCountW = 384f, KillCountH = 114f;
 
     /// <summary>An object moved inside its movie: where the script last put it and where it is now.</summary>
     struct TouchNudge
@@ -84,6 +86,7 @@ public partial class HudScene
         TouchHudPart.Notice => notice,
         TouchHudPart.MenuIcons or TouchHudPart.Portrait => gameMenuMovie,
         TouchHudPart.CastBar => castingBar,
+        TouchHudPart.KillCount => killCount,
         _ => null,
     };
 
@@ -123,9 +126,9 @@ public partial class HudScene
         float unit = 0f;
         for (var part = TouchHudPart.BossBar; (int)part < TouchParts; part++)
         {
-            // the cast bar is measured hidden too: a short cast would be over before its bar is in place
+            // these two are measured hidden too: a short cast would be over before its bar is in place, and the first kill would jump
             if (TouchPartMovie(part) is not { } m || !IsInstanceValid(m) || m.Released || m.View == null || m.Host?.Entity is not AsContainer e
-                || (part != TouchHudPart.CastBar && !(MovieDialog.IsViewShown(m) && e.EffectivelyVisible))) continue;
+                || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && !(MovieDialog.IsViewShown(m) && e.EffectivelyVisible))) continue;
             float u = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
             if (u <= 0f) continue;
             touchUnits[(int)part] = u;
@@ -159,6 +162,16 @@ public partial class HudScene
     {
         if (m.Player?.HostLoader is not { } loader) return;
         var shift = new Vector2((float)loader.Matrix.Tx, (float)loader.Matrix.Ty) * unit;
+        if (part == TouchHudPart.KillCount)
+        {
+            // its holder is placed at load; the box is always that of the settled counter, not of its first swelling frames
+            if (e.Children.Count == 0 || e.Children[0] is not { } holder) return;
+            var (x, y) = holder.LocalToGlobal(0, 0);
+            var at = m.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y) - shift;
+            touchHomes[(int)part] = at;
+            touchPlaces.Set(part, at.X, at.Y, KillCountW * unit, KillCountH * unit);
+            return;
+        }
         var r = TouchRect(m, e);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
@@ -347,7 +360,7 @@ public partial class HudScene
 
     // ---- the quests and the chat under a finger ----
 
-    int touchScrollFinger = -1;
+    int touchScrollFinger = -1, touchActionFinger = -1;
     bool touchScrolling;            // the finger moved: no tap any more
     float touchScrollY;
 
