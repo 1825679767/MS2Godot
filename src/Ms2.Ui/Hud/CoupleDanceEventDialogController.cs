@@ -39,9 +39,17 @@ public sealed class CoupleDanceEventDialogController : UiController
     public Func<string> StepStates = () => null;
     /// <summary>ShowSystemNotice for a common string key.</summary>
     public Action<string> Notice = _ => { };
-    /// <summary>The checks of OnOpenBanner in the client's order; each returns the notice key when it fails, null when it passes:
-    /// FUN_140b7f400 (the state), the action key mode 0x1e, FUN_140b884e0 (the position).</summary>
-    public Func<string> OpenBannerCheck = () => null;
+    /// <summary>The own player's three checks of onOpenBanner (true = passes): FUN_140b7f400 (the state,
+    /// <see cref="BannerState.CanJoinMicroGame"/>), the action key's current action is none (GetCur() == 0x1e), FUN_140b884e0 (the ground
+    /// at the feet, <see cref="Skills.CoupleEmotionCast.Placeable"/>).</summary>
+    public Func<bool> StateOk = () => true, NoAction = () => true, PositionOk = () => true;
+
+    /// <summary>onOpenBanner's checks in the client's order (@0x140bfcd30, uicoupledanceeventdialog.cpp:242-257): the notice key of the
+    /// first that fails, null when all pass.</summary>
+    public string OpenBannerCheck() =>
+        !StateOk() ? "s_microgame_couple_dance_open_banner_failed_wrong_state"
+        : !NoAction() ? "s_microgame_couple_dance_open_banner_failed_action_key"
+        : !PositionOk() ? "s_microgame_couple_dance_request_failed_wrong_position" : null;
     /// <summary>The own player's party flag (FUN_140f48d40), null without the party component. true = the banner is open.</summary>
     public Func<bool?> BannerOpenFlag = () => null;
     /// <summary>OnCloseBanner's confirmation box ("s_microgame_couple_dance_close", tag bannerClose); the owner answers it with

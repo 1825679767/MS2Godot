@@ -72,13 +72,13 @@ public class CollectItemGroupEventTests
     }
 
     [Test]
-    public void TheEventIsCompleteWhenEveryConditionOfTheMapIsHeldAndEqualKeysAdd()
+    public void TheEventIsCompleteWhenEveryConditionOfTheMapIsHeldAndTheFirstOfEqualKeysCounts()
     {
-        var e = Event(Item(A, 1, 1), Item(A, 1, 1), Item(B, 1, 1));
+        var e = Event(Item(A, 1, 2), Item(A, 1, 3), Item(B, 1, 1));
         var r = new Rig(e);
         Assert.That(CollectItemGroupBoard.ConditionKeys(e).Select(kv => (kv.Key, kv.Value)), Is.EqualTo(new[] { ((A, 1), 2), ((B, 1), 1) }));
         r.Bag[(A, 1)] = 1; r.Bag[(B, 1)] = 1;
-        Assert.That(r.Board.IsComplete(e), Is.False, "the two equal keys need 2");
+        Assert.That(r.Board.IsComplete(e), Is.False, "the first of the equal keys asks for 2");
         r.Bag[(A, 1)] = 2;
         Assert.That(r.Board.IsComplete(e), Is.True);
         Assert.That(r.Board.IsComplete(null), Is.False);

@@ -545,6 +545,27 @@ public partial class MeratMarketDialogTests
         Assert.That(sent, Is.Empty, "no held product, no send");
     }
 
+    /// <summary>The "list again" form's item is CreateProductItem's (uimeratmarketregisterdialog.cpp:745): it carries the
+    /// product's own design, not the plain item.</summary>
+    [Test, GameData]
+    public void TheResaleFormShowsTheProductsOwnDesign()
+    {
+        var (t, model) = Tables();
+        int itemId = new[] { 11400003, 11300003, 13100319, 11500003 }.First(i => t.Items.Get(i) is { HasCubeTextureMesh: true });
+        var look = new UgcLook { Uid = 7001, Flag30 = 1, Url = "item/ms2/01/11400003/7001.m2u" };
+        var product = new MeratProduct
+        {
+            Kind = 1, Key = new MeratKey(0, 777),
+            Ugc = new MeratUgcProduct { Uid = 555, ItemId = itemId, Price = 100, Title = "shirt", SellerName = "maker", User = new MeratUgcUser(0, 1, 2, "", "maker"), Look = look },
+        };
+        var c = new MeratMarketRegisterDialogController { ResaleKey = product.Key, Mode = 1, FindProduct = k => k == product.Key ? product : null };
+        var (_, errs, _) = Load(c, model);
+        Assert.That(c.IsClosed, Is.False, string.Join("; ", errs));
+        Assert.That(c.Selected?.Data.Id, Is.EqualTo(itemId));
+        Assert.That(c.Selected.Record?.Ugc, Is.SameAs(look));
+        Assert.That(c.Selected.Rarity, Is.EqualTo(MeratProductTooltip.CreateItem(model, product).Rarity), "GetItemGrade");
+    }
+
     [Test, GameData]
     public void TheBlueprintListResetsAndClosingForgetsThePreview()
     {
