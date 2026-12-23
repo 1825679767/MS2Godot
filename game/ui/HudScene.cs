@@ -5984,6 +5984,9 @@ public partial class HudScene : Node, IUiStageHost
             GuildPosterRestore = name => Ms2Godot.Net.LiveSession.Instance?.GuildPosters.Restore(name),
             SendUpload = SendUgcMode1,
             SendBannerReserve = req => Ms2Godot.Net.LiveSession.Instance?.SendUgc(req),
+            OpenWebUrl = WebBrowser.OpenExternal,   // FUN_1418fe1c0 (uicommon.cpp:705): ShellExecute of the address
+            BannerPreview = (id, path) => Field.Active?.BannerPictures?.ShowFile(id, path),
+            BannerRestore = id => Field.Active?.BannerPictures?.Restore(id),
             PlayerName = () => Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name ?? "",
             FeatureEnabled = id => hudModel.IsFeatureEnabled(id),
             CanPay = UgcCanPay,

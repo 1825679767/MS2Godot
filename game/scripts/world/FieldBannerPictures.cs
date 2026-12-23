@@ -132,6 +132,20 @@ public sealed class FieldBannerPictures
         });
     }
 
+    /// <summary>CUgcViewerBanner::vfunc_3 (@0x1418a0580, ugcviewerequip.cpp:574-591): the picked file drawn on the banner while its
+    /// upload window is open; a file that does not load leaves the banner's picture.</summary>
+    public void ShowFile(int bannerId, string path)
+    {
+        if (Net.UgcFileService.TextureOfPath(path) is { } tex) Put(bannerId, tex);
+    }
+
+    /// <summary>CUgcViewerBanner::vfunc_4 (@0x1418a0800, :594-620): the banner's own picture again.</summary>
+    public void Restore(int bannerId)
+    {
+        if (pictures == null) Put(bannerId, null);
+        else Show(bannerId, pictures.Shown(bannerId));
+    }
+
     void Put(int bannerId, Texture2D tex)
     {
         if (!decals.TryGetValue(bannerId, out var node) || !GodotObject.IsInstanceValid(node)) return;
