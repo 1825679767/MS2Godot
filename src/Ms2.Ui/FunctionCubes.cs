@@ -99,8 +99,8 @@ public sealed class FunctionCubes
         public bool OwnerOnlyUse => Data != null && Data.StateChangePermission == 1;
         /// <summary>CHomemadeCubeObject::m_nB0 (FUN_141228fb0 @0x141228fb0, :1348): server time of the last harvest result.</summary>
         public long HarvestTime { get; internal set; }
-        /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction
-        /// currently highlights this cube's entity.</summary>
+        /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction or
+        /// NurturingCubeAction currently highlights this cube's entity.</summary>
         public bool Highlighted { get; internal set; }
         /// <summary>FUN_14122e6d0 (@0x14122e6d0): state 2 or its move 5, the only states OpenSubKindDialog opens in.</summary>
         public bool InSecondState => State is 2 or 5;
@@ -178,6 +178,8 @@ public sealed class FunctionCubes
     readonly Dictionary<string, Cube> pending = new(StringComparer.Ordinal);
     /// <summary>The nests among <see cref="cubes"/>, so the per-frame near check walks only them.</summary>
     readonly List<Cube> nests = new();
+    /// <summary>CFunctionCubeService::CollectNurturingCubes: the field's nests.</summary>
+    public IReadOnlyList<Cube> Nests => nests;
     /// <summary>Kind 7 (Breeding) and kind 8 (Farming) cubes among <see cref="cubes"/>, so CollectHomemade is O(homemade count).</summary>
     readonly List<Cube> homemade = new();
 
