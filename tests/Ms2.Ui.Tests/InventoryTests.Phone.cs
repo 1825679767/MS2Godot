@@ -292,7 +292,7 @@ public partial class InventoryTests
     {
         Packs();
         var p = LoadPhone();
-        p.W.Translate = k => k.StartsWith("$s_myInfo_label_") ? "<font color=\"#ffcc00\">" + k["$s_myInfo_label_".Length..] + "</font>" : k;
+        p.W.Translate = k => k.StartsWith("$s_myInfo_label_") ? "<font color=\"#ffcc00\">" + k["$s_myInfo_label_".Length..] + "</font>" : k.Replace("$s_", "");
         ICharacterWindow half = p.W.Worn;
         half.SetScore(true, "10", "$s_myInfo_label_attackScore", null);
         half.SetScore(false, "20", "$s_myInfo_label_defenseScore", null);
@@ -312,6 +312,7 @@ public partial class InventoryTests
         Assert.That(parts.Where(q => q.Icons.Count == 0).Select(q => q.Label), Is.Empty);
         Assert.That(parts.SelectMany(q => q.Icons).Select(i => i.Name).Except(PhoneBagWindow.Pictures), Is.Empty);
     }
+        p.W.Settle();
 
     /// <summary>A place for a kind of badge the game's version does not have shows the lock, as on the desktop, not its kind.</summary>
     [Test, GameData]
