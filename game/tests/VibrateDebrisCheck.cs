@@ -243,6 +243,12 @@ public partial class VibrateDebrisCheck : Node3D
             + $"median {Median(frameBytes)} B/frame (mean {perFrame} B/frame, the releases' one-offs), "
             + $"physics frame median {Median(physics):0.###} ms, mask 0x{FieldVibrates.DebrisMask:x}";
 
+        // the field stays for another channel: the broken box is whole and solid again
+        Check(colliders[gen].Body.CollisionLayer == 0, "the broken GeneratePhysX box is solid before the reset to the load");
+        draws.ResetToLoad();
+        Check(colliders[gen].Body.CollisionLayer == 1u << FieldBuilder.GeneratedBoxGroup, $"the GeneratePhysX box is in layer {colliders[gen].Body.CollisionLayer} after the reset to the load");
+        Check(draws.Shown(gen) != false && draws.Shown(prop) != false, "a broken box is not drawn after the reset to the load");
+
         draws.Detach();
         GD.Print($"vibrate debris: {sites}; {pileText} {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

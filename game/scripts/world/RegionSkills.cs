@@ -118,6 +118,18 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         lights.Clear();
     }
 
+    /// <summary>The field stays for another channel of its map (<see cref="Field.ResetForChannel"/>): the old channel's region
+    /// skills and one-time effects stop at once. The own player's effects and the field's own ones play on.</summary>
+    internal void ResetForChannel()
+    {
+        foreach (int id in Objects.Objects.Keys.ToArray())
+        {
+            projector?.RemoveRegion(id, 0);
+            Objects.Remove(id, 0, this);
+        }
+        OneTime.Stop(this);
+    }
+
     public override void _Process(double delta)
     {
         uint tick = CurrentServerTick;
