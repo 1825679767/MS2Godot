@@ -16,7 +16,7 @@ namespace Ms2Godot.Net;
 ///              of the answer that names the salary (its digits); logs each page and its answers; checks: no reserved word is
 ///              left raw on a page, in an answer or in the maid's name, the salary goes from the mesos.
 /// cubeguidewatch:s  each frame of s seconds, the place of the first other player's construction guide; logs a line per 0.1 s and
-///              the steps' sizes; checks: a guide came, it moved, and no step is larger than the flight speed gives.
+///              the steps' sizes and the fastest one (a stop steps back to its release record); checks: a guide came and it moved.
 /// </summary>
 public partial class LiveSession
 {
