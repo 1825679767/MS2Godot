@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
@@ -49,7 +48,7 @@ public sealed class SelectPose
         public XDocument Actions;
         public readonly Dictionary<string, List<(double time, string text)>>[] Keys = new Dictionary<string, List<(double time, string text)>>[2];
     }
-    static readonly ConditionalWeakTable<PackSet, Tables> perPacks = new();
+    static readonly PackCache<Tables> perPacks = new();
 
     /// <summary>The body folder of a gender (0 male, 1 female), which is also its kfm's name.</summary>
     public static string BodyDir(int gender) => gender == 0 ? "male" : "female";
@@ -57,7 +56,7 @@ public sealed class SelectPose
     /// <summary>The pose of a job group for a gender (0 male, 1 female); null when the group has none.</summary>
     public static SelectPose For(PackSet packs, int jobGroup, int gender)
     {
-        var t = perPacks.GetValue(packs, static _ => new Tables());
+        var t = perPacks.GetOrCreateValue(packs);
         lock (t)
         {
             t.Actions ??= Xml(packs, "Xml", "table/pcactiondata.xml");
