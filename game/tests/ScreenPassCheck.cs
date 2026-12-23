@@ -85,8 +85,8 @@ public partial class ScreenPassCheck : Node
         AddChild(layer);
     }
 
-    /// <summary>The root viewport's graphics time (the mean of 100 frames) and the texture memory with none to four passes, and the
-    /// memory once they have ended.</summary>
+    /// <summary>The root viewport's graphics time (the least and the median over eight rounds of all sets, so other work on the
+    /// graphics card meets every set alike) and the texture memory with none to four passes, and the memory once they have ended.</summary>
     async Task Cost()
     {
         var root = GetTree().Root;
@@ -95,29 +95,36 @@ public partial class ScreenPassCheck : Node
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         const int M = EffectSkipTable.TypeMonochrome, R = EffectSkipTable.TypeRadialBlur, G = EffectSkipTable.TypeGaussianBlur, S = EffectSkipTable.TypePostShimmer;
         string Attrs(int kind) => kind switch { M => "saturationMax=\"0.5\"", R => "distMax=\"1\"", G => "offsetMax=\"1\"", _ => "blendingMax=\"0.3\"" };
+        int[][] sets = { Array.Empty<int>(), new[] { M }, new[] { R }, new[] { G }, new[] { S }, new[] { M, S }, new[] { M, R, S }, new[] { M, R, G, S } };
+        double Memory() => RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed) / 1048576;
         foreach (bool hdr in new[] { false, true })
             foreach (var size in new[] { new Vector2I(1920, 1080), new Vector2I(3440, 1440) })
             {
                 root.UseHdr2D = hdr;
                 HdrOutput.Apply(root);
                 root.Size = size;
-                await Frames(20);
-                using var tex = root.GetTexture();
-                string at = $"{(hdr ? "hdr" : "sdr")} {tex.GetWidth()}x{tex.GetHeight()}";
-                double none = 0;
-                double memory = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed);
-                foreach (var set in new[] { Array.Empty<int>(), new[] { M }, new[] { R }, new[] { G }, new[] { S }, new[] { M, S }, new[] { M, R, S }, new[] { M, R, G, S }, Array.Empty<int>() })
-                {
-                    foreach (int k in set) ScreenEffects.Current.Play(Part(k, Attrs(k)), EffectOwner.OfKind(1), kept: true);
-                    await Frames(30);
-                    double gpu = 0;
-                    for (int i = 0; i < 100; i++) { await Frames(1); gpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(view) / 100; }
-                    if (none == 0) none = gpu;
-                    double held = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed) - memory;
-                    GD.Print($"screen pass cost: {at} passes [{Names(set)}]: {gpu:0.000} ms, {gpu - none:+0.000;-0.000} ms, texture memory {held / 1048576:+0.0;-0.0;0} MB");
-                    foreach (int k in set) (ScreenEffects.Current.Running(k) as ScreenPassNode)?.RequestEnd();
-                    await Frames(4);
-                }
+                await Frames(10);
+                using (var tex = root.GetTexture())
+                using (var img = tex.GetImage())
+                    if (img.GetSize() != size) fails.Add($"the picture is {img.GetSize()}, not {size}");
+                double memory = Memory(), held = 0;
+                var times = sets.Select(_ => new List<double>()).ToArray();
+                for (int round = 0; round < 8; round++)
+                    for (int s = 0; s < sets.Length; s++)
+                    {
+                        foreach (int k in sets[s]) ScreenEffects.Current.Play(Part(k, Attrs(k)), EffectOwner.OfKind(1), kept: true);
+                        await Frames(4);   // the measured time is some frames old
+                        for (int i = 0; i < 6; i++) { await Frames(1); times[s].Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(view)); }
+                        held = Math.Max(held, Memory() - memory);
+                        foreach (int k in sets[s]) (ScreenEffects.Current.Running(k) as ScreenPassNode)?.RequestEnd();
+                        await Frames(1);
+                    }
+                foreach (var t in times) t.Sort();
+                for (int s = 0; s < sets.Length; s++)
+                    GD.Print($"screen pass cost: {(hdr ? "hdr" : "sdr")} {size.X}x{size.Y} [{Names(sets[s])}]: least {times[s][0]:0.000} ms ({times[s][0] - times[0][0]:+0.000;-0.000}), "
+                        + $"median {times[s][times[s].Count / 2]:0.000} ms ({times[s][times[s].Count / 2] - times[0][times[0].Count / 2]:+0.000;-0.000})");
+                await Frames(10);
+                GD.Print($"screen pass cost: {(hdr ? "hdr" : "sdr")} {size.X}x{size.Y}: texture memory {held:+0.0} MB with passes, {Memory() - memory:+0.0;-0.0;0} MB after them");
             }
     }
 
