@@ -120,8 +120,22 @@ public partial class LiveSession
     /// <summary>The kept field waits for the next server no longer than <see cref="KeptMoveSeconds"/>.</summary>
     void LimitKeptMove(int mapId, int ticket)
     {
-        GetTree().CreateTimer(KeptMoveSeconds, processAlways: true, ignoreTimeScale: true).Timeout +=
-            () => { if (ticket == moveTicket && IsInsideTree()) DropKeptField(mapId, ticket); };
+        AfterByClock(KeptMoveSeconds, () => { if (ticket == moveTicket) DropKeptField(mapId, ticket); });
+    }
+
+    /// <summary>Runs <paramref name="act"/> once that much time went by on the clock, while this is in the tree. A tree timer alone ends
+    /// early: the frame it is made in counts against it, so after a frame of 0.6 s a limit of 3 s was one of 2.4 s.</summary>
+    void AfterByClock(double seconds, Action act) => AtClock(Time.GetTicksMsec() + (ulong)(seconds * 1000), act);
+
+    void AtClock(ulong at, Action act)
+    {
+        ulong now = Time.GetTicksMsec();
+        GetTree().CreateTimer(at > now ? (at - now) / 1000.0 : 0.001, processAlways: true, ignoreTimeScale: true).Timeout += () =>
+        {
+            if (!IsInsideTree()) return;
+            if (Time.GetTicksMsec() < at) AtClock(at, act);
+            else act();
+        };
     }
 
     /// <summary>The next server's entry keeps the field: the field leave and the field entry of a move, in the client's order, on
@@ -189,8 +203,7 @@ public partial class LiveSession
     /// <summary>The own body waits for its FieldAddUser no longer than <see cref="KeptEntrySeconds"/>.</summary>
     void LimitKeptEntry(int ticket)
     {
-        GetTree().CreateTimer(KeptEntrySeconds, processAlways: true, ignoreTimeScale: true).Timeout +=
-            () => { if (ticket == moveTicket && IsInsideTree()) LoadKeptEntry(); };
+        AfterByClock(KeptEntrySeconds, () => { if (ticket == moveTicket) LoadKeptEntry(); });
     }
 
     /// <summary>The new server does not have the own character in the field yet: the entry it sent loads the field as any other does,

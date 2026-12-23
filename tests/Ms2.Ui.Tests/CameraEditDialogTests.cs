@@ -160,7 +160,7 @@ public class CameraEditDialogTests
         public bool IsEditItemAdded => false;
         public bool IsEditItemColorChanged => false;
         public void UpdateEditItems() { }
-        public void CommitSlot(int slot) { }
+        public bool CommitSlot(int slot) => false;
         public void RestoreSlot(int slot) { }
     }
 }

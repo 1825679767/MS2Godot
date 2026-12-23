@@ -858,6 +858,43 @@ public partial class ShopTests
         }
     }
 
+    /// <summary>The star shop's bill goes through the merat market's row (ASMeratMarketBuyBillData::FUN_1409ac6f0): the pieces on the line, and
+    /// a price that changed while the bill was open is refused.</summary>
+    [Test]
+    [GameData]
+    public void TheStarShopsBillNamesThePiecesAndRefusesAChangedPrice()
+    {
+        Packs();
+        var items = NewModel().Tables.Items;
+        int stack = Enumerable.Range(20000001, 400).First(id => items.Get(id) is { SlotMax: > 1 });
+        var prem = new PremiumProduct { Id = 7201, Type = 2, ItemId = stack, ItemCount = 5, Grade = 1, Currency = 1, Price = 500, SalePrice = 400 };
+        var refusals = new List<string>();
+        var (_, _, model, bill, sent, _, _) = MeratBill(prem, s => s.ShowBox = b => refusals.Add(b.Msg));
+        Assert.That(bill.Rows[0].SelectedOption, Is.EqualTo(Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_common_count"), 5)));
+        prem.SalePrice = 450;
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That((sent.Count, refusals.Single()), Is.EqualTo((0, model.Tables.Common("s_meratmarket_error_result_buy_change_price"))));
+        prem.SalePrice = 400;
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That(sent.Count, Is.EqualTo(1));
+    }
+
+    /// <summary>The shop's list came again while the bill was open and says the buy limit is reached: nothing is sent.</summary>
+    [Test]
+    [GameData]
+    public void AStarItemThatSoldOutUnderTheOpenBillIsNotBought()
+    {
+        PremiumProduct Star(int bought) => new()
+        {
+            Id = 7201, Type = 3, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, BuyLimit = 1, BuyLimitMax = 1, BuyCount = bought,
+        };
+        var (c, _, _, bill, sent, notices, _) = MeratBill(Star(0));
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = Star(1), DisplayOrder = 1 } });
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That((sent.Count, notices.Count), Is.EqualTo((0, 1)));
+    }
+
     [Test]
     [GameData]
     public void MeratBillPriceFollowsTheSaleEvent()

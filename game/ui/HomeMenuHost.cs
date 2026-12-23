@@ -14,7 +14,7 @@ namespace Ms2Godot.Ui;
 /// (FUN_140a6a0d0) is <see cref="Net.LiveSession.TransferItemBound"/>.
 /// </summary>
 sealed class HomeMenuHost(Net.LiveSession live, Ms2.Ui.Items.ItemDataTable items, Func<int, bool> fieldIsHome, Func<int, bool> feature, Action<int> toggleDialog,
-    Action<string> notice, Action<bool> setSaveSlotMode, Action<bool> setCameraHelp, Action<int, int> searchMeratMarket) : IHomeMenuHost
+    Action<string> notice, Action<bool> setSaveSlotMode, Action<bool> setCameraHelp, Action<int, int> searchMeratMarket, Action takeScreenshot) : IHomeMenuHost
 {
     public bool HasPlayer => live.SelfObjectId >= 0;
     public bool InCubeMode => live.CubeCraft.InCubeMode;
@@ -61,6 +61,7 @@ sealed class HomeMenuHost(Net.LiveSession live, Ms2.Ui.Items.ItemDataTable items
         live.SetFreeCamera(on);
         setCameraHelp(on);
     }
+    public void TakeScreenshot() => takeScreenshot();
     /// <summary>CameraMgr::GetModeType() == 1 (uihomemenudialog.cpp:614). The free camera is mode type 6 (toolcameramode.h:17), so the
     /// client's m_freeCamera button is not selected by it; no recovered mode returns 1.</summary>
     public bool FreeCameraActive => live.CameraModeId == 1;

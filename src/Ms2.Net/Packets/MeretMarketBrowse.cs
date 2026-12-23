@@ -66,6 +66,8 @@ public sealed class MeratPremiumProduct {
     // CMeratMarketPremiumProduct
     public int BuyCount, SoldCount, HomeSoldCount;      // m_nBuyCount, m_nSoldCount (type 3), m_nHomeSoldCount (type 6)
     public readonly List<MeratPremiumProduct> Subs = new();             // m_mapSub (type 1)
+    /// <summary>The product this one is a sub product of: GetSalePrice takes the parent's coupon flags.</summary>
+    public MeratPremiumProduct Parent;
     public readonly List<MeratPremiumProduct> LimitProducts = new();    // m_mapLimit (type 3)
 
     /// <summary>CMeratMarketPremiumProduct::GetRemainCount (meratmarketbasketinfo.cpp:1020): what is left of the limit for a type 3 or 6
@@ -110,7 +112,11 @@ public sealed class MeratPremiumProduct {
     public static MeratPremiumProduct Read(ByteReader r, bool gms2) {
         var p = ReadBase(r, gms2);
         p.BuyCount = r.ReadInt();
-        if (p.Type == 1) ReadSubs(r, gms2, p.Subs);                                         // ReadSubProducts (:1486)
+        if (p.Type == 1)                                                                    // ReadSubProducts (:1486)
+        {
+            ReadSubs(r, gms2, p.Subs);
+            foreach (var s in p.Subs) s.Parent = p;
+        }
         else if (p.Type == 3) { p.SoldCount = r.ReadInt(); ReadSubs(r, gms2, p.LimitProducts); }   // ReadLimitProducts, the same shape
         else if (p.Type == 6 && !gms2) p.HomeSoldCount = r.ReadInt();                     // GMS2 0x1403ea540-0x1403ea5bd has no type 6 count
         return p;

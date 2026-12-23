@@ -205,7 +205,7 @@ public class ItemTooltipLinesTests
     }
 
     /// <summary>SetItemSellPrice (:1766-1846): every item has its trade lines; only an install item without a housing row has
-    /// none.</summary>
+    /// none, and in the GMS2 client that one has them too.</summary>
     [Test]
     [GameData]
     public void EveryItemHasItsTradeLines()
@@ -219,7 +219,7 @@ public class ItemTooltipLinesTests
         {
             var tip = new ItemTooltip(m, 0x80);
             tip.SetNotExchange(Item.Create(d, 1));
-            bool none = d.IsInstallItem && m.Tables.Housing.Get(d.Id) == null;
+            bool none = d.IsInstallItem && d.Gms2 == null && m.Tables.Housing.Get(d.Id) == null;
             if (tip.Data.TryGetValue("notExchange", out var o) == none) { wrong.Add($"{d.Id} member"); continue; }
             if (none) continue;
             string text = (string)o;
@@ -254,7 +254,7 @@ public class ItemTooltipLinesTests
         int gems = 0;
         foreach (var gem in AllItems().Where(x => x.IsGemstone))
         {
-            bool free = (ItemTradeRules.ComputeRule(gem.TransferType) & 4) != 0;
+            bool free = ItemTradeRules.GemRuleTrades(gem);
             Assert.That(Gemmed(gem.Id).Contains(m.Tables.Common("s_word_item_limit_trade")), Is.EqualTo(!free), gem.Id.ToString());
             gems++;
         }
@@ -415,7 +415,8 @@ public class ItemTooltipLinesTests
         Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a4, product, C(0x7b8))));
     }
 
-    /// <summary>FUN_1409d1d80 (:2422): a quest book's row is the name of its quest, in the full layout only.</summary>
+    /// <summary>FUN_1409d1d80 (:2422): a quest book's row is the name of its quest, in the full layout only; the GMS2
+    /// client (@0x140538520) looks up no quest and has no such row.</summary>
     [Test]
     [GameData]
     public void AQuestBookNamesItsQuest()
@@ -435,6 +436,11 @@ public class ItemTooltipLinesTests
             int quest = d.FunctionArgInt(0, 0);
             var full = Tip(m, Item.Create(d, 1));
             if (quest == 0) continue;
+            if (d.Gms2 != null)
+            {
+                Assert.That(full.TryGetValue("statDescription", out var row) && row is Dictionary<string, object> shown && shown.ContainsKey("text"), Is.False, d.Id.ToString());
+                continue;
+            }
             string text = (string)((Dictionary<string, object>)full["statDescription"])["text"];
             Assert.That(text, Is.EqualTo(m.Quests.QuestName(quest)), d.Id.ToString());
             if (text.Length != 0) named++;
