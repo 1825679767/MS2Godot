@@ -6,7 +6,9 @@ namespace Ms2.Avm2.Flash;
 public struct FramePacer
 {
     /// <summary>The most movie frames one game frame runs. The time over it is dropped, so a slow frame is not made slower by
-    /// the catch-up (the client runs them all, up to one second of them: gfxmovie.cpp:164-185).</summary>
+    /// the catch-up. The client runs them all: one frame, then the rest of the time with the rest of the frames as its
+    /// catch-up count (gfxmovie.cpp:164-185). So a movie keeps its speed down to a game frame rate of a quarter of its own
+    /// (15 for a movie at 60) and is slower than the client's below that.</summary>
     public const int MaxFrames = 4;
 
     double time;
