@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// bindings by capacity, the "m_expand" count text, the item events, the name search and the idle per-frame cost. Texts
 /// are not compared, so no language's strings.</summary>
 [DataFixture]
-public class StoreDialogTests
+public partial class StoreDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();

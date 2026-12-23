@@ -1,0 +1,192 @@
+using System.Runtime.CompilerServices;
+using Ms2.Avm2.Flash;
+using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The same bank with the window the engine draws in the place of its movie (<see cref="StoreWindowHost"/>).</summary>
+public partial class StoreDialogTests
+{
+    static (UiHost H, StoreWindowHost N) LoadNative(StoreDialogController c, UiModel model, double stageW = 1280, double stageH = 720)
+    {
+        var n = new StoreWindowHost(c);
+        n.Player.StageW = stageW; n.Player.StageH = stageH;
+        n.Player.Translate = k => k.TrimStart('$');
+        var h = new UiHost(n.Player, c, model);
+        Assert.That(h.Load(), Is.True);
+        for (int i = 0; i < 10; i++) { n.Player.Tick(); n.Advance(1 / 30.0); c.Process(); }
+        Assert.That(n.Player.RT.Errors, Is.Empty);
+        return (h, n);
+    }
+
+    /// <summary>The stage point of a place in the window.</summary>
+    static (double X, double Y) On(UiHost h, double x, double y) => ((AsDisplayObject)h.Entity).LocalToGlobal(x, y);
+
+    [Test]
+    [GameData]
+    public void NativeWindow_IsFilledFromTheStore()
+    {
+        var w = Rig(1234567);
+        int id = RealId(w.Model);
+        w.Book.Apply(new StorageMessage.Extend(6));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 0)));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 2, 5)));
+        var n = LoadNative(w.C, w.Model).N.Window;
+        Assert.That((n.Form, n.Mesos, n.Count, n.SlotCount, n.Rows), Is.EqualTo((StoreForm.Bank, "1,234,567", "2/42", 42, 7)));
+        Assert.That(Enumerable.Range(0, 36).Where(i => !n.LookOf(i).Empty), Is.EqualTo(new[] { 0, 5 }));
+
+        n.TakeDirty(); n.TakeSlots();
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 3, 9)));
+        w.C.Process();
+        Assert.That((n.Count, n.LookOf(9).Empty), Is.EqualTo(("3/42", false)));
+        w.Book.Apply(new StorageMessage.Remove(0, 1));
+        w.Book.Apply(new StorageMessage.Currency(77));
+        w.C.Process();
+        Assert.That((n.Count, n.Mesos, n.LookOf(0).Empty), Is.EqualTo(("2/42", "77", true)));
+
+        int plays = n.ExpandPlays;
+        w.Book.Apply(new StorageMessage.Extend(12));
+        w.Book.Apply(new StorageMessage.Close());
+        w.C.Process();
+        Assert.That((n.SlotCount, n.Count, n.ExpandPlays), Is.EqualTo((48, "2/48", plays + 1)));
+    }
+
+    /// <summary>It opens at the movie's place, and counts as the movie's size for the windows beside it.</summary>
+    [Test]
+    [GameData]
+    public void NativeWindow_StandsWhereTheMovieDoes([Values(0, 30)] int items)
+    {
+        Wire Filled() { var w = Rig(); w.Book.Apply(new StorageMessage.Extend(24)); for (int i = 0; i < items; i++) w.Book.Apply(new StorageMessage.Add(0, Item(20000001, i + 1, (short)i))); return w; }
+        foreach (var (sw, sh) in new[] { (1280.0, 720.0), (1922, 1082) })
+        {
+            var movie = Filled(); var native = Filled();
+            var (_, p) = TestData.Movies(Packs()).Open(movie.C.Movie, r => r.Budget = 20_000_000);
+            p.StageW = sw; p.StageH = sh; p.Translate = k => k.TrimStart('$');
+            Assert.That(new UiHost(p, movie.C, movie.Model).Load(), Is.True);
+            for (int i = 0; i < 60; i++) p.Tick();   // past the opening's motion
+            var (_, n) = LoadNative(native.C, native.Model, sw, sh);
+            Assert.That(native.C.DialogBounds(), Is.EqualTo(movie.C.DialogBounds()), "stage {0}x{1}", sw, sh);
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void NativeClicks_AskAsTheMoviesCallbacksDo()
+    {
+        var (bag, _) = BagWith(Item(20000002, 60, 0, 1));
+        var w = Rig();
+        w.Book.Apply(new StorageMessage.Add(0, Item(20000001, 50, 2)));
+        w.Sender.CanMove = _ => true;
+        w.C.InventoryBag = () => bag;
+        w.C.OpenInventory = () => w.C;
+        int notes = 0;
+        w.C.ShowBox = (_, _) => notes++;
+        var (h, n) = LoadNative(w.C, w.Model);
+        var win = n.Window;
+        w.Sent.Clear();
+        var p = h.Player;
+        void At(double x, double y) { var (gx, gy) = On(h, x, y); p.MouseMove(gx, gy); p.Tick(); }
+        void Click(double x, double y) { At(x, y); p.MouseButton(true); p.Tick(); p.MouseButton(false); p.Tick(); }
+
+        var (sx, sy) = win.SlotPlace(2);
+        win.RightDown(sx + 30, sy + 30);
+        win.RightUp(sx + 30, sy + 30);
+        var wd = (StorageWithdrawRequest)w.Sent.Single();
+        Assert.That((wd.Uid, wd.Slot, wd.Count), Is.EqualTo((50L, (short)1, 1)));
+        w.Sent.Clear();
+
+        Click(win.Buttons[2].X + 14, 550);
+        Assert.That(w.Sent.Single(), Is.InstanceOf<StorageCloseRequest>());
+        w.Sent.Clear();
+        Click(win.Buttons[0].X + 14, 550);
+        Click(win.Buttons[1].X + 14, 550);
+        Click(win.Buttons[3].X + 14, 550);
+        Assert.That((w.Boxes.Count + notes, w.Sent.Count), Is.EqualTo((3, 0)), "deposit, withdraw and expand ask first");
+    }
+
+    [Test]
+    [GameData]
+    public void NativeSearch_KeepsAFoundNameAndEmptiesAnotherOne()
+    {
+        var w = Rig();
+        int id = RealId(w.Model);
+        w.Book.Apply(new StorageMessage.Extend(24));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 57)));
+        var (h, n) = LoadNative(w.C, w.Model);
+        var boxes = new List<int>();
+        w.C.ShowBox = (_, t) => boxes.Add(t);
+        var p = h.Player;
+        void Click(double x, double y) { var (gx, gy) = On(h, x, y); p.MouseMove(gx, gy); p.Tick(); p.MouseButton(true); p.Tick(); p.MouseButton(false); p.Tick(); }
+
+        Click(200, 69);   // the box's edge, over the text field
+        Assert.That((n.Window.SearchFocused, p.Focus), Is.EqualTo((true, (object)n.Search)));
+        string name = w.Model.Tables.ItemName(id);
+        n.Search.text = name; n.Window.SearchChanged(name);
+        Click(406, 83);
+        Assert.That((n.Search.text, n.Window.Scroll.First, boxes.Count), Is.EqualTo((name, 4, 0)));
+        Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Contain("export_slot_search_on"));
+
+        n.Search.text = "no such name"; n.Window.SearchChanged("no such name");
+        Click(406, 83);
+        Assert.That((n.Search.text, n.Window.SearchText, boxes.Count), Is.EqualTo(("", "", 1)));
+        Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Not.Contain("export_slot_search_on"), "no mark of an earlier search stays");
+    }
+
+    [Test]
+    [GameData]
+    public void NativeHover_ShowsTheItemsTooltipAndBringsItBack()
+    {
+        var w = Rig();
+        w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 1, 7)));
+        var (h, n) = LoadNative(w.C, w.Model);
+        var p = h.Player;
+        int tips = 0, gone = 0;
+        var ext = p.External;
+        p.External = (id, args) => { if (id == "Tooltip") { if ("createTooltip".Equals(args[0])) tips++; else gone++; } return ext(id, args); };
+        void At(double x, double y) { var (gx, gy) = On(h, x, y); p.MouseMove(gx, gy); p.Tick(); }
+        var (sx, sy) = n.Window.SlotPlace(7);
+        At(sx + 30, sy + 30); Assert.That((tips, gone), Is.EqualTo((1, 0)));
+        At(sx + 40, sy + 30); Assert.That((tips, gone), Is.EqualTo((1, 0)), "once for a slot");
+        p.MouseRetest(true); p.Tick(); Assert.That(gone, Is.EqualTo(1), "another window covers it");
+        p.MouseRetest(false); p.Tick(); Assert.That(tips, Is.EqualTo(2), "that window closed");
+        At(sx + 30 + 63, sy + 30); Assert.That((tips, gone), Is.EqualTo((2, 2)), "an empty slot has none");
+        At(60, 500); Assert.That(tips, Is.EqualTo(3), "the count's");
+    }
+
+    // the window's objects stay in this frame: the test keeps only the controller and weak references
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (Wire W, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative()
+    {
+        var w = Rig(5);
+        w.Book.Apply(new StorageMessage.Add(0, Item(20000001, 1, 0)));
+        var (h, n) = LoadNative(w.C, w.Model);
+        n.Reset();
+        h.Unload();
+        h.Release();
+        n.Release();
+        return (w, new WeakReference(n.Window), new WeakReference(n.Player), new WeakReference(n.Player.RT));
+    }
+
+    [Test]
+    [GameData]
+    public void AClosedNativeBanksControllerKeepsNoWindow()
+    {
+        var (w, window, player, runtime) = ClosedNative();
+        for (int i = 0; i < 3; i++) { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); }
+        Assert.Multiple(() =>
+        {
+            Assert.That(window.IsAlive, Is.False, "the window");
+            Assert.That(player.IsAlive, Is.False, "its player");
+            Assert.That(runtime.IsAlive, Is.False, "and its runtime");
+            // what the game still tells a closed bank's controller
+            Assert.That(() => w.Book.Apply(new StorageMessage.Add(0, Item(20000001, 2, 3))), Throws.Nothing);
+            Assert.That(() => w.Book.Apply(new StorageMessage.Currency(9)), Throws.Nothing);
+            Assert.That(() => w.Book.Apply(new StorageMessage.Extend(6)), Throws.Nothing);
+            Assert.That(() => w.Book.Apply(new StorageMessage.Close()), Throws.Nothing);
+            Assert.That(() => w.C.OnCallback("OnItemSearch", new object[] { "x" }), Throws.Nothing);
+            Assert.That(() => w.C.Process(), Throws.Nothing);
+        });
+    }
+}
