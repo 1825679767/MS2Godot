@@ -24,6 +24,8 @@ public partial class As3View
     INativeContent NativeContent;
 
     public void ShowNative(INativeContent content) => NativeContent = content;
+    /// <summary>What draws the window in place of a movie, null for a movie.</summary>
+    public INativeContent Native => NativeContent;
 
     // true when the object's content is the native window's own: put in once, nothing to follow after
     bool SyncNative(Entry e)

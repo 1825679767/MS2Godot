@@ -46,15 +46,13 @@ public partial class HudScene
         var native = art == null ? null : new QuestWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (m.View != null && native != null)
-            m.View.ShowNative(questCanvas = new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
+            m.View.ShowNative(new Native.QuestCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseQuestArt(what);
                 if (questLog == m && IsInsideTree()) OpenQuestLog();
             }));
         return m;
     }
-
-    Native.QuestCanvas questCanvas;      // of the native journal opened last
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>
     static (double X, double Y) QuestPoint(MovieDialog log, double x, double y) =>

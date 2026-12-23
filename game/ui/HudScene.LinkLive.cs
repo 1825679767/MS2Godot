@@ -138,7 +138,7 @@ public partial class HudScene
     System.Collections.Generic.List<(string Text, Godot.Vector2 At)> NativeStoryLinks(string prefix)
     {
         const string scheme = "event:";
-        return questCanvas.StoryLinks().Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
+        return ((Native.QuestCanvas)questLog.View.Native).StoryLinks().Where(l => l.Url.StartsWith(scheme + prefix, StringComparison.OrdinalIgnoreCase)).Select(l => (l.Url[scheme.Length..], l.At)).ToList();
     }
 
     static AsTextField StoryField(AsDisplayObject o)
