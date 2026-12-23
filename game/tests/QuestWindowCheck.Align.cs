@@ -73,7 +73,8 @@ public partial class QuestWindowDriver
                 if (n.Level.Length > 0) yield return new("level " + i, Unit(QuestWindow.ListX + 270, y + 4, QuestWindow.RowWidth - 272, 24), Right: double.NaN, Top: double.NaN);
             }
         }
-        yield return new("filter box", Unit(QuestWindow.FilterX - 4, QuestWindow.FilterY - 2, QuestWindow.FilterSize + 20, QuestWindow.FilterSize + 5), Middle: QuestWindow.ListBarX + QuestWindow.ListBarWidth / 2, MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2, Step: 90, Text: false);
+        // more ground than box, and not as far as the paper's edge on the right or the scroll bar under it
+        yield return new("filter box", Unit(QuestWindow.FilterX - 4, QuestWindow.FilterY - 5, QuestWindow.FilterSize + 9, QuestWindow.FilterSize + 11), Middle: QuestWindow.ListBarX + QuestWindow.ListBarWidth / 2, MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2, Step: 90, Text: false);
         yield return new("filter text", Unit(QuestWindow.ListX + 15, QuestWindow.FilterY + 1, 362, 20), MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2);
         yield return new("title", Unit(650, 112, 294, 36), Middle: QuestWindow.ActionMiddle, Step: 80);
         yield return new("proper level", Unit(770, 151, 56, 18), Middle: QuestWindow.ActionMiddle, Step: 80);
