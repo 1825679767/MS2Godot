@@ -5868,6 +5868,7 @@ public partial class HudScene : Node, IUiStageHost
         void OnCodiActiveChanged(bool _) => c.OnActiveCodiTabChanged();
         c.CodiAvatarRefresh = () => c.MarkDirty((long)Time.GetTicksMsec());
         var unwatchRecord = c.WatchRecord(me, () => (long)Time.GetTicksMsec());   // level / job / stats / equipment
+        var unwatchMark = live != null ? c.WatchWedding(live.Wedding, () => (long)Time.GetTicksMsec()) : null;
         if (live != null)
         {
             live.AchievesChanged += Changed; live.OwnMottoChanged += c.TodayMemoChanged;
@@ -5878,6 +5879,7 @@ public partial class HudScene : Node, IUiStageHost
         Action unwatch = () =>
         {
             unwatchRecord();
+            unwatchMark?.Invoke();
             if (live == null) return;
             live.AchievesChanged -= Changed; live.OwnMottoChanged -= c.TodayMemoChanged;
             live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;

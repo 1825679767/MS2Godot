@@ -95,6 +95,34 @@ public partial class MyInfoTests
         Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy)"));
     }
 
+    /// <summary>The open own window shows the new wedding state when its packet comes, not only with the next change of the character.</summary>
+    [Test]
+    [GameData]
+    public void AWeddingPacketChangesTheMarkOfTheOpenWindow()
+    {
+        Packs();
+        var wedding = new WeddingManagerState();
+        var (h, c, me, errors) = Load(x => { var own = x.Record; x.Record = () => WeddingManagerState.FillRecord(own(), wedding.Proxy); });
+        Assert.That(errors, Is.Empty);
+        if (h.Child("m_wedding") is not { } mark) { Assert.Ignore("the movie has no wedding mark"); return; }
+        long ms = 1000;
+        var unwatch = c.WatchWedding(wedding, () => ms);
+        bool ShownAfter(byte mode, byte state)
+        {
+            var partners = (new WeddingPartner(1, 1, "Me", true), new WeddingPartner(2, 2, "Partner", true));
+            Assert.That(wedding.OnPacket(new WeddingPacket(mode) { Proxy = new WeddingProxyState(1, state, 30, 40, partners.Item1, partners.Item2,
+                0, "", "", "", "", Array.Empty<WeddingLogEntry>()) }), Is.True);
+            c.Process(ms); ms += 1000;
+            return Rt.ToBoolean(h.Get(mark, "visible"));
+        }
+        Assert.That(ShownAfter(6, 1), Is.True, "promised");
+        Assert.That(ShownAfter(0, 0), Is.False, "the promise is over");
+        Assert.That(ShownAfter(0, 2), Is.True, "married");
+        unwatch();
+        Assert.That(ShownAfter(0, 0), Is.True, "unwatched: the closed window's listener is gone");
+        Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("c.WatchWedding(live.Wedding").And.Contain("unwatchMark?.Invoke()"));
+    }
+
     /// <summary>UIMyInfoDialog::vfunc_30 / vfunc_31 (@0x141a59fa0 / @0x141a5a090, uimyinfodialog.cpp:562-579) set m_20c: a gem the
     /// server puts on or takes off shows in the open gem tab at the next update, without a tab change.</summary>
     [Test]

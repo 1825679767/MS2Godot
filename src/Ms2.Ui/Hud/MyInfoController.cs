@@ -1183,6 +1183,15 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return () => { me.OwnGemPutOn -= GemChanged; me.OwnGemTakenOff -= GemChanged; me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
     }
 
+    /// <summary>Ours: the open window follows the wedding state (<see cref="WeddingManagerState.ProxyChanged"/>), so a promise, a marriage or a divorce changes the mark at once. The
+    /// client's window reads the wedding only with the next change of the character. The result unsubscribes.</summary>
+    public Action WatchWedding(WeddingManagerState wedding, Func<long> nowMs)
+    {
+        void Changed() => MarkChanged(nowMs());
+        wedding.ProxyChanged += Changed;
+        return () => wedding.ProxyChanged -= Changed;
+    }
+
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------
 
     /// <summary>vfunc_88 (@0x141332e00): tab 2 the gem bag (FUN_14126e2f0) over the record, else the equip bag of

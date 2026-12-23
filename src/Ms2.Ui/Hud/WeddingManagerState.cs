@@ -207,6 +207,9 @@ public sealed class WeddingManagerState
     /// </summary>
     public event Action<WeddingPacket> Applied;
 
+    /// <summary>Raised after a packet set <see cref="Proxy"/> (modes 0 and 6; mode 0 raises no <see cref="Applied"/>).</summary>
+    public event Action ProxyChanged;
+
     /// <summary>WeddingManager::IsInProgress (@0x141b89990).</summary>
     public bool IsInProgress => InProgress(ProxyState);
 
@@ -235,11 +238,13 @@ public sealed class WeddingManagerState
                 if (packet.Proxy == null) return false;
                 ProxyState = packet.Proxy.State;
                 Proxy = packet.Proxy;
+                ProxyChanged?.Invoke();
                 return true;
             case 6:         // OnProposeAccepted (@0x141b842b0, weddingmanager.cpp:249): updates proxy, then closes box, stops anim, notices
                 if (packet.Proxy == null) return false;
                 ProxyState = packet.Proxy.State;
                 Proxy = packet.Proxy;
+                ProxyChanged?.Invoke();
                 break;
             case 1:         // OnTicketList (weddingmanager.cpp:236)
                 OwnTicket = packet.Ticket;
