@@ -3683,6 +3683,7 @@ public partial class LiveSession : Node
             // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
+            ownBuffSkillSets?.Flush();
             player.EnterAddedAgain();
             return;
         }
@@ -3826,6 +3827,7 @@ public partial class LiveSession : Node
         // dead (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
         MountPendingOwnRide();
+        ownBuffSkillSets?.Flush();   // the buff list comes after the mount (OnAddUser): its skill sets lie above the mount's
         if (LiveCheck)
         {
             int left = 3;

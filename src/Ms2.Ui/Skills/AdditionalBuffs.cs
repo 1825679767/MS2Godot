@@ -388,6 +388,9 @@ public sealed class AdditionalBuffList
     /// <summary>Unk_AcFindUI(20378): the stance bar, null when none is loaded. Every list of the field has it: the add's start is
     /// the own list's (IsOwnerMyPC), the modify and stop hooks run on any list for an effect the own PC cast (bMe).</summary>
     public Func<IStanceBar> StanceBar;
+    /// <summary>The own PC's skill system for the effects' skillSetID (AdditionalCliList::Add / Remove ask GetOwnerMyPC,
+    /// additionalcli_2.cpp:208-216, :258-264); null on every other list.</summary>
+    public BuffSkillSets SkillSets;
     /// <summary>g_upperTargetId as the stance hooks read it (bMe, additionalcli_1.cpp:174-181, :302-309); null reads
     /// <see cref="UpperTargetId"/>. The field's other lists keep UpperTargetId 0 (their icon rules read it), so they hand the
     /// session's id here.</summary>
@@ -1127,6 +1130,7 @@ public sealed class AdditionalBuffList
         AddBuffUI(b);
         if (b.LevelData.CostumeSetId != 0 && Body is { IsPc: true } pcCostume) pcCostume.ApplyCostumeSet(b.LevelData.CostumeSetId);   // (additionalcli_2.cpp:203-204)
         if (b.LevelData.TailEffect != 0 && Body is { IsPc: true } pc) pc.AddTail(b.Id, b.LevelData.TailEffect, b.OverlapCount);   // (additionalcli_2.cpp:205-206)
+        SkillSets?.On(b.LevelData.SkillSetId);   // AddSkillSet, ApplySkillSet (additionalcli_2.cpp:208-215)
         if (OwnerIsMyPc) OwnEffectAdded?.Invoke((int) b.Id, b.Level);   // CGuildManager FUN_1413bce40 (additionalcli_2.cpp:216)
         Strip?.QueueSlotRefresh(0xd);
         if (b.LevelData.ShieldUiType != 0) KeepShield(b);
@@ -1144,6 +1148,7 @@ public sealed class AdditionalBuffList
         RemoveBuffUI(b);
         if (b.LevelData.CostumeSetId != 0 && Body is { IsPc: true } pcCostume) pcCostume.RemoveCostumeSet(b.LevelData.CostumeSetId);   // (additionalcli_2.cpp:253-254)
         if (b.LevelData.TailEffect != 0 && Body is { IsPc: true } pc) pc.RemoveTail(b.Id);   // (additionalcli_2.cpp:255-256)
+        SkillSets?.Off(b.LevelData.SkillSetId);   // RemoveSkillSet, ApplySkillSet (additionalcli_2.cpp:258-264)
         Strip?.QueueSlotRefresh(0xd);
         if (b.LevelData.ShieldUiType != 0 && ShieldBuff == b) ShieldBuff = null;     // (:269-273), after RemoveBuffUI
         dirty = true;   // SetDirty (:274)
@@ -1236,6 +1241,7 @@ public sealed class AdditionalBuffList
         }
         map.Clear();
         if (Body is { IsPc: true } pc) { pc.ClearCostumeSet(); pc.ClearTails(); }
+        SkillSets?.Clear();     // the old MyPC's skill system went with it
         Bump();
         ShieldBuff = null;      // (:470)
         dirty = true;   // SetDirty (:471)

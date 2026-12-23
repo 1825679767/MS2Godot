@@ -7076,6 +7076,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         ownBuffs.ServerTick = () => live.GameSession is { } gs ? unchecked((uint)gs.ServerTick) : 0;
         ownBuffs.OwnerIsMyPc = true;
+        ownBuffs.SkillSets = live.OwnBuffSkillSets;   // the effects' skillSetID on the quick slots
         ownBuffs.Balloon = () => Ms2Godot.Net.LiveBuffBalloons.Live?.Of(live.SelfObjectId);   // PC::vfunc_84 of the own PC
         ownBuffs.ShieldBar = () => Ms2Godot.Net.LiveShieldBars.Live?.Of(live.SelfObjectId);   // MyPC::vfunc_81
         ownBuffs.Stances = hudModel.Tables.Stances;

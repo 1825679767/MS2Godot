@@ -389,10 +389,20 @@ public partial class LiveSession
         OwnSkillSetApplied?.Invoke();
     }
 
+    /// <summary>The own effects' skillSetIDs in <see cref="OwnSkillSets"/> (AdditionalCliList::Add / Remove). They wait for the
+    /// body while it is not bound, so the mount of the own FieldAddUser gives its set first.</summary>
+    public Ms2.Ui.Skills.BuffSkillSets OwnBuffSkillSets => ownBuffSkillSets ??= new(OwnSkillSets, () => SkillSetTable,
+        () => OwnSkillSetApplied?.Invoke(), () => bindPending);
+    Ms2.Ui.Skills.BuffSkillSets ownBuffSkillSets;
+
     /// <summary>~CSkillSystem with the old MyPC at a field change or a character's leave (<see cref="Ms2.Ui.Skills.SkillSetList.Drop"/>):
     /// the sets go, the HUD still listening leaves skill set mode, and the key table's lock is lifted before the next field's
     /// pages come.</summary>
-    void DropOwnSkillSets() => OwnSkillSets.Drop(SkillSetTable, KeyTable, OwnSkillSetApplied);
+    void DropOwnSkillSets()
+    {
+        ownBuffSkillSets?.Forget();
+        OwnSkillSets.Drop(SkillSetTable, KeyTable, OwnSkillSetApplied);
+    }
 
     /// <summary>CSkillSystem::Init @0x141764a80 (skillslot.cpp:1839-1846) of the new MyPC: ApplySkillSet, which without a set
     /// leaves a skill set mode the old field's mount left on (SendKeyTableMode7).</summary>
