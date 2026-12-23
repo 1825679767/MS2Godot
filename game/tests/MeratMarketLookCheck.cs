@@ -49,7 +49,7 @@ public partial class MeratMarketLookDriver : Node
 
     static MeratProduct Product(int id, int item, Action<MeratPremiumProduct> set = null)
     {
-        var m = new MeratPremiumProduct { Id = id, Type = 1, ItemId = item, Grade = 1, JobFlags = 0xfff, Price = 1200, SalePrice = 1200, Quantity = 1, CategoryId = 1 };
+        var m = new MeratPremiumProduct { Id = id, Type = 1, ItemId = item, Grade = 1, JobFlags = 0xfff, Currency = 1, Price = 1200, SalePrice = 1200, Quantity = 1, CategoryId = 1 };
         set?.Invoke(m);
         return new MeratProduct { Kind = 0, Key = new MeratKey(id, 0), Premium = m };
     }
@@ -98,21 +98,35 @@ public partial class MeratMarketLookDriver : Node
             await Wait(1);
             c = hud.OpenMeratMarket(7);
             await Wait(3);
-            session.MeratHeld.RequestAds(2);
-            session.MeratHeld.Apply(new MeretMarketBrowse
+            void Answer()
             {
-                Mode = 0x67,
-                Products = { Set(601, m => m.LimitCount = 40), Set(602, m => { m.LimitCount = 40; (m.BuyLimit, m.BuyLimitReset, m.BuyLimitMax) = (2, 1, 3); (m.MinLevel, m.MaxLevel) = (10, 50); }) },
-            });
-            c.RefreshLimitedTab(false);
-            await Wait(2);   // the tab makes its page
-            c.RefreshLimitedTab(false);
+                session.MeratHeld.RequestAds(2);
+                session.MeratHeld.Apply(new MeretMarketBrowse
+                {
+                    Mode = 0x67,
+                    Products = { Set(601, m => m.LimitCount = 40), Set(602, m => { m.LimitCount = 40; (m.BuyLimit, m.BuyLimitReset, m.BuyLimitMax) = (2, 1, 3); (m.MinLevel, m.MaxLevel) = (10, 50); }) },
+                });
+                c.RefreshLimitedTab(false);
+            }
+            Answer();
+            await Wait(2);
+            c.Host.Invoke(c.Host.Entity, "changeTab", 7);
+            await Wait(2);   // the tab makes its page and asks again
+            Answer();
+            if (c.Tab != 7) throw new InvalidOperationException("the limited tab did not open");
             await Picture("limited");
 
             c.PreviewProduct(Product(701, hat, m => (m.BuyLimit, m.BuyLimitMax) = (1, 2)));
             await Picture("icon_equip");
             if (ride != 0) c.PreviewProduct(Product(702, ride));
             await Picture("icons_equip_ride");
+            var icons = hud.MeratIconPointsScripted();
+            if (icons.Count == 0) throw new InvalidOperationException("no icon to point at");
+            hud.SendMouseScripted(icons[0] - new Vector2(3, 0), null, false);
+            await Wait(0.2);
+            hud.SendMouseScripted(icons[0], null, false);
+            await Picture("icon_tooltip");
+            GD.Print($"merat market look: {HudScene.OpenTooltipsScripted()} tooltip(s) open on the icon");
             GD.Print($"merat market look: tab {c.Tab}, {session.MeratHeld.AdProducts.Count} limited products");
             GD.Print($"merat market look: icons {string.Join(",", c.PreviewEquip.Keys)}");
 

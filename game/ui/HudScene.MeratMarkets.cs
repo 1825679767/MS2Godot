@@ -263,6 +263,11 @@ public partial class HudScene
         return c;
     }
 
+    /// <summary>Scripted runs: a window point on each icon of the market's preview.</summary>
+    public List<Vector2> MeratIconPointsScripted() => meratMarket is not { IsClosed: false } || meratMarketMovie == null ? new()
+        : meratMarket.PreviewEquip.Values.Select(i => i.ShownClip is Ms2.Avm2.Flash.AsDisplayObject o ? WindowPoint(meratMarketMovie, o) : null)
+            .OfType<Vector2>().ToList();
+
     /// <summary>CUIService::FUN_141add880 (@0x141add880, uiservice.cpp:1444-1447) -> UIMeratMarketDialog::SearchByText
     /// (@0x14130fa40, uimeratmarketdialog.cpp:6551): runs the text search on the open market, or opens it on tab 8 with it.</summary>
     public MeratMarketDialogController OpenMeratMarketSearch(string text)

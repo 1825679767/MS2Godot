@@ -36,6 +36,8 @@ public sealed partial class MeratMarketDialogController
         internal List<Item> Pieces { get; init; } = new();
         /// <summary>The movie's icon that shows it; null without the movie's container.</summary>
         internal IconClip Clip;
+        /// <summary>That icon's display object.</summary>
+        public object ShownClip => Clip?.Clip;
 
         public void Deconstruct(out Item item, out MeratProduct product, out long sellerId) =>
             (item, product, sellerId) = (Item, Product, SellerId);
