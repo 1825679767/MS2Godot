@@ -68,6 +68,25 @@ public partial class SkillBookTreeTests
         Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((3, 2)));
     }
 
+    /// <summary>A right press whose release the window never heard (let go outside the game) is over with the next press, wherever
+    /// that is: it puts no skill on the bar.</summary>
+    [Test, GameData]
+    public void ALostRightPressPutsNothingOnTheBar()
+    {
+        var (n, c, _, _, o) = LoadNativeBook();
+        var asked = new List<string>();
+        n.Window.Report = (name, _) => asked.Add(name);
+        var p = n.Player;
+        var s = Shown(n.Window).First(s => n.Window.CanDrag(n.Window.IndexOf(s.Id)));
+        var (x, y) = On(n, s.Id);
+        MoveOn(n, x, y); p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton);
+        MoveOn(n, -50, y); p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton);
+        MoveOn(n, x, y); p.MouseButton(false, Ms2.Avm2.Flash.Player.RightButton);
+        Assert.That(asked, Does.Not.Contain("OnRegisterShortcutkey"));
+        p.MouseButton(true, Ms2.Avm2.Flash.Player.RightButton); p.MouseButton(false, Ms2.Avm2.Flash.Player.RightButton);
+        Assert.That(asked, Does.Contain("OnRegisterShortcutkey"), "a whole click does");
+    }
+
     /// <summary>A window opens over the resting mouse and closes again: the skill under the mouse has its light and its tooltip
     /// back, though the mouse did not move.</summary>
     [Test, GameData]
