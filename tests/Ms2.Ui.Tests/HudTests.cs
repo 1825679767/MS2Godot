@@ -156,6 +156,9 @@ public partial class HudTests
         var ud = c.GetUserData("getExp", Array.Empty<object>());
         Assert.That((string)ud["text"], Does.StartWith($"{m.Player.Exp:N0} / {m.NextLevelExp:N0}".Replace(' ', ',')));
         Assert.That((string)ud["text"], Does.Contain("Level 21"));
+        // uiexpbar.cpp:232: the bonus is the constant of the data files, or the server's
+        Assert.That(m.Tables.RestExpAcquireRate, Is.GreaterThan(0u));
+        Assert.That((string)ud["text"], Does.Match($@"(?<![\d.,]){m.Tables.RestExpAcquireRate / 100}%"));
         // status event 3 redraws
         m.Player.Exp = m.NextLevelExp / 2; m.Notify(StatusEvent.Exp); h.Player.Tick();
         Assert.That(Text(h, "textField", h.Child("m_point") as AsDisplayObject), Is.EqualTo("50.00%"));
@@ -3235,6 +3238,7 @@ public partial class HudTests
         h.Invoke(Entity(2), "onTracing", new object[] { null });
         Assert.That(selected, Is.EqualTo(2), "onTrace selects the quest in the navigator");
         Assert.That(TopId(), Is.EqualTo(2u), "the traced quest moves to the top slot");
+        Assert.That(c.TrackerHasQuest(2), Is.True, "the tracker still has it there");
         Assert.That(top.Children.Count, Is.EqualTo(1));
         Assert.That(Entity(1), Is.Not.Null, "the old one goes back to the list");
         // and off again: the selection clears, nothing is in the top slot
@@ -3383,6 +3387,27 @@ public partial class HudTests
         c.OnKey(MessengerController.DikReturn, false);
         Assert.That(c.OnKey(0, true), Is.True);
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    // the connected server's chat prices come after the window: the target list has them, and stays as it is with the same ones
+    [Test]
+    [GameData]
+    public void TheMessengersPricesFollow()
+    {
+        var m = Model();
+        var c = new MessengerController(m.Tables.DefaultMessengers[0], "messengerdialog0.xml", true);
+        var h = Load(c, m);
+        var rows = (AsObject)h.Get((AsObject)h.Child("m_subject"), "dataProvider");
+        double WorldPrice() => Rt.ToNumber(h.Get((AsObject)h.Invoke(rows, "requestItemAt", 0), "price"));
+        double full = WorldPrice();
+        Assert.That(full, Is.EqualTo(m.Tables.MeratConsumeWorldChat).And.GreaterThan(1));
+        c.Browser.WorldChatRate = () => 5000;
+        h.Invoke(rows, "push", h.Obj(("label", "kept")));
+        c.RefreshPrices();
+        Assert.That((WorldPrice(), Rt.ToNumber(h.Get(rows, "length"))), Is.EqualTo((Math.Floor(full / 2), 6.0)));
+        h.Invoke(rows, "push", h.Obj(("label", "kept")));
+        c.RefreshPrices();
+        Assert.That(Rt.ToNumber(h.Get(rows, "length")), Is.EqualTo(7), "the same prices: not built again");
     }
 
     [Test, NonParallelizable]   // raises the process-wide loading cover
@@ -4180,6 +4205,26 @@ public partial class HudTests
         Assert.That(Html(), Does.Not.Contain(welcome));
         Assert.That(Html(), Does.Contain(name));
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>FUN_1412750f0(item, count, 0x28b, 0x28a) after a sale (itemugcmesh.cpp:1106): the sold texts, with the count above one;
+    /// an install item takes the 700 / 699 pair, as a taken one does.</summary>
+    [Test]
+    [GameData]
+    public void MessengerShowsASoldItemWithTheSaleTexts()
+    {
+        var m = Model();
+        var c = new MessengerController(m.Tables.DefaultMessengers[0], "messengerdialog0.xml", true);
+        Load(c, m);
+        string Words(int id) => System.Text.RegularExpressions.Regex.Split(m.Tables.Common(id) ?? "", @"\{\d\}").OrderByDescending(w => w.Length).First().Trim();
+        Assert.That((Words(0x28a), Words(0x28b)), Is.Not.EqualTo(("", "")));
+        var item = Item.Create(m.Tables.Items, 20300327, 0);
+        string name = new ItemTooltip(m, 0).Name(item);
+        c.Browser.AddSoldItemLine(item, 1);
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain(name).And.Contain(Words(0x28a)));
+        c.Browser.AddSoldItemLine(item, 3);
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain(name).And.Contain(Words(0x28b)).And.Contain("3"));
+        Assert.That(c.Browser.Logs.Last().Kind, Is.EqualTo(TalkKind.Item));
     }
 
     [Test]

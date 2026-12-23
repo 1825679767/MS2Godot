@@ -28,12 +28,12 @@ public class MicrogameDialogsTests
         tables ??= GameTables.Shared(packs, "en");
     }
 
-    static UiHost Load(UiController c)
+    static UiHost Load(UiController c, Action<object, string, object[]> invoked = null)
     {
         Setup();
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
-        var h = new UiHost(p, c, new UiModel(tables)) { ClientStageW = 1920, ClientStageH = 1080 };
+        var h = new UiHost(p, c, new UiModel(tables)) { ClientStageW = 1920, ClientStageH = 1080, Invoked = invoked };
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 3; i++) p.Tick();
         return h;
@@ -96,6 +96,51 @@ public class MicrogameDialogsTests
         Assert.That(sent, Is.EqualTo(new MicrogameSend[] { new DanceSelect(77, 2, (short)pick) }));
         c.Hide();
         Assert.That(c.Selected, Is.EqualTo(-1));
+    }
+
+    static (double, double) At(UiHost h) => (Rt.ToNumber(h.Get(h.Entity, "x")), Rt.ToNumber(h.Get(h.Entity, "y")));
+
+    [TestCase(0)] [TestCase(1)] [GameData]
+    public void TheDancePickStandsBesideTheStageCentre(int mode)
+    {
+        // UpdatePosition @0x140e648d0: half the stage plus OffsetActionTooltipX/Y (defaults 50, -30), the Y one less 0x32
+        var c = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        var h = Load(c);
+        c.Show(mode, 9);
+        Assert.That(At(h), Is.EqualTo((1010d, 460d)));
+        h.Player.StageW = 1280; h.Player.StageH = 720;
+        c.Process();    // vfunc_15, every frame
+        Assert.That(At(h), Is.EqualTo((690d, 280d)));
+        c.OffsetX = 10; c.OffsetY = 0;
+        c.Process();
+        Assert.That(At(h), Is.EqualTo((650d, 310d)), "the constants' values");
+        Assert.That(c.Place, Is.EqualTo((650, 310)));
+    }
+
+    [Test, GameData]
+    public void APickShownBeforeItsMovieIsPlacedInEveryMovie()
+    {
+        // the scene shows the pick first and loads its movie after that; a movie freed and loaded again starts at 0, 0
+        var dance = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        dance.Show(1, 9);
+        var rps = new MicroGameRpsController();
+        rps.PopUp();
+        for (int load = 0; load < 2; load++)
+        {
+            Assert.That(At(Load(dance)), Is.EqualTo((1010d, 460d)), $"dance, load {load}");
+            Assert.That(At(Load(rps)), Is.EqualTo((1010d, 460d)), $"rock paper scissors, load {load}");
+        }
+    }
+
+    [Test, GameData]
+    public void AnArcadePickShownBeforeItsMovieGetsThePacketsSeconds()
+    {
+        // FUN_140e64590 gives the movie's popUp the packet's time; the scene shows the pick first and loads its movie after that
+        var c = new MicroGameCoupleDanceController { Context = () => (77, 5), Random = n => 0 };
+        c.Show(1, 9);
+        var popUps = new List<object[]>();
+        Load(c, (_, method, args) => { if (method == "popUp") popUps.Add(args); });
+        Assert.That(popUps, Is.EqualTo(new[] { new object[] { 1, 2, 3, 9 } }));
     }
 
     [Test, GameData]
@@ -203,13 +248,23 @@ public class MicrogameDialogsTests
         var stub = new EventWindowRig(sent, () => Event(1), () => "");
         var c = stub.C;
         c.Notice = notices.Add;
-        string why = "refused";
-        c.OpenBannerCheck = () => why;
+        // uicoupledanceeventdialog.cpp:242-257: the state, the action key, the position, each with its own notice
+        bool state = false, action = false, place = false;
+        c.StateOk = () => state; c.NoAction = () => action; c.PositionOk = () => place;
         Load(c);
         c.OnCallback("onOpenBanner", None);
-        Assert.That(notices, Is.EqualTo(new[] { "refused" }));
+        state = true;
+        c.OnCallback("onOpenBanner", None);
+        action = true;
+        c.OnCallback("onOpenBanner", None);
+        Assert.That(notices, Is.EqualTo(new[]
+        {
+            "s_microgame_couple_dance_open_banner_failed_wrong_state",
+            "s_microgame_couple_dance_open_banner_failed_action_key",
+            "s_microgame_couple_dance_request_failed_wrong_position",
+        }));
         Assert.That(sent, Is.Empty);
-        why = null;
+        place = true;
         c.OnCallback("onOpenBanner", None);
         Assert.That(sent, Is.EqualTo(new MicrogameSend[] { new DanceOpenBanner(55) }));
     }

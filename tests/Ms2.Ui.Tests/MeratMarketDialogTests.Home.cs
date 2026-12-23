@@ -181,7 +181,7 @@ public partial class MeratMarketDialogTests
         var (t, model) = Tables();
         int item = OtherItem(t);
         var env = new MeratRowEnv { Model = model, Now = Now };
-        var p = Ad(500, m => { m.Type = 7; m.ItemId = item; m.Value158 = 2; m.Name = "box"; m.Currency = 1; m.Price = 100; m.SalePrice = 80; });
+        var p = Ad(500, m => { m.Type = 7; m.ItemId = item; m.Value158 = 2; m.Text160 = "https://example.com"; m.Name = "box"; m.Currency = 1; m.Price = 100; m.SalePrice = 80; });
         var home = MeratMarketRows.Home(p, new MeratBanner { Name = "homeproduct_a" }, env);
         Assert.That((home["asProductType"], home["productUIType"], home["sn"], home["ugctag"], home["isPreview"], home["type"]),
             Is.EqualTo((2, 2, 500, false, false, "banner")));

@@ -171,10 +171,6 @@ public sealed class UiModel
         if (at >= 0) openDialogs.RemoveAt(at);
     }
 
-    /// <summary>The rest exp bonus in percent shown in the exp tooltip: a client constant (ClientConstants m_6b00) / 100.
-    /// The constant's key in the client's tables is not identified yet; 100 until it is.</summary>
-    public int RestExpRatePercent = 100;
-
     Action<StatusEvent> changed;
     /// <summary>The model whose local player this one shares (see the constructor); null = its own.</summary>
     readonly UiModel localPlayerOf;
@@ -266,12 +262,19 @@ public sealed class UiModel
     /// </summary>
     public bool IsFeatureEnabled(int id) => FeatureEnabledByName == null ? Features.Contains(id)
         : id == 1 || (id > 1 && id <= FeatureTable.Names.Length && FeatureEnabledByName(FeatureTable.Names[id - 1]));
+    /// <summary>The global client's feature 0x128, "MeratMarketClosing": merets are no longer sold. The Korean client has no such id (its table
+    /// ends at 0x117, <see cref="FeatureTable"/>), so it is asked by name; its data leaves the name off.</summary>
+    public bool MeratMarketClosing => FeatureEnabledByName?.Invoke("MeratMarketClosing") == true;
     /// <summary>Feature 0xc4, "MainMenuText" (featuremanager.cpp:522): the game menu's top entries carry their caption
     /// (uigamemenudialog.cpp:1636-1664). Level 1 in KMS data, 99 in GMS2 data (icons only there).</summary>
     public const int MainMenuTextFeature = 0xc4;
     /// <summary>Our "Show button labels" option: null = what the data set does (<see cref="MainMenuTextFeature"/>),
     /// else captions forced on or off. Null delegate = the data set's.</summary>
     public Func<bool?> MenuButtonLabels;
+
+    /// <summary>CContentShutdown::Get(content): the server's switched-off contents (<see cref="ContentShutdownState"/>); null: none.</summary>
+    public Func<int, bool> ContentShutdown;
+    public bool IsContentShutdown(int content) => ContentShutdown?.Invoke(content) == true;
     /// <summary>Whether the game menu's top entries show their caption: the option when set, else feature 0xc4.</summary>
     public bool MenuLabelsShown() => MenuButtonLabels?.Invoke() ?? IsFeatureEnabled(MainMenuTextFeature);
     /// <summary>

@@ -25,7 +25,7 @@ public sealed class BannerController : UiController
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHudEntity (UIHeadUpDisplay)
     public override string TypeName => "Banner";             // GetTypeName (@0x140ba89e0)
-    public override int LoadLayer => CommonDepth.HpBar;
+    public override int LoadLayer => CommonDepth.ChatBalloon;   // LoadSwf(7) (uiservice.cpp:955)
 
     /// <summary>m_70 (the ctor @0x140ba87d0): the movie class of each player's clip.</summary>
     public const string EntityClass = "banner_body";

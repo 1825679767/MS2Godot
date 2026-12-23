@@ -136,6 +136,18 @@ public sealed class UgcCubePaletteDialogController : UiController
         Host.Align(e, 8, 5, -(StageMargins.BottomBar + StageMargins.AdventureBar(AdventureLevel())));
     }
 
+    /// <summary>vfunc_53 (@0x140eea350, uiugccubepalettedialog.cpp:754-768): a row for every id of the recent box.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (Holder == null) return;
+        foreach (int id in Holder.Palette.BoxItems(CubePalette.RecentBox)) s.AddRow(RecentRow, RecentId, id);
+    }
+
+    /// <summary>vfunc_54 (@0x140eea420, :771-784): the saved ids go into the recent box.</summary>
+    protected override void LoadSettings(DialogSettings s) => Holder?.Palette.LoadRecent(s.Rows(RecentRow, RecentId));
+
+    const string RecentRow = "sort", RecentId = "id";     // DAT_142e6b390 / DAT_142e6b398, DAT_142e6b1bc / DAT_142e6b224
+
     /// <summary>vfunc_67 (@0x140eea550): UIDialog's close, the focus and the timer off and a new filter.</summary>
     public override void Close()
     {
@@ -143,6 +155,7 @@ public sealed class UgcCubePaletteDialogController : UiController
         base.Close();
         focusActive = false;
         timerArmed = false;
+        searchEdited = false;
         Filter = new CubePaletteFilter();
     }
 
@@ -208,6 +221,21 @@ public sealed class UgcCubePaletteDialogController : UiController
         : !DialogGates.IsTop(live, this) ? "not the top of its layer"
         : null;
 
+    bool searchEdited;     // Backspace in the search box: its text is read at the next tick
+
+    /// <summary>
+    /// vfunc_13's Backspace (:926-948, key 0xe), under the gates of <see cref="EnterKey()"/>: with the search box focused its text
+    /// becomes the search at once; the movie itself reports a search only from its button. The movie takes the letter away on
+    /// the same key, so the key is not taken here and the text is read at the next tick, without the letter. A held key's repeats
+    /// take letters away too and come here as well.
+    /// STILL-OPEN: whether the client reads the box before or after its movie handled the key.
+    /// </summary>
+    public void BackspaceKey(IReadOnlyList<UiController> live, bool shown, bool chatTyping)
+    {
+        if (EnterKeyLeftBy(live, shown, chatTyping) != null || EnterKeyGate() != null) return;
+        if (Host.Child("m_cubeSearch") is { } edit && Rt.ToNumber(Host.Get(edit, "focused")) != 0) searchEdited = true;
+    }
+
     /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): the int member, and losing it clears the stage focus.</summary>
     void SetFocused(object c, int n)
     {
@@ -237,6 +265,11 @@ public sealed class UgcCubePaletteDialogController : UiController
     public void Tick()
     {
         if (!Loaded) return;
+        if (searchEdited)
+        {
+            searchEdited = false;
+            if (Host.Child("m_cubeSearch") is { } edit && Rt.ToString(Host.Get(edit, "text")) is var text && text != (Filter.Text ?? "")) SetSearchText(text);
+        }
         if (focusActive)
         {
             RefreshCubeList(true);
@@ -717,11 +750,13 @@ public sealed class UgcCubePaletteDialogController : UiController
     }
 
     /// <summary>RequestCubeByIndex (@0x140ef41b0): the row's cube is asked for when the craft holds another one; no cube
-    /// puts the craft back in mode 1 (RequestCube 0 with 1). Nothing while a lift is held.</summary>
+    /// puts the craft back in mode 1 (RequestCube 0 with 1). Nothing while a lift is held, and nothing for a row that is not
+    /// there (:2467-2469): a search or a tab without a result leaves the cube in the hand.</summary>
     public void RequestCubeByIndex(int index)
     {
         if (ActiveCraft is not { } craft || craft.HoldsLift) return;
-        var info = Holder?.FindByIndex(index)?.Info;
+        if (Holder?.FindByIndex(index) is not { } row) return;
+        var info = row.Info;
         if (info != null)
         {
             if (craft.Item?.InstanceId != info.InstanceId || (craft.Item?.ItemId ?? 0) != info.ItemId) RequestCube(craft, info);

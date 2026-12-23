@@ -258,6 +258,7 @@ public partial class VideoPlayerNode : Node2D
         StopSound();
         playback?.Dispose();
         playback = null;
+        clock = 0;              // the next movie's time stands at 0 while its file is read
         picW = picH = 0;
         // the last frame's planes (a luma texture of the movie's size and two chroma ones) are let go with the picture;
         // the material's references go too, so a stopped player holds no texture until the next movie's first frame; the

@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
 
-/// <summary>JamoSearchText, the bag search's text form (FUN_1413fa9b0) and its C locale lower case.</summary>
+/// <summary>JamoSearchText, the bag search's text form (FUN_1413fa9b0) and its lower case.</summary>
 public class JamoSearchTextTests
 {
     // U+3131.. compatibility jamo, in the order of the syllable's initial (19), medial (21) and final (27) indices
@@ -32,19 +32,38 @@ public class JamoSearchTextTests
         Assert.That(JamoSearchText.Of("Pebble 10"), Is.EqualTo("Pebble 10"));
     }
 
+    /// <summary>The client's code page 1361 makes one '?' of each of these, so different names were equal.</summary>
     [Test]
-    public void ACharacterJohabLacksIsAQuestionMarkAndASymbolIsSplitByTheBits()
+    public void EveryOtherCharacterOnlyMatchesItself()
     {
-        Assert.That(JamoSearchText.Of("\u00e9"), Is.EqualTo("?"));
-        // the star (Johab D9 6A) and the multiplication sign (D9 4F) read as initial / medial / final fields
-        Assert.That(JamoSearchText.Of("\u2605"), Is.EqualTo("\u3155\u313a"));
-        Assert.That(JamoSearchText.Of("\u00d7"), Is.EqualTo("\u3154\u313f"));
+        // accented Latin, Turkish, Cyrillic, Thai with its marks, Vietnamese, Chinese (both forms), kana, symbols, an emoji pair
+        foreach (string s in new[] { "\u00e9p\u00e9e", "\u0131\u015f\u0131k", "\u043c\u0435\u0447", "\u0e14\u0e32\u0e1a\u0e19\u0e49\u0e33", "ki\u1ebfm", "\u5251\u76fe",
+            "\u528d\u76fe", "\u5263\u3068\u76fe", "\u2605\u00d7\u2160", "\ud83d\udde1", "?" })
+            Assert.That(JamoSearchText.Of(s), Is.EqualTo(s));
+        Assert.That(JamoSearchText.Of("\u2605\uac01 \u00e9"), Is.EqualTo("\u2605\u3131\u314f\u3131 \u00e9"), "beside a syllable");
     }
 
     [Test]
-    public void TheLowerCaseIsAsciiOnly()
+    public void ATextTypedInCombiningPartsHasTheComposedForm()
+    {
+        Assert.That(JamoSearchText.Of("e\u0301"), Is.EqualTo("\u00e9"), "an accent of its own");
+        Assert.That(JamoSearchText.Of("\u1100\u1161\u11a8"), Is.EqualTo("\u3131\u314f\u3131"), "conjoining jamo");
+        foreach (string half in new[] { "\ud83d", "\udde1a", "e\u0301\ud83d" })
+            Assert.That(JamoSearchText.Of(half), Is.EqualTo(half), "half a pair is not composed and does not throw");
+    }
+
+    [Test]
+    public void TheLowerCaseIsEveryLanguagesWhateverTheSystemIs()
     {
         Assert.That(JamoSearchText.Lower("Big Pebble"), Is.EqualTo("big pebble"));
-        Assert.That(JamoSearchText.Lower("\u00c9A"), Is.EqualTo("\u00c9a"));
+        Assert.That(JamoSearchText.Lower("\u00c9A \u041c\u0415\u0427"), Is.EqualTo("\u00e9a \u043c\u0435\u0447"));
+        var was = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new("tr-TR");
+            Assert.That(JamoSearchText.Lower("IRON"), Is.EqualTo("iron"));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = was; }
+        Assert.That(JamoSearchText.Lower(null), Is.Empty);
     }
 }

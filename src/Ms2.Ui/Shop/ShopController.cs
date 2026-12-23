@@ -99,6 +99,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<Hud.MessageBoxData> CurrentBox = Hud.MessageBoxQueue.Current;
     /// <summary>PlaySystemSound (shop_itembuy, shop_itemsell, shop_reset, system_notice_error_warningBag).</summary>
     public Action<string> Sound;
+    /// <summary>The chat line of a sale: FUN_1412750f0(item, count, 0x28b, 0x28a) (itemugcmesh.cpp:1106).</summary>
+    public Action<Item, uint> SoldLine;
     /// <summary>The local player's equipment record (MyPC) for compare tooltips (vfunc_49, uishopdialog.cpp:1303).</summary>
     public Func<PcInfo> Wearer;
     /// <summary>Shift key held (compare tooltip secondary slot).</summary>
@@ -1383,13 +1385,16 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
         var row = new MarketBillRow
         {
-            ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
-            StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
+            ItemId = prem.ItemId, Name = MeratName(prem), PayType = currency, SerialId = prem.Id, Premium = prem,
+            // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
+            EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled, Model.IsContentShutdown),
         };
+        MeratPacks.Fill(row, MeratPacks.Of(prem, Model.Tables, SaleEvents), 0, Model);
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);
         row.Icon = icon;
         var param = new MarketBillParam { Type = 3, DialogId = 0x4e3b, Currency = currency, ShopId = info.ShopId, SourceKind = 4 };
+        param.Gift = Model.IsFeatureEnabled(0x45) && row.EnableGift;   // FUN_140eab940(IsGiftable(0)) (uishopdialog.cpp:2511-2512)
         param.Rows.Add(row);
         param.Buy = (pa, _) => QueueMeratBuys(pa, false, "", "");
         param.Tooltip = (args, _) => BillTooltip(args);
@@ -1423,7 +1428,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// The confirm callback of the bill (FUN_140ebded0 / FUN_140ebef60, uimeratmarketcommon.cpp:543 / :685): the payment map must be
     /// payable (FUN_140ebc590: a lack notice per currency, nothing sent), a buy (not a gift) needs the bag room per tab (FUN_140ebcc20,
     /// message 0xa01) and each product CanBuyPremiumProduct (meratmarketman.cpp:1745: job, level, PC bang, achievement, sold out,
-    /// selling window, event period). Nothing is queued unless every check passes.
+    /// selling window, event period). Nothing is queued unless every check passes. A gift takes the rows that can be gifted only
+    /// (IsChecked @0x140eacf60, :712) and leaves the buyer's own checks out: the item goes to another character.
     /// </summary>
     void QueueMeratBuys(MarketBillParam pa, bool gift, string name, string message)
     {
@@ -1431,10 +1437,17 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var rows = new List<MarketBillRow>();
         foreach (var r in pa.Rows)
         {
-            if (gift && !r.Checked) continue;
+            if (gift && !r.EnableGift) continue;
             if (r.Premium != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
+        foreach (var r in rows)                                                    // a price that changed under the open bill
+        {
+            var now = FindMeratItem(r.Premium.Id)?.Product ?? r.Premium;
+            if (MeratPacks.Stands(MeratPacks.Of(now, Model.Tables, SaleEvents), MeratPacks.Of(r.Premium, Model.Tables, SaleEvents), r.Option, r.Price)) { r.Premium = now; continue; }
+            ShowSimpleBox(Model.Tables.Common("s_meratmarket_error_result_buy_change_price") ?? "");
+            return;
+        }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay)
@@ -1444,7 +1457,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             return;
         }
         if (!gift && !HasBagRoom(rows)) return;
-        foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
+        if (!gift) foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
         foreach (var r in rows)
         {
             var prem = r.Premium;
@@ -1454,7 +1467,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
                 Price = r.Price, StarPoint = r.StarPointText.Length > 0, PayType = r.PayType,
                 Gift = gift ? 1 : 0, Receiver = gift ? name : "", Message = gift ? message : "",
             };
-            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = r.Name, PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
+            Purchases.Queue(new MeratPurchaseQueue.Pending { Buy = buy, Name = MeratPacks.NoticeName(r, Model.Tables), PayType = r.PayType, LevelLimit = MeratPurchaseQueue.LevelLimitOf(r) }, pa.SourceKind);
         }
         Purchases.Start(pa.SourceKind);
     }
@@ -1500,14 +1513,6 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             HasAchieve, TaggedAchieveTitle,
             (k, a) => Common(k, a), (id, a) => Common(id, a),
             msg => SystemNotice?.Invoke(msg));
-    }
-
-    /// <summary>GetStarPointText (uimeratmarketcommon.cpp:1047): with the star point event and a point price, the product's
-    /// s_meratmarket_text_add_star_point.</summary>
-    string StarPointText(PremiumProduct p)
-    {
-        if (!Pc.StarPointEvent || !p.PointPrice || p.Point <= 0) return "";
-        return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", (long)p.Point);
     }
 
     /// <summary>
@@ -1556,7 +1561,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         slot.Add(("level", (uint)data.LevelLimit));
-        string star = StarPointText(prem);
+        string star = MeratProductRules.StarPointText(Model, prem.PointPrice, prem.Point);
         if (star.Length > 0) slot.Add(("starPoint", star));
         if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
             slot.Add(("requireAchieve", TaggedAchieveTitle(prem.AchieveId, prem.AchieveGrade, Common(0x308))));
@@ -2538,7 +2543,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1084-1107): checks count &gt; 0 and summoned pet (notice
     /// s_err_cannot_sell_petitem_summon), then sends Outbound 0x28 mode 5 (itemUid, count) and plays shop_itemsell
-    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send.</summary>
+    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send; the sold
+    /// item's chat line ends it (:1106, <see cref="SoldLine"/>).</summary>
     public bool RequestSellItem(Item item, int count)
     {
         if (item == null || count <= 0) return false;
@@ -2549,6 +2555,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         Send?.Invoke(new ShopSellRequest(item.Uid, count));
         Sound?.Invoke(SellSound);
+        SoldLine?.Invoke(item, (uint)count);
         return true;
     }
 
@@ -2655,8 +2662,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         int rhsFlags = 4;
         if (p.Item.Data.Type == 1 && (info.ComparesItems || type == 2)) rhsFlags |= 0x4800;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
-        var worn = equipment?.ForCompare(p.Item, Model.Tables.ItemModels, ShiftHeld());
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
+        var worn = equipment?.InSlotOf(p.Item, Model.Tables.ItemModels, ShiftHeld());
         var t = new ItemTooltip(Model, rhsFlags)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
@@ -2684,7 +2691,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var item = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);   // FUN_141b05180
         if (item == null) return null;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
         var t = new ItemTooltip(Model, 4)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
@@ -2697,7 +2704,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             string req = RequireAchieveTooltipText(prem.AchieveId, prem.AchieveGrade);
             if (!string.IsNullOrEmpty(req)) t.ShopGuideText = Common("s_shop_tooltip_require_achieve", req);   // FUN_1409dbc30
         }
-        var worn = equipment?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
+        var worn = equipment?.InSlotOf(item, Model.Tables.ItemModels, ShiftHeld());
         return MeratProductTooltip.FillCompared(t, Model.Tables, worn, item, 4, 4, caption: true, preview: hover) ? t.Data : null;
     }
 

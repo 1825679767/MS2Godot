@@ -197,12 +197,15 @@ public sealed partial class ItemTooltip
     public string UgcItemName(Ms2.Net.Packets.UgcLook look, string fallback) => UgcItemName(Tables, look, fallback);
 
     /// <inheritdoc cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/>
-    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback)
-    {
-        if (look.State == 2) return tables.Common(0xf4);
-        bool localPath = look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
-        return localPath ? PlayerText.Escape(look.ItemName) : fallback;
-    }
+    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State != 2 && HasLocalPath(look) ? PlayerText.Escape(look.ItemName) : PlainUgcItemName(tables, look, fallback);
+
+    /// <summary><see cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/> as its maker typed it, for a field that reads no markup.</summary>
+    public static string PlainUgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State == 2 ? tables.Common(0xf4) : HasLocalPath(look) ? look.ItemName ?? "" : fallback;
+
+    static bool HasLocalPath(Ms2.Net.Packets.UgcLook look) =>
+        look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
 
     /// <summary>
     /// CItem::GetMusicTitle (@0x1405296c0, item.cpp:2393): a custom score with its music block (FUN_140525680, m_spMusic)
@@ -968,19 +971,20 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
-    /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
+    /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18) with <see cref="Item.MadeTransferRule"/>, a count of 1 for the counted types
     /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (FUN_14062d980, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
+    /// (FUN_14062d980, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
+    /// <see cref="Item.MadeGachaId"/> (CItem::SetGachaId). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
     {
         var d = item.Data;
-        int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
+        int rule = item.MadeTransferRule | d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
         int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
         var made = new Ms2.Net.Packets.EquipItem
         {
-            Id = d.Id, Rarity = item.Rarity,
+            Id = d.Id, Rarity = item.Rarity, GachaDismantleId = item.MadeGachaId,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
         };
         if (item.MadeBinding is { } bind)

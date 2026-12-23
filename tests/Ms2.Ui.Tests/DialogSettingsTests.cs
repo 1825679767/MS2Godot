@@ -110,6 +110,39 @@ public class DialogSettingsTests
         Assert.That(Pos(far).X, Is.EqualTo(aligned.X).Within(0.05));
     }
 
+    /// <summary>A movie the touch controls have at a place of their own (its loader's shift): a drag of it moves nothing and saves
+    /// nothing, a guide arrow finds it where it shows, and home it drags as ever.</summary>
+    [Test]
+    [GameData]
+    public void ADragOfAShiftedDialogMovesAndSavesNothing()
+    {
+        var folder = new MemoryFolder();
+        var h = Open(folder);
+        var home = Pos(h);
+        var loader = h.Player.HostLoader;
+        var guide = new Ms2.Ui.Guide.GuideObjectNode(h, h.Entity, root: true);
+        var at = guide.Position;
+        Assert.That((at.X, at.Y), Is.EqualTo(home));
+        loader.x = 40;
+        loader.y = -25;
+        Assert.That((guide.Position.X - home.X, guide.Position.Y - home.Y), Is.EqualTo((40d, -25d)));
+        Call(h, "OnStartDrag");
+        h.Set(h.Entity, "x", 100.0);
+        h.Set(h.Entity, "y", 50.0);
+        Call(h, "OnStopDrag");
+        Assert.That(Pos(h).X, Is.EqualTo(home.X).Within(0.05));     // twips
+        Assert.That(Pos(h).Y, Is.EqualTo(home.Y).Within(0.05));
+        Assert.That(folder.Files, Is.Empty);
+
+        loader.x = loader.y = 0;
+        Call(h, "OnStartDrag");
+        h.Set(h.Entity, "x", 100.0);
+        h.Set(h.Entity, "y", 50.0);
+        Call(h, "OnStopDrag");
+        Assert.That(Pos(h), Is.EqualTo((100d, 50d)));
+        Assert.That(folder.Files, Is.Not.Empty);
+    }
+
     [Test]
     [GameData]
     public void AResizeKeepsAPlacedDialogsRatioToTheStage()

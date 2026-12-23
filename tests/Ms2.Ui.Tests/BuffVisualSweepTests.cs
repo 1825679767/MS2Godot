@@ -22,17 +22,15 @@ public class BuffVisualSweepTests
         EffectSkipTable.TypeNif, EffectSkipTable.TypeSoundEvent, EffectSkipTable.ParseEffectType("soundMusic"), EffectSkipTable.TypeLight,
         EffectSkipTable.TypeSwoosh, EffectSkipTable.TypeVibrate, EffectSkipTable.TypeChaosLight, EffectSkipTable.TypeLightning,
         EffectSkipTable.TypeBeam, EffectSkipTable.TypeScreenMasking, EffectSkipTable.TypeRandom,
+        EffectSkipTable.TypeMonochrome, EffectSkipTable.TypeRadialBlur, EffectSkipTable.TypeGaussianBlur, EffectSkipTable.TypePostShimmer,
     };
 
-    /// <summary>The part kinds a buff effect names that the effect layer does not draw: textureoverride (a model texture swap),
-    /// and the screen post parts (monochrome, radialBlur, postShimmer). Each is listed with the reason it stays out; any other part
+    /// <summary>The part kinds a buff effect names that the effect layer does not draw: textureoverride (a model texture swap).
+    /// Each is listed with the reason it stays out; any other part
     /// type the data names makes the sweep fail until it is drawn or listed.</summary>
     static readonly Dictionary<string, string> Ignored = new(StringComparer.OrdinalIgnoreCase)
     {
         ["textureoverride"] = "swaps a texture of the target's model; no model texture override is ported",
-        ["monochrome"] = "a full screen post pass; not ported",
-        ["radialBlur"] = "a full screen post pass; not ported",
-        ["postShimmer"] = "a full screen post pass; not ported",
     };
 
     static IEnumerable<(string Field, string Effect)> Effects(AdditionalLevelData l)

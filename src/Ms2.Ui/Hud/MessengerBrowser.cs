@@ -347,6 +347,37 @@ public sealed class MessengerBrowser
 
     public MessengerBrowser(UiModel model = null) { Model = model; }
 
+    static readonly System.Reflection.FieldInfo[] HostFields = CallbackFields(typeof(MessengerBrowser)), HookFields = CallbackFields(typeof(UserCommands.Hooks));
+
+    static System.Reflection.FieldInfo[] CallbackFields(Type type) =>
+        type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).ToArray();
+
+    object host;
+
+    /// <summary>The HUD that sets the callbacks from here on. The log outlives every HUD (a field move makes a new one), so what
+    /// an earlier one still has here goes back first.</summary>
+    public void BeginHost(object owner)
+    {
+        if (host != null) ReleaseHost(host);
+        host = owner;
+    }
+
+    /// <summary>The HUD's end: each callback field, <see cref="CommandHooks"/>' as well, is again what a new log has. The lines, tabs
+    /// and settings stay, and of the model what a line said before the next HUD is made with: the tables, the own name and the
+    /// streamer labels (its functions are the HUD's). Nothing when a newer HUD has the log.</summary>
+    public void ReleaseHost(object owner)
+    {
+        if (host == null || !ReferenceEquals(host, owner)) return;
+        host = null;
+        var plain = new MessengerBrowser();
+        foreach (var f in HostFields) f.SetValue(this, f.GetValue(plain));
+        foreach (var f in HookFields) f.SetValue(CommandHooks, f.GetValue(plain.CommandHooks));
+        if (Model is not { } m) return;
+        Model = new UiModel(m.Tables) { StreamerMode = m.StreamerMode, StreamerNames = m.StreamerNames, HasLocalPlayer = m.HasLocalPlayer };
+        Model.Player.Name = m.Player.Name;
+    }
+
     public IReadOnlyCollection<TalkLog> Logs => logs;
     public IReadOnlyList<TalkLog> Pending => pending;
 
@@ -550,7 +581,15 @@ public sealed class MessengerBrowser
 
     /// <summary>FUN_1412750f0(item, count, 0x2ba, 0x2b9) itself, with no UGC-type skip: the blueprint result
     /// (UIItemBlueprintCreateDialog::OnItemEditComplete, uiitemblueprintcreatedialog.cpp:5319) calls it for its made item.</summary>
-    public void AddTakeItemLine(Item item, uint count)
+    public void AddTakeItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x2ba, 0x2b9);
+
+    /// <summary>FUN_1412750f0(item, count, 0x28b, 0x28a) at the end of RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1106): the
+    /// line of an item sold to a shop.</summary>
+    public void AddSoldItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x28b, 0x28a);
+
+    /// <summary>FUN_141a24890 (uimessenger.cpp:3258): the caller's string for a count over 1 and the one for a single item; an
+    /// install item always takes the _ugc_cube pair (700 / 699), so a sold one writes the line of a taken one, as the client does.</summary>
+    void AddItemCountLine(Item item, uint count, int manyId, int oneId)
     {
         if (item?.Data == null) return;
         var t = Tables;
@@ -559,8 +598,8 @@ public sealed class MessengerBrowser
             (uint)GlobalScreen.FontSize, ClientFormat.Format(t.Common("s_format_item"), name));
         bool install = item.Data.IsInstallItem;
         string text = count > 1
-            ? ClientFormat.Format(t.Common(install ? "s_msg_take_item_count_ugc_cube" : "s_msg_take_item_count"), html, count)
-            : ClientFormat.Format(t.Common(install ? "s_msg_take_item_ugc_cube" : "s_msg_take_item"), html);
+            ? ClientFormat.Format(t.Common(install ? 700 : manyId), html, count)
+            : ClientFormat.Format(t.Common(install ? 699 : oneId), html);
         AddSystemLine(text, TalkKind.Item);
     }
 
@@ -750,10 +789,36 @@ public sealed class MessengerBrowser
         return LinkMarkup(href, color, name);
     }
 
+    /// <summary>FUN_140d2ce40 (:559): <see cref="MeratProductLink"/> put in the chat log's input only (m_pLog, FUN_141a24fb0).</summary>
+    public void LinkMeratProduct(Ms2.Net.Packets.MeratProduct product)
+    {
+        if (MeratProductLink(product) is { Length: > 0 } link) AppendToInput(link);
+    }
+
+    /// <summary>
+    /// FUN_140d2dc70 (:679): the link of a merat market product: the href 'event:searchFromMeratmarket,{id},7,{id},{ugc},,{category},{item}'
+    /// (CHATLINK_MERAT), the colour of its grade and its name in common 0xabe; "" for a product without a category.
+    /// </summary>
+    public string MeratProductLink(Ms2.Net.Packets.MeratProduct product)
+    {
+        if (product == null || Model == null) return "";
+        bool ugc = product.Kind == 1;
+        int category = ugc ? product.Ugc?.CategoryId ?? 0 : product.Premium?.CategoryId ?? 0;
+        if (category == 0) return "";
+        string id = (ugc ? product.Ugc.Uid : product.Premium.Id).ToString(CultureInfo.InvariantCulture);
+        int item = ugc ? product.Ugc.ItemId : product.Premium.ItemId;
+        int grade = ugc ? Tables.Items.Get(item)?.Rank ?? 0 : product.Premium.Grade;
+        string name = ugc ? Shop.MeratMarketRows.ProductName(product, Model) : product.Premium.Name;
+        string href = string.Create(CultureInfo.InvariantCulture, $"'event:searchFromMeratmarket,{id},7,{id},{(ugc ? 1 : 0)},,{category},{item}'");
+        return LinkMarkup(href, "#" + Tables.Items.TextColor(grade).ToString("x", CultureInfo.InvariantCulture),
+            Ms2.Quest.ClientFormat.Format(Tables.Common(0xabe) ?? "", name ?? ""));
+    }
+
     /// <summary>FUN_140d2ef00 (:802): "&amp;" in the text escaped (EscapeAmpersand, :460), then
-    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;.</summary>
+    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;. The entities of an angle bracket stay: a name a player typed comes escaped (<see cref="PlayerText.Escape"/>).</summary>
     public static string LinkMarkup(string href, string color, string text) =>
-        "<a href=" + href + "><FONT color='" + color + "'>[" + (text ?? "").Replace("&", "&amp;") + "]</FONT></a>";
+        "<a href=" + href + "><FONT color='" + color + "'>["
+        + (text ?? "").Replace("&", "&amp;").Replace("&amp;lt;", "&lt;").Replace("&amp;gt;", "&gt;") + "]</FONT></a>";
 
     /// <summary>
     /// FUN_141a24fb0 (uimessenger.cpp:3332): AppendToInput on each window whose name is GetState()->GetCurrentName()

@@ -209,6 +209,7 @@ public partial class HudScene
             RankingSource = rankingSource,
             DetachRankingSource = detachRanking,
             Player = () => live?.Me?.User == null ? null : (live.Me.Dead, live.SelfInBattle, live.FieldId ?? 0),
+            Movable = MayMoveFromHere,      // FUN_1418fe060 (uiarcademaindialog.cpp:415): else the box asks before the move
             Notice = id => SystemNoticeText(hudModel.Tables.Common(id)),
             ShowBox = MessageBoxQueue.Show,
             Send = p => live?.SendMinigame(p),
@@ -412,10 +413,12 @@ public partial class HudScene
                     ItemCountOf = BagCountOf,
                     Rewards = () => live.BlueMarble.Rewards,
                     MiniGameScene = MiniGameSubScene,
+                    IsGms2 = live.GameProfile.IsGms2,
                 };
                 blueMarble = c;
                 MountMini(c, () => blueMarbleMovie, m => blueMarbleMovie = m);
             }
+            else blueMarble.OpenAgain();
             return BlueMarbleOpen ? BlueMarbleGameDialogController.UiId : 0;
         }
         if (name.Equals("CardReverseGameDialog", StringComparison.OrdinalIgnoreCase))
@@ -475,6 +478,16 @@ public partial class HudScene
 
     // the live run's steps
     internal bool BlueMarbleOpenScripted() => OpenMinigameDialog("BlueMarbleGameDialog") != 0;
+    /// <summary>A click on the Mapleopoly board's dice button; false when it is off or no board is open.</summary>
+    internal bool BlueMarbleRollScripted()
+    {
+        if (!BlueMarbleOpen || blueMarble.Host is not { } h || !Ms2.Avm2.Rt.ToBoolean(h.Get(h.Child("m_dice"), "enabled"))) return false;
+        GameMakerClick(h, "m_dice");
+        return true;
+    }
+    /// <summary>The roll's notice: shown or not, and its text.</summary>
+    internal string BlueMarbleNoticeScripted() => BlueMarbleOpen && blueMarble.Host is { } h && h.Child("m_notifyDice") is { } n
+        ? $"{h.Get(n, "visible")} '{h.Get(h.Get(h.Get(n, "result"), "textField"), "text")}'" : "none";
     internal bool CardReverseOpenScripted() => OpenMinigameDialog("CardReverseGameDialog") != 0;
     internal bool GameMakerOpenScripted() => OpenMinigameDialog("GameMakerMainDialog") != 0;
 

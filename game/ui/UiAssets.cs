@@ -434,6 +434,26 @@ public sealed class UiAssets
         return (JsonObject)Ms2.Swf.LayoutCodec.Clone(template);
     }
 
+    static readonly PackCache<Dictionary<string, WeakReference<JsonObject>>> readLayouts = new();
+
+    /// <summary>
+    /// The layout of <paramref name="movie"/> for readers that change nothing in it (the native windows' pictures): one copy
+    /// for all of them, of any UiAssets of the pack set and on any thread, let go with the last reader that holds it. Every
+    /// native window looks in the shared movies too, so a copy for each would be made at the same field load. Who builds or
+    /// changes a movie takes its own (<see cref="LoadLayout"/>).
+    /// </summary>
+    internal JsonObject ReadLayout(string movie)
+    {
+        var held = readLayouts.GetValue(Packs, static _ => new Dictionary<string, WeakReference<JsonObject>>(StringComparer.OrdinalIgnoreCase));
+        lock (held)
+        {
+            if (held.TryGetValue(movie, out var w) && w.TryGetTarget(out var layout)) return layout;
+            layout = LoadLayout(movie);
+            if (layout != null) held[movie] = new WeakReference<JsonObject>(layout);
+            return layout;
+        }
+    }
+
     /// <summary>
     /// The image an exported name stands for, looked up as MovieImpl::FindExportedResource does for an IMG tag's url
     /// (TextField::ProcessImageTags, sfr_gfx_03e.cpp:1441; sfr_gfx_01i.cpp:2534): in the field's own movie
@@ -469,7 +489,8 @@ public sealed class UiAssets
     public Texture2D KenneyAccent(string name) => Ms2.Ui.PadPrompts.KenneyAccentResource(name) is { } file ? ProjectTexture(file) : null;
 
     // the atlas file, not its texture: the lookup must not keep an atlas no node draws (see Atlas)
-    readonly Dictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
+    // (a native window's pictures are prepared on a worker, which asks here too)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages = new();
 
     (string, Rect2)? Exported(string movie, string name, HashSet<string> seen)
     {
@@ -972,9 +993,29 @@ public sealed class UiAssets
     Texture2D Decode(string entry, out long bytes)
     {
         bytes = 0;
+        if (ReadImage(entry) is not { } img) return null;
+        bytes = img.GetDataSize();
+        var tex = ImageTexture.CreateFromImage(img);
+        img.Dispose();   // the texture copies the pixels
+        return tex;
+    }
+
+    /// <summary>
+    /// The part of a Resource/Image picture that is not wholly transparent, and the picture's size (both 0 when absent). It
+    /// reads the file once more: asking the texture for its pixels would make the renderer wait. For a caller that keeps the answer.
+    /// </summary>
+    public (Rect2I Used, Vector2I Size) ImageInk(string entry)
+    {
+        using var img = ReadImage(entry);
+        if (img == null || (img.IsCompressed() && img.Decompress() != Error.Ok)) return default;
+        return (img.GetUsedRect(), img.GetSize());
+    }
+
+    Image ReadImage(string entry)
+    {
         if (string.IsNullOrEmpty(entry)) return null;
         ImageDecodes++;
-        Texture2D tex = null;
+        Image img = null;
         try
         {
             var name = ImageName(entry);
@@ -982,14 +1023,12 @@ public sealed class UiAssets
             {
                 var file = TakePrefetched(name);
                 if (file == null) { ImageArchiveReads++; file = Packs.Read("Resource/Image", name); }
-                Image img;
                 if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { img = new Image(); if (img.LoadPngFromBuffer(file) != Error.Ok) img = null; }
                 else img = DdsLoader.Load(file, $"Resource/Image/{name}");
-                if (img != null) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); img.Dispose(); }   // the texture copies the pixels
             }
         }
         catch (Exception e) { GD.PushWarning($"image {entry}: {e.Message}"); }
-        return tex;
+        return img;
     }
 
     /// <summary>

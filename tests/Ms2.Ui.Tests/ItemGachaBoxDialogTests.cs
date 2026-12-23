@@ -263,4 +263,40 @@ public class ItemGachaBoxDialogTests
         Assert.That(r.Model.ItemSlots["ItemGacha_ItemGachaBoxDialog_2"].Item.ItemId, Is.EqualTo(b));
         Assert.That(r.Sounds, Does.Contain(ItemGachaBoxDialogController.SpecialSound));
     }
+
+    /// <summary>FUN_140c42160 gives every result item the box's gacha id (SetGachaId, uiitemgachaboxdialog.cpp:585, :611): its
+    /// tooltip lists the gacha's coin as what breaking it gives, and the trade lines stay. The id is the box item data's, so it is
+    /// there after the last box is used up.</summary>
+    [TestCase(1)]
+    [TestCase(10)]
+    [GameData]
+    public void TheResultItemsTooltipsListTheGachasCoin(int count)
+    {
+        Packs();
+        var t = GameTables.Shared(packs, "en");
+        int id = GachaItems(t).FirstOrDefault(i => t.Items.Get(i).OpenGachaBoxParam0 is var g && t.BreakIngredients.GachaBox(g) is { Count: > 0 } c
+            && c.Any(x => t.Items.Get(x.ItemId) is { } d && (d.IsPieceItem || d.Type is 0x14 or 0xf)) && ItemGachaBoxDialogController.Drops(t, g, 10, 0).Count > 0);
+        Assert.That(id, Is.Not.Zero, "a gacha with a coin and a list");
+        var r = new Rig(id) { Have = 1 };
+        r.Load();
+        var breaks = new ItemBreakManager { GachaBox = i => ItemBreakManager.IsGachaBoxBreakable(i, t.GachaBoxes, t.Items) };
+        r.Model.CanBreakItem = breaks.CanBreakItem;
+        r.Have = 0;
+        var drops = ItemGachaBoxDialogController.Drops(t, r.Gacha, 10, 0);
+        var got = Enumerable.Range(0, count).Select(i => new ItemScriptBoxItem(drops[i % drops.Count].ItemId, drops[i % drops.Count].Rank, 1, false)).ToList();
+        r.C.OnResult(new ItemScriptBoxResult(ItemScriptBoxResult.GachaMode, got));
+        Assert.That(r.C.SlotBinds, Has.Count.EqualTo(count));
+        int coin = t.GachaBoxes.Coin(r.Gacha).Value.ItemId, trade = 0;
+        foreach (var bind in r.C.SlotBinds)
+        {
+            var item = r.Model.ItemSlots[bind].Item;
+            Assert.That(item.GachaDismantleId, Is.EqualTo(r.Gacha), bind);
+            var tip = new ItemTooltip(r.Model, 0x800);
+            Assert.That(tip.Fill(item), Is.True, bind);
+            var rows = tip.Data.GetValueOrDefault("itemBreakIngredientList") as List<object>;
+            Assert.That(rows, Is.Not.Null.And.Not.Empty, $"{bind}: the coin row of gacha {r.Gacha} (coin {coin})");
+            if (!item.Data.IsPetItem && tip.Data.ContainsKey("notExchange")) trade++;
+        }
+        Assert.That(trade, Is.EqualTo(got.Count(i => !t.Items.Get(i.ItemId).IsPetItem)), "the gacha id does not take the trade lines away");
+    }
 }

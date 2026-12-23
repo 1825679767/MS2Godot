@@ -39,6 +39,7 @@ public class ItemBreakDialogTests
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
         public List<string> Sounds = new();
+        public List<(string Text, int Kind)> Lines = new();
         public Dictionary<long, Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
@@ -51,7 +52,7 @@ public class ItemBreakDialogTests
             M.Find = u => Inv.GetValueOrDefault(u);
             M.ShowBox = Boxes.Add;
             M.Sound = Sounds.Add;       // as the HUD wires it: the manager and the dialog play through the same sink
-            C = new ItemBreakDialogController(donation) { Mgr = M, ShowData = Boxes.Add };
+            C = new ItemBreakDialogController(donation) { Mgr = M, ShowData = Boxes.Add, ChatLine = (t, k) => Lines.Add((t, k)) };
             C.Sound += Sounds.Add;
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -123,6 +124,18 @@ public class ItemBreakDialogTests
         Assert.That(r.Host.Child("m_break"), Is.Not.Null);
     }
 
+    /// <summary>UIItemBreakDonationDialog::vfunc_46 (@0x1419a5050): m_info's tooltip is the donation text.</summary>
+    [GameData]
+    [Test]
+    public void TheDonationsInfoMarkHasTheDonationTooltip()
+    {
+        var r = new Rig(true);
+        Assert.That(r.Host.Child("m_info"), Is.Not.Null);
+        Assert.That(Rt.ToString(r.Host.Get(r.Host.Child("m_info"), "tooltipText")), Is.EqualTo("s_itembreak_donation_tooltip_desc"));
+        var text = new Rig(true, flash: true);
+        Assert.That(Rt.ToString(text.Host.Get(text.Host.Child("m_info"), "tooltipText")), Is.Not.Empty.And.Not.Contains("s_itembreak"), "the data has the text");
+    }
+
     [GameData]
     [Test]
     public void DonationLoadSendsModeTwoUnderItsOwnName()
@@ -173,6 +186,18 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ItemDismantleRequest.RemoveItem(5))));
     }
 
+    /// <summary>The count notice 0xee takes the least and the most count, in this order.</summary>
+    [GameData]
+    [Test]
+    public void TheCountNoticeNamesTheLeastAndTheMostCount()
+    {
+        Packs();
+        string text = GameTables.Shared(packs, "en").Common(ItemBreakManager.CountNotice);
+        Assert.That(text, Does.Contain("{0").And.Contain("{1"));
+        string shown = ClientFormat.Format(text, 1, 50);
+        Assert.That(shown, Does.Not.Contain("{").And.Contain("50"));
+    }
+
     [GameData]
     [Test]
     public void ABreakSlotsRightClickTakesItsItemOutAndItsShiftClickLinksIt()
@@ -205,6 +230,47 @@ public class ItemBreakDialogTests
         }
     }
 
+    /// <summary>CItemBreakManager::GetSlotItemClone (@0x140531ce0): 10 of a stack of 50 listed is a slot of 10, in the link and the
+    /// preview too; what is sent is the uid and count the window shows, and the bag's stack is untouched.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void APartlyListedStackShowsAndSendsTheListedCount(bool donation)
+    {
+        var r = new Rig(donation);
+        int id = Enumerable.Range(40200001, 400).First(i => r.Model.Tables.Items.Get(i) is { IsStackable: true, HasSkinType: false, EnableBreak: not 0, SlotMax: >= 50 });
+        var stack = Item.Create(r.Model.Tables.Items, id, 3);
+        stack.Uid = 500; stack.Count = 50;
+        stack.Record = new EquipItem { Id = id, Uid = 500 };
+        r.Inv[500] = stack;
+        r.Sent.Clear();
+        if (donation) r.Put(500, 3, 10);        // a stack is not equipment: the server alone could list it here
+        else
+        {
+            r.M.InputText = _ => "10";
+            Assert.That(r.M.TryAddItem(stack, 3), Is.EqualTo(1));
+            var box = r.Boxes.Single();
+            Assert.That((box.InputDefault, r.Sent.Count), Is.EqualTo(("50", 0)));
+            Assert.That(box.Callback(0, box), Is.True);
+            Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.AddItem(500, 10, 3)) }), "the typed count of this uid");
+            r.Put(500, 3, 10);
+        }
+        Assert.That(Rt.ToString(r.Host.Get(r.C.GetBinding(r.C.SlotName(3)), "itemCount")), Is.EqualTo("10"));
+        Item linked = null, shown = null;
+        r.C.LinkItem = i => linked = i;
+        r.C.PreviewItem = i => shown = i;
+        r.C.OnCallback("notifySlotShiftClick", new object[] { r.C.SlotName(3) });
+        r.C.ActionKeyDown = k => k == 0x49406;
+        r.C.OnCallback("notifySlotUse", new object[] { r.C.SlotName(3), 1 });
+        Assert.That((linked.Uid, linked.ItemId, linked.Count), Is.EqualTo((500L, id, 10u)));
+        Assert.That((shown.Uid, shown.ItemId, shown.Count), Is.EqualTo((500L, id, 10u)));
+        Assert.That(stack.Count, Is.EqualTo(50u), "the bag's item is not changed");
+        r.C.ActionKeyDown = _ => false;
+        r.Sent.Clear();
+        r.C.OnCallback("notifySlotUse", new object[] { r.C.SlotName(3), 1 });
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.RemoveItem(500)) }));
+    }
+
     [GameData]
     [Test]
     public void ABreakSlotShowsNoItemOrTooltipWithoutTheLocalPlayer()
@@ -234,14 +300,19 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent, Is.Empty, "no add while a break runs");
     }
 
+    /// <summary>FUN_1412751b0(BlockFormat(0xe6), 0x14) (uiinventorydialog.cpp, both dialogs; uihelpers.cpp:247): a line in the chat
+    /// log, no message box.</summary>
     [GameData]
-    [Test]
-    public void BreakWithNothingListedShowsTheNoticeBoxAndSendsNothing()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BreakWithNothingListedWritesAChatLineAndSendsNothing(bool donation)
     {
-        var r = new Rig();
+        var r = new Rig(donation);
         r.Sent.Clear();
         r.C.ClickBreak();
-        Assert.That(r.Boxes.Single().Type, Is.EqualTo(ItemBreakDialogController.NoItemsBoxType));
+        Assert.That(r.Lines, Is.EqualTo(new[] { (r.Model.Tables.Common(0xe6), TalkKind.SystemNotice) }));
+        Assert.That(r.Lines[0].Text, Is.Not.Empty);
+        Assert.That(r.Boxes, Is.Empty);
         Assert.That(r.Sent, Is.Empty);
         Assert.That(r.C.InProgress, Is.False);
     }
@@ -294,6 +365,26 @@ public class ItemBreakDialogTests
         Assert.That(r.C.InProgress, Is.True);
     }
 
+    /// <summary>UIItemBreakDonationDialog's rarity 5 and 6 confirms have texts and a checkbox of their own.</summary>
+    [GameData]
+    [TestCase(5, "legendary")]
+    [TestCase(6, "artifact")]
+    public void TheDonationsRarityConfirmAsksToDonate(int rarity, string name)
+    {
+        string[] Texts(bool donation)
+        {
+            var r = new Rig(donation);
+            r.Add(5, rarity); r.Put(5, 0);
+            r.C.ClickBreak();
+            var box = r.Boxes.Single();
+            string key = (donation ? "s_itembreak_donation_" : "s_itembreak_") + name + "_item";
+            Assert.That(new[] { box.Msg, box.Check0 }, Is.EqualTo(new[] { r.Model.Tables.Common(key), r.Model.Tables.Common(key + "_checkbox") }));
+            Assert.That(new[] { box.Msg, box.Check0 }, Has.None.Null.And.None.Empty);
+            return new[] { box.Msg, box.Check0 };
+        }
+        Assert.That(Texts(true), Is.Not.EqualTo(Texts(false)), "the donation is not called a dismantle");
+    }
+
     [GameData]
     [Test]
     public void ResultRowsBindTheRewardsSkipZeroAmountAndEndTheBreak()
@@ -309,6 +400,280 @@ public class ItemBreakDialogTests
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith("ItemBreakDialog_")).Count(), Is.EqualTo(1));
         r.C.Close();
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith("ItemBreakDialog_")), Is.Empty, "close releases the bindings");
+    }
+
+    /// <summary>The rewards' and the preview's slots are released apart (ReleaseRewardBindings, ReleasePreviewBindings,
+    /// uiinventorydialog.cpp:2495, :2912): a preview that follows the result, an empty one too, must not take the icons off the
+    /// result's rows, nor a result those of the preview. The same items again in a new list keep their icons.</summary>
+    [GameData]
+    [Test]
+    public void APreviewAfterTheResultKeepsTheResultsIcons()
+    {
+        var r = new Rig(flash: true);
+        int[] ids = Enumerable.Range(40100001, 400).Where(i => r.Model.Tables.Items.Get(i) != null).Take(3).ToArray();
+        Assert.That(ids, Has.Length.EqualTo(3));
+        bool Icons(string pre)
+        {
+            for (int i = 0; i < 20; i++) r.Host.Player.Tick();
+            return ids.All(id => r.Host.BindingScope(pre + id) is { } tile && !Rt.IsNullish(r.Host.Get(tile, "data")) && r.Model.ItemSlots.ContainsKey(pre + id));
+        }
+        void Result() => r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = ids.Select(i => new DismantleReward(i, 4)).ToArray() });
+        void Preview(int n) => r.M.OnPacket(new ItemDismantlePacket(5) { Previews = ids.Take(n).Select(i => new DismantlePreview(i, 4, 4)).ToArray() });
+        const string Reward = "ItemBreakDialog_", Shown = "ItemBreakDialog_preview_";
+
+        Preview(3);
+        Assert.That(Icons(Shown), Is.True, "the preview");
+        Preview(3);
+        Assert.That(Icons(Shown), Is.True, "the same preview again");
+        Result();
+        Assert.That((Icons(Reward), r.Model.ItemSlots.Keys.Count(k => k.StartsWith(Shown))), Is.EqualTo((true, 3)), "the result");
+        Preview(0);
+        Assert.That((Icons(Reward), r.Model.ItemSlots.Keys.Count(k => k.StartsWith(Shown))), Is.EqualTo((true, 0)), "an empty preview after the result");
+        Result();
+        Preview(3);
+        Assert.That((Icons(Reward), Icons(Shown)), Is.EqualTo((true, true)), "both lists");
+        foreach (string name in ids.SelectMany(id => new[] { Reward + id, Shown + id }))
+        {
+            Assert.That(Rt.IsNullish(r.Host.Get(r.C.GetBinding(name), "itemCount")), Is.True, name + ": no count on the icon, the text has it");
+            Assert.That(r.Model.ItemSlots[name].Flags, Is.EqualTo(0x20), name + ": the plain item tooltip");
+        }
+        r.C.Close();
+        Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith(Reward)), Is.Empty, "close releases both");
+    }
+
+    const string RewardBind = "ItemBreakDialog_", PreviewBind = "ItemBreakDialog_preview_";
+
+    static int[] RewardIds(Rig r, int n)
+    {
+        int[] ids = Enumerable.Range(40100001, 400).Where(i => r.Model.Tables.Items.Get(i) != null).Take(n).ToArray();
+        Assert.That(ids, Has.Length.EqualTo(n));
+        return ids;
+    }
+
+    static void Ticks(Rig r, int n) { for (int i = 0; i < n; i++) r.Host.Player.Tick(); }
+
+    /// <summary>The rows the list shows, by their slot's binding, and whether each has its item (the icon) in it.</summary>
+    static string Rows(Rig r, string list)
+    {
+        var clip = r.Host.Child(list);
+        int count = Rt.ToInt32(r.Host.Get(r.Host.Get(clip, "dataProvider"), "length"));
+        var rows = new List<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var row = r.Host.Invoke(clip, "getRendererAt", i);
+            if (Rt.IsNullish(row)) continue;
+            var slot = r.Host.Get(row, "m_slot");
+            bool icon = r.Host.Get(slot, "data") is { } d && !Rt.IsNullish(d) && !string.IsNullOrEmpty(Rt.ToString(r.Host.Get(d, "iconPath")));
+            rows.Add(Rt.ToString(r.Host.Get(slot, "binding")) + (icon ? "+" : "-"));
+        }
+        return string.Join(",", rows);
+    }
+
+    static string All(string bind, IEnumerable<int> ids) => string.Join(",", ids.Select(i => bind + i + "+"));
+
+    static void Result(Rig r, params int[] ids) =>
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = ids.Select(i => new DismantleReward(i, 4)).ToArray() });
+    static void Preview(Rig r, params int[] ids) =>
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = ids.Select(i => new DismantlePreview(i, 4, 4)).ToArray() });
+
+    /// <summary>One dismantle as the server answers it: the item listed with its preview, the break, then the packets of
+    /// <paramref name="order"/> (R the result, P the preview again, E the empty preview, F a refusal), with <paramref name="gap"/>
+    /// frames between them. The result's rows are checked on the movie's own row clips.</summary>
+    static void Dismantle(Rig r, long uid, string order, int gap, int[] ids, string step)
+    {
+        r.Add(uid); r.Put(uid, 0);
+        Preview(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(All(PreviewBind, ids.Order())), step + ": the preview");
+        r.C.ClickBreak();
+        Assert.That(r.C.InProgress, Is.True, step);
+        r.Inv.Remove(uid);
+        foreach (char c in order)
+        {
+            if (c == 'R') Result(r, ids);
+            else if (c == 'F') r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+            else Preview(r, c == 'E' ? Array.Empty<int>() : ids);
+            Ticks(r, gap);
+        }
+        Ticks(r, 3);
+    }
+
+    /// <summary>The result keeps its icons in every order of the server's packets, at once or frames apart, while its rows come in and
+    /// after, and again for a second dismantle of the same or of other items right after the first.</summary>
+    [GameData]
+    [Test, Combinatorial]
+    public void TheResultKeepsItsIconsInEveryOrder([Values("R", "RE", "ER", "RP", "PR", "ERE", "RR", "FR", "FER")] string order, [Values(0, 1, 40)] int gap)
+    {
+        var r = new Rig(flash: true);
+        int[] ids = RewardIds(r, 5), first = ids[..3], second = { ids[0], ids[3], ids[4] };
+        Dismantle(r, 500, order, gap, first, "first");
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, first)), "the first result");
+        Ticks(r, 200);
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, first)), "its rows all shown");
+
+        foreach (var next in new[] { first, second })
+        {
+            r.Host.Invoke(r.Host.Entity, "resetBreak");     // the button on a result: the movie's own reset (onClickBreak)
+            r.C.OnCallback("onResetBreak", Array.Empty<object>());
+            Dismantle(r, 501, order, gap, next, "again");
+            Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, next)), "the next result");
+            Assert.That(r.Model.ItemSlots.Keys.Count(k => k.StartsWith(RewardBind) && !k.StartsWith(PreviewBind)), Is.EqualTo(3), "no slot of an older result stays");
+        }
+    }
+
+    /// <summary>Part of the list refused (mode 4 with the break running): the bag comes back with its preview's icons, the items stay
+    /// listed, and the next try shows its result.</summary>
+    [GameData]
+    [Test]
+    public void ARefusedBreakKeepsTheListAndThePreviewsIcons()
+    {
+        var r = new Rig(flash: true);
+        int[] ids = RewardIds(r, 3);
+        r.Add(500); r.Put(500, 0);
+        Preview(r, ids);
+        r.C.ClickBreak();
+        Ticks(r, 2);
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+        Assert.That((r.C.InProgress, r.M.HasBreakItems), Is.EqualTo((false, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Child("m_break"), "enabled")), Is.True, "the button works again");
+        Preview(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(All(PreviewBind, ids)));
+        r.C.ClickBreak();
+        Result(r, ids);
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, ids)));
+    }
+
+    /// <summary>FUN_140532ab0 -> vfunc_86 (@0x1419a2dd0) -> IsItemBagVisible (@0x1419a1660): while the result covers the bag, a
+    /// right-click in the inventory and the bundle button list nothing (they went to a list the player could not see); after the
+    /// movie's reset they do again.</summary>
+    [GameData]
+    [Test]
+    public void NothingIsListedWhileTheResultCoversTheBag()
+    {
+        var r = new Rig();
+        r.Add(5); r.Put(5, 0);
+        r.C.ClickBreak();
+        Result(r, RewardIds(r, 1));
+        r.Sent.Clear();
+        r.C.AddFromInventory(r.Add(6));
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty);
+        r.Host.Invoke(r.Host.Entity, "resetBreak");
+        r.C.AddFromInventory(r.Inv[6]);
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.AddItem(6, 1, -1)), Hex(ItemDismantleRequest.Options(0, 1)) }));
+    }
+
+    /// <summary>A valuable item the server lists late, with the break's animation already running or the weaker question still open,
+    /// is not broken without its own question.</summary>
+    [GameData]
+    [TestCase(3, 4)]
+    [TestCase(3, 6)]
+    [TestCase(4, 5)]
+    [TestCase(5, 6)]
+    public void AnItemListedLateIsNotBrokenWithoutItsQuestion(int asked, int late)
+    {
+        foreach (bool donation in new[] { false, true })
+        foreach (bool whileAsking in new[] { false, true })
+        {
+            if (whileAsking && asked == 3) continue;        // nothing is asked for 3 and below
+            var r = new Rig(donation);
+            r.Add(5, asked); r.Put(5, 0);
+            r.C.ClickBreak();
+            r.Add(6, late);
+            if (whileAsking) r.Put(6, 1);
+            if (asked > 3) r.Boxes.Single().Callback(0, r.Boxes.Single());
+            if (!whileAsking) r.Put(6, 1);
+            r.Sent.Clear();
+            r.C.OnCallback("onSendBreak", Array.Empty<object>());
+            Assert.That((r.Sent.Count, r.C.InProgress), Is.EqualTo((0, false)), $"donation {donation}, while asking {whileAsking}");
+            Assert.That(r.Boxes, Has.Count.EqualTo(asked > 3 ? 2 : 1), "the question for the new item");
+            var box = r.Boxes[^1];
+            Assert.That(box.Type, Is.EqualTo(late == 4 ? ItemBreakDialogController.CommonBoxType : ItemBreakDialogController.LegendaryBoxType));
+            box.Callback(0, box);
+            r.C.OnCallback("onSendBreak", Array.Empty<object>());
+            Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Start()) }), "asked: one start");
+        }
+    }
+
+    /// <summary>The start is sent for a running break of the open window only: not by a second answer, nor after a refusal or the close.</summary>
+    [GameData]
+    [Test]
+    public void TheStartIsSentOnlyWhileABreakRuns()
+    {
+        var r = new Rig();
+        r.Add(5, 4); r.Put(5, 0);
+        r.C.ClickBreak(); r.C.ClickBreak();
+        foreach (var box in r.Boxes.ToArray()) box.Callback(0, box);
+        Assert.That(r.Sounds.Count(x => x == "Extract_Progress"), Is.EqualTo(1), "one break runs");
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 5 });
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty, "after the refusal");
+        r.C.ClickBreak();
+        r.Boxes[^1].Callback(0, r.Boxes[^1]);
+        r.C.Close();
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty, "after the close");
+    }
+
+    /// <summary>The donation movie hides its button for the break and has no reset of its own: a refused donation gives it back.</summary>
+    [GameData]
+    [Test]
+    public void ARefusedDonationCanBeTriedAgain()
+    {
+        var r = new Rig(true);
+        r.Add(5); r.Put(5, 0);
+        r.C.ClickBreak();
+        object Button(string p) => r.Host.Get(r.Host.Child("m_break"), p);
+        Assert.That(Rt.ToBoolean(Button("visible")), Is.False, "hidden while it runs");
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+        Ticks(r, 3);
+        Assert.That((Rt.ToBoolean(Button("visible")), Rt.ToBoolean(Button("enabled"))), Is.EqualTo((true, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Child("m_itemBag"), "mouseEnabled")), Is.True);
+        Assert.That(r.Sounds.Count(x => x == "Extract_End"), Is.EqualTo(0));
+        r.C.ClickBreak();
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Start()) }));
+    }
+
+    /// <summary>One press, one sound each: the button's own click is the movie's, the start and the end of the break the window's.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ABreakPlaysItsStartAndItsEndOnce(bool donation)
+    {
+        var r = new Rig(donation);
+        r.Add(5); r.Put(5, 0);
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_ItemChoice" }));
+        r.Sounds.Clear();
+        r.C.ClickBreak();
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_Progress" }));
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = (byte)(donation ? 2 : 1), Rewards = Array.Empty<DismantleReward>() });
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = Array.Empty<DismantlePreview>() });
+        Ticks(r, 60);
+        Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_Progress", "Extract_End" }));
+    }
+
+    /// <summary>BindPreviewItem (@0x1419a4aa0) sets no count and gives no binding to an item without data; BindRewardItem sets the amount.</summary>
+    [GameData]
+    [Test]
+    public void ThePreviewsItemHasNoAmountAndAnUnknownItemNoBinding()
+    {
+        var r = new Rig();
+        int id = Enumerable.Range(40100001, 400).First(i => r.Model.Tables.Items.Get(i) is { SlotMax: >= 7 });
+        const int unknown = 99999999;
+        Assert.That(r.Model.Tables.Items.Get(unknown), Is.Null);
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = new[] { new DismantlePreview(id, 7, 9), new DismantlePreview(unknown, 1, 1) } });
+        Assert.That(r.Model.ItemSlots[PreviewBind + id].Item.Count, Is.EqualTo(1));
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(PreviewBind + id + "+,-"));
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = new[] { new DismantleReward(id, 7) } });
+        Assert.That(r.Model.ItemSlots[RewardBind + id].Item.Count, Is.EqualTo(7));
     }
 
     [GameData]
@@ -335,6 +700,21 @@ public class ItemBreakDialogTests
         r.Sent.Clear();
         r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
         Assert.That(r.Sent, Is.Empty);
+    }
+
+    /// <summary>UIItemBreakDialog's ctor (uiinventorydialog.cpp:2535-2536): type 0, rank 1. Registering without touching the
+    /// dropdowns sends the row they show, not one rank higher.</summary>
+    [GameData]
+    [Test]
+    public void AnUntouchedBundleSendsTheRowsItShows()
+    {
+        var r = new Rig();
+        int type = Rt.ToInt32(r.Host.Get(r.Host.Child("m_bundleTypeDropdown"), "selectedIndex"));
+        int rank = Rt.ToInt32(r.Host.Get(r.Host.Child("m_bundleRankDropdown"), "selectedIndex"));
+        Assert.That((type, rank), Is.EqualTo((0, 0)), "equipment, the first rank row");
+        r.Sent.Clear();
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Options(0, 1)) }));
     }
 
     [GameData]

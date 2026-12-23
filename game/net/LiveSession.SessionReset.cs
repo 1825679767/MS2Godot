@@ -29,6 +29,12 @@ public partial class LiveSession
 
         // 1. In-flight moves, reconnect state, sockets, and timers
         r.Register("pendingMove", () => { CancelPendingMove(); Migrating = false; });
+        r.Register(nameof(seamless), () => { seamless.Clear(); keptMap = 0; });   // a channel change on a kept field
+        r.Register(nameof(channelBody), () => channelBody = null);
+        r.Register(nameof(entryHold), () => entryHold.Clear());
+        r.Register(nameof(oldLayers), () => FreeOldLayers(all: true));
+        r.Register(nameof(attachedField), () => attachedField = default);
+        r.Register(nameof(channelLayers), () => channelLayers.Clear());
         r.Register("reconnect", ResetReconnect);
         r.Register("musicReadAhead", FieldAudio.ResetSession);   // a read ahead of the left session's next cue is not kept
         r.Register(nameof(autoFind), () => AutoFindFieldLeave());
@@ -65,6 +71,8 @@ public partial class LiveSession
         // the login server's dialect: the next login sets it again (FetchServerListAsync), so a single player game started from
         // the launcher after a session on an extended server files items by the stock tab rule
         r.Register("serverDialect", () => Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialect.Stock);
+        // the server's balance numbers: a single player game started after the session has the data files' ones
+        r.Register(nameof(balance), () => { ResetBalance(); balancePacks = null; });
         r.Register(nameof(ChannelLoads), () => { ChannelLoads.Clear(); lastChannelLoadAsk = long.MinValue / 2; });
         r.Register(nameof(LastLoginRefusal), () =>
         {
@@ -153,6 +161,7 @@ public partial class LiveSession
         r.Register(nameof(CharacterAbility), () => CharacterAbility.Clear());
         r.Register(nameof(Mastery), () => Mastery.Clear());
         r.Register(nameof(FishingBook), () => FishingBook.Clear());
+        r.Register(nameof(FieldRewards), () => FieldRewards.Clear());
         r.Register(nameof(Fishing), FishingFieldLeft);
         r.Register(nameof(FishingPlayerStates), () => FishingPlayerStates.Clear());
         r.Register(nameof(ClosetTabs), () => { ClosetTabs.Clear(); SkinItems.Clear(); WardrobeSent = 0; });
@@ -169,7 +178,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonRecords), () => DungeonRecords.Clear());
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
-        r.Register(nameof(Factors), () => Factors.Reset());
+        r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
@@ -217,6 +226,8 @@ public partial class LiveSession
         r.Register(nameof(SaleHousings), () => SaleHousings.Clear());
         r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
         r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
+        r.Register(nameof(StringUpdates), () => StringUpdates.Clear());
+        r.Register(nameof(ontime), () => ontime?.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });
@@ -252,6 +263,7 @@ public partial class LiveSession
         r.Register(nameof(ExchangeScrollSales), () => ExchangeScrollSales.Clear());
         r.Register(nameof(EventFieldPopups), () => EventFieldPopups.Clear());
         r.Register(nameof(ShutdownItems), () => ShutdownItems.Clear());
+        r.Register(nameof(SaleItemsRestricted), () => SaleItemsRestricted.Clear());
         r.Register(nameof(QuestRewards), () => QuestRewards.Clear());
         r.Register(nameof(LevelUpPackage), () => LevelUpPackage.Clear());
         r.Register(nameof(BlueMarble), () => BlueMarble.Clear());
@@ -272,12 +284,14 @@ public partial class LiveSession
 
         // 7. Field/character transient caches, dialogs, and global UI state
         r.Register(nameof(playerProxies), () => playerProxies.Clear());
+        r.Register(nameof(petProxies), () => petProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
         r.Register(nameof(OwnRideAction), () => OwnRideAction = null);   // PCBase m_spB00 goes with the own pc
         r.Register("ownRideLook", ClearOwnRideLook);   // PCBase m_spB18 (RideeItemInfo) goes with the own pc
+        r.Register(nameof(rideReturn), () => rideReturn.Clear());        // MyPC m_sp1608 goes with the own pc
         r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null);
         r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false);  // PC m_b1224 starts false (pc.cpp:646)
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC

@@ -31,18 +31,19 @@ public static class MeratProductTooltip
     {
         if (model == null || p == null) return null;
         var items = model.Tables.Items;
-        if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
+        if (p.Kind == 0) return p.Premium is { } pm ? CreateItem(items.Get(pm.ItemId), pm.Grade) : null;
         if (p.Kind != 1 || p.Ugc is not { } u) return null;
         bool music = MeratHeldProducts.IsMusicType(u);
         var data = items.Get(music ? model.MusicScoreItemId : u.ItemId);
         if (data == null) return null;
-        var item = Item.Create(data, ItemGrade(model.Tables, u.ItemId));
-        var rec = new EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };
+        var item = CreateItem(data, ItemGrade(model.Tables, u.ItemId));
+        var rec = item.Record ??= NewRecord(item);
         if (music && u.Music is { } m)
         {
             rec.HasMusic = true;
             rec.MusicDuration = m.Length; rec.MusicCategory = m.Instrument;      // m_n18 = info.m_n20, m_n1c = info.m_n24
             rec.MusicTitle = m.Text30 ?? ""; rec.MusicWriter = m.Text28 ?? "";   // m_str28 = info.m_str30, m_str20 = info.m_str28
+            rec.MusicOwnerId = m.AuthorId;                                       // m_note.m_n08
             rec.MusicState = 1;                                                  // m_n38 = 1
         }
         if (data.HasCubeTextureMesh || data.IsUgcType)
@@ -56,9 +57,22 @@ public static class MeratProductTooltip
                     AccountId = b.AccountId, CharacterId = b.CharacterId, CharacterName = b.Name ?? "",
                 };
         }
-        item.Record = rec;
         return item;
     }
+
+    /// <summary>CreateItem (@0x140ebc360): CItem::FUN_14052b130 (item.cpp:2607), which gives a score all its plays.</summary>
+    static Item CreateItem(ItemData data, int grade)
+    {
+        if (data == null) return null;
+        var item = Item.Create(data, grade);
+        if (!data.IsScoreItem) return item;
+        item.Record = NewRecord(item);
+        item.Record.RemainUses = data.MusicPlayCount;
+        item.Record.HasMusic = data.CustomNote;
+        return item;
+    }
+
+    static EquipItem NewRecord(Item item) => new() { Id = item.ItemId, Rarity = item.Rarity, Amount = 1 };
 
     /// <summary>A product under the mouse: a limited package's list, any other product's item with the buy caption
     /// (UIMeratMarketDialog::vfunc_49 passes <paramref name="plain"/> on the held tab only).</summary>
@@ -79,7 +93,7 @@ public static class MeratProductTooltip
         int option = param.Rows[(int)Rt.ToNumber(args[1])].Option;
         if (option == 0) return Bundle(model, bundle);
         var sub = bundle.LimitProducts?.Find(s => s != null && s.Id == option);
-        return sub == null ? null : Build(model, p, Item.Create(model.Tables.Items, sub.ItemId, sub.Grade), localize, plain: true, caption: false);
+        return sub == null ? null : Build(model, p, CreateItem(model.Tables.Items.Get(sub.ItemId), sub.Grade), localize, plain: true, caption: false);
     }
 
     /// <summary>TMarketBillDataParam::GetBill for a bill tooltip's arguments: the row of the index behind a row object.</summary>
@@ -136,7 +150,7 @@ public static class MeratProductTooltip
         var equipment = WornEquipment.Of(record, model.Tables.Items, model.Tables.ItemModels);
         var tip = Owned(model, record, equipment, localize, flags);
         tip.ShopGuideText = guide;
-        var worn = equipment?.ForCompare(item, model.Tables.ItemModels, model.CompareOtherHand?.Invoke() == true);
+        var worn = equipment?.InSlotOf(item, model.Tables.ItemModels, model.CompareOtherHand?.Invoke() == true);
         return FillCompared(tip, model.Tables, worn, item, flags, flags, caption) ? tip.Data : null;
     }
 
@@ -188,19 +202,13 @@ public static class MeratProductTooltip
     static Dictionary<string, object> MarketDesc(UiModel model, MeratUgcProduct u)
     {
         var tables = model.Tables;
-        string date = "-";
-        if (u.SaleEnd != 0)
-        {
-            var t = Ms2.Net.MsTime.LocalTm(u.SaleEnd);
-            date = ClientFormat.Format(tables.Common(0x9dd), t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);
-        }
         return new Dictionary<string, object>
         {
-            ["seller"] = model.ShownName(u.Seller),
-            ["desc"] = u.Description ?? "",
-            ["tag"] = MeratMarketRegisterDialogController.TagsHead(u.Title),
+            ["seller"] = PlayerText.Escape(model.ShownName(u.Seller)),
+            ["desc"] = u.Description ?? "",                                          // the only plain text of the block
+            ["tag"] = PlayerText.Escape(MeratMarketRegisterDialogController.TagsHead(u.Title)),
             ["sellcount"] = ClientFormat.Format(tables.Common(0x9dc), u.SalesCount),
-            ["selldate"] = date,
+            ["selldate"] = MeratMarketRows.Period(u.SaleEnd, tables),
             ["sellprice"] = NumberText.Group(u.Price.ToString(CultureInfo.InvariantCulture)) + "<img src = 'export_common_icon_merat' vspace = '-4'>< / img>",
         };
     }
@@ -208,9 +216,10 @@ public static class MeratProductTooltip
     /// <summary>SetBuyLimitTextFromProduct (@0x1409de020) with FUN_1409e3050's key: how often an account or a character can buy
     /// the product, for ever or per day, week or month.</summary>
     static string BuyLimitText(GameTables tables, MeratPremiumProduct p)
-    {
-        string scope = p.BuyLimit switch { 1 => "account", 2 => "character", _ => "" };
-        string reset = p.BuyLimitReset switch { 0 => "noreset", 1 => "day", 2 => "week", 3 => "month", _ => "" };
-        return ClientFormat.Format(tables.Common($"s_tooltip_buylimit_{reset}_{scope}") ?? "", p.BuyLimitMax);
-    }
+        => ClientFormat.Format(tables.Common(BuyLimitKey("s_tooltip_buylimit", p.BuyLimit, p.BuyLimitReset)) ?? "", p.BuyLimitMax);
+
+    /// <summary>FUN_1409e3050 (@0x1409e3050, astooltip.cpp:5048): a purchase limit's text key, "prefix_reset_scope".</summary>
+    internal static string BuyLimitKey(string prefix, int scope, int reset) => prefix
+        + reset switch { 0 => "_noreset", 1 => "_day", 2 => "_week", 3 => "_month", _ => "_" }
+        + scope switch { 1 => "_account", 2 => "_character", _ => "_" };
 }

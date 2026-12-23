@@ -366,6 +366,7 @@ public class StreamerModeOpenWindowTests
         {
             var b = new BlueprintMarketDialogController { Send = _ => { }, PlayerName = () => Own, Report = (key, _, _, seller) => reports.Add(key.UgcId + " " + seller) };
             Load(b, m);
+            b.Tick();
             var page = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 1, Count = 2, PerPage = 8 };
             page.Products.Add(StreamerModeAnswerTests.Plan(7, First));
             page.Products.Add(StreamerModeAnswerTests.Plan(8, Own));

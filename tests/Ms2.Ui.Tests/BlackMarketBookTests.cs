@@ -264,7 +264,7 @@ public class BlackMarketBookTests
         var e1 = r.Book.FindSearchProduct(1);
         Assert.That((e1.Product.Bought, e1.Item.Count, e1.StateA), Is.EqualTo((2, Math.Min(3u, d.SlotMax), false)));
         Assert.That(e1.GetState(false, 0), Is.EqualTo(2));
-        Assert.That(r.Dlg.Calls, Is.EqualTo(new[] { "list 3 2 2", "bought 1 2" }));
+        Assert.That(r.Dlg.Calls, Is.EqualTo(new[] { "bought 1 2" }));
 
         r.Book.OnBlackMarket(new BlackMarketMessage.Bought(2, 5));
         Assert.That(r.Book.FindSearchProduct(2).StateA, Is.True);                  // none remains

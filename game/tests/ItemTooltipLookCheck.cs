@@ -226,6 +226,7 @@ public partial class ItemTooltipLookCheck : Node
         Add("all_parts", all);
         MakeLineSamples();
         MakeGlobalSamples();
+        MakeMarketSamples();
     }
 
     async Task Run()

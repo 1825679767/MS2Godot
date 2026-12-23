@@ -39,7 +39,7 @@ public sealed class ItemEnchantBook
     public bool IsOpen { get; set; }
     /// <summary>The clone the open dialog shows (UpdateItemFromPacket's m_item); null when none.</summary>
     public EquipItem Shown { get; private set; }
-    /// <summary>PC.CanUseItem of FUN_1419c9260; default true. STILL-OPEN: not wired to the player's use test.</summary>
+    /// <summary>PC::CanUseItem of FUN_1419c9260: the own player may use the ingredient; default true.</summary>
     public Func<Item, bool> CanUseItem { get; set; } = _ => true;
     /// <summary>GetOriginOrItemId of FUN_1419c9260; default the item id. STILL-OPEN: the origin id is not in the item data.</summary>
     public Func<Item, int> OriginOrItemId { get; set; } = i => i.ItemId;

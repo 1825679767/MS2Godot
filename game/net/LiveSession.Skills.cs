@@ -154,6 +154,11 @@ public partial class LiveSession
     public void PlayFieldEffect(string effect, Vector3 at, float yawRadians, int casterKind)
         => remote?.PlayEffect(effect, at, yawRadians, casterKind);
 
+    /// <summary>A bServer SkillDamage mode 0 of the local player (<see cref="RemoteLayer"/>'s OnRemoteMagics), with its skill
+    /// and attack (null when the tables have none): the HUD makes its magics among the own ones.</summary>
+    public event Action<Ms2.Net.Packets.SkillDamage, SkillData, SkillAttackData> OwnServerMagics;
+    internal void OnOwnServerMagics(Ms2.Net.Packets.SkillDamage d, SkillData skill, SkillAttackData attack) => OwnServerMagics?.Invoke(d, skill, attack);
+
     /// <summary>The own magics' scene effects (an arrow's "effect" while it flies) after their tick, in the field.</summary>
     public void SyncOwnMagicEffects(Ms2.Ui.Hud.OwnTagMagics own) => remote?.SyncOwnSceneEffects(own);
 
