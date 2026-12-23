@@ -298,6 +298,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 
+    /// <summary>The width a movie reads of a text in such a field, which it sizes boxes by. It is measured apart from how the
+    /// letters are drawn at the size of now (<see cref="TextWidth"/>), so it is a little more or less.</summary>
+    protected double MovieWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return Ms2.Avm2.Flash.TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
+
     PaintStyle StyleOf(PictureText t)
     {
         if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
