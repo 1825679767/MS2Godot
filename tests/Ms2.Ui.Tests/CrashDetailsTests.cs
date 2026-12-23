@@ -27,7 +27,7 @@ public class CrashDetailsTests
 
     static void NothingPrivate(string text)
     {
-        foreach (var s in new[] { Secret, User, Computer, "/home/", @"C:\Users", "--id" })
+        foreach (var s in new[] { Secret, User, Computer, "/opt/", @"C:\Users", "--id" })
             Assert.That(text, Does.Not.Contain(s));
     }
 
@@ -43,7 +43,7 @@ public class CrashDetailsTests
     public void TheStackIsKeptWithoutPathsAndTheOutputBeforeItIsNot()
     {
         string text = CrashDetails.Build(Run("some engine line\npassword " + Secret + "\nUnhandled exception. System.IO.IOException: gone\n" +
-            "   at Game.Field.Load(CancellationToken token) in /home/" + User + "/src/Field.cs:line 12\nticket=" + Secret + "\n"));
+            "   at Game.Field.Load(CancellationToken token) in /opt/" + User + "/src/Field.cs:line 12\nticket=" + Secret + "\n"));
         Assert.That(text, Does.Contain("Unhandled exception. System.IO.IOException: gone"));
         Assert.That(text, Does.Contain("Game.Field.Load(CancellationToken token)").And.Contain("Field.cs"), "a frame's names are no secret");
         Assert.That(text, Does.Not.Contain("some engine line"));
@@ -51,9 +51,9 @@ public class CrashDetailsTests
     }
 
     const string Record = "           PID: 4242 (MS2Godot.x86_64)\n           UID: 1000 (somebody)\n        Signal: 11 (SEGV)\n" +
-        "     Timestamp: Tue 2026-12-22 12:51:03 CST (8min ago)\n  Command Line: /home/somebody/MS2Godot.x86_64 --id somebody --password hunter2\n" +
-        "    Executable: /home/somebody/MS2Godot.x86_64\n      Hostname: their-pc\n       Message: Process 4242 (MS2Godot.x86_64) of user 1000 dumped core.\n\n" +
-        "                Stack trace of thread 4250:\n                #0  0x00005603b2f95f85 n/a (/home/somebody/MS2Godot.x86_64 + 0x3395f85)\n" +
+        "     Timestamp: Tue 2026-12-22 12:51:03 CST (8min ago)\n  Command Line: /opt/somebody/MS2Godot.x86_64 --id somebody --password hunter2\n" +
+        "    Executable: /opt/somebody/MS2Godot.x86_64\n      Hostname: their-pc\n       Message: Process 4242 (MS2Godot.x86_64) of user 1000 dumped core.\n\n" +
+        "                Stack trace of thread 4250:\n                #0  0x00005603b2f95f85 n/a (/opt/somebody/MS2Godot.x86_64 + 0x3395f85)\n" +
         "                #1  0x00007f1f2a08b2c5 start_thread (libc.so.6 + 0x8b2c5)\n\n                Stack trace of thread 4242:\n" +
         "                #0  0x00007f1f2a100000 poll (libc.so.6 + 0x100000)\n";
 
