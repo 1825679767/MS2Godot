@@ -27,6 +27,8 @@ public class LoadingGuideTests
             "first entry from lobby (no local player) must never show the keyboard guide");
         Assert.That(LoadingProgressController.ShouldShowGuide(hasLocalPlayer: true, playerLevel: 1, constants), Is.True,
             "level 1 character in game is below KeyboardGuideShowLevel");
+        Assert.That(LoadingProgressController.ShouldShowGuide(hasLocalPlayer: true, playerLevel: 1, constants, touchPlays: true), Is.False,
+            "the touch controls have no picture in the guide");
         Assert.That(LoadingProgressController.ShouldShowGuide(hasLocalPlayer: true, playerLevel: (int)limit - 1, constants), Is.True,
             "character one level below KeyboardGuideShowLevel shows the guide");
         Assert.That(LoadingProgressController.ShouldShowGuide(hasLocalPlayer: true, playerLevel: (int)limit, constants), Is.False,

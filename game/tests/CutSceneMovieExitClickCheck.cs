@@ -11,6 +11,7 @@ namespace Ms2Godot.Tests;
 /// uicutscenemovie.cpp:296-298), which asks box 0x88c; its OK runs Exit (@0x141910220), the Trigger request with the cut scene id.
 /// It opens the HUD offline, enters the cut scene sub scene as the first entry's trigger does before its movie (the key mode on, which
 /// hides the field's layers with the box's own layer 25), and starts the first entry's movie (common\Common_Opening.usm, cut scene id 1; or a swf path, <c>-- --movie=&lt;path&gt;</c>) on the HUD's own movie state.
+/// The inventory is open under the movie: Esc shows box 0x88c and closes no window, and Esc again closes the box alone.
 /// Once m_exit shows, a press off the button asks nothing; a real press and release on m_exit (through Input, so it meets the usm's
 /// full-screen backdrop first) shows box 0x88c, drawn over the movie, with nothing sent and the movie still playing; Enter answers it and sends one request;
 /// the server's stop (StopIfCutScene) takes the movie down. Quits with 0 when all of that holds, else 1.
@@ -34,6 +35,7 @@ public partial class CutSceneMovieExitClickDriver : Node
     HudScene hud;
     CutSceneMovie movie;
     int stage, wait, sends;
+    bool inventory;         // it was open when the movie started
     readonly ulong startMs = Time.GetTicksMsec();
 
     static void Click(Vector2 at)
@@ -62,6 +64,8 @@ public partial class CutSceneMovieExitClickDriver : Node
                 if (GetTree().CurrentScene is not HudScene h || !Field.LoadComplete) return;
                 if (++wait < 30) return;
                 hud = h; wait = 0;
+                typeof(HudScene).GetMethod("ToggleInventory", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(hud, null);
+                inventory = hud.InventoryOpen;
                 MovieLayerHost.Layers.EnterCutScene();   // the trigger's cinematic UI 1 before the movie (key mode on)
                 hud.OfflineCutSceneMovie = movie = new CutSceneMovie(_ => sends++) { Layers = MovieLayerHost.Layers };
                 movie.Start(Path, 1);
@@ -73,6 +77,11 @@ public partial class CutSceneMovieExitClickDriver : Node
                 if (!movie.IsPlaying) { Finish(false, "the movie stopped before m_exit showed (the usm could not be read?)"); return; }
                 if (Usm && !hud.CutSceneVideoShown || hud.CutSceneSwfExitPointScripted() == null) { if (++wait > 1200) Finish(false, "m_exit never showed"); return; }
                 if (++wait < 60) return;
+                if (!inventory) { Finish(false, "the inventory did not open under the movie"); return; }
+                if (!hud.EscScripted() || hud.ShownBoxScripted() is not { } asked || asked.Msg != MessageBoxData.Common(0x88c)) { Finish(false, "Esc over an open window did not ask the skip confirm"); return; }
+                if (!hud.InventoryOpen) { Finish(false, "Esc closed the window under the movie"); return; }
+                hud.EscScripted();              // the box's own Esc: no
+                if (!MessageBoxQueue.IsIdle || sends != 0 || !movie.IsPlaying || !hud.InventoryOpen) { Finish(false, "Esc at the skip confirm did not just close it"); return; }
                 Click(new Vector2(60, 60));     // off the button: the backdrop keeps it, no box
                 wait = 0; stage = 2;
                 return;

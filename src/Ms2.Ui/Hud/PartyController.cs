@@ -329,7 +329,7 @@ public sealed class PartyController : UiController
     /// UIGuideEventArrowDialog::GetPartyDialogPosition (@0x14195f3a0, uiguideeventarrow.cpp:837-848), UIPartyDialog::FUN_141a75680
     /// (@0x141a75680, uipartydialog.cpp:496-517) and GetCameraButtonPos (@0x141a75520, :479-493): while the local player is dead
     /// in a globalSplit field, finds the first other party member whose movie getCameraButtonPos(charSN) returns a non-zero
-    /// offset and returns (root.x + x, root.y + y).
+    /// offset and returns (root.x + x, root.y + y); the root's place includes the shift the touch controls gave the movie.
     /// </summary>
     public (double X, double Y)? GuideCameraButtonPosition()
     {
@@ -338,6 +338,7 @@ public sealed class PartyController : UiController
         if (Field == null || !Field.GlobalSplit) return null;
         double rx = Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "x"));
         double ry = Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "y"));
+        if (Host.Player?.HostLoader is { } loader) (rx, ry) = (rx + loader.Matrix.Tx, ry + loader.Matrix.Ty);
         var members = Party.Members;
         for (int i = 0; i < members.Count; i++)
         {

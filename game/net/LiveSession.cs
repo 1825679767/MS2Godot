@@ -264,7 +264,7 @@ public partial class LiveSession : Node
     {
         HomeRows = new Ms2.Ui.HomeOptionRows(fieldEntry.CubeMap);
         InitDungeonRecords();
-        Movie = new Ms2.Ui.Hud.CutSceneMovie(Send) { SoundFade = Ms2Godot.FieldAudio.CutSceneSoundFade, Layers = Ms2Godot.Ui.MovieLayerHost.Layers, AutoFindPause = () => AutoFind.Pause(), AutoFindResume = () => autoFind?.Resume() };
+        Movie = new Ms2.Ui.Hud.CutSceneMovie(Send) { SoundFade = Ms2Godot.FieldAudio.CutSceneSoundFade, Layers = Ms2Godot.Ui.MovieLayerHost.Layers, AutoFindPause = () => AutoFind.Pause(), AutoFindResume = () => autoFind?.Resume(), TalkToNearestNpc = () => World.FieldContents.Current?.TalkToNearestNpc(), CutSceneHoldsKeys = () => Cinematic.KeyMode };
         fieldEntry.CubeServiceCleared += ResetCubeService;   // FUN_1410b76a0 at each field teardown (worldservice_1.cpp:10015)
         CubeSelection = new Ms2.Ui.Hud.CubeSelection(() => CraftHolder);
         Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
@@ -3308,6 +3308,17 @@ public partial class LiveSession : Node
         dropLayer.CanStack = DropCanStack;
         dropLayer.Effects = () => FieldEffects;
         dropLayer.OwnerNpc = id => remote?.NpcRowOf(id);
+        dropLayer.FieldId = () => FieldId ?? 0;
+        dropLayer.InteractAt = at => InteractObjects?.FindNearest(new Ms2.Formats.Model.Vec3(at.X, at.Y, at.Z), skipDisabled: false)?.Row;
+        dropLayer.PcForward = id =>
+        {
+            float? rotZ = id == selfObject ? player != null && IsInstanceValid(player) ? player.FacingRotZ : null : remote?.UserRotZ(id);
+            if (rotZ is not { } z) return null;
+            Ms2.Ui.Skills.SkillHit.Axes(z, out var forward, out _);
+            return forward;
+        };
+        dropLayer.CharacterPosition = id => id == entry.Enter.CharacterId ? ClientPositionOf(player) : PcClientPositionOfCharacter(id);
+        dropLayer.NpcBoxCentre = id => remote?.NpcBoxCentre(id);
         dropLayer.ObjectKind = id => remote?.ObjectKind(id, selfObject) ?? (id == selfObject && selfObject != 0 ? 1 : 0);
         dropLayer.Sound = (path, kind, at) =>
         {
@@ -3423,6 +3434,7 @@ public partial class LiveSession : Node
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
         ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
+        rideReturn.Clear();     // and the new MyPC with m_sp1608 null
         pendingOwnRide = null;
         OwnNoBoarding = false;  // ~PC: a new PC starts with m_b1224 false (pc.cpp:646)
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
@@ -3543,6 +3555,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;   // WorldService::LoadMap (worldservice_1.cpp:3324)
         // a trigger that moves the player with the cinematic key group on leaves it there
         Cinematic.FieldUnloaded();
+        Movie.FieldLeft();      // the trigger that would answer the movie's skip or end stays behind
         FishingFieldLeft();     // FUN_141bbc580 (worldservice_1.cpp:10132) → FUN_140cdac20: fishing ends with the old field
         ClearUgcBanners();      // FUN_141bbc580 empties the banner map m_708 (worldservice_1.cpp:10084)
         ClearQuestUserFind();   // drop polled user_find target, candidates, and caption on field leave / migration
@@ -3748,6 +3761,7 @@ public partial class LiveSession : Node
             // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
+            if (triggerField != null && IsInstanceValid(triggerField)) triggerField.ApplyFieldFog();   // WorldService::OnObjectCreated (worldservice_1.cpp:3135): a fog effect's end values go
             player.EnterAddedAgain();
             return;
         }
@@ -5808,16 +5822,37 @@ public partial class LiveSession : Node
         if (TestHooks.Env(Hook.LIVE_DELETE) == "1")   // delete the last character through the dialog's OnDeletePC, then stop
         {
             int n0 = Session.List().Count;
-            // MS2_LIVE_DELETE_NAME: that character instead of the last
-            int at = Session.List().FindIndex(c => c.User.Name == TestHooks.Env(Hook.LIVE_DELETE_NAME));
-            Session.SelectedIndex = at >= 0 ? at : n0 - 1;
+            // MS2_LIVE_DELETE_NAME: that character instead of the last; a name that is not on the list deletes nobody
+            string wanted = TestHooks.Env(Hook.LIVE_DELETE_NAME);
+            int at = Ms2.Ui.ScriptedDelete.Row(Session.List().ConvertAll(c => c.User.Name), wanted);
+            if (at < 0) { GD.PrintErr($"live: delete run failed: '{wanted}' is not on the list of {n0}, nobody is deleted"); tree.Quit(1); return; }
+            string victim = Session.List()[at].User.Name;
+            // the row is selected as a click selects it: the box's answer compares the typed name with the previewed character's
+            // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
+            bool ListTakesInput() => tree.CurrentScene is Ui.CharacterListScene { ListReady: true } && Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
+            await Until(ListTakesInput, 1800);
+            if (tree.CurrentScene is not Ui.CharacterListScene chars) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            {
+                if (chars.ListIndex == at) { chars.SelectRow(-1); await Frames(5); }
+                chars.SelectRow(at);
+                await Frames(10);
+                await Until(ListTakesInput, 1800);
+            }
+            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            {
+                GD.Print($"live: delete run failed: row {at} was not selected (movie row {chars.ListIndex}, dialog row {Session.SelectedIndex})");
+                tree.Quit(1); return;
+            }
             UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);
+            await Until(() => MessageBoxLayer.Instance is { Shown: true }, 600);
             await Frames(30);   // the confirmation box: the checkbox, the character's name, OK
             MessageBoxLayer.Instance?.Tick(0);
-            MessageBoxLayer.Instance?.Type(Session.List()[Session.SelectedIndex].User.Name);
+            MessageBoxLayer.Instance?.Type(victim);
             await Frames(30);
             MessageBoxLayer.Instance?.Click(0);
-            await Until(() => Session.List().Count < n0, 600); await Frames(60);
+            await Until(() => Session.List().Count < n0 || !Ms2.Ui.Hud.MessageBoxQueue.IsIdle, 600); await Frames(60);
+            if (Ms2.Ui.Hud.MessageBoxQueue.Current() is { } refusal) GD.Print($"live: delete run: the client says '{refusal.Msg}'");
             bool gone = Session.List().Count == n0 - 1 && flow.Current == GameFlow.State.Lobby;
             GD.Print(gone ? $"live: delete run done, {n0} -> {Session.List().Count}" : "live: delete run failed");
             tree.Quit(gone ? 0 : 1); return;
