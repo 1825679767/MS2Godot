@@ -319,5 +319,13 @@ public class DialogDepthLayerTests
         Assert.That(raised, Is.Zero);
         Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { hInv.Player }));
         Assert.That(stage.InLayer(CommonDepth.Party), Is.EqualTo(new[] { party }));
+
+        // swapDepthLayer: the movie joins the top of the other layer and is raised among its movies from then on
+        stage.SwapLayer(party, CommonDepth.Dialog);
+        Assert.That(stage.InLayer(CommonDepth.Party), Is.Empty);
+        Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { hInv.Player, party }));
+        stage.TopmostLayer(hInv.Player);
+        Assert.That(raised, Is.EqualTo(1));
+        Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { party, hInv.Player }));
     }
 }

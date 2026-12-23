@@ -246,6 +246,12 @@ public partial class DialogLayerOrderDriver : Node
                 if (DrawOrder(inv) <= DrawOrder(mail)) Fail($"the inventory's hit order {DrawOrder(inv)} is not over the mail send dialog's {DrawOrder(mail)}");
                 Call(hud, "OpenMailSend", new object[] { null });
                 Order("after the mail send dialog was opened again", inv, mail, enchant);
+                // a window that changes its layer while open (the held map, the folded trigger editor: FUN_1422dc260)
+                mail.SwapDepthLayer(Ms2.Ui.CommonDepth.CinematicDialog);
+                Order("the mail send dialog in a higher layer", inv, enchant, mail);
+                Sorted("the mail send dialog in a higher layer", inv.GetParent());
+                mail.SwapDepthLayer(Ms2.Ui.CommonDepth.Dialog);
+                Order("the mail send dialog back in its layer", inv, mail, enchant);
                 Sorted("at the end", inv.GetParent());
                 SlotsAfterLowerDialogs("at the end", inv.GetParent());
                 NavigationUnderWindows("at the end", inv.GetParent(), inv, mail, enchant);
