@@ -19,7 +19,8 @@ namespace Ms2Godot.Tests;
 /// - with none running there is no node and no extra draw; a running one allocates nothing per frame;
 /// - every effect xml of the data with such a part starts it for the own player and not for another one, ends it on its stop and
 ///   leaves with the field; every area effect plays all its screen parts, a new one takes the place of the one before.
-/// Quits with 0 when all hold, else 1. <c>-- --shots &lt;dir&gt;</c> writes the pictures.
+/// Quits with 0 when all hold, else 1. <c>-- --shots &lt;dir&gt;</c> writes the pictures; <c>-- --cost</c> prints the graphics time
+/// and the texture memory of none to four passes at two window sizes instead.
 /// </summary>
 public partial class ScreenPassCheck : Node
 {
@@ -48,6 +49,7 @@ public partial class ScreenPassCheck : Node
         packs = PackSet.Shared(Settings.DataDir);
         AddChild(service = new RegionSkills(packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs)));
         if (ScreenEffects.Current == null) fails.Add("the field's effects are not the running ones");
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--cost") >= 0) { Scene3D(); await Cost(); return; }
         Data();
         if (DisplayServer.GetName() == "headless") { GD.Print("screen pass: no display, the drawn picture is not checked"); return; }
         Scene3D();
@@ -81,6 +83,42 @@ public partial class ScreenPassCheck : Node
         var layer = new CanvasLayer { Layer = 1 };
         layer.AddChild(ui = new ColorRect { Color = new Color(1f, 0.2f, 0.1f), Position = new Vector2(20, 20), Size = new Vector2(80, 40) });
         AddChild(layer);
+    }
+
+    /// <summary>The root viewport's graphics time (the mean of 100 frames) and the texture memory with none to four passes, and the
+    /// memory once they have ended.</summary>
+    async Task Cost()
+    {
+        var root = GetTree().Root;
+        var view = root.GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(view, true);
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        const int M = EffectSkipTable.TypeMonochrome, R = EffectSkipTable.TypeRadialBlur, G = EffectSkipTable.TypeGaussianBlur, S = EffectSkipTable.TypePostShimmer;
+        string Attrs(int kind) => kind switch { M => "saturationMax=\"0.5\"", R => "distMax=\"1\"", G => "offsetMax=\"1\"", _ => "blendingMax=\"0.3\"" };
+        foreach (bool hdr in new[] { false, true })
+            foreach (var size in new[] { new Vector2I(1920, 1080), new Vector2I(3440, 1440) })
+            {
+                root.UseHdr2D = hdr;
+                HdrOutput.Apply(root);
+                root.Size = size;
+                await Frames(20);
+                using var tex = root.GetTexture();
+                string at = $"{(hdr ? "hdr" : "sdr")} {tex.GetWidth()}x{tex.GetHeight()}";
+                double none = 0;
+                double memory = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed);
+                foreach (var set in new[] { Array.Empty<int>(), new[] { M }, new[] { R }, new[] { G }, new[] { S }, new[] { M, S }, new[] { M, R, S }, new[] { M, R, G, S }, Array.Empty<int>() })
+                {
+                    foreach (int k in set) ScreenEffects.Current.Play(Part(k, Attrs(k)), EffectOwner.OfKind(1), kept: true);
+                    await Frames(30);
+                    double gpu = 0;
+                    for (int i = 0; i < 100; i++) { await Frames(1); gpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(view) / 100; }
+                    if (none == 0) none = gpu;
+                    double held = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed) - memory;
+                    GD.Print($"screen pass cost: {at} passes [{Names(set)}]: {gpu:0.000} ms, {gpu - none:+0.000;-0.000} ms, texture memory {held / 1048576:+0.0;-0.0;0} MB");
+                    foreach (int k in set) (ScreenEffects.Current.Running(k) as ScreenPassNode)?.RequestEnd();
+                    await Frames(4);
+                }
+            }
     }
 
     async Task Frames(int n)
