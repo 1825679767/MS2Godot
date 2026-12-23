@@ -67,6 +67,7 @@ public partial class HudScene
         {
             c.IsGms2 = live.GameProfile.IsGms2;
             c.ShopShutdownCheck = () => live.ContentShutdown.IsShutdown(10);   // uishopdialog.cpp:2080
+            c.IsSaleRestricted = live.SaleItemsRestricted.IsRestricted;         // uishopdialog.cpp:2109
             c.BindLiveState(
                 () => live.Guilds, () => live.Achieves, () => AchieveTextsFor(live.Achieves), () => live.Me,
                 () => live.Items.All, PlayingScoreUid, hudModel.Tables.Items, itemUse.Error,

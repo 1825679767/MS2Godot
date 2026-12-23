@@ -270,6 +270,10 @@ public sealed record ItemBoxEvent(int Id, int FieldId, int BoxItemId, string Tit
 /// (true, :4466): the event id, then the item ids it shuts down (i32 count, count x i32; a set, so a repeated id counts once).</summary>
 public sealed record ShutdownItemEvent(int Id, bool Skill, IReadOnlyList<int> ItemIds);
 
+/// <summary>One GameEventSaleItemsRestricted (vfunc_4 @0x1403c9630, commonfiles/gameevent.cpp:3872-3877): the event id, then the item ids that
+/// no shop buys while it runs (i32 count, count x i32).</summary>
+public sealed record SaleItemsRestrictedEvent(int Id, IReadOnlyList<int> ItemIds);
+
 /// <summary>One GameEventQuestAdditionalReward (commonfiles/gameevent.cpp:3121-3177): the event id, the quest type and subtype it applies to
 /// (two u16, vfunc_4 :3170-3177), then QuestAdditionalRewardContext::Read (gameeventcontext.cpp:984): the eight rates (exp, meso, guild fund,
 /// guild exp, guild coin, lu, karma, mentee coin; 1/10000) and the item rows (item id, rate). OnStart (:3152) hands them to
@@ -1330,8 +1334,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             }
             // id, i32 n x I: SaleItemsRestricted (:3873), ShutdownFunctionItem (:4385), ShutdownSkillItem (:4466)
             case "SaleItemsRestricted":
-                r.ReadInt(); Ints(r);
+            {
+                int id = r.ReadInt();
+                int n = r.ReadInt();
+                var ids = new List<int>(r.Room(n, 4));
+                for (int i = 0; i < n; i++) ids.Add(r.ReadInt());
+                contexts?.Add(new SaleItemsRestrictedEvent(id, ids));
                 return true;
+            }
             case "ShutdownFunctionItem": case "ShutdownSkillItem":
             {
                 int id = r.ReadInt();

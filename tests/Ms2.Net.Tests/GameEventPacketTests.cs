@@ -81,6 +81,25 @@ public class GameEventPacketTests
     }
 
     [Test]
+    public void SaleItemsRestrictedKeepsItsItemIds()
+    {
+        // vfunc_4 (@0x1403c9630, gameevent.cpp:3872-3877): id, i32 count, count x i32; the ids used to be read and thrown away
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(3);
+            w.WriteUnicodeString("SaleItemsRestricted"); w.WriteInt(31); w.WriteInt(2); w.WriteInt(20000001); w.WriteInt(20000002);
+            w.WriteUnicodeString("SaleItemsRestricted"); w.WriteInt(32); w.WriteInt(0);
+            Shutdown(w, 8, (2000006, 1));
+        }));
+        Assert.That(m.Truncated, Is.False);
+        var events = m.EventContexts.OfType<SaleItemsRestrictedEvent>().ToList();
+        Assert.That(events.Select(e => e.Id), Is.EqualTo(new[] { 31, 32 }));
+        Assert.That(events[0].ItemIds, Is.EqualTo(new[] { 20000001, 20000002 }));
+        Assert.That(events[1].ItemIds, Is.Empty);
+        Assert.That(m.Shutdowns.Select(e => e.Id), Is.EqualTo(new[] { 8 }), "the entry after them is still read");
+    }
+
+    [Test]
     public void OtherTypesBeforeTheShutdownAreRead()
     {
         // the client reads every entry with its type's vfunc_4 (Packet1, gameeventmanagercli.cpp:131-170)
