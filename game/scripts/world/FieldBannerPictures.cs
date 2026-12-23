@@ -25,6 +25,8 @@ public sealed class FieldBannerPictures
     readonly HashSet<int> drawn = new();
     /// <summary>The files decoding now, each with the banners waiting for it.</summary>
     readonly Dictionary<(string Dir, string Name), HashSet<int>> waiting = new();
+    /// <summary>The banners showing a picked file (<see cref="ShowFile"/>): a picture still decoding does not draw over it.</summary>
+    readonly HashSet<int> previewed = new();
     /// <summary>Bumped by <see cref="Detach"/>: a decode asked before it is not drawn.</summary>
     int generation;
     UgcBannerPictures pictures;
@@ -127,21 +129,26 @@ public sealed class FieldBannerPictures
                 // the banner's picture changed while the file decoded: the newer picture is drawn already
                 if (source.Shown(id) != picture) continue;
                 if (!ok) source.DecodeFailed(id, picture);
-                else if (cached) Put(id, tex);
+                else if (cached && !previewed.Contains(id)) Put(id, tex);
             }
         });
     }
 
     /// <summary>CUgcViewerBanner::vfunc_3 (@0x1418a0580, ugcviewerequip.cpp:574-591): the picked file drawn on the banner while its
-    /// upload window is open; a file that does not load leaves the banner's picture.</summary>
-    public void ShowFile(int bannerId, string path)
+    /// upload window is open. A file that does not load leaves the banner's picture and gives false; a banner without a picture
+    /// mesh gives true all the same (FUN_141888770, ugcmanager_4.cpp:2409).</summary>
+    public bool ShowFile(int bannerId, string path)
     {
-        if (Net.UgcFileService.TextureOfPath(path) is { } tex) Put(bannerId, tex);
+        if (Net.UgcFileService.TextureOfPath(path) is not { } tex) return false;
+        previewed.Add(bannerId);
+        Put(bannerId, tex);
+        return true;
     }
 
     /// <summary>CUgcViewerBanner::vfunc_4 (@0x1418a0800, :594-620): the banner's own picture again.</summary>
     public void Restore(int bannerId)
     {
+        previewed.Remove(bannerId);
         if (pictures == null) Put(bannerId, null);
         else Show(bannerId, pictures.Shown(bannerId));
     }
