@@ -110,6 +110,35 @@ public class ServerKeyTableTests {
         Assert.That(t.Entry(0, 4).SkillId, Is.EqualTo(10000001));
     }
 
+    [Test] public void TheOwnPagesComeBackWithTheUnlock() {
+        var t = new ServerKeyTable(); t.Apply(new ByteReader(ServerKeyTable.Write(0, false, Keys, 1, Pages)));
+        var own = Enumerable.Range(0, 2).SelectMany(p => Enumerable.Range(0, 25).Select(s => t.Entry(p, s))).ToArray();
+        QuickSlotEntry[] Now() => Enumerable.Range(0, 2).SelectMany(p => Enumerable.Range(0, 25).Select(s => t.Entry(p, s))).ToArray();
+        t.Locked = true;                                                 // a skill set takes the slots
+        t.ClearPages();
+        t.SetEntry(1, 4, new QuickSlotEntry(10500010, 0, 0));
+        t.Locked = true;                                                 // a second set over the first: not the player's pages
+        t.ClearPages();
+        t.Locked = false;
+        Assert.That(Now(), Is.EqualTo(own));
+        Assert.That((t.PageCount, t.CurrentPage), Is.EqualTo((2, 1)));
+
+        // pages sent meanwhile are the player's
+        t.Locked = true;
+        t.ClearPages();
+        var one = new[] { new[] { (0, new QuickSlotEntry(10000002, 0, 0)) } };
+        t.Apply(new ByteReader(ServerKeyTable.Write(7, false, null, 0, one)));
+        Assert.That((t.PageNotified, t.PageCount, t.Entry(0, 0).IsEmpty), Is.EqualTo((false, 2, true)), "not on the slots yet");
+        t.Locked = false;
+        Assert.That((t.PageCount, t.CurrentPage, t.Entry(0, 0).SkillId), Is.EqualTo((1, 0, 10000002)));
+
+        // another character's table does not get them
+        t.Locked = true;
+        t.Reset();
+        t.Locked = false;
+        Assert.That((t.PageCount, t.Loaded), Is.EqualTo((0, false)));
+    }
+
     [Test] public void SetCurrentPageAndSetEntryUpdateState() {
         var t = new ServerKeyTable(); t.Apply(new ByteReader(ServerKeyTable.Write(0, false, Keys, 0, Pages)));
         Assert.That(t.SetCurrentPage(1), Is.True);

@@ -1105,9 +1105,12 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>A KeyTable packet taken into <see cref="UiModel.ServerKeys"/>: when SetQuickSlotPage took its page
     /// (<see cref="Ms2.Net.Packets.ServerKeyTable.PageNotified"/>), the NotifyShortkeyPage it posts
-    /// (<see cref="OnShortkeyPageNotify"/>); else the slots keep their own entries.</summary>
+    /// (<see cref="OnShortkeyPageNotify"/>); else the slots keep their own entries. Ours: a mode 0 while a skill set has the slots
+    /// (a server that sends the whole table at a ride off, with an effect's set still on) leaves the set there; its pages are the
+    /// player's own, which come back with the unlock.</summary>
     public void OnKeyTable()
     {
+        if (Model.ServerKeys is { PageNotified: true, Locked: true } && Model.SkillSets.Current != null) { ApplySkillSet(); return; }
         if (Model.ServerKeys is { PageNotified: true } t) OnShortkeyPageNotify(SlotFieldsPage, t.CurrentPage);
     }
 
@@ -1212,7 +1215,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// CKeyTable::SendKeyTableMode7 @0x14142f700 (keytable.cpp:2021-2034): nothing unless locked; the quick slots empty
     /// (UIMainPlayerInfo::ClearQuickSlots @0x1419f2a90, vfunc_11 in the update order), the lock is lifted, NotifySkillSetMode(false)
     /// turns the page buttons on, the changed keys go out (SendKeysToServer), then KeyTable mode 7 asks the server for the
-    /// pages, whose mode 7 answer fills the slots again (<see cref="OnShortkeyPageNotify"/>).
+    /// pages, whose mode 7 answer fills the slots again (<see cref="OnShortkeyPageNotify"/>). Ours: the player's own pages, kept
+    /// by the lock (<see cref="Ms2.Net.Packets.ServerKeyTable.Locked"/>), are shown at once, as a server may not answer.
     /// </summary>
     public void ReleaseSkillSet()
     {
@@ -1224,11 +1228,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 ClearSlot(i);
                 Host.Push(SlotBag + "." + i);
             }
-        t.Locked = false;
+        t.Locked = false;                                                       // the player's own pages are back
         Model.Keys.Locked = false;
         OnSkillSetMode(false);
         Model.Keys.SendKeysToServer();
         Send(new Ms2.Net.Packets.KeyTableUnlockRequest());
+        if (Host?.Entity == null) return;
+        SlotFieldsPage = -1;                                                    // every slot takes its entry
+        OnShortkeyPageNotify(t.CurrentPage, t.CurrentPage);
     }
 
     /// <summary>

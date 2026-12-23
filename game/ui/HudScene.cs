@@ -7461,7 +7461,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The player state the HUD quick slots read (SkillSlot): the live session's bag, skill book and own hands, else the offline
     /// inventory and a new character's book of the HUD's job; the field data of the current map id (offline: the field of the
-    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set has no feed yet and keeps its idle value; the buffs only feed the buff strip.
+    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set is <see cref="Ms2.Ui.UiModel.SkillSets"/>, which a mount and the own effects fill.
     /// </summary>
     ClientConstants slotConstants;
     Ms2.Ui.Skills.GlideDataTable slotGlides;      // Table/glideData.xml, read once

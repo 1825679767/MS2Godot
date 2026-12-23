@@ -942,7 +942,9 @@ public partial class HudTests
         Assert.That((t.Locked, m.Keys.Locked), Is.EqualTo((false, false)));
         Assert.That(modes, Is.EqualTo(new[] { true, false }));
         Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new KeyTableUnlockRequest() }), "mode 7 asks for the pages");
-        Assert.That(Enumerable.Range(0, 25).Select(c.ShownEntry), Is.All.EqualTo(default(QuickSlotEntry)), "ClearQuickSlots");
+        // the player's own pages, as the mode 7 sent while locked had them, without waiting for an answer
+        Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 3 }), "ClearQuickSlots, then the own page");
+        Assert.That(c.ShownEntry(3), Is.EqualTo(new QuickSlotEntry(10500001, 0, 0)));
         c.ApplySkillSet();
         Assert.That(sent, Has.Count.EqualTo(1), "not locked: a second release sends nothing");
 
@@ -954,6 +956,60 @@ public partial class HudTests
         c.RemoveSlot(3);                                                     // not fixed any more: the right click sends mode 5
         Assert.That(sent, Has.Count.EqualTo(2));
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A server that never answers the release's mode 7: the bar is the player's again when the last set goes, on the page
+    /// they were on; a whole table (mode 0) sent while a set shows changes the player's pages and leaves the set.</summary>
+    [Test]
+    [GameData]
+    public void ThePlayersOwnSlotsAreBackWithoutAnAnswerFromTheServer()
+    {
+        var m = Model();
+        var t = TwoPages();
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+        var table = Ms2.Ui.Skills.SkillSetTable.Load(System.Xml.Linq.XDocument.Parse(
+            """<ms2><skillSet id="1" skillIDs="10500010" skillLevels="1" /><skillSet id="2" skillIDs="10500011" skillLevels="1" /></ms2>"""), _ => true);
+        m.SkillSets = new Ms2.Ui.Skills.SkillSetList();
+        var c = new MainPlayerInfoController
+        {
+            SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = m.SkillSets.Current != null },
+        };
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        c.Send = sent.Add;
+        Load(c, m);
+        QuickSlotEntry[] Shown() => Enumerable.Range(0, 25).Select(c.ShownEntry).ToArray();
+        void Add(int id) { m.SkillSets.Add(id, table); c.ApplySkillSet(); }
+        void Remove(int id) { m.SkillSets.Remove(id, table); c.ApplySkillSet(); }
+
+        for (int page = 0; page < 2; page++)
+        {
+            t.SetCurrentPage(page);
+            c.OnShortkeyPageNotify(1 - page, page);
+            var own = Shown();
+            Assert.That(own.Any(e => !e.IsEmpty), Is.True, $"page {page + 1} has an entry");
+            foreach (int[] order in new[] { new[] { 1, 2 }, new[] { 2, 1 } })   // the lower set ends first, then the upper one
+            {
+                sent.Clear();
+                Add(1);
+                Add(2);
+                Assert.That(c.ShownEntry(4).SkillId, Is.EqualTo(10500011));
+                Remove(order[0]);
+                Assert.That(c.ShownEntry(4).SkillId, Is.EqualTo(order[0] == 1 ? 10500011 : 10500010), "the other set shows");
+                Assert.That(sent, Is.Empty);
+                Remove(order[1]);
+                Assert.That(Shown(), Is.EqualTo(own), $"page {page + 1}, set {order[0]} first");
+                Assert.That((t.CurrentPage, t.PageCount, c.ShortkeyPage), Is.EqualTo((page, 2, page + 1)));
+                Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new KeyTableUnlockRequest() }));
+            }
+        }
+
+        Add(1);
+        t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0,
+            new IReadOnlyList<(int, QuickSlotEntry)>[] { new[] { (9, new QuickSlotEntry(10500012, 0, 0)) } })));
+        c.OnKeyTable();
+        Assert.That((c.ShownEntry(4).SkillId, c.ShownEntry(9).SkillId), Is.EqualTo((10500010, 0)), "the set stays on the slots");
+        Remove(1);
+        Assert.That(Enumerable.Range(0, 25).Where(i => !c.ShownEntry(i).IsEmpty), Is.EqualTo(new[] { 9 }), "the table's page");
     }
 
     [Test]

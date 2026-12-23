@@ -136,9 +136,9 @@ public sealed class SkillSetList
     /// table's lock is lifted, so no lock outlives the MyPC that set it.
     /// <para>The client lifts the lock one step later: the new MyPC's CSkillSystem::Init (@0x141764a80, :1839-1846) applies
     /// no set, and CKeyTable::SendKeyTableMode7 (@0x14142f700, keytable.cpp:2021-2034) empties the slots, unlocks and sends
-    /// KeyTable mode 7, which the server answers with the pages. Both servers here send the pages (mode 7) before the new
-    /// field's FieldAddUser, which a locked table skips (keytable.cpp:355-356), and do not answer the request, so a lock
-    /// kept until then would leave the quick slots empty until the next ride off.</para>
+    /// KeyTable mode 7, which the server answers with the pages. Not every server answers it, and the pages one sends before
+    /// the new field's FieldAddUser meet a locked table, which skips them (keytable.cpp:355-356): so the lock goes here, and the
+    /// player's own pages come back with it (<see cref="Ms2.Net.Packets.ServerKeyTable.Locked"/>).</para>
     /// </summary>
     public void Drop(SkillSetTable table, Ms2.Net.Packets.ServerKeyTable keys, Action applied = null)
     {
