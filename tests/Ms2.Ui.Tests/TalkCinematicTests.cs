@@ -10,20 +10,9 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public partial class TalkCinematicTests
 {
-    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
-    static readonly PerDataSet<PackSet> packsBySet = new();
-    // the calling fixture's source (others open windows through this class too)
-    static MovieSource src => TestData.Movies(packs);
-
-    static PackSet Packs()
-    {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-        }
-        return packs;
-    }
+    // not kept here: other classes load the window too, beside this one, and each has its own movie source until it ends
+    internal static PackSet Packs() => TestData.Packs(DataSets.Dir());
+    static MovieSource src => TestData.Movies(Packs());
 
     internal const int Guard = 11000349;     // the Royal Guard by the Tria spawn plaza; the illust name is synthetic
 
@@ -38,7 +27,18 @@ public partial class TalkCinematicTests
                                                                    bool open = true, Func<IReadOnlyList<string>> pick = null)
     {
         Packs();
-        var c = new TalkCinematicController
+        var c = NewController(first, buttons, pick);
+        setup?.Invoke(c);
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        var h = NewHost(p, c, jobGroup);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 60 && open && !c.IsLoaded; i++) p.Tick();
+        foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
+        return (h, c, p, rt);
+    }
+
+    internal static TalkCinematicController NewController(TalkCinematicController.TalkContent first, int buttons, Func<IReadOnlyList<string>> pick = null) =>
+        new()
         {
             Talking = true, TalkNpcId = Guard, Content = first, ButtonSet = buttons,
             NpcName = id => id == Guard ? "Royal Guard" : "?",
@@ -46,18 +46,15 @@ public partial class TalkCinematicTests
             FileExists = p => p.EndsWith("guard_normal.dds"),
             ClientWidth = 1280, ClientHeight = 720, MovieScale = 1.43, PickTalkChoices = pick,
         };
-        setup?.Invoke(c);
-        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+
+    internal static UiHost NewHost(Player p, TalkCinematicController c, int jobGroup = 0)
+    {
         p.StageW = 1837; p.StageH = 1034;
         // the movie translator (GFxManager::Localize; the game's As3View reads korflash): the one key these pages format
         p.Translate = k => k == "$s_talk_script_reward_exp" ? "{0} Experience" : null;
         var model = new UiModel(GameTables.Shared(Packs(), "en"));
         model.Player.JobGroup = jobGroup;
-        var h = new UiHost(p, c, model);
-        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        for (int i = 0; i < 60 && open && !c.IsLoaded; i++) p.Tick();
-        foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
-        return (h, c, p, rt);
+        return new UiHost(p, c, model);
     }
 
     /// <summary>The talk type of a choice test's button set: the pick talk (set 5) lists the job and the talk choice (flags 1, 2, 8).</summary>
@@ -553,7 +550,7 @@ public partial class TalkCinematicTests
     [GameData]
     public void EveryBoatNpcsJobPageLeavesForTheFieldAndTakesTheBoat()
     {
-        Packs();
+        var packs = Packs();
         var npcs = Ms2.Formats.World.NpcTable.For(packs);
         var tables = GameTables.Shared(packs, "en");
         var scripts = new Ms2.Formats.World.NpcScriptTable(packs, new Ms2.Formats.World.GameStrings(packs, "en"), e => Ms2.Ui.FeatureElements.IsAvailable(packs, e));

@@ -118,7 +118,7 @@ public sealed partial class NativePictures
 {
     readonly NativeArt art;
     readonly string movie;
-    readonly Dictionary<(string Symbol, int Frame, Transform2D Place, int Nested, string Part, string Within), NativePicture> cache = new();
+    readonly Dictionary<(string Symbol, int Frame, Transform2D Place, int Nested, string Part, string Within, int Outer), NativePicture> cache = new();
     readonly Dictionary<JsonObject, Kid[]> kids = new();
 
     public NativePictures(NativeArt art, string movie) { this.art = art; this.movie = movie; }
@@ -130,18 +130,19 @@ public sealed partial class NativePictures
     /// <summary>Some of the symbol's own children only: those <paramref name="keep"/> takes by instance name and class
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
     /// those of that child, drawn where the symbol has it and through the symbol's grid. <paramref name="from"/> and
-    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.</summary>
+    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.
+    /// <paramref name="outer"/> is the symbol's own frame while <paramref name="frame"/> is the child's.</summary>
     public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null,
-        int from = int.MinValue, int to = int.MaxValue) =>
-        Get(symbol, frame, place, 0, part, keep, within, from, to);
+        int from = int.MinValue, int to = int.MaxValue, int outer = 0) =>
+        Get(symbol, frame, place, 0, part, keep, within, from, to, outer);
 
     NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null,
-        int from = int.MinValue, int to = int.MaxValue)
+        int from = int.MinValue, int to = int.MaxValue, int outer = 0)
     {
-        var key = (symbol, frame, place, nested, part, within);
+        var key = (symbol, frame, place, nested, part, within, outer);
         if (!cache.TryGetValue(key, out var p))
         {
-            p = Flatten(symbol, frame, place, nested, keep, within, from, to);
+            p = Flatten(symbol, frame, place, nested, keep, within, from, to, null, outer);
             if (!preparing) Late.Add(symbol);
             else if (p.NeedsTexture) return p;      // the main thread flattens it when it is first drawn
             cache[key] = p;
@@ -161,7 +162,7 @@ public sealed partial class NativePictures
     public readonly List<string> Late = new();
     /// <summary>The pictures made so far (for the scene test).</summary>
     internal IEnumerable<(string Name, NativePicture Picture)> Made =>
-        cache.Select(p => ($"{p.Key.Symbol} {p.Key.Frame} {p.Key.Place} {p.Key.Nested} {p.Key.Part} {p.Key.Within}", p.Value));
+        cache.Select(p => ($"{p.Key.Symbol} {p.Key.Frame} {p.Key.Place} {p.Key.Nested} {p.Key.Part} {p.Key.Within} {p.Key.Outer}", p.Value));
 
     /// <summary>Runs <paramref name="ask"/>, which asks for the pictures a window will draw, without making a texture.</summary>
     public void Prepare(Action<NativePictures> ask)
@@ -210,11 +211,11 @@ public sealed partial class NativePictures
     }
 
     NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
-        Vector2? fit = null)
+        Vector2? fit = null, int outer = 0)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
+            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : outer, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
