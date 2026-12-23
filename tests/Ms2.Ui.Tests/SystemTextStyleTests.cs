@@ -370,6 +370,23 @@ public class SystemTextStyleTests
         Assert.That(lackMerat, Is.EqualTo(0));
     }
 
+    /// <summary>DepositMesos / WithdrawMesos (uistatuseventlistener.cpp:1036-1045, :1070): the largest amount grouped in 0xee and
+    /// 0x2b3; an error code (0x2af) and a slot count (0x2b0) as they are.</summary>
+    [Test]
+    public void TheBanksMesoNoticesGroupTheirAmounts()
+    {
+        string Shown(StorageErrorKind kind, int id, string format)
+        {
+            string shown = null;
+            StoreDialogController.DispatchError(new StorageErrorText(kind, id, 2000000000), _ => format, (t, _) => shown = t, t => shown = t, () => { });
+            return shown;
+        }
+        Assert.That(Shown(StorageErrorKind.Notice, 0xee, "{0}~{1}"), Is.EqualTo("1~2,000,000,000"));
+        Assert.That(Shown(StorageErrorKind.Notice, 0x2b3, "{0}"), Is.EqualTo("2,000,000,000"));
+        Assert.That(Shown(StorageErrorKind.Notice, 0x2af, "{0}"), Is.EqualTo("2000000000"));
+        Assert.That(Shown(StorageErrorKind.BoxWithNumber, 0x2b0, "{0}"), Is.EqualTo("2000000000"));
+    }
+
     /// <summary>
     /// Source census over game/ui/, game/net/, and game/scripts/: verifies that no notice wiring discards a notice
     /// style/type/kind parameter into 1-arg Warning SystemNoticeText(text) or SystemNoticeSink, and that every audited

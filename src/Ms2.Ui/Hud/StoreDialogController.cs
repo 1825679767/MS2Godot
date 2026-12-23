@@ -937,7 +937,13 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         {
             case StorageErrorKind.Notice:
                 if (t.Number is long n0)
-                    text = t.StringId == 0xee ? ClientFormat.Format(text, 1, n0) : ClientFormat.Format(text, n0);
+                    // DepositMesos / WithdrawMesos (uistatuseventlistener.cpp:1036, :1045) group the amounts (FUN_1409404f0, FUN_140763e10)
+                    text = t.StringId switch
+                    {
+                        0xee => ClientFormat.Format(text, 1, Group(n0)),
+                        0x2b3 => ClientFormat.Format(text, Group(n0)),
+                        _ => ClientFormat.Format(text, n0),
+                    };
                 // CStore::OnError (@0x140de4360, store.cpp:885): case 0xc (0xf1) passes bLog = 0; store.cpp:888-920 pass (1, 1)
                 showNotice?.Invoke(text, t.StringId != 0xf1);
                 break;
