@@ -45,9 +45,38 @@ public class AsDisplayObject : AsEventDispatcher
     // The state the renderer reads is set through these properties, which mark the object when the value changes
     // (see MarkChanged). A matrix, symbol or blend change also changes what the descendants are drawn through (their
     // screen scale, a scale-9 grid, the blend they inherit), so it marks the subtree as a whole.
-    public Mat Matrix { get => matrix; set { if (!Same(matrix, value)) { matrix = value; MarkChanged(true); } } }
-    public Cx Color { get => color; set { if (color != value) { color = value; MarkChanged(); } } }
+    // A timeline child whose clip holds its moves back (AsMovieClip.MovesHeld) takes them before either is read or set.
+    public Mat Matrix
+    {
+        get { if (MovesDue) TakeMoves(); return matrix; }
+        set { if (MovesDue) TakeMoves(); if (!Same(matrix, value)) { matrix = value; MarkChanged(true); } }
+    }
+    public Cx Color
+    {
+        get { if (MovesDue) TakeMoves(); return color; }
+        set { if (MovesDue) TakeMoves(); if (color != value) { color = value; MarkChanged(); } }
+    }
+    /// <summary>The timeline moves of the frames its clip passed unseen are not applied to this object yet (<see cref="AsMovieClip.MovesHeld"/>).</summary>
+    internal bool MovesDue;
+    void TakeMoves()
+    {
+        MovesDue = false;
+        (Parent as AsMovieClip)?.SettleMoves();
+    }
+    /// <summary>
+    /// This object, or one under it, is or was the script mask or the hit area of an object that may be elsewhere: its place
+    /// counts even while it is hidden, so no clip above it holds its timeline moves back. Set on every ancestor, never cleared.
+    /// </summary>
+    internal bool Lent { get; private set; }
+    internal void MarkLent() { for (var o = this; o != null && !o.Lent; o = o.DrawnParent) o.Lent = true; }
     public bool IsVisible { get => isVisible; set { if (isVisible != value) { isVisible = value; MarkChanged(); } } }
+    /// <summary>
+    /// The host placed this object, and all it can draw, outside the stage: the view and the mouse pass over it as over a
+    /// hidden one and its clips hold their moves (<see cref="AsMovieClip.MovesHeld"/>), but it plays on, and scripts find it
+    /// as visible as they left it. Whoever sets it clears it before the object can reach the stage again.
+    /// </summary>
+    public bool OffStage { get => offStage; set { if (offStage != value) { offStage = value; MarkChanged(); } } }
+    bool offStage;
     /// <summary>The symbol this object draws (shape, text, sprite timeline), with the scope its ids resolve in.</summary>
     public JsonObject Symbol { get => symbol; set { if (symbol != value) { symbol = value; MarkChanged(true); } } }
     public SymbolScope Scope { get => scope; set { if (scope != value) { scope = value; MarkChanged(); } } }
@@ -64,7 +93,7 @@ public class AsDisplayObject : AsEventDispatcher
         set { var old = MaskObject; if (old == value) return; old?.MarkChanged(); Rare.MaskObject = value; value?.MarkChanged(); MarkChanged(true); }
     }
     /// <summary>The display object this one is the script mask of (DisplayObject::IsUsedAsMask).</summary>
-    public AsDisplayObject MaskOwner { get => rare?.MaskOwner; set { if (value != null || rare != null) Rare.MaskOwner = value; } }
+    public AsDisplayObject MaskOwner { get => rare?.MaskOwner; set { if (value != null || rare != null) Rare.MaskOwner = value; if (value != null) MarkLent(); } }
     /// <summary>
     /// DisplayObject.scrollRect, kept as set. In the client (Scaleform) a window shifts and clips what the object draws:
     /// SetScrollRect 0x1425f5a70 (sfr_gfx_06.cpp:1723) stores it, and SetMatrix 0x1425f5010 (sfr_gfx_06.cpp:1583-1597)
@@ -116,7 +145,7 @@ public class AsDisplayObject : AsEventDispatcher
     public void MarkChanged(bool deep = false)
     {
         Changes++;
-        if (Class?.Runtime is { } rt) rt.DisplayMarks++;
+        if (Class?.Runtime is { } rt) { rt.DisplayMarks++; if (rt.TimelineDepth == 0) rt.Touches++; }
         marks |= deep ? Marks.Own | Marks.Subtree | Marks.Deep : Marks.Own | Marks.Subtree;
         for (var p = Parent ?? MarkOwner; p != null && (p.marks & Marks.Subtree) == 0; p = p.Parent ?? p.MarkOwner) p.marks |= Marks.Subtree;
         BoundsChanged();
@@ -169,8 +198,9 @@ public class AsDisplayObject : AsEventDispatcher
 
     [AsCtor] void Ctor(object[] a) { }
 
-    public void ScriptMoved() => MatrixLocked = true;
-    public void ScriptColored() => ColorLocked = true;
+    // held timeline moves come before the lock that keeps later ones out
+    public void ScriptMoved() { if (MovesDue) TakeMoves(); MatrixLocked = true; }
+    public void ScriptColored() { if (MovesDue) TakeMoves(); ColorLocked = true; }
     public Player P => RT.Player;
 
     [As] public string name { get => InstanceName ?? ""; set => InstanceName = value; }
@@ -545,6 +575,8 @@ public class AsContainer : AsInteractiveObject
 
     public override RectD LocalBounds()
     {
+        // before a child's bounds are kept: the moves mark the children, which would end them again under this answer
+        (this as AsMovieClip)?.SettleMoves();
         var r = base.LocalBounds();
         if (this is AsMovieClip || this is AsSprite) r = OwnGraphicsBounds();
         foreach (var c in Children)
@@ -736,7 +768,7 @@ public class AsSprite : AsContainer
     [As] public bool buttonMode { get; set; }
     [As] public bool useHandCursor { get; set; } = true;
     public AsSprite HitAreaObject;
-    [As] public AsSprite hitArea { get => HitAreaObject; set { if (HitAreaObject != null) HitAreaObject.IsHitAreaOf = null; HitAreaObject = value; if (value != null) value.IsHitAreaOf = this; } }
+    [As] public AsSprite hitArea { get => HitAreaObject; set { if (HitAreaObject != null) HitAreaObject.IsHitAreaOf = null; HitAreaObject = value; if (value != null) { value.IsHitAreaOf = this; value.MarkLent(); } } }
     public AsSprite IsHitAreaOf;
     /// <summary>
     /// Sprite::dropTargetGet (sfr_as3_07.cpp:3619): the topmost entity under the last mouse position with every object
@@ -794,13 +826,14 @@ public class AsMovieClip : AsSprite
         get => tl;
         set
         {
+            SettleMoves();
             if (live != null && !ReferenceEquals(tl?.Placements, value?.Placements)) live = null;
             tl = value;
             TrackPlaying();
         }
     }
     public int Frame;                       // 0-based
-    public bool Playing { get => playing; set { playing = value; TrackPlaying(); } }
+    public bool Playing { get => playing; set { if (playing != value && Class?.Runtime is { } rt) rt.Touches++; playing = value; TrackPlaying(); } }
     // made at the first addFrameScript: most clips of a built movie have none (a tooltip builds a few hundred clips per hover)
     Dictionary<int, AsFunction> frameScripts;
     /// <summary>The frame scripts by 0-based frame (addFrameScript).</summary>
@@ -839,6 +872,17 @@ public class AsMovieClip : AsSprite
     /// same shape again instead of making a new one (a looping digit clip swaps a shape every frame). Made at the first one.
     /// </summary>
     internal Dictionary<JsonObject, AsShape> Spares;
+    /// <summary>
+    /// The clip runs where nothing draws it (it or an ancestor is hidden) and its frames only move and colour the same
+    /// children (<see cref="Timeline.MovesOnly"/>): the frame counts on, but the moves wait. Each moved child has
+    /// <see cref="AsDisplayObject.MovesDue"/> set, so the first read or write of its matrix or colour, a change of the child
+    /// list, a goto and the first tick the clip can be seen again apply them, with the values the frames would have left.
+    /// </summary>
+    internal bool MovesHeld;
+    /// <summary>The held frames went past the last one: a child that keeps its matrix at the first frames has the last frame's.</summary>
+    internal bool HeldPastEnd;
+    /// <summary>Applies the held moves (no effect when none are held).</summary>
+    internal void SettleMoves() { if (MovesHeld) Player.ApplyHeldMoves(this); }
     public bool TimelineBuilt;
     public int LastScriptFrame = -1;
     internal bool ScriptQueued;             // in the player's scriptQueue (Flag_NeedExecuteFrame set)
@@ -937,7 +981,7 @@ public sealed class Timeline
     public Timeline() { Labels = new(); Placements = new(); }
 
     // a layout timeline's clip takes the shared lists (field initializers made two lists per clip only to drop them)
-    Timeline(SymbolScope scope, Parts r) { Scope = scope; Frames = r.Frames; Labels = r.Labels; Placements = r.Placements; Tracks = r.Tracks; }
+    Timeline(SymbolScope scope, Parts r) { Scope = scope; Frames = r.Frames; Labels = r.Labels; Placements = r.Placements; Tracks = r.Tracks; MovesOnly = r.MovesOnly; }
 
     public static Timeline From(JsonObject tl, SymbolScope scope)
     {
@@ -946,7 +990,7 @@ public sealed class Timeline
     }
 
     // each clip of a symbol used to copy the labels and placements into new lists (7 MB of a 26 s tooltip hover sweep)
-    sealed record Parts(int Frames, List<(int Frame, string Name)> Labels, List<JsonObject> Placements, Track[] Tracks);
+    sealed record Parts(int Frames, List<(int Frame, string Name)> Labels, List<JsonObject> Placements, Track[] Tracks, bool MovesOnly);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, Parts> ReadCache = new();
 
     static Parts Read(JsonObject tl)
@@ -955,7 +999,20 @@ public sealed class Timeline
         var placements = new List<JsonObject>();
         if (tl["labels"] is JsonArray la) foreach (var l in la) labels.Add((J.Iv(l["frame"]), (string)l["name"]));
         if (tl["children"] is JsonArray ch) foreach (var c in ch) placements.Add((JsonObject)c);
-        return new Parts(J.I(tl["frames"]) ?? 1, labels, placements, Compile(tl));
+        int frames = J.I(tl["frames"]) ?? 1;
+        var tracks = Compile(tl);
+        return new Parts(frames, labels, placements, tracks, OnlyMoves(tracks, frames));
+    }
+
+    /// <summary>Every placement is there from the first frame to the last and its moves set nothing but matrices and colour
+    /// transforms: no frame places or removes an object, and a frame's outcome does not depend on the frames before it
+    /// (but for the matrix a placement keeps, see <see cref="AsMovieClip.HeldPastEnd"/>).</summary>
+    public readonly bool MovesOnly;
+
+    static bool OnlyMoves(Track[] tracks, int frames)
+    {
+        foreach (var t in tracks) if (t.First > 0 || t.Last < frames - 1 || t.HasExtras) return false;
+        return tracks.Length > 0;
     }
 
     /// <summary>Per placement (in <see cref="Placements"/> order): its frame span and its moves, read once per layout timeline.</summary>
@@ -1231,7 +1288,7 @@ public class AsSimpleButton : AsInteractiveObject
         if (old == value) return;
         slot = value;
         if (old != null && old.MarkOwner == this && old != up && old != over && old != down && old != hit) old.MarkOwner = null;
-        if (value != null) { value.MarkOwner = this; value.MarkChanged(true); }
+        if (value != null) { value.MarkOwner = this; value.MarkChanged(true); if (value.Lent) MarkLent(); }
         MarkChanged();
     }
     [As] public AsDisplayObject upState { get => up; set => SetState(ref up, value); }
@@ -1724,13 +1781,21 @@ public sealed class ChildList : IList<AsDisplayObject>, IReadOnlyList<AsDisplayO
     public AsDisplayObject this[int index]
     {
         get => items[index];
-        set { if (items[index] == value) return; items[index] = value; version++; owner.MarkChanged(); value?.MarkChanged(true); }
+        set { if (items[index] == value) return; Leaving(); items[index] = value; version++; owner.MarkChanged(); Entered(value); }
     }
-    public void Add(AsDisplayObject item) { items.Add(item); version++; owner.MarkChanged(); item?.MarkChanged(true); }
-    public void Insert(int index, AsDisplayObject item) { items.Insert(index, item); version++; owner.MarkChanged(); item?.MarkChanged(true); }
-    public bool Remove(AsDisplayObject item) { if (!items.Remove(item)) return false; version++; owner.MarkChanged(); return true; }
-    public void RemoveAt(int index) { items.RemoveAt(index); version++; owner.MarkChanged(); }
-    public void Clear() { if (items.Count == 0) return; items.Clear(); version++; owner.MarkChanged(); }
+    public void Add(AsDisplayObject item) { items.Add(item); version++; owner.MarkChanged(); Entered(item); }
+    public void Insert(int index, AsDisplayObject item) { items.Insert(index, item); version++; owner.MarkChanged(); Entered(item); }
+    public bool Remove(AsDisplayObject item) { Leaving(); if (!items.Remove(item)) return false; version++; owner.MarkChanged(); return true; }
+    public void RemoveAt(int index) { Leaving(); items.RemoveAt(index); version++; owner.MarkChanged(); }
+    public void Clear() { if (items.Count == 0) return; Leaving(); items.Clear(); version++; owner.MarkChanged(); }
+    // a child that leaves takes the timeline moves its clip held back (it finds the clip by its parent)
+    void Leaving() => (owner as AsMovieClip)?.SettleMoves();
+    void Entered(AsDisplayObject item)
+    {
+        if (item == null) return;
+        item.MarkChanged(true);
+        if (item.Lent) owner.MarkLent();
+    }
     public int IndexOf(AsDisplayObject item) => items.IndexOf(item);
     public bool Contains(AsDisplayObject item) => items.Contains(item);
     public void CopyTo(AsDisplayObject[] array, int arrayIndex) => items.CopyTo(array, arrayIndex);
