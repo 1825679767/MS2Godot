@@ -302,7 +302,8 @@ public partial class StoreWindowDriver : Node
         foreach (var b in new StoreWindow().Buttons)
         {
             float middle = At(b.X + StoreWindow.IconSize / 2, 0).X;
-            var icon = Ink(b.Label + " icon", b.X, StoreWindow.ButtonY, StoreWindow.IconSize, StoreWindow.IconSize);
+            // with enough of the panel around it that the panel, not the button's shaded face, is the ground
+            var icon = Ink(b.Label + " icon", b.X - 11, StoreWindow.ButtonY - 3, StoreWindow.IconSize + 22, StoreWindow.IconSize + 6);
             var label = Ink(b.Label, b.X + StoreWindow.LabelX, StoreWindow.ButtonY + StoreWindow.LabelY, StoreWindow.LabelWidth, StoreWindow.LabelHeight);
             Same(b.Label + " icon, middle", icon.GetCenter().X, middle);
             Same(b.Label + ", middle", label.GetCenter().X, middle);
