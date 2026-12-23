@@ -510,6 +510,7 @@ public sealed partial class MeratMarketDialogController
             }
         }
         if (icons is not { Count: > 0 }) ChangeModelAfterUnequip();
+            HideClip(kind, icon);
         PreviewChanged?.Invoke();
     }
 
