@@ -1,4 +1,4 @@
-﻿using Ms2.Quest;
+using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -794,6 +794,45 @@ public class DungeonRoomPanelTests
         Assert.That(e.Sent, Is.Empty, "nothing is sent before the answer");
         e.Boxes[0].Callback(0, e.Boxes[0]);
         Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id) }));
+    }
+
+    /// <summary>GMS2 uidungeonroomdialog.cpp:1380-1430, 1553-1575: with a bag item of the coupon's ticket tag the global version's box has a
+    /// checked check box, and the yes sends the item's uid; unchecked, or without the item, it sends 0. No sends nothing.</summary>
+    [Test]
+    [GameData]
+    public void TheExtraRewardBoxOffersTheCouponOfTheBagInTheGlobalVersion()
+    {
+        var room = Room(r => r.GroupType > 0 && r.HasExtraRewardTicket && r.UnionRewardId == 0 && Rooms().ExtraRewardTicketCost(r, 0) > 0, "an extra reward ticket with a cost");
+        string old = Rooms().GetCoupon(room).TicketTag;
+        Rooms().GetCoupon(room).TicketTag = "DungeonRewardTicketB";   // the KMS table's rows have other tags
+        try
+        {
+            var tags = new List<int>();
+            var e = Make(room);
+            (long, string)? held = (0x1122334455667788, "ticket");
+            e.C.Hooks.FindCoupon = tag => { tags.Add(tag); return held; };
+            MessageBoxData Ask() { e.Boxes.Clear(); e.Sent.Clear(); e.Panel.OnAddExtraRewardCount(); return e.Boxes.Single(); }
+
+            var box = Ask();
+            Assert.That(tags, Is.EqualTo(new[] { Ms2.Ui.Items.ItemTags.ByName("DungeonRewardTicketB") }));
+            Assert.That((box.Type, box.Check0Selected, box.Flags & 8), Is.EqualTo((0x18, true, 8)));
+            box.Callback(1, box);
+            Assert.That(e.Sent, Is.Empty, "no");
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0x1122334455667788) }));
+
+            box = Ask();
+            box.Check0Selected = false;
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0) }), "unchecked");
+
+            held = null;
+            box = Ask();
+            Assert.That((box.Type, box.Flags & 8), Is.EqualTo((1, 0)), "no coupon in the bag: the plain box");
+            box.Callback(0, box);
+            Assert.That(e.Sent, Is.EqualTo(new IOutPacket[] { new RoomDungeonUseExtraRewardRequest(room.Id, 0) }));
+        }
+        finally { Rooms().GetCoupon(room).TicketTag = old; }
     }
 
     [Test]

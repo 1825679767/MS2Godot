@@ -255,6 +255,8 @@ public sealed class DungeonRoomTable
 
     /// <summary>GetCouponBaseItemID / GetCouponTicketTag / CanBuyCouponInMeratMarket / GetCouponMaxExtraCount (@0x14031e110-0x14031e340): 0 or false without a coupon.</summary>
     public uint CouponBaseItemId(DungeonRoomData room) => GetCoupon(room)?.BaseItemId ?? 0;
+    /// <summary>The name of GetCouponTicketTag's item tag (<see cref="DungeonRewardCoupon.TicketTag"/>), "" without a coupon.</summary>
+    public string CouponTicketTag(DungeonRoomData room) => GetCoupon(room)?.TicketTag ?? "";
     public bool CanBuyCouponInMeratMarket(DungeonRoomData room) => GetCoupon(room)?.CanBuyInMeratMarket ?? false;
     public int CouponMaxExtraCount(DungeonRoomData room) => (int)(GetCoupon(room)?.MaxExtraCount ?? 0);
 
