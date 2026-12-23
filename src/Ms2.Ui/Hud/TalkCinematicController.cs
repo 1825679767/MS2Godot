@@ -102,6 +102,8 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     int inFlight;
     bool pending => inFlight > 0;
+    /// <summary>A request is out and its answer is not here yet.</summary>
+    public bool Waiting => pending;
     /// <summary>The script id and page index of <see cref="Content"/>, which the next-page prediction starts from (-1 when not known).</summary>
     public int ScriptId = -1, Page = -1;
 
@@ -153,8 +155,21 @@ public sealed class TalkCinematicController : UiController
         public bool Jackpot;
         public List<Item> Items = new();
         public void Clear() { Items.Clear(); Merat = Meso = 0; Exp = Affinity = 0; Jackpot = false; }
+        public void Add(TalkReward other)
+        {
+            Items.AddRange(other.Items);
+            (Merat, Meso, Exp, Affinity, Jackpot) = (Merat + other.Merat, Meso + other.Meso, Exp + other.Exp, Affinity + other.Affinity, Jackpot || other.Jackpot);
+        }
     }
     public TalkReward Reward => Rewards.Reward;
+    TalkReward taken;       // what the shown page took out of it
+
+    /// <summary>The shown page's reward goes back to the talk's: another window that opens at this page shows it again.</summary>
+    public void GiveRewardBack()
+    {
+        if (taken != null) Reward.Add(taken);
+        taken = null;
+    }
 
     /// <summary>GetTalkNpc()->GetMaid(): the maid the player talks to, null for another npc.</summary>
     public Func<Ms2.Net.Packets.MaidRecord> TalkMaid = () => null;
@@ -700,6 +715,7 @@ public sealed class TalkCinematicController : UiController
         if (content == null || !loaded || !talkComplete) return false;
         if (Host.Entity == null) return false;
         shown = content;
+        taken = null;
         talkComplete = false;
         SetComponent(CreateComponent(ButtonSet));
         if (component == null) return false;
@@ -1339,8 +1355,13 @@ public sealed class TalkCinematicController : UiController
             ItemSlot(Reward.Items[i], key);
             reward.Items.Add(key);
         }
+        if (any)
+        {
+            page.Reward = reward;
+            taken = new();
+            taken.Add(Reward);
+        }
         Reward.Clear();
-        if (any) page.Reward = reward;
         return any;
     }
 

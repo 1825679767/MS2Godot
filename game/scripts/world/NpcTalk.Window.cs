@@ -67,10 +67,16 @@ public sealed partial class NpcTalk
         return m;
     }
 
-    /// <summary>The native window turned out to lack a part when it was drawn: the talk goes on, at its page, in the movie's.</summary>
+    MovieDialog openAgain;      // waits for the server's answer
+
+    /// <summary>The native window turned out to lack a part when it was drawn: the talk goes on, at its page, in the movie's. A request
+    /// that is out is waited for: the new window would not know of it, and its page would be answered twice.</summary>
     void OpenAgain(MovieDialog asked)
     {
+        openAgain = null;
         if (asked != window || side is not { Talking: true }) return;
+        if (side.Waiting) { openAgain = asked; return; }
+        side.GiveRewardBack();
         var (npc, set, quests) = (talking, side.ButtonSet, side.QuestIds.ToList());
         var kept = (script, page, packetNpc, specialNpc, withoutNpc);
         keepTalkingAfterTeardown = true;

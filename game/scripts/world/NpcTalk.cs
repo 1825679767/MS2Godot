@@ -1480,6 +1480,7 @@ public sealed partial class NpcTalk : Node
     {
         if (window != null) player.Input2 = Vector2.Zero;
         if (window != null && side != null) FastTalk(delta);
+        if (openAgain != null) OpenAgain(openAgain);
         EndTalkIfNpcGone();
     }
 

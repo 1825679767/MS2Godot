@@ -80,6 +80,33 @@ public partial class TalkWindowTests
         Assert.That(Try(2), Is.EqualTo(Try(0)), "the phone");
     }
 
+    /// <summary>The movie's window takes over at the native one's page: its reward shows again, once, and a request that is out is known.</summary>
+    [Test]
+    [GameData]
+    public void AnotherWindowAtTheSamePageShowsItsRewardAgain()
+    {
+        var kept = new TalkRewardIntake();
+        kept.OnRewardMeso(4321);
+        kept.OnRewardMerat(5);
+        TalkCinematicController.TalkContent Gives() => new() { Script = "Here you go.", OpenTalkReward = true };
+        var t = Open(true, Gives(), 4, c => c.Rewards = kept);
+        t.Run(90);
+        Assert.That((t.Window.Values.Count, kept.Reward.Meso, t.C.Waiting), Is.EqualTo((2, 0L, false)));
+        string shown = string.Join("|", t.Window.Values);
+        t.C.GiveRewardBack();
+        t.C.GiveRewardBack();
+        Assert.That((kept.Reward.Meso, kept.Reward.Merat), Is.EqualTo((4321L, 5L)));
+        var again = Open(true, Gives(), 4, c => c.Rewards = kept);
+        Assert.That(string.Join("|", again.Window.Values), Is.EqualTo(shown));
+        again.Run(90);
+        again.C.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(again.C.Waiting, Is.True);
+        again.C.OnServerPage(new() { Script = "Two" }, 4);
+        Assert.That(again.C.Waiting, Is.False);
+        again.C.GiveRewardBack();
+        Assert.That(kept.Reward.Meso, Is.Zero, "a page left keeps nothing");
+    }
+
     /// <summary>The pick talk's own choices stand before the quests, the job and the talk, and each answers with its place in that list.</summary>
     [Test]
     [GameData]
