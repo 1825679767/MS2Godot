@@ -4078,6 +4078,7 @@ public partial class HudScene : Node, IUiStageHost
         // the air taxi (CheckCashTaxi, FUN_141b614c0, TakeCashTaxi): the live session's bag, VIP time and cash call
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
         c.PlayerVip = () => Ms2Godot.Net.LiveSession.Instance is { } l && l.Me.PremiumTime > l.ServerTime;   // PC::IsVip
+        c.PlayerInCubeMode = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.InCubeMode == true;   // the box 0x92 instead of a move
         c.FeatureEnabled = id => hudModel.IsFeatureEnabled(id);
         c.FreeAirTaxi = () => Ms2Godot.Net.LiveSession.Instance?.EventStates.FreeAirTaxiActive ?? false;   // CGameRule::IsFreeAirTaxiActive
         c.TicketCount = tag => Ms2Godot.Net.LiveSession.Instance?.TicketCount(tag) ?? 0;
