@@ -351,6 +351,19 @@ public class MeratPackTests
         Assert.That((r.Buys.Single().StarPoint, r.Buys[0].Option), Is.EqualTo((true, Pack10)));
     }
 
+    /// <summary>A pack without a point price gives none, whatever number the server sends with it.</summary>
+    [Test, GameData]
+    public void APackWithoutStarPointsAddsNone()
+    {
+        var r = new Rig(starEvent: true);
+        var m = r.Premium();
+        m.Subs.First(s => s.Id == Pack10).HasPoint = false;
+        r.Page(m);
+        r.Click("OnClickBuy");
+        r.Pick(1);
+        Assert.That(r.Bill.Paybacks.GetValueOrDefault(0xf), Is.EqualTo(0));
+    }
+
     /// <summary>MailBook asks the field for its tutorial flag: the HUD hands it over where it takes the session's mails.</summary>
     [Test]
     public void TheHudTellsTheMailBookAboutTutorialFields()

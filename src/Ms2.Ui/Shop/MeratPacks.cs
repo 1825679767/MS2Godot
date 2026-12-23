@@ -3,7 +3,8 @@ using Ms2.Quest;
 
 namespace Ms2.Ui.Shop;
 
-/// <summary>One choice of a premium product: the product itself (<see cref="Id"/> 0) or one of its sub products, a pack.</summary>
+/// <summary>One choice of a premium product: the product itself (<see cref="Id"/> 0) or one of its sub products, a pack. Its points are 0
+/// without a point price (CDBPremiumProduct::GetPoint).</summary>
 public readonly record struct MeratPack(int Id, int ItemId, int Quantity, int Days, int Bonus, long SalePrice, long Price, bool HasPoint, long Point);
 
 /// <summary>A row of the bill's drop down (ASBillData::AddOptionRow @0x1409ad420, asbilldata.cpp:596).</summary>
@@ -21,7 +22,7 @@ public static class MeratPacks
     public static List<MeratPack> Of(MeratPremiumProduct m, GameTables tables, Func<MeratPremiumProduct, long> salePrice)
     {
         MeratPack Pack(MeratPremiumProduct p, int id) =>
-            new(id, p.ItemId, p.Quantity, p.DurationDays, p.BonusQuantity, salePrice(p), p.Price, p.HasPoint, p.Point);
+            new(id, p.ItemId, p.Quantity, p.DurationDays, p.BonusQuantity, salePrice(p), p.Price, p.HasPoint, p.HasPoint ? p.Point : 0);
         return Sorted(Pack(m, 0), Has(m) ? m.Subs.Select(s => Pack(s, s.Id)) : [], tables);
     }
 
@@ -29,7 +30,7 @@ public static class MeratPacks
     public static List<MeratPack> Of(PremiumProduct m, GameTables tables, ShopSaleEvents events)
     {
         MeratPack Pack(PremiumProduct p, int id) =>
-            new(id, p.ItemId, p.ItemCount, p.ItemDays, p.ItemBonus, events.SalePrice(p, id == 0 ? null : m), p.Price, p.PointPrice, p.Point);
+            new(id, p.ItemId, p.ItemCount, p.ItemDays, p.ItemBonus, events.SalePrice(p, id == 0 ? null : m), p.Price, p.PointPrice, p.PointPrice ? p.Point : 0);
         return Sorted(Pack(m, 0), m.Type == 1 ? m.Sub.Select(s => Pack(s, s.Id)) : [], tables);
     }
 
