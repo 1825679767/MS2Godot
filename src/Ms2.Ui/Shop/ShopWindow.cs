@@ -596,8 +596,11 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         var from = pressed;
         var item = pressedOn;
+        var held = hover;
         Drop();
         MouseMove(x, y);
+        // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
+        if (from.Part != ShopPart.None && hover == held && hover != from && hover.Part != ShopPart.None) Hovered?.Invoke(hover, hover);
         if (from.Part == ShopPart.None || hover != from || !Equals(item, On(from))) return;
         Click(from, x, y, shift);
     }

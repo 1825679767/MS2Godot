@@ -103,6 +103,26 @@ public class ShopWindowTests
         Assert.That(s.Take(), Is.Empty, "the second press of a double click");
     }
 
+    /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
+    [Test]
+    public void ThePartAPressEndsOnIsHoveredAgain()
+    {
+        var s = new Shop();
+        var told = new List<string>();
+        s.W.Hovered += (from, to) => told.Add($"{from.Part} {from.Index} > {to.Part} {to.Index} {(s.W.Pressing ? "held" : "free")}");
+        (double X, double Y) At(int shown) { var c = s.L.CellAt(shown); return (c.X + 10, c.Y + 10); }
+        s.W.MouseMove(At(0).X, At(0).Y);
+        s.W.MouseDown(At(0).X, At(0).Y);
+        s.W.MouseMove(At(1).X, At(1).Y);
+        s.W.MouseUp(At(1).X, At(1).Y, false);
+        Assert.That(told, Is.EqualTo(new[] { "None 0 > Cell 0 free", "Cell 0 > Cell 1 held", "Cell 1 > Cell 1 free" }));
+        Assert.That(s.Take(), Is.Empty);
+        told.Clear();
+        s.W.MouseDown(At(1).X, At(1).Y);
+        s.W.MouseUp(At(1).X, At(1).Y, false);
+        Assert.That(told, Is.Empty, "a click where the mouse rests");
+    }
+
     [Test]
     public void APressIsForTheProductItMet()
     {
