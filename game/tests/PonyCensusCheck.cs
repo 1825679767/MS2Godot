@@ -23,7 +23,8 @@ namespace Ms2Godot.Tests;
 /// Then the pairs known by eye: the captain hat and the safety helmet hide the big ponytail, the rabbit ears and the headphones
 /// leave it. Prints the tails and the caps with their hidden and kept counts, and the longest single test.
 /// <c>--part i/n</c> takes a share of the caps, <c>--list file</c> writes every pair with where the tail and the cap hang.
-/// With <c>--shots &lt;dir&gt;</c> (on a display) it takes only those four caps' pictures, each without and with the test.
+/// With <c>--shots &lt;dir&gt;</c> (on a display) it takes only those four caps' pictures, each without and with the test;
+/// <c>--caps id,id</c> names other caps for it and <c>--hair id</c> another hair.
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class PonyCensusCheck : Node3D
@@ -51,8 +52,9 @@ public partial class PonyCensusCheck : Node3D
     async System.Threading.Tasks.Task Run(List<string> fails)
     {
         var args = OS.GetCmdlineUserArgs();
-        int at = Array.IndexOf(args, "--shots");
-        string shots = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        string Arg(string name) => Array.IndexOf(args, name) is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        string shots = Arg("--shots");
+        int shotHair = Arg("--hair") is { } hid0 ? int.Parse(hid0) : BigPonytail;
         // --part i/n: every n-th cap from the i-th, so that runs side by side share the list
         int pi = Array.IndexOf(args, "--part");
         var part = pi >= 0 && pi + 1 < args.Length ? args[pi + 1].Split('/').Select(int.Parse).ToArray() : new[] { 0, 1 };
@@ -79,8 +81,8 @@ public partial class PonyCensusCheck : Node3D
         foreach (var k in known.Where(k => k.Cap == null)) fails.Add($"no cap of the file {k.File}");
         if (shots != null)
         {
-            hairs = new() { BigPonytail };
-            caps = known.Where(k => k.Cap != null).Select(k => k.Cap.Value).ToList();
+            hairs = new() { shotHair };
+            caps = Arg("--caps") is { } ids ? ids.Split(',').Select(int.Parse).ToList() : known.Where(k => k.Cap != null).Select(k => k.Cap.Value).ToList();
             Stage(shots);
         }
         else
@@ -166,7 +168,7 @@ public partial class PonyCensusCheck : Node3D
                         if (h == BigPonytail && style == 0 && known.Any(k => k.Cap == c)) seen[c] = seen.GetValueOrDefault(c) || p.Hidden;
                     }
                     byCap[c] = sum;
-                    if (shots != null) await Shoot(shots, v, known.First(k => k.Cap == c).File);
+                    if (shots != null) await Shoot(shots, v, h, known.FirstOrDefault(k => k.Cap == c).File ?? $"{dir}-{c}-{(sum.Hidden > 0 ? "hidden" : "kept")}");
                 }
                 equip.Reapply(v, worn);
                 await Frame();
@@ -176,7 +178,8 @@ public partial class PonyCensusCheck : Node3D
             await Frame();
         }
         foreach (var k in known)
-            if (k.Cap is { } c && (!seen.TryGetValue(c, out bool hid) || hid != k.Hides)) fails.Add($"{k.File} ({c}) over the big ponytail: {(seen.ContainsKey(c) ? hid ? "hidden" : "kept" : "not tested")}, want {(k.Hides ? "hidden" : "kept")}");
+            if (shots != null && (shotHair != BigPonytail || k.Cap is not { } shot || !caps.Contains(shot))) continue;
+            else if (k.Cap is { } c && (!seen.TryGetValue(c, out bool hid) || hid != k.Hides)) fails.Add($"{k.File} ({c}) over the big ponytail: {(seen.ContainsKey(c) ? hid ? "hidden" : "kept" : "not tested")}, want {(k.Hides ? "hidden" : "kept")}");
         foreach (var (name, t) in tails) GD.Print($"pony census tail\t{name}\t{t.Hidden}\t{t.Kept}");
         foreach (var (c, t) in byCap.Where(b => b.Value.Hidden > 0)) GD.Print($"pony census cap\t{c}\t{t.Hidden}\t{t.Kept}");
         GD.Print($"pony census: {styles} hair styles, {pairs} pairs, tails hidden {tails.Values.Sum(t => t.Hidden)}, kept {tails.Values.Sum(t => t.Kept)} ({cutTails} of them cut by the cap); "
@@ -199,13 +202,13 @@ public partial class PonyCensusCheck : Node3D
     }
 
     /// <summary>One cap from the side and behind: first with every tail shown, as without the test, then as the test left them.</summary>
-    async System.Threading.Tasks.Task Shoot(string dir, Node3D body, string name)
+    async System.Threading.Tasks.Task Shoot(string dir, Node3D body, int hair, string name)
     {
         var box = CapPlaceCheck.Bounds(body.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName),
             body.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().Where(m => !m.IsQueuedForDeletion() && m.Visible).ToList());
         var head = body.GlobalPosition + new Vector3(0, box is { } b ? b.Size[(int)b.GetLongestAxisIndex()] * 0.75f : 110, 0);
         var hidden = body.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>()
-            .Where(m => !m.IsQueuedForDeletion() && !m.Visible && CapPlaceCheck.Under(m, body, $"eq{BigPonytail}_")).ToList();
+            .Where(m => !m.IsQueuedForDeletion() && !m.Visible && CapPlaceCheck.Under(m, body, $"eq{hair}_")).ToList();
         foreach (var (side, from) in new[] { ("side", new Vector3(1, 0.1f, 0)), ("back", new Vector3(0.7f, 0.2f, -0.7f)) })
         {
             cam.GlobalPosition = head + from.Normalized() * 330;
