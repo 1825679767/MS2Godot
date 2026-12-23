@@ -158,6 +158,23 @@ public class QuestDialogTrackBoxTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>SelectChapter (uiquestdialog.cpp:1895-1907): the open sound for a chapter that opens, the close sound for one that closes,
+    /// none on a tab without chapters.</summary>
+    [Test]
+    [GameData]
+    public void AChapterPlaysItsOpenAndCloseSounds()
+    {
+        var (log, _, h, _, _, _) = Setup(0);
+        var sounds = new List<string>();
+        log.PlaySound = sounds.Add;
+        bool open = log.Log.IsChapterOpen(10);
+        log.OnCallback("onSelectChapter", new object[] { 10.0 });
+        log.OnCallback("onSelectChapter", new object[] { 10.0 });
+        string first = open ? "QuestChapter_Close" : "QuestChapter_Open", second = open ? "QuestChapter_Open" : "QuestChapter_Close";
+        Assert.That(sounds, Is.EqualTo(new[] { first, second }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>The settings pane shows the character's stored display flags (initializeSetting, uiquestdialog.cpp:335-337) and
     /// its OK writes them back to the same options and tells the host (onOkSetting :443-461).</summary>
     [Test]
