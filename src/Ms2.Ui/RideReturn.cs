@@ -74,6 +74,14 @@ public sealed class RideReturn
     /// water.</summary>
     public static bool StateAllows(int state, int sub) => state is 1 or 2 && sub != WaterIdleSub;
 
+    /// <summary>Whether the server can take the ride on for the kept item: CanUseItem's tests (<see cref="RideItemUse.CanUseItem"/>)
+    /// but the cooldown, which a ride that goes on does not wait for. The client asks without them.</summary>
+    public static bool ItemAllows(RideItemUse.CanUseFacts f)
+    {
+        f.Cooling = false;
+        return !f.Expired && RideItemUse.CanUseItem(f, out _, out _, out _);
+    }
+
     /// <summary>Takes the kept item for its one request (m_sp1608 = 0, mypc.cpp:4606); what the server answers does not bring it
     /// back.</summary>
     public long Take() { long uid = itemUid; itemUid = 0; return uid; }

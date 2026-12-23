@@ -104,32 +104,7 @@ public partial class LiveSession
         int rideeId = data?.RideeId ?? 0;
         var row = rideeId != 0 ? RideeRow(rideeId) : null;
         var mount = player.Mount;
-        var pc = new PcItemUse.Pc
-        {
-            ServerTime = () => ServerTime, PcBangGrade = Me.User?.PcBangGrade ?? 0, PremiumTime = Me.PremiumTime,
-            Manager = Wedding, CharacterId = CharacterId,
-        };
-        bool expired = item != null && item.ExpiryTime > 0 && item.ExpiryTime <= ServerTime;
-        bool itemUsable = item != null && data != null && PcItemUse.ItemUsable(item, data, pc);
-        bool pcBangRefused = data != null && !PcItemUse.PcBangOk(data, pc);
-        bool vipRefused = data != null && !PcItemUse.VipOk(data, pc);
-        bool weddingRefused = data != null && !PcItemUse.WeddingOk(data, pc);
-        bool bindRefused = item != null && !PcItemUse.OwnerBindOk(item, pc);
-        bool cooling = data != null && data.SkillId != 0 && Cooltimes.Remain((uint)data.SkillId, false, (uint)CastTick()) > 0f;
-        var user = Me.User;
-        var canUseFacts = new RideItemUse.CanUseFacts
-        {
-            Cooling = cooling,
-            ItemUsable = itemUsable,
-            Expired = expired,
-            PcBangRefused = pcBangRefused,
-            VipRefused = vipRefused,
-            WeddingRefused = weddingRefused,
-            LevelAllowed = data == null || user == null || data.IsLevelAllowed(user.Level),
-            JobAllowed = data == null || user == null || data.IsJobAllowed(user.JobCode),
-            GenderAllowed = data == null || user == null || data.IsGenderAllowed(user.Gender),
-            BindRefused = bindRefused,
-        };
+        var canUseFacts = RideCanUseFacts(item, data);
         int canUseId = 0; string canUseKey = null; bool canUseBox = false;
         bool canUse = item != null && data != null && RideItemUse.CanUseItem(canUseFacts, out canUseId, out canUseKey, out canUseBox);
         if (row != null && mount?.Data.Id != rideeId && !canUse && (canUseKey != null || canUseId != 0))
@@ -154,8 +129,9 @@ public partial class LiveSession
             MapAllows = RideeMapAllows(),
             HasMountAction = OwnRideAction != null,
             MountActionType = OwnRideAction?.Type ?? 0,
-            Expired = expired,
-            PcBangRefused = pcBangRefused, VipRefused = vipRefused, WeddingRefused = weddingRefused, BindRefused = bindRefused,
+            Expired = canUseFacts.Expired,
+            PcBangRefused = canUseFacts.PcBangRefused, VipRefused = canUseFacts.VipRefused, WeddingRefused = canUseFacts.WeddingRefused,
+            BindRefused = canUseFacts.BindRefused,
         };
         switch (RideItemUse.Decide(f, out int noticeId, out string noticeKey))
         {
@@ -177,6 +153,30 @@ public partial class LiveSession
                 if (!string.IsNullOrEmpty(text)) SystemNoticeSink?.Invoke(text);
                 break;
         }
+    }
+
+    /// <summary>What CanUseItem (unit_140d1ae30_itemfunctiondispatch.cpp:430-490) reads of a ride item and the own pc.</summary>
+    RideItemUse.CanUseFacts RideCanUseFacts(Ms2.Net.Packets.EquipItem item, Ms2.Ui.Items.ItemData data)
+    {
+        var pc = new PcItemUse.Pc
+        {
+            ServerTime = () => ServerTime, PcBangGrade = Me.User?.PcBangGrade ?? 0, PremiumTime = Me.PremiumTime,
+            Manager = Wedding, CharacterId = CharacterId,
+        };
+        var user = Me.User;
+        return new RideItemUse.CanUseFacts
+        {
+            Cooling = data != null && data.SkillId != 0 && Cooltimes.Remain((uint)data.SkillId, false, (uint)CastTick()) > 0f,
+            ItemUsable = item != null && data != null && PcItemUse.ItemUsable(item, data, pc),
+            Expired = item != null && item.ExpiryTime > 0 && item.ExpiryTime <= ServerTime,
+            PcBangRefused = data != null && !PcItemUse.PcBangOk(data, pc),
+            VipRefused = data != null && !PcItemUse.VipOk(data, pc),
+            WeddingRefused = data != null && !PcItemUse.WeddingOk(data, pc),
+            LevelAllowed = data == null || user == null || data.IsLevelAllowed(user.Level),
+            JobAllowed = data == null || user == null || data.IsJobAllowed(user.JobCode),
+            GenderAllowed = data == null || user == null || data.IsGenderAllowed(user.Gender),
+            BindRefused = item != null && !PcItemUse.OwnerBindOk(item, pc),
+        };
     }
 
     /// <summary>The quick slot item's CanUseAtLevel for CSkillSystem::FUN_141764e30 (skillslot.cpp:2093-2103): null when the

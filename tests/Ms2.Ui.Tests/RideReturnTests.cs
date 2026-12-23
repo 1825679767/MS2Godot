@@ -81,6 +81,38 @@ public class RideReturnTests
     }
 
     [Test]
+    public void AnotherMountOrOneThePlayerChoseDropsTheKeptItem()
+    {
+        var r = new RideReturn();
+        r.Keep(Water, Item);
+        r.RodeOn();
+        Assert.That(r.Pending, Is.False, "a swimming mount ridden ashore, then off by choice: nothing comes");
+        r.Keep(new RideOffAction(0, 0), Item);
+        Assert.That(r.Pending, Is.False);
+        r.Keep(Water, Item); r.Sent(Water, 0);
+        r.Chosen();
+        Assert.That((r.Pending, r.MaySend(1)), Is.EqualTo((false, false)), "only the item goes");
+    }
+
+    static readonly RideItemUse.CanUseFacts Usable = new() { ItemUsable = true, LevelAllowed = true, JobAllowed = true, GenderAllowed = true };
+
+    [Test]
+    public void AnItemTheServerWouldRefuseIsNotAskedFor()
+    {
+        Assert.That(RideReturn.ItemAllows(Usable), Is.True);
+        Assert.That(RideReturn.ItemAllows(Usable with { Cooling = true }), Is.True, "the ride goes on, it does not start anew");
+        Assert.That(RideReturn.ItemAllows(Usable with { ItemUsable = false }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { Expired = true }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { PcBangRefused = true }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { VipRefused = true }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { WeddingRefused = true }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { LevelAllowed = false }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { JobAllowed = false }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { GenderAllowed = false }), Is.False);
+        Assert.That(RideReturn.ItemAllows(Usable with { BindRefused = true }), Is.False);
+    }
+
+    [Test]
     public void APlainAnswerToALadderRideOffStillTakesTheLadder()
     {
         var r = new RideReturn();

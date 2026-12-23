@@ -157,7 +157,7 @@ public partial class LiveSession
     /// MyPC::FUN_14152dbc0 (@0x14152dbc0, mypc.cpp:4576-4608), each frame: the kept ride item is asked for once the pc stands or
     /// walks on land. The client sends without a look at the map or the item's time, and an item gone from the bag keeps the
     /// lifts blocked until the field changes; ours drops the kept item where the server must refuse it (the item is gone or
-    /// expired, no mount is allowed here), so no refusal box shows for a request the player did not make. 0 B per frame.
+    /// may not be used any more, no mount is allowed here), so no refusal box shows for a request the player did not make. 0 B per frame.
     /// </summary>
     void TickRideReturn()
     {
@@ -165,8 +165,9 @@ public partial class LiveSession
         if (summonCast is { IsCasting: true }) return;   // StateSummon 0x26, which OwnCurStateId does not name
         if (!RideReturn.StateAllows(OwnCurStateIdNow, OwnCurSubStateNow)) return;
         var item = Items.Get(rideReturn.Take());
-        if (item == null || (item.ExpiryTime > 0 && item.ExpiryTime <= ServerTime)) return;
-        int rideeId = ItemDataOf(item.Id)?.RideeId ?? 0;
+        var data = item != null ? ItemDataOf(item.Id) : null;
+        if (data == null || !RideReturn.ItemAllows(RideCanUseFacts(item, data))) return;
+        int rideeId = data.RideeId;
         var row = rideeId != 0 ? RideeRow(rideeId) : null;
         if (row == null || !RideeMapAllows()) return;
         if (!RideItemUse.SkillUsable(player.OnWater, row.EnableSwim, row.Type, OwnEventBuff(3))) return;
