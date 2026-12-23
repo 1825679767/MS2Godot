@@ -1007,7 +1007,8 @@ public sealed class GameOption
     /// The character file's "etc" block (Unk_GsEtc, CGameOption m_etc): reset FUN_141261780 (gameoptionstruct.cpp:3250-3262), load
     /// LoadGameOptionEtc @0x141261810 (:3268), save SaveGameOptionEtc @0x1412619e0 (:3287). Only the guild championship flag
     /// (informGuildArenaMatching), the rank duel observe flag (informRankDuelMatchingObserve), the cube buy box's don't-ask time
-    /// (lastCheckDontAskCubeBuy), the quest log's display flags (displayEpicQuest, displayWorldQuestV2, displayRepeatQuest), the auto
+    /// (lastCheckDontAskCubeBuy), the quest log's display flags (displayEpicQuest, displayWorldQuestV2, displayRepeatQuest), the last
+    /// auto fishing and auto performance package (autoFishingLastPackageIndex, autoPlayInstrumentLastPackageIndex), the auto
     /// fishing push's last money type (autoFishingLastExtendMoneyType, write-only in the client)
     /// and the tracked quest are modelled (tracingQuestID, m_nTracingQuestID: CQuestNavigator reads it in OnCreateMyPC and SelectQuest writes it,
     /// questnavigator.cpp:247-258, :290-299); the other keys of the block stay as read from the file.
@@ -1035,6 +1036,10 @@ public sealed class GameOption
         /// uiquestdialog.cpp:443-449). The npcs' quest marks (IsQuestDisplayed @0x141261b90), the minimap's quest layers and
         /// the world map's quest lines read them.</summary>
         public bool DisplayEpicQuest = true, DisplayWorldQuestV2 = true, DisplayRepeatQuest = true;
+        /// <summary>m_nAutoFishingLastPackageIndex, m_nAutoPlayInstrumentLastPackageIndex, reset 2 (gameoptionstruct.cpp:3260-3261):
+        /// the package (from 0) last confirmed on the auto fishing and the auto performance box (smartpush.cpp:595, :848). The client
+        /// never reads them back; they are kept so the file holds the same values.</summary>
+        public int AutoFishingLastPackageIndex = 2, AutoPlayInstrumentLastPackageIndex = 2;
         /// <summary>m_nAutoFishingLastExtendMoneyType (Unk_GsEtc +0x2c), reset -1 (FUN_141261780, gameoptionstruct.cpp:3262): the money
         /// kind of the auto fishing package the last auto fishing push result came for (CSmartPushAutoFishing::vfunc_4 @0x140dd03e0,
         /// smartpush.cpp:495-498: FUN_140dd06b0, 2 merat or 0 meso). The client never reads it back; it is kept so the file holds the same value.</summary>
@@ -1056,6 +1061,8 @@ public sealed class GameOption
             Xml.ReadBool(d, "etc", "displayEpicQuest", ref DisplayEpicQuest);   // :3275-3277
             Xml.ReadBool(d, "etc", "displayWorldQuestV2", ref DisplayWorldQuestV2);
             Xml.ReadBool(d, "etc", "displayRepeatQuest", ref DisplayRepeatQuest);
+            Xml.ReadInt(d, "etc", "autoFishingLastPackageIndex", ref AutoFishingLastPackageIndex);   // :3278-3279
+            Xml.ReadInt(d, "etc", "autoPlayInstrumentLastPackageIndex", ref AutoPlayInstrumentLastPackageIndex);
             Xml.ReadInt(d, "etc", "autoFishingLastExtendMoneyType", ref AutoFishingLastExtendMoneyType);   // :3280
             ulong v = TracingQuestId;
             Xml.ReadUInt64(d, "etc", "tracingQuestID", ref v);
@@ -1075,6 +1082,8 @@ public sealed class GameOption
             Xml.WriteBool(d, "etc", "displayEpicQuest", DisplayEpicQuest);
             Xml.WriteBool(d, "etc", "displayWorldQuestV2", DisplayWorldQuestV2);
             Xml.WriteBool(d, "etc", "displayRepeatQuest", DisplayRepeatQuest);
+            Xml.WriteInt(d, "etc", "autoFishingLastPackageIndex", AutoFishingLastPackageIndex);
+            Xml.WriteInt(d, "etc", "autoPlayInstrumentLastPackageIndex", AutoPlayInstrumentLastPackageIndex);
             Xml.WriteInt(d, "etc", "autoFishingLastExtendMoneyType", AutoFishingLastExtendMoneyType);
             Xml.WriteString(d, "etc", "tracingQuestID", TracingQuestId.ToString(CultureInfo.InvariantCulture));
         }
