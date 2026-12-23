@@ -129,4 +129,15 @@ public sealed class KillCountController : UiController
 
     /// <summary>vfunc_3 (@0x1419df1f0): nothing shown. The combo itself (m_kill) is kept.</summary>
     public void Reset() => Shown = 0;
+
+    /// <summary>
+    /// CUIService::FUN_141add0b0(0x4e51) at a field's leave and an arcade's start (uiservice.cpp:875, scenestategame.cpp:8231):
+    /// vfunc_3, then UIHeadUpDisplay::vfunc_3 (uiheadupdisplay.cpp:64) unloads the movie with its images. The movie stays
+    /// loaded here: hidden, and its atlases let go.
+    /// </summary>
+    public void Unload()
+    {
+        Hide();
+        ReleaseAtlases?.Invoke();
+    }
 }

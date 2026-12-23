@@ -22,6 +22,8 @@ public partial class As3View : Node2D
     /// <summary>The view holds every atlas it has drawn from until it is freed (<see cref="Ms2.Ui.UiController.KeepsAtlases"/>).
     /// Set where the view is made.</summary>
     public bool KeepAtlases { get; init; }
+    /// <summary>Lets the held atlases go: only what draws one holds it from now on, and the ones drawn from next are held again.</summary>
+    public void ReleaseAtlases() => heldAtlases.Clear();
     readonly HashSet<Entry> entries = new();
     readonly Dictionary<Node, Entry> byNode = new();          // each entry's holder and mask node
     readonly List<Node> detached = new();                     // nodes the sync took out of their parents (Sweep)

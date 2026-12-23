@@ -1189,6 +1189,12 @@ public abstract class UiController
     public virtual bool KeepsAtlases => false;
 
     /// <summary>
+    /// Lets the kept atlases of <see cref="KeepsAtlases"/> go, set by the host: where the client unloads a movie that stays
+    /// loaded here (a HUD movie at a field's leave), its images go with it. The next show keeps the ones it draws from again.
+    /// </summary>
+    public Action ReleaseAtlases;
+
+    /// <summary>
     /// What a subclass's vfunc_8(nVisible) does besides setting the entity's visibility, which the host calls after it set it
     /// (UIModalDialog takes and gives back the s_keyInput layers, <see cref="ModalDialogController"/>).
     /// </summary>

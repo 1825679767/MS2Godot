@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// the second show draws each clip as the first one did. A full garbage collection runs between the shows: an item of the
 /// rendering server path holds only the RID of the texture it draws, so the entry has to keep the texture itself. The
 /// second show reads no atlas: the counter's view keeps the ones the first show drew from, the one of the images that
-/// come and go with each kill too (<see cref="KillCountController.KeepsAtlases"/>).
+/// come and go with each kill too (<see cref="KillCountController.KeepsAtlases"/>). A field's leave after the second show lets
+/// them go (<see cref="KillCountController.Unload"/>): the third show reads that one again.
 /// </summary>
 public partial class KillCountParticleCheck : Node
 {
@@ -110,7 +111,7 @@ public partial class KillCountParticleCheck : Node
         // show reuses the same grade clip and must play its particles out again
         var firstShow = new Dictionary<string, byte[]>();
         int firstReads = 0;
-        for (int show = 1; show <= 2; show++)
+        for (int show = 1; show <= 3; show++)
         {
             int reads = UiAssets.AtlasMainReads;
             for (int k = 0; k < 3; k++) { now += 500; c.OnHitRecord(self, self, true, 1000, 0, false, 20, 20); for (int i = 0; i < 3; i++) Frame(); }
@@ -146,10 +147,12 @@ public partial class KillCountParticleCheck : Node
             GD.Print($"kill count particles: show {show} read {reads} atlases");
             if (show == 1) firstReads = reads;
             else if (firstReads == 0) fails.Add("show 1 read no atlas: the second show's count proves nothing");
-            else if (reads != 0) fails.Add($"show 2 read {reads} atlases again");
-            if (show == 1)
+            else if (show == 2 && reads != 0) fails.Add($"show 2 read {reads} atlases again");
+            else if (show == 3 && reads == 0) fails.Add("the atlases of the first field were still held after its leave");
+            if (show < 3)
             {
-                now += 5000; c.Process();
+                now += 5000;
+                if (show == 1) c.Process(); else c.Unload();
                 for (int i = 0; i < 40; i++) Frame();
                 if (root.visible) fails.Add("the counter is still shown after its hide played out");
                 GC.Collect();

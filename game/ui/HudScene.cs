@@ -1549,12 +1549,12 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>CUIService::FUN_141add0b0(0x4e51) / FUN_141add040(0x4e51) on UIKillCount (scenestategame.cpp:8231,
-    /// uiservice.cpp:809): unloading resets, hides, and detaches LiveSession.KillCount so kills during PlayArcade stay hidden.</summary>
+    /// uiservice.cpp:809): unloading hides it, lets its atlases go and detaches LiveSession.KillCount so kills during PlayArcade stay hidden.</summary>
     void KillCountLoaded(bool loaded)
     {
         if (!loaded)
         {
-            KillCount?.Reset();
+            KillCount?.Unload();
             if (Ms2Godot.Net.LiveSession.Instance is { } live && live.KillCount == KillCount) live.KillCount = null;
         }
         else if (Ms2Godot.Net.LiveSession.Instance is { } live && KillCount != null)
