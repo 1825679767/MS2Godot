@@ -6,7 +6,7 @@ namespace Ms2Godot.Ui;
 /// The cut scene movie pane's usm player (UICutSceneMovie::PlayUsm @0x14190ffc0, uicutscenemovie.cpp:392-404: the movie's
 /// VideoPlayer plays the path under the movie folder). The picture covers the screen on black, over the HUD (the pane is on
 /// UI layer 2, vfunc_52 :88). The usm's end (vfunc_31 "end", :279-284) and a load error (vfunc_30 "error", :271-275) stop
-/// the pane (vfunc_53) with nothing sent, so the server's trigger goes on at its own fallback unless the player skips (Esc asks box 0x88c,
+/// the pane (vfunc_53; the intro story's npc talk follows either) with nothing sent, so the server's trigger goes on at its own fallback unless the player skips (Esc asks box 0x88c,
 /// <see cref="Ms2.Ui.Hud.CutSceneMovie.AskExitOnEsc"/>, and a click on m_exit asks it too, <see cref="CutSceneBackMouse"/>; its OK runs Exit).
 /// The movie's sound is the usm's ADX stream, played at <c>MuteAll ? 0 : GetMovieVolume()</c> (:397, <see cref="Ms2.Formats.Options.GameOption.Sound.EffectiveMovieVolume"/>),
 /// set before Play as the client does (see <see cref="VideoPlayerNode"/>).

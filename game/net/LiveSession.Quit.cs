@@ -226,7 +226,7 @@ public partial class LiveSession
         homeUgcMap = 0; homeUgcGroup = 0; cubeLocksTriedThisField = false;
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); FieldProperties.Clear(); HitEffects.Clear();
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;
-        Cinematic.FieldUnloaded(); Movie.Stop();   // the pc's cutscene key layers (0x4e58, 0x4e7e) go with the character
+        Cinematic.FieldUnloaded(); Movie.Stop(hasLocalPlayer: false);   // the pc's cutscene key layers (0x4e58, 0x4e7e) go with the character
         TriggerEditor.Reset();   // the trigger editor's dialog goes with the character's UI
         entry = null;
         fieldEntry.TornDown();   // OnGameToLogin runs FUN_141bbc580 too: WorldService's field id is 0 until the next entry

@@ -200,14 +200,22 @@ public sealed class CutSceneMovie
     /// VideoPlayer (PlayUsm), ".swf" in the pane's movie (PlaySwf).</summary>
     public static bool IsUsm(string path) => path != null && path.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>MyPC::FUN_141529a50(0) (@0x141529a50, mypc.cpp:3013-3025): the talk starts with the nearest talkable npc, when the talk
+    /// start allows it. <see cref="Stop"/> calls it after the intro story.</summary>
+    public Action TalkToNearestNpc { get; set; }
+
     /// <summary>vfunc_53 (@0x14190ed50): stops the movie, SetSoundFade(false) (:113), shows the next queued box or closes the shown one
     /// (FUN_14151f200, :114), resumes the taxi auto-find (CAutoFindTaxiStation::Resume, :122, <see cref="AutoFindResume"/>: the
     /// pause of <see cref="PlayDefaultScene"/>) and clears the cut scene id (m_nCutSceneId = 0, uicutscenemovie.cpp:124).
     /// STILL-OPEN: FUN_1422ae920(0) sets the GFxManager flag (m_184, read by FUN_1422ae940) that StateIdle's bore timer
     /// (stateidle.cpp:~649) and the Scaleform movie advance catch-up (GFxMovie::vfunc_8 @0x1422bda00) consult; neither is ported (no
-    /// generic idle bore, no Scaleform Advance).</summary>
-    public void Stop()
+    /// generic idle bore, no Scaleform Advance).
+    /// After the intro story, and with a local player (<paramref name="hasLocalPlayer"/>), the talk with the nearest talkable npc starts
+    /// (:118-119, <see cref="TalkToNearestNpc"/>), whichever way it stops: its end, the skip, or a file that is missing or cannot be
+    /// played. The client asks m_bIntroStory alone, which stays set after the stop; here a stop without a movie starts no talk.</summary>
+    public void Stop(bool hasLocalPlayer = true)
     {
+        bool introStory = IsPlaying && IsIntroStory(Path);
         SetSoundFade(false);
         // vfunc_53's FUN_14151f200 (:114): the next queued box, else the shown one closes, so a skip box still open when the movie
         // ends or the server stops it does not stay up in the box's own layer, which the cut scene sub scene hides (GitHub issue #65).
@@ -216,6 +224,7 @@ public sealed class CutSceneMovie
         KeyInput.Move(true, KeyLayer);
         SetPlayLayers(true);      // FUN_141adb7b0(1) (:109)
         BoxOverMovie(false);
+        if (introStory && hasLocalPlayer) TalkToNearestNpc?.Invoke();
         AutoFindResume?.Invoke();
         Path = null;
         CutSceneId = 0;

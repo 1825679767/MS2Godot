@@ -77,6 +77,56 @@ public class CutSceneMovieFieldEnterTests
         Assert.That(r.AutoFind, Is.EqualTo(new[] { "pause" }));
     }
 
+    const string IntroStory = "Common/MS2IntroStory.usm";
+
+    /// <summary>vfunc_53 (:118-119): after the intro story the talk with the nearest talkable npc starts (MyPC::FUN_141529a50(0)), once,
+    /// whichever way the movie stops.</summary>
+    [TestCase("end")]
+    [TestCase("skip")]
+    public void TheIntroStorysStopStartsTheNearestNpcsTalkOnce(string how)
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => { talks++; r.AutoFind.Add("talk"); };
+        r.Movie.PlayCurrentScene(52000056, () => IntroStory);
+        Assert.That(r.Movie.ExitShown, Is.False, "its button waits for the video's time");
+        Assert.That(talks, Is.Zero);
+        if (how == "skip") r.Movie.Exit(); else r.Movie.Stop();
+        Assert.That(r.Movie.IsPlaying, Is.False);
+        Assert.That(talks, Is.EqualTo(1));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.AutoFind, Is.EqualTo(new[] { "pause", "talk", "resume" }), "the order of vfunc_53");
+        r.Movie.Stop();         // a stop with no movie (a late answer, the session's end)
+        Assert.That(talks, Is.EqualTo(1));
+    }
+
+    /// <summary>The intro story played by a trigger has a cut scene id: the skip asks the server, whose stop starts the talk.</summary>
+    [Test]
+    public void ATriggersIntroStoryStartsTheTalkAtTheServersStop()
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => talks++;
+        r.Movie.Start(IntroStory, 4);
+        r.Movie.Exit();
+        Assert.That((talks, r.Sent.Count, r.Movie.IsPlaying), Is.EqualTo((0, 1, true)));
+        r.Movie.StopIfCutScene(4);
+        Assert.That((talks, r.Movie.IsPlaying), Is.EqualTo((1, false)));
+    }
+
+    [Test]
+    public void OtherMoviesAndALeavingCharacterStartNoTalk()
+    {
+        var r = new Rig();
+        int talks = 0;
+        r.Movie.TalkToNearestNpc = () => talks++;
+        r.Movie.PlayDefaultScene("Common/Common_Opening.usm");
+        r.Movie.Stop();
+        r.Movie.PlayDefaultScene(IntroStory);
+        r.Movie.Stop(hasLocalPlayer: false);
+        Assert.That(talks, Is.Zero);
+    }
+
     [Test]
     public void TheLoadingScreenAsksForTheTransitionMovie()
     {

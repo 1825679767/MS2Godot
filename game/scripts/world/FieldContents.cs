@@ -74,6 +74,8 @@ public partial class FieldContents : Node3D
     NpcTalk talk;
     /// <summary>The field's npc talk (the live harness's talk step).</summary>
     public NpcTalk Talk => talk;
+    /// <summary>MyPC::FUN_141529a50(0): <see cref="NpcTalk.StartNearest"/>. False while a move is on: the field's MyPC is gone then.</summary>
+    public bool TalkToNearestNpc() => !moving && talk != null && talk.StartNearest();
     /// <summary>CUGCBallObject home balls layer (ugcballobject.cpp:66-370).</summary>
     public UgcBallLayer UgcBalls { get; private set; }
     /// <summary>The live action key's current action and its 100 ms poll clock.</summary>
