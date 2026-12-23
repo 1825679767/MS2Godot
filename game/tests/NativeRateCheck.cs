@@ -35,6 +35,12 @@ public partial class NativeRateCheck : Node
                 if (art.Fps(movie, n) is var fps && fps != want) fails.Add($"{movie}: {n} plays at {fps}, not {want}");
             }
         }
+        // everything on the stage of a native window runs at the window's movie's rate
+        foreach (var movie in new[] { "uiinventorydialog", "uishopdialog", "uistoredialog", "uiobjectstoredialog", "uiskilldialog", "uimyinfodialog" })
+        {
+            seen++;
+            if (new NativePictures(art, movie).Rate is var rate && rate != 60) fails.Add($"{movie}: the window runs at {rate}, not 60");
+        }
         foreach (var f in fails.Take(20)) GD.Print("native rate: ", f);
         bool ok = fails.Count == 0 && seen > 100;
         GD.Print($"native rate check: {(ok ? "OK" : "FAILED")}, {seen} symbols, {fails.Count} at a wrong rate");
