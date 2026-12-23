@@ -98,7 +98,7 @@ public sealed partial class MinimapController
         null => "",
         { PortalState: 2 } => BuildHousingText(m.PortalDest?.Invoke() ?? 0),
         { PortalState: 1 } e => BuildFieldText(m.PortalTarget?.Invoke() ?? 0, e.Npc, e.NpcQuest),
-        { } e => (m.PortalName != null ? m.PortalName() : e.Label) is { Length: > 0 } name ? ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_portal"), name) : "",
+        { } e => (m.PortalName != null ? m.PortalName() : e.Label) is { Length: > 0 } place ? ClientFormat.Format(Model.Tables.Common("s_minimap_tooltip_portal"), place) : "",
     };
 
     /// <summary>
