@@ -766,7 +766,12 @@ public partial class LiveSession : Node
 
     double? OwnSequenceSeconds(string name) => player != null && IsInstanceValid(player) ? player.SequenceSeconds(name) : null;
     /// <summary>CGroupChatManager's chats from the group chat packets (0x8B); live only. The HUD sets its texts and its browser.</summary>
-    public readonly Ms2.Ui.GroupChatBook GroupChats = new();
+    public Ms2.Ui.GroupChatBook GroupChats => groupChats ??= new Ms2.Ui.GroupChatBook
+    {
+        Send = SendGroupChat,
+        RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest,   // groupchatmanager.cpp:634
+    };
+    Ms2.Ui.GroupChatBook groupChats;
     /// <summary>The party window is loaded and open (FUN_141924630), for OnPartyMemberJoin's add-or-open; set by the HUD.</summary>
     public Func<bool> PartyWindowOpen = () => false;
     /// <summary>The game server session (its time sync), null before the field enter.</summary>
@@ -1505,7 +1510,11 @@ public partial class LiveSession : Node
 
     /// <summary>CBuddyManager: the friends, requests and blocks from the Buddy packets (0x61, CSceneStateGame::OnBuddy); live
     /// only. Its sends (Buddy 0x30) go out while the game connection is up.</summary>
-    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook { Send = SendBuddy };
+    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook
+    {
+        Send = SendBuddy,
+        AutoReject = () => GameOptions.AccountCommunity.DisableBuddyRequest,     // buddymanager.cpp:186, :243
+    };
     Ms2.Ui.BuddyBook buddies;
     /// <summary>CMentoringManager: the mentors, mentees, attendance and counts from the Mentoring packets (0xA6,
     /// mentoringmanager.cpp:255); live only. Its sends (Mentor 0xA1) go out while the game connection is up.</summary>
@@ -1568,7 +1577,11 @@ public partial class LiveSession : Node
         get
         {
             if (guilds != null) return guilds;
-            guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
+            guilds = new Ms2.Ui.GuildBook
+            {
+                Send = SendGuild,
+                RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest,   // m_refuseGuildInvite, flag 5
+            };
             guilds.HeadGuildName += HeadGuildName;
             guilds.PreloadPlayer += PreloadPlayer;
             // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
@@ -1678,6 +1691,8 @@ public partial class LiveSession : Node
     {
         Send = SendTrade, FindPlayer = TradePartner,
         BlockedMessage = () => Blocks.BlockedMessage(0x20), TradeBlocked = () => Blocks.Blocked(0x20),
+        // CGameOption's community block +8 (Unk_CommunityStateB m_bDisableTradeRequest, trademanagerex_1.cpp:388)
+        RefuseTrade = () => GameOptions.AccountCommunity.DisableTradeRequest,
     };
     Ms2.Ui.TradeBook trades;
     /// <summary>The trade sends (Trade 0x49).</summary>

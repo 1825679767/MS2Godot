@@ -72,7 +72,6 @@ public partial class HudScene
         book.Seasons = g.Seasons;   // CSeasonDataTable::Load for the guild PvP category
         book.StringTableText = t.StringTableText;
         book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
-        book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest;    // m_refuseGuildInvite, flag 5
         book.PvpPoint = () => Ms2Godot.Net.LiveSession.Instance?.OwnPvp.HasPoint == true;   // GetPvPInfo()->HasPoint()
         book.InformArena = () => GameOptions.Etc.InformGuildArenaMatching;   // CGameOption::GetEtc m_promptArenaJoin
         var checker = CommunityChecker();
