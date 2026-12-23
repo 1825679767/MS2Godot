@@ -7,7 +7,7 @@ public sealed partial class ItemTooltip
     /// item that is gone, a shop product, a reward): false when the item has no data. The class, the pet rank (feature
     /// 0x8c, FUN_1409d7560) or pet flag, the cash / skin / PC bang / VIP / wedding flags, the name (SetItemNameById), the
     /// grade (FUN_1409d55a0: the rank, 1 for 0), kind, movie, housing set block (FUN_1409c8df0), icon path
-    /// (FUN_1409d5770), the sell price of a new item at the rank (FUN_1409d5860), box and package lists, the description,
+    /// (FUN_1409d5770), the sell price and trade lines of a new item at the rank (FUN_1409d5860), box and package lists, the description,
     /// guide description (FUN_1409d5b70), stat description (FUN_1409d6120), extra description at level 0 (FUN_1409d64a0),
     /// maid row (FUN_1409d6730), piece flag, data period (FUN_1409d6a40 with 0 minutes), UGC market limit
     /// (SetUgcItemLimitRegister by data, @0x1409d8800), gemstone level, super chat preview, break ingredients at the rank
@@ -34,7 +34,12 @@ public sealed partial class ItemTooltip
         if ((Flags & 0x40) == 0) Data["itemMovie"] = d.Movie;                     // SetItemMovie(int) (:2855)
         SetHousingSetItem(itemId);                                                // FUN_1409c8df0
         Data["iconPath"] = d.IconPath;                                            // FUN_1409d5770
-        if (Item.Create(d, rank) is { } priced) SetSellPrice(priced);             // FUN_1409d5860: a new CItem at the rank
+        var made = Item.Create(d, rank);
+        if (made != null)                                                         // FUN_1409d5860: SetItemSellPrice of a new CItem at the rank
+        {
+            SetSellPrice(made);
+            SetNotExchange(made);
+        }
         SetItemBox(itemId);                                                       // FUN_1409d5920
         SetItemFunctionPackage(itemId);                                           // FUN_1409d7900
         Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(           // SetItemDescription(int) (:2916)
@@ -42,7 +47,7 @@ public sealed partial class ItemTooltip
         SetGuideDescriptionById(d);                                               // FUN_1409d5b70
         SetStatDescriptionById(d);                                                // FUN_1409d6120
         SetExtraDescription(d, rank, 0, 0);                                       // FUN_1409d64a0
-        SetMaidInfo(Item.Create(d, rank));                                        // FUN_1409d6730
+        SetMaidInfo(made);                                                        // FUN_1409d6730
         Data["itemPiece"] = d.IsPieceItem;                                        // SetItemPiece
         SetDataPeriod(d, 0);                                                      // FUN_1409d6a40
         if (UgcMarketItem(d) && !d.EnableRegisterMeratMarket)                     // SetUgcItemLimitRegister(data) (:3347)
@@ -73,57 +78,18 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>
-    /// FUN_1409d5b70 (astooltip.cpp:2925), "itemGuideDescription" by id: the string table's guideDescription; for an
-    /// install object (objCode) wrapped in FormatStringId 0xafa when it has the state change permission and 0xaf9 when it
-    /// has trigger control (<see cref="GameTables.ObjectCubeRights"/>); for an install item (<see cref="InstallGuideLines"/>)
-    /// the housing level and trophy lines, the member left out when it has no housing row; then m_50
-    /// (<see cref="ShopGuideText"/>).
+    /// A gift's tooltip (uivipdialog.cpp:182-192, uipcbangdialog.cpp:203-211): the item with its clamped count beside the worn
+    /// one (FUN_1409e13a0, flags 4), then the gift's own use period in minutes when it has one (FUN_1409d6a40). Null without data.
     /// </summary>
-    void SetGuideDescriptionById(ItemData d)
+    public static AsTooltip Gift(UiModel model, Func<Item, Item> wornFor, int itemId, int rank, int count, long period = 0)
     {
-        string text = InstallRights(d.InstallObjCode, Tables.ItemDescription(d.Id, "guideDescription"));
-        if (d.IsInstallItem && !InstallGuideLines(d.Id, ref text)) return;
-        if (!string.IsNullOrEmpty(ShopGuideText))
-            text = string.IsNullOrEmpty(text) ? ShopGuideText : text + "\n" + ShopGuideText;
-        Data["itemGuideDescription"] = text;
+        if (Item.Create(model.Tables.Items, itemId, rank) is not { } item) return null;
+        item.SetCountClamped(count);
+        var tip = new ItemTooltip(model, 4);
+        if (!tip.FillCompare(wornFor?.Invoke(item), item)) return null;
+        if (period > 0) tip.SetUsePeriodMinutes(itemId, period);
+        return tip.Data;
     }
-
-    /// <summary>The objCode rights of the guide description (astooltip.cpp:2932-2938 and :2262-2268): FormatStringId(0xafa)
-    /// of the text with HasStateChangePermission, then FormatStringId(0xaf9) of that with IsTriggerControlEnabled.</summary>
-    string InstallRights(int objCode, string text)
-    {
-        var (stateChange, triggerControl) = Tables.ObjectCubeRights(objCode);
-        if (stateChange) text = Format(Tables.Common(0xafa), text);
-        if (triggerControl) text = Format(Tables.Common(0xaf9), text);
-        return text;
-    }
-
-    /// <summary>
-    /// FUN_1409d5b70's install item lines (astooltip.cpp:2939-2972), false with no housing row (the client returns before
-    /// setting the member): with feature 0xdb, an interiorLevel above 0 and priceCount 1, the level (raised to the
-    /// category's interior requireLevel) above the own housing grade adds BlockFormat(0x6fa, level); a trophy grade not
-    /// cleared adds s_construct_require_trophy with GetRequireAchieveText when that is not empty. Each line goes after a
-    /// "\n" when the text is not empty.
-    /// </summary>
-    bool InstallGuideLines(int itemId, ref string text)
-    {
-        var h = Tables.Housing?.Get(itemId);
-        if (h == null) return false;
-        int level = h.InteriorLevel;
-        if (model.IsFeatureEnabled(CubeLock.HousingLevelFeature) && level > 0 && h.MoneyType == 1)
-        {
-            if (Tables.CubeInteriors?.RequireLevel(h.CategoryIndex) is { } require && require > level) level = require;
-            if (level > (model.HousingGrade?.Invoke() ?? 0)) text = AppendLine(text, Format(Tables.Common(0x6fa), level));
-        }
-        if (model.IsAchieveGradeCleared?.Invoke((int)h.TrophyId, (int)h.TrophyLevel) != true)
-        {
-            string trophy = model.RequireAchieveText?.Invoke((int)h.TrophyId, (int)h.TrophyLevel) ?? "";
-            if (trophy.Length != 0) text = AppendLine(text, CommonF("s_construct_require_trophy", trophy));
-        }
-        return true;
-    }
-
-    static string AppendLine(string text, string line) => string.IsNullOrEmpty(text) ? line : text + "\n" + line;
 
     /// <summary>FUN_1409d6120 (astooltip.cpp:2984), "statDescription" by id: the string table's mainDescription as a
     /// { type 0, text } row when not empty; else a ChatEmoticonAdd item's <see cref="ChatEmoticonStatText"/> (FUN_1409daff0).</summary>

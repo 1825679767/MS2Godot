@@ -86,6 +86,22 @@ public class VipGoodsShopDialogTests
         }
     }
 
+    /// <summary>CMsTime::Get (mstime.h:73): the table's sale dates are local, so their times move with the server's zone.</summary>
+    [Test, NonParallelizable]
+    public void TheSaleDatesAreInTheServersZone()
+    {
+        long fields = VipTable.ParseDate("2017-06-01-10-00-00");
+        var g = new VipGoods(1, fields, 0, 0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<int>(), Array.Empty<int>(), Array.Empty<int>(), Array.Empty<long>());
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            Assert.That((g.SalesStartDate, g.SalesEndDate, g.HasSalesPeriod), Is.EqualTo((fields - 32400, 0L, false)));
+            Assert.That(Ms2.Net.MsTime.LocalTm(g.SalesStartDate), Is.EqualTo(new DateTime(2017, 6, 1, 10, 0, 0)));
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
+    }
+
     /// <summary>The buy limit box's date is CMsTime of (VIP end - limit window), the server's zone
     /// (uivipgoodsshopdialog.cpp:425-431): 2026-12-17 20:04 UTC = 12-18 05:04 KST = 12-17 14:04 CST.</summary>
     [Test, GameData, NonParallelizable]

@@ -40,6 +40,17 @@ public partial class HudScene
             eventRate: live.EnchantEvents.EnchantRateForLevel);
     }
 
+    static void EnchantBox(string text) => MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+
+    /// <summary>OnItemEnchant's modes 9 and 12 without the enchant window (scenestategame.cpp:6178-6204).</summary>
+    void EnchantNotice(int id, int arg)
+    {
+        string text = ItemEnchantDialogController.NoticeOf(hudModel?.Tables, id, arg);
+        if (text.Length == 0) return;
+        if (id == 0) EnchantBox(text);
+        else SystemNoticeText(text);
+    }
+
     void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
         Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn = null, bool isGms2 = false,
         Func<float> saleRate = null, Func<int, uint> eventRate = null)
@@ -57,6 +68,7 @@ public partial class HudScene
             ExpDivisor = it => Ms2.Ui.Items.ItemEnchantBook.ExpDivisor(it, !isGms2),
         };
         c.NoticeText += SystemNoticeText;
+        c.BoxText += EnchantBox;
         c.PlaySystemSound += key => FieldAudio.Instance?.PlayUi(key);
         c.Talk = () => World.NpcTalk.Current?.Cinematic;   // FindTalkCinematic(0x4e40)
         c.TalkBranch += result => Ms2Godot.Net.LiveSession.Instance?.SelectOwnTalkBranch(result);

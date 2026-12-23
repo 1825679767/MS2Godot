@@ -99,6 +99,7 @@ public partial class HudScene
             OpenTab = tab,
             EventTab = () => live?.GameRuleSales.MeratMarketOpenTab ?? "",
             Report = OpenReportDesignItem,
+            OpenSellerPopup = (x, y, id, name) => EnsurePopupMenu().OpenForMarketSeller(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null),
             Notice = SystemNoticeText,
             ChatNotice = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),
             OpenMarketBill = OpenMarketBill,
@@ -111,7 +112,6 @@ public partial class HudScene
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = bag => InventoryController.InventoryTabName(t, bag),
             TaggedAchieveTitle = (id, grade, fmt) => live != null ? AchieveTextsFor(live.Achieves).TaggedTitle(id, grade, fmt) : "",
-            RequireAchieveTooltipText = (id, grade) => live != null ? AchieveTextsFor(live.Achieves).RequireText(id, grade) : "",
             PcBangGrade = () => live?.Me.User?.PcBangGrade ?? 0,
             SendChatCommand = cmd => live?.SendChat(new Ms2.Net.Packets.UserChatRequest(0, cmd, "", 0)),
             OpenRandomCouponPick = (mode, a, coupon, text, prod) => OpenRandomCoupon(mode, a, coupon, text, prod),
@@ -158,7 +158,6 @@ public partial class HudScene
             c.MeratBanners = () => live.AdBanners.Running(Ms2.Ui.Shop.AdBannerStore.Merat, ClientLanguageIndex(), live.ServerTime);
             c.Images = Net.BannerImageService.Images;
             c.OpenUrl = WebBrowser.OpenExternal;   // ShopBanner::OpenBannerLink: FUN_1418fe1c0, no prefix expanded
-            c.MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);   // CreateProductItem (+0x8ff0)
             int region = LobbyFeatures.RegionOf(assets.Packs);
             c.Region = () => region;   // ShowUgcTerms: GetRegion
             c.TermsGuide = NewUgcTermsGuide;   // OnUgcTermsConfirm: FUN_141900c80
@@ -348,7 +347,6 @@ public partial class HudScene
             HasFunds = fee => UgcCanPay(3, fee),
             Mode = mode,
             ResaleKey = resaleKey,
-            MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", (uint)MeratMarketDialogController.DefaultMusicScoreItemId),
             PlayerGender = () => hudModel.HasLocalPlayer ? hudModel.Player.Gender : 2,
             GuideTrigger = kind => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)kind, 0, 0),
             CanFind = (uid, hint) => CanFindRegisterItem(live, uid, hint),

@@ -240,6 +240,7 @@ src/Ms2.Ui/Hud/MinimapController.cs	Model.Field.Name	-	game data
 src/Ms2.Ui/Hud/MinimapController.cs	f.Name	-	game data
 src/Ms2.Ui/Hud/MyInfoController.cs	guildName	1	masked where it is drawn: the value is the shown guild name
 src/Ms2.Ui/Hud/MyInfoController.cs	name	-	game data
+src/Ms2.Ui/Hud/MyInfoController.cs	stat.Name	-	game data
 src/Ms2.Ui/Hud/NpcDuelHpBarController.cs	name	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	chName	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	m.Leader ? 1 : 0	1	not drawn: the leader mark
@@ -303,6 +304,7 @@ src/Ms2.Ui/Hud/SkillBookTreeController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)t.Name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	name	-	game data
+src/Ms2.Ui/Hud/SkillWindow.cs	name	1	not drawn: the name of the callback the window reports
 src/Ms2.Ui/Hud/SmartPushNotices.cs	name	-	game data
 src/Ms2.Ui/Hud/StoreDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/SystemMailNotifyDialogController.cs	name	-	game data
@@ -369,10 +371,12 @@ src/Ms2.Ui/Items/ItemTooltip.Box.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	product.Name ?? ""	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Box.cs	withName ? "export_common_tooltip_item_package_and_name" : "export_common_tooltip_item_package"	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Compare.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Guide.cs	name	-	game data
+src/Ms2.Ui/Items/ItemTooltip.Maid.cs	string.IsNullOrEmpty(maid.Profile?.Name) ? Tables.ItemName(item.Data.Id) : PlayerText.Escape(maid.Profile.Name)	1	free text a player wrote: the maid's profile
+src/Ms2.Ui/Items/ItemTooltip.Merge.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.QuestInfo.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Set.cs	name	-	game data
 src/Ms2.Ui/Items/ItemTooltip.Socket.cs	bindName	2	masked where it is drawn: the caller passes the shown name
-src/Ms2.Ui/Items/ItemTooltip.cs	bindName	2	masked where it is drawn: the caller passes the shown name
 src/Ms2.Ui/Items/ItemTooltip.cs	name	-	game data
 src/Ms2.Ui/Items/PetActor.cs	name	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data

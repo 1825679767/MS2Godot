@@ -105,9 +105,11 @@ public static class CombatScore
     /// GetOffenseScore's struct as CalePcOffenseScore pushes it: <paramref name="basic"/> / <paramref name="special"/> are
     /// GetBasicStat / GetSpecialStat's return (the total), <paramref name="mainHandRarity"/> PCInfo::FUN_140dbaa10 (the
     /// rarity of the layer-0 item in slot 5, 0 without one). Null when a stat is not known.
+    /// The GMS2 client (<paramref name="gms2"/>) reads the bonus attack stats under its own ids, 0x21 and 0x22 (GMS2_64
+    /// GetOffenseScore @0x140a513b0, the reads @0x140a51603 and @0x140a51df2); every other argument is the same.
     /// </summary>
     public static double[] OffenseArgs(long job, long[] stats0, long average, Func<int, float?> basic, Func<int, bool, float?> special,
-        int mainHandRarity)
+        int mainHandRarity, bool gms2 = false)
     {
         var a = new double[32];
         float? Hundredth(float? f) => f * 0.01f;
@@ -119,7 +121,7 @@ public static class CombatScore
         if (basic(0xe) is not float f18) return null;
         a[3] = f18;
         a[4] = average;
-        if (basic(0x1d) is not float f28 || basic(0x17) is not float f30 || basic(0x18) is not float f38) return null;
+        if (basic(gms2 ? 0x21 : 0x1d) is not float f28 || basic(0x17) is not float f30 || basic(0x18) is not float f38) return null;
         a[5] = (long)f28; a[6] = (long)f30; a[7] = (long)f38;
         for (int i = 0; i < 3; i++) { if (fs[i] is not float v) return null; a[8 + i] = v; }
         if (basic(0xf) is not float f50 || basic(0x11) is not float f58 || basic(0x12) is not float f60) return null;
@@ -131,7 +133,7 @@ public static class CombatScore
             a[k++] = v;
         }
         if (basic(0xd) is not float f94 || Hundredth(special(0x23, true)) is not float f98 || special(0x36, false) is not float fa0
-            || basic(0x1e) is not float fb0 || Hundredth(special(0xb1, true)) is not float fb8 || Hundredth(special(0xb2, true)) is not float fbc)
+            || basic(gms2 ? 0x22 : 0x1e) is not float fb0 || Hundredth(special(0xb1, true)) is not float fb8 || Hundredth(special(0xb2, true)) is not float fbc)
             return null;
         a[25] = f94; a[26] = f98; a[27] = (long)fa0; a[28] = mainHandRarity; a[29] = (long)fb0; a[30] = fb8; a[31] = fbc;
         return a;

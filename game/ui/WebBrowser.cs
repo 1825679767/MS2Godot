@@ -86,6 +86,6 @@ public static class WebBrowser
     {
         string log = TestHooks.Env(Hook.SHELL_OPEN_LOG);
         if (!string.IsNullOrEmpty(log)) { System.IO.File.AppendAllText(log, target + "\n"); return; }
-        OS.ShellOpen(target);
+        Ms2.Ui.RuntimeStderr.ForChild(() => OS.ShellOpen(target));
     }
 }

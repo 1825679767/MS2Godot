@@ -82,6 +82,7 @@ static class Gms2Opcodes {
         [Inbound.ResponsePet] = 0xCE,
         [Inbound.PetInventory] = 0xD0,    // upstream SendOp PetInventory
         [Inbound.PetSkinBadge] = 0x10A,   // upstream SendOp PetSkinBadge
+        [Inbound.DungeonHelp] = 0x10B,    // upstream SendOp DungeonHelp (KMS + 2, as its neighbours)
         [Inbound.FittingDoll] = 0x7D,
         [Inbound.FunctionCube] = 0x4E,
         [Inbound.Trigger] = 0x4F,
