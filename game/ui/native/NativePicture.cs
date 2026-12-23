@@ -56,6 +56,18 @@ public sealed class NativePicture
         if (kept < Quads.Count) Quads.RemoveRange(kept, Quads.Count - kept);
     }
 
+    /// <summary>Holds no texture until it is asked for again (<see cref="TakeTextures"/>).</summary>
+    internal void LetGoTextures()
+    {
+        Ready = false;
+        for (int i = 0; i < Quads.Count; i++)
+        {
+            var q = Quads[i];
+            q.Tex = null;
+            Quads[i] = q;
+        }
+    }
+
     public bool HasAdd
     {
         get { foreach (var q in Quads) if (q.Add) return true; return false; }
@@ -162,10 +174,24 @@ public sealed partial class NativePictures
     public List<string> AtlasFiles()
     {
         var files = new List<string>();
-        foreach (var p in cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture))))
+        foreach (var p in AllPictures())
             foreach (var q in p.Quads)
                 if (!string.IsNullOrEmpty(q.File) && !files.Contains(q.File)) files.Add(q.File);
         return files;
+    }
+
+    IEnumerable<NativePicture> AllPictures() =>
+        cache.Values.Concat(StretchedPictures()).Concat(sweeps.Values.SelectMany(s => s.Parts.Select(q => q.Picture)));
+
+    /// <summary>The files of the pages the pictures hold now.</summary>
+    internal List<string> HeldFiles() => pages.Keys.ToList();
+
+    /// <summary>Lets go of every page: the pictures stay flattened and take their pages again when they are asked for. A page
+    /// something else draws stays loaded (<see cref="UiAssets.Atlas"/> shares it).</summary>
+    internal void LetGoPages()
+    {
+        foreach (var p in AllPictures()) p.LetGoTextures();
+        pages.Clear();
     }
 
     // the pages the pictures lie in; a picture keeps its page's texture as long as this one does
@@ -468,7 +494,11 @@ public sealed partial class NativePictures
                 Rect2 region;
                 if (scope.AtlasPiece((int)f["id"]) is { } piece) (file, region) = piece;
                 else if (Owner.preparing) { To.NeedsTexture = true; continue; }
-                else if (scope.Bitmap((int)f["id"]) is { } whole) (tex, region) = whole;
+                else if (scope.Bitmap((int)f["id"]) is { } whole)
+                {
+                    (tex, region) = whole;
+                    Owner.pages[file = scope.AtlasFile((int)f["id"])] = tex;
+                }
                 else { To.Left.Add("no bitmap"); continue; }
                 var fm = ShapeNode.FillMatrix(f["matrix"]);
                 var size = region.Size;
