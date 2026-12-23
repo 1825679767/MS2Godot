@@ -365,6 +365,21 @@ public class ItemBreakManagerTests
         Assert.That((m.Contains(77), refreshed[^1], sounds.Count), Is.EqualTo((false, 77L, 1)), "an unknown item: only the inventory refresh");
     }
 
+    /// <summary>CUIService::ToggleDialog: the open dialog's own toggle closes it (uidialog.cpp:456); the other one is refused while
+    /// it is open (vfunc_73, uidialog.cpp:568, :666), so the first keeps its list.</summary>
+    [Test]
+    public void OneBreakDialogRefusesTheOtherWhileItIsOpen()
+    {
+        const int Break = ItemBreakDialogController.UiId, Donation = ItemBreakDialogController.DonationUiId;
+        foreach (var (open, asked, answer) in new[]
+        {
+            (0, Break, ItemBreakDialogController.ToggleAnswer.Open), (0, Donation, ItemBreakDialogController.ToggleAnswer.Open),
+            (Break, Break, ItemBreakDialogController.ToggleAnswer.Close), (Donation, Donation, ItemBreakDialogController.ToggleAnswer.Close),
+            (Break, Donation, ItemBreakDialogController.ToggleAnswer.Refuse), (Donation, Break, ItemBreakDialogController.ToggleAnswer.Refuse),
+        })
+            Assert.That(ItemBreakDialogController.Toggle(open, asked), Is.EqualTo(answer), $"{open:x} open, {asked:x} asked");
+    }
+
     [Test]
     public void ModeTwoClearsTheSlot()
     {

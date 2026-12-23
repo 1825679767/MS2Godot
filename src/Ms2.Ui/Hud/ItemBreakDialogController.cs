@@ -70,6 +70,14 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
 
     public const int UiId = 0x4e8d, DonationUiId = 0x4e8e;
 
+    public enum ToggleAnswer { Open, Close, Refuse }
+
+    /// <summary>CUIService::ToggleDialog of one of the two dialogs with <paramref name="openId"/> open (0 none): its own open one
+    /// closes (uidialog.cpp:456); with the other one open, vfunc_73 refuses the open (uidialog.cpp:568, :666), with no notice,
+    /// and the open one stays with its list.</summary>
+    public static ToggleAnswer Toggle(int openId, int id) =>
+        openId == 0 ? ToggleAnswer.Open : openId == id ? ToggleAnswer.Close : ToggleAnswer.Refuse;
+
     /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
 
     public override int ListedType => Id;

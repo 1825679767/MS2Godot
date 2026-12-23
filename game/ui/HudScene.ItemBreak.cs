@@ -112,10 +112,14 @@ public partial class HudScene
         mgr.Shutdown = live.ContentShutdown.IsShutdown;
     }
 
-    /// <summary>CUIService::ToggleDialog(0x4e8d / 0x4e8e): one of the two at a time (IsBreakDialogOpen).</summary>
+    /// <summary>CUIService::ToggleDialog(0x4e8d / 0x4e8e): one of the two at a time (<see cref="ItemBreakDialogController.Toggle"/>).</summary>
     void ToggleItemBreak(bool donation)
     {
-        if (ItemBreakOpen) { bool same = itemBreak.Id == (donation ? ItemBreakDialogController.DonationUiId : ItemBreakDialogController.UiId); itemBreak.Close(); if (same) return; }
+        switch (ItemBreakDialogController.Toggle(ItemBreakOpen ? itemBreak.Id : 0, donation ? ItemBreakDialogController.DonationUiId : ItemBreakDialogController.UiId))
+        {
+            case ItemBreakDialogController.ToggleAnswer.Close: itemBreak.Close(); return;
+            case ItemBreakDialogController.ToggleAnswer.Refuse: return;
+        }
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("item break: needs the live session"); return; }
         if (ItemLockOpen) { GD.Print("item break: refused while the item lock dialog is open"); return; }
         if (itemBreakMovie != null) { itemBreakMovie.Host.Unload(); itemBreakMovie.QueueFree(); itemBreakMovie = null; }
