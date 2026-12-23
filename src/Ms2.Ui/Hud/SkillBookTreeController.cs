@@ -330,7 +330,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         {
             var (ids, names) = (new long[tabs.Count], new string[tabs.Count]);
             for (int i = 0; i < ids.Length; i++) (ids[i], names[i]) = (tabs[i].Id, tabs[i].Name);
-            Native.SetTabs(ids, names, keepSelection ? -1 : Math.Max(0, tabs.FindIndex(t => t.Id == tabId)));
+            Native.SetTabs(ids, names, tabs.FindIndex(t => t.Id == (keepSelection ? shownTabId : tabId)));
             return;
         }
         var bar = Host.Child("m_buttonBar");

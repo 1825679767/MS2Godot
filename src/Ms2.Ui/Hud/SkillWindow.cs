@@ -159,8 +159,7 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
     public void SetTabs(long[] ids, string[] names, int selected)
     {
         (tabIds, tabNames) = (ids, names);
-        if (selected >= 0) SelectedTab = selected;
-        SelectedTab = Math.Clamp(SelectedTab, 0, Math.Max(0, TabCount - 1));
+        SelectedTab = Math.Clamp(selected, 0, Math.Max(0, TabCount - 1));
         if (Pressed.Part is SkillPart.Tab or SkillPart.AddTab) SetPressed(default);
         Mark(SkillDirty.Tabs);
         Rehover();

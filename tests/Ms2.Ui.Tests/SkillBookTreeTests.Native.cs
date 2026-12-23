@@ -55,6 +55,19 @@ public partial class SkillBookTreeTests
         };
     }
 
+    /// <summary>The tree a new tab shows is the one its button is lit for, as in the movie.</summary>
+    [Test, GameData]
+    public void AnAddedTabIsTheSelectedOne()
+    {
+        var (n, c, _, _, _) = LoadNativeBook();
+        c.OnSkillBookTree(new SkillBookTreePacket { Mode = 0, MaxTabs = 3, TabId = 11, Tabs = [new SkillTreeTab(11, "A", []), new SkillTreeTab(12, "B", [])] });
+        c.InputText = _ => "C";
+        c.ShowBox = b => b.Callback?.Invoke(0, b);
+        Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((2, 0)));
+        ClickOn(n, SkillWindow.TabX + 2 * SkillWindow.TabStep + 20, SkillWindow.TabY + 10);
+        Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((3, 2)));
+    }
+
     /// <summary>A window opens over the resting mouse and closes again: the skill under the mouse has its light and its tooltip
     /// back, though the mouse did not move.</summary>
     [Test, GameData]
@@ -424,12 +437,12 @@ public class SkillWindowTests
         Assert.That(sent, Has.Count.EqualTo(1), "the shown tab again: the movie sends nothing for a second click");
         Click(w.AddTabX + 5);
         Assert.That(sent[^1], Is.EqualTo("onAddTab()"));
-        w.SetTabs([5, 7, 9], ["a", "b", "c"], -1);
+        w.SetTabs([5, 7, 9], ["a", "b", "c"], 1);
         Assert.That((w.SelectedTab, w.CanAddTab), Is.EqualTo((1, false)));
         int count = sent.Count;
         Click(w.AddTabX + 5);
         Assert.That(sent, Has.Count.EqualTo(count));
-        w.SetTabs([5], ["a"], -1);
+        w.SetTabs([5], ["a"], 1);
         Assert.That(w.SelectedTab, Is.Zero, "the shown tab is gone");
     }
 
