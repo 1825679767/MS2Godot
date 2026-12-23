@@ -102,10 +102,19 @@ public partial class LiveSession
         return (type == 1, Pets.Auto);
     }
 
+    /// <summary>The packet read with the bag (g_143ab2a90.FindItemByUid): mode 0x11 rewrites the bag's item in place
+    /// (OnPetItemDataUpdate, petmanager.cpp:954-975); the bag's slot is drawn again for it.</summary>
+    internal PetResponse ReadPetResponse(Maple2.PacketLib.Tools.ByteReader reader, Ms2.Net.ProtocolProfile profile)
+    {
+        var r = PetResponse.Read(reader, profile, uid => uid == 0 ? null : Items.Get(uid));
+        if (r.Kind == PetResponseKind.ItemDataUpdate && r.Item != null) Items.NotifyChanged(r.Uid);
+        return r;
+    }
+
     /// <summary>CPetManager::OnResponsePet @0x140c895e0 (petmanager.cpp:722-745).</summary>
     void OnResponsePet(Ms2.Net.Wire.RawPacket p)
     {
-        var r = PetResponse.Read(p.Reader(), game.Profile);
+        var r = ReadPetResponse(p.Reader(), game.Profile);
         if (LiveCheck) GD.Print($"live: response pet mode {r.Mode} owner {r.OwnerId} value {r.Value} uid {r.Item?.Uid ?? r.Uid}");
         Pets.OnResponsePet(r, petHost ??= new PetResponseHost(this));
         if (r.Kind == PetResponseKind.TrainingComplete) PetTrainingCompleted?.Invoke();

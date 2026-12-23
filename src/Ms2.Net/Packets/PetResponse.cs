@@ -288,6 +288,7 @@ public sealed record PetResponse(
                 var found = findItem?.Invoke(uid);
                 if (found != null)
                 {
+                    found.Rarity = flag;   // FUN_140526bf0(flag) (petmanager.cpp:966, item.cpp:273), then ReadFromStream
                     ItemReader.ReadBodyInto(r, found, profile);
                     r.ExpectEnd("ResponsePet item data");
                 }

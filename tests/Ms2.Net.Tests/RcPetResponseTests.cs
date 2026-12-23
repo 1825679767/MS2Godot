@@ -114,6 +114,17 @@ public class RcPetResponseTests {
         Assert.That(m.Item.Item, Is.Not.Null);
     }
 
+    /// <summary>OnPetItemDataUpdate (petmanager.cpp:954-975): the byte is the item's new rarity (item.cpp:273), then its body.</summary>
+    [Test] public void ItemDataUpdateGivesTheFoundItemItsNewRarityAndBody() {
+        var held = new EquipItem { Id = 61000001, Uid = 5, Rarity = 3, Amount = 1 };
+        var m = PetResponse.Read(R(w => {
+            w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(4);
+            ItemReader.WriteEmptyBody(w, 2);
+        }), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null);
+        Assert.That(m.Item.Item, Is.SameAs(held));
+        Assert.That((held.Rarity, held.Amount, m.Item.Rarity), Is.EqualTo((4, 2, 4)));
+    }
+
     [Test] public void ItemDataUpdateWithoutAnItemFoundReadsNoBody() {
         var m = Read(R(w => { w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(1); w.WriteInt(123); }));
         Assert.That(m.Uid, Is.EqualTo(5));
