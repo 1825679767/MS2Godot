@@ -42,7 +42,11 @@ public sealed class MapleSurvivalTable
     /// <summary>SurvivalPassReward: one level of a reward set.</summary>
     public sealed record PassReward(int Id, int Level, bool Special, IReadOnlyList<PassEntry> Entries);
     /// <summary>SurvivalSkinInfo.</summary>
-    public sealed record SkinInfo(int Id, string Type, string ImagePath, string MainImagePath, int Value1, int EffectId, int EffectLevel);
+    public sealed record SkinInfo(int Id, string Type, string ImagePath, string MainImagePath, int Value1, int EffectId, int EffectLevel)
+    {
+        /// <summary>The slot of the medal's type: 0 tail, 1 riding, 2 gliding, -1 for any other.</summary>
+        public int Slot => Type switch { "effectTail" => 0, "riding" => 1, "gliding" => 2, _ => -1 };
+    }
 
     readonly Dictionary<int, Level> levels = new();
     readonly Dictionary<int, Dictionary<int, PassReward>> passFree = new(), passPaid = new();

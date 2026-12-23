@@ -27,6 +27,8 @@ public sealed class SurvivalGameResultDialogController : UiController
 
     /// <summary>CanWatch (GMS 0x899b30): feature SurvivalObserver (KMS 162, GMS 0xb2).</summary>
     public const int ObserverFeature = 162;
+    /// <summary>The notice of a refused watch button (its id is 0x30a in the global client, another text here).</summary>
+    public const string ShutdownNoticeKey = "s_content_shutdown_notice";
     /// <summary>The rank bound of the "top n" headline (GMS constants +0x7ca4; the restore's kTopN).</summary>
     public const int TopN = 10;
     /// <summary>Reward slots under m_bottom.m_RewardItems (GMS 0x89af40: five, indexes 1..5; the movie names them m_slot1..5).</summary>

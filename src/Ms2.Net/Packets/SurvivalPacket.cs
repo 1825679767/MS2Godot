@@ -63,7 +63,7 @@ public sealed record SurvivalPacket(byte Mode)
     public IReadOnlyList<SurvivalResultItem> ResultItems { get; init; } = Array.Empty<SurvivalResultItem>();
     /// <summary>Modes 0x12 and 0x15: m_1a, the level the next level reward is for minus one.</summary>
     public int RewardLevel { get; init; }
-    /// <summary>Mode 0x14: the game ended for the queue (SetState(0)), and the finished character ids.</summary>
+    /// <summary>Mode 0x14: the flag (Korean version: the queue is idle again; global: watch the winner), and the finished character ids.</summary>
     public bool End { get; init; }
     public IReadOnlyList<long> Finished { get; init; } = Array.Empty<long>();
     /// <summary>Mode 0x16.</summary>

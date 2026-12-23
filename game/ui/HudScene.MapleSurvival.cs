@@ -65,6 +65,8 @@ public partial class HudScene
         m.SquadShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownMapleSurvivalSquad") == true;
         m.TableOpen = () => hudModel is not { Tables.MapleSurvival: { } table } || table.IsOpen(hudModel.Now);
         m.SkinName = id => hudModel?.Tables?.MapleSurvivalSkinName(id) ?? "";
+        m.SkinKnown = (slot, id) => hudModel?.Tables?.MapleSurvival is not { } skins || skins.Skins.GetValueOrDefault(id)?.Slot == slot;
+        m.ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind);
         m.MedalNotice = (id, text) => EnsureRewardNotify().ShowIconNotice(hudModel?.Tables?.MapleSurvival?.Skins.GetValueOrDefault(id)?.MainImagePath ?? "", text, 1);
         return m;
     }

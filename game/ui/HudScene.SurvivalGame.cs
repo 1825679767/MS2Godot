@@ -46,6 +46,7 @@ public partial class HudScene
         Action onResult = OnSurvivalResult;
         Action onStart = OnSurvivalGameStart;
         Action<bool> onFinish = OnSurvivalGameFinish;
+        Action onWinner = () => ObserveSurvivalWinner(m);
         Action<SurvivalKill> onKill = k => EnsureSurvivalKillLog(m).AddKill(k.Killer, k.Victim);
         Action onOwnKills = () => SurvivalKillLog?.RefreshStatus();
         Action<bool> onCounts = _ => SurvivalKillLog?.RefreshStatus();
@@ -54,6 +55,7 @@ public partial class HudScene
         m.ResultReceived += onResult;
         m.GameStarted += onStart;
         m.GameFinished += onFinish;
+        m.WinnerObserved += onWinner;
         m.Killed += onKill;
         m.OwnKillsChanged += onOwnKills;
         m.AliveCountsChanged += onCounts;
@@ -65,6 +67,7 @@ public partial class HudScene
             m.ResultReceived -= onResult;
             m.GameStarted -= onStart;
             m.GameFinished -= onFinish;
+            m.WinnerObserved -= onWinner;
             m.Killed -= onKill;
             m.OwnKillsChanged -= onOwnKills;
             m.AliveCountsChanged -= onCounts;
@@ -81,6 +84,16 @@ public partial class HudScene
             survivalObserver = null;
             stormBar = null;
         };
+    }
+
+    /// <summary>ObserveWinner (global @0x140583050): the observer camera looks at the winner the player is or watches.</summary>
+    void ObserveSurvivalWinner(MapleSurvivalManager m)
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        long winner = m.WinnerToObserve(player.DeadFlag || player.State == Player.MoveState.Dead,
+            stateObserver.Active ? stateObserver.TargetId : null);
+        if (winner != 0 && Net.LiveSession.Instance?.FieldObjectOfCharacter(winner) is int objectId)
+            (field ?? FindField(this))?.TriggerCamera?.EnterLocal(StateObserverController.PendingCameraId, objectId, true);
     }
 
     void UnwatchSurvivalGame()
@@ -298,7 +311,7 @@ public partial class HudScene
             FeatureEnabled = id => hudModel?.IsFeatureEnabled(id) == true,
             ObserverShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownSurvivalObserver") == true,
             Gms2 = m.Gms2,
-            ShutdownNotice = () => SystemNoticeText(hudModel?.Tables?.Common(0x30a), 1, true),
+            ShutdownNotice = () => SystemNoticeText(hudModel?.Tables?.Common(SurvivalGameResultDialogController.ShutdownNoticeKey), 1, true),
             SquadField = () => CurrentFieldMapType() == 16,
             // CPartyManager::FUN_141631dd0: the members with a proxy on this field that is not dead
             PartyMemberAlive = () => partyBook is { } book && Net.LiveSession.Instance is { } live

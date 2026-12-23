@@ -1212,15 +1212,15 @@ public sealed class GameRankingClient
         FormatLastPlayed = null;
     }
 
-    /// <summary>The time gone in its largest unit: common 0x3e5 with the days, 0x3e6 with the hours, 0x3e7 with the minutes, and
-    /// 0x3e8 under a minute.</summary>
+    /// <summary>The time gone in its largest unit: common 0x3d2 with the days, 0x3d3 with the hours, 0x3d4 with the minutes, and
+    /// 0x3d5 under a minute (s_guild_ui_offline_time_day, _hour, _min and _sec; the global client's own ids are 0x3e5 to 0x3e8).</summary>
     public static string LastPlayedText(long seconds, Func<int, string> common)
     {
         var gone = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return gone.Days > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3e5) ?? "", gone.Days)
-            : gone.Hours > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3e6) ?? "", gone.Hours)
-            : gone.Minutes > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3e7) ?? "", gone.Minutes)
-            : common(0x3e8) ?? "";
+        return gone.Days > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d2) ?? "", gone.Days)
+            : gone.Hours > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d3) ?? "", gone.Hours)
+            : gone.Minutes > 0 ? Ms2.Quest.ClientFormat.Format(common(0x3d4) ?? "", gone.Minutes)
+            : common(0x3d5) ?? "";
     }
 
     /// <summary>

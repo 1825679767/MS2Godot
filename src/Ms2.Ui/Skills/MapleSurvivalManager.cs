@@ -28,11 +28,15 @@ public sealed class MapleSurvivalManager
     public long Exp { get; private set; }
     public int Level { get; private set; }
     /// <summary>m_1a: the last level whose reward was taken (modes 0x12, 0x15).</summary>
-    public int RewardLevel { get; private set; }
+    public int RewardLevel { get => rewardLevel ?? Unset; private set => rewardLevel = value; }
+    /// <summary>What the levels taken read before the server names them: the global client's constructor starts them at 1, the Korean
+    /// one at 0.</summary>
+    int Unset => Gms2() ? 1 : 0;
+    int? rewardLevel, silverClaimed, goldClaimed;
     /// <summary>m_1c, m_1e, m_20 and the record's first i64, i32 and last i64 (mode 0x17).</summary>
     public bool GoldPass { get; private set; }
-    public int SilverClaimed { get; private set; }
-    public int GoldClaimed { get; private set; }
+    public int SilverClaimed { get => silverClaimed ?? Unset; private set => silverClaimed = value; }
+    public int GoldClaimed { get => goldClaimed ?? Unset; private set => goldClaimed = value; }
     public long RecordAccountId { get; private set; }
     public int RecordValue { get; private set; }
     public long RecordExpGained { get; private set; }
@@ -95,6 +99,10 @@ public sealed class MapleSurvivalManager
     public Func<bool> TableOpen = () => true;
     /// <summary>A medal's name.</summary>
     public Func<int, string> SkinName = _ => "";
+    /// <summary>The skin table has a medal of the slot (CSurvivalTable::GetSkin(slot, id)).</summary>
+    public Func<int, int, bool> SkinKnown = (_, _) => true;
+    /// <summary>A line in the chat log with its kind.</summary>
+    public Action<string, int> ChatLine = (_, _) => { };
     /// <summary>UIRewardNotify's icon notice (FUN_141ac1580) with the medal's main image and a text.</summary>
     public Action<int, string> MedalNotice = (_, _) => { };
     bool seasonSeen, seasonActive;
@@ -136,6 +144,20 @@ public sealed class MapleSurvivalManager
     public event Action GameStarted;
     /// <summary>Mode 0x14: Observer_OnGameFinish(in the list), NotifySurvivalGameFinishEx.</summary>
     public event Action<bool> GameFinished;
+    /// <summary>ObserveWinner (global @0x140583050, mode 0x14 with its flag set): the camera goes to the winner the player is or watches.
+    /// It comes before <see cref="GameFinished"/>.</summary>
+    public event Action WinnerObserved;
+
+    /// <summary>ObserveWinner's pick: the living player is the target, a watching player's target is the one watched; 0 when that
+    /// character is not among the winners.</summary>
+    public long WinnerToObserve(bool dead, long? observed)
+    {
+        long target = observed ?? (dead ? 0 : LocalCharacterId());
+        return target != 0 && finishList.Contains(target) ? target : 0;
+    }
+
+    /// <summary>UsePassItem (global @0x140583150, after mode 0x1a): the item in the pass window's slot is used.</summary>
+    public event Action PassItemDue;
     /// <summary>KillLog_OnKill (mode 0x19).</summary>
     public event Action<SurvivalKill> Killed;
     /// <summary>KillLog_OnAlive (mode 0x1a).</summary>
@@ -145,10 +167,15 @@ public sealed class MapleSurvivalManager
     /// <summary>RefreshSkins (GMS 0x6e2810: Pass_OnSkins, Skin_OnSkins).</summary>
     public event Action SkinsChanged;
 
-    /// <summary>The sounds (maplesurvival.cpp:472, :492, :601).</summary>
-    public const string MatchingSound = "guildBattle_Apply", MatchedSound = "guildBattle_MatchingSuccess", StormSound = "System_LazySpore_01";
-    /// <summary>The label of the global client's new season record box (common 0x488).</summary>
-    public const int RefreshLabelCommon = 0x488;
+    /// <summary>The sounds (maplesurvival.cpp:472, :492, :601). The global client plays <see cref="MatchBoxSound"/> with every match box
+    /// instead of the matched sound.</summary>
+    public const string MatchingSound = "guildBattle_Apply", MatchedSound = "guildBattle_MatchingSuccess", StormSound = "System_LazySpore_01",
+        MatchBoxSound = "System_Matching_Popup_01";
+    /// <summary>The label of the global client's new season record box: s_word_ok (its id 0x488, this table's 0x475).</summary>
+    public const int RefreshLabelCommon = 0x475;
+    /// <summary>The chat line of the royale experience a record brings, and its kind (global FUN_141361210).</summary>
+    public const string ExpGainedKey = "s_msg_take_survival_level_exp";
+    public const int ExpGainedKind = 8;
     /// <summary>The matched box's countdown text (common 0x2b8) and seconds (short timer 5, else 15).</summary>
     public const int CountdownCommon = 0x2b8, ShortSeconds = 5, LongSeconds = 0xf;
     /// <summary>The PC states mode 0x1d says nothing in (GMS 0x6e4469).</summary>
@@ -178,7 +205,7 @@ public sealed class MapleSurvivalManager
         Throttled(MapleSurvivalRequest.Match, 1000);
         return true;
     }
-    /// <summary>AcceptMatch. Global (@0x140581db0): a party member is told the solo queue takes none, and only a matched player accepts.</summary>
+    /// <summary>AcceptMatch. Global (@0x140581de0): a party member is told the solo queue takes none, and only a matched player accepts.</summary>
     public bool AcceptMatch()
     {
         if (Gms2())
@@ -287,6 +314,7 @@ public sealed class MapleSurvivalManager
         box.SetButtonLabels(CommonByKey("s_rank_duel_immediately_join"), CommonByKey("s_word_cancel"), "");
         LastBox = box;
         ShowBox(box);
+        if (Gms2()) Sound(MatchBoxSound);
     }
 
     /// <summary>OnMatchBox (:359-368; GMS 0x6e2110): join or the countdown run out (the box text says the player enters then) accept,
@@ -307,10 +335,11 @@ public sealed class MapleSurvivalManager
         return true;
     }
 
-    /// <summary>SetState (:320-328; GMS 0x6e2a90).</summary>
+    /// <summary>SetState (:320-328; GMS 0x6e2a90). The global client forgets the last game's winners when it goes idle.</summary>
     void SetState(int state)
     {
         State = state;
+        if (state == 0 && Gms2()) finishList.Clear();
         StateChanged?.Invoke();
     }
 
@@ -343,7 +372,7 @@ public sealed class MapleSurvivalManager
             case SurvivalPacket.MatchedMode:
                 SetState(2);
                 ShowMatchBox(p.CharacterId, p.Short, false);
-                Sound(MatchedSound);
+                if (!Gms2()) Sound(MatchedSound);
                 break;
             case SurvivalPacket.ReinviteMode:
                 ShowMatchBox(p.CharacterId, p.Short, true);
@@ -363,9 +392,11 @@ public sealed class MapleSurvivalManager
                 break;
             case SurvivalPacket.GameFinishMode:
             {
-                if (p.End) SetState(0);
-                if (Gms2()) finishList.Clear();      // the global client keeps the last list only
+                bool gms2 = Gms2();
+                if (gms2) finishList.Clear();        // the global client keeps the last list only
+                else if (p.End) SetState(0);
                 finishList.AddRange(p.Finished);
+                if (gms2 && p.End) WinnerObserved?.Invoke();    // there the flag watches the winner; the state stays as it is
                 GameFinished?.Invoke(finishList.Contains(LocalCharacterId()));
                 break;
             }
@@ -384,7 +415,7 @@ public sealed class MapleSurvivalManager
                     SeasonValue = s.Value;
                     Season = s;
                 }
-                RefreshSeasonUI();
+                if (seasonActive || !Gms2()) RefreshSeasonUI();
                 break;
             case SurvivalPacket.UpdateStatsMode:
                 RecordAccountId = p.AccountId;
@@ -396,6 +427,8 @@ public sealed class MapleSurvivalManager
                 GoldClaimed = p.GoldClaimed;
                 RecordExpGained = p.ExpGained;
                 RecordChanged?.Invoke();
+                if (Gms2() && p.ExpGained != 0)
+                    ChatLine(ClientFormat.Format(CommonByKey(ExpGainedKey) ?? "", AchieveTexts.Group(p.ExpGained)), ExpGainedKind);
                 break;
             case SurvivalPacket.SeasonRecordMode:
                 if (Gms2())
@@ -403,7 +436,6 @@ public sealed class MapleSurvivalManager
                     var box = MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_refresh_season_record"), null, "");
                     box.SetButtonPreset(3);
                     box.EnterAllowed = true;
-                    box.NoEscape = true;
                     box.SetButtonLabels(Common(RefreshLabelCommon), "", "");
                     LastBox = box;
                     ShowBox(box);
@@ -419,11 +451,13 @@ public sealed class MapleSurvivalManager
             case SurvivalPacket.OwnKillsMode:
                 OwnKills = p.OwnKills;
                 OwnKillsChanged?.Invoke();
+                if (Gms2()) PassItemDue?.Invoke();
                 break;
             case SurvivalPacket.AliveCountsMode:
                 Alive = p.Alive;
                 Participants = p.Participants;
                 AliveFlag = p.AliveFlag;
+                if (p.AliveFlag && Gms2()) OwnKills = 0;     // the flag starts a new count
                 AliveCountsChanged?.Invoke(p.AliveFlag);
                 break;
             case SurvivalPacket.InStormMode:
@@ -444,7 +478,10 @@ public sealed class MapleSurvivalManager
                 break;
             case SurvivalPacket.MedalAddedMode:
                 if (p.Slot > SurvivalPacket.MaxMedalSlot) break;
-                SkinSlots[p.Slot].Skins.Add(new SurvivalMedal(p.MedalId, p.Expiry));
+                var owned = SkinSlots[p.Slot].Skins;
+                int have = Gms2() ? owned.FindIndex(x => x.Id == p.MedalId) : -1;    // the global client renews a medal it has
+                if (have >= 0) owned[have] = new SurvivalMedal(p.MedalId, p.Expiry);
+                else owned.Add(new SurvivalMedal(p.MedalId, p.Expiry));
                 SkinsChanged?.Invoke();
                 break;
             case SurvivalPacket.MedalEquippedMode:
@@ -453,7 +490,7 @@ public sealed class MapleSurvivalManager
                 SkinsChanged?.Invoke();
                 break;
             case SurvivalPacket.MedalLearnedMode:
-                if (p.Slot > SurvivalPacket.MaxMedalSlot) break;
+                if (p.Slot > SurvivalPacket.MaxMedalSlot || Gms2() && !SkinKnown(p.Slot, p.MedalId)) break;
                 // the global client shows the reward notice with the medal's image; the Korean version's line keeps its {0}, filled here
                 string learned = ClientFormat.Format(CommonByKey("s_maple_survival_learn_skin") ?? "", SkinName(p.MedalId));
                 if (Gms2()) MedalNotice(p.MedalId, learned); else SystemLine(learned);

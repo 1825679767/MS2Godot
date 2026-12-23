@@ -18,11 +18,13 @@ public class SurvivalGlobalRulesTests
     sealed class Rig
     {
         public readonly List<IOutPacket> Sent = new();
-        public readonly List<string> Lines = new();
+        public readonly List<string> Lines = new(), Sounds = new();
+        public readonly List<(string Text, int Kind)> Chat = new();
         public readonly List<(string Text, int Kind)> Notices = new();
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<(int Id, string Text)> Medals = new();
         public MapleSurvivalManager.SquadParty Party;
+        public bool KnownSkin = true;
         public bool Solo, Squad, Field, TableOpen = true;
         public long Now = 1000;
         public MapleSurvivalManager M;
@@ -35,6 +37,7 @@ public class SurvivalGlobalRulesTests
                 CommonByKey = k => k + " {0} {1}", Common = id => "common " + id, Party = () => Party, SoloShutdown = () => Solo,
                 SquadShutdown = () => Squad, OnSurvivalField = () => Field, TableOpen = () => TableOpen, NowMsec = () => Now,
                 Throttle = new PacketThrottle(), SkinName = id => "medal " + id, MedalNotice = (id, t) => Medals.Add((id, t)),
+                Sound = Sounds.Add, ChatLine = (t, k) => Chat.Add((t, k)), SkinKnown = (_, _) => KnownSkin,
             };
         }
 
@@ -212,10 +215,169 @@ public class SurvivalGlobalRulesTests
     [Test]
     public void TheRankingSaysHowLongAgoTheLastGameWas()
     {
-        string Say(long s) => GameRankingClient.LastPlayedText(s, id => id.ToString("x") + " {0}");
-        Assert.That(Say(3 * 86400 + 7200), Is.EqualTo("3e5 3"));
-        Assert.That(Say(2 * 3600 + 60), Is.EqualTo("3e6 2"));
-        Assert.That(Say(5 * 60 + 59), Is.EqualTo("3e7 5"));
-        Assert.That((Say(59), Say(-10)), Is.EqualTo(("3e8 {0}", "3e8 {0}")));
+        string Say(long s) => GameRankingClient.LastPlayedText(s, id => Ms2.Formats.Text.CommonStringIds.Key(id) + " {0}");
+        Assert.That(Say(3 * 86400 + 7200), Is.EqualTo("s_guild_ui_offline_time_day 3"));
+        Assert.That(Say(2 * 3600 + 60), Is.EqualTo("s_guild_ui_offline_time_hour 2"));
+        Assert.That(Say(5 * 60 + 59), Is.EqualTo("s_guild_ui_offline_time_min 5"));
+        Assert.That((Say(59), Say(-10)), Is.EqualTo(("s_guild_ui_offline_time_sec {0}", "s_guild_ui_offline_time_sec {0}")));
+    }
+
+    [Test]
+    public void EveryMatchBoxHasItsSoundOnTheGlobalClient()
+    {
+        List<string> Heard(bool gms2, byte mode)
+        {
+            var r = new Rig(gms2);
+            r.M.Apply(new SurvivalPacket(mode) { CharacterId = 5 });
+            Assert.That(r.Boxes, Has.Count.EqualTo(1));
+            return r.Sounds;
+        }
+        foreach (byte mode in new[] { SurvivalPacket.MatchedMode, SurvivalPacket.ReinviteMode })
+            Assert.That(Heard(true, mode), Is.EqualTo(new[] { "System_Matching_Popup_01" }), "global, mode " + mode);
+        Assert.That(Heard(false, SurvivalPacket.MatchedMode), Is.EqualTo(new[] { "guildBattle_MatchingSuccess" }));
+        Assert.That(Heard(false, SurvivalPacket.ReinviteMode), Is.Empty);
+    }
+
+    [Test]
+    public void TheNewRecordBoxHasAnOkButtonAndClosesWithEscape()
+    {
+        var r = new Rig();
+        r.M.Common = id => Ms2.Formats.Text.CommonStringIds.Key(id);
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.SeasonRecordMode));
+        var box = r.Boxes.Single();
+        Assert.That((box.Btn0, box.EnterAllowed, box.NoEscape), Is.EqualTo(("s_word_ok", true, false)));
+    }
+
+    [Test]
+    public void TheEndOfAGameLeavesTheQueueAloneAndWatchesTheWinner()
+    {
+        (int State, string Order, int Kept) End(bool gms2, bool flag)
+        {
+            var r = new Rig(gms2).At(1);
+            string order = "";
+            r.M.WinnerObserved += () => order += "watch " + r.M.FinishList.Count;
+            r.M.GameFinished += won => order += " end " + won;
+            r.M.LocalCharacterId = () => 2;
+            r.M.Apply(new SurvivalPacket(SurvivalPacket.GameFinishMode) { End = flag, Finished = new[] { 2L } });
+            return (r.M.State, order, r.M.FinishList.Count);
+        }
+        Assert.That(End(true, true), Is.EqualTo((1, "watch 1 end True", 1)));
+        Assert.That(End(true, false), Is.EqualTo((1, " end True", 1)));
+        Assert.That(End(false, true), Is.EqualTo((0, " end True", 1)), "the Korean version's flag ends the queue");
+    }
+
+    [TestCase(false, null, 2L)]
+    [TestCase(true, null, 0L)]
+    [TestCase(true, 3L, 3L)]
+    [TestCase(true, 4L, 0L)]
+    public void TheCameraGoesToTheWinnerThePlayerIsOrWatches(bool dead, long? observed, long expected)
+    {
+        var r = new Rig(true);
+        r.M.LocalCharacterId = () => 2;
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.GameFinishMode) { End = true, Finished = new[] { 2L, 3L } });
+        Assert.That(r.M.WinnerToObserve(dead, observed), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AnIdleQueueForgetsTheLastWinnersOnTheGlobalClient()
+    {
+        int Kept(bool gms2)
+        {
+            var r = new Rig(gms2);
+            r.M.Apply(new SurvivalPacket(SurvivalPacket.GameFinishMode) { Finished = new[] { 1L } });
+            r.M.Apply(new SurvivalPacket(SurvivalPacket.MatchCancelledMode));
+            return r.M.FinishList.Count;
+        }
+        Assert.That((Kept(true), Kept(false)), Is.EqualTo((0, 1)));
+    }
+
+    [Test]
+    public void AnEndedSeasonDoesNotRefreshTheGlobalWindows()
+    {
+        foreach (bool gms2 in new[] { true, false })
+        {
+            var r = new Rig(gms2);
+            int refreshed = 0;
+            r.M.LobbySeasonChanged += () => refreshed++;
+            r.Season(0);
+            Assert.That(refreshed, Is.EqualTo(gms2 ? 0 : 1));
+            r.Season(1);
+            Assert.That(refreshed, Is.EqualTo(gms2 ? 1 : 2));
+        }
+    }
+
+    [Test]
+    public void TheTakenLevelsStartAtOneOnTheGlobalClient()
+    {
+        foreach (bool gms2 in new[] { true, false })
+        {
+            var m = new Rig(gms2).M;
+            int first = gms2 ? 1 : 0;
+            Assert.That((m.RewardLevel, m.SilverClaimed, m.GoldClaimed), Is.EqualTo((first, first, first)));
+            m.Apply(new SurvivalPacket(SurvivalPacket.UpdateStatsMode) { SilverClaimed = 0, GoldClaimed = 4 });
+            Assert.That((m.SilverClaimed, m.GoldClaimed), Is.EqualTo((0, 4)), "what the server says holds");
+        }
+    }
+
+    [Test]
+    public void ARenewedMedalStaysOneMedalOnTheGlobalClient()
+    {
+        List<SurvivalMedal> Owned(bool gms2)
+        {
+            var m = new Rig(gms2).M;
+            foreach (long until in new[] { 10L, 20L })
+                m.Apply(new SurvivalPacket(SurvivalPacket.MedalAddedMode) { Slot = 1, MedalId = 7, Expiry = until });
+            return m.SkinSlots[1].Skins;
+        }
+        Assert.That(Owned(true), Is.EqualTo(new[] { new SurvivalMedal(7, 20) }));
+        Assert.That(Owned(false), Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void AMedalTheTableDoesNotKnowIsNotAnnouncedOnTheGlobalClient()
+    {
+        var r = new Rig { KnownSkin = false };
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.MedalLearnedMode) { MedalId = 7 });
+        Assert.That(r.Medals, Is.Empty);
+        var korean = new Rig(false) { KnownSkin = false };
+        korean.M.Apply(new SurvivalPacket(SurvivalPacket.MedalLearnedMode) { MedalId = 7 });
+        Assert.That(korean.Lines, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void TheRoyaleExperienceIsNamedInTheChat()
+    {
+        var r = new Rig();
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.UpdateStatsMode) { ExpGained = 0 });
+        Assert.That(r.Chat, Is.Empty);
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.UpdateStatsMode) { ExpGained = 12345 });
+        Assert.That(r.Chat.Single(), Is.EqualTo(("s_msg_take_survival_level_exp 12,345 {1}", 8)));
+    }
+
+    [Test]
+    public void TheCountsFlagStartsANewKillCountOnTheGlobalClient()
+    {
+        int Kills(bool gms2, bool flag)
+        {
+            var m = new Rig(gms2).M;
+            m.Apply(new SurvivalPacket(SurvivalPacket.OwnKillsMode) { OwnKills = 3 });
+            m.Apply(new SurvivalPacket(SurvivalPacket.AliveCountsMode) { AliveFlag = flag });
+            return m.OwnKills;
+        }
+        Assert.That((Kills(true, true), Kills(true, false), Kills(false, true)), Is.EqualTo((0, 3, 3)));
+    }
+
+    [Test]
+    public void AKillUsesThePassItemOnTheGlobalClient()
+    {
+        int Uses(bool gms2)
+        {
+            var m = new Rig(gms2).M;
+            int uses = 0;
+            m.PassItemDue += () => uses++;
+            m.Apply(new SurvivalPacket(SurvivalPacket.OwnKillsMode) { OwnKills = 1 });
+            return uses;
+        }
+        Assert.That((Uses(true), Uses(false)), Is.EqualTo((1, 0)));
     }
 }
