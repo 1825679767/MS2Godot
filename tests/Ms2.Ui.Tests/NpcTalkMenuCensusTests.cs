@@ -103,6 +103,12 @@ public class NpcTalkMenuCensusTests
         {
             TalkCinematicController.ChoiceKind.Quest, TalkCinematicController.ChoiceKind.Job, TalkCinematicController.ChoiceKind.Talk,
         }));
+        // CSelectableTalkCinematicComponent::vfunc_5 (@0x14107fd20): 0x20, 4, 1, 2
+        Assert.That(TalkCinematicController.ChoiceOrder(0x20 | 1 | 2 | 4 | 8), Is.EqualTo(new[]
+        {
+            TalkCinematicController.ChoiceKind.Pick, TalkCinematicController.ChoiceKind.Quest, TalkCinematicController.ChoiceKind.Job,
+            TalkCinematicController.ChoiceKind.Talk,
+        }));
         Assert.That(TalkCinematicController.ChoiceOrder(1 | 8), Is.EqualTo(new[] { TalkCinematicController.ChoiceKind.Job }));
         Assert.That(TalkCinematicController.ChoiceOrder(2 | 8), Is.EqualTo(new[] { TalkCinematicController.ChoiceKind.Talk }));
     }

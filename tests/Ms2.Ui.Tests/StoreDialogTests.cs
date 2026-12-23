@@ -274,7 +274,7 @@ public class StoreDialogTests
         var w = new Wire { Model = NewModel() };
         w.Book = ready ? NewBook(meso) : new StorageBook();
         w.Book.MaxStackOf = _ => 99;
-        w.Sender = new StorageSender(w.Book) { Send = w.Sent.Add, InventoryMeso = () => w.InvMeso, DepositMax = 100000, WithdrawMax = 100000,
+        w.Sender = new StorageSender(w.Book) { Send = w.Sent.Add, InventoryMeso = () => w.InvMeso, DepositMax = () => 100000, WithdrawMax = () => 100000,
             FindInventoryItem = u => w.InvItem != null && w.InvItem.Uid == u ? w.InvItem : null };
         w.C = new StoreDialogController { Book = w.Book, Sender = w.Sender, ShowData = w.Boxes.Add };
         w.C.NoticeText += w.Notices.Add;
@@ -458,7 +458,7 @@ public class StoreDialogTests
     public void TheExpandButtonConfirmsThenSendsOnYes()
     {
         var w = Rig();
-        w.Book.MaxExtended = 100;                          // room to grow: the confirm box is offered
+        w.Book.MaxExtended = () => 100;                          // room to grow: the confirm box is offered
         w.C.ExpandPrice = () => 1000;
         Load(w.C, w.Model);
         w.C.OnCallback("onClickExpandSlot", new object[0]);

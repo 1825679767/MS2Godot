@@ -400,6 +400,23 @@ public abstract class UiController
     /// <summary><see cref="MovieGroup"/>'s main.gfx and CommonPostDisplay.</summary>
     public const int MainGroup = 2, PostDisplayGroup = 3;
 
+    /// <summary>
+    /// The frame rate of the root movies the entities' movies are loaded into (main.gfx, CommonHeadUpDisplay, CommonDamageText,
+    /// CommonPostDisplay and Background: every <see cref="MovieGroup"/> used has 60 in its header). A loaded movie plays at its
+    /// root's rate, whatever its own header says: MovieImpl has one FrameTime, set from the level-0 movie only
+    /// (sfr_gfx_01i.cpp:3177), and Advance runs every timeline on it (:4061-4104).
+    /// </summary>
+    public const double RootFrameRate = 60;
+
+    /// <summary>The rate this controller's movie plays at: its root's, or its own header's for a movie that is a root itself
+    /// (<see cref="LoadLayer"/> -1: the tooltip and mouse cursor movies, 24).</summary>
+    public double MovieFrameRate(double headerRate) => LoadLayer < 0 ? headerRate : RootFrameRate;
+
+    /// <summary><see cref="MovieFrameRate(double)"/> by the movie's name, for the windows drawn without a movie.</summary>
+    public static double MovieFrameRate(string movie, double headerRate) =>
+        string.Equals(movie, "commontooltip", StringComparison.OrdinalIgnoreCase) || string.Equals(movie, "commonmousecursor", StringComparison.OrdinalIgnoreCase)
+            ? headerRate : RootFrameRate;
+
     static long layerClock;
 
     /// <summary>The dialog's place in m_listLayers[m_e0]: 0 while it is not in the list; a larger one is nearer the tail.</summary>
@@ -469,6 +486,15 @@ public abstract class UiController
 
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
+
+    /// <summary>Raises <see cref="Unloaded"/>; a close inside the load of a host that subscribes after it is held
+    /// (<see cref="UiHost.HoldUnloadedInLoad"/>).</summary>
+    void RaiseUnloaded()
+    {
+        if (Host?.HoldUnloaded() != true) Unloaded?.Invoke();
+    }
+
+    internal void RaiseHeldUnloaded() => Unloaded?.Invoke();
 
     internal bool IsDialogEntity => IsDialog;
 
@@ -805,7 +831,7 @@ public abstract class UiController
             case "onstopdrag": StopDrag(); return true;           // vfunc_77
             case "ontopmostlayer": BringToFront(); return true;   // vfunc_78
             case "onendclose":      // m_c0 not 2: closed, the guide's dialog occurrence (3), Unload
-                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); Unloaded?.Invoke(); }
+                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); RaiseUnloaded(); }
                 return true;
         }
         return false;
@@ -1144,7 +1170,7 @@ public abstract class UiController
             SaveTransform();
             openPos = default; hasOpenPos = false;    // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
             closed = true;
-            if (closeState != 2) { closeState = 2; RunUnload(); Unloaded?.Invoke(); }
+            if (closeState != 2) { closeState = 2; RunUnload(); RaiseUnloaded(); }
             return;
         }
         if (closeState == 1) return;                  // already playing the close tween: do not restart from alpha 0

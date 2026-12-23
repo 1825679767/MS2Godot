@@ -28,12 +28,15 @@ public interface IPetResponseHost
     void Notice(int commonId);
     /// <summary>FUN_140d73bc0(id, 0, 0, ""): a common string message box.</summary>
     void MessageBox(int commonId);
-    /// <summary>CUIService::FUN_141add1f0: the cash charge window.</summary>
+    /// <summary>CUIService::FUN_141add1f0 = ShowLackMeratAsk (uiservice.cpp:1101).</summary>
     void OpenCharge();
     /// <summary>GetPlayerPet(owner) found the pet object, its owner is the local player and the pet's vfunc_127 holds.</summary>
     bool OwnPetShown(int ownerObjectId);
     /// <summary>CEffectService::FUN_1411a5110("ms2sound/sound/system", s_strPetSummonSound, "", 1, the owner's position, 1, 0).</summary>
     void PlaySummonSound(int ownerObjectId);
+    /// <summary>GetPlayerPet(owner): the pet object of any pc takes the name (vfunc_76) and its name tag is drawn again
+    /// (vfunc_82()->FUN_140f48d80, petmanager.cpp:873-880); nothing without the pet.</summary>
+    void RenameFieldPet(int ownerObjectId, string name) { }
     /// <summary>g_143ab2a90.FindItemByUid: the own inventory's item of <paramref name="uid"/>, null when not there.</summary>
     EquipItem InventoryItem(long uid) => null;
     /// <summary>PC::FUN_141663a70: the local player's pet compose count of the day (the character packet's PetFusionCount, read
@@ -41,6 +44,14 @@ public interface IPetResponseHost
     bool SetFusionCount(int count) => true;
     /// <summary>PlaySystemSound(name, ""): a ms2sound/sound/system sound.</summary>
     void PlaySystemSound(string name) { }
+    /// <summary>The pc's pet object id (FUN_1416769d0, m_unk_b70), 0 for none, and its pet item (GetPetItem, m_spItem11b8).</summary>
+    (int PetObjectId, EquipItem Item) PcPet(int objectId) => (0, null);
+    /// <summary>The item's name (CStringTable table 1) when the item data has the id (FUN_14053f870), else null.</summary>
+    string ItemName(int itemId) => null;
+    /// <summary>GetStringByKey: a common string by its key.</summary>
+    string Common(string key) => "";
+    /// <summary>FUN_1412751b0(text, 0x14): the system notice's chat line alone.</summary>
+    void ChatLine(string text) { }
     /// <summary>CPetInventory::ResetSlots' count (petmanager.cpp:150): the local player's field pet's row m_nSlotNum, 0 without the
     /// pet object or its row.</summary>
     int OwnPetSlotCount() => 0;
@@ -54,8 +65,7 @@ public interface IPetResponseHost
 /// pet's experience, level and evolution point, 0x11 the item rewrite and 0xc the fusion count; 0x10 another pc's pet goes to
 /// <see cref="OtherPetShown"/>.
 /// 7 / 8 keep the collected pet counts (<see cref="GetCountByKey"/>).
-/// The rest are read and left: 5 potion options, 0x14 the trap skill, 0x15 the pet item rewrite; the pet's own
-/// name tag on a rename is not applied. OnPetLevelUp's effect on the field pet is the live session's (it holds the field).</para>
+/// OnPetLevelUp's effect on the field pet is the live session's (it holds the field).</para>
 /// </summary>
 public sealed class PetManager
 {
@@ -148,6 +158,10 @@ public sealed class PetManager
                 if (r.Item != null && h.PcExists(r.OwnerId) && h.IsLocalPc(r.OwnerId)) WindowEvent?.Invoke(7);
                 break;
             case PetResponseKind.FusionCount: OnFusionCount(r.Value, h); break;
+            case PetResponseKind.TrapSkillConsumed:   // OnPetTrapSkillConsumed @0x140c8b0c0 (:1074): the chat line with the item's name
+                if (h.ItemName(r.Value) is { } trap) h.ChatLine(Ms2.Quest.ClientFormat.Format(h.Common("s_skill_consume_by_pet_trap"), trap));
+                break;
+            case PetResponseKind.PetItem: OnPetItem(r, h); break;
             case PetResponseKind.CountList: counts.Clear(); goto case PetResponseKind.CountUpdate;   // OnPetCountList: ClearCounts first
             case PetResponseKind.CountUpdate:
                 foreach (var kv in r.Counts) counts[kv.Key] = kv.Value;
@@ -177,12 +191,14 @@ public sealed class PetManager
     }
 
     /// <summary>
-    /// OnPetRenamed (petmanager.cpp:868-892) for the local pc: the summoned item found by m_nSummonUid takes the new name
+    /// OnPetRenamed (petmanager.cpp:868-892): the owner's pet in the field takes the name; for the local pc the summoned item found by m_nSummonUid takes the new name
     /// (FUN_140528b00), m_info.identity the read one (CopyFrom), then event 0xd.
     /// </summary>
     void OnPetRenamed(PetResponse r, IPetResponseHost h)
     {
-        if (r.Identity == null || !h.IsLocalPc(r.OwnerId)) return;
+        if (r.Identity == null) return;
+        h.RenameFieldPet(r.OwnerId, r.Identity.Name ?? "");
+        if (!h.IsLocalPc(r.OwnerId)) return;
         if (h.InventoryItem(SummonUid) is not { } item) return;
         Info = r.Identity;
         item.PetName = r.Identity.Name ?? "";
@@ -257,6 +273,20 @@ public sealed class PetManager
         SummonUid = uid;
         h.RefreshItemSlot(uid);
         if (h.PetTypeOfItem(SummonUid) is int type) h.InitPetInfo(true, type == 1, Auto);
+    }
+
+    /// <summary>
+    /// FUN_140c8afa0 (mode 0x15, petmanager.cpp:1056-1068): the pc must be found with its pet out and a pet item, then
+    /// PC::ReadPetItem (pc.cpp:3354-3380): no item clears it, an id the item data lacks keeps it, else the read one with its uid
+    /// and the equipment's refresh flag. The client keeps the old rarity of an item of the same uid; here the packet's stands.
+    /// </summary>
+    static void OnPetItem(PetResponse r, IPetResponseHost h)
+    {
+        if (!h.PcExists(r.OwnerId)) return;
+        var (petObjectId, held) = h.PcPet(r.OwnerId);
+        if (petObjectId == 0 || held == null) return;
+        if (r.Item == null) h.SetPcPet(r.OwnerId, true, null, petObjectId, h.PcSummonedUid(r.OwnerId));
+        else if (r.Item.Item != null) h.SetPcPet(r.OwnerId, true, r.Item.Item, petObjectId, r.Item.Uid);
     }
 
     /// <summary>

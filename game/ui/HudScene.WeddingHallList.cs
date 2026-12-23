@@ -116,7 +116,6 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             ShowError = WeddingShowError,
             SystemNotice = SystemNoticeText,
-            ScreenNotice = SystemNoticeText,
             // WeddingManager::OnProposeAccepted (@0x141b842b0, weddingmanager.cpp:254): FUN_1412751b0(..., 0x14) chat line only
             ChatNotice = (text, kind) => ChatLog.AddSystemLine(text, kind),
             ShowBox = box => { BindBoxAnswers(); MessageBoxQueue.Show(box); },

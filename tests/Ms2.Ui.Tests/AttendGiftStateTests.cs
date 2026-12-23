@@ -40,6 +40,25 @@ public class AttendGiftStateTests
 
     sealed class Log : List<string> { public bool Open, Loaded; }
 
+    /// <summary>The talk's AttendGiftDialog action (uitalkcinematic.cpp:1201-1220).</summary>
+    [TestCase("", false, "open", 0)]
+    [TestCase("2", false, "open", 2)]
+    [TestCase("2", true, "closeAtOnce,open", 2)]
+    [TestCase("9", false, "box s_attendGift_not_found_event,endTalk", 0)]
+    [TestCase("9", true, "closeAtOnce,box s_attendGift_not_found_event,endTalk", 0)]
+    [TestCase("x", false, "box s_attendGift_not_found_event,endTalk", 0)]
+    public void ATalkOpensTheWindowOnTheEventItNames(string argument, bool wasOpen, string does, int requested)
+    {
+        var (s, attend, _, log) = Make();
+        attend.Apply(Msg(0, Event(1), Event(2)));
+        log.Clear();
+        log.Open = wasOpen;
+        // the window's unload forgets its request, so the close must come before the event is asked for
+        s.OpenFromTalk(argument, () => { log.Add("closeAtOnce"); log.Open = false; s.Unload(); }, k => log.Add("box " + k), () => log.Add("endTalk"));
+        Assert.That(string.Join(",", log), Is.EqualTo(does));
+        Assert.That(s.Requested?.Id ?? 0, Is.EqualTo(requested));
+    }
+
     [Test]
     public void AStartedEventIsHeldAndOnlyAnActiveOneJoinsTheList()
     {

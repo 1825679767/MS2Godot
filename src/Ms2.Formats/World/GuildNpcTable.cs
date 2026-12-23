@@ -20,13 +20,17 @@ public sealed class GuildNpcTable
     public sealed record Npc(int Kind, int Level, long UpgradeCost, int RequireGuildLevel, int RequireHouseLevel, int StringKey);
 
     readonly SortedDictionary<(int Kind, int Level), Npc> npcs = new();
+    readonly BalanceView<IReadOnlyDictionary<(int Kind, int Level), Npc>> inUse;
 
     /// <param name="available">IsElementAvailable of a row (its locale and feature); every row when null.</param>
     public GuildNpcTable(PackSet packs, Func<XElement, bool> available = null)
-        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available) { }
+        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available, BalanceOverlay.Of(packs)) { }
 
-    public GuildNpcTable(XDocument doc, Func<XElement, bool> available = null)
+    public GuildNpcTable(XDocument doc, Func<XElement, bool> available = null, BalanceOverlay balance = null)
     {
+        inUse = new(balance, set => set.Over(npcs, BalanceSection.GuildNpc, k => BalanceSet.Pair(k.Kind, k.Level), 3, (npc, n) =>
+            npc.RequireGuildLevel == n[0] && npc.RequireHouseLevel == n[1] && npc.UpgradeCost == n[2] ? npc
+                : npc with { RequireGuildLevel = (int)n[0], RequireHouseLevel = (int)n[1], UpgradeCost = n[2] }));
         if (doc?.Root is not { Name.LocalName: "ms2" } root) return;
         foreach (var n in root.Descendants("npc"))
         {
@@ -45,7 +49,7 @@ public sealed class GuildNpcTable
     };
 
     /// <summary>GetNpc(kind, level): the row, else null.</summary>
-    public Npc Get(int kind, int level) => npcs.TryGetValue((kind, level), out var n) ? n : null;
+    public Npc Get(int kind, int level) => inUse.Value.TryGetValue((kind, level), out var n) ? n : null;
 
     /// <summary>GetNpcKinds: the kinds of the rows, ascending without repeats (the client's std::set).</summary>
     public IEnumerable<int> Kinds() => npcs.Keys.Select(k => k.Kind).Distinct();

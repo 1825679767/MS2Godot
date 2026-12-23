@@ -186,9 +186,10 @@ public sealed class QuestBook {
     /// <summary>After <see cref="Changed"/> for OnQuest mode 9 on a known quest (questmanager_2.cpp:1076-1082):
     /// UIQuestEventDispatcher::vfunc_6 (@0x141aa8dd0), UIQuestEventListener slot 6.</summary>
     public event Action<int> TrackingChanged;
-    /// <summary>After <see cref="Changed"/> for OnQuest mode 0x16 (the quest list) and modes 0x1f / 0x20 with the drop byte:
-    /// CloseQuestDialogs (@0x1416d37c0, questmanager_2.cpp:988 and :2303), which asks the quest tracker for a rebuild
-    /// (UIQuestGuideDialog FUN_141aacf20).</summary>
+    /// <summary>After <see cref="Changed"/> for OnQuest mode 0x16 (the quest list), mode 0x1e (the daily field quests) and modes
+    /// 0x1f / 0x20 with the drop byte: CloseQuestDialogs (@0x1416d37c0, questmanager_2.cpp:988 and :2303), which asks the quest
+    /// tracker for a rebuild (UIQuestGuideDialog FUN_141aacf20), closes the quest log and the world map and clears the npc
+    /// talk popup's opened quests. No other mass change (0x15 reset, 0x17 pinned, 0x19, 0x1a, 0x26) calls it.</summary>
     public event Action Reloaded;
     /// <summary>
     /// The client's CQuest object for this quest is freed or replaced without a RemoveQuest: an entry of the mode 0x16 list
@@ -393,8 +394,7 @@ public sealed class QuestBook {
                     foreach (int id in quests.Keys.ToList())
                         if (QuestInfo(id) is { Type: 10 } && quests.Remove(id)) dropped.Add(id);
                 if (dropped.Count > 0) Changed?.Invoke(0);
-                foreach (int id in dropped) Dropped?.Invoke(id);
-                if (dropped.Count > 0) Reloaded?.Invoke();
+                foreach (int id in dropped) Dropped?.Invoke(id);     // no CloseQuestDialogs in this branch
                 break; }
             case QuestMessage.ExplorationReward x: Group = x.Group; ExplorationRewarded?.Invoke(); break;
             case QuestMessage.AllianceAll x: AllianceAllDone?.Invoke(x.Completed, x.Alliance); break;

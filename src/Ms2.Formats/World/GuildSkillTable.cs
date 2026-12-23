@@ -27,13 +27,15 @@ public sealed class GuildSkillTable
     }
 
     readonly SortedDictionary<int, List<Skill>> skills = new();
+    readonly BalanceView<SortedDictionary<int, List<Skill>>> inUse;
 
     /// <param name="available">IsElementAvailable of a row (its locale and feature); every row when null.</param>
     public GuildSkillTable(PackSet packs, Func<XElement, bool> available = null)
-        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available) { }
+        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available, BalanceOverlay.Of(packs)) { }
 
-    public GuildSkillTable(XDocument doc, Func<XElement, bool> available = null)
+    public GuildSkillTable(XDocument doc, Func<XElement, bool> available = null, BalanceOverlay balance = null)
     {
+        inUse = new(balance, WithNumbers);
         if (doc?.Root is not { Name.LocalName: "ms2" } root) return;
         foreach (var n in root.Elements("guildBuff"))
         {
@@ -46,10 +48,24 @@ public sealed class GuildSkillTable
         }
     }
 
+    SortedDictionary<int, List<Skill>> WithNumbers(BalanceSet set)
+    {
+        if (set.Section(BalanceSection.GuildBuff).Count == 0) return skills;
+        var rows = new SortedDictionary<int, List<Skill>>();
+        foreach (var (id, list) in skills)
+            rows[id] = list.ConvertAll(s => set.Row(BalanceSection.GuildBuff, BalanceSet.Pair(s.Id, s.Level), 5) is not { } n ? s : s with
+            {
+                RequireLevel = (int)n[0], Cost = (int)n[1], UpgradeCost = (int)n[2], Duration = (int)(n[3] * 60), Cooltime = (int)(n[4] * 60),
+            });
+        set.Compare(nameof(BalanceSection.GuildBuff), skills.SelectMany(own => own.Value.Zip(rows[own.Key],
+            (a, b) => (set.Row(BalanceSection.GuildBuff, BalanceSet.Pair(a.Id, a.Level), 5) != null, a, b))));
+        return rows;
+    }
+
     /// <summary>GetSkill(id, level): the first row of that id whose level matches, else null.</summary>
     public Skill Get(int id, int level)
     {
-        if (!skills.TryGetValue(id, out var list)) return null;
+        if (!inUse.Value.TryGetValue(id, out var list)) return null;
         for (int i = 0; i < list.Count; i++)        // by index: asked each frame while a personal skill runs
             if (list[i].Level == level) return list[i];
         return null;

@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
@@ -149,8 +150,6 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action MadeSound;
     /// <summary>ShowSystemNotice(text).</summary>
     public Action<string> Notice = _ => { };
-    /// <summary>The design row's item tooltip (ASTooltip FUN_1409e1770(item id, grade) on the local player): null without one.</summary>
-    public Func<int, int, IDictionary<string, object>> DesignTooltip = (_, _) => null;
     /// <summary>The model radio changed (OnChangeModel): the avatar side.</summary>
     public Action<int> ModelChanged;
     /// <summary>The models 0..2 are UIAvatarPC (CreateAvatar @0x141b3da90): its OnAvatarSkinColor (the two colours) and
@@ -969,7 +968,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         Host.Invoke(Host.Entity, "restart");
     }
 
-    /// <summary>vfunc_49 (@0x141b3d370): "design" the row's item tooltip (<see cref="DesignTooltip"/>); "image" the renderer's data.tooltip
+    /// <summary>vfunc_49 (@0x141b3d370): "design" the row's item tooltip (FUN_1409e1770, flags 0x20); "image" the renderer's data.tooltip
     /// as a text tooltip, align 2, offset (-4, 1).</summary>
     public override IDictionary<string, object> GetTooltip(object[] args)
     {
@@ -979,7 +978,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (kind == "design")
         {
             int id = (int)Rt.ToNumber(Host.Get(data, "itemID"));
-            return Design(id) is { } d ? DesignTooltip(id, d.ItemGrade) : null;
+            return Design(id) is { } d ? ItemTooltip.ById(Model, 0x20, id, d.ItemGrade) : null;
         }
         if (kind != "image") return null;
         var tip = new AsTooltip();

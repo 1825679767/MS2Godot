@@ -100,16 +100,49 @@ public sealed class MapleChannel {
         }
     }
 
-    /// <summary>Decrypts one frame from what is buffered, if it is complete.</summary>
+    PacketInflater inflater;
+    readonly Queue<RawPacket> unpacked = new();
+
+    /// <summary>
+    /// The connection agreed on the extension PacketCompression: a frame with the command Compressed is read as the packets in it, one by
+    /// one and in their order among the plain ones. Off (every stock server), such a frame is a packet like any other. Set by the read
+    /// loop, and off again when it ends.
+    /// </summary>
+    public bool Unpacks {
+        get => inflater != null;
+        set {
+            if (value == Unpacks) return;
+            inflater?.Dispose();
+            inflater = value ? new PacketInflater() : null;
+        }
+    }
+
+    /// <summary>A compressed frame did not read: this connection cannot go on, and the next one of the session does not ask for them.</summary>
+    public bool StreamBroke { get; private set; }
+
+    /// <summary>The next packet of what is buffered: one of an unpacked frame, else one decrypted frame, if it is complete.</summary>
     public bool TryRead(out RawPacket pkt) {
-        pkt = default;
+        while (true) {
+            if (unpacked.TryDequeue(out pkt)) return true;
+            if (!TryReadFrame(out pkt, out bool compressed)) return false;
+            if (!compressed) return true;
+        }
+    }
+
+    // compressed: the frame's packets are in unpacked. They are read out of the decrypted frame itself, so a packet costs its own body alone.
+    bool TryReadFrame(out RawPacket pkt, out bool compressed) {
+        pkt = default; compressed = false;
         if (dec == null) throw new InvalidOperationException("handshake not read");
         int n = dec.TryDecrypt(new ReadOnlySequence<byte>(buf, 0, have), out var reader);
         if (n == 0) return false;
         using (reader) {
             if (reader.Length < 2) throw new InvalidDataException("frame without opcode");
             ushort op = (ushort) reader.ReadShort();
-            pkt = new RawPacket(op, reader.ReadBytes(reader.Length - 2));
+            if (inflater != null && reader.Available > 0 && reader.Peek<byte>() == (byte) ExtensionCommand.Compressed && op == Profile.Number(Inbound.Extension)) {
+                compressed = true;
+                try { inflater.Unpack(reader.Buffer.AsSpan(reader.Position + 1, reader.Available - 1), unpacked); }
+                catch { StreamBroke = true; throw; }
+            } else pkt = new RawPacket(op, reader.ReadBytes(reader.Length - 2));
         }
         Consume(n);
         return true;

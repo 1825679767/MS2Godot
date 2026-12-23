@@ -127,6 +127,43 @@ public sealed partial class KfAnimation
     }
 
     /// <summary>
+    /// The sequence as a kfm plays it on the model: only what lies under the kfm's model root (<see cref="KfmFile.Root"/>) is
+    /// driven. The client makes an actor's controller manager on the node of that name
+    /// (NiActorManager's CloneOnlyAnimation @0x140d81d00: GetObjectByName(GetModelRoot()); NiActorManager::ChangeNIFRoot,
+    /// NiActorManager.cpp:1435), and the manager finds an evaluator's object by name in that node's branch alone
+    /// (NiDefaultAVObjectPalette, NiControllerManager.cpp:1052). An evaluator that names a node outside it is bound to nothing,
+    /// whatever it drives (NiMultiTargetPoseHandler::AddInterpControllerInfos looks each binding's object up the same way), and
+    /// that node stays as the nif has it: the ghost stump's root is Point01, its sequences key the parent Main_Point01 at 0, and
+    /// the nif holds it 73.94 up, so the stump stood sunk by that. A root the model does not have gives a manager on no object:
+    /// nothing is bound (the tail 11850126_c_mtchristmas02 names Point01, which its nif has not).
+    /// This sequence itself when all it drives is under the root; else a copy without the rest.
+    /// </summary>
+    public KfAnimation On(ModelData md, string root)
+    {
+        if (md == null || !md.SequenceRootLimits(root)) return this;
+        int top = md.SequenceRootBone(root);
+        HashSet<string> outside = null;
+        void Look(string node) { if (node != null && md.OutsideSequenceRoot(node, top)) (outside ??= new(StringComparer.Ordinal)).Add(node); }
+        foreach (var node in Channels.Keys) Look(node);
+        foreach (var node in MaterialAlpha.Keys) Look(node);
+        foreach (var (node, _) in TextureFlip.Keys) Look(node);
+        foreach (var x in TextureTransforms) Look(x.Node);
+        foreach (var x in ParticleEmits) Look(x.System);
+        foreach (var x in ParticleForceActives) Look(x.System);
+        foreach (var x in ParticleEmitterFloats) Look(x.System);
+        if (outside == null) return this;
+        var c = (KfAnimation)MemberwiseClone();
+        c.Channels = new(Channels.Where(x => !outside.Contains(x.Key)), Channels.Comparer);
+        c.MaterialAlpha = new(MaterialAlpha.Where(x => !outside.Contains(x.Key)), MaterialAlpha.Comparer);
+        c.TextureFlip = new(TextureFlip.Where(x => !outside.Contains(x.Key.Node)), TextureFlip.Comparer);
+        c.TextureTransforms = TextureTransforms.FindAll(x => !outside.Contains(x.Node));
+        c.ParticleEmits = ParticleEmits.FindAll(x => !outside.Contains(x.System));
+        c.ParticleForceActives = ParticleForceActives.FindAll(x => !outside.Contains(x.System));
+        c.ParticleEmitterFloats = ParticleEmitterFloats.FindAll(x => !outside.Contains(x.System));
+        return c;
+    }
+
+    /// <summary>
     /// An estimate of the managed bytes the sequence keeps: its channels' key arrays (<see cref="KfChannel.KeyBytes"/>),
     /// 160 bytes per channel for the channel object, its curve closures and its map entry, 96 per material alpha or texture
     /// flip curve (their keys are not counted, few sequences have them), and its text keys with their strings.
@@ -1076,7 +1113,8 @@ public sealed partial class KfAnimation
     /// </summary>
     /// <param name="loopWhenAnyLoops">A field prop's clip (FieldBuilder): loop it when any controller loops, see <see cref="Cycle"/>.
     /// Effect and camera clips leave it false and take the first controller's cycle.</param>
-    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false)
+    /// <param name="take">The nodes whose controllers play, by name; null: all of them.</param>
+    public static KfAnimation FromControllers(NifFile nif, bool loopWhenAnyLoops = false, Func<string, bool> take = null)
     {
         var B = nif.Blocks;
         var ctrls = new List<(NifStruct c, string target, bool mesh, TimeCtl tc)>();
@@ -1089,7 +1127,7 @@ public sealed partial class KfAnimation
             if (it == "NiTransformInterpolator") { if (B[(int)ii].IntOr("Data", -1) < 0) continue; }   // a constant pose, nothing moves
             else if (it != "NiPathInterpolator") continue;
             var name = nif.NodeName((int)ti);
-            if (string.IsNullOrEmpty(name)) continue;
+            if (string.IsNullOrEmpty(name) || take?.Invoke(name) == false) continue;
             var tc = TimeCtl.Of(c);
             if (tc.Freq <= 0) tc.Freq = 1;
             ctrls.Add((c, name, B[(int)ti].Type != "NiNode", tc));
@@ -1128,6 +1166,29 @@ public sealed partial class KfAnimation
             if (mesh) anim.MeshTargets.Add(target);
         }
         return anim.Channels.Count == 0 ? null : anim;
+    }
+
+    /// <summary>
+    /// The transform controllers of a kfm model's nif that go on by themselves while its sequences play: those of the nodes no
+    /// sequence of the kfm moves. The pose handler takes the NiTransformController off each node one of the manager's sequences
+    /// binds (NiMultiTargetPoseHandler::AddInterpControllerInfos, NiMultiTargetPoseHandler.cpp:1033-1046); every other node keeps
+    /// its own, which runs on the scene's update time whatever plays (NiTransformController::Update). The ghost stump's ten bats
+    /// circle and beat their wings so. <paramref name="moved"/>: the nodes the kfm's sequences move, as
+    /// <see cref="On"/> leaves them. Null when no controller is left.
+    /// </summary>
+    public static KfAnimation FreeControllers(NifFile nif, ModelData md, ICollection<string> moved) =>
+        FromControllers(nif, loopWhenAnyLoops: true, take: name => !moved.Contains(name) && md.Controlled.Contains(name));
+
+    /// <summary>The controllers of the model's nif no sequence in <paramref name="clips"/> (as <see cref="On"/> leaves them) moves,
+    /// null for none; the nif is read again only when there is one.</summary>
+    public static KfAnimation FreeControllers(Pack.PackSet packs, NifSpec spec, string archive, string nifEntry, ModelData md, IEnumerable<KfAnimation> clips)
+    {
+        if (md.Controlled.Count == 0) return null;
+        var moved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var kf in clips) if (kf != null) moved.UnionWith(kf.Channels.Keys);
+        foreach (var n in md.Controlled)
+            if (!moved.Contains(n)) return FreeControllers(NifFile.Load(spec, packs.Read(archive, nifEntry)), md, moved);
+        return null;
     }
 
     /// <summary>The longest a controllers clip grows to fit its looping controllers' cycles: merged spans and seconds (one
