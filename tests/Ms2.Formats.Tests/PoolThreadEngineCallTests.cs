@@ -172,6 +172,10 @@ public class PoolThreadEngineCallTests
         new("net/RemoteBakes.cs", "to.Write(piece, key, bytes, onlyConfig: true)", null,
             "WriteSeen, a body's seen clip keys stored after the writes before it: the cache write (CacheStore, file IO, no " +
             "engine), a thread id compare (EngineCalls.OnMainThread) and an Interlocked count; the warning goes through EngineCalls"),
+        new("scripts/CrashReport.cs", "Task.Run(() => CrashDetails.AddTo(kept, input))", null,
+            "AddDetails, what the system knows of a crashed run's end, added to its kept log: CrashDetails and RuntimeStderr are " +
+            "Ms2.Ui (file reads, the system's tools as child processes with a time limit, no engine); the engine's values are read " +
+            "on the main thread first"),
         new("scripts/movement/ActionAnims.cs", "Task.Run(Run)", null,
             "Prefetch, a body's cast sequences read ahead of their first play: BodySequences.Entry (Ms2.Formats), ModelBuilder.LoadKf " +
             "(PackSet read, NifFile, KfAnimation: no engine), the companion xml keys (a dictionary built with the body and only read " +

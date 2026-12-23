@@ -156,7 +156,7 @@ public static class DebugInfoText
     }
 
     static void SafeLine(StringBuilder sb, string key, string value) =>
-        Line(sb, key, string.IsNullOrEmpty(value) ? value : MaskAddresses(Paths.Replace(value, m => "<path>/" + LastName(m.Value))));
+        Line(sb, key, string.IsNullOrEmpty(value) ? value : MaskPrivate(value));
 
     static void Line(StringBuilder sb, string key, string value) =>
         sb.Append(key).Append(": ").Append(string.IsNullOrWhiteSpace(value) ? "unknown" : OneLine(value)).Append('\n');
@@ -185,8 +185,7 @@ public static class DebugInfoText
             string line = all[i].TrimEnd('\r', '\n', ' ');
             if (string.IsNullOrWhiteSpace(line) || CarriesCredential(line, known)) continue;
             if (serverMask != null) line = serverMask.Replace(line, ServerMark);
-            line = Paths.Replace(line, m => "<path>/" + LastName(m.Value));
-            line = MaskAddresses(line);
+            line = MaskPrivate(line);
             line = line.Replace('\r', ' ').Replace('\n', ' ');
             if (line.Length > MaxLineLength) line = line[..MaxLineLength] + "...";
             kept.Add(line);
@@ -194,6 +193,9 @@ public static class DebugInfoText
         kept.Reverse();
         return kept;
     }
+
+    /// <summary>The line with each absolute path cut to its last name and public addresses masked.</summary>
+    internal static string MaskPrivate(string line) => MaskAddresses(Paths.Replace(line, m => "<path>/" + LastName(m.Value)));
 
     static readonly System.Text.RegularExpressions.Regex Credential = new(
         @"pass\s*word|passwd|\bpwd\b|token|ticket|secret|credential|authoriz|\baccount|\blogin\s*(id|name)|\buser\s*(id|name)\b|session\s*(key|id)|sessionkey|api[-_ ]?key|\bcookie|[0-9a-f]{32,}",

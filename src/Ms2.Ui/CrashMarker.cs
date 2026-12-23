@@ -161,14 +161,17 @@ public static class CrashMarker
     /// the <see cref="RunToken"/> of one of <paramref name="crashedRuns"/>. A copy of the game that was running beside the crashed
     /// one has its own token and is never taken. Null when there is none (file logging off, or no copy holds a token).
     /// </summary>
-    public static string PreviousLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns)
+    public static string PreviousLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns) => PreviousLog(logPath, crashedRuns, out _);
+
+    static string PreviousLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns, out CrashedRun run)
     {
+        run = default;
         if (crashedRuns == null || crashedRuns.Count == 0) return null;
         string best = null;
         foreach (var f in RotatedLogs(logPath))
         {
             if (best != null && string.CompareOrdinal(Path.GetFileName(f), Path.GetFileName(best)) <= 0) continue;
-            if (HoldsToken(f, crashedRuns)) best = f;
+            if (RunOf(f, crashedRuns) is { } r) (best, run) = (f, r);
         }
         return best;
     }
@@ -187,7 +190,8 @@ public static class CrashMarker
         }
     }
 
-    static bool HoldsToken(string path, IReadOnlyList<CrashedRun> runs)
+    /// <summary>The run whose token the log holds, or null.</summary>
+    static CrashedRun? RunOf(string path, IReadOnlyList<CrashedRun> runs)
     {
         string head;
         try
@@ -197,24 +201,27 @@ public static class CrashMarker
             int n = fs.Read(buf, 0, buf.Length);
             head = System.Text.Encoding.UTF8.GetString(buf, 0, n);
         }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
         for (int i = 0; i < runs.Count; i++)
         {
             // a marker that could not be read has no start time: its process id alone names the run
             string token = runs[i].StartTicks != 0 ? RunToken(runs[i].Pid, runs[i].StartTicks)
                 : "crash-marker run " + runs[i].Pid.ToString(CultureInfo.InvariantCulture) + ":";
-            if (head.Contains(token, StringComparison.Ordinal)) return true;
+            if (head.Contains(token, StringComparison.Ordinal)) return runs[i];
         }
-        return false;
+        return null;
     }
 
     /// <summary>Copies the crashed runs' log (<see cref="PreviousLog"/>) to <see cref="LastCrashLogName"/> beside
     /// <paramref name="logPath"/> (the name does not start with the log's own, so the rotation never counts or removes it).
     /// The copy's path, or null.</summary>
-    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns)
+    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns) => KeepLastCrashLog(logPath, crashedRuns, out _);
+
+    /// <summary><see cref="KeepLastCrashLog(string,IReadOnlyList{CrashedRun})"/> that also tells whose log it is.</summary>
+    public static string KeepLastCrashLog(string logPath, IReadOnlyList<CrashedRun> crashedRuns, out CrashedRun run)
     {
-        string prev = PreviousLog(logPath, crashedRuns);
+        string prev = PreviousLog(logPath, crashedRuns, out run);
         if (prev == null) return null;
         string dest = Path.Combine(Path.GetDirectoryName(logPath), LastCrashLogName);
         try

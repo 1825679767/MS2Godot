@@ -174,7 +174,8 @@ public class CrashMarkerTests
         File.WriteAllText(CrashMarker.MarkerPath(dir, 200), "6000");
         Assert.That(CrashMarker.Begin(dir, 300, 7000, (p, t) => p == 200, out var crashed), Is.True, "copy A is the crash, copy B still runs");
         Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(100, 5000) }));
-        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("copy A"), "not the newer log of the copy that still runs");
+        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed, out var run)), Does.EndWith("copy A"), "not the newer log of the copy that still runs");
+        Assert.That(run, Is.EqualTo(new CrashMarker.CrashedRun(100, 5000)), "the run whose log it is");
     }
 
     [Test]

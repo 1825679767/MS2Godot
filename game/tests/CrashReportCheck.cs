@@ -12,7 +12,7 @@ namespace Ms2Godot.Tests;
 /// marks no run by itself (<see cref="CrashReport.Begin()"/> skips check runs), so the check marks it with the same call the
 /// game's start makes. Without <c>--step</c>, in a <c>user://crash-check</c> folder: a run left behind by a process that is gone
 /// is reported once, its log (the rotated godot log that holds its run token, not a newer one of another copy) is kept as last-crash.log, and the front end
-/// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; Enter does nothing, Log Folder opens the log
+/// (<see cref="GameFlow"/>) shows the box with Log Folder and Dismiss; the kept log gets the kind of end (<see cref="CrashDetails"/>); Enter does nothing, Log Folder opens the log
 /// folder and closes the box, Escape dismisses a second box without opening anything, the app's pause takes the mark away and its
 /// resume puts it back, and after the clean quit the next start
 /// reports nothing. With <c>--step</c> the check is one start of a round trip over real starts on the real <c>user://</c> paths:
@@ -142,11 +142,19 @@ public partial class CrashReportDriver : Node
         File.WriteAllText(Path.Combine(logs, "godot2026-12-20T12.00.00.log"), CrashMarker.RunToken(gone - 1, 638000000000000001) + "\nthe other copy");
         File.WriteAllText(CrashMarker.MarkerPath(dir, gone), "638000000000000000");
 
+        string words = RuntimeStderr.PathOf(logs, gone);
+        File.WriteAllText(words, "Stack overflow.\n   at Game.Loop()\n");
+
         Check(CrashReport.Begin(dir, log), "a run left behind by a process that is gone is a crash");
         Check(!File.Exists(CrashMarker.MarkerPath(dir, gone)), "its mark is removed");
         Check(File.Exists(CrashMarker.MarkerPath(dir, OS.GetProcessId())), "this run is marked");
-        Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName) && File.Exists(CrashReport.KeptLog)
-              && File.ReadAllText(CrashReport.KeptLog).EndsWith("the crashed run", System.StringComparison.Ordinal), $"the crashed run's own log is kept, not the newer one of the other copy ({CrashReport.KeptLog})");
+        await CrashReport.Details;
+        string kept = CrashReport.KeptLog != null && File.Exists(CrashReport.KeptLog) ? File.ReadAllText(CrashReport.KeptLog) : "";
+        Check(kept.Contains("End: a stack overflow in C#", System.StringComparison.Ordinal) && kept.Contains("at Game.Loop()", System.StringComparison.Ordinal)
+              && kept.Contains("This start: build ", System.StringComparison.Ordinal) && kept.Contains(", GPU ", System.StringComparison.Ordinal), "the kept log tells how the run ended, the build and the GPU");
+        Check(!File.Exists(words), "the runtime's own file of the run is removed");
+        Check(CrashReport.KeptLog == Path.Combine(logs, CrashMarker.LastCrashLogName)
+              && kept.Contains("\nthe crashed run\n====", System.StringComparison.Ordinal), $"the crashed run's own log is kept, not the newer one of the other copy ({CrashReport.KeptLog})");
 
         await CheckBox("crash_box.png");
         Check(CrashReport.ShowIfCrashed() == null, "the box shows once");

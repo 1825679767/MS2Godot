@@ -25,6 +25,25 @@ The builds run on the Satori GC ([satori-gc.md](satori-gc.md)). The GC is chosen
 switch to the stock GC at run time, and no stock-GC build is published. Build from source with `MS2_GC=stock` to
 get one.
 
+## After a crash
+
+A run that ends without a clean quit is reported at the next start: a box says so, and its **Log Folder** button opens
+the folder with `last-crash.log` (`logs/` in the user folder above). That file is the log of the run that crashed. At
+its end the next start adds what the system knows of the end:
+
+- **End** and **Signal**: the kind of end, such as an unhandled C# exception, a stack overflow, a crash in native code,
+  a lost graphics device, or memory that ran out. "Not known" means that nothing on the system recorded a crash.
+- The **last words** of the .NET runtime or the C library. They go to standard error only, so an export sends its
+  standard error to `logs/runtime-<process id>.log` while it runs, unless a terminal or a file already gets it. A clean
+  quit removes the file.
+- On Linux, the crashed thread's stack from systemd's crash record (`coredumpctl`) and the kernel's lines on this
+  crash or on the graphics driver. On Windows, the same from the event log.
+- The commit, the engine, the system, the GPU and its driver of the start that wrote the section. The crashed
+  run's own are near the top of its log, in the line `build <commit>, engine ...`.
+
+Nothing is sent anywhere: to report a crash, attach `last-crash.log` yourself. The added part holds no command line, user
+name, computer name or full path, since only lines of a known form get in. The log above it is the game's normal log.
+
 ## When builds are made
 
 - By hand: Actions > Client > Run workflow. `publish` is off by default. The archives then stay workflow artifacts
