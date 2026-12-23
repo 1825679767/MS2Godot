@@ -29,7 +29,7 @@ public partial class ReactorLayer : Node3D
 
     sealed class Model
     {
-        public ModelData Data; public KfmFile Kfm; public string Folder;
+        public ModelData Data; public KfmFile Kfm; public string Folder, Nif;
         // per animation name: the built animation and its library name, null when the kfm or the data has no such kf
         public readonly Dictionary<string, (Godot.Animation Anim, StringName Name)?> Anims = new(StringComparer.Ordinal);
     }
@@ -78,7 +78,7 @@ public partial class ReactorLayer : Node3D
                 var kfm = KfmFile.Load(packs, EffectArchive, kfmEntry);
                 string nif = $"{folder}/{Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant()}";
                 if (packs.Exists(EffectArchive, nif))
-                    m = new Model { Data = mb.LoadModel(EffectArchive, nif), Kfm = kfm, Folder = folder };
+                    m = new Model { Data = mb.LoadModel(EffectArchive, nif), Kfm = kfm, Folder = folder, Nif = nif };
             }
         }
         catch (Exception ex) { GD.PushWarning($"reactor kfm {kfmName}: {ex.Message}"); }
@@ -98,7 +98,7 @@ public partial class ReactorLayer : Node3D
             {
                 if (packs.Exists(EffectArchive, entry))
                 {
-                    var kf = KfAnimation.Read(mb.Spec, packs.Read(EffectArchive, entry), seq.Name);
+                    var kf = KfAnimation.Read(mb.Spec, packs.Read(EffectArchive, entry), seq.Name).On(m.Data, m.Kfm.Root);
                     var anim = ClipCache.Build(kf, m.Data);
                     a = (anim, new StringName("r" + seq.Id));
                 }
@@ -122,6 +122,7 @@ public partial class ReactorLayer : Node3D
         {
             var visual = mb.Build(i.Model.Data, r.State.KfmName);
             root.AddChild(visual);
+            FreeControllers.PlayOn(visual, packs, mb.Spec, EffectArchive, i.Model.Folder, i.Model.Nif, i.Model.Kfm, i.Model.Data);
             i.Player = visual.GetNodeOrNull<AnimationPlayer>(PlayerPath);
             if (i.Player != null) i.Player.AnimationFinished += _ => Finished(i);
         }

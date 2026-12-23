@@ -132,7 +132,9 @@ public sealed partial class CreateLook
         if (slot == EquipSlot.CL && IsOverall(row.Id)) AddSlotItem(map, EquipSlot.PA, row);
     }
 
-    public string ItemName(int id) => itemNames.GetValueOrDefault(id, "");
+    /// <summary>The item's name, a $male / $female word of it in the form of the character being made.</summary>
+    public string ItemName(int id) => (genderWords ??= new(null, null) { LocalPlayerGender = () => Gender }).ReplaceGenderForms(itemNames.GetValueOrDefault(id, ""));
+    Ms2.Formats.World.ReservedWords genderWords;
 
     /// <summary>The item's customize icon path (WriteItemInfo: KMS @0x140f324f0 GetIconPath; GMS2 @0x1408415e0 @0x1408416b3
     /// property@slotIconCustom), as <see cref="Ms2.Ui.Items.ItemData.CustomIconPath"/> resolves it for either data set.</summary>
