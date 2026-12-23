@@ -3,9 +3,9 @@ using Ms2.Avm2;
 namespace Ms2.Ui.Hud;
 
 /// <summary>What of the storage window the mouse can be on.</summary>
-public enum StorePart { None, Body, DragBar, Close, Button, Slot, ScrollUp, ScrollDown, Thumb, Track, Count, Search, SearchGo, Grip }
+public enum StorePart { None, Body, DragBar, Close, Button, Slot, ScrollUp, ScrollDown, Thumb, Track, Count, Search, SearchGo, Grip, Candidate, CandidateUp, CandidateDown, CandidateThumb, CandidateTrack }
 
-/// <summary>A part and which one of its kind (the button, the store's slot).</summary>
+/// <summary>A part and which one of its kind (the button, the store's slot, the name in the search list).</summary>
 public readonly record struct StoreHit(StorePart Part, int Index = 0)
 {
     public static readonly StoreHit None = new(StorePart.None);
@@ -16,7 +16,7 @@ public readonly record struct StoreHit(StorePart Part, int Index = 0)
 
 /// <summary>The parts of the window whose picture changed since it was last drawn.</summary>
 [Flags]
-public enum StoreDirty { None = 0, Buttons = 1, Scroll = 2, Texts = 4, Search = 8, Close = 16, Motion = 32, Clocks = 64, Title = 128, Grip = 256, All = 511 }
+public enum StoreDirty { None = 0, Buttons = 1, Scroll = 2, Texts = 4, Search = 8, Close = 16, Motion = 32, Clocks = 64, Title = 128, Grip = 256, Candidates = 512, All = 1023 }
 
 /// <summary>One of the bank's four buttons: an icon with its text ("$" + a string's name) under it.</summary>
 public sealed record StoreButton(string Name, string Callback, string Label, double X);
@@ -35,6 +35,9 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public const double SearchX = 15, SearchY = 68, SearchWidth = 406, SearchHeight = 30, SearchTextX = 7, SearchTextY = 7;
     public const double GoX = 394, GoY = 71, GoWidth = 24, GoHeight = 25;
     public const int SearchMaxChars = 32;
+    /// <summary>The names offered under the search field: up to five rows, their scroll bar at the right end.</summary>
+    public const double CandidateX = SearchX, CandidateY = 99, CandidateWidth = SearchWidth, CandidateHeight = 26, CandidateBarX = CandidateX + CandidateWidth - ScrollWidth;
+    public const int ShownCandidates = 5;
     public const double ScrollX = 397, ScrollWidth = 24, ArrowHeight = 25;
     public const double CountX = 24, CountY = 492, CountWidth = 95, CountHeight = 24.1;
     /// <summary>A button's icon, and its text's field from the icon's corner. The mouse takes both, not what lies between them.</summary>
@@ -80,6 +83,8 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
 
     /// <summary>The rows of the store and which of them show.</summary>
     public readonly ListScroll Scroll = new();
+    /// <summary>The names under the search field and which of them show; its thumb has one length.</summary>
+    public readonly ListScroll List = new() { MinThumb = 40, MaxThumb = 40 };
 
     StoreHit hover = StoreHit.None, pressed = StoreHit.None;
     double pressX, pressY;
@@ -98,6 +103,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     {
         for (int i = 0; i < looks.Length; i++) looks[i] = new BagSlotLook();
         Scroll.Moved = () => { MarkSlots(); Mark(StoreDirty.Scroll | StoreDirty.Motion); };
+        List.Moved = () => Mark(StoreDirty.Candidates);
         Shape(StoreForm.Bank, MostRows);
     }
 
@@ -263,13 +269,14 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public bool Pressing => pressed.Part != StorePart.None;
     public bool TooltipWaits => Pressing && !(strayed && hover == pressed);
     /// <summary>Time has to pass for what the window shows.</summary>
-    public bool Counting => cooldowns.Count > 0 || Scroll.Repeating;
+    public bool Counting => cooldowns.Count > 0 || Scroll.Repeating || List.Repeating;
 
     /// <summary>Lets <paramref name="dt"/> seconds pass: the clocks are drawn again only when one of them or its text moves a step,
     /// the slot itself only when its cooldown ends.</summary>
     public void Advance(double dt)
     {
         if (Scroll.Repeating) Scroll.Advance(dt, hover == pressed);
+        if (List.Repeating) List.Advance(dt, hover == pressed);
         if (cooldowns.Count == 0) return;
         ended.Clear();
         foreach (var (slot, c) in cooldowns)
@@ -288,16 +295,34 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
     void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on)
+    {
+        WindowFocus?.Invoke(on);
+        if (on) SetCandidateList(Array.Empty<string>());   // the search is made: also with the mouse on the list
+    }
     /// <summary>The names offered under the field.</summary>
     public IReadOnlyList<string> Candidates { get; private set; } = Array.Empty<string>();
-    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => Candidates = names;
+    public int CandidateRows => Math.Min(ShownCandidates, Candidates.Count);
+    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
     void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); MarkSlots(); }
+
+    void SetCandidateList(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0 && Candidates.Count == 0) return;
+        Candidates = names.ToArray();
+        List.Release();
+        List.SetRows(0, 1);   // from the first name again
+        List.Place(CandidateBarX, CandidateY, ScrollWidth, ArrowHeight, Math.Max(0, CandidateRows * CandidateHeight - 2 * ArrowHeight));
+        List.SetRows(Candidates.Count, CandidateRows);
+        Mark(StoreDirty.Candidates);
+        Rehover();
+    }
 
     /// <summary>The field's text and focus as the host's text field has them.</summary>
     public void SearchChanged(string text)
     {
         text ??= "";
+        if (text.Length == 0) SetCandidateList(Array.Empty<string>());
         if (SearchText == text) return;
         SearchText = text;
         if (!SearchFocused) Mark(StoreDirty.Search);   // the hint stands in an empty field
@@ -307,9 +332,16 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         if (SearchFocused == on) return;
         SearchFocused = on;
         Mark(StoreDirty.Search);
+        if (!on && !OnList(hover)) SetCandidateList(Array.Empty<string>());
     }
 
-    public void PressedOutside() { }
+    // a press on the list takes the focus from the field and keeps the list open for its release or its scroll bar: the next
+    // press elsewhere closes it
+    void LeaveList(StoreHit to) { if (!SearchFocused && !OnList(to)) SetCandidateList(Array.Empty<string>()); }
+    static bool OnList(StoreHit h) => h.Part is >= StorePart.Candidate and <= StorePart.CandidateTrack;
+
+    /// <summary>The mouse was pressed beside the window.</summary>
+    public void PressedOutside() => LeaveList(StoreHit.None);
 
     // ---- the mouse
 
@@ -322,6 +354,15 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public StoreHit HitTest(double x, double y)
     {
         if (!In(x, y, 0, 0, Width, Height)) return StoreHit.None;
+        if (Candidates.Count > 0 && In(x, y, CandidateX, CandidateY, CandidateWidth, CandidateRows * CandidateHeight))   // over the slots
+            return List.PartAt(x, y) switch
+            {
+                ScrollPart.Up => new(StorePart.CandidateUp),
+                ScrollPart.Down => new(StorePart.CandidateDown),
+                ScrollPart.Thumb => new(StorePart.CandidateThumb),
+                ScrollPart.Track => new(StorePart.CandidateTrack),
+                _ => new(StorePart.Candidate, List.First + (int)((y - CandidateY) / CandidateHeight)),
+            };
         if (In(x, y, CloseX, CloseY, CloseWidth, CloseHeight)) return new(StorePart.Close);
         if (In(x, y, 0, 0, Width, BarHeight)) return new(StorePart.DragBar);
         switch (Scroll.PartAt(x, y))
@@ -372,6 +413,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         StorePart.Close => StoreDirty.Close,
         StorePart.Slot => StoreDirty.Motion,
         StorePart.Grip => StoreDirty.Grip,
+        >= StorePart.Candidate and <= StorePart.CandidateTrack => StoreDirty.Candidates,
         _ => StoreDirty.None,
     };
 
@@ -386,6 +428,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     {
         mouseX = x; mouseY = y;
         if (Scroll.Dragging) { Scroll.Drag(y); return; }
+        if (List.Dragging) { List.Drag(y); return; }
         if (pressed.Part == StorePart.Slot && Math.Max(Math.Abs(x - pressX), Math.Abs(y - pressY)) >= BagWindow.DragDistance)
         {
             int slot = pressed.Index;
@@ -402,6 +445,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     public void MouseGone()
     {
         Scroll.Release();
+        List.Release();
         SetHover(StoreHit.None);
         DropBar();
         SetPressed(StoreHit.None);
@@ -410,10 +454,10 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
 
     static ScrollPart ScrollPartOf(StorePart p) => p switch
     {
-        StorePart.ScrollUp => ScrollPart.Up,
-        StorePart.ScrollDown => ScrollPart.Down,
-        StorePart.Thumb => ScrollPart.Thumb,
-        StorePart.Track => ScrollPart.Track,
+        StorePart.ScrollUp or StorePart.CandidateUp => ScrollPart.Up,
+        StorePart.ScrollDown or StorePart.CandidateDown => ScrollPart.Down,
+        StorePart.Thumb or StorePart.CandidateThumb => ScrollPart.Thumb,
+        StorePart.Track or StorePart.CandidateTrack => ScrollPart.Track,
         _ => ScrollPart.None,
     };
 
@@ -421,12 +465,13 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     {
         MouseMove(x, y);
         pressX = x; pressY = y;
+        LeaveList(hover);
         SetPressed(hover);
         pressedItem = hover.Part == StorePart.Slot ? ItemAt(hover.Index) : 0;
         if (hover.Part == StorePart.DragBar) { barTaken = true; WindowDrag?.Invoke(); }
         else if (ScrollPartOf(hover.Part) is not ScrollPart.None and var part)
         {
-            Scroll.Press(part, y);
+            (OnList(hover) ? List : Scroll).Press(part, y);
             Wake();
             if (part == ScrollPart.Track) Rehover();
         }
@@ -437,6 +482,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         var from = pressed;
         var held = hover;
         Scroll.Release();
+        List.Release();
         SetPressed(StoreHit.None);
         DropBar();
         MouseMove(x, y);
@@ -455,6 +501,14 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
             // the whole box takes the cursor, also its edge around the text field
             case StorePart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case StorePart.SearchGo: Report?.Invoke("onItemSearch", new object[] { SearchText }); break;
+            case StorePart.Candidate when on.Index < Candidates.Count:
+                string name = Candidates[on.Index];
+                SearchChanged(name);
+                SearchTextSet?.Invoke(name);
+                SetCandidateList(Array.Empty<string>());
+                SearchFocus?.Invoke(false);
+                Report?.Invoke("onSelected", new object[] { name });
+                break;
             case StorePart.Slot when shift: Report?.Invoke("notifySlotShiftClick", new object[] { SlotName(on.Index) }); break;
         }
     }
@@ -476,10 +530,17 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         if (slot >= 0 && HitTest(x, y) == new StoreHit(StorePart.Slot, slot) && ItemAt(slot) == rightPressedItem) Use(slot);
     }
 
-    /// <summary>The wheel over the slots or the bar: a row for each notch, times the scroll speed option.</summary>
+    /// <summary>The wheel over the slots, the bar or the list of names: a row for each notch, times the scroll speed option.</summary>
     public bool Wheel(double x, double y, int notches)
     {
-        if (HitTest(x, y).Part is not (StorePart.Slot or StorePart.Body or StorePart.ScrollUp or StorePart.ScrollDown or StorePart.Thumb or StorePart.Track)) return false;
+        var over = HitTest(x, y);
+        if (OnList(over))
+        {
+            List.Wheel(notches);
+            MouseMove(x, y);
+            return true;
+        }
+        if (over.Part is not (StorePart.Slot or StorePart.Body or StorePart.ScrollUp or StorePart.ScrollDown or StorePart.Thumb or StorePart.Track)) return false;
         Scroll.Wheel(notches);
         MouseMove(x, y);
         return true;

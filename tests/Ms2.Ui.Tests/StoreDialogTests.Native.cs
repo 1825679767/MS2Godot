@@ -254,6 +254,32 @@ public partial class StoreDialogTests
         Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Not.Contain("export_slot_search_on"), "no mark of an earlier search stays");
     }
 
+    /// <summary>A name typed into the field is offered under it; a click on the offer searches it, a click beside closes the list.</summary>
+    [Test]
+    [GameData]
+    public void NativeSearch_OffersTheStoresNamesUnderTheField([Values] bool pick)
+    {
+        var w = Rig();
+        int id = RealId(w.Model);
+        w.Book.Apply(new StorageMessage.Extend(24));
+        w.Book.Apply(new StorageMessage.Add(0, Item(id, 1, 57)));
+        var (h, n) = LoadNative(w.C, w.Model);
+        var p = h.Player;
+        void Click(double x, double y) { var (gx, gy) = On(h, x, y); p.MouseMove(gx, gy); p.Tick(); p.MouseButton(true); p.Tick(); p.MouseButton(false); p.Tick(); }
+
+        Click(200, 83);
+        string name = w.Model.Tables.ItemName(id);
+        p.TypeText(name);
+        p.Tick();
+        Assert.That(n.Window.Candidates, Is.EqualTo(new[] { name }));
+        if (pick) Click(200, StoreWindow.CandidateY + 13); else Click(150, 520);
+        Assert.That((n.Search.text, n.Window.Candidates.Count, n.Window.SearchFocused, w.Boxes.Count), Is.EqualTo((name, 0, false, 0)));
+        Click(406, 83);
+        Assert.That(n.Window.Scroll.First, Is.EqualTo(4));
+        Assert.That(n.Window.LookOf(57).Over.Select(o => o.Symbol), Does.Contain("export_slot_search_on"));
+        Assert.That(p.RT.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void NativeHover_ShowsTheItemsTooltipAndBringsItBack()

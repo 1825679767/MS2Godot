@@ -448,4 +448,98 @@ public class StoreWindowTests
         foreach (var part in Enum.GetValues<StorePart>())
             if (part != StorePart.Count) Assert.That(s.W.TextTooltip(new(part)), Is.Null);
     }
+
+    // ---- the names under the search field
+
+    static Store Offering(int names)
+    {
+        var s = new Store(120, items: 48);
+        s.W.SearchChanged("a");
+        s.W.SearchFocusChanged(true);
+        s.Drawn();
+        s.I.SetCandidates(Enumerable.Range(0, names).Select(i => "name" + i).ToArray());
+        return s;
+    }
+    static readonly (double X, double Y) ListUp = (StoreWindow.CandidateBarX + 5, StoreWindow.CandidateY + 5);
+    static (double X, double Y) Row(int i) => (200, StoreWindow.CandidateY + (i + 0.5) * StoreWindow.CandidateHeight);
+
+    [Test]
+    public void TheCandidateListPicksANameAndScrolls()
+    {
+        var s = Offering(7);
+        Assert.That((s.W.CandidateRows, s.W.List.Last), Is.EqualTo((5, 2)));
+        Assert.That(s.Drawn().Parts, Is.EqualTo(StoreDirty.Candidates));
+        Assert.That(s.Hit(Row(1)), Is.EqualTo(new StoreHit(StorePart.Candidate, 1)), "it lies over the slots");
+        Assert.That(s.W.Wheel(200, 110, -1));
+        Assert.That((s.W.List.First, s.W.Scroll.First), Is.EqualTo((1, 0)), "the store under it stays");
+        s.Click(ListUp);
+        Assert.That(s.W.List.First, Is.Zero, "the list's own upper arrow");
+        s.W.Wheel(200, 110, -5);
+        Assert.That(s.W.List.First, Is.EqualTo(2));
+        Assert.That(s.Take(), Is.Empty);
+
+        s.Click(Row(1));
+        Assert.That(s.Take(), Is.EqualTo(new[] { "text 'name3'", "focus False", "onSelected(name3)" }));
+        Assert.That((s.W.SearchText, s.W.Candidates.Count), Is.EqualTo(("name3", 0)));
+        Assert.That(s.Hit(Row(1)).Part, Is.Not.EqualTo(StorePart.Candidate), "the slots are free again");
+
+        s.I.SetCandidates(new[] { "x" });
+        s.W.SearchFocusChanged(true);
+        s.W.SearchFocusChanged(false);
+        Assert.That(s.W.Candidates, Is.Empty, "the focus goes: the list closes");
+    }
+
+    /// <summary>A press on the list's scroll bar takes the focus from the field and leaves the list open: the next press beside it
+    /// closes it, on the window or not, and so do a field that is emptied and a search made with the enter key.</summary>
+    [Test]
+    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened", "searched")] string how)
+    {
+        var s = Offering(7);
+        if (how == "emptied") { s.W.SearchChanged(""); Assert.That(s.W.Candidates, Is.Empty); return; }
+        s.W.MouseMove(ListUp.X, ListUp.Y);
+        s.W.SearchFocusChanged(false);
+        s.Click(ListUp);
+        Assert.That(s.W.Candidates.Count, Is.EqualTo(7), "its own scroll bar keeps it");
+        if (how == "window") s.Down((StoreWindow.CountX + 5, StoreWindow.CountY + 5));
+        else if (how == "outside") s.W.PressedOutside();
+        else if (how == "searched") s.I.FocusWindow(true);
+        else s.I.ClearSearch();
+        Assert.That(s.W.Candidates, Is.Empty);
+    }
+
+    [Test]
+    public void TheCandidateListsThumbKeepsItsSizeAndIsDragged([Values(6, 7, 300)] int names)
+    {
+        var s = Offering(names);
+        var list = s.W.List;
+        double top = StoreWindow.CandidateY + StoreWindow.ArrowHeight, end = StoreWindow.CandidateY + 5 * StoreWindow.CandidateHeight - StoreWindow.ArrowHeight;
+        Assert.That((list.ThumbHeight, list.ThumbY), Is.EqualTo((40.0, top)));
+        double x = StoreWindow.CandidateBarX + 12;
+        Assert.That(s.Hit((x, top + 5)).Part, Is.EqualTo(StorePart.CandidateThumb));
+        s.Down((x, top + 5));
+        s.W.MouseMove(x - 200, 700);
+        Assert.That((list.First, s.W.Scroll.First), Is.EqualTo((names - 5, 0)), "also with the mouse beside the bar");
+        Assert.That(list.ThumbY + list.ThumbHeight, Is.EqualTo(end).Within(0.001), "the last name: it stands on the lower arrow");
+        s.Up((x - 200, 700));
+        s.W.MouseMove(x, top + 5);
+        Assert.That(list.First, Is.EqualTo(names - 5), "let go");
+        s.I.SetCandidates(new[] { "x" });
+        Assert.That((list.ThumbHeight, list.First), Is.EqualTo((0.0, 0)));
+    }
+
+    /// <summary>The mouse over the list, and the list closing under it, bring the part that is there to the window's owner.</summary>
+    [Test]
+    public void TheSlotUnderAClosedListIsTheHoveredOne()
+    {
+        var s = Offering(3);
+        s.W.MouseMove(Row(1).X, Row(1).Y);
+        s.Drawn();
+        s.W.MouseMove(Row(2).X, Row(2).Y);
+        Assert.That(s.Drawn().Parts, Is.EqualTo(StoreDirty.Candidates), "the lit row changes");
+        s.I.SetCandidates(Array.Empty<string>());
+        Assert.That(s.W.Hover.Part, Is.EqualTo(StorePart.Slot));
+        s.Drawn();
+        s.I.SetCandidates(Array.Empty<string>());
+        Assert.That(s.W.Dirty, Is.False, "it was closed");
+    }
 }

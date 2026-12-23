@@ -38,7 +38,7 @@ public sealed class StoreWindowHost : NativeWindowHost
         Window.Hovered = OnHover;
         Window.Filled = CheckDragged;
         Window.SlotDrag = slot => StartSlotDrag(controller.SlotOf(slot));
-        Window.Scroll.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
+        Window.Scroll.ScrollSpeed = Window.List.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
         Window.WindowDrag = StartWindowDrag;
         Window.WindowDrop = StopWindowDrag;
         Window.CloseAsked = () => Send("onCloseDialog");

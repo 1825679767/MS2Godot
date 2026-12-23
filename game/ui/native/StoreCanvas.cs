@@ -12,6 +12,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     public const string BankMovie = "uistoredialog", CubeMovie = "uiobjectstoredialog";
     const string BankDialog = "store_dialog", CubeDialog = "objstore_dialog", Field = "store_textinput_autocomplete", CountLabel = "store_label_count";
     const string Expand = "UIStoreDialog_fla.effInfoTopMC02_14", Close = "export_btn_exit", Go = "export_btn_search", Grip = "objstore_btn_resize";
+    const string Row = "export_renderer_dropdown", List = "export_scrollinglist_black";
     const string Panel = "export_dialog_bg", Frame = "export_bg_02", Ground = "export_bg_lightgray";
     const int PulseFrames = 80;
 
@@ -22,10 +23,11 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     readonly StoreWindowHost host;
     readonly StoreWindow win;
     readonly string dialog;
-    DrawLayer back, sweep, front, grounds, clocks, texts, expand, expandAdd, search, searchAdd;
+    DrawLayer back, sweep, front, grounds, clocks, texts, expand, expandAdd, search, searchAdd, candidates;
     readonly DrawLayer[] slots = new DrawLayer[StoreWindow.MostShown];
     Part[] buttons;
-    Part scrollUp, scrollDown, thumb, close, go, grip;
+    Part[] rows;
+    Part scrollUp, scrollDown, thumb, close, go, grip, listUp, listDown, listThumb;
     int groundsShown = -1, expandPlays, expandFrame = -1;
     double expandTime;
 
@@ -50,7 +52,14 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         scrollUp = NewPart(Up, 0, DrawPlain); scrollDown = NewPart(Down, 0, DrawPlain); thumb = NewPart(Thumb, 0, DrawPlain);
         texts = NewLayer(); expand = NewLayer(); expandAdd = NewLayer(true);
         close = NewPart(Close, 0, DrawPlain);
-        if (win.Bank) { search = NewLayer(); searchAdd = NewLayer(true); go = NewPart(Go, 0, DrawPlain); }
+        if (win.Bank)
+        {
+            search = NewLayer(); searchAdd = NewLayer(true); go = NewPart(Go, 0, DrawPlain);
+            candidates = NewLayer();   // over all others
+            rows = new Part[StoreWindow.ShownCandidates];
+            for (int i = 0; i < rows.Length; i++) rows[i] = NewPart(Row, i, DrawCandidate);
+            listUp = NewPart(Up, 1, DrawPlain); listDown = NewPart(Down, 1, DrawPlain); listThumb = NewPart(Thumb, 1, DrawPlain);
+        }
         else grip = NewPart(Grip, 0, DrawPlain);
         expandPlays = win.ExpandPlays;
     }
@@ -89,6 +98,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         if ((d & StoreDirty.Texts) != 0) DrawTexts();
         if ((d & StoreDirty.Close) != 0) Show(close, StateOf(new StoreHit(StorePart.Close), true));
         if (win.Bank && (d & StoreDirty.Search) != 0) DrawSearch();
+        if (win.Bank && (d & StoreDirty.Candidates) != 0) DrawCandidates();
         if (!win.Bank && (d & StoreDirty.Grip) != 0) Show(grip, StateOf(new StoreHit(StorePart.Grip), true));
         if ((d & StoreDirty.Motion) != 0 || changed != 0) StartEffects();
     }
@@ -239,7 +249,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     void DrawPlain(Part p)
     {
         // the thumb's picture is 25 high and stretched by its grid
-        var place = p == thumb ? Stretch(1, win.Scroll.ThumbHeight / 25) : Transform2D.Identity;
+        var place = p.Symbol == Thumb ? Stretch(1, (p.Index == 1 ? win.List : win.Scroll).ThumbHeight / 25) : Transform2D.Identity;
         DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame, place), PlaceOf(p));
     }
 
@@ -248,8 +258,8 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         if (p == close) return Vec(StoreWindow.CloseX, StoreWindow.CloseY);
         if (p == go) return Vec(StoreWindow.GoX, StoreWindow.GoY);
         if (p == grip) return Vec(StoreWindow.Width - 16, win.Height - 16);   // its picture stands around its own middle
-        double top = win.Bank ? 103 : 165;
-        return Vec(StoreWindow.ScrollX, p == scrollUp ? top : p == thumb ? win.Scroll.ThumbY : top + win.SlotsHeight - StoreWindow.ArrowHeight);
+        var bar = p.Index == 1 ? win.List : win.Scroll;
+        return Vec(bar.X, p.Symbol == Up ? bar.Y : p.Symbol == Thumb ? bar.ThumbY : bar.Y + bar.Arrow + bar.Track);
     }
 
     void DrawScroll()
@@ -257,8 +267,11 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         var s = win.Scroll;
         Show(scrollUp, StateOf(new StoreHit(StorePart.ScrollUp), s.Last > 0 && s.First > 0));
         Show(scrollDown, StateOf(new StoreHit(StorePart.ScrollDown), s.Last > 0 && s.First < s.Last));
-        if (s.ThumbHeight > 0) Show(thumb, win.Pressed.Part == StorePart.Thumb ? "down" : win.Hover.Part == StorePart.Thumb ? "over" : "up"); else Hide(thumb);
+        if (s.ThumbHeight > 0) Show(thumb, ThumbState(StorePart.Thumb)); else Hide(thumb);
     }
+
+    // the thumb stays pressed while the mouse drags it from beside the bar
+    string ThumbState(StorePart part) => win.Pressed.Part == part ? "down" : win.Hover.Part == part ? "over" : "up";
 
     void DrawTexts()
     {
@@ -310,5 +323,33 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
                     assets.Str("$s_achieve_search"), at, HintColor);
         }
         Show(go, StateOf(new StoreHit(StorePart.SearchGo), true));
+    }
+
+    // ---- the names under the search field
+
+    void DrawCandidates()
+    {
+        candidates.Clear();
+        var s = win.List;
+        int n = win.CandidateRows;
+        for (int i = 0; i < rows.Length; i++)
+            if (i < n) Show(rows[i], StateOf(new StoreHit(StorePart.Candidate, s.First + i), true)); else Hide(rows[i]);
+        if (n == 0) { Hide(listUp); Hide(listDown); Hide(listThumb); return; }
+        DrawPicture(candidates, pics.Get(List, 0, Stretch(StoreWindow.CandidateWidth / 20, StoreWindow.CandidateHeight * n / 20)),   // 20x20 in the library
+            Vec(StoreWindow.CandidateX, StoreWindow.CandidateY));
+        Show(listUp, StateOf(new StoreHit(StorePart.CandidateUp), s.First > 0));
+        Show(listDown, StateOf(new StoreHit(StorePart.CandidateDown), s.First < s.Last));
+        if (s.ThumbHeight > 0) Show(listThumb, ThumbState(StorePart.CandidateThumb)); else Hide(listThumb);
+    }
+
+    void DrawCandidate(Part p)
+    {
+        var at = Vec(StoreWindow.CandidateX, StoreWindow.CandidateY + p.Index * StoreWindow.CandidateHeight);
+        // the row is 171 pixels wide in the library and stretched up to the list's bar; its text is not
+        DrawPicture(p.Layer, pics.Get(Row, p.Frame, Stretch((StoreWindow.CandidateBarX - StoreWindow.CandidateX) / 171, 1)), at);
+        var t = pics.Get(Row, p.Frame).Texts;
+        int i = win.List.First + p.Index;
+        if (t.Count > 0 && i < win.Candidates.Count)
+            DrawText(p.Layer, t[0] with { Rect = new Rect2(5, 3, (float)StoreWindow.CandidateWidth - 30, t[0].Rect.Size.Y) }, win.Candidates[i], at);
     }
 }

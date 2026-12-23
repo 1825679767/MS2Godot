@@ -102,4 +102,44 @@ public partial class StoreWindowDriver
         Inside("count", count, StoreWindow.CountX, 92);
         Inside("money", meso, 240, 178);
     }
+
+    /// <summary>Measures the list under the bank's search field, filled with seven names of which one is too long for its row.</summary>
+    async Task AlignNames()
+    {
+        if (Store.Native == null) return;
+        Move(new Vector2(3, 3));
+        var canvas = typeof(As3View).GetField("NativeContent", Private)!.GetValue(Movie.View);
+        IStoreWindow win = (StoreWindow)canvas!.GetType().GetField("win", Private)!.GetValue(canvas)!;
+        win.SetCandidates(new[] { "mmmm 1", "mmmm 2", new string('m', 90), "mmmm 4", "mmmm 5", "mmmm 6", "mmmm 7" });
+        await Shot("bank-names");
+        using var image = GetViewport().GetTexture().GetImage();
+        var ink = new DrawnInk(image);
+        float pixel = At(1, 0).X - At(0, 0).X;
+        double near = Math.Max(1, 1 / pixel) + 0.01, wide = StoreWindow.CandidateBarX - StoreWindow.CandidateX;
+        Rect2 Ink(string what, double x, double y, double w, double h)
+        {
+            Vector2 from = At(x, y), corner = At(0, 0);
+            var box = ink.Box(new Rect2(from, At(x + w, y + h) - from));
+            Check(box != null, $"{what}: nothing is drawn");
+            var b = box is { } d ? new Rect2((d.Position - corner) / pixel, d.Size / pixel) : new Rect2((float)x, (float)y, (float)w, (float)h);
+            GD.Print(FormattableString.Invariant($"   ink {what}: {b.Position.X - x:0.0} {b.Position.Y - y:0.0} {b.End.X - x:0.0} {b.End.Y - y:0.0}"));
+            return b;
+        }
+        Rect2? first = null;
+        for (int i = 0; i < StoreWindow.ShownCandidates; i++)
+        {
+            double y = StoreWindow.CandidateY + i * StoreWindow.CandidateHeight;
+            var text = Ink($"name {i}", StoreWindow.CandidateX + 2, y + 1, wide - 2, StoreWindow.CandidateHeight - 2);
+            first ??= text;
+            Check(Math.Abs(text.Position.X - first.Value.Position.X) <= near, $"name {i}: not in one column with the first");
+            Check(Math.Abs(text.Position.Y - y - (first.Value.Position.Y - StoreWindow.CandidateY)) <= near + 1 / pixel, $"name {i}: not as high in its row as the first");
+            Check(text.End.X < StoreWindow.CandidateBarX - 0.5, $"name {i} reaches into the scroll bar");
+            Check(text.Position.Y > y + 1.5 && text.End.Y < y + StoreWindow.CandidateHeight - 1.5, $"name {i} touches the edge of its row");
+        }
+        var up = Ink("list up", StoreWindow.CandidateBarX, StoreWindow.CandidateY, StoreWindow.ScrollWidth, StoreWindow.ArrowHeight);
+        var down = Ink("list down", StoreWindow.CandidateBarX, StoreWindow.CandidateY + StoreWindow.ShownCandidates * StoreWindow.CandidateHeight - StoreWindow.ArrowHeight,
+            StoreWindow.ScrollWidth, StoreWindow.ArrowHeight);
+        Check(Math.Abs(up.GetCenter().X - down.GetCenter().X) <= near, "the list's arrows are not in one column");
+        win.SetCandidates(Array.Empty<string>());
+    }
 }

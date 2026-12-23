@@ -223,7 +223,8 @@ public partial class StoreWindowDriver : Node
 
     static readonly string[] Survey =
     {
-        "open bank 30 24", "away", "wait 1", "shot bank", "align", "scroll 3", "shot bank-scrolled", "open bank 0 0", "away", "wait 1", "shot bank-empty",
+        "open bank 30 24", "away", "wait 1", "shot bank", "align", "scroll 3", "shot bank-scrolled",
+        "click 200 83", "type a", "move 200 138", "shot bank-list", "names", "click 200 26", "open bank 0 0", "away", "wait 1", "shot bank-empty",
         "open cube 30", "away", "wait 1", "shot cube", "align",
     };
 
@@ -393,6 +394,7 @@ public partial class StoreWindowDriver : Node
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
+                case "names": await AlignNames(); break;
                 case "cost": await Cost(line.Length > 5 ? line[5..] : ""); break;
                 case "dragged": await Dragged(Num(1), Num(2), Num(3), Num(4)); break;
                 case "flash": await Flash(Num(1), Num(2), Num(3), Num(4)); break;
