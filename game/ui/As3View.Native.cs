@@ -25,14 +25,6 @@ public partial class As3View
 
     public void ShowNative(INativeContent content) => NativeContent = content;
 
-    // the content is put in the tree at the first sync, and goes with it from then on: a window closed in the frame it opens
-    // has had none, so its content goes here
-    void FreeUnshownNative()
-    {
-        if (NativeContent is Node node && IsInstanceValid(node) && node.GetParent() == null) node.Free();
-        NativeContent = null;
-    }
-
     // true when the object's content is the native window's own: put in once, nothing to follow after
     bool SyncNative(Entry e)
     {
