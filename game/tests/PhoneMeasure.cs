@@ -30,7 +30,7 @@ public sealed class PhoneMeasure
     public int Texts, Pictures, Buttons, Rows;
 
     /// <summary>How far around a place it is looked for, and how much a picture's colour differs from the ground to be seen.</summary>
-    const int Room = 6, Far = 40;
+    const int Room = 6, Far = 40, Near = 4;
 
     readonly record struct Seen(PhoneArea Area, PhonePart Part, PhoneRect Box, int Dx, int Dy);
 
@@ -157,11 +157,14 @@ public sealed class PhoneMeasure
             Pictures++;
             var seen = Drawn(at.X, at.Y, at.Right, at.Bottom, button ? box : room, null);
             if (seen is not { } d) { Fault(a, NameOf(p), $"its picture {i.Name} is not drawn"); continue; }
-            // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground
+            // a dark edge is not seen on a dark ground: what is seen of the same picture on the same ground. An edge that is about
+            // as far from its ground as counts may be seen or not
             int from = Math.Max((button ? box : room).X, at.X - Room);
-            if (art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, Far) is not { } e)
+            Rect2I? Seen(int far) => art.Seen(i.Name, at.W, at.H, PhoneArt.Rgb(i.Color), y => { var g = At(from, at.Y + y); return Color.Color8((byte)g.R, (byte)g.G, (byte)g.B); }, far);
+            if (Seen(Far + Near) is not { } e || Seen(Far - Near) is not { } most)
                 Fault(a, NameOf(p), $"nothing is seen of its picture {i.Name} on this ground");
-            else if (Math.Abs(d.X - at.X - e.Position.X) > Off || Math.Abs(d.Right - at.X - e.End.X) > Off || Math.Abs(d.Y - at.Y - e.Position.Y) > Off || Math.Abs(d.Bottom - at.Y - e.End.Y) > Off)
+            else if (d.X - at.X < most.Position.X - Off || d.X - at.X > e.Position.X + Off || d.Right - at.X > most.End.X + Off || d.Right - at.X < e.End.X - Off
+                || d.Y - at.Y < most.Position.Y - Off || d.Y - at.Y > e.Position.Y + Off || d.Bottom - at.Y > most.End.Y + Off || d.Bottom - at.Y < e.End.Y - Off)
                 Fault(a, NameOf(p), $"its picture {i.Name} is drawn at {d}, not at ({at.X + e.Position.X}, {at.Y + e.Position.Y}, {at.X + e.End.X}, {at.Y + e.End.Y})");
             Hold(at.X, at.Y, at.Right, at.Bottom, d.X, d.Right);
         }
@@ -318,6 +321,20 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
+    /// <summary>Whether the part is one of several that fill the width over an area, a gap between each two.</summary>
+    bool Shares(PhoneRect area, PhoneRect part)
+    {
+        int x = area.X;
+        bool found = false;
+        foreach (var b in window.Bar.Parts.Where(p => p.Kind is PhoneKind.Field or PhoneKind.Button && p.Box.X >= area.X && p.Box.Right <= area.Right).Select(p => p.Box).OrderBy(b => b.X))
+        {
+            if (b.X != x) return false;
+            found |= b == part;
+            x = b.Right + m.Gap;
+        }
+        return found && x == area.Right + m.Gap;
+    }
+
     /// <summary>What stands in the title bar has the edges of the areas below it, and as much bar above it as below.</summary>
     void TitleBar(List<PhoneArea> areas)
     {
@@ -331,7 +348,7 @@ public sealed class PhoneMeasure
             {
                 // the close button may have its own width where the last area is wider than a button should be
                 bool begins = below.Any(a => a.Box.X == b.X) || p.Name == "close" && b.W == m.S(248);
-                if (!begins || !below.Any(a => a.Box.Right == b.Right)) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
+                if ((!begins || !below.Any(a => a.Box.Right == b.Right)) && !below.Any(a => Shares(a.Box, b))) Fault(window.Bar, NameOf(p), $"{b.X} to {b.Right} are not the edges of an area");
                 if (b.Y - bar.Y != bar.Bottom - b.Bottom) Fault(window.Bar, NameOf(p), $"{b.Y - bar.Y} above and {bar.Bottom - b.Bottom} below");
             }
             if (p.Kind != PhoneKind.Field) continue;
