@@ -3844,4 +3844,50 @@ public partial class InventoryTests
             Assert.That((sent, notices.Count, raised.Count, boxes.Count), Is.EqualTo((new[] { (uid, "") }, noticeCount, 0, 0)), $"item {reactorItems[i]} send");
         }
     }
+
+    /// <summary>The dagger swap sound (invenslot.cpp:1572-1580): the tooltip of a dagger in the bag plays it with Shift held
+    /// and a dagger in the left hand, and not in any other case.</summary>
+    [Test, GameData]
+    public void ADaggerComparedWithTheLeftHandPlaysItsSwapSound()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        const int dagger = 13100001, sword = 13200001;
+        Assert.That(WornEquipment.IsDualWieldWeapon(model.Tables.Items.Get(dagger)), Is.True);
+        Assert.That(WornEquipment.IsDualWieldWeapon(model.Tables.Items.Get(sword)), Is.False);
+        var book = new ItemBook { TabOf = id => id / 10000000, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(1, new[] {
+            new EquipItem { Id = dagger, Uid = 10, InventorySlot = 0, Amount = 1, Rarity = 1 },
+            new EquipItem { Id = sword, Uid = 11, InventorySlot = 1, Amount = 1, Rarity = 1 } }));
+        var (h, c, _) = Load(model, book);
+        c.View.ServerTime = () => 1000;
+        static EquipItem Worn(int id, long uid, EquipSlot slot) => new() { Id = id, Uid = uid, Slot = slot, Rarity = 1 };
+        EquipItem right = Worn(dagger, 1, EquipSlot.RH), left = Worn(dagger, 2, EquipSlot.LH);
+        var worn = new[] { right, left };
+        c.Wearer = () => new PcInfo { Level = 50, JobGroup = 10, Equips = worn };
+        bool shift = true;
+        c.ShiftHeld = () => shift;
+        h.Set(h.Child("m_tab"), "selectedIndex", c.Tabs.Select((t, i) => (t, i)).First(x => x.t.Tab == 1).i);
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
+        var played = new List<string>();
+        int Plays(int slot)
+        {
+            played.Clear();
+            c.GetSlotTooltip("InventoryDialog." + slot);
+            return played.Count(x => x == InventoryController.ChangeDaggerSound);
+        }
+        UiSound.Requested = (name, _) => played.Add(name);
+        try
+        {
+            Assert.That(Plays(0), Is.EqualTo(1), "Shift, a dagger in either hand");
+            Assert.That(Plays(1), Is.Zero, "not a dagger");
+            shift = false;
+            Assert.That(Plays(0), Is.Zero, "no Shift: compared with the right hand");
+            shift = true;
+            worn = new[] { right };
+            Assert.That(Plays(0), Is.Zero, "an empty left hand");
+        }
+        finally { UiSound.Requested = null; }
+    }
 }

@@ -114,6 +114,21 @@ public class PetBagTests
 
     static string Slot(int i) => PetSystemDialogController.PetBagSlot(i);
 
+    /// <summary>The dagger swap sound of a pet bag slot (petslot.cpp:326-333): each tooltip hands its item and the worn item it
+    /// is compared with to the bag's own check, once.</summary>
+    [Test, GameData]
+    public void APetBagTooltipAsksForTheDaggerSwapSoundOnce()
+    {
+        var r = new Rig();
+        var asked = new List<(long, Item)>();
+        var hand = r.Add(77, r.StackId, 1);
+        r.C.WornFor = _ => hand;
+        r.C.DaggerSwap = (item, worn) => asked.Add((item.Uid, worn));
+        r.C.GetSlotTooltip(Slot(0));
+        Assert.That(asked, Is.EqualTo(new[] { (BagUid, hand) }));
+        Assert.That(HudSource.File("HudScene.PetSystem.cs"), Does.Contain("PlayDaggerSwap"));
+    }
+
     /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (petslot.cpp:372-393) refresh a slot only when a quest uses its
     /// item (RefreshIfUsedByQuest, :395).</summary>
     [Test, GameData]

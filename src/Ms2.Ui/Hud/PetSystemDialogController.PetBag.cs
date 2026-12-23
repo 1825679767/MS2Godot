@@ -45,6 +45,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
     public Action<Item> PreviewItem;
     /// <summary>MyPC::FUN_14152e2f0: the worn item a bag item is compared with; null when none.</summary>
     public Func<Item, Item> WornFor = _ => null;
+    /// <summary><see cref="InventoryController.PlayDaggerSwap"/>: the bag item and the worn item its tooltip compares.</summary>
+    public Action<Item, Item> DaggerSwap = (_, _) => { };
 
     long[] petSlots;                                   // each PetSlot's m_nPetItemUid; null while the bag is not made
     PetInventory petBagEvents;                         // the model the bag listens to (the item hub, FUN_1419cae20)
@@ -167,8 +169,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
 
     /// <summary>PetSlot::vfunc_0 (@0x140dbb860): with the local player and the slot's item, the worn item it is compared with
     /// (MyPC::FUN_14152e2f0; none when that is the item itself), ASTooltip(the player, 0x80, 2).FUN_1409e13a0(worn, item),
-    /// SetEnablePutonBoth("", vfunc_22: DragSlot's empty name), and the slot being enabled, SetEnablePreviewBoth(none, item).
-    /// STILL-OPEN: the dagger swap sound (s_strChangeDagger) needs the audio.</summary>
+    /// SetEnablePutonBoth("", vfunc_22: DragSlot's empty name), the dagger swap sound (:326-333, <see cref="DaggerSwap"/>), and
+    /// the slot being enabled, SetEnablePreviewBoth(none, item).</summary>
     IDictionary<string, object> PetBagTooltip(int index)
     {
         if (Model == null || !Model.HasLocalPlayer || AsItem(PetSlotItem(index)) is not { } item) return new AsTooltip();
@@ -177,6 +179,7 @@ public partial class PetSystemDialogController : IPetSlotOwner
         var tip = new ItemTooltip(Model, PetBagTipFlags) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         if (!tip.FillCompare(worn, item)) return new AsTooltip();
         tip.SetEnablePutonBoth("", "");
+        DaggerSwap(item, worn);
         tip.SetEnablePreviewBoth(null, item);
         return tip.Data;
     }
