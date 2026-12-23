@@ -412,6 +412,7 @@ public partial class HudScene
                     ItemCountOf = BagCountOf,
                     Rewards = () => live.BlueMarble.Rewards,
                     MiniGameScene = MiniGameSubScene,
+                    IsGms2 = live.GameProfile.IsGms2,
                 };
                 blueMarble = c;
                 MountMini(c, () => blueMarbleMovie, m => blueMarbleMovie = m);

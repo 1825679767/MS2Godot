@@ -64,6 +64,9 @@ public sealed class BlueMarbleGameDialogController : UiController
     public Func<IReadOnlyList<BlueMarbleReward>> Rewards = () => Array.Empty<BlueMarbleReward>();
     /// <summary>CInputKeyHandler::IsDebugMode.</summary>
     public Func<bool> IsDebugMode = () => InputKeyHandler.DebugMode;
+    /// <summary>The GMS2 client's dialog: a reward has the rank the server or the event gives it (GMS2 items have no rank of their
+    /// own), and every result shows its reward.</summary>
+    public bool IsGms2;
     /// <summary>The mini game sub scene: true for SetSubScene(0x6200022) + CUIService FUN_141ad9e50 / FUN_141ada6f0(0x6200022),
     /// false for vfunc_67's FUN_141ada610 / FUN_141adad20(0x6200022) + SetSubScene(0x620001d) (the HUD drives MovieLayers).</summary>
     public Action<bool> MiniGameScene = _ => { };
@@ -133,7 +136,7 @@ public sealed class BlueMarbleGameDialogController : UiController
         7 => "trap",
         8 => "worldtour",
         9 => "paradise",
-        10 => "item",
+        MapleopolyCell.ItemKind => "item",
         _ => "",
     };
 
@@ -172,16 +175,18 @@ public sealed class BlueMarbleGameDialogController : UiController
     }
 
     /// <summary>BindRewardItem (@0x140f23f10, :526): the slot "{TypeName}_{count}" of the item at its data's rank and the count;
-    /// "" for an unknown item.</summary>
-    string BindRewardItem(ItemData data, int count)
+    /// "" for an unknown item. GMS2 (@0x1408385f0) gets the rank as a third argument.</summary>
+    string BindRewardItem(ItemData data, int count, int rank)
     {
         string key = $"{TypeName}_{boundIds.Count}";
-        if (Item.Create(data, data.Rank) is not { } item) return "";
+        if (Item.Create(data, RankOf(data, rank)) is not { } item) return "";
         item.SetCountClamped(count);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, 0, 0);
         boundIds.Add(key);
         return key;
     }
+
+    int RankOf(ItemData data, int rank) => IsGms2 ? rank : data.Rank;
 
     ItemData DataOf(int itemId) => Model.Tables.Items.Get(itemId);
 
@@ -248,7 +253,8 @@ public sealed class BlueMarbleGameDialogController : UiController
         if (!Loaded) return;
         ActionNotify(action, m.Arg, prev);
         LapRewards(prev, position);
-        if (action == 10 || action == 9) RewardNotify(m.Arg, m.Arg2, 0);
+        if (IsGms2) RewardNotify(m.ItemId, m.Rarity, false);   // @0x140836034: always; an unknown item shows nothing
+        else if (action == 10 || action == 9) RewardNotify(m.Arg, m.Arg2, false);
         if (reset)
         {
             Host.Invoke("onResetDice");
@@ -272,18 +278,17 @@ public sealed class BlueMarbleGameDialogController : UiController
     // ---- the movie calls -------------------------------------------------------------------------------------------
 
     /// <summary>FUN_140f227a0 (@0x140f227a0, :228): one setBoard row per cell; a kind 10 cell binds its reward item, any other
-    /// non-zero kind carries its action text and tooltip text.</summary>
+    /// non-zero kind carries its action name (the cell's frame), its text and its tooltip text. A GMS2 cell (@0x140836760) has its
+    /// reward apart from the kind, so it can have both.</summary>
     void SetBoard(IReadOnlyList<MapleopolyCell> cells)
     {
         uint i = 0;
         foreach (var c in cells ?? Array.Empty<MapleopolyCell>())
         {
             var row = new List<(string, object)> { ("idx", i) };
-            if (c.Kind == 10)
-            {
-                if (DataOf(c.Arg) is { } data) row.Add(("binding", BindRewardItem(data, c.Count)));
-            }
-            else if (c.Kind != 0)
+            int itemId = c.Kind == MapleopolyCell.ItemKind ? c.Arg : c.ItemId;
+            if (itemId != 0 && DataOf(itemId) is { } data) row.Add(("binding", BindRewardItem(data, c.Count, c.Rarity)));
+            if (c.Kind != 0 && c.Kind != MapleopolyCell.ItemKind)
             {
                 string kind = KindName(c.Kind);
                 row.Add(("action", kind));
@@ -303,7 +308,7 @@ public sealed class BlueMarbleGameDialogController : UiController
         foreach (var r in Rewards())
         {
             if (DataOf(r.ItemId) is not { } data) continue;
-            string binding = BindRewardItem(data, r.Count);
+            string binding = BindRewardItem(data, r.Count, r.Rank);
             bool receive = pos >= r.Round * LapCells && r.Round != 0;
             string round = r.Round == 0 ? T("s_bluemarble_reward_default") : ClientFormat.Format(T("s_bluemarble_reward_repeat"), r.Round);
             rows.Add(Host.Obj(("binding", binding), ("receive", receive), ("round", round)));
@@ -342,12 +347,13 @@ public sealed class BlueMarbleGameDialogController : UiController
         }
     }
 
-    /// <summary>FUN_140f23590 (@0x140f23590, :402): "onRewardNotify"(text, icon path, the data's rank, count).</summary>
-    void RewardNotify(int itemId, int rarity, int count)
+    /// <summary>FUN_140f23590 (@0x140f23590, :402): "onRewardNotify"(text, icon path, the data's rank, whether it is a lap reward: the
+    /// movie's jackpot effect). GMS2 (@0x140837af0) shows the given rank.</summary>
+    void RewardNotify(int itemId, int rank, bool lap)
     {
         if (!Loaded || DataOf(itemId) is not { } data) return;
         string text = ClientFormat.Format(T("s_bluemarble_get_item"), Model.Tables.StringTableText(1, itemId) ?? "");
-        Host.Invoke(Host.Entity, "onRewardNotify", text, data.IconPath ?? "", data.Rank, count);
+        Host.Invoke(Host.Entity, "onRewardNotify", text, data.IconPath ?? "", RankOf(data, rank), lap ? 1 : 0);
     }
 
     /// <summary>FUN_140f237e0 (@0x140f237e0, :451): a move over a lap line shows the default reward (round 0) and the reward of the
@@ -360,7 +366,7 @@ public sealed class BlueMarbleGameDialogController : UiController
             foreach (var r in Rewards())
                 if (r.Round == round)
                 {
-                    RewardNotify(r.ItemId, r.Count, 1);
+                    RewardNotify(r.ItemId, r.Rank, true);
                     break;
                 }
     }

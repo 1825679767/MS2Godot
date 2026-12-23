@@ -133,6 +133,31 @@ public class MinigamesBPacketTests
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
+    /// <summary>GMS2 (@0x140836760, @0x140836034): a cell and a result carry their reward apart from the kind, with its rarity.</summary>
+    [Test]
+    public void MapleopolyReadsTheGms2Rewards()
+    {
+        var r = Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(5); w.WriteInt(2); w.WriteInt(30000001); w.WriteInt(1); w.WriteInt(3);
+            w.WriteShort(0); w.WriteInt(0); w.WriteInt(20000001); w.WriteByte(3); w.WriteInt(7);
+            w.WriteShort(3); w.WriteInt(5); w.WriteInt(0); w.WriteByte(0); w.WriteInt(0);
+            w.WriteShort(9); w.WriteInt(0); w.WriteInt(20000028); w.WriteByte(4); w.WriteInt(1);
+        });
+        var load = MapleopolyMessage.Read(r, ProtocolProfile.Gms2);
+        Assert.That(load.Cells, Is.EqualTo(new[] { new MapleopolyCell(0, 0, 7, 20000001, 3), new MapleopolyCell(3, 5, 0), new MapleopolyCell(9, 0, 1, 20000028, 4) }));
+        Assert.That(r.Available, Is.EqualTo(0));
+
+        r = Reader(w => { w.WriteByte(4); w.WriteShort(3); w.WriteInt(12); w.WriteInt(1); w.WriteInt(5); w.WriteInt(20000001); w.WriteByte(3); w.WriteInt(7); });
+        var res = MapleopolyMessage.Read(r, ProtocolProfile.Gms2);
+        Assert.That((res.Action, res.Position, res.FreeDice, res.Arg, res.ItemId, res.Rarity, res.ItemCount), Is.EqualTo((3, 12, 1, 5, 20000001, (byte)3, 7)));
+        Assert.That(r.Available, Is.EqualTo(0));
+
+        r = Reader(w => { w.WriteByte(2); w.WriteByte(1); w.WriteInt(9); w.WriteInt(3); w.WriteInt(4); w.WriteInt(1); });
+        Assert.That(MapleopolyMessage.Read(r, ProtocolProfile.Gms2).Position, Is.EqualTo(9));
+        Assert.That(r.Available, Is.EqualTo(0));
+    }
+
     [Test]
     public void MapleopolyRequestsWriteTheClientsBytes()
     {
