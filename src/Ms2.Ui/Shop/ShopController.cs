@@ -1444,7 +1444,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         foreach (var r in rows)                                                    // a price that changed under the open bill
         {
             var now = FindMeratItem(r.Premium.Id)?.Product ?? r.Premium;
-            if (MeratPacks.Stands(MeratPacks.Of(now, Model.Tables, SaleEvents), MeratPacks.Of(r.Premium, Model.Tables, SaleEvents), r.Option, r.Price)) continue;
+            if (MeratPacks.Stands(MeratPacks.Of(now, Model.Tables, SaleEvents), MeratPacks.Of(r.Premium, Model.Tables, SaleEvents), r.Option, r.Price)) { r.Premium = now; continue; }
             ShowSimpleBox(Model.Tables.Common("s_meratmarket_error_result_buy_change_price") ?? "");
             return;
         }

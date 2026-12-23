@@ -877,6 +877,22 @@ public class ShopTests
         Assert.That(sent.Count, Is.EqualTo(1));
     }
 
+    /// <summary>The shop's list came again while the bill was open and says the buy limit is reached: nothing is sent.</summary>
+    [Test]
+    [GameData]
+    public void AStarItemThatSoldOutUnderTheOpenBillIsNotBought()
+    {
+        PremiumProduct Star(int bought) => new()
+        {
+            Id = 7201, Type = 3, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, BuyLimit = 1, BuyLimitMax = 1, BuyCount = bought,
+        };
+        var (c, _, _, bill, sent, notices, _) = MeratBill(Star(0));
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[] { new ShopMeratItem { Product = Star(1), DisplayOrder = 1 } });
+        bill.Buy(bill, new Dictionary<int, long>());
+        Assert.That((sent.Count, notices.Count), Is.EqualTo((0, 1)));
+    }
+
     [Test]
     [GameData]
     public void MeratBillPriceFollowsTheSaleEvent()
