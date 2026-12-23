@@ -487,8 +487,8 @@ public class ItemTooltipLinesTests
         Assert.That(Hint(), Is.True);
     }
 
-    /// <summary>GetGemstoneOptionText (itemsocketsystemutil.cpp:1284): the first option at the map's start position, for every gem
-    /// (the lowest key is another one once a key is 17 or more).</summary>
+    /// <summary>GetGemstoneOptionText (itemsocketsystemutil.cpp:1284): the option at the map's start position. No gem has a key of 17
+    /// or more, where the lowest key is another one, so the constant options of every other item are read as a gem's too.</summary>
     [Test]
     [GameData]
     public void AGemNamesTheOptionItsMapStartsWith()
@@ -496,16 +496,17 @@ public class ItemTooltipLinesTests
         var m = NewModel();
         var tip = new ItemTooltip(m, 0x20);
         int gems = 0, differ = 0;
-        foreach (var g in AllItems().Where(x => x.IsGemstone))
+        foreach (var g in AllItems())
         {
             if (m.Tables.ItemOptions.ConstantOptions(g, g.Rank) is not { } c || c.Stat.Count == 0) continue;
             int first = c.Stat.Keys.Reverse().OrderBy(k => k % 17).First();
             Assert.That(tip.GemOptionText(g), Is.EqualTo(tip.StatValue(first, c.Stat[first])), g.Id.ToString());
             if (first != c.Stat.Keys.Min()) differ++;
-            gems++;
+            if (g.IsGemstone) gems++;
         }
         TestContext.Out.WriteLine($"gems {gems}, another first {differ}");
         Assert.That(gems, Is.GreaterThan(0));
+        Assert.That(differ, Is.GreaterThan(0));
     }
 
     /// <summary>:1162 and :1223: a pet's constant option of value 0 keeps its row with empty texts.</summary>
