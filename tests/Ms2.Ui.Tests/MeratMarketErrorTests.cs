@@ -29,8 +29,6 @@ public class MeratMarketErrorTests
             EndPurchases = () => did.Add("end"),
         };
         errors.OnError(Error(code, kind, blueprint));
-        Assert.That(did.Last(), Is.EqualTo("end"), "every answer ends the purchase run");
-        did.RemoveAt(did.Count - 1);
         return did;
     }
 
@@ -61,6 +59,16 @@ public class MeratMarketErrorTests
     [TestCase(0x01, "notice a0c 1")]
     [TestCase(0x4d2, "notice a0c 1234")]
     public void EveryCodeShowsItsOwnText(int code, params string[] expected) => Assert.That(Run(code), Is.EqualTo(expected));
+
+    /// <summary>A run of several purchases ends with its own refusal; a refused search, listing or profit request leaves it running.</summary>
+    [TestCase(0x1e, true)]
+    [TestCase(0x0d, false)]
+    [TestCase(0x12, false)]
+    [TestCase(0x17, false)]
+    [TestCase(0x1b, false)]
+    [TestCase(0x1c, false)]
+    public void OnlyARefusedPurchaseEndsThePurchaseRun(byte kind, bool ends) =>
+        Assert.That(Run(0x99, kind), Is.EqualTo(ends ? new[] { "box 9f1", "end" } : new[] { "box 9f1" }));
 
     /// <summary>Neither data set has string 0xa0b: the box names the description's and the tags' case.</summary>
     [Test]

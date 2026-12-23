@@ -17,6 +17,8 @@ public sealed class MeratMarketErrors
     public const string BagWarningSound = "system_notice_error_warningBag";
     /// <summary>The number in the box of code 0x79 (FormatStringId(0xa29, 100)).</summary>
     public const int ListingLimit = 100;
+    /// <summary>The request kind of a purchase (the buy request's mode, 0x1e).</summary>
+    public const byte PurchaseKind = 0x1e;
 
     /// <summary>GetStringCommon(id) and GetStringCommonByKey(key).</summary>
     public Func<int, string> Text = _ => "";
@@ -36,7 +38,9 @@ public sealed class MeratMarketErrors
     /// <summary>ClearSearchInput of the open blueprint market (true) or market (false).</summary>
     public Action<bool> ClearSearchInput = _ => { };
     /// <summary>m_n2a0 = 0 (:2904): no queued purchase waits for its answer any more. The client leaves the rest of the queue and its
-    /// bill window as they are; the caller ends the run (<see cref="MeratPurchaseQueue.Cancel"/>), so nothing is bought twice.</summary>
+    /// bill window as they are; the caller ends the run (<see cref="MeratPurchaseQueue.Cancel"/>), so nothing is bought twice. The
+    /// client drops the flag for every refusal; here only a refused purchase (<see cref="PurchaseKind"/>) ends the run, because a
+    /// refused listing or search says nothing about the purchase that is still waiting for its own answer.</summary>
     public Action EndPurchases = () => { };
 
     /// <summary>String 0xa0b (s_meratmarket_error_bancheck_desc_or_tags). Neither data set has a row for its key, so the client's box is
@@ -71,6 +75,6 @@ public sealed class MeratMarketErrors
             case 0xbc: break;
             default: Notice(ClientFormat.Format(Text(0xa0c), error.Code)); break;     // 0x68 and 0x7c too
         }
-        EndPurchases();
+        if (error.Kind == PurchaseKind) EndPurchases();
     }
 }
