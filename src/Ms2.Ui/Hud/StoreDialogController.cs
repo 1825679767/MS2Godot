@@ -196,7 +196,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>The item uid each drawn slot last showed.</summary>
     readonly Dictionary<int, long> shown = new();
 
-    void PushSlot(string name)
+    protected void PushSlot(string name)
     {
         SlotPushed?.Invoke(name);
         if (Host?.Entity != null) Push(name);
@@ -216,7 +216,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     }
 
     /// <summary>The list loaded / the store ready (vfunc_il13): m_198 = 6.</summary>
-    void OnList() { pending = PendingText | PendingBag; SeedShown(); }
+    protected virtual void OnList() { pending = PendingText | PendingBag; SeedShown(); }
 
     /// <summary>vfunc_oa0_13: Invoke("changeMoney", the meso's digits) (uistatuseventlistener.cpp:839).</summary>
     void OnMeso(long meso)

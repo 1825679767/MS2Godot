@@ -228,6 +228,26 @@ public class ObjectStoreDialogTests
         movie.C.Close();
     }
 
+    /// <summary>The answer to the sort button is a reset store and the whole list: every slot shows what it holds now.</summary>
+    [Test, GameData]
+    public void ASortedCubeShowsItsNewOrder([Values] bool native)
+    {
+        var r = Open(DataSets.Var, native: native);
+        int id = new[] { 20000001, 20000002, 30000001 }.First(i => !string.IsNullOrEmpty(r.Tables.ItemName(i)));
+        EquipItem At(long uid, short slot) => new() { Id = id, Uid = uid, InventorySlot = slot, Amount = 1 };
+        r.Book.Apply(new StorageMessage.Begin(0, 0));
+        r.Book.Apply(new StorageMessage.Add(0, At(5, 2)));
+        r.Book.Apply(new StorageMessage.Add(0, At(6, 4)));
+        var pushed = new List<string>();
+        r.C.SlotPushed += pushed.Add;
+        r.Book.Apply(new StorageMessage.Reset());
+        r.Book.Apply(new StorageMessage.ListLoad(0, new[] { At(6, 0), At(5, 1) }));
+        r.C.Process();
+        Assert.That(pushed, Is.SupersetOf(new[] { 0, 1, 2, 4 }.Select(r.C.SlotOf)));
+        if (native) Assert.That(Enumerable.Range(0, 6).Where(i => !r.Window.Window.LookOf(i).Empty), Is.EqualTo(new[] { 0, 1 }));
+        r.C.Close();
+    }
+
     /// <summary>
     /// Every install item of MS2_DATA and MS2_GMS2_DATA whose object is a bank cube: the item has a bank with slots, a whole
     /// number of rows of 6, and the store reset with an owner takes that size. Prints the items and slot counts.

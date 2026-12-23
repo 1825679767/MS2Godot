@@ -116,6 +116,14 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     /// <summary>The object store has no vfunc_15: nothing is redrawn per frame.</summary>
     public override void Process() { }
 
+    /// <summary>The list came (also as the answer to a sort, which first empties the store): it raises no event of a slot, and
+    /// nothing is redrawn per frame here, so every slot is shown anew.</summary>
+    protected override void OnList()
+    {
+        base.OnList();
+        for (int i = 0; i < SlotCount; i++) PushSlot(SlotOf(i));
+    }
+
     /// <summary>vfunc_28: "OnSort" sends CStore::RequestClose (mode 8); the slots' callbacks are the bank's.</summary>
     public override bool OnCallback(string name, object[] args)
     {
