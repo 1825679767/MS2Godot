@@ -95,6 +95,53 @@ public class TouchControlsTests
         }
     }
 
+    /// <summary>Each ring has buttons of one size with one gap between neighbours and to the ring outside it, to a pixel; the page
+    /// button is level with slot 4; the large button is as far from its side as the stick's rest place is from the other.</summary>
+    [TestCase(3120, 1440, 512, 100)]
+    [TestCase(3120, 1440, 512, 150)]
+    [TestCase(1280, 720, 226, 100)]
+    public void TheRingsHaveOneSizeAndOneGap(int w, int h, int dpi, int size)
+    {
+        TouchButton[][] rings =
+        {
+            new[] { TouchButton.Slot2, TouchButton.Slot3, TouchButton.Slot4 },
+            new[] { TouchButton.Slot5, TouchButton.Slot6, TouchButton.Slot7, TouchButton.Slot8 },
+            new[] { TouchButton.Attack, TouchButton.Jump, TouchButton.Dash, TouchButton.Interact, TouchButton.NextTarget },
+            new[] { TouchButton.Item1, TouchButton.Item2 },
+        };
+        foreach (bool mirrored in new[] { false, true })
+        {
+            layout.Resolve(w, h, dpi, size, mirrored);
+            float mm = layout.PxPerMm * layout.Scale, gap = TouchLayout.GapMm * mm, inner = TouchLayout.InnerGapMm * mm;
+            float Off(TouchButton b) => MathF.Sqrt(MathF.Pow(layout.X(b) - layout.PivotPxX, 2) + MathF.Pow(layout.Y(b) - layout.PivotPxY, 2));
+            float outer = layout.Radius(TouchButton.Slot1);
+            foreach (var ring in rings)
+            {
+                for (int i = 0; i < ring.Length; i++)
+                {
+                    float r = layout.Radius(ring[i]);
+                    Assert.That(r, Is.EqualTo(layout.Radius(ring[0])), $"{ring[i]}'s size");
+                    Assert.That(Off(ring[i]) - r - outer, Is.EqualTo(ring == rings[0] ? inner : gap).Within(1.5f), $"{ring[i]} to the ring inside");
+                    if (i == 0) continue;
+                    float dx = layout.X(ring[i]) - layout.X(ring[i - 1]), dy = layout.Y(ring[i]) - layout.Y(ring[i - 1]);
+                    Assert.That(MathF.Sqrt(dx * dx + dy * dy) - 2f * r, Is.EqualTo(gap).Within(1.5f), $"{ring[i - 1]} to {ring[i]}");
+                }
+                outer = Off(ring[0]) + layout.Radius(ring[0]);
+            }
+            Assert.That(layout.Y(TouchButton.Page), Is.EqualTo(layout.Y(TouchButton.Slot4)).Within(1f));
+        }
+    }
+
+    [Test]
+    public void TheCancelMarkNeverTakesTheArcsPlace()
+    {
+        foreach (var (w, h, dpi, size) in new[] { (3120, 1440, 512, 100), (3120, 1440, 512, 150), (1920, 1080, 400, 100), (1280, 720, 267, 150) })
+        {
+            layout.Resolve(w, h, dpi, size, false);
+            for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) Assert.That(layout.UnderCancel(b), Is.False, $"{b} at {w}x{h}, {size} %");
+        }
+    }
+
     [Test]
     public void SafeAreaMovesTheArcInward()
     {

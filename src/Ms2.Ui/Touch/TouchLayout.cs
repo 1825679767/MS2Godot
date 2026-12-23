@@ -33,18 +33,24 @@ public sealed class TouchLayout
     const float PivotX = 16.5f, PivotY = 15.5f;   // the large button's centre from the corner, mm: clear of the menu's icons
     const float StickMm = 11f;                    // the stick's radius
 
-    /// <summary>The standard layout.</summary>
+    /// <summary>The standard layout: three rings and a pair, each of one size and with <see cref="GapMm"/> between neighbours, along
+    /// the ring and to the ring outside it; the large button has <see cref="InnerGapMm"/> all round. Every ring starts on the same
+    /// line; the page button is level with slot 4.</summary>
     public static readonly TouchPlace[] Default =
     {
         new(TouchButton.Slot1, 0f, 0f, 15f),
-        At(TouchButton.Slot2, 176f, 14.6f, 10f), At(TouchButton.Slot3, 131f, 14.6f, 10f), At(TouchButton.Slot4, 86f, 14.6f, 10f),
-        At(TouchButton.Slot5, 177f, 25.8f, 10f), At(TouchButton.Slot6, 153.3f, 25.8f, 10f), At(TouchButton.Slot7, 129.6f, 25.8f, 10f),
-        At(TouchButton.Slot8, 106f, 25.8f, 10f),   // the ring ends below the quest guide
-        At(TouchButton.Attack, 177.5f, 36.8f, 9f), At(TouchButton.Jump, 162.8f, 36.8f, 9f), At(TouchButton.Dash, 149f, 36.2f, 8f),
-        At(TouchButton.Interact, 135.5f, 36f, 8f), At(TouchButton.NextTarget, 122.3f, 36f, 8f),
-        At(TouchButton.Item1, 134f, 45f, 8f), At(TouchButton.Item2, 146f, 45f, 8f),   // left of the quest guide
-        At(TouchButton.Page, 53f, 18.1f, 8f), At(TouchButton.Cancel, 120f, 47f, 10f),
+        At(TouchButton.Slot2, 178f, 14.6f, 10f), At(TouchButton.Slot3, 133f, 14.6f, 10f), At(TouchButton.Slot4, 88f, 14.6f, 10f),
+        At(TouchButton.Slot5, 178f, 25.8f, 10f), At(TouchButton.Slot6, 153f, 25.8f, 10f), At(TouchButton.Slot7, 128f, 25.8f, 10f),
+        At(TouchButton.Slot8, 103f, 25.8f, 10f),
+        At(TouchButton.Attack, 178f, 36.2f, 8.4f), At(TouchButton.Jump, 162.8f, 36.2f, 8.4f), At(TouchButton.Dash, 147.6f, 36.2f, 8.4f),
+        At(TouchButton.Interact, 132.4f, 36.2f, 8.4f), At(TouchButton.NextTarget, 117.2f, 36.2f, 8.4f),
+        At(TouchButton.Item1, 132f, 45.8f, 8.4f), At(TouchButton.Item2, 144f, 45.8f, 8.4f),
+        new(TouchButton.Page, -10.88f, 14.59f, 8.4f), At(TouchButton.Cancel, 120f, 47f, 10f),
     };
+    /// <summary>The space between two neighbours of the standard layout, mm.</summary>
+    public const float GapMm = 1.2f;
+    /// <summary>The space between the large button and the ring round it, mm.</summary>
+    public const float InnerGapMm = 2.1f;
 
     static TouchPlace At(TouchButton b, float degrees, float radius, float size)
     {
@@ -63,6 +69,11 @@ public sealed class TouchLayout
     public float Height { get; private set; }
     public float StickRadius { get; private set; }
     public bool Mirrored { get; private set; }
+    /// <summary>The safe area's insets as given; the buttons and the stick count the wider side on both.</summary>
+    public float InsetLeft { get; private set; }
+    public float InsetTop { get; private set; }
+    public float InsetRight { get; private set; }
+    public float InsetBottom { get; private set; }
     /// <summary>The arc's pivot (the large button's centre) and the radius the arc's own area reaches to.</summary>
     public float PivotPxX { get; private set; }
     public float PivotPxY { get; private set; }
@@ -108,18 +119,21 @@ public sealed class TouchLayout
         float mm = PxPerMm * Scale;
         Width = width;
         Height = height;
+        (InsetLeft, InsetTop, InsetRight, InsetBottom) = (insetLeft, insetTop, insetRight, insetBottom);
         Mirrored = mirrored;
         StickRadius = StickMm * mm;
-        PivotPxX = mirrored ? insetSide + PivotX * mm : width - insetSide - PivotX * mm;
-        PivotPxY = height - insetBottom - PivotY * mm;
+        // whole pixels: a button's rim and what it shows are then the same on both sides of its centre
+        PivotPxX = MathF.Round(mirrored ? insetSide + PivotX * mm : width - insetSide - PivotX * mm);
+        PivotPxY = MathF.Round(height - insetBottom - PivotY * mm);
         ArcReach = 0f;
         foreach (var p in places)
         {
             int i = (int)p.Button;
             r[i] = p.Size * 0.5f * mm;
-            x[i] = PivotPxX + (mirrored ? p.X : -p.X) * mm;
-            y[i] = PivotPxY - p.Y * mm;
-            if (p.Button == TouchButton.Cancel) y[i] = MathF.Max(y[i], insetTop + r[i]);
+            float dx = MathF.Round(p.X * mm);
+            x[i] = PivotPxX + (mirrored ? dx : -dx);
+            y[i] = PivotPxY - MathF.Round(p.Y * mm);
+            if (p.Button == TouchButton.Cancel) y[i] = MathF.Max(y[i], MathF.Ceiling(insetTop + r[i]));
             if (i < Places) ArcReach = MathF.Max(ArcReach, MathF.Sqrt(p.X * p.X + p.Y * p.Y) * mm + r[i]);
         }
         Version++;
@@ -137,6 +151,13 @@ public sealed class TouchLayout
             if (at < bestAt) { bestAt = at; best = (TouchButton)i; }
         }
         return best;
+    }
+
+    /// <summary>The cancel mark lies on this button (it does on a low window) and takes its place while a skill is aimed.</summary>
+    public bool UnderCancel(TouchButton b)
+    {
+        float dx = X(b) - X(TouchButton.Cancel), dy = Y(b) - Y(TouchButton.Cancel), reach = Radius(b) + Radius(TouchButton.Cancel);
+        return dx * dx + dy * dy < reach * reach;
     }
 
     public bool Over(TouchButton b, float px, float py, float grow = 1.1f)
