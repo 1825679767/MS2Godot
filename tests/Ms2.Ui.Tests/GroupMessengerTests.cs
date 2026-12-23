@@ -137,6 +137,24 @@ public class GroupMessengerTests
         Assert.That(b.LinesOf(1).Last(), Does.Match(@"^\[[ \d]{2}:[ \d]{2}:[ \d]{2}\]\[Group\]\[a\] m59\n$"));
     }
 
+    /// <summary>FUN_14194ce40 (uigroupmessenger.cpp:1287): a refused name is the checker's message in an OK box, before the test
+    /// for another window of the name.</summary>
+    [Test, NonParallelizable]
+    public void ARefusedWindowNameShowsTheCheckersMessage()
+    {
+        MessageBoxQueue.Clear(0);
+        var b = Browser(new UiModel(null) { HasLocalPlayer = true });
+        b.CheckName = name => name == "bad" ? "refused" : null;
+        b.Book.AddChat(Chat(7));
+        b.OpenJoinedChatWindows();
+        var w = b.FindWindowByGroupId(7);
+        Assert.That(w.NameTaken("good"), Is.False);
+        Assert.That(MessageBoxQueue.Current(), Is.Null);
+        Assert.That(w.NameTaken("bad"), Is.True);
+        Assert.That((MessageBoxQueue.Current()?.Type, MessageBoxQueue.Current()?.Msg), Is.EqualTo(((int?)0, "refused")));
+        MessageBoxQueue.Clear(0);
+    }
+
     [Test]
     public void TheLeaveBoxSendsTheLeaveOnlyOnItsFirstButton()
     {

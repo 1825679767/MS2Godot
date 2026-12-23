@@ -38,6 +38,7 @@ public partial class HudScene
         book.ItemName = id => hudModel.Tables.ItemName(id) ?? "";
         book.RequestDuration = () => hudModel.Tables.TradeRequestDuration;
         book.Dialog = () => TradeOpen ? trade : null;
+        book.CanOpenDialog = () => !GuideRefusesOpen("TradeDialogEx");   // UIPopUpMenu::SendTradeRequest (uipartydialog.cpp:3261)
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;

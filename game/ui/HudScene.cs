@@ -3225,6 +3225,7 @@ public partial class HudScene : Node, IUiStageHost
             Common = hudModel.Tables.Common,
             LocalName = localName,
             IsBlinded = name => GameOptions.Blind.IsBlocked(0, name),       // QueueTalkLog (uigroupmessenger.cpp:1757)
+            CheckName = name => CommunityChecker().CheckTabName(name, out var refused) == 0 ? null : refused ?? "",
             LocalCharacterId = () => live?.CharacterId ?? (groupChatFixture ? PartyFixture.SelfCharacterId : 0),
             SettingsDir = () => GameOptions.Folders()?.Character,
             ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
