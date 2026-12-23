@@ -103,8 +103,8 @@ public sealed partial class SkillCanvas : NativeWindowCanvas
 
     // ---- states
 
-    string StateOf(SkillWindowHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
-    string SelectedStateOf(SkillWindowHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
+    string StateOf(SkillWindowHit hit, bool enabled = true) => !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string SelectedStateOf(SkillWindowHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
 
     protected override void Move(double delta)
     {
