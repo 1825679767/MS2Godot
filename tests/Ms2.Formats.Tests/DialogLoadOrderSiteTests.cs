@@ -20,6 +20,14 @@ public class DialogLoadOrderSiteTests
         Assert.That(At(body, "OpenInstrumentBag(bagTab)"), Is.GreaterThan(added));
     }
 
+    /// <summary>The invite window is placed beside the mentoring window at the end of its load (@0x140c2e2c0).</summary>
+    [Test]
+    public void TheInviteWindowKnowsItsNeighbourBeforeItLoads()
+    {
+        var body = Method("HudScene.Mentoring.cs", "OpenInviteMentoring");
+        Assert.That(At(body, "c.Beside = mentoring;"), Is.LessThan(At(body, "new MovieDialog(")));
+    }
+
     static int At(string text, string part)
     {
         int at = text.IndexOf(part, StringComparison.Ordinal);
