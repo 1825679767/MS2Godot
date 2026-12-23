@@ -92,9 +92,9 @@ public class DropMotionTests {
     static DropConstants K() => new() { TargetZ = 100, MaxLength = 300, MoneyMaxLength = 400, PickUpVel = 400, PickUpGravity = -200, RotateTime = 0.3f, RotateVel = 1, FailTime = 0.5f, FailHeight = 40 };
     static DropStyle S() => Table().Style(1);
 
-    static DropMotion Launched(out Vector3 rest, Func<Vector3, float?> ground = null, bool fixedThrow = false) {
+    static DropMotion Launched(out Vector3 rest, DropRay ground = null, bool fixedThrow = false) {
         var m = new DropMotion(K(), S(), 12345, false);
-        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, fixedThrow, false, ground ?? (_ => 0f));
+        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, fixedThrow, false, ground ?? DropThrowTests.Floor(50f));
         rest = m.Arc.Target;
         return m;
     }
@@ -116,7 +116,7 @@ public class DropMotionTests {
         Assert.That(m.State, Is.EqualTo(DropMotion.Created));
         Assert.That(PickableAt(created + delay - 1), Is.False, "held, hidden");
         Assert.That(PickableAt(created + delay + 50), Is.False, "state still 6: the delay is over but nothing was thrown");
-        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, false, false, _ => 0f);
+        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, false, false, DropThrowTests.Floor(50f));
         uint now = created + delay;
         for (int i = 0; i < 600 && m.State == DropMotion.FlyOut; i++) {
             m.Advance(0.016f, null); now += 16;
@@ -127,18 +127,19 @@ public class DropMotionTests {
         Assert.That(PickableAt(now), Is.True, "only the resting drop is requested");
     }
 
-    [Test] public void AFixedThrowLandsOneUnitOffOnEachAxis() {
+    [Test] public void AFixedThrowGoesStraightDown() {
         Launched(out var thrown, fixedThrow: true);
         Launched(out var sameSpot, fixedThrow: true);
         Assert.That(thrown, Is.EqualTo(sameSpot));
-        Assert.That(thrown.X, Is.EqualTo(101f).Within(0.01f), "NiPoint3::ALL_ONES is the offset (dropitem.cpp:143)");
-        Assert.That(thrown.Y, Is.EqualTo(201f).Within(0.01f));
+        // aimed at the drop's own place + NiPoint3::ALL_ONES (dropitem.cpp:143) from 85 above it: the ray down starts within 0.02 of it
+        Assert.That(thrown.X, Is.EqualTo(100f).Within(0.05f));
+        Assert.That(thrown.Y, Is.EqualTo(200f).Within(0.05f));
     }
 
     [Test] public void ADropFliesOutThenRestsAtTheGroundPlusItsHeight() {
         var m = Launched(out var rest);
         Assert.That(m.State, Is.EqualTo(DropMotion.FlyOut));
-        Assert.That(rest.Z, Is.EqualTo(55f).Within(0.01f), "ground 0 + bias 55");
+        Assert.That(rest.Z, Is.EqualTo(110f).Within(0.01f), "ground 50 + 5 above the hit + bias 55");
         for (int i = 0; i < 600 && m.State == DropMotion.FlyOut; i++) m.Advance(0.016f, null);
         Assert.That(m.State, Is.EqualTo(DropMotion.Rest));
         Assert.That((m.Position - rest).Length(), Is.LessThan(0.01f));
@@ -148,13 +149,13 @@ public class DropMotionTests {
         Launched(out var a); Launched(out var b);
         Assert.That(a, Is.EqualTo(b));
         var m = new DropMotion(K(), S(), 999, false);
-        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, false, false, _ => 0f);
+        m.Launch(DropMotion.Created70(new Vector3(100, 200, 50)), DropLaunch.Default, false, false, DropThrowTests.Floor(50f));
         Assert.That(m.Arc.Target, Is.Not.EqualTo(a), "another object id seeds another throw");
     }
 
     [Test] public void NoGroundBelowLeavesItWhereItIs() {
         var m = new DropMotion(K(), S(), 1, false);
-        m.Launch(DropMotion.Created70(new Vector3(0, 0, 0)), DropLaunch.Default, false, false, _ => null);
+        m.Launch(DropMotion.Created70(new Vector3(0, 0, 0)), DropLaunch.Default, false, false, (_, _, _) => null);
         Assert.That(m.State, Is.EqualTo(DropMotion.Rest));
     }
 
@@ -206,7 +207,7 @@ public class DropMotionTests {
 
     [Test] public void AMesoThrownByAPlayerLandsBehindIt() {
         var m = new DropMotion(K(), Table().Style(11), 5, false);
-        m.Launch(DropMotion.Created70(new Vector3(0, 0, 0)), new DropLaunch { Speed = 100, SourceForward = new Vector3(0, 1, 0) }, false, true, _ => 0f);
+        m.Launch(DropMotion.Created70(new Vector3(0, 0, 0)), new DropLaunch { Speed = 100, SourceForward = new Vector3(0, 1, 0) }, false, true, DropThrowTests.Floor(0f));
         Assert.That(m.Arc.Target.Y, Is.LessThan(0f), "50 behind the source's facing");
     }
 }

@@ -390,7 +390,11 @@ public partial class As3View : Node2D
                     foreach (var f in fills) Add(sc, (int)f["id"]);
                 }
             }
-            else if (o is AsBitmap { bitmapData: { Source: null, ImageScope: { } isc } bd }) Add(Scope(isc), bd.ImageId);
+            else if (o is AsBitmap { bitmapData: { Source: null, ImageScope: { } isc } bd })
+            {
+                if (bd.ImageName == null) Add(Scope(isc), bd.ImageId);
+                else if (assets.ExportedImageRegion(isc.Key, Player.Main.Key, bd.ImageName) is { File: { Length: > 0 } f } && seen.Add(f)) files.Add(f);
+            }
             if (o is AsContainer c) foreach (var k in c.Children) Visit(k, IsClipMask(k));
             else if (o is AsSimpleButton b) foreach (var st in b.Drawn) Visit(st, false);
         }
@@ -440,6 +444,8 @@ public partial class As3View : Node2D
         void Class(string cls)
         {
             if (main.Symbols.OfClass(cls, out int id) != null) Walk(id);
+            // an image placed by its export name (Player.Instantiate); a library's symbol is not one and names none here
+            else if (!Player.DefinesSymbol(cls) && assets.ExportedImageRegion(main.Key, null, cls) is { File: { Length: > 0 } f } && seen.Add(f)) files.Add(f);
         }
         foreach (var cls in classes) Class(cls);
         firstFrames = false;
@@ -1024,7 +1030,8 @@ public partial class As3View : Node2D
             case AsTextField tf: return tf;
             case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return o.Symbol;
             case AsBitmap bm when bm.bitmapData?.Source is string url: return (url, bm.bitmapData.width, bm.bitmapData.height);
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc: return (isc, ib.bitmapData.ImageId);
+            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+                return ib.bitmapData.ImageName == null ? (isc, ib.bitmapData.ImageId) : ib.bitmapData;   // a named image's data never changes: no key to make
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return g2;
             case AsVideo: return VideoKey;
             default: return null;
@@ -1051,9 +1058,9 @@ public partial class As3View : Node2D
                 return new TextNode(Scope(o.Scope), StaticSymbol(o.Symbol, Scope(o.Scope), o.name), st, st);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+            case AsBitmap ib when ib.bitmapData?.ImageScope != null:
                 // an image resource placed on a timeline (Player.Instantiate): its atlas region at its own size
-                return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
+                return LibraryImage(ib.bitmapData) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
             case AsVideo: return new Node2D { Name = VideoSlotName };     // the place a MovieVideo draws the picture in
@@ -1123,12 +1130,20 @@ public partial class As3View : Node2D
     (Texture2D Tex, Rect2 Uv)? BitmapFill(AsBitmapData d)
     {
         if (d.Source is string url) return ResolveImage(url) is { } t ? (t, new Rect2(0, 0, 1, 1)) : null;
-        if (d.ImageScope is { } isc && Scope(isc).Bitmap(d.ImageId) is { } r)
+        if (LibraryImage(d) is { } r)
         {
             var s = r.Tex.GetSize();
             return (r.Tex, new Rect2(r.Region.Position / s, r.Region.Size / s));
         }
         return null;
+    }
+
+    /// <summary>The atlas texture and rectangle of an image placed on a timeline, by its id or its export name (Player.Instantiate).</summary>
+    (Texture2D Tex, Rect2 Region)? LibraryImage(AsBitmapData d)
+    {
+        if (d.ImageScope is not { } scope) return null;
+        if (d.ImageName == null) return Scope(scope).Bitmap(d.ImageId);
+        return assets.ExportedImage(scope.Key, Player.Main.Key, d.ImageName) is { Tex: not null } r ? r : null;
     }
 
     static Vector2 Fit(Texture2D t, AsBitmapData d)
@@ -2460,7 +2475,7 @@ public partial class FieldNode : Node2D
     {
         var (fittedLines, fit) = tf.Fitted();
         IReadOnlyList<string> lines = imeComp is { Active: true }
-            ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
+            ? imeComp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
             : fittedLines;
         var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
@@ -2557,7 +2572,7 @@ public partial class FieldText : Node2D
         if (imeVersion == comp.Version && version == tf.TextVersion) return;
         imeVersion = comp.Version;
         version = tf.TextVersion;
-        node.Text = comp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
+        node.Text = comp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
         ApplyTextScale();
         node.RefreshClip();
     }
@@ -2570,7 +2585,7 @@ public partial class FieldText : Node2D
         if (!hasBuilt || node == null) return;
         version = tf.TextVersion;
         if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-        else node.Text = tf.Text;
+        else node.Text = tf.DrawnText;
         ApplyTextScale();
         node.RefreshClip();
     }
@@ -2644,7 +2659,7 @@ public partial class FieldText : Node2D
             var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, key.TextScale, fontClass));
             string drawHtml = Ms2.Ui.FieldTextSource.Html(tf);
             bool html = drawHtml != null;
-            string source = html ? drawHtml : tf.Text;
+            string source = html ? drawHtml : tf.DrawnText;
             node = pool?.Claim(scope, def, key, source, html);
             version = -1;
             if (node != null)
@@ -2693,7 +2708,7 @@ public partial class FieldText : Node2D
                 if (imeVersion == 0)
                 {
                     if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-                    else node.Text = tf.Text;
+                    else node.Text = tf.DrawnText;
                 }
             }
             if (rebuilt || textChanged) SyncLinkRegistration();
@@ -2706,7 +2721,7 @@ public partial class FieldText : Node2D
         shownLine = tf.FirstShownLine; shownAtEnd = tf.AtScrollEnd;
         if (shownLine == 0) node.FirstLine = 0;
         else if (built.TextScale > 1.001f) node.FirstLine = node.ScaledFirstLine(shownLine, Math.Max(1, tf.maxScrollV - 1), shownAtEnd);
-        else node.FirstLine = node.FirstLineFor(tf.Text, tf.FirstShownChar, shownAtEnd);
+        else node.FirstLine = node.FirstLineFor(tf.DrawnText, tf.FirstShownChar, shownAtEnd);
         node.RefreshClip();
         return true;
     }

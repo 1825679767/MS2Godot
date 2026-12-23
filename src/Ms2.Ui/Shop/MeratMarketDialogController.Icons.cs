@@ -19,7 +19,7 @@ namespace Ms2.Ui.Shop;
 /// </list>
 /// The client leaves an icon in the container of another kind although the same avatar no longer wears its item (a box shown for
 /// its score, then "unequip all"); here it goes too, so nothing is billed that is not on the avatar.
-/// STILL-OPEN: the movie's icons (equipItem, changeEquipItem, unEquipItem and unEquipAll of the market's container clip).
+/// The movie's icons follow them (<c>MeratMarketDialogController.IconClips.cs</c>).
 /// </summary>
 public sealed partial class MeratMarketDialogController
 {
@@ -34,6 +34,10 @@ public sealed partial class MeratMarketDialogController
         public long SellerId { get; init; }
         /// <summary>What the icon's product put on the avatar: the item, or the pieces of a set or box.</summary>
         internal List<Item> Pieces { get; init; } = new();
+        /// <summary>The movie's icon that shows it; null without the movie's container.</summary>
+        internal IconClip Clip;
+        /// <summary>That icon's display object.</summary>
+        public object ShownClip => Clip?.Clip;
 
         public void Deconstruct(out Item item, out MeratProduct product, out long sellerId) =>
             (item, product, sellerId) = (Item, Product, SellerId);
@@ -67,7 +71,7 @@ public sealed partial class MeratMarketDialogController
 
     void ClearAllIcons()
     {
-        foreach (var c in previewIcons) c.Clear();
+        for (int kind = 0; kind < previewIcons.Length; kind++) ForgetIcons(kind);
         Array.Clear(lastHand);
         shownIcon = null;
     }
@@ -77,20 +81,22 @@ public sealed partial class MeratMarketDialogController
     {
         if (IconsOf(kind) is not { Count: > 0 } icons) return;
         foreach (var icon in icons.Values) Undress(kind, icon);
-        icons.Clear();
+        ForgetIcons(kind);
     }
 
     /// <summary>The icons of every container the avatar <paramref name="index"/> dresses go, after its own items were put back or
     /// all were taken off.</summary>
     void DropIconsOf(int index)
     {
-        if (index == 0) { previewIcons[0].Clear(); previewIcons[5].Clear(); previewIcons[6].Clear(); }
-        else IconsOf(SlotKindOf(index, null))?.Clear();
+        if (index == 0) { ForgetIcons(0); ForgetIcons(5); ForgetIcons(6); }
+        else ForgetIcons(SlotKindOf(index, null));
     }
 
     void RemoveIcon(int kind, int slot)
     {
-        if (IconsOf(kind) is { } icons && icons.Remove(slot, out var icon)) Undress(kind, icon);
+        if (IconsOf(kind) is not { } icons || !icons.Remove(slot, out var icon)) return;
+        Undress(kind, icon);
+        HideClip(kind, icon);
     }
 
     void Undress(int kind, PreviewIcon icon)
@@ -117,9 +123,10 @@ public sealed partial class MeratMarketDialogController
     /// <summary>
     /// The icons whose items <paramref name="item"/> on <paramref name="slot"/> takes off the avatar go: a box or set with a piece
     /// there, the icon of the other slot of a pair both cover. The icon of the slot itself stays when it is of the same item (the
-    /// avatar keeps it on) and else goes with its item.
+    /// avatar keeps it on), or when it is the icon (<paramref name="keepKind"/>, <paramref name="keepKey"/>) the item takes over (UIEquipIconContainer::
+    /// EquipItem's ChangeEquipIcon), and else goes with its item.
     /// </summary>
-    void RemoveCovered(ShopAvatarPreview pc, Item item, int slot)
+    void RemoveCovered(ShopAvatarPreview pc, Item item, int slot, int keepKind, int keepKey)
     {
         var covers = new HashSet<int>(pc.CoveredSlots(item)) { slot };
         for (int kind = 0; kind < previewIcons.Length; kind++)
@@ -132,6 +139,7 @@ public sealed partial class MeratMarketDialogController
                     if (!Contains(pc, piece)) continue;
                     bool same = piece.Slot == slot;
                     if (same && key is not (IconBox or IconSet) && piece.ItemId == item.ItemId) continue;
+                    if (same && kind == keepKind && key == keepKey) continue;
                     if (!same && !(IsPair(piece.Slot, slot) && pc.CoveredSlots(piece).Any(covers.Contains))) continue;
                     (gone ??= new()).Add(key);
                     break;
@@ -155,16 +163,18 @@ public sealed partial class MeratMarketDialogController
             foreach (var piece in old.Pieces)
                 if (!pieces.Contains(piece) && Contains(pc, piece)) pc.Unequip(piece.Uid);
         icons[slot] = icon;
+        ShowClip(kind, slot, icon, old?.Clip);
         if (slot is 4 or 5 && item?.Data?.EquipSubtype is 0x1f or 0x22) lastHand[kind] = slot;
         shownIcon = icon;
     }
 
     /// <summary>An item put on <paramref name="pc"/> on its slot (<paramref name="hand"/> for a dual-wield item, 0 for its own) after
-    /// the icons it covers went; the worn item, or the one of the same id already on.</summary>
-    Item PutOn(ShopAvatarPreview pc, Item item, int hand = 0)
+    /// the icons it covers went; the worn item, or the one of the same id already on. An item with an icon of its own gives the icon's
+    /// container and its key (0: the item's slot).</summary>
+    Item PutOn(ShopAvatarPreview pc, Item item, int hand = 0, int iconKind = -1, int iconKey = 0)
     {
         item.Slot = hand != 0 ? hand : pc.IsItemWorn(item) ? WornOrSelf(pc, item).Slot : pc.SlotOf(item.Data);
-        RemoveCovered(pc, item, item.Slot);
+        RemoveCovered(pc, item, item.Slot, iconKind, iconKey != 0 ? iconKey : item.Slot);
         return pc.TryOnItem(item, hand, out var worn) ? worn ?? item : WornOrSelf(pc, item);
     }
 
@@ -175,8 +185,6 @@ public sealed partial class MeratMarketDialogController
     /// score container bills one product only, one the player can pay (CheckProduct). Then one bill of every icon with a product,
     /// type 6 left out; the products are checked when the bill is bought, not here.
     /// The client takes the first icon of a hash map; here it is the one of the lowest slot.
-    /// STILL-OPEN: CheckProduct's music score merat grade message (s_meratmarket_buy_fail_music_score_by_merat_grade): the paid and
-    /// free merat behind it are not held here.
     /// </summary>
     void OnClickBuyEquipAll()
     {
@@ -201,7 +209,7 @@ public sealed partial class MeratMarketDialogController
         {
             if (icons.Count > 1 || first.Product is not { } score) return;
             long price = score.Kind == 1 ? score.Ugc?.Price ?? 0 : SalePrice(score.Premium);
-            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(ProductCurrency(score)), price)) return;
+            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(ProductCurrency(score)), price, IsMusic(score))) return;
         }
         var items = new List<(MeratProduct, long, int)>();
         foreach (var icon in icons.Values)

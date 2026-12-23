@@ -447,4 +447,14 @@ public class CharacterInfoTests {
         Assert.That(me.ReplacePetItem(remade), Is.True);
         Assert.That((me.Pet, me.PetObjectId, me.PetUid, changed), Is.EqualTo((remade, 41, 9L, 1)), "the field pet and the summoned uid stay");
     }
+
+    [Test] public void TheUsedInteractObjectsAreTheListTheServerSent() {
+        // UserEnv mode 4 (scenestategame.cpp:4459-4468) replaces the used telescopes and collections
+        var me = new MyCharacter();
+        me.Apply(new UserEnvMessage.Templates(new List<int> { 5, 6, 6 }));
+        Assert.That(me.UsedInteractIds, Is.EquivalentTo(new[] { 5, 6 }));
+        me.UsedInteractIds.Add(7);
+        me.Apply(new UserEnvMessage.Templates(new List<int> { 8 }));
+        Assert.That(me.UsedInteractIds, Is.EquivalentTo(new[] { 8 }));
+    }
 }
