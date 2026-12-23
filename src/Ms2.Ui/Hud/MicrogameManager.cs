@@ -330,12 +330,14 @@ public sealed class MicrogameManager
         ShowBox(request);
     }
 
-    /// <summary>HandleRpsGameRequestButton / HandleCoupleDanceRequestButton: the request box's button (0 accepts, another declines).</summary>
+    /// <summary>HandleRpsGameRequestButton / HandleCoupleDanceRequestButton (uimessagebox.cpp:2305, :2353): the request box's button
+    /// (0 accepts, another declines). A requester who left the field gets no answer and changes no state (:2312, :2362).</summary>
     public void RequestBoxResult(int button)
     {
         var box = request;
         if (box == null) return;
         request = null;
+        if (!InField(box.Target)) return;
         if (box.Tag == RpsRequestTag)
         {
             if (button == 0)

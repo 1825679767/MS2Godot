@@ -86,6 +86,24 @@ public class MicrogameManagerTests
         Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateBanner));
     }
 
+    [TestCase(0)] [TestCase(1)]
+    public void ARequestOfAPlayerWhoLeftTheFieldGetsNoAnswer(int button)
+    {
+        // uimessagebox.cpp:2312, :2362: without the requester's PC neither packet nor state
+        foreach (bool dance in new[] { false, true })
+        {
+            var e = new Env();
+            e.M.OnPacket(dance ? new DanceBannerMessage(77) : new RpsBannerMessage());
+            e.M.OnPacket(dance ? new DanceRequestReceived(77, 9) : new RpsRequestReceived(9));
+            e.Sent.Clear();
+            e.Absent.Add(9);
+            e.M.RequestBoxResult(button);
+            Assert.That(e.Sent, Is.Empty, $"dance {dance}");
+            Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateBanner), $"dance {dance}");
+            Assert.That(e.M.RequestBoxOpen, Is.False, $"dance {dance}");
+        }
+    }
+
     [Test]
     public void ARequestOutsideTheBannerStateIsRefused()
     {
