@@ -664,6 +664,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             {
                 item.Count = (uint)Math.Max(r.Bundle, 0);         // SetCount(m_b8)
                 item.Slot = i;                                    // FUN_140db6db0
+                item.ShopLife = r.Life;                           // CNpcShopProductCli::ReadPacket mode 1 (FUN_14052b870)
                 item.Record = r.Item;
                 if (r.Item != null) { item.EnchantLevel = r.Item.Enchant.Level; item.UnlimitedEnchantLevel = r.Item.LimitBreak.Level; }
             }

@@ -304,6 +304,38 @@ public class ItemTooltipLinesTests
         Assert.That(rates, Is.GreaterThan(0));
     }
 
+    /// <summary>FUN_1409cf4d0 (:1970): how long the item of a shop product lasts, before the item data's own period.</summary>
+    [Test]
+    [GameData]
+    public void AShopItemShowsItsLife()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => !x.HasPeriod && !x.PCBang && x.Type == 1);
+        string Text(ShopItemLife? life)
+        {
+            var item = Item.Create(d, 1);
+            item.ShopLife = life;
+            return Tip(m, item, 4).TryGetValue("itemUsePeriod", out var t) ? (string)t : null;
+        }
+        string C(string key, params object[] args) => Ms2.Quest.ClientFormat.Format(m.Tables.Common(key), args);
+        Assert.That(Text(null), Is.Null);
+        Assert.That(Text(new ShopItemLife(1, 0, 0)), Is.Null);
+        Assert.That(Text(new ShopItemLife(2, 0, 0)), Is.Null);
+        Assert.That(Text(new ShopItemLife(1, 7 * 1440 + 61, 0)), Is.EqualTo(C("s_item_end_time_tooltip",
+            C("s_item_word_d", 7) + " " + C("s_item_word_h", 1) + " " + C("s_item_word_m", 1))));
+        long end = 1_700_000_000;
+        var t = Ms2.Net.MsTime.LocalTm(end);
+        Assert.That(Text(new ShopItemLife(2, 0, end)), Is.EqualTo(C("s_item_end_time_tooltip_expiration",
+            C("s_item_end_time", t.Year, t.Month, t.Day, t.Hour, t.Minute))));
+        Assert.That(Text(new ShopItemLife(3, 0, 0)), Is.EqualTo(C("s_item_end_time_tooltip_expirationtype_weekly", 1)));
+        Assert.That(Text(new ShopItemLife(4, 2, 0)), Is.EqualTo(C("s_item_end_time_tooltip_expirationtype_monthly", 2)));
+        var period = FirstItem(m, x => x.HasPeriod && x.Type == 1);
+        if (period == null) return;
+        var sold = Item.Create(period, 1);
+        sold.ShopLife = new ShopItemLife(3, 1, 0);
+        Assert.That(Tip(m, sold, 4)["itemUsePeriod"], Is.EqualTo(C("s_item_end_time_tooltip_expirationtype_weekly", 1)));
+    }
+
     /// <summary>AddVipLimitRow (:4365) and AddWeddingLimitRow (:4381) come last, red until the player meets them; such an item had
     /// no rows at all.</summary>
     [Test]

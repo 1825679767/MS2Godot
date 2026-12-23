@@ -865,9 +865,8 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// ASTooltip::SetItemUsePeriod (astooltip.cpp:1890), "itemUsePeriod": an item with an expiry time (CItem m_80) that
     /// is not a pet shows its end date in the server zone (s_item_end_time, the maid and PC cafe variants, each with an
-    /// _expired form once the time has passed). Without one, a shop item's life (FUN_1409cf4d0) comes first; shop
-    /// items are not ported, and an owned item has none. Then an item data period or a PC cafe item takes
-    /// <see cref="SetDataPeriod"/>.
+    /// _expired form once the time has passed). Without one, a shop item's life (<see cref="ShopLifeText"/>) comes first, then an
+    /// item data period or a PC cafe item takes <see cref="SetDataPeriod"/>.
     /// </summary>
     public void SetItemUsePeriod(Item item)
     {
@@ -883,7 +882,31 @@ public sealed partial class ItemTooltip
             Data["itemUsePeriod"] = CommonF(key, t.Year, t.Month, t.Day, t.Hour, t.Minute);
             return;
         }
-        if (d.HasPeriod || d.PCBang) SetDataPeriod(d, 0);
+        if (ShopLifeText(item.ShopLife) is { } life) Data["itemUsePeriod"] = life;
+        else if (d.HasPeriod || d.PCBang) SetDataPeriod(d, 0);
+    }
+
+    /// <summary>
+    /// FUN_1409cf4d0 (astooltip.cpp:1970): how long the item a shop sells lasts, null for a life that is not valid
+    /// (NpcShopItemLife::IsValid): type 1 the minutes as "{days}{ hours}{ minutes}" in 0xbe, type 2 the end date in 0xbf, type 3
+    /// and 4 the weeks and months, at least one.
+    /// </summary>
+    string ShopLifeText(Ms2.Net.Packets.ShopItemLife? life)
+    {
+        switch (life)
+        {
+            case { Type: 1, Value: not 0 } l:
+                return CommonF("s_item_end_time_tooltip", PeriodSpan((uint)(l.Value * 60)));
+            case { Type: 2, Time: not 0 } l:
+                var t = Ms2.Net.MsTime.LocalTm(l.Time);
+                return CommonF("s_item_end_time_tooltip_expiration", CommonF("s_item_end_time", t.Year, t.Month, t.Day, t.Hour, t.Minute));
+            case { Type: 3 } l:
+                return CommonF("s_item_end_time_tooltip_expirationtype_weekly", (uint)Math.Max(1, l.Value));
+            case { Type: 4 } l:
+                return CommonF("s_item_end_time_tooltip_expirationtype_monthly", (uint)Math.Max(1, l.Value));
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -898,6 +921,17 @@ public sealed partial class ItemTooltip
         if (Tables?.Items.Get(itemId) is { } d) SetDataPeriod(d, minutes);
     }
 
+    /// <summary>A span as "{days}{ hours}{ minutes}" (ATL::CTimeSpan), each only when above 0.</summary>
+    string PeriodSpan(long seconds)
+    {
+        long days = seconds / 86400, hours = seconds / 3600 % 24, minutes = seconds / 60 % 60;
+        var parts = new List<string>();
+        if (days > 0) parts.Add(CommonF("s_item_word_d", days));                                   // 0xc5
+        if (hours > 0) parts.Add(CommonF("s_item_word_h", hours));                                 // 0xc6
+        if (minutes > 0) parts.Add(CommonF("s_item_word_m", minutes));                             // 199
+        return string.Join(" ", parts);
+    }
+
     void SetDataPeriod(ItemData d, long minutes)
     {
         if (d.UsePeriod > 0 || d.PCBang || minutes > 0)
@@ -906,20 +940,7 @@ public sealed partial class ItemTooltip
             if (d.UsePeriod > 0) seconds = d.UsePeriod * 60L;
             else if (d.PCBang) seconds = Tables.PCBangItemDefaultPeriod * 60L;
             if (minutes > 0) seconds = minutes * 60;
-            long days = seconds / 86400, hours = seconds / 3600 % 24, mins = seconds / 60 % 60;   // ATL::CTimeSpan
-            string dayText = "", hourText = "", minuteText = "";
-            if (days > 0) dayText = CommonF("s_item_word_d", days);                                // 0xc5
-            if (hours > 0)
-            {
-                hourText = CommonF("s_item_word_h", hours);                                        // 0xc6
-                if (days > 0) hourText = " " + hourText;
-            }
-            if (mins > 0)
-            {
-                minuteText = CommonF("s_item_word_m", mins);                                       // 199
-                if (days > 0 || hours > 0) minuteText = " " + minuteText;
-            }
-            string period = dayText + hourText + minuteText;
+            string period = PeriodSpan(seconds);
             Data["itemUsePeriod"] = d.PCBang ? CommonF("s_item_end_time_tooltip_pcbang", period)   // 0xc0
                 : d.HasMaidId ? CommonF("s_item_end_time_tooltip_maid", period)                    // 0xc1
                 : CommonF("s_item_end_time_tooltip", period);                                      // 0xbe
