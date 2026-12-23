@@ -70,9 +70,10 @@ public partial class LiveSession
             for (int i = 0; i < 40 && !Has(); i++)
             {
                 var menu = hud.RightClickPcScripted(who.Name);
-                string from = menu != null ? "the pc" : "the nearby list";
-                menu ??= hud.NearbyMenuScripted(who.CharacterId);
-                if (menu?.Contains(Ms2.Ui.Hud.PopupMenuController.ViewCharacter) != true) { await frames(60); continue; }
+                bool Offers() => menu?.Contains(Ms2.Ui.Hud.PopupMenuController.ViewCharacter) == true;
+                string from = "the pc";
+                if (!Offers()) { menu = hud.NearbyMenuScripted(who.CharacterId); from = "the nearby list"; }   // the own pc stands in front
+                if (!Offers()) { await frames(60); continue; }
                 hud.ClickPopupItemScripted(Ms2.Ui.Hud.PopupMenuController.ViewCharacter);
                 await frames(150);
                 seen = hud.PcInfoScripted();
