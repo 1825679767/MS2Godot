@@ -409,10 +409,9 @@ public sealed partial class ItemTooltip
     /// ASTooltip::FUN_1409d64a0 (astooltip.cpp:3014), "extraDescription": with the local player, { text, color } rows in
     /// this order: the item level (AddItemLevelRow), the level limit (AddLevelLimitRow), the name row (FUN_1409de140;
     /// an install item adds its place and housing category rows, FUN_1409de630 and FUN_1409dea00, a gemstone its
-    /// equip-part row, FUN_1409df760), the enabled jobs (AddJobLimitRows), the VIP and wedding limits. The level comes
-    /// from CItem::FUN_140529070 / FUN_140529090 (<see cref="ItemLevels.Of"/>).
-    /// STILL-OPEN, so the member is left out: a VIP or wedding item (PC::IsVip and WeddingManager::IsInProgress pick the
-    /// row color; neither state is in the port).
+    /// equip-part row, FUN_1409df760), the enabled jobs (AddJobLimitRows), the VIP and wedding limits (AddVipLimitRow,
+    /// AddWeddingLimitRow), red while the player does not meet them. The level comes from CItem::FUN_140529070 /
+    /// FUN_140529090 (<see cref="ItemLevels.Of"/>).
     /// </summary>
     public void SetExtraDescription(Item item)
     {
@@ -424,7 +423,6 @@ public sealed partial class ItemTooltip
     void SetExtraDescription(ItemData d, int rank, int level, int additional)
     {
         if (!model.HasLocalPlayer) return;                                    // FUN_1409c6540() == 0
-        if (d.Vip || d.Wedding) return;
         var rows = new List<object>();
         AddItemLevelRow(rows, d, rank, level, additional);
         AddLevelLimitRow(rows, d);
@@ -436,6 +434,9 @@ public sealed partial class ItemTooltip
         }
         else if (d.IsGemstone) AddGemPartRow(rows, d);                        // FUN_14053d840: FUN_1409df760
         AddJobLimitRows(rows, d);
+        if (d.Vip) rows.Add(Row(Common("s_word_item_limit_vip"), model.IsVip?.Invoke() == true ? "aaaaaa" : "ff4040"));
+        if (d.Wedding && Common("s_word_item_limit_wedding") is { Length: > 0 } wedding)      // the GMS2 text is a placeholder
+            rows.Add(Row(wedding, model.IsWeddingInProgress?.Invoke() == true ? "aaaaaa" : "ff4040"));
         Data["extraDescription"] = rows;
     }
 

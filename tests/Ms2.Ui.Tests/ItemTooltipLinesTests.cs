@@ -304,6 +304,34 @@ public class ItemTooltipLinesTests
         Assert.That(rates, Is.GreaterThan(0));
     }
 
+    /// <summary>AddVipLimitRow (:4365) and AddWeddingLimitRow (:4381) come last, red until the player meets them; such an item had
+    /// no rows at all.</summary>
+    [Test]
+    [GameData]
+    public void VipAndWeddingItemsHaveTheirRows()
+    {
+        var m = NewModel();
+        var d = new ItemData { Id = FirstItem(m, x => x.Type == 1).Id, Vip = true, Wedding = true };
+        List<(string, string)> Rows() => ((List<object>)Tip(m, Item.Create(d, 1))["extraDescription"]).Cast<Dictionary<string, object>>()
+            .Select(r => ((string)r["text"], (string)r["color"])).ToList();
+        string vip = m.Tables.Common("s_word_item_limit_vip"), wedding = m.Tables.Common("s_word_item_limit_wedding") ?? "";
+        Assert.That(vip, Is.Not.Empty);
+        // a data set without the wedding text has no empty row for it
+        void Expect(string vipColor, string weddingColor)
+        {
+            var want = wedding.Length != 0 ? new[] { (vip, vipColor), (wedding, weddingColor) } : new[] { (vip, vipColor) };
+            Assert.That(Rows().TakeLast(want.Length).ToArray(), Is.EqualTo(want));
+            Assert.That(Rows().Count, Is.GreaterThan(want.Length));
+        }
+        Expect("ff4040", "ff4040");
+        m.IsVip = () => true;
+        Expect("aaaaaa", "ff4040");
+        m.IsWeddingInProgress = () => true;
+        Expect("aaaaaa", "aaaaaa");
+        foreach (var x in AllItems().Where(x => x.Vip || x.Wedding).Take(200))
+            Assert.That(Tip(m, Item.Create(x, 1)).ContainsKey("extraDescription"), x.Id.ToString());
+    }
+
     /// <summary>SetMaidInfo (:822): the own maid of a maid item gives its name and what she makes.</summary>
     [Test]
     [GameData]
