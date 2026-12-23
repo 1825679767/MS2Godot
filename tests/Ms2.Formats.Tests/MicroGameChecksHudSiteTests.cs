@@ -15,6 +15,8 @@ public class MicroGameChecksHudSiteTests
     [TestCase("ui/HudScene.Microgame.cs", @"new\s+MicrogameManager\b[\s\S]*?StateOk\s*=\s*MicroGameStateOk,\s*PositionOk\s*=\s*MicroGamePlaceOk,")]
     [TestCase("ui/HudScene.Microgame.cs", @"new\s+CoupleDanceEventDialogController\b[\s\S]*?StateOk\s*=\s*MicroGameStateOk,\s*NoAction\s*=\s*NoCurrentAction,\s*PositionOk\s*=\s*MicroGamePlaceOk,")]
     [TestCase("ui/HudScene.Microgame.cs", @"new\s+MicrogameManager\b[\s\S]*?PlayerIs\s*=\s*MicroGameEntered,")]
+    [TestCase("ui/HudScene.Rps.cs", @"RpsBoard\.PlayerMayStart\s*=[^;]*MicroGameStateOk\(\);")]
+    [TestCase("ui/HudScene.Microgame.cs", @"bool MicroGameStateOk\(\)[^;]*live\.OwnCurStateIdNow,")]
     [TestCase("ui/HudScene.Rps.cs", @"bool NoCurrentAction\(\)[^;]*CurrentAction\s*==\s*ActionKeyTarget\.None;")]
     [TestCase("ui/HudScene.Microgame.cs", @"bool MicroGameStateOk\(\)[^;]*BannerState\.CanJoinMicroGame\(")]
     [TestCase("ui/HudScene.Microgame.cs", @"bool MicroGamePlaceOk\(\)\s*\{[^}]*CoupleEmotionCast\.Placeable\(")]

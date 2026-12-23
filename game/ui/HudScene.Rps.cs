@@ -65,8 +65,7 @@ public partial class HudScene
         if (rpsMovie != null) { rpsMovie.Host.Unload(); rpsMovie.QueueFree(); rpsMovie = null; }
         live.RpsBoard.BannerOpen = () => microgame?.State == MicrogameManager.StateBanner && microgame.BannerId == MicrogameManager.BannerRps;
         live.RpsBoard.MinigameAvailable = live.RpsTicket;
-        live.RpsBoard.PlayerMayStart = () => player != null && IsInstanceValid(player)
-            && BannerState.CanJoinMicroGame(player.ClientStateId, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop);
+        live.RpsBoard.PlayerMayStart = () => player != null && IsInstanceValid(player) && MicroGameStateOk();    // FUN_140b7f400 (uirpseventdialog.cpp:231)
         live.RpsBoard.InReadyState = NoCurrentAction;
         var c = new RpsEventDialogController(live.RpsBoard)
         {
