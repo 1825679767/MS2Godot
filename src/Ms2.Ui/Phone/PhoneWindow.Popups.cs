@@ -15,7 +15,10 @@ public abstract partial class PhoneWindow
     /// <summary>The kind of popup that is open, null for none.</summary>
     public string PopupName { get; private set; }
 
-    void Open(string name, PhoneRect behind, Action build)
+    /// <summary>Opens a popup of the window's own. <paramref name="build"/> runs each time it is laid out: it takes its panel with
+    /// <see cref="PopupPanel"/> and adds to the parts and the list of <see cref="Popup"/>.</summary>
+    /// <param name="behind">What is darkened under it.</param>
+    protected void OpenPopup(string name, PhoneRect behind, Action build)
     {
         StopPlacing();
         Hush();
@@ -49,7 +52,8 @@ public abstract partial class PhoneWindow
         Popup.List.Sized();
     }
 
-    PhoneRect PopupPanel(int x, int y, int w, int h)
+    /// <summary>The popup's panel, and what lies inside its margins.</summary>
+    protected PhoneRect PopupPanel(int x, int y, int w, int h)
     {
         Popup.Box = new PhoneRect(x, y, w, h);
         return Popup.Box.Less(M.Gap);
@@ -58,7 +62,7 @@ public abstract partial class PhoneWindow
     /// <summary>Buttons one over the other, over an area: they end above its last row, at its right side.</summary>
     protected void ShowMenu(string name, PhoneArea over, IReadOnlyList<PhoneKit.Cell> cells, int width = 0)
     {
-        Open(name, over.Box, () =>
+        OpenPopup(name, over.Box, () =>
         {
             int w = Math.Min(width > 0 ? width : M.S(500), over.Box.W), pitch = M.Button + M.Gap;
             int bottom = FootTop - M.Gap, room = bottom - Inside.Y - M.Gap;
@@ -84,7 +88,7 @@ public abstract partial class PhoneWindow
     /// <summary>Names with their amounts, below a part of the title bar.</summary>
     protected void ShowAmounts(string name, string title, PhoneRect below, IReadOnlyList<(string Label, string Amount)> rows, string icon = null)
     {
-        Open(name, new PhoneRect(0, Inside.Y, M.Screen.Width, M.Screen.Height - Inside.Y), () =>
+        OpenPopup(name, new PhoneRect(0, Inside.Y, M.Screen.Width, M.Screen.Height - Inside.Y), () =>
         {
             int head = M.S(70), pitch = M.S(88), h = head + rows.Count * pitch + 2 * M.Gap;
             var inside = PopupPanel(below.X, Inside.Y, below.W, h);
@@ -110,13 +114,16 @@ public abstract partial class PhoneWindow
         });
     }
 
+    /// <summary>The label of the button for the largest number.</summary>
+    protected string MostLabel { get; set; } = "Max";
+
     sealed class Number { public PhoneNumberAsk Ask; public long Value; public bool Typed; }
     Number number;
 
     /// <summary>Asks for a number: steps, a slider and the digits.</summary>
     protected void AskNumber(PhoneNumberAsk ask)
     {
-        Open("number", new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height), BuildNumber);
+        OpenPopup("number", new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height), BuildNumber);
         number = new Number { Ask = ask, Value = Math.Clamp(ask.Start, ask.Least, ask.Most) };
     }
 
@@ -177,7 +184,7 @@ public abstract partial class PhoneWindow
         }
         Kit.ButtonRow(Popup.Parts, "digits 3", new PhoneRect(inside.X, y, inside.W, b), new PhoneKit.Cell[]
         {
-            new("back", null, () => SetNumber(n.Value / 10, true), Icon: "back"), new("0", "0", () => Digit(0)), new("max", "Max", () => SetNumber(n.Ask.Most)),
+            new("back", null, () => SetNumber(n.Value / 10, true), Icon: "back"), new("0", "0", () => Digit(0)), new("max", MostLabel, () => SetNumber(n.Ask.Most)),
         }, M.Big, M.S(56));
         y += pitch;
         bool can = n.Value >= n.Ask.Least;
@@ -192,7 +199,7 @@ public abstract partial class PhoneWindow
     protected void AskQuestion(PhoneQuestion ask)
     {
         var tapped = LastTap;
-        Open("question", new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height), () =>
+        OpenPopup("question", new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height), () =>
         {
             int g = M.Gap, w = Math.Min(M.S(1500), Inside.W), head = M.S(100), size = M.Text(44), pitch = PhoneKit.LinePitch(size);
             int high = Math.Max(M.Foot, (int)Math.Ceiling(9 * M.Screen.Dpi / 25.4));
