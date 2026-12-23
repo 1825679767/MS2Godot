@@ -31,7 +31,7 @@ public partial class HudScene
         if (!scoreBoardWired)
         {
             scoreBoardWired = true;
-            scoreBoard.ServerString = s => hudModel.Tables.TriggerStrings.GetString(s);
+            scoreBoard.ServerString = s => hudModel.Tables.ServerText(hudModel.Tables.TriggerStrings, s, hudModel.ShownSelfName);
             scoreBoard.FindBossBar = () => BossBarOpen ? bossBar : (bossBar = new ShadowExpeditionBossBarController { NotApplied = s => NotApplied.Print(s) });
             scoreBoard.FindScoreDialog = () => ScoreDialogOpen ? scoreDialog : (scoreDialog = new DarkStreamScoreDialogController());
             scoreBoard.Open = OpenScoreBoardDialog;

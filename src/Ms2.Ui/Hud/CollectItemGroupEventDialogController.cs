@@ -111,7 +111,7 @@ public sealed class CollectItemGroupEventDialogController : UiController
             if (contexts.Count > i)
             {
                 var e = contexts[i];
-                string name = Model.Tables.GameEventStrings?.GetString(e.Name) ?? e.Name;
+                string name = Model.Tables.ServerText(Model.Tables.GameEventStrings, e.Name, Model.ShownSelfName) ?? e.Name;
                 Host.SetVisible(buttons[i], true);
                 Host.Set(buttons[i], "label", ClientFormat.Format(Model.Tables.Common("s_attendGift_title_name") ?? "",
                     FormatMonthDay(e.Begin), FormatMonthDay(e.End), name));
