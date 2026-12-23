@@ -18,6 +18,9 @@ public class HookWiringGuardTests
         return null;
     }
 
+    [TestCase("game/ui/HudScene.Vip.cs", "ItemUsableState = PremiumItemUsableState,", TestName = "VipBenefitsAskTheItemsUsableState")]
+    [TestCase("game/ui/HudScene.Vip.cs", "itemUse.UsableState(item)", TestName = "PremiumItemsUseThePlayersItemRules")]
+    [TestCase("game/ui/HudScene.PcBang.cs", "ItemUsableState = PremiumItemUsableState,", TestName = "PcBangGiftsAskTheItemsUsableState")]
     [TestCase("game/ui/HudScene.TypingGame.cs", "Input.IsPhysicalKeyPressed(Key.Key0 + i), pad = Input.IsPhysicalKeyPressed(Key.Kp0 + i)", TestName = "TypingGameReadsKeysByPosition")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
