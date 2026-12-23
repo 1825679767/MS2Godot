@@ -176,7 +176,7 @@ public partial class FieldFade : Node
         /// shadow-only copy with the mesh's own material, which cast before the fade too (no new shader); none when that node casts nothing now (the entity
         /// casts no shadow, the shadow level is off).
         /// </summary>
-        public void Cast()
+        public void UpdateShadow()
         {
             GeometryInstance3D own = draw != null ? draw.Caster : prop;
             bool casts = GodotObject.IsInstanceValid(own) && own.CastShadow is GeometryInstance3D.ShadowCastingSetting.On or GeometryInstance3D.ShadowCastingSetting.DoubleSided;
@@ -1084,7 +1084,7 @@ public partial class FieldFade : Node
                 var part = new Part { draw = d, xf = xf, node = node, mat = mat, shell = shell, model = d.Mesh, TestRef = d.Mesh.AlphaThreshold,
                                       centre = (d.Parent.GlobalTransform * xf * mesh.GetAabb()).GetCenter() };
                 part.SetFade(1f);
-                part.Cast();
+                part.UpdateShadow();
                 el.Parts.Add(part);
             }
             if (t.Props != null)
@@ -1100,7 +1100,7 @@ public partial class FieldFade : Node
                     node.MaterialOverride = shell;
                     var part = new Part { prop = node, mat = mat, shell = shell, model = pk.M.Mesh, TestRef = pk.M.Mesh.AlphaThreshold, pick = pk };
                     part.SetFade(1f);
-                    part.Cast();
+                    part.UpdateShadow();
                     el.Parts.Add(part);
                 }
             if (el.Parts.Count > 0) fadeOut[t] = el;
@@ -1110,8 +1110,8 @@ public partial class FieldFade : Node
     /// <summary>The shadow level changed (<see cref="Field.ApplyShadowLevel"/>): the held ones' shadows follow their nodes'.</summary>
     public void CastersChanged()
     {
-        foreach (var el in fadeOut.Values) foreach (var p in el.Parts) p.Cast();
-        foreach (var el in fadeIn.Values) foreach (var p in el.Parts) p.Cast();
+        foreach (var el in fadeOut.Values) foreach (var p in el.Parts) p.UpdateShadow();
+        foreach (var el in fadeIn.Values) foreach (var p in el.Parts) p.UpdateShadow();
     }
 
     void MoveAllToFadeIn(double now)
