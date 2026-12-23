@@ -93,6 +93,28 @@ public class CutSceneCinematicTests
         Assert.That(changes, Has.Count.EqualTo(2), "out of the sub scene already: no change");
     }
 
+    /// <summary>The fade-in's end posts NotifyFadeInComplete from the field's sub scene only (UISceneGamePlay::vfunc_58, uiscenegame.cpp:1161):
+    /// a skip the last field left is reset there, one of a cut scene that already has the screen stays.</summary>
+    [Test]
+    public void TheFieldsFadeInDropsASkipLeftOverAndKeepsAPlayingCutScenes()
+    {
+        var c = new CutSceneCinematic();
+        void KeyMode(bool on) => c.Apply(CinematicPacket.Read(R(w => { w.WriteByte(1); w.WriteBool(on); })));
+        void Skip() => c.Apply(CinematicPacket.Read(R(w => { w.WriteByte(4); w.WriteByte(1); w.WriteString("scene"); })));
+        KeyMode(true); Skip();
+        Assert.That(c.SkipState, Is.EqualTo(1));
+        c.FieldUnloaded();
+        Assert.That(c.SkipState, Is.EqualTo(1), "the pane's leave keeps the state 1 (uicutscenecinematic.cpp)");
+        c.OnFadeInComplete();
+        Assert.That((c.SkipState, c.SkipMessage), Is.EqualTo((0, "")), "the next field's fade-in resets it");
+
+        KeyMode(true); Skip();
+        c.OnFadeInComplete();
+        Assert.That(c.SkipState, Is.EqualTo(1), "an entry cut scene that began under the loading screen can still be skipped");
+        string contents = HudSource.File("../scripts/world/FieldContents.cs");
+        Assert.That(contents, Does.Contain("Cinematic.OnFadeInComplete()"), "the loading screen's end tells it");
+    }
+
     [Test]
     public void EscGoesToThePaneOnlyWhileTheKeyGroupIsOn()
     {

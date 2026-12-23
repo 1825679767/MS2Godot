@@ -3208,7 +3208,7 @@ public partial class LiveSession : Node
         expOrbs = BuildExpOrbs(field);
         remote.NpcExpShown = (npc, exp) => { StartExpOrb(npc, exp); NpcExpShown?.Invoke(npc, exp); };
         remote.NpcAdded = npc => NpcAdded?.Invoke(npc);
-        remote.NpcRemoved = id => NpcRemoved?.Invoke(id);
+        remote.NpcRemoved = id => { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); };
         remote.UseEffectNifs(EffectNifs);
         remote.RegionSkillOf = id => regionSkills.TryGetValue(id, out var s) ? s : null;
         remote.RegionSkillRemoved = id => regionSkills.Remove(id);
@@ -3976,6 +3976,7 @@ public partial class LiveSession : Node
             {
                 var removed = FieldRemoveUser.Read(p.Reader());
                 WaterGunInfos.Remove(removed.ObjectId);
+                Cinematic.RemoveGameObject(removed.ObjectId);
                 Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
             }
             else if (game.Is(p, Inbound.FieldAddItem))

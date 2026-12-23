@@ -320,6 +320,14 @@ public sealed class CutSceneCinematic
     /// with the game pad option on the pad's cancel key (<see cref="KeyTable.SkipKeyCap"/>).</summary>
     static string SkipKey => KeyTable.Game?.SkipKeyCap("$s_cutscene_skip_key") ?? "$s_cutscene_skip_key";
 
+    /// <summary>The loading screen's fade-in is over. NotifyFadeInComplete is posted by the field's own sub scene only
+    /// (UISceneGamePlay::vfunc_58, uiscenegame.cpp:1161; the fade's end goes to the sub scene that is up, UISceneEntity::vfunc_58), so
+    /// a cut scene that already took the screen keeps its skip, and any other skip left from the field before goes.</summary>
+    public void OnFadeInComplete()
+    {
+        if (!KeyMode) ResetSkipState();
+    }
+
     /// <summary>NotifyFadeInComplete: ResetSkipState, the state, key, label and message all zero.</summary>
     public void ResetSkipState()
     {
@@ -474,7 +482,8 @@ public sealed class CutSceneCinematic
         if (BalloonGroups.TryGetValue(objectId, out var lines)) lines.Clear();
     }
 
-    /// <summary>NotifyRemoveGameObject: the object's group goes.</summary>
+    /// <summary>NotifyRemoveGameObject, posted for an object taken off the field (WorldService @0x141bbb7f0, worldservice_1.cpp:3214): its
+    /// group goes. A field's unload empties the object maps without it, so the groups outlive the field as in the client.</summary>
     public void RemoveGameObject(int objectId)
     {
         groups.Remove(objectId);

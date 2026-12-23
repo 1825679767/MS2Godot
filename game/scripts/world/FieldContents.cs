@@ -640,6 +640,7 @@ public partial class FieldContents : Node3D
         if (moving) return;
         Ms2.Ui.FieldMoveCover.Lower();      // the field takes input since StopProgress; a stop without the fade comes here at once
         (GetTree()?.CurrentScene as HudScene)?.QuestFieldFadeIn();   // UISceneGamePlay::vfunc_58's FUN_1416ca670: the dungeon clear mark cleared, before the notify
+        if (!offline) Ms2Godot.Net.LiveSession.Instance?.Cinematic.OnFadeInComplete();   // UICutSceneCinematic's
         talk?.OnFadeInComplete();       // UIPopupNpcTalkDialog's NotifyFadeInComplete
         (GetTree()?.CurrentScene as HudScene)?.FameNotify?.OnFadeInComplete();   // UIFameContentsNotify's
         (GetTree()?.CurrentScene as HudScene)?.SidePopupOnFadeIn();              // UISidePopupTalk's map entry popup
