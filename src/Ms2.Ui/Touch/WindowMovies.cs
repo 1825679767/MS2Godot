@@ -53,7 +53,7 @@ public static class WindowMovies
     /// all they show is the screen itself, so their stage is made smaller instead.</summary>
     static readonly Dictionary<string, (float Long, float Short)> Stages = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["uialliancequestdialog"] = (1730f, 980f),
+        ["uialliancequestdialog"] = (1780f, 980f),
         ["uisurvivalgameresultdialog"] = (WindowFit.FullLong, WindowFit.FullShort),
     };
 

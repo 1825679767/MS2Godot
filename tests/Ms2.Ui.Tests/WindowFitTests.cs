@@ -192,7 +192,7 @@ public class WindowFitTests
     [Test]
     public void AWindowSpreadOverTheStageKeepsRoomForItsParts()
     {
-        foreach (var (c, stageW, stageH) in new (UiController, float, float)[] { (new AllianceQuestDialogController(), 1730f, 980f), (new SurvivalGameResultDialogController(null), 1024f, 720f) })
+        foreach (var (c, stageW, stageH) in new (UiController, float, float)[] { (new AllianceQuestDialogController(), 1780f, 980f), (new SurvivalGameResultDialogController(null), 1024f, 720f) })
         {
             Assert.That(WindowMovies.OnWholeStage(c.Movie), c.Movie);
             foreach (var (w, h, dpi) in new[] { (W, H, Dpi), (2560f, 1600f, 276f), (2048f, 1536f, 264f), (1280f, 720f, 226f) })
