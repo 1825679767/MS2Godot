@@ -8,7 +8,8 @@ namespace Ms2Godot.World;
 /// ApplyEffect's map of the full-screen post effects (applyeffect.cpp:237-300), keyed by the kind: monochrome, radialBlur,
 /// screenMasking, gaussianBlur, postShimmer. One effect of a kind runs at a time: a new one takes the place of the one before at
 /// once, held or fading, and the later end of the one replaced finds another effect in its place and does nothing
-/// (FUN_1409a3f80's type test, :297). Effects of different kinds run together, in the client's step order
+/// (FUN_1409a3f80's type test, :297). The picture of the one replaced stays as it was until the new one starts
+/// (<see cref="ScreenEffectNode"/>). Effects of different kinds run together, in the client's step order
 /// (<see cref="ScreenPassNode"/>). The field's effect player (<see cref="RegionSkills"/>) owns it and its nodes, so a map
 /// change, a reconnect or a leave ends every effect (ClearEffects, scenestategame.cpp:1322, worldservice_1.cpp:10134);
 /// <see cref="Current"/> is the running field's, for the hits' and casts' effects (<c>CombatLayer</c>).
@@ -20,8 +21,7 @@ public sealed class ScreenEffects
 
     readonly Node3D host;
     readonly PackSet packs;
-    readonly ScreenPassNode[] passes = new ScreenPassNode[EffectSkipTable.TypePostShimmer + 1];
-    ScreenMaskEffectNode mask;
+    readonly ScreenEffectNode[] running = new ScreenEffectNode[EffectSkipTable.TypePostShimmer + 1];   // by kind
 
     public ScreenEffects(Node3D host, PackSet packs) { this.host = host; this.packs = packs; }
 
@@ -33,7 +33,7 @@ public sealed class ScreenEffects
     /// <summary>The effects of a kind (<see cref="EffectSkipTable"/>'s type number) running now, null for none.</summary>
     public Node3D Running(int kind)
     {
-        Node3D n = kind == EffectSkipTable.TypeScreenMasking ? mask : kind >= 0 && kind < passes.Length ? passes[kind] : null;
+        var n = kind >= 0 && kind < running.Length ? running[kind] : null;
         return GodotObject.IsInstanceValid(n) && !n.IsQueuedForDeletion() ? n : null;
     }
 
@@ -45,30 +45,25 @@ public sealed class ScreenEffects
         if (part.ScreenMask != null)
         {
             // When ReduceFlashing is on, carry the outgoing limiter state across to avoid a 1-frame snap to 0.
-            Ms2.Ui.Accessibility.FlashLimiter.ScreenMaskLimiter? carry = Settings.ReduceFlashing && GodotObject.IsInstanceValid(mask) ? mask.LimiterState : null;
-            var next = new ScreenMaskEffectNode(part.ScreenMask, packs, carry);
-            Drop(mask);
-            host.AddChild(mask = next);
-            return next;
+            Ms2.Ui.Accessibility.FlashLimiter.ScreenMaskLimiter? carry = Settings.ReduceFlashing
+                && Running(EffectSkipTable.TypeScreenMasking) is ScreenMaskEffectNode mask ? mask.LimiterState : null;
+            return Start(EffectSkipTable.TypeScreenMasking, new ScreenMaskEffectNode(part.ScreenMask, packs, carry));
         }
-        int kind = part.ScreenPass.Kind;
-        var pass = new ScreenPassNode(part.ScreenPass, packs);
-        Drop(passes[kind]);
-        host.AddChild(passes[kind] = pass);
-        return pass;
+        return Start(part.ScreenPass.Kind, new ScreenPassNode(part.ScreenPass, packs));
     }
 
-    static void Drop(Node3D old)
+    ScreenEffectNode Start(int kind, ScreenEffectNode next)
     {
-        if (!GodotObject.IsInstanceValid(old)) return;
-        old.QueueFree();
+        next.TakePlaceOf(Running(kind) as ScreenEffectNode);
+        host.AddChild(running[kind] = next);
+        return next;
     }
 
     /// <summary>Asks a post effect's node to end by its own fade out; false for any other node.</summary>
     public static bool RequestEnd(Node3D node)
     {
-        if (node is ScreenMaskEffectNode m) { m.RequestEnd(); return true; }
-        if (node is ScreenPassNode p) { p.RequestEnd(); return true; }
-        return false;
+        if (node is not ScreenEffectNode n) return false;
+        if (!n.Replaced) n.RequestEnd();
+        return true;
     }
 }

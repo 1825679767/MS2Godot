@@ -28,7 +28,7 @@ namespace Ms2Godot.World;
 /// shimmer only moves and brightens the picture, which looks the same before a monochrome. The outline's thin ring is almost
 /// white: it loses a fifth of its light tint on a rain map, turns soft under a blur and is covered where a mask is.
 /// </summary>
-public sealed partial class ScreenPassNode : Node3D
+public sealed partial class ScreenPassNode : ScreenEffectNode
 {
     public const int MonochromeLayer = -9, RadialBlurLayer = -7, GaussianBlurLayer = -6, PostShimmerLayer = -5;
 
@@ -146,7 +146,7 @@ void fragment() {
     readonly CanvasLayer layer;
     readonly ShaderMaterial first, second;   // second: the vertical pass of the gaussian blur
     double clock, startedAt;
-    bool started, hdr;
+    bool hdr;
     float shownFirst = float.NaN, shownSecond = float.NaN;
 
     public ScreenPassNode(EffectScreenPassParam param, PackSet packs)
@@ -184,20 +184,20 @@ void fragment() {
     /// <summary>The pass draws now.</summary>
     public bool Drawing => layer.Visible;
 
-    /// <summary>CScreenEffectBase::vfunc_3 through CEffectService::FUN_1411a6060: the fade out.</summary>
-    public void RequestEnd()
+    public override void RequestEnd()
     {
-        if (!started) { effect.Stop(); layer.Visible = false; QueueFree(); return; }
+        if (!Started) { effect.Stop(); FreeReplaced(); QueueFree(); return; }
         effect.RequestEnd(clock);
     }
 
     public override void _Process(double delta)
     {
         clock += delta;
-        if (!started)
+        if (!Started)
         {
             if (clock < param.StartDelay) return;
-            started = true;
+            Started = true;
+            FreeReplaced();
             startedAt = clock;
             effect.Start(clock);
             if (Trace) GD.Print($"screen pass {param.Kind} on");

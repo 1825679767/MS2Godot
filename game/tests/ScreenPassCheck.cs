@@ -250,9 +250,28 @@ public partial class ScreenPassCheck : Node
             foreach (int k in AllKinds) ScreenEffects.Current.Running(k)?._Process(0.05);
     }
 
-    /// <summary>A pass that changes nothing is not drawn.</summary>
-    void NothingToDraw()
+    /// <summary>A new effect of a kind that runs: the picture before stays until the new one starts, so no unchanged frame shows
+    /// between them; an end asked for in between leaves nothing. A pass that changes nothing is not drawn.</summary>
+    void Replacing()
     {
+        ScreenPassNode Start(string attrs) => ScreenEffects.Current.Play(Part(EffectSkipTable.TypeMonochrome, attrs), EffectOwner.OfKind(1)) as ScreenPassNode;
+        static bool Shown(ScreenPassNode n) => IsInstanceValid(n) && !n.IsQueuedForDeletion() && n.Drawing;
+        var a = Start("saturationMax=\"0.3\"");
+        Step(0.1);
+        var b = Start("saturationMax=\"0.5\" startDelay=\"0.4\"");
+        if (!Shown(a)) fails.Add("the grey before goes at once, the new one starts 0.4 s later");
+        ScreenEffects.RequestEnd(a);
+        Step(0.2);
+        if (!Shown(a) || Shown(b)) fails.Add($"in the start delay: the one before {Shown(a)}, the new one {Shown(b)}");
+        var c = Start("saturationMax=\"0.6\" startDelay=\"0.4\"");   // takes the place of one that waits
+        Step(0.2);
+        if (!Shown(a) || Shown(c)) fails.Add($"in the second start delay: the first {Shown(a)}, the new one {Shown(c)}");
+        Step(0.4);
+        if (Shown(a) || Shown(b) || !Shown(c)) fails.Add($"after the start delay: {Shown(a)} {Shown(b)} {Shown(c)}, only the last one should show");
+        var d = Start("saturationMax=\"0.5\" startDelay=\"0.4\"");
+        ScreenEffects.RequestEnd(d);
+        if (Shown(c) || Running().Any()) fails.Add("a grey stays after the end of one that had not started");
+
         foreach (int kind in ScreenPassNode.Kinds)
         {
             string name = kind == EffectSkipTable.TypeMonochrome ? "saturation" : kind == EffectSkipTable.TypeRadialBlur ? "dist" : kind == EffectSkipTable.TypeGaussianBlur ? "offset" : "blending";
@@ -301,7 +320,7 @@ public partial class ScreenPassCheck : Node
         Step(2);
         if (Running().Any()) fails.Add("the cast's blur does not end by itself");
 
-        NothingToDraw();
+        Replacing();
 
         // the area effects: every map's and the seven weathers'
         var ids = FieldData.Document(packs).Root.Descendants().Select(e => (string)e.Attribute("mapEffectId")).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

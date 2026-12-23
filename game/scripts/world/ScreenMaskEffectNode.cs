@@ -19,7 +19,7 @@ namespace Ms2Godot.World;
 /// rate-limited through <see cref="FlashLimiter.ScreenMaskLimiter"/> so brightness changes remain gentle per frame.
 /// A frame allocates nothing: the state machine and flash limiter are plain fields/structs and the modulate colour a struct.
 /// </summary>
-public sealed partial class ScreenMaskEffectNode : Node3D
+public sealed partial class ScreenMaskEffectNode : ScreenEffectNode
 {
     /// <summary>The canvas layer of the mask.</summary>
     public const int Layer = -8;
@@ -35,7 +35,6 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     readonly TextureRect rect;
     FlashLimiter.ScreenMaskLimiter limiter;
     double clock;
-    bool started;
     float shown = -1f;
     double nextTrace;
 
@@ -97,10 +96,19 @@ public sealed partial class ScreenMaskEffectNode : Node3D
         return cachedMask.Lum = lum;
     }
 
-    /// <summary>CScreenEffectBase::vfunc_3 through CEffectService::FUN_1411a6060: the fade out.</summary>
-    public void RequestEnd()
+    bool carries;   // the flash limiter's level was carried over: from its first frame this mask shows it, not the one before
+
+    internal override void TakePlaceOf(ScreenEffectNode old)
     {
-        if (!started) { effect.Stop(); QueueFree(); return; }
+        base.TakePlaceOf(old);
+        if (old == null || !rect.Visible) return;
+        carries = true;
+        rect.Visible = false;   // never both at once
+    }
+
+    public override void RequestEnd()
+    {
+        if (!Started) { effect.Stop(); FreeReplaced(); QueueFree(); return; }
         effect.RequestEnd(clock);
     }
 
@@ -108,7 +116,8 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     {
         clock += delta;
         bool reduce = Settings.ReduceFlashing;
-        if (!started)
+        if (carries) { carries = false; FreeReplaced(); rect.Visible = shown > 0f; }
+        if (!Started)
         {
             if (clock < delay)
             {
@@ -124,7 +133,8 @@ public sealed partial class ScreenMaskEffectNode : Node3D
                 }
                 return;
             }
-            started = true;
+            Started = true;
+            FreeReplaced();
             effect.Start(clock);
             if (Trace) GD.Print($"screen mask on: texture {rect.Texture?.GetSize()} lum={(reduce ? ResolveMaskLuminance() : -1f):0.00}");
         }
