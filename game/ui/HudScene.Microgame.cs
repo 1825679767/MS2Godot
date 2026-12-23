@@ -126,10 +126,16 @@ public partial class HudScene
             }
             microDance?.Hide();
         };
+        // sub 10 (microgamemanagercli.cpp:375-388): FUN_141abf6e0 of the reward notify 0x4e5d per item
+        Action<IReadOnlyList<(int ItemId, ushort Grade)>> rewards = items =>
+        {
+            foreach (var (itemId, grade) in items) EnsureRewardNotify()?.ShowItemReward(itemId, grade);
+        };
         // GameEventCoupleDanceCli::OnStart: the event window follows the step values (0x834 / 0x835) through the user value listeners.
         Action<GameEventVariable> steps = _ => OnCoupleDanceSteps();
         m.RpsRoundReset += reset;
         m.RpsCardPlay += card;
+        m.RpsRewardList += rewards;
         m.StateChanged += state;
         m.DanceStarted += start;
         m.DanceAnswered += answer;
@@ -156,6 +162,7 @@ public partial class HudScene
             live.UserValues.UnregisterListener(CoupleDanceEventDialogController.StepsValueType, steps);
             m.RpsRoundReset -= reset;
             m.RpsCardPlay -= card;
+            m.RpsRewardList -= rewards;
             m.StateChanged -= state;
             m.DanceStarted -= start;
             m.DanceAnswered -= answer;

@@ -98,8 +98,6 @@ public sealed class MicrogameManager
     /// <summary>Shows a box; closes the open box with the tag.</summary>
     public Action<MicrogameBox> ShowBox = _ => { };
     public Action<string> CloseBox = _ => { };
-    /// <summary>The reward notify dialog 0x4e5d is open (sub 10 reads only then).</summary>
-    public Func<bool> RewardDialogOpen = () => false;
     /// <summary>Sub 0x12: the couple dance event window 0x4f71 closes when it is open (vfunc_67).</summary>
     public Action CloseEventDialog = () => { };
 
@@ -236,7 +234,7 @@ public sealed class MicrogameManager
                 if (State == StateRps) RpsCardPlay?.Invoke(c);
                 break;
             case RpsRewardList l:
-                if (RewardDialogOpen()) RpsRewardList?.Invoke(l.Items);
+                RpsRewardList?.Invoke(l.Items);
                 break;
             case DanceBannerMessage: EnterBanner(BannerDance); break;
             case DanceRequestReceived r: OnDanceRequest(r.Value, r.Target); break;

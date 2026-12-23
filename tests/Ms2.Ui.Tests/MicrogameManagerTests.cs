@@ -226,6 +226,17 @@ public class MicrogameManagerTests
             }
     }
 
+    /// <summary>Sub 10 hands every item with its grade to the reward notify.</summary>
+    [Test]
+    public void TheRewardListReachesItsListener()
+    {
+        var e = new Env();
+        var got = new List<(int, ushort)>();
+        e.M.RpsRewardList += items => got.AddRange(items);
+        e.M.OnPacket(new RpsRewardList(new[] { (30001533, (ushort)1), (20302430, (ushort)2) }));
+        Assert.That(got, Is.EqualTo(new[] { (30001533, (ushort)1), (20302430, (ushort)2) }));
+    }
+
     [Test]
     public void APlayerNotInTheFieldIsIgnored()
     {

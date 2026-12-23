@@ -6,7 +6,8 @@ namespace Ms2.Formats.Tests;
 /// <summary>
 /// The HUD gives the banner minigames' checks the own player's real state: both event windows ask that the action key has no current
 /// action (uirpseventdialog.cpp:232, uicoupledanceeventdialog.cpp:246), the couple dance window also the state (FUN_140b7f400) and the ground
-/// (FUN_140b884e0), and the minigame manager the ground at a request (statemicrogame.cpp:633-662). Hooks nobody set pass always.
+/// (FUN_140b884e0), and the minigame manager the ground at a request (statemicrogame.cpp:633-662). Hooks nobody set pass always. The reward
+/// list of rock paper scissors (sub 10) shows a toast per item (microgamemanagercli.cpp:375-388).
 /// </summary>
 public class MicroGameChecksHudSiteTests
 {
@@ -16,6 +17,7 @@ public class MicroGameChecksHudSiteTests
     [TestCase("ui/HudScene.Rps.cs", @"bool NoCurrentAction\(\)[^;]*CurrentAction\s*==\s*ActionKeyTarget\.None;")]
     [TestCase("ui/HudScene.Microgame.cs", @"bool MicroGameStateOk\(\)[^;]*BannerState\.CanJoinMicroGame\(")]
     [TestCase("ui/HudScene.Microgame.cs", @"bool MicroGamePlaceOk\(\)\s*\{[^}]*CoupleEmotionCast\.Placeable\(")]
+    [TestCase("ui/HudScene.Microgame.cs", @"EnsureRewardNotify\(\)\?\.ShowItemReward\(itemId, grade\);[\s\S]*?RpsRewardList \+= rewards;")]
     public void TheHudWiresTheMicroGames(string file, string pattern) =>
         Assert.That(Regex.IsMatch(File.ReadAllText(Path.Combine(GameDir(), file)), pattern), Is.True, file + ": " + pattern);
 
