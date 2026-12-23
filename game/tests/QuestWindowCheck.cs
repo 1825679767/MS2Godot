@@ -49,6 +49,14 @@ public partial class QuestWindowDriver : Node
         ["lu-end"] = 0.013,             // the pane's end is one pixel further than the movie's
         ["items-end"] = 0.08, ["over-item"] = 0.24,     // the movie cuts a sixth reward at the pane's edge, here it begins a second row
     };
+    /// <summary>The labels the native window has lower or higher than the movie, halfway down their boxes: in the comparison their
+    /// places are left out, --part align measures them.</summary>
+    static IEnumerable<Rect2> Labels(string step)
+    {
+        yield return new((float)QuestWindow.FilterTextX, (float)QuestWindow.FilterY, (float)(QuestWindow.FilterX - QuestWindow.FilterTextX - 2), (float)QuestWindow.FilterSize);
+        if (step is "options" or "options-box")
+            yield return new((float)QuestWindow.BoxX + 24, (float)(QuestWindow.BoxY + QuestWindow.BoxInset), (float)QuestWindow.BoxWidth - 24, (float)(QuestWindow.BoxStep * QuestWindowState.Settings));
+    }
     const int PlayerLevel = 45;
     static readonly string[] EveryButton = { "giveup", "gotoNpc", "gotoDungeon", "gotoReEntry", "gotoDispatch", "partyFind", "partyFindCancel" };
 
@@ -330,6 +338,7 @@ public partial class QuestWindowDriver : Node
         byte[] x = a.GetData(), y = b.GetData();
         int w = a.GetWidth(), h = a.GetHeight(), n = 0, cell = Math.Max(4, (int)(16 * scale)), cw = w / cell + 1, ch = h / cell + 1;
         var cells = new int[cw * ch];
+        var labels = Labels(name).ToArray();
         using var diff = Image.CreateEmpty(w, h, false, Image.Format.Rgb8);
         for (int i = 0, p = 0; i < w * h; i++, p += 3)
         {
@@ -337,6 +346,8 @@ public partial class QuestWindowDriver : Node
             if (shotDir != null && d > 4) diff.SetPixel(i % w, i / w, new Color(d / 255f * 2, d > Level ? 1 : 0.2f, 0));
             // the light that runs along the title bar is at another place each time
             if (d <= Level || i / w < 62 * scale) continue;
+            var at = new Vector2((float)(i % w / scale - 8), (float)(i / w / scale - 8));
+            if (labels.Any(r => r.HasPoint(at))) continue;
             n++;
             cells[i / w / cell * cw + i % w / cell]++;
         }
