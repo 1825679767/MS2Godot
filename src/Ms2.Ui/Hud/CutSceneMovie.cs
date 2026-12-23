@@ -25,9 +25,8 @@ namespace Ms2.Ui.Hud;
 /// (<see cref="CutSceneMovieController"/>, PlaySwf), whose onSwfStop calls <see cref="Exit"/>.
 /// A usm's pane is loaded as a swf movie's is (<see cref="CutSceneMovieController.Play"/> picks PlayUsm by the extension): m_exit is its skip
 /// window, shown at OnLoadComplete except for the intro story, whose button waits for the video time (vfunc_15 @0x14190f600).
-/// STILL-OPEN: the intro story's video time that shows the button (vfunc_15 compares ASVideoPlayer::GetTime with Client::Constants
-/// m_3c00, a value read from the constants table; <see cref="ExitShown"/> stays false for that path and so does the button);
-/// the "cut_scene_stop" log (CBigDataLogSystem) the box's OK writes.
+/// The intro story's button comes with the video's time (<see cref="IntroSkipTimeKey"/>, <see cref="CutSceneMovieController.VideoTime"/>).
+/// STILL-OPEN: the "cut_scene_stop" log (CBigDataLogSystem) the box's OK writes.
 /// </summary>
 public sealed class CutSceneMovie
 {
@@ -49,6 +48,15 @@ public sealed class CutSceneMovie
 
     /// <summary>vfunc_52 (@0x14190ec00, :80): m_bIntroStory is the path "Common/MS2IntroStory.usm".</summary>
     public static bool IsIntroStory(string path) => path == "Common/MS2IntroStory.usm";
+
+    /// <summary>Client::Constants +0x3c00 (clientconstants.h:320), the seconds of the intro story's video before its skip button shows
+    /// (vfunc_15 @0x14190f600, uicutscenemovie.cpp:256-267); the default is the one compiled in
+    /// (unit_1402ab440_constantsblocks.cpp:904).</summary>
+    public const string IntroSkipTimeKey = "TutorialIntroSkipTime";
+    public const float DefaultIntroSkipTime = 10f;
+
+    /// <summary>The pane showed the intro story's skip button (ShowSkipButton from vfunc_15).</summary>
+    internal void IntroSkipShown() => ExitShown = IsPlaying;
 
     /// <summary>The sound fade the host runs (CSoundEventMgr's fade of the environment and bgm categories, 1000 ms): true fades
     /// them out, false back in. Called only when the state changes (<see cref="SoundFaded"/>).</summary>

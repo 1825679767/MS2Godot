@@ -46,6 +46,7 @@ public sealed class CutSceneMovieController : UiController
     public event Action SwfStopped;
 
     string pending;
+    bool introWaits;            // the intro story's skip button has not shown yet
     readonly Func<bool> gamepad;
     readonly Func<string> gamepadKeyName;
 
@@ -151,8 +152,24 @@ public sealed class CutSceneMovieController : UiController
         // movie's setStageSize sizes the subtitle field to that width and puts it at 80% of that height.
         if (Host.Child("m_videoPlayer") is not null && Host.Player is { } stage)
             Host.Invoke("setStageSize", (object)(int)stage.StageW, (int)stage.StageH);
-        if (!CutSceneMovie.IsIntroStory(State.Path)) ShowSkipButton();      // OnLoadComplete (:118-139): not for the intro story, whose button waits for vfunc_15
+        if (CutSceneMovie.IsIntroStory(State.Path)) introWaits = true;      // OnLoadComplete (:118-139): the intro story's button waits for vfunc_15
+        else ShowSkipButton();
         if (pending != null) { var p = pending; pending = null; Play(p); }
+    }
+
+    /// <summary>The seconds of video after which the intro story's skip button shows (<see cref="CutSceneMovie.IntroSkipTimeKey"/>),
+    /// set by the host from the constants table.</summary>
+    public float IntroSkipTime { get; set; } = CutSceneMovie.DefaultIntroSkipTime;
+
+    /// <summary>vfunc_15 (@0x14190f600, uicutscenemovie.cpp:256-267), each frame with the video player's time (ASVideoPlayer::GetTime):
+    /// the intro story's m_exit, not visible yet, shows once the time has reached <see cref="IntroSkipTime"/>. The time stands still
+    /// at 0 while the file is read.</summary>
+    public void VideoTime(double seconds)
+    {
+        if (!introWaits || Playing == null || Hiding || (float)seconds < IntroSkipTime) return;
+        introWaits = false;
+        ShowSkipButton();
+        State.IntroSkipShown();
     }
 
     /// <summary>

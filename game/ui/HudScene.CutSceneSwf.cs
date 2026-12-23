@@ -58,6 +58,7 @@ public partial class HudScene
         // the loaded swf at its own rate on the real clock (the UI's), synced to its stream sound: the picture catches up when the
         // sound leads (StepSwf), the sound moves to the picture when the picture leads (SetPosition, sfr_gfx_08e.cpp:430-433)
         if (cutSceneSwfPane == null) return;
+        if (cutSceneVideo != null && Ms2.Ui.Hud.CutSceneMovie.IsUsm(path)) cutSceneSwfPane.VideoTime(cutSceneVideo.Time);     // vfunc_15: the intro story's skip button
         bool playing = CutSceneSwfSoundPlaying;
         double heard = playing ? Math.Max(0, cutSceneSwfSound.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - cutSceneSwfSoundLatency) : -1;
         cutSceneSwfPane.StepSwf(realDelta, heard);
@@ -80,7 +81,10 @@ public partial class HudScene
             return;
         }
         // ShowSkipButton's key (uicutscenemovie.cpp:368): the pad's cancel key with the pad option on
-        var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null));
+        var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null))
+        {
+            IntroSkipTime = World.FieldContents.Constants(assets.Packs).Float(Ms2.Ui.Hud.CutSceneMovie.IntroSkipTimeKey, Ms2.Ui.Hud.CutSceneMovie.DefaultIntroSkipTime),
+        };
         var size = ScreenMode.PixelSize(GetWindow());
         c.HideComplete += () => { if (cutSceneSwfPane == c) FreeCutSceneSwf(); };
         if (Ms2Godot.Net.LiveSession.LiveCheck)
