@@ -2654,8 +2654,14 @@ public partial class InventoryTests
         var sounds = new List<long>(); c.ItemSound += i => sounds.Add(i.Uid);
         int destroySounds = 0; c.DestroySound += () => destroySounds++;
         c.View.RequestMove = (_, _) => { };
+        NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { "InventoryDialog.1" });
+        NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "InventoryDialog.1", "InventoryDialog.1" });
+        Assert.That(sounds, Is.Empty, "an empty cell");
+        NotifyDragSlot.SlotDragStart(h.DragSlots, new object[] { "InventoryDialog.0" });
+        Assert.That(sounds, Is.EqualTo(new[] { 70L }), "picked up: InvenSlot::vfunc_20 (invenslot.cpp:1299)");
         NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "InventoryDialog.0", "InventoryDialog.4" });
-        Assert.That(sounds, Is.EqualTo(new[] { 70L }), "the move: PlayItemSoundByUid");
+        Assert.That(sounds, Is.EqualTo(new[] { 70L, 70L, 70L }), "the move (PlayItemSoundByUid), then the drag's end (vfunc_21, :1316)");
+        sounds.RemoveRange(1, 2);
         var used = new List<long>(); c.View.RequestUse = (u, _) => used.Add(u);
         Assert.That(c.RequestUseItem(c.FindItem(70), ""), Is.True);
         Assert.That((used.Single(), sounds.Count), Is.EqualTo((70L, 2)), "the use: the material sound after the request");

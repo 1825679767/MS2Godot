@@ -762,21 +762,34 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<Item, bool> FittingDollCanEquip = _ => false;
 
     /// <summary>
-    /// InvenSlot::vfunc_20 (invenslot.cpp:1299) for a slot with an item: the item's new flag cleared (SetNew(0)) and
+    /// InvenSlot::vfunc_20 (invenslot.cpp:1299) for a slot with an item: its material sound, the item's new flag cleared (SetNew(0)) and
     /// UIDialogEventDispatcher::vfunc_3 broadcast to listening dialogs (e.g. UIFittingDollDialog::vfunc_dl_3).
     /// </summary>
     public void SlotDragStarted(string name)
     {
+        dragUid = 0;
         if (SlotIndexOf(name) is int i and >= 0 && ShownItemAt(i) is { } e)
         {
+            dragUid = e.Uid;
+            if (FindItem(e.Uid) is { } picked) ItemSound?.Invoke(picked);
             View.ClearNew(e.Uid);
             if (ItemDragStarted != null && Model != null && ToItem(e, Model.Tables.Items) is { } dragged)
                 ItemDragStarted(dragged);
         }
     }
 
-    /// <summary>InvenSlot::vfunc_21 (invenslot.cpp:1316): UIDialogEventDispatcher::vfunc_4 broadcast when a bag drag ends.</summary>
-    public void SlotDragDone(string name) => ItemDragEnded?.Invoke();
+    /// <summary>The item the drag took up: a move shown before its answer (<see cref="BagMovePrediction"/>) has emptied the
+    /// slot by the drag's end, where the client's slot still holds it.</summary>
+    long dragUid;
+
+    /// <summary>InvenSlot::vfunc_21 (invenslot.cpp:1316): the material sound while the bag still has the item, then
+    /// UIDialogEventDispatcher::vfunc_4 broadcast, as every bag drag's end.</summary>
+    public void SlotDragDone(string name)
+    {
+        if (dragUid != 0 && FindItem(dragUid) is { } item) ItemSound?.Invoke(item);
+        dragUid = 0;
+        ItemDragEnded?.Invoke();
+    }
 
     /// <summary>
     /// InvenSlot::vfunc_18 (invenslot.cpp:1141), something dropped on a slot of this bag. A slot of this bag: the move

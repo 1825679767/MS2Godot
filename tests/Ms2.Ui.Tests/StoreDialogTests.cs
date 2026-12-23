@@ -487,6 +487,51 @@ public class StoreDialogTests
         Assert.That((move.Uid, move.ToSlot), Is.EqualTo((7L, (short)9)));
     }
 
+    /// <summary>StoreSlot::vfunc_20 / vfunc_21 (storeslot.cpp:391-411), the move's own sound (:368-375) and the right clicks' (FUN_140de31f0 /
+    /// FUN_140de2dc0 given the item's data); a bag item dropped on the bank and a refused or asked send play nothing.</summary>
+    [Test]
+    [GameData]
+    public void ABankItemSoundsWhenPickedUpPutDownMovedAndRightClicked()
+    {
+        var (bag, _) = BagWith();
+        var w = BankedRig(Item(RealId(Rig().Model), 50, 2, 1), bag);
+        var sounds = new List<long>();
+        w.C.ItemSound = it => sounds.Add(it.Uid);
+        var slots = w.C.Host.DragSlots;
+        string from = StoreDialogController.SlotName(2), empty = StoreDialogController.SlotName(9);
+        NotifyDragSlot.SlotDragStart(slots, new object[] { empty });
+        Assert.That(sounds, Is.Empty, "an empty slot");
+        NotifyDragSlot.SlotDragStart(slots, new object[] { from });
+        Assert.That(sounds, Is.EqualTo(new[] { 50L }), "picked up");
+        NotifyDragSlot.SlotDragEnd(slots, new object[] { from, from });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((2, 0)), "put back: the sound, nothing sent");
+        sounds.Clear();
+        NotifyDragSlot.SlotDragEnd(slots, new object[] { from, empty });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((2, 1)), "moved: the send's sound and the drag end's");
+
+        sounds.Clear(); w.Sent.Clear();
+        w.C.OnCallback("notifySlotUse", new object[] { from, 1 });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 1)), "a right click withdraws with the sound");
+        w.Sender.CanMove = _ => false;
+        w.C.OnCallback("notifySlotUse", new object[] { from, 1 });
+        w.C.UseStoreOut(50, 1);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 1)), "a refused withdraw is silent");
+        w.Sender.CanMove = _ => true;
+        w.C.UseStoreOut(50, 1);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "the count box's answer sends without a sound");
+
+        sounds.Clear(); w.Sent.Clear();
+        var item = Bagged(w.Model, 12, 1, null);
+        w.InvItem = item.Record = new EquipItem { Id = item.Data.Id, Uid = 12, Amount = 1 };
+        w.C.DepositFromInventory(item);
+        Assert.That((sounds.Single(), w.Sent.Count), Is.EqualTo((12L, 1)), "a right click in the bag deposits with the sound");
+        w.C.SlotDroppedOn(empty, "InventoryDialog.0", new Bag { Uid = 12, Found = item });
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "a drop from the bag: the bag slot's own sounds only");
+        w.InvItem = null;
+        w.C.DepositFromInventory(item);
+        Assert.That((sounds.Count, w.Sent.Count), Is.EqualTo((1, 2)), "a deposit that is not sent is silent");
+    }
+
     sealed class Bag : IInvenSlotOwner
     {
         public long? Uid; public Ms2.Ui.Items.Item Found;

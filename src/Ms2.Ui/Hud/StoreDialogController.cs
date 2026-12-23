@@ -359,6 +359,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public Func<bool> SkinShareAllowed = () => false;
     /// <summary>FUN_140d2cfc0 (storeslot.cpp:287): Shift+click on a store slot links the item into chat.</summary>
     public Action<Item> LinkItem;
+    /// <summary>An item's material sound (CEffectService::FUN_1411a5110 "ms2sound/sound/item", CItemData::GetMaterialSoundName).</summary>
+    public Action<Item> ItemSound;
     /// <summary>HandleDestroyStoreItemButton's sound (uimessagebox.cpp:1406): default UI material sound.</summary>
     public Action DestroySound;
     /// <summary>PlaySystemSound for warning sounds (s_strSystemNoticeErrorWarningBag, storeslot.cpp:269 / invenslot.cpp:1182).</summary>
@@ -508,7 +510,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var item = InventoryController.ToItem(rec, Model.Tables.Items);
         if (item != null && ItemTradeRules.AsksCount(item, Now()) && !all)
             ShowUseStoreCountInput(rec.Uid, rec.Amount, (int)item.Data.SlotMax, true, bankSlot);   // m_nIndex (storeslot.cpp:277)
-        else Sender.Withdraw(rec.Uid, slot, rec.Amount);
+        else if (Sender.Withdraw(rec.Uid, slot, rec.Amount)) PlaySound(rec);              // FUN_140de31f0 with the item's data (storeslot.cpp:273)
         return true;
     }
 
@@ -799,14 +801,28 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (ParseSlot(name, out _)) Host.Push(name);
     }
 
-    public void SlotDragStarted(string name) { }
+    /// <summary>StoreSlot::vfunc_20 (@0x141809ba0, storeslot.cpp:391): the stored item's material sound.</summary>
+    public void SlotDragStarted(string name) => PlaySound(StoreSlotItem(name));
+
+    /// <summary>StoreSlot::vfunc_21 (@0x141809d10, storeslot.cpp:402): the sound again while the store still has the item, then
+    /// vfunc_10.</summary>
+    public void SlotDragDone(string name)
+    {
+        PlaySound(StoreSlotItem(name));
+        RefreshSlot(name);
+    }
+
+    void PlaySound(EquipItem rec)
+    {
+        if (rec != null && ItemSound != null && Model != null && InventoryController.ToItem(rec, Model.Tables.Items) is { } item) ItemSound(item);
+    }
 
     /// <summary>
     /// StoreSlot::vfunc_18 (storeslot.cpp:314). An inventory slot dropped: its item (gone from the bag: the source is
     /// pushed again); a held stack in this slot with a max stack of 1 needs room (AvailableSlot -1: notice 0xf2); an item
     /// the bank refuses: notice 0xf1; a stack the client asks a count of opens the swapstorein count box with the slot dropped on; else the deposit
-    /// (the store slot when this one is empty, 0 when it holds an item). A store slot dropped: onto itself nothing, else
-    /// the move (mode 2). The source is pushed again either way: nothing moves until the server answers.
+    /// (the store slot when this one is empty, 0 when it holds an item), without a sound (FUN_140de2dc0 with no item data). A
+    /// store slot dropped: onto itself nothing, else the move (mode 2) and the item's sound. The source is pushed again either way: nothing moves until the server answers.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {
@@ -837,7 +853,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
                     else if (!refused) ShowSwapStoreInCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, to);
                 }
             }
-            else if (sourceOwner == this && ParseSlot(source, out int from)) Sender.MoveSlot(from, to);
+            else if (sourceOwner == this && ParseSlot(source, out int from) && Sender.MoveSlot(from, to)) PlaySound(Book.Slot(from));   // :368-375
         }
         sourceOwner?.RefreshSlot(source);
     }
@@ -855,7 +871,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         int slot = Book.AvailableSlot(item.Record, all ? (int)item.Count : 1);
         if (slot == -1) { NoticeText?.Invoke(Model.Tables.Common(0xf2)); return; }
         if (!Book.IsStorable(item.Record.Id)) { NoticeText?.Invoke(Model.Tables.Common(0xf1)); return; }
-        if (!ItemTradeRules.AsksCount(item, Now()) || all) Sender.Deposit(item.Uid, slot, (int)item.Count);
+        if (!ItemTradeRules.AsksCount(item, Now()) || all)
+        {
+            if (Sender.Deposit(item.Uid, slot, (int)item.Count)) ItemSound?.Invoke(item);   // FUN_140de2dc0 with the item's data (invenslot.cpp:945)
+        }
         else ShowUseStoreCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, false, item.Record.InventorySlot);
     }
 
