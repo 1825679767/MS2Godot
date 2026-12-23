@@ -247,7 +247,7 @@ public sealed class TargetCameraZoom
         if (HeightDistance != null && ((lastYaw is float ly && ly != yaw) || Pitch != enterPitch)) HeightDistance = null;
         lastYaw = yaw;
         // a zoom-in by hand that left a glide back and ended beyond the limit: the glide goes on
-        if (pull.To == null && Velocity == 0 && Distance > Farthest) pull.To = Farthest;
+        if (pull.To == null && coastLeft <= 0 && Distance > Farthest) pull.To = Farthest;
         int passes = 1;
         for (int i = 0; i < passes && i < MaxPasses; i++)
         {

@@ -345,6 +345,21 @@ public class CameraPullTests
         Assert.That(s.Zoom.Distance, Is.EqualTo(Far + 500f));
     }
 
+    /// <summary>A zoom key held for one frame at 500 fps pushes less than a coast needs: the glide back goes on after it.</summary>
+    [Test]
+    public void ATouchOfTheZoomKeyAtAHighFrameRateDoesNotStrandTheView()
+    {
+        const float dt = 1f / 500f;
+        var s = new Sim();
+        var boss = s.Npcs.Add(600f, 2500f, 0f, 0f);
+        s.UntilStill();
+        s.Npcs.Remove(boss);
+        for (int i = 0; i < 20; i++) s.Frame(dt);
+        s.Frame(dt, zoom: 1);
+        s.UntilStill(dt);
+        Assert.That(s.Zoom.Distance, Is.EqualTo(Far + Height), "the player's own zoom ended the way back to the old one: the limit");
+    }
+
     /// <summary>A boss that jumps out of its range and back, at a high, a normal and a very low frame rate: the view follows
     /// with the glide's own steps only and ends where it was.</summary>
     [TestCase(1f / 240f)]
