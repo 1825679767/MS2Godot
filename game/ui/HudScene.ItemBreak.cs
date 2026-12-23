@@ -100,6 +100,7 @@ public partial class HudScene
         mgr.InputText = d => MessageBoxLayer.Instance?.Controller?.InputText(d) ?? "";
         mgr.Sound = key => FieldAudio.Instance?.PlayUi(key);
         mgr.ItemName = item => ItemTooltip.FormatName(tables, item);
+        mgr.TextColor = tables.Items.TextColor;
         mgr.SummonedPetUid = () => live.SummonedPetUid;
         mgr.CanUseItem = item => ItemTradeRules.NotLocked(item, mgr.ServerTime(), out _);
         mgr.HasIngredients = id => tables.BreakIngredients.BreakItem(id) is { Count: > 0 };
@@ -172,6 +173,7 @@ public partial class HudScene
         var mgr = new ItemBreakManager { Send = _ => { }, Find = u => u == 1 ? item : null, ShowBox = MessageBoxQueue.Show };
         mgr.Text = key => hudModel.Tables.Common(key) ?? key;
         mgr.ItemName = i => ItemTooltip.FormatName(hudModel.Tables, i);
+        mgr.TextColor = hudModel.Tables.Items.TextColor;
         var c = new ItemBreakDialogController(false) { Mgr = mgr };
         c.Unloaded += () => { itemBreakMovie?.Host.Unload(); itemBreakMovie?.QueueFree(); itemBreakMovie = null; };
         itemBreak = c;

@@ -230,9 +230,15 @@ public class ItemBreakManagerTests
     {
         var it = Make(3, rarity: 5);
         m.HighSaOption = _ => "Option";
+        m.ItemName = _ => "Name";
+        m.TextColor = rank => rank == 5 ? 0xffaa1122 : 0;
         sent.Clear();
         Assert.That(m.TryAddItem(it, -1), Is.EqualTo(1));
         var box = boxes.Single();
+        // SetItemEntry(item, name, 1, 0, -1, -1, 1) (itembreakmanager.cpp:470): no count, maximum or price, the name coloured
+        var row = box.ItemEntry;
+        Assert.That((row.Item, row.Name), Is.EqualTo((it, "<FONT color='#ffaa1122'>Name</FONT>")));
+        Assert.That((row.Count, row.Max, row.Price, row.UnitCount), Is.EqualTo((0, -1, -1, 1)));
         Assert.That((box.Type, box.ItemUid, sent.Count), Is.EqualTo((0x11, 3L, 0)));
         Assert.That(box.Msg, Does.StartWith("Option\n"));
         box.Callback(1, box);

@@ -46,6 +46,8 @@ public sealed class ItemBreakManager
     public Action<string> Sound { get; set; }
     /// <summary>The item's display name.</summary>
     public Func<Item, string> ItemName { get; set; } = _ => "";
+    /// <summary>CItemDataTable::GetTextColor: a rarity's name colour.</summary>
+    public Func<int, uint> TextColor { get; set; }
     /// <summary>The uid of the summoned pet (FUN_140531630): 0 when none.</summary>
     public Func<long> SummonedPetUid { get; set; } = () => 0;
     /// <summary>ItemLockManager.CanUseItem: false refuses (it shows its own message box).</summary>
@@ -282,7 +284,7 @@ public sealed class ItemBreakManager
             var box = MessageBoxQueue.Create(HighSaBoxType, option + "\n" + Text("s_itembreak_high_sa_option_item"), null, "");
             box.Callback = OnConfirmBox;
             box.ItemUid = it.Uid;
-            box.SetItemEntry(it, ItemName(it), 1, (int)it.Count, (int)it.Count, 0, 0, null);
+            box.SetItemEntry(it, ItemName(it), 1, 0, -1, -1, 1, TextColor);      // no count, no maximum, no price (:470)
             box.SetButtonLabelIds(0x475, 0x476, 0);
             box.Append(arg);
             box.Append(it.Uid);
