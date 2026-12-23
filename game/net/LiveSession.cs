@@ -6441,7 +6441,10 @@ public partial class LiveSession : Node
         // answer does. sell registers one of that item twice (the register page's OnClickRegister, as the slot and the
         // price box send it, then the boxes' OK) and cancels the second from its row's cancel button; buy searches from the
         // search page's button and buys the first row; bagreg right clicks a tradable bag item with the register page up and logs that the item
-        // went into the register slot (mode 11). A shot after each step as bm_<step>.png.
+        // went into the register slot (mode 11). offer:<item id,item id,...>:<price> registers each of those bag items, each one 10
+        // dearer than the last; pages:<category>[:<page>:<row>] picks the category in the two list boxes, searches, turns to the
+        // last page and back to <page> and buys its row <row> (0 first);
+        // clear takes every own listing back. A shot after each step as bm_<step>.png.
         string bmShots = TestHooks.Env(Hook.LIVE_BM_SHOTS);
         string bm = TestHooks.Env(Hook.LIVE_BM);
         if (!string.IsNullOrEmpty(bmShots) && !string.IsNullOrEmpty(bm) && tree.CurrentScene is Ui.HudScene bmHud)
@@ -6493,6 +6496,109 @@ public partial class LiveSession : Node
                 await Until(() => book.OwnProducts.Count < had, 60 * 8); await Frames(60);
                 GD.Print($"live: bm cancel: {had} -> {book.OwnProducts.Count} own");
                 Shot("bm_cancel.png");
+            }
+            else if (parts[0] == "offer" && parts.Length == 3 && book != null)
+            {
+                long price = long.Parse(parts[2]);
+                GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(60);
+                foreach (var id in parts[1].Split(','))
+                {
+                    int itemId = int.Parse(id);
+                    var item = Instance.Items.All.FirstOrDefault(i => i.Id == itemId);
+                    if (item == null) { GD.Print("live: bm no item " + itemId); continue; }
+                    int before = book.OwnProducts.Count;
+                    bmHud.BlackMarketDialog?.OnCallback("OnClickRegister", new object[] { item.Uid.ToString(), price.ToString(), 1 });
+                    await Frames(30);
+                    await Boxes();
+                    await Until(() => book.OwnProducts.Count > before, 60 * 8); await Frames(60);
+                    GD.Print($"live: bm offer item {itemId} at {price}: {before} -> {book.OwnProducts.Count} own");
+                    price += 10;
+                }
+                Shot("bm_offer.png");
+            }
+            else if (parts[0] == "clear" && book != null)
+            {
+                GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(120);
+                for (int n = 0; n < 28 && book.OwnProducts.Count > 0; n++)
+                {
+                    int had = book.OwnProducts.Count;
+                    bool clicked = bmHud.ClickBlackMarket("find:m_cancelSell");
+                    await Frames(30);
+                    await Boxes();
+                    await Until(() => book.OwnProducts.Count < had, 60 * 8); await Frames(60);
+                    GD.Print($"live: bm clear click {clicked}: {had} -> {book.OwnProducts.Count} own");
+                    if (book.OwnProducts.Count == had) break;
+                }
+                Shot("bm_clear.png");
+            }
+            else if (parts[0] == "pages" && parts.Length is 2 or 4 && book != null && bmHud.BlackMarketDialog is { } market)
+            {
+                var send = book.Send;
+                long bought = 0;
+                int asked = 0;
+                book.Send = pk =>
+                {
+                    if (pk is Ms2.Net.Packets.BlackMarketSearchRequest q) { asked++; GD.Print($"live: bm pages search sent: page {q.Condition.Page}"); }
+                    if (pk is Ms2.Net.Packets.BlackMarketBuyRequest b) { bought = b.Id; GD.Print($"live: bm pages buy sent: {b.Id} count {b.Count}"); }
+                    send(pk);
+                };
+                void Row(string step) => GD.Print($"live: bm pages {step}: page {bmHud.BlackMarketTextScripted("m_searchPage", "m_page")} of {book.SearchProducts.Count} results, prev {bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage")} next {bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage")}, rows "
+                    + string.Join(" ", bmHud.BlackMarketShownScripted().Select(sn => $"{sn}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Item?.ItemId}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Product.UnitPrice}")));
+                async Task Pick(string menu, int index)
+                {
+                    bool open = bmHud.ClickBlackMarket("m_searchPage", menu);
+                    await Frames(40);
+                    Shot($"bm_pages_{menu}.png");
+                    GD.Print($"live: bm pages {menu} entry {index} \"{bmHud.BlackMarketMenuScripted(menu)[index].Label}\": open {open}, clicked {bmHud.ClickBlackMarketMenuEntry(menu, index)}");
+                    await Frames(40);
+                }
+                async Task Search()
+                {
+                    await Frames(90);
+                    int was = asked;
+                    bool clicked = bmHud.ClickBlackMarket("m_searchPage", "find:m_search");
+                    await Until(() => asked > was, 60 * 5); await Frames(150);
+                    GD.Print($"live: bm pages search click {clicked}, sent {asked - was}");
+                }
+                async Task Turn(string button)
+                {
+                    await Frames(90);
+                    bmHud.ClickBlackMarket("m_searchPage", button);
+                    await Frames(90);
+                }
+                // the main entry whose second list holds the category, then that entry
+                var mains = bmHud.BlackMarketMenuScripted("m_category");
+                int Child(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? t.Children.FindIndex(c => c.Category == parts[1]) : -1;
+                int main = mains.FindIndex(m => Child(m.Id) >= 0);
+                if (main < 0) GD.Print("live: bm pages FAIL: no second list holds " + parts[1]);
+                else
+                {
+                    int want = market.Table.GetTab(mains[main].Id).Children[Child(mains[main].Id)].Id;
+                    await Pick("m_category", main);
+                    await Pick("m_lowCategory", bmHud.BlackMarketMenuScripted("m_lowCategory").FindIndex(e => e.Id == want));
+                    await Search();
+                    Row("first"); Shot("bm_pages_1.png");
+                    for (int n = 2; n < 20 && bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage"); n++) { await Turn("m_nextPage"); Row("next"); Shot($"bm_pages_{n}.png"); }
+                    if (parts.Length == 4)
+                    {
+                        for (int n = 0; n < 20 && bmHud.BlackMarketTextScripted("m_searchPage", "m_page") != parts[2] && bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage"); n++) await Turn("m_prevPage");
+                        Row("buy page");
+                        int row = int.Parse(parts[3]);
+                        var shown = bmHud.BlackMarketShownScripted();
+                        long target = row < shown.Count ? shown[row] : 0;
+                        GD.Print($"live: bm pages buy click row {row}: " + bmHud.ClickBlackMarket("m_searchPage", "m_itemList", "row:" + row, "m_buy"));
+                        await Frames(30);
+                        await Boxes();
+                        await Frames(60 * 4);
+                        GD.Print($"live: bm pages {(target != 0 && bought == target ? "PASS" : "FAIL")}: row {row} shows {target}, the buy packet asked for {bought}");
+                        Row("after the buy"); Shot("bm_pages_bought.png");
+                        await Search();
+                        Row("new search"); Shot("bm_pages_again.png");
+                    }
+                }
+                book.Send = send;
             }
             else if (parts[0] == "bagreg" && parts.Length == 2 && book != null)
             {
