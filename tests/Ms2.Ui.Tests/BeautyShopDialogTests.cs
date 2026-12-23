@@ -797,11 +797,44 @@ public class BeautyShopDialogTests
     public void ABillAnswerOfZeroBuysAndOtherAnswersDoNot()
     {
         var r = new Rig();
-        r.C.OnPacket(Rig.Open(2));
+        r.C.OnPacket(WithCoupon(Rig.Open(2)));
+        r.C.HasItemWithTag = t => t == 9;
         r.C.OnBillAnswer(1, false);
         Assert.That(r.Sent, Is.Empty);
         r.C.OnBillAnswer(0, true);
         Assert.That(r.Sent.Select(Bytes).Single(), Is.EqualTo(Bytes(new BeautyBuyRequest(7, true, 0x1122334455L))));
+    }
+
+    static BeautyShopPacket WithCoupon(BeautyShopPacket p) { p.Shop = p.Shop with { SaleCouponTag = 9 }; return p; }
+
+    /// <summary>A bill answered with the coupon ticked when the bag no longer holds one (used up, expired, sold): nothing is sent and no money
+    /// is taken, a notice says why and the shop stays open; the next save without the coupon goes out. On the item page and the special page.</summary>
+    [GameData]
+    [Test]
+    public void ACouponGoneBehindTheBillSendsNothingAndKeepsTheShopOpen()
+    {
+        foreach (int page in new[] { BeautyShopDialogController.PageItems, BeautyShopDialogController.PageSpecial })
+        {
+            var r = new Rig();
+            bool held = true;
+            var bills = new List<BillData>();
+            r.C.OpenBill = bills.Add;
+            r.C.HasItemWithTag = t => held && t == 9;
+            r.C.OnPacket(WithCoupon(Rig.Open(page)));
+            r.Cu.IsEditItemColorChanged = true;
+            r.Wallet = long.MaxValue;   // the fee could be paid: the bill did not say so
+            r.C.ClickSave();
+            held = false;
+            r.Cu.Calls.Clear();
+            bills.Single().Answer(0, true);
+            Assert.That((r.Sent.Count, r.C.InputOff, r.C.Waiting), Is.EqualTo((0, false, false)), "page " + page);
+            Assert.That(r.Cu.Calls, Is.Empty, "the change stays on the avatar");
+            Assert.That((r.Notices.Count, r.NotEnoughCalls), Is.EqualTo((1, 0)));
+            Assert.That(r.Notices[0], Is.Not.Empty);
+            r.C.ClickSave();
+            bills[1].Answer(0, false);
+            Assert.That((r.C.InputOff, r.C.Waiting), Is.EqualTo((true, true)), "the shop still sells, page " + page);
+        }
     }
 
     [GameData]
@@ -1218,7 +1251,8 @@ public class BeautyShopDialogTests
 
         var open = Rig.Open(BeautyShopDialogController.PageItems);
         open.Context = 0x1122334455667788L;
-        r.C.OnPacket(open);
+        r.C.HasItemWithTag = t => t == 9;
+        r.C.OnPacket(WithCoupon(open));
 
         // Preview a new hair (added item)
         var addedHair = cust.CreateItem(10200099);

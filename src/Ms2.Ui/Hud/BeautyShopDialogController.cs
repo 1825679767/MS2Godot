@@ -911,6 +911,9 @@ public sealed class BeautyShopDialogController : UiController
         if (fee == null) return false;
         uint pay = Sales.DiscountedPrice(ev, price, PlayerLevel());
         bool coupon = IsCouponSaleActive(couponChecked);
+        // Ours: the bill named the coupon and the bag no longer holds it. The client sends the buy all the same when the fee can be paid;
+        // a server without the item then answers with a notice only, or takes the money the bill did not show. Said here, nothing is sent.
+        if (couponChecked && !coupon) { EmitNotice(Model?.Tables.Common("s_err_invalid_item") ?? "", SystemTextController.Warning, true); return false; }
         if (!CanPay(fee, pay) && !coupon) { NotEnough?.Invoke(fee); return false; }
         int slot = WornSlot();
         if (Page == PageSpecial)
