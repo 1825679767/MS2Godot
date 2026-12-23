@@ -1523,10 +1523,17 @@ public class DungeonRoomPanelTests
         }
         Assert.That(Shown(null), Is.EqualTo(raw));
         Assert.That(Shown(() => null), Is.EqualTo(""), "outside a season");
-        string day = Tables().Common(0x55c + 5);
-        string text = Shown(() => new DungeonSeasonData { DayOfWeeks = 6 });
-        Assert.That(text, Is.EqualTo(ClientFormat.Format(raw, day)));
-        Assert.That(text, Does.Not.Contain("{0}"));
-        if (raw.Contains("{0}")) Assert.That(text, Does.Contain(day), "the global text has the day in it");
+        var days = new HashSet<string>();
+        for (int n = 1; n <= 7; n++)
+        {
+            string day = Tables().Common(0x55c + n - 1);
+            Assert.That(day, Is.Not.Empty.And.Not.Null, "day " + n);
+            Assert.That(days.Add(day), Is.True, "day " + n + " has its own name");
+            string text = Shown(() => new DungeonSeasonData { DayOfWeeks = n });
+            Assert.That(text, Is.EqualTo(ClientFormat.Format(raw, day)));
+            Assert.That(text, Does.Not.Contain("{0}"));
+            if (raw.Contains("{0}")) Assert.That(text, Does.Contain(day), "the global text has the day in it");
+        }
+        Assert.That(Shown(() => new DungeonSeasonData { DayOfWeeks = 0 }), Is.EqualTo(ClientFormat.Format(raw, "")), "a season without a day");
     }
 }
