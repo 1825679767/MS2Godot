@@ -1386,11 +1386,14 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
             StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
+            // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
+            EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled),
         };
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);
         row.Icon = icon;
         var param = new MarketBillParam { Type = 3, DialogId = 0x4e3b, Currency = currency, ShopId = info.ShopId, SourceKind = 4 };
+        param.Gift = Model.IsFeatureEnabled(0x45) && row.EnableGift;   // FUN_140eab940(IsGiftable(0)) (uishopdialog.cpp:2511-2512)
         param.Rows.Add(row);
         param.Buy = (pa, _) => QueueMeratBuys(pa, false, "", "");
         param.GiftBuy = (pa, _, name, msg) => QueueMeratBuys(pa, true, name, msg);
@@ -1423,7 +1426,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// The confirm callback of the bill (FUN_140ebded0 / FUN_140ebef60, uimeratmarketcommon.cpp:543 / :685): the payment map must be
     /// payable (FUN_140ebc590: a lack notice per currency, nothing sent), a buy (not a gift) needs the bag room per tab (FUN_140ebcc20,
     /// message 0xa01) and each product CanBuyPremiumProduct (meratmarketman.cpp:1745: job, level, PC bang, achievement, sold out,
-    /// selling window, event period). Nothing is queued unless every check passes.
+    /// selling window, event period). Nothing is queued unless every check passes. A gift takes the rows that can be gifted only
+    /// (IsChecked @0x140eacf60, :712) and leaves the buyer's own checks out: the item goes to another character.
     /// </summary>
     void QueueMeratBuys(MarketBillParam pa, bool gift, string name, string message)
     {
@@ -1431,7 +1435,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var rows = new List<MarketBillRow>();
         foreach (var r in pa.Rows)
         {
-            if (gift && !r.Checked) continue;
+            if (gift && !r.EnableGift) continue;
             if (r.Premium != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
@@ -1444,7 +1448,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             return;
         }
         if (!gift && !HasBagRoom(rows)) return;
-        foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
+        if (!gift) foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
         foreach (var r in rows)
         {
             var prem = r.Premium;

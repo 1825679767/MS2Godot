@@ -191,7 +191,14 @@ public static class MeratProductRules
     /// FUN_1406a5840 (:2539): requires features 0x45 (Gift) and 0x47 (GiftPremium), Giftable (m_n58) != 0, BuyLimit == 0,
     /// and Type == 1.</summary>
     public static bool IsPremiumGiftable(MeratPremiumProduct p, Func<int, bool> feature) =>
-        p != null && feature != null && feature(0x45) && feature(0x47) && p.Giftable != 0 && p.BuyLimit == 0 && p.Type == 1;
+        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature);
+
+    /// <summary>The same check of a star item of the npc shop (UIShopDialog::BuyMeratItem, uishopdialog.cpp:2510).</summary>
+    public static bool IsPremiumGiftable(Ms2.Net.Packets.PremiumProduct p, Func<int, bool> feature) =>
+        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature);
+
+    static bool IsPremiumGiftable(int giftable, int buyLimit, int type, Func<int, bool> feature) =>
+        feature != null && feature(0x45) && feature(0x47) && giftable != 0 && buyLimit == 0 && type == 1;
 
     /// <summary>CUgcMarketProduct::FUN_1408963f0 (@0x1408963f0, ugcdef.cpp:2213) with FUN_1406a5800
     /// (meratmarketbasketinfo.cpp:2530): not own UGC and features 0x45 (Gift) and 0x46 (GiftUgc) enabled.</summary>

@@ -163,6 +163,20 @@ public class MarketBillDialogTests
         Assert.That((own.Gifts.Count, own.Notices.Count, own.C.IsClosed), Is.EqualTo((0, 1, false)), "with a player the own name is refused");
     }
 
+    // RebuildSums (uimarketbilldialog.cpp:969): the gift page counts the rows that can be gifted (IsChecked @0x140eacf60), the buy page every row
+    [GameData]
+    [Test]
+    public void TheGiftPageSumsOnlyTheRowsThatCanBeGifted()
+    {
+        var r = new Rig(3, p => { p.Gift = true; p.Rows[1].EnableGift = true; });
+        Assert.That(r.C.Total, Is.EqualTo(600));
+        r.C.OnCallback("onChangeMode", new object[] { true });
+        Assert.That((r.C.Total, r.C.Prices[3]), Is.EqualTo((200L, 200L)));
+        r.C.OnCallback("onChangeMode", new object[] { false });
+        Assert.That((r.C.Total, r.C.Prices[3]), Is.EqualTo((600L, 600L)));
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
     // FUN_140eab330 (uimarketbilldialog.cpp:1078): the merat market's gift asks first; no sends nothing, yes gifts once
     [GameData]
     [Test]

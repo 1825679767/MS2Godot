@@ -815,6 +815,30 @@ public class ShopTests
         return (c, h, model, bill, sent, notices, boxes);
     }
 
+    /// <summary>The star item's bill (uishopdialog.cpp:2510-2527): the gift is offered for a product IsGiftable (@0x1406a1c70) passes, and
+    /// the gift callback (FUN_140ebef60, uimeratmarketcommon.cpp:685) queues the giftable rows without the buyer's own checks.</summary>
+    [Test]
+    [GameData]
+    public void AStarItemsBillOffersTheGiftOfAGiftableProductOnly()
+    {
+        PremiumProduct Star(int giftable, int type = 1, int limit = 0) => new()
+        {
+            Id = 7401, Type = type, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, Giftable = giftable, BuyLimit = limit, BuyLimitMax = limit,
+        };
+        foreach (var (prem, on, gift) in new[] { (Star(1), true, true), (Star(0), true, false), (Star(1, type: 2), true, false), (Star(1, limit: 1), true, false), (Star(1), false, false) })
+        {
+            var (c, _, _, bill, sent, _, _) = MeratBill(prem, s => s.Model.FeatureEnabledByName = _ => on);
+            Assert.That((bill.Gift, bill.Rows[0].EnableGift), Is.EqualTo((gift, gift)), $"giftable {prem.Giftable} type {prem.Type} limit {prem.BuyLimit} features {on}");
+            prem.MinLevel = 999;       // the buyer's own level is not the receiver's
+            bill.GiftBuy(bill, new Dictionary<int, long>(), "Friend", "hi");
+            Assert.That(sent.Count, Is.EqualTo(gift ? 1 : 0));
+            if (gift) Assert.That((sent[0].PremiumId, sent[0].Gift), Is.EqualTo((7401, 1)));
+            sent.Clear();
+            bill.Buy(bill, new Dictionary<int, long>());
+            Assert.That(sent, Is.Empty, "a buy still asks for the level");
+        }
+    }
+
     [Test]
     [GameData]
     public void MeratBillPriceFollowsTheSaleEvent()
