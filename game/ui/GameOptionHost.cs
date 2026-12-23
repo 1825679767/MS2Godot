@@ -374,6 +374,14 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// active joypad chosen by <see cref="Ms2Godot.Movement.PadPoll"/> so HUD icons and button reads always agree.</summary>
     public static int DetectPadKind(bool padFeature) => ShotPadKind != 0 ? ShotPadKind : Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
 
+    /// <summary>GetInputDeviceName (@0x141900b70, uicommon.cpp:1398) now: the pad family the prompts show, else the mouse mode
+    /// (<see cref="Ms2.Ui.PadKinds.InputDeviceName"/>).</summary>
+    public static string InputDeviceName(Ms2.Formats.Pack.PackSet packs)
+    {
+        bool padFeature = Ms2.Ui.LobbyFeatures.IsEnabledByName(packs, Ms2.Ui.FeatureTable.Names[0xb5 - 1]);
+        return Ms2.Ui.PadKinds.InputDeviceName(Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, DetectPadKind(padFeature), Ms2Godot.Movement.PadPoll.Model), GameOptions.MouseControl.Value);
+    }
+
     /// <summary>A shot's pad (<c>--pad-shot</c>, a headless run has no pad): the pad kind every prompt reads, 0 = the connected pad.</summary>
     public static int ShotPadKind;
 

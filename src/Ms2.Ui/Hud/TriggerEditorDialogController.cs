@@ -398,6 +398,9 @@ public sealed class TriggerEditorDialogController : UiController
 
     /// <summary>m_bFolded: dialog folded while Tab is held.</summary>
     public bool Folded { get; private set; }
+
+    /// <summary>FUN_1422dc260 (CommonDepth.swapDepthLayer) of the fold and the unfold: the movie goes to the top of this layer.</summary>
+    public event Action<int> DepthLayerSwapped;
     /// <summary>The current TriggerScript (m_spTrigger).</summary>
     public TriggerScript Script { get; private set; } = new();
 
@@ -506,20 +509,24 @@ public sealed class TriggerEditorDialogController : UiController
         return true;
     }
 
-    /// <summary>vfunc_13 Tab press (@0x141b2b3d0, :398-399) -> FoldDialog (@0x141b2b600, :408-420).</summary>
+    /// <summary>vfunc_13 Tab press (@0x141b2b3d0, :398-399) -> FoldDialog (@0x141b2b600, :408-420): the folded dialog is in layer
+    /// 0x1a, over the windows opened after it.</summary>
     public void FoldDialog(bool textFieldFocused = false)
     {
         if (IsClosed || Host?.Entity == null || textFieldFocused) return;
         Host.Invoke(Host.Entity, "FoldDialog");
         Folded = true;
+        DepthLayerSwapped?.Invoke(CommonDepth.PopupDialog);
     }
 
-    /// <summary>vfunc_13 Tab release / focus loss (@0x141b2b3d0, :391-401) -> UnfoldDialog (@0x141b2b6e0, :424-436).</summary>
+    /// <summary>vfunc_13 Tab release / focus loss (@0x141b2b3d0, :391-401) -> UnfoldDialog (@0x141b2b6e0, :424-436): back
+    /// in the layer it was loaded into (m_2c).</summary>
     public void UnfoldDialog()
     {
         if (IsClosed || Host?.Entity == null || !Folded) return;
         Host.Invoke(Host.Entity, "UnfoldDialog");
         Folded = false;
+        DepthLayerSwapped?.Invoke(LoadLayer);
     }
 
     /// <summary>CubeMapInformationService::FUN_1410b9e90 (cubemapinformationservice_3.cpp:4253-4259): true when the cube

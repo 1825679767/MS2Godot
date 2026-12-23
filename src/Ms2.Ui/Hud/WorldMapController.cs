@@ -77,10 +77,17 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public Action<Ms2.Net.Wire.IOutPacket> SendQuest;
     /// <summary>UIDialog m_170 open value: "missionAttack" sets m_214 (uiworldmapdialog.cpp:393-396). Cleared on Close.</summary>
     public string OpenValue;
+    /// <summary>CFieldData::FUN_140374410: whether a field is a home; null = none is.</summary>
+    public Func<int, bool> InHome;
+    /// <summary>MyPC::FUN_14152e950 (@0x14152e950, mypc.cpp:3958): the map the own character entered the home from, 0 for none.</summary>
+    public Func<int> HomeReturnMap;
     /// <summary>m_214: opened in Sky Fortress mission-attack mode.</summary>
     public bool MissionAttack => missionAttack;
     /// <summary>CQuestManager::FUN_1416d0e60 (@0x1416d0e60, questmanager_2.cpp:1788): whether <c>fieldId</c> has an active mission-attack quest.</summary>
     public Func<uint, bool> IsMissionAttackField = _ => false;
+    /// <summary>CQuestManager::FUN_1416d0800 (@0x1416d0800, questmanager_2.cpp:1707): the alliance of the field's active mission
+    /// attack quest, 0 for none; the tile shows the alliance's name movie (:1913-1916).</summary>
+    public Func<uint, int> MissionAttackAlliance;
     /// <summary>CQuestManager::GetRemainingMissionAttackCount (@0x1416d0e20, questmanager_2.cpp:1759): remaining daily mission-attack moves.</summary>
     public Func<int> RemainingMissionAttackCount = () => 0;
     /// <summary>CQuestManager::SendQuestMode15 (@0x1416d0c90, questmanager_2.cpp:1766): called by OnMissionAttackConfirm on yes.</summary>
@@ -108,6 +115,21 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     readonly LinkedList<WorldMapTable.Tile> queue = new();   // m_tiles
     /// <summary>m_display.m_18[3] / [4]: the setting block's displayProperQuest / displayProperDungeon.</summary>
     public bool DisplayProperQuest, DisplayProperDungeon;
+
+    /// <summary>vfunc_53 (@0x141b55120, :446-452): the two level filters; the three quest filters are the game option's.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        s.Set("setting", "displayProperQuest", DisplayProperQuest);
+        s.Set("setting", "displayProperDungeon", DisplayProperDungeon);
+    }
+
+    /// <summary>vfunc_54 (@0x141b551c0, :464-477): both off, then what the file has.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        DisplayProperQuest = DisplayProperDungeon = false;
+        s.Get("setting", "displayProperQuest", ref DisplayProperQuest);
+        s.Get("setting", "displayProperDungeon", ref DisplayProperDungeon);
+    }
 
     /// <summary>The quest lines (AddQuestIcons, FUN_141b58f80); null offline, where the character has no quests.</summary>
     public WorldMapQuests Quests;
@@ -385,10 +407,13 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             SendQuest?.Invoke(new QuestFieldMissionRewardRequest(next));
     }
 
-    /// <summary>GetFieldToShow (:843): the field, else its parent, else the manager's selected field.</summary>
+    /// <summary>GetFieldToShow (@0x141b57410, :843-880): the field, in a home the map the own character came from
+    /// (<see cref="HomeReturnMap"/>), else its parent, else the manager's selected field
+    /// (<see cref="WorldMap.WorldMapFieldTrail"/>).</summary>
     int GetFieldToShow()
     {
         int f = FieldId;
+        if (InHome != null && InHome(f)) f = HomeReturnMap?.Invoke() ?? 0;
         if (Table.FindTile((uint)f) != null) return f;
         if (Table.ParentField(f) is int p) return p;
         uint def = Table.SelectedField;
@@ -927,8 +952,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         o["fieldName"] = MapName(t.FieldId);
         o["pvpField"] = f.PkMode;
         bool showName = !t.Town;
-        // CQuestManager FUN_1416d0800 (a quest's name movie for the field) is not ported
-        if (t.NameMovie.Length != 0)
+        int alliance = MissionAttackAlliance?.Invoke(t.FieldId) ?? 0;       // :1913-1919, ahead of the tile's own movie
+        if (alliance != 0)
+        {
+            o["nameMovie"] = FameTable.AllianceName(alliance);
+            o["nameAlign"] = 0;
+            showName = false;
+        }
+        else if (t.NameMovie.Length != 0)
         {
             o["nameMovie"] = t.NameMovie;
             o["nameAlign"] = t.NameAlign;
@@ -1244,7 +1275,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>CEquipment::GetAbilityRate(0xaa), the air taxi fare's discount.</summary>
     public Func<float> AirTaxiDiscountRate = () => 0f;
     /// <summary>Client::Constants MeratAirTaxiPrice.</summary>
-    public long MeratAirTaxiPrice = CashCall.DefaultMeratAirTaxiPrice;
+    public Func<long> MeratAirTaxiPrice = () => CashCall.DefaultMeratAirTaxiPrice;
     /// <summary>Client::Constants WarpOpenContinent (Values&lt;int&gt;), read by Constants::AreSameGroup.</summary>
     public ICollection<int> WarpOpenContinents = Array.Empty<int>();
     /// <summary>CFieldDataCli::GetShadowContinent != 0 for a continent code (MapContinentTable's shadowContinent).</summary>
@@ -1318,7 +1349,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             {
                 if (FeatureEnabled(CashCall.MeratAirTaxiFeature))
                 {
-                    long price = MeratAirTaxiPrice;
+                    long price = MeratAirTaxiPrice();
                     if (price != 0) price = ScaleValue(price, 1.0f - AirTaxiDiscountRate());
                     ShowBox(MessageBoxQueue.CreateWithCallback(Fill(Common("s_err_cash_taxi_need_advanced_ticket_merat"), price), 1,
                         OnTaxiMeratConfirm));      // ShowYesNoMessageBox (@0x140d74230): type 1 with the callback
@@ -1358,7 +1389,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     bool OnTaxiMeratConfirm(int button, MessageBoxData data)
     {
         if (button != 0) return true;
-        if (!MeratsCover(MeratAirTaxiPrice)) { Notice(0x35); return true; }
+        if (!MeratsCover(MeratAirTaxiPrice())) { Notice(0x35); return true; }
         TakeCashTaxi((int)taxiTarget);
         return true;
     }

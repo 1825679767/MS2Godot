@@ -74,6 +74,8 @@ public partial class FieldContents : Node3D
     NpcTalk talk;
     /// <summary>The field's npc talk (the live harness's talk step).</summary>
     public NpcTalk Talk => talk;
+    /// <summary>MyPC::FUN_141529a50(0): <see cref="NpcTalk.StartNearest"/>. False while a move is on: the field's MyPC is gone then.</summary>
+    public bool TalkToNearestNpc() => !moving && talk != null && talk.StartNearest();
     /// <summary>CUGCBallObject home balls layer (ugcballobject.cpp:66-370).</summary>
     public UgcBallLayer UgcBalls { get; private set; }
     /// <summary>The live action key's current action and its 100 ms poll clock.</summary>
@@ -493,7 +495,7 @@ public partial class FieldContents : Node3D
             ? Ms2Godot.Flow.Session.Chosen?.User.Level ?? Ms2Godot.Ui.StubHudData.Instance.Player.Level
             : Ms2Godot.Net.LiveSession.Instance?.Me.User?.Level;
         if (level is not { } lv) return false;
-        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs));
+        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs), touchPlays: GetTree()?.CurrentScene is HudScene { TouchPlays: true });
     }
 
     /// <summary>The loading screen last started (by <see cref="CoverLoad"/> or a portal move), while it is up.</summary>
@@ -534,7 +536,7 @@ public partial class FieldContents : Node3D
         // No local player exists yet (WorldService::GetLocalPlayer() == nullptr, uiloadingprogress.cpp:90-91), so showGuide is 0.
         var picture = Picture(packs, Travel.LoadingImage);
         cover.Start(picture, picture == null ? screenShot ?? Capture(root.GetViewport()) : null,
-                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0);
+                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0, MaskOf(packs, Travel.Pending.FromFieldId));
         shownCover = cover;
         carried = (overlay, cover);
         return true;
@@ -680,7 +682,7 @@ public partial class FieldContents : Node3D
     {
         if (loading == null) return;
         var picture = Picture(packs, image);
-        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0);
+        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0, MaskOf(packs, fieldId));
         shownCover = loading;
     }
 
@@ -712,6 +714,14 @@ public partial class FieldContents : Node3D
     /// <summary><paramref name="vp"/>'s last drawn frame, or null when no window can draw or the read gives no image.</summary>
     static Texture2D Capture(Viewport vp) =>
         DisplayServer.WindowCanDraw() && vp.GetTexture().GetImage() is { } image ? ImageTexture.CreateFromImage(image) : null;
+
+    /// <summary>UILoadingProgress::GetMaskImagePath (@0x1419e0650, uiloadingprogress.cpp:281-289): the bgMask of the field being left
+    /// (GetMapId, the last field a loading screen stopped for), "" for none (0: the entry from the character select).</summary>
+    static string MaskOf(PackSet packs, int field)
+    {
+        try { return field == 0 ? "" : FieldData.FindById(packs, field)?.BgMask ?? ""; }
+        catch (Exception ex) { GD.PushWarning("loading mask: " + ex.Message); return ""; }
+    }
 
     /// <summary>The picture entry when the data has it, else null (the screenshot).</summary>
     static string Picture(PackSet packs, string entry)
@@ -791,7 +801,7 @@ public partial class FieldContents : Node3D
         Ms2.Ui.FieldMoveCover.Raise();      // the field and MyPC go at the move (FUN_141bbc580): no input reaches them from now
         talk?.End();
         // UILoadingProgress::GetLoadingImagePath: a picture of the target map, or a screenshot of this field (see PickForMove)
-        Travel.LoadingImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow());
+        Travel.LoadingImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow(), serverMove: ready != null);
         Travel.LoadingTip = PickTip();
         GD.Print($"field move -> {target}, loading picture {Travel.LoadingImage ?? "(screenshot)"}");
         // the loading screen comes up at once at 0%; the load starts once a frame with it has been drawn. The client has no
@@ -880,7 +890,7 @@ public partial class FieldContents : Node3D
         LeaveSettle();
         Travel.ProgressMap = target;
         talk?.End();
-        string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow());
+        string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow(), serverMove: true);
         string tip = PickTip();
         GD.Print($"field left for the login server, loading picture {image ?? "(screenshot)"}");
         if (image != null) ShowLoading(image, tip);

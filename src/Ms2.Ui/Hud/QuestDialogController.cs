@@ -22,7 +22,7 @@ public sealed class QuestDialogController : UiController
     /// <summary>The live inputs of the detail pane (field, guild, time zone, button rules).</summary>
     public QuestDetailContext Detail = new();
 
-    /// <summary>The system sounds of a chapter that opens and one that closes (SelectChapter, uiquestdialog.cpp:1895-1907).</summary>
+    /// <summary>s_strChapterOpen / s_strChapterClose (uiquestdialog.cpp:115-116), the system sounds of SelectChapter (:1895-1907).</summary>
     public const string ChapterOpenSound = "QuestChapter_Open", ChapterCloseSound = "QuestChapter_Close";
     /// <summary>PlaySystemSound(name, "").</summary>
     public Action<string> PlaySound = UiSound.PlayName;

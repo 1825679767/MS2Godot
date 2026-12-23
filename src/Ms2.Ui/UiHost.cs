@@ -77,6 +77,7 @@ public sealed class UiHost
         // GetLayer())), the HUD's as well as the dialogs': so a dialog of a higher layer opened later is drawn and hit over them
         if (controller.IsDialogEntity || controller.MovieGroup == UiController.MainGroup) Player.HostLayer = controller.LoadLayer;
         Player.External = External;
+        controller.Host?.RaiseHeldUnloaded();   // a kept controller opened again: its last close is told before this open
         controller.Host = this;
         DragSlots = new BindingRegistry();
         DragSlots.Add(controller as IDragSlotOwner);
@@ -91,8 +92,39 @@ public sealed class UiHost
     /// <summary>Timing marks of <see cref="Load"/>'s steps (null: none).</summary>
     public Action<string> Mark;
 
+    /// <summary>
+    /// The window's owner subscribes to <see cref="UiController.Unloaded"/> after the load, or keeps the window in a field it
+    /// sets after it. The client has no such event: UIDialog::vfunc_67 (uidialog.cpp:607) with the tween off unloads the swf
+    /// inside the load as at any other time. So a close at once during <see cref="Load"/> (a window with nothing to show, with
+    /// no close tween or Instant window animation) unloads the controller there, and the event waits
+    /// (<see cref="UnloadedHeld"/>) for <see cref="RaiseHeldUnloaded"/>, or for the controller's next open when that comes first.
+    /// </summary>
+    public bool HoldUnloadedInLoad { get; init; }
+
+    /// <summary>The controller closed at once inside its load and its <see cref="UiController.Unloaded"/> was not raised yet.</summary>
+    public bool UnloadedHeld { get; private set; }
+
+    bool loading;
+
+    internal bool HoldUnloaded() => loading && HoldUnloadedInLoad && (UnloadedHeld = true);
+
+    /// <summary>Raises the event a close inside the load left waiting, once.</summary>
+    public void RaiseHeldUnloaded()
+    {
+        if (!UnloadedHeld) return;
+        UnloadedHeld = false;
+        Controller.RaiseHeldUnloaded();
+    }
+
     /// <summary>Constructs the movie and runs the client's load sequence. Returns false when the document class failed.</summary>
     public bool Load(int frames = 1)
+    {
+        loading = true;
+        try { return LoadMovie(frames); }
+        finally { loading = false; }
+    }
+
+    bool LoadMovie(int frames)
     {
         if (Controller.IsDialogEntity)
         {

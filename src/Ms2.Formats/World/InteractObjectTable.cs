@@ -17,6 +17,8 @@ public sealed class InteractObjectRow
     /// <summary>1 Mesh, 2 Telescope, 3 UI, 4 Web, 5 DisplayImage, 6 Gathering, 7 GuildPoster, 8 BillBoard, 9 WatchTower.</summary>
     public int Type;
     public int Collection;
+    /// <summary>&lt;reward firstExpType&gt; is "telescope" (experience type 3, commonenum.cpp:1204).</summary>
+    public bool FirstExpTelescope;
     public uint ReactCount;
 
     // <mesh>
@@ -65,6 +67,8 @@ public sealed class InteractObjectRow
 
     // <room>, <homePrivilege>, <arena>, <display>, <mastery>
     public int PartyPortal, HomePrivilegeCheck, CanInteractTeamId;
+    /// <summary>&lt;drop dropHeight dropDistance&gt;: the throw of a drop of kind 0x21 at this object (<see cref="DropLaunch.Of"/>); 0 keeps the default.</summary>
+    public int DropHeight, DropDistance;
     public string MinimapIcon = "";
     public int DisplayNotice;
     public int MasteryType, MasteryValue;
@@ -168,6 +172,9 @@ public sealed class InteractObjectTable
                             case "conditionAdditionalEffect":
                                 row.ConditionEffects = ParseConditionEffects(sub.GetAttribute("id"), sub.GetAttribute("level"));
                                 break;
+                            case "reward":
+                                row.FirstExpTelescope = string.Equals(sub.GetAttribute("firstExpType"), "telescope", StringComparison.Ordinal);
+                                break;
                             case "time":
                                 row.ResetTimeMs = UInt(sub.GetAttribute("resetTime"));
                                 row.ReactTimeMs = UInt(sub.GetAttribute("reactTime"));
@@ -186,6 +193,10 @@ public sealed class InteractObjectTable
                                 break;
                             case "room":
                                 row.PartyPortal = Int(sub.GetAttribute("partyPortal"));
+                                break;
+                            case "drop":
+                                row.DropHeight = Int(sub.GetAttribute("dropHeight"));
+                                row.DropDistance = Int(sub.GetAttribute("dropDistance"));
                                 break;
                             case "homePrivilege":
                                 row.HomePrivilegeCheck = Int(sub.GetAttribute("check"));

@@ -54,4 +54,21 @@ public class ChannelChangeTests
             Assert.That((r, sent.Count, prep), Is.EqualTo((false, 0, 0)));
         }
     }
+
+    /// <summary>The ask to keep the field (server extension, not in the original) goes out right before the change it is for,
+    /// with nothing between the two; a refused change and a change without one send no ask.</summary>
+    [Test] public void TheAskToKeepTheFieldGoesRightBeforeTheChange()
+    {
+        var sent = new List<IOutPacket>();
+        var asked = new List<short>();
+        IOutPacket Ask(short c) { asked.Add(c); return new SeamlessChannelAsk(c, 2000062); }
+        Assert.That(ChannelChange.Request(2, Ok(), _ => { }, () => sent.Add(new ChannelRequest(99)), sent.Add, Ask), Is.True);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new ChannelRequest(99), new SeamlessChannelAsk(2, 2000062), new ChannelRequest(2) }));
+        sent.Clear(); asked.Clear();
+        var dead = Ok(); dead.Dead = true;
+        Assert.That(ChannelChange.Request(2, dead, _ => { }, () => { }, sent.Add, Ask), Is.False);
+        Assert.That((sent.Count, asked.Count), Is.EqualTo((0, 0)));
+        Assert.That(ChannelChange.Request(2, Ok(), _ => { }, () => { }, sent.Add, _ => null), Is.True);
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new ChannelRequest(2) }));
+    }
 }

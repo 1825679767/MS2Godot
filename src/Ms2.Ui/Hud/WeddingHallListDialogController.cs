@@ -21,6 +21,7 @@ public sealed class WeddingHallListDialogController : UiController
     const string EntityClass = "scaleform.ms2.controls.dialog.Wedding.WeddingHallListDialog";
 
     public override string Movie => "uiweddinghalllistdialog";
+    public override int LoadLayer => CommonDepth.Scene;   // m_2c = 0xc (uiweddinghalllistdialog.cpp:48)
     protected override bool TweenEnabled => true;   // UIWeddingHallListDialog ctor: SetTweenEnabled(1) (uiweddinghalllistdialog.cpp:50)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);

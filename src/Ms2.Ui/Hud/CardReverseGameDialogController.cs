@@ -37,6 +37,13 @@ public sealed class CardReverseGameDialogController : UiController
     public override bool AlwaysOn => true;
     /// <summary>The ctor: SetTweenEnabled(1).</summary>
     protected override bool TweenEnabled => true;
+    /// <summary>
+    /// The mini game sub scene is drawn at UI scale option 1 whatever the player's (FUN_141276490): the table is 1049 high and just
+    /// fits the 1082 high stage of a 1920 x 1080 window; at option 0.8 its top and bottom rows were off the window. Every window gets
+    /// that view, as the Mapleopoly board does.
+    /// </summary>
+    public override (float W, float H) MinStage => (1920f, 1080f);
+    public override bool FillsStage => true;
 
     /// <summary>CardReward: the index it has in the deck, the item, and the key of its bound slot.</summary>
     public sealed class Card

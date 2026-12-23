@@ -88,6 +88,17 @@ public sealed partial class UiStage : IDropStage
         m.Raise?.Invoke();
     }
 
+    /// <summary>The movie's loader went to the top of CommonDepth <paramref name="layer"/> (CommonDepth.swapDepthLayer's addChild):
+    /// a later <see cref="TopmostLayer"/> orders it among that layer's movies.</summary>
+    public void SwapLayer(Player player, int layer)
+    {
+        int i = movies.FindIndex(m => m.Player == player);
+        if (i < 0) return;
+        var m = movies[i] with { Layer = layer };
+        movies.RemoveAt(i);
+        movies.Add(m);
+    }
+
     public void Remove(Player player)
     {
         if (movies.RemoveAll(m => m.Player == player) > 0 && player.DropStage == this) player.DropStage = null;

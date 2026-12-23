@@ -74,6 +74,9 @@ public partial class HudScene
             ItemSound = item => PlayItemSound(item?.Data),
             Now = () => live?.ServerTime ?? 0,
             Feature = id => hudModel.IsFeatureEnabled(id),
+            // DestroyDollItem (fittingdollslot_2.cpp:329): Unk_Inventory::FUN_140a66200 for the own player
+            DestroyReason = item => FittingDollDemolish.DestroyReason(item?.Record, item?.Data, live?.Me.User != null, live?.Me.Dead == true,
+                live?.CharacterId ?? 0, live?.TransferItemBound.Bound == true, id => live?.AccountHasCharacter(id) == true),
             HasBagRoom = item => live?.Inventory is not { } inv
                 || inv.Cells(inv.TabOfItem(item.Data.Id)).Any(cell => cell.Empty),
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,

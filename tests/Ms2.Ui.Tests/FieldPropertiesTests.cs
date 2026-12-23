@@ -221,4 +221,41 @@ public class FieldPropertiesTests
         f.Scene = next;
         Assert.That(next.Set, Is.Empty);
     }
+
+    /// <summary>Nothing puts a field's gravity back when the property goes, so a field that had one is not kept over a channel
+    /// change; the kinds that end with their record do not count.</summary>
+    [Test]
+    public void AnAppliedGravityMarksTheFieldAsChangedUntilItGoes()
+    {
+        var f = new FieldProperties();
+        f.Apply(new FieldPropertyMessage.Add(new FieldProperty.Gravity(-25f)));
+        Assert.That(f.ChangedField, Is.False, "stored only: no field yet");
+        f.Scene = new Scene();
+        Assert.That(f.ChangedField, Is.True, "applied when the scene came");
+        f.Apply(new FieldPropertyMessage.Remove(1));
+        Assert.That(f.ChangedField, Is.True, "the remove does not put the gravity back");
+        f.Clear();
+        Assert.That(f.ChangedField, Is.False, "the field went");
+        f.Scene = new Scene();
+        f.Apply(new FieldPropertyMessage.List(new FieldProperty[] { new FieldProperty.Weather(2), Sight(900) }));
+        Assert.That(f.ChangedField, Is.False);
+    }
+
+    [Test]
+    public void AnAppliedLightMarksTheFieldAsChangedUntilItGoes([Values] bool sun, [Values] bool fade)
+    {
+        FieldProperty light = sun ? Dir(255, 0, 0, fade, 2) : Amb(255, 0, 0, fade, 2);
+        var f = new FieldProperties { Scene = new Scene() };
+        f.Apply(new FieldPropertyMessage.Add(light));
+        Assert.That(f.ChangedField, Is.False, "stored only: no lights yet");
+        f = new FieldProperties { Scene = new Scene(), Lights = new Lights() };
+        f.Apply(new FieldPropertyMessage.Add(new FieldProperty.Weather(2)));
+        Assert.That(f.ChangedField, Is.False);
+        f.Apply(new FieldPropertyMessage.Add(light));
+        Assert.That(f.ChangedField, Is.True);
+        f.Apply(new FieldPropertyMessage.Remove(light.Kind));
+        Assert.That(f.ChangedField, Is.True, "the remove does not put the colour back");
+        f.Clear();
+        Assert.That(f.ChangedField, Is.False, "the field went");
+    }
 }

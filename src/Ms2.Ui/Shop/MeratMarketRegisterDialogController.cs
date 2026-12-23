@@ -388,7 +388,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (FindProduct(ResaleKey) is not { Ugc: { } u } product) return false;
         var data = Model.Tables.Items.Get(u.ItemId);
         if (data == null) return false;
-        var item = Item.Create(data, 0);
+        // CreateProductItem (:745): the product's own look, blueprint or score, at the item's grade
+        var item = MeratProductTooltip.CreateItem(Model, product);
         if (item == null) return false;
         Selected = item;
         var (min, max) = SellPriceRange(data);
@@ -398,7 +399,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
             ("warningMsg", data.IsScoreItem ? "$s_meratmarket_text_register_notice_warning_music_score" : ""),
             ("productOID", MeratMarketRows.Key(product.Key)),
             ("salePrice", u.Price),
-            ("itemName", MeratMarketRows.ProductName(product, Model)),
+            ("itemName", MeratMarketRows.PlainProductName(product, Model)),
             ("desc", u.Description ?? ""),
             ("saleTags", TagsHead(u.Title)),
             ("minPrice", (int)min), ("maxPrice", (int)max),

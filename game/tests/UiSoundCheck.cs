@@ -21,6 +21,8 @@ namespace Ms2Godot.Tests;
 /// - a long row (a 10 s jingle) plays without its stream being kept for the session, while the click's is kept;
 /// - a field's sound asked ahead (the sale sign popup's) and played before its pool decode has landed takes that decode: the
 ///   wave is decoded once, not again at the play;
+/// - the same long row asked as a HUD key (the low health voice's waves are over the kept-stream limit for some jobs) is
+///   decoded ahead at its full length and its play takes that stream;
 /// - a field move: the dialog_close asked while the old field is freed (HudScene.SwapField: CloseClosableDialogs, then the
 ///   field scene's RemoveChild and QueueFree) keeps playing after the field is gone, and a sound between two fields plays,
 ///   since the UI players live on the session's node (<see cref="UiAudio"/>; this check stands in for the flow).
@@ -177,6 +179,10 @@ public partial class UiSoundCheck : Node
         bool between = UiSound.Play(UiController.OpenSound);   // an event no earlier step filled to its limit
         GD.Print($"ui sound: field move: dialog_close on {closePlayer?.Name}, a sound between fields played {between}");
         if (!between) fails.Add("field move: a sound between two fields played nothing");
+
+        // a long HUD key: its pool decode lands on the main thread's frames, so the end of the check looks at it
+        if (players.KeptStream(LongRow) != null) fails.Add($"{LongRow}: kept before it was asked ahead");
+        players.PredecodeHud(new[] { LongRow });
     }
 
     public override void _Process(double delta)
@@ -194,12 +200,20 @@ public partial class UiSoundCheck : Node
             if (!playing) fails.Add("field move: dialog_close was cut with the old field");
         }
         if (++frames < 3 || waited < 1.0) return;
+        if (UiAudio.Instance.KeptStream(LongRow) == null && waited < 20) return;   // the pool decode of the long key
         if (objectsAtBurst != 0)
         {
             long left = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount) - (long)objectsAtBurst;
             GD.Print($"ui sound: engine objects left from the burst after {waited:F1} s: {left}");
             if (left > FieldAudio.UiPlayerCount) fails.Add($"burst left {left} engine objects");
         }
+        var kept = UiAudio.Instance.KeptStream(LongRow);
+        bool longPlayed = UiSound.Play(LongRow), tookKept = false;
+        for (int i = 0; kept != null && i < FieldAudio.UiPlayerCount; i++)
+            if (UiAudio.Instance.Player(i) is { Playing: true } p && p.Stream == kept) tookKept = true;
+        GD.Print($"ui sound: {LongRow} as a HUD key: kept {kept != null}, played {longPlayed} from the kept stream {tookKept}");
+        if (kept == null) fails.Add($"{LongRow}: asked as a HUD key and not kept");
+        if (!longPlayed || !tookKept) fails.Add($"{LongRow}: the play did not take the stream decoded ahead");
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "ui sound: PASS" : $"ui sound: FAIL ({fails.Count})");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

@@ -213,6 +213,14 @@ public sealed partial class TextPainter
         return font == null ? 0 : Shape(text, style.FontClass, ramp, font).Width * style.Size * scaleY / ramp;
     }
 
+    /// <summary><see cref="Width"/> up to whole raster pixels, as a movie's field measures a line it makes smaller to fit
+    /// (<see cref="TextNode.TextAutoSizeScale"/>).</summary>
+    public float WholeWidth(PaintStyle style, string text, float scaleY = 1)
+    {
+        float raster = style.Size * scaleY / (int)TextNode.CachedSize(style.Size * scaleY * Scale, false);
+        return MathF.Ceiling(Width(style, text, scaleY) / raster - 1e-3f) * raster;
+    }
+
     void Face(TextServer ts, Rid ci, Run run, int ramp, Vector2 offset, Color color)
     {
         float pen = 0;
