@@ -332,7 +332,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     {
         DrawChild(p, child);
         var t = pics.Get(p.Symbol, p.Frame).Texts;
-        if (t.Count > 0) DrawText(p.Layer, t[0], assets.Str(label), pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero);
+        if (t.Count > 0) DrawFitting(p.Layer, t[0], assets.Str(label), pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero, false);
     }
 
     void DrawBack()
@@ -417,7 +417,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         FlipBook(talker, npc, frame, place, TalkerFrames, false);
         FlipBook(sparkle, npc, frame, place, SparkleFrames, true);
         var t = pics.Get(npc, frame, place).Texts;
-        if (t.Count > 0) DrawRich(talk, t[^1], win.Talk, Vector2.Zero);
+        if (t.Count > 0) DrawRich(talk, t[^1], win.Talk, Vector2.Zero, shrinks: true);
     }
 
     // ---- tabs and categories
@@ -641,7 +641,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (pic.Texts.Count == 0 || pic.Texts[0].Turned is not { } turned) return;
         // the letters run along the ribbon: a layer of their own that stands turned
         RenderingServer.CanvasItemSetTransform(letters.Id, turned.Place.Translated(place + corner));
-        DrawText(letters, pic.Texts[0] with { Rect = turned.Box, Scale = Vector2.One }, assets.Str("$s_saletag_" + name.ToLowerInvariant()), Vector2.Zero);
+        DrawFitting(letters, pic.Texts[0] with { Rect = turned.Box, Scale = Vector2.One }, assets.Str("$s_saletag_" + name.ToLowerInvariant()), Vector2.Zero, false);
     }
 
     /// <summary>The parts of a cell the mouse changes.</summary>
