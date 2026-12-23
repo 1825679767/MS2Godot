@@ -214,4 +214,48 @@ public class FieldObjectSettingsTests
         Assert.That(At(5000, 8000, 5100), Is.False);
         Assert.That(At(55000, 8000, 8100), Is.False);
     }
+
+    /// <summary>A camera that wavers at the border: the first step out of it hides nothing yet, one well past it does, and it
+    /// shows again at the border itself.</summary>
+    [Test]
+    public void AnObjectAtTheBorderDoesNotFlicker()
+    {
+        bool shown = true;
+        int changes = 0;
+        void Go(float d)
+        {
+            bool now = ClipRange.Shown(5000, ClipRange.Near, d * d, shown);
+            if (now != shown) changes++;
+            shown = now;
+        }
+        for (int i = 0; i < 200; i++) Go(3000 + (i % 2 == 0 ? 15 : -15));
+        Assert.That((shown, changes), Is.EqualTo((true, 0)));
+        Go(3000 + ClipRange.Margin + 1);
+        Assert.That(shown, Is.False);
+        for (int i = 0; i < 200; i++) Go(3000 + ClipRange.Margin + (i % 2 == 0 ? 15 : -15));
+        Assert.That((shown, changes), Is.EqualTo((false, 1)));
+        Go(2999);
+        Assert.That(shown, Is.True);
+        Assert.That(ClipRange.Shown(0, ClipRange.Near, 0, true), Is.False);
+    }
+
+    /// <summary>Numbers no map of the data has, which an edited one can: a strength outside 0 to 1 is brought into it, and an
+    /// effect without a distance has the client's 8000.</summary>
+    [Test]
+    public void NumbersOnlyAnEditedMapHas()
+    {
+        static FieldEntity Of(params (string Key, string Value)[] props)
+        {
+            var e = new FieldEntity { Raw = new XEntity(), Flat = new FlatModel { Name = "EffectMesh" } };
+            foreach (var (k, v) in props) e.Flat.Props[k] = v;
+            return e;
+        }
+        Assert.That(Of(("TransparencyFadeOutAlpha", "3")).FadeOutAlpha, Is.EqualTo(1f));
+        Assert.That(Of(("TransparencyFadeOutAlpha", "-1")).FadeOutAlpha, Is.EqualTo(0f));
+        Assert.That(Of().FadeOutAlpha, Is.EqualTo(0.3f));
+        Assert.That(Of().ClippingDistance, Is.EqualTo(8000f));
+        Assert.That(Of(("ClippingDistance", "0")).ClippingDistance, Is.Zero);
+        Assert.That(Of(("ClippingDistance", "3000")).ClippingDistance, Is.EqualTo(3000f));
+        Assert.That(Of(("IsVisible", "False")).ClippingDistance, Is.Zero);
+    }
 }

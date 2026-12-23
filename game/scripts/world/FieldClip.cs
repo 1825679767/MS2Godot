@@ -11,7 +11,8 @@ namespace Ms2Godot.World;
 /// <para>
 /// The client goes through 1/60 of the near list and 1/300 of the far one a tick, so an effect of its may come and go up to a
 /// few seconds late, and it does hide the ones out of the camera's view too; here every entity is tested every frame (57 on
-/// the map with the most, no allocation) and the engine leaves out what is out of view. The client's rule also shows an
+/// the map with the most, no allocation) and the engine leaves out what is out of view. One that shows is hidden a little past
+/// its border (<see cref="ClipRange.Margin"/>), so a camera that wavers there does not make it flicker. The client's rule also shows an
 /// entity again that something else hid; here both must hold.
 /// </para>
 /// <para>
@@ -87,7 +88,7 @@ public sealed partial class FieldClip : Node
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            bool clip = !Off && !ClipRange.Shown(e.Own, limit, from.DistanceSquaredTo(e.At));
+            bool clip = !Off && !ClipRange.Shown(e.Own, limit, from.DistanceSquaredTo(e.At), !e.Clipped);
             if (clip == e.Clipped || !clip && ++shows > ShowsPerFrame) continue;
             e.Clipped = clip;
             (LastChange, LastBorder) = (from.DistanceTo(e.At), Math.Min(e.Own, limit));

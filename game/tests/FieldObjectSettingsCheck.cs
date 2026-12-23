@@ -147,9 +147,10 @@ public partial class FieldObjectSettingsCheck : Node
                 if (eff.Visible != last)
                 {
                     changes++; last = eff.Visible;
-                    if (Math.Abs(d - border) > 5.01f) fails.Add($"{name} {one.Name}: {(last ? "shown" : "hidden")} at {d}, its border is {border}");
+                    float edge = last ? border : border + ClipRange.Margin;   // hidden a little past it, shown at it
+                    if (Math.Abs(d - edge) > 5.01f) fails.Add($"{name} {one.Name}: {(last ? "shown" : "hidden")} at {d}, its border is {border}");
                 }
-                else if (eff.Visible != d < border && Math.Abs(d - border) > 5.01f) { fails.Add($"{name} {one.Name}: {(eff.Visible ? "shown" : "hidden")} at {d}, its border is {border}"); return; }
+                else if (eff.Visible ? d > border + ClipRange.Margin + 5.01f : d < border - 5.01f) { fails.Add($"{name} {one.Name}: {(eff.Visible ? "shown" : "hidden")} at {d}, its border is {border}"); return; }
             }
         }
         Walk(border - 1000, border + 1500, 5);
@@ -157,6 +158,15 @@ public partial class FieldObjectSettingsCheck : Node
         Walk(border + 1500, border - 1000, -5);
         if (changes != 2 || !off) fails.Add($"{name} {one.Name}: {changes} changes on a walk away and back{(off ? "" : ", still run past its border")}");
         if (Math.Abs(eff.Clock - clock0 - ran) > 0.05) fails.Add($"{name} {one.Name}: its clock ran {eff.Clock - clock0:0.##} s of {ran:0.##} s");
+        // a camera that wavers at the border, as it does while it runs or shakes: no change
+        clip.Step(at + Vector3.Up * (border - 1), ClipRange.Near);
+        int flicker = 0; last = eff.Visible;
+        for (int i = 0; i < 120; i++)
+        {
+            clip.Step(at + Vector3.Up * (border + (i % 2 == 0 ? 12 : -12)), ClipRange.Near);
+            if (eff.Visible != last) { flicker++; last = eff.Visible; }
+        }
+        if (flicker > 0) fails.Add($"{name} {one.Name}: {flicker} changes in 120 frames at the border");
         // every one far off: all hidden; an own hide and the range compose
         var away = at + Vector3.Up * 100000;
         clip.Step(away, ClipRange.Far);
@@ -165,8 +175,11 @@ public partial class FieldObjectSettingsCheck : Node
         FieldEffects.Show(eff, false); FieldEffects.Show(eff, true);
         if (eff.Visible) fails.Add($"{name} {one.Name}: shown by its own flag out of its range");
         FieldEffects.Show(eff, false);
+        clip.Advance(5);
+        float stood = eff.Clock;
         for (int i = 0; i < clip.Count; i++) clip.Step(at, ClipRange.Near);
         if (eff.Visible) fails.Add($"{name} {one.Name}: its range showed what something else hid");
+        if (eff.Clock != stood) fails.Add($"{name} {one.Name}: hidden by its own flag, its clock went on by {eff.Clock - stood:0.##} s in its range");
         FieldEffects.Show(eff, true);
         if (!eff.Visible) fails.Add($"{name} {one.Name}: not shown in its range");
 
@@ -191,7 +204,23 @@ public partial class FieldObjectSettingsCheck : Node
             compared++;
             if (after < before / 3) fails.Add($"{name} {fx.Name}: {after} particles as it comes back, {before} while it ran");
         }
-        GD.Print($"field object settings: {name} {compared} effects back with their particles");
+        // what a frame pays: the test of them all, and the ones that take the longest to come back
+        var back = new List<double>();
+        foreach (var fx in ranged.Values.Cast<EffectInstance>())
+        {
+            FieldEffects.Clip(fx, true, 0);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            FieldEffects.Clip(fx, false, 10);
+            back.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+        }
+        back.Sort((x, y) => y.CompareTo(x));
+        for (int i = 0; i < clip.Count; i++) clip.Step(at, ClipRange.Near);
+        long bytes = GC.GetAllocatedBytesForCurrentThread(), t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (int i = 0; i < 1000; i++) clip.Step(at, ClipRange.Near);
+        double us = System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        if (bytes > 0) fails.Add($"{name}: {bytes} B in 1000 passes of the distance rule");
+        GD.Print($"field object settings: {name} {compared} effects back with their particles; {us:0.00} us a frame for {clip.Count}, the {FieldClip.ShowsPerFrame} dearest back at once {back.Take(FieldClip.ShowsPerFrame).Sum():0.00} ms");
         fb.World.Free();
     }
 

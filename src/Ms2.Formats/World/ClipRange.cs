@@ -11,16 +11,23 @@ namespace Ms2.Formats.World;
 public static class ClipRange
 {
     public const float Near = 3000f, Far = 8000f, WideFov = 65f;
+    /// <summary>How far past its border a shown entity is hidden, our own: the client tests a near entity once in 60 ticks
+    /// (:7756), so one at the border changes at most about once a second there; tested every frame, it would come and go with
+    /// each small move of the camera. Nothing is hidden sooner than in the client.</summary>
+    public const float Margin = 100f;
     /// <summary>StateGlide's id (stateglide.cpp:401-404).</summary>
     public const int GlideState = 0x1e;
 
     /// <summary>The general limit (m_0b4) for the camera's fov in degrees and the own player's state id.</summary>
     public static float Limit(float fov, int stateId) => fov > WideFov || stateId == GlideState ? Far : Near;
 
-    /// <summary>Whether an entity with this ClippingDistance, <paramref name="distanceSquared"/> from the camera, is shown.</summary>
-    public static bool Shown(float own, float limit, float distanceSquared)
+    /// <summary>Whether an entity with this ClippingDistance, <paramref name="distanceSquared"/> from the camera, is shown;
+    /// <paramref name="shown"/>: it is now, and stays so up to <see cref="Margin"/> past its border.</summary>
+    public static bool Shown(float own, float limit, float distanceSquared, bool shown = false)
     {
         float max = Math.Min(own, limit);
-        return max > 0f && max * max > distanceSquared;
+        if (max <= 0f) return false;
+        if (shown) max += Margin;
+        return max * max > distanceSquared;
     }
 }

@@ -98,12 +98,12 @@ public static class FieldEffects
     }
 
     /// <summary>An effect out of its range from the camera (world/FieldClip), or back in it after <paramref name="missed"/>
-    /// seconds.</summary>
+    /// seconds. One that something else hides too takes no time: its clock stands still while it is hidden.</summary>
     public static void Clip(Node3D fx, bool clipped, double missed)
     {
         if (!GodotObject.IsInstanceValid(fx) || fx is not EffectInstance ei) return;
         ei.OutOfRange = clipped;
-        if (!clipped) ei.CatchUp(missed);
+        if (!clipped && ei.OwnShown) ei.CatchUp(missed);
         Apply(ei, ei.OwnShown && !clipped);
     }
 
