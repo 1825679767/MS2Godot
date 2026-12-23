@@ -239,6 +239,24 @@ public sealed class FunctionCubes
     public static string Key(int objCode, int cellKey) => $"{objCode}_{cellKey}";
 
     public Cube Find(string id) => id != null && cubes.TryGetValue(id, out var c) ? c : null;
+
+    /// <summary>
+    /// Switches off and forgets the outlined cubes of <paramref name="lit"/> that have left the table. In the client the outline is
+    /// on the cube's own entity, which goes with the cube (RemoveCube @0x141230df0); here it is kept by the cell, over a cube
+    /// placed again in it, so the new cube starts without one and its next poll says whether it gets it. No allocation.
+    /// </summary>
+    internal void SwitchOffGone(List<Cube> lit, Action<int, bool> highlight)
+    {
+        for (int i = lit.Count - 1; i >= 0; i--)
+        {
+            var c = lit[i];
+            if (ReferenceEquals(Find(c.Id), c)) continue;
+            lit.RemoveAt(i);
+            c.Highlighted = false;
+            highlight?.Invoke(c.CellKey, false);
+        }
+    }
+
     public Cube FindPending(string id) => id != null && pending.TryGetValue(id, out var c) ? c : null;
 
     /// <summary>

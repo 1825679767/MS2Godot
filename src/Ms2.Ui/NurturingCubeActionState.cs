@@ -33,6 +33,7 @@ public sealed class NurturingCubeActionState
         GiftReady = false;
         var nests = cubes?.Nests;
         if (nests == null) return false;
+        cubes.SwitchOffGone(lit, highlight);
         FunctionCubes.Cube nearest = null;
         float best = float.MaxValue;
         for (int i = 0; i < nests.Count; i++)
