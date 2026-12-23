@@ -217,7 +217,7 @@ public partial class LiveSession
         r.Register(nameof(WorldmapEventIcons), () => WorldmapEventIcons.Clear());
         r.Register(nameof(CustomTriggerStrings), () => CustomTriggerStrings.Clear());
         r.Register(nameof(StringUpdates), () => StringUpdates.Clear());
-        r.Register(nameof(Ontime), () => Ontime.Clear());
+        r.Register(nameof(ontime), () => ontime?.Clear());
         r.Register(nameof(LongTermAttends), () => LongTermAttends.Clear());
         r.Register(nameof(DtRewards), () => { DtRewards.Clear(); dtEventBoard = null; });
         r.Register(nameof(Rps), () => { Rps.Clear(); rpsBoard = null; });
