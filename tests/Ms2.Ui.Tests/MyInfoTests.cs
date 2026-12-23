@@ -775,11 +775,13 @@ public partial class MyInfoTests
         TestContext.WriteLine($"15000001: transferType {wd.TransferType} shopSell {wd.ShopSell} -> {tip.Data["notExchange"]}");
         Assert.That(tip.Data["notExchange"], Is.EqualTo(first + "\n" + bind));
 
-        // a gem in a socket: the gem checks are not ported, so the member is left out
+        // a gem that can be traded in a socket changes nothing, one that cannot makes the item untradable (CanTradeItem's gem check)
         w.Socket.MaxSlot = 1; w.Socket.Gems.Add(new SocketGem { GemId = 40100001 });
         tip = new ItemTooltip(m, 0x200);
         tip.Fill(Ms2.Ui.Hud.InventoryController.ToItem(w, m.Tables.Items));
-        Assert.That(tip.Data.ContainsKey("notExchange"), Is.False);
+        bool gem = ItemTradeRules.GemsTradeable(w.Socket, id => m.Tables.Items.Get(id), new DateTimeOffset(m.Now).ToUnixTimeSeconds());
+        Assert.That(((string)tip.Data["notExchange"]).Contains("Tradable 3 time(s)"), Is.EqualTo(gem));
+        Assert.That(tip.Data["notExchange"], Does.EndWith("\n" + bind));
     }
 
     [Test]

@@ -243,6 +243,21 @@ public class GalleryEventTests
         Assert.That(c.GetUserData("getTooltipQuest", new object[] { 777u }), Is.Null, "no record");
     }
 
+    /// <summary>uigalleryeventdialog.cpp:180-193: a reward's tooltip is the one by item id, with the preview line.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ARewardsTooltipIsTheOneByItemId(string set)
+    {
+        var o = Open(set, new Rig(Event()));
+        var want = Ms2.Ui.Items.ItemTooltip.ById(o.C.Model, 0x20, RewardA, 1);
+        Assert.That(want, Is.Not.Null);
+        var got = o.C.GetUserData("getTooltipItem", new object[] { (uint)RewardA, 1u }) as IDictionary<string, object>;
+        Assert.That(got, Is.Not.Null);
+        Assert.That(got.Keys.Where(k => k != "enablePreview"), Is.EquivalentTo(want.Keys));
+        Assert.That(got.ContainsKey("enablePreview"), Is.EqualTo(o.C.Model.Tables.Items.Get(RewardA).DoNotPreview == 0));
+        Assert.That(o.C.GetUserData("getTooltipItem", new object[] { 999999999u, 1u }), Is.Null, "an unknown item has none");
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void WithoutAnEventTheClickShowsTheInvalidEventNoticeAndSendsNothing(string set)
