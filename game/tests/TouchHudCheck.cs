@@ -19,17 +19,17 @@ namespace Ms2Godot.Tests;
 /// Prints where every part is and which touch button it meets, and checks that no movie shows anything under a button or on another
 /// part, right-handed and left-handed; that the tracker's rows and the chat take a finger; that a finger scrolls the chat's lines and
 /// the camera stays; that an icon's picture is in the middle of its image; that nothing is allocated; and that every part is exactly
-/// at home before the controls come up and after each way they go.
+/// at home before the controls come up and after each way they go, windows the player moved too, whose saved places stay.
 /// <c>--shot-dir DIR</c> saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets,
 /// <c>--inches N</c> the screen's diagonal, <c>--places off</c> leaves every part at home (the check fails then: what it was like
-/// without the places). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without
-/// --options-file.
+/// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
+/// holds itself). Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
     public override void _Ready()
     {
-        bool optionsFile = false, places = true;
+        bool optionsFile = false, places = true, census = false, own = false;
         var size = new Vector2I(1920, 1080);
         string shots = null, safe = null;
         float inches = 0f;
@@ -38,6 +38,7 @@ public partial class TouchHudCheck : Node
         {
             if (args[i] == "--options-file") optionsFile = true;
             if (args[i] == "--places") places = args[i + 1] != "off";
+            if (args[i] == "--census") (census, own) = (args[i + 1] != "off", args[i + 1] == "own");
             if (args[i] == "--shot-dir") shots = args[i + 1];
             if (args[i] == "--safe") safe = args[i + 1];
             if (args[i] == "--inches") float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out inches);
@@ -54,7 +55,7 @@ public partial class TouchHudCheck : Node
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", safe);
         System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", (size.Length() / inches).ToString(System.Globalization.CultureInfo.InvariantCulture));
         GetTree().Root.Size = size;
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Name = "TouchHudDriver" });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new TouchHudDriver { ShotDir = shots, NoPlaces = !places, Census = census, OwnOnly = own, Name = "TouchHudDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -101,8 +102,8 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         }
         if (NoPlaces && layout != null)
         {
-            Call("HomeTouchPlaces");
-            Set("touchPlaceLayout", layout.Version);
+            Call("HomeTouchPlaces", true);
+            Set("touchPlaceLayout", layout.Resolved);
             Set("touchPlaceCheck", double.MaxValue);
         }
         if (wait-- > 0 || Time.GetTicksMsec() < until) return;
@@ -411,6 +412,9 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         TouchControlsDriver.Seed(hud);
         Fill();
         yield return Settle();
+        var saved = MoveAndSave();
+        Check(saved.Values.Count(t => t.Length > 0) >= 2, "no window saves its place");
+        yield return Settle();
         string home = HomeText();
         Check(Parts.All(p => PartMovie(p)?.Player?.HostLoader is not { } l || (l.Matrix.Tx == 0.0 && l.Matrix.Ty == 0.0)), "a part is not at home before the controls come up");
         Shot("off");
@@ -418,6 +422,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
         Check((bool)Get("touchUp"), "the option on brings nothing up");
+        CheckSaved(saved, "with the controls up");
         long idle = Measure(2000);
         Check(idle == 0, $"idle, 2000 ticks allocate {idle} B");
         Cast();
@@ -427,12 +432,26 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         CheckClear("full");
         CheckIcons();
         yield return 1;
+        if (Census)
+        {
+            for (var each = TakeCensus(); each.MoveNext();) yield return each.Current;
+            yield break;
+        }
+        if (!NoPlaces)
+        {
+            for (var each = ComeAndGo(); each.MoveNext();) yield return each.Current;
+            for (var each = HeldStill(); each.MoveNext();) yield return each.Current;
+            for (var each = FishingFinger(); each.MoveNext();) yield return each.Current;
+            for (var each = PopupKeepsTheStick(); each.MoveNext();) yield return each.Current;
+            for (var each = Kills("kills"); each.MoveNext();) yield return each.Current;
+        }
 
         // the tracker's rows and the chat's lines under a finger
         var rows = Rows();
         Check(rows.Count > 0, "the tracker shows no quest");
         foreach (var at in rows) Check(OwnerAt(at) == TouchOwner.Ui, $"a finger on the quest at {at.X:0},{at.Y:0} is the {OwnerAt(at)}'s");
         Say($"tracker: {rows.Count} quests take a finger");
+        CheckTrackerEdge(rows);
         var chat = PartMovie(TouchHudPart.Chat);
         var log = chat?.Host.Get(chat.Host.Child("m_textOutput"), "textField") as AsTextField;
         Check(log != null, "no chat");
@@ -472,6 +491,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle(300);
         CheckHome(home, "with the option off");
+        CheckSaved(saved, "with the option off");
         Settings.TouchLeftHanded = true;
         Settings.TouchMode = TouchOptions.Mode.On;
         yield return Settle();
@@ -479,6 +499,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         yield return 30;
         Shot("left");
         CheckClear("left-handed");
+        if (!NoPlaces) for (var each = Kills("kills left-handed"); each.MoveNext();) yield return each.Current;
         Settings.TouchLeftHanded = false;
         yield return Settle();
         Call("ExitTouch");
