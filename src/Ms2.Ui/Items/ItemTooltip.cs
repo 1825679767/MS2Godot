@@ -309,9 +309,7 @@ public sealed partial class ItemTooltip
         var d = item.Data;
         string str = "";
         if (IsEmptyCustomScore(item))
-            str = d.CustomNote
-                ? Format(Tables.Common(0x9c0), d.MusicNoteLengthMax)
-                : Format(Tables.Common(0x9c1), CategoryName(d.MusicRecommendCategory), ScoreTimeSpan((uint)(d.MusicPlayTime / 1000)));
+            str = Format(Tables.Common(0x9c0), d.MusicNoteLengthMax);
         if (str.Length == 0)
         {
             int durMs = Ms2.Ui.Hud.InstrumentManager.ScoreDuration(item);
@@ -1004,7 +1002,7 @@ public sealed partial class ItemTooltip
     /// else, with flag 0x80, an equipment item while neither item break dialog is open (FUN_1409e6c80) gets the default
     /// enablePuton (0x751) and, for subtype 0x1f / 0x22 (FUN_14053d510), enableCompareSwap (0x765); a usable item
     /// (CItem::FUN_140525a80) gets enableUseDbClick: a StoryBook s_msg_dclick_readable (0x763), a score item the default
-    /// only when FUN_140525730 holds (not ported: the score items get none), a shop item s_msg_dclick_open_shop, else the
+    /// only while it is an unwritten custom score (FUN_140525730), a shop item s_msg_dclick_open_shop, else the
     /// default s_msg_dclick_usable (0x762). Puton and compare swap are skipped with flag 0x100.
     /// </summary>
     public void SetUseHints(Item item)
@@ -1021,7 +1019,7 @@ public sealed partial class ItemTooltip
         }
         if (!IsDoubleClickUsable(item)) return;
         if (d.FunctionName == "StoryBook") Data["enableUseDbClick"] = Common("s_msg_dclick_readable");
-        else if (d.IsScoreItem) { }
+        else if (d.IsScoreItem) { if (IsEmptyCustomScore(item)) Data["enableUseDbClick"] = Common("s_msg_dclick_usable"); }
         else if (d.ShopId > 0) Data["enableUseDbClick"] = Common("s_msg_dclick_open_shop");
         else Data["enableUseDbClick"] = Common("s_msg_dclick_usable");
     }

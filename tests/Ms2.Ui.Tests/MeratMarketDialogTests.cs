@@ -1977,15 +1977,38 @@ public partial class MeratMarketDialogTests
 
         var unusedScore = Ms2.Ui.Items.Item.Create(scoreData, 2);
         unusedScore.Uid = 203;
-        unusedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 203, HasMusic = true, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount };
+        unusedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 203, HasMusic = true, MusicOwnerId = 10, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount };
         var usedScore = Ms2.Ui.Items.Item.Create(scoreData, 2);
         usedScore.Uid = 204;
-        usedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 204, HasMusic = true, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount - 1 };
+        usedScore.Record = new EquipItem { Id = scoreData.Id, Uid = 204, HasMusic = true, MusicOwnerId = 10, MusicWriter = "Composer", MusicState = 0, RemainUses = scoreData.MusicPlayCount - 1 };
 
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.True,
             "unused score (RemainUses == MusicPlayCount) is listable");
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(usedScore, 10, t.Items, _ => true), Is.False,
             "partially used score (RemainUses < MusicPlayCount) must be rejected");
+        unusedScore.Record.MusicOwnerId = 11;
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.False, "another account's score");
+    }
+
+    /// <summary>FUN_1406a5a50 (meratmarketbasketinfo.cpp:2597): a blueprint goes by its own uid and account, not its look's, and a
+    /// look that is the template or blocked is refused.</summary>
+    [Test, GameData]
+    public void RegisterCandidateReadsTheBlueprintAndTheLooksState()
+    {
+        var (t, _) = Tables();
+        bool Lists(int type, UgcLook look, UgcBlueprint plan)
+        {
+            var item = Ms2.Ui.Items.Item.Create(new Ms2.Ui.Items.ItemData { Id = 11400005, Type = type, UccMesh = type == 1 ? "mesh" : "", EnableRegisterMeratMarket = true }, 1);
+            item.Record = new EquipItem { Id = 11400005, Uid = 205, HasUgc = true, Ugc = look, Blueprint = plan };
+            return MeratMarketRegisterDialogController.IsListableCandidate(item, 10, t.Items, _ => true);
+        }
+        Assert.That(Lists(0x16, new UgcLook(), new UgcBlueprint { Uid = 7, AccountId = 10 }), Is.True);
+        Assert.That(Lists(0x16, new UgcLook { Uid = 5, AccountId = 10 }, new UgcBlueprint { Uid = 7, AccountId = 11 }), Is.False);
+        Assert.That(Lists(0x16, new UgcLook { Uid = 5, AccountId = 10 }, new UgcBlueprint { AccountId = 10 }), Is.False);
+        Assert.That(Lists(1, new UgcLook { Uid = 5, AccountId = 10 }, null), Is.True);
+        foreach (int type in new[] { 1, 0x16 })
+            foreach (var look in new[] { new UgcLook { Uid = 1, AccountId = 10 }, new UgcLook { Uid = 5, AccountId = 10, State = 1 }, new UgcLook { Uid = 5, AccountId = 10, State = 2 } })
+                Assert.That(Lists(type, look, new UgcBlueprint { Uid = 7, AccountId = 10 }), Is.False, $"type {type} uid {look.Uid} state {look.State}");
     }
 
     [Test, GameData]

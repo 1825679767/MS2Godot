@@ -332,6 +332,22 @@ public class ItemTooltipLinesTests
             Assert.That(Tip(m, Item.Create(x, 1)).ContainsKey("extraDescription"), x.Id.ToString());
     }
 
+    /// <summary>FUN_1409cd750 (:1736): an unwritten custom score has the double-click hint, a written one and a printed one
+    /// have none.</summary>
+    [Test]
+    [GameData]
+    public void OnlyAnUnwrittenScoreHasTheUseHint()
+    {
+        var m = NewModel();
+        var note = FirstItem(m, x => x.IsScoreItem && x.CustomNote);
+        Assert.That(note, Is.Not.Null);
+        bool Hint(EquipItem r) => Tip(m, Held(m, r), 0x80, t => t.OwnerWearsUid = _ => false).ContainsKey("enableUseDbClick");
+        Assert.That(Hint(new EquipItem { Id = note.Id, Uid = 4, Rarity = 1, Amount = 1, HasMusic = true }), Is.True);
+        Assert.That(Hint(new EquipItem { Id = note.Id, Uid = 4, Rarity = 1, Amount = 1, HasMusic = true, MusicWriter = "A" }), Is.False);
+        var printed = FirstItem(m, x => x.IsScoreItem && !x.CustomNote);
+        if (printed != null) Assert.That(Hint(new EquipItem { Id = printed.Id, Uid = 4, Rarity = 1, Amount = 1 }), Is.False);
+    }
+
     /// <summary>SetMaidInfo (:822): the own maid of a maid item gives its name and what she makes.</summary>
     [Test]
     [GameData]
@@ -419,5 +435,33 @@ public class ItemTooltipLinesTests
         Assert.That(Movie(new UgcLook { Uid = 9, Url = url }), Is.EqualTo(file));
         Assert.That(Movie(new UgcLook { Uid = 9, Url = "" }), Is.EqualTo(""));
         Assert.That(Movie(new UgcLook { Uid = 9, Url = url }, 0xc0), Is.Null);
+    }
+
+    /// <summary>FUN_1409d88e0 (:3359): a designed item and a written score show the limit line unless the own account may list
+    /// them (FUN_1406a5a50).</summary>
+    [Test]
+    [GameData]
+    public void ADesignTheAccountCannotListHasTheMarketLine()
+    {
+        var m = With(NewModel(), 0xa9);
+        m.OwnAccountId = () => 10;
+        var open = new ItemData { Id = 11300000, UccMesh = "m", EnableRegisterMeratMarket = true };
+        bool Line(ItemData d, EquipItem r, int rarity = 1)
+        {
+            var item = Item.Create(d, rarity);
+            item.Record = r;
+            return Tip(m, item).ContainsKey("ugcItemLimitRegister");
+        }
+        EquipItem Design(long account) => new() { Id = 11300000, Uid = 1, HasUgc = true, Ugc = new UgcLook { Uid = 50, AccountId = account } };
+        Assert.That(Line(open, Design(10)), Is.False);
+        Assert.That(Line(open, Design(11)), Is.True);
+        Assert.That(Line(new ItemData { Id = 11300000, UccMesh = "m" }, Design(10)), Is.True);
+        var score = FirstItem(m, x => x.IsScoreItem && x.CustomNote);
+        var sheet = new ItemData { Id = score.Id, Type = score.Type, Subtype = score.Subtype, CustomNote = true, MusicPlayCount = 5, EnableRegisterMeratMarket = true };
+        if (!sheet.IsScoreItem) return;
+        EquipItem Written(int uses, long owner = 10) => new() { Id = score.Id, Uid = 2, HasMusic = true, MusicWriter = "A", MusicOwnerId = owner, RemainUses = uses };
+        Assert.That(Line(sheet, Written(5), 2), Is.False);
+        Assert.That(Line(sheet, Written(4), 2), Is.True);
+        Assert.That(Line(sheet, Written(5, 11), 2), Is.True);
     }
 }
