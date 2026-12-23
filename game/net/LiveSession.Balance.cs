@@ -27,10 +27,12 @@ public partial class LiveSession
         catch (Exception ex) { GD.PushWarning("live: balance tables without data: " + ex.Message); return null; }
     }
 
-    /// <summary>A login starts: no other server's numbers stay.</summary>
+    /// <summary>A login starts, or the session ends: no other server's numbers stay.</summary>
     void ResetBalance()
     {
-        if (balance?.Reset() == true) BalanceChanged();
+        var client = balance;
+        balance = null;
+        if (client?.Reset() == true && balancePacks != null) BalanceChanged();
     }
 
     /// <summary>A game connection opened: one without the extension shows the data files' numbers.</summary>
@@ -71,14 +73,14 @@ public partial class LiveSession
             try
             {
                 var other = constants?.ServerChanges().ToList() ?? new();
-                GD.Print($"live: balance constants: {other.Count} differ" +
+                EngineCalls.Print($"live: balance constants: {other.Count} differ" +
                     string.Concat(other.Take(40).Select(c => $"; {c.Key} {c.Own ?? "none"} -> {c.Server}")));
                 var guild = Ms2Godot.Ui.WindowTables.GuildTables(packs, language);
                 _ = (guild.Skills.Get(0, 0), guild.Houses.Get(0, 0), guild.Npcs.Get(0, 0));
-                GD.Print("live: balance tables, rows differ/sent: " + string.Join(", ", GameTables.Shared(packs, language).CompareBalance()
+                EngineCalls.Print("live: balance tables, rows differ/sent: " + string.Join(", ", GameTables.Shared(packs, language).CompareBalance()
                     .OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key} {t.Value.Differ}/{t.Value.Sent}")));
             }
-            catch (Exception ex) { GD.PushWarning("live: balance tables compare: " + ex.Message); }
+            catch (Exception ex) { EngineCalls.Warn("live: balance tables compare: " + ex.Message); }
         });
     }
 }
