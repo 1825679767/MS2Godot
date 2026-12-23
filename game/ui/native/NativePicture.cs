@@ -457,16 +457,17 @@ public sealed partial class NativePictures
                 }
                 var childScope = scope;
                 int id = c.Id;
-                // an image another movie exports, placed by its name (the "new" mark's icon_new.png)
+                // an image a movie exports, placed by its name (the "new" mark's icon_new.png): the sprite's own movie is asked
+                // first, then the window's (As3View does the same); or one of the sprite's own movie, placed by its id
                 (string File, Rect2 Region)? image = null;
                 if (id < 0)
                 {
                     if (Owner.FoundClass(c.Class) is { } r) (childScope, id) = r;
-                    else if (c.Class != null && Owner.art.Assets.ExportedImageRegion(Owner.movie, null, c.Class) is { File: not null } named) image = named;
+                    else if (c.Class != null && Owner.art.Assets.ExportedImageRegion(scope.MovieKey, Owner.movie, c.Class) is { File: not null } named) image = named;
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
                 var cs = image == null ? childScope.Symbol(id) : null;
-                if (cs == null && image == null) continue;
+                if (cs == null && image == null && (image = childScope.AtlasPiece(id)) == null) continue;
                 if (depth == 0 && Fit is { } fit && cs != null && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
                 {
                     var k = fit / natural.Size;
@@ -475,8 +476,8 @@ public sealed partial class NativePictures
                 var at = xf * m;
                 if (c.Clip >= 0)
                 {
-                    if (cs?["bounds"] == null || !Straight(at)) { To.Left.Add("mask"); continue; }
-                    var mb = UiBuilder.Rc(cs["bounds"]);
+                    Rect2? box = image is { } mask ? new Rect2(Vector2.Zero, mask.Region.Size) : cs["bounds"] is { } bounds ? UiBuilder.Rc(bounds) : null;
+                    if (box is not { } mb || !Straight(at)) { To.Left.Add("mask"); continue; }
                     (masks ??= new()).Add((c.Clip, (at * mb).Abs()));
                     continue;
                 }
