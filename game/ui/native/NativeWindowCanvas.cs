@@ -307,9 +307,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected static void SetDark(DrawLayer l, bool dark) =>
         RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
 
+    /// <summary>The text size option asks for larger texts than the movie's.</summary>
+    protected bool LargeText => textPercent > TextSizePolicy.DefaultPercent;
+
     PaintStyle StyleOf(PictureText t)
     {
-        if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
+        if (!LargeText) return t.Style;
         if (grown.TryGetValue(t.Style, out var s)) return s;
         s = t.Style;
         var size = t.Rect.Size / t.Scale;

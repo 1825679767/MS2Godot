@@ -52,7 +52,14 @@ public sealed partial class TalkCanvas : NativeWindowCanvas
         scenery = new TalkScenery(win, pics, image, NewLayer);
         box = im => TextNode.BoxOf(assets, Movie, Movie, im);
         for (int i = 0; i < looks.Length; i++) looks[i] = new BagSlotLook();
-        win.Measure = html => Laid(BodyField(), html, box).Count;
+        win.Measure = RowsOf;
+    }
+
+    /// <summary>The rows a text takes from what stands under it: its lines, and by its height when it is larger than the original's.</summary>
+    int RowsOf(string html)
+    {
+        var laid = Laid(BodyField(), html, box);
+        return LargeText ? Math.Max(laid.Count, (int)Math.Ceiling(laid.Height / TalkWindow.RowHeight - 0.25)) : laid.Count;
     }
 
     static (string Container, string Item) Classes(NativePictures p) => (p.ClassOf(Body, "m_container"), p.ClassOf(Gift, "m_rewardItem1"));
