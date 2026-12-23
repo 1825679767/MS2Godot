@@ -375,6 +375,32 @@ public class RideSummonTests
         Assert.That(RideItemUse.MountActionRefusal(false, 0), Is.Zero, "no kept action goes on");
     }
 
+    /// <summary>CanUseItem's refusals (unit_140d1ae30_itemfunctiondispatch.cpp:430-484) are OK boxes, but the level's is a notice.</summary>
+    [Test]
+    public void ARefusedRideItemAsksForAnOkBoxButTheLevelIsANotice()
+    {
+        var ok = new RideItemUse.CanUseFacts { ItemUsable = true, LevelAllowed = true, JobAllowed = true, GenderAllowed = true };
+        (int, string, bool) Refusal(RideItemUse.CanUseFacts f)
+        {
+            Assert.That(RideItemUse.CanUseItem(f, out int id, out string key, out bool box), Is.False);
+            return (id, key, box);
+        }
+        Assert.That(RideItemUse.CanUseItem(ok, out _, out _, out bool none), Is.True);
+        Assert.That(none, Is.False);
+        Assert.That(new[]
+        {
+            Refusal(ok with { Cooling = true }), Refusal(ok with { ItemUsable = false, Expired = true }), Refusal(ok with { ItemUsable = false }),
+            Refusal(ok with { PcBangRefused = true }), Refusal(ok with { VipRefused = true }), Refusal(ok with { WeddingRefused = true }),
+            Refusal(ok with { LevelAllowed = false }), Refusal(ok with { JobAllowed = false }), Refusal(ok with { GenderAllowed = false }),
+            Refusal(ok with { BindRefused = true }),
+        }, Is.EqualTo(new (int, string, bool)[]
+        {
+            (0x55, null, true), (0xe1, null, true), (0xea, null, true), (0xe2, null, true), (0, RideItemUse.VipKey, true),
+            (0, RideItemUse.WeddingKey, true), (0, RideItemUse.LevelKey, false), (0, RideItemUse.JobKey, true), (0x2d, null, true),
+            (0xfe, null, true),
+        }));
+    }
+
     /// <summary>mypc.cpp:4629-4633 return before CanUseItem: the session's UseRideeItem tests the kept action before it reads the
     /// item, so a refused item that also fails CanUseItem shows only 0x655, not the CanUseItem notice or box first.</summary>
     [Test]

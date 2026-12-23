@@ -101,9 +101,8 @@ public class CutSceneMovieSwfTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
-    /// <summary>Whole list. Deviation from the client: the client's Scaleform runs every timeline of a movie on the one FrameTime of
-    /// its level-0 movie (MovieImpl::SetLevelMovie, sfr_gfx_01i.cpp:3177; Advance, :4061-4104), so a swf the pane's Loader loads plays
-    /// at the pane's 24 fps, 2.5 times its own 60, and its sound ends long before the picture. The pane's controller plays the loaded
+    /// <summary>Whole list. The client's Scaleform runs every timeline of a movie on the one FrameTime of its level-0 movie
+    /// (MovieImpl::SetLevelMovie, sfr_gfx_01i.cpp:3177; Advance, :4061-4104), main.gfx's 60 here. The pane's controller plays the loaded
     /// swf at its own rate on the sound's clock (<see cref="CutSceneMovieController.StepSwf"/>), so the pane holds the swf's own length,
     /// which is its sound's length within a third of a second (the Blackstar GMS2 sound is 0.30 s shorter than its frames). The end
     /// path is the client's: the movie's onPlayEnterFrame at currentFrame == totalFrames calls onSwfStop, and Exit sends the one

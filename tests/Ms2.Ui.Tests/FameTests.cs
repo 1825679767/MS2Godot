@@ -136,18 +136,18 @@ public class FameTests
     {
         public readonly FameContentsNotifyController C;
         public int Loads, Unloads;
-        public Notify()
-        {
-            C = new FameContentsNotifyController
-            {
-                Fame = new FameTexts { Table = Table(), CommonByKey = Common },
-                QuestAlliance = id => id is 10 or 11 ? 1 : id is 20 or 21 ? 2 : id == 30 ? 0 : null,
-                QuestType = id => id switch { 10 or 20 => 9, 11 or 21 => 8, 30 => 9, 40 => 1, _ => null },
-                LoadMovie = () => Loads++,
-                UnloadMovie = () => Unloads++,
-            };
-        }
+        public Notify() => C = NotifyWith(() => Loads++, () => Unloads++);
     }
+
+    /// <summary>The banner's controller over the tables above: quests 10 and 11 are the first alliance's, 20 and 21 the second's.</summary>
+    internal static FameContentsNotifyController NotifyWith(Action load, Action unload = null) => new()
+    {
+        Fame = new FameTexts { Table = Table(), CommonByKey = Common },
+        QuestAlliance = id => id is 10 or 11 ? 1 : id is 20 or 21 ? 2 : id == 30 ? 0 : null,
+        QuestType = id => id switch { 10 or 20 => 9, 11 or 21 => 8, 30 => 9, 40 => 1, _ => null },
+        LoadMovie = load,
+        UnloadMovie = unload ?? (() => { }),
+    };
 
     [Test]
     public void TheQueueHoldsEachBannerOnceAndLoadsTheMovie()

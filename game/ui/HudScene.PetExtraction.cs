@@ -29,7 +29,7 @@ public partial class HudScene
         {
             UseItem = (uid, arg) => live.Inventory?.RequestUse?.Invoke(uid, arg),
             Find = uid => ItemOf(live.Items.Get(uid)),
-            Notice = SystemNoticeText,
+            Notice = t => SystemNoticeText(t, SystemTextController.Warning, false),   // ShowSystemNotice(text, 1, 0): no chat line (uipetextractionscrolldialog.cpp:256-266)
             Text = key => tables.Common(key) ?? key,
             ItemName = item => ItemTooltip.FormatName(tables, item),
         };

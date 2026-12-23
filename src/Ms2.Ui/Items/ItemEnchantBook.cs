@@ -96,6 +96,10 @@ public sealed class ItemEnchantBook
     public event Action CloseRequested;
     /// <summary>A notice id (mode 12) with its argument; the refund notice is <see cref="RefundOkKey"/> (id 0, arg 0).</summary>
     public event Action<int, int> Notice;
+    /// <summary>The same with no window up (the hud sets it): OnItemEnchant shows modes 9 and 12 itself, before and without
+    /// asking for the window (scenestategame.cpp:6178-6204).</summary>
+    public Action<int, int> NoticeWithoutWindow;
+    void ShowNotice(int id, int arg) => (Notice ?? NoticeWithoutWindow)?.Invoke(id, arg);
     /// <summary>The slot reset (initEnchantSlot): the selected item cannot be enchanted.</summary>
     public event Action SlotReset;
     /// <summary>The model changed (UpdateEnchantInfo / UpdateEnchantIngredient / ingredient counts).</summary>
@@ -378,7 +382,7 @@ public sealed class ItemEnchantBook
                 FailStackCount = x.FailStackCount; FailStackUids = x.Uids; Changed?.Invoke();
                 break;
             case ItemEnchantMessage.Refunded:
-                Notice?.Invoke(0, 0);
+                ShowNotice(0, 0);
                 if (IsOpen) Out(new ItemEnchantSelectRequest(ExpMode, SelectedUid));
                 break;
             case ItemEnchantMessage.Success x:
@@ -401,10 +405,10 @@ public sealed class ItemEnchantBook
                 }
                 break;
             case ItemEnchantMessage.Error x:
-                if (x.Code == 1) Notice?.Invoke(Notice1, 0);
-                else if (x.Code == 2) Notice?.Invoke(Notice2, 0);
-                else if (x.Code == 3) Notice?.Invoke(Notice3, 0);
-                else Notice?.Invoke(NoticeOther, x.Code);
+                if (x.Code == 1) ShowNotice(Notice1, 0);
+                else if (x.Code == 2) ShowNotice(Notice2, 0);
+                else if (x.Code == 3) ShowNotice(Notice3, 0);
+                else ShowNotice(NoticeOther, x.Code);
                 break;
             case ItemEnchantMessage.ItemUpdate x:
                 if (x.Item != null) Keep(x.Item);

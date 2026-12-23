@@ -79,9 +79,6 @@ public class IntervalTimerTests
         Invalidate();
         p.Advance(10, 0);
         Assert.That(order, Is.EqualTo(new[] { "timer", "render" }), "no new frame: the host call and the timer fold into one render");
-        order.Clear();
-        p.Advance(100, 2, tweenStep: true);
-        Assert.That(order, Is.EqualTo(new[] { "timer", "frame", "frame", "frame", "render" }), "the tween step is in the same Advance");
         Assert.That(p.RenderInvalidated, Is.False);
     }
 

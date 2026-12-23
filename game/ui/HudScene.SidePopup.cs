@@ -31,10 +31,11 @@ public partial class HudScene
             PlayVoice = voice =>
             {
                 // CEffectService::PlayVoiceAt at the local player (pPlayer->vfunc_18, its position)
-                if (fieldScene?.GetNodeOrNull<Node3D>("Player") is { } me) World.NpcTalk.PlayVoiceAt(voice, me.GlobalPosition);
-                else NotApplied.Print($"side popup: voice {voice} has no player to play at");
+                if (fieldScene?.GetNodeOrNull<Node3D>("Player") is { } me) return World.NpcTalk.PlayVoiceAt(voice, me.GlobalPosition);
+                NotApplied.Print($"side popup: voice {voice} has no player to play at");
                 return 0;
             },
+            StopEffect = voice => FieldAudio.Instance?.StopEffectSound(voice, false),
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) NotApplied.Print($"side popup: system sound {key} is not played"); },
             ServerTime = () => Net.LiveSession.Instance?.ServerTime ?? 0,
             ToggleWeddingHallList = ToggleWeddingHallList,
