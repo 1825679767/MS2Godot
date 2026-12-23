@@ -177,14 +177,24 @@ public sealed class PhoneKit
         }
     }
 
-    /// <summary>The categories at a window's edge: cells one over the other that swipe when they are more than fit. Their list has
-    /// the pitch of the slots beside it.</summary>
-    public void Column(PhoneList list, string row, PhoneRect view, int pitch, IReadOnlyList<Cell> cells, int active)
+    /// <summary>The categories at a window's edge: cells one over the other that fill the column. When they are more than fit, only
+    /// whole ones show, they swipe, and a last cell goes on to the next ones and from the end back to the first.</summary>
+    public void Column(PhoneArea a, string row, PhoneRect view, int pitch, IReadOnlyList<Cell> cells, int active)
     {
-        list.Clear();
-        list.View = view;
+        var list = a.List;
+        int icon = M.S(104), size = M.Small, whole = cells.Count;
         list.Row = pitch;
-        int icon = M.S(104), size = M.Small;
+        if (cells.Count * pitch - M.RowGap > view.H)
+        {
+            whole = Math.Max(1, (view.H - M.Tap) / pitch);
+            int next = view.Y + whole * pitch, high = M.S(40), wide = Round(high * Shape(Next));
+            var p = new PhonePart { Name = row + " next", Kind = PhoneKind.Button, Look = PhoneLook.Cell, Box = new PhoneRect(view.X, next, view.W, view.Bottom - next) };
+            p.Icons.Add(new PhoneIcon(Next, new PhoneRect(p.Box.X + Round((p.Box.W - wide) / 2.0), p.Box.Y + Round((p.Box.H - high) / 2.0), wide, high), InField));
+            p.Tap = () => list.Scroll.MoveTo(list.Scroll.Offset >= list.Scroll.Max ? 0 : list.Scroll.Offset + whole * pitch);
+            a.Parts.Add(p);
+            view = new PhoneRect(view.X, view.Y, view.W, whole * pitch - M.RowGap);
+        }
+        list.View = view;
         for (int round = 0; round < 2; round++)
         {
             list.Clear();
@@ -204,6 +214,11 @@ public sealed class PhoneKit
         list.Content = cells.Count * pitch - M.RowGap;
         list.Sized();
     }
+
+    /// <summary>The sign of the cell that goes on to the next ones.</summary>
+    public const string Next = "down";
+
+    double Shape(string icon) => Font.Shape(icon) is > 0 and var s ? s : 1;
 
     // ---- texts, lines, slots
 
@@ -228,23 +243,20 @@ public sealed class PhoneKit
     public PhonePart SlotAt(string name, int slot, PhoneRect box, Action tap, string row = null) =>
         new() { Name = name, Kind = PhoneKind.Slot, Look = PhoneLook.Slot, Box = box, Slot = slot, Tap = tap, Row = row };
 
-    /// <summary>How far the frame of a chosen slot reaches beyond it.</summary>
-    public const int Rim = 9;
-
     /// <summary>A grid of slots as a list's content.</summary>
     public void Slots(PhoneList list, PhoneRect view, int columns, int cell, int count, Func<int, string> name, Action<int> tap)
     {
         list.Clear();
         list.View = view;
-        list.Rim = M.S(Rim);
-        int pitch = cell + M.Gap;
+        list.Rim = M.Rim;
+        int pitch = cell + M.Gap, rows = (count + columns - 1) / columns;
+        if (rows * pitch - M.Gap > view.H) list.View = view with { H = Math.Max(1, (view.H + M.Gap) / pitch) * pitch - M.Gap };     // whole rows
         list.Row = pitch;
         for (int i = 0; i < count; i++)
         {
             int n = i;
             list.Parts.Add(SlotAt(name(i), i, new PhoneRect(i % columns * pitch, i / columns * pitch, cell, cell), () => tap(n)));
         }
-        int rows = (count + columns - 1) / columns;
         list.Content = Math.Max(0, rows * pitch - M.Gap);
         list.Sized();
     }
@@ -260,9 +272,18 @@ public sealed class PhoneKit
         void Add(string s, uint color)
         {
             used += Advance(s, size);
-            if (line.Count > 0 && line[^1].Color == color) line[^1] = new PhoneRun(line[^1].Text + s, color); else line.Add(new PhoneRun(s, color));
+            if (line.Count > 0 && line[^1].Color == color && line[^1].Icon == null) line[^1] = new PhoneRun(line[^1].Text + s, color); else line.Add(new PhoneRun(s, color));
         }
         foreach (var run in runs)
+        {
+            if (run.Icon != null)
+            {
+                double wide = SignWidth(run.Icon, size) + SignGap(size);
+                if (line.Count > 0 && used + wide > width) End();
+                line.Add(run);
+                used += wide;
+                continue;
+            }
             foreach (var word in Words(run.Text))
             {
                 if (line.Count == 0 && word.Trim().Length == 0) continue;
@@ -274,13 +295,19 @@ public sealed class PhoneKit
                     Add(letter, run.Color);
                 }
             }
+        }
         if (line.Count > 0) End();
         return lines;
     }
 
+    /// <summary>A picture inside a text: as high as its letters with their tails, and the room after it.</summary>
+    public static int SignHeight(int size) => size;
+    public int SignWidth(string icon, int size) => (int)Math.Round(SignHeight(size) * Shape(icon));
+    public static int SignGap(int size) => size / 5;
+
     static void TrimEnd(List<PhoneRun> line)
     {
-        if (line.Count > 0) line[^1] = new PhoneRun(line[^1].Text.TrimEnd(), line[^1].Color);
+        if (line.Count > 0 && line[^1].Icon == null) line[^1] = new PhoneRun(line[^1].Text.TrimEnd(), line[^1].Color);
     }
 
     readonly Dictionary<(string, int), double> advances = new();
@@ -291,7 +318,7 @@ public sealed class PhoneKit
         if (advances.TryGetValue((s, size), out double v)) return v;
         if (advances.Count > 4000) advances.Clear();
         var (_, r) = Font.Ink("|" + s + "|", size);
-        var (_, bar) = Font.Ink("|", size);
+        var (_, bar) = Font.Ink("||", size);
         return advances[(s, size)] = r - bar;
     }
 

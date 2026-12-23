@@ -55,5 +55,9 @@ public abstract class PhoneWindowHost : NativeWindowHost
     {
         (finger.X, finger.Y, finger.Scale) = (x, y, scale > 0 ? scale : 1);
         if (!Shown.Dims) Resize();
+        Placed(finger.X, finger.Y, finger.Scale);
     }
+
+    /// <summary>The window's pixels lie elsewhere on the stage: what the host has on the stage itself (a text field) follows.</summary>
+    protected virtual void Placed(double x, double y, double scale) { }
 }

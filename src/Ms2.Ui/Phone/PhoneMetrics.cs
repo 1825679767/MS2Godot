@@ -76,6 +76,9 @@ public sealed class PhoneMetrics
     /// <summary>The lines of the tab bars: between cells side by side, and between cells one over the other.</summary>
     public int CellGap => S(3);
     public int RowGap => Math.Max(1, S(2));
+    /// <summary>How far the frame of a chosen slot reaches beyond it: half of the gap, so the frame of a slot under the edge of a
+    /// list does not show.</summary>
+    public int Rim => Math.Max(1, Gap / 2);
     public int Tap => (int)Math.Ceiling(TapMm * Screen.Dpi / 25.4);
     public double Swipe => Math.Max(4, SwipeMm * Screen.Dpi / 25.4);
 

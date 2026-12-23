@@ -12,7 +12,7 @@ public enum PhoneAlign { Left, Middle, Right }
 public enum PhoneKind { Button, Tab, Slot, Field, Text, Panel, Line, Picture }
 
 /// <summary>A piece of a line in one colour (0xRRGGBB).</summary>
-public readonly record struct PhoneRun(string Text, uint Color);
+public readonly record struct PhoneRun(string Text, uint Color, string Icon = null);
 
 /// <summary>A text at its place: the middle of its capitals, and the left, middle or right of its ink.</summary>
 public readonly record struct PhoneText(string Text, int Size, uint Color, int X, int Y, PhoneAlign Align = PhoneAlign.Left, int Outline = 0);

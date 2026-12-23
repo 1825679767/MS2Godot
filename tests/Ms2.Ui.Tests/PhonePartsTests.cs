@@ -10,7 +10,7 @@ public class PhonePartsTests
     public sealed class Letters : IPhoneInk
     {
         public double Cap(int size) => size * 0.7;
-        public (double Left, double Right) Ink(string text, int size) => text.Length == 0 ? (0, 0) : (size * 0.05, text.Length * size * 0.6 - size * 0.05);
+        public (double Left, double Right) Ink(string text, int size) => text.Length == 0 ? (0, 0) : ((text.Length - text.TrimStart().Length) * size * 0.6 + size * 0.05, text.Length * size * 0.6 - size * 0.05);
         public double Shape(string icon) => icon == "none" ? 0 : 1;
     }
 
@@ -211,6 +211,28 @@ public class PhonePartsTests
         w.MouseMove(1520, 320);   // less than two millimetres
         w.MouseUp(1520, 320, false);
         Assert.That((w.Taps, w.Chosen), Is.EqualTo((1, 0)));
+    }
+
+    [Test]
+    public void AButtonClicksWhenItIsUsedAndOnlyThen()
+    {
+        var w = Open();
+        int clicks = 0;
+        w.Click = () => clicks++;
+        w.Tap(1500, 300);
+        Assert.That((w.Taps, clicks), Is.EqualTo((1, 0)), "an item");
+        var b = w.Grid.Find("sort").Box;
+        w.MouseDown(b.X + 20, b.Y + 20);
+        Assert.That(clicks, Is.Zero, "the press may become a swipe");
+        w.MouseMove(b.X + 400, b.Y + 20);
+        w.MouseUp(b.X + 400, b.Y + 20, false);
+        Assert.That(clicks, Is.Zero, "a swipe");
+        w.Tap(w.Grid.Find("sort"));
+        Assert.That((w.Taps, clicks), Is.EqualTo((2, 1)), "a used button");
+        w.Why = "no";
+        w.MarkAll(); w.Settle();
+        w.Tap(w.Grid.Find("sort"));
+        Assert.That((w.Taps, clicks), Is.EqualTo((2, 1)), "a button that cannot be used");
     }
 
     [Test]
@@ -459,5 +481,125 @@ public class PhonePartsTests
         Assert.That(left, Is.EqualTo(right).Within(1.5));
         Assert.That(left, Is.GreaterThanOrEqualTo(16));
         Assert.That(w.Bar.Find("b").Box.Right, Is.EqualTo(f.Box.Right));
+    }
+
+    [Test]
+    public void APictureInsideATextStandsInTheLineAndOneBeforeItIsTheLinesOwn()
+    {
+        var inside = PhoneMarkup.Plain("Price : <img src='coin' vspace=-6> 12", 0xffffff).Single();
+        Assert.That(inside.Icon, Is.Null);
+        Assert.That(inside.Runs.Select(r => r.Icon ?? r.Text.Trim()), Is.EqualTo(new[] { "Price :", "coin", "12" }));
+        var before = PhoneMarkup.Plain("<img src='socket'> empty", 0xffffff).Single();
+        Assert.That((before.Icon, before.Runs.Count(r => r.Icon != null)), Is.EqualTo(("socket", 0)));
+    }
+
+    static PhoneArea Column(PhoneKit kit, int count)
+    {
+        var a = new PhoneArea("kinds", list: true) { Box = new PhoneRect(2000, 215, 248, kit.M.S(1206)) };
+        kit.Column(a, "kinds", a.Box.Less(kit.M.CellGap), kit.M.S(204), Enumerable.Range(0, count).Select(i => new PhoneKit.Cell("kind " + i, "Kind", () => { })).ToList(), 0);
+        return a;
+    }
+
+    [Test]
+    public void AColumnShowsWholeCellsAndItsLastOneGoesOn([Values(6, 7, 11, 16)] int count)
+    {
+        var a = Column(Kit(Phone), count);
+        var next = a.Find("kinds next");
+        Assert.That(next, Is.Not.Null);
+        Assert.That(next.Box.Bottom, Is.EqualTo(a.Box.Bottom - 3), "the column is filled");
+        Assert.That(next.Box.H, Is.GreaterThanOrEqualTo(Kit(Phone).M.Tap));
+        Assert.That(next.Box.Y - a.List.View.Bottom, Is.EqualTo(2));
+        var seen = new HashSet<string>();
+        for (int page = 0; page < 10; page++)
+        {
+            int offset = a.List.Scroll.Offset;
+            var shown = a.List.Parts.Where(p => p.Box.Bottom > offset && p.Box.Y < offset + a.List.View.H).ToList();
+            Assert.That(shown.All(p => p.Box.Y >= offset && p.Box.Bottom <= offset + a.List.View.H), Is.True, $"a cell is cut at {offset}");
+            seen.UnionWith(shown.Select(p => p.Name));
+            next.Tap();
+            a.List.Scroll.Advance(5);
+            if (a.List.Scroll.Offset == 0) break;
+        }
+        Assert.That(seen, Has.Count.EqualTo(count), "every cell is reached, then the first again");
+        Assert.That(a.List.Scroll.Offset, Is.Zero);
+    }
+
+    [Test]
+    public void AColumnThatFitsHasNoCellThatGoesOn()
+    {
+        var a = Column(Kit(Phone), 5);
+        Assert.That(a.Find("kinds next"), Is.Null);
+        Assert.That(a.List.Scroll.Max, Is.Zero);
+    }
+
+    [Test]
+    public void TheFrameOfASlotUnderTheListsEdgeStaysHidden([Values(1, 0.5, 0.7)] double scale)
+    {
+        var kit = Kit(new PhoneScreen((int)(3120 * scale), (int)(1440 * scale), 512 * scale, Left: (int)(145 * scale)));
+        var list = new PhoneList();
+        kit.Slots(list, new PhoneRect(0, 0, 4 * kit.M.S(204), 2 * (kit.M.S(188) + kit.M.Gap) - kit.M.Gap), 4, kit.M.S(188), 40, i => "slot " + i, _ => { });
+        var under = list.Parts.First(p => p.Box.Y >= list.View.H);
+        Assert.That(under.Box.Y - kit.M.Rim, Is.GreaterThanOrEqualTo(list.View.H + list.Rim));
+    }
+
+    [TestCase("Hat", false), TestCase("A very long name of a thing that needs two lines at least", true)]
+    public void ALimitWithoutRoomInTheHeadBeginsTheList(string name, bool listed)
+    {
+        var w = Open();
+        w.Sheet.Nothing = false;
+        w.Sheet.Name = name;
+        w.Sheet.Under = "Kind";
+        w.Sheet.Limit = "Bound";
+        w.Sheet.LimitColor = 0xff0000;
+        w.Sheet.Lines.Clear();
+        w.Sheet.Lines.Add(new PhoneLine(PhoneLineKind.Main, "Defense", 0xffffff, "+1"));
+        for (int i = 0; i < 2; i++)
+        {
+            w.Mark(w.Side);
+            w.Settle();
+            var list = w.Side.List.Parts.SelectMany(p => p.Texts).Select(t => t.Text).ToList();
+            Assert.That(list.Count(t => t == "Bound"), Is.EqualTo(listed ? 1 : 0));
+            Assert.That(w.Side.Parts.SelectMany(p => p.Texts).Count(t => t.Text == "Bound"), Is.EqualTo(listed ? 0 : 1));
+            if (listed) Assert.That(list[0], Is.EqualTo("Bound"));
+        }
+        Assert.That(w.Sheet.Lines, Has.Count.EqualTo(1), "a build does not change the sheet");
+    }
+
+    [Test]
+    public void ASpaceBetweenTwoColoursIsSeen()
+    {
+        var kit = Kit(Phone);
+        var w = new Window(kit);
+        w.Sheet.Nothing = false;
+        w.Sheet.Lines.Clear();
+        w.Sheet.Lines.AddRange(PhoneMarkup.Plain("restore <font color='#00a8ff'>50%</font> of", 0xffffff));
+        w.MarkAll(); w.Settle();
+        var texts = w.Side.List.Parts.Single(p => p.Texts.Count == 3).Texts;
+        double size = texts[0].Size, letter = size * 0.6;
+        Assert.That(texts.Select(t => t.Text.Trim()), Is.EqualTo(new[] { "restore", "50%", "of" }));
+        Assert.That(texts[1].X - texts[0].X, Is.EqualTo("restore ".Length * letter).Within(1));
+        Assert.That(texts[2].X - texts[1].X, Is.EqualTo("50% ".Length * letter).Within(1), "the first letter of a text that begins with a space");
+    }
+
+    [TestCase(3, 60, 3), TestCase(3.4, 60, 3), TestCase(3.9, 60, 3), TestCase(3.4, 4, 3.4)]
+    public void AListOfSlotsShowsWholeRows(double rows, int count, double shown)
+    {
+        var kit = Kit(Phone);
+        int cell = kit.M.S(188), pitch = cell + kit.M.Gap;
+        var list = new PhoneList();
+        kit.Slots(list, new PhoneRect(0, 0, 4 * pitch, (int)(rows * pitch) - kit.M.Gap), 4, cell, count, i => "slot " + i, _ => { });
+        Assert.That(list.View.H, Is.EqualTo((int)(shown * pitch) - kit.M.Gap));
+    }
+
+    [Test]
+    public void APictureInALineWrapsAsAWord()
+    {
+        var kit = Kit(Phone);
+        var runs = new[] { new PhoneRun("aa ", 1), new PhoneRun("", 1, "coin"), new PhoneRun(" bb", 1) };
+        double all = kit.Advance("aa ", 40) + kit.SignWidth("coin", 40) + 2 * PhoneKit.SignGap(40) + kit.Advance(" bb", 40);
+        Assert.That(kit.Wrap(runs, 40, all + 1), Has.Count.EqualTo(1));
+        var cut = kit.Wrap(runs, 40, kit.Advance("aa ", 40) + 1);
+        Assert.That(cut.Count, Is.GreaterThan(1));
+        Assert.That(cut.SelectMany(l => l).Count(r => r.Icon == "coin"), Is.EqualTo(1), "it is neither lost nor doubled");
     }
 }
