@@ -26,7 +26,8 @@ public partial class SkillWindowDriver
             Check(Book.Native == null == on && Dialog.IsVisibleInTree(), $"original window {on}: the open window stays as it is");
         }
         Settings.OriginalInventory = original;
-        if (Book.Native != null) await CheckHidden();
+        bool native = Book.Native != null;
+        if (native) await CheckHidden();
 
         // the people in the field talk meanwhile, and their speech bubbles are nodes too
         foreach (var f in hud.GetChildren().OfType<Field>()) f.ProcessMode = ProcessModeEnum.Disabled;
@@ -44,6 +45,21 @@ public partial class SkillWindowDriver
         Check(last.Nodes <= first.Nodes && last.Orphans <= first.Orphans, "nodes of closed windows are kept");
         Check(last.Objects <= first.Objects + Openings / 2, "objects of closed windows are kept");
         Check(last.Textures <= first.Textures + (4 << 20), "textures of closed windows are kept");
+        if (native) await CheckClosedAtOnce();
+    }
+
+    /// <summary>Windows closed in the frame they open, before they were drawn, leave no node.</summary>
+    async Task CheckClosedAtOnce()
+    {
+        double Orphans() => Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
+        double before = Orphans();
+        for (int i = 0; i < 3; i++)
+        {
+            typeof(HudScene).GetMethod("OpenSkillBook", Private)!.Invoke(hud, null); Book.CloseAtOnce();
+            typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null); Field<InventoryController>("inventory").CloseAtOnce();
+            await Frames(5);
+        }
+        Check(Orphans() <= before, $"windows closed in the frame they open: {Orphans() - before} nodes are kept");
     }
 
     /// <summary>A window hidden in the middle of an animation asks for no frames, and goes on when it is shown.</summary>

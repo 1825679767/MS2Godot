@@ -78,6 +78,7 @@ public partial class As3View : Node2D
         {
             if (IsInstanceValid(caret) && caret.GetParent() == null) caret.Free();
             if (Rs) RsPredelete();
+            FreeUnshownNative();
             // a parked holder (or the mask node over it) is out of the tree, so it does not go with the view
             foreach (var e in parked)
             {
