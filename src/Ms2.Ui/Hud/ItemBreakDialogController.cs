@@ -207,7 +207,10 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     }
     void OnInventoryRefresh(long uid) => InventorySlotRefresh?.Invoke(uid);
 
-    void UpdateCanSend() { Mgr.CanSendOptions = Mgr.DialogOpen && !InProgress; }
+    /// <summary>vfunc_86 (@0x1419a2dd0, @0x1419a4fd0): no break runs and the bag is shown (IsItemBagVisible @0x1419a1660). The
+    /// dismantle movie hides its bag for the result and shows it again on its own reset, so this is read when it is needed.</summary>
+    void UpdateCanSend() => Mgr.CanSendOptions = Mgr.DialogOpen && !InProgress && !closing && BagShown;
+    bool BagShown => Host?.Entity != null && Host.Child("m_itemBag") is { } bag && Rt.ToBoolean(Host.Get(bag, "visible"));
 
     /// <summary>BindItemBag (FUN_1419a1430, uiinventorydialog.cpp:2307): "bagId" is the type name, set on the slot list the m_itemBag
     /// wrapper clip holds as its child "instance" (a setter on that list asks GameDataModel.getBagSlotBindings for the slot names);
@@ -461,7 +464,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             case "onresetbreak": InventoryReset?.Invoke(); return true;
             case "onbundletype": BundleType = args.Length > 0 ? Rt.ToInt32(args[0]) : 0; return true;
             case "onbundlerank": BundleRank = args.Length > 0 ? Rt.ToInt32(args[0]) : 1; return true;
-            case "onbundleregister": Mgr.SendMode6((byte)BundleType, (byte)BundleRank); return true;
+            case "onbundleregister": UpdateCanSend(); Mgr.SendMode6((byte)BundleType, (byte)BundleRank); return true;
         }
         return false;
     }
@@ -602,10 +605,13 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         if (Mgr != null && ItemOf(slot) is { } item) Mgr.RequestRemoveItem(item);
     }
 
-    /// <summary>InvenSlot's use mode 8/9 (invenslot.cpp:1000): with the dialog open and idle, TryAddItem(item, -1).</summary>
+    /// <summary>InvenSlot's use mode 8/9 (invenslot.cpp:1000): FUN_140532ab0 (the dialog open, idle and its bag shown, so not over
+    /// a result), then TryAddItem(item, -1).</summary>
     public void AddFromInventory(Item item)
     {
-        if (Mgr != null && Mgr.DialogOpen && !InProgress && item != null) Mgr.TryAddItem(item, -1);
+        if (Mgr == null || item == null) return;
+        UpdateCanSend();
+        if (Mgr.CanSendOptions) Mgr.TryAddItem(item, -1);
     }
 
     /// <summary>InvenSlot::vfunc_18's ItemBreakSlot branch (invenslot.cpp:1241-1246): a listed item dragged onto an inventory

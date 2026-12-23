@@ -545,6 +545,27 @@ public class ItemBreakDialogTests
         Assert.That(Rows(r, "m_resultTileCacheList"), Is.EqualTo(All(RewardBind, ids)));
     }
 
+    /// <summary>FUN_140532ab0 -> vfunc_86 (@0x1419a2dd0) -> IsItemBagVisible (@0x1419a1660): while the result covers the bag, a
+    /// right-click in the inventory and the bundle button list nothing (they went to a list the player could not see); after the
+    /// movie's reset they do again.</summary>
+    [GameData]
+    [Test]
+    public void NothingIsListedWhileTheResultCoversTheBag()
+    {
+        var r = new Rig();
+        r.Add(5); r.Put(5, 0);
+        r.C.ClickBreak();
+        Result(r, RewardIds(r, 1));
+        r.Sent.Clear();
+        r.C.AddFromInventory(r.Add(6));
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent, Is.Empty);
+        r.Host.Invoke(r.Host.Entity, "resetBreak");
+        r.C.AddFromInventory(r.Inv[6]);
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.AddItem(6, 1, -1)), Hex(ItemDismantleRequest.Options(0, 1)) }));
+    }
+
     /// <summary>One press, one sound each: the button's own click is the movie's, the start and the end of the break the window's.</summary>
     [GameData]
     [TestCase(false)]
