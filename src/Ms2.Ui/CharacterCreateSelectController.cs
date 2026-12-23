@@ -179,6 +179,7 @@ public sealed class CharacterCreateSelectController : UiController
         var strings = new GameStrings(packs, languages);
         var names = strings.Table("jobname", "name");
         var descs = strings.Table("stringcharactercreateselect", "name");
+        var genderWords = new ReservedWords(null, null);
         var jobTable = Skills.JobTable.Load(packs);           // JobTable::GetSubJob1: either layout of table/job.xml
 
         XElement data = null, display = null, displayAny = null;
@@ -214,6 +215,7 @@ public sealed class CharacterCreateSelectController : UiController
             int descKey = Int((string)row.Attribute("descKey"));
             string name = names.GetValueOrDefault(jobTable.GetSubJob1(code).ToString(CultureInfo.InvariantCulture)) ?? "";
             string desc = descKey != 0 ? descs.GetValueOrDefault(descKey.ToString(CultureInfo.InvariantCulture)) ?? "" : "";
+            desc = genderWords.ReplaceGenderForms(desc);    // no character yet: the male form, not the bare word
             jobs[code] = new Job(code, name, desc, (string)row.Attribute("movie") ?? "");
         }
         if (selected == null) return;

@@ -5800,7 +5800,19 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnCodiTabActivated -= OnCodiActivated; live.OwnCodiTabActiveChanged -= OnCodiActiveChanged;
         };
         unwatchMyInfo = unwatch;
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        AvatarView view = null;
+        var m = OpenCharacterMovie(c, (m, url) =>
+        {
+            if (!url.StartsWith("img://" + m.Host.Id + ":avatar/", StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
+            if (view == null && AvatarView.SizeOf(url) is { } size
+                && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
+            {
+                AddChild(view);
+                // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
+                view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
+            }
+            return view?.Image;
+        }, m => { if (myInfoMovie == m && IsInsideTree()) OpenMyInfo(); });
         c.Unloaded += () =>
         {
             unwatch();
@@ -5811,20 +5823,6 @@ public partial class HudScene : Node, IUiStageHost
         };
         myInfo = c; myInfoMovie = m;
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
-        string avatar = "img://" + m.Host.Id + ":avatar/";
-        AvatarView view = null;
-        if (m.View is { } v) v.ImageLookup = url =>
-            {
-                if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
-                if (view == null && AvatarView.SizeOf(url) is { } size
-                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
-                {
-                    AddChild(view);
-                    // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
-                    view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
-                }
-                return view?.Image;
-            };
         c.AvatarBuffsDirty += () => view?.MarkBuffsDirty();
         c.Unloaded += () => { view?.QueueFree(); view = null; };
         uiRoot.AddChild(m);
@@ -7917,6 +7915,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
