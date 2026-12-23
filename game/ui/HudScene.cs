@@ -5106,6 +5106,11 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
         hudModel.IsAchieveGradeCleared = (id, grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves.IsGradeCleared(id, grade) == true;
         hudModel.RequireAchieveText = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? AchieveTextsFor(s.Achieves).RequireText(id, grade) : "";
+        hudModel.AchieveTime = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? (s.Achieves.Find(id)?.GetValue(grade) ?? 0, s.ServerTime) : default;
+        hudModel.CompareOtherHand = static () => Input.IsKeyPressed(Key.Shift);
+        int scoreItem = 0;
+        hudModel.MusicScoreItem = () => scoreItem != 0 ? scoreItem
+            : scoreItem = (int)FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);
         // an install item's tooltip price: the SaleHousing events (CGameRule::FUN_14047bc50) and a maid's owned count (FUN_141901d20)
         hudModel.HousingSalePrice = (filter, type, price) => Ms2Godot.Net.LiveSession.Instance is { } sale ? sale.SaleHousings.SalePrice(filter, type, price) : price;
         hudModel.CubeOwnedCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } owned

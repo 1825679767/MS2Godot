@@ -406,7 +406,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         };
         if (Model.HasLocalPlayer) ItemSlot.Build(slot, item, true, ResaleSlotFlags, Model, Model.ItemSlotSources);
         // uimeratmarketregisterdialog.cpp:745-747: attach product tooltip on resale slot.
-        if (MeratMarketDialogController.BuildProductTooltip(product, Model, Host?.Player?.Translate) is { } tip)
+        if (MeratProductTooltip.Of(Model, product, Host?.Player?.Translate) is { } tip)
             slot.Add(("tooltip", Host.ToAs(tip)));
         feeStale = true;
         var obj = Host.Obj(slot.ToArray());

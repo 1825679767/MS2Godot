@@ -914,46 +914,8 @@ public sealed partial class MeratMarketDialogController : UiController
         ShowData(box);
     }
 
-    /// <summary>The client constant UgcMarketNewMusicScoreItemID (+0x8ff0, default 35100001, constantsblocks.cpp:1142): the item
-    /// a music product is made of.</summary>
-    public int MusicScoreItemId = 35100001;
-
-    /// <summary>CreateProductItem (@0x140ebc070, uimeratmarketcommon.cpp:254): a UGC product's item (the score item of the
-    /// constants for music, category 400..499) at the item's grade (m_n1f8 = GetItemGrade, ugcdef.cpp:2091), with the score
-    /// copied in (SetFromScoreInfo, itemsocketsystemutil.cpp:1816) and, when the item has a UGC block, the look and (a type 0x16
-    /// item) the blueprint; a premium product's item at its grade; null for an unknown item.</summary>
-    public Item CreateProductItem(MeratProduct p)
-    {
-        if (Host?.Model is not { } model || p == null) return null;
-        var items = model.Tables.Items;
-        if (p.Kind == 0) return p.Premium is { } pm ? Item.Create(items, pm.ItemId, pm.Grade) : null;
-        if (p.Kind != 1 || p.Ugc is not { } u) return null;
-        bool music = MeratHeldProducts.IsMusicType(u);
-        var data = items.Get(music ? MusicScoreItemId : u.ItemId);
-        if (data == null) return null;
-        var item = Item.Create(data, items.Get(u.ItemId)?.Rank ?? 0);
-        var rec = new Ms2.Net.Packets.EquipItem { Id = data.Id, Rarity = item.Rarity, Amount = 1 };
-        if (music && u.Music is { } m)
-        {
-            rec.HasMusic = true;
-            rec.MusicDuration = m.Length; rec.MusicCategory = m.Instrument;      // m_n18 = info.m_n20, m_n1c = info.m_n24
-            rec.MusicTitle = m.Text30 ?? ""; rec.MusicWriter = m.Text28 ?? "";   // m_str28 = info.m_str30, m_str20 = info.m_str28
-            rec.MusicState = 1;                                                  // m_n38 = 1
-        }
-        if (data.HasCubeTextureMesh || data.IsUgcType)
-        {
-            rec.HasUgc = true;
-            rec.Ugc = u.Look;
-            if (data.IsUgcType && u.Blueprint is { } b)                          // CItem::FUN_140526010: GetType() == 0x16
-                rec.Blueprint = new Ms2.Net.Packets.UgcBlueprint
-                {
-                    Uid = b.Uid, Length = b.Length, Width = b.Width, Height = b.Height, CreationTime = b.CreationTime, Type = b.Type,
-                    AccountId = b.AccountId, CharacterId = b.CharacterId, CharacterName = b.Name ?? "",
-                };
-        }
-        item.Record = rec;
-        return item;
-    }
+    /// <summary>The product's item (<see cref="MeratProductTooltip.CreateItem"/>).</summary>
+    public Item CreateProductItem(MeratProduct p) => MeratProductTooltip.CreateItem(Host?.Model, p);
 
     /// <summary>GetPage (@0x14130a410, uimeratmarketdialog.cpp:5500): the layer's child named the tab's name and "Page" (the
     /// movie's createPage adds it with addChild, so it is a child, not a member).</summary>
