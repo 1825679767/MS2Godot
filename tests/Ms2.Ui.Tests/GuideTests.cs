@@ -275,6 +275,47 @@ public class GuideTests
             "only the 0 this port wrote for an event without a step reads as 1");
     }
 
+    /// <summary>ResetEntity stores 0 for an event without a step; the server keeps the record and sends it at the next login, where
+    /// the event must still be not cleared, while a 0 without the reset's mark stays the old port's "finished".</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AResetEventIsStillResetAfterTheNextLogin(bool backwards)
+    {
+        var g = Make(new World(), StepTable);
+        g.FinishById(50);
+        Assert.That(g.IsCleared(50), Is.True);
+        g.ChangeEntityState(50);
+        Assert.That(g.IsCleared(50), Is.False);
+        var record = g.SendStates().Steps.ToArray();
+        if (backwards) Array.Reverse(record);
+
+        var next = Make(new World(), StepTable);
+        next.ReceiveStates(new GuideRecordIn(record, 0));
+        Assert.That(next.IsCleared(50), Is.False, "reset before the login");
+        next.FinishById(50);
+        var after = Make(new World(), StepTable);
+        after.ReceiveStates(new GuideRecordIn(next.SendStates().Steps.ToArray(), 0));
+        Assert.That(after.IsCleared(50), Is.True, "finished again after the reset");
+    }
+
+    /// <summary>A new character has no record: each event without a step is open once, and its finish is kept over a login.</summary>
+    [Test]
+    [GameData]
+    public void ANewCharacterSeesEachDataGuideOnce()
+    {
+        var table = GuideTable.Load(new PackSet(DataSets.Dir()));
+        var first = new GuideManager(new World());
+        first.Load(table);
+        first.ReceiveStates(new GuideRecordIn(Array.Empty<(int, int)>(), 0));
+        var saved = first.Entities.Where(e => !e.IsSaveSkipped).ToList();
+        Assert.That(saved.Where(e => first.IsCleared(e.Id)).Select(e => e.Id), Is.Empty, "cleared before it was shown");
+        foreach (var e in saved) first.FinishById(e.Id);
+        var next = new GuideManager(new World());
+        next.Load(table);
+        next.ReceiveStates(new GuideRecordIn(first.SendStates().Steps.ToArray(), 0));
+        Assert.That(saved.Where(e => !next.IsCleared(e.Id)).Select(e => e.Id), Is.Empty, "shown again after the next login");
+    }
+
     [Test]
     [GameData]
     public void EveryDataEventSavesAStepTheClientReadsAsFinished()
