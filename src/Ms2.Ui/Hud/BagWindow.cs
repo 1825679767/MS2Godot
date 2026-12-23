@@ -446,7 +446,11 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
     void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on)
+    {
+        WindowFocus?.Invoke(on);
+        if (on) SetCandidateList(Array.Empty<string>());   // the search is made: also with the mouse on the list
+    }
     void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
     void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
 

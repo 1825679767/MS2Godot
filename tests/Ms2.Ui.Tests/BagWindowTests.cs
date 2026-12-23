@@ -369,7 +369,7 @@ public class BagWindowTests
     /// <summary>A press on the list's scroll bar takes the focus from the field and leaves the list open: the next press beside it
     /// closes it, on the window or not, and so does a field that is emptied.</summary>
     [Test]
-    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened")] string how)
+    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened", "searched")] string how)
     {
         var b = new Bag();
         b.W.SearchChanged("a");
@@ -382,6 +382,7 @@ public class BagWindowTests
         Assert.That(b.W.Candidates.Count, Is.EqualTo(7), "its own scroll bar keeps it");
         if (how == "window") b.W.MouseDown(BagWindow.CountX + 5, BagWindow.CountY + 5);
         else if (how == "outside") b.W.PressedOutside();
+        else if (how == "searched") b.I.FocusWindow(true);   // the enter key's search, the mouse still on the list
         else b.I.ClearSearch();
         Assert.That(b.W.Candidates, Is.Empty);
     }
