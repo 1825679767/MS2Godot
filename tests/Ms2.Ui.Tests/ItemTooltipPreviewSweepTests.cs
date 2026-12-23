@@ -68,6 +68,53 @@ public class ItemTooltipPreviewSweepTests
         Assert.That(lacking, Is.EquivalentTo(UiDataRows.IsKr(Packs()) ? NoFile : NoFile.Append(NoFileGms2)));
     }
 
+    /// <summary>The line under the icon (the badge's kind) is one of the texts a tooltip has only with a local player.</summary>
+    [Test]
+    [GameData]
+    public void ANameTagSaysWhatKindOfBadgeItIs()
+    {
+        var m = new UiModel(Model().Tables) { HasLocalPlayer = true };
+        var tip = new ItemTooltip(m, 0) { Localize = k => k };
+        Assert.That(tip.FillById(70300006, 1), Is.True);
+        string kind = tip.IconCodeName(m.Tables.Items.Get(70300006).IconCode);
+        var rows = ((IEnumerable<object>)tip.Data["extraDescription"]).Cast<IReadOnlyDictionary<string, object>>().Select(r => (string)r["text"]).ToList();
+        Assert.That(kind, Is.Not.Empty);
+        Assert.That(rows, Has.Some.Contains(kind));
+        Assert.That(ItemTooltipLayout.Make(tip.Data, new NativeItemTooltipTests.Parts(), 1080).Pieces, Has.Some.Matches<TipPiece>(p => p.Text != null && p.Text.Contains(kind)));
+    }
+
+    /// <summary>With its box below it, every tooltip with a preview still stands on the stage, wherever its item is, on every stage it
+    /// has the height for; one column turns into two before that.</summary>
+    [Test]
+    [GameData]
+    public void NoBoxHangsOffTheScreen()
+    {
+        var m = new UiModel(Model().Tables) { HasLocalPlayer = true };
+        var parts = new NativeItemTooltipTests.Parts();
+        var wrong = new List<string>();
+        int seen = 0;
+        foreach (int id in m.Tables.Items.Ids().Distinct().Order())
+        {
+            if (m.Tables.Items.Get(id) is not { } d || string.IsNullOrEmpty(m.Tables.TooltipMovie(d))) continue;
+            var tip = new ItemTooltip(m, 0) { Localize = k => k };
+            if (!tip.FillById(id, 1)) continue;
+            seen++;
+            foreach (var (w, h) in new[] { (1280.0, 720.0), (1837, 1034), (1440, 1080) })
+            {
+                var layout = ItemTooltipLayout.Make(tip.Data, parts, h);
+                foreach (int align in new[] { 5, 6, 7 })
+                    foreach (var (x, y) in new[] { (0.0, 0.0), (w - 60, 0), (0, h - 60), (w - 60, h - 60), (w / 2, h / 2) })
+                    {
+                        var (tx, ty) = ItemTooltipSpot.Of(layout, (x, y, 60, 60), align, w, h);
+                        if (tx < 0 || ty < 0 || tx + layout.Width > w + 1 || ty + layout.DrawnHeight > h + 1)
+                            wrong.Add($"{id} at {x},{y} align {align} of {w}x{h}: {tx},{ty} {layout.Width}x{layout.DrawnHeight}");
+                    }
+            }
+        }
+        Assert.That(seen, Is.GreaterThan(1000));
+        Assert.That(wrong, Is.Empty, $"{wrong.Count} places");
+    }
+
     /// <summary>The issue's item: its data names a picture, which is no film.</summary>
     [Test]
     [GameData]
