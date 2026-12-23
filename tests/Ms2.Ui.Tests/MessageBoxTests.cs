@@ -1428,7 +1428,6 @@ public class MessageBoxTests
             {
                 Manager = state,
                 ShowBox = MessageBoxQueue.Show,
-                NextBox = MessageBoxQueue.Next,
             };
             state.Applied += m => flow.HandlePacket(m);
             state.OnPacket(new Ms2.Net.Packets.WeddingPacket(0x1E) { Result = 3, Name = "Partner" });

@@ -73,8 +73,13 @@ public partial class HudScene
         c.Talk = () => World.NpcTalk.Current?.Cinematic;   // FindTalkCinematic(0x4e40)
         c.TalkBranch += result => Ms2Godot.Net.LiveSession.Instance?.SelectOwnTalkBranch(result);
         c.Closed += closed;
+        // NotifyGameEventChanged while the window is open (the notice is registered in vfunc_8, taken back in vfunc_67)
+        var events = Ms2Godot.Net.LiveSession.Instance?.EventStates;
+        Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
+        if (events != null) events.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            if (events != null) events.Changed -= gameEventChanged;
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;

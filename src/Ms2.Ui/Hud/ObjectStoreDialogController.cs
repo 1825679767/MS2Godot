@@ -23,6 +23,8 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     protected override bool TweenEnabled => true;   // UIObjectStoreDialog ctor: SetTweenEnabled(1) (uiobjectstoredialog.cpp:92)
     /// <summary>GetTypeName (@0x141a725e0).</summary>
     public override string TypeName => "ObjectStoreDialog";
+    protected override string DialogOpenSound => OpenSound;      // its own UIDialog, not a UIStoreDialog: the common sounds (uiobjectstoredialog.cpp:88-94)
+    protected override string DialogCloseSound => CloseSound;
     /// <summary>UIObjectStoreDialog inherits UIDialog directly and leaves m_5c = 0 (uiobjectstoredialog.cpp:88).</summary>
     public override bool KeysWhileTextFocused => false;
 

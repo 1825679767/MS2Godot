@@ -14,6 +14,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The Change Attributes window (uiitemenchantdialog as UIItemRemakeOptionDialog, UI 0x4eeb; needs MS2_DATA): the open
 /// send, the pick, the price, the lock and high-roll boxes, the sends, the answers and the close. Every refusal sends nothing and
 /// leaves the held item as it was.</summary>
+[NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
 public class ItemRemakeOptionDialogTests
 {
@@ -49,7 +50,8 @@ public class ItemRemakeOptionDialogTests
         public List<Item> Bag = new(), Worn = new();
         public Dictionary<int, int> ByTag = new();
         public long Meso;
-        public int Cleared, ClosedCount, PetClosed;
+        public List<MessageBoxData> Taken = new();
+        public int ClosedCount, PetClosed;
         public (int State, bool Locked, int Sent) AtPetClose;
         public UiModel Model;
         public UiHost Host;
@@ -68,7 +70,7 @@ public class ItemRemakeOptionDialogTests
             C.Meso = () => Meso;
             C.Store = Stored.Add;
             C.ShowData = Boxes.Add;
-            C.ClearBoxes = () => Cleared++;
+            C.CloseBox = Taken.Add;
             C.ClosePetWindow = () => { PetClosed++; AtPetClose = (C.State, C.InputLocked, Sent.Count); };
             C.NoticeText += Notices.Add;
             C.ChatLine += (t, k) => Chat.Add((t, k));
@@ -614,7 +616,8 @@ public class ItemRemakeOptionDialogTests
         r.C.OnClickRemake(41, 0);
         var ask = r.Boxes.Single();
         r.C.Close();
-        Assert.That((r.Cleared, r.ClosedCount, r.C.IsClosed, r.C.State, r.C.Cur), Is.EqualTo((1, 1, true, 0, (Item)null)));
+        Assert.That(r.Taken, Is.EqualTo(new[] { ask }));
+        Assert.That((r.ClosedCount, r.C.IsClosed, r.C.State, r.C.Cur), Is.EqualTo((1, true, 0, (Item)null)));
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith(ItemRemakeOptionDialogController.Bag + ".", StringComparison.Ordinal)), Is.Empty);
         r.ByTag[0x66] = 1;
         int boxes = r.Boxes.Count;
@@ -623,7 +626,41 @@ public class ItemRemakeOptionDialogTests
         r.C.OnPacket(new ChangeAttributesPacket(4) { Uid = 41, Ingredients = new() }, null);
         Assert.That((r.Sent.Count, r.C.Cur), Is.EqualTo((0, (Item)null)), "after the close nothing is sent or picked");
         r.C.Close();
-        Assert.That(r.Cleared, Is.EqualTo(1));
+        Assert.That(r.Taken, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>An invitation that came while the window asked stays when the window closes; the window's own box behind it goes.</summary>
+    [GameData]
+    [Test]
+    public void ClosingTheWindowLeavesABoxOfAnotherWindow()
+    {
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            var r = new Rig();
+            var live = new ItemRemakeOptionDialogController();
+            MessageBoxData own = null;
+            r.C.ShowData = b => live.ShowData(own = b);
+            r.C.CloseBox = live.CloseBox;
+            r.AddGood(41);
+            r.Open();
+            r.Accept(41);
+            r.C.OnClickRemake(41, 0);
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(own).And.Not.Null);
+            var other = MessageBoxQueue.Create(1, "an invitation", null, "");
+            MessageBoxQueue.Show(other);
+            r.C.Close();
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(other));
+            Assert.That(MessageBoxQueue.Contains(own), Is.False);
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
     }
 
     [Test]

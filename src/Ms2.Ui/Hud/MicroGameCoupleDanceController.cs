@@ -164,8 +164,11 @@ public sealed class MicroGameCoupleDanceController : UiController
     {
         int slot = Array.IndexOf(dances, dance);
         if (slot < 0) return;
+        UiSound.Play(ArcadeClickSound);            // uimicrogamecoupledance.cpp:1001
         PlayArcade(ArcadeCode(slot));
     }
+
+    public const string ArcadeClickSound = "System_PinkBeans_Arcade_Click_01";
 
     /// <summary>SendPlayArcade's code: 2 for the dance slot 0, 1 for slot 1, 3 for slot 2.</summary>
     public static int ArcadeCode(int slot) => slot switch { 0 => 2, 1 => 1, _ => 3 };

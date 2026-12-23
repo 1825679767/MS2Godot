@@ -126,7 +126,7 @@ public partial class HudScene
         };
         Action<int> ads = null, lists = null;
         Action<MeratProduct> registered = null, removed = null, updated = null, stateChanged = null;
-        Action myShopLoaded = null, sellerHistory = null, bmLoaded = null, saleNotice = null;
+        Action myShopLoaded = null, sellerHistory = null, bmLoaded = null, saleNotice = null, settleDays = null;
         Action<long> bmAdded = null, bmRemoved = null, bmUpdated = null;
         Action<long, int, long> sellerSettled = null;
         Action<MeratMarketError> errorReceived = null;
@@ -185,6 +185,7 @@ public partial class HudScene
             bmRemoved = id => { if (!c.IsClosed) c.OnRemoveSellerComplete(id); };
             bmUpdated = id => { if (!c.IsClosed) c.ShowSellerShop(id, true); };
             saleNotice = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
+            settleDays = () => { if (!c.IsClosed) c.OnSettleDaysChanged(); };
             searchArrived = (page, first, last, total, end) => { if (!c.IsClosed) c.ShowSearchPage(page, first, last, total, end); };
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
             basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
@@ -203,6 +204,7 @@ public partial class HudScene
             live.MeratHeld.BookMarkRemoved += bmRemoved;
             live.MeratHeld.BookMarkUpdated += bmUpdated;
             live.MeratHeld.SaleNoticeUpdated += saleNotice;
+            live.MeratHeld.SettleDaysChanged += settleDays;
             live.MeratHeld.SearchResultArrived += searchArrived;
             live.MeratHeld.BasketAdded += basketAdded;
             live.MeratHeld.BasketRemoved += basketRemoved;
@@ -238,6 +240,7 @@ public partial class HudScene
                 live.MeratHeld.BookMarkRemoved -= bmRemoved;
                 live.MeratHeld.BookMarkUpdated -= bmUpdated;
                 live.MeratHeld.SaleNoticeUpdated -= saleNotice;
+                live.MeratHeld.SettleDaysChanged -= settleDays;
                 live.MeratHeld.SearchResultArrived -= searchArrived;
                 live.MeratHeld.BasketAdded -= basketAdded;
                 live.MeratHeld.BasketRemoved -= basketRemoved;

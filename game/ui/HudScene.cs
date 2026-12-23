@@ -199,6 +199,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchItemExtractionScroll();
         WatchUnlimitedEnchant();
         WatchEnchantTransform();
+        WatchMeratMarketErrors();
         // the portal and interact actions' notices & casting bar, the channel notices
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
@@ -488,6 +489,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchBlackMarket = null;
         unwatchShop?.Invoke();
         unwatchShop = null;
+        UnwatchMeratMarketErrors();
         unbindMeratQueue?.Invoke();
         unbindMeratQueue = null;
         unwatchBeauty?.Invoke();
@@ -1500,6 +1502,7 @@ public partial class HudScene : Node, IUiStageHost
         model.Player.Mesos = data.Mesos;
         SeedWallet(model.Player);
         upperHudSide = new Ms2.Ui.Hud.UpperHudController { MouseMode = GameOptions.MouseControl.Value, GamePadMode = GameOptions.GamePad.Use,
+            Maids = () => Ms2Godot.Net.LiveSession.Instance?.Maids, ServerTime = MasteryNow,
             Language = ClientLanguageIndex, BuildCommit = GatePath != null ? "" : ShortBuildCommit() };
         upperHudSide.GamePadClick += use => GameOptions.SetGamepadEnabled(GameOptions.GamePad, use, use);
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;

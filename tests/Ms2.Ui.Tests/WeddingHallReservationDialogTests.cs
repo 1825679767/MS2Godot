@@ -221,6 +221,52 @@ public class WeddingHallReservationDialogTests
         Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = t, Cost = 12345 }).Value.Text, Is.EqualTo("[12,345]"));
     }
 
+    /// <summary>The questions name the manager's groom and bride (weddingmanager.cpp:850, 885); a ticket booked by the bride has
+    /// the two names the other way round.</summary>
+    [TestCase((byte)0xD)]
+    [TestCase((byte)0x14)]
+    public void TheQuestionNamesTheGroomFirstWhoeverBooked(byte mode)
+    {
+        var q = Requests(Manager());
+        q.Str = k => k == "s_common_year_month_day_hour" ? "" : "{0}|{1}|{2}|{3}|{4}";
+        var t = new WeddingHallTicket(0, 1, 3, Now + 86400, true, 4, Partner, "Bri", "Gro", default, 0);
+        Assert.That(q.Request(new WeddingPacket(mode) { Ticket = t }).Value.Text, Does.StartWith("Gro|Bri|"));
+    }
+
+    [Test]
+    public void AChangeOfAnUnknownHallIsSilent()
+    {
+        var q = Requests(Manager());
+        var t = new WeddingHallTicket(0, 1, 99, Now + 86400, true, 4, Partner, "Gro", "Bri", default, 0);
+        foreach (var ticket in new[] { t, t with { PackageId = 99, HallId = 3 } })
+        {
+            Assert.That(q.Request(new WeddingPacket(0x14) { Ticket = ticket, Cost = 5 }), Is.Null);
+            Assert.That(q.Notice(new WeddingPacket(0x16) { Ticket = ticket, Cost = 5 }), Is.Null);
+        }
+    }
+
+    [Test]
+    public void AnOutcomeIsAChatLineAndTheNoRefundQuestionClosesTheWaitingBox()
+    {
+        var q = Requests(Manager());
+        var did = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        void Show(WeddingPacket m) => q.Show(m, text => did.Add("chat " + text), () => did.Add("next"), b => { did.Add("box"); boxes.Add(b); },
+            p => did.Add("send"));
+        Show(new WeddingPacket(0x13));
+        Assert.That(did, Is.EqualTo(new[] { "chat {s_wedding_hall_reserve_cancel_ok}" }));
+        did.Clear();
+        Show(new WeddingPacket(0x11) { Reason = 10 });
+        Assert.That(did, Is.EqualTo(new[] { "next", "box" }));
+        did.Clear();
+        Show(new WeddingPacket(0x11) { Reason = 5 });
+        Assert.That(did, Is.Empty, "no box for another reason, and the waiting one stays");
+        Show(new WeddingPacket(0x10));
+        Assert.That(did, Is.EqualTo(new[] { "box" }));
+        boxes[^1].InvokeCallback(0, null);
+        Assert.That(did, Is.EqualTo(new[] { "box", "send" }));
+    }
+
     /// <summary>The notice of a changed reservation names the hall of its hour, the day or the night one, as the request does.</summary>
     [Test]
     public void TheNoticeOfAChangeNamesTheHallOfItsHour()

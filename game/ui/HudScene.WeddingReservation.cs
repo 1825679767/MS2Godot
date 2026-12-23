@@ -84,15 +84,7 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
         };
-        if (r.Notice(m) is { } notice) { ChatLog.AddSystemLine(notice, TalkKind.SystemNotice); return; }   // FUN_1412751b0(.., 0x14): the chat line alone
-        if (r.Request(m) is not { } ask) return;
-        var box = MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
-        {
-            live.SendBirthdayWedding(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));
-            return true;
-        });
-        if (m.Mode == WeddingAction.NoRefundAnswer) MessageBoxQueue.Next();   // FUN_14151f200 (weddingmanager.cpp:631): the waiting box goes
-        MessageBoxQueue.Show(box);
+        r.Show(m, text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice), () => EnsureWeddingFlow()?.CloseWaitingBox(), MessageBoxQueue.Show, live.SendBirthdayWedding);
     }
 
     // the live run's steps

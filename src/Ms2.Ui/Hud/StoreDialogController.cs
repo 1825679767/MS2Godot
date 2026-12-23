@@ -28,6 +28,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "StoreDialog";
+    /// <summary>s_strStoreDialogOpen / s_strStoreDialogClose, m_c8 / m_d0 in the ctor (uistatuseventlistener.cpp:474-475).</summary>
+    public const string StoreOpenSound = "store_dialog_open", StoreCloseSound = "store_dialog_close";
+    protected override string DialogOpenSound => StoreOpenSound;
+    protected override string DialogCloseSound => StoreCloseSound;
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uistatuseventlistener.cpp:473)
 
     public const int UiId = 0x4e47;

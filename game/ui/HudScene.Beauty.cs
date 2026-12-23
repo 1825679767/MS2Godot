@@ -145,10 +145,12 @@ public partial class HudScene
             (beautyStyleFlow.Current?.Customize as BeautyCustomize)?.SaveColors();
             beautyFlow.Current?.OnItemEvent();
         }
-        void OnOwnCodiTabChanged(bool active)   // NotifyChangeActiveMyCodiTab (uiitemcoloringdialog.cpp:561, uiitemeditdialog.cpp)
+        void OnOwnCodiTabChanged(bool active)   // NotifyChangeActiveMyCodiTab (uiitemcoloringdialog.cpp:561, uiitemeditdialog.cpp, and the two beauty windows)
         {
             itemColoringFlow.Current?.OnActiveMyCodiTabChanged(active);
             itemEditFlow.Current?.OnCodiTabChanged(active);
+            beautyFlow.Current?.OnCodiTabChanged(active);        // uibeautyshopdialog.cpp:558
+            beautyStyleFlow.Current?.OnCodiTabChanged(active);   // uibeautyshopstyledialog.cpp:1399
         }
         void CloseBeautyAll()
         {

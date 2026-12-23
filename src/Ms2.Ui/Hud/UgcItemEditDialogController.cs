@@ -146,8 +146,9 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>The screenshot mode (FUN_140d86260 vfunc_2 is 1) and SaveScreenshot(kind).</summary>
     public Func<bool> ScreenshotMode = () => false;
     public Action<int> SaveScreenshot;
-    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload.</summary>
-    public Action MadeSound;
+    /// <summary>PlaySystemSound(PC_make_ugcItem) after a sent upload (uiugcitemeditdialog.cpp:2068, 2102, 2139, 2163).</summary>
+    public const string MakeSound = "PC_make_ugcItem";
+    public Action MadeSound = () => UiSound.Play(MakeSound);
     /// <summary>ShowSystemNotice(text).</summary>
     public Action<string> Notice = _ => { };
     /// <summary>The model radio changed (OnChangeModel): the avatar side.</summary>
