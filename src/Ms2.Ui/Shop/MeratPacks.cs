@@ -74,10 +74,6 @@ public static class MeratPacks
         return tables.Items.Get(pack.ItemId) is { SlotMax: > 1 } ? CountText(pack, false, tables) : "";
     }
 
-    /// <summary>GetStarPointText (@0x140ec05f0, uimeratmarketcommon.cpp:1047).</summary>
-    static string StarPointText(MeratPack p, UiModel model) => model.Player.StarPointEvent && p.HasPoint && p.Point > 0
-        ? ClientFormat.Format(model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", p.Point) : "";
-
     /// <summary>
     /// ASMeratMarketBuyBillData::FUN_1409ac6f0 (@0x1409ac6f0, asbilldata.cpp:410): the price, count text, star points and drop down of a
     /// bill row that shows the choice <paramref name="option"/>. False when the product has no such pack: it has no price then.
@@ -90,7 +86,7 @@ public static class MeratPacks
         if (model == null) return true;
         var tables = model.Tables;
         if (tables.Items.Get(packs[0].ItemId) != null) row.SelectedOption = OptionText(packs, option, tables);
-        row.StarPointText = StarPointText(packs[0], model);
+        row.StarPointText = MeratProductRules.StarPointText(model, packs[0].HasPoint, packs[0].Point);
         if (row.StarPointText.Length > 0)
         {
             row.PaybackType = 0xf;
@@ -100,7 +96,7 @@ public static class MeratPacks
         {
             bool byDay = ByDay(packs[0], tables);
             foreach (var p in packs)
-                row.Options.Add(new MarketBillOption(p.Id, CountText(p, byDay, tables), SaleText(p, tables), p.SalePrice, p.Price, StarPointText(p, model), p.Point));
+                row.Options.Add(new MarketBillOption(p.Id, CountText(p, byDay, tables), SaleText(p, tables), p.SalePrice, p.Price, MeratProductRules.StarPointText(model, p.HasPoint, p.Point), p.Point));
         }
         return true;
     }

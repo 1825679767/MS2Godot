@@ -1515,14 +1515,6 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             msg => SystemNotice?.Invoke(msg));
     }
 
-    /// <summary>GetStarPointText (uimeratmarketcommon.cpp:1047): with the star point event and a point price, the product's
-    /// s_meratmarket_text_add_star_point.</summary>
-    string StarPointText(PremiumProduct p)
-    {
-        if (!Pc.StarPointEvent || !p.PointPrice || p.Point <= 0) return "";
-        return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", (long)p.Point);
-    }
-
     /// <summary>
     /// PopulateMerat (@0x141b01480, uishopdialog.cpp:2971): the row of a star item; null without the item data and (outside
     /// buy back, with "usable items only" ticked) for an item the player cannot use or whose job is not recommended. The slot is
@@ -1569,7 +1561,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         slot.Add(("showRecipe", data.MaidId > 0));
         slot.Add(("showPreview", data.FunctionName == "UGCMapPackage"));
         slot.Add(("level", (uint)data.LevelLimit));
-        string star = StarPointText(prem);
+        string star = MeratProductRules.StarPointText(Model, prem.PointPrice, prem.Point);
         if (star.Length > 0) slot.Add(("starPoint", star));
         if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
             slot.Add(("requireAchieve", TaggedAchieveTitle(prem.AchieveId, prem.AchieveGrade, Common(0x308))));

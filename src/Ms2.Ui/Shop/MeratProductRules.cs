@@ -210,6 +210,12 @@ public static class MeratProductRules
     public static bool IsUgcGiftable(bool isOwnUgc, Func<int, bool> feature, Func<int, bool> shutdown) =>
         !isOwnUgc && shutdown?.Invoke(UgcGiftShutdownContent) != true && feature != null && feature(0x45) && feature(0x46);
 
+    /// <summary>GetStarPointText (@0x140ec05f0, uimeratmarketcommon.cpp:1047): the star points a product gives while the star point
+    /// event runs, "" without the event or without points (HasPointPrice).</summary>
+    public static string StarPointText(UiModel model, bool hasPoint, long point) =>
+        model.Player.StarPointEvent && hasPoint && point > 0
+            ? Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", point) : "";
+
     /// <summary>GetLevelLimitText (uimeratmarketcommon.cpp:930-947): the product's level limits (read unsigned) as the key's
     /// level_only / level_range text when both are set, level_min with only the lowest, else level_max.</summary>
     public static string LevelLimitText(short minLevel, short maxLevel, string key, Func<string, object[], string> commonKey)
