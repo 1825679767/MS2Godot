@@ -1597,6 +1597,8 @@ public partial class HudScene : Node, IUiStageHost
         ActionTooltip = new ActionTooltipController
         {
             HasPlayer = () => Ms2Godot.Net.LiveSession.Instance is { HasLocalPlayer: true },
+            // Unk_ActionKeyManager::IsEnabled: off while the player observes (stateobserver.cpp:405, :425)
+            Enabled = () => Ms2Godot.Net.LiveSession.Instance is not { } ls || ls.OwnCurStateIdNow != StateObserverController.StateId,
             Current = Code,
             Caption = ActionTooltipCaption,
             Title = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.ActionKeyTitle(Code()) : "",
@@ -1699,6 +1701,8 @@ public partial class HudScene : Node, IUiStageHost
             Log = s => GD.Print(s),
             // PlaySystemSound (table/systemsound.xml through the audio bank); the print is the no-bank fallback
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) GD.Print($"guide: system sound {key} is not played"); },
+            // CEffectService::PlayVoiceAt(voice, Point3::ZERO) (uiguideeventarrow.cpp:248-253, @0x14195bd90)
+            PlayVoiceAt = static voice => World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero),
             // the arrows' position sources (the client's singletons, uiguideeventarrow.cpp): the dialog registry, the
             // camera projection and the gates
             DialogOfName = FindGuideDialog,
@@ -2623,6 +2627,9 @@ public partial class HudScene : Node, IUiStageHost
                 CountInventoryItem = (id, tag) => Ms2Godot.Net.LiveSession.Instance?.CountInventoryItemForSmartPush(hudModel.Tables.Items, id, tag) ?? 0,
                 ItemName = id => hudModel.Tables.ItemName((int)id),
                 StartAutoInteraction = (id, count, recipe) => Ms2Godot.Net.LiveSession.Instance?.StartAutoInteraction(id, count, recipe),
+                FindBestBuffItemId = ability => SmartPushManager.BestBuffItemId(BagCategory(SmartPushManager.BuffItemCategory),
+                    hudModel.Tables.Skills.Skills, hudModel.Tables.Additional, ability),
+                UseBuffItem = id => CastItemSkill(BagFirstById(id)),                      // FUN_140a5e2e0 then FUN_140a635f0
                 FirstUseRedMerat = id => SmartPushTable.IsFirstUseRedMerat(id, hudModel.IsFeatureEnabled(0x10c)),
                 Sale = AutoActionSale,                                                    // GetAutoFishingSale / GetAutoPlayInstrumentSale
                 AutoFishingPackageName = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingName ?? "AutoFishing",
@@ -5250,6 +5257,7 @@ public partial class HudScene : Node, IUiStageHost
         slotSources.SkillCooldown = BagItemCooldown;
         slotSources.GemstoneLevel = hudModel.Tables.GemstoneUpgrades.Level;         // FUN_140626f20 (itemsocketsystemutil.cpp:205)
         slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
+        slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
         // PC::GetEquipByUid over the worn layers (offline: none worn)
         slotSources.Wears = session == null ? null : uid => session.Me is { } me && (WornHas(me.Equips, uid) || WornHas(me.Outfit2, uid) || WornHas(me.Gems, uid));
@@ -5444,6 +5452,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchQuickSlotState();
         WireClosetTabs();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        expBarCtrl.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
             p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);
@@ -5595,6 +5604,18 @@ public partial class HudScene : Node, IUiStageHost
             OpenGameMenu(slot);
             slot.QueueFree();
         });
+    }
+
+    readonly RayQuery bagFloorRay = RayQuery.CastRay(Movement.MoveConfig.DownRayGroups);
+
+    /// <summary>InvenSlot::vfunc_26's last check (invenslot.cpp:1491-1502): CPhysXHelper::CastRay from the player's point
+    /// (PCBase::FUN_1416767d0, the ridee's when riding) straight down on groups 0x389 with no length limit. True without a player's
+    /// body: the server decides.</summary>
+    bool FloorBelowPlayer()
+    {
+        if (OwnPlayer() is not { } p || !p.IsInsideTree()) return true;
+        var at = p.Mount?.Visual is { } ridee && IsInstanceValid(ridee) ? ridee.GlobalPosition : p.GlobalPosition;
+        return bagFloorRay.NearestDown(p.GetWorld3D().DirectSpaceState, at, 0f, p.GetRid(), Movement.MoveConfig.DownRayGroups) != null;
     }
 
     static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
@@ -6038,6 +6059,9 @@ public partial class HudScene : Node, IUiStageHost
             GuildPosterRestore = name => Ms2Godot.Net.LiveSession.Instance?.GuildPosters.Restore(name),
             SendUpload = SendUgcMode1,
             SendBannerReserve = req => Ms2Godot.Net.LiveSession.Instance?.SendUgc(req),
+            OpenWebUrl = WebBrowser.OpenExternal,   // FUN_1418fe1c0 (uicommon.cpp:705): ShellExecute of the address
+            BannerPreview = (id, path) => Field.Active?.BannerPictures?.ShowFile(id, path) == true,
+            BannerRestore = id => Field.Active?.BannerPictures?.Restore(id),
             PlayerName = () => Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name ?? "",
             FeatureEnabled = id => hudModel.IsFeatureEnabled(id),
             CanPay = UgcCanPay,
@@ -6045,7 +6069,6 @@ public partial class HudScene : Node, IUiStageHost
             SendConfirm = c => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcConfirmRequest(UgcHead(c))),
             LobbyProfile = (id, key) => GD.Print($"ugc: the lobby's profile key for {id} is not in the field"),
             SaveBuffer = SaveBackBuffer,
-            OpenWebUrl = WebBrowser.OpenExternal,   // ugcmanager_4.cpp:693, :712: the address as it is, in the outside browser (uicommon.cpp:705)
         };
         WireBannerPictures(m.BannerPictures);
         return ugc = m;
@@ -6882,6 +6905,7 @@ public partial class HudScene : Node, IUiStageHost
             MaxSlots = Ms2Godot.Net.BagSlotTable.LoadMax(assets.Packs),
             Wearer = () => me?.ToPcInfo(now()),
             LocalPlayerDead = () => me.Dead,              // PCBase::IsDead (FieldAddUser, UserState 12 / DeadUser, Revival)
+            FloorBelow = FloorBelowPlayer,
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
@@ -7036,6 +7060,7 @@ public partial class HudScene : Node, IUiStageHost
         // an item dragged off the bag (InvenSlot::vfunc_17 / vfunc_26) and the bag expand (RequestExpandSlots)
         c.CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport());
         c.IsSummoned = uid => live?.Me?.Pet is { } pet && pet.Uid == uid;
+        c.RideMaidUid = () => live?.Me?.Pet?.Uid ?? 0;                                            // PCBase::GetMaidUid (pcbase.cpp:3254)
         c.CharacterId = () => live?.CharacterId ?? 0;
         c.ItemUseError = item => itemUse?.Error(item) ?? 0;
         c.OpenDialog = id => { if (id == VipDialogController.UiId) OpenVip(); else GD.Print($"inventory: dialog 0x{id:x} is not in this HUD"); };

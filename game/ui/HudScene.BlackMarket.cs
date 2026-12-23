@@ -87,7 +87,6 @@ public partial class HudScene
     /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
     void BlackMarketTick()
     {
-        if (BlackMarketOpen) blackMarket.CheckDead();        // UIBlackMarketDialog::vfunc_72
         if (!BlackMarketOpen) { blackMarketTyped = false; return; }
         blackMarket.Process();
         if (!blackMarketTyped) return;
@@ -133,7 +132,8 @@ public partial class HudScene
                 Table = t.BlackMarket,
                 Searchable = t.BlackMarketSearchable,
                 ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
-                IsDead = () => live.Me.Dead,                                  // uiblackmarketdialog.cpp:161, :175
+                IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
+                LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
                 BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
                 ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,

@@ -2782,6 +2782,7 @@ public partial class LiveSession : Node
         ExchangeScrollSales.Clear();
         EventFieldPopups.Clear();
         ShutdownItems.Clear();
+        SaleItemsRestricted.Clear();
         QuestRewards.Clear();
         LevelUpPackage.Clear();
         BlueMarble.Clear();

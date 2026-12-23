@@ -152,7 +152,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>vfunc_72: dead while open → the dead notice and close.</summary>
     public void CheckDead()
     {
-        if (!IsDead() || IsClosed) return;
+        if (IsClosed || CloseAsked || !IsDead()) return;   // once: the close plays its tween
         Notice(CommonKey("s_blackmarket_error_not_useable_by_dead"));
         Close();
     }
@@ -378,9 +378,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         _ => null,
     };
 
-    /// <summary>vfunc_15: the current page's vfunc_5 each frame.</summary>
+    /// <summary>vfunc_15: the current page's vfunc_5 each frame, after vfunc_72's death check.</summary>
     public void Process()
     {
+        CheckDead();
         if (Root == null || IsClosed) return;
         if (curPage == 0) search.Tick();
         else if (curPage == 1) register.Tick();

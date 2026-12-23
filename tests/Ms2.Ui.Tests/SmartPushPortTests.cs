@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Xml.Linq;
@@ -306,6 +307,15 @@ public sealed class SmartPushPortTests
         Assert.That(boxes[0].Msg, Is.EqualTo("Use:Buff20000999"));
         boxes[0].Callback(0, boxes[0]);
         Assert.That(used, Is.EqualTo(new[] { 20000999 }));
+
+        // the yes searches the bag again (smartpush.cpp:1407, :1448): the item found then is used, none when it is gone
+        bestItem = 20000998;
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(used, Is.EqualTo(new[] { 20000999, 20000998 }));
+        bestItem = 0;
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(used, Has.Count.EqualTo(2));
+        Assert.That(queriedAbilities.Skip(4), Is.All.EqualTo(0x43), "always the push's own ability");
     }
 
     [Test]

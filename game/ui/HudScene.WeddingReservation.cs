@@ -51,6 +51,7 @@ public partial class HudScene
             Table = table,
             Now = () => live.ServerTime,
             CharacterId = () => live.CharacterId,
+            World = () => Ms2Godot.Flow.Session.ServerId,        // DAT_143ab2830, the picked server's id (scenestatemulti.cpp:552)
             InField = id => live.FieldUsers().Any(u => u.CharacterId == id),
             Portrait = p => live.FieldUsers().FirstOrDefault(u => u.CharacterId == p.CharacterId) is { } u
                 ? Net.ProfileImageService.Images.Path(u.CharacterId, u.Picture ?? "", true) : WeddingHallReservationDialogController.DefaultPortrait,

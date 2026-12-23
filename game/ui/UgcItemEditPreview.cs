@@ -35,6 +35,18 @@ public sealed partial class UgcItemEditPreview : Node
     readonly AvatarZoom[] zooms = new AvatarZoom[5];
     readonly Vector3[] targets = new Vector3[5], eyeDirs = new Vector3[5];
     readonly int[] builtItemId = new int[5];
+    readonly Ms2.Net.Packets.SkinColor?[] skins = new Ms2.Net.Packets.SkinColor?[5];
+    readonly int[] poses = new int[5];
+    readonly Body[] bodies = new Body[5];
+
+    /// <summary>What a player body's poses are played with.</summary>
+    sealed class Body
+    {
+        public AnimationPlayer Anim;
+        public ModelData Model;
+        public string Dir;
+        public Movement.ActionAnims Anims;
+    }
     readonly List<(MeshInstance3D Mesh, int Surface, Material Original)> overriddenMaterials = new();
 
     SubViewport view;
@@ -236,7 +248,8 @@ public sealed partial class UgcItemEditPreview : Node
     {
         try
         {
-            var (visual, anim, _, dir) = Look.PlayerLook.Build(builder, packs, own => controller.DressPc(own, 1));
+            var (visual, anim, md, dir) = Look.PlayerLook.Build(builder, packs, own => controller.DressPc(own, 1), null, skins[1]);
+            bodies[1] = new Body { Anim = anim, Model = md, Dir = dir };
             AddFaceRest(visual, dir);
             if (anim != null && anim.HasAnimation("idle")) anim.Play("idle");
             return visual;
@@ -255,7 +268,8 @@ public sealed partial class UgcItemEditPreview : Node
             int g = controller.ModelGender(model);
             if (g < 0) g = model == 2 ? 0 : 1;
             var look = new CharacterLook(0, "", (byte)g, 10, Array.Empty<Ms2.Net.Packets.EquipItem>(), DefaultMannequinSkin);
-            var (visual, anim, _, dir) = Look.PlayerLook.Build(builder, packs, _ => controller.DressPc(null, model), look);
+            var (visual, anim, md, dir) = Look.PlayerLook.Build(builder, packs, _ => controller.DressPc(null, model), look, skins[model]);
+            bodies[model] = new Body { Anim = anim, Model = md, Dir = dir };
             AddFaceRest(visual, dir);
             if (anim != null && anim.HasAnimation("idle")) anim.Play("idle");
             return visual;
@@ -303,6 +317,9 @@ public sealed partial class UgcItemEditPreview : Node
         ctrl.Turned += OnControlTurned;
         ctrl.Zoom += OnControlZoom;
         ctrl.CameraReset += OnControlReset;
+        if (model > 2) return;
+        ctrl.PoseChanged += OnControlPose;           // the player avatars: OnAvatarClickPose, OnAvatarSkinColor
+        ctrl.SkinColorChanged += OnControlSkin;
     }
 
     void UnbindControl(int model)
@@ -312,6 +329,8 @@ public sealed partial class UgcItemEditPreview : Node
         ctrl.Turned -= OnControlTurned;
         ctrl.Zoom -= OnControlZoom;
         ctrl.CameraReset -= OnControlReset;
+        ctrl.PoseChanged -= OnControlPose;
+        ctrl.SkinColorChanged -= OnControlSkin;
         boundControls[model] = null;
     }
 
@@ -327,6 +346,42 @@ public sealed partial class UgcItemEditPreview : Node
         if (activeModel < 0) return;
         ResetCamera(activeModel);
         PlaceCamera(activeModel);
+    }
+
+    /// <summary>UIAvatarPC::FUN_1418bca10 (@0x1418bca10, uiavatarbase.cpp:997, :1407): the shown body in the picked skin colours.</summary>
+    void OnControlSkin(uint color0, uint color1)
+    {
+        if (activeModel is < 0 or > 2) return;
+        skins[activeModel] = AvatarView.PackedSkin(color0, color1);
+        int model = activeModel;
+        ClearMaterialOverrides();
+        RebuildModel(model);
+        ShowModel(model);
+        if (poses[model] > 0) OnControlPose(poses[model]);
+    }
+
+    /// <summary>UIAvatarPC::ApplyPose (@0x1418bcd80, uiavatarbase.cpp:1471): 0 Idle_A, 1 Idle_B, 2 the held weapon's win pose,
+    /// 3 Emotion_MusicStart_A; a body without the sequence stays on its idle.</summary>
+    void OnControlPose(int pose)
+    {
+        if (activeModel is < 0 or > 2 || roots[activeModel] is not { } body || bodies[activeModel] is not { Anim: { } anim } b) return;
+        poses[activeModel] = pose;
+        var rig = Ms2Godot.Net.EquipApplier.RigOf(body);
+        rig?.SetState(pose == 2, pose == 2);
+        Ms2Godot.Net.EquipApplier.SetBattleStance(body, pose == 2);
+        if (pose is >= 1 and <= 3)
+        {
+            var anims = b.Anims ??= Movement.ActionAnims.Body(packs, builder, b.Model, anim, b.Dir);
+            string held = rig != null && Ms2.Ui.Items.WeaponStance.HoldsWeapons(true, true, rig.RightHand) ? rig.Prefix : "";
+            string name = pose switch
+            {
+                1 => "Idle_B",
+                2 => Ms2.Ui.Items.WeaponStance.WinPose(held, n => anims.Sequence(n) != null),
+                _ => "Emotion_MusicStart_A",
+            };
+            if (name != null && anims.Sequence(name) is { } key) { anim.Play(key); anim.Seek(0, true); return; }
+        }
+        if (anim.HasAnimation("idle")) anim.Play("idle");
     }
 
     void ApplyTurn(int model)

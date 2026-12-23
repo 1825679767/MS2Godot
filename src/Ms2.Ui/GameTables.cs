@@ -265,7 +265,7 @@ public sealed partial class GameTables
         interactNames = r.InteractNames;
         s.Adopt("stringfieldenterance", r.FieldEnterances);   // FieldEnteranceName reads it by number (SharedIds)
         raceNames = r.RaceNames;
-        common = GameStrings.Common(r.CommonStrings, r.KeyNames);
+        common = GameStrings.Common(r.CommonStrings, r.KeyNames, s.KoreanGivesWay);
         titleNames = r.TitleNames;
         itemNames = s.Adopt("itemname", r.ItemNames);
         if (r.ItemNamesPlural != null) s.Adopt("itemnameplural", r.ItemNamesPlural);
@@ -402,6 +402,7 @@ public sealed partial class GameTables
         MesoMarketBuyPayType = k.Int("MesoMarketBuyPayType", MesoMarketBuyPayType);
         MesoMarketTokenDetailUrl = k.String("MesoMarketTokenDetailUrl", MesoMarketTokenDetailUrl);
         CodiTabMaxDay = k.UInt("CodiTabMaxDay", CodiTabMaxDay);
+        GuildStorageGiftNeedPeriod = k.Int("guildStorageGiftNeedPeriod", GuildStorageGiftNeedPeriod);
         UGCImgUploadSizeLimit = k.Int("UGCImgUploadSizeLimit", UGCImgUploadSizeLimit);
         UGCImgFileCountCheck = k.Int("UGCImgFileCountCheck", UGCImgFileCountCheck);
         // SkillDataTable::LoadSkillData (skilloverlapcompare.cpp:1195): every ./Data/Xml/SkillData/*.xml (FindSkillFiles
@@ -1182,6 +1183,9 @@ public sealed partial class GameTables
     /// the guild create box (UIGuildDialog::OnClickCreateGuild), the create send (CGuildManager::FUN_1413b6d10) and
     /// CBanTextChecker::CheckGuildName.</summary>
     public int GuildCreatePrice = 1000, GuildCreateMinLevel = 0, GuildNameLengthMin = 2, GuildNameLengthMax = 10;
+    /// <summary>Client::Constants guildStorageGiftNeedPeriod (Define default 7: unit_1402ab440_constantsblocks.cpp:952): the days a
+    /// member must have been in the guild for a gift out of its storage (guildmanager.cpp:2972).</summary>
+    public int GuildStorageGiftNeedPeriod = 7;
     /// <summary>Client::Constants guildDonateMeso (Define default 10000: unit_1402ab440_constantsblocks.cpp:951): the meso of
     /// one guild donation (CGuildManager::FUN_1413b8540, UIGuildDialog's onClickDonate).</summary>
     public int GuildDonateMeso = 10000;

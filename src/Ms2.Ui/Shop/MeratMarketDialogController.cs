@@ -1133,6 +1133,13 @@ public sealed partial class MeratMarketDialogController : UiController
         data.Add(("dpDropDownJobSelectedIndex", selected));
     }
 
+    /// <summary>RefreshHome (uimeratmarketdialog.cpp:6527), the 0x6e packet: the open home page asks its list again.</summary>
+    public void RefreshHome()
+    {
+        if (Host?.Entity == null || IsClosed || CloseAsked || Tab != 0) return;
+        SelectCategory(ShopKindOf(Tab), 10);
+    }
+
     /// <summary>SelectCategory (@0x1412f9990): a shop category asks the shop's list.</summary>
     void SelectCategory(int kind, int category)
     {

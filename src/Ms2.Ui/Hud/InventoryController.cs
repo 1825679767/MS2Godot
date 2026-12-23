@@ -877,7 +877,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>GFxManager::FUN_1422aeed0(2): the cursor is over the UI, as last sampled. True by default: a drag off a slot
     /// returns the item.</summary>
     public Func<bool> CursorOverUi = () => true;
-    /// <summary>MyPC::FUN_141676a10()->GetMaidUid(): the maid item uid of the ride, 0 with none.</summary>
+    /// <summary>MyPC::FUN_141676a10()->GetMaidUid() (pcbase.cpp:3254-3258): the item uid of the player's summoned pet, 0 with none.</summary>
     public Func<long> RideMaidUid = () => 0;
     /// <summary>MyPC::FUN_141676b00(uid): the item is summoned (the summoned pet's item).</summary>
     public Func<long, bool> IsSummoned = _ => false;
