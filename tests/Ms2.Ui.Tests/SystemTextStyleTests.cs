@@ -467,6 +467,21 @@ public class SystemTextStyleTests
         Assert.That(problems, Is.Empty, string.Join("\n", problems));
     }
 
+    /// <summary>Unk_Inventory::RequestEquipItem plays the item's material sound and the refusals' warnings (inventory.cpp:1270-1274,
+    /// :1633-1643) whoever asks: every equip request the game makes has both hooks.</summary>
+    [Test]
+    public void EveryEquipRequestOfTheGameHasItsSounds()
+    {
+        var made = new List<string>();
+        foreach (var file in Directory.GetFiles(Path.Combine(RepoDir(), "game", "ui"), "*.cs", SearchOption.AllDirectories))
+            foreach (Match m in Regex.Matches(File.ReadAllText(file), @"new InventoryEquip\s*\{.*?\n\s*\};", RegexOptions.Singleline))
+            {
+                made.Add(Path.GetFileName(file));
+                Assert.That(m.Value, Does.Match(@"\bItemSound = ").And.Match(@"\bWarningSound = "), Path.GetFileName(file));
+            }
+        Assert.That(made, Is.Not.Empty);
+    }
+
     static string RepoDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
