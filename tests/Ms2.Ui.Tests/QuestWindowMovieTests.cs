@@ -339,6 +339,28 @@ public class QuestWindowMovieTests
         p.Done();
     }
 
+    /// <summary>A quest the server takes back with a result leaves the open journal; a result that keeps it changes nothing.</summary>
+    [Test, GameData]
+    public void AQuestTakenBackLeavesBoth()
+    {
+        foreach (bool native in new[] { false, true })
+        {
+            var j = Journal.Open(native, false);
+            var listeners = new QuestEventListeners { QuestLog = () => j.C, Data = j.C.Log.Table.Quest };
+            j.Click(RowX, RowY(1));
+            int id = j.C.GetSelectedID();
+            Assert.That(id, Is.Not.Zero);
+            listeners.Result(id, 1);
+            j.Pass(4);
+            Assert.That(j.C.GetSelectedID(), Is.EqualTo(id));
+            j.C.Log.State = new QuestShotState(j.C.Log.Table, PlayerLevel, j.State.Records.Where(r => r.IsActive && r.Id != id).Select(r => r.Id));
+            listeners.Result(id, 0);
+            j.Pass(4);
+            Assert.That(j.C.GetSelectedID(), Is.Zero, native ? "the window" : "the movie");
+            if (native) Assert.That((j.Native.Window.RowOf(id), j.Native.Window.Id, j.Native.Window.Hint), Is.EqualTo((-1, 0u, true)));
+        }
+    }
+
     /// <summary>The quest book sent anew closes the journal, in the time the close motion takes.</summary>
     [Test, GameData]
     public void ANewQuestBookClosesBoth()
