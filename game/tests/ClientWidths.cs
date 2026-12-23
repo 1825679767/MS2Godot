@@ -15,13 +15,14 @@ sealed class ClientWidths
 
     public double Of(string font, double size, string s)
     {
-        double w = 0;
+        double twips = 0;
         foreach (char c in s ?? "")
         {
             if (!advances.TryGetValue((font, c), out float a))
                 advances[(font, c)] = a = fonts.FontFor(font).GetStringSize(c.ToString(), HorizontalAlignment.Left, -1, 2048).X;
-            w += Math.Floor(a * size * 20 / 2048 + 0.5) / 20;
+            twips += Math.Floor(a * size * 20 / 2048 + 0.5);
         }
-        return w;
+        // a line that fills its place to the last twip fits, whatever the last digits of the sums
+        return Math.Max(0, twips - 0.01) / 20;
     }
 }
