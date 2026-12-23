@@ -333,7 +333,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_FieldLeaveDropOwnPcCancelsAutoInteraction()
     {
         string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
-        string dropBlock = BraceBlock(live, "void DropOwnPc()");
+        string dropBlock = BraceBlock(live, "void DropOwnPc(");
         // the field leave ends every own state record through EndOwnStateRecords (the re-add's path too)
         Assert.That(dropBlock, Does.Contain("EndOwnStateRecords();"));
         Assert.That(BraceBlock(live, "void EndOwnStateRecords()"), Does.Contain("autoInteraction?.Cancel();"));

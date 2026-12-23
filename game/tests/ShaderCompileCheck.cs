@@ -170,6 +170,7 @@ public partial class ShaderCompileCheck : Node
             .Concat(Net.CombatLayer.ShaderForms())
             .Concat(World.FieldRain.ShaderForms())
             .Concat(ScreenBrightness.ShaderForms())
+            .Concat(World.ScreenPassNode.ShaderForms())
             .Concat(Ui.ColorMap.ShaderForms())
             .Concat(Ui.Native.NativeMask.ShaderForms())
             .Concat(Ui.DamageText.ShaderForms())

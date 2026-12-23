@@ -225,6 +225,7 @@ public partial class ItemTooltipLookCheck : Node
                 if (k is not ("tooltip" or "itemName" or "itemGrade" or "iconPath")) all[k] = v is string t && s.Name.StartsWith("text_") ? k + ": " + t : v;
         Add("all_parts", all);
         MakeLineSamples();
+        MakeMarketSamples();
     }
 
     async Task Run()

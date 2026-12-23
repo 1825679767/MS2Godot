@@ -17,6 +17,8 @@ public enum ServerExtension {
     /// <summary>Smaller packets: the server's packets come as one compressed stream once the character is logged in (extension command
     /// Compressed); <see cref="MapleChannel"/> unpacks them, so everything above it reads the packets as ever.</summary>
     PacketCompression = 6,
+    /// <summary>A channel change on the same open field without a loading screen (extension command SeamlessChannel).</summary>
+    SeamlessChannel = 7,
     /// <summary>Login by HTTPS ticket: the login server sends an https address (extension command WebLogin) and the password goes
     /// there, never into a game packet (Ms2.Net.WebLogin).</summary>
     WebLogin = 8,
@@ -34,7 +36,7 @@ public readonly record struct ExtensionSet(ulong Bits) {
     /// <summary>The extensions this client build has: what it asks a server that offers extensions for.</summary>
     public static readonly ExtensionSet Implemented =
         Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.SessionResume, ServerExtension.PacketCompression,
-            ServerExtension.WebLogin, ServerExtension.BalanceTables, ServerExtension.DesignLabScript);
+            ServerExtension.SeamlessChannel, ServerExtension.WebLogin, ServerExtension.BalanceTables, ServerExtension.DesignLabScript);
 
     public bool IsEmpty => Bits == 0;
 

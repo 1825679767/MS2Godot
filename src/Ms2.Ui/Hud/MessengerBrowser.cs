@@ -789,10 +789,36 @@ public sealed class MessengerBrowser
         return LinkMarkup(href, color, name);
     }
 
+    /// <summary>FUN_140d2ce40 (:559): <see cref="MeratProductLink"/> put in the chat log's input only (m_pLog, FUN_141a24fb0).</summary>
+    public void LinkMeratProduct(Ms2.Net.Packets.MeratProduct product)
+    {
+        if (MeratProductLink(product) is { Length: > 0 } link) AppendToInput(link);
+    }
+
+    /// <summary>
+    /// FUN_140d2dc70 (:679): the link of a merat market product: the href 'event:searchFromMeratmarket,{id},7,{id},{ugc},,{category},{item}'
+    /// (CHATLINK_MERAT), the colour of its grade and its name in common 0xabe; "" for a product without a category.
+    /// </summary>
+    public string MeratProductLink(Ms2.Net.Packets.MeratProduct product)
+    {
+        if (product == null || Model == null) return "";
+        bool ugc = product.Kind == 1;
+        int category = ugc ? product.Ugc?.CategoryId ?? 0 : product.Premium?.CategoryId ?? 0;
+        if (category == 0) return "";
+        string id = (ugc ? product.Ugc.Uid : product.Premium.Id).ToString(CultureInfo.InvariantCulture);
+        int item = ugc ? product.Ugc.ItemId : product.Premium.ItemId;
+        int grade = ugc ? Tables.Items.Get(item)?.Rank ?? 0 : product.Premium.Grade;
+        string name = ugc ? Shop.MeratMarketRows.ProductName(product, Model) : product.Premium.Name;
+        string href = string.Create(CultureInfo.InvariantCulture, $"'event:searchFromMeratmarket,{id},7,{id},{(ugc ? 1 : 0)},,{category},{item}'");
+        return LinkMarkup(href, "#" + Tables.Items.TextColor(grade).ToString("x", CultureInfo.InvariantCulture),
+            Ms2.Quest.ClientFormat.Format(Tables.Common(0xabe) ?? "", name ?? ""));
+    }
+
     /// <summary>FUN_140d2ef00 (:802): "&amp;" in the text escaped (EscapeAmpersand, :460), then
-    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;.</summary>
+    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;. The entities of an angle bracket stay: a name a player typed comes escaped (<see cref="PlayerText.Escape"/>).</summary>
     public static string LinkMarkup(string href, string color, string text) =>
-        "<a href=" + href + "><FONT color='" + color + "'>[" + (text ?? "").Replace("&", "&amp;") + "]</FONT></a>";
+        "<a href=" + href + "><FONT color='" + color + "'>["
+        + (text ?? "").Replace("&", "&amp;").Replace("&amp;lt;", "&lt;").Replace("&amp;gt;", "&gt;") + "]</FONT></a>";
 
     /// <summary>
     /// FUN_141a24fb0 (uimessenger.cpp:3332): AppendToInput on each window whose name is GetState()->GetCurrentName()

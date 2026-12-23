@@ -6,7 +6,7 @@ namespace Ms2Godot.Ui;
 /// The cut scene movie pane's usm player (UICutSceneMovie::PlayUsm @0x14190ffc0, uicutscenemovie.cpp:392-404: the movie's
 /// VideoPlayer plays the path under the movie folder). The picture covers the screen on black, over the HUD (the pane is on
 /// UI layer 2, vfunc_52 :88). The usm's end (vfunc_31 "end", :279-284) and a load error (vfunc_30 "error", :271-275) stop
-/// the pane (vfunc_53) with nothing sent, so the server's trigger goes on at its own fallback unless the player skips (Esc asks box 0x88c,
+/// the pane (vfunc_53; the intro story's npc talk follows either) with nothing sent, so the server's trigger goes on at its own fallback unless the player skips (Esc asks box 0x88c,
 /// <see cref="Ms2.Ui.Hud.CutSceneMovie.AskExitOnEsc"/>, and a click on m_exit asks it too, <see cref="CutSceneBackMouse"/>; its OK runs Exit).
 /// The movie's sound is the usm's ADX stream, played at <c>MuteAll ? 0 : GetMovieVolume()</c> (:397, <see cref="Ms2.Formats.Options.GameOption.Sound.EffectiveMovieVolume"/>),
 /// set before Play as the client does (see <see cref="VideoPlayerNode"/>).
@@ -20,19 +20,25 @@ public partial class HudScene
     ColorRect cutSceneBack;
     VideoPlayerNode cutSceneVideo;
     string cutScenePath;
+    int cutScenePlay;       // CutSceneMovie.Plays of the movie the player has
     string cutSceneSubtitle = "";
 
     /// <summary>Harness: the usm layer is up.</summary>
     public bool CutSceneVideoShown => cutSceneLayer?.Visible == true;
+
+    /// <summary>Harness: the usm player's clock in seconds, -1 without a player.</summary>
+    public double CutSceneVideoTimeScripted => cutSceneVideo?.Time ?? -1;
 
     /// <summary>Plays the pane's usm while it plays: true when a usm shows (or ended this frame), false for a swf or no movie.
     /// Called every frame, with a movie or not, so the layer goes when the movie stops or the session ends.</summary>
     bool TickCutSceneVideo(Ms2.Ui.Hud.CutSceneMovie movie)
     {
         string path = movie?.IsPlaying == true ? movie.Path : null;
-        if (path != cutScenePath)
+        int play = path != null ? movie.Plays : 0;
+        if (path != cutScenePath || play != cutScenePlay)
         {
             cutScenePath = path;
+            cutScenePlay = play;
             cutSceneSubtitle = "";
             cutSceneVideo?.Stop();
             if (cutSceneLayer != null) cutSceneLayer.Visible = false;
@@ -93,7 +99,7 @@ public partial class HudScene
         {
             var movie = Ms2Godot.Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie;     // offline (headless checks): the HUD's own movie state
             GD.Print($"cut scene movie {movie?.CutSceneId}: {cutScenePath} ended, stopped");
-            if (movie?.IsPlaying == true && movie.Path == cutScenePath) movie.Stop();      // vfunc_31 "end" -> vfunc_53
+            if (movie?.IsPlaying == true && movie.Plays == cutScenePlay) movie.Stop();      // vfunc_31 "end" -> vfunc_53
         };
     }
 }

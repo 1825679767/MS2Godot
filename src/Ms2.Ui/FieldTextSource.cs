@@ -15,9 +15,11 @@ namespace Ms2.Ui;
 /// </summary>
 public static class FieldTextSource
 {
-    /// <summary>The html the view draws <paramref name="tf"/> from, or null when it draws the plain text.</summary>
+    /// <summary>The html the view draws <paramref name="tf"/> from, or null when it draws the plain text
+    /// (<see cref="AsTextField.DrawnText"/>). A password field is always drawn from its mask.</summary>
     public static string Html(AsTextField tf)
     {
+        if (tf.displayAsPassword) return null;
         var h = tf.RenderHtml;
         if (h is { Length: > 1 } && h[0] == '$')
             return tf.IsHtml && tf.Class?.Runtime?.Player?.Translate is { } tr && tr(h) is { } v && v != h ? v : null;

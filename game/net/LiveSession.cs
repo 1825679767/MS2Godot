@@ -264,7 +264,7 @@ public partial class LiveSession : Node
     {
         HomeRows = new Ms2.Ui.HomeOptionRows(fieldEntry.CubeMap);
         InitDungeonRecords();
-        Movie = new Ms2.Ui.Hud.CutSceneMovie(Send) { SoundFade = Ms2Godot.FieldAudio.CutSceneSoundFade, Layers = Ms2Godot.Ui.MovieLayerHost.Layers, AutoFindPause = () => AutoFind.Pause(), AutoFindResume = () => autoFind?.Resume() };
+        Movie = new Ms2.Ui.Hud.CutSceneMovie(Send) { SoundFade = Ms2Godot.FieldAudio.CutSceneSoundFade, Layers = Ms2Godot.Ui.MovieLayerHost.Layers, AutoFindPause = () => AutoFind.Pause(), AutoFindResume = () => autoFind?.Resume(), TalkToNearestNpc = () => World.FieldContents.Current?.TalkToNearestNpc(), CutSceneHoldsKeys = () => Cinematic.KeyMode };
         fieldEntry.CubeServiceCleared += ResetCubeService;   // FUN_1410b76a0 at each field teardown (worldservice_1.cpp:10015)
         CubeSelection = new Ms2.Ui.Hud.CubeSelection(() => CraftHolder);
         Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
@@ -1096,6 +1096,9 @@ public partial class LiveSession : Node
     public event Action<byte[]> BeautyPacketReceived;
     /// <summary>The wire profile of the game session (KMS until one is connected); the beauty readers differ by profile.</summary>
     public ProtocolProfile GameProfile => game?.Profile ?? ProtocolProfile.Kms2525;
+    /// <summary>The game connection is to a server of the extended dialect; false on any other server and with no game connection. Between
+    /// two servers (<see cref="Migrating"/>) it is the left one's answer, so a menu made again in that time keeps its entry.</summary>
+    public bool ExtendedServer => game is { } g ? g.Profile.ExtendedValues : Migrating && leftExtendedServer;
     /// <summary>The adventure data the client keeps in globals (DAT_143ab2958..3318): session-lived, so a field change keeps
     /// the exp, the filled level, the claimed levels and the missions.</summary>
     public readonly Ms2.Ui.AdventureData Adventure = new();
@@ -1264,6 +1267,8 @@ public partial class LiveSession : Node
     /// <summary>The fishing book's catch records (the Fishing packets, 0xC4, modes 7 and 8; scenestategame.cpp, FUN_140cd9840);
     /// session-lived, so a field change keeps them.</summary>
     public readonly Ms2.Ui.FishingBookData FishingBook = new();
+    /// <summary>The fields with extra drops of an extended server (0xE004), for the field rewards window; gone with the game connection.</summary>
+    public readonly Ms2.Ui.Hud.FieldRewardBook FieldRewards = new();
     /// <summary>The breakable objects' and liftable cubes' server states (RecvOp Breakable 0x4F, Liftable 0x73).</summary>
     public readonly Ms2.Ui.BreakableObjects Breakables = new();
     public readonly Ms2.Ui.LiftableObjects Liftables = new();
@@ -1505,7 +1510,11 @@ public partial class LiveSession : Node
     /// <summary>The revive dialog's sends (Revival 0x1F, RequestMoveField): fire and forget like the client's.</summary>
     public void SendRevival(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
     /// <summary>The field breakables' tag pass sends (Breakable 0x27, WorldService::FUN_141bc3560).</summary>
-    public void SendBreakable(Ms2.Net.Packets.BreakableRequest packet) => Send(packet);
+    public void SendBreakable(Ms2.Net.Packets.BreakableRequest packet)
+    {
+        Send(packet);
+        if (LiveCheck) GD.Print($"live: breakable request {packet}");
+    }
     /// <summary>The vibrate objects' tag pass sends (Vibrate 0x26, WorldService::FUN_141bc3560).</summary>
     public void SendVibrate(Ms2.Net.Packets.VibrateRequest packet) => Send(packet);
 
@@ -2067,7 +2076,7 @@ public partial class LiveSession : Node
     {
         if (!Enabled || Instance != null) return;
         parent.AddChild(Instance = new LiveSession { Name = "LiveSession", ProcessMode = ProcessModeEnum.Always });
-        Ms2.Ui.InputBlock.ConnectionHeld = static () => Instance?.game is { Resuming: true };
+        Ms2.Ui.InputBlock.ConnectionHeld = static () => Instance is { } s && (s.game is { Resuming: true } || s.KeepsField);
         WorldIdleTimer.Current = Instance.IdleTimer;   // WorldService::GetInstance() for the callers outside the session
         Field.Built += Instance.OnFieldBuilt;
         ProfileImageService.Attach(Instance);
@@ -2085,6 +2094,7 @@ public partial class LiveSession : Node
         ClearOwnRideLook();
         displayRanking?.Clear();
         exitCts.Cancel();
+        FreeOldLayers(all: true);
         CancelPendingMove();
         StopGuide();
         Ms2Godot.FieldAudio.EndCutSceneHold();   // nor a cut scene's sound fade out
@@ -3212,9 +3222,21 @@ public partial class LiveSession : Node
         return triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes is { } cubes && cubes.FurnitureSequenceTime(key, out seconds);
     }
 
+    (Field Field, Action Do) leavesTree;   // what the last built field's TreeExiting does here
+
+    /// <summary>One handler for each field, the last one: a field that stayed for another channel is built again, and the old channel's
+    /// layers are gone by then.</summary>
+    void WhenLeavesTree(Field field, Action act)
+    {
+        if (leavesTree.Field == field) field.TreeExiting -= leavesTree.Do;
+        leavesTree = (field, act);
+        field.TreeExiting += act;
+    }
+
     void OnFieldBuilt(Field field, ModelBuilder builder)
     {
         if (entry == null || game == null) return;   // a field with no game connection (the login and select scenes) has no game layers
+        var built = new HashSet<Node>(field.GetChildren());   // perf-ok: once per field build
         triggerField = field;
         ClearGuideCamera();
         fieldBuilder = builder;
@@ -3308,6 +3330,17 @@ public partial class LiveSession : Node
         dropLayer.CanStack = DropCanStack;
         dropLayer.Effects = () => FieldEffects;
         dropLayer.OwnerNpc = id => remote?.NpcRowOf(id);
+        dropLayer.FieldId = () => FieldId ?? 0;
+        dropLayer.InteractAt = at => InteractObjects?.FindNearest(new Ms2.Formats.Model.Vec3(at.X, at.Y, at.Z), skipDisabled: false)?.Row;
+        dropLayer.PcForward = id =>
+        {
+            float? rotZ = id == selfObject ? player != null && IsInstanceValid(player) ? player.FacingRotZ : null : remote?.UserRotZ(id);
+            if (rotZ is not { } z) return null;
+            Ms2.Ui.Skills.SkillHit.Axes(z, out var forward, out _);
+            return forward;
+        };
+        dropLayer.CharacterPosition = id => id == entry.Enter.CharacterId ? ClientPositionOf(player) : PcClientPositionOfCharacter(id);
+        dropLayer.NpcBoxCentre = id => remote?.NpcBoxCentre(id);
         dropLayer.ObjectKind = id => remote?.ObjectKind(id, selfObject) ?? (id == selfObject && selfObject != 0 ? 1 : 0);
         dropLayer.Sound = (path, kind, at) =>
         {
@@ -3341,20 +3374,27 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: drop system sound {key}: {(played ? "played" : "not played")}");
             DropSystemSound?.Invoke(key, played);
         };
-        field.TreeExiting += () => { if (drops == dropLayer) { drops = null; PickupKeyHeld = false; } };
         // the field is freed: its tracker stops filling Events (a newer field's layer is left alone); the guide stops and
         // updates on the map's unload (worldservice_1.cpp:10021)
         // the field's effects go with it: the own buffs' keep effect ids are forgotten, kept anew in the next field; the own
         // removes still queued play their held stop effects first, in this field (its effect ids are its own)
-        field.TreeExiting += () => OnFieldTreeExiting(layer);
+        WhenLeavesTree(field, () =>
+        {
+            if (drops == dropLayer) { drops = null; PickupKeyHeld = false; }
+            OnFieldTreeExiting(layer);
+        });
         AddReactorLayer(field, builder);
         // the field is whole: the entry's answer (the login's comes through the flow as well; only one goes out)
+        field.Loaded -= FieldLoaded;   // a field that stayed for another channel has it already
         field.Loaded += FieldLoaded;
+        channelLayers.Clear();
+        foreach (var child in field.GetChildren()) if (!built.Contains(child)) channelLayers.Add(child);
         GD.Print("live: remote layer ready");
     }
 
     internal void OnFieldTreeExiting(RemoteLayer layer)
     {
+        if (layer != null && !IsInstanceValid(layer)) return;   // a channel swap took this one down before the field went
         if (remote == layer)
         {
             // WorldService::FUN_141bbc580 (worldservice_1.cpp:10029-10075): every field actor runs PCBase::vfunc_15
@@ -3417,12 +3457,14 @@ public partial class LiveSession : Node
     /// <summary>SetMyPC(0) of a field change (RequestFieldEnter in game, GameToGame): the own PC's running invincible ends with
     /// it (<see cref="DropOwnPcInvincible"/>), the old field's player stops sending and the own object is unknown until the
     /// new field's FieldAddUser. A running ride item summon (StateSummon) goes with the old MyPC: its bar is cancelled and
-    /// nothing is sent.</summary>
-    void DropOwnPc()
+    /// nothing is sent. With <paramref name="keepBody"/> the node and what it wears stay for the new channel's
+    /// (<see cref="RebindChannelBody"/>); everything else of the old MyPC ends the same.</summary>
+    void DropOwnPc(bool keepBody = false)
     {
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
         ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
+        rideReturn.Clear();     // and the new MyPC with m_sp1608 null
         pendingOwnRide = null;
         OwnNoBoarding = false;  // ~PC: a new PC starts with m_b1224 false (pc.cpp:646)
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
@@ -3436,13 +3478,17 @@ public partial class LiveSession : Node
             player.PlayInstrumentFx.Drop();   // the StatePlayInstrument kept effects too, without STOP_MUSIC (pcbase.cpp:855-866); Player._ExitTree repeats it as a fallback
             player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
             player.FishingModels.Drop();      // StateFishing chair, effect and held rod too
-            player.Live = false; player.DeadFlag = false;
+            if (!keepBody) { player.Live = false; player.DeadFlag = false; }
         }
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
         if (OwnFieldCharacterId is long ownCharacter) PvpManager.Teams.MarkOffline(ownCharacter);
-        player = null;
-        ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
-        ownCostume.Clear();      // ~PC (pc.cpp:730): CostumeManager belongs to the PC
+        channelBody = null;
+        if (!keepBody)
+        {
+            player = null;
+            ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
+            ownCostume.Clear();      // ~PC (pc.cpp:730): CostumeManager belongs to the PC
+        }
         selfObject = -1;
         OwnHideAndSeek = null;   // the record is the PC's (PC::GetHideAndSeekInfo)
         hideAndSeekRecords.Clear();
@@ -3543,6 +3589,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;   // WorldService::LoadMap (worldservice_1.cpp:3324)
         // a trigger that moves the player with the cinematic key group on leaves it there
         Cinematic.FieldUnloaded();
+        Movie.FieldLeft();      // the trigger that would answer the movie's skip or end stays behind
         FishingFieldLeft();     // FUN_141bbc580 (worldservice_1.cpp:10132) → FUN_140cdac20: fishing ends with the old field
         ClearUgcBanners();      // FUN_141bbc580 empties the banner map m_708 (worldservice_1.cpp:10084)
         ClearQuestUserFind();   // drop polled user_find target, candidates, and caption on field leave / migration
@@ -3655,6 +3702,7 @@ public partial class LiveSession : Node
     {
         if (entry == null) return;
         fieldEntry.FieldLoaded(Send);
+        entryHold.Loaded();
     }
 
     /// <summary>ResponseFieldEnter went out (from LoadUgcMap or the cube drain); <paramref name="first"/> when the entry had
@@ -3662,6 +3710,7 @@ public partial class LiveSession : Node
     void FieldAnswered(ResponseFieldEnter answer, bool first)
     {
         if (answer == null || !first) return;
+        if (ChannelBodyWaits) entryHold.Answered();
         // MyPC::FUN_1415302e0's tables, loaded with the field rather than at the first placement, after the answer so the
         // field entry does not wait on them; a failed load stays null (ConfirmPlacement stops at InventoryCheckOpen) and is
         // tried again at the next field
@@ -3731,6 +3780,8 @@ public partial class LiveSession : Node
         var found = GetTree().Root.FindChild("Player", true, false) as Player;
         if (found == null || found.IsQueuedForDeletion()) return;
         bindPending = false;
+        if (ChannelBodyWaits && found == channelBody) { RebindChannelBody(found); return; }
+        channelBody = null;
         bool again = found == player && player.Live;   // a repeat of the own FieldAddUser on the same field
         if (again) SyncDeadFlag();   // its health first: the placement below must not run on the old body's flag
         PlaceAtAddUser(found);
@@ -3748,6 +3799,7 @@ public partial class LiveSession : Node
             // breakableobject.cpp:147-177); the new body was never in StateDead and builds none
             if (Tomb != null && IsInstanceValid(Tomb)) Tomb.QueueFree();
             ReapplyOwnRideOnAddedAgain();
+            if (triggerField != null && IsInstanceValid(triggerField)) triggerField.ApplyFieldFog();   // WorldService::OnObjectCreated (worldservice_1.cpp:3135): a fog effect's end values go
             player.EnterAddedAgain();
             return;
         }
@@ -3760,7 +3812,7 @@ public partial class LiveSession : Node
 
     void SendSync(System.Collections.Generic.List<(StateSync Record, int Tick)> records, bool ride)
     {
-        if (game == null) return;
+        if (game == null || channelBody != null) return;   // the new channel's server does not know the body yet
         var pk = new UserSyncOut { SyncNumber = syncNumber, ServerTick = game.Session.ServerTick, ClientTick = game.Session.ElapsedMs, Ride = ride };   // state.cpp:491-493: GetServerTick, then GetElapsedTime
         foreach (var r in records) pk.Records.Add(r);
         Send(pk);
@@ -3839,7 +3891,7 @@ public partial class LiveSession : Node
         player.InteractAnimEnded += () => { reactState?.SequenceEnded(); InteractObjects?.EndOwnResult(); };   // StateInteraction::EndOfSequence (0x8b / 0x8c)
         player.StateSyncOut += records => SendSync(records, false);
         player.RideSyncOut += records => SendSync(records, true);   // StateRideeController::vfunc_0 (state.cpp:537-562)
-        player.EarlySync = () => game?.Session?.Extensions.Has(Ms2.Net.Wire.ServerExtension.RemoteMotion) == true;
+        player.EarlySync = () => channelBody == null && game?.Session?.Extensions.Has(Ms2.Net.Wire.ServerExtension.RemoteMotion) == true;
         player.EarlySyncOut += (record, tick, ride) => Send(new RemoteMotionOut(record, tick, syncNumber, ride));   // docs/server-extensions.md, RemoteMotion
         player.HeldStateEntered += st => HeldItem.EnterState(st, Send);
         // StateEmotion / StateEmotionIdle: CSkillSystem::IsEmotionLearned(id, 1) of the own pc, and the bore constants
@@ -3929,6 +3981,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Update((uint)Time.GetTicksMsec());   // CRandomTargetEffectController::Update (worldservice_1.cpp:9918)
         TickTimeScale();   // before the game check: a ramp started in the game still ends when the link is gone
         if (game == null) { PumpLogin(); return; }
+        FreeOldLayers();
         DrainGame();   // each packet on its own: one that throws is warned and the next is handled (LiveSession.PacketFault.cs)
         if (game == null) return;   // a GameToGame let the connection go: the next server's comes with the migration
         ShutdownNotices.Tick((uint)Time.GetTicksMsec());   // the client platform's update @0x140c77e80
@@ -3968,10 +4021,10 @@ public partial class LiveSession : Node
         // FUN_140930f20 (unit_14092f420_accountsessionstate.cpp:897-909, worldservice_1.cpp:9916): clear g_143ab3150 at midnight
         if (Ms2.Net.MsTime.ZoneSet && Mastery.CheckDailyRollover(ServerTime)) MasteryEnvChanged?.Invoke();
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
-        inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
+        inGame ??= () => player != null && player.Live && channelBody == null;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
         // the read loop queues its last packet and then closes: with one left (or the warning of one that did not read), it is handled in the next frame and the close after it
-        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); FieldRewards.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -4265,6 +4318,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
                 playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
+                petProxies.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))
@@ -5242,6 +5296,7 @@ public partial class LiveSession : Node
                 var proxy = ProxyGameObj.Read(p.Reader());
                 Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
                 KeepPlayerProxy(proxy);
+                KeepPetProxy(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {
@@ -5319,6 +5374,10 @@ public partial class LiveSession : Node
             {
                 // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
                 if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
+            }
+            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.FieldRewardsOp && game.Profile.ExtendedValues)
+            {
+                if (Ms2.Net.Packets.FieldRewardMessage.TryRead(p.Body, out var rewards)) FieldRewards.Apply(rewards);
             }
             else
             {
@@ -5808,16 +5867,40 @@ public partial class LiveSession : Node
         if (TestHooks.Env(Hook.LIVE_DELETE) == "1")   // delete the last character through the dialog's OnDeletePC, then stop
         {
             int n0 = Session.List().Count;
-            // MS2_LIVE_DELETE_NAME: that character instead of the last
-            int at = Session.List().FindIndex(c => c.User.Name == TestHooks.Env(Hook.LIVE_DELETE_NAME));
-            Session.SelectedIndex = at >= 0 ? at : n0 - 1;
+            // MS2_LIVE_DELETE_NAME: that character instead of the last; a name that is not on the list deletes nobody
+            string wanted = TestHooks.Env(Hook.LIVE_DELETE_NAME);
+            int at = Ms2.Ui.ScriptedDelete.Row(Session.List().ConvertAll(c => c.User.Name), wanted);
+            if (at < 0) { GD.PrintErr($"live: delete run failed: '{wanted}' is not on the list of {n0}, nobody is deleted"); tree.Quit(1); return; }
+            string victim = Session.List()[at].User.Name;
+            // the row is selected as a click selects it: the box's answer compares the typed name with the previewed character's
+            // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
+            bool ListTakesInput() => tree.CurrentScene is Ui.CharacterListScene { ListReady: true } && Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
+            await Until(ListTakesInput, 1800);
+            // asked anew each time: a row whose character stands in another select field loads that field, with a new list scene
+            int MovieRow() => (tree.CurrentScene as Ui.CharacterListScene)?.ListIndex ?? -1;
+            void ClickRow(int row) => (tree.CurrentScene as Ui.CharacterListScene)?.SelectRow(row);
+            if (tree.CurrentScene is not Ui.CharacterListScene) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            if (MovieRow() != at || Session.SelectedIndex != at)
+            {
+                if (MovieRow() == at) { ClickRow(-1); await Frames(5); }
+                ClickRow(at);
+                await Frames(10);
+                await Until(ListTakesInput, 1800);
+            }
+            if (MovieRow() != at || Session.SelectedIndex != at)
+            {
+                GD.Print($"live: delete run failed: row {at} was not selected (movie row {MovieRow()}, dialog row {Session.SelectedIndex})");
+                tree.Quit(1); return;
+            }
             UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);
+            await Until(() => MessageBoxLayer.Instance is { Shown: true }, 600);
             await Frames(30);   // the confirmation box: the checkbox, the character's name, OK
             MessageBoxLayer.Instance?.Tick(0);
-            MessageBoxLayer.Instance?.Type(Session.List()[Session.SelectedIndex].User.Name);
+            MessageBoxLayer.Instance?.Type(victim);
             await Frames(30);
             MessageBoxLayer.Instance?.Click(0);
-            await Until(() => Session.List().Count < n0, 600); await Frames(60);
+            await Until(() => Session.List().Count < n0 || !Ms2.Ui.Hud.MessageBoxQueue.IsIdle, 600); await Frames(60);
+            if (Ms2.Ui.Hud.MessageBoxQueue.Current() is { } refusal) GD.Print($"live: delete run: the client says '{refusal.Msg}'");
             bool gone = Session.List().Count == n0 - 1 && flow.Current == GameFlow.State.Lobby;
             GD.Print(gone ? $"live: delete run done, {n0} -> {Session.List().Count}" : "live: delete run failed");
             tree.Quit(gone ? 0 : 1); return;

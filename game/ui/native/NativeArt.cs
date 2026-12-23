@@ -85,6 +85,9 @@ public sealed class NativeArt
         return list;
     }
 
+    /// <summary>In a symbol's path: the first part without a name that is a clip with frames of its own.</summary>
+    public const string Running = "*";
+
     /// <summary>Finds a symbol: by class in the movie (and its libraries), then in the shared movies.</summary>
     public (UiScope Scope, int Id)? Find(string movie, string symbol)
     {
@@ -96,7 +99,10 @@ public sealed class NativeArt
         for (int i = 1; i < parts.Length; i++)
         {
             var tl = scope.Symbol(id)?["timeline"] as JsonObject;
-            var child = (tl?["children"] as JsonArray)?.FirstOrDefault(c => (string)c["name"] == parts[i]);
+            var inside = scope;
+            var child = (tl?["children"] as JsonArray)?.FirstOrDefault(c => parts[i] == Running
+                ? c["name"] == null && c["id"] is { } own && (int?)inside.Symbol((int)own)?["timeline"]?["frames"] > 1
+                : (string)c["name"] == parts[i]);
             if (child == null) return null;
             if (child["id"] is { } cid) id = (int)cid;
             else if (FindClass(movie, (string)child["class"]) is { } r) (scope, id) = r;

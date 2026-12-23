@@ -5,7 +5,7 @@ using Ms2.Ui.Skills;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The perf gate's own buffs in a fight, the session's last window. <c>buffs</c>: <see cref="GateBuffsUp"/> buffs run beside the quick
+/// The perf gate's own buffs in a fight. <c>buffs</c>: <see cref="GateBuffsUp"/> buffs run beside the quick
 /// bar while every <see cref="GateBuffEvery"/> frames the oldest one ends and another comes. They go in as the server's packets do, so
 /// both kinds of icons do the same work.
 /// </summary>

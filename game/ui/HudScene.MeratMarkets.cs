@@ -87,6 +87,7 @@ public partial class HudScene
             Gms2 = live?.GameProfile.IsGms2 == true,
             Feature = MarketFeature,
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),
+            ScoreBalance = () => Ms2.Ui.Shop.CurrencyWallet.ScoreMerat(hudModel.Player),
             RedBalance = () => hudModel.Player.RedMerat,
             PlayerGender = () => hudModel.Player.Gender,
             PlayerJob = () => hudModel.Player.JobGroup,
@@ -108,7 +109,15 @@ public partial class HudScene
             OpenRegisterDialog = (mode, key) => OpenMeratMarketRegister(mode, key),
             OpenMaidRecipe = OpenMaidRecipeList,
             OpenInteriorPreview = OpenInteriorPreview,
-            OpenCoinShop = itemId => live?.SendShop(new SystemShopCoinRequest(itemId)),
+            OpenCoinShop = itemId => { if (ShopOpen) shop.Close(); live?.SendShop(new SystemShopCoinRequest(itemId)); },   // RequestCloseDialog(0x4e3b)
+            TogglePayback = TogglePayback,
+            PaybackButton = () => live?.Payback.MenuButton,
+            OpenWebPage = WebBrowser.Navigate,
+            CanOpenWebPage = WebBrowser.CanOpen,
+            ShopOpened = () => ShopOpen,
+            HeldCount = BagCountOf,
+            LinkKeyHeld = () => Input.IsKeyPressed(Key.Shift),
+            LinkProduct = p => ChatLog.LinkMeratProduct(p),
             StarShop = () => ToggleShopTab(8),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
@@ -266,6 +275,11 @@ public partial class HudScene
         gameMenu?.OnDialogOpened(0x4ec1);
         return c;
     }
+
+    /// <summary>Scripted runs: a window point on each icon of the market's preview.</summary>
+    public List<Vector2> MeratIconPointsScripted() => meratMarket is not { IsClosed: false } || meratMarketMovie == null ? new()
+        : meratMarket.PreviewEquip.Values.Select(i => i.ShownClip is Ms2.Avm2.Flash.AsDisplayObject o ? WindowPoint(meratMarketMovie, o) : null)
+            .OfType<Vector2>().ToList();
 
     /// <summary>CUIService::FUN_141add880 (@0x141add880, uiservice.cpp:1444-1447) -> UIMeratMarketDialog::SearchByText
     /// (@0x14130fa40, uimeratmarketdialog.cpp:6551): runs the text search on the open market, or opens it on tab 8 with it.</summary>
@@ -465,6 +479,7 @@ public partial class HudScene
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             DefaultUgcIconPath = Net.ProfileImageService.ProductIcons.DefaultIconPath,
+            ServerTime = () => live?.ServerTime ?? 0,
         };
         var bpIcons = Net.ProfileImageService.ProductIcons;
         var bpPendingIcons = new Dictionary<string, List<long>>(StringComparer.Ordinal);
