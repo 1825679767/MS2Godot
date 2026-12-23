@@ -48,7 +48,7 @@ public sealed partial class MinimapCanvas
     static readonly string[] Common =
     {
         "normalportal", "portal", "dungeonportal", "boss_portal", "player", "other", "quest", "taxi", "taxibest", "ping", "boss", "elite_boss", "event_boss", "enemy",
-        "telescope", "watchtower", "triggerobject", "quest_target_monster", "quest_target_object", "my_home", "friend_home", "uniquebox", "event_portal",
+        "telescope", "watchtower", "triggerobject", "quest_target_monster", "quest_target_object", "my_home", "friend_home", "uniquebox", "event_portal", "taming_pet",
     };
 
     /// <summary>The pictures of the marks most fields have; the others are flattened when the first of them comes.</summary>

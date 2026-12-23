@@ -194,6 +194,43 @@ public partial class HudTests
         Assert.That(ours.H.RT.Errors, Is.Empty);
     }
 
+    /// <summary>The marks that come from the server while the map stands: a pet to tame, a telescope at its first use, the own mark
+    /// after a death, and what leaves with the old channel.</summary>
+    [Test, GameData]
+    public void PetsTelescopesADeathAndAnotherChannelMarkTheNativeMinimapAsTheMovie()
+    {
+        var dead = new bool[1];
+        var pet = new Vec3(100, -100, 0);
+        void SetUp(MinimapController c, UiModel m)
+        {
+            c.LocalPlayer = () => (default, 90, dead[0]);
+            c.Marks.Add(new() { Entity = MinimapIcons.Telescope(false), Position = () => new Vec3(-100, 50, 0), GroupType = 3, TelescopeId = 7 });
+        }
+        var both = new[] { new MapRig(false, SetUp), new MapRig(true, SetUp) };
+        static string Frame(MapRig r, AsObject clip) => clip is MinimapMarker k ? k.Frame : Rt.ToString(r.H.Get(clip, "currentLabel"));
+        string Marks(MapRig r) => string.Join("; ", $"telescope {Frame(r, r.C.Marks[2].Clip)}", $"own {Frame(r, r.C.PlayerClip)}", $"pets {r.C.Pets.Count} shown {r.C.PetMarkShown(70)}", $"players {r.C.Others.Count}");
+        void Same(string after, string expected)
+        {
+            foreach (var r in both) r.Run(60);
+            Assert.That(both.Select(Marks), Is.All.EqualTo(expected), after);
+            SameMinimap(both[0], both[1], after);
+        }
+        Same("at the start", $"telescope {MinimapIcons.Telescope(false).Frame}; own idle; pets 0 shown ; players 1");
+        foreach (var r in both) r.C.AddPet(new() { ObjectId = 70, Position = () => pet });
+        Same("a pet", $"telescope {MinimapIcons.Telescope(false).Frame}; own idle; pets 1 shown True; players 1");
+        foreach (var r in both) r.C.EnableTelescopeFrame(7, false);
+        Same("a telescope used", "telescope enabled; own idle; pets 1 shown True; players 1");
+        dead[0] = true;
+        Same("dead", "telescope enabled; own die; pets 1 shown True; players 1");
+        dead[0] = false;
+        Same("alive again", "telescope enabled; own idle; pets 1 shown True; players 1");
+        foreach (var r in both) r.C.RemovePet(70);
+        Same("the pet gone", "telescope enabled; own idle; pets 0 shown ; players 1");
+        foreach (var r in both) r.C.ChannelLeft();
+        Same("another channel", "telescope enabled; own idle; pets 0 shown ; players 0");
+        Assert.That(both[1].H.RT.Errors, Is.Empty);
+    }
+
     static readonly (string, Action<MinimapController, UiModel>)[] MapStarts =
     {
         ("no picture", (c, _) => c.ImageName = null),
