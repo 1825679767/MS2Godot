@@ -87,6 +87,7 @@ public partial class HudScene
             ClosedCube = _ => live.TriggerEditor.Close(),
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        c.DepthLayerSwapped += m.SwapDepthLayer;
         c.Unloaded += () =>
         {
             m.Host.Unload();

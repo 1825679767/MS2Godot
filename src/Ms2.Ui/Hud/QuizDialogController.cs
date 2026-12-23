@@ -117,6 +117,7 @@ public sealed class QuizDialogController : UiController
     public const string CorrectFrame = "correct", IncorrectFrame = "incorrect";
 
     public override string Movie => "uiquizdialog";
+    public override int LoadLayer => CommonDepth.MassiveEvent;   // m_2c = 0x1e (uiquizdialog.cpp:73)
     public override string TypeName => Name;
     protected override string EntityMethod => "alignment";
     public override bool AlwaysOn => true;

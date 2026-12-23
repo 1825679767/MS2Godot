@@ -18,18 +18,29 @@ public sealed record MicrogameBox(string Tag, string Text, string Name, int Valu
     /// (microgamemanagercli.cpp:231, 252, 501, 521), the banner listeners' close question (uibannereventlistener.cpp:176, 268) and the
     /// event windows' own (uirpseventdialog.cpp:246, uicoupledanceeventdialog.cpp:274).
     /// </summary>
+    /// <remarks>A waiting box (microgamemanagercli.cpp:246-254, :515-523) is type 0 with the cancel as its only button
+    /// (SetButtonLabelIds(0x476, 0, 0)), so Esc cancels too; one whose time ran out answers <see cref="TimedOut"/> (its results return at
+    /// GetTimer().m_nButton != 0, uibannereventlistener.cpp:216). The others are type 1 (yes / no). Only the two request boxes let the player
+    /// walk on (FUN_141a02460(1), :230, :500), and none is modaless.</remarks>
     public MessageBoxData Create(Action<int> answered, string cancelLabel)
     {
-        var box = MessageBoxQueue.CreateWithCallback(Text, 1, (button, _) => { answered(button); return true; });
-        box.SetButtonPreset(1);
+        bool waiting = CancelLabelId != 0;
+        var box = MessageBoxQueue.CreateWithCallback(Text, waiting ? 0 : 1, (button, d) =>
+        {
+            answered(waiting && d.Timer.Button != 0 ? TimedOut : button);
+            return true;
+        });
         box.Extra = Tag;
-        if (CancelLabelId != 0) box.Btn0 = cancelLabel ?? "";
+        if (waiting) box.SetButtonLabels(cancelLabel, "", "");
         if (Seconds > 0) box.SetTimer(Seconds, 1, MessageBoxData.Common(0x2b8));
-        box.NoInputBlock = true;
-        box.Modaless = true;
+        box.NoInputBlock = Tag is MicrogameManager.RpsRequestTag or MicrogameManager.DanceRequestTag;
         box.EnterAllowed = false;
         return box;
     }
+
+    /// <summary>The answer of a waiting box whose time ran out: no cancel goes out, the server ends the request (else
+    /// <see cref="MicrogameManager.Tick"/>).</summary>
+    public const int TimedOut = -1;
 }
 
 /// <summary>
@@ -42,9 +53,6 @@ public sealed record MicrogameBox(string Tag, string Text, string Name, int Valu
 /// The scene supplies the boxes, notices and the player's checks.
 /// The own rock paper scissors state (StateMicroGameRps, <see cref="MicroGameRpsState"/>) and couple dance state
 /// (StateMicroGameCoupleDance, <see cref="MicroGameCoupleDanceState"/>) follow <see cref="StateChanged"/>.
-/// STILL-OPEN: the boxes' timer constant (m_boxSeconds), the reward notify dialog 0x4e5d, the buddy block check,
-/// the cube mode and sub scene checks, and the banner listeners' FUN_140b883c0 / FUN_140b884e0 / FUN_140b887b0 position and state
-/// checks (their delegates default to passing).
 /// </summary>
 public sealed class MicrogameManager
 {
@@ -86,13 +94,15 @@ public sealed class MicrogameManager
     public Func<bool> DanceEventRunning = () => true;
     /// <summary>The couple dance context's event id, 0 with none.</summary>
     public Func<int> DanceEventId = () => 0;
-    /// <summary>The box's timer (m_boxSeconds), STILL-OPEN: 0 sends none.</summary>
+    /// <summary>The clock of <see cref="Tick"/>, in ms.</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+    /// <summary>How long after the box's time a server that never answers holds the player in the waiting sub state.</summary>
+    public const int NoAnswerMs = 5000;
+    /// <summary>The box's timer (m_boxSeconds, the constant MicroGameRequestDuration); 0 sends none.</summary>
     public int BoxSeconds;
     /// <summary>Shows a box; closes the open box with the tag.</summary>
     public Action<MicrogameBox> ShowBox = _ => { };
     public Action<string> CloseBox = _ => { };
-    /// <summary>The reward notify dialog 0x4e5d is open (sub 10 reads only then).</summary>
-    public Func<bool> RewardDialogOpen = () => false;
     /// <summary>Sub 0x12: the couple dance event window 0x4f71 closes when it is open (vfunc_67).</summary>
     public Action CloseEventDialog = () => { };
 
@@ -105,6 +115,11 @@ public sealed class MicrogameManager
     /// <summary>The player state, partner or banner changed.</summary>
     public event Action StateChanged;
 
+    /// <summary>Whether the own PC is in the state after <see cref="StateChanged"/> entered it. The original asks the PC itself
+    /// (GetCurStateId), so a state the PC refused (dead, a mount without it, the partner's PC not there) is none; here the manager
+    /// goes back to idle.</summary>
+    public Func<int, bool> PlayerIs = _ => true;
+
     /// <summary>GetCurStateId of the local player.</summary>
     public int State { get; private set; } = StateIdle;
     public long Partner { get; private set; }
@@ -112,6 +127,9 @@ public sealed class MicrogameManager
     public int BannerId { get; private set; }
     /// <summary>The couple dance stage fallback when no own PC state machine is attached (see <see cref="MicroGameCoupleDanceState.Stage"/>).</summary>
     public int DanceRound { get; private set; }
+
+    long waitEnds;     // 0 = nothing awaited
+    bool waitIsOurs;   // the own request (its end sends the cancel), not an accepted one
 
     MicrogameBox request, waiting;
     /// <summary>The request box is open.</summary>
@@ -123,6 +141,7 @@ public sealed class MicrogameManager
     /// and the buttons answer whatever the state is, so a hit or an event end leaves an open request box answerable.</summary>
     public void ToIdle()
     {
+        waitEnds = 0;
         State = StateIdle;
         Partner = 0;
         SubState = 0;
@@ -152,7 +171,10 @@ public sealed class MicrogameManager
         Partner = partner;
         SubState = sub;
         BannerId = 0;
+        waitIsOurs = false;
+        AwaitAnswer();
         StateChanged?.Invoke();
+        LeaveRefused(state);
     }
 
     void EnterBanner(int id)
@@ -161,7 +183,32 @@ public sealed class MicrogameManager
         BannerId = id;
         SubState = SubBanner;
         Partner = 0;
+        waitEnds = 0;
         StateChanged?.Invoke();
+        LeaveRefused(StateBanner);
+    }
+
+    void AwaitAnswer() => waitEnds = BoxSeconds > 0 ? Clock() + BoxSeconds * 1000L + NoAnswerMs : 0;
+
+    /// <summary>
+    /// Ours: the end of a wait nobody answers. The waiting box's time out sends nothing (@0x140bac700, @0x140bacda0) and the waiting sub
+    /// state takes no move (vfunc_8), so the original stands until the server ends the request; without that packet the player could only be
+    /// freed by a hit or the partner's leave. <see cref="NoAnswerMs"/> after the box's time the player goes back to idle, the own request with
+    /// the cancel the box's button sends. The partner's client ends its side by its own check (the partner is in no micro game state).
+    /// </summary>
+    public void Tick()
+    {
+        if (waitEnds == 0 || Clock() < waitEnds) return;
+        waitEnds = 0;
+        if (State is not (StateRps or StateDance)) return;
+        CloseWaiting();
+        if (waitIsOurs) Send(State == StateRps ? new RpsCancelWaiting(Partner) : new DanceCancelWaiting(DanceEventId(), Partner));
+        ToIdle();
+    }
+
+    void LeaveRefused(int state)
+    {
+        if (State == state && !PlayerIs(state)) ToIdle();
     }
 
     void CloseWaiting()
@@ -190,13 +237,18 @@ public sealed class MicrogameManager
             case RpsRequestSentMessage s:
                 if (!InField(s.Target)) break;
                 Enter(StateRps, s.Target, SubRpsWaiting);
+                waitIsOurs = true;
                 waiting = new MicrogameBox(RpsWaitingTag, StringId(0xd0d), "", 0, s.Target, BoxSeconds, WaitingLabelId);
                 ShowBox(waiting);
                 break;
             case RpsAcceptedMessage a:
                 if (!InField(a.Target)) break;
                 CloseWaiting();
-                if (State == StateRps && Partner == a.Target && SubState == SubRpsWaiting) Notice(StringId(0xd10));
+                if (State == StateRps && Partner == a.Target && SubState == SubRpsWaiting)
+                {
+                    AwaitAnswer();
+                    Notice(StringId(0xd10));
+                }
                 break;
             case RpsDeclinedMessage d:
                 if (!InField(d.Target)) break;
@@ -208,6 +260,7 @@ public sealed class MicrogameManager
             case RpsResetMessage:
                 if (State != StateRps) break;
                 SubState = SubRpsReset;
+                waitEnds = 0;
                 StateChanged?.Invoke();
                 RpsRoundReset?.Invoke();
                 break;
@@ -229,13 +282,14 @@ public sealed class MicrogameManager
                 if (State == StateRps) RpsCardPlay?.Invoke(c);
                 break;
             case RpsRewardList l:
-                if (RewardDialogOpen()) RpsRewardList?.Invoke(l.Items);
+                RpsRewardList?.Invoke(l.Items);
                 break;
             case DanceBannerMessage: EnterBanner(BannerDance); break;
             case DanceRequestReceived r: OnDanceRequest(r.Value, r.Target); break;
             case DanceRequestSentMessage s:
                 if (!InField(s.Target)) break;
                 Enter(StateDance, s.Target, SubDanceWaiting);
+                waitIsOurs = true;
                 waiting = new MicrogameBox(DanceWaitingTag, StringKey("s_microgame_couple_dance_waiting"), "", s.Value, s.Target, BoxSeconds, WaitingLabelId);
                 ShowBox(waiting);
                 break;
@@ -245,7 +299,10 @@ public sealed class MicrogameManager
                 CloseWaiting();
                 if (!InField(a.Target)) break;
                 if (State == StateDance && Partner == a.Target && SubState == SubDanceWaiting)
+                {
+                    AwaitAnswer();
                     Notice(StringKey("s_microgame_couple_dance_response_accept"));
+                }
                 break;
             case DanceDeclinedMessage d:
                 if (!InField(d.Target)) break;
@@ -266,6 +323,7 @@ public sealed class MicrogameManager
                 CloseEventDialog();
                 if (!DanceEventRunning()) break;
                 CloseWaiting();
+                waitEnds = 0;
                 DanceRound = 0;
                 DanceStarted?.Invoke(st);
                 break;
@@ -325,12 +383,14 @@ public sealed class MicrogameManager
         ShowBox(request);
     }
 
-    /// <summary>HandleRpsGameRequestButton / HandleCoupleDanceRequestButton: the request box's button (0 accepts, another declines).</summary>
+    /// <summary>HandleRpsGameRequestButton / HandleCoupleDanceRequestButton (uimessagebox.cpp:2305, :2353): the request box's button
+    /// (0 accepts, another declines). A requester who left the field gets no answer and changes no state (:2312, :2362).</summary>
     public void RequestBoxResult(int button)
     {
         var box = request;
         if (box == null) return;
         request = null;
+        if (!InField(box.Target)) return;
         if (box.Tag == RpsRequestTag)
         {
             if (button == 0)

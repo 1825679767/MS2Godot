@@ -14,7 +14,6 @@ public partial class HudScene
 {
     DynamicActionDialogController dynamicAction;
     MovieDialog dynamicActionMovie;            // from open until the close
-    Action toggleDynamicAction;                // the hook the shared messenger log calls
     static readonly EmotionList offlineEmotions = new();
 
     bool DynamicActionOpen => dynamicActionMovie != null && dynamicAction?.IsClosed == false;
@@ -60,7 +59,6 @@ public partial class HudScene
         if (RequestOwnUse(me, QuickSlotWorld(), id, false) is { } r) UseOwnRecord(me, r);
     }
 
-    Func<string, bool> executeEmotion;         // the hook the shared messenger log calls
     readonly List<Emotion> validEmotions = new();
 
     /// <summary>UIMessenger::ExecuteEmotionCommand (<see cref="MessengerBrowser.ExecuteEmotionCommand"/>) over the own

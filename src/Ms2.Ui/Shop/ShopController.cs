@@ -99,6 +99,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<Hud.MessageBoxData> CurrentBox = Hud.MessageBoxQueue.Current;
     /// <summary>PlaySystemSound (shop_itembuy, shop_itemsell, shop_reset, system_notice_error_warningBag).</summary>
     public Action<string> Sound;
+    /// <summary>The chat line of a sale: FUN_1412750f0(item, count, 0x28b, 0x28a) (itemugcmesh.cpp:1106).</summary>
+    public Action<Item, uint> SoldLine;
     /// <summary>The local player's equipment record (MyPC) for compare tooltips (vfunc_49, uishopdialog.cpp:1303).</summary>
     public Func<PcInfo> Wearer;
     /// <summary>Shift key held (compare tooltip secondary slot).</summary>
@@ -1385,11 +1387,14 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         {
             ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
             StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
+            // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
+            EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled, Model.IsContentShutdown),
         };
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);
         row.Icon = icon;
         var param = new MarketBillParam { Type = 3, DialogId = 0x4e3b, Currency = currency, ShopId = info.ShopId, SourceKind = 4 };
+        param.Gift = Model.IsFeatureEnabled(0x45) && row.EnableGift;   // FUN_140eab940(IsGiftable(0)) (uishopdialog.cpp:2511-2512)
         param.Rows.Add(row);
         param.Buy = (pa, _) => QueueMeratBuys(pa, false, "", "");
         param.Tooltip = (args, _) => BillTooltip(args);
@@ -1423,7 +1428,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// The confirm callback of the bill (FUN_140ebded0 / FUN_140ebef60, uimeratmarketcommon.cpp:543 / :685): the payment map must be
     /// payable (FUN_140ebc590: a lack notice per currency, nothing sent), a buy (not a gift) needs the bag room per tab (FUN_140ebcc20,
     /// message 0xa01) and each product CanBuyPremiumProduct (meratmarketman.cpp:1745: job, level, PC bang, achievement, sold out,
-    /// selling window, event period). Nothing is queued unless every check passes.
+    /// selling window, event period). Nothing is queued unless every check passes. A gift takes the rows that can be gifted only
+    /// (IsChecked @0x140eacf60, :712) and leaves the buyer's own checks out: the item goes to another character.
     /// </summary>
     void QueueMeratBuys(MarketBillParam pa, bool gift, string name, string message)
     {
@@ -1431,7 +1437,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var rows = new List<MarketBillRow>();
         foreach (var r in pa.Rows)
         {
-            if (gift && !r.Checked) continue;
+            if (gift && !r.EnableGift) continue;
             if (r.Premium != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
@@ -1444,7 +1450,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             return;
         }
         if (!gift && !HasBagRoom(rows)) return;
-        foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
+        if (!gift) foreach (var r in rows) if (!CanBuyMerat(r.Premium)) return;
         foreach (var r in rows)
         {
             var prem = r.Premium;
@@ -2520,7 +2526,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1084-1107): checks count &gt; 0 and summoned pet (notice
     /// s_err_cannot_sell_petitem_summon), then sends Outbound 0x28 mode 5 (itemUid, count) and plays shop_itemsell
-    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send.</summary>
+    /// (:1104, PlaySystemSound of s_strShopItemSell), as the buy and the buyback play shop_itembuy after their send; the sold
+    /// item's chat line ends it (:1106, <see cref="SoldLine"/>).</summary>
     public bool RequestSellItem(Item item, int count)
     {
         if (item == null || count <= 0) return false;
@@ -2531,6 +2538,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         Send?.Invoke(new ShopSellRequest(item.Uid, count));
         Sound?.Invoke(SellSound);
+        SoldLine?.Invoke(item, (uint)count);
         return true;
     }
 

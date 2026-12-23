@@ -1643,15 +1643,10 @@ public sealed partial class NpcLayer
         if (again || (force && i.FaceKeySeq == seqId)) i.FaceKeys.Restart();
         i.Player.SpeedScale = speed;
         SyncBaked(i, 0.12f);
-        i.PlayedAt = Now; i.PlaySpeed = speed;
         Widen(i, seqId, a);
         i.Playing = name; i.Sequence = seqId; SequencesPlayed++;
         LiftSet(i);
-        // kept once per play, so the skill state's end (SkillEnd) reads no animation state each frame; from the player's
-        // position, since a Play of the animation already playing goes on from where it is rather than from its start.
-        // A looping kf's "end" key is thrown once per pass (NiControllerSequence.cpp:542-589), so its first pass ends there too
-        i.PlayEnds = Now + Math.Max(i.Player.CurrentAnimationLength - i.Player.CurrentAnimationPosition, 0) / Math.Max(speed, 0.01f);
-        i.PlayLoops = a.LoopMode != Godot.Animation.LoopModeEnum.None;
+        StartClock(i, a, speed);
         if (!i.PlayLoops)
         {
             var idle = hold || i.Model.HoldsLast.Contains(seqId) ? null : i.Model.Kfm.ByName("Idle_A");
@@ -1669,6 +1664,22 @@ public sealed partial class NpcLayer
         }
     }
 
+    /// <summary>
+    /// The layer's clock of the sequence the player was just told to play: when it started, its speed, whether its kf loops
+    /// and when its first pass ends. Every play sets all four: a baked body's text keys are read by them (<see cref="StepNpcKeys"/>),
+    /// so a play that left the last sequence's there threw its keys at that one's time and once per pass of that one's loop.
+    /// Kept once per play, so the skill state's end (SkillEnd) reads no animation state each frame; from the player's
+    /// position, since a Play of the animation already playing goes on from where it is rather than from its start.
+    /// A looping kf's "end" key is thrown once per pass (NiControllerSequence.cpp:542-589), so its first pass ends there too.
+    /// </summary>
+    void StartClock(Inst i, Godot.Animation a, float speed)
+    {
+        double rate = Math.Max(speed, 0.01f), at = i.Player.CurrentAnimationPosition;
+        i.PlayedAt = Now - at / rate; i.PlaySpeed = speed;
+        i.PlayEnds = Now + Math.Max(i.Player.CurrentAnimationLength - at, 0) / rate;
+        i.PlayLoops = a.LoopMode != Godot.Animation.LoopModeEnum.None;
+    }
+
     /// <summary>A live npc by object id (WorldService::FindObjectById), dead or not; null when there is none.</summary>
     public World.FieldNpcs.Placed Placed(int id) => inst.TryGetValue(id, out var i) ? i.Talk : null;
 
@@ -1678,6 +1689,15 @@ public sealed partial class NpcLayer
         if (!inst.TryGetValue(id, out var i) || i.Root == null || !GodotObject.IsInstanceValid(i.Root)) return null;
         var g = i.Root.GlobalPosition;
         return new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+    }
+
+    /// <summary>The centre of the npc's body box (CNpc::GetCollision's CBoxCollision, dropitem.cpp:503-513) in client space; null for an
+    /// npc that is not here or whose row has no box.</summary>
+    public System.Numerics.Vector3? BoxCentre(int id)
+    {
+        if (ClientPosition(id) is not { } p || !inst.TryGetValue(id, out var i) || (i.Talk?.Row ?? i.Model?.Row) is not { CollisionShape: "box" } row) return null;
+        System.Numerics.Vector3? bound = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null;
+        return Ms2.Ui.Skills.SkillHit.NpcBody(row, p, i.Yaw, i.ScaleAc * i.BuffRatio, bound, SequenceLift(i)).Center;
     }
 
     /// <summary>
@@ -2930,7 +2950,8 @@ public sealed partial class NpcLayer
 
     /// <summary>
     /// StateDeadNPC::vfunc_4's sequence: <see cref="Inst.DeadAnim"/> on the model once, at speed 1, and the exp number at its
-    /// end (m_bFinished). Played again when a death by the hp stat is thrown by the record that follows (<see cref="Hit"/>).
+    /// end (m_bFinished). Its text keys, a stump's death sound among them, are thrown once a pass from its own start, so once
+    /// for a kf that clamps, whatever the npc played before.
     /// </summary>
     void PlayDeadSequence(Inst i, NpcRow row)
     {
@@ -2949,6 +2970,7 @@ public sealed partial class NpcLayer
         i.Player.SpeedScale = 1f;      // StateDeadNPC::vfunc_4 plays it at 1.0 (statedead.cpp:250), whatever the last block's speed
         SyncBaked(i, 0.1f);
         i.Playing = name; i.Sequence = seq.Id;
+        StartClock(i, a, 1f);
         LiftSet(i);
         // EndOfSequence of the death sequence (statedead.cpp:291-309) at the end of its first pass, looping kf or not
         // (DeadStep); a body without a death sequence never gets there

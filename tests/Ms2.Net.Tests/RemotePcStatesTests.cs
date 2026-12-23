@@ -2651,18 +2651,18 @@ public class RemotePcStatesTests {
         Assert.That(bytes, Is.Zero, "bytes over 300 rps frames");
     }
 
-    [Test] public void CoupleDanceStateFacesPartnerPlaysEmotionAndAllocatesZeroBytes() {
+    [Test] public void CoupleDanceStateFacesPartnerPlaysTheNamedSequenceAndAllocatesZeroBytes() {
+        // the event names sequences ("Emotion_Dance_E"), not emotions ("dance_E"): no emotion table is asked
         var b = new Body();
         var e = new Emo();
-        e.Anims[("dance_a", 0)] = "Emotion_CoupleDance_A";
-        e.Seqs["Emotion_CoupleDance_A"] = (1.0, false);
+        e.Seqs["Emotion_Dance_E"] = (1.0, false);
         var sm = new RemotePcStates(b) { Emotion = e, ActorPosition = static id => id == 0x3003 ? new Vector3(0, 300, 0) : null };
         sm.Spawn(); Run(sm, 0.5f);
         sm.Push(Rec(RemotePcStates.StateMicroGameCoupleDance, 0xad, Vector3.Zero, Vector2.Zero, 0f,
-            tail: new CoupleDanceSyncTail(0x3003, true, "dance_a").ToBytes()));
+            tail: new CoupleDanceSyncTail(0x3003, true, "Emotion_Dance_E").ToBytes()));
         Run(sm, 0.2f);
         Assert.That((sm.Cur, sm.Sub, sm.CoupleDancePartner), Is.EqualTo((RemotePcStates.StateMicroGameCoupleDance, 0xad, 0x3003)));
-        Assert.That(e.Played, Contains.Item(("Emotion_CoupleDance_A", false)));
+        Assert.That(e.Played, Contains.Item(("Emotion_Dance_E", false)));
         b.Moves.Capacity = b.Moves.Count + 3000; b.MoveFlags.Capacity = b.MoveFlags.Count + 3000;
         long bytes = Alloc.Least(() => { for (int i = 0; i < 300; i++) sm.Update(1 / 60f); });
         Assert.That(sm.TargetYaw, Is.EqualTo(180f).Within(1e-3f));

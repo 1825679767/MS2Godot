@@ -50,6 +50,39 @@ public class PlatformCarryTests
     }
 
     [Test]
+    public void OnlyARisingMarkerWithItsTopAtTheFeetAsksForTheRay()
+    {
+        // PCBase::FUN_141678360 (pcbase.cpp:4060-4092): the ray runs from 50 above the feet down to them
+        var e = FieldObjectStatesTests.Platform("p");
+        e.Raw.Props["NxCollision"] = "True";
+        e.Raw.Props["ShapeDimensions"] = "150, 150, 150";
+        var b = new BreakableObjects();
+        b.AttachField(new[] { e });
+        var m = b.Find("p");
+        b.Update(1500, 1500);                       // on its way up, z 375
+        double top = PlatformRise.Top(m);
+        Assert.That(top, Is.EqualTo(525));
+        Vec3 Feet(double z, double x = 100) => new(x, 200, z);
+        Assert.That(PlatformRise.Under(b, Feet(top)), Is.True, "the top at the feet");
+        Assert.That(PlatformRise.Under(b, Feet(top - 49)), Is.True, "49 above the feet");
+        Assert.That(PlatformRise.Under(b, Feet(top - 60)), Is.False, "above the ray's start");
+        Assert.That(PlatformRise.Under(b, Feet(top + 5)), Is.False, "below the feet");
+        Assert.That(PlatformRise.Under(b, Feet(top, 400)), Is.False, "beside it");
+        Assert.That(PlatformRise.Under(null, Feet(top)), Is.False);
+        Assert.That(PlatformRise.Lift(m, 20), Is.EqualTo(535f), "the top + 10");
+        Assert.That(PlatformRise.Lift(m, 51), Is.Null, "past the ray's 50");
+        Assert.That(PlatformRise.Lift(null, 20), Is.Null, "the ray hit something that is no marker");
+
+        b.Update(3000, 3000);                       // arrived: still the way of the last frame
+        b.Update(3100, 3100);                       // its wait at the end
+        Assert.That(PlatformRise.Under(b, Feet(PlatformRise.Top(m))), Is.False, "standing");
+        b.Update(7500, 7500);                       // on its way back
+        Assert.That(PlatformRise.Under(b, Feet(PlatformRise.Top(m))), Is.False, "going down");
+        Assert.That(PlatformRise.Lift(m, 20), Is.Null);
+        Assert.That(PlatformRise.Under(new BreakableObjects(), Feet(top)), Is.False, "a field without markers");
+    }
+
+    [Test]
     public void ARideOffTakesTheRideesAnchorAsItWas()
     {
         // PCBase::vfunc_121 (pcbase.cpp:3373-3374): the rider's m_unk_ae0 / m_posAE8 become the ridee's as they are, so its

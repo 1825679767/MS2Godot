@@ -71,7 +71,7 @@ public class PlayInstrumentDialogTests
     }
 
     static Rig Open(string set, int slotCount = 3, string defaultOctave = "o5", bool percussion = false, bool inventoryClosed = false,
-                    MemoryFolder folder = null)
+                    MemoryFolder folder = null, PlayInstrumentDialogController.KeptState kept = null, bool instrumentSet = true)
     {
         var (packs, src) = Data(set);
         var r = new Rig();
@@ -89,7 +89,7 @@ public class PlayInstrumentDialogTests
             FindItem = u => r.Items.TryGetValue(u, out var i) ? i : null,
             CategoryOfInstrument = table.CategoryOfInstrument,
         };
-        r.M.SetInstrument(InstrumentId, InstrumentUid);
+        if (instrumentSet) r.M.SetInstrument(InstrumentId, InstrumentUid);
         r.M.EnterPcState();
         r.C = new PlayInstrumentDialogController
         {
@@ -102,6 +102,7 @@ public class PlayInstrumentDialogTests
             OpenInventoryAtTab = r.InventoryTabs.Add,
             Tick = () => r.Now,
         };
+        if (kept != null) r.C.Kept = kept;
         var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
         var (rt, p) = src.Open(r.C.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1600; p.StageH = 1200;
@@ -160,6 +161,70 @@ public class PlayInstrumentDialogTests
         Assert.That(r.C.SlotCount, Is.EqualTo(2));
         Assert.That(r.C.TabIndex, Is.EqualTo(0));
         Assert.That(r.M.Ensemble, Is.True, "the keyboard tab is the ensemble mode");
+    }
+
+    /// <summary>OnLoadComplete (@0x14100a470) reads the manager's instrument: the slot count and the bag's score tab come only from one set
+    /// before the load (SetInstrument @0x140d07130 stores it, then opens the dialog).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_load_takes_the_score_slots_and_the_bag_from_the_set_instrument(string set)
+    {
+        var r = Open(set, slotCount: 3, inventoryClosed: true);
+        Assert.That(r.C.SlotCount, Is.EqualTo(3));
+        Assert.That(r.InventoryTabs, Is.EqualTo(new[] { 7 }));
+        Assert.That(Open(set, slotCount: 3).InventoryTabs, Is.Empty, "an open bag is left alone");
+        var none = Open(set, slotCount: 3, inventoryClosed: true, instrumentSet: false);
+        Assert.That((none.C.SlotCount, none.InventoryTabs.Count), Is.EqualTo((1, 0)), "no instrument yet: the load stops before both");
+    }
+
+    /// <summary>m_nOctave is set by the constructor only (uiplayinstrumentdialog.cpp:398); the unload (vfunc_26 @0x14100ac50) leaves it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_octave_is_kept_over_a_close(string set)
+    {
+        var kept = new PlayInstrumentDialogController.KeptState();
+        var r = Open(set, kept: kept);
+        r.C.OnCallback("OnOctave", new object[] { 2 });
+        Assert.That(r.C.Octave, Is.EqualTo(6));
+        r.C.Close();
+        var again = Open(set, kept: kept);
+        Assert.That(again.C.Octave, Is.EqualTo(6));
+        Assert.That(again.C.NoteOf(1), Is.EqualTo(6 * 12 + 11 + 1));
+        Assert.That((again.C.SlotCount, again.C.Mode), Is.EqualTo((3, r.C.Mode)), "only the octave is kept");
+    }
+
+    /// <summary>CheckPlayState @0x140d0b030 (a new party leader): SetMode(GetMode()), so a playing solo score keeps its stop button and
+    /// time, and an idle ensemble page changes its button with the leader.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void A_new_party_leader_takes_the_dialogs_own_mode_again(string set)
+    {
+        var r = Open(set);
+        r.C.OnCallback("OnSelectTab", new object[] { 1 });
+        r.C.OnCallback("OnItemDragEnd", new object[] { 1, Slot(ScoreUidA), null });
+        r.C.OnCallback("onPlayNote", Array.Empty<object>());
+        r.M.OnPacket(new InstrumentMessage.ScoreStart(0, 0, 5, default, 100, 40, 0, false, ""));
+        Assert.That(r.C.Mode, Is.EqualTo(3));
+        int sent = r.Sent.Count;
+        Assert.That(r.M.CheckPlayState(), Is.True);
+        Assert.That((r.C.Mode, r.M.Performing, r.Sent.Count), Is.EqualTo((3, true, sent)));
+        object scorePage = r.Child("m_playScorePage");
+        bool Visible(string n) => Rt.ToBoolean(r.Host.Get(r.Child(n, scorePage), "visible"));
+        Assert.That((Visible("m_stop"), Visible("m_play"), Visible("m_timeText")), Is.EqualTo((true, false, true)));
+
+        var e = Open(set);
+        bool leader = false;
+        e.C.IsPartyLeader = () => leader;
+        e.C.OnCallback("OnSelectTab", new object[] { 1 });
+        e.C.OnCallback("onNoteRadioSelectChange", new object[] { 1 });
+        string Label() => Rt.ToString(e.Host.Get(e.Child("m_play", e.Child("m_playScorePage")), "label"));
+        string ready = Label();
+        leader = true;
+        Assert.That(e.M.CheckPlayState(), Is.True);
+        Assert.That(e.C.Mode, Is.EqualTo(1));
+        Assert.That(Label(), Is.Not.EqualTo(ready).And.Not.Empty);
+        e.C.Close();
+        Assert.DoesNotThrow(() => e.M.CheckPlayState(), "a closed dialog no longer listens");
     }
 
     [TestCaseSource(nameof(Sets))]

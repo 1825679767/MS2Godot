@@ -26,6 +26,7 @@ public sealed class GemstoneUpgradeTable
     // read once, on the first thread that asks; another that asks meanwhile waits for that read (the field's prefetch reads it
     // on a worker while a hover may ask on the main thread)
     readonly Lazy<Dictionary<int, Row>> rows;
+    readonly BalanceView<IReadOnlyDictionary<int, Row>> inUse;          // the rows with the connected server's numbers
 
     /// <summary>How many times the table was read, for the tests: at most once.</summary>
     internal int Loads;
@@ -36,6 +37,15 @@ public sealed class GemstoneUpgradeTable
     {
         this.packs = packs;
         rows = new(LoadRows, LazyThreadSafetyMode.ExecutionAndPublication);
+        inUse = new(BalanceOverlay.Of(packs), set => set.Over(rows.Value, BalanceSection.Gemstone, id => id, 1, WithNumbers));
+    }
+
+    /// <summary>The next gem and the count of each ingredient, by place; the counts only for as many ingredients as the row has.</summary>
+    internal static Row WithNumbers(Row row, long[] n)
+    {
+        bool counts = n.Length - 1 == row.IngredientCounts.Count && !row.IngredientCounts.Select(c => (long)c).SequenceEqual(n.Skip(1));
+        if (row.NextItemId == n[0] && !counts) return row;
+        return row with { NextItemId = (int)n[0], IngredientCounts = counts ? n.Skip(1).Select(c => (int)c).ToArray() : row.IngredientCounts };
     }
 
     /// <summary>FindData (:233): the row of an item id, null when none.</summary>
@@ -50,7 +60,7 @@ public sealed class GemstoneUpgradeTable
     /// <summary>The gem ids that have a row.</summary>
     public IEnumerable<int> ItemIds => Rows().Keys;
 
-    Dictionary<int, Row> Rows() => rows.Value;
+    IReadOnlyDictionary<int, Row> Rows() => inUse.Value;
 
     Dictionary<int, Row> LoadRows()
     {

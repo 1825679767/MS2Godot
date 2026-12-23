@@ -403,6 +403,26 @@ public class BagWindowTests
         Assert.That(look.Over.Where(l => l.NeedsIcon).Select(l => l.Symbol), Is.EqualTo(new[] { "export_slot_pet_skin_frame" }));
     }
 
+    /// <summary>A window that prepares <see cref="BagSlotLook.Symbols"/> has every picture of every slot before it opens: one that is
+    /// first made when it is drawn costs that frame, and is not in the check that decides whether the window can open.</summary>
+    [Test]
+    public void EveryPictureASlotCanShowIsOneTheWindowPrepares()
+    {
+        var shown = new HashSet<string>();
+        void Read(params (string, object)[] members) { var l = LookOf(members); foreach (var layer in l.Under.Concat(l.Over)) shown.Add(layer.Symbol); }
+        for (int i = 0; i <= 8; i++)
+        {
+            Read(("itemGrade", i));
+            Read(("itemPetRank", i));
+            Read(("ugctag", i));
+        }
+        foreach (string flag in new[] { "itemPet", "itemCash", "itemSkin", "questProgress", "questBeginAble", "itemPcBang", "itemVIP", "itemWedding", "itemIconLock",
+            "itemIconUnLock", "itemPiece", "itemLock", "itemConditionLock", "disable", "itemSeal", "itemNew", "itemEquip", "itemSummon", "itemEvent", "updateIconSearchOn", "itemPetSkin" })
+            Read((flag, true));
+        Read(("unlimited", 3), ("enchant", 12), ("itemCount", "7"), ("itemSeason", "2"));
+        Assert.That(shown, Is.EquivalentTo(BagSlotLook.Symbols));
+    }
+
     [Test]
     public void TheSlotsAreHitWhereTheLayoutPutsThem()
     {

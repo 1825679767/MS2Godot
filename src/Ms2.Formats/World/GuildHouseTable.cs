@@ -22,13 +22,17 @@ public sealed class GuildHouseTable
         IReadOnlyList<int> Facilities, uint FieldId, string ThumbnailPath, string ImagePath);
 
     readonly SortedDictionary<(int Level, int Theme), House> houses = new();
+    readonly BalanceView<IReadOnlyDictionary<(int Level, int Theme), House>> inUse;
 
     /// <param name="available">IsElementAvailable of a row (its locale and feature); every row when null.</param>
     public GuildHouseTable(PackSet packs, Func<XElement, bool> available = null)
-        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available) { }
+        : this(HousingTable.EntryOf(packs, File) is { } e ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)) : null, available, BalanceOverlay.Of(packs)) { }
 
-    public GuildHouseTable(XDocument doc, Func<XElement, bool> available = null)
+    public GuildHouseTable(XDocument doc, Func<XElement, bool> available = null, BalanceOverlay balance = null)
     {
+        inUse = new(balance, set => set.Over(houses, BalanceSection.GuildHouse, k => BalanceSet.Pair(k.Level, k.Theme), 3, (h, n) =>
+            h.UpgradeReqGuildLevel == n[0] && h.UpgradeCost == n[1] && h.RethemeCost == n[2] ? h
+                : h with { UpgradeReqGuildLevel = (int)n[0], UpgradeCost = (int)n[1], RethemeCost = (int)n[2] }));
         if (doc?.Root is not { Name.LocalName: "ms2" } root) return;
         foreach (var n in root.Elements("guildHouse"))
         {
@@ -42,7 +46,7 @@ public sealed class GuildHouseTable
     }
 
     /// <summary>GetHouse(level, theme): the row, else null.</summary>
-    public House Get(int level, int theme) => houses.TryGetValue((level, theme), out var h) ? h : null;
+    public House Get(int level, int theme) => inUse.Value.TryGetValue((level, theme), out var h) ? h : null;
 
     /// <summary>GetHouseKeys: (level, theme) ascending (the client's std::map of a pair).</summary>
     public IEnumerable<(int Level, int Theme)> Keys() => houses.Keys;

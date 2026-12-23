@@ -285,6 +285,7 @@ public class RealEstateDialogTests
         };
         Load(c);
         Assert.That(c.Host.Entity, Is.Not.Null);
+        Assert.That(System.Convert.ToDouble(c.Host.Get(c.Host.Entity, "y")), Is.EqualTo(34), "the window's top offset, DAT_1439f8cd4");
         Assert.That(c.OnCallback("OnShrinkArea", []), Is.True);         // feature 0xe4 off: nothing
         Assert.That(boxes, Is.Empty);
         shrink = true;

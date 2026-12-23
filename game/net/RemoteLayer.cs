@@ -284,6 +284,8 @@ public sealed partial class RemoteLayer : Node3D
     public bool NpcHidden(int objectId) => npcs.IsHidden(objectId);
     /// <summary>A field npc's or pet's position in client space (vfunc_18), dead or not; null when it is not here.</summary>
     public System.Numerics.Vector3? NpcPositionOf(int objectId) => npcs.ClientPosition(objectId);
+    /// <summary>The centre of a field npc's body box (<see cref="NpcLayer.BoxCentre"/>).</summary>
+    public System.Numerics.Vector3? NpcBoxCentre(int objectId) => npcs.BoxCentre(objectId);
     /// <summary>A field npc's or pet's emotion is battle (PCBase m_unk_160, vfunc_65), as the sync's emotion bit set it.</summary>
     public bool NpcInBattle(int objectId) => npcs.InBattle(objectId);
     /// <summary>A player's position in the client's z-up coordinates (WorldService::FindPCById then vfunc_18): a shown

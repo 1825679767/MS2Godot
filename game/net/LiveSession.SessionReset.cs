@@ -65,6 +65,8 @@ public partial class LiveSession
         // the login server's dialect: the next login sets it again (FetchServerListAsync), so a single player game started from
         // the launcher after a session on an extended server files items by the stock tab rule
         r.Register("serverDialect", () => Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialect.Stock);
+        // the server's balance numbers: a single player game started after the session has the data files' ones
+        r.Register(nameof(balance), () => { ResetBalance(); balancePacks = null; });
         r.Register(nameof(ChannelLoads), () => { ChannelLoads.Clear(); lastChannelLoadAsk = long.MinValue / 2; });
         r.Register(nameof(LastLoginRefusal), () =>
         {
@@ -254,6 +256,7 @@ public partial class LiveSession
         r.Register(nameof(ExchangeScrollSales), () => ExchangeScrollSales.Clear());
         r.Register(nameof(EventFieldPopups), () => EventFieldPopups.Clear());
         r.Register(nameof(ShutdownItems), () => ShutdownItems.Clear());
+        r.Register(nameof(SaleItemsRestricted), () => SaleItemsRestricted.Clear());
         r.Register(nameof(QuestRewards), () => QuestRewards.Clear());
         r.Register(nameof(LevelUpPackage), () => LevelUpPackage.Clear());
         r.Register(nameof(BlueMarble), () => BlueMarble.Clear());
@@ -280,6 +283,7 @@ public partial class LiveSession
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
         r.Register(nameof(OwnRideAction), () => OwnRideAction = null);   // PCBase m_spB00 goes with the own pc
         r.Register("ownRideLook", ClearOwnRideLook);   // PCBase m_spB18 (RideeItemInfo) goes with the own pc
+        r.Register(nameof(rideReturn), () => rideReturn.Clear());        // MyPC m_sp1608 goes with the own pc
         r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null);
         r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false);  // PC m_b1224 starts false (pc.cpp:646)
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC

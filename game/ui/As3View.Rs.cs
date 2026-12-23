@@ -522,13 +522,15 @@ public partial class As3View
     void RsSyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
+        if (nativeParts != null && RsSyncNativePart(e)) return;
         object key = ContentKey(o, nine, e, out var sn);
-        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
+        if (FontStale(e)) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
             RsDropContent(e);
             e.ContentKey = key;
+            e.FontRev = fontRev;
             RsMakeContent(e, o, sn);
             e.ContentMaterial = e.Content?.Material;
         }
@@ -572,9 +574,9 @@ public partial class As3View
                 SendTexture(e.R, t, s, new Rect2(Vector2.Zero, s), e.ContentKey);
                 return;
             }
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+            case AsBitmap ib when ib.bitmapData?.ImageScope != null:
             {
-                if (Scope(isc).Bitmap(ib.bitmapData.ImageId) is not { } r) return;
+                if (LibraryImage(ib.bitmapData) is not { } r) return;
                 e.RContent = e.R;
                 e.RTex = r.Tex;
                 RsFilterOf(e);
@@ -582,8 +584,11 @@ public partial class As3View
                 return;
             }
         }
-        var node = MakeContent(o, sn);
-        if (node == null) return;
+        if (MakeContent(o, sn) is { } node) RsPutContent(e, o, node);
+    }
+
+    void RsPutContent(Entry e, AsDisplayObject o, Node2D node)
+    {
         e.Content = node;
         // a leaf has no other children, so its proxy goes straight under its holder item; a container's content goes in a
         // slot item of its own, at the bottom of its children
@@ -855,6 +860,19 @@ public partial class As3View
     /// drawing starts at. Null on the node path, when nothing is recorded or when the view keeps no entry.</summary>
     internal (object Key, int Draws, Transform2D Xf)? HolderDrawnOf(AsDisplayObject o) =>
         Rs && EntryOf(o)?.R.Sent is { } s ? (s.DrawKey, s.Draws, s.DrawXf) : null;
+
+    /// <summary>Whether a timeline or script mask clips an object, its own or one above it (checks), both paths.</summary>
+    internal bool MaskedOf(AsDisplayObject o)
+    {
+        if (EntryOf(o) is not { } e) return false;
+        if (Rs)
+        {
+            for (var it = e.R; it != null; it = it.Parent) if (it.Entry is { } ie && it == ie.RMask) return true;
+            return false;
+        }
+        for (Node n = e.Holder; n != null && n != this; n = n.GetParent()) if (n is MaskShape) return true;
+        return false;
+    }
 
     /// <summary>The content key an object's content was made for (checks), both paths; null when the view keeps no entry.</summary>
     internal object ContentKeyOf(AsDisplayObject o) => EntryOf(o)?.ContentKey;

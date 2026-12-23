@@ -248,6 +248,99 @@ public class GuideTests
         Assert.That(g.IsCleared(10), Is.False);
     }
 
+    const string StepTable = """
+        <ms2>
+          <event id="50" saveId="50"><close><condition type="false" /></close></event>
+          <event id="60" saveId="60" saveStep="1"><close><condition type="false" /></close></event>
+          <event id="61" saveId="60" saveStep="2"><close><condition type="false" /></close></event>
+        </ms2>
+        """;
+
+    [Test]
+    public void AnEventWithoutASaveStepSavesStepOne()
+    {
+        // CGuideEntity's ctor (@0x1413a2a50) starts m_nSaveStep at 1: a record of 0 leaves the event open for the client
+        var g = Make(new World(), StepTable);
+        g.FinishById(50);
+        Assert.That(g.SendStates().Steps, Is.EqualTo(new[] { (50, 1) }));
+    }
+
+    [Test]
+    public void ASavedZeroOfAnEventWithoutASaveStepStaysFinished()
+    {
+        var g = Make(new World(), StepTable);
+        g.ReceiveStates(new GuideRecordIn(new[] { (50, 0), (60, 0), (70, 0) }, 0));
+        Assert.That((g.IsCleared(50), g.IsCleared(60), g.IsCleared(61)), Is.EqualTo((true, false, false)));
+        Assert.That(g.SavedSteps.Select(p => (p.Key, p.Value)), Is.EqualTo(new[] { (50, 1), (60, 0), (70, 0) }),
+            "only the 0 this port wrote for an event without a step reads as 1");
+    }
+
+    /// <summary>ResetEntity stores 0 for an event without a step; the server keeps the record and sends it at the next login, where
+    /// the event must still be not cleared, while a 0 without the reset's mark stays the old port's "finished".</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AResetEventIsStillResetAfterTheNextLogin(bool backwards)
+    {
+        var g = Make(new World(), StepTable);
+        g.FinishById(50);
+        Assert.That(g.IsCleared(50), Is.True);
+        g.ChangeEntityState(50);
+        Assert.That(g.IsCleared(50), Is.False);
+        var record = g.SendStates().Steps.ToArray();
+        if (backwards) Array.Reverse(record);
+
+        var next = Make(new World(), StepTable);
+        next.ReceiveStates(new GuideRecordIn(record, 0));
+        Assert.That(next.IsCleared(50), Is.False, "reset before the login");
+        next.FinishById(50);
+        var after = Make(new World(), StepTable);
+        after.ReceiveStates(new GuideRecordIn(next.SendStates().Steps.ToArray(), 0));
+        Assert.That(after.IsCleared(50), Is.True, "finished again after the reset");
+    }
+
+    /// <summary>A new character has no record: each event without a step is open once, and its finish is kept over a login.</summary>
+    [Test]
+    [GameData]
+    public void ANewCharacterSeesEachDataGuideOnce()
+    {
+        var table = GuideTable.Load(new PackSet(DataSets.Dir()));
+        var first = new GuideManager(new World());
+        first.Load(table);
+        first.ReceiveStates(new GuideRecordIn(Array.Empty<(int, int)>(), 0));
+        var saved = first.Entities.Where(e => !e.IsSaveSkipped).ToList();
+        Assert.That(saved.Where(e => first.IsCleared(e.Id)).Select(e => e.Id), Is.Empty, "cleared before it was shown");
+        foreach (var e in saved) first.FinishById(e.Id);
+        var next = new GuideManager(new World());
+        next.Load(table);
+        next.ReceiveStates(new GuideRecordIn(first.SendStates().Steps.ToArray(), 0));
+        Assert.That(saved.Where(e => !next.IsCleared(e.Id)).Select(e => e.Id), Is.Empty, "shown again after the next login");
+    }
+
+    [Test]
+    [GameData]
+    public void EveryDataEventSavesAStepTheClientReadsAsFinished()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var ids = new GuideManager(new World());
+        ids.Load(GuideTable.Load(packs));
+        int noStep = 0; var bad = new List<int>(); var old = new List<int>();
+        foreach (var e in ids.Entities.Where(e => !e.IsSaveSkipped))
+        {
+            if (!e.DefaultSaveStep) continue;
+            noStep++;
+            ids.ClearStates();
+            ids.FinishById(e.Id);
+            if (ids.SavedSteps.Single().Value != 1) bad.Add(e.Id);
+            ids.ClearStates();
+            ids.ReceiveStates(new GuideRecordIn(new[] { (e.SaveId, 0) }, 0));
+            if (!ids.IsCleared(e.Id)) old.Add(e.Id);
+        }
+        TestContext.Out.WriteLine($"{noStep} saved events without a step");
+        Assert.That(noStep, Is.GreaterThan(100));
+        Assert.That(bad, Is.Empty, "saved as step 1");
+        Assert.That(old, Is.Empty, "a 0 saved before still counts as finished");
+    }
+
     [Test]
     public void LimitsCountTheEventsHoldingThem()
     {

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.World;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
@@ -193,5 +194,29 @@ public class QuestRewardsTests
         Assert.That((q.Exp, q.Money), Is.EqualTo((202, 66)), "over the files' values, not the scaled ones");
         t.ApplyRates(null);
         Assert.That((q.Exp, q.Money, q.ExpRate, q.MesoRate), Is.EqualTo((101, 33, 1f, 1f)));
+    }
+
+    // the server extension BalanceTables: the bar's experience is the connected server's, further levels too
+    [Test]
+    public void TheNextExperienceIsTheConnectedServers()
+    {
+        var overlay = new BalanceBytes().Row(BalanceSection.NextExp, 2, 777).Row(BalanceSection.NextExp, 3, 888).Row(BalanceSection.NextExp, 500, 1).Overlay();
+        var r = new QuestRewards(balance: overlay);
+        r.LoadNextExp(XDocument.Parse(@"<ms2><exp level=""1"" value=""100"" /><exp level=""2"" value=""300"" /></ms2>"), All);
+        Assert.That((r.GetNextExp(1), r.GetNextExp(2), r.GetNextExp(3), r.GetNextExp(500)), Is.EqualTo((100L, 777L, 888L, long.MaxValue)));
+        overlay.Clear();
+        Assert.That(r.GetNextExp(2), Is.EqualTo(300));
+    }
+
+    [Test]
+    public void AQuestsMesosTakeTheConnectedServersFactor()
+    {
+        var overlay = new BalanceBytes().Row(BalanceSection.Factor, 5004, BitConverter.SingleToInt32Bits(0.5f)).Row(BalanceSection.Factor, 5007, 0).Overlay();
+        var r = new QuestRewards(balance: overlay);
+        r.LoadMultiControl(XDocument.Parse(@"<ms2><multi type=""questRewardMeso"" key=""4"" value=""0"" /><multi type=""questRewardMeso"" key=""2"" value=""3"" /></ms2>"));
+        float[] Factors() => new[] { 2, 4, 7 }.Select(type => r.GetMultiControlFactor(QuestRewards.MultiQuestRewardMeso, type)).ToArray();
+        Assert.That(Factors(), Is.EqualTo(new[] { 3f, 0.5f, 0f }));
+        overlay.Clear();
+        Assert.That(Factors(), Is.EqualTo(new[] { 3f, 0f, 1f }));
     }
 }
