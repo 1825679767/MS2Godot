@@ -309,6 +309,7 @@ src/Ms2.Ui/Hud/SkillCompactControlController.cs	name	-	game data
 src/Ms2.Ui/Hud/SkillWindow.cs	name	1	not drawn: the name of the callback the window reports
 src/Ms2.Ui/Hud/SmartPushNotices.cs	name	-	game data
 src/Ms2.Ui/Hud/StoreDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/StoreWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/SystemMailNotifyDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/TalkCinematicController.cs	e.Name	-	game data
 src/Ms2.Ui/Hud/TalkPanelSettingController.cs	name	-	game data
