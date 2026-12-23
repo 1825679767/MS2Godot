@@ -54,6 +54,9 @@ public sealed class QuestDialogController : UiController
     public event Action<int> SendGiveUp;
     /// <summary>GiveUpQuest's confirm box (CreateMessageBox type 1, then FUN_140d73c60).</summary>
     public Action<MessageBoxData> ShowMessageBox = MessageBoxQueue.Show;
+    /// <summary>Whether a box shows or waits to be shown.</summary>
+    public Func<MessageBoxData, bool> BoxWaits = MessageBoxQueue.Contains;
+    readonly Dictionary<int, MessageBoxData> giveUpBoxes = new();       // the give-up questions not answered yet, by quest
     /// <summary>The local player is in the world (WorldService::GetLocalPlayer, which vfunc_o178_2 needs).</summary>
     public Func<bool> HasLocalPlayer = () => true;
     /// <summary>onRegister: CQuest::RequestTrackingState(regist) of the quest (the tracking packet, questmanager_1.cpp).</summary>
@@ -202,7 +205,8 @@ public sealed class QuestDialogController : UiController
     /// <summary>
     /// GiveUpQuest @0x141aa1b50 (uiquestdialog.cpp:1792): a taken quest with data; a time-limited one (FUN_14074b090) not
     /// yet expired asks first (s_quest_giveup_warning, OnGiveUpConfirm @0x141aa1fa0 sends on button 0), else the packet goes
-    /// at once; RefreshDetail after the send.
+    /// at once; RefreshDetail after the send. Unlike the client's, a quest has one question at a time, and its yes sends only
+    /// while the quest is still in progress: it can be finished or given up elsewhere before the answer.
     /// </summary>
     public void GiveUpQuest(int id)
     {
@@ -213,13 +217,16 @@ public sealed class QuestDialogController : UiController
         bool confirm = QuestCommon.IsTimeLimited(d) && !q.Expired;
         if (confirm)
         {
+            if (giveUpBoxes.TryGetValue(id, out var asked) && BoxWaits(asked)) return;
             var box = MessageBoxQueue.CreateWithCallback(MessageBoxData.CommonByKey("s_quest_giveup_warning"), 1, (button, _) =>
             {
-                if (button != 0) return true;
+                giveUpBoxes.Remove(id);
+                if (button != 0 || Log?.State.Get(id) is not { State: 1 }) return true;
                 SendGiveUp?.Invoke(id);
                 RefreshDetail();
                 return true;
             });
+            giveUpBoxes[id] = box;
             ShowMessageBox(box);
             return;
         }
