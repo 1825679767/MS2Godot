@@ -1364,6 +1364,24 @@ public class GuildBookTests {
         Assert.That(lines, Is.Empty);
     }
 
+    /// <summary>OnPacketMemberAchievement (guildmanager.cpp:2303): 0x3b6 for kind 2, else 0x3b7, of the member and the trophy's
+    /// link; nothing for a trophy without data or of type 8.</summary>
+    [Test]
+    public void AMembersTrophyIsAGuildLineWithItsLink() {
+        var r = new Rig();
+        r.B.ServerTime = () => 0;
+        r.B.AchieveType = id => id switch { 21 => 1, 22 => 8, _ => null };
+        r.B.AchieveTitle = (id, grade) => $"T{id}.{grade}";
+        r.Lines.Clear();
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 21, Grade = 2, Kind = 2 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 21, Grade = 3, Kind = 3 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 22, Grade = 1, Kind = 2 });
+        r.Apply(0x23, m => m with { Name = "bo", AchieveId = 23, Grade = 1, Kind = 2 });
+        string Link(int grade) => AchieveNotices.Link(21, grade, "bo c780({0},{1})", AchieveTexts.FormatDate(0), $"T21.{grade}");
+        Assert.That(r.Lines, Is.EqualTo(new[] { ($"c3b6(bo,{Link(2)})", 0xd), ($"c3b7(bo,{Link(3)})", 0xd) }));
+        Assert.That(Link(2), Does.Contain("event:achieveTooltip,21,4,2,bo c780").And.Contain("#ffffff").And.Contain("T21.2"));
+    }
+
     /// <summary>Out of a guild the in-guild modes change nothing.</summary>
     [Test]
     public void OutOfAGuildTheInGuildModesDoNothing() {

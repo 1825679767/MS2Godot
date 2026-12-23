@@ -246,6 +246,11 @@ public sealed class GuildBook
     public Ms2.Formats.World.GuildRaidTable Raids;
     /// <summary>CSeasonDataTable's guild PvP category (SeasonData_GuildPvP.xml), the table CGuildInfo::UpdateSeason (@0x1404d31b0) reads.</summary>
     public SeasonDataTable Seasons;
+    /// <summary>GetAchieveData's m_nType, null without the trophy's data.</summary>
+    public Func<int, int?> AchieveType = _ => null;
+    /// <summary>FUN_14093b9c0: the title of a trophy's grade.</summary>
+    public Func<int, int, string> AchieveTitle = (_, _) => "";
+
     /// <summary>CMsTime::CalcZoneOffset, for the season's dates.</summary>
     public Func<long> ZoneOffset = () => Ms2.Net.MsTime.CalcZoneOffset;
 
@@ -1656,8 +1661,14 @@ public sealed class GuildBook
                 UpdateGuildPoster(m.Value, true);
                 break;
             case 0x23:
-                // OnPacketMemberAchievement (:2303): the line 0x3b6 / 0x3b7 with FUN_140d2d8a0(achieve, grade, text, date),
-                // whose body is not in the source (STILL-OPEN), so nothing is shown.
+                // OnPacketMemberAchievement (:2303): nothing for a trophy without data or of type 8; else the line 0x3b6 (kind 2)
+                // or 0x3b7 of the member and the trophy's link (FUN_140d2d8a0), which carries "name state" with the complete
+                // state 0x780 and today's date.
+                if (AchieveType(m.AchieveId) is null or 8) break;
+                string achiever = ShownName(m.Name);
+                string link = AchieveNotices.Link(m.AchieveId, m.Grade, ClientFormat.Format("{0} {1}", achiever, Common(0x780)),
+                    AchieveTexts.FormatDate(ServerTime()), AchieveTitle(m.AchieveId, m.Grade));
+                ChatLine?.Invoke(ClientFormat.Format(Common(m.Kind == 2 ? 0x3b6 : 0x3b7), achiever, link), 0xd);
                 break;
             default:
                 return false;

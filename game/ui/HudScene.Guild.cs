@@ -48,6 +48,11 @@ public partial class HudScene
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
         book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
+        if (Ms2Godot.Net.LiveSession.Instance?.Achieves is { } achieves)      // a member's trophy line (guildmanager.cpp:2303)
+        {
+            book.AchieveType = id => achieves.DataOf(id)?.Type;
+            book.AchieveTitle = (id, grade) => AchieveTextsFor(achieves).GradeTitle(id, grade);
+        }
         book.EffectName = (id, level) => t.AdditionalDescription(id, level, "name");
         book.IdText = x => Notices?.Text(x) ?? x?.Text ?? "";
         book.IsBuddy = name => CommunityBook().FindByName(name) != null;     // CBuddyManager::FindByName
