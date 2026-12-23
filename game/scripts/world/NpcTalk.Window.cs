@@ -3,12 +3,14 @@ using System.Linq;
 using Godot;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2Godot.Ui;
 using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.World;
 
-// The talk window the player chose: the native one (TalkWindow, drawn by TalkCanvas) or the original's movie.
+// The talk window the player chose: the native one (TalkWindow, drawn by TalkCanvas; on a phone TalkPhoneWindow, drawn by
+// TalkPhoneCanvas) or the original's movie.
 public sealed partial class NpcTalk
 {
     // kept over the fields' talks, with the assets they were made from
@@ -52,6 +54,13 @@ public sealed partial class NpcTalk
     MovieDialog TalkDialog(UiModel model, Vector2 size)
     {
         if (TalkArt() is not { } art) return new MovieDialog(ui, side, model, size);
+        if (PhoneUi.Chosen(GetWindow()) && PhoneUi.For(artAssets, GetWindow(), TalkPhoneWindow.ReferenceWidth) is { } phone)
+        {
+            var host = new TalkPhoneHost(side, new TalkPhoneWindow(phone.Kit()));
+            var p = new MovieDialog(artAssets, side, model, size, native: host);
+            p.View?.ShowNative(new TalkPhoneCanvas(host, artAssets, phone.Art, art, phone.Ink, p.View.ResolveImage, what => { RefuseTalkArt(what); OpenAgain(p); }));
+            return p;
+        }
         var native = new TalkWindowHost(side);
         var m = new MovieDialog(artAssets, side, model, size, native: native);
         m.View?.ShowNative(new TalkCanvas(native, artAssets, art, m.View.ResolveImage, what => { RefuseTalkArt(what); OpenAgain(m); }));
