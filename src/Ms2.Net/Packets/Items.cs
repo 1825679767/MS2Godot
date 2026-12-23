@@ -101,7 +101,7 @@ public sealed class ItemOptions {
     public readonly Dictionary<int, int>[] Special = { new(), new(), new(), new(), new() };
     /// <summary>GMS2 only (upstream ItemStats.WriteTo; BasicOption and SpecialOption are two 4-byte fields): 9 sets instead of 5.
     /// Stat holds BasicOption.Value, StatRate its Rate; Special holds SpecialOption.Value truncated to an int, SpecialRate its Rate.
-    /// STILL-OPEN: how the KMS2 client's single int per option maps to Rate and Value (no GMS2 client data here).</summary>
+    /// An option has a value or a rate, the rate a fraction (0.012 is the KMS record's 12); Ms2.Ui.Items.ItemOptionReader reads both.</summary>
     public Dictionary<int, float>[] StatRate = Array.Empty<Dictionary<int, float>>(), SpecialRate = Array.Empty<Dictionary<int, float>>();
     public ItemOptions() { }
     ItemOptions(int sets) {
@@ -109,9 +109,17 @@ public sealed class ItemOptions {
         StatRate = new Dictionary<int, float>[sets]; SpecialRate = new Dictionary<int, float>[sets];
         for (int i = 0; i < sets; i++) { Stat[i] = new(); Special[i] = new(); StatRate[i] = new(); SpecialRate[i] = new(); }
     }
-    public static ItemOptions ForGms2() => new(9);
-    /// <summary>m_n2f0 (CItemOption::GetMergeId, itemoptiondata_1.cpp:89).</summary>
+    public static ItemOptions ForGms2() => new(9) { MergeIds = new int[9] };
+    /// <summary>m_n2f0 (CItemOption::GetMergeId, itemoptiondata_1.cpp:89). On GMS2 the first merge step's (group 4).</summary>
     public int MergeId;
+    /// <summary>GMS2 only: each group ends in a merge id of its own (GMS2_64 CItemOption::GetMergeId takes the group); empty on KMS.</summary>
+    public int[] MergeIds = Array.Empty<int>();
+    /// <summary>GMS2 only: the block's first byte (m_bGroup3). CItemOption::GetStatOption counts the title group (3) into an item's
+    /// stats only when it is set; the tooltip lists the group either way.</summary>
+    public bool TitleActive;
+
+    /// <summary>The merge id of a merge step's group: <see cref="MergeId"/> for the first step and on KMS, else the group's own.</summary>
+    public int MergeIdOf(int group) => group > 4 && group < MergeIds.Length ? MergeIds[group] : MergeId;
 
     /// <summary>CItemStatus::CopyGroup4From (@0x1406308a0, itemsocketsystemutil.cpp:2060): every group 4 (merge) stat option of
     /// id below 0x23 and special option of id below 0xcf the other has is set here, and the merge id taken when this one has
@@ -695,18 +703,19 @@ public static class ItemReader {
     }
 
     /// <summary>Upstream Item.WriteTo after the appearance, GMS2: ItemStats (u8, then 9 sets of u16 count + (u16 id, BasicOption: i32 Value + f32 Rate),
-    /// u16 count + (u16 id, SpecialOption: f32 Rate + f32 Value), i32), ItemEnchant (the KMS fields with 8-byte options) and ItemLimitBreak
+    /// u16 count + (u16 id, SpecialOption: f32 Rate + f32 Value), i32 merge id), ItemEnchant (the KMS fields with 8-byte options) and ItemLimitBreak
     /// (8-byte options).</summary>
     static void ReadGms2Status(ByteReader r, EquipItem it) {
         var o = it.Options = ItemOptions.ForGms2();
-        r.ReadByte();
+        o.TitleActive = r.ReadByte() == 1;
         for (int i = 0; i < 9; i++) {
             int basic = (ushort) r.ReadShort();
             for (int j = 0; j < basic; j++) { int id = (ushort) r.ReadShort(); o.Stat[i][id] = r.ReadInt(); o.StatRate[i][id] = r.ReadFloat(); }
             int special = (ushort) r.ReadShort();
             for (int j = 0; j < special; j++) { int id = (ushort) r.ReadShort(); float rate = r.ReadFloat(); o.SpecialRate[i][id] = rate; o.Special[i][id] = (int) r.ReadFloat(); }
-            o.MergeId = r.ReadInt();
+            o.MergeIds[i] = r.ReadInt();
         }
+        o.MergeId = o.MergeIds[4];
         var e = it.Enchant = new ItemEnchant();
         e.Level = r.ReadInt(); e.Charge = r.ReadInt(); e.Version = r.ReadByte();
         e.HistoryItemId = r.ReadLong(); e.Attempts = r.ReadInt(); e.Failures = r.ReadInt(); e.HistoryEnabled = r.ReadBool(); e.FailStack = r.ReadInt();
