@@ -1167,14 +1167,26 @@ public sealed partial class MeratMarketDialogController
         long seller = CurrentSearchId();
         var product = Tab == 7 ? Held.FindAdProduct(key) : Held.FindProduct(key, seller, IsCurrentShopTab());
         if (product == null) return;
+        if (Tab != 7) SendRandomSaleRequest(product);
         if (product.Kind == 0 && product.Premium is { Type: 7 or 8 } rand && IsRandomSaleExpired(rand))
         {
             Notice(CommonKey("s_meratmarket_error_random_expired"));
             return;
         }
         int currency = ExtractPriceType(args[0], product);
-        OpenBuyBill(new[] { (product, seller, currency) }, 1, 1);
+        OpenBuyBill(new[] { (product, seller, currency) }, 1, 1, clicked: product);
         ShowProduct(product);
+    }
+
+    /// <summary>SendRandomSaleRequest (uimeratmarketdialog.cpp:2801-2849): the buy click on a product, told to the server before anything
+    /// is checked: mode 0x6f for a type 6 product, 0x73 for type 7 / 8, else 0x76. A UGC product has an empty premium part, so its 0x76
+    /// holds two zeros. The client waits for no answer.</summary>
+    void SendRandomSaleRequest(MeratProduct product)
+    {
+        var p = product.Kind == 0 ? product.Premium : null;
+        if (p is { Type: 6 }) Send(MeretMarketRandomSaleRequest.From(0x6f, p, Buyer.ServerTime()));
+        else if (p is { Type: 7 or 8 }) Send(MeretMarketRandomCouponRequest.From(0x73, p));
+        else Send(new MeretMarketSaleProductRequest(p?.Id ?? 0, p?.ParentId ?? 0));
     }
 
     /// <summary>OnClickRandomSalePick (@0x1413000d0, uimeratmarketdialog.cpp:3867): sends mode 0x72 for type 7 / 8.</summary>
@@ -1449,9 +1461,10 @@ public sealed partial class MeratMarketDialogController
 
     /// <summary>FUN_140ec0c70 (uimeratmarketcommon.cpp:1139) + CreateBillParam (uimeratmarketdialog.cpp:5015):
     /// validates UGC state/ownership, premium availability/limits and affordability, then opens MarketBillDialog (0x4f17).
-    /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).</summary>
+    /// <paramref name="validate"/> false: a caller that opens the bill unchecked (the buy checks each product again).
+    /// <paramref name="clicked"/>: the product of the buy click, which the bill keeps when it is a random sale or a random coupon.</summary>
     public bool OpenBuyBill(IReadOnlyList<(MeratProduct Product, long SellerId, int Currency)> entries, int billType, int sourceKind,
-        IReadOnlyList<int> basketIndices = null, bool validate = true)
+        IReadOnlyList<int> basketIndices = null, bool validate = true, MeratProduct clicked = null)
     {
         if (entries == null || entries.Count == 0 || OpenMarketBill == null) return false;
         var param = new MarketBillParam
@@ -1461,6 +1474,8 @@ public sealed partial class MeratMarketDialogController
             Currency = MeratProductRules.PayTypeOfCurrency(entries[0].Currency),
             SourceKind = sourceKind,
             Gift = false,
+            RandomSaleProduct = clicked is { Kind: 0, Premium.Type: 6 } ? clicked : null,
+            RandomCouponProduct = clicked is { Kind: 0, Premium.Type: 7 or 8 } ? clicked : null,
         };
         bool anyUgc = false;
         for (int entryIndex = 0; entryIndex < entries.Count; entryIndex++)
@@ -1571,6 +1586,16 @@ public sealed partial class MeratMarketDialogController
             if (r.MarketProduct != null) rows.Add(r);
         }
         if (rows.Count == 0) return;
+        if (!gift)
+        {
+            // FUN_140ebded0 (uimeratmarketcommon.cpp:554-590): the random sale's or coupon's packet goes before every check of the payment
+            if (pa.RandomSaleProduct?.Premium is { } sale) Send(MeretMarketRandomSaleRequest.From(0x70, sale, Buyer.ServerTime()));
+            if (pa.RandomCouponProduct?.Premium is { } coupon)
+            {
+                if (IsRandomSaleExpired(coupon)) { Notice(CommonKey("s_meratmarket_error_random_expired")); return; }
+                Send(MeretMarketRandomCouponRequest.From(0x74, coupon));
+            }
+        }
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay) if (!CanAfford(kv.Key, kv.Value)) return;

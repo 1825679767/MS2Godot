@@ -773,4 +773,72 @@ public partial class MeratMarketDialogTests
         Assert.That((bill.Currency, bill.Rows[0].PayType, bill.Rows[0].Price), Is.EqualTo((3, 3, 6320L)));
         Assert.That(errs, Is.Empty);
     }
+
+    /// <summary>UIMeratMarketDialog's buy click tells the server the product first (SendRandomSaleRequest, uimeratmarketdialog.cpp:2801-2849:
+    /// 0x6f, 0x73 or 0x76) and the payment of a random sale or coupon sends 0x70 / 0x74 before the buy (uimeratmarketcommon.cpp:554-590).</summary>
+    [Test, GameData]
+    public void TheBuyClickAndThePaymentTellTheServerTheProductFirst()
+    {
+        var (t, model) = Tables();
+        int item = OtherItem(t);
+        long now = Now;
+        MarketBillParam bill = null;
+        var sent = new List<object>();
+        var notices = new List<string>();
+        var market = new MeratMarketDialogController
+        {
+            Send = p => sent.Add(p),
+            Notice = notices.Add,
+            Feature = f => f == 0x108,
+            Categories = ShopCategoryTable.Of(packs),
+            BlueBalance = () => 50000,
+            RedBalance = () => 50000,
+            EmptySlotCount = _ => 5,
+            OpenMarketBill = p => bill = p,
+            Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 50, LevelCap = () => 99, ServerTime = () => now },
+        };
+        market.Purchases.Send = b => { sent.Add(b); return true; };
+        var (host, errs, _) = Load(market, model);
+        MeratProduct Product(int id, byte type) => new()
+        {
+            Kind = 0, Key = new MeratKey(id, 0),
+            Premium = new MeratPremiumProduct
+            {
+                Id = id, ParentId = 77, Type = type, ItemId = item, Grade = 1, Currency = 1, Price = 1000, SalePrice = 800, JobFlags = 0xfff,
+                RandomSale = 5, RandomRate = 25, RandomCount = 2, RandomSaleDay = Now, RandomSaleEnd = Now + 60,
+            },
+        };
+        var ugc = new MeratProduct { Kind = 1, Key = new MeratKey(0, 9002), Ugc = new MeratUgcProduct { Uid = 9002, State = 2, ItemId = item, Price = 250, Title = "Coat", User = new MeratUgcUser(0, 999, 888, "", "Seller") } };
+        market.Held.Apply(new MeretMarketBrowse { Mode = 0x65, Page = 0, Products = new List<MeratProduct> { Product(901, 1), Product(906, 6), Product(907, 7), Product(908, 8) } });
+        market.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 1, Total = 1, Products = new List<MeratProduct> { ugc } });
+        List<object> Of(Action a) { bill = null; sent.Clear(); a(); return sent.ToList(); }
+        void Click(string oid) => market.OnCallback("OnClickBuy", new object[] { host.Obj(("productOID", oid)) });
+        void Pay() => bill.Buy(bill, new Dictionary<int, long>());
+
+        Assert.That(Of(() => Click("P_901")).First(), Is.EqualTo(new MeretMarketSaleProductRequest(901, 77)));
+        Assert.That(bill, Is.Not.Null, "the bill opens without an answer");
+        Assert.That(Of(() => { Click("P_901"); sent.Clear(); Pay(); }).Select(x => x.GetType()), Is.EqualTo(new[] { typeof(MeretMarketBuy) }), "a plain product pays with the buy alone");
+        Assert.That(Of(() => Click("U_9002")).First(), Is.EqualTo(new MeretMarketSaleProductRequest(0, 0)));
+
+        Assert.That(Of(() => Click("P_906")).First(), Is.EqualTo(MeretMarketRandomSaleRequest.From(0x6f, Product(906, 6).Premium, Now)));
+        now = Now + 50;
+        var paid = Of(() => { Click("P_906"); sent.Clear(); Pay(); });
+        Assert.That(paid.First(), Is.EqualTo(MeretMarketRandomSaleRequest.From(0x70, Product(906, 6).Premium, now)), "the seconds left at the payment");
+        now = Now;
+
+        foreach (var (id, type, click, pay) in new[] { (907, (byte)7, 0xd67, 0xd68), (908, (byte)8, 0xd71, 0xd72) })
+        {
+            Assert.That(Of(() => Click("P_" + id)).First(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x73, id, 25, click)), $"type {type}");
+            var p = Of(() => { Click("P_" + id); sent.Clear(); Pay(); });
+            Assert.That(p.First(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x74, id, 25, pay)), $"type {type}");
+        }
+
+        // the day changes between the click and the payment: a notice, and nothing goes out
+        Assert.That(Of(() => { Click("P_907"); sent.Clear(); now = Now + 2 * 86400; Pay(); }), Is.Empty);
+        Assert.That(notices.Last(), Is.EqualTo(t.Common("s_meratmarket_error_random_expired") ?? ""));
+        // a coupon that is over at the click is still told, and opens no bill
+        Assert.That(Of(() => Click("P_907")).Single(), Is.EqualTo(new MeretMarketRandomCouponRequest(0x73, 907, 25, 0xd67)));
+        Assert.That(bill, Is.Null);
+        Assert.That(errs, Is.Empty);
+    }
 }
