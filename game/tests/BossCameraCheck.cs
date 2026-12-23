@@ -37,6 +37,7 @@ public partial class BossCameraCheck : Node
         };
         public Ms2.Ui.LocalCameraPrev LocalPrev => default;
         public float FollowDistance => 800f;
+        public (float Yaw, float PlayerHeight) FieldView => (0f, 200f);
         public void TakeShown(Ms2.Ui.CameraPose shown) { }
         public void Retarget(float? distance) { }
         public void EnterFollow() { }
@@ -226,7 +227,7 @@ public partial class BossCameraCheck : Node
 
         // SetTarget(player, 1): the camera is placed at the new target at once
         p.Position = new V3(4000, 4000, 0);
-        c.RetargetBoss();
+        c.RetargetMode();
         var (eye, _) = Placed(p.Position.Value + new V3(0, 0, data.ViewOffsetZ), data.ZoomOut, data.HAngleDeg, data.VAngleDeg);
         Near("retarget shown", b.Shown.Position, eye);
 
@@ -234,7 +235,7 @@ public partial class BossCameraCheck : Node
         c.SetMode(TriggerCamera.Target, true);
         if (c.ModeType != TriggerCamera.Target || c.Boss != null || c.Shown != null) fails.Add($"exit: mode {c.ModeType}");
         c.SetBoss(5);
-        c.RetargetBoss();
+        c.RetargetMode();
         c.Update(1 / 60f);
     }
 

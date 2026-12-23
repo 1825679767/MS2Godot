@@ -384,18 +384,19 @@ public class WiringGuardTests
     }
 
     /// <summary>The boss target and look-center modes are the client's current mode as the local one is: they take the player's zoom
-    /// options, the fov and speed options, and give the fog bias.</summary>
+    /// options, the fov and speed options, a new target, and give the fog bias.</summary>
     [Test]
-    public void TheBossAndLookCenterModesTakeTheOptions()
+    public void TheBossAndLookCenterModesTakeTheOptionsAndTheTarget()
     {
         var f = Source("game/scripts/Field.cs");
         Assert.That(f, Does.Contain("move.Y, move.Z, Settings.CameraZoomNoStop, zoom.ZoomOutScale);"), "the zoom options");
         Assert.That(f, Does.Contain("tc.ApplyOption(fov, looseFinal, looseNow, looseUpdate);"), "the option save (gameoption.cpp:512-528)");
         Assert.That(f, Does.Contain("{ LookCenterMode: { } lookCenter } => lookCenter.Setting.Fov"), "the current fov");
+        Assert.That(f, Does.Contain("else TriggerCamera?.RetargetMode();"), "SetCameraTarget (vfunc_24)");
         Assert.That(f, Does.Contain("if (TriggerCamera.ModeDistance is { } bias) SetFogBias(bias);"), "the fog bias (camera.cpp:828-829)");
         var tc = Source("game/scripts/world/TriggerCamera.cs");
         foreach (var call in new[] { "lookCenter.SetFov(fov)", "boss.SetFov(fov)", "lookCenter.ApplyOption(fov, looseFinal, looseNow, looseUpdate)",
-                     "boss.ApplyOption(fov, looseFinal, looseNow, looseUpdate)", "mode == LookCenter ? lookCenter.Distance : null" })
+                     "boss.ApplyOption(fov, looseFinal, looseNow, looseUpdate)", "lookCenter.Retarget(localTarget?.Position, yaw, height,", "mode == LookCenter ? lookCenter.Distance : null" })
             Assert.That(tc, Does.Contain(call));
     }
 

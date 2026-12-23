@@ -127,6 +127,24 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
         (this.looseFinal, this.looseNow, this.looseUpdate) = (looseFinal, looseNow, looseUpdate);
     }
 
+    /// <summary>vfunc_24 (@0x140a4d380, targetlookcentercameramode.cpp:216-238), CameraMgr::SetTarget on this mode: the farthest
+    /// distance with its own angle, the field's yaw <paramref name="fieldYaw"/> (m_48, radians) and then the yaw step with no
+    /// time (a yaw transition under way does not move it), the player height as it is now, and the camera placed at once.</summary>
+    public void Retarget(Vector3? targetPos, float fieldYaw, float extraDistance, uint nowMs)
+    {
+        if (targetPos is not { } tp) return;
+        eased = false;
+        blending = false;
+        blendTime = 0f;
+        zoom.ExtraDistance = extraDistance;
+        zoom.SetView(zoom.MaxZoom, null);
+        yaw = fieldYaw;
+        TurnYaw(0f, tp, nowMs);
+        zoom.Place(new Vector3(tp.X, tp.Z, -tp.Y), zoom.Distance, yaw, out var eye, out var look, out _);
+        PlaceAt(eye, look);
+        setting = setting with { Position = placed.Position, Rotation = placed.Rotation };
+    }
+
     /// <summary>Applies a Trigger type 6 command (OnTargetLookCenterCamera, triggerservice.cpp:451-492).</summary>
     public void ApplyCommand(TriggerLookCenterCamera cmd, uint nowMs)
     {

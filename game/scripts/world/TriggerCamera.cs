@@ -74,6 +74,9 @@ public interface ILocalCameraFollow
     /// 364-397): m_f0 = 0, so the follow camera is placed at once, at <paramref name="distance"/> (null: the farthest, m_54)
     /// and the field's turn (m_68 = m_48).</summary>
     void Retarget(float? distance);
+    /// <summary>m_48 in radians and WorldService::GetPlayerHeight as they are now: the field's camera yaw and the height a mode of its own
+    /// takes on a new target (targetlookcentercameramode.cpp:226-227).</summary>
+    (float Yaw, float PlayerHeight) FieldView { get; }
     /// <summary>The follow mode's vfunc_6(1), which CameraMgr::SetMode runs on each entry into it (camera.cpp:2186,
     /// targetcameramode.cpp:136-171): unless the local mode handed it over (<see cref="TakeShown"/>), the target
     /// height goes to the farthest zoom's (the shown zoom stays) and the follow camera is placed at once, see
@@ -627,12 +630,18 @@ public sealed class TriggerCamera
     }
 
     /// <summary>
-    /// CameraMgr::SetTarget(target, 1) (camera.cpp:882-899) in the boss target mode: its vfunc_24 (@0x140a38400, :305-311)
-    /// starts it again at the new target (the first frame takes the placed camera).
+    /// CameraMgr::SetTarget(target, 1) (camera.cpp:882-899) in the boss target mode (vfunc_24 @0x140a38400, :305-311) and the
+    /// look-center mode (@0x140a4d380, targetlookcentercameramode.cpp:216-238): the mode starts again at the new target (the
+    /// first frame takes the placed camera). Nothing in the other modes.
     /// </summary>
-    public void RetargetBoss()
+    public void RetargetMode()
     {
         if (mode == BossTarget) boss.Start(localTarget?.Position, BossPosition());
+        else if (mode == LookCenter && follow != null)
+        {
+            var (yaw, height) = follow.FieldView;
+            lookCenter.Retarget(localTarget?.Position, yaw, height, (uint)Time.GetTicksMsec());
+        }
     }
 
     /// <summary>The current mode's vfunc_11 where it is CTargetCameraMode's (the local, boss target and look-center modes): its fov.
@@ -753,7 +762,7 @@ public sealed class TriggerCamera
                 follow?.Retarget(keepDistance && keptDistance != 0 ? keptDistance : null);
                 follow?.SoftenCut();   // the smooth_camera_cuts option, not in the original
             }
-            else RetargetBoss();
+            else RetargetMode();
             SetCameraOffOwnPlayer?.Invoke(false);
             if (wasTarget) keepDistance = false;
             FadeOthers?.Invoke(false, 1f, objectId);

@@ -278,6 +278,34 @@ public class TargetLookCenterCameraTests
         Assert.That((p.Setting.Fov, p.LooseFinal, p.LooseNow, p.LooseUpdate), Is.EqualTo((50f, 4f, 3f, 5f)), "the boss target mode");
     }
 
+    /// <summary>vfunc_24 (targetlookcentercameramode.cpp:216-238): a new target starts the mode's view again at the farthest zoom, the
+    /// field's yaw and the player height of now, at once.</summary>
+    [Test]
+    public void ANewTargetStartsTheViewAgain()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        for (int i = 0; i < 240; i++) cam.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, Pitch: 1f));
+        Assert.That(cam.Distance, Is.EqualTo(400f).Within(1f));
+        var far = new Vector3(5000, 3000, 0);
+        cam.Retarget(far, 2.5f, 1200f, 9000);
+        Assert.That(cam.Yaw, Is.EqualTo(2.5f).Within(1e-4f), "no center: the field's yaw");
+        Assert.That(cam.Distance, Is.EqualTo(1200f).Within(1e-3f));
+        Assert.That(Ground(new CameraPose(cam.Setting.Position, default), far), Is.EqualTo(1200f).Within(0.5f), "the setting is at the new target");
+        cam.Frame(1f / 60f, far, 9000);
+        Assert.That(Vector3.Distance(cam.Shown.Position, cam.Placed.Position), Is.LessThan(1e-3f), "a cut");
+        for (int i = 0; i < 600; i++) cam.Frame(1f / 60f, far, 9000, new TargetLookCenterCamera.Input(Zoom: -1));
+        Assert.That(cam.Distance, Is.EqualTo(2400f).Within(1f), "the new player height");
+
+        // with a center and a yaw transition under way: the yaw step has no time, so it does not ease
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, new Vector3(5000, 0, 0), OuterRadius: 100f, InnerRadius: 0f), 9000);
+        cam.ApplyCommand(new TriggerLookCenterCamera(1, Flag: true), 9000);
+        cam.Retarget(far, 2.5f, 200f, 9010);
+        Assert.That(cam.Yaw, Is.EqualTo(0f).Within(1e-4f), "away from the center at once");
+        cam.Retarget(null, 1f, 200f, 9010);
+        Assert.That(cam.Yaw, Is.EqualTo(0f).Within(1e-4f), "no target: nothing");
+    }
+
     /// <summary>The turn keys (vfunc_9, vfunc_8 :164-190): the yaw and the angle go by the input times the frame's time.</summary>
     [Test]
     public void TheTurnKeysTurnTheCamera()

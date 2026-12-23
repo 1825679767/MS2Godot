@@ -2769,6 +2769,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     float World.ILocalCameraFollow.FollowDistance => zoom.Distance;
+    (float Yaw, float PlayerHeight) World.ILocalCameraFollow.FieldView => (Mathf.DegToRad(cam.HAngleDeg + 180f), ExtraDistance());
 
     void World.ILocalCameraFollow.TakeShown(Ms2.Ui.CameraPose shown)
     {
@@ -2999,7 +3000,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             else if ((TriggerCamera?.ModeType ?? World.TriggerCamera.Target) == World.TriggerCamera.Target)
                 ((World.ILocalCameraFollow)this).Retarget(null);
-            else TriggerCamera?.RetargetBoss();   // the boss mode's vfunc_24 (bosstargetcamera.cpp:305-311): vfunc_6(0)
+            else TriggerCamera?.RetargetMode();   // the boss and the look-center mode's vfunc_24
         }
         other?.SetCameraMode(CameraModeType);
     }
