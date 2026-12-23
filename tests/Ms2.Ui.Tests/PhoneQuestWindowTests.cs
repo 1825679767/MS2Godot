@@ -1,0 +1,242 @@
+using Ms2.Quest;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The quest journal laid out for fingers (<see cref="PhoneQuestWindow"/>): what a tap on each part reports, and how much
+/// of a long list is made.</summary>
+[TestFixture]
+public class PhoneQuestWindowTests
+{
+    static QuestLogNode Quest(uint id, bool progress = true, int regist = 0, int force = 0) =>
+        new() { Renderer = QuestWindowState.QuestRow, Id = id, Label = "quest " + id, Progress = progress, Regist = regist, ForceRegist = force, Icon = progress ? "progress" : "complete" };
+
+    static QuestLogNode Chapter(int id, bool open, params QuestLogNode[] quests) =>
+        new() { Renderer = QuestWindowState.ChapterRow, Chapter = id, Label = "chapter " + id, Level = "", Type = open ? QuestLogTree.TypeOpen : QuestLogTree.TypeClosed, Nodes = quests.ToList() };
+
+    static QuestInfoObject Object(params (string Name, object Value)[] members)
+    {
+        var o = new QuestInfoObject();
+        foreach (var (name, value) in members) o.Set(name, value);
+        return o;
+    }
+
+    static QuestInfoObject Detail(uint id, int goals = 2, int items = 2, string story = "a story", params string[] buttons) => Object(
+        ("id", id), ("title", "t" + id), ("level", "1"), ("main", true), ("date", ""), ("story", story), ("progress", true),
+        ("gotoButton", buttons.Select(b => (object)b).ToList()),
+        ("summary", Enumerable.Range(0, goals).Select(i => (object)Object(("condition", "goal " + i), ("binding", i == 1 ? "S.1" : ""))).ToList()),
+        ("reward", Object(("exp", "100"), ("meso", 20L), ("items", Enumerable.Range(0, items).Select(i => (object)("R." + i)).ToList()))));
+
+    sealed class Win
+    {
+        public readonly PhoneQuestWindow W;
+        public readonly List<string> Sent = new();
+        public bool Room = true;
+        public double Now;
+        public int Wakes;
+
+        public Win(int quests = 30, PhoneScreen? screen = null)
+        {
+            W = new PhoneQuestWindow(new PhoneKit(new PhoneMetrics(screen ?? PhonePartsTests.Phone, PhoneQuestWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now };
+            var q = W.Quests;
+            q.Report = (name, args) => Sent.Add(name + "(" + string.Join(",", args) + ")");
+            q.CanTrack = () => { Sent.Add("CanAdd"); return Room; };
+            q.LinkAsked = a => Sent.Add("link " + a);
+            q.CloseAsked = W.CloseAsked = () => Sent.Add("close");
+            q.GuideAsked = () => Sent.Add("guide");
+            W.Changed = () => Wakes++;
+            W.Start();
+            q.SetList(new QuestLogNode
+            {
+                Type = QuestLogTree.TypeOpen,
+                Nodes = new() { Chapter(1, true, Enumerable.Range(1, quests).Select(i => Quest((uint)i)).ToArray()), Chapter(2, false, Quest(5000)) },
+            });
+            Drawn();
+        }
+
+        /// <summary>The areas to draw since the last time.</summary>
+        public string Drawn()
+        {
+            W.Settle();
+            string s = string.Join(" ", W.Areas.Where(a => a.Dirty).Select(a => a.Name));
+            foreach (var a in W.Areas) { a.Dirty = a.Reframed = false; a.ChangedSlots.Clear(); }
+            Wakes = 0;
+            return s;
+        }
+
+        public void Tap(PhoneArea area, string name)
+        {
+            W.Settle();
+            var p = area.Find(name);
+            Assert.That(p, Is.Not.Null, name + " is there");
+            var b = area.Parts.Contains(p) ? p.Box : p.Box.Moved(area.List.View.X, area.List.View.Y - area.List.Scroll.Offset);
+            W.MouseDown(b.X + b.W / 2.0, b.Y + b.H / 2.0);
+            W.MouseUp(b.X + b.W / 2.0, b.Y + b.H / 2.0, false);
+        }
+        public string Take() { string s = string.Join(" ", Sent); Sent.Clear(); return s; }
+        public PhoneArea Categories => W.Areas.First(a => a.Name == "categories");
+    }
+
+    [Test]
+    public void ATapReportsAsAClickInTheOtherWindowDoes()
+    {
+        var c = new Win();
+        c.Tap(c.W.List, "quest 3");
+        Assert.That(c.Take(), Is.EqualTo("OnSelectQuest(3)"));
+        c.Tap(c.W.List, "track 4");
+        Assert.That(c.Take(), Is.EqualTo("CanAdd onRegister(4,True) OnSelectQuest(4)"));
+        c.Tap(c.W.List, "track 4");
+        Assert.That(c.Take(), Is.EqualTo("onRegister(4,False) OnSelectQuest(4)"));
+        c.Room = false;
+        c.Tap(c.W.List, "track 4");
+        Assert.That(c.Take(), Is.EqualTo("CanAdd ShowLimitMessage() onRegister(4,False) OnSelectQuest(4)"), "one more than may be tracked");
+        c.Tap(c.W.List, "chapter 0");
+        Assert.That(c.Take(), Is.EqualTo("OnSelectChapter(1)"));
+        c.Tap(c.W.List, "state 0");
+        Assert.That(c.Take(), Is.EqualTo("OnChangeTab()"));
+        c.Tap(c.W.List, "low levels");
+        Assert.That(c.Take(), Is.EqualTo("onSelectProperLevel(True)"));
+        c.Tap(c.W.List, "done ones");
+        Assert.That(c.Take(), Is.Empty, "it does not count for the quests one can take");
+        Assert.That(c.W.Note.Hidden, Is.False, "and says so");
+        c.Tap(c.Categories, "category 1");
+        Assert.That(c.Take(), Is.EqualTo("OnChangeTab()"));
+        c.Tap(c.W.Bar, "close");
+        Assert.That(c.Take(), Is.EqualTo("close"));
+    }
+
+    [Test]
+    public void TheCategoriesAreFourWithTheFactions()
+    {
+        var c = new Win();
+        Assert.That(c.Categories.List.Parts, Has.Count.EqualTo(3));
+        c.W.Quests.Factions = true;
+        Assert.That(c.Drawn(), Is.EqualTo("categories"));
+        Assert.That(c.Categories.List.Parts, Has.Count.EqualTo(4));
+    }
+
+    [Test]
+    public void AQuestsButtonsStandInItsLastRowWithAbandonLast()
+    {
+        var c = new Win();
+        c.W.Quests.SetDetail(Detail(7, buttons: new[] { "giveup", "gotoNpc", "gotoDungeon" }));
+        Assert.That(c.Drawn(), Is.EqualTo("quest"));
+        var row = c.W.Detail.Parts.Where(p => p.Row == "quest foot").ToList();
+        Assert.That(row.Select(p => (p.Name, p.Look)), Is.EqualTo(new[] { ("gotoNpc", PhoneLook.Yellow), ("gotoDungeon", PhoneLook.Grey), ("giveup", PhoneLook.Grey) }));
+        c.Tap(c.W.Detail, "giveup");
+        c.Tap(c.W.Detail, "gotoDungeon");
+        Assert.That(c.Take(), Is.EqualTo("onGiveUpQuest(7) onGotoDungeon(7)"));
+        c.W.Quests.SetDetail(Detail(8));
+        c.Drawn();
+        Assert.That(c.W.Detail.Parts.Any(p => p.Kind == PhoneKind.Button), Is.False);
+    }
+
+    /// <summary>The client's files have no picture for the guild's funds: a bare number would not say what it counts.</summary>
+    [Test]
+    public void TheGuildsFundsAreNamed()
+    {
+        var c = new Win();
+        var d = Detail(7);
+        d.Set("reward", Object(("meso", 20L), ("guildFund", 3000L)));
+        c.W.Quests.SetDetail(d);
+        c.Drawn();
+        var amounts = c.W.Detail.List.Parts.Where(p => p.Name.StartsWith("amount ") && p.Kind == PhoneKind.Text).Select(p => p.Label);
+        Assert.That(amounts, Is.EqualTo(new[] { "20", "$s_guild_info_fund_name 3,000" }));
+        Assert.That(PhoneQuestWindow.Pictures.Any(p => p.Contains("guild_fund")), Is.False);
+    }
+
+    [Test]
+    public void ALinkOfTheStoryIsAButtonUnderIt()
+    {
+        var c = new Win();
+        c.W.Quests.SetDetail(Detail(7, story: "go to <a href=\"event:quest,5\">the port</a> and back to <a href=\"event:quest,5\">the port</a>"));
+        c.Drawn();
+        var link = c.W.Detail.List.Parts.Single(p => p.Kind == PhoneKind.Button);
+        Assert.That(link.Label, Is.EqualTo("the port"));
+        c.Tap(c.W.Detail, link.Name);
+        Assert.That(c.Take(), Is.EqualTo("link event:quest,5"));
+    }
+
+    [Test]
+    public void TheOptionsStayOpenUntilTheyAreSaved()
+    {
+        var c = new Win();
+        c.W.Quests.SetSettings(true, false, true);
+        c.Tap(c.W.Bar, "options");
+        c.Tap(c.W.Popup, "option 1");
+        Assert.That((c.W.Popup.Hidden, c.W.Quests.Setting(1), c.Take()), Is.EqualTo((false, true, "")));
+        c.W.Settle();
+        c.W.MouseDown(5, 5); c.W.MouseUp(5, 5, false);
+        Assert.That(c.W.Popup.Hidden, "a tap beside it closes it");
+        c.Tap(c.W.Bar, "options");
+        Assert.That(c.W.Popup.Hidden, Is.False, "and the next one opens it again");
+        c.Tap(c.W.Popup, "save options");
+        Assert.That((c.W.Popup.Hidden, c.Take()), Is.EqualTo((true, "onOkSetting(True,True,True)")));
+    }
+
+    [Test]
+    public void OnlyTheRowsNearTheViewAreMade()
+    {
+        var c = new Win(quests: 900);
+        int Made() => c.W.List.List.Parts.Count;
+        int first = Made();
+        Assert.That(first, Is.LessThan(60));
+        c.W.Quests.SelectRow(700);
+        c.Drawn();
+        Assert.That(Made(), Is.LessThan(90));
+        var chosen = c.W.List.Find("quest 700");
+        int at = chosen.Box.Y - c.W.List.List.Scroll.Offset;
+        Assert.That(at >= 0 && at + chosen.Box.H <= c.W.List.List.View.H, "the picked row is in the view");
+        // a swipe over the whole list never shows a place without its row
+        for (int y = 0; y < c.W.List.List.Scroll.Max; y += c.W.List.List.View.H / 3)
+        {
+            c.W.List.List.Scroll.Jump(y);
+            int offset = c.W.List.List.Scroll.Offset, view = c.W.List.List.View.H;
+            c.W.Advance(0.016);
+            c.W.Settle();
+            var rows = c.W.List.List.Parts;
+            Assert.That(rows.Min(p => p.Box.Y) <= offset && rows.Max(p => p.Box.Bottom) >= Math.Min(offset + view, c.W.List.List.Content), $"at {y}");
+        }
+    }
+
+    [Test]
+    public void NothingIsDrawnWhileNothingChanges()
+    {
+        var c = new Win();
+        c.W.Quests.SetDetail(Detail(7));
+        c.Drawn();
+        for (int i = 0; i < 5; i++) c.W.Advance(0.016);     // warm
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) c.W.Advance(0.016);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Assert.That((c.Wakes, c.W.Dirty, c.W.Counting), Is.EqualTo((0, false, false)));
+        Assert.That(bytes, Is.Zero);
+        c.Tap(c.W.List, "quest 3");
+        Assert.That(c.Drawn(), Is.EqualTo("title bar list"), "the row's frame");
+    }
+
+    /// <summary>Every part lies in its area, whatever the screen is; the rows of a chapter's quests are as wide as the chapter.</summary>
+    [TestCase(3120, 1440, 512, 145)]
+    [TestCase(2560, 1600, 280, 0)]
+    [TestCase(1280, 720, 220, 40)]
+    public void ThePartsStayInTheirAreas(int width, int height, int dpi, int side)
+    {
+        var c = new Win(screen: new PhoneScreen(width, height, dpi, Left: side));
+        c.W.Quests.SetDetail(Detail(7, goals: 3, items: 9, buttons: new[] { "gotoNpc", "giveup" }));
+        c.W.Settle();
+        Assert.Multiple(() =>
+        {
+            foreach (var a in c.W.Areas.Where(a => !a.Hidden && a != c.W.Frame))
+            {
+                foreach (var p in a.Parts) Assert.That(a.Box.Has(p.Box), $"{a.Name} / {p.Name}: {p.Box} in {a.Box}");
+                if (a.List == null) continue;
+                foreach (var p in a.List.Parts) Assert.That(p.Box.X >= 0 && p.Box.Right <= a.List.View.W, $"{a.Name} / {p.Name}: {p.Box} in {a.List.View}");
+            }
+            var button = c.W.List.Find("track 3");
+            Assert.That(button.Box.Right, Is.EqualTo(c.W.List.Find("chapter 0").Box.Right));
+            Assert.That(button.Box.X - c.W.List.Find("quest 3").Box.Right, Is.EqualTo(c.W.M.Gap));
+        });
+    }
+}
