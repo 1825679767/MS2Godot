@@ -217,6 +217,17 @@ public class SkillHitTests
     }
 
     [Test]
+    public void ABodysLineStandsInItsBox()
+    {
+        var at = new Vector3(100, 200, 30);
+        SkillHit.BodyLine(NpcAt(BoxRow(100, 100, 100, depthOffset: 60), at, scale: 2f, lift: 25f), out var foot, out var head);
+        Assert.That(Vector3.Distance(foot, new Vector3(100, 140, 55)), Is.LessThan(1e-3f), $"moved 60 to the front and lifted 25: {foot}");
+        Assert.That(Vector3.Distance(head, new Vector3(100, 140, 255)), Is.LessThan(1e-3f), $"{head}");
+        SkillHit.BodyLine(NpcAt(BoxRow(100, 100, 100, heightOffset: -500), at), out foot, out head);
+        Assert.That((foot.Z, head.Z), Is.EqualTo((30f, 80f)), "a box under the ground: 50 units up from the position");
+    }
+
+    [Test]
     public void SideSortAndFacingSortOrderTheHits()
     {
         string wide = "<range rangeType=\"box\" distance=\"300\" height=\"100\" width=\"600\"/>";

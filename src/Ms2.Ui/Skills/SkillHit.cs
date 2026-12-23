@@ -1023,6 +1023,19 @@ public static class SkillHit
         NpcBody(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight,
             pos + NpcOffset(CollisionOffset(row), rotZDegrees, bound, lift), rotZDegrees, scale);
 
+    /// <summary>
+    /// The upright line through an object's body box, from its lower end to its upper: what a finger points at. The box stands
+    /// away from the object's position by its offset and its lift, so the line does too. A box under the ground (a row that is
+    /// not to be hit) keeps the line at the position's height, and a flat one still has 50 units of it.
+    /// </summary>
+    public static void BodyLine(in HitCandidate o, out Vector3 foot, out Vector3 head)
+    {
+        foot = o.Body.Center;
+        foot.Z = MathF.Max(o.Position.Z, o.Body.MinZ);
+        head = foot;
+        head.Z = MathF.Max(foot.Z + 50f, o.Body.MaxZ);
+    }
+
     /// <summary>An npc row's collision widthOffset, depthOffset and heightOffset.</summary>
     public static Vector3 CollisionOffset(Ms2.Formats.World.NpcRow row) =>
         new(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset);
