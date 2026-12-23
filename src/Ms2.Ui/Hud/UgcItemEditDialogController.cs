@@ -72,9 +72,7 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the
-/// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
-/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
+/// STILL-OPEN: the screenshot (SaveScreenshot has no host), the voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
 /// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
@@ -160,6 +158,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action<int> ItemWorn;
     /// <summary>m_spEditItem: the item being edited (an upload of one's own item); 0 for a new design.</summary>
     public long EditItemUid;
+    /// <summary>The bag item of <see cref="EditItemUid"/>; null when it is gone.</summary>
+    public Func<long, Ms2.Ui.Items.Item> FindItem = _ => null;
 
     // ---- state ------------------------------------------------------------------------------------------------------------
     /// <summary>m_nKind: the content kind of the picked design (0 none).</summary>
@@ -264,10 +264,18 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         return dp;
     }
 
-    /// <summary>BuildDesignItems (@0x141b40c30): the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
+    /// <summary>BuildDesignItems (@0x141b40c30, uiugcitemeditdialog.cpp:1199-1244): with an edited item only its own row (none when
+    /// FillEditItemEntry refuses it), buildDesignItems(rows, -1, false), whose false turns the category and gender lists off; else
+    /// the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
     void BuildDesignItems()
     {
-        if (EditItemUid == 0) EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
+        if (EditItemUid != 0)
+        {
+            var own = FillEditItemEntry(FindItem(EditItemUid)) is { } edit ? new object[] { edit } : Array.Empty<object>();
+            Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(own), -1, false);
+            return;
+        }
+        EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
         var rows = new List<object>();
         foreach (var d in Designs())
             if (d.ItemId != 0 && d.Visible && FillDesignEntry(d) is { } row) rows.Add(row);
@@ -303,6 +311,20 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
         }
         return row;
+    }
+
+    /// <summary>
+    /// FillEditItemEntry (@0x141b3f690, uiugcitemeditdialog.cpp:973-999): null without an item, its data or a slot (SetItemById at the
+    /// item's rarity, count 1); else iconData, itemID, itemName, slotMax the item's count, gender, category 0, displayOrder 1 and an
+    /// empty salePrice.
+    /// </summary>
+    internal AsObject FillEditItemEntry(Ms2.Ui.Items.Item item)
+    {
+        if (item?.Data is not { } data) return null;
+        var slot = new List<(string, object)>();
+        if (!Ms2.Ui.Items.ItemSlot.BuildById(slot, data.Id, item.Rarity, 1, Model, Model.ItemSlotSources)) return null;
+        return Host.Obj(("iconData", Host.Obj(slot.ToArray())), ("itemID", (uint)data.Id), ("itemName", Model.Tables.ItemName(data.Id)),
+            ("slotMax", (int)item.Count), ("gender", GenderCode(data.GenderLimit)), ("category", 0), ("displayOrder", 1), ("salePrice", ""));
     }
 
     /// <summary>

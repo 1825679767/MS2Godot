@@ -63,7 +63,7 @@ public class UgcItemEditDialogTests
 
         public readonly List<string> Pages = new();
 
-        public Rig(bool load = true, string[] guideRows = null)
+        public Rig(bool load = true, string[] guideRows = null, Action<UgcItemEditDialogController> before = null)
         {
             Packs();
             var tables = guideRows == null ? GameTables.Shared(packs, "en") : GuideRows.Over(new GameTables(packs, "en"), guideRows);
@@ -96,6 +96,7 @@ public class UgcItemEditDialogTests
             p.Translate = k => k.TrimStart('$');
             p.ImageSize = url => { Urls.Add(url); return url.Contains(":avatar/") ? (10, 10) : null; };
             Errs = rt.Errors; tick = () => p.Tick(); var host = new UiHost(p, C, model);
+            before?.Invoke(C);
             if (load) { Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors)); for (int i = 0; i < 10; i++) p.Tick(); }
             Assert.That(M.OpenEquipUpload(), Is.True);
         }
@@ -926,6 +927,50 @@ public class UgcItemEditDialogTests
         r.C.ContentKind = _ => 2;
         Assert.That(r.C.OnClickMake(0), Is.True, "an install item skips the bag check");
         Assert.That(r.Terms, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>BuildDesignItems with an edited item (uiugcitemeditdialog.cpp:1203-1216): the list holds that item alone, the category
+    /// and gender lists are off, no price; every design of the table as the edited item, a few of them through the movie.</summary>
+    [GameData]
+    [Test] public void AnEditedItemIsTheOnlyRow() {
+        Packs();
+        var t = GameTables.Shared(packs, "en");
+        // the movie filters the rows by the picked category, so the real category list (the first one's id is 0, all)
+        var tabs = Ms2.Ui.Shop.ShopCategoryTable.Of(packs).StaticTabs(99999).Where(x => x.IsSort)
+            .Select(x => new UgcCategory(t.CategoryName(x.NameId), x.Id, x.SortGender)).ToList();
+        var ids = t.UgcDesigns.All.Where(d => t.Items.Get(d.ItemId) != null).Select(d => d.ItemId).ToList();
+        foreach (int id in new[] { ids[0], ids[ids.Count / 2], ids[^1] })
+        {
+            var item = Ms2.Ui.Items.Item.Create(t.Items, id, 4);
+            item.Uid = 77; item.Count = 3;
+            var r = new Rig(before: c => { c.Categories = () => tabs; c.EditItemUid = 77; c.FindItem = uid => uid == 77 ? item : null; });
+            var (rows, on) = Shown(r);
+            Assert.That((rows.Count, on), Is.EqualTo((1, (false, false))), "item " + id);
+            object Of(string k) => r.C.Host.Get(rows[0], k);
+            Assert.That(((int)Rt.ToNumber(Of("itemID")), Rt.ToString(Of("itemName")), (int)Rt.ToNumber(Of("slotMax")), (int)Rt.ToNumber(Of("category")),
+                (int)Rt.ToNumber(Of("displayOrder")), Rt.ToString(Of("salePrice"))), Is.EqualTo((id, t.ItemName(id), 3, 0, 1, "")));
+            Assert.That(Of("iconData"), Is.InstanceOf<AsObject>());
+            Assert.That(Of("price") is null or Undefined, Is.True, "no list price");
+        }
+        var all = new Rig(before: c => { c.Categories = () => tabs; c.Designs = () => t.UgcDesigns.All.Select(d => d.Info); });
+        Assert.That(ids.Where(id => all.C.FillEditItemEntry(Ms2.Ui.Items.Item.Create(t.Items, id, 1)) == null), Is.Empty);
+        TestContext.Out.WriteLine($"{ids.Count} designs as the edited item");
+        var (designs, keep) = Shown(all);
+        Assert.That((designs.Count > 100, keep), Is.EqualTo((true, (true, true))), "a new design keeps the lists");
+        var (none, off) = Shown(new Rig(before: c => { c.Categories = () => tabs; c.EditItemUid = 77; }));
+        Assert.That((none.Count, off), Is.EqualTo((0, (false, false))), "the edited item is gone: an empty list, not the designs");
+    }
+
+    /// <summary>The movie's shown design rows, and whether its category and gender lists are on.</summary>
+    static (List<AsObject> Rows, (bool Category, bool Gender) On) Shown(Rig r)
+    {
+        var h = r.C.Host;
+        var panel = (AsObject)h.Child("m_designItem");
+        AsObject Of(string n) => (AsObject)h.Get(panel, n);
+        var dp = (AsObject)h.Get(Of("m_list"), "dataProvider");
+        var rows = Enumerable.Range(0, (int)Rt.ToNumber(h.Get(dp, "length"))).Select(i => (AsObject)h.Invoke(dp, "requestItemAt", i)).ToList();
+        bool On(string n) => Rt.ToBoolean(h.Get(Of(n), "enabled"));
+        return (rows, (On("m_dropDownCategory"), On("m_dropDownGender")));
     }
 
     [GameData]
