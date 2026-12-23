@@ -124,6 +124,9 @@ public class PoolThreadEngineCallTests
             "a failed send: the warning goes through EngineCalls"),
         new("net/LiveSession.cs", "live: login send {pk.GetType().Name} failed", null,
             "a failed login send: the warning goes through EngineCalls"),
+        new("net/LiveSession.Balance.cs", "GameTables.Shared(packs, language).CompareBalance()", null,
+            "the packet log's count of the server's other balance numbers: the shared tables (GameTables, WindowTables.GuildTables, " +
+            "loaded on a worker by the window tables too) and BalanceSet.Compared (Ms2.Formats, no engine); the lines go through EngineCalls"),
         new("net/LiveSession.cs", "ContinueWith(_ => active.Dispose()", null,
             "closes the socket (Ms2.Net, no engine)"),
         new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,

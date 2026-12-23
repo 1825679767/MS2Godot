@@ -286,17 +286,33 @@ public partial class InventoryTests
         }
     }
 
+    /// <summary>The figure keeps the room for its hands between the places at its sides, on every shape of screen, and the details keep theirs.</summary>
+    [Test, GameData]
+    public void TheFigureOfThePhonesBagIsNotCutOffAtItsSides()
+    {
+        Packs();
+        foreach (var screen in new[] { PhonePartsTests.Phone, new PhoneScreen(1280, 720, 210, Left: 60), new PhoneScreen(2560, 1600, 276), new PhoneScreen(2048, 1536, 264), new PhoneScreen(2400, 1080, 400, Left: 100) })
+        {
+            var w = LoadPhone(screen: screen).W;
+            var f = w.Figure;
+            Assert.That(f.W, Is.GreaterThanOrEqualTo((int)(f.H * 0.55)), $"{screen}: {f}");
+            Assert.That(f.H, Is.GreaterThan(f.W), $"{screen}: {f}");
+            Assert.That(w.Details.Box.W, Is.GreaterThanOrEqualTo(w.M.S(840) - 1), $"{screen}: {w.Details.Box}");
+        }
+    }
+
     /// <summary>The character's half gives the two scores' names as keys, whose texts have the desktop's colour in them.</summary>
     [Test, GameData]
     public void TheScoresOfThePhonesCharacterPageHaveTheirNamesInWords()
     {
         Packs();
         var p = LoadPhone();
-        p.W.Translate = k => k.StartsWith("$s_myInfo_label_") ? "<font color=\"#ffcc00\">" + k["$s_myInfo_label_".Length..] + "</font>" : k;
+        p.W.Translate = k => k.StartsWith("$s_myInfo_label_") ? "<font color=\"#ffcc00\">" + k["$s_myInfo_label_".Length..] + "</font>" : k.Replace("$s_", "");
         ICharacterWindow half = p.W.Worn;
         half.SetScore(true, "10", "$s_myInfo_label_attackScore", null);
         half.SetScore(false, "20", "$s_myInfo_label_defenseScore", null);
         p.Tap(p.W.Middle, "character");
+        p.W.Settle();
         var texts = p.W.Details.List.Parts.SelectMany(q => q.Texts).Select(t => t.Text).ToList();
         Assert.That(texts, Does.Contain("attackScore").And.Contain("defenseScore"));
         Assert.That(texts.Where(t => t.Contains("$s_") || t.Contains('<')), Is.Empty);

@@ -341,7 +341,7 @@ public class StreamerModeAnswerTests
     {
         var c = new HouseMarkController
         {
-            TickMs = () => 0, ServerTime = () => 1050, SaleWaitingTime = 200, PcPosition = () => new Vec3(0, 0, 1000), Project = _ => (320f, 200f), IconState = _ => (1, 0),
+            TickMs = () => 0, ServerTime = () => 1050, SaleWaitingTime = () => 200, PcPosition = () => new Vec3(0, 0, 1000), Project = _ => (320f, 200f), IconState = _ => (1, 0),
             SaleState = _ => (4, 1000), Address = _ => new HouseMarkController.AddressArgs(1, "Map", First, "100", "item", "Addr"), ToggleContract = _ => { }, PlaySound = _ => { },
         };
         c.Add(5, new Vec3(300, 0, 1000), true);

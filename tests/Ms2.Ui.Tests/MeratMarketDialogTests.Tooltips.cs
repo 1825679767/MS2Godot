@@ -150,6 +150,34 @@ public partial class MeratMarketDialogTests
         Assert.That(Product(bill.Tooltip(new object[] { bill, 0 }, bill)).ContainsKey("marketDesc"), Is.True);
     }
 
+    // ASMeratMarketBuyBillData::SetProductInfo (asbilldata.cpp:391) and FUN_140eab940 (uimeratmarketcommon.cpp:1201): a design is offered
+    // as a gift with features 0x45 and 0x46 on and content 0x35 not shut down (meratmarketbasketinfo.cpp:2530)
+    [Test, GameData]
+    public void ABlueprintsBillOffersTheGiftOnlyWhenDesignsCanBeGifted()
+    {
+        var (t, model) = Tables();
+        model.LocalPlayer = () => new PcInfo { CharacterId = 20, Name = "Me" };
+        MarketBillParam bill = null;
+        var sent = new List<MeretMarketBuy>();
+        var bp = new BlueprintMarketDialogController { Send = _ => { }, BlueBalance = () => 10000, OpenMarketBill = b => bill = b };
+        bp.Purchases.Send = b => { sent.Add(b); return true; };
+        Load(bp, model);
+        int plan = t.Items.Ids().First();
+        var p = new MeratProduct { Kind = 1, Key = new MeratKey(0, 60), Ugc = new MeratUgcProduct { ItemId = plan, Price = 10, Blueprint = new MeratBlueprint(7, 1, 1, 1, 0, 0, 30, 40, "Villa") } };
+        string gift = FeatureTable.Names[0x45 - 1], ugc = FeatureTable.Names[0x46 - 1];
+        foreach (var (on, off, offered) in new[] { (new[] { gift, ugc }, 0, true), (new[] { gift }, 0, false), (new[] { ugc }, 0, false), (new[] { gift, ugc }, 0x35, false), (new[] { gift, ugc }, 0x34, true) })
+        {
+            model.FeatureEnabledByName = f => on.Contains(f);
+            model.ContentShutdown = c => c == off;
+            Assert.That(bp.BuyBlueprint(p), Is.True);
+            Assert.That((bill.Gift, bill.Rows[0].EnableGift), Is.EqualTo((offered, offered)), $"{string.Join("+", on)}, content {off} shut down");
+            sent.Clear();
+            bp.Purchases.Cancel();                          // the gift before this one is not answered
+            bill.GiftBuy(bill, new Dictionary<int, long>(), "Friend", "hi");
+            Assert.That(sent.Count, Is.EqualTo(offered ? 1 : 0));
+        }
+    }
+
     [Test, GameData]
     public void ABundlesBillRowsShowTheListOrOneOfItsItems()
     {

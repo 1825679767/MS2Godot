@@ -80,19 +80,22 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public PhoneBagWindow(PhoneKit kit, InventoryController bag, PhoneWorn worn) : base(kit)
     {
         (this.bag, Worn) = (bag, worn);
-        int g = M.Gap, side = Math.Max(M.S(248), M.Button), middle = M.S(794);
+        int g = M.Gap, side = Math.Max(M.S(248), M.Button), least = M.S(840), middle = M.S(794);
         int rows = Math.Max(1, (int)Math.Floor((ContentHeight + g) / (double)(M.S(188) + g) + 0.02));
         cell = (ContentHeight - (rows - 1) * g) / rows;
+        dollCell = (ContentHeight - 5 * g) / 6;
         columns = 4;
         int Left() => Inside.W - side - middle - 3 * g - (columns * cell + (columns + 1) * g);
-        while (columns > 3 && Left() < M.S(840)) columns--;
+        while (columns > 3 && Left() < least) columns--;
+        // the places around the figure grow with the height: where they take the figure's room, the details give what they can spare
+        int figure = (int)Math.Ceiling(FigureRoom.H * FigureShape);
+        middle += Math.Clamp(2 * (2 * g + dollCell) + figure - middle, 0, Math.Max(0, Left() - least));
         Kinds = AddArea("categories", Inside.Right - side, side, list: true);
         int grid = columns * cell + (columns + 1) * g;
         Grid = AddArea("bag", Kinds.Box.X - g - grid, grid, list: true);
         Middle = AddArea("character", Grid.Box.X - g - middle, middle);
         Details = AddArea("details", Inside.X, Middle.Box.X - g - Inside.X, list: true);
         (MoneyEdges, SearchEdges, CloseEdges) = (Middle.Box, Grid.Box, Kinds.Box);
-        dollCell = (ContentHeight - 5 * g) / 6;
         dollWidth = Middle.Box.W - 2 * (2 * g + dollCell);
         if (worn != null) worn.Changed = OnWorn;
     }
@@ -240,13 +243,27 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     static (int Column, int Row) WornPlace(int i, bool badges) =>
         !badges || i < 9 ? (i & 1, i >> 1) : i == 9 ? (0, 5) : (1, i - 6);
 
-    /// <summary>Where the figure stands.</summary>
+    /// <summary>The figure's width for its height at the reference, and the least one that has its hands and what they hold in it.</summary>
+    const double FigureShape = 0.69, FigureLeast = 0.55;
+
+    /// <summary>The height there is for the figure.</summary>
+    (int Y, int H) FigureRoom
+    {
+        get
+        {
+            int top = ContentTop + M.S(24) + 2 * M.Gap;
+            return (top, ContentTop + 4 * dollCell + 3 * M.Gap - top);
+        }
+    }
+
+    /// <summary>Where the figure stands: as high as its room, but never so high that its sides would be cut off.</summary>
     public PhoneRect Figure
     {
         get
         {
-            int top = ContentTop + M.S(24) + 2 * M.Gap, bottom = ContentTop + 4 * dollCell + 3 * M.Gap;
-            return new PhoneRect(Middle.Box.X + 2 * M.Gap + dollCell, top, dollWidth, bottom - top);
+            var (y, h) = FigureRoom;
+            int high = Math.Min(h, (int)(dollWidth / FigureLeast));
+            return new PhoneRect(Middle.Box.X + 2 * M.Gap + dollCell, y + (h - high) / 2, dollWidth, high);
         }
     }
 

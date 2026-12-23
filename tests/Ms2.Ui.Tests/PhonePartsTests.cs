@@ -591,6 +591,24 @@ public class PhonePartsTests
         Assert.That(list.View.H, Is.EqualTo((int)(shown * pitch) - kit.M.Gap));
     }
 
+    /// <summary>A font whose letters end on whole pixels: a line is longer than its words measured one by one.</summary>
+    sealed class WholePixels : IPhoneInk
+    {
+        public double Cap(int size) => size * 0.7;
+        public (double Left, double Right) Ink(string text, int size) => (0, Math.Floor(text.Length * size * 0.519));
+        public double Shape(string icon) => 1;
+    }
+
+    [Test]
+    public void AWrappedLineIsNotLongerThanItsRoomWhenItsWordsAreShorterThanIt()
+    {
+        var kit = new PhoneKit(new PhoneMetrics(Phone, Width), new WholePixels());
+        string text = string.Concat(Enumerable.Repeat("An orb that grants wisdom to the dolls. SP cost is reduced by ", 3));
+        for (int width = 300; width < 700; width++)
+            foreach (var line in kit.Wrap(new PhoneRun[] { new(text, 1) }, 36, width))
+                Assert.That(kit.Advance(line.Single().Text, 36), Is.LessThanOrEqualTo(width), $"{width}: {line.Single().Text}");
+    }
+
     [Test]
     public void APictureInALineWrapsAsAWord()
     {

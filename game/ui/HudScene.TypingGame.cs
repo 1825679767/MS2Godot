@@ -84,7 +84,7 @@ public partial class HudScene
         if (typingGameMovie == null || typingGame is not { IsClosed: false } c) return;
         for (int i = 0; i < 10; i++)
         {
-            bool row = Input.IsKeyPressed(Key.Key0 + i), pad = Input.IsKeyPressed(Key.Kp0 + i);
+            bool row = Input.IsPhysicalKeyPressed(Key.Key0 + i), pad = Input.IsPhysicalKeyPressed(Key.Kp0 + i);
             typingPressed[i] = (row && !typingHeld[i]) || (pad && !typingHeld[10 + i]);
             typingHeld[i] = row;
             typingHeld[10 + i] = pad;

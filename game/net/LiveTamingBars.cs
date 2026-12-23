@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
@@ -75,7 +76,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
         var c = new TamingBarController
         {
             VisibleDistance = constants.Float("HpBarDistance", 400),
-            MaxPoint = constants.Int("TamingPetMaxPoint", 10000),
+            MaxPoint = MaxPointOf(constants),
             IsUpperTarget = id => id != 0 && id == SelfObjectId(),
             SelfObjectId = () => SelfObjectId(),
             ProgressiveLoading = Ms2.Formats.Options.Optimization.ProgressiveLoading(System.IO.Path.GetDirectoryName(GameOptions.FilePath)),
@@ -101,6 +102,14 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     }
 
     public LiveTamingBars() { }
+
+    static int MaxPointOf(ClientConstants constants) => constants.Int("TamingPetMaxPoint", 10000);
+
+    /// <summary>The full point again after the server's own numbers came or went.</summary>
+    public void ReadMaxPoint(ClientConstants constants)
+    {
+        if (controller != null) controller.MaxPoint = MaxPointOf(constants);
+    }
 
     public override void _EnterTree()
     {
