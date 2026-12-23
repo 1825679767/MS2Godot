@@ -570,10 +570,12 @@ public sealed class ModelData
     public Xform RootLocal;
     public List<ModelBone> Bones = new();
     /// <summary>The bones the nif holds a moving NiTransformController for (keyed or on a path; one with no keys is a constant
-    /// pose). Its other controllers move no part of the drawn model: a tree the scene root does not hold (a NiPhysX prop's own
-    /// mesh), or a particle system, whose emitter's motion a kfm model does not play (STILL-OPEN: 11820091's two and the dark
-    /// cage's one, clamped).</summary>
+    /// pose), a NiBillboardNode's among them (11820091's two planes, clamped, so they stand at their last key; the dark cage's one
+    /// has no mesh on it). Not in it: a controller of a tree the scene root does not hold (a NiPhysX prop's own mesh), which nothing draws.</summary>
     public List<string> Controlled = new();
+    /// <summary>What hangs in the scene tree without being a bone (meshes, particle systems, lights), by its name in the model:
+    /// the bone it hangs from, -1 for the scene root.</summary>
+    public Dictionary<string, int> Hung = new(StringComparer.Ordinal);
     public List<ModelMesh> Meshes = new();
     /// <summary>The line list meshes (<see cref="ModelMesh.Lines"/>): NiMesh blocks of PRIMITIVE_LINES, which the client draws
     /// as D3DPT_LINELIST (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). Read as the triangle
@@ -603,19 +605,28 @@ public sealed class ModelData
 
     public int BoneIndex(string name) => Bones.FindIndex(b => b.Name == name);
 
-    /// <summary>Whether a kfm with model root <paramref name="root"/> drives only a part of this model: the root is one of its
-    /// nodes, not the scene root and not missing (<see cref="KfAnimation.On"/>).</summary>
-    public bool SequenceRootLimits(string root) =>
-        !string.IsNullOrEmpty(root) && root != RootName && Bones.FindIndex(b => b.FileName == root) >= 0;
+    /// <summary>Whether a kfm with model root <paramref name="root"/> drives less than this whole model: the root is not the scene
+    /// root (<see cref="KfAnimation.On"/>). A root the model does not have drives nothing.</summary>
+    public bool SequenceRootLimits(string root) => !string.IsNullOrEmpty(root) && root != RootName;
 
-    /// <summary>Whether bone <paramref name="bone"/> is the node a kfm names as its model root or lies under it: the first node
-    /// of that name, depth first as <see cref="Bones"/> keeps them (NiNode::GetObjectByName).</summary>
-    public bool UnderSequenceRoot(int bone, string root)
+    /// <summary>The node a kfm names as its model root: the first bone of that name, depth first as <see cref="Bones"/> keeps
+    /// them (NiNode::GetObjectByName); -1 when the model has none.</summary>
+    public int SequenceRootBone(string root) => Bones.FindIndex(b => b.FileName == root);
+
+    /// <summary>Whether bone <paramref name="bone"/> is the node a kfm names as its model root or lies under it.</summary>
+    public bool UnderSequenceRoot(int bone, string root) => Under(bone, SequenceRootBone(root));
+
+    bool Under(int bone, int top)
     {
-        int top = Bones.FindIndex(b => b.FileName == root);
-        for (int b = bone; b >= 0; b = Bones[b].Parent) if (b == top) return true;
+        for (int b = bone; b >= 0 && top >= 0; b = Bones[b].Parent) if (b == top) return true;
         return false;
     }
+
+    /// <summary>Whether what an evaluator names <paramref name="node"/> lies outside the root <paramref name="top"/>
+    /// (<see cref="SequenceRootBone"/>): a bone, or what hangs from one (<see cref="Hung"/>). A name the model does not have is
+    /// bound to nothing either way and counts as outside only of a root it does not have.</summary>
+    public bool OutsideSequenceRoot(string node, int top) =>
+        top < 0 || ((BoneIndex(node) is >= 0 and var b || Hung.TryGetValue(node, out b)) && !Under(b, top));
 
     /// <summary>
     /// Which meshes an attached nif asset draws: the client attaches only the objects FUN_141422110 (@0x141422110,
@@ -1787,7 +1798,12 @@ public sealed class ModelData
         {
             foreach (var k in B[i].Ints("Children"))
             {
-                if (k < 0 || !IsNode(B[(int)k].Type)) continue;
+                if (k < 0) continue;
+                if (!IsNode(B[(int)k].Type))
+                {
+                    if (nif.NodeName((int)k) is { Length: > 0 } hung) md.Hung.TryAdd(hung, parentBone);
+                    continue;
+                }
                 var local = XformOf(B[(int)k]).Collapsed();
                 var world = parentWorld.Compose(local);
                 var bone = new ModelBone { Name = nif.NodeName((int)k) ?? $"blk{k}", FileName = nif.Name((int)k), Parent = parentBone, Rest = local, World = world, Block = (int)k };

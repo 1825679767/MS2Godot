@@ -20,8 +20,10 @@ public class KfmModelRootTests
     const string Npc = "Resource/Model/Npc";
     const string Stump = "02/03/02030013/02030013_n_ghostump.kfm";
 
-    /// <summary>The models whose sequences key a node outside the kfm's root off its rest (the two of both data sets).</summary>
-    static readonly string[] KeyedOutside = ["02030013_n_ghostump", "11003288_prisongovernor2_battle"];
+    /// <summary>The models whose sequences move, turn or scale a node outside the kfm's root (both data sets): the last one's
+    /// nif has no node of the root's name at all.</summary>
+    static readonly string[] KeyedOutside = ["02030013_n_ghostump", "11003288_prisongovernor2_battle", "11850126_c_mtchristmas02"];
+    const string Tail = "11850126_c_mtchristmas02";
 
     static (KfmFile Kfm, NifFile Nif, ModelData Md, List<(string Name, KfAnimation Kf)> Clips) Load(PackSet packs, NifSpec spec, string archive, string entry)
     {
@@ -89,9 +91,98 @@ public class KfmModelRootTests
         }
     }
 
+    /// <summary>A kfm whose model root its nif does not have: the client's manager is made on no object, so the sequence binds
+    /// nothing, and the controllers the nif gives the nodes it names go on by themselves.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ARootTheModelDoesNotHaveDrivesNothing(string env)
+    {
+        using var packs = new PackSet(DataSets.DirOf(env));
+        const string archive = "Resource/Model/Item";
+        string entry = packs.List(archive).Single(e => e.EndsWith("/" + Tail + ".kfm", StringComparison.OrdinalIgnoreCase));
+        var (kfm, nif, md, clips) = Load(packs, new NifSpec(NifEnv.NifXml()), archive, entry);
+        Assert.That(kfm.Root, Is.EqualTo("Point01"));
+        Assert.That(md.Bones.Any(b => b.FileName == kfm.Root) || md.RootName == kfm.Root, Is.False, "the nif has no such node");
+        Assert.That(clips, Is.Not.Empty);
+        foreach (var (name, kf) in clips)
+        {
+            Assert.That(kf.Channels, Is.Not.Empty, $"{name}: the sequence itself moves nodes");
+            Assert.That(kf.On(md, kfm.Root).Channels, Is.Empty, name);
+            Assert.That(kf.On(md, kfm.Root).Duration, Is.EqualTo(kf.Duration), name);
+        }
+        Assert.That(md.SequenceRootLimits(kfm.Root), Is.True);
+        Assert.That(md.UnderSequenceRoot(0, kfm.Root), Is.False);
+    }
+
+    /// <summary>What an evaluator outside the root drives does not matter: a mesh's alpha, a texture's flip or transform and a
+    /// particle system's values are bound by the same search as a node's transform. No model of the data has one there.</summary>
+    [Test]
+    public void EverythingASequenceDrivesOutsideTheRootIsLeftOut()
+    {
+        var md = new ModelData { RootName = "Scene" };
+        md.Bones.Add(new ModelBone { Name = "Above", FileName = "Above", Parent = -1 });
+        md.Bones.Add(new ModelBone { Name = "Root", FileName = "Root", Parent = 0 });
+        md.Bones.Add(new ModelBone { Name = "Leg", FileName = "Leg", Parent = 1 });
+        md.Hung["In"] = 2; md.Hung["Out"] = 0; md.Hung["Top"] = -1;
+        var kf = new KfAnimation { Name = "Idle_A", Duration = 1 };
+        foreach (var n in new[] { "Above", "Root", "Leg", "Nowhere" }) kf.Channels[n] = new KfChannel { S = _ => 1 };
+        foreach (var n in new[] { "In", "Out", "Top" })
+        {
+            kf.MaterialAlpha[n] = _ => 0.5;
+            kf.TextureFlip[(n, 0)] = _ => 1;
+            kf.TextureTransforms.Add(new KfTextureTransform { Node = n });
+            kf.ParticleEmits.Add(new KfParticleEmit { System = n });
+            kf.ParticleForceActives.Add(new KfForceActive { System = n });
+            kf.ParticleEmitterFloats.Add(new KfEmitterFloat { System = n });
+        }
+        static string[] Driven(KfAnimation a) => [string.Join(',', a.Channels.Keys), string.Join(',', a.MaterialAlpha.Keys), string.Join(',', a.TextureFlip.Keys.Select(k => k.Node)),
+            string.Join(',', a.TextureTransforms.Select(x => x.Node)), string.Join(',', a.ParticleEmits.Select(x => x.System)),
+            string.Join(',', a.ParticleForceActives.Select(x => x.System)), string.Join(',', a.ParticleEmitterFloats.Select(x => x.System))];
+        Assert.Multiple(() =>
+        {
+            Assert.That(Driven(kf.On(md, "Root")), Is.EqualTo(new[] { "Root,Leg,Nowhere", "In", "In", "In", "In", "In", "In" }));
+            Assert.That(Driven(kf.On(md, "Missing")), Is.All.Empty);
+            Assert.That(kf.On(md, "Scene"), Is.SameAs(kf), "the scene root holds everything");
+            Assert.That(kf.On(md, ""), Is.SameAs(kf), "a kfm that names no root");
+            Assert.That(kf.Channels, Has.Count.EqualTo(4), "the sequence itself is not changed");
+            Assert.That(kf.MaterialAlpha, Has.Count.EqualTo(3));
+        });
+    }
+
+    /// <summary>A billboard node is a node of the model like any other: the planes of 11820091 and of the dark cage stand under
+    /// clamped controllers of their own, which play beside the sequences and hold their last key (the cage's has no mesh on
+    /// it, so nothing of it is seen).</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AControllerOnABillboardNodePlaysToo(string env)
+    {
+        using var packs = new PackSet(DataSets.DirOf(env));
+        var spec = new NifSpec(NifEnv.NifXml());
+        int seen = 0;
+        foreach (var (stem, planes) in new[] { ("co_quest_darkcage_a01", 1), ("11820091_c_mthalloween06", 2) })
+            foreach (var archive in new[] { Npc, "Resource/Model/Item", "Resource/Model/Map" })
+                foreach (var entry in packs.List(archive).Where(e => e.EndsWith("/" + stem + ".kfm", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var (kfm, nif, md, clips) = Load(packs, spec, archive, entry);
+                    var free = KfAnimation.FreeControllers(nif, md, clips.SelectMany(c => c.Kf.On(md, kfm.Root).Channels.Keys).ToHashSet());
+                    Assert.That(free?.Channels, Has.Count.EqualTo(planes), stem);
+                    Assert.That(free.Cycle, Is.EqualTo(2), $"{stem}: clamped");
+                    foreach (var (name, ch) in free.Channels)
+                    {
+                        var b = md.Bones[md.BoneIndex(name)];
+                        Assert.That(nif.Blocks[b.Block].Type, Is.EqualTo("NiBillboardNode"), $"{stem} {name}");
+                        Assert.That(md.Meshes.Any(m => m.ParentBone == md.BoneIndex(name)), Is.EqualTo(planes == 2), $"{stem} {name}: a mesh is drawn on it");
+                        seen++;
+                    }
+                }
+        Assert.That(seen, Is.EqualTo(env == "MS2_DATA" ? 3 : 1), "the GMS2 data has no 11820091");
+    }
+
     /// <summary>
     /// Whole list: every kfm model of the archives the game plays kfms from. The sequences left by <see cref="KfAnimation.On"/> move
-    /// nothing outside the kfm's root; the models that lose a moving node by it are the known two; and every controller that
+    /// nothing outside the kfm's root; the models that lose a moving node by it are the known three; and every controller that
     /// goes on beside the sequences moves a bone, on the app time, with finite values over its clip.
     /// </summary>
     [GameData]
@@ -136,8 +227,7 @@ public class KfmModelRootTests
                     foreach (var k in on.Channels.Keys)
                         if (md.BoneIndex(k) is >= 0 and var b && !md.UnderSequenceRoot(b, kfm.Root)) bad.Add($"{stem}: {k} still moves in {kfEntry}");
                     foreach (var (k, ch) in kf.Channels)
-                        if (!on.Channels.ContainsKey(k) && ch.T != null && ch.T(0) is var t && md.Bones[md.BoneIndex(k)].Rest.T is var r
-                            && Math.Abs(t.X - r.X) + Math.Abs(t.Y - r.Y) + Math.Abs(t.Z - r.Z) > 0.5) outside.Add(stem);
+                        if (!on.Channels.ContainsKey(k) && md.BoneIndex(k) is >= 0 and var at && Moves(ch, md.Bones[at].Rest, kf.Duration)) outside.Add(stem);
                 }
                 if (md.Controlled.All(moved.Contains) || KfAnimation.FreeControllers(nif, md, moved) is not { } own) return;
                 free.Add($"{archive[(archive.LastIndexOf('/') + 1)..]}/{stem} {own.Channels.Count}{(own.Cycle == 0 ? " loops" : "")}");
@@ -155,6 +245,17 @@ public class KfmModelRootTests
                     }
                 }
             });
+        static bool Moves(KfChannel ch, Xform rest, double duration)
+        {
+            for (int i = 0; i <= 40; i++)
+            {
+                double at = duration * i / 40;
+                if (ch.T != null && ch.T(at) is var t && Math.Abs(t.X - rest.T.X) + Math.Abs(t.Y - rest.T.Y) + Math.Abs(t.Z - rest.T.Z) > 0.5) return true;
+                if (ch.S != null && Math.Abs(ch.S(at) - rest.S) > 0.01) return true;
+                if (ch.R != null && ch.R(at).ToMatrix().Zip(rest.R).Any(x => Math.Abs(x.First - x.Second) > 0.05)) return true;
+            }
+            return false;
+        }
         TestContext.Out.WriteLine($"{models} kfm models, {free.Count} with controllers beside their sequences:\n  " + string.Join("\n  ", free.OrderBy(x => x, StringComparer.Ordinal)));
         Assert.That(bad.Distinct().OrderBy(x => x, StringComparer.Ordinal), Is.Empty);
         Assert.That(outside.Distinct().OrderBy(x => x, StringComparer.Ordinal), Is.EqualTo(KeyedOutside));

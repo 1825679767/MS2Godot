@@ -131,22 +131,35 @@ public sealed partial class KfAnimation
     /// driven. The client makes an actor's controller manager on the node of that name
     /// (NiActorManager's CloneOnlyAnimation @0x140d81d00: GetObjectByName(GetModelRoot()); NiActorManager::ChangeNIFRoot,
     /// NiActorManager.cpp:1435), and the manager finds an evaluator's object by name in that node's branch alone
-    /// (NiDefaultAVObjectPalette, NiControllerManager.cpp:1052). An evaluator that names a node outside it is bound to nothing
-    /// (NiMultiTargetPoseHandler::AddInterpControllerInfos) and that node stays as the nif has it: the ghost stump's root is
-    /// Point01, its sequences key the parent Main_Point01 at 0, and the nif holds it 73.94 up, so the stump stood sunk by that.
-    /// This sequence itself when every node it moves is under the root; else a copy without the others. A root the model does
-    /// not have leaves the sequence as it is.
+    /// (NiDefaultAVObjectPalette, NiControllerManager.cpp:1052). An evaluator that names a node outside it is bound to nothing,
+    /// whatever it drives (NiMultiTargetPoseHandler::AddInterpControllerInfos looks each binding's object up the same way), and
+    /// that node stays as the nif has it: the ghost stump's root is Point01, its sequences key the parent Main_Point01 at 0, and
+    /// the nif holds it 73.94 up, so the stump stood sunk by that. A root the model does not have gives a manager on no object:
+    /// nothing is bound (the tail 11850126_c_mtchristmas02 names Point01, which its nif has not).
+    /// This sequence itself when all it drives is under the root; else a copy without the rest.
     /// </summary>
     public KfAnimation On(ModelData md, string root)
     {
         if (md == null || !md.SequenceRootLimits(root)) return this;
-        List<string> outside = null;
-        foreach (var node in Channels.Keys)
-            if (md.BoneIndex(node) is >= 0 and var b && !md.UnderSequenceRoot(b, root)) (outside ??= new()).Add(node);
+        int top = md.SequenceRootBone(root);
+        HashSet<string> outside = null;
+        void Look(string node) { if (node != null && md.OutsideSequenceRoot(node, top)) (outside ??= new(StringComparer.Ordinal)).Add(node); }
+        foreach (var node in Channels.Keys) Look(node);
+        foreach (var node in MaterialAlpha.Keys) Look(node);
+        foreach (var (node, _) in TextureFlip.Keys) Look(node);
+        foreach (var x in TextureTransforms) Look(x.Node);
+        foreach (var x in ParticleEmits) Look(x.System);
+        foreach (var x in ParticleForceActives) Look(x.System);
+        foreach (var x in ParticleEmitterFloats) Look(x.System);
         if (outside == null) return this;
         var c = (KfAnimation)MemberwiseClone();
-        c.Channels = new Dictionary<string, KfChannel>(Channels, Channels.Comparer);
-        foreach (var node in outside) c.Channels.Remove(node);
+        c.Channels = new(Channels.Where(x => !outside.Contains(x.Key)), Channels.Comparer);
+        c.MaterialAlpha = new(MaterialAlpha.Where(x => !outside.Contains(x.Key)), MaterialAlpha.Comparer);
+        c.TextureFlip = new(TextureFlip.Where(x => !outside.Contains(x.Key.Node)), TextureFlip.Comparer);
+        c.TextureTransforms = TextureTransforms.FindAll(x => !outside.Contains(x.Node));
+        c.ParticleEmits = ParticleEmits.FindAll(x => !outside.Contains(x.System));
+        c.ParticleForceActives = ParticleForceActives.FindAll(x => !outside.Contains(x.System));
+        c.ParticleEmitterFloats = ParticleEmitterFloats.FindAll(x => !outside.Contains(x.System));
         return c;
     }
 
