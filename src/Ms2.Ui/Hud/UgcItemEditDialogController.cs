@@ -605,6 +605,24 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     }
 
     /// <summary>
+    /// FUN_141420b30 (@0x141420b30, unnamed/unit_141420a70.cpp:53-76) for a design of an either-hand weapon (group 0x13; every
+    /// such design of both data sets has a skin type): the hand that holds a weapon when only one does; with both, the left (4) when
+    /// only the right has a skin on, else the right (5). A body without a weapon gets 0 there, which is no slot, and the design stays
+    /// off (equipment.cpp:2186); here the right hand shows it.
+    /// </summary>
+    int OneHandSlot(IReadOnlyList<Ms2.Net.Packets.EquipItem> own)
+    {
+        Ms2.Net.Packets.EquipItem left = null, right = null;
+        if (own != null)
+            foreach (var e in own)
+                if ((int)e.Slot == 4) left = e;
+                else if ((int)e.Slot == 5) right = e;
+        if (left == null) return 5;
+        return right == null || (HasSkin(right) && !HasSkin(left)) ? 4 : 5;
+        bool HasSkin(Ms2.Net.Packets.EquipItem e) => Model.Tables.Items.Get(e.Id)?.HasSkinType == true;
+    }
+
+    /// <summary>
     /// What a PC model (models 0, 1, 2) wears: FUN_141b3fb60 (@0x141b3fb60) puts the picked design on the UIAvatarPC
     /// when the avatar is a PC, the design an equip item (its model has a first group) and IsGenderAllowed(the avatar's
     /// gender). Model 1 keeps <paramref name="own"/> minus covered slots; default bodies 0 and 2 wear only the design
@@ -623,15 +641,16 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var slots = Model.Tables.ItemModels.ForItem(d)?.SlotTypes;
         if (slots == null || slots.Count == 0)
             return isDefaultBody ? Array.Empty<Ms2.Net.Packets.EquipItem>() : own;
+        int hand = OneHandSlot(isDefaultBody ? null : own);
         var worn = new List<Ms2.Net.Packets.EquipItem>(isDefaultBody ? 1 : (own?.Count + 1 ?? 1));
         if (!isDefaultBody && own != null)
             foreach (var e in own)
             {
                 bool covered = false;
-                foreach (int t in slots) covered |= (int)e.Slot == (t == 0x13 ? 5 : t);
+                foreach (int t in slots) covered |= (int)e.Slot == (t == 0x13 ? hand : t);
                 if (!covered) worn.Add(e);
             }
-        worn.Add(new Ms2.Net.Packets.EquipItem { Id = ItemId, Uid = ItemUid, Slot = (Ms2.Net.Packets.EquipSlot)(slots[0] == 0x13 ? 5 : slots[0]), Rarity = 1 });
+        worn.Add(new Ms2.Net.Packets.EquipItem { Id = ItemId, Uid = ItemUid, Slot = (Ms2.Net.Packets.EquipSlot)(slots[0] == 0x13 ? hand : slots[0]), Rarity = 1 });
         return worn;
     }
 
@@ -681,7 +700,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         int gender = ModelGender(ModelIndex);
         bool male = gender == 0, maleBody = male && ModelIndex is 0 or 2;
         int slot = Model.Tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
-        // GetEquipByUid: the worn design's own slot, which is 5 for the group 0x13 (DressPc)
+        // GetEquipByUid: the worn design's own slot, which is a hand for the group 0x13 (DressPc; both hands have one frame)
         if (slot == 0x13 && d.IsEquip && (gender < 0 || d.IsGenderAllowed(gender))) slot = 5;
         switch (slot)
         {

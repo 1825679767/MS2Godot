@@ -416,6 +416,36 @@ public class UgcItemEditDialogTests
         Assert.That(restored, Is.EqualTo(0));
     }
 
+    /// <summary>FUN_141420b30 (@0x141420b30, unit_141420a70.cpp:53-76): an either-hand design goes in the hand that holds a
+    /// weapon when only one does; with both, in the left one only when the right alone has a skin on (0 none, 1 a weapon, 2 its skin).</summary>
+    [TestCase(0, 0, 5)]
+    [TestCase(0, 1, 5)]
+    [TestCase(1, 0, 4)]
+    [TestCase(2, 0, 4)]
+    [TestCase(1, 1, 5)]
+    [TestCase(2, 1, 5)]
+    [TestCase(2, 2, 5)]
+    [TestCase(1, 2, 4)]
+    [GameData]
+    public void AnEitherHandDesignTakesTheHandInUse(int left, int right, int hand) {
+        var r = new Rig();
+        var t = r.C.Model.Tables;
+        r.C.Design = id => t.UgcDesigns.Get(id)?.Info;
+        var designs = t.UgcDesigns.All.Select(w => t.Items.Get(w.ItemId))
+            .Where(d => d is { Type: 1 } && t.ItemModels.ForItem(d)?.SlotTypes is { Count: > 0 } st && st[0] == 0x13).ToList();
+        Assert.That(designs, Is.Not.Empty);
+        Assert.That(designs.All(d => d.HasSkinType && (d.EquipSubtype is 0x1f or 0x22)), Is.True, "all take the skin branch");
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(designs[0].Id)), Is.True);
+        int plain = Enumerable.Range(13100001, 400).Select(i => t.Items.Get(i)).First(d => d is { Type: 1, HasSkinType: false }).Id;
+        var own = new List<Ms2.Net.Packets.EquipItem>();
+        if (left > 0) own.Add(new() { Id = left == 2 ? designs[^1].Id : plain, Uid = 101, Slot = (Ms2.Net.Packets.EquipSlot)4 });
+        if (right > 0) own.Add(new() { Id = right == 2 ? designs[^1].Id : plain, Uid = 102, Slot = (Ms2.Net.Packets.EquipSlot)5 });
+        var kept = own.Where(e => (int)e.Slot != hand).Select(e => e.Uid).ToArray();
+        Assert.That(r.C.DressPc(own, 1).Select(e => (e.Id, (int)e.Slot)).Last(), Is.EqualTo((designs[0].Id, hand)));
+        Assert.That(r.C.DressPc(own, 1).SkipLast(1).Select(e => e.Uid), Is.EqualTo(kept));
+    }
+
     [GameData]
     [Test] public void ThePlayersModelWearsTheDesignOverItsOwnSlot() {
         var r = new Rig();
