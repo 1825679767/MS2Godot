@@ -127,17 +127,17 @@ public sealed class BagSlotLook
     }
 
     // the last set of a member counts, as it does on the slot object
-    static bool Find(List<(string Name, object Value)> members, string name, out object value)
+    internal static bool Find(List<(string Name, object Value)> members, string name, out object value)
     {
         for (int i = members.Count - 1; i >= 0; i--) if (members[i].Name == name) { value = members[i].Value; return true; }
         value = null;
         return false;
     }
 
-    static bool On(object v) => v switch { null => false, bool b => b, string s => s.Length > 0, _ => Convert.ToDouble(v) != 0 };
-    static bool On(List<(string, object)> members, string name) => Find(members, name, out var v) && On(v);
-    static int Int(List<(string, object)> members, string name) => Find(members, name, out var v) && v is not (null or string) ? Convert.ToInt32(v) : 0;
-    static string Text(List<(string, object)> members, string name) => Find(members, name, out var v) ? v as string : null;
+    internal static bool On(object v) => v switch { null => false, bool b => b, string s => s.Length > 0, _ => Convert.ToDouble(v) != 0 };
+    internal static bool On(List<(string, object)> members, string name) => Find(members, name, out var v) && On(v);
+    internal static int Int(List<(string, object)> members, string name) => Find(members, name, out var v) && v is not (null or string) ? Convert.ToInt32(v) : 0;
+    internal static string Text(List<(string, object)> members, string name) => Find(members, name, out var v) ? v as string : null;
 
     /// <summary>The cooldown's text: whole seconds, tenths under one second, else whole minutes, hours or days.</summary>
     public string CooldownText(float remain) => remain switch

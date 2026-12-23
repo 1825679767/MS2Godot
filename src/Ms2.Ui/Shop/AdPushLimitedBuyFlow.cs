@@ -167,6 +167,7 @@ public sealed class AdPushLimitedBuyFlow
             });
         }
         param.Buy = (pa, mapPay) => ConfirmFixedPurchase(pa, mapPay);
+        param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, null);
         OpenMarketBill(param);
         return true;
     }

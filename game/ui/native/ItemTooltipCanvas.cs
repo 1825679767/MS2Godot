@@ -305,7 +305,10 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             case TipKind.Image:
                 if (view.ResolveImage(p.Text) is { } tex)
                 {
-                    RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, (float)p.W, (float)p.H), tex.GetRid());
+                    var size = tex.GetSize();
+                    var (px, py, pw, ph) = p.PictureRect(size.X, size.Y);
+                    var place = at + new Vector2((float)(px - p.X), (float)(py - p.Y));
+                    RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(place, (float)pw, (float)ph), tex.GetRid());
                     l.Pages.Add(tex);
                 }
                 else if (p.Text.Contains("custom/", StringComparison.OrdinalIgnoreCase)) d.Late ??= p.Text;
@@ -460,6 +463,8 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
         FieldOf(symbol, child, frame) is { } t ? new TipBox(t.Rect.Position.X, t.Rect.Position.Y, t.Rect.Size.X, t.Rect.Size.Y) : default;
 
     (double X, double Y) ITooltipParts.Place(string symbol, string child) => pics.PlaceOf(symbol, child) is { } p ? (p.X, p.Y) : default;
+
+    string ITooltipParts.Label(string symbol, string child) => FieldOf(symbol, child, 0) is { } t ? assets.Str(t.Initial) : "";
 
     int ITooltipParts.Frame(string symbol, string label) => pics.FrameOf(symbol, label);
 

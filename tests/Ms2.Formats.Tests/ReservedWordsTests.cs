@@ -84,6 +84,19 @@ public class ReservedWordsTests
         Assert.That(rw.ReplaceValueWords("$male:Sir,female:Madam$", null, null), Is.EqualTo(""));
     }
 
+    // ReplaceTokensForPc / ReplaceTokensForGender (reservedwordtable.cpp:332-375)
+    [TestCase("a $male:Sir,female:Madam$ b", 0, "a Sir b")]
+    [TestCase("a $male:Sir,female:Madam$ b", 1, "a Madam b")]
+    [TestCase("$male:Sir,female:Madam$ x $female:c,male:d$", 1, "Madam x c")]
+    [TestCase("$MALE:y$", 0, "y", Description = "the word's name is not looked up")]
+    [TestCase("x $item:1$ y", 0, "x  y", Description = "any other word goes too")]
+    [TestCase("5$ and no more", 0, "5$ and no more")]
+    [TestCase("$male:Sir,female:Madam$", null, "")]
+    [TestCase("plain", null, "plain")]
+    [TestCase(null, 0, "")]
+    public void GenderWordsAreAllReplaced(string text, int? gender, string shown) =>
+        Assert.That(ReservedWords.GenderWords(text, gender), Is.EqualTo(shown));
+
     [Test]
     public void NumbersParseLikeTheCrt()
     {

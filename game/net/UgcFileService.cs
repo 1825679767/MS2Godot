@@ -219,7 +219,7 @@ public sealed class UgcFileService : IUgcFiles
         string g = GlobalUnderRoot(folder, true);
         if (g.Length == 0) return;
         System.IO.Directory.CreateDirectory(g);
-        OS.ShellOpen(g);
+        Ms2.Ui.RuntimeStderr.ForChild(() => OS.ShellOpen(g));
     }
 
     /// <summary>mspaint on the file: the system's default program for it. Only an image file under ".\Custom" (the upload
@@ -229,7 +229,7 @@ public sealed class UgcFileService : IUgcFiles
     {
         string g = GlobalUnderRoot(path);
         if (g.Length == 0 || !EditorImage(g) || !System.IO.File.Exists(g)) return;
-        OS.ShellOpen(g);
+        Ms2.Ui.RuntimeStderr.ForChild(() => OS.ShellOpen(g));
     }
 
     /// <summary>The image kinds <see cref="OpenInEditor"/> hands to the shell (the ones mspaint opens that the upload list holds).</summary>

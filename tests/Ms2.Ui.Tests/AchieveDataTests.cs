@@ -74,7 +74,7 @@ public class AchieveDataTests
         texts.Find = book.Find;
         texts.CommonByKey = tables.Common;
         texts.TableString = tables.StringTableText;
-        texts.TitleName = tables.TitleName;
+        texts.TitleName = id => tables.TitleName(id);
         texts.FeatureOn = m.IsFeatureEnabled;
         texts.Gender = () => 0;
         texts.PaletteColors = tables.ColorPalettes.Rows;
