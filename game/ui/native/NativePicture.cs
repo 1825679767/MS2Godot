@@ -282,6 +282,9 @@ public sealed partial class NativePictures
     /// <summary>The movie a symbol is defined in: an IMG tag's name in its texts is looked up there first.</summary>
     public string MovieOf(string symbol) => Found(symbol)?.Scope.MovieKey ?? movie;
 
+    /// <summary>The frame rate of the window's own movie: everything on its stage runs at it.</summary>
+    public double Rate => art.Fps(movie);
+
     /// <summary>The frame rate of the movie the symbol is found through.</summary>
     public double Fps(string symbol) => art.Fps(movie, symbol);
 

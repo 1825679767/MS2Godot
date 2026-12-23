@@ -283,6 +283,34 @@ public partial class StoreWindowDriver : Node
         Check(wrong == null, wrong);
     }
 
+    /// <summary>The pale light that runs over a slot when the mouse meets it is still seen a third of a second later: it plays at the
+    /// speed of the window's own movie, 24 frames a second.</summary>
+    async Task Flash(double x, double y, double w, double h)
+    {
+        var from = At(x, y); var box = new Rect2I((Vector2I)from, (Vector2I)(At(x + w, y + h) - from));
+        async Task<float> Bright()
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var all = GetViewport().GetTexture().GetImage();
+            using var part = all.GetRegion(box);
+            float sum = 0;
+            for (int py = 0; py < part.GetHeight(); py++) for (int px = 0; px < part.GetWidth(); px++) sum += part.GetPixel(px, py).V;
+            return sum / (part.GetWidth() * part.GetHeight());
+        }
+        float early = await Bright();
+        ulong start = Time.GetTicksMsec(), last = start;
+        float before = early, now = early;
+        while (Time.GetTicksMsec() - start < 1500)
+        {
+            now = await Bright();
+            if (MathF.Abs(now - before) > 0.0005f) last = Time.GetTicksMsec();
+            before = now;
+        }
+        string seen = FormattableString.Invariant($"{early:0.000}, at rest {now:0.000} after {last - start} ms");
+        GD.Print("   light " + seen);
+        Check(early > now + 0.005f, "no light runs over the slot any more: " + seen);
+    }
+
     Vector2 BagSlot(int slot)
     {
         var m = Field<MovieDialog>("inventoryMovie");
@@ -337,6 +365,7 @@ public partial class StoreWindowDriver : Node
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
                 case "dragged": await Dragged(Num(1), Num(2), Num(3), Num(4)); break;
+                case "flash": await Flash(Num(1), Num(2), Num(3), Num(4)); break;
                 case "held": await Held(a[1], Num(2), Num(3), Num(4), Num(5)); break;
                 default: Check(false, "unknown step " + line); break;
             }

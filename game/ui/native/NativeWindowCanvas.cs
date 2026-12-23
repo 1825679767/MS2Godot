@@ -15,8 +15,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 {
     protected const string Up = "export_scroll/upArrow", Down = "export_scroll/downArrow", Thumb = "export_scroll/thumb";
     protected const string SlotOver = "export_slot_over", Efc = "export_dialog_efc", Clock = "export_slot/m_cooldown";
-    /// <summary>The frames of a state's animation run at the movies' speed.</summary>
-    protected const double Fps = NativeWindowHost.Fps;
+    /// <summary>The frames of a state's animation run at the speed of the window's own movie, also those of the shared symbols in it.</summary>
+    protected double Fps { get; }
 
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
     protected sealed class Part
@@ -54,6 +54,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
+        Fps = pics.Rate;
         box = im => TextNode.BoxOf(assets, movie, movie, im);
         art.Script ??= GetScript().AsGodotObject();
         art.Opened();

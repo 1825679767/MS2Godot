@@ -126,6 +126,9 @@ public sealed class NativeArt
 
     public JsonObject Symbol(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Symbol(f.Id) : null;
 
+    /// <summary>The frame rate of a movie.</summary>
+    public double Fps(string movie) => ScopesOf(movie) is { Count: > 0 } sc ? (double?)sc[0].Layout["fps"] ?? 30 : 30;
+
     /// <summary>The frame rate of the movie a symbol is found through (its own movie, else the shared one).</summary>
     public double Fps(string movie, string symbol)
     {
