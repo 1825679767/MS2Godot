@@ -59,6 +59,7 @@ public partial class FieldObjectSettingsShot : Node
             if (Arg("--fade") is { } s) await Fade(all.ToArray(), float.Parse(s, System.Globalization.CultureInfo.InvariantCulture));
             if (Arg("--shadows") != null) await Shadows();
             if (Arg("--walk") != null) await Walk();
+            if (Arg("--break") != null) await Break(all.ToArray());
         }
         catch (Exception e) { GD.PrintErr(e.ToString()); rc = 1; }
         GetTree().Quit(rc);
@@ -161,6 +162,54 @@ public partial class FieldObjectSettingsShot : Node
             eye.ClearCurrent();
         }
         f.Fade.SetUserFlags(1);
+    }
+
+    /// <summary>A group of breakable actors hidden at once (state 4), a picture every 100 ms. Needs MS2_BREAKABLE_STATE set (a name no marker has).</summary>
+    async Task Break(FieldEntity[] all)
+    {
+        var f = Field.Active;
+        var markers = player.Platforms;
+        Vector3 At(FieldEntity e) => FieldBuilder.ToGodotPoint(e.Position);
+        var of = all.Where(e => f.Breakables.ActorShown(e) != null && markers.Find(e.Raw?.Id) != null).ToArray();
+        if (of.Length == 0) { GD.Print($"object settings shot: no breakable actor on {field}"); return; }
+        var hub = of.OrderBy(e => of.Select(o => At(o).DistanceTo(At(e))).OrderBy(d => d).Take(6).Sum()).First();
+        var mid = At(hub) + new Vector3(0, 60, 0);
+        // the first of eight sides with nothing between the camera and the group
+        var from = mid;
+        float clear = float.MaxValue;
+        for (int i = 0; i < 8 && clear > 300; i++)
+        {
+            float turn = i * Mathf.Pi / 4 + 0.3f;
+            var at = mid + new Vector3(Mathf.Sin(turn), 1.1f, Mathf.Cos(turn)).Normalized() * 1200;
+            using var ray = PhysicsRayQueryParameters3D.Create(at, mid);
+            using var hit = eye.GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            float left = hit.Count == 0 ? 0 : hit["position"].AsVector3().DistanceTo(mid);
+            if (left < clear) { clear = left; from = at; }
+        }
+        eye.LookAtFromPosition(from, mid, Vector3.Up);
+        eye.MakeCurrent();
+        await Wait(2);
+        void To(byte state) => markers.Apply(new Ms2.Net.Packets.BreakableUpdate(1, of.Select(e => new Ms2.Net.Packets.BreakableEntry(markers.Find(e.Raw.Id).Name, state, 1, 0, 0)).ToArray()));
+        var images = new System.Collections.Generic.List<(string, Image)> { ("break_0_before", GetViewport().GetTexture().GetImage()) };
+        ulong t0 = Time.GetTicksUsec();
+        To(4);
+        double start = (Time.GetTicksUsec() - t0) / 1000.0, worst = 0;
+        ulong last = t0;
+        for (int next = 0; next <= 600;)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            ulong now = Time.GetTicksUsec();
+            worst = Math.Max(worst, (now - last) / 1000.0);
+            if (now - t0 >= (ulong)next * 1000) { images.Add(($"break_{(now - t0) / 1000:0000}ms", GetViewport().GetTexture().GetImage())); next += 100; now = Time.GetTicksUsec(); }
+            last = now;
+        }
+        await Wait(1);
+        To(2);
+        await Wait(0.3);
+        images.Add(("break_9_back", GetViewport().GetTexture().GetImage()));
+        foreach (var (name, image) in images) image.SavePng(System.IO.Path.Combine(dir, $"{field}_{name}.png"));
+        GD.Print($"object settings shot: {field}: {of.Length} breakable actors hidden at once in {start:0.00} ms, the longest frame {worst:0.0} ms");
+        eye.ClearCurrent();
     }
 
     async Task Walk()

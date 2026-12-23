@@ -15,8 +15,9 @@ namespace Ms2Godot.Tests;
 /// breakableobject.cpp:270-343; FieldNpcs.BreakableActors, world/FieldBreakables) on 02000088_bf, a field of breakable
 /// actors whose kfm is a map model.
 /// What the player should see: every breakable actor drawn at the load, playing its idle; a broken one (state 3) plays a
-/// revive sequence and stays; a hidden one (state 4) goes from view once the 500 ms fade has run, not at once; back to
-/// idle (state 2) it is drawn again and its idle starts again. Each breakable with NxCollision stands in a box the pc can't
+/// revive sequence and stays; a hidden one (state 4) fades from view in 500 ms, its shadow gone from the start (FUN_140ae07d0,
+/// :755-796); back to idle (state 2) it is drawn again, whole and with its shadow, and its idle starts again; a regen (state 5)
+/// in the middle of the fade does the same. Every actor of the field hidden at once: one short frame, no work after the fade. Each breakable with NxCollision stands in a box the pc can't
 /// walk into (MakeNxBoxController, breakableobject.cpp:656-705): a ray from above meets it; it goes when broken or hidden
 /// and is back at state 2.
 /// Quits with 0 when it holds, else 1. Needs MS2_DATA and MS2_NIFXML (or local.cfg).
@@ -32,6 +33,9 @@ public partial class BreakableActorsCheck : Node
     BreakableObjects.Marker target;
     FieldNpcs.TriggerActor actor;
     int frame, hideFrame = -1;
+    bool half;
+    List<MeshInstance3D> casting;
+    Node fades;
 
     public override void _Ready()
     {
@@ -72,8 +76,23 @@ public partial class BreakableActorsCheck : Node
             else if (hideFrame > 0 && frame == hideFrame + 6)
             {
                 if (!actor.Visible) fails.Add($"{target.Name}: hidden at once by state 4, before the 500 ms fade ran");
+                Fading("0.1 s after state 4");
             }
-            else if (hideFrame > 0 && frame == hideFrame + 60) { Back(); Done(); }
+            else if (hideFrame > 0 && frame == hideFrame + 60) { Back(); State(4); }
+            else if (hideFrame > 0 && frame == hideFrame + 70)
+            {
+                Fading("faded again");
+                half = true;
+                State(5);
+                Whole("state 5 in the middle of the fade");
+            }
+            else if (hideFrame > 0 && frame == hideFrame + 120)
+            {
+                Whole("0.8 s after that state 5");
+                All();
+            }
+            else if (hideFrame > 0 && frame == hideFrame + 122) AllFading();
+            else if (hideFrame > 0 && frame == hideFrame + 180) { AllGone(); Done(); }
         }
         catch (Exception e) { fails.Add(e.ToString()); }
         if (fails.Count > 0) Done();
@@ -103,7 +122,13 @@ public partial class BreakableActorsCheck : Node
         if (!actor.Visible) fails.Add($"{target.Name}: state 3 not drawn");
         if (revive != null && actor.Sequence != revive)
             fails.Add($"{target.Name}: state 3 plays {actor.Sequence}, not {revive}");
+        casting = Casting(actor);
+        GD.Print($"breakable actors check: {target.Name} has {casting.Count} casting meshes");
+        if (casting.Count == 0) fails.Add($"{target.Name}: no casting mesh before the fade");
+        fades = draws.Fader.GetNodeOrNull("ActorFades");
+        if (fades is not { } f || f.IsProcessing()) fails.Add("the actor fades run with nothing fading");
         State(4);
+        if (Casting(actor).Count > 0) fails.Add($"{target.Name}: still casts a shadow as state 4 starts the fade");
         if (draws.Box(target) != null) fails.Add($"{target.Name}: the box is up in state 4");
         hideFrame = frame;
     }
@@ -113,9 +138,61 @@ public partial class BreakableActorsCheck : Node
         if (actor.Visible) fails.Add($"{target.Name}: still drawn 1 s after state 4");
         State(2);
         if (target.Physics && draws.Box(target) == null) fails.Add($"{target.Name}: no box back at state 2");
-        if (!actor.Visible) fails.Add($"{target.Name}: state 2 not drawn again");
+        Whole("state 2");
         if (!string.IsNullOrEmpty(target.IdleAnim) && actor.Sequence != target.IdleAnim) fails.Add($"{target.Name}: state 2 plays {actor.Sequence}, not {target.IdleAnim}");
         GD.Print($"breakable actors check: {target.Name} (idle {target.IdleAnim}, revive {string.Join("/", target.ReviveAnims)}) through states 3, 4 and 2");
+    }
+
+    static List<MeshInstance3D> Casting(FieldNpcs.TriggerActor a) => a.Root.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+        .Where(m => m.IsVisibleInTree() && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off).ToList();
+
+    void Fading(string when)
+    {
+        if (NodeFade.AlphaUnder(actor.Root) is not (> 0.3f and < 0.99f)) fails.Add($"{target.Name}: {when}: alpha {NodeFade.AlphaUnder(actor.Root)}, not between 1 and 0");
+        if (Casting(actor).Count > 0) fails.Add($"{target.Name}: {when}: it casts a shadow");
+    }
+
+    void Whole(string when)
+    {
+        if (!actor.Visible) fails.Add($"{target.Name}: {when}: not drawn");
+        if (NodeFade.AlphaUnder(actor.Root) is { } a) fails.Add($"{target.Name}: {when}: still at alpha {a}");
+        if (!Casting(actor).SequenceEqual(casting)) fails.Add($"{target.Name}: {when}: {Casting(actor).Count} casting meshes, {casting.Count} before");
+        if (half && fades.IsProcessing()) fails.Add($"{target.Name}: {when}: the fades still run");
+    }
+
+    void AllTo(byte state) =>
+        markers.Apply(new BreakableUpdate(1, fnpcs.BreakableActors.Keys.Select(e => markers.Find(e.Raw?.Id)).Where(m => m != null).Select(m => new BreakableEntry(m.Name, state, 0, 0, 0)).ToArray()));
+
+    void All()
+    {
+        AllTo(2);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        AllTo(4);
+        GD.Print($"breakable actors check: {fnpcs.BreakableActors.Count} hidden in one frame: {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.00} ms, "
+            + $"{(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB");
+    }
+
+    void AllFading()
+    {
+        if (fades is not ActorFades f) return;
+        if (f.Running != fnpcs.BreakableActors.Count) fails.Add($"{f.Running} fades for {fnpcs.BreakableActors.Count} actors hidden at once");
+        int meshes = fnpcs.BreakableActors.Values.Sum(a => a.Root.FindChildren("*", "MeshInstance3D", true, false).Count(m => NodeFade.SwapOverride((MeshInstance3D)m) != null));
+        int materials = fnpcs.BreakableActors.Values.SelectMany(a => a.Root.FindChildren("*", "MeshInstance3D", true, false)).Select(m => NodeFade.SwapOverride((MeshInstance3D)m)).Where(m => m != null).Distinct().Count();
+        GD.Print($"breakable actors check: {meshes} meshes fade with {materials} blended materials");
+        if (materials * 4 > meshes) fails.Add($"{materials} blended materials for {meshes} fading meshes: not shared");
+        f._Process(0.001);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        f._Process(0.001);
+        GD.Print($"breakable actors check: a frame of {f.Running} fades: {f.StepMs:0.000} ms, {GC.GetAllocatedBytesForCurrentThread() - bytes} B");
+    }
+
+    void AllGone()
+    {
+        int left = fnpcs.BreakableActors.Values.Count(a => a.Visible);
+        if (left > 0) fails.Add($"{left} actors still drawn 1 s after state 4");
+        if (fades.IsProcessing()) fails.Add("the fades run on after the last one ended");
+        if (fades is ActorFades { Copies: > 0 } f) fails.Add($"{f.Copies} blended copies kept after the last fade");
     }
 
     /// <summary>Every NxCollision marker's box: the size, the centre and the layer, and a ray down from above meets it first.</summary>
