@@ -843,6 +843,19 @@ public class ShopTests
         }
     }
 
+    /// <summary>FUN_1406a5840 (meratmarketbasketinfo.cpp:2539): the server's shutdown of content 0x34 takes the gift of a premium product away.</summary>
+    [Test]
+    [GameData]
+    public void AShutDownGiftIsNotOffered()
+    {
+        foreach (var (content, gift) in new[] { (0x34, false), (0x35, true) })
+        {
+            var prem = new PremiumProduct { Id = 7402, Type = 1, ItemId = 11400003, Grade = 1, Currency = 1, Price = 500, SalePrice = 400, Giftable = 1 };
+            var (_, _, _, bill, _, _, _) = MeratBill(prem, s => { s.Model.FeatureEnabledByName = _ => true; s.Model.ContentShutdown = c => c == content; });
+            Assert.That((bill.Gift, bill.Rows[0].EnableGift), Is.EqualTo((gift, gift)), $"content {content:x}");
+        }
+    }
+
     [Test]
     [GameData]
     public void MeratBillPriceFollowsTheSaleEvent()

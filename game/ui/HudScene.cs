@@ -5105,6 +5105,7 @@ public partial class HudScene : Node, IUiStageHost
         MovieLayerHost.Layers.FeatureEnabled = hudModel.IsFeatureEnabled;   // the adventure level bar's layer (feature 0xbd)
         hudModel.HasLocalPlayer = true;     // the HUD runs in a field, where WorldService::GetLocalPlayer is the MyPC
         hudModel.Tables.ReservedWords.LocalPlayerGender = () => Ms2Godot.Net.LiveSession.Instance is { } live ? live.Me.User?.Gender : hudModel.HasLocalPlayer ? hudModel.Player.Gender : null;   // Rw_Gender
+        hudModel.ContentShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true;
         hudModel.CanBreakItem = it => Ms2Godot.Net.LiveSession.Instance is { } l && WireBreakManager(l).CanBreakItem(it);   // CItemBreakManager::CanBreakItem
         hudModel.ItemIdInQuests = id => questTable == null || questTable.QuestIdsByKey((uint)id, 0).Count != 0 || questTable.QuestIdsByKey((uint)id, 1).Count != 0;
         hudModel.QuestItemLinks = ItemQuestLinks;    // CQuestManager::GetQuestItemLinks, an item tooltip's quest line

@@ -189,21 +189,26 @@ public static class MeratProductRules
 
     /// <summary>CMeratMarketPremiumProduct::IsGiftable(0) (@0x1406a1c70, meratmarketbasketinfo.cpp:1384-1396) with
     /// FUN_1406a5840 (:2539): requires features 0x45 (Gift) and 0x47 (GiftPremium), Giftable (m_n58) != 0, BuyLimit == 0,
-    /// and Type == 1.</summary>
-    public static bool IsPremiumGiftable(MeratPremiumProduct p, Func<int, bool> feature) =>
-        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature);
+    /// and Type == 1; the server's shutdown of content 0x34 (FUN_1406a57a0, :2512) stops it.</summary>
+    public static bool IsPremiumGiftable(MeratPremiumProduct p, Func<int, bool> feature, Func<int, bool> shutdown) =>
+        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature, shutdown);
 
     /// <summary>The same check of a star item of the npc shop (UIShopDialog::BuyMeratItem, uishopdialog.cpp:2510).</summary>
-    public static bool IsPremiumGiftable(Ms2.Net.Packets.PremiumProduct p, Func<int, bool> feature) =>
-        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature);
+    public static bool IsPremiumGiftable(Ms2.Net.Packets.PremiumProduct p, Func<int, bool> feature, Func<int, bool> shutdown) =>
+        p != null && IsPremiumGiftable(p.Giftable, p.BuyLimit, p.Type, feature, shutdown);
 
-    static bool IsPremiumGiftable(int giftable, int buyLimit, int type, Func<int, bool> feature) =>
-        feature != null && feature(0x45) && feature(0x47) && giftable != 0 && buyLimit == 0 && type == 1;
+    /// <summary>The contents whose shutdown stops the gift of a premium product and of a designed one (FUN_1406a57a0 and
+    /// FUN_1406a57d0, meratmarketbasketinfo.cpp:2512, :2521).</summary>
+    public const int PremiumGiftShutdownContent = 0x34, UgcGiftShutdownContent = 0x35;
+
+    static bool IsPremiumGiftable(int giftable, int buyLimit, int type, Func<int, bool> feature, Func<int, bool> shutdown) =>
+        shutdown?.Invoke(PremiumGiftShutdownContent) != true && feature != null && feature(0x45) && feature(0x47) && giftable != 0 && buyLimit == 0 && type == 1;
 
     /// <summary>CUgcMarketProduct::FUN_1408963f0 (@0x1408963f0, ugcdef.cpp:2213) with FUN_1406a5800
-    /// (meratmarketbasketinfo.cpp:2530): not own UGC and features 0x45 (Gift) and 0x46 (GiftUgc) enabled.</summary>
-    public static bool IsUgcGiftable(bool isOwnUgc, Func<int, bool> feature) =>
-        !isOwnUgc && feature != null && feature(0x45) && feature(0x46);
+    /// (meratmarketbasketinfo.cpp:2530): not own UGC, content 0x35 not shut down and features 0x45 (Gift) and 0x46 (GiftUgc)
+    /// enabled.</summary>
+    public static bool IsUgcGiftable(bool isOwnUgc, Func<int, bool> feature, Func<int, bool> shutdown) =>
+        !isOwnUgc && shutdown?.Invoke(UgcGiftShutdownContent) != true && feature != null && feature(0x45) && feature(0x46);
 
     /// <summary>GetLevelLimitText (uimeratmarketcommon.cpp:930-947): the product's level limits (read unsigned) as the key's
     /// level_only / level_range text when both are set, level_min with only the lowest, else level_max.</summary>

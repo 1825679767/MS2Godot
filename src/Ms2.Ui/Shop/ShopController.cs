@@ -1388,7 +1388,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             ItemId = prem.ItemId, Name = MeratName(prem), Price = price, PrevPrice = price, PayType = currency,
             StarPointText = StarPointText(prem), SerialId = prem.Id, Premium = prem,
             // FUN_1409ac6f0 (asbilldata.cpp:401-425): SetEnableGift(IsGiftable(0))
-            EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled),
+            EnableGift = MeratProductRules.IsPremiumGiftable(prem, Model.IsFeatureEnabled, Model.IsContentShutdown),
         };
         var icon = new List<(string, object)>();
         if (preview != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, SlotFlags, Model, Model.ItemSlotSources);

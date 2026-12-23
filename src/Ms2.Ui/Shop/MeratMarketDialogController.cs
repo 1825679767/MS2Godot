@@ -66,6 +66,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public bool Gms2;
     /// <summary>The feature switches: 0x108 (the home tab layout), 0xec (the model house button).</summary>
     public Func<int, bool> Feature = _ => false;
+    bool Shutdown(int content) => Model?.IsContentShutdown(content) == true;
     /// <summary>FUN_1406a56f0 (the blue shop), IsRedMeratEnabled, IsUgcMarketEnabled.</summary>
     public bool BlueEnabled = true, RedEnabled, UgcEnabled = true;
     /// <summary>CMeratMarketMan's held lists: the ads of mode 0x67 and their request flags, the seller state, the own products.</summary>
