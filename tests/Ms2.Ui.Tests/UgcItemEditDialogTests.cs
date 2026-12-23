@@ -664,6 +664,32 @@ public class UgcItemEditDialogTests
         Assert.That(r.C.ModelIndex, Is.EqualTo(1));
     }
 
+    /// <summary>CreateAvatar's SetLocked(1): the left button moves the model of every kind, the initialize button and another design put
+    /// it back (ApplyPosition @0x1418ba280).</summary>
+    [GameData]
+    [Test] public void TheLeftButtonMovesTheModel() {
+        var r = new Rig();
+        void Drag()
+        {
+            r.C.Avatar.PivotHeight = 50;
+            r.C.OnCallback("OnAvatarMouseDown", new object[] { 0 });
+            r.C.OnCallback("OnAvatarMouseMove", new object[] { 100, 50, 0 });
+            r.C.OnCallback("OnAvatarMouseUp", new object[0]);
+            Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 20f, -10f)), "model " + r.C.ModelIndex);
+        }
+        foreach (int model in new[] { 0, 1, 2, 3, 4 })
+        {
+            r.C.OnCallback("onChangeModel", new object[] { model });
+            Drag();
+            r.C.OnCallback("onClickInitialize", new object[0]);
+            Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 0f, 0f)), "initialize, model " + model);
+        }
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Drag();
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 0f, 0f)), "another design");
+    }
+
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
     /// blueprint and merat market register fees (GitHub issue #140): the number with the currency's icon, meso 1, merat 3, and
     /// pay type 10 the red merat icon only with feature 0x43.</summary>

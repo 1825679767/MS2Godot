@@ -301,6 +301,7 @@ public sealed partial class UgcItemEditPreview : Node
         UnbindControl(model);
         boundControls[model] = ctrl;
         ctrl.Turned += OnControlTurned;
+        ctrl.Moved += OnControlTurned;
         ctrl.Zoom += OnControlZoom;
         ctrl.CameraReset += OnControlReset;
     }
@@ -310,6 +311,7 @@ public sealed partial class UgcItemEditPreview : Node
         var ctrl = boundControls[model];
         if (ctrl == null) return;
         ctrl.Turned -= OnControlTurned;
+        ctrl.Moved -= OnControlTurned;
         ctrl.Zoom -= OnControlZoom;
         ctrl.CameraReset -= OnControlReset;
         boundControls[model] = null;
@@ -329,6 +331,7 @@ public sealed partial class UgcItemEditPreview : Node
         PlaceCamera(activeModel);
     }
 
+    /// <summary>The model turned about its pivot and moved by the drag (UIAvatarBase::vfunc_9 / vfunc_10: place + pivot - turn * pivot).</summary>
     void ApplyTurn(int model)
     {
         var root = roots[model];
@@ -338,7 +341,9 @@ public sealed partial class UgcItemEditPreview : Node
         var r = new Basis(new Vector3((float)g[0], (float)g[3], (float)g[6]), new Vector3((float)g[1], (float)g[4], (float)g[7]),
                           new Vector3((float)g[2], (float)g[5], (float)g[8]));
         var p = new Vector3(0, pivots[model], 0);
-        root.Transform = new Transform3D(r, p - r * p);
+        ctrl.PivotHeight = pivots[model];
+        var (x, y, z) = ctrl.GodotOffset;
+        root.Transform = new Transform3D(r, new Vector3(x, y, z) + p - r * p);
     }
 
     /// <summary>ResetCamera (@0x141b3f180, <see cref="UgcItemEditDialogController.ResetCamera"/>) for the model's kind, the

@@ -80,18 +80,23 @@ public sealed class AvatarRotateLimit
 /// UIAvatarBase's mouse handling (uiavatarbase.cpp): the OnAvatarMouse* calls the window movie's AvatarController makes,
 /// as UIAvatarBase::vfunc_27 (@0x1418b9390) takes them, and the avatar angles they turn (vfunc_14 @0x1418b8560,
 /// vfunc_13 @0x1418b8750, vfunc_12 @0x1418b84c0). Angles are degrees about the client's x, y, z axes, in
-/// FromEulerAnglesXYZ order. STILL-OPEN: the locked (m_nLocked) and wheel camera (m_bWheelCamera) modes the character
-/// window never sets are not ported, so the left button (mode 2) does nothing and only the right button turns the avatar.
+/// FromEulerAnglesXYZ order. The left button (mode 2) moves a <see cref="Locked"/> avatar in the view's plane and does
+/// nothing on the others. STILL-OPEN: the wheel camera mode (m_bWheelCamera), which no window here sets, is not ported.
 /// </summary>
 public sealed class AvatarControl
 {
     /// <summary>m_fMoveStep: degrees per pixel dragged.</summary>
     public const float MoveStep = 0.35f;
 
+    /// <summary>m_fRotStep (0.2 from the constructor): units per pixel a locked avatar is dragged.</summary>
+    public const float DragStep = 0.2f;
+
     readonly AvatarRotateLimit limit;
     float ax, ay, az;           // m_kAngle: the angle when the drag started
     float bx, by, bz;           // m_kAngleBase: the avatar's angle
     float sx, sy, sz;           // the angles the control started from (or was last faced to)
+    float ox, oy, oz;           // the avatar's place without its turn, from where it stood (m_kPivotBase + the drag - m_kPos)
+    float dx0, dy0, dz0;        // that place when the drag started (m_kPivotBase - m_kPos)
     readonly float hx, hy, hz;  // the angles the control was created with (Face leaves them): the preview kind's preset
 
     /// <summary>The avatar's angles to start from (the facing the copy of the player is created with).</summary>
@@ -158,6 +163,27 @@ public sealed class AvatarControl
         Turned?.Invoke();
     }
 
+    /// <summary>m_nLocked (SetLocked): the left button drags the avatar instead of doing nothing.</summary>
+    public bool Locked { get; init; }
+
+    /// <summary>The z of m_kPivot, the point the avatar turns about above its feet: also how far a drag may take it from where
+    /// it stood. The view sets it from the loaded model.</summary>
+    public float PivotHeight { get; set; }
+
+    /// <summary>How far the avatar was dragged from where it stood, in the client's axes, its turn not counted.</summary>
+    public (float X, float Y, float Z) Offset => (ox, oy, oz);
+
+    /// <summary>Raised when <see cref="Offset"/> changes.</summary>
+    public event Action Moved;
+
+    /// <summary>ApplyPosition (@0x1418ba280, uiavatarbase.cpp:811): the avatar back where it stood.</summary>
+    public void ResetPosition()
+    {
+        if (ox == 0f && oy == 0f && oz == 0f) return;
+        ox = oy = oz = 0f;
+        Moved?.Invoke();
+    }
+
     /// <summary>m_nMode: 0 none, 1 turning (the right button), 2 the left button's (moving, locked views only).</summary>
     public int Mode { get; private set; }
 
@@ -178,6 +204,9 @@ public sealed class AvatarControl
     /// <see cref="DummyWorld.EulerXyz"/> builds it.
     /// </summary>
     public double[] Rotation() => DummyWorld.EulerXyz(bx, by, bz);
+
+    /// <summary>The node's place for <see cref="Offset"/> in Godot's axes: the client's (x, y, z) is Godot's (x, z, -y).</summary>
+    public (float X, float Y, float Z) GodotOffset => (ox, oz, -oy);
 
     /// <summary>
     /// <see cref="Rotation"/> in Godot's axes, row-major: the client's (x, y, z) is Godot's (x, z, -y), so the rotation
@@ -287,22 +316,38 @@ public sealed class AvatarControl
     };
 
     /// <summary>OnAvatarMouseDown: SetModeFromButton; a left press (mode 2) on an unlocked view clears the mode, any
-    /// other mode starts a drag at the current angle (FUN_1418b9c10).</summary>
+    /// other mode starts a drag at the current angle and place (FUN_1418b9c10).</summary>
     public void MouseDown(int button)
     {
         Mode = ModeForButton(button);
         if (Mode == 0) return;
-        if (Mode == 2) { Mode = 0; return; }
+        if (Mode == 2 && !Locked) { Mode = 0; return; }
         ax = bx; ay = by; az = bz;
+        dx0 = ox; dy0 = oy; dz0 = oz;
     }
 
     /// <summary>OnAvatarMouseMove: the drag since the press, in pixels; turns the avatar in mode 1 once it is more than 2
-    /// pixels on either axis (vfunc_14(0, dy, dx)).</summary>
+    /// pixels on either axis (vfunc_14(0, dy, dx)) and moves a locked one in mode 2 (vfunc_10(dx, 0, dy, 0)).</summary>
     public void MouseMove(int dx, int dy, int button)
     {
         if (ModeForButton(button) != Mode) return;
         if (Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2) return;
         if (Mode == 1) Turn(0, dy, dx);
+        else if (Mode == 2 && Locked) Drag(dx, dy);
+    }
+
+    /// <summary>vfunc_10 (@0x1418b7f00, uiavatarbase.cpp:216-255): the drag times <see cref="DragStep"/> along the client's y and
+    /// down its z, from the place the drag started at. Farther than <see cref="PivotHeight"/> from where the avatar stood,
+    /// each axis is kept within that height (a box, not a sphere).</summary>
+    void Drag(int dx, int dy)
+    {
+        float x = dx0, y = dy0 + dx * DragStep, z = dz0 - dy * DragStep, max = PivotHeight;
+        if (MathF.Sqrt(x * x + y * y + z * z) > max)
+        {
+            x = Math.Clamp(x, -max, max); y = Math.Clamp(y, -max, max); z = Math.Clamp(z, -max, max);
+        }
+        ox = x; oy = y; oz = z;
+        Moved?.Invoke();
     }
 
     /// <summary>vfunc_14: the drag times -<see cref="MoveStep"/> added to the start angle (the z turn reversed while the

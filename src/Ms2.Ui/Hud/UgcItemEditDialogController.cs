@@ -174,8 +174,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>
     /// m_spAvatar: the turn and zoom of the shown model's avatar (UIAvatarBase::vfunc_27's mouse handling), which the movie's
     /// OnAvatar* calls drive; null before a model is picked and after the close (ReleaseAvatars @0x141b3e370).
-    /// STILL-OPEN: CreateAvatar sets every model's avatar locked (SetLocked(1)), so the client's left drag (mode 2) moves the
-    /// model (UIAvatarBase::vfunc_27 -> vfunc_10, uiavatarbase.cpp:561-562) instead of turning it; <see cref="AvatarControl"/> has no locked mode.
+    /// CreateAvatar sets every model's avatar locked (SetLocked(1)): the left drag moves the model
+    /// (<see cref="AvatarControl.Locked"/>), the right one turns it.
     /// </summary>
     public AvatarControl Avatar { get; private set; }
     /// <summary>The model slot of <see cref="Avatar"/> (-1 none): the avatar's class, UIAvatarPC for 0..2, follows the shown
@@ -487,7 +487,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         var shown = Avatar;
         bool made = avatars[model] == null;
         var limit = AvatarKind(model) == 1 && RotateLimit is { } pc ? pc : new AvatarRotateLimit(0, 360);
-        Avatar = avatars[model] ??= new AvatarControl(limit, 0, 0, AvatarControl.PlayerStartZ);
+        Avatar = avatars[model] ??= new AvatarControl(limit, 0, 0, AvatarControl.PlayerStartZ) { Locked = true };   // SetLocked(1), CreateAvatar
         avatarModel = model;
         // ShowAvatar before SetItem: the host shows the new model first, so the worn call dresses that model, not the old one.
         ModelChanged?.Invoke(model);
@@ -643,6 +643,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     {
         var a = model >= 0 && model < avatars.Length ? avatars[model] : null;
         if (a == null) return;
+        a.ResetPosition();   // ApplyPosition (@0x1418ba280)
         a.ResetCamera();
         a.Face(StartAngle(model));
         SetCameraPosition();
@@ -798,9 +799,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     /// <summary>OnClickInitialize (@0x141b44990, uiugcitemeditdialog.cpp:1837-1849): the shown avatar turned to its preview kind's
     /// angle (FUN_1418ba340, uiavatarbase.cpp:825: FUN_141b48480(GetPreviewKind(kind), 0), not the picked design's) and the camera back
-    /// (ResetCamera), the preview refreshed, no image.</summary>
+    /// (ResetCamera) and the dragged model back in its place, the preview refreshed, no image.</summary>
     void OnClickInitialize()
     {
+        Avatar?.ResetPosition();   // ApplyPosition (@0x1418ba280)
         Avatar?.SetupCamera(RideeAvatar.PreviewAngle(PreviewKind(AvatarKind(avatarModel))));
         Manager.Current?.Viewer?.Restore();
         SelectImage(-1);
