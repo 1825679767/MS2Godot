@@ -526,6 +526,14 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
+        // the quest journal for touch
+        ["$s_ms2godot_quest_track"] = "Track",
+        ["$s_ms2godot_quest_tracked"] = "Tracked",
+        ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
+        ["$s_ms2godot_quest_tracked_quests"] = "Tracked quests",
+        ["$s_ms2godot_quest_of"] = "{0} of {1}",
+        ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
+        ["$s_ms2godot_quest_ready"] = "Ready to hand in",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
     };

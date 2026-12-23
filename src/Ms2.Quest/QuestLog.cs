@@ -604,7 +604,8 @@ public sealed class QuestLog
         return true;
     }
 
-    int TrackingState(QuestRecord q) =>
+    /// <summary>1 for a quest the tracker shows, by a tick or by its kind, else 0.</summary>
+    public int TrackingState(QuestRecord q) =>
         QuestCommon.TrackingState(table, q, CurrentField(), f => Meta != null && Meta.ParentFields.TryGetValue(f, out int p) ? p : null);
 
     /// <summary>
