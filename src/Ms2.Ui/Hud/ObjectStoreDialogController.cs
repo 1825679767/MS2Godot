@@ -58,6 +58,8 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     }
     protected override string BagId => Bag;
 
+    protected override bool SearchesItems => false;
+
     /// <summary>UIDialog's vfunc_71: the close asks nothing.</summary>
     protected override bool AsksBeforeClose => false;
 
