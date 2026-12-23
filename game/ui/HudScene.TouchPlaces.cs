@@ -18,6 +18,9 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public partial class HudScene
 {
+    /// <summary>After a field entry the HUD's movies fill at different moments: until this long after it no part keeps a place it had
+    /// to take while another one was not there yet.</summary>
+    const double TouchSettleSeconds = 3.0;
     const double TouchPlaceSeconds = 1.5, TouchPlaceCheckSeconds = 0.1;
     const int TouchParts = TouchHudPlaces.Parts;
     /// <summary>Stage units: the tracker's width and page bar, one of its rows with the gap, the notices' handle, and how far down the
@@ -40,26 +43,30 @@ public partial class HudScene
     readonly MovieDialog[] touchMoved = new MovieDialog[TouchParts];   // the movies away from home
     readonly double[] touchMovedX = new double[TouchParts], touchMovedY = new double[TouchParts];
     bool touchPlaced;
-    double touchPlaceWait, touchPlaceCheck;
-    int touchPlaceLayout = -1;
+    double touchPlaceWait, touchPlaceCheck, touchSettle;
+    int touchPlaceLayout = -1, touchPlaceField = -1;
     uint touchPlaceShown;
     int touchPlaceQuests;
 
     /// <summary>Each frame while the controls are up. The parts are measured again when one comes or goes, when the tracker's list
-    /// or the layout changes, and every <see cref="TouchPlaceSeconds"/> for what changes inside them.</summary>
+    /// or the layout changes, and every <see cref="TouchPlaceSeconds"/> for what changes inside them. Nothing moves while a finger is on
+    /// the interface, except with the layout.</summary>
     void RefreshTouchPlaces(double delta)
     {
         touchPlaceWait -= delta;
         touchPlaceCheck -= delta;
-        bool changed = touchPlaceLayout != touchLayout.Version;
-        if (!changed && touchPlaceCheck > 0) return;
+        touchSettle -= delta;
+        if (touchPlaceField != touchField) (touchPlaceField, touchSettle) = (touchField, TouchSettleSeconds);
+        bool changed = touchPlaceLayout != touchLayout.Resolved;
+        if (!changed && (touchPlaceCheck > 0 || touchUiFinger >= 0 || touchScrollFinger >= 0 || touchClickDown)) return;
         touchPlaceCheck = TouchPlaceCheckSeconds;
         uint shown = TouchPartsShown();
         int quests = questGuideSide == null ? 0 : (int)questGuideSide.ListTop * 100 + questGuideSide.ListedRows;
         if (!changed && shown == touchPlaceShown && quests == touchPlaceQuests && touchPlaceWait > 0) return;
         touchPlaceQuests = quests;
         touchPlaceWait = TouchPlaceSeconds;
-        touchPlaceLayout = touchLayout.Version;
+        touchPlaceLayout = touchLayout.Resolved;
+        if (touchSettle > 0) touchPlaces.Forget();
         PlaceTouchParts();
         touchPlaceShown = TouchPartsShown();
     }
@@ -86,8 +93,14 @@ public partial class HudScene
 
     MovieDialog TouchNavigator()
     {
-        foreach (var m in eventWidgets) if (m?.Host?.Controller is LevelUpPackageWidgetController) return m;
-        return null;
+        MovieDialog any = null;     // the event widgets share one place
+        if (eventWidgets != null)
+            foreach (var m in eventWidgets)
+            {
+                if (m?.Host?.Controller is LevelUpPackageWidgetController) return m;
+                any ??= m;
+            }
+        return any;
     }
 
     /// <summary>A bit for each part that shows; a part whose movie was loaded again and is not where it was put changes it too.</summary>
@@ -115,7 +128,8 @@ public partial class HudScene
                 || (part != TouchHudPart.CastBar && !(MovieDialog.IsViewShown(m) && e.EffectivelyVisible))) continue;
             float u = Mathf.Abs(m.View.GetGlobalTransformWithCanvas().Scale.X);
             if (u <= 0f) continue;
-            unit = u;
+            touchUnits[(int)part] = u;
+            unit = Mathf.Max(unit, u);
             if (TouchInside(part)) SetTouchNudges(m, e, part, u);
             else SetTouchMovie(m, e, part, u);
         }
@@ -129,15 +143,17 @@ public partial class HudScene
             if (TouchInside(part)) continue;
             var at = touchHomes[(int)part];
             float dx = Mathf.Round(touchPlaces.X(part) - at.X), dy = Mathf.Round(touchPlaces.Y(part) - at.Y);
-            MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / unit : 0.0, touchPlaces.Moved(part) ? dy / unit : 0.0);
+            MoveTouchMovie(part, m, touchPlaces.Moved(part) ? dx / touchUnits[(int)part] : 0.0, touchPlaces.Moved(part) ? dy / touchUnits[(int)part] : 0.0);
         }
-        PlaceTouchNudges(unit);
+        PlaceTouchNudges();
         if (touchPlaces.Width(TouchHudPart.Quests) > 0f && questGuideSide != null)
-            questGuideSide.SetPageRoom(touchPlaces.Room(TouchHudPart.Quests) / unit - questGuideSide.ListTop - QuestBar);
+            questGuideSide.SetPageRoom(touchPlaces.Room(TouchHudPart.Quests) / touchUnits[(int)TouchHudPart.Quests] - questGuideSide.ListTop - QuestBar);
     }
 
     /// <summary>Where each part was measured this round, without its shift.</summary>
     readonly Vector2[] touchHomes = new Vector2[TouchParts];
+    /// <summary>Window pixels per stage unit of each part's movie: a movie may have a scale of its own.</summary>
+    readonly float[] touchUnits = new float[TouchParts];
 
     void SetTouchMovie(MovieDialog m, AsContainer e, TouchHudPart part, float unit)
     {
@@ -183,7 +199,11 @@ public partial class HudScene
         int i = (int)part;
         if (touchMoved[i] is { } old && old != m) HomeTouchMovie(old);
         if (m?.Player?.HostLoader is not { } loader) { touchMoved[i] = null; return; }
+        bool moves = loader.Matrix.Tx != x || loader.Matrix.Ty != y;
         ShiftTouchLoader(loader, x, y);
+        if (part == TouchHudPart.Navigator)
+            foreach (var other in eventWidgets) if (other != m && IsInstanceValid(other) && !other.Released && other.Player?.HostLoader is { } same) ShiftTouchLoader(same, x, y);
+        if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
         (touchMovedX[i], touchMovedY[i]) = (x, y);
         touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
     }
@@ -278,7 +298,7 @@ public partial class HudScene
         return -1;
     }
 
-    void PlaceTouchNudges(float unit)
+    void PlaceTouchNudges()
     {
         foreach (ref var n in CollectionsMarshal.AsSpan(touchNudges))
         {
@@ -286,8 +306,8 @@ public partial class HudScene
             double x = n.HomeX, y = n.HomeY;
             if (touchPlaces.Moved(n.Part))
             {
-                x += Mathf.Round(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / unit;
-                y += Mathf.Round(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / unit;
+                x += Mathf.Round(touchPlaces.X(n.Part) - touchHomes[(int)n.Part].X) / touchUnits[(int)n.Part];
+                y += Mathf.Round(touchPlaces.Y(n.Part) - touchHomes[(int)n.Part].Y) / touchUnits[(int)n.Part];
             }
             MoveTouchNudge(ref n, x, y);
         }
@@ -300,15 +320,19 @@ public partial class HudScene
     }
 
     /// <summary>Every part back to where the client has it.</summary>
-    void HomeTouchPlaces()
+    /// <param name="layout">Also lay out again what stands by the minimap; not when the scene ends.</param>
+    void HomeTouchPlaces(bool layout = true)
     {
         if (!touchPlaced) return;
         touchPlaced = false;
+        bool minimapMoved = touchMoved[(int)TouchHudPart.Minimap] is { } map && IsInstanceValid(map) && !map.Released;
         for (int i = 0; i < touchMoved.Length; i++)
         {
             if (touchMoved[i] is { } m) HomeTouchMovie(m);
             touchMoved[i] = null;
         }
+        if (eventWidgets != null) foreach (var m in eventWidgets) HomeTouchMovie(m);
+        if (minimapMoved && layout) EventFieldMinimapLoaded();
         foreach (ref var n in CollectionsMarshal.AsSpan(touchNudges))
         {
             if (n.Object.Parent != n.In) continue;
@@ -317,6 +341,7 @@ public partial class HudScene
         }
         touchNudges.Clear();
         questGuideSide?.SetPageRows(QuestGuideController.AllRows);
+        touchPlaces.Forget();
         (touchPlaceLayout, touchPlaceShown) = (-1, 0);
     }
 

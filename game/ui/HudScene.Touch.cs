@@ -396,7 +396,7 @@ public partial class HudScene
     void ExitTouch()
     {
         if (touchUp) StopTouch();
-        HomeTouchPlaces();
+        HomeTouchPlaces(layout: false);
         touchKeys.Clear();
         var vp = GetViewport();
         if (touchClickDown) SendTouchButton(vp, touchClickAt, false, true);
