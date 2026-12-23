@@ -620,6 +620,27 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent, Is.Empty, "after the close");
     }
 
+    /// <summary>The donation movie hides its button for the break and has no reset of its own: a refused donation gives it back.</summary>
+    [GameData]
+    [Test]
+    public void ARefusedDonationCanBeTriedAgain()
+    {
+        var r = new Rig(true);
+        r.Add(5); r.Put(5, 0);
+        r.C.ClickBreak();
+        object Button(string p) => r.Host.Get(r.Host.Child("m_break"), p);
+        Assert.That(Rt.ToBoolean(Button("visible")), Is.False, "hidden while it runs");
+        r.M.OnPacket(new ItemDismantlePacket(4) { Result = 3 });
+        Ticks(r, 3);
+        Assert.That((Rt.ToBoolean(Button("visible")), Rt.ToBoolean(Button("enabled"))), Is.EqualTo((true, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(r.Host.Child("m_itemBag"), "mouseEnabled")), Is.True);
+        Assert.That(r.Sounds.Count(x => x == "Extract_End"), Is.EqualTo(0));
+        r.C.ClickBreak();
+        r.Sent.Clear();
+        r.C.OnCallback("onSendBreak", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Start()) }));
+    }
+
     /// <summary>One press, one sound each: the button's own click is the movie's, the start and the end of the break the window's.</summary>
     [GameData]
     [TestCase(false)]

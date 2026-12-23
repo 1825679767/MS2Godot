@@ -351,13 +351,22 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         Sound?.Invoke("Extract_End");                          // s_strExtractEnd (:475, :2526)
     }
 
-    /// <summary>ResetBreak: m_188 = 0, Invoke "resetBreak".</summary>
+    /// <summary>ResetBreak: m_188 = 0, Invoke "resetBreak". The donation movie has no such method and keeps the button it hid at the
+    /// start of the break: a refused donation left the original's window with nothing to press. Here its button and bag come back.</summary>
     public void ResetBreak()
     {
         InProgress = false;
         Mgr.BreakInProgress = false;
+        if (Host.Entity == null) return;
+        if (donation)
+        {
+            if (Host.Child("m_breakMovie") is { } anim) Host.Invoke(anim, "gotoAndStop", 1);
+            // what the movie's private setEnableUiCmponent(true) sets
+            if (Host.Child("m_itemBag") is { } bag) { Host.Set(bag, "mouseEnabled", true); Host.Set(bag, "mouseChildren", true); }
+            if (Host.Child("m_break") is { } button) { Host.Set(button, "enabled", true); Host.Set(button, "visible", true); }
+        }
+        else Host.Invoke(Host.Entity, "resetBreak");
         UpdateCanSend();
-        if (Host.Entity != null) Host.Invoke(Host.Entity, "resetBreak");
     }
 
     // ---- result and preview rows -------------------------------------------------------------------------------------
