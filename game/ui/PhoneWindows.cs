@@ -289,7 +289,8 @@ public partial class PhoneWindows : Node
         {
             Put(d, null);
             if (i.Whole) { d.SetClientPart(WindowFit.TalkPart(area, screen.Size.Y)); return; }
-            d.SetStageScale(WindowMovies.StageScale(d.Host.Controller.Movie, i.Form, UiScale.For(screen.Size), mm, screen.Size.X, screen.Size.Y));
+            d.SetStageScale(WindowMovies.StageScale(d.Host.Controller.Movie, i.Form, UiScale.For(screen.Size), mm, screen.Size.X, screen.Size.Y,
+                MathF.Max(area.X, screen.Size.X - area.X - area.W)));
             return;
         }
         d.SetStageScale(0f);

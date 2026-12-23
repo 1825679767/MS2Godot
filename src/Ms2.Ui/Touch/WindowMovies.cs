@@ -62,8 +62,11 @@ public static class WindowMovies
 
     /// <summary>The scale of a window that covers the screen, 0 for the PC's. Only those laid out over their stage get larger, as far
     /// as their parts have room: another one covers it with a picture of a fixed size, and a smaller stage would cut that off.</summary>
-    public static float StageScale(string movie, WindowForm form, float pcScale, float pxPerMm, float width, float height) =>
-        movie != null && Stages.TryGetValue(movie, out var stage) ? WindowFit.FullScale(form, pcScale, pxPerMm, width, height, stage.Long, stage.Short) : 0f;
+    /// <param name="side">The wider of the safe edges left and right: the parts at the sides stay within it, if need be a little
+    /// smaller than on a PC.</param>
+    public static float StageScale(string movie, WindowForm form, float pcScale, float pxPerMm, float width, float height, float side = 0f) =>
+        movie != null && Stages.TryGetValue(movie, out var stage)
+            ? MathF.Min(WindowFit.FullScale(form, pcScale, pxPerMm, width, height, stage.Long, stage.Short), (width - 2f * side) / stage.Long) : 0f;
 
     /// <param name="layer">The movie's layer as a finger counts it (<see cref="TouchRoute.LayerOf"/>).</param>
     /// <param name="dialog">The controller is a dialog.</param>

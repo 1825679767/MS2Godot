@@ -201,6 +201,8 @@ public class WindowFitTests
                 Assert.That(s, Is.GreaterThan(0.7f));
                 Assert.That(w / s, Is.GreaterThanOrEqualTo(stageW - 0.1f), $"{c.Movie} on {w} x {h}");
                 Assert.That(h / s, Is.GreaterThanOrEqualTo(stageH - 0.1f), $"{c.Movie} on {w} x {h}");
+                s = WindowMovies.StageScale(c.Movie, WindowForm.Phone, 0.7f, WindowFit.PxPerMm(w, h, dpi), w, h, 60f);
+                Assert.That((w - 120f) / s, Is.GreaterThanOrEqualTo(stageW - 0.1f), $"{c.Movie} on {w} x {h} between safe edges");
             }
         }
     }

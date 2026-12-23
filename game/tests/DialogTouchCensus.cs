@@ -42,7 +42,7 @@ public partial class DialogCloseAllDriver
             _ => Ms2.Formats.Options.TouchOptions.Mode.Auto,
         };
         if (touchOut != null)
-            System.IO.File.AppendAllText(touchOut, "window\tmovie\tform\tx\ty\tw\th\twmm\thmm\tedges\tscale\ttargets\tout\tminmm\tsmallest\tunder7\n");
+            System.IO.File.AppendAllText(touchOut, "window\tmovie\tform\tx\ty\tw\th\twmm\thmm\tedges\tscale\ttargets\tout\tminmm\tsmallest\tunder7\toutside\n");
     }
 
     bool addedBare;
@@ -185,12 +185,16 @@ public partial class DialogCloseAllDriver
         if (k.Bare != null && !k.Counts && targets.Count == 0) return;      // a mark, a bar or a notice: nothing to press
         int outside = 0, small = 0;
         float least = float.MaxValue;
-        string who = "-";
+        string who = "-", beyond = "-";
         foreach (var (path, _, tb) in targets)
         {
             var r = Px(tb);
             var c = r.GetCenter();
-            if (c.X < area.X || c.Y < area.Y || c.X > area.X + area.W || c.Y > area.Y + area.H) outside++;
+            if (c.X < area.X || c.Y < area.Y || c.X > area.X + area.W || c.Y > area.Y + area.H)
+            {
+                outside++;
+                beyond = (beyond == "-" ? "" : beyond + " ") + $"{path}@{c.X:F0},{c.Y:F0}";
+            }
             float size = Mathf.Min(r.Size.X, r.Size.Y) / mm;
             if (size < 7f) small++;
             if (size < least) (least, who) = (size, path);
@@ -201,6 +205,6 @@ public partial class DialogCloseAllDriver
         var form = md.Phone is { Shown: true } i ? i.Form.ToString() + (i.Full ? "-full" : "") : "Pc";
         System.IO.File.AppendAllText(touchOut, string.Join('\t', k.Bare != null ? k.Name : dc.GetType().Name, dc.Movie, form + (k.Bare != null ? "-bare" : ""), F(w.Position.X), F(w.Position.Y), F(w.Size.X), F(w.Size.Y),
             F(w.Size.X / mm, "F1"), F(w.Size.Y / mm, "F1"), edges.Length == 0 ? "in" : edges, F(xf.Scale.X, "F2"), targets.Count, outside,
-            targets.Count == 0 ? "-" : F(least, "F1"), who, small) + "\n");
+            targets.Count == 0 ? "-" : F(least, "F1"), who, small, beyond) + "\n");
     }
 }
