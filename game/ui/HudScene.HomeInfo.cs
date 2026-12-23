@@ -55,6 +55,15 @@ public partial class HudScene
         };
     }
 
+    /// <summary>The bag's bank button (UIInventoryDialog::OnClickOpenBank, uiinventorydialog.cpp:1262) over the session; null offline.</summary>
+    BagBankCalls BagBank() => Net.LiveSession.Instance is not { } live ? null : new BagBankCalls
+    {
+        StoreOpen = () => StoreOpen && store is not ObjectStoreDialogController,   // GetStoreDialog(0x4e47)
+        CloseStore = () => store.EscapeClose(),
+        SecondsLeft = () => live.HomeCooldowns.InventoryBankRefusalSeconds(live.ServerTime),
+        Call = () => live.CallHomeBank(Ms2.Ui.HomeConvenient.KindBagBank),
+    };
+
     void UnbindHomeInfo()
     {
         unbindHomeInfo?.Invoke();

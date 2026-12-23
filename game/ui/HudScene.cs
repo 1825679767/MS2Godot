@@ -6903,6 +6903,7 @@ public partial class HudScene : Node, IUiStageHost
                 default: GD.Print($"inventory: {name} is not sent (display only)"); break;
             }
         };
+        c.Bank = BagBank();
         if (!string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_COMBAT_STEP))) c.Diag += text => GD.Print($"inventory: {text}");
         c.SystemNotice += SystemNotice;
         c.NoticeText += SystemNoticeText;                // FUN_141275260(id, 1, 1): the item merge shutdown, the forced talk, the function shutdown
