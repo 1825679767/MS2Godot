@@ -294,6 +294,8 @@ public class ControllerHookSiteTests
         {
             // set through the interface the owner is made for ("IDrawn drawn; drawn.Changed = Wake"): the setter need not name the owner
             if (site.Type is ['I', >= 'A' and <= 'Z', ..] through && Is(owner, through)) return true;
+            // set on a variable of a derived class: that part need not name the base ("TalkWindow Window; Window.Placed = Place")
+            if (site.Type != null && site.Type != owner && Is(site.Type, owner)) return true;
             if (!namesOfPart[part].Contains(owner)
                 && (owner.EndsWith("Controller", StringComparison.Ordinal) || !readsOfPart[part].Contains(owner))) return false;
             if (site.Member != null && members[site.Member].Any(t => Is(t, owner))) return true;
