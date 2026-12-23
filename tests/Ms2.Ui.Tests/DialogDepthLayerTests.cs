@@ -20,8 +20,8 @@ namespace Ms2.Ui.Tests;
 [NonParallelizable]
 public class DialogDepthLayerTests
 {
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
+    // the calling fixture's source (others open windows through this class too)
+    static MovieSource src => TestData.Movies(packs);
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
@@ -33,7 +33,6 @@ public class DialogDepthLayerTests
         if (packs == null)
         {
             packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
             tables = GameTables.Shared(packs, "en");
         }
         return new UiModel(tables);

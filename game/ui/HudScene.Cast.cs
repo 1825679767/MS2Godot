@@ -863,7 +863,7 @@ public partial class HudScene
     void AimOwn(CastRecord r, bool turn)
     {
         var g = player.GlobalPosition;
-        var k = player.CastAimDirection();      // the move keys held now (FUN_141683900), godot axes
+        var k = player.CastAimDirection(TouchAimOf(r));   // the move keys held now (FUN_141683900), godot axes; or the finger's drag
         SkillCast.Aim(r, new System.Numerics.Vector3(g.X, -g.Z, g.Y), player.FacingRotZ, new System.Numerics.Vector3(k.X, -k.Z, 0),
             ownCast, hudModel.IsFeatureEnabled(0xca), ownBuffs?.FixedZRotation ?? 0f);
         if (SkillCast.AutoTargetRuns(Net.LiveSession.Instance?.CameraModeId ?? 0)) AutoTargetOwn(r, turn);

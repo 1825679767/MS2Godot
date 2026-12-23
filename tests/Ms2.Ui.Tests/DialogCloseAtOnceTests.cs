@@ -64,15 +64,14 @@ public class DialogCloseAtOnceTests
     public void ACloseAtOnceDuringTheCloseTweenUnloadsEveryDialog()
     {
         var packs = TestData.Packs(DataSets.Dir());
-        var src = TestData.Movies(packs);
         var tables = GameTables.Shared(packs, "en");
         List<string> stuck = new(), notOpened = new(), passed = new();
         foreach (var t in typeof(UiController).Assembly.GetTypes()
                      .Where(t => t.IsSubclassOf(typeof(UiController)) && !t.IsAbstract).OrderBy(t => t.Name, StringComparer.Ordinal))
         {
-            if (Run(t, false, src, tables, out bool dialog) is not { } why) { if (dialog) passed.Add(t.Name); continue; }
+            if (Run(t, false, packs, tables, out bool dialog) is not { } why) { if (dialog) passed.Add(t.Name); continue; }
             if (why.StartsWith("STUCK")) { stuck.Add($"{t.Name}: {why}"); continue; }
-            if (Run(t, true, src, tables, out _) is not { } full) passed.Add(t.Name);
+            if (Run(t, true, packs, tables, out _) is not { } full) passed.Add(t.Name);
             else if (full.StartsWith("STUCK")) stuck.Add($"{t.Name}: {full}");
             else notOpened.Add($"{t.Name}: {why} | {full}");
         }
@@ -88,7 +87,7 @@ public class DialogCloseAtOnceTests
     }
 
     /// <summary>Opens, closes and closes at once: null when the dialog unloaded once (or is none, or has no close tween).</summary>
-    static string Run(Type t, bool full, Ms2.Avm2.Flash.MovieSource src, GameTables tables, out bool dialog)
+    static string Run(Type t, bool full, Ms2.Formats.Pack.PackSet packs, GameTables tables, out bool dialog)
     {
         string step = "make";
         UiHost h = null;
@@ -98,6 +97,7 @@ public class DialogCloseAtOnceTests
             var c = Make(t, full);
             if (!Flag(c, "IsDialog") || !Flag(c, "TweenEnabled")) { dialog = false; return null; }
             step = "open";
+            var src = TestData.SweepSource(packs, c.Movie);   // this dialog's only: all of them together are over 500 MB
             if (src.Movie(Path.GetFileNameWithoutExtension(c.Movie)) == null) { dialog = false; return null; }   // the data set has no such window
             var (rt, player) = src.Open(c.Movie, x => x.Budget = 40_000_000);
             player.StageW = 1280; player.StageH = 720;
