@@ -182,10 +182,12 @@ public sealed class TargetLookCenterCamera
             WrapAngle(ref yaw);
         }
 
+        // FUN_1409f25a0 is sinf and FUN_1409f2310 cosf (their calls end at those imports): the eye stands on the far side of the
+        // player from the center, so the camera looks over the player at the center
         var eye = new Vector3(
-            distance * MathF.Cos(yaw) + lookPoint.X,
-            distance * MathF.Sin(yaw) + lookPoint.Y,
-            distance * MathF.Sin(pitch) + lookPoint.Z);
+            distance * MathF.Sin(yaw) + lookPoint.X,
+            distance * MathF.Cos(yaw) + lookPoint.Y,
+            distance * MathF.Cos(pitch) + lookPoint.Z);
         var (rx, ry, rz) = CameraMath.Euler(eye.X, eye.Y, eye.Z, lookPoint.X, lookPoint.Y, lookPoint.Z);
         placed = new CameraPose(eye, new Vector3(rx, ry, rz));
     }

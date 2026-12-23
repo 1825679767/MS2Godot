@@ -139,4 +139,24 @@ public class TargetLookCenterCameraTests
         });
         Assert.That(bytes, Is.EqualTo(0), "bytes over 600 frames " + sink);
     }
+
+    /// <summary>
+    /// FUN_140a4d5f0 (@0x140a4d5f0, targetlookcentercameramode.cpp:240-289): out of the allowed ring the yaw is
+    /// atan2(dir.x, dir.y) of the direction center to player, and the eye is player + (d sin yaw, d cos yaw, d cos pitch): the
+    /// camera, the player and the center stand on one line, in that order, wherever the player is.
+    /// </summary>
+    [Test]
+    public void TheCameraLooksOverThePlayerAtTheCenterFromEverySide([Values(0, 30, 90, 135, 200, 290)] int degrees)
+    {
+        var center = new Vector3(100, -200, 0);
+        float a = degrees * MathF.PI / 180f;
+        var player = center + 900f * new Vector3(MathF.Cos(a), MathF.Sin(a), 0);
+        var start = new LocalCameraSetting(34f, 250f, 18000f, new Vector3(0, 0, 800), Vector3.Zero);
+        var cam = new TargetLookCenterCamera(start, new LocalCameraPrev { Type = 2, Distance = 1000f, Yaw = 1f, Pitch = 0.5f, Nearest = 400f, Farthest = 1000f }, (2f, 2f, 1f));
+        cam.ApplyCommand(new TriggerLookCenterCamera(0, center, OuterRadius: 500f, InnerRadius: 200f), 1000);
+        cam.Frame(1f / 60f, player, 9000);
+        var eye = cam.Placed.Position;
+        var want = player + 1000f * new Vector3(MathF.Cos(a), MathF.Sin(a), MathF.Cos(0.5f));
+        Assert.That(Vector3.Distance(eye, want), Is.LessThan(0.5f), $"eye {eye} want {want}");
+    }
 }
