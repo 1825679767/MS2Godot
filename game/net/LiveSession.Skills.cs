@@ -154,6 +154,11 @@ public partial class LiveSession
     public void PlayFieldEffect(string effect, Vector3 at, float yawRadians, int casterKind)
         => remote?.PlayEffect(effect, at, yawRadians, casterKind);
 
+    /// <summary>A bServer SkillDamage mode 0 of the local player (<see cref="RemoteLayer"/>'s OnRemoteMagics), with its skill
+    /// and attack (null when the tables have none): the HUD makes its magics among the own ones.</summary>
+    public event Action<Ms2.Net.Packets.SkillDamage, SkillData, SkillAttackData> OwnServerMagics;
+    internal void OnOwnServerMagics(Ms2.Net.Packets.SkillDamage d, SkillData skill, SkillAttackData attack) => OwnServerMagics?.Invoke(d, skill, attack);
+
     /// <summary>The own magics' scene effects (an arrow's "effect" while it flies) after their tick, in the field.</summary>
     public void SyncOwnMagicEffects(Ms2.Ui.Hud.OwnTagMagics own) => remote?.SyncOwnSceneEffects(own);
 
@@ -311,6 +316,15 @@ public partial class LiveSession
         {
             // OnSkillResetCooldown @0x14172f1c0 (scenestategame.cpp:4231): FUN_141765de0, only with MyPC
             if (selfObject >= 0) Cooltimes.ResetAll();
+        }
+        else if (game.Is(p, Ms2.Net.Inbound.SkillRechargeUses))
+        {
+            // CSceneStateGame::FUN_14173fc40 (scenestategame.cpp:8959): charges given back, only with MyPC; a malformed body is ignored
+            if (selfObject >= 0 && Ms2.Net.Packets.RechargeRefund.TryReadRechargeUses(p.Body, out var back))
+            {
+                Cooltimes.GiveBack(back);
+                if (LiveCheck) GD.Print($"live: skill {back.SkillId} gets {back.Count} charges back (floor {back.Floor})");
+            }
         }
         else if (game.Is(p, Ms2.Net.Inbound.SkillCancel))
         {

@@ -95,8 +95,48 @@ public class TouchKeysTests
         Assert.That(TouchRoute.LayerOf(CommonDepth.Dialog, false), Is.EqualTo(CommonDepth.Dialog));
         Assert.That(TouchRoute.IsWindow(new Ms2.Ui.Hud.SnowmanEventDialogController(new Ms2.Ui.SnowmanBoard()).LoadLayer), Is.False, "the snowman board is a HUD piece");
         Assert.That(TouchRoute.LayerOf(CommonDepth.PopupModal, true), Is.EqualTo(CommonDepth.PopupModal));
-        foreach (int notice in new[] { CommonDepth.HeadUpDisplay, CommonDepth.SystemText, CommonDepth.Tooltip, CommonDepth.TopLayerNotify })
+        foreach (int notice in new[] { CommonDepth.HeadUpDisplay, CommonDepth.SystemText, CommonDepth.Tooltip, CommonDepth.TopLayerNotify, CommonDepth.MassiveEvent })
             Assert.That(TouchRoute.IsWindow(notice), Is.False, notice.ToString());
+    }
+
+    /// <summary>They come by themselves, also in a fight: a finger on the stick stays there, and their buttons take a tap.</summary>
+    [Test]
+    public void ANoticeInTheLayerAboveTheWindowsIsNoWindowButADialogThereIs()
+    {
+        foreach (UiController c in new UiController[] { new Ms2.Ui.Hud.SidePopupTalkController(), new Ms2.Ui.Hud.ReconnectTopLayerNotifyController() })
+        {
+            int layer = TouchRoute.LayerOf(c.LoadLayer, false, c.IsHudPiece);
+            Assert.That(TouchRoute.IsWindow(layer), Is.False, c.TypeName);
+            Assert.That(TouchRoute.Of(layer, false, false, true), Is.EqualTo(TouchOwner.Either), c.TypeName);
+            Assert.That(TouchRoute.Of(layer, false, true, false), Is.EqualTo(TouchOwner.Controls), c.TypeName);
+        }
+        var buy = new Ms2.Ui.Hud.SmartRecommendBillingDialogController();
+        Assert.That(TouchRoute.IsWindow(TouchRoute.LayerOf(buy.LoadLayer, false, buy.IsHudPiece)), Is.True, "a dialog that asks for money");
+        Assert.That(TouchRoute.IsWindow(TouchRoute.LayerOf(CommonDepth.Dialog, false, true)), Is.True, "the fishing float's layer");
+    }
+
+    [Test]
+    public void TheChatsLinesScrollAndTheChatAndTheQuestsNeverStartTheStickOrTheCamera()
+    {
+        const int hud = 5;
+        foreach (bool stick in new[] { false, true })
+        {
+            Assert.That(TouchRoute.Of(hud, false, false, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Scroll));
+            Assert.That(TouchRoute.Of(hud, false, false, stick, TouchPiece.Taps), Is.EqualTo(TouchOwner.Ui));
+            Assert.That(TouchRoute.Of(hud, false, true, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Controls), "a button before the chat");
+            Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, false, stick, TouchPiece.Lines), Is.EqualTo(TouchOwner.Ui), "a window over the chat");
+        }
+    }
+
+    /// <summary>The fishing float fills the screen in the windows' layer and is played with the action key alone.</summary>
+    [Test]
+    public void AFingerAnywhereIsTheActionKeyOfAGameThatNeedsOnlyThat()
+    {
+        foreach (bool button in new[] { false, true })
+            foreach (int layer in new[] { -1, 5, CommonDepth.Dialog, CommonDepth.HeadUpDisplay })
+                Assert.That(TouchRoute.Of(layer, false, button, true, TouchPiece.Lines, true), Is.EqualTo(TouchOwner.Action), $"layer {layer}, button {button}");
+        Assert.That(TouchRoute.Of(CommonDepth.PopupModal, false, false, false, TouchPiece.None, true), Is.EqualTo(TouchOwner.Ui), "a message box over the game");
+        Assert.That(TouchRoute.Of(-1, true, false, false, TouchPiece.None, true), Is.EqualTo(TouchOwner.Ui), "an engine control over the game");
     }
 
     [Test]

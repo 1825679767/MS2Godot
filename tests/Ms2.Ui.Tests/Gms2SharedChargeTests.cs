@@ -93,6 +93,39 @@ public class Gms2SharedChargeTests
         Assert.That(shared, Is.EqualTo(new[] { (10700272u, 10700271u), (10700274u, 10700273u) }));
     }
 
+    /// <summary>The charges a server gives back (KMS 0x139) for every skill with charges of the data, the sharing ones too: the count and
+    /// the cooldown are those of the charges the skill uses, whichever of the skills the packet names. Two packets in one frame both
+    /// count, the floor holds, and a skill never cast (or not learned) owes nothing and gets nothing.</summary>
+    [Test, GameData]
+    public void ChargesGivenBackReachTheChargesASkillUses()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en").Skills;
+        var rows = tables.Skills.Rows.Where(s => s.RechargeMaxCount > 0).ToList();
+        Assert.That(rows.Count(s => s.RechargeId != s.Id), Is.GreaterThan(0), "the data has sharing skills");
+        Assert.Multiple(() =>
+        {
+            foreach (var s in rows)
+            {
+                string at = $"skill {s.Id} on the charges of {s.RechargeId}";
+                if (tables.GetSkillData(s.RechargeId) is not { } origin) { Assert.Fail(at + ": no row"); continue; }
+                Assert.That(origin.RechargeId, Is.EqualTo(origin.Id), at + ": one step");
+                var c = new SkillCooltimes(tables.GetSkillData);
+                (int, int) Used() => (c.RechargeUses(s), c.RechargeUses(origin));
+                void Back(int count, int floor = 0) => c.GiveBack(new RechargeRefund((int)s.Id, count, floor));
+                Back(1);
+                Assert.That(Used(), Is.EqualTo((0, 0)), at + ": never cast");
+                c.SetDuration(1000, s.RechargeId, 30f);
+                c.SetRechargeUses(s.Id, 3);
+                Back(1); Back(1);                                  // one frame: no Update between
+                Assert.That((Used(), c.Remain(s.RechargeId, false, 2000) > 0), Is.EqualTo(((1, 1), true)), at + ": two packets, still cooling");
+                Back(5, floor: 1);
+                Assert.That(Used(), Is.EqualTo((1, 1)), at + ": the floor");
+                Back(1);
+                Assert.That((Used(), c.Remain(s.RechargeId, false, 2000)), Is.EqualTo(((0, 0), 0f)), at + ": none used, the cooldown is over");
+            }
+        });
+    }
+
     static SkillDataTable Table(bool gms2) => new(() => new[] { XDocument.Parse("<ms2>"
         + "<skill id=\"1\"><basic><kinds type=\"0\"/><stateAttr rechargeMaxCount=\"4\"/></basic></skill>"
         + "<skill id=\"2\"><basic><kinds type=\"0\"/><stateAttr rechargeMaxCount=\"9\" rechargeOriginSkillID=\"1\"/></basic></skill>"

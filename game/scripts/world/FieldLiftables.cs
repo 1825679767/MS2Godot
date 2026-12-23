@@ -183,8 +183,26 @@ public sealed class FieldLiftables
         else Fader.FadeEntity(t.Id, t.Target, false, 0.5f);
     }
 
+    /// <summary>Whether a lift of the field was destroyed: its drawing and its collision are gone for good, so the field
+    /// cannot be kept over a channel change.</summary>
+    public bool RemovedAny { get; private set; }
+
+    /// <summary>The lifts as the field's load left them, before the same entities are attached again (a channel change that
+    /// keeps the map, <see cref="Field.ResetForChannel"/>): shown, in their load collision group, no quest effect.</summary>
+    public void ResetToLoad()
+    {
+        foreach (int h in questHandles.Values)
+            if (h != 0) effects.FadeOut(h, 0);
+        questHandles.Clear();
+        foreach (var (id, t) in targets.Values)
+            if (!t.Shown || Fader.Fading(id)) Fader.Stop(id, t, true);
+        foreach (var c in colliders.Values)
+            if (c.Body.Group != c.Group) c.SetGroup(c.Group);
+    }
+
     void OnRemoved(string name)
     {
+        RemovedAny = true;
         // the entity is destroyed (DestroyLiftByName, worldservice_1.cpp:4451-4456): its actors leave the scene
         if (colliders.Remove(name, out var c)) c.SetOn(false);
         drawn.Remove(name);

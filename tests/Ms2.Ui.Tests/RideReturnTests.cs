@@ -160,7 +160,7 @@ public class RideReturnTests
         string live = File.ReadAllText(Path.Combine(Net(), "LiveSession.cs")).Replace("\r\n", "\n");
         string ride = File.ReadAllText(Path.Combine(Net(), "LiveSession.Ride.cs")).Replace("\r\n", "\n");
         string reset = File.ReadAllText(Path.Combine(Net(), "LiveSession.SessionReset.cs"));
-        Assert.That(Body(live, "void DropOwnPc()"), Does.Contain("rideReturn.Clear()"), "field change");
+        Assert.That(Body(live, "void DropOwnPc(bool keepBody = false)"), Does.Contain("rideReturn.Clear()"), "field change");
         Assert.That(Body(ride, "void ReapplyOwnRideOnAddedAgain()"), Does.Contain("rideReturn.Clear()"), "repeat own FieldAddUser");
         Assert.That(reset, Does.Contain("rideReturn.Clear()"), "session reset");
         Assert.That(Body(live, "void OwnDeathState()"), Does.Not.Contain("rideReturn"), "a death keeps it");

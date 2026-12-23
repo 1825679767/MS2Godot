@@ -447,6 +447,8 @@ public sealed class BuffEffectManager
 
     /// <summary>The keys of the effects held (m_b8), in no order.</summary>
     public IEnumerable<int> Keys => effects.Keys;
+    /// <summary>The buffs of the effects held, in no order.</summary>
+    public IEnumerable<Skills.AdditionalBuff> Held { get { foreach (var e in effects.Values) if (e.Buff != null) yield return e.Buff; } }
     /// <summary>Whether an effect of additional effect <paramref name="id"/> is held and attached (drawn in a container).</summary>
     public bool ShowsId(uint id)
     {
@@ -457,6 +459,9 @@ public sealed class BuffEffectManager
     /// <summary>The buff (A) and debuff (B) containers.</summary>
     public object ContainerA => a;
     public object ContainerB => b;
+    /// <summary>Whether a child of the clip belongs to the buffs, or to the debuffs: the icons' container or its badge's.</summary>
+    public bool IsBuffSide(object child) => child == a || child == overflowA;
+    public bool IsDebuffSide(object child) => child == b || child == overflowB;
 
     /// <summary>The ctor @0x1409b5200: two flash.display.MovieClip containers added to the clip (preceded by two sibling
     /// containers for "+N" overflow badges so ContainerA/B stay the last two children and hold only icon clips).</summary>
@@ -551,6 +556,9 @@ public sealed class BuffEffectManager
             foreach (var e in effects.Values) e.RestoreAlpha();
     }
 
+    /// <summary>The font of the icons' texts where there is no icon of the movie's (a host without it).</summary>
+    public string IconFont { get; init; }
+
     /// <summary>The effects Update walks, copied into one reused list (an AS3 call in the walk may reach the map).</summary>
     readonly List<BuffEffect> walk = new();
 
@@ -597,7 +605,7 @@ public sealed class BuffEffectManager
     public void RemoveEffect(int key)
     {
         if (!effects.Remove(key, out var e)) return;
-        if (e.IsLoaded) Detach(e);
+        Detach(e);   // also one whose icon was let go with the strip (SetStrip): it is still in its row
         e.Release();
     }
 
@@ -734,10 +742,12 @@ public sealed class BuffEffectManager
             if (v is AsObject) sample = Host.Get(v, "m_textField") as AsTextField;
         }
         if (sample?.Symbol != null) tf.FromSymbol(sample.Symbol);
+        else tf.antiAliasType = "normal";   // as the icons' texts are
         if (Host.RT.GetClass("flash.text.TextFormat") is { } fmtCls)
         {
             var fmt = (AsTextFormat)fmtCls.Construct();
             if (sample?.Format != null) fmt.MergeFrom(sample.Format);
+            else fmt.font = IconFont;
             fmt.size = Rt.Num(12);
             fmt.color = Rt.Uint(0xFFE066u);
             fmt.align = "center";
@@ -772,12 +782,12 @@ public sealed class BuffEffectManager
     {
         if (e.IsBuffType)
         {
-            if (e.Icon == null) Host.Invoke(a, "removeChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(a, "removeChild", e.Value);
             buffs.Remove(e);
         }
         else
         {
-            if (e.Icon == null) Host.Invoke(b, "removeChild", e.Value);
+            if (e.Value is AsObject) Host.Invoke(b, "removeChild", e.Value);
             debuffs.Remove(e);
         }
         dirty = true;

@@ -248,7 +248,7 @@ public sealed partial class EffectInstance
         if (e.ManagerControlled) return false;
         if (e.OnKeys != null)
         {
-            int born = e.Births(e.OnCtl.Local(t - dt), e.OnCtl.Local(t));
+            int born = e.Births(e.OnCtl.Local(stepFrom), e.OnCtl.Local(t));
             if (born <= 0) return false;
             ps.Accum[ei] += born;
             return true;

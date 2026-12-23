@@ -152,4 +152,19 @@ public class CombatEffectsTests
         o.Apply(9, true, "Eff/C.xml", fx);
         Assert.That(o.Has(9), Is.False, "a 0 handle is not kept");
     }
+
+    /// <summary>A field kept over a channel change: the effects are still in it, so they are stopped and not only forgotten.</summary>
+    [Test]
+    public void StopEndsEveryRunningOneTimeEffect()
+    {
+        var fx = new Fx(); var o = new OneTimeEffects();
+        o.Apply(5, true, "Eff/A.xml", fx);
+        o.Apply(6, true, "Eff/B.xml", fx);
+        fx.Log.Clear();
+        o.Stop(fx);
+        Assert.That(fx.Log, Is.EquivalentTo(new[] { "fade 1 0", "fade 2 0" }));
+        Assert.That(o.Has(5) || o.Has(6), Is.False);
+        o.Stop(fx);
+        Assert.That(fx.Log, Has.Count.EqualTo(2), "nothing left to stop");
+    }
 }

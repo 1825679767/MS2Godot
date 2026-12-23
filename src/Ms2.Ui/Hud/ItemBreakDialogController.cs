@@ -70,6 +70,14 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
 
     public const int UiId = 0x4e8d, DonationUiId = 0x4e8e;
 
+    public enum ToggleAnswer { Open, Close, Refuse }
+
+    /// <summary>CUIService::ToggleDialog of one of the two dialogs with <paramref name="openId"/> open (0 none): its own open one
+    /// closes (uidialog.cpp:456); with the other one open, vfunc_73 refuses the open (uidialog.cpp:568, :666), with no notice,
+    /// and the open one stays with its list.</summary>
+    public static ToggleAnswer Toggle(int openId, int id) =>
+        openId == 0 ? ToggleAnswer.Open : openId == id ? ToggleAnswer.Close : ToggleAnswer.Refuse;
+
     /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
 
     public override int ListedType => Id;
@@ -77,17 +85,20 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     public string Bag => TypeName;
     /// <summary>ItemBreakSlot::vfunc_8 (@0x141410370): ASSlot(2) built with flags 0x1401f; ITooltip::vfunc_0: ASTooltip flags 0x20.</summary>
     public const int SlotFlags = 0x1401f, TooltipFlags = 0x20;
-    /// <summary>BindRewardItem's slot flags (the reward rows' ItemInfoSlot).</summary>
-    public const int RewardFlags = 0x401;
+    /// <summary>The icon type of BindRewardItem and BindPreviewItem (uiinventorydialog.cpp:2486, :2904): the item without its count,
+    /// which the row's text has, and no drag. Their slot flags are 0, the plain item tooltip.</summary>
+    public const int RewardIconType = 0x401;
     /// <summary>The confirm boxes' types: the rarity 5/6 box with its checkbox, the rarity 4 yes/no.</summary>
     public const int LegendaryBoxType = 0x19, CommonBoxType = 1;
-    /// <summary>The notice id of "nothing to break" (BlockFormat 0xe6, box type 0x14).</summary>
-    public const int NoItemsNotice = 0xe6, NoItemsBoxType = 0x14;
+    /// <summary>The text id of "nothing to break" (BlockFormat 0xe6) and its chat line kind (FUN_1412751b0's 0x14).</summary>
+    public const int NoItemsNotice = 0xe6, NoItemsLineKind = 0x14;
     public const int TabEquip = 0, TabSkin = 1, TabGem = 6, TabPet = 9;
 
     public ItemBreakManager Mgr;
     /// <summary>The box is shown (FUN_140d73c60).</summary>
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
+    /// <summary>FUN_1412751b0(text, kind) (uihelpers.cpp:247): a line in the chat log, no box.</summary>
+    public Action<string, int> ChatLine = (_, _) => { };
     public event Action Closed;
     /// <summary>An inventory slot needs a redraw (UIInventoryDialog::RefreshItemSlot).</summary>
     public event Action<long> InventorySlotRefresh;
@@ -111,12 +122,13 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     /// <summary>FUN_140d2cfc0: the item linked into the chat input.</summary>
     public Action<Item> LinkItem;
 
-    /// <summary>m_1f8: the bundle type; m_1fc: the bundle rank (selected index = rank - 1).</summary>
-    public int BundleType, BundleRank = 2;
+    /// <summary>m_1f8: the bundle type; m_1fc: the bundle rank (selected index = rank - 1). They start at equipment and rank 1
+    /// (UIItemBreakDialog's ctor, uiinventorydialog.cpp:2535-2536).</summary>
+    public int BundleType, BundleRank = 1;
     /// <summary>m_188: the break is in progress.</summary>
     public bool InProgress { get; private set; }
 
-    readonly List<string> rewardBinds = new();
+    readonly List<string> rewardBinds = new(), previewBinds = new();       // m_190, m_1c8
     readonly Dictionary<int, int> typeIndex = new();
     bool closing;
     object bagChild;
@@ -154,7 +166,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         Mgr.ResetBreak += ResetBreak;
         BindItemBag();
         RefreshActive();
-        if (!donation) { FillDropdowns(); FillTexts(); }
+        if (donation) FillDonationTip();
+        else { FillDropdowns(); FillTexts(); }
         Mgr.SendMode0((byte)(donation ? 2 : 1));
         UpdateCanSend();
         InventoryButtons?.Invoke();
@@ -174,7 +187,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             Mgr.RefreshActive -= RefreshActive;
             Mgr.RefreshDialog -= RefreshDialog;
             Mgr.ResetBreak -= ResetBreak;
-            ReleaseBindings();
+            ReleaseRewardBindings();
+            ReleasePreviewBindings();
             Mgr.DialogOpen = false;
             Mgr.BreakInProgress = false;
             Mgr.CanSendOptions = false;
@@ -193,7 +207,10 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     }
     void OnInventoryRefresh(long uid) => InventorySlotRefresh?.Invoke(uid);
 
-    void UpdateCanSend() { Mgr.CanSendOptions = Mgr.DialogOpen && !InProgress; }
+    /// <summary>vfunc_86 (@0x1419a2dd0, @0x1419a4fd0): no break runs and the bag is shown (IsItemBagVisible @0x1419a1660). The
+    /// dismantle movie hides its bag for the result and shows it again on its own reset, so this is read when it is needed.</summary>
+    void UpdateCanSend() => Mgr.CanSendOptions = Mgr.DialogOpen && !InProgress && !closing && BagShown;
+    bool BagShown => Host?.Entity != null && Host.Child("m_itemBag") is { } bag && Rt.ToBoolean(Host.Get(bag, "visible"));
 
     /// <summary>BindItemBag (FUN_1419a1430, uiinventorydialog.cpp:2307): "bagId" is the type name, set on the slot list the m_itemBag
     /// wrapper clip holds as its child "instance" (a setter on that list asks GameDataModel.getBagSlotBindings for the slot names);
@@ -306,6 +323,12 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         }
     }
 
+    /// <summary>UIItemBreakDonationDialog::vfunc_46 (@0x1419a5050): only m_info's tooltip, the donation text.</summary>
+    void FillDonationTip()
+    {
+        if (Host.Child("m_info") is { } info) Host.Set(info, "tooltipText", Loc("s_itembreak_donation_tooltip_desc"));
+    }
+
     // ---- progress ----------------------------------------------------------------------------------------------------
 
     /// <summary>StartBreak: Invoke "startBreak", m_188 = 1, the s_strExtractProgress sound.</summary>
@@ -328,52 +351,68 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         Sound?.Invoke("Extract_End");                          // s_strExtractEnd (:475, :2526)
     }
 
-    /// <summary>ResetBreak: m_188 = 0, Invoke "resetBreak".</summary>
+    /// <summary>ResetBreak: m_188 = 0, Invoke "resetBreak". The donation movie has no such method and keeps the button it hid at the
+    /// start of the break: a refused donation left the original's window with nothing to press. Here its button and bag come back.</summary>
     public void ResetBreak()
     {
         InProgress = false;
         Mgr.BreakInProgress = false;
+        if (Host.Entity == null) return;
+        if (donation)
+        {
+            if (Host.Child("m_breakMovie") is { } anim) Host.Invoke(anim, "gotoAndStop", 1);
+            // what the movie's private setEnableUiCmponent(true) sets
+            if (Host.Child("m_itemBag") is { } bag) { Host.Set(bag, "mouseEnabled", true); Host.Set(bag, "mouseChildren", true); }
+            if (Host.Child("m_break") is { } button) { Host.Set(button, "enabled", true); Host.Set(button, "visible", true); }
+        }
+        else Host.Invoke(Host.Entity, "resetBreak");
         UpdateCanSend();
-        if (Host.Entity != null) Host.Invoke(Host.Entity, "resetBreak");
     }
 
     // ---- result and preview rows -------------------------------------------------------------------------------------
 
-    void ReleaseBindings()
+    /// <summary>@0x1419a1fb0: the slots of the result's rows. A preview after a result leaves them alone.</summary>
+    void ReleaseRewardBindings()
     {
         foreach (var b in rewardBinds) Model.UnregisterItemSlot(b);
         rewardBinds.Clear();
     }
 
-    /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;" (flags 0x401).</summary>
-    string BindReward(string suffix, int itemId, uint amount)
+    /// <summary>@0x1419a4c80: the slots of the preview's rows.</summary>
+    void ReleasePreviewBindings()
+    {
+        foreach (var b in previewBinds) Model.UnregisterItemSlot(b);
+        previewBinds.Clear();
+    }
+
+    /// <summary>BindRewardItem (@0x1419a1dc0): the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;";
+    /// BindPreviewItem (@0x1419a4aa0): the same without an amount, as "&lt;type&gt;_preview_&lt;id&gt;". No binding ("") for an unknown item.</summary>
+    string BindReward(List<string> binds, string suffix, int itemId, uint? amount)
     {
         string bind = TypeName + "_" + suffix + itemId.ToString(CultureInfo.InvariantCulture);
         var item = Item.Create(Model.Tables.Items, itemId, Model.Tables.Items.Get(itemId)?.Rank ?? 0);
-        if (item != null)
-        {
-            item.SetCountClamped((int)amount);
-            Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, 0x415, RewardFlags);
-            rewardBinds.Add(bind);
-        }
+        if (item == null) return "";
+        if (amount is uint n) item.SetCountClamped((int)n);
+        Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, RewardIconType, 0);
+        binds.Add(bind);
         return bind;
     }
 
     string ItemDisplayName(int itemId) => Model.Tables.ItemName(itemId);
 
-    /// <summary>vfunc_84 (mode 3 rewards): the old bindings released; a row per reward with an amount, then "setResult"
+    /// <summary>vfunc_84 (mode 3 rewards): the old result's bindings released; a row per reward with an amount, then "setResult"
     /// {dp} and EndBreak. The donation dialog only releases and ends.</summary>
     void OnResult(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing) return;
-        ReleaseBindings();
+        ReleaseRewardBindings();
         if (donation) { EndBreak(); return; }
         var rows = new List<object>();
         foreach (var r in p.Rewards ?? Array.Empty<DismantleReward>())
         {
             if (r.Amount == 0) continue;
             string text = RowText(r.ItemId, (uint)r.Amount, (uint)r.Amount);
-            string bind = BindReward("", r.ItemId, (uint)r.Amount);
+            string bind = BindReward(rewardBinds, "", r.ItemId, (uint)r.Amount);
             rows.Add(Host.Obj(("slotBinding", bind), ("toggle", false), ("text", text)));
         }
         Host.Invoke(Host.Entity, "setResult", Host.Obj(("dp", DataProvider(rows))));
@@ -385,7 +424,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     void OnPreview(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing || donation) return;
-        ReleaseBindings();
+        ReleasePreviewBindings();
         var byId = new SortedDictionary<int, DismantlePreview>();
         foreach (var v in p.Previews ?? Array.Empty<DismantlePreview>()) byId[v.ItemId] = v;
         var rows = new List<object>();
@@ -393,7 +432,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         {
             if (v.Low == 0 && v.High == 0) continue;
             string text = RowText(id, (uint)v.Low, (uint)v.High);
-            string bind = BindReward("preview_", id, (uint)v.Low);
+            string bind = BindReward(previewBinds, "preview_", id, null);
             rows.Add(Host.Obj(("slotBinding", bind), ("toggle", false), ("text", text)));
         }
         Host.Invoke(Host.Entity, "setPreview", Host.Obj(("dp", DataProvider(rows))));
@@ -423,7 +462,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         switch (name.ToLowerInvariant())
         {
             case "onclickbreak": ClickBreak(); return true;
-            case "onsendbreak": Mgr.SendMode3(); return true;
+            case "onsendbreak": SendBreak(); return true;
             case "notifyslotuse": return SlotUse(args);
             case "notifyslotshiftclick": return SlotShiftClick(args);
         }
@@ -433,46 +472,69 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             case "onresetbreak": InventoryReset?.Invoke(); return true;
             case "onbundletype": BundleType = args.Length > 0 ? Rt.ToInt32(args[0]) : 0; return true;
             case "onbundlerank": BundleRank = args.Length > 0 ? Rt.ToInt32(args[0]) : 1; return true;
-            case "onbundleregister": Mgr.SendMode6((byte)BundleType, (byte)BundleRank); return true;
+            case "onbundleregister": UpdateCanSend(); Mgr.SendMode6((byte)BundleType, (byte)BundleRank); return true;
         }
         return false;
     }
 
-    /// <summary>The break button: nothing listed is the 0xe6 notice box; rarity 5 and 6 ask with a must-check checkbox, rarity 4 a
+    /// <summary>The break button: nothing listed is the 0xe6 chat line; rarity 5 and 6 ask with a must-check checkbox, rarity 4 a
     /// plain yes/no (0x8f9, donation 0x8fa), otherwise the break starts. Yes (result 0) starts it.</summary>
     public void ClickBreak()
     {
         if (!Mgr.HasBreakItems)
         {
-            var none = MessageBoxQueue.Create(NoItemsBoxType, Model.Tables.Common(NoItemsNotice), null, "");
-            ShowData(none);
+            ChatLine(Model.Tables.Common(NoItemsNotice), NoItemsLineKind);
             return;
         }
         int rarity = Mgr.MaxItemRarity;
+        bool Confirm(int result, MessageBoxData _) => ConfirmStart(result, rarity);
         if (rarity is 5 or 6)
         {
-            string key = rarity == 6 ? "s_itembreak_artifact_item" : "s_itembreak_legendary_item";
+            // UIItemBreakDonationDialog's own texts say donate, not dismantle
+            string key = (donation ? "s_itembreak_donation_" : "s_itembreak_") + (rarity == 6 ? "artifact_item" : "legendary_item");
             var box = MessageBoxQueue.Create(LegendaryBoxType, Model.Tables.Common(key), null, "");
             box.SetButtonPreset(1);
             box.MustCheck = true;
             box.EnterAllowed = false;
             box.SetCheckbox0(Model.Tables.Common(key + "_checkbox"), false);
-            box.Callback = ConfirmStart;
+            box.Callback = Confirm;
             ShowData(box);
         }
         else if (rarity == 4)
         {
             var box = MessageBoxQueue.Create(CommonBoxType, Model.Tables.Common(donation ? 0x8fa : 0x8f9), null, "");
-            box.Callback = ConfirmStart;
+            box.Callback = Confirm;
             ShowData(box);
         }
-        else StartBreak();
+        else { askedRarity = rarity; StartBreak(); }
     }
 
-    bool ConfirmStart(int result, MessageBoxData box)
+    /// <summary>The highest rarity the running break's question covered (3 and below ask nothing).</summary>
+    int askedRarity;
+    const int UnaskedRarity = 3;
+    bool AskedForAll => Mgr.MaxItemRarity <= Math.Max(askedRarity, UnaskedRarity);
+
+    /// <summary>The answer of a rarity question. A break that runs already is not started again, and an item listed after the question
+    /// (the server's answer came late) that needs a stronger one asks again; the original starts the break in both cases.</summary>
+    bool ConfirmStart(int result, int rarity)
     {
-        if (result == 0 && !closing) StartBreak();
+        if (result != 0 || closing || InProgress) return true;
+        askedRarity = rarity;
+        if (AskedForAll) StartBreak();
+        else ClickBreak();
         return true;
+    }
+
+    /// <summary>onSendBreak, the point of the animation where the original sends the start. Only a running break of the open window
+    /// sends it, and not over an item that joined the list during the animation and needs a question the player was not asked: the
+    /// break is taken back and the question comes. The original sends in every case.</summary>
+    void SendBreak()
+    {
+        if (closing || !InProgress) return;
+        if (AskedForAll) { Mgr.SendMode3(); return; }
+        ResetBreak();
+        RefreshActive();
+        ClickBreak();
     }
 
     // ---- the slots (ItemBreakSlot) -----------------------------------------------------------------------------------
@@ -538,8 +600,15 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         return tip.Data;
     }
 
-    /// <summary>ItemBreakSlot::vfunc_25: GetSlotItemClone(index), the listed item (an empty slot has none).</summary>
-    Item ItemOf(int slot) => Mgr.Uid(slot) is long uid and not 0 ? Mgr.Find(uid) : null;
+    /// <summary>ItemBreakSlot::vfunc_25: CItemBreakManager::GetSlotItemClone(index) (@0x140531ce0), a copy of the inventory's item
+    /// with the listed count, for the slot, its tooltip, the link and the preview (an empty slot has none).</summary>
+    Item ItemOf(int slot)
+    {
+        if (Mgr.Uid(slot) is not (long uid and not 0) || Mgr.Find(uid) is not { } held) return null;
+        var item = held.Clone();
+        item.SetCountClamped((int)Mgr.Count(slot));
+        return item;
+    }
 
     public long? BreakSlotUid(string name) => ParseSlot(name, out int i) && Mgr != null ? Mgr.Uid(i) : null;
     public bool IsBreakSlot(string name) => ParseSlot(name, out _);
@@ -567,10 +636,13 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         if (Mgr != null && ItemOf(slot) is { } item) Mgr.RequestRemoveItem(item);
     }
 
-    /// <summary>InvenSlot's use mode 8/9 (invenslot.cpp:1000): with the dialog open and idle, TryAddItem(item, -1).</summary>
+    /// <summary>InvenSlot's use mode 8/9 (invenslot.cpp:1000): FUN_140532ab0 (the dialog open, idle and its bag shown, so not over
+    /// a result), then TryAddItem(item, -1).</summary>
     public void AddFromInventory(Item item)
     {
-        if (Mgr != null && Mgr.DialogOpen && !InProgress && item != null) Mgr.TryAddItem(item, -1);
+        if (Mgr == null || item == null) return;
+        UpdateCanSend();
+        if (Mgr.CanSendOptions) Mgr.TryAddItem(item, -1);
     }
 
     /// <summary>InvenSlot::vfunc_18's ItemBreakSlot branch (invenslot.cpp:1241-1246): a listed item dragged onto an inventory
