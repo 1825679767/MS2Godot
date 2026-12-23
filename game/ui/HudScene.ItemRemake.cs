@@ -52,6 +52,7 @@ public partial class HudScene
             Store = item => { if (StoreRemade(live, item)) RefreshOwnWorn(); },                                  // FUN_1411e7660 (:889)
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             IllustGlobalX = () => World.NpcTalk.Current?.IllustGlobalX ?? -1,
+            ClosePetWindow = () => { if (PetSystemOpen) petSystem.Close(); },
         };
         c.NoticeText += SystemNoticeText;
         c.ChatLine += (text, kind) => ChatLog.AddSystemLine(text, kind);
@@ -71,7 +72,6 @@ public partial class HudScene
         itemRemakeMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"item remake: load={itemRemakeMovie.Loaded}");
         uiRoot.AddChild(itemRemakeMovie);
-        if (PetSystemOpen) petSystem.Close();   // OnLoadComplete (unit_14129cfa0_itemremakeoptiondialog.cpp:246-250): the open pet window (0x4f38) closes
     }
 
     /// <summary>FUN_1412a1650: an inventory item goes back through ReplaceItem (the inventory redraws); a worn one takes the
