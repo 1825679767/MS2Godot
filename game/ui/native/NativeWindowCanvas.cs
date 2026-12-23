@@ -156,9 +156,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     // ---- canvas items
 
-    protected DrawLayer NewLayer(bool additive = false)
+    /// <summary>A layer over the ones made before it. One <paramref name="inside"/> another moves, fades and is cut with that.</summary>
+    protected DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
     {
-        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
+        var l = new DrawLayer(inside?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -273,6 +274,18 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
         text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>A text with markup as a picture's field lays it out at the text size of now. <paramref name="image"/> gives an IMG tag's picture.</summary>
+    protected RichText Laid(PictureText t, string html, Func<HtmlImage, TextNode.ImageBox> image) => text.Rich(StyleOf(t), html, t.Rect.Size.X, image);
+
+    /// <summary>A laid out text in its field, made smaller as a whole when it is wider or higher than that.</summary>
+    protected void DrawLaid(DrawLayer l, PictureText t, RichText block, Vector2 at, bool shrink = false)
+    {
+        var style = StyleOf(t);
+        var room = TextPainter.TextRect(t.Rect, Vector2.One).Size;
+        float size = shrink && block.Width > 0 ? Math.Min(1, Math.Min(room.X / block.Width, room.Y / block.Height)) : 1;
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages, null, size);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
