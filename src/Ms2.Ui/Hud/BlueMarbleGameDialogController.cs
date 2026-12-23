@@ -1,4 +1,3 @@
-using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
@@ -116,6 +115,23 @@ public sealed class BlueMarbleGameDialogController : UiController
         foreach (var n in boundIds) Model?.UnregisterItemSlot(n);
         boundIds.Clear();
     }
+
+    /// <summary>Name_140218290 (@0x140218290, commonenum.cpp:296; GMS2 @0x14020c1c0): the name of a cell kind and of a result's
+    /// action. The movie's frame labels and the string keys use it; "" for any other number.</summary>
+    public static string KindName(int kind) => kind switch
+    {
+        1 => "fail",
+        2 => "backward",
+        3 => "forward",
+        4 => "gotostarting",
+        5 => "dicemore",
+        6 => "starting",
+        7 => "trap",
+        8 => "worldtour",
+        9 => "paradise",
+        10 => "item",
+        _ => "",
+    };
 
     object cover;                       // m_bg, once laid out
     double coverX, coverY, coverW, coverH;
@@ -265,7 +281,7 @@ public sealed class BlueMarbleGameDialogController : UiController
             }
             else if (c.Kind != 0)
             {
-                string kind = c.Kind.ToString(CultureInfo.InvariantCulture);
+                string kind = KindName(c.Kind);
                 row.Add(("action", kind));
                 row.Add(("actionStr", ClientFormat.Format(T("s_bluemarble_action_" + kind), c.Arg)));
                 row.Add(("tooltipStr", T("s_bluemarble_action_tooltip_" + kind)));
@@ -309,7 +325,7 @@ public sealed class BlueMarbleGameDialogController : UiController
             case 8: Host.Invoke("onActionNotifyTour", arg); break;
             case 9: Host.Invoke("onActionNotifyParadise", arg); break;
             default:
-                string text = ClientFormat.Format(T("s_bluemarble_action_" + action.ToString(CultureInfo.InvariantCulture)), arg);
+                string text = ClientFormat.Format(T("s_bluemarble_action_" + KindName(action)), arg);
                 if (text.Length > 0) Host.Invoke(Host.Entity, "onActionNotify", text);
                 break;
         }
