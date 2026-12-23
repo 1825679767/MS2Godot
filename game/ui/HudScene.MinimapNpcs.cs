@@ -106,7 +106,6 @@ public partial class HudScene
         return new MinimapController.Pet
         {
             ObjectId = p.ObjectId,
-            Name = Ms2.Ui.GameTables.Shared(assets.Packs, assets.Language).NpcName(p.NpcId),
             Position = () => live.NpcGodotPosition(p.ObjectId) is { } at ? World.FieldPortals.ToMs2(at) : p.Position,
         };
     }

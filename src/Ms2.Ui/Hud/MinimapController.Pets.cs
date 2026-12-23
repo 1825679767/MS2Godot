@@ -14,8 +14,6 @@ public sealed partial class MinimapController
     {
         /// <summary>The proxy's object id, m_proxies' key.</summary>
         public int ObjectId;
-        /// <summary>The proxy's name, the entity's m_text: its tooltip.</summary>
-        public string Name = "";
         public Func<Vec3> Position;
         /// <summary>The entity the movie made for it.</summary>
         public AsObject Clip { get; internal set; }
@@ -59,14 +57,14 @@ public sealed partial class MinimapController
     public bool? PetMarkShown(int objectId) => FindPet(objectId) is var i and >= 0 && pets[i].Clip is { } c ? ClipVisible(c) : null;
 
     /// <summary>AddProxy's pet half and UpdatePet @0x141a43ac0 (uiminimapentity.cpp:2413): taming_pet / alive / taming_pet, shown, no guide.
-    /// UIMinimapEntityProxy::GetText (@0x141a33080, :716) answers the name.</summary>
+    /// The mark has no text and so no tooltip: CProxyGameObject::GetName (@0x1416c23b0, proxygameobject.cpp:282) answers the name member for
+    /// a pet, which the pet's proxy packet never sets.</summary>
     void CreatePet(Pet p)
     {
         var e = MinimapIcons.TamingPet;
-        var pet = p;
         p.Visible = true;
-        p.UserFunction ??= a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), pet.Name));
-        p.Clip = Create(e.Icon, e.Frame, e.Layer, p.Name ?? "", false, false, false, p.Position(), true, userFunction: p.UserFunction);
+        p.UserFunction ??= a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), ""));
+        p.Clip = Create(e.Icon, e.Frame, e.Layer, "", false, false, false, p.Position(), true, userFunction: p.UserFunction);
     }
 
     /// <summary>RefreshPet @0x141a422c0 (uiminimapentity.cpp:2260): UpdatePet makes it shown again, then a point that does not project

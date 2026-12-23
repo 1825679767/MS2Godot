@@ -287,7 +287,7 @@ public sealed class MinimapMarkSourcesTests
         Assert.That(MinimapIcons.TelescopeMarked(null), Is.True, "an object without a row has it");
     }
 
-    static MinimapController.Pet Pet(int id, Func<Vec3> at) => new() { ObjectId = id, Name = "pet " + id, Position = at };
+    static MinimapController.Pet Pet(int id, Func<Vec3> at) => new() { ObjectId = id, Position = at };
 
     [Test]
     [GameData]
@@ -297,13 +297,13 @@ public sealed class MinimapMarkSourcesTests
         var at = new Vec3(100, 100, 0);
         c.AddPet(Pet(11, () => at));
         Assert.That(c.PetMarkShown(11), Is.Null, "no map yet");
-        var (host, _) = Open(c);
+        Open(c);
         Assert.That(c.PetMarkShown(11), Is.True, "a pet that was there before the map");
         c.AddPet(Pet(12, () => new Vec3(200, 100, 0)));
         c.AddPet(Pet(12, () => default));
         Assert.That(c.Pets, Has.Count.EqualTo(2), "one mark for an object id");
         Assert.That(c.PetMarkShown(12), Is.True, "and one that came later");
-        Assert.That(Rt.ToString(host.Get((AsObject)c.Pets[0].UserFunction(new object[] { "tooltip" }), "text")), Is.EqualTo("pet 11"));
+        Assert.That(c.Pets[0].UserFunction(new object[] { "tooltip" }), Is.Null, "a pet's proxy has no name, so there is no tooltip");
 
         c.RemovePet(11);
         Assert.That(c.PetMarkShown(11), Is.Null);
