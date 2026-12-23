@@ -165,9 +165,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under)
+    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
-        var l = new DrawLayer(under.Id, layers.Count);
+        var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -282,6 +282,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         var style = StyleOf(t);
         float room = TextPainter.TextRect(t.Rect, t.Scale).Size.Y - assets.LineRatios(style.FontClass).Height * style.Size * size * t.Scale.Y;
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
+    }
+
+    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
+    /// broken).</summary>
+    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, static _ => default);
+
+    /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
+    protected void DrawText(DrawLayer l, PictureText t, RichText block, Rect2 field)
+    {
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, block, field, t.Start, style.Color, l.Pages);
     }
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
