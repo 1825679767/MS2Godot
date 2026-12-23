@@ -230,6 +230,76 @@ public sealed class FieldTriggers
         }
     }
 
+    /// <summary>
+    /// The trigger meshes' own particle systems (world/FieldEffects.BuildParticles): part of the entity's scene graph, so they
+    /// show, hide and fade with it and stop with its controllers, as its attached effects. One without a drawn mesh gets a
+    /// target of its own.
+    /// </summary>
+    public void BindParticles(IReadOnlyDictionary<FieldEntity, Node3D> particles)
+    {
+        foreach (var (id, e) in entities)
+        {
+            if (kinds[id] != TriggerObjectKind.Mesh || !particles.TryGetValue(e, out var fx)) continue;
+            if (!meshes.TryGetValue(id, out var t))
+            {
+                t = meshes[id] = new TriggerFade.Target { Shown = e.Bool("IsVisible", true) };
+                if (attachedOther.Remove(id, out var others)) t.Attached.AddRange(others);
+            }
+            t.Attached.Add(fx);
+            t.ShowEffects(t.Shown);
+        }
+    }
+
+    /// <summary>What the server's mesh records say with their second byte (the session's, kept over its fields).</summary>
+    public TriggerMeshFlags MeshFlags = new();
+    /// <summary>The draws of the stopped trigger meshes (null: a field built without them).</summary>
+    public TriggerMeshAnimation Still;
+    // the last mesh record's flag of each animated mesh, for the record that shows what the byte means
+    readonly Dictionary<int, byte> meshFlag = new();
+
+    /// <summary>Whether a record stopped the mesh object's own animations (null: no such drawn mesh).</summary>
+    public bool? MeshStopped(int id) => meshes.TryGetValue(id, out var t) ? t.Stopped : null;
+
+    // reads the mesh records' flags before any is applied: one of them may show that this server sends the animation flag, and
+    // then the records that came before it count too
+    void HearMeshFlags(List<TriggerObjectEvent> events)
+    {
+        bool shown = false;
+        foreach (var ev in events)
+        {
+            if (ev.Kind != TriggerObjectKind.Mesh || !ev.Known || !entities.TryGetValue(ev.Id, out var e)) continue;
+            shown |= MeshFlags.Heard(e.Bool("MinimapInVisible"), ev.Flag);
+        }
+        if (!shown) return;
+        foreach (var (id, flag) in meshFlag) if (flag == 0 && meshes.TryGetValue(id, out var t)) Animate(id, t, false, t.Shown);
+    }
+
+    /// <summary>
+    /// The end of TriggerObjectMesh::vfunc_2 (triggeractioncli.cpp:643-686), at every mesh record: every controller of the
+    /// entity's scene graph goes to time 0 and is updated once, then all start (<paramref name="run"/>) or stop. Only a
+    /// dynamic entity shows it (<see cref="FieldBuilder.IsAnimatedTrigger"/>).
+    /// </summary>
+    /// <param name="show">the record's show bool: a hidden mesh's draws move when it is shown</param>
+    void Animate(int id, TriggerFade.Target t, bool run, bool show)
+    {
+        if (!entities.TryGetValue(id, out var e) || !FieldBuilder.IsAnimatedTrigger(e)) return;
+        bool restart = run || !t.Stopped;
+        t.Stopped = !run;
+        t.Props?.SetStopped(e, !run);
+        if (restart)
+            foreach (var fx in t.Attached)
+                if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei))
+                {
+                    float alpha = ei.ExternalAlpha;
+                    ei.Restart(0f);
+                    ei.ExternalAlpha = alpha;
+                }
+        bool fading = Fader != null && Fader.Fading(id);
+        t.ShowEffects(t.Shown || fading);
+        if (show) Still?.Move(t, !run, t.Shown && !fading);
+        Fader?.SetStopped(id, t);
+    }
+
     void ShowAttached(int id, bool show)
     {
         if (attachedOther.TryGetValue(id, out var list)) foreach (var fx in list) FieldEffects.Show(fx, show);
@@ -341,6 +411,7 @@ public sealed class FieldTriggers
             QueueCameraSteps(ids, end);
             return ids.Count;
         }
+        HearMeshFlags(events);
         foreach (var ev in events)
         {
             // the client's line (FUN_141863a90, triggerservice.cpp:951-958) and, for the reader of the log, the packet's type,
@@ -389,6 +460,12 @@ public sealed class FieldTriggers
             if (drawn && Fader != null && (t.Draws.Count > 0 || t.Props != null)) faded = Fader.FadeEntity(ev.Id, t, ev.Show, ev.Fade * 0.1f);
             else if (drawn) { faded = t.Shown != ev.Show; TriggerFade.Switch(t, ev.Show); }
             else ShowAttached(ev.Id, ev.Show);
+            // NiTimeController::StartAnimations / StopAnimations over the entity's scene graph, :680-686, when the byte is that flag
+            if (drawn && ev.Kind == TriggerObjectKind.Mesh)
+            {
+                if (MeshFlags.Animates) Animate(ev.Id, t, ev.Flag != 0, ev.Show);
+                else if (entities.TryGetValue(ev.Id, out var me) && FieldBuilder.IsAnimatedTrigger(me)) meshFlag[ev.Id] = ev.Flag;
+            }
             // SetCachedBoolProperty(entity, 0x4df0c0de, bFlag), triggeractioncli.cpp:745
             bool climbable = false;
             if (ev.Kind == TriggerObjectKind.Rope && climbs.TryGetValue(ev.Id, out var c)) { c.Usable = ev.Flag2; climbable = true; }

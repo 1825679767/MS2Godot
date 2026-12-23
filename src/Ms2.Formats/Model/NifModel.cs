@@ -150,6 +150,12 @@ public sealed class ModelMesh
     public float MaterialAlpha = 1f;
     /// <summary>A CLAMP NiAlphaController holds <see cref="MaterialAlpha"/>; <see cref="NifAlpha"/> is the stored one.</summary>
     public bool AlphaHeld;
+    /// <summary>The held controller's alpha at time 0, where a trigger record's stop leaves it (<see cref="AlphaAtStart"/>).</summary>
+    public float AlphaHoldStart;
+    /// <summary>The material alpha with the mesh's controllers at time 0 and stopped (a looping one is the shader's).</summary>
+    public float AlphaAtStart => AlphaHeld ? AlphaHoldStart : MaterialAlpha;
+    /// <summary>The mesh's own controllers change what it draws: a running one (<see cref="AnimatesMaterial"/>) or a held one.</summary>
+    public bool HasOwnControllers => AnimatesMaterial || AlphaHeld || UvHolds.Count > 0;
     /// <summary>The NiMaterialProperty's stored alpha (1 without a material).</summary>
     public float NifAlpha = 1f;
     /// <summary>Draws with the stored alpha, not a held one (an effect runs its alpha controllers from its own start).</summary>
@@ -336,7 +342,8 @@ public sealed class ModelMesh
     /// TexTransform.ControllerDefault) when a controller moves or holds a map that has no transform (moved: a running
     /// UvAnim on it), with each UvHold's last key set on it. A hold needs the map itself (Maps has the slot): on a slot the
     /// mesh has no map in it is dropped, as nothing samples that slot.</summary>
-    public TexTransform DrawnTransform(string slot, bool moved)
+    /// <param name="atStart">the holds at time 0 (a stopped trigger mesh) instead of past their stop</param>
+    public TexTransform DrawnTransform(string slot, bool moved, bool atStart = false)
     {
         Maps.TryGetValue(slot, out var tm);
         bool held = tm != null && UvHolds.Exists(h => h.Slot == slot);
@@ -344,7 +351,7 @@ public sealed class ModelMesh
         if (t == null || !held) return t;
         t = t.Clone();
         foreach (var h in UvHolds)
-            if (h.Slot == slot) t.Set(h.Operation, h.Values[^1]);
+            if (h.Slot == slot) t.Set(h.Operation, atStart ? h.ClampedAt(0f) : h.Values[^1]);
         return t;
     }
     public MorphAnim Morph;               // a keyed relative POSITION morph (Positions = its target 0), or null
@@ -532,6 +539,10 @@ public class FloatAnim
         float span = Stop - Start;
         return KeyAt(span == 0f ? Start : Start + Mod(Frequency * time + Phase - Start, span));
     }
+
+    /// <summary>A CLAMP controller's value at its own time <paramref name="time"/>: freq * t + phase held inside Start..Stop
+    /// (NiTimeController::ComputeScaledTime, NiTimeController.cpp:110-142), then <see cref="KeyAt"/>.</summary>
+    public float ClampedAt(float time) => KeyAt(MathF.Min(MathF.Max(Frequency * time + Phase, Start), Stop));
 
     /// <summary>The keys' value at controller time <paramref name="t"/>: the end values outside the keys, else the segment's
     /// lerp (KeyType 1) or Bezier (KeyType 2: NiInterpScalar::Bezier, NiInterpScalar.cpp:26-36, with the first key's OutTan
@@ -1199,7 +1210,7 @@ public sealed class ModelData
     /// (the footprints, bg/common/eff_light_footprint.nif: nif alpha 0, held at the last key). Same rule as
     /// <see cref="ModelMesh.UvHolds"/>.
     /// </summary>
-    static float? ReadAlphaHold(NifFile nif, NifStruct prop)
+    static (float Held, float Start)? ReadAlphaHold(NifFile nif, NifStruct prop)
     {
         var B = nif.Blocks;
         for (long c = prop.IntOr("Controller", -1), guard = 0; c >= 0 && guard < 16; guard++)
@@ -1210,7 +1221,7 @@ public sealed class ModelData
             // once for it, so the material keeps its stored alpha
             long f = cb.IntOr("Flags", 0);
             if (cb.Type != "NiAlphaController" || (f & 1) != 0 || (f & 0x20) != 0) continue;
-            if (ReadFloatAnim<AlphaAnim>(nif, cb, clamp: true) is { } aa) return aa.KeyAt(aa.Stop);
+            if (ReadFloatAnim<AlphaAnim>(nif, cb, clamp: true) is { } aa) return (aa.KeyAt(aa.Stop), aa.ClampedAt(0f));
         }
         return null;
     }
@@ -1910,7 +1921,7 @@ public sealed class ModelData
                     mesh.Glossiness = prop.Float("Glossiness");
                     mesh.MaterialAlpha = mesh.NifAlpha = prop.Float("Alpha");
                     mesh.AlphaAnim = ReadAlphaController(nif, prop);
-                    if (mesh.AlphaAnim == null && ReadAlphaHold(nif, prop) is { } held) (mesh.MaterialAlpha, mesh.AlphaHeld) = (held, true);
+                    if (mesh.AlphaAnim == null && ReadAlphaHold(nif, prop) is { } held) (mesh.MaterialAlpha, mesh.AlphaHoldStart, mesh.AlphaHeld) = (held.Held, held.Start, true);
                     mesh.HasAlphaController = AnyAlphaController(nif, prop);
                 }
                 if (prop.Type == "NiSpecularProperty") mesh.SpecularOn = (prop.IntOr("Flags", 0) & 1) != 0;

@@ -2875,6 +2875,8 @@ public partial class LiveSession : Node
     }
 
     Field triggerField;                                  // the field the Trigger packets apply to
+    /// <summary>Whether this connection's mesh trigger records carry the original's animation flag; its fields read it.</summary>
+    public readonly TriggerMeshFlags MeshFlags = new();
     readonly List<byte[]> pendingTriggers = new();       // Trigger packets that came before the field was built
     /// <summary>WorldService m_848: the field's trigger effect nifs by object id (Trigger types 0x10-0x12).</summary>
     public readonly Ms2.Ui.FieldEffectNifs EffectNifs = new();
@@ -5418,9 +5420,9 @@ public partial class LiveSession : Node
                     LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
                     BurningLevelups.Apply(ge);
                     LobbyMap.Apply(ge);   // GameEventLobbyMap::OnStart / vfunc_6, then OnGameEventChanged
+                    CharacterCount.Apply(ge);
                 }
                 continue;
-                    CharacterCount.Apply(ge);
             }
             if (login.Is(p, Inbound.GameEventUserValue))
             {
