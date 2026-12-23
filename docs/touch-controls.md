@@ -111,7 +111,8 @@ The wider side inset counts on both sides, so the buttons keep their place when 
 - Touch inside windows. A finger on a window works as a mouse.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
-  still take the finger.
+  still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
+  the notice's button.
 - A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - The on-screen keyboard for chat.
 - Moving single buttons.

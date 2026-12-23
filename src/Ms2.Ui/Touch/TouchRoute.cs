@@ -30,8 +30,10 @@ public static class TouchRoute
             or CommonDepth.Tooltip or CommonDepth.TopLayerNotify or CommonDepth.MassiveEvent));
 
     /// <summary>The layer a movie counts as for a finger. The chat, the minimap and the like are always on and open again with every
-    /// field, but the client loads them in the windows' layer: they are HUD pieces here.</summary>
-    public static int LayerOf(int layer, bool standing) => standing && layer == CommonDepth.Dialog ? CommonDepth.BuiltinDialog : layer;
+    /// field, but the client loads them in the windows' layer: they are HUD pieces here. So are an npc's side popup and the notice
+    /// while the connection comes back, which come by themselves in the layer above: they must not take the stick from a finger.</summary>
+    public static int LayerOf(int layer, bool standing, bool hudPiece = false) =>
+        standing && layer == CommonDepth.Dialog || hudPiece && layer == CommonDepth.PopupDialog ? CommonDepth.BuiltinDialog : layer;
 
     /// <param name="topLayer">The topmost movie's layer under the finger, -1 with none.</param>
     /// <param name="control">An engine control (a text field, a native window) lies under it.</param>

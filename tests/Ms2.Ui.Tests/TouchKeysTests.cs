@@ -98,6 +98,22 @@ public class TouchKeysTests
             Assert.That(TouchRoute.IsWindow(notice), Is.False, notice.ToString());
     }
 
+    /// <summary>They come by themselves, also in a fight: a finger on the stick stays there, and their buttons take a tap.</summary>
+    [Test]
+    public void ANoticeInTheLayerAboveTheWindowsIsNoWindowButADialogThereIs()
+    {
+        foreach (UiController c in new UiController[] { new Ms2.Ui.Hud.SidePopupTalkController(), new Ms2.Ui.Hud.ReconnectTopLayerNotifyController() })
+        {
+            int layer = TouchRoute.LayerOf(c.LoadLayer, false, c.IsHudPiece);
+            Assert.That(TouchRoute.IsWindow(layer), Is.False, c.TypeName);
+            Assert.That(TouchRoute.Of(layer, false, false, true), Is.EqualTo(TouchOwner.Either), c.TypeName);
+            Assert.That(TouchRoute.Of(layer, false, true, false), Is.EqualTo(TouchOwner.Controls), c.TypeName);
+        }
+        var buy = new Ms2.Ui.Hud.SmartRecommendBillingDialogController();
+        Assert.That(TouchRoute.IsWindow(TouchRoute.LayerOf(buy.LoadLayer, false, buy.IsHudPiece)), Is.True, "a dialog that asks for money");
+        Assert.That(TouchRoute.IsWindow(TouchRoute.LayerOf(CommonDepth.Dialog, false, true)), Is.True, "the fishing float's layer");
+    }
+
     [Test]
     public void TheChatsLinesScrollAndTheChatAndTheQuestsNeverStartTheStickOrTheCamera()
     {
