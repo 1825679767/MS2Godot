@@ -320,6 +320,22 @@ public class ItemLockDialogTests
         Assert.That(GameTables.Shared(packs, "en").ItemUnLockTime, Is.GreaterThan(0u));
     }
 
+    /// <summary>The window that docks at the bag tells which stands left (the large windows of a touch screen put the two beside
+    /// each other).</summary>
+    [Test]
+    [NonParallelizable]
+    [GameData]
+    public void DockingAtTheBagNamesThePair()
+    {
+        Rig r = new(), bag = new();
+        r.C.OpenInventory = () => bag.C;
+        var pairs = new List<(UiController, UiController)>();
+        UiController.PlacedBeside = (left, right) => { if (left == r.C) pairs.Add((left, right)); };
+        try { r.C.Layout(1280, 720); }
+        finally { UiController.PlacedBeside = null; }
+        Assert.That(pairs, Is.EqualTo(new[] { ((UiController)r.C, (UiController)bag.C) }));
+    }
+
     [Test]
     [GameData]
     public void TabChangeRefreshesInventorySealsAndPlacementAndTickFollowClient()

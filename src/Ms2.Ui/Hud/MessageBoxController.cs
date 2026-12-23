@@ -1519,6 +1519,9 @@ public sealed class MessageBoxController : UiController
         return n == 0 ? null : Host.Get(boxes, (n - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    /// <summary>The movie puts a box on its popup canvas (PopUpManager.showModal); its entity stays empty.</summary>
+    public override Avm2.Flash.AsDisplayObject ShownPart => MovieBox() as Avm2.Flash.AsDisplayObject;
+
     /// <summary>GetInputText @0x141a04da0: m_textInput's text in the box the callback got (m_movie); "" without it.</summary>
     public string InputText(MessageBoxData box)
     {
