@@ -137,6 +137,35 @@ public class EmoticonOffStageTests
         }
     }
 
+    /// <summary>The stage of a wide, a tall-pixel and a small window at the least, plain and largest UI scale (UiScale.MovieStage):
+    /// at every edge an emoticon that could show plays, and one that sleeps has nothing on the stage. One first seen from
+    /// outside the view sleeps from its first frame and is right when it comes in.</summary>
+    [Test]
+    [GameData]
+    public void AtEveryStageSizeTheEdgesAreWhereTheStageEnds([Values("1920x1080", "2560x1080", "3440x1440", "3120x1440")] string window,
+        [Values(0.5f, 1f, 1.5f)] float option)
+    {
+        var wh = window.Split('x').Select(float.Parse).ToArray();
+        float u = Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(wh[0], wh[1], option, 100);
+        float w = MathF.Floor((wh[0] + 2) * u), h = MathF.Floor((wh[1] + 2) * u);
+        const float over = 30, near = 1;
+        foreach (var (name, x, y, dx, dy) in new[] {
+            ("left", -(float)EmoticonController.ReachSide, h / 2, -1, 0), ("right", w + (float)EmoticonController.ReachSide, h / 2, 1, 0),
+            ("above", w / 2, over - (float)EmoticonController.ReachDown, 0, -1), ("below", w / 2, h + over + (float)EmoticonController.ReachUp, 0, 1) })
+        {
+            string at = $"{name} of {window} at {option}, stage {w}x{h}";
+            var r = new Rig();
+            r.P.StageW = w; r.P.StageH = h;
+            r.A = (x + dx * near, y + dy * near, 0f);       // from its first frame
+            r.B = (w / 2, h / 2, 0f);
+            r.Two(); r.Frame(37); r.Asleep(at);
+            var b = Rig.Clip(r.Ea).GetBounds(null);
+            Assert.That(b.IsEmpty || b.X + b.W < 0 || b.X > w || b.Y + b.H < 0 || b.Y > h, Is.True, at + ": nothing of it is on the stage");
+            r.A = (x - dx * near, y - dy * near, 0f); r.Process();
+            r.Awake(at);
+        }
+    }
+
     [Test]
     [GameData]
     public void AResizeOrAnotherScaleThatBringsThePointOnTheStageShowsIt()
