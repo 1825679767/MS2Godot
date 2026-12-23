@@ -23,6 +23,7 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.Vip.cs", "WornFor = item => inventory?.WornCompare(item),", TestName = "VipBenefitTooltipComparesWithTheWornItem")]
     [TestCase("game/ui/HudScene.PcBang.cs", "ItemUsableState = PremiumItemUsableState,", TestName = "PcBangGiftsAskTheItemsUsableState")]
     [TestCase("game/ui/HudScene.PcBang.cs", "PlaySound = key => FieldAudio.Instance?.PlayUi(key),", TestName = "PcBangWindowPlaysItsSounds")]
+    [TestCase("game/ui/HudScene.VipGoodsShop.cs", "FormatPrice = (payType, amount, large) => large", TestName = "VipGoodsListShowsTheLargeCurrencyIcon")]
     [TestCase("game/ui/HudScene.TypingGame.cs", "Input.IsPhysicalKeyPressed(Key.Key0 + i), pad = Input.IsPhysicalKeyPressed(Key.Kp0 + i)", TestName = "TypingGameReadsKeysByPosition")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
