@@ -343,7 +343,7 @@ public sealed partial class EquipApplier
         public readonly List<int> PickModel = new();        // which of its models (SelfRoot.ModelIndex) each of Picks belongs to
         public Look.WindGate Wind;                          // the look's wind gate (a cape swing's crawl skip)
         public float? CapScale;                             // the first model part's capscale (ModelPart +0x40, itemdatastruct.cpp:311)
-        public List<PonyModel> Ponies;                      // a hair's pony parts, in their order; null without one
+        public List<PonyModel> PonyModels;                  // a hair's pony parts, in their order; null without one
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
         public float CapMorphWeight = float.NaN;            // last SetMorphWeight m_f58 drawn on its "Editable Mesh" (NaN: the file's)
@@ -614,10 +614,10 @@ public sealed partial class EquipApplier
     /// </summary>
     void PlacePonies(BuiltLook look)
     {
-        if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.Ponies == null || hair.Item is not { } item) return;
+        if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.PonyModels == null || hair.Item is not { } item) return;
         var customize = FindItem(item.Id)?.Element("customize");
         var pick = HairPlacement.Pick.ForItem(item.Uid, item.Id);
-        foreach (var p in hair.Ponies)
+        foreach (var p in hair.PonyModels)
         {
             var at = HairPlacement.Of(p.Asset, customize, item.Appearance, p.Index, pick);
             if (at == p.At) continue;
@@ -1108,12 +1108,12 @@ public sealed partial class EquipApplier
                     : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1, out hooks);
                 if (own == Own.Missing) NotAttached++;
                 if (made == null) { MissingIds.Add(item.Id); continue; }
+                while (part.PickModel.Count < part.Picks.Count) part.PickModel.Add(modelIndex);
                 for (int ri = rootsBefore; ri < part.Roots.Count; ri++)
                 {
                     part.Roots[ri].ModelIndex = modelIndex;
                     part.Roots[ri].IsKfm = !isNif;
                 }
-                while (part.PickModel.Count < part.Picks.Count) part.PickModel.Add(modelIndex);
                 modelIndex++;
                 part.CapScale ??= CapScaleOf(asset);
                 if (hooks != null) AddWeaponBindings(part.Bindings, skel, body, asset, slotName, item, gender, subtype, hooks);
@@ -1136,7 +1136,7 @@ public sealed partial class EquipApplier
             {
                 var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++, out _);
                 if (p == null) continue;
-                if (part.Ponies is { Count: > 0 } made && made[^1].Asset == pony)
+                if (part.PonyModels is { Count: > 0 } made && made[^1].Asset == pony)
                     foreach (var r in made[^1].Roots) { r.ModelIndex = modelIndex; r.IsKfm = true; }
                 while (part.PickModel.Count < part.Picks.Count) part.PickModel.Add(modelIndex);
                 modelIndex++;
@@ -3232,7 +3232,7 @@ public sealed partial class EquipApplier
         }
         Transform3D? xf = pony ? PonyLocal(hair) : null;
         var ponyModel = pony ? new PonyModel { Asset = asset, Index = index, At = hair } : null;
-        if (pony) (part.Ponies ??= new()).Add(ponyModel);
+        if (pony) (part.PonyModels ??= new()).Add(ponyModel);
         // the self nodes: the outermost nodes whose name starts with selfnode (Point01, not its child "Point01 NonAccum")
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
         bool Under(int b) { for (int u = md.Bones[b].Parent; u >= 0; u = md.Bones[u].Parent) if (Self(u)) return true; return false; }
@@ -3247,9 +3247,10 @@ public sealed partial class EquipApplier
             ps.SetBoneParent(b, -1);
             var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = place, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
             SetLocal(sr, x);
+            if (pony) ponyModel.Roots.Add(sr);
             // the self node is one of the model's roots (GetRoots, equipmodel.cpp:906), which the cap placement moves
             // (FUN_1411e5c10, equipment.cpp:2794-2917); a pony part's node takes the hair data's transform instead
-            (pony ? ponyModel.Roots : part.Roots).Add(sr);
+            if (!pony) part.Roots.Add(sr);
         }
         // a self node that is a skinned mesh (CP of most kfm caps: FUN_141422110 collects any node named like selfnode,
         // itemugcmesh.cpp:295-320, meshes included) hangs under the attach node keeping its local transform as well
@@ -3274,8 +3275,9 @@ public sealed partial class EquipApplier
                     .FirstOrDefault(mi => mi.HasMeta(ModelBuilder.MeshIndexMeta) && (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) == md.Meshes.IndexOf(selfMesh)),
             };
             SetLocal(sr, sr.Prefix * (xf ?? sr.Local) * sr.Rel);
+            if (pony) ponyModel.Roots.Add(sr);
             // one of the model's roots (GetRoots, equipmodel.cpp:906), as a self bone is; a pony part's takes the hair data's
-            (pony ? ponyModel.Roots : part.Roots).Add(sr);
+            if (!pony) part.Roots.Add(sr);
         }
         // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
         // field's PhysX scene); other PCs use MS2EquipItemNoPhysX (no PhysXProp) unless OptimizerOption.ShowPhysx is on

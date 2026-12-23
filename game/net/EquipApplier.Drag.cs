@@ -67,8 +67,8 @@ public sealed partial class EquipApplier
 
     static int PonyOf(Part part, int model)
     {
-        if (part.Ponies != null)
-            foreach (var p in part.Ponies) if (p.Roots.Count > 0 && p.Roots[0].ModelIndex == model) return p.Index;
+        if (part.PonyModels != null)
+            foreach (var p in part.PonyModels) if (p.Roots.Count > 0 && p.Roots[0].ModelIndex == model) return p.Index;
         return -1;
     }
 
@@ -157,7 +157,7 @@ public sealed partial class EquipApplier
     public bool PonySpace(Node3D visual, int pony, out Transform3D attach)
     {
         attach = Transform3D.Identity;
-        if (PartOf(visual, EquipSlot.HR, out var look) is not { Ponies: { } ponies }) return false;
+        if (PartOf(visual, EquipSlot.HR, out var look) is not { PonyModels: { } ponies }) return false;
         foreach (var p in ponies)
             if (p.Index == pony && p.Roots.Count > 0 && GodotObject.IsInstanceValid(p.Roots[0].Node)) { attach = AttachOf(p.Roots[0], look.Skel); return true; }
         return false;
@@ -191,8 +191,8 @@ public sealed partial class EquipApplier
     static SelfRoot RootOf(Part part, int model)
     {
         foreach (var r in part.Roots) if (r.ModelIndex == model && GodotObject.IsInstanceValid(r.Node)) return r;
-        if (part.Ponies != null)
-            foreach (var p in part.Ponies)
+        if (part.PonyModels != null)
+            foreach (var p in part.PonyModels)
                 foreach (var r in p.Roots) if (r.ModelIndex == model && GodotObject.IsInstanceValid(r.Node)) return r;
         return null;
     }
