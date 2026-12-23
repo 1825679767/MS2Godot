@@ -292,6 +292,8 @@ public class ControllerHookSiteTests
         }
         bool Sets(string part, Site site, string owner)
         {
+            // set through the interface the owner is made for ("IDrawn drawn; drawn.Changed = Wake"): the setter need not name the owner
+            if (site.Type is ['I', >= 'A' and <= 'Z', ..] through && Is(owner, through)) return true;
             if (!namesOfPart[part].Contains(owner)
                 && (owner.EndsWith("Controller", StringComparison.Ordinal) || !readsOfPart[part].Contains(owner))) return false;
             if (site.Member != null && members[site.Member].Any(t => Is(t, owner))) return true;
@@ -371,6 +373,31 @@ partial class Host
             "PlantedController.Lost", "PlantedController.LostToo", "PlantedController.OnlyInAComment", "PlantedController.OtherClass",
             "PlantedController.Second",
         }));
+    }
+
+    [Test]
+    public void AHookSetThroughItsInterfaceIsSet()
+    {
+        var sources = new Dictionary<string, string>
+        {
+            ["src/Ms2.Ui/Planted.cs"] = @"namespace N;
+public interface IShown
+{
+    Action Changed { get; set; }
+}
+public abstract class PlantedPart : IShown
+{
+    public Action Changed { get; set; }
+    public Action Lost { get; set; }
+}
+public class OtherPart : IOther
+{
+    public Action Changed { get; set; }
+}
+",
+            ["game/ui/Canvas.cs"] = "class Canvas { readonly IShown shown; void Start() { shown.Changed = Wake; } }",
+        };
+        Assert.That(UnsetHooks(sources, out _), Is.EqualTo(new[] { "OtherPart.Changed", "PlantedPart.Lost" }));
     }
 
     [Test]

@@ -1249,6 +1249,20 @@ public abstract class UiController
     public virtual IReadOnlyList<string> ReadAheadClasses => null;
 
     /// <summary>
+    /// Whether the movie's view holds every atlas it has drawn from until the movie is let go, as the client's loaded movie
+    /// holds its images: for a HUD movie whose clips come and go during play. Without it (the default) an atlas only a passing
+    /// clip draws from is let go at the next garbage collection and read, decoded and uploaded again, in a frame of play, by
+    /// the clip's next show (the host's textures, As3View).
+    /// </summary>
+    public virtual bool KeepsAtlases => false;
+
+    /// <summary>
+    /// Lets the kept atlases of <see cref="KeepsAtlases"/> go, set by the host: where the client unloads a movie that stays
+    /// loaded here (a HUD movie at a field's leave), its images go with it. The next show keeps the ones it draws from again.
+    /// </summary>
+    public Action ReleaseAtlases;
+
+    /// <summary>
     /// What a subclass's vfunc_8(nVisible) does besides setting the entity's visibility, which the host calls after it set it
     /// (UIModalDialog takes and gives back the s_keyInput layers, <see cref="ModalDialogController"/>).
     /// </summary>
