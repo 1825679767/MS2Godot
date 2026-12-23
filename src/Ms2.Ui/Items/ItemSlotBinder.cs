@@ -92,10 +92,16 @@ public sealed class ItemInfoSlot
             return host.Obj(t.ToArray());
         }
         var d = new List<(string, object)>();
-        if (!ItemSlot.Build(d, Item, model.HasLocalPlayer, IconType, model, sources)) return null;
+        return Members(d, model, sources) ? host.Obj(d.ToArray()) : null;
+    }
+
+    /// <summary>The members of the slot's item, for a movie's object or a window that draws it; false without one.</summary>
+    public bool Members(List<(string, object)> d, UiModel model, ItemSlot.Sources sources = null)
+    {
+        if (Item == null || !ItemSlot.Build(d, Item, model.HasLocalPlayer, IconType, model, sources)) return false;
         if (ItemNew != 0) d.Add(("itemNew", ItemNew));
         if (CountText.Length > 0) d.Add(("itemCount", CountText));
-        return host.Obj(d.ToArray());
+        return true;
     }
 }
 
