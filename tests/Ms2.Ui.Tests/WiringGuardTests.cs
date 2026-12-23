@@ -37,6 +37,15 @@ public class WiringGuardTests
         Assert.That(Source("game/scripts/world/NpcTalk.cs"), Does.Match(@"static int PlayVoiceAt\(string voice, Vector3 at\) => [^;]*PlayEventVoice\(voice, at, 0, 1, null\)"));
     }
 
+    /// <summary>NotifyRemoveGameObject (worldservice_1.cpp:3214) reaches the cut scene pane for an npc and for a player that leaves the field.</summary>
+    [Test]
+    public void ARemovedObjectsBalloonGoesWithIt()
+    {
+        var s = Source("game/net/LiveSession.cs");
+        Assert.That(s, Does.Contain("remote.NpcRemoved = id => { Cinematic.RemoveGameObject(id);"));
+        Assert.That(s, Does.Contain("Cinematic.RemoveGameObject(removed.ObjectId);"));
+    }
+
     /// <summary>The pet extraction window's result texts are ShowSystemNotice(text, 1, 0) (uipetextractionscrolldialog.cpp:256-266): the
     /// screen's text with no chat line.</summary>
     [Test]
