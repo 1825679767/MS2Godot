@@ -654,14 +654,13 @@ public partial class LiveSession : Node
             s.ownTailsAgain = false;
         }
         public bool IsBattleRiding => P?.Mount?.Data.Type == Ms2.Ui.RideOff.TypeBattle;   // PCBase::IsBattleRiding (pcbase.cpp:3182-3187)
-        float ratio = 1f;
         public void SetScale(float multiplier, float dt)
         {
             if (P is not { Visual: { } v } p) return;
             p.BuffScaleA8 = multiplier;
-            if (ratio == multiplier) return;
-            ratio = Ms2.Ui.Skills.BuffScale.Ease(ratio, multiplier, dt);
-            v.Scale = Vector3.One * ratio;
+            if (p.BuffRatio == multiplier) return;
+            p.BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(p.BuffRatio, multiplier, dt);
+            v.Scale = Vector3.One * p.BuffRatio;
         }
     }
     /// <summary>The live run's count of the stun buff's entries of StateStun.</summary>
