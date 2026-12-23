@@ -185,6 +185,11 @@ public class MessengerDungeonHelpTests
         Assert.That(Shown(), Is.Zero, "the sale started");
         sales.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 1 }, false));
         Assert.That(Shown(), Is.EqualTo(full), "the sale ended");
+        // no local player any more (the session ends): the list is left alone
+        m.HasLocalPlayer = false;
+        sales.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+            { GameRuleSaleEvents = new[] { new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, 2, 10000, WorldRate: 10000, ChannelRate: 0) } });
+        Assert.That(Shown(), Is.EqualTo(full), "no list is built without the local player");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

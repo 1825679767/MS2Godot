@@ -300,9 +300,11 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>UIMessenger::FUN_141a0f550 (@0x141a0f550, uimessenger.cpp:1254), a SaleChat event started or stopped: each window's
-    /// target list is built again, with the new prices.</summary>
+    /// target list is built again, with the new prices. Nothing without the local player (RebuildSubjectList :4521-4523): the sales
+    /// also stop when the session ends.</summary>
     public void RebuildSubjectLists()
     {
+        if (Model?.HasLocalPlayer != true) return;
         foreach (var w in Windows) if (w?.Host?.Entity != null) w.RebuildSubjectList();
     }
 
