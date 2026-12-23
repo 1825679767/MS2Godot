@@ -253,6 +253,10 @@ public partial class MinimapLookDriver : Node
 
     // ---- the cases
 
+    /// <summary>The one difference on purpose: the movie cuts a field name too long for the title, ours is drawn smaller so that all of
+    /// it shows (<see cref="NativeWindowCanvas"/>'s DrawText), and is cut only when it would be too small to read.</summary>
+    const int LongName = 1200;
+
     /// <summary><paramref name="More"/>: so many pixels more may differ, where edges or letters stand between two pixels.</summary>
     sealed record Case(string Name, Action Field, Func<Task> Then = null, Vector2? Size = null, int More = 0);
 
@@ -414,7 +418,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("indoor", () => { Place(Indoor, "A House"); Busy(); }));
         await Both(new("dungeon", () => { Place(Dungeon, "A Dungeon", from: 2020000); Busy(); }));
         await Both(new("survival", () => { Place(Survival, "Survival", from: 61000000); Busy(); }, async () => { map.AddStormMarker("storm", 9000, at); map.AddStormMarker("storm_preview", 5000, at); await Pass(300); }));
-        await Both(new("nopicture", () => Place(Town, "A Field without a Map", picture: false)));
+        await Both(new("nopicture", () => Place(Town, "A Field without a Map", picture: false), More: LongName));
         foreach (var (name, u, v) in new[] { ("north", .5, .2), ("east", .8, .5), ("south", .5, .8), ("west", .2, .5), ("corner", .01, .01), ("corner2", .99, .99) })
             await Both(new("walk-" + name, Tria, () => To(u, v)));
         await Both(new("dead", () => { Tria(); dead = true; }));
@@ -450,7 +454,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("tip-lines", () => Tips(Tip + "\nand another line\nand a third", .48, .58), OverMark, More: 650));   // the same
         const string Long = "The Very Long Name Of A Field That Does Not Fit Its Place In The Title Anywhere";
         void Named(string name) { Tria(); map.Model.Field.Name = name; }
-        await Both(new("name-long", () => Named(Long)));
+        await Both(new("name-long", () => Named(Long), More: LongName));
         await Both(new("name-korean", () => { Named("\uD2B8\uB9AC\uC544 \uB9C8\uC744 \uAD11\uC7A5"); Mark("portal", "", "portal", "\uB2E4\uC74C \uD544\uB4DC", .5, .44); }));
         await Both(new("name-japanese", () => { Named("\u30C8\u30EA\u30A2\u306E\u5E83\u5834"); Mark("portal", "", "portal", "\u6B21\u306E\u30D5\u30A3\u30FC\u30EB\u30C9", .5, .44); }));
         await Both(new("name-russian", () => { Named("\u041F\u043B\u043E\u0449\u0430\u0434\u044C \u0422\u0440\u0438\u0430"); Mark("portal", "", "portal", "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0435", .5, .44); }));

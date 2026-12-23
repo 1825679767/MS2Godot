@@ -297,8 +297,8 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
         titles.Clear();
         if (!map.HasTitle) return;
         var name = map.PlaceOf((object)NativeMinimap.FieldName);
-        DrawText(titles, nameText with { Rect = new Rect2(nameText.Rect.Position, new Vector2((float)name.W, nameText.Rect.Size.Y)) }, map.MapName, At(name), cut: true);
-        DrawText(titles, channelText, map.ChannelText, At(map.PlaceOf((object)NativeMinimap.Channel)), cut: true);
+        DrawText(titles, nameText with { Rect = new Rect2(nameText.Rect.Position, new Vector2((float)name.W, nameText.Rect.Size.Y)) }, map.MapName, At(name));
+        DrawText(titles, channelText, map.ChannelText, At(map.PlaceOf((object)NativeMinimap.Channel)));
     }
 
     // ---- the players
