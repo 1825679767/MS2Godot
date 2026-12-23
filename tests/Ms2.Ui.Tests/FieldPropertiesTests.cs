@@ -240,4 +240,22 @@ public class FieldPropertiesTests
         f.Apply(new FieldPropertyMessage.List(new FieldProperty[] { new FieldProperty.Weather(2), Sight(900) }));
         Assert.That(f.ChangedField, Is.False);
     }
+
+    [Test]
+    public void AnAppliedLightMarksTheFieldAsChangedUntilItGoes([Values] bool sun, [Values] bool fade)
+    {
+        FieldProperty light = sun ? Dir(255, 0, 0, fade, 2) : Amb(255, 0, 0, fade, 2);
+        var f = new FieldProperties { Scene = new Scene() };
+        f.Apply(new FieldPropertyMessage.Add(light));
+        Assert.That(f.ChangedField, Is.False, "stored only: no lights yet");
+        f = new FieldProperties { Scene = new Scene(), Lights = new Lights() };
+        f.Apply(new FieldPropertyMessage.Add(new FieldProperty.Weather(2)));
+        Assert.That(f.ChangedField, Is.False);
+        f.Apply(new FieldPropertyMessage.Add(light));
+        Assert.That(f.ChangedField, Is.True);
+        f.Apply(new FieldPropertyMessage.Remove(light.Kind));
+        Assert.That(f.ChangedField, Is.True, "the remove does not put the colour back");
+        f.Clear();
+        Assert.That(f.ChangedField, Is.False, "the field went");
+    }
 }
