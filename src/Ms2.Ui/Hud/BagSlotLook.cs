@@ -64,7 +64,8 @@ public sealed class BagSlotLook
 
     /// <summary>The pictures a slot can show in place (the ones with a number are stretched to it), for a window that prepares them.</summary>
     public static IEnumerable<string> Symbols => Grades.Concat(PetGrades).Where(s => s != null).Concat(Marks.Concat(Covers).Concat(Signs).Select(m => m.Symbol))
-        .Concat(new[] { "export_slot_rank_unlimited", "export_icon_enchant", "export_icon_unlimited", "export_slot_itemcount", "export_icon_item_season" });
+        .Concat(new[] { "export_slot_rank_unlimited", "export_icon_enchant", "export_icon_unlimited", "export_slot_itemcount", "export_icon_item_season",
+            "export_slot_ugc_clothes", "export_slot_ugc_build", "export_slot_ugc_ridee", "export_slot_search_on", "export_slot_pet_skin_frame" });
 
     /// <summary>Reads the slot's members; false = the slot is empty and shows its ground only.</summary>
     public void Read(List<(string Name, object Value)> members)

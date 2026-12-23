@@ -363,11 +363,19 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         SetPressed(default);
     }
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (SkillPart.None, "no part"), (SkillPart.Panel, "the window's picture"), (SkillPart.DragBar, "the title bar"),
+        (SkillPart.Point, "a text")).With("System_Skillbook_Point_Use_01", SkillPart.Prev, SkillPart.Next);
+    public PressSounds Sounds => PartSounds;
+    /// <summary>A press on a button that still rests from its last click does nothing, and clicks as the movie's does.</summary>
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
+    bool Takes(SkillWindowHit h) => Enabled(h) && !Resting(h.Part);
+
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);
         (pressX, pressY) = (x, y);
-        SetPressed(Enabled(Hover) && !Resting(Hover.Part) ? Hover : default);
+        SetPressed(Takes(Hover) ? Hover : default);
         if (Hover.Part != SkillPart.DragBar) return;
         barTaken = true;
         WindowDrag?.Invoke();

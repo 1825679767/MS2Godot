@@ -76,10 +76,10 @@ public sealed class NativeArt
         var layout = assets.ReadLayout(movie);     // shared with the other windows' pictures: read only
         if (layout != null)
         {
-            list.Add(new UiScope(layout, assets));
+            list.Add(new UiScope(layout, assets) { MovieKey = movie, RootKey = movie });
             if (layout["library"] is JsonObject lib)
-                foreach (var (_, v) in lib)
-                    list.Add(new UiScope((JsonObject)v, assets));
+                foreach (var (key, v) in lib)
+                    list.Add(new UiScope((JsonObject)v, assets) { MovieKey = key, RootKey = movie });
         }
         scopes[movie] = list;
         return list;
@@ -299,8 +299,12 @@ public sealed class NativeArt
             string cpath = name == null ? path : (path.Length == 0 ? name : path + "." + name);
             if (name != null && (hidden.Contains(cpath) || hidden.Contains(name))) continue;
             UiScope cs = scope; JsonObject csym = null;
-            if (c["id"] is { } cid) csym = scope.Symbol((int)cid);
+            // an image resource placed as it is, by its id or by the name a movie exports it under (Player.Instantiate)
+            (Texture2D Tex, Rect2 Region)? image = null;
+            if (c["id"] is { } cid) { csym = scope.Symbol((int)cid); if (csym == null) image = scope.Bitmap((int)cid); }
             else if (FindClass(movie, (string)c["class"]) is { } r) { cs = r.Item1; csym = r.Item1.Symbol(r.Item2); }
+            else image = assets.ExportedImage(scope.MovieKey ?? movie, movie, (string)c["class"]);
+            if (image is { Tex: not null } im) DrawImage(canvas, im.Tex, im.Region, xf * m, ccx, true);
             if (csym == null) continue;
             if (skipComponents && IsComponent(csym)) continue;
             if (skipComponents && (string)csym["kind"] == "text" && top) { skin.Texts.Add(new NativeTextDef(cpath, ToUnits(xf * m, UiBuilder.Rc(csym["bounds"]), skin), csym["text"], c["filters"])); continue; }
@@ -363,22 +367,25 @@ public sealed class NativeArt
         {
             var bm = scope.Bitmap((int)fill["id"]);
             if (bm == null) continue;
-            var src = AtlasImage(bm.Value.Tex);
-            if (src == null) continue;
-            var region = bm.Value.Region;
             var fm = fill["matrix"];
             var m = new Transform2D(new Vector2(UiBuilder.F(fm?["a"], 20) / 20f, 0), new Vector2(0, UiBuilder.F(fm?["d"], 20) / 20f), new Vector2(UiBuilder.F(fm?["x"], 0), UiBuilder.F(fm?["y"], 0)));
-            var full = xf * m;
-            var p0 = full * Vector2.Zero; var p1 = full * region.Size;
-            var dest = new Rect2(p0, p1 - p0).Abs();
-            var piece = src.GetRegion(new Rect2I((int)region.Position.X, (int)region.Position.Y, (int)region.Size.X, (int)region.Size.Y));
-            int dw = Math.Max(1, (int)Math.Round(dest.Size.X)), dh = Math.Max(1, (int)Math.Round(dest.Size.Y));
-            if (dw != piece.GetWidth() || dh != piece.GetHeight())
-                piece.Resize(dw, dh, (bool?)fill["smooth"] == false && dw % piece.GetWidth() == 0 ? Image.Interpolation.Nearest : Image.Interpolation.Bilinear);
-            if (p1.X < p0.X) piece.FlipX();
-            if (p1.Y < p0.Y) piece.FlipY();
-            Blit(canvas, piece, new Vector2I((int)Math.Round(dest.Position.X), (int)Math.Round(dest.Position.Y)), cx);
+            DrawImage(canvas, bm.Value.Tex, bm.Value.Region, xf * m, cx, (bool?)fill["smooth"] != false);
         }
+    }
+
+    /// <summary>Draws a rectangle of an atlas, its corner at the origin of <paramref name="full"/>.</summary>
+    void DrawImage(Image canvas, Texture2D tex, Rect2 region, Transform2D full, ColorXf cx, bool smooth)
+    {
+        if (AtlasImage(tex) is not { } src) return;
+        var p0 = full * Vector2.Zero; var p1 = full * region.Size;
+        var dest = new Rect2(p0, p1 - p0).Abs();
+        var piece = src.GetRegion(new Rect2I((int)region.Position.X, (int)region.Position.Y, (int)region.Size.X, (int)region.Size.Y));
+        int dw = Math.Max(1, (int)Math.Round(dest.Size.X)), dh = Math.Max(1, (int)Math.Round(dest.Size.Y));
+        if (dw != piece.GetWidth() || dh != piece.GetHeight())
+            piece.Resize(dw, dh, !smooth && dw % piece.GetWidth() == 0 ? Image.Interpolation.Nearest : Image.Interpolation.Bilinear);
+        if (p1.X < p0.X) piece.FlipX();
+        if (p1.Y < p0.Y) piece.FlipY();
+        Blit(canvas, piece, new Vector2I((int)Math.Round(dest.Position.X), (int)Math.Round(dest.Position.Y)), cx);
     }
 
     /// <summary>Alpha-blends <paramref name="src"/> into <paramref name="dst"/> at <paramref name="at"/> through a color transform.</summary>

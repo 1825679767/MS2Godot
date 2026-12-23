@@ -70,6 +70,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
     const int TabLayers = 20;
     readonly DrawLayer[] tabLayers = new DrawLayer[TabLayers];
 
+    string StateOf(BagHit hit) => StateOf(hit, win.Enabled(hit));
     string StateOf(BagHit hit, bool enabled) =>
         !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
     string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
@@ -126,11 +127,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
     static NativePicture Back(NativePictures pics) =>
         pics.Part(Dialog, "back", static (n, c) => c != Efc && (n == null || !Moving.Contains(n) && !IsSlotName(n)), 0, Transform2D.Identity);
     static NativePicture TabFace(NativePictures pics, int frame, Transform2D place) => pics.Part(Tab, "tab", static (n, _) => n != "m_new", frame, place);
-
-    /// <summary>The mark of a tab with something new. The tab's own mark names its picture by a file the packs hold under this
-    /// symbol. It moves with the stretched tab and is not stretched.</summary>
-    static NativePicture TabNew(NativePictures pics) =>
-        pics.Get("export_icon_new", 0, Transform2D.Identity.Translated(TabPlace * (pics.PlaceOf(Tab, "m_new") ?? Vector2.Zero)));
+    static NativePicture TabMark(NativePictures pics, int frame) => pics.Part(Tab, "new", static (n, _) => n == "m_new", frame, TabPlace);
 
     /// <summary>Asks for the pictures the window shows when it opens, and the ones its parts show under the mouse. Any thread
     /// (<see cref="NativeWindowArt.Start"/>); what is left out here is flattened when it is first drawn.</summary>
@@ -142,8 +139,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         Only(pics, "export_slot", "m_defaultSlotBg");
         pics.Get("inven_label_count");
         foreach (var symbol in ButtonSymbols.Values) Rests(pics, symbol);
-        Rests(pics, Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); });
-        TabNew(pics);
+        Rests(pics, Tab, frame => { TabFace(pics, frame, TabPlace); TabFace(pics, frame, Transform2D.Identity); TabMark(pics, frame); });
         foreach (var symbol in new[] { Up, Down, Thumb, "export_btn_exit", "export_btn_search" }) Rests(pics, symbol);
         Rests(pics, Field, frame => pics.Get(Field, frame, SearchPlace));
         pics.Get(Field, 0);
@@ -201,7 +197,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         // the tab is stretched, its text is not
         var own = TabFace(pics, p.Frame, Transform2D.Identity).Texts;
         if (own.Count > 0) DrawText(p.Layer, own[0], assets.Str(win.Tabs[p.Index].Label), at);
-        if (win.TabNew(p.Index)) DrawPicture(p.Layer, TabNew(pics), at);
+        if (win.TabNew(p.Index)) DrawPicture(p.Layer, TabMark(pics, p.Frame), at);
     }
 
     // ---- the slots
@@ -293,8 +289,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
 
     void DrawScroll()
     {
-        Show(scrollUp, StateOf(new BagHit(BagPart.ScrollUp), win.LastRow > 0 && win.FirstRow > 0));
-        Show(scrollDown, StateOf(new BagHit(BagPart.ScrollDown), win.LastRow > 0 && win.FirstRow < win.LastRow));
+        Show(scrollUp, StateOf(new BagHit(BagPart.ScrollUp)));
+        Show(scrollDown, StateOf(new BagHit(BagPart.ScrollDown)));
         if (win.ThumbHeight > 0) Show(thumb, ThumbState(BagPart.Thumb)); else Hide(thumb);
     }
 
@@ -356,8 +352,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         float h = (float)BagWindow.CandidateHeight * n;
         DrawPicture(candidates, pics.Get("export_scrollinglist_black", 0, new Transform2D(new Vector2((float)BagWindow.CandidateWidth / 20, 0), new Vector2(0, h / 20), Vector2.Zero)),
             new Vector2((float)BagWindow.CandidateX, (float)BagWindow.CandidateY));
-        Show(candidateUp, StateOf(new BagHit(BagPart.CandidateUp), win.LastCandidate > 0 && win.FirstCandidate > 0));
-        Show(candidateDown, StateOf(new BagHit(BagPart.CandidateDown), win.LastCandidate > 0 && win.FirstCandidate < win.LastCandidate));
+        Show(candidateUp, StateOf(new BagHit(BagPart.CandidateUp)));
+        Show(candidateDown, StateOf(new BagHit(BagPart.CandidateDown)));
         if (win.CandidateThumbHeight > 0) Show(candidateThumb, ThumbState(BagPart.CandidateThumb)); else Hide(candidateThumb);
     }
 

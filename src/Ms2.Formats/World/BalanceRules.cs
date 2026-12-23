@@ -14,7 +14,7 @@ static class BalanceRules
     /// <summary>The highest level a server can give an experience for.</summary>
     const int MaxLevel = 999;
 
-    enum Kind { Int, Long, Float, Divisor }
+    enum Kind { Int, Long, Float, AboveZero }
 
     static readonly Dictionary<string, Kind> constants = Constants();
 
@@ -25,7 +25,7 @@ static class BalanceRules
         {
             foreach (var key in keys.Split(' ', StringSplitOptions.RemoveEmptyEntries)) all[key] = kind;
         }
-        Add(Kind.Divisor, "AdventureLevelLvUpExp BothHandGearScorePenaltyDiv");
+        Add(Kind.AboveZero, "AdventureLevelLvUpExp BothHandGearScorePenaltyDiv MaxChatLength");       // two divisors; an input box without a limit
         Add(Kind.Float, "IngredientFeeReduceLimit fisherBoreDuration");
         Add(Kind.Long, "BlackMarketSellMaxPrice BlackMarketSellMinPrice HabiTokenMax HonorTokenMax InventoryExpandPrice1Row KarmaTokenMax " +
             "LuTokenMax MenteeTokenMax MentorTokenMax MesoMarketBasePrice ReverseCoinMax TradeMaxMeso TradeMinMeso UGCShopAdFeeMerat " +
@@ -35,7 +35,7 @@ static class BalanceRules
             "GlobalPortalMinLevel GuildCreateMinLevel GuildCreatePrice GuildNameLengthMax GuildNameLengthMin HomeBankCallCooltime " +
             "HomeDoctorCallCooltime ItemBoxMultiOpenMaxCount ItemUnLockTime MaidAffinityMax MaidDescLengthMax MaidNameLengthMax MailExpiryDays " +
             "MeratAirTaxiPrice MeratConsumeChannelChat MeratConsumeWorldChat NurturingEatMaxCount NurturingPlayMaxCount PartyRecallMerat " +
-            "PetMaxLevel QuestRewardSAIgnoreLevel SellPriceArtifactMax SellPriceEliteMax SellPriceExcellentMax SellPriceLegendaryMax " +
+            "PetMaxLevel QuestRewardSAIgnoreLevel RestExpAcquireRate SellPriceArtifactMax SellPriceEliteMax SellPriceExcellentMax SellPriceLegendaryMax " +
             "SellPriceNormalMax SellPriceRareMax SkillBookTreeAddTabFeeMerat SkillPointLimitLevel1 SkillPointLimitLevel2 StatPointLimit_cap " +
             "StatPointLimit_dex StatPointLimit_hp StatPointLimit_int StatPointLimit_luk StatPointLimit_str StoreDepositMax " +
             "StoreExpandMaxSlotCount StoreExpandPrice1Row StoreWithdrawMax TamingPetMaxPoint TradeFeePercent TradeRequestDuration " +
@@ -58,7 +58,7 @@ static class BalanceRules
         {
             Kind.Int => n <= int.MaxValue,
             Kind.Long => n <= long.MaxValue,
-            Kind.Divisor => n is > 0 and <= int.MaxValue,
+            Kind.AboveZero => n is > 0 and <= int.MaxValue,
             _ => n <= int.MaxValue,
         };
     }

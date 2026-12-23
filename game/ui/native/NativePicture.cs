@@ -56,6 +56,8 @@ public sealed class NativePicture
     internal bool Ready;
     /// <summary>It has a whole image as a piece, whose size only the texture tells.</summary>
     internal bool NeedsTexture;
+    /// <summary>Whether the symbol had a child the picture was to show.</summary>
+    internal bool Took;
 
     internal void TakeTextures(Func<string, Texture2D> page)
     {
@@ -371,6 +373,11 @@ public sealed partial class NativePictures
     /// <summary>What of the pictures made so far could not be drawn.</summary>
     public IEnumerable<string> Missing => cache.SelectMany(p => p.Value.Left.Select(l => p.Key.Symbol + ": " + l)).Distinct();
 
+    /// <summary>The parts asked of a symbol that has children, where no picture made so far took one of them: a name the symbol does not
+    /// have (for the scene test).</summary>
+    internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Found(p.Key.Symbol) is { } f && Kids(f.Scope.Symbol(f.Id)).Length > 0)
+        .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd());
+
     /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
     public sealed record StateSpan(int First, int End);
     readonly Dictionary<string, Dictionary<string, StateSpan>> states = new();
@@ -496,7 +503,11 @@ public sealed partial class NativePictures
             {
                 if (c.First > frame || c.Last < frame) continue;
                 if (depth == 0 && Within != null && c.Name != Within) continue;
-                if (depth == (Within == null ? 0 : 1) && Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
+                if (depth == (Within == null ? 0 : 1))
+                {
+                    if (Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
+                    To.Took = true;
+                }
                 var m = c.Xf;
                 var col = c.Color;
                 bool visible = c.Visible;
@@ -509,25 +520,27 @@ public sealed partial class NativePictures
                 }
                 var childScope = scope;
                 int id = c.Id;
+                // an image a movie exports, placed by its name (the "new" mark's icon_new.png): the sprite's own movie is asked
+                // first, then the window's (As3View does the same); or one of the sprite's own movie, placed by its id
+                (string File, Rect2 Region)? image = null;
                 if (id < 0)
                 {
                     if (Owner.FoundClass(c.Class) is { } r) (childScope, id) = r;
+                    else if (c.Class != null && Owner.art.Assets.ExportedImageRegion(scope.MovieKey, Owner.movie, c.Class) is { File: not null } named) image = named;
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
-                var cs = childScope.Symbol(id);
-                if (depth == 0 && cs != null && Fit is { } fit && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
+                var cs = image == null ? childScope.Symbol(id) : null;
+                if (cs == null && image == null && (image = childScope.AtlasPiece(id)) == null) continue;
+                if (depth == 0 && Fit is { } fit && cs != null && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
                 {
                     var k = fit / natural.Size;
                     m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
                 }
                 var at = xf * m;
-                // a bitmap may be placed as it is, without a shape around it
-                bool bare = cs == null && c.Clip < 0 && childScope.AtlasPiece(id) != null;
-                if (cs == null && !bare) continue;
                 if (c.Clip >= 0)
                 {
-                    if (cs["bounds"] == null || !Straight(at)) { To.Left.Add("mask"); continue; }
-                    var mb = UiBuilder.Rc(cs["bounds"]);
+                    Rect2? box = image is { } mask ? new Rect2(Vector2.Zero, mask.Region.Size) : cs["bounds"] is { } bounds ? UiBuilder.Rc(bounds) : null;
+                    if (box is not { } mb || !Straight(at)) { To.Left.Add("mask"); continue; }
                     (masks ??= new()).Add((c.Clip, (at * mb).Abs()));
                     continue;
                 }
@@ -540,12 +553,7 @@ public sealed partial class NativePictures
                     foreach (var (until, rect) in masks)
                         if (c.Depth <= until) cut = cut is { } old ? old.Intersection(rect) : rect;
                 bool childAdd = add || c.Add;
-                if (bare)
-                {
-                    Bitmap(childScope, id, at, grid == null ? default : grid.Inner * m, mul * col.Mul, childAdd, grid, cut);
-                    continue;
-                }
-                if ((string)cs["kind"] == "text")
+                if (cs != null && (string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
                         To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? "")
@@ -556,6 +564,7 @@ public sealed partial class NativePictures
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
+                if (image is { } im) { Bitmap(null, im.File, im.Region, Transform2D.Identity, at, mul * col.Mul, childAdd, inner, cut); continue; }
                 int frames = Nested == 0 ? 1 : (int?)cs["timeline"]?["frames"] ?? 1;
                 Symbol(childScope, id, depth == 0 && Within != null ? Frame : frames > 1 ? Nested % frames : 0, at, m, mul * col.Mul, childAdd, inner, cut, depth + 1);
             }
@@ -586,27 +595,26 @@ public sealed partial class NativePictures
             if (sym["bitmaps"] is not JsonArray fills) return;
             foreach (var f in fills)
             {
-                var fm = ShapeNode.FillMatrix(f["matrix"]);
-                Bitmap(scope, (int)f["id"], xf * fm, grid == null ? default : grid.Inner * fm, mul, add, grid, clip);
+                Texture2D tex = null;
+                string file = null;
+                Rect2 region;
+                if (scope.AtlasPiece((int)f["id"]) is { } piece) (file, region) = piece;
+                else if (Owner.preparing) { To.NeedsTexture = true; continue; }
+                else if (scope.Bitmap((int)f["id"]) is { } whole)
+                {
+                    (tex, region) = whole;
+                    Owner.pages[file = scope.AtlasFile((int)f["id"])] = tex;
+                }
+                else { To.Left.Add("no bitmap"); continue; }
+                Bitmap(tex, file, region, ShapeNode.FillMatrix(f["matrix"]), xf, mul, add, grid, clip);
             }
         }
 
-        /// <summary>One bitmap placed with <paramref name="at"/>, or, within a grid, with <paramref name="inGrid"/>.</summary>
-        void Bitmap(UiScope scope, int id, Transform2D at, Transform2D inGrid, Color mul, bool add, Grid grid, Rect2? clip)
+        void Bitmap(Texture2D tex, string file, Rect2 region, Transform2D fm, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
         {
-            Texture2D tex = null;
-            string file = null;
-            Rect2 region;
-            if (scope.AtlasPiece(id) is { } piece) (file, region) = piece;
-            else if (Owner.preparing) { To.NeedsTexture = true; return; }
-            else if (scope.Bitmap(id) is { } whole)
-            {
-                (tex, region) = whole;
-                Owner.pages[file = scope.AtlasFile(id)] = tex;
-            }
-            else { To.Left.Add("no bitmap"); return; }
             var size = region.Size;
-            if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), at, mul, add, clip); return; }
+            if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); return; }
+            var inGrid = grid.Inner * fm;
             // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
             if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); return; }
             Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
