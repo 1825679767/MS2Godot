@@ -52,7 +52,8 @@ public sealed class ItemEditDialogController : UiController
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     /// <summary>The guide text <c>initData</c> receives (Constants m_cc50, not recovered).</summary>
     public Func<string> GuideText = () => "";
-    /// <summary>The hair-apply effect a worn-item change plays (FUN_14151f200 / the effect id of vfunc_24, not recovered).</summary>
+    /// <summary>What a worn-item change plays on the player (vfunc_24 @0x1419bd210, uiitemeditdialog.cpp:350-371): the cap sub-state
+    /// 0x4c of the waiting select state and the customizing finish effect.</summary>
     public Action PlayApplyEffect;
     /// <summary>The camera edit dialog 0x4ef2 (m_1a8): opened at load and closed on close (uiitemeditdialog.cpp:252, 229).</summary>
     public Action<bool> CameraEditOpen;

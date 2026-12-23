@@ -255,7 +255,7 @@ public partial class HudScene
             IsItemShown = id => live.Me.User != null
                 && ((live.Me.Equips?.Any(e => e.Id == id) ?? false) || (live.Me.Outfit2?.Any(e => e.Id == id) ?? false)),
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),   // EditItems::SelectId @0x140ccb680
-            PlayHairApplyEffect = () => PlayHairApply(live),
+            PlayHairApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubHair),
             // Customize::ApplyPalette @0x140cd3220 / Customize::SetColors @0x140cd32f0 on the edit item
             ApplyPalette = (palette, color) => BeautyColorEdit(cRef)?.ApplyPalette(palette, color),
             SetColors = (value, slot) => BeautyColorEdit(cRef)?.SetColors(value, slot),
@@ -415,7 +415,7 @@ public partial class HudScene
                 return true;
             },
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),
-            PlayHairApplyEffect = () => PlayHairApply(live),
+            PlayHairApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubHair),
             ApplyCapPreview = show =>
             {
                 if (cRef.Customize is not BeautyCustomize cap) return;
@@ -433,12 +433,13 @@ public partial class HudScene
         return c;
     }
 
-    /// <summary>PlayHairApplyEffect (@0x140f01350): with a local player, state 0xe if it is not in it, PCBase::FUN_14166cc40(0x50) (the hair
-    /// sub-state), then the CommonResource +0x2e0 effect (<see cref="WaitingSelectState.CustomizingFinishEffectKey"/>) on it.</summary>
-    void PlayHairApply(Ms2Godot.Net.LiveSession live)
+    /// <summary>PlayHairApplyEffect (@0x140f01350, the hair sub-state 0x50) and the item edit's vfunc_24 (@0x1419bd210,
+    /// uiitemeditdialog.cpp:350-371, the cap sub-state 0x4c): with a local player, state 0xe if it is not in it, the sub-state
+    /// (PCBase::FUN_14166cc40), then the CommonResource +0x2e0 effect (<see cref="WaitingSelectState.CustomizingFinishEffectKey"/>) on it.</summary>
+    void PlayApplyEffect(Ms2Godot.Net.LiveSession live, int subState)
     {
-        if (OwnPlayer() is not { } pc) return;
-        pc.EnsureWaitingSelectAndSub(WaitingSelectState.SubHair);
+        if (live == null || OwnPlayer() is not { } pc) return;
+        pc.EnsureWaitingSelectAndSub(subState);
         live.PlayOwnCommonEffect(WaitingSelectState.CustomizingFinishEffectKey);
     }
 
@@ -551,6 +552,7 @@ public partial class HudScene
         EndTalk = () => live?.EndTalk(),
         CameraEditOpen = SetCameraEdit,               // m_1a8 = FindCameraEditDialog(0x4ef2) (uiitemeditdialog.cpp:252)
         CameraEnable = CameraEditEnable,              // m_1a8->SetEnableFlagIfHidden (vfunc_15 @0x1419bcd90)
+        PlayApplyEffect = () => PlayApplyEffect(live, WaitingSelectState.SubCap),   // vfunc_24 (:350-371)
     };
 
     void ShowItemEdit(ItemEditDialogController c)
