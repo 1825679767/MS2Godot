@@ -363,14 +363,14 @@ public sealed partial class ItemTooltip
         {
             if (d.ConstantId == 0) return true;
             var group = RecordOf(item).Options;
-            if (group != null && FirstOption(group.Special[0]) is (int sp, int spv) && sp != 0)
+            if (group != null && FirstOption(group.Special[0]) is (int sp, _) && sp != 0)
             {
-                string v = Value(o.IsSpecialRate(sp), spv);
+                string v = Value(o.IsSpecialRate(sp), ItemOptionReader.Special(group, 0, sp).Value.Units);
                 Row(Tables.SpecialAbilityName(sp), v, v);
             }
-            if (group != null && FirstOption(group.Stat[0]) is (int st, int stv) && st != -1)
+            if (group != null && FirstOption(group.Stat[0]) is (int st, _) && st != -1)
             {
-                string v = Value(o.IsStatRate(st), stv);
+                string v = Value(o.IsStatRate(st), ItemOptionReader.Stat(group, 0, st).Value.Units);
                 Row(Tables.StatName(st), v, v);
             }
         }
@@ -988,15 +988,17 @@ public sealed partial class ItemTooltip
             made.Transfer.HasBinding = true; made.Transfer.BindingId = bind.Id; made.Transfer.BindingName = bind.Name ?? "";
         }
         // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
-        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2.
-        if (Tables.ItemOptions.ConstantOptions(d, item.Rarity) is var (stat, special))
+        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2. A GMS2 item's record has the GMS2 shape.
+        var o = Tables.ItemOptions;
+        if (d.IsGms2File) made.Options = Ms2.Net.Packets.ItemOptions.ForGms2();
+        void Fill(int group, Dictionary<int, int> stat, Dictionary<int, int> special)
         {
-            foreach (var (k, v) in stat) made.Options.Stat[0][k] = v;
-            foreach (var (k, v) in special) made.Options.Special[0][k] = v;
+            foreach (var (k, v) in stat) ItemOptionReader.Set(made.Options, group, k, 0, v, o.IsStatRate(k));
+            foreach (var (k, v) in special) ItemOptionReader.Set(made.Options, group, -1, k, v, o.IsSpecialRate(k));
         }
-        var (rStat, rSpecial) = Tables.ItemOptions.RollRandomOptions(d, item.Rarity, item.MadeSeed);
-        foreach (var (k, v) in rStat) made.Options.Stat[2][k] = v;
-        foreach (var (k, v) in rSpecial) made.Options.Special[2][k] = v;
+        if (o.ConstantOptions(d, item.Rarity) is var (stat, special)) Fill(ItemOptionReader.Constant, stat, special);
+        var (rStat, rSpecial) = o.RollRandomOptions(d, item.Rarity, item.MadeSeed);
+        Fill(ItemOptionReader.Random, rStat, rSpecial);
         return made;
     }
 

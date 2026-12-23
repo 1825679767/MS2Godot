@@ -557,7 +557,7 @@ public class ItemMergeOptionDialogTests
         {
             string format = o.StatValueText(stat);
             if (format.Length == 0) continue;
-            string want = o.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            string want = o.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format(o.StatRateText(stat), 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
             Assert.That(r.C.StatOptionText(stat, 125), Is.EqualTo(want), $"stat {stat}");
             checkedOptions++;
         }
@@ -565,7 +565,7 @@ public class ItemMergeOptionDialogTests
         {
             string format = o.SpecialValueText(sp);
             if (format.Length == 0 || Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp)) continue;
-            string want = o.IsSpecialRate(sp) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            string want = o.IsSpecialRate(sp) ? Ms2.Quest.ClientFormat.Format(o.SpecialRateText(sp), 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
             Assert.That(r.C.SpecialOptionText(sp, 125), Is.EqualTo(want), $"special {sp}");
             checkedOptions++;
         }

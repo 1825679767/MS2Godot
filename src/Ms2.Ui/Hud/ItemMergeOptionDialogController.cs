@@ -115,8 +115,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     string Loc(string key) => Host.Player.Translate?.Invoke("$" + key) ?? key;
 
     /// <summary>HasGroup4Options (CItemStatus): the item holds options in the merge group (4).</summary>
-    public static bool HasMergedOptions(Item item) =>
-        item?.Record?.Options is { } o && (o.Stat[4].Count > 0 || o.Special[4].Count > 0);
+    public static bool HasMergedOptions(Item item) => ItemOptionReader.Any(item?.Record?.Options, ItemOptionReader.Merge);
 
     static bool Fusionable(Item item) => item?.Data != null && item.Data.Fusionable != 0;
 
@@ -665,21 +664,10 @@ public sealed class ItemMergeOptionDialogController : UiController
     {
         var o = item?.Record?.Options;
         if (o == null || Model == null || group >= o.Stat.Length) return "";
-        foreach (var (stat, v) in o.Stat[group])
-        {
-            if (IsGms2 && group < o.StatRate.Length && o.StatRate[group].TryGetValue(stat, out float rate) && rate != 0f)
-                return Model.Tables.ItemOptions.IsStatRate(stat) ? ClientFormat.Format(Model.Tables.ItemOptions.StatValueText(stat), rate * 100.0f)
-                    : (Model.Tables.StatName(stat) + " " + RatePercent(rate)).Trim();
-            return StatOptionText(stat, v);
-        }
-        foreach (var (sp, v) in o.Special[group])
-        {
-            if (IsGms2 && group < o.SpecialRate.Length && o.SpecialRate[group].TryGetValue(sp, out float rate) && rate != 0f)
-                return Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
-                    : Model.Tables.ItemOptions.IsSpecialRate(sp) ? ClientFormat.Format(Model.Tables.ItemOptions.SpecialValueText(sp), rate * 100.0f)
-                    : (Model.Tables.SpecialAbilityName(sp) + " " + RatePercent(rate)).Trim();
-            return SpecialOptionText(sp, v);
-        }
+        foreach (int stat in o.Stat[group].Keys) return Tip.OptionText(stat, 0, ItemOptionReader.Stat(o, group, stat).Value, null);
+        foreach (int sp in o.Special[group].Keys)
+            return Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
+                : Tip.OptionText(-1, sp, ItemOptionReader.Special(o, group, sp).Value, null);
         return "";
     }
 

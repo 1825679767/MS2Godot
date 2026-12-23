@@ -5,32 +5,25 @@ namespace Ms2.Ui.Items;
 
 public sealed partial class ItemTooltip
 {
-    /// <summary>GetOptionKindLabel (astooltip.cpp:5380): a pet item's kind 0 and kind 2 have their own labels.</summary>
-    string OptionKindLabel(int kind, Item item)
-    {
-        if (item.Data.IsPetItem && kind == 0) return Common("s_tooltip_itemoption_kinds_constant_pet");
-        if (item.Data.IsPetItem && kind == 2) return Common("s_tooltip_itemoption_kinds_random_pet");
-        return KindLabel(kind);
-    }
-
     /// <summary>
     /// FUN_1409e34e0 (astooltip.cpp:5107): the option text of an item, the pet window's stat box (PetInfoStat::vfunc_3). Per option
     /// kind 0, 2, 3 and 4 the rows of its stat and special options (looked up again by name, as <see cref="SetItemStatusOptions"/>);
     /// a kind 0 stat the data has is skipped. A pet's kind 0 rows grow with its level: the rate is floor(value * the pet row's
     /// constantOptionFactor), the value shown is value + rate * (level - 1), and each row is followed by
     /// s_tooltip_itemoption_stat_row_pet_constant_desc with the base, the value at PetMaxLevel and the rate. The kinds (not 4) are
-    /// joined with s_tooltip_itemoption_kinds_space, each in its label (<see cref="OptionKindLabel"/>); "" without options.
+    /// joined with s_tooltip_itemoption_kinds_space, each in its label (<see cref="Label"/>); "" without options.
     /// A pet's kind 2 rows are in display order (<see cref="PetGroupNames"/>, CItemOption::FUN_1405cb900, astooltip.cpp:5136).
     /// With <paramref name="status"/> it is the item tooltip's block (FUN_1409c9170 :1102-1282, <see cref="SetItemStatusOptions"/>):
     /// an item without a record has no options but still has its additional effect rows, a pet's kind 2 gets the option count
     /// row s_pet_item_option_count (flag 0x10000, FUN_14072fd00 answers 1; :1257-1264), and the shown additional effects are
-    /// kind 0 rows (:1266-1281).
+    /// kind 0 rows (:1266-1281). A GMS2 record's nine groups are <see cref="GlobalOptionDescription"/>.
     /// </summary>
     public string OptionDescription(Item item, bool status = false)
     {
         if (item?.Data == null) return "";
         var options = RecordOf(item).Options;
         if (options == null && !status) return "";
+        if (ItemOptionReader.IsGlobal(options)) return GlobalOptionDescription(item, options, status);
         var d = item.Data;
         var o = Tables.ItemOptions;
         bool pet = d.IsPetItem;
@@ -102,7 +95,7 @@ public sealed partial class ItemTooltip
         {
             if (k == 4 || kinds[k].Length == 0) continue;                // FUN_1409e5450: kind 4
             if (separator.Length != 0 && text.Length != 0) text.Append(separator);
-            text.Append(ClientFormat.Format(OptionKindLabel(k, item), kinds[k].ToString()));
+            text.Append(ClientFormat.Format(Label(false, k, item), kinds[k].ToString()));
         }
         return text.ToString();
     }

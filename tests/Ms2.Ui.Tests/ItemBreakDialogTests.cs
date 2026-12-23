@@ -548,8 +548,8 @@ public class ItemBreakDialogTests
     /// <summary>
     /// FUN_1409e4950 (@0x1409e4950, astooltip.cpp:5272): a rarity-5+ level-50+ item with only a high-roll special ability
     /// (stat = -1, special = kv.Key) produces non-null <see cref="ItemBreakManager.HighSaOptionText"/> and opens the high-SA
-    /// confirm box without sending dismantle mode 1. KMS-only because GMS2 variation files have no highStat
-    /// (companion: Gms2ItemFileTests.TheGms2RangeIsTheSlotTablesBandTimesTheFactor).
+    /// confirm box without sending dismantle mode 1. The GMS2 data has another rule for a high roll
+    /// (companion: Gms2ItemOptionTests.ARandomRateIsMarkedAtTheTopOfItsRange).
     /// </summary>
     [GameData("kms")]
     [Test]

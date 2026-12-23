@@ -12,16 +12,16 @@ namespace Ms2.Ui.Items;
 /// rows (itemoptiondata_3.cpp:909, :942) and CItemEnchantLimitTable (itemenchantlimittable.cpp:150). Each is read on
 /// first use.
 /// </summary>
-public sealed class ItemOptionTables
+public sealed partial class ItemOptionTables
 {
     /// <summary>A stat or special ability definition: its option name, valueType and value format text (the name string of
-    /// its valueStringID).</summary>
-    sealed record Def(string Name, int ValueType, string ValueText);
+    /// its valueStringID). A pack without the tables (GMS2) has a text for a rate and one for a value beside it, else null.</summary>
+    sealed record Def(string Name, int ValueType, string ValueText, string RateText = null, string FlatText = null);
 
     /// <summary>ItemOptionValueRandom (itemoptiondata_2.cpp:1378): the stat (-1 when none) or special (0 when none), its
     /// "statID" (the KMS variation row), its "weight" (default 1), and on a GMS2 manual "min,max" row
     /// (<see cref="Gms2Randoms"/>) the row's explicit <paramref name="Min"/>..<paramref name="Max"/> roll range
-    /// (<paramref name="HasRange"/> true).</summary>
+    /// (<paramref name="HasRange"/> true); on a GMS2 single-value row both are that value.</summary>
     sealed record RandomValue(int Stat, int Special, int StatId, int Weight = 1, bool HasRange = false, int Min = 0, int Max = 0);
 
     /// <summary>ItemOptionRandom (itemoptiondata_2.cpp:1737): "pickCount", "isRarePickOne", "statGroup" and the values.
@@ -185,6 +185,7 @@ public sealed class ItemOptionTables
     {
         var t = new ItemOptionTables(packs, new(), new());
         bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.IndexConstants);
+        built |= store.Ensure(StaticPickPiece, CacheConfig(packs), CacheBuild, t.ParseStaticPicks);
         return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.IndexRandoms) | built;
     }
 
@@ -250,8 +251,10 @@ public sealed class ItemOptionTables
         foreach (var e in root.Elements("key"))
         {
             if (!int.TryParse((string)e.Attribute("id"), out int id) || (uint)id >= (uint)slots) continue;
-            string text = valueNames.TryGetValue((string)e.Attribute("valueStringID") ?? "", out var t) && t != null ? t : "";
-            d[id] = new Def((string)e.Attribute("option") ?? "", Int(e, "valueType"), text);
+            string row = (string)e.Attribute("valueStringID") ?? "";
+            string text = valueNames.TryGetValue(row, out var t) && t != null ? t : "";
+            d[id] = new Def((string)e.Attribute("option") ?? "", Int(e, "valueType"), text,
+                valueNames.GetValueOrDefault(row + "_r"), valueNames.GetValueOrDefault(row + "_v"));
         }
         return d;
     }
@@ -263,8 +266,8 @@ public sealed class ItemOptionTables
     /// are "dmg" (KMS: bap, bap_pet), 31 "pen", 33 "bap" and 34 "bap_pet". The value types are the KMS rows'. The texts are inferred from the option name: the GMS2 stringcommon.xml holds the client's own common-string keys
     /// s_word_stat_&lt;option&gt; (name) and s_word_stat_&lt;option&gt;_v (value format), which the client lists in its CommonStringTable
     /// (commonstringtable.cpp:2781-2880); <see cref="FallbackStatTexts"/> files them under the ids the table would give.
-    /// The pack also has s_word_stat_&lt;option&gt;_r rate texts; LoadStatDefinitions (stat.cpp:180-198) reads only valueStringID,
-    /// so no stat row takes a rate text and none is read here.
+    /// The pack also has the rate texts s_word_stat_&lt;option&gt;_r, and the GMS2 client shows an option that holds a rate in that one
+    /// (GMS2_64 @0x1404789b0 keeps both texts of each stat): <see cref="StatRateText"/>.
     /// </summary>
     public static readonly (string Option, int ValueType)[] DefaultStats =
     {
@@ -284,12 +287,17 @@ public sealed class ItemOptionTables
     public static string FallbackStatNameKey(string option) =>
         option is "wapmin" or "wapmax" ? "s_word_stat_wap" : "s_word_stat_" + option;
 
-    /// <summary>The value format texts of <see cref="DefaultStats"/> by valueStringID (1000 + stat id), from the common strings.
+    /// <summary>The value format texts of <see cref="DefaultStats"/> by valueStringID (1000 + stat id), from the common strings,
+    /// and under the same id with _r and _v the rate and the value text (<see cref="StatRateText"/>, <see cref="StatFlatText"/>).
     /// Name texts use <see cref="FallbackStatNameKey"/>.</summary>
     public static void FallbackStatTexts(Dictionary<string, string> common, Dictionary<string, string> valueNames)
     {
         for (int i = 0; i < DefaultStats.Length; i++)
-            if (common.TryGetValue("s_word_stat_" + TextKey(DefaultStats[i].Option) + "_v", out var v)) valueNames.TryAdd((1000 + i).ToString(), v);
+        {
+            string key = "s_word_stat_" + TextKey(DefaultStats[i].Option), row = (1000 + i).ToString();
+            if (common.TryGetValue(key + "_v", out var v)) { valueNames.TryAdd(row, v); valueNames.TryAdd(row + "_v", v); }
+            if (common.TryGetValue(key + "_r", out var r)) valueNames.TryAdd(row + "_r", r);
+        }
     }
 
     Def[] Stats() => stats.Value;
@@ -300,7 +308,11 @@ public sealed class ItemOptionTables
         if (path != null) return Defs(path, 0x23, statValueNames);
         var d = new Def[0x23];
         for (int i = 0; i < DefaultStats.Length; i++)
-            d[i] = new Def(DefaultStats[i].Option, DefaultStats[i].ValueType, statValueNames.TryGetValue((1000 + i).ToString(), out var t) ? t : "");
+        {
+            string row = (1000 + i).ToString();
+            d[i] = new Def(DefaultStats[i].Option, DefaultStats[i].ValueType, statValueNames.TryGetValue(row, out var t) ? t : "",
+                statValueNames.GetValueOrDefault(row + "_r"), statValueNames.GetValueOrDefault(row + "_v"));
+        }
         return d;
     }
     /// <summary>
@@ -372,12 +384,21 @@ public sealed class ItemOptionTables
     public bool IsStatRate(int stat) => (uint)stat < 0x23 && Stats()[stat]?.ValueType == 2;
     /// <summary>GetStatValueText (stat.cpp): the stat's value format text, "" when none.</summary>
     public string StatValueText(int stat) => (uint)stat < 0x23 ? Stats()[stat]?.ValueText ?? "" : "";
+    /// <summary>The text of a stat option that holds a rate (in percent) and of one that holds a value. The GMS2 data has both for
+    /// every stat; a stat table (KMS) has the one text of its valueType, which is given for both.</summary>
+    public string StatRateText(int stat) => (uint)stat < 0x23 ? Stats()[stat]?.RateText ?? StatValueText(stat) : "";
+    /// <inheritdoc cref="StatRateText"/>
+    public string StatFlatText(int stat) => (uint)stat < 0x23 ? Stats()[stat]?.FlatText ?? StatValueText(stat) : "";
     /// <summary>FUN_14081dc50 (specialability.cpp:460): the special ability's valueType is 1 (a plain number).</summary>
     public bool IsSpecialNumber(int special) => (uint)special < 0xcf && Specials()[special]?.ValueType == 1;
     /// <summary>FUN_14081dcd0 (specialability.cpp): the special ability's valueType is 2 (a rate, in tenths).</summary>
     public bool IsSpecialRate(int special) => (uint)special < 0xcf && Specials()[special]?.ValueType == 2;
     /// <summary>The special ability's value format text (SpecialAbilityInfo, valueStringID), "" when none.</summary>
     public string SpecialValueText(int special) => (uint)special < 0xcf ? Specials()[special]?.ValueText ?? "" : "";
+    /// <summary>The texts of a special option that holds a rate and of one that holds a value, as <see cref="StatRateText"/>.</summary>
+    public string SpecialRateText(int special) => (uint)special < 0xcf ? Specials()[special]?.RateText ?? SpecialValueText(special) : "";
+    /// <inheritdoc cref="SpecialRateText"/>
+    public string SpecialFlatText(int special) => (uint)special < 0xcf ? Specials()[special]?.FlatText ?? SpecialValueText(special) : "";
 
     /// <summary>
     /// LoadItemOptionRandom (itemoptiondata_3.cpp:909): every &lt;option&gt; of Table/ItemOptionRandom.xml whose feature is
@@ -434,10 +455,8 @@ public sealed class ItemOptionTables
     /// &lt;option code grade optionNumPick="min,max"&gt; per code and grade with the values as &lt;name&gt;_value_base /
     /// &lt;name&gt;_rate_base attributes (<see cref="Gms2RandomValues"/>: single-float rows and manual "min,max" range rows).
     /// The pick count of a grade is optionNumPick's max (min and max are equal in every row of the data). No row carries a
-    /// statID, so these values link no KMS variation row (RandomOptionRange gives a manual row's min..max or the per-slot
-    /// table's range, <see cref="Gms2Range"/>, and IsHighRoll false). INFERRED from the data and the Maple2 server's reader
-    /// of the same files (its ItemOptionParser reads these files by name; the GMS2 client's reader is not in the restored
-    /// source).
+    /// statID, so these values link no KMS variation row (<see cref="Gms2RollRange"/> and <see cref="Gms2HighRoll"/> are the
+    /// GMS2 client's range and best band). GMS2_64 @0x14038aaa0 (CItemOptionTable::LoadOptions).
     /// </summary>
     Dictionary<int, Random> Gms2Randoms(Dictionary<int, Random> into)
     {
@@ -496,7 +515,7 @@ public sealed class ItemOptionTables
     /// Random-option values of a GMS2 &lt;option&gt; row (<see cref="Gms2Randoms"/>): accepts single-float attributes like
     /// <see cref="Gms2Values"/> and also manual-table "min,max" range attributes (e.g. evp_value_base="2,6",
     /// pen_rate_base="0.003,0.034" in itemoptionrandom_*manual.xml / itemoptionstatic_mergematerial.xml), storing both bounds
-    /// on the <see cref="RandomValue"/> so <see cref="RandomHas(ItemData, int, int, int)"/> and <see cref="Gms2Range"/> both
+    /// on the <see cref="RandomValue"/> so <see cref="RandomHas(ItemData, int, int, int)"/> and <see cref="Gms2RollRange"/> both
     /// resolve manual rows accurately. Stat vs special resolution follows ItemOptionValueRandom::LoadFromXml
     /// (@0x1405d2590, itemoptiondata_2.cpp:1386-1402): FindStatByName first, else FindSpecialByName.
     /// </summary>
@@ -521,7 +540,7 @@ public sealed class ItemOptionTables
             }
             if (!TryScaleGms2Value(a.Value, rate, out int value) || value == 0) continue;
             if (ResolveGms2Option(name, rate, out int s, out int sp))
-                values.Add(new RandomValue(s, sp, 0));
+                values.Add(new RandomValue(s, sp, 0, Min: value, Max: value));
         }
         return values;
     }
@@ -818,51 +837,17 @@ public sealed class ItemOptionTables
     /// <summary>GetRandomOptionRange / GetRandomSpecialOptionRange (itemoptiondata_3.cpp:575, :582, :590, :597): the variation
     /// range of the stat (or, with <paramref name="stat"/> -1, the special) in the item's random option at
     /// <paramref name="rank"/> (GetRandom of FUN_14053eff0(nRank), resolved through <see cref="TryGetRandom"/>); (0, 0) when
-    /// none. A GMS2 option has no statID: see <see cref="Gms2Range"/>.</summary>
+    /// none. A GMS2 option has no statID: its range is <see cref="Gms2RollRange"/>, a rate in thousandths, rounded.</summary>
     public (int First, int Last) RandomOptionRange(ItemData d, int rank, int stat, int special)
     {
         if (!TryGetRandom(d, rank, out var r)) return (0, 0);
-        if (r.Grades != null) return Gms2Range(d, r, rank, stat, special);
+        if (r.Grades != null)
+        {
+            var (min, max) = Gms2RollRange(d, rank, stat, special);
+            float units = (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) ? 10 : 1;
+            return ((int)MathF.Round(min * units), (int)MathF.Round(max * units));
+        }
         return VariationRange(StatId(r, stat, special));
-    }
-
-    /// <summary>
-    /// The GMS2 range of a random option value (mirroring GetRandomOptionRange / GetRandomSpecialOptionRange,
-    /// itemoptiondata_3.cpp:582, :597): the GMS2 files have no statID and no KMS variation row by id. A manual "min,max" row
-    /// (<see cref="Gms2RandomValues"/>) carries its explicit (Min, Max) range directly (in thousandths for rates) and returns
-    /// it for any item referencing that (code, grade) regardless of randomMakeType. Otherwise, an item whose
-    /// &lt;option randomMakeType&gt; is 1 reads table/itemoptionvariation_&lt;x&gt;.xml of its slots (<see cref="ItemData.VariationTable"/>):
-    /// the row named &lt;option name&gt;Value (Rate for a rate stat or special), its idx0-idx9 below optionLevelFactor 70 and
-    /// idx10-idx17 from 70, times the grade's multiply_factor (a rate in thousandths, as <see cref="Gms2Values"/>); the range is
-    /// the lowest and the highest of the band. INFERRED (the GMS2 exe is packed, so there is no client cite): the table choice,
-    /// the bands and the factor are the Maple2 server reference's (ItemOptionRangeParser reads idx2-idx17 and RandomStats rolls
-    /// its index 0-7 below level factor 70 and 8-15 from it; the highest of idx0-9 is the highest of idx2-9 in every row of the
-    /// four files), and for 15000001 the str range is the KMS row 1010153's (8 to 18).
-    /// Left out, (0, 0): a single-value row on an item with another randomMakeType (0 is the older table/itemoptionvariation.xml
-    /// shape, by value band), a flat value whose factor is not whole (1.8 in 110 rows: the server rounds the factor up, which
-    /// no data shows), and an option the slots' table has no row for. The server reference's reroll skips such a stat too
-    /// (RandomStats.RollNewBonusValues).
-    /// The GMS2 data has two kinds of these, which Gms2ItemFileTests.EveryGms2RandomOptionValueHasARange pins:
-    /// - sgi (sgi_rate_base with sgi_target 4 in every row): no table has sgiRate, only sgi_BossRate. The server reference reads
-    ///   that row as sgi and says it ignores the target. Nothing in the client data ties target 4 to "Boss".
-    /// - The pet table has no str, dex, int, luk or hp_rgp rows.
-    /// </summary>
-    (int First, int Last) Gms2Range(ItemData d, Random r, int rank, int stat, int special)
-    {
-        if (!r.Grades.TryGetValue(rank, out var grade)) return (0, 0);
-        RandomValue match = null;
-        foreach (var v in grade.Values)
-            if (stat != -1 ? v.Stat == stat : v.Special == special) { match = v; break; }
-        if (match == null) return (0, 0);
-        if (match.HasRange) return (match.Min, match.Max);
-        if (d.RandomMakeType != 1) return (0, 0);
-        bool rate = stat != -1 ? IsStatRate(stat) : IsSpecialRate(special);
-        if (!rate && grade.Factor % 1 != 0) return (0, 0);
-        if (Gms2VariationName(stat, special) is not { } name || !Gms2Variations(d.VariationTable).TryGetValue(name, out var idx)) return (0, 0);
-        int from = d.OptionLevelFactor >= 70 ? 10 : 0, to = d.OptionLevelFactor >= 70 ? 17 : 9;
-        int Scaled(double v) => (int)Math.Round(v * grade.Factor * (rate ? 1000 : 1), MidpointRounding.AwayFromZero);
-        var band = Enumerable.Range(from, to - from + 1).Select(i => idx[i]).ToList();
-        return (Scaled(band.Min()), Scaled(band.Max()));
     }
 
     /// <summary>The GMS2 variation row name of a stat (or, with <paramref name="stat"/> -1, a special): its option name and Value,
@@ -899,13 +884,13 @@ public sealed class ItemOptionTables
 
     /// <summary>IsHighRollValue / IsHighRollSpecialValue (itemoptiondata_3.cpp:606, :614, :631, :639): the value is in the top
     /// band of its variation row for the item's random option at <paramref name="rank"/> (GetRandom of FUN_14053eff0(rarity),
-    /// resolved through <see cref="TryGetRandom"/>); the item must be level 50 or more. Always false on GMS2 data (including
-    /// manual "min,max" rows): the threshold is the row's highStat, and no GMS2 random or variation file has one, nor a
-    /// statID to find a row by.</summary>
+    /// resolved through <see cref="TryGetRandom"/>); the item must be level 50 or more. The GMS2 data's band is
+    /// <see cref="Gms2HighRoll"/>.</summary>
     public bool IsHighRoll(ItemData d, int rank, int stat, int special, int value)
     {
         if (d == null || (ushort)d.LevelLimit < 50) return false;
         if (!TryGetRandom(d, rank, out var r)) return false;
+        if (r.Grades != null) return Gms2HighRoll(d, rank, stat, special, (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) ? value / 1000.0f : value);
         int id = StatId(r, stat, special);
         int high = Variations().TryGetValue(id, out var v) ? v.HighStat : 0;
         if (high == 0) return false;

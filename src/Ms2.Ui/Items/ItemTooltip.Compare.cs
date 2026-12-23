@@ -45,16 +45,23 @@ public sealed partial class ItemTooltip
         if ((Flags & 0x800) != 0) return;
         if (item.Data.Type != 1) return;
         var o = Tables.ItemOptions;
-        var (stat, special, score) = StatChange(item);
         var rows = new List<object>();
-        Dictionary<string, object> Row(string name, string key, string value, bool up) =>
-            new() { ["statName"] = name, [key] = value, ["up"] = up };
+        if (ReplacedItems(item) is { } replaced && replaced.Append(item).Any(i => GlobalRecord(i.Record)))
+        {
+            // the GMS2 client's rows (GlobalCompareRows), then the item level change
+            GlobalCompareRows(item, replaced, rows);
+            int level = MeanLevel(new List<Item> { item }) - MeanLevel(replaced);
+            if (level != 0) rows.Add(CompareRow(Common("s_common_item_level"), "statRate", IntText(Math.Abs(level)), level > 0));
+            Data["itemCompare"] = rows;
+            return;
+        }
+        var (stat, special, score) = StatChange(item);
         foreach (int s in Tables.Locale == "NA" ? CompareStatOrderGms2 : CompareStatOrder)
         {
             int v = stat[s];
             if (v == 0) continue;
-            rows.Add(o.IsStatRate(s) ? Row(Tables.StatName(s), "statRate", TenthsPercent(Math.Abs(v)), v > 0)
-                : Row(Tables.StatName(s), "statValue", IntText(Math.Abs(v)), v > 0));
+            rows.Add(o.IsStatRate(s) ? CompareRow(Tables.StatName(s), "statRate", TenthsPercent(Math.Abs(v)), v > 0)
+                : CompareRow(Tables.StatName(s), "statValue", IntText(Math.Abs(v)), v > 0));
         }
         for (int s = 0; s < 0xcf; s++)
         {
@@ -62,12 +69,18 @@ public sealed partial class ItemTooltip
             if (string.IsNullOrEmpty(name)) continue;
             int v = special[s];
             if (v == 0) continue;
-            rows.Add(o.IsSpecialRate(s) ? Row(name, "statRate", TenthsPercent(Math.Abs(v)), v > 0)
-                : Row(name, "statValue", IntText(Math.Abs(v)), v > 0));
+            rows.Add(o.IsSpecialRate(s) ? CompareRow(name, "statRate", TenthsPercent(Math.Abs(v)), v > 0)
+                : CompareRow(name, "statValue", IntText(Math.Abs(v)), v > 0));
         }
-        if (score != 0) rows.Add(Row(Common("s_common_item_level"), "statRate", IntText(Math.Abs(score)), score > 0));
+        if (score != 0) rows.Add(CompareRow(Common("s_common_item_level"), "statRate", IntText(Math.Abs(score)), score > 0));
         Data["itemCompare"] = rows;
     }
+
+    static Dictionary<string, object> CompareRow(string name, string key, string value, bool up) =>
+        new() { ["statName"] = name, [key] = value, ["up"] = up };
+
+    /// <summary>The integer mean of the items' levels, 0 for none (MyPC::FUN_141531470).</summary>
+    static int MeanLevel(List<Item> items) => items.Count == 0 ? 0 : items.Sum(i => ItemLevels.Of(i)?.Total ?? 0) / items.Count;
 
     /// <summary>
     /// MyPC::FUN_141523e60 (mypc.cpp:1444): all zero when the owner wears the item (FindItemByUid, any layer). Else the
@@ -82,8 +95,21 @@ public sealed partial class ItemTooltip
     {
         var stat = new int[0x23];
         var special = new int[0xcf];
+        if (ReplacedItems(item) is not { } old) return (stat, special, 0);
+        var (oldStat, oldSpecial, oldScore) = SumStats(old);
+        var (newStat, newSpecial, newScore) = SumStats(new List<Item> { item });
+        for (int i = 0; i < 0x23; i++) stat[i] = newStat[i] - oldStat[i];
+        for (int i = 1; i < 0xcf; i++) special[i] = newSpecial[i] - oldSpecial[i];
+        stat[0x1c] = (int)((stat[0x1c] + stat[0x1b]) * 0.5f);
+        stat[0x1b] = 0;
+        return (stat, special, newScore - oldScore);
+    }
+
+    /// <summary>The worn items the item would replace (<see cref="StatChange"/>); null when the owner wears it.</summary>
+    List<Item> ReplacedItems(Item item)
+    {
         var eq = OwnerEquipment;
-        if (eq.Wears(item.Uid)) return (stat, special, 0);
+        if (eq.Wears(item.Uid)) return null;
         var d = item.Data;
         var models = Tables.ItemModels;
         int kind = d.HasSkinType ? 1 : 0;                                   // CItem::HasSkin
@@ -111,14 +137,7 @@ public sealed partial class ItemTooltip
         }
         else if (d.EquipSubtype == 0x16) Pair(8, 9);
         else if (eq.At(models.Get(d.ItemPreset)?.FirstSlotType ?? 0, kind) is { } w) old.Add(w);
-
-        var (oldStat, oldSpecial, oldScore) = SumStats(old);
-        var (newStat, newSpecial, newScore) = SumStats(new List<Item> { item });
-        for (int i = 0; i < 0x23; i++) stat[i] = newStat[i] - oldStat[i];
-        for (int i = 1; i < 0xcf; i++) special[i] = newSpecial[i] - oldSpecial[i];
-        stat[0x1c] = (int)((stat[0x1c] + stat[0x1b]) * 0.5f);
-        stat[0x1b] = 0;
-        return (stat, special, newScore - oldScore);
+        return old;
     }
 
     /// <summary>CItemStatus::IsRatioStat (itemsocketsystemutil.cpp:2125).</summary>

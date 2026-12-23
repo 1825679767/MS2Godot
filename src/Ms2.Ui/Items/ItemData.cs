@@ -220,6 +220,15 @@ public sealed class ItemData
     /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
     public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
+    /// <summary>GMS2 item files only: &lt;option static&gt;, the code of the static group's rows (itemoption/option/static/), 0 for none.</summary>
+    public int StaticId;
+    /// <summary>GMS2 item files only: &lt;property representOption&gt; (ItemProperty::Load, GMS2_64 @0x140351960), the stat the tooltip's main
+    /// row shows; -1 for none.</summary>
+    public int RepresentOption = -1;
+    /// <summary>ItemProperty::FUN_140352150 (GMS2_64 @0x140352150): the option rows leave this stat of the constant group to the main row.
+    /// The minimum and the maximum attack (0x1b, 0x1c) are one row.</summary>
+    public bool IsRepresentStat(int stat) => RepresentOption >= 0
+        && (stat == RepresentOption || (stat is 0x1b or 0x1c && RepresentOption is 0x1b or 0x1c));
     /// <summary>The name of the first &lt;slots&gt;/&lt;slot&gt; of the item itself (GMS2 data names the model slot in the item file): HR, FD, CP, or empty.</summary>
     public string FirstSlot = "";
     /// <summary>The score's &lt;MusicScore isCustomNote&gt;: the item's table/musicscore.xml row, else the item file's own (<see cref="LoadMusicScore"/>).</summary>
@@ -279,6 +288,7 @@ public sealed class ItemData
             Int(p, "subtype", ref d.Subtype);
             Int(p, "iconCode", ref d.IconCode);
             Int(p, "itemGroup", ref d.ItemGroup);
+            Int(p, "representOption", ref d.RepresentOption);   // GMS2 only
             Int(p, "skinType", ref d.SkinType);
             Int(p, "rank", ref d.Rank);                         // Unk_ReadRank (achievedata.cpp:552)
             Int(p, "param1", ref d.Param1);
@@ -367,6 +377,7 @@ public sealed class ItemData
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
             Int(opt, "optionID", ref d.OptionId);
             Int(opt, "constantMakeType", ref d.ConstantMakeType);
+            Int(opt, "static", ref d.StaticId);
         }
         if (env.Element("AdditionalEffect") is { } ae)
         {
