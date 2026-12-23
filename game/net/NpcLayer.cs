@@ -3932,11 +3932,12 @@ public sealed partial class NpcLayer
         PrepFrame();
         ArrivedBodies();
         if (resync.Count > 0) Resync();
-        if (pendingFree.Count > 0) PlayPendingFree();
         if (pendingBake.Count > 0) MoveToBake();
         Now += dt;
         playout?.Update(Now, dt);
         AnimClock.Tick(dt);
+        // after the clock's step: a player made here takes its first own step next frame
+        if (pendingFree.Count > 0) PlayPendingFree();
         long nowMs = NowMs;
         Vector3? me = null; bool viewerRead = false;
         if (leaving.Count > 0) Leave();
