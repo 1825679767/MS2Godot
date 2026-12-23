@@ -6832,7 +6832,10 @@ public partial class HudScene : Node, IUiStageHost
             m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseBagArt(what);
-                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+                if (inventoryMovie != m || !IsInsideTree()) return;
+                var place = c.RestPosition();
+                ShowInventory();
+                inventory.TakePlace(place);
             }));
         }
         c.Unloaded += () =>

@@ -550,6 +550,21 @@ public abstract class UiController
         if (opening) StartOpenMotion();
     }
 
+    /// <summary>Where the window stands, or comes to rest when its opening motion still runs (the motion ends there).</summary>
+    public (float X, float Y) RestPosition()
+    {
+        if (Opening) Host.Invoke("stopOpenTweens");
+        return Position();
+    }
+
+    /// <summary>The window opens where the one it replaces stood, so it keeps its place beside a shop or a storage.</summary>
+    public void TakePlace((float X, float Y) place)
+    {
+        if (Host?.Entity == null) return;
+        Dock(place.X, place.Y);
+        if (hasOpenPos) openPos = place;
+    }
+
     /// <summary>
     /// The width FUN_141275c30 takes for a window: its m_panel member's width rounded up (ASDisplayObject::GetWidthCeil,
     /// asdisplayobject.cpp:539), else ASWindow::GetWindowWidth (aswindow.cpp:55: getWindowWidth() rounded up, 0 when it

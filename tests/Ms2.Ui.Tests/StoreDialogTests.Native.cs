@@ -54,6 +54,38 @@ public partial class StoreDialogTests
         Assert.That((n.SlotCount, n.Count, n.ExpandPlays), Is.EqualTo((48, "2/48", plays + 1)));
     }
 
+    /// <summary>The original bag that replaces a native one stands where that one stood or was about to come to rest.</summary>
+    [Test]
+    [GameData]
+    public void TheWindowThatReplacesAnotherTakesItsPlace([Values] bool stillOpening)
+    {
+        const double sw = 1922, sh = 1082;
+        var w = Rig();
+        (InventoryController, UiHost, Action) Bag(bool native)
+        {
+            var (view, _) = BagWith();
+            var bag = new InventoryController { View = view };
+            var drawn = native ? new BagWindowHost(bag) : null;
+            var player = drawn?.Player ?? TestData.Movies(Packs()).Open(bag.Movie, r => r.Budget = 20_000_000).Item2;
+            player.StageW = sw; player.StageH = sh; player.Translate = k => k.TrimStart('$');
+            var h = new UiHost(player, bag, w.Model);
+            Assert.That(h.Load(), Is.True);
+            return (bag, h, () => { for (int i = 0; i < 60; i++) { player.Tick(); drawn?.Advance(1 / 30.0); } });
+        }
+        var (first, _, pass) = Bag(true);
+        first.TakePlace((640, 206));
+        if (!stillOpening) pass();
+        var place = first.RestPosition();
+        Assert.That(place, Is.EqualTo((640f, 206f)));
+
+        var (second, shown, passSecond) = Bag(false);
+        second.TakePlace(place);
+        passSecond();
+        Assert.That((Rt.ToNumber(shown.Get(shown.Entity, "x")), Rt.ToNumber(shown.Get(shown.Entity, "y"))), Is.EqualTo((640.0, 206.0)));
+        Assert.That(Rt.ToNumber(shown.Get(shown.Entity, "alpha")), Is.EqualTo(1));
+        Assert.That(second.OpenPosition(), Is.EqualTo((640f, 206f)));
+    }
+
     /// <summary>A bag that is opened for the store is placed while its opening motion runs, and stands beside the store when the
     /// motion is over; one that already stands there does not play its opening again.</summary>
     [Test]
