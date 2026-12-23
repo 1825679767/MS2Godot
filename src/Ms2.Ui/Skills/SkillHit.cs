@@ -983,19 +983,23 @@ public static class SkillHit
         own.Dead = dead;
     }
 
-    /// <summary>The body box of a player (PC::SetDefaultBoundingBox, pc.cpp:2776): size (70, 35, 150), add (0, 35, 0).</summary>
-    public static HitBox PlayerBody(Vector3 pos, float rotZDegrees) =>
-        HitBox.Pose(new Vector3(70, 35, 150), new Vector3(0, 35, 0), pos, new Vector3(0, 0, rotZDegrees));
+    /// <summary>
+    /// The body box of a player (PC::SetDefaultBoundingBox, pc.cpp:2776): size (70, 35, 150), add (0, 35, 0), posed as
+    /// GameObject::vfunc_50 does (gameobject.cpp:1030-1042): <paramref name="lift"/> up (vfunc_51, m_unk_108) and at
+    /// <paramref name="scale"/> (GetScale: its buff list's ratio, PC::vfunc_52, pc.cpp:1121).
+    /// </summary>
+    public static HitBox PlayerBody(Vector3 pos, float rotZDegrees, float scale = 1f, float lift = 0f) =>
+        HitBox.Pose(new Vector3(70, 35, 150), new Vector3(0, 35, 0), pos + new Vector3(0, 0, lift), new Vector3(0, 0, rotZDegrees), scale);
 
     /// <summary>
     /// The body box of a riding player: PCBase::vfunc_26 (@0x14166bd70, pcbase.cpp:969-974) answers the ridee's box, which
     /// Ridee::vfunc_10 (@0x141704750, ridee.cpp:455-457) builds from the riding row's collision the way an npc's is built
     /// (NpcBody): size (width, depth / 2, height), add (0, depth / 2, 0),
     /// at the ridee's position, facing and <paramref name="scale"/> (GetScale: the riding row's scale, ridee.cpp:434, times
-    /// its buff list's).
+    /// its buff list's), <paramref name="lift"/> up (the ridee's own m_unk_108, GameObject::vfunc_51).
     /// </summary>
-    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees, float scale = 1f) =>
-        NpcBody(width, depth, height, pos, rotZDegrees, scale);
+    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees, float scale = 1f, float lift = 0f) =>
+        NpcBody(width, depth, height, pos + new Vector3(0, 0, lift), rotZDegrees, scale);
 
     /// <summary>
     /// The body box of an npc with a box collision (CNpc::BuildCollision, unit_14108e1e0_npcactorandvibrate.cpp:1648): size

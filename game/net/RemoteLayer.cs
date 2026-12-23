@@ -1317,8 +1317,8 @@ public sealed partial class RemoteLayer : Node3D
         long partyId = party is { PartyId: not 0 } && party.Find(r.CharacterId) != null ? party.PartyId : 0;
         int team = live != null ? live.PcTeamOf(id, r.Pvp) : r.Pvp.PcTeam;
         return new Ms2.Ui.Skills.HitCandidate { Id = id, Position = p, Body = r.Ridee?.Mount is { Data: { } rd } mount   // PCBase::vfunc_26: the ridee's box, at the ridee and its scale
-                ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ, mount.BodyScale)
-                : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ),
+                ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ, mount.BodyScale, r.Ridee.SequenceLift)
+                : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ, r.Pc.BuffRatio, r.Pc.SequenceLift),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
             Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
             PvpOnOff = r.Buffs.IsPvpOnOff,

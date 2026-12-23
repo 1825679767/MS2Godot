@@ -295,6 +295,16 @@ public sealed class Mount
     }
     readonly Dictionary<string, List<(double time, string text)>> castKeys = new(StringComparer.Ordinal);
 
+    /// <summary>GameObject m_unk_108 of the ridee: the height off the ground of the playing sequence <paramref name="key"/>
+    /// (vfunc_43 from AnimationManager's play, animationmanager.cpp:267-269), 0 with none. Read once per sequence.</summary>
+    public float SequenceLift(string key)
+    {
+        if (!ReferenceEquals(key, liftKey)) { liftKey = key; lift = Ms2.Ui.Skills.SkillHit.HeightFromGround(TextKeys(key)); }
+        return lift;
+    }
+    string liftKey;
+    float lift;
+
     /// <summary>The time of the first key named <paramref name="text"/> (case-insensitive) of a loaded sequence, -1 for none
     /// (StateSkill's FUN_141b6fe90 on the ridee's sequence, as <see cref="ActionAnims.TextKey"/> for the pc body).</summary>
     public float TextKeyTime(string key, string text)

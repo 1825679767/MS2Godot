@@ -195,6 +195,28 @@ public class SkillHitTests
     }
 
     [Test]
+    public void ARideesBoxIsLiftedByTheRideesSequence()
+    {
+        // GameObject::vfunc_51 (gameobject.cpp:1044-1049) on the ridee: its own m_unk_108, not scaled
+        var b = SkillHit.RideeBody(100, 60, 80, new Vector3(10, 0, 5), 0, 1.5f, 40f);
+        Assert.That((b.MinZ, b.MaxZ, b.Center.X), Is.EqualTo((45f, 165f, 10f)));
+    }
+
+    [Test]
+    public void APlayersBoxHasItsBuffScaleAndItsLift()
+    {
+        // PC::vfunc_52 (pc.cpp:1121) sets GetScale and GameObject::vfunc_50 poses the box with it and vfunc_51's lift
+        var b = SkillHit.PlayerBody(new Vector3(200, 0, 10), 0, 2f, 30f);
+        Assert.That((b.Extents, b.MinZ, b.MaxZ), Is.EqualTo((new Vector3(70, 70, 150), 40f, 340f)));
+        Assert.That(b.Height, Is.EqualTo(150f), "vfunc_6: the height without the scale");
+        var at = new Vector3(160, 0, 0);
+        var small = new HitCandidate { Id = 1, Position = at, Body = SkillHit.PlayerBody(at, 0) };
+        var big = new HitCandidate { Id = 1, Position = at, Body = SkillHit.PlayerBody(at, 0, 2f) };
+        Assert.That(Detect(Attack(Reach100), 0, small), Is.Empty, "the side is 125 away");
+        Assert.That(Detect(Attack(Reach100), 0, big), Is.EqualTo(new[] { 1 }), "at scale 2 it is 90 away");
+    }
+
+    [Test]
     public void SideSortAndFacingSortOrderTheHits()
     {
         string wide = "<range rangeType=\"box\" distance=\"300\" height=\"100\" width=\"600\"/>";

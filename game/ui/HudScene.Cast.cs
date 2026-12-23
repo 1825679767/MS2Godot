@@ -912,8 +912,7 @@ public partial class HudScene
         var g = me.GlobalPosition;
         var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
         var own = OwnPcRelation(live);
-        own.Position = pos; own.Body = me.Mount is { Data: { } rd } mount   // PCBase::vfunc_26: the ridee's box, at the ridee's scale
-            ? SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, me.FacingRotZ, mount.BodyScale) : SkillHit.PlayerBody(pos, me.FacingRotZ); own.IsOwner = true; own.Hp = 1;
+        own.Position = pos; own.Body = me.HitBody(pos); own.IsOwner = true; own.Hp = 1;
         own.Lift = me.SequenceLift; own.Riding = me.Riding; own.RideeHeight = me.Mount?.Data?.Height ?? 0f;   // vfunc_26 is the ridee's box (DamageHitEffects.Extent)
         // PCBase::FUN_141678710: the ground point under the player, zero with no ground below
         own.Ground = me.GroundDistance == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, me.GroundDistance);
