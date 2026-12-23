@@ -166,6 +166,9 @@ public sealed partial class RemoteLayer
     public int PetTombHit(int pcObjectId) =>
         pcObjectId != 0 && (pcObjectId == Tracker.SelfObjectId || HasUserOrHeld(pcObjectId)) ? npcs.PetTombHit(pcObjectId) : 0;
 
+    /// <summary>OnPetRenamed's field pet (<see cref="NpcLayer.RenamePet"/>).</summary>
+    public bool RenamePet(int ownerObjectId, string name) => npcs.RenamePet(ownerObjectId, name);
+
     /// <summary>OnPetLevelUp (petmanager.cpp:982-996): FindPCById finds the owner (the own pc or another player here), then its
     /// pet's level up effect (<see cref="NpcLayer.PetLevelUpEffect"/>). False without the owner or its pet.</summary>
     public bool PetLevelUpEffect(int ownerObjectId, long uid, string effect) =>

@@ -30,7 +30,9 @@ public partial class LiveSession
     {
         if (g == null) return;
         int gen = ++gameGeneration;
+        BalanceConnected(g);
         UpdateReconnectIdentity(g);
+        g.ClientClosing = ShutdownNotices.Closing;   // g_socketClosing outlives a server move
         g.ReconnectProgress += (attempt, max) =>
         {
             Callable.From(() =>
@@ -116,6 +118,7 @@ public partial class LiveSession
     void OnGameConnectionLost(int code)
     {
         if (code == 0) return;
+        if (ShutdownNotices.Closing) return;   // g_socketClosing (:228): the shutdown's own box stays
         GD.PushWarning($"live: game connection lost, socket error {code}");
         ShowDisconnect(code);
     }

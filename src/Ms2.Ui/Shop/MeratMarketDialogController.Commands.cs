@@ -34,9 +34,8 @@ public sealed partial class MeratMarketDialogController
     /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
     /// uimeratmarketdialog.cpp:3343): true when blocked (the host shows the box).</summary>
     public Func<int, bool> BlockedAction = _ => false;
-    /// <summary>Tagged achieve title (FUN_14093bad0) and require-achieve tooltip text (GetRequireAchieveText).</summary>
+    /// <summary>Tagged achieve title (FUN_14093bad0).</summary>
     public Func<int, int, string, string> TaggedAchieveTitle = (_, _, _) => "";
-    public Func<int, int, string> RequireAchieveTooltipText = (_, _) => "";
     /// <summary>Blind manager check for UGC product uid (IsBlockedId(3, uid)).</summary>
     public Func<long, bool> IsBlindProduct = _ => false;
     /// <summary>Empty inventory slot count per tab & item tab lookup (FUN_140ebcc20, uimeratmarketcommon.cpp:594).</summary>
@@ -180,10 +179,17 @@ public sealed partial class MeratMarketDialogController
         Host.Invoke(page, "buildPage", ToArray(rows));
     }
 
-    /// <summary>ShowSearchPage (@0x14130d390, uimeratmarketdialog.cpp:6101): renders a 0x1b / 0x20 / 0x21 search page.</summary>
+    /// <summary>ClearSearchInput (@0x141310970, uimeratmarketdialog.cpp:6727): a refused word leaves the search input.</summary>
+    public void ClearSearchInput()
+    {
+        if (Host?.Child("m_inputSearchAll") is { } input) Host.Set(input, "text", "");
+    }
+
+    /// <summary>ShowSearchPage (@0x14130d390, uimeratmarketdialog.cpp:6101): renders a 0x1b / 0x20 / 0x21 search page, when this window
+    /// sent a search from the open tab.</summary>
     public void ShowSearchPage(int page, int first, int last, int total, bool endPage)
     {
-        if (Host?.Entity == null || !Buyer.HasPlayer() || Tab is 0 or 4 or 5 or 6 or 7) return;
+        if (Host?.Entity == null || !Buyer.HasPlayer() || Tab is 0 or 4 or 5 or 6 or 7 || searchTab != Tab) return;
         if (Page(Tab) is not { } pageObj) return;
         bool firstPage = page == 1;
         string notice = "";
@@ -325,8 +331,10 @@ public sealed partial class MeratMarketDialogController
         var obj = args[0];
         int tab = (int)Rt.ToNumber(Host.Get(obj, "selectedTab"));
         string text = Rt.IsNullish(Host.Get(obj, "searchText")) ? "" : (Rt.ToString(Host.Get(obj, "searchText")) ?? "");
+        int from = tab is 1 or 2 or 3 or 8 ? tab : Tab;
         if (text.Length > 0)
         {
+            searchTab = from;
             var cond = new MeratSearchCond(1, (byte)GenderCode(2), 0xfff, 0, text, 1, 1, 0, 0, ConditionTail);
             Send(new MeretMarketSortedSearchRequest(cond, 0));
             return;
@@ -334,6 +342,7 @@ public sealed partial class MeratMarketDialogController
         string sn = Rt.IsNullish(Host.Get(obj, "marketSN")) ? "" : (Rt.ToString(Host.Get(obj, "marketSN")) ?? "");
         if (tab is not (1 or 2 or 3 or 8) || sn.Length == 0) return;
         bool premium = !Rt.ToBoolean(Host.Get(obj, "isUgc"));
+        searchTab = from;
         if (sn.Contains(','))
         {
             var parts = sn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -624,7 +633,7 @@ public sealed partial class MeratMarketDialogController
         if (product.Kind == 1 && product.Ugc is { } ugc && IsBlindProduct?.Invoke(ugc.Uid) == true) return;
         SelectedProduct = product;
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
-        int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : (Model?.Tables.Items.Get(itemId)?.Rank ?? 0);
+        int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
         if (itemId != 0 && Model?.Tables.Items.Get(itemId) is { } data && Item.Create(data, rarity) is { } item)
             OpenProduct(product, data, item);
         PreviewChanged?.Invoke();
@@ -889,6 +898,10 @@ public sealed partial class MeratMarketDialogController
 
     /// <summary>My shop after OnSellerList (@0x140d5cf10, meratmarketman.cpp:2250), whose RecalcSalesSums ends a run.</summary>
     public void OnSellerHistory() => ShowSettlementState();
+
+    /// <summary>My shop after changed settlement days (OnSettleSettings, meratmarketman.cpp:2476-2494, and OnSellerVisible,
+    /// uimeratmarketdialog.cpp:6454): a run ends and the collectable sum is counted again.</summary>
+    public void OnSettleDaysChanged() => ShowSettlementState();
 
     void ShowSettlementState()
     {
@@ -1416,19 +1429,7 @@ public sealed partial class MeratMarketDialogController
             7 => Held.FindAdProduct(key),
             _ => Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()),
         };
-        return p == null ? null : BuildProductTooltip(p, Model, Host?.Player?.Translate, RequireAchieveTooltipText);
-    }
-
-    /// <summary>SetProductTooltip (uimeratmarketcommon.cpp:193) + CreateProductItem (:254): builds the item tooltip for a market product.</summary>
-    public static IDictionary<string, object> BuildProductTooltip(MeratProduct p, UiModel model, Func<string, string> localize, Func<int, int, string> requireAchieveText = null)
-    {
-        if (p == null || model == null || !model.HasLocalPlayer) return null;
-        int itemId = p.Kind == 0 ? (p.Premium?.ItemId ?? 0) : (p.Ugc?.ItemId ?? 0);
-        int rarity = p.Kind == 0 ? (p.Premium?.Grade ?? 0) : (model.Tables.Items.Get(itemId)?.Rank ?? 0);
-        var item = Item.Create(model.Tables.Items, itemId, rarity);
-        if (item == null) return null;
-        var tip = new ItemTooltip(model, 0x20) { Localize = k => localize?.Invoke(k) ?? k };
-        return tip.Fill(item) ? tip.Data : null;
+        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);
     }
 
     // ---- Bill preparation & purchase queue (uimeratmarketcommon.cpp:543, 685, 1139; meratmarketman.cpp:3037) ----------
@@ -1470,7 +1471,7 @@ public sealed partial class MeratMarketDialogController
             int payType = MeratProductRules.PayTypeOfCurrency(currency);
             long price = p.Kind == 1 ? (p.Ugc?.Price ?? 0) : SalePrice(p.Premium);
             int itemId = p.Kind == 1 ? (p.Ugc?.ItemId ?? 0) : (p.Premium?.ItemId ?? 0);
-            int rarity = p.Kind == 1 ? (Model?.Tables.Items.Get(itemId)?.Rank ?? 0) : (p.Premium?.Grade ?? 0);
+            int rarity = p.Kind != 1 ? (p.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
             var preview = Model != null ? Item.Create(Model.Tables.Items, itemId, rarity) : null;
             var icon = new List<(string, object)>();
             if (preview != null && Model != null) ItemSlot.Build(icon, preview, Model.HasLocalPlayer, 0x415, Model, Model.ItemSlotSources);
@@ -1494,8 +1495,8 @@ public sealed partial class MeratMarketDialogController
                 // UGC uses CUgcMarketProduct::FUN_1408963f0 (0x45 && 0x46 && !own);
                 // Premium uses CMeratMarketPremiumProduct::IsGiftable(0) (0x45 && 0x47 && Giftable != 0 && BuyLimit == 0 && Type == 1).
                 EnableGift = p.Kind == 1
-                    ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature)
-                    : MeratProductRules.IsPremiumGiftable(p.Premium, Feature),
+                    ? MeratProductRules.IsUgcGiftable(IsOwnUgc(p.Ugc), Feature, Shutdown)
+                    : MeratProductRules.IsPremiumGiftable(p.Premium, Feature, Shutdown),
             };
             if (p.Kind == 1) anyUgc = true;
             param.Rows.Add(row);
@@ -1506,6 +1507,7 @@ public sealed partial class MeratMarketDialogController
         param.Gift = Feature(0x45) && param.Rows.Any(r => r.EnableGift);
         param.HasUgc = anyUgc;
         param.Buy = (pa, _) => QueueMarketBuys(pa, false, "", "");
+        param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate);
         param.GiftBuy = (pa, _, name, msg) => QueueMarketBuys(pa, true, name, msg);
         OpenMarketBill(param);
         return true;

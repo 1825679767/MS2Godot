@@ -42,6 +42,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public bool NameOn = true;                    // players: visibleName (m_78) last applied to m_name, m_guild and m_bgSkin
         public int ObjectId;                          // players: the FieldAddUser object id
         public Color Color;
+        public byte Gender;                           // players: PC::GetGender (the title's form)
         public string Title = "", Name = "", GuildName = "";   // players: the title prefix ("{title} "), PC::vfunc_77's name, and guild name
         public Movement.RideData Ride;                 // players: the mount's row while riding
         public ushort Insignia; public bool InsigniaShown;   // players: PC m_n10f8 / m_n10fc (FUN_141661e00 / FUN_141661e20)
@@ -294,7 +295,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         Remove(root);
         if (movie == null) return;
         var user = add.User;
-        string name = user.Name ?? "", prefix = TitlePrefix(add.Title);
+        string name = user.Name ?? "", prefix = TitlePrefix(add.Title, user.Gender);
         string rawGuild = user.GuildName ?? "";
         bool sm = Settings.StreamerMode;
         string displayName = Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(prefix, sm) + Ms2.Formats.Options.StreamerMode.NameTagPlayer(name, self, sm);
@@ -306,7 +307,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         var t = new Tag
         {
             Root = root, Node = node, Offset = pcOffset, CharacterId = user.CharacterId, ObjectId = add.ObjectId, Self = self, Color = color,
-            Title = prefix, Name = name, GuildName = rawGuild,
+            Title = prefix, Gender = user.Gender, Name = name, GuildName = rawGuild,
             Insignia = (ushort)add.Insignia, InsigniaShown = add.InsigniaShown, Level = user.Level, PrestigeLevel = user.PrestigeLevel,
             GuildLine = guild.Length > 0,
             Team = add.Team, PvpPoint = add.PvpPoint, PvpMode = add.PvpMode,
@@ -520,9 +521,9 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (root != null && anchor != null && tags.TryGetValue(root, out var t) && t.Row == null) t.Anchor = anchor;
     }
 
-    /// <summary>setData's title (UINameTag::Entity::FUN_141a5ff60): StringFormat("{0} {1}", FUN_141b720b0(title), name) when
+    /// <summary>setData's title (UINameTag::Entity::FUN_141a5ff60): StringFormat("{0} {1}", FUN_141b720b0(title, pc), name) when
     /// FUN_141661c50 (the PC's m_n10f4) is not 0, the prefix "{title} "; "" for no title.</summary>
-    internal string TitlePrefix(int title) => title != 0 && tables.TitleName(title) is { Length: > 0 } name ? name + " " : "";
+    internal string TitlePrefix(int title, int gender) => title != 0 && tables.TitleName(title, gender) is { Length: > 0 } name ? name + " " : "";
 
     /// <summary>
     /// UserEnv mode 1 on a player (CSceneStateGame::OnUserEnv, scenestategame.cpp:4414-4422): PC::FUN_141661c70 (pc.cpp:2651)
@@ -532,7 +533,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public bool SetTitle(Node3D root, int title)
     {
         if (root == null || !tags.TryGetValue(root, out var t) || t.Row != null) return false;
-        t.Title = TitlePrefix(title);
+        t.Title = TitlePrefix(title, t.Gender);
         NameLine(t);
         return true;
     }

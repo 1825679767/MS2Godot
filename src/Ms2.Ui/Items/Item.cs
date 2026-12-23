@@ -31,6 +31,11 @@ public sealed class Item
     /// <summary>The 3rd argument of CItem::FUN_14052b130 (item.cpp:2607) forwarded as nSeed to CItemStatus::GenerateOptions
     /// (itemsocketsystemutil.cpp:2031); 0 for client UI previews.</summary>
     public int MadeSeed;
+    /// <summary>CItem::SetGachaId on a made item (@0x140529660, item.cpp:511; m_dc): the gacha it came from, 0 when none. An item
+    /// with a record keeps the id in its record.</summary>
+    public int MadeGachaId;
+    /// <summary>m_dc (CItem::FUN_140529640, item.cpp:504): the gacha whose coin breaking the item gives.</summary>
+    public int GachaDismantleId => Record?.GachaDismantleId ?? MadeGachaId;
 
     /// <summary>m_flags (HasFlags, item.cpp:1336): bit 2 is the lapenshard panels' "selected" mark (UILapenshardSystemDialog).</summary>
     public int Flags;
@@ -76,6 +81,9 @@ public sealed class Item
 
     /// <summary>The item of loaded data, as <see cref="Create(ItemDataTable, int, int)"/> makes it.</summary>
     public static Item Create(ItemData data, int rarity) => new(data) { Rarity = data.Rank == 0 ? rarity : data.Rank };
+
+    /// <summary>CItem +0x188 (FUN_14052b8c0): how long the item of a shop product lasts once bought; null for any other item.</summary>
+    public Ms2.Net.Packets.ShopItemLife? ShopLife;
 
     public int ItemId => Data.Id;
 

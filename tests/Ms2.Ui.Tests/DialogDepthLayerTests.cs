@@ -20,8 +20,8 @@ namespace Ms2.Ui.Tests;
 [NonParallelizable]
 public class DialogDepthLayerTests
 {
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
+    // the calling fixture's source (others open windows through this class too)
+    static MovieSource src => TestData.Movies(packs);
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
@@ -33,7 +33,6 @@ public class DialogDepthLayerTests
         if (packs == null)
         {
             packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
             tables = GameTables.Shared(packs, "en");
         }
         return new UiModel(tables);
@@ -107,6 +106,14 @@ public class DialogDepthLayerTests
         [typeof(ChaosDpsController)] = 0x11,                // uichaosdpsdialog.cpp:95
         [typeof(IndividualDpsController)] = 0x11,           // uiindividualdpsdialog.cpp:52
         [typeof(QuestGuideController)] = 0xd,               // uiquesteventlistener.cpp:337
+        [typeof(DungeonRewardDialogController)] = 0x1b,     // uidungeonrewarddialog.cpp:294
+        [typeof(FishingFloatDialogController)] = 0x1a,      // uifishingfloatdialog.cpp:95
+        [typeof(QuizDialogController)] = 0x1e,              // uiquizdialog.cpp:73
+        [typeof(SnowmanEventDialogController)] = 0xd,       // uisnowmaneventdialog.cpp:87
+        [typeof(WeddingHallListDialogController)] = 0xc,    // uiweddinghalllistdialog.cpp:48
+        [typeof(WeddingHallReservationDialogController)] = 0x1b, // uiweddinghallreservationdialog.cpp:99
+        [typeof(WeddingInvitationDialogController)] = 0x1b, // uiweddinginvitationdialog.cpp:102
+        [typeof(WeddingGuestDialogController)] = 0x1b,      // uiweddingguestdialog.cpp:108
         [typeof(RevivalDialogController)] = 0x1d,           // uirevivaldialog.cpp:156
         [typeof(TimerDialogController)] = 19,               // uitimerdialog.cpp:33
         [typeof(TimerGaugeDialogController)] = 19,          // uitimergaugedialog.cpp ctor @0x140edec30
@@ -145,14 +152,16 @@ public class DialogDepthLayerTests
     public void EveryDialogLoadsIntoItsClientLayer()
     {
         int n = 0;
+        var wrong = new List<string>();
         foreach (var t in Controllers())
         {
             var c = Make(t);
             if (!c.IsDialogEntity) continue;
             n++;
             int want = ClientLayers.TryGetValue(t, out var l) ? l : CommonDepth.Dialog;
-            Assert.That(c.LoadLayer, Is.EqualTo(want), t.Name);
+            if (c.LoadLayer != want) wrong.Add($"{t.Name}: {c.LoadLayer}, want {want}");
         }
+        Assert.That(wrong, Is.Empty);
         Assert.That(n, Is.GreaterThanOrEqualTo(85), "dialog controllers checked");
     }
 
@@ -320,5 +329,13 @@ public class DialogDepthLayerTests
         Assert.That(raised, Is.Zero);
         Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { hInv.Player }));
         Assert.That(stage.InLayer(CommonDepth.Party), Is.EqualTo(new[] { party }));
+
+        // swapDepthLayer: the movie joins the top of the other layer and is raised among its movies from then on
+        stage.SwapLayer(party, CommonDepth.Dialog);
+        Assert.That(stage.InLayer(CommonDepth.Party), Is.Empty);
+        Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { hInv.Player, party }));
+        stage.TopmostLayer(hInv.Player);
+        Assert.That(raised, Is.EqualTo(1));
+        Assert.That(stage.InLayer(CommonDepth.Dialog), Is.EqualTo(new[] { party, hInv.Player }));
     }
 }

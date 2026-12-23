@@ -2,6 +2,7 @@ using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui;
 
@@ -63,6 +64,8 @@ public sealed class GuildBook
     public event Action ChampionGuildConfirmRequested;
     /// <summary>CGuildManager::FUN_1413c28e0 (:2399-2407): matched with TargetGuildId != 0 opens the timed modaless "guildArenaJoin" box.</summary>
     public event Action<Hud.MessageBoxData> ArenaJoinBoxRequested;
+    /// <summary>CGuildManager::FUN_1413c45e0 (@0x1413c45e0, guildmanager.cpp:2679): the vs game opened, its timed modaless yes / no box.</summary>
+    public event Action<Hud.MessageBoxData> VsGameBoxRequested;
     /// <summary>CGameRule::IsGuildChampionshipOpen (gamerule.cpp:2605): the GuildChampionship game event is running.</summary>
     public Func<bool> GuildChampionshipOpen = () => false;
     /// <summary>CGameRule::IsGuildVsGameOpen (gamerule.cpp:2679): a GuildVsGameOpen game event is running.</summary>
@@ -77,19 +80,31 @@ public sealed class GuildBook
     /// <summary>CGuildXmlData::GetProperty(level), or null without one.</summary>
     public Func<int, GuildProperty?> Property = _ => null;
     /// <summary>Client::Constants guildDonateMeso: the meso of one donation.</summary>
-    public int DonateMeso = 10000;
+    public Func<int> DonateMeso = () => 10000;
     /// <summary>DAT_143ab2898: the local player's meso.</summary>
     public Func<long> Mesos = () => 0;
     /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). The host reads
     /// <see cref="GuildGameEvents.FundRate"/>.</summary>
     public Func<int> FundEventRate = () => 0;
     /// <summary>Client::Constants GuildNameLengthMin and GuildCreateMinLevel.</summary>
-    public int NameLengthMin = 2, CreateMinLevel;
+    public Func<int> NameLengthMin = () => 2, CreateMinLevel = () => 0;
 
     /// <summary>ShowSystemNotice(text, 1, 1): a notice of the text, its type and whether it also goes to the chat log.</summary>
     public event Action<string, int, bool> Notice;
     /// <summary>FUN_1412751b0(text, 0xd): a chat log line of the kind.</summary>
     public event Action<string, int> ChatLine;
+    /// <summary>The members expelled while offline (0x4c) whose chat lines are still to be shown.</summary>
+    readonly List<string> expelledOffline = new();
+
+    /// <summary>Shows the lines of a 0x4c that came before anyone listened to <see cref="ChatLine"/>; the HUD calls it once it
+    /// listens and the strings are set.</summary>
+    public void ShowHeldLines()
+    {
+        if (ChatLine == null) return;
+        foreach (string name in expelledOffline) ChatLine(ClientFormat.Format(Common(0x3ab), ShownName(name)), 0xd);
+        expelledOffline.Clear();
+    }
+
     /// <summary>PlaySystemSound(key).</summary>
     public event Action<string> Sound;
     /// <summary>ShowMessageBox(text, 0, null, ""): a message box.</summary>
@@ -181,10 +196,21 @@ public sealed class GuildBook
     /// <summary>The constant guildStorageGiftNeedPeriod (default 7, unit_1402ab440_constantsblocks.cpp:952).</summary>
     public Func<int> GuildStorageGiftNeedPeriod = () => 7;
     /// <summary>CItemData::GetSlotMax of an item id (FUN_14053f870 then GetSlotMax); null when there is no item data.
-    /// STILL-OPEN: without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, int?> ItemSlotMax;
-    /// <summary>CItemData::HasStringTag(0xd7) of an item id. STILL-OPEN: without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// <summary>CItemData::HasStringTag(0xd7) of an item id. Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, bool> ItemHasStringTag0xd7;
+    /// <summary>String tag 0xd7: an item of the guild storage the master may only send to oneself (guildmanager.cpp:1079).</summary>
+    public const string StorageItemOnlyToMeTag = "GuildStorageItemOnlyToMe";
+
+    /// <summary>The item table <see cref="SendStorageGift"/> reads: the slot max and the string tag of an item id. The tag goes by
+    /// its name: the KMS item files give it as the stringTag, the GMS2 ones as an attributeTag.</summary>
+    public void UseItems(ItemDataTable items)
+    {
+        ItemSlotMax = id => (int?) items.Get(id)?.SlotMax;
+        ItemHasStringTag0xd7 = id => items.Get(id) is { } d && (IsOnlyToMe(d.StringTag) || d.AttributeTag.Split(',').Any(IsOnlyToMe));
+        static bool IsOnlyToMe(string tag) => string.Equals(tag, StorageItemOnlyToMeTag, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>CGuildInfo::GetStorageItemCount (@0x1404d2db0): the count of (item id, rank), 0 when absent.</summary>
     public int StorageItemCount(int itemId, int rank) =>
@@ -210,7 +236,7 @@ public sealed class GuildBook
     /// nothing; not the master common 0x416; no receiver s_guild_err_empty_member; unknown member common 0x40d; count 0
     /// s_guild_err_empty_count; no item data nothing; over the slot max s_guild_err_storage_over_slot_max_count; more than stored
     /// s_guild_err_storage_not_enough_count; an item with the string tag 0xd7 only to oneself s_guild_err_storage_send_only_to_me.
-    /// The send is throttled (key 0x6d, 1000 ms); the item data and tag hooks must be set.</summary>
+    /// The send is throttled (key 0x6d, 1000 ms); the item data comes from <see cref="UseItems"/>.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
         if (!InGuild) return false;
@@ -234,6 +260,11 @@ public sealed class GuildBook
     public Ms2.Formats.World.GuildRaidTable Raids;
     /// <summary>CSeasonDataTable's guild PvP category (SeasonData_GuildPvP.xml), the table CGuildInfo::UpdateSeason (@0x1404d31b0) reads.</summary>
     public SeasonDataTable Seasons;
+    /// <summary>GetAchieveData's m_nType, null without the trophy's data.</summary>
+    public Func<int, int?> AchieveType = _ => null;
+    /// <summary>FUN_14093b9c0: the title of a trophy's grade.</summary>
+    public Func<int, int, string> AchieveTitle = (_, _) => "";
+
     /// <summary>CMsTime::CalcZoneOffset, for the season's dates.</summary>
     public Func<long> ZoneOffset = () => Ms2.Net.MsTime.CalcZoneOffset;
 
@@ -423,7 +454,7 @@ public sealed class GuildBook
         if (Property(GuildLevel) is not { } property) return false;
         if (DonationToday(m) + amount > property.DonationMax) { Notice?.Invoke(CommonByKey("s_guild_err_donateMax"), 1, true); return false; }
         int bonusRate = FundEventRate();
-        long cost = (long)DonateMeso * amount;
+        long cost = (long)DonateMeso() * amount;
         long fund = cost;
         fund = (long)(fund + fund * ((float)bonusRate / 10000.0f));     // the C++ compound add, in float
         long guildFund = Info?.Fund ?? 0, guildFundMax = MaxFund;
@@ -538,6 +569,28 @@ public sealed class GuildBook
         if (!VsGameRegistered) return false;
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
         Send(new GuildVsGameUnregisterRequest());
+        return true;
+    }
+
+    /// <summary>The box of FUN_1413c45e0 (guildmanager.cpp:2685-2693): FUN_140d73f20(s_guild_notify_vsGame_open, 1), a yes / no box
+    /// with a 30 s countdown (common 0x2b8), no input block (FUN_141a02460), modaless, not answered by Enter (FUN_141a024a0(0)) nor
+    /// Esc (FUN_141a024c0), and the callback <see cref="SendGuildMode120"/>.</summary>
+    Hud.MessageBoxData VsGameBox()
+    {
+        var box = Hud.MessageBoxQueue.CreateWithCallback(CommonByKey("s_guild_notify_vsGame_open"), 1, SendGuildMode120);
+        box.SetTimer(0x1e, 1, Common(0x2b8));
+        box.NoInputBlock = true;
+        box.Modaless = true;
+        box.EnterAllowed = false;
+        box.NoEscape = true;
+        return box;
+    }
+
+    /// <summary>CGuildManager::SendGuildMode120 (@0x1413c7cb0, guildmanager.cpp:3386-3398), the box's answer: the first button sends
+    /// the enter; the other button or the run out countdown (its button 1) sends nothing.</summary>
+    bool SendGuildMode120(int result, Hud.MessageBoxData box)
+    {
+        if (result == 0 && box.Timer.Button == 0) Send(new GuildVsGameEnterRequest());
         return true;
     }
 
@@ -1112,11 +1165,11 @@ public sealed class GuildBook
                 Notice?.Invoke(CommonByKey("s_guild_notify_vsGame_match_canceled"), 1, true);
                 break;
             case 0x77:
-                // FUN_1413c45e0 (@0x1413c45e0, :2679): f350 = the id, f354 = 0, then the dialog's UpdateEventButtons. STILL-OPEN: the
-                // yes / no box s_guild_notify_vsGame_open (30 s timer, callback SendGuildMode120) is not shown: its message box type
-                // (FUN_140d73f20) is not ported, and the send of mode 120 does nothing.
+                // FUN_1413c45e0 (@0x1413c45e0, :2679): f350 = the id, f354 = 0, then with an id the box that asks whether to enter. The
+                // refresh of the open dialog's buttons is UpdateEventButtons (FUN_141968140).
                 if (Info != null) { Info.F350 = m.Value; Info.F354 = false; }
                 VsGameRefresh?.Invoke();
+                if (m.Value != 0) VsGameBoxRequested?.Invoke(VsGameBox());
                 break;
             case 0x4f:
                 // FUN_1413c4e20 (@0x1413c4e20, guildmanager.cpp:2780): ShowGuildError(kind, code, arg) of the read values.
@@ -1599,17 +1652,21 @@ public sealed class GuildBook
                 break;
             case 0x4c:
                 // OnPacketExpelledOfflineMembers (:2758): each entry of the reason "expeled" is FormatStringId(0x3ab, name).
+                // The server sends it once, at the login: the client's chat log is there (CreateAllDialogs in CUIService::OnInit),
+                // ours comes with the HUD, so the names wait for it.
                 foreach (var e in m.Expelled)
-                    if (e.Reason == "expeled") ChatLine?.Invoke(ClientFormat.Format(Common(0x3ab), ShownName(e.Name)), 0xd);
+                    if (e.Reason == "expeled") expelledOffline.Add(e.Name);
+                ShowHeldLines();
                 break;
             case 0x47:
                 // FUN_1413c4dd0 (:2773): FUN_140d73bc0(0x228), the box of the common string 0x228.
                 Box?.Invoke(Common(0x228));
                 break;
             case 0x50:
-                // OnRemainTimeNotice (:2791): the system notice 0x421 (FUN_141275260(0x421, 1, 1)); the remaining time line
-                // (FUN_140a2fcd0(begin, end)) is STILL-OPEN, its body is not in the source.
+                // OnRemainTimeNotice (:2791): the system notice 0x421 (FUN_141275260(0x421, 1, 1)), then the penalty's span
+                // (FUN_140a2fcd0(begin, end), blockmanager.cpp:150) as a chat line.
                 Notice?.Invoke(Common(0x421), 1, true);
+                ChatLine?.Invoke(BlockBook.SpanText(Common(0x450), m.Begin, m.End, ZoneOffset()), 0xd);
                 break;
             case 0x4d:
             case 0x4e:
@@ -1640,8 +1697,14 @@ public sealed class GuildBook
                 UpdateGuildPoster(m.Value, true);
                 break;
             case 0x23:
-                // OnPacketMemberAchievement (:2303): the line 0x3b6 / 0x3b7 with FUN_140d2d8a0(achieve, grade, text, date),
-                // whose body is not in the source (STILL-OPEN), so nothing is shown.
+                // OnPacketMemberAchievement (:2303): nothing for a trophy without data or of type 8; else the line 0x3b6 (kind 2)
+                // or 0x3b7 of the member and the trophy's link (FUN_140d2d8a0), which carries "name state" with the complete
+                // state 0x780 and today's date.
+                if (AchieveType(m.AchieveId) is null or 8) break;
+                string achiever = ShownName(m.Name);
+                string link = AchieveNotices.Link(m.AchieveId, m.Grade, ClientFormat.Format("{0} {1}", achiever, Common(0x780)),
+                    AchieveTexts.FormatDate(ServerTime()), AchieveTitle(m.AchieveId, m.Grade));
+                ChatLine?.Invoke(ClientFormat.Format(Common(m.Kind == 2 ? 0x3b6 : 0x3b7), achiever, link), 0xd);
                 break;
             default:
                 return false;
@@ -1672,10 +1735,38 @@ public sealed class GuildBook
     /// uiscenegame.cpp:213): in a guild, its Reset, the pvp histories and m_3e0 / m_400 cleared; outside one nothing.</summary>
     public void LeaveGame()
     {
+        expelledOffline.Clear();   // lines of a login that never reached the HUD are not the next character's
+        heldNotice = "";
         if (!InGuild) return;
         ResetGuild();
         StorageHistoryReceived = false;
         nextRefreshTime = 0;
+    }
+
+    /// <summary>DAT_143ad9140: the character whose login last had the guild's notice. A static of the client's, so it outlives the
+    /// game state: the same character again (a channel or server move, a relog) is not told twice.</summary>
+    long noticeCharacterId;
+    string heldNotice = "";
+
+    /// <summary>NotifyGuildNoticeIfChanged (@0x1413bcd10, guildmanager.cpp:1394), which the server enter calls (OnServerEnter,
+    /// scenestategame.cpp:2126): in a guild, for another character than the last one, the guild's notice in
+    /// s_guild_notify_notify_message, chat kind 0xd. The first HUD is built after the server enter, so the text is kept until
+    /// <see cref="SayHeldNotice"/>.</summary>
+    public void NotifyNoticeIfChanged(long characterId)
+    {
+        if (!InGuild || noticeCharacterId == characterId) return;
+        heldNotice = GuildNotice;
+        noticeCharacterId = characterId;
+        SayHeldNotice();
+    }
+
+    /// <summary>The kept notice's chat line, once a chat log listens.</summary>
+    public void SayHeldNotice()
+    {
+        if (heldNotice.Length == 0 || ChatLine == null) return;
+        string notice = heldNotice;
+        heldNotice = "";
+        ChatLine(ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), notice), 0xd);
     }
 
     /// <summary>m_nextRefreshTime: the last day check's server time, set by the guild info (:1546) and by Update, 0 after
@@ -1727,10 +1818,10 @@ public sealed class GuildBook
     {
         name ??= "";
         if (InGuild || HasInvite) return false;
-        if (name.Length < NameLengthMin) { Notice?.Invoke(CommonByKey("s_guild_err_invalide_create_name"), 1, true); return false; }
+        if (name.Length < NameLengthMin()) { Notice?.Invoke(CommonByKey("s_guild_err_invalide_create_name"), 1, true); return false; }
         if (CheckName?.Invoke(name) is { } message) { Notice?.Invoke(message, 1, true); return false; }
         if (Level() is not { } level) return false;
-        if ((ushort)level <= CreateMinLevel) { ShowGuildError(1, 0x13, 0); return false; }
+        if ((ushort)level <= CreateMinLevel()) { ShowGuildError(1, 0x13, 0); return false; }
         Send(new GuildCreateRequest(name));
         return true;
     }
@@ -1967,7 +2058,7 @@ public sealed class GuildBook
         1 => Common(0x403),
         >= 3 and <= 8 => Common(0x401 + code),
         >= 0xa and <= 0x12 => Common(0x400 + code),
-        0x13 => ClientFormat.Format(Common(0x413), CreateMinLevel),   // BlockFormat<int>(0x413, GuildCreateMinLevel)
+        0x13 => ClientFormat.Format(Common(0x413), CreateMinLevel()),   // BlockFormat<int>(0x413, GuildCreateMinLevel)
         >= 0x14 and <= 0x1c => Common(0x400 + code),
         0x1e => Common(0x41d),
         0x20 => Common(0x41e),

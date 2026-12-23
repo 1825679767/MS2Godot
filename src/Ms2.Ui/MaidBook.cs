@@ -42,6 +42,16 @@ public sealed class MaidBook
     /// <summary>CManufactureManager::FUN_140d51370: the manufacture record of a key.</summary>
     public bool TryGetCraft(long id, out ManufactureRecord craft) => crafts.TryGetValue(id, out craft);
 
+    /// <summary>The count of UIUpperHudDialog::UpdateMaidReadyCount (@0x141357d90, uiupperhuddialog.cpp:710-731): the user maids
+    /// with m_n4c above 0 whose manufacture record names a known recipe and is ready by the server's time. No allocation.</summary>
+    public int CountReady(Func<int, bool> hasRecipe, long serverTime)
+    {
+        int ready = 0;
+        foreach (var (uid, maid) in user)
+            if (maid is { Value4C: > 0 } && crafts.TryGetValue(uid, out var craft) && craft.ReadyTime <= serverTime && hasRecipe(craft.RecipeId)) ready++;
+        return ready;
+    }
+
     /// <summary>CFieldMaidManager::OnPacket (@0x14127e250): mode 0 sets the maid by its uid, mode 1 removes the uid.</summary>
     public void Apply(FieldMaidPacket packet)
     {
@@ -111,6 +121,9 @@ public sealed class MaidBook
         }
         return function ?? "";
     }
+
+    /// <summary>CUserMaidManager::GetMaid: the own maid of the uid, else null.</summary>
+    public MaidRecord FindUser(long uid) => user.TryGetValue(uid, out var m) ? m : null;
 
     /// <summary>CNpc::GetMaid (@0x141093800): the field maid of the uid, else the user maid, else null.</summary>
     public MaidRecord Find(long uid)

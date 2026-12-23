@@ -14,6 +14,7 @@ namespace Ms2.Ui.Tests;
 /// <see cref="WeddingEmotionTable"/> (weddingemotiondata.cpp:68), and <see cref="WeddingEmotionPlayback"/>
 /// (stateweddingemotiondata.cpp).
 /// </summary>
+[NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
 public sealed class WeddingFlowTests
 {
@@ -116,6 +117,67 @@ public sealed class WeddingFlowTests
         Assert.That(p1e.ReadByte(), Is.EqualTo(3));
         Assert.That(p1e.ReadBool(), Is.True);
         Assert.That(p1e.Available, Is.EqualTo(0));
+    }
+
+    /// <summary>WeddingManager::OnResult 0xF / 0x10 / 0x11 (weddingmanager.cpp:584-586, FUN_140d73ff0): an OK box, not a passing notice.</summary>
+    [TestCase(0x0f, "s_wedding_result_send_wedding_hall_reservation")]
+    [TestCase(0x10, "s_wedding_result_send_wedding_hall_reservation_change")]
+    [TestCase(0x11, "s_wedding_result_send_wedding_hall_reservation_cancel")]
+    public void ASentReservationRequestShowsAnOkBox(int result, string key)
+    {
+        var boxes = new List<MessageBoxData>();
+        var notices = new List<string>();
+        var flow = new WeddingFlowController { Manager = new WeddingManagerState(), Str = k => k, ShowBox = boxes.Add, SystemNotice = notices.Add };
+        Assert.That(flow.HandlePacket(new WeddingPacket(0x02) { Result = (byte)result }), Is.True);
+        Assert.That(boxes.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[] { (0, key) }));
+        Assert.That(notices, Is.Empty);
+    }
+
+    /// <summary>A manager's answer takes back the manager's own box, also from the queue; a box of another window that is up stays.</summary>
+    [GameData]
+    [TestCase("proposal")]
+    [TestCase("step")]
+    [TestCase("waiting")]
+    public void AnAnswerTakesBackOnlyTheManagersOwnBox(string which)
+    {
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            var flow = new WeddingFlowController { Manager = new WeddingManagerState(), Str = k => k, StrById = _ => "{0}" };
+            void Ask() => flow.HandlePacket(which switch
+            {
+                "proposal" => new WeddingPacket(0x03) { Id = 5, Name = "Groom" },
+                "step" => new WeddingPacket(0x1E) { Result = 1 },
+                _ => new WeddingPacket(0x02) { Result = 0x11 },
+            });
+            void Answer()
+            {
+                if (which == "proposal") flow.HandlePacket(new WeddingPacket(0x02) { Result = 5 });
+                else if (which == "step") flow.HandlePacket(new WeddingPacket(0x1F) { Result = 3 });
+                else flow.CloseWaitingBox();
+            }
+            Ask();
+            Assert.That(MessageBoxQueue.Current(), Is.Not.Null, "the manager's box is up");
+            Answer();
+            Assert.That(MessageBoxQueue.Current(), Is.Null, "and is taken back");
+
+            Ask();
+            var own = MessageBoxQueue.Current();
+            var other = MessageBoxQueue.Create(1, "another window's question", null, "");
+            MessageBoxQueue.Show(other);
+            Assert.That((MessageBoxQueue.Current(), MessageBoxQueue.Contains(own)), Is.EqualTo((other, true)));
+            Answer();
+            Assert.That(MessageBoxQueue.Current(), Is.SameAs(other), "the other window's box stays");
+            Assert.That(MessageBoxQueue.Contains(own), Is.False, "the waiting one is gone");
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
     }
 
     [Test]
@@ -232,7 +294,8 @@ public sealed class WeddingFlowTests
         var sent = new List<IOutPacket>();
         var notices = new List<string>();
         var entered = new List<WeddingEmotionPayload>();
-        int exits = 0, nextBoxes = 0, curState = 1;
+        int exits = 0, curState = 1;
+        var taken = new List<MessageBoxData>();
         string faced = null;
 
         var flow = new WeddingFlowController
@@ -242,7 +305,7 @@ public sealed class WeddingFlowTests
             FindFieldUserByName = n => n == "Bride" ? (20L, (byte)1) : null,
             CurrentStateId = () => curState,
             ShowBox = boxes.Add,
-            NextBox = () => nextBoxes++,
+            CloseBox = taken.Add,
             Send = sent.Add,
             SystemNotice = notices.Add,
             ChatNotice = (t, _) => notices.Add(t),
@@ -251,6 +314,16 @@ public sealed class WeddingFlowTests
             ExitEmotionState = () => { exits++; curState = 1; },
         };
         state.Applied += m => flow.HandlePacket(m);
+
+        // OnResult 0xf / 0x10 / 0x11 (weddingmanager.cpp:587-595): an OK box each, no notice
+        foreach (byte result in new byte[] { 0x0f, 0x10, 0x11 }) state.OnPacket(new WeddingPacket(0x02) { Result = result });
+        Assert.That(boxes.Select(b => (b.Type, b.Msg)), Is.EqualTo(new[]
+        {
+            (0, "s_wedding_result_send_wedding_hall_reservation"), (0, "s_wedding_result_send_wedding_hall_reservation_change"),
+            (0, "s_wedding_result_send_wedding_hall_reservation_cancel"),
+        }));
+        Assert.That(notices, Is.Empty);
+        boxes.Clear();
 
         // Mode 3: incoming proposal -> timed box, accept (1), decline (2), timeout (6)
         Assert.That(state.OnPacket(new WeddingPacket(0x03) { Id = 20L, Name = "Bride" }), Is.True);
@@ -297,7 +370,7 @@ public sealed class WeddingFlowTests
         curState = WeddingFlowController.WeddingEmotionStateId;
         Assert.That(state.OnPacket(new WeddingPacket(0x06) { Proxy = SampleProxy(1) }), Is.True);
         Assert.That(state.ProxyState, Is.EqualTo(1));
-        Assert.That(nextBoxes, Is.GreaterThan(0));
+        Assert.That(taken.Last(), Is.SameAs(sentBox));
         Assert.That(curState, Is.EqualTo(1));
 
         // Mode 8: divorce request -> Yes sends 0x0d, No sends 0x0e
@@ -320,7 +393,8 @@ public sealed class WeddingFlowTests
         var sent = new List<IOutPacket>();
         var entered = new List<WeddingEmotionPayload>();
         string typed = "";
-        int nextBoxes = 0, exits = 0, curState = 1;
+        int exits = 0, curState = 1;
+        var taken = new List<MessageBoxData>();
 
         var flow = new WeddingFlowController
         {
@@ -328,7 +402,7 @@ public sealed class WeddingFlowTests
             CharacterId = () => 10L,
             CurrentStateId = () => curState,
             ShowBox = boxes.Add,
-            NextBox = () => nextBoxes++,
+            CloseBox = taken.Add,
             ReadBoxInput = _ => typed,
             Send = sent.Add,
             EnterEmotionState = p => { entered.Add(p); curState = WeddingFlowController.WeddingEmotionStateId; },
@@ -383,7 +457,7 @@ public sealed class WeddingFlowTests
         // Mode 0x1F result 3 ends step sequence and pops box
         Assert.That(state.OnPacket(new WeddingPacket(0x1F) { Result = 3 }), Is.True);
         Assert.That(state.Step, Is.EqualTo(WeddingManagerState.StepMax + 1));
-        Assert.That(nextBoxes, Is.GreaterThan(0));
+        Assert.That(taken.Single(), Is.SameAs(boxes.Last()));
 
         // Mode 0x27 result 2 plays table emotion; result 3 stops it
         Assert.That(state.OnPacket(new WeddingPacket(0x27) { Result = 2, EmotionId = 5, EmotionFlagB2D = true, EmotionFlagB2C = true, EmotionValue = 4000 }), Is.True);

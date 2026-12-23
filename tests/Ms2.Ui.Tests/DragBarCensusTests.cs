@@ -22,8 +22,6 @@ public class DragBarCensusTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
 
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
@@ -89,8 +87,7 @@ public class DragBarCensusTests
     static void Init()
     {
         var d = DataSets.Dir();
-        packs ??= new PackSet(d);
-        src ??= new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        packs ??= TestData.Packs(d);
     }
 
     [GameData]
@@ -98,11 +95,11 @@ public class DragBarCensusTests
     public void TheDragBarMovesTheWindow(string name)
     {
         Init();
-        var t = tables ?? new GameTables(packs, "en");
+        var t = tables ?? GameTables.Shared(packs, "en");
         var (barName, _, make) = Dialogs.First(x => x.Name == name);
         var c = make();
         string movie = c.Movie;
-        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        var (rt, p) = TestData.SweepSource(packs, c.Movie).Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
         var host = new UiHost(p, c, new UiModel(tables ??= t));
         host.Folder = new Memory();

@@ -45,6 +45,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
     public Action<Item> PreviewItem;
     /// <summary>MyPC::FUN_14152e2f0: the worn item a bag item is compared with; null when none.</summary>
     public Func<Item, Item> WornFor = _ => null;
+    /// <summary><see cref="InventoryController.PlayDaggerSwap"/>: the bag item and the worn item its tooltip compares.</summary>
+    public Action<Item, Item> DaggerSwap = (_, _) => { };
 
     long[] petSlots;                                   // each PetSlot's m_nPetItemUid; null while the bag is not made
     PetInventory petBagEvents;                         // the model the bag listens to (the item hub, FUN_1419cae20)
@@ -150,6 +152,50 @@ public partial class PetSystemDialogController : IPetSlotOwner
                 if (b.TryEntry(i, out var e) && Model.IsItemUsedByQuest(FindItem(e.Uid))) Host.Push(b.SlotName(i));
     }
 
+    /// <summary>The player state the bag slots' cooldowns are read with; null shows none.</summary>
+    public Func<Skills.SlotWorld> SlotWorld;
+
+    /// <summary>Each pet bag slot's own AS object (DragSlot's m_value18), which the cooldown events call.</summary>
+    readonly Dictionary<int, object> petSlotObjects = new();
+
+    public override void OnBindData(string name, object data)
+    {
+        base.OnBindData(name, data);
+        if (PetBagIndex(name) is int i and >= 0) petSlotObjects[i] = data;
+    }
+
+    protected internal override void OnUnload()
+    {
+        base.OnUnload();
+        petSlotObjects.Clear();
+    }
+
+    /// <summary>PetSlot::vfunc_23 (@0x140dbbee0, petslot.cpp:360): NotifyCooldownStart with the slot item's skill
+    /// (GetPetItemType) runs the slot's onCooldownStart(remain, total).</summary>
+    public void OnCooldownStarted(ulong key) => EachCoolingSlot((w, id, slot) =>
+    {
+        if (Skills.SkillSlotState.NotifyCooldownStart(w, id, key, out float remain, out float total))
+            Host.Invoke(slot, "onCooldownStart", (double)remain, (double)total);
+    });
+
+    /// <summary>PetSlot::vfunc_24 (@0x140dbbf30, petslot.cpp:366): the same for a cooldown that ended.</summary>
+    public void OnCooldownEnded(ulong key) => EachCoolingSlot((w, id, slot) =>
+    {
+        if (Skills.SkillSlotState.NotifyCooldownEnd(w, id, key)) Host.Invoke(slot, "onCooldownEnd");
+    });
+
+    void EachCoolingSlot(Action<Skills.SlotWorld, uint, object> notify)
+    {
+        if (petSlots == null || SlotWorld == null || Model == null || Host == null || closing || IsClosed) return;
+        Skills.SlotWorld w = null;
+        for (int i = 0; i < petSlots.Length; i++)
+        {
+            if (!petSlotObjects.TryGetValue(i, out var slot) || slot == null || PetSlotItem(i) is not { } e) continue;
+            int skill = Model.Tables.Items.Get(e.Id)?.SkillId ?? 0;
+            if (skill > 0) notify(w ??= SlotWorld(), (uint)skill, slot);
+        }
+    }
+
     IEnumerable<string> PetBagBindings()
     {
         if (petSlots == null) yield break;
@@ -167,8 +213,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
 
     /// <summary>PetSlot::vfunc_0 (@0x140dbb860): with the local player and the slot's item, the worn item it is compared with
     /// (MyPC::FUN_14152e2f0; none when that is the item itself), ASTooltip(the player, 0x80, 2).FUN_1409e13a0(worn, item),
-    /// SetEnablePutonBoth("", vfunc_22: DragSlot's empty name), and the slot being enabled, SetEnablePreviewBoth(none, item).
-    /// STILL-OPEN: the dagger swap sound (s_strChangeDagger) needs the audio.</summary>
+    /// SetEnablePutonBoth("", vfunc_22: DragSlot's empty name), the dagger swap sound (:326-333, <see cref="DaggerSwap"/>), and
+    /// the slot being enabled, SetEnablePreviewBoth(none, item).</summary>
     IDictionary<string, object> PetBagTooltip(int index)
     {
         if (Model == null || !Model.HasLocalPlayer || AsItem(PetSlotItem(index)) is not { } item) return new AsTooltip();
@@ -177,6 +223,7 @@ public partial class PetSystemDialogController : IPetSlotOwner
         var tip = new ItemTooltip(Model, PetBagTipFlags) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         if (!tip.FillCompare(worn, item)) return new AsTooltip();
         tip.SetEnablePutonBoth("", "");
+        DaggerSwap(item, worn);
         tip.SetEnablePreviewBoth(null, item);
         return tip.Data;
     }

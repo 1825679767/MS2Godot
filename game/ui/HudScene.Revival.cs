@@ -102,6 +102,10 @@ public partial class HudScene
         RevivalWiring.Connect(e, live.Me, () => live.FieldId, _ => RevivalFieldData(live),
             live.SendRevival, text => SystemNoticeText(text), id => hudModel.Tables.Common(id),
             id => hudModel.Tables.MapName(id), PaidInputs(live), RoomInputs(live));
+        // a merat revive with too little merat: CUIService::FUN_141add1f0 = ShowLackMeratAsk (uirevivaldialog.cpp:455)
+        e.PaymentShort = () => SmartPushNotices.ShowLackMeratAsk();
+        // WorldService::FUN_141bdb660(8) (uirevivaldialog.cpp:637): the house's own rule against paid revives
+        e.PaidRevivalOffByWorld = () => live.CubeMap.PermissionApplies(8, live.OwnAccountId, hudModel.HasLocalPlayer, live.Party.IsMemberByAccountId);
         e.BossBarShown = () => TargetBar?.BossBarShown == true;
         e.BossBarBottom = () => TargetBar?.BossBarBottom ?? 0;
         e.BossBarVersion = () => TargetBar?.BossLayoutVersion ?? 0;

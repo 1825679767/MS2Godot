@@ -1481,7 +1481,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         var e = Shown(i);
         var w = World();
         int k = -1;
-        if (!Skills.QuickSlotEdit.Remove(w, Send, e.SkillId, e.ItemId, e.ItemUid, page, i,
+        if (!Skills.QuickSlotEdit.Remove(w, Send, Notice, e.SkillId, e.ItemId, e.ItemUid, page, i,
                 () =>
                 {
                     // ours: recorded over the page before the put back writes it, so the slot shows empty until the

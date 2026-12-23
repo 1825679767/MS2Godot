@@ -144,6 +144,28 @@ public class GameRuleSalesTests
         Assert.That((s.SuperChatRate, s.WorldChatRate, s.ChannelChatRate), Is.EqualTo((0u, 0u, 0u)), "Clear runs every vfunc_6");
     }
 
+    /// <summary>NotifyGameEventChanged("SaleChat") (UIMessenger::FUN_141a0f550, uimessenger.cpp:1254): raised with the new rates in place.</summary>
+    [Test]
+    public void AChatSaleIsNotifiedWhenItStartsAndWhenItEnds()
+    {
+        var s = new GameRuleSales();
+        var seen = new List<(uint, uint)>();
+        s.ChatSaleChanged += () => seen.Add((s.WorldChatRate, s.ChannelChatRate));
+        s.Apply(Events(0, Gem(3, 700)));
+        Assert.That(seen, Is.Empty, "another sale");
+        s.Apply(Events(0, Chat(1, 2500, 4000)));
+        Assert.That(seen, Is.EqualTo(new[] { (2500u, 4000u) }));
+        s.Apply(Removed(1));
+        Assert.That(seen.Last(), Is.EqualTo((0u, 0u)));
+        Assert.That(seen, Has.Count.EqualTo(2));
+        s.Clear();
+        Assert.That(seen, Has.Count.EqualTo(2), "no chat sale held");
+        s.Apply(Events(0, Chat(2, 100, 200), Chat(4, 100, 200)));
+        seen.Clear();
+        s.Clear();
+        Assert.That(seen, Is.EqualTo(new[] { (0u, 0u) }), "once for all");
+    }
+
     /// <summary>CGameRule::GetWorldChatMeratCost (@0x140477210) = FUN_140482050(constant, rate) (gamerule.cpp:360).</summary>
     [TestCase(5u, 0u, 5u)]
     [TestCase(5u, 2000u, 4u)]

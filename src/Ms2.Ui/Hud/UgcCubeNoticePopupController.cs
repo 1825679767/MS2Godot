@@ -4,7 +4,7 @@ namespace Ms2.Ui.Hud;
 /// The movie side of one <see cref="CubeNoticePopup"/>: UIUGCCubeNoticePopup's uiugccubenoticepopup ("UI" + GetTypeName
 /// "UGCCubeNoticePopup"), loaded on layer 7 (the constructor's LoadSwf(7)), hidden at load (m_58 = 0), its root the entity
 /// (vfunc_41: CreateGameEntity of the root). OnLoadComplete is the base, then SetVisible(1); the text goes to the root's
-/// setText(title, text) and setShow(bool); the place to the root's x / y (UpdateScreenPosition).
+/// setText(title, text) and setShow(bool); the root's visibility (hidden at load) follows the popup's; the place to the root's x / y (UpdateScreenPosition).
 /// </summary>
 public sealed class UgcCubeNoticePopupController : UiController
 {
@@ -23,6 +23,7 @@ public sealed class UgcCubeNoticePopupController : UiController
         Popup = popup;
         popup.SetTextCall = (title, text) => { if (Host?.Entity != null) Host.Invoke(Host.Entity, "setText", title, text); };
         popup.SetShowCall = on => { if (Host?.Entity != null) Host.Invoke(Host.Entity, "setShow", on); };
+        popup.SetVisibleCall = on => { if (Host?.Entity != null) Host.SetVisible(Host.Entity, on); };
     }
 
     public override void OnLoadComplete()

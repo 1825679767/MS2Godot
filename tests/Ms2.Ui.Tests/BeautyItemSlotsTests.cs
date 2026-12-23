@@ -80,6 +80,52 @@ public class BeautyItemSlotsTests
         Assert.That((int)s.SlotOfId(32), Is.EqualTo(5), "no answer: the model's first group");
     }
 
+    /// <summary>FUN_141420b30 (unit_141420a70.cpp:39-108): the hand of a one-handed item that fits both.</summary>
+    [Test]
+    public void APairedItemTakesTheHandTheClientPicks()
+    {
+        const int left = 4, right = 5, dagger = 50, skin = 51, staff = 52;
+        var (s, items) = Make();
+        items[dagger] = new ItemData { Type = 1, Subtype = 0x1f, ItemPreset = 3 };
+        items[skin] = new ItemData { Type = 1, Subtype = 0x1f, ItemPreset = 3, SkinType = 1 };
+        items[staff] = new ItemData { Type = 1, Subtype = 0x32, ItemPreset = 2 };
+        var worn = new Dictionary<(int Slot, int Layer), EquipItem>();
+        var level = new Dictionary<EquipItem, int>();
+        bool compare = true;
+        s.WornPairSlot = d => s.PairSlotOf(d, (slot, layer) => worn.GetValueOrDefault((slot, layer)),
+            slot => worn.GetValueOrDefault((slot, 1)) ?? worn.GetValueOrDefault((slot, 0)), compare, e => level[e]);
+        void Wear(int slot, int layer, int id, int itemLevel)
+        {
+            var e = new EquipItem { Id = id, Slot = (EquipSlot)slot };
+            worn[(slot, layer)] = e; level[e] = itemLevel;
+        }
+
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(right), "bare hands");
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(right), "a skin with no weapon: the model's first group");
+        Wear(left, 0, dagger, 20);
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(left), "the only armed hand");
+        worn.Clear();
+        Wear(right, 0, dagger, 30);
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(left), "the free hand");
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(right));
+        Wear(left, 0, dagger, 20);
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(left), "the lower item is the left one");
+        compare = false;
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(right), "without the level rule");
+        compare = true;
+        Wear(left, 0, dagger, 30);
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(right), "level with each other");
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(right), "no skin yet: the right one first");
+        Wear(right, 1, skin, 1);
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(left), "then the left one");
+        Wear(left, 1, skin, 1);
+        Assert.That((int)s.SlotOfId(skin), Is.EqualTo(right));
+        worn.Clear();
+        Wear(right, 0, staff, 30);
+        Assert.That((int)s.SlotOfId(dagger), Is.EqualTo(right), "a two-handed weapon is replaced");
+        Assert.That(s.NewItem(dagger)?.Slot, Is.EqualTo((EquipSlot)right), "the preview has its item");
+    }
+
     [Test]
     public void ANewPreviewItemTakesTheDataRankAndTheSlotOfItsId()
     {

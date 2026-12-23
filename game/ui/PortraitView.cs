@@ -100,6 +100,7 @@ public sealed partial class PortraitView : Node
                 RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             };
             AddChild(view);
+            AlphaSortGuard.Attach(view);
             copy = visual;
             view.AddChild(copy);
             camera = new Camera3D { Fov = Fov, Near = Near, Far = Far, KeepAspect = Camera3D.KeepAspectEnum.Height, Current = true, Compositor = Ms2Bloom.GammaOut(),   // character_lit writes gamma values

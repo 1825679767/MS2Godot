@@ -51,6 +51,7 @@ public partial class HudScene
             Table = table,
             Now = () => live.ServerTime,
             CharacterId = () => live.CharacterId,
+            World = () => Ms2Godot.Flow.Session.ServerId,        // DAT_143ab2830, the picked server's id (scenestatemulti.cpp:552)
             InField = id => live.FieldUsers().Any(u => u.CharacterId == id),
             Portrait = p => live.FieldUsers().FirstOrDefault(u => u.CharacterId == p.CharacterId) is { } u
                 ? Net.ProfileImageService.Images.Path(u.CharacterId, u.Picture ?? "", true) : WeddingHallReservationDialogController.DefaultPortrait,
@@ -67,6 +68,7 @@ public partial class HudScene
         c.Unloaded += () => { weddingResvMovie?.Host.Unload(); weddingResvMovie?.QueueFree(); weddingResvMovie = null; };
         weddingResv = c;
         weddingResvMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        weddingResvMovie.AddChild(MovieVideo.ForOwnVideo(weddingResvMovie, assets.Packs));     // the hall page's movie (weddingpackage.xml videoPath)
         uiRoot.AddChild(weddingResvMovie);
     }
 
@@ -84,14 +86,7 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
         };
-        if (r.Notice(m) is { } notice) { SystemNoticeText(notice); return; }
-        if (r.Request(m) is not { } ask) return;
-        var box = MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
-        {
-            live.SendBirthdayWedding(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));
-            return true;
-        });
-        MessageBoxQueue.Show(box);
+        r.Show(m, text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice), () => EnsureWeddingFlow()?.CloseWaitingBox(), MessageBoxQueue.Show, live.SendBirthdayWedding);
     }
 
     // the live run's steps

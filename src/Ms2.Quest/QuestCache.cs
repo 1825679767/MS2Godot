@@ -1,5 +1,6 @@
 using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 
 namespace Ms2.Quest;
 
@@ -33,7 +34,7 @@ public sealed partial class QuestTable
         var featureOn = FeatureOn(featuresOff);
         if (cache == null) { outcome = null; return Load(packs, languages, locale, featureOn); }
         return cache.Get("quests", CacheConfig(languages, locale, featuresOff), CacheBuild,
-                         () => Load(packs, languages, locale, featureOn), t => t.Wire(featureOn), out outcome);
+                         () => Load(packs, languages, locale, featureOn), t => t.Wire(featureOn, BalanceOverlay.Of(packs)), out outcome);
     }
 
     /// <summary>
@@ -47,7 +48,7 @@ public sealed partial class QuestTable
         var featureOn = FeatureIn(featuresOn);
         if (cache == null) { outcome = null; return Load(packs, languages, locale, featureOn); }
         return cache.Get("quests", CacheConfigEnabled(languages, locale, featuresOn), CacheBuild,
-                         () => Load(packs, languages, locale, featureOn), t => t.Wire(featureOn), out outcome);
+                         () => Load(packs, languages, locale, featureOn), t => t.Wire(featureOn, BalanceOverlay.Of(packs)), out outcome);
     }
 
     /// <summary>Writes the cache file of this load when it is missing (the setup step).</summary>
@@ -67,10 +68,10 @@ public sealed partial class QuestTable
     internal static Func<string, bool> FeatureIn(IReadOnlyCollection<string> featuresOn) => f => string.IsNullOrEmpty(f) || featuresOn.Contains(f);
 
     /// <summary>A table read back from <see cref="Snapshot"/> bytes, wired as a parsed one.</summary>
-    public static QuestTable FromSnapshot(ReadOnlyMemory<byte> body, Func<string, bool> featureOn)
+    public static QuestTable FromSnapshot(ReadOnlyMemory<byte> body, Func<string, bool> featureOn, BalanceOverlay balance = null)
     {
         var t = Snapshot.Read<QuestTable>(body);
-        t.Wire(featureOn);
+        t.Wire(featureOn, balance);
         return t;
     }
 }
