@@ -66,6 +66,7 @@ public sealed partial class EffectInstance
         NotForceStop = OffFadeOut = LoopPart = AttachNode = false;
         GlowLights = GlowOwnLight = false;
         OffViewRadius = 0; offView = false;
+        LoopPeriod = 0;
         Visible = true;
         Transform = Transform3D.Identity;
         FileSpace = Transform3D.Identity;

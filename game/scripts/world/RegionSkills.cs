@@ -851,6 +851,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             fx.NotForceStop = part.NotForceStop;
             fx.OffFadeOut = part.OffFadeOut;
             fx.LoopPart = part.Loop;
+            fx.LoopPeriod = part.LoopPeriod;
             fx.AttachNode = part.AttachKind == 1;
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)

@@ -279,6 +279,11 @@ public sealed partial class EffectInstance : Node3D
         set { (waitLeft, float skip) = EffectPart.NifStart(value); if (skip > 0) t = skip; }
     }
     float waitLeft;
+    /// <summary>A bipedLoop part's period (<see cref="EffectPart.LoopPeriod"/>), 0 for none: CNifEffect::vfunc_9 (@0x14154a7e0,
+    /// nifeffectparam.cpp:831-843) takes the elapsed time back by the duration and starts every controller again there
+    /// (FUN_141851f90 @0x141851f90), the emitters' among them. The live particles age on, and a system with a
+    /// NiPSResetOnLoopCtlr empties, as its time goes back (<see cref="Advance"/>).</summary>
+    public float LoopPeriod;
     /// <summary>The part's own time: what its controllers and particles have run, from 0 (or from the skip of a negative
     /// <see cref="Delay"/>).</summary>
     public float Clock => t;
@@ -1839,6 +1844,7 @@ void fragment() {
                 }
             }
             if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); }
+            else if (LoopPeriod > 0 && t >= LoopPeriod) t %= LoopPeriod;
             return;
         }
         offView = false;
@@ -2436,6 +2442,7 @@ void fragment() {
     {
         t += dt;
         if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); return; }
+        if (LoopPeriod > 0 && t >= LoopPeriod) t %= LoopPeriod;
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below

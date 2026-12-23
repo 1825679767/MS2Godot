@@ -57,6 +57,13 @@ public sealed class EffectPart
     /// nif play at once for the own PC's effects and for everyone else's (<see cref="EffectReferRings{T}"/>); 0 for no limit,
     /// -1 for no part (CNifEffect::vfunc_3, :675-678).</summary>
     public int MyReferCount, OtherReferCount;
+    /// <summary>bipedLoop (CNifEffectParam::m_bBipedLoop, nifeffectparam.cpp:375): the nif starts again each time the part's
+    /// duration has passed (<see cref="LoopPeriod"/>), so a dance's props stay with the body's animation.</summary>
+    public bool BipedLoop;
+    /// <summary>The seconds after which the nif of a looping part starts again, its controllers as its particle emitters
+    /// (CNifEffect::vfunc_9 @0x14154a7e0, nifeffectparam.cpp:831-843); 0 for a part whose controllers run on. A part that does
+    /// not loop ends as its first period does (CEffect::vfunc_9).</summary>
+    public float LoopPeriod => BipedLoop && Loop && Duration > 0 ? Duration : 0f;
     /// <summary>The count for an effect of that caster kind: the own PC's or the others' (nifeffectparam.cpp:776-779, m_unk_18 the target's kind).</summary>
     public int ReferCount(int casterKind) => casterKind == EffectOwner.KindMyPc ? MyReferCount : OtherReferCount;
     /// <summary>The nif's name in the counts' rings: its path, lower case with '/'. Null for a part without a count.</summary>
@@ -342,6 +349,7 @@ public sealed class EffectTable
             {
                 p.NotForceStop = B((string)e.Attribute("notForceStop"), false);
                 p.OffFadeOut = B((string)e.Attribute("offFadeOut"), false);
+                p.BipedLoop = B((string)e.Attribute("bipedLoop"), false);
                 p.MyReferCount = I((string)e.Attribute("myReferCount"), 0);
                 p.OtherReferCount = I((string)e.Attribute("otherReferCount"), 0);
                 if ((p.MyReferCount > 0 || p.OtherReferCount > 0) && p.FilePath != null) p.ReferKey = p.FilePath.Replace('\\', '/').ToLowerInvariant();
