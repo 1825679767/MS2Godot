@@ -81,7 +81,8 @@ public sealed partial class NpcLayer
         public float ScaleAc = 1f;
         /// <summary>The npc row's model scale (m_spNpcData's m_model.m_fScale), the base of a pet's scale rate (<see cref="ScaleRateOf"/>).</summary>
         public float RowScale = 1f;
-        public Godot.Vector3 Target; public float TargetYaw; public int Sequence = -1; public string Playing = "";
+        public Godot.Vector3 Target; public float TargetYaw; public float Yaw;   // Yaw: vfunc_20's z, turning toward TargetYaw (SetYaw)
+        public int Sequence = -1; public string Playing = "";
         public short AnimKey;                     // m_nDE8: the last sync block's sequence key, 0 until one came (CNpc ctor, :509)
         public string OwnerEffect = "";           // m_strEC8: the owner effect (NpcNotice mode 1)
         public int OwnerActor, OwnerEffectId;     // m_nEC0: the pc the effect sits on (a boss block's owner actor); m_nEC4: the kept effect
@@ -596,7 +597,7 @@ public sealed partial class NpcLayer
         var model = pending == null ? ModelFor(row, kfm) : null;
         var root = new Node3D { Name = $"Npc{n.ObjectId}" };
         float scaleAc = e.Pet?.ScaleAc(row.Scale) ?? row.Scale;
-        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, RowScale = row.Scale, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
+        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, Yaw = n.Rotation.Z, RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, RowScale = row.Scale, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
         i.AniSpeed = row.AniSpeed * ScaleRateOf(i, 1f);
         i.DeadAction = row.RandomDeadDefaultAction(crtRand);
         i.Level = n.Level == 0 ? row.Level : (ushort)n.Level;
@@ -646,7 +647,7 @@ public sealed partial class NpcLayer
         Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet, false, n.MaidUid);
         if (i.Pending != null) SetHideReason(i, BodyLoadingHideReason, true);   // root, name tag and shadow until the body comes
         UpdateQuestVisibility(i);
-        if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
+        SetYaw(i, i.TargetYaw);
         // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688): the spawn's pose, in the field beside the npc
         if (World.NpcPresence.TerrainBody(row, i.Target, Mathf.DegToRad(i.TargetYaw)) is { } terrain) { i.TerrainBox = terrain; parent.AddChild(terrain); }
         // CNpc::vfunc_12 (unit_14108e1e0_npcactorandvibrate.cpp:593-597): the spawn fade unless the row turns it off
@@ -889,7 +890,6 @@ public sealed partial class NpcLayer
         if (model == null) return true;
         var old = i.Visual;
         int playing = i.Sequence;   // the target sequence id UnsetActorManager keeps (AnimationService.cpp:1333-1337)
-        var turn = i.Placeholder || old == null ? new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0) : old.Rotation;
         bool shadow = i.Root.GetNodeOrNull(FieldShadows.ShadowNode) != null;
         if (old != null) { i.Root.RemoveChild(old); old.QueueFree(); }
         i.Model = model;
@@ -898,7 +898,7 @@ public sealed partial class NpcLayer
         i.Sequence = -1; i.Playing = "";
         BuildBody(i, model, row);
         ReleaseStaged();
-        i.Visual.Rotation = turn;
+        SetYaw(i, i.Yaw);
         i.VisualBase = i.Visual.Position;
         if (shadow) FieldShadows.ModelCasters(i.Visual, FieldShadows.NpcKind(row));
         else FieldShadows.Character(i.Root, i.Visual, FieldShadows.NpcKind(row), row.ShadowScale, 1f);
@@ -1667,7 +1667,7 @@ public sealed partial class NpcLayer
             {
                 PartsPosed = parts >= 0, PartBoxes = parts > 0 ? i.PartBoxes.AsMemory(0, parts) : default,
                 Id = id, Position = p,
-                Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row, p, i.TargetYaw, i.ScaleAc * i.BuffRatio, bound, lift),
+                Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row, p, i.Yaw, i.ScaleAc * i.BuffRatio, bound, lift),
                 Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, PetOfSelf = i.Pet && i.PetOwner != 0 && i.PetOwner == SelfObjectId(), Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
                 CorpseHit = corpse, Dead = i.Dead, DefenceMaterial = row.DefenceMaterial, Boss = row.IsBoss, FixedBig = row.FixedBigMonster,
                 CollisionOffset = Ms2.Ui.Skills.SkillHit.CollisionOffset(row), BoundOffset = bound, Lift = lift,
@@ -1693,7 +1693,7 @@ public sealed partial class NpcLayer
     /// </summary>
     static bool CorpseBox(NpcRow row, Inst i, System.Numerics.Vector3 p, out Ms2.Ui.Skills.HitBox box)
     {
-        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.TargetYaw, SequenceLift(i));
+        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.Yaw, SequenceLift(i));
         box = placed.GetValueOrDefault();
         return placed.HasValue;
     }
@@ -2449,12 +2449,12 @@ public sealed partial class NpcLayer
     }
 
     /// <summary>The npc's position in the client's z-up coordinates (vfunc_18) and its rotation z in degrees (vfunc_20, the
-    /// one the moves set, not the eased visual); null when there is no npc of the id.</summary>
+    /// one it has now, not the target it still turns to); null when there is no npc of the id.</summary>
     public (System.Numerics.Vector3 Pos, float RotZ)? PoseOf(int id)
     {
         if (!inst.TryGetValue(id, out var i) || i.Root == null || !GodotObject.IsInstanceValid(i.Root)) return null;
         var g = i.Root.GlobalPosition;
-        return (new System.Numerics.Vector3(g.X, -g.Z, g.Y), i.TargetYaw);
+        return (new System.Numerics.Vector3(g.X, -g.Z, g.Y), i.Yaw);
     }
 
     /// <summary>The pc of an object id an owner effect is kept on (WorldService::FindPCById: the own pc or another player's
@@ -2525,7 +2525,7 @@ public sealed partial class NpcLayer
         var p = i.Root.Position;
         float? gravity = SceneGravity();
         var launch = Ms2.Ui.Skills.NpcDeathPush.Make(i.PushSkill, row.PushUp, row.PushBack, i.PushDirection, i.PushRight,
-            i.PushForward, new System.Numerics.Vector3(p.X, -p.Z, p.Y), i.Placeholder ? i.TargetYaw : Mathf.RadToDeg(i.Visual.Rotation.Y),
+            i.PushForward, new System.Numerics.Vector3(p.X, -p.Z, p.Y), i.Yaw,
             new System.Numerics.Vector3(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight), gravity, crtRand);
         if (launch is not { } l) return;
         ReleasePushBody(i);
@@ -3038,7 +3038,7 @@ public sealed partial class NpcLayer
                 (i.Step ??= new Ms2.Net.Replay.NpcStepGround()).Begin(P(line), P(vel));
             }
             i.TargetYaw = b.RotationZ;
-            if (b.Rotates && !i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(b.RotationZ), 0);
+            if (b.Rotates) SetYaw(i, b.RotationZ);
         }
         // vfunc_59(0xd, StateHitData, 0, 1) after the place (:1014-1023): forced, so a hit while in the state enters it anew
         if (fresh && b.State == 0xd && i.State == 0xd)
@@ -3521,7 +3521,7 @@ public sealed partial class NpcLayer
         {
             float yaw = r == 0f ? i.TargetYaw : r;
             i.TargetYaw = yaw;
-            if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(yaw), 0);
+            SetYaw(i, yaw);
         }
         return true;
     }
@@ -3945,7 +3945,7 @@ public sealed partial class NpcLayer
                 if (drawn != i.Root.Position) i.Root.Position = drawn;
             }
             else if (next != pos) i.Root.Position = next;
-            if (!i.Placeholder) Turn(i, dt);
+            Turn(i, dt);
             if (i.EffectUi != null) PlaceEffectUi(i);
             if (i.State == 0x10) { CastLoopStep(i); SkillEnd(i); }
             else if (i.State == 0xd) HitStep(i, dt);
@@ -3996,7 +3996,7 @@ public sealed partial class NpcLayer
     {
         LivePathTrace.Frame();
         foreach (var (id, i) in inst)
-            if (i.Root != null && GodotObject.IsInstanceValid(i.Root) && !i.Dead) LivePathTrace.Row(2, id, i.Root.GlobalPosition, i.Placeholder ? Mathf.DegToRad(i.TargetYaw) : i.Visual.Rotation.Y);
+            if (i.Root != null && GodotObject.IsInstanceValid(i.Root) && !i.Dead) LivePathTrace.Row(2, id, i.Root.GlobalPosition, Mathf.DegToRad(i.Yaw));
     }
 
     /// <summary>
@@ -4026,12 +4026,20 @@ public sealed partial class NpcLayer
     /// </summary>
     static void Turn(Inst i, float dt)
     {
-        float cur = Mathf.RadToDeg(i.Visual.Rotation.Y);
+        float cur = i.Yaw;
         float delta = Mathf.Wrap(i.TargetYaw - cur, -180f, 180f);
         if (delta == 0 || i.TurnCap <= 0) return;
         float step = Mathf.Sign(delta) * Mathf.Min(Mathf.Abs(delta) / 0.1f, i.TurnCap) * dt;
         cur = Mathf.Abs(delta) < Mathf.Abs(step) ? i.TargetYaw : cur + step;
-        i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(Mathf.Wrap(cur, -180f, 180f)), 0);
+        SetYaw(i, Mathf.Wrap(cur, -180f, 180f));
+    }
+
+    /// <summary>vfunc_21 with a z rotation: the npc's yaw now (vfunc_20), kept here so that its readers (the hit box, the poses)
+    /// make no engine call, and its body's. A placeholder's body does not turn; the one that comes is put at the yaw.</summary>
+    static void SetYaw(Inst i, float yaw)
+    {
+        i.Yaw = yaw;
+        if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(yaw), 0);
     }
 
     /// <summary>Check: each npc's applied position is the recorded one after the same number of blocks.</summary>
