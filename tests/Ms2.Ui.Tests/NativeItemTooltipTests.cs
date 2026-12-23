@@ -100,6 +100,24 @@ public class NativeItemTooltipTests
 
     // ---- the texts ----
 
+    [Test]
+    public void AMaidsWorkStandsUnderTheUsePeriod()
+    {
+        var work = Texts("m_itemManufacture", ("itemUsePeriod", "until"), ("itemManufacture", "makes a ring"));
+        var period = Texts("m_itemUsePeriod", ("itemUsePeriod", "until"), ("itemManufacture", "makes a ring"));
+        Assert.That(work, Has.Count.EqualTo(1));
+        Assert.That(work[0].Text, Is.EqualTo("makes a ring"));
+        Assert.That(work[0].Y, Is.EqualTo(period[0].Y + period[0].H + 9).Within(0.01));
+    }
+
+    [TestCase("Movie/item/a.usm", TipKind.Movie)]
+    [TestCase("Image/blueprint/a.png", TipKind.Image)]
+    public void ABlueprintsPictureIsDrawnWhereAFilmWouldPlay(string path, TipKind kind)
+    {
+        var shown = ItemTooltipLayout.Make(Item(("itemMovie", path)), new Parts(), StageH).Pieces.Single(p => p.Text == path);
+        Assert.That((shown.Kind, shown.W, shown.H), Is.EqualTo((kind, 384.0, 240.0)));
+    }
+
     static List<TipPiece> Texts(string child, params (string Key, object Value)[] more)
         => ItemTooltipLayout.Make(Item(more), new Parts(), StageH).Pieces.Where(p => p.Kind == TipKind.Text && p.Child == child).ToList();
 

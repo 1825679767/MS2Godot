@@ -253,6 +253,7 @@ public sealed class ItemTooltipLayout
         cur = Block(d, "itemCreateTime", "m_itemCreateTime", cur, 9, 20);
         cur = Block(d, "designOrgItemName", "m_designOrgItemName", cur, 0, 20);
         cur = Block(d, "itemUsePeriod", "m_itemUsePeriod", cur, 9);
+        cur = Block(d, "itemManufacture", "m_itemManufacture", cur, 9, wrap: true);
 
         // the foot: what cannot be done with the item, and its price
         string no = Str(d, "notExchange"), sell = Str(d, "itemSellPrice");

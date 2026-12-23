@@ -304,6 +304,41 @@ public class ItemTooltipLinesTests
         Assert.That(rates, Is.GreaterThan(0));
     }
 
+    /// <summary>SetMaidInfo (:822): the own maid of a maid item gives its name and what she makes.</summary>
+    [Test]
+    [GameData]
+    public void AMaidItemShowsHerNameAndHerWork()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => x.MaidId > 0 && m.Tables.MaidSpecialty(x.MaidId) != null && m.Tables.MaidInfo(x.MaidId) != null);
+        if (d == null) Assert.Ignore("the data has no maid with a description");
+        var book = new MaidBook();
+        m.Maids = () => book;
+        AsTooltip Tooltip() => Tip(m, Held(m, new EquipItem { Id = d.Id, Uid = 70, Rarity = 1, Amount = 1 }));
+        void Maid(string name, byte work) => book.Apply(new UserMaidPacket.Add(new MaidRecord(0, 0, 70, 0, 0, 0, d.Id, d.MaidId, work, 0, 1, 0, 0, Array.Empty<int>(),
+            new MaidProfile(Name: name))));
+        string table = m.Tables.ItemName(d.Id);
+        Assert.That(Tooltip().ContainsKey("itemManufacture"), Is.False);
+        Maid("", 0);
+        Assert.That(Tooltip()["itemName"], Is.EqualTo(table));
+        Maid("Rose <b>", 0);
+        Assert.That(Tooltip()["itemName"], Is.EqualTo(PlayerText.Escape("Rose <b>")));
+        Assert.That(Tooltip().ContainsKey("itemManufacture"), Is.False);
+
+        int recipe = m.Tables.MaidRecipeIds.FirstOrDefault(i => m.Tables.MaidRecipe(i) is { } x && m.Tables.ItemName(x.ProductItemId).Length != 0);
+        Assert.That(recipe, Is.Not.Zero, "no recipe with a named product");
+        string product = m.Tables.ItemName(m.Tables.MaidRecipe(recipe).ProductItemId);
+        string C(int id, params object[] args) => Ms2.Quest.ClientFormat.Format(m.Tables.Common(id) ?? "", args);
+        void Craft(int seconds) => book.Apply(new MaidCraftItemPacket.Set(1, new ManufactureRecord(0, 70, recipe, 0, seconds, 0)));
+        Craft(3661);
+        string span = C(0x7b3, 1) + C(0x7b4, 1) + C(0x7b5, 1) + C(0x7b6);
+        Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a3, product, span)));
+        Maid("Rose", 1);
+        Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a4, product, span)));
+        Craft(0);
+        Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a4, product, C(0x7b8))));
+    }
+
     /// <summary>FUN_1409c7cc0 (:871): a blueprint's design shows its picture, the default one while the file is on its way.</summary>
     [Test]
     [GameData]
