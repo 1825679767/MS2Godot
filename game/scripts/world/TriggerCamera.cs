@@ -635,6 +635,30 @@ public sealed class TriggerCamera
         if (mode == BossTarget) boss.Start(localTarget?.Position, BossPosition());
     }
 
+    /// <summary>The current mode's vfunc_11 where it is CTargetCameraMode's (the local, boss target and look-center modes): its fov.
+    /// False in the other modes.</summary>
+    public bool SetTargetModeFov(float fov)
+    {
+        if (mode == LocalTarget) local.SetFov(fov);
+        else if (mode == BossTarget) boss.SetFov(fov);
+        else if (mode == LookCenter) lookCenter.SetFov(fov);
+        else return false;
+        return true;
+    }
+
+    /// <summary>The camera option page's save on the current mode (gameoption.cpp:512-528), the local, boss target and look-center modes:
+    /// the fov and the loose. The follow mode has its own; the others keep neither.</summary>
+    public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
+    {
+        if (mode == LocalTarget) local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+        else if (mode == BossTarget) boss.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+        else if (mode == LookCenter) lookCenter.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+    }
+
+    /// <summary>The current mode's vfunc_19 (m_50, the fog bias of CameraMgr::Update, camera.cpp:828-829) where the mode moves it: the
+    /// local, boss target and look-center modes. Null in the others, whose m_50 is the mode's before them (cameramode.cpp:277-292).</summary>
+    public float? ModeDistance => mode == LocalTarget ? local.Distance : mode == BossTarget ? boss.Distance : mode == LookCenter ? lookCenter.Distance : null;
+
     // FUN_140aed260 (camera.cpp:1331-1346): a local mode goes back to the mode it started from
     void EnterLocalLeave()
     {

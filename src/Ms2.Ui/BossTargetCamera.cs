@@ -259,6 +259,18 @@ public sealed class BossTargetCamera
     /// <see cref="Ease"/> takes the placed camera at once.</summary>
     public void PlaceNext() => eased = false;
 
+    /// <summary>CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408), inherited: m_setting.m_0. Its m_ac branch
+    /// is the caller's (<see cref="CameraAngleToggle.ModeFov"/>).</summary>
+    public void SetFov(float fov) => setting = setting with { Fov = fov };
+
+    /// <summary>The camera option page's save on the current mode (gameoption.cpp:512-528): the fov and the loose (CameraMgr::
+    /// FUN_140aeb880 into the inherited vfunc_29 @0x14183cca0, targetcameramode.cpp:676-681: m_9c, m_a0, m_a4).</summary>
+    public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
+    {
+        SetFov(fov);
+        (this.looseFinal, this.looseNow, this.looseUpdate) = (looseFinal, looseNow, looseUpdate);
+    }
+
     /// <summary>vfunc_39's speed (:261-276) for the gap <paramref name="dist"/> between the shown and placed cameras:
     /// lerpSpeedMin at or past lerpDelayDistanceMax, lerpSpeedMax below lerpDelayDistanceMin, a straight mix between (a zero
     /// range keeps lerpSpeedMax).</summary>

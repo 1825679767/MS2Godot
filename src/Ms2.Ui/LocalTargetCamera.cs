@@ -305,6 +305,9 @@ public sealed class LocalTargetCamera
         Nearest = nearest, Farthest = farthest, ZoomOutHeight = zoomOutHeight, ZoomInHeight = zoomInHeight,
     };
 
+    /// <summary>m_50 (vfunc_19): the eye's distance in the ground plane.</summary>
+    public float Distance => distance;
+
     /// <summary>m_setting.m_0 (FUN_140ad4b30): the mode's fov, as vfunc_11 sets it.</summary>
     public float Fov => setting.Fov;
 

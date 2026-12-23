@@ -1512,11 +1512,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov, baseFov);
     }
 
-    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local mode's, or the lock, fly-by or
+    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local, boss target or look-center mode's, or the lock, fly-by or
     /// action mode's while it runs.</summary>
     float CurrentModeFov => TriggerCamera switch
     {
         { Local: { } local } => local.Fov,
+        { Boss: { } boss } => boss.Setting.Fov,
+        { LookCenterMode: { } lookCenter } => lookCenter.Setting.Fov,
         { RunsModeSetting: true } tc => tc.Current.Fov,
         _ => modeFov,
     };
@@ -1529,9 +1531,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov, float unoffsetFov)
     {
-        // the local mode's vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
-        if (TriggerCamera?.Local is { } local) local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov));
-        else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
+        // the local, boss target and look-center modes' vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
+        if (TriggerCamera is { } tc && !tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov)) && tc.RunsModeSetting) tc.SetActiveFov(fov);
         SetFollowFov(fov, unoffsetFov);
     }
 
@@ -1588,10 +1589,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             float fov = Ms2.Formats.Options.CameraOptions.ApplyExtraFov(baseFov, Settings.CameraFovOffset);
             float scale = Ms2.Formats.Options.CameraOptions.LooseScale(option);
             SetLoose(scale);
-            if (TriggerCamera?.Local is { } local)
+            if (TriggerCamera is { } tc)
             {
-                local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
-                if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
+                tc.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+                if (cameraAngleOn) tc.SetTargetModeFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
             }
             SetFollowFov(fov, baseFov);
         }
@@ -3231,7 +3232,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 var move = DebugTurnKeys();
                 float wheelScale = 1f, heldScale = 1f;
                 SetZoomScales(ref wheelScale, ref heldScale);
-                TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(ZoomAxis(), WheelNotches(), wheelScale, heldScale, move.Y, move.Z);
+                TriggerCamera.LookCenterInput = new Ms2.Ui.TargetLookCenterCamera.Input(ZoomAxis(), WheelNotches(), wheelScale, heldScale, move.Y, move.Z,
+                    Settings.CameraZoomNoStop, zoom.ZoomOutScale);
             }
             else if (!Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.InputKeyHandler.IsKeyDown(Input.IsKeyPressed(Key.Ctrl), debugOnly: true))   // vfunc_8: about one radian a second
             {
@@ -3257,12 +3259,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 if (camera.Fov != s.Fov) { camera.Fov = s.Fov; RasterOrigin(); }
                 triggerCameraShown = true;
                 CameraAtPlacedView = false;   // the follow view is not shown; Show sets it again when the follow mode places the camera
+                if (TriggerCamera.ModeDistance is { } bias) SetFogBias(bias);   // CameraMgr::Update: the mode's m_50 (camera.cpp:828-829)
                 if (TriggerCamera.Boss is { } boss)
                 {
-                    // the boss mode is a CTargetCameraMode: CameraMgr::Update's fog bias is its m_50 (camera.cpp:828-829), the
-                    // sync record's camera field its placed rotation, and the shake its inherited vfunc_3, which takes the
-                    // moved eye and clears m_f0 (the next vfunc_39 takes the placed camera)
-                    SetFogBias(boss.Distance);
+                    // the boss mode is a CTargetCameraMode: the sync record's camera field is its placed rotation, and the shake
+                    // its inherited vfunc_3, which takes the moved eye and clears m_f0 (the next vfunc_39 takes the placed camera)
                     var r = boss.Placed.Rotation;
                     if (player != null) player.CameraEuler = new Vector3(r.X, r.Y, r.Z);
                     if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) boss.PlaceNext();

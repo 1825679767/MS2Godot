@@ -16,8 +16,11 @@ namespace Ms2.Ui;
 public sealed class TargetLookCenterCamera : ITargetCameraView
 {
     /// <summary>One frame's input, CTargetCameraMode::vfunc_9's (targetcameramode.cpp:310-331): the held zoom actions and the
-    /// wheel as the follow camera takes them (<see cref="TargetCameraZoom.Update"/>), and the debug turn keys (yaw, pitch).</summary>
-    public readonly record struct Input(int Zoom = 0, int Wheel = 0, float WheelScale = 1f, float HeldScale = 1f, float Yaw = 0f, float Pitch = 0f);
+    /// wheel as the follow camera takes them (<see cref="TargetCameraZoom.Update"/>), the debug turn keys (yaw, pitch), and the
+    /// player's own zoom options, live as on the follow camera (<see cref="TargetCameraZoom.PassFarthest"/>,
+    /// <see cref="TargetCameraZoom.ZoomOutScale"/>).</summary>
+    public readonly record struct Input(int Zoom = 0, int Wheel = 0, float WheelScale = 1f, float HeldScale = 1f, float Yaw = 0f, float Pitch = 0f,
+        bool PassFarthest = false, float ZoomOutScale = 1f);
 
     public const int ModeId = 0x13;
     const float TwoPi = 6.2831855f;
@@ -112,6 +115,18 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
         ExtraDistance = zoom.ExtraDistance,
     };
 
+    /// <summary>CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408), inherited: m_setting.m_0. Its m_ac branch
+    /// is the caller's (<see cref="CameraAngleToggle.ModeFov"/>).</summary>
+    public void SetFov(float fov) => setting = setting with { Fov = fov };
+
+    /// <summary>The camera option page's save on the current mode (gameoption.cpp:512-528): the fov and the loose (CameraMgr::
+    /// FUN_140aeb880 into the inherited vfunc_29 @0x14183cca0, targetcameramode.cpp:676-681: m_9c, m_a0, m_a4).</summary>
+    public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
+    {
+        SetFov(fov);
+        (this.looseFinal, this.looseNow, this.looseUpdate) = (looseFinal, looseNow, looseUpdate);
+    }
+
     /// <summary>Applies a Trigger type 6 command (OnTargetLookCenterCamera, triggerservice.cpp:451-492).</summary>
     public void ApplyCommand(TriggerLookCenterCamera cmd, uint nowMs)
     {
@@ -183,6 +198,12 @@ public sealed class TargetLookCenterCamera : ITargetCameraView
         keyPitch = input.Pitch * step;
         zoom.WheelScale = input.WheelScale;
         zoom.HeldScale = input.HeldScale;
+        zoom.PassFarthest = input.PassFarthest;
+        if (zoom.ZoomOutScale != input.ZoomOutScale)
+        {
+            zoom.ZoomOutScale = input.ZoomOutScale;
+            if (zoom.Distance > zoom.FarthestZoom) zoom.SetView(zoom.FarthestZoom, zoom.Pitch);   // as the follow camera's when the option falls
+        }
         zoom.Update(new Vector3(tp.X, tp.Z, -tp.Y), yaw, dt, input.Zoom, this, input.Wheel);   // Godot axes (y up)
     }
 

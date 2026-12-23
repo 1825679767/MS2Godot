@@ -232,6 +232,52 @@ public class TargetLookCenterCameraTests
         Assert.That(MathF.Atan2(flat.X, flat.Y), Is.EqualTo(cam.Yaw).Within(1e-3f), "the eye stands at the last pass's yaw");
     }
 
+    /// <summary>The player's own zoom options reach the mode as the follow camera has them: the wider range, a coast that does not stop
+    /// at the farthest zoom, and a view farther than the range left when the option falls comes back in.</summary>
+    [Test]
+    public void ThePlayersZoomOptionsReachTheMode()
+    {
+        var cam = Entered();
+        var wide = new TargetLookCenterCamera.Input(Zoom: -1, ZoomOutScale: 2f);
+        for (int i = 0; i < 900; i++) cam.Frame(1f / 60f, Vector3.Zero, 9000, wide);
+        Assert.That(cam.Distance, Is.EqualTo(2 * 1200f + 200f).Within(1f), "twice the farthest and the player height");
+        cam.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input());
+        Assert.That(cam.Distance, Is.EqualTo(1400f).Within(1f), "back in the field's own range");
+
+        static float OneSwing(bool pass)
+        {
+            var c = Entered();
+            c.Frame(1f / 60f, Vector3.Zero, 9000);
+            for (int i = 0; i < 30; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Zoom: 1, PassFarthest: pass));
+            for (int i = 0; i < 240; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(PassFarthest: pass));
+            c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(Wheel: -40, PassFarthest: pass));
+            for (int i = 0; i < 240; i++) c.Frame(1f / 60f, Vector3.Zero, 9000, new TargetLookCenterCamera.Input(PassFarthest: pass));
+            return c.Distance;
+        }
+        Assert.That(OneSwing(false), Is.EqualTo(1200f).Within(1f), "the client's stop on the farthest zoom");
+        Assert.That(OneSwing(true), Is.GreaterThan(1210f), "through it");
+    }
+
+    /// <summary>The inherited vfunc_11 and vfunc_29 (targetcameramode.cpp:402-408, :676-681): an option save during the mode.</summary>
+    [Test]
+    public void AnOptionSaveReachesTheMode()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        cam.ApplyOption(50f, 4f, 3f, 5f);
+        cam.Frame(0f, Vector3.Zero, 9000);
+        var p = cam.AsPrev();
+        Assert.That((p.Setting.Fov, p.LooseFinal, p.LooseNow, p.LooseUpdate), Is.EqualTo((50f, 4f, 3f, 5f)));
+        cam.SetFov(40f);
+        Assert.That(cam.Setting.Fov, Is.EqualTo(40f));
+
+        var boss = new BossTargetCamera(cam.Setting, cam.AsPrev(), (2f, 2f, 1f));
+        boss.Start(Vector3.Zero, null);
+        boss.ApplyOption(50f, 4f, 3f, 5f);
+        p = boss.AsPrev();
+        Assert.That((p.Setting.Fov, p.LooseFinal, p.LooseNow, p.LooseUpdate), Is.EqualTo((50f, 4f, 3f, 5f)), "the boss target mode");
+    }
+
     /// <summary>The turn keys (vfunc_9, vfunc_8 :164-190): the yaw and the angle go by the input times the frame's time.</summary>
     [Test]
     public void TheTurnKeysTurnTheCamera()
