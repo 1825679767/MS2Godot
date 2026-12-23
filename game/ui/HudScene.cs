@@ -1681,6 +1681,8 @@ public partial class HudScene : Node, IUiStageHost
             // PlaySystemSound (table/systemsound.xml through the audio bank); the print is the no-bank fallback
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) GD.Print($"guide: system sound {key} is not played"); },
             // the arrows' position sources (the client's singletons, uiguideeventarrow.cpp): the dialog registry, the
+            // CEffectService::PlayVoiceAt(voice, Point3::ZERO) (uiguideeventarrow.cpp:248-253, @0x14195bd90)
+            PlayVoiceAt = static voice => World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero),
             // camera projection and the gates
             DialogOfName = FindGuideDialog,
             DialogOfId = FindGuideDialogOf,
