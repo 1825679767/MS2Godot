@@ -586,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
+        fieldRewards?.Unwatch();
         unwatchMeso?.Invoke();
         unwatchMeso = null;
         unwatchGlobalPortal?.Invoke();
@@ -5739,6 +5740,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (def.Action == GameMenuActions.BeautyHair || def.Action == GameMenuActions.BeautySkin || def.Action == GameMenuActions.BeautyItem)
             BeautyGotoMenu(GameMenuGoto.BeautyMapType(def.Action));   // FUN_14193bf70 / bfa0 / bfd0 -> FUN_14193e2e0
         else if (def.Action == GameMenuActions.EpicRestart) EpicRestartMenu();   // FUN_14193c000, uigamemenudialog.cpp:1946
+        else if (def.Action == GameMenuActions.ToggleFieldRewards) ToggleFieldRewards();   // an extended server's entry "fieldrewards"
         else if (def.Action == GameMenuActions.SkyFortress) SkyFortressMenu();   // FUN_14193d030, uigamemenudialog.cpp:2100
     }
 
@@ -8135,6 +8137,7 @@ public partial class HudScene : Node, IUiStageHost
             else GD.PushError($"{Flag.UIGEN_OPEN} {openShot}: no chapter book row with that id");
         }
         if (openShot == "fishingbook" && frames == 200) ToggleFishingBook();
+        if (openShot == "fieldrewards" && frames == 200) FieldRewardsShot();
         if (openShot == "tokenpocket" && frames == 200) ToggleTokenPocket();
         if (openShot == "changejob" && frames == 200) ToggleChangeJob();
         if (openShot == "randomcoupon" && frames == 200) OpenRandomCoupon(1, 0, 1, "coupon");    // a pick with the first coupon
