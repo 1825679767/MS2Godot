@@ -438,6 +438,6 @@ public class RcPcDataLayoutTests {
         Assert.That(pack.Record.HomeName, Has.Length.EqualTo(15));
         Assert.That((pack.Equips.Count, pack.Skins.Count, pack.Gems.Count), Is.EqualTo((24, 0, 6)), "gear plus outfit in the first list, no second outfit, six worn gems");
         Assert.That(ugc.Count, Is.EqualTo(4), "four of the equips carry a ugc block");
-        Assert.That((pack.Record.MaritalStatus, pack.Record.Spouse1, pack.Record.Spouse2, pack.Record.ProposalTime), Is.EqualTo(((short) 0, "", "", 0L)), "the recorded character is not married");
+        Assert.That((pack.Record.Wedding, pack.Record.WeddingName1, pack.Record.WeddingName2, pack.Record.PromiseTime), Is.EqualTo(((ushort) 0, "", "", 0L)), "the recorded character is not married");
     }
 }

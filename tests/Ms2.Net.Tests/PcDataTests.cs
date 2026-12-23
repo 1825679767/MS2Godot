@@ -82,8 +82,10 @@ public class PcDataTests {
         Assert.That((pack.Value18, pack.Value20, pack.Value28), Is.EqualTo((1L, 2L, 3L)));
         Assert.That((pack.Record.HomeName, pack.Record.HomeMapId, pack.Record.HomeType, pack.Record.HomeValue), Is.EqualTo(("home", 1, 2, 3)));
         Assert.That((pack.Record.Value44, pack.Record.Value3fc, pack.Record.Value400), Is.EqualTo(((byte) 9, 4, 5L)));
-        Assert.That((pack.Record.SkinColor0, pack.Record.SkinColor1, pack.Record.GuildRank), Is.EqualTo((0x112233, 0x445566, (ushort) 3)));
-        Assert.That((pack.Record.GuildName2, pack.Record.GuildEmblemPath, pack.Record.GuildId, pack.Record.GuildEmblem), Is.EqualTo(("g2", "emblem", 88L, 99L)));
+        Assert.That((pack.Record.SkinColor0, pack.Record.SkinColor1, pack.Record.Wedding), Is.EqualTo((0x112233, 0x445566, (ushort) 3)));
+        Assert.That((pack.Record.WeddingName1, pack.Record.WeddingName2, pack.Record.PromiseTime, pack.Record.MarriageTime), Is.EqualTo(("g2", "emblem", 88L, 99L)));
+        // FUN_14132c330 (uipcinfodialog.cpp:321-325): the window's record gets the wedding
+        Assert.That((i.Wedding, i.WeddingName1, i.WeddingName2, i.PromiseTime, i.MarriageTime), Is.EqualTo((3, "g2", "emblem", 88L, 99L)));
     }
 
     [Test] public void InactiveLayerKeepsNoOutfitsAndUnknownIdsEndTheLists() {

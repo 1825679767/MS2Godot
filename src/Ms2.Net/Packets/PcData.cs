@@ -105,7 +105,8 @@ public sealed class PcDataPack {
             Trophy = d.Trophy, Picture = d.Picture, Name = d.Name, GuildName = d.GuildName, GuildGrade = d.GuildGrade,
             Motto = d.Motto, HomeCommendPoint = d.HomeCommendPoint, HomeCommendMonthly = d.HomeCommendMonthly,
             PrestigeLevel = d.PrestigeLevel, HomeMapId = d.HomeMapId, HomeGroup = d.HomeType, HomeName = d.HomeName,
-            CodiActive = CodiActive, CodiStart = CodiStart, CodiEnd = CodiEnd,
+            Wedding = d.Wedding, WeddingName1 = d.WeddingName1, WeddingName2 = d.WeddingName2, PromiseTime = d.PromiseTime,
+            MarriageTime = d.MarriageTime, CodiActive = CodiActive, CodiStart = CodiStart, CodiEnd = CodiEnd,
             Equips = Equips, Outfit2 = CodiActive ? Skins : new List<EquipItem>(), Gems = Gems,
             Skin = new SkinColor(UserSkinColor.UnpackRgb(d.SkinColor0), UserSkinColor.UnpackRgb(d.SkinColor1)),
         };
@@ -138,12 +139,11 @@ public sealed class PcData {
     public long Value400;                       // m_n400
     public int HomeCommendPoint, HomeCommendMonthly;   // m_n408, m_n40c
     public int SkinColor0, SkinColor1;          // m_an410[0], [1]
-    public ushort GuildRank;                    // m_n418 (i16 as u16)
-    public string GuildName2 = "", GuildEmblemPath = "";   // m_str420, m_str428
-    public long GuildId, GuildEmblem;           // m_n430, m_n438
-    /// <summary>GMS2 only (upstream WriteClass of MarriageInfo, the record's tail): i16 marital status, two spouse names, i64
-    /// proposal time. The client record this reader follows has no such members; they are not kept in <see cref="PcInfo"/>.</summary>
-    public short MaritalStatus; public string Spouse1 = "", Spouse2 = ""; public long ProposalTime;
+    /// <summary>The wedding: FUN_14132c330 (uipcinfodialog.cpp:321-325) hands these to the record's members that vfunc_106 and
+    /// GetWeddingTooltip read as the state, the two partners' names, the promise time and the marriage time.</summary>
+    public ushort Wedding;                      // m_n418 (i16 as u16)
+    public string WeddingName1 = "", WeddingName2 = "";   // m_str420, m_str428
+    public long PromiseTime, MarriageTime;      // m_n430, m_n438
 
     public static PcData Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
@@ -151,8 +151,8 @@ public sealed class PcData {
     /// GMS2 (upstream PlayerInfoPacket.WriteDetailsBuffer, 3,513 recorded bytes): after the three stat blocks come 35 + 180 + 180
     /// floats (1,580 bytes, no pairs table, so <see cref="Special"/> stays empty); the home is a name and three ints; then the
     /// titles, the achievement total (m_n3f8), the gear score (m_n3fc) and the login time (m_n400); two ints the writer leaves 0
-    /// (the KMS record's home commend points are not sent); the 8-byte skin colour; and a marriage tail instead of the guild's
-    /// rank, names, id and emblem. STILL-OPEN: the two zero ints are not named by the client.
+    /// (the KMS record's home commend points are not sent); the 8-byte skin colour; and the wedding tail has one time instead of
+    /// two: it stands for both, only the shown state's is read. STILL-OPEN: the two zero ints are not named by the client.
     /// </summary>
     public static PcData Read(ByteReader r, ProtocolProfile profile) {
         bool gms2 = profile.IsGms2;
@@ -177,11 +177,12 @@ public sealed class PcData {
         else { d.HomeCommendPoint = r.ReadInt(); d.HomeCommendMonthly = r.ReadInt(); }
         d.SkinColor0 = r.ReadInt(); d.SkinColor1 = r.ReadInt();
         if (gms2) {
-            d.MaritalStatus = r.ReadShort(); d.Spouse1 = r.ReadUnicodeString(); d.Spouse2 = r.ReadUnicodeString(); d.ProposalTime = r.ReadLong();
+            d.Wedding = (ushort) r.ReadShort(); d.WeddingName1 = r.ReadUnicodeString(); d.WeddingName2 = r.ReadUnicodeString();
+            d.PromiseTime = d.MarriageTime = r.ReadLong();
             return d;
         }
-        d.GuildRank = (ushort) r.ReadShort(); d.GuildName2 = r.ReadUnicodeString(); d.GuildEmblemPath = r.ReadUnicodeString();
-        d.GuildId = r.ReadLong(); d.GuildEmblem = r.ReadLong();
+        d.Wedding = (ushort) r.ReadShort(); d.WeddingName1 = r.ReadUnicodeString(); d.WeddingName2 = r.ReadUnicodeString();
+        d.PromiseTime = r.ReadLong(); d.MarriageTime = r.ReadLong();
         return d;
     }
 }

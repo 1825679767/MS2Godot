@@ -486,7 +486,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
 
     /// <summary>vfunc_106 (@0x141334550): the wedding state's frame (1 promise, 2 marriage, 3 / 4 coolingoff), shown; 0 and 5
-    /// hide it. (Its tooltip, GetWeddingTooltip, is not here.)</summary>
+    /// hide it. Its tooltip is <see cref="WeddingTooltip"/>.</summary>
     void Wedding()
     {
         int s = info.Wedding;
@@ -504,6 +504,31 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (frame != null) Host.Invoke(w, "gotoAndStop", frame);
         Host.SetVisible(w, true);
     }
+        if (!registered.Add(w)) return;                                     // the tooltip reads the record at the time it shows
+        SetExternalTooltipFunction(w, () => WeddingTooltipText() is { } text ? TextTooltip(text) : null);
+        RegisterMouseEvent(w);
+    }
+
+    /// <summary>GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:804-840): the partner is the record's second name when its own
+    /// name is the first, else the first. State 1 "s_wedding_state_promise" (partner, the promise time + 7 days,
+    /// FormatYearMonthDayHour), 2 "s_wedding_state_marriage" (partner, GetDayNumberDifference from the marriage time to now),
+    /// 3 / 4 "s_wedding_state_coolingoff" (partner), else empty; null without a local player or a record.</summary>
+    public string WeddingTooltipText()
+    {
+        if (!Model.HasLocalPlayer || info == null) return null;
+        string partner = info.Name == info.WeddingName1 ? info.WeddingName2 : info.WeddingName1;
+        switch (info.Wedding)
+        {
+            case 1:
+                var t = Ms2.Net.MsTime.LocalTm(info.PromiseTime + 7 * 86400L);
+                return Format(Common("s_wedding_state_promise"), partner,
+                              Format(Common("s_common_year_month_day_hour"), t.Year, t.Month, t.Day, t.Hour));
+            case 2:
+                return Format(Common("s_wedding_state_marriage"), partner,
+                              WeddingTable.DayNumberDifference(info.MarriageTime, ServerTime?.Invoke() ?? 0));
+            case 3 or 4: return Format(Common("s_wedding_state_coolingoff"), partner);
+            default: return "";
+        }
 
     /// <summary>vfunc_96 (@0x141333420): the titles sorted by name (qsort CompareTitleNames, wcscmp); the local player's
     /// list is a "no title" row (id 0) and each title with a name, the shown title selected, disabled without titles, at
@@ -2097,10 +2122,6 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return dp;
     }
 
-    /// <summary>StringFormat: "{n}" replaced by the n-th argument.</summary>
-    static string Format(string f, params object[] args)
-    {
-        for (int i = 0; i < args.Length; i++) f = f.Replace("{" + i + "}", Convert.ToString(args[i], CultureInfo.InvariantCulture));
-        return f;
-    }
+    /// <summary>StringFormat (Ms2.Quest.ClientFormat: "{n}" and its number formats, as "{3:02d}").</summary>
+    static string Format(string f, params object[] args) => Ms2.Quest.ClientFormat.Format(f, args);
 }
