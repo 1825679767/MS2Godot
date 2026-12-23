@@ -292,6 +292,44 @@ public partial class TalkWindowTests
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
     }
 
+    static readonly string[] Nothing = { "a quest", "an unknown quest", "an item that is not known", "a spin", "a talk" };
+
+    /// <summary>A reward page with nothing on it: a key does what it does in the original, at the same time.</summary>
+    [Test]
+    [GameData]
+    public void ARewardOfNothingWaitsAsLongAsTheOriginals([ValueSource(nameof(Nothing))] string of)
+    {
+        string Try(int window)
+        {
+            int kind = of == "a talk" ? 3 : of == "a spin" ? 4 : 7;
+            void Set(TalkCinematicController c)
+            {
+                Setup(c, kind);
+                if (kind == 3) c.Reward.Clear();
+                c.QuestRewardOf = q => of == "an unknown quest" ? null : new();
+                if (of == "an item that is not known") c.QuestRewardOf = q => new() { ChoiceRewards = { (1, 1, 1) } };
+            }
+            var t = window == 2 ? OpenPhone(Page(kind), kind, Set).Talk : Open(window == 1, Page(kind), kind, Set);
+            if (of == "a spin")
+            {
+                t.Run(5);
+                t.C.ShowRewardPage(new List<Items.Item>(), "Reward");
+                t.C.ModifyScript("Two", null);
+            }
+            var all = new List<string>();
+            for (int i = 0; i < 70; i++)
+            {
+                if (i is 3 or 30) { t.C.Key(TalkCinematicController.TalkKey.Next); }
+                t.Run(1);
+                all.Add($"{t.C.IsTalkComplete}");
+            }
+            return $"told at {all.IndexOf("True")}, {string.Join(" ", t.Log)}";
+        }
+        string original = Try(0);
+        TestContext.WriteLine(original);
+        Assert.That((Try(1), Try(2)), Is.EqualTo((original, original)));
+    }
+
     /// <summary>What an accepted quest will give is no reward yet: the accept page answers its first key, as the original's, which does not show it.</summary>
     [Test]
     [GameData]
