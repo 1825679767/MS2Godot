@@ -309,6 +309,31 @@ public class CashShopBuyFlowTests
         });
     }
 
+    /// <summary>The basket is the session's, not the window's: it is there again after closing the shop, a product bought meanwhile
+    /// leaves it, and the end of the session empties it.</summary>
+    [Test, GameData]
+    public void TheBasketSurvivesClosingTheShop()
+    {
+        Run((r, item) =>
+        {
+            r.State.Apply(SaleList(new CashSaleProduct(7, 100, Data(item)), new CashSaleProduct(8, 100, Data(item))));
+            foreach (string id in new[] { "7", "8" })
+            {
+                r.C.OnCallback("onBasket", new object[] { id });
+                r.Boxes.Last().Callback(0, r.Boxes.Last());
+            }
+            Assert.That(r.C.Basket, Is.EqualTo(new[] { 7, 8 }));
+            r.C.Close();
+
+            var again = new CashShopDialogController(r.State);
+            Assert.That(again.Basket, Is.EqualTo(new[] { 7, 8 }), "opened again");
+            r.State.Apply(Bought(7));
+            Assert.That(again.Basket, Is.EqualTo(new[] { 8 }), "bought with no window up");
+            r.State.Reset();
+            Assert.That(again.Basket, Is.Empty, "the next session");
+        });
+    }
+
     [Test, GameData]
     public void BasketAsksFirstAndAddsOnlyOnOk()
     {

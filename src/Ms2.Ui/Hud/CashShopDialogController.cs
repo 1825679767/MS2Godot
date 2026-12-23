@@ -67,7 +67,6 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     public override string TypeName => "CashShopDialog";
 
     readonly CashMarketState state;
-    readonly List<int> basket = new();
     readonly List<int> waiting = new();
     /// <summary>A mode 2 was sent and its result has not come yet: no other buy is sent until it does.</summary>
     bool buyInFlight;
@@ -96,7 +95,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     public CashMarketState State => state;
     public int Page => page;
     public int Cash => cash;
-    public IReadOnlyList<int> Basket => basket;
+    public IReadOnlyList<int> Basket => state.Basket;
     /// <summary>m_waiting: the products a bill bought after its first one, each sent on the next buy result.</summary>
     public IReadOnlyList<int> Waiting => waiting;
     bool Loaded => Host?.Entity != null && !IsClosed;
@@ -477,10 +476,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
 
     void OnBuySucceeded(IReadOnlyList<int> productIds)
     {
-        bool changed = false;
-        foreach (int id in productIds)
-            if (basket.Remove(id)) changed = true;
-        if (changed && Loaded) RefreshBasket();
+        if (Loaded) RefreshBasket();     // the state has taken the bought products out
         if (!Loaded || CloseAsked)
         {
             ResetWaiting();
@@ -574,7 +570,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         }
         if (method.Equals("onClickRemoveBasketItem", StringComparison.OrdinalIgnoreCase))
         {
-            if (args.Length > 0 && int.TryParse(Rt.ToString(args[0]), out int productId) && basket.Remove(productId))
+            if (args.Length > 0 && int.TryParse(Rt.ToString(args[0]), out int productId) && state.Basket.Remove(productId))
                 RefreshBasket();
             return true;
         }
@@ -879,7 +875,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
             state.ShowCommonError(pending);
             return false;
         }
-        basket.Add(productId);
+        state.Basket.Add(productId);
         if (Loaded) RefreshBasket();
         return true;
     }
@@ -1022,7 +1018,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         if (!Rt.IsNullish(dp)) Host.Invoke(dp, "cleanUp");
         var rows = new List<object>();
         long now = ServerTime();
-        foreach (int id in basket)
+        foreach (int id in state.Basket)
         {
             if (state.PendingCode(id, now) != 0) continue;         // FUN_140b06680 (uicashshopdialog.cpp:905)
             var p = state.FindSaleProduct(id);
