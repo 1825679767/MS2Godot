@@ -2389,6 +2389,18 @@ public partial class HudScene
         ownHitTags.Clear();
     }
 
+    /// <summary>The magics of the server's own fire for the local player, a region's or a bounce's
+    /// (<see cref="OwnTagMagics.AddServer"/>): they fly among the own cast's, and <see cref="TickOwnTagMagics"/> ticks them.</summary>
+    void OnOwnServerMagics(Ms2.Net.Packets.SkillDamage d, SkillData skill, SkillAttackData attack)
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        FillHitObjects(player);
+        ownRayCast ??= MagicRayCast;
+        int n = ownTagMagics.AddServer(d, skill, attack, (int)Time.GetTicksMsec(), hudModel.Tables.MagicPaths, ownRayCast,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects));
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: server magics skill {d.SkillId} attack {d.AttackPoint} records {d.ProjectileCount}, made {n}");
+    }
+
     /// <summary>An end effect's client rotation columns as a godot basis: client (x, y, z) is godot (x, z, -y), so the godot
     /// x, y and z columns are the client x, z and -y columns mapped the same way.</summary>
     static Basis EffectBasis(in MagicEndEffect fx)

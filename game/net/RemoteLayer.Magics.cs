@@ -481,23 +481,35 @@ public sealed partial class RemoteLayer
     /// <summary>Whether a kept effect still has a part that draws (<see cref="RegionSkills.IsKeptLive"/>).</summary>
     public bool IsKeptEffectLive(int id) => RegionFx?.IsKeptLive(id) == true;
 
+    /// <summary>The local player's own bServer mode 0 packets handed to its magics (for the checks).</summary>
+    public int OwnServerPackets { get; private set; }
+
     /// <summary>
     /// CSceneStateGame::FUN_14171c1d0 (scenestategame.cpp:5511) for a mode 0: its skill level's attack, the objects now, then
     /// <see cref="RemoteTagMagics.OnDamage"/>. The handler does not tell owners apart: WorldService::FUN_141bd1200 finds any
     /// PCBase, so another player (here, with its ridee's casts as the rider's) and an npc or pet (<see cref="OnNpcMagics"/>)
     /// have their cast record, and an owner it does not find (an object, an id not in the field) has none, its magics made
-    /// from a bServer packet only.
-    /// STILL-OPEN: the local player's own echo is not taken (its magics are made at its attack, OwnTagMagics).
+    /// from a bServer packet only. The local player's own go with its cast's (<see cref="LiveSession.OwnServerMagics"/>,
+    /// <see cref="OwnTagMagics.AddServer"/>): from a bServer packet only, as its attack has made the others.
     /// </summary>
+    /// <remarks>The local player's bServer packets handed on are counted in <see cref="OwnServerPackets"/>.</remarks>
     void OnRemoteMagics(SkillDamage d)
     {
-        if (d.Mode != 0 || d.Projectiles == null || d.OwnerId == Tracker.SelfObjectId) return;
+        if (d.Mode != 0 || d.Projectiles == null) return;
+        bool own = d.OwnerId == Tracker.SelfObjectId;
+        if (own && !d.FromServer) return;
         bool user = users.ContainsKey(d.OwnerId);
         var tables = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
         var skill = tables.Skills.GetSkillData((uint)d.SkillId);
         var motions = skill?.GetLevelData(d.Level)?.Motions;
         var attack = motions != null && d.Motion < motions.Count && d.AttackPoint < motions[d.Motion].Attacks.Count
             ? motions[d.Motion].Attacks[d.AttackPoint] : null;
+        if (own)
+        {
+            OwnServerPackets++;
+            LiveSession.Instance?.OnOwnServerMagics(d, skill, attack);
+            return;
+        }
         FillMagicObjects();
         if (!user)
         {
