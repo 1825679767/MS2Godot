@@ -649,6 +649,21 @@ public class UgcItemEditDialogTests
         Assert.That(r.Errs, Is.Empty);
     }
 
+    /// <summary>FUN_141b3fb60 -> ChangeModel (uiugcitemeditdialog.cpp:1020, :1076): the first design picked before any model was shown
+    /// brings its model, and a cleared one model 1.</summary>
+    [GameData]
+    [Test] public void TheFirstDesignBringsItsModel() {
+        var r = new Rig();
+        int model = r.C.GetModelIndexForItem(11100001);
+        Assert.That(model, Is.Not.EqualTo(r.C.ModelIndex), "the movie opens on another model");
+        r.C.OnCallback("onChangeModel", new object[] { -1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(r.C.ModelIndex, Is.EqualTo(model));
+        r.C.OnCallback("onChangeModel", new object[] { -1 });
+        r.C.OnCallback("onChangeIndexDropDownGender", Array.Empty<object>());
+        Assert.That(r.C.ModelIndex, Is.EqualTo(1));
+    }
+
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
     /// blueprint and merat market register fees (GitHub issue #140): the number with the currency's icon, meso 1, merat 3, and
     /// pay type 10 the red merat icon only with feature 0x43.</summary>

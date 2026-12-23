@@ -710,7 +710,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         // FUN_141b3fb60 (@0x141b3fb60, uiugcitemeditdialog.cpp:1020): switch model radio when GetModelIndexForItem differs
         int targetModel = GetModelIndexForItem(id);
         int prevModel = ModelIndex;
-        if (prevModel >= 0 && targetModel != prevModel) ChangeModel(targetModel);
+        if (targetModel != prevModel) ChangeModel(targetModel);
         if (ModelIndex == prevModel)
         {
             ItemWorn?.Invoke(id);
@@ -844,7 +844,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         bool worn = ItemId != 0;
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
-        if (ModelIndex != -1 && ModelIndex != 1) ChangeModel(1);
+        if (ModelIndex != 1) ChangeModel(1);   // also with no model yet (-1), uiugcitemeditdialog.cpp:1076-1080
         else if (worn) OnAvatarLoaded(avatarModel);
     }
 
@@ -1085,7 +1085,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         ItemId = 0; ItemUid = 0;
         ItemWorn?.Invoke(0);
         // SetItem(0) goes back to model 1 as well (uiugcitemeditdialog.cpp:1076-1080)
-        if (ModelIndex != -1 && ModelIndex != 1) ChangeModel(1);
+        if (ModelIndex != 1) ChangeModel(1);
         Host.Invoke(Host.Entity, "restart");
         if (worn && ModelIndex == 1) OnAvatarLoaded(1);
     }
