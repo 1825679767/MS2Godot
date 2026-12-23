@@ -339,6 +339,34 @@ public class ItemTooltipLinesTests
         Assert.That(Tooltip()["itemManufacture"], Is.EqualTo(C(0x7a4, product, C(0x7b8))));
     }
 
+    /// <summary>FUN_1409d1d80 (:2422): a quest book's row is the name of its quest, in the full layout only.</summary>
+    [Test]
+    [GameData]
+    public void AQuestBookNamesItsQuest()
+    {
+        var m = NewModel();
+        m.Quests = Ms2.Quest.QuestTable.Load(Packs(), new[] { "en" }, LobbyFeatures.LocaleOf(Packs()), f => LobbyFeatures.IsEnabled(Packs(), f));
+        var books = AllItems().Where(x => x.FunctionName == "QuestStart" && m.Tables.ItemDescription(x.Id, "mainDescription").Length == 0).ToList();
+        if (books.Count == 0)
+        {
+            var book = new ItemData { Id = 30000001, FunctionName = "QuestStart" };
+            book.FunctionArgs.Add("10000000");
+            books.Add(book);
+        }
+        int named = 0;
+        foreach (var d in books)
+        {
+            int quest = d.FunctionArgInt(0, 0);
+            var full = Tip(m, Item.Create(d, 1));
+            if (quest == 0) continue;
+            string text = (string)((Dictionary<string, object>)full["statDescription"])["text"];
+            Assert.That(text, Is.EqualTo(m.Quests.QuestName(quest)), d.Id.ToString());
+            if (text.Length != 0) named++;
+            Assert.That(Tip(m, Item.Create(d, 1), 0x880).ContainsKey("statDescription"), Is.False, d.Id.ToString());
+        }
+        TestContext.Out.WriteLine($"books {books.Count}, named {named}");
+    }
+
     /// <summary>FUN_1409c7cc0 (:871): a blueprint's design shows its picture, the default one while the file is on its way.</summary>
     [Test]
     [GameData]

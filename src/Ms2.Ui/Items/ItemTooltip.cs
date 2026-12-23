@@ -261,8 +261,8 @@ public sealed partial class ItemTooltip
     /// (CItemData::HasQuestStartFunction, itemdata.cpp:1093); both then take the constant-stat rows
     /// (<see cref="SetConstantStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
     /// A type 1 (taming) pet's row is s_word_petlevel_sizeup with the pet level (FUN_1409d1d80 :2398-2410, FUN_1409d26d0 :2466-2480).
-    /// STILL-OPEN, so nothing is set for it: the quest-book text. A QuestStart item whose first
-    /// argument is 0 (FUN_1408d1fd0) goes on in the client; it is not an equip item, so only the score text would differ.
+    /// A QuestStart item's row is the name of the quest its first argument names, set even when empty; an argument of 0
+    /// (FUN_1408d1fd0) goes on.
     /// </summary>
     public void SetStatDescription(Item item)
     {
@@ -287,7 +287,11 @@ public sealed partial class ItemTooltip
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = ChatEmoticonStatText(d) };
                 return;
             }
-            if (d.FunctionName == "QuestStart") return;
+            if (d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
+            {
+                Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = model.Quests?.QuestName(quest) ?? "" };
+                return;
+            }
         }
         if (SetConstantStat(item)) return;
         if (d.IsScoreItem)
