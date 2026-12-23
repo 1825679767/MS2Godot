@@ -17,12 +17,16 @@ public sealed class MarketBillRow
     public long Payback, PrevPayback;   // vfunc_6 / vfunc_7 (the star point)
     public long RandomPayback;          // vfunc_9
     public string SelectedOption = "";
+    /// <summary>arrOption: the product and its packs; empty without packs (<see cref="MeratPacks.Fill"/>).</summary>
+    public readonly List<MarketBillOption> Options = new();
     public bool EnableGift;             // m_b40 (SetEnableGift, asbilldata.cpp:190), IsChecked @0x140eacf60: the row can be given as a gift
     public string StarPointText = "";
     public int SerialId;                // productOID
     public bool Hidden;                 // FUN_140eacf20: not counted in the total text
     public Ms2.Net.Packets.PremiumProduct Premium;
     public Ms2.Net.Packets.MeratProduct MarketProduct;
+    /// <summary>The product the market's lists held under the row's key when the bill opened; another one later is a newer page's.</summary>
+    public Ms2.Net.Packets.MeratProduct HeldProduct;
     public long SellerId;
     public int Option;
     /// <summary>ASMeratMarketBuyBillData::GetBasketIndex (@0x140d60ef0, uimeratmarketdialog.cpp:4277, 4334): -1 for non-basket rows.</summary>
@@ -61,8 +65,6 @@ public sealed class MarketBillParam
 /// uimarketbilldialog): the bill of a merat market or star shop purchase. <see cref="Param"/> is SetParam's; on load
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
-/// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
-/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {
@@ -94,6 +96,9 @@ public sealed class MarketBillDialogController : ModalDialogController
     public long Total { get; private set; }
     public readonly Dictionary<int, long> Prices = new(), Paybacks = new(), RandomPaybacks = new();
     public bool Dirty { get; private set; }
+    /// <summary>The rows as the movie holds them, and whether "initData" is running (it reports the first choice before the texts are up).</summary>
+    readonly List<object> shownRows = new();
+    bool building, giftMode;
 
     string T(string key) => Text != null ? Text(key) ?? key : Model?.Tables.Common(key) ?? key;
 
@@ -201,7 +206,11 @@ public sealed class MarketBillDialogController : ModalDialogController
         foreach (var row in rows) Host.Invoke(dp, "push", row);
         o.Add(("dp", dp));
         o.Add(("mode", ModeName(Param.Type)));
+        shownRows.Clear();
+        shownRows.AddRange(rows);
+        building = true;
         Host.Invoke(Host.Entity, "initData", Host.Obj(o.ToArray()));
+        building = false;
         FillTexts();
     }
 
@@ -219,7 +228,49 @@ public sealed class MarketBillDialogController : ModalDialogController
             ("strStarPoint", r.StarPointText), ("starPoint", r.Payback),
             ("productOID", r.SerialId),
         };
+        if (r.Options.Count > 0)
+        {
+            o.Add(("useDropDown", true));
+            o.Add(("selectedOptionIndex", r.Options.FindIndex(x => x.Id == r.Option)));
+            var options = Host.RT.Construct(Host.RT.GetClass("Array"), Array.Empty<object>());
+            foreach (var x in r.Options) Host.Invoke(options, "push", OptionObject(x, r.PayType));
+            o.Add(("arrOption", options));
+        }
         return Host.Obj(o.ToArray());
+    }
+
+    /// <summary>ASBillData::AddOptionRow (@0x1409ad420, asbilldata.cpp:596): the struck list price shows with the sale text only.</summary>
+    object OptionObject(MarketBillOption x, int payType) => Host.Obj(
+        ("label", x.Label), ("saleText", x.SaleText),
+        ("strSalePrice", PriceText(payType, x.SalePrice)), ("salePrice", x.SalePrice),
+        ("strPrice", x.SaleText.Length > 0 ? AchieveTexts.Group(x.Price) : ""), ("price", x.Price),
+        ("strStarPoint", x.StarPointText), ("starPoint", x.Point),
+        ("marketSN", x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// The choice the movie reports (selectData.curData of its row, asbilldata.cpp GetSelectedOption): price, star points and option of the
+    /// row come from our own record of that pack. The movie's row takes them too, since a line it draws again (scrolled, or in gift mode)
+    /// starts from the row: the client leaves the first price there, so its gift mode shows another price than it charges.
+    /// </summary>
+    void TakeChoice(MarketBillRow r, object shown)
+    {
+        r.PrevPrice = r.Price;
+        r.PrevPayback = r.Payback;
+        var picked = Host.Get(Host.Get(shown, "selectData"), "curData");
+        if (Rt.IsNullish(picked) || Host.Get(picked, "marketSN") is not { } sn || Rt.IsNullish(sn)) return;
+        int index = r.Options.FindIndex(x => x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == Rt.ToString(sn));
+        if (index < 0) return;
+        var option = r.Options[index];
+        r.Option = option.Id;
+        r.Price = option.SalePrice;
+        r.SelectedOption = option.Label;
+        if (r.PaybackType == 0xf) r.Payback = option.Point;
+        Host.Set(shown, "selectedOptionIndex", index);
+        Host.Set(shown, "selectedOption", option.Label);
+        Host.Set(shown, "strSalePrice", PriceText(r.PayType, r.Price));
+        Host.Set(shown, "salePrice", r.Price);
+        Host.Set(shown, "strStarPoint", option.StarPointText);
+        Host.Set(shown, "starPoint", r.Payback);
     }
 
     /// <summary>FUN_140ea7900 + FillFeeTexts (@0x140ea7e70) + FillPaybackTexts (@0x140ea8ab0, uimarketbilldialog.cpp:450-655):
@@ -530,10 +581,14 @@ public sealed class MarketBillDialogController : ModalDialogController
     {
         if (Param == null || index < 0 || index >= Param.Rows.Count) return;
         var r = Param.Rows[index];
-        AddPrice(r.PayType, r.Price - r.PrevPrice);
-        AddPayback(r.PaybackType, r.Payback - r.PrevPayback);
+        if (r.Options.Count > 0 && index < shownRows.Count) TakeChoice(r, shownRows[index]);
+        if (!giftMode || r.EnableGift)                                             // RebuildSums: the gift page sums the checked rows only
+        {
+            AddPrice(r.PayType, r.Price - r.PrevPrice);
+            AddPayback(r.PaybackType, r.Payback - r.PrevPayback);
+        }
         Dirty = true;
-        FillTexts();
+        if (!building) FillTexts();
     }
 
     /// <summary>OnChangeMode (@0x140eaa860, uimarketbilldialog.cpp:956): SetMode(2) when on, else SetMode(1), then RebuildSums
@@ -543,6 +598,7 @@ public sealed class MarketBillDialogController : ModalDialogController
     public void ChangeMode(bool on)
     {
         Mode = on ? 2 : 1;
+        giftMode = on;
         if (Param == null || Param.FixedPrice > 0) return;
         Total = 0; Prices.Clear(); Paybacks.Clear(); RandomPaybacks.Clear();
         foreach (var r in Param.Rows)

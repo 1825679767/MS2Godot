@@ -167,6 +167,7 @@ public class MeretMarketAllModesTests {
     public void PremiumTypeTailsKeepTheirValues() {
         var t1 = Read(P(0x0d, w => Product(w, false, true, 10, 1)), Kms).Products[0].Premium;
         Assert.That(t1.Subs.Select(s => (s.Id, s.HasEvent)), Is.EqualTo(new[] { (11, false) }), "one sub set, one sub empty");
+        Assert.That(t1.Subs[0].Parent, Is.SameAs(t1), "a sub product knows its parent (the coupon flags of its price)");
         var t3 = Read(P(0x0d, w => Product(w, false, true, 10, 3)), Kms).Products[0].Premium;
         Assert.That((t3.SoldCount, t3.LimitProducts.Single().Id, t3.RemainCount), Is.EqualTo((40, 12, 60)));
         var t7 = Read(P(0x0d, w => Product(w, false, true, 10, 7)), Kms).Products[0].Premium;
