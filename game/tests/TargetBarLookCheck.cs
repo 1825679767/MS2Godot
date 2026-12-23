@@ -124,7 +124,7 @@ public partial class TargetBarLookDriver : Node
     }
 
     /// <summary>A line one pixel wide counts apart: a picture's edge at a part of a pixel.</summary>
-    static (int Apart, int Lines, Image Picture) Compare(Image a, Image b)
+    internal static (int Apart, int Lines, Image Picture) Compare(Image a, Image b)
     {
         var size = a.GetSize();
         byte[] p = a.GetData(), q = b.GetData(), d = new byte[p.Length];
