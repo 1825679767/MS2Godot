@@ -271,7 +271,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
 
     /// <summary>BuildDesignItems (@0x141b40c30, uiugcitemeditdialog.cpp:1199-1244): with an edited item only its own row (none when
     /// FillEditItemEntry refuses it), buildDesignItems(rows, -1, false), whose false turns the category and gender lists off; else
-    /// the visible designs that FillDesignEntry accepts, buildDesignItems(rows).</summary>
+    /// the visible designs that FillDesignEntry accepts, buildDesignItems(rows): nothing only when the table is empty (:1222); a list
+    /// with every design refused is still built, empty.</summary>
     void BuildDesignItems()
     {
         if (EditItem != null)
@@ -280,12 +281,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(own), -1, false);
             return;
         }
+        var designs = Designs().ToList();
+        if (designs.Count == 0) return;
         EventSale = SaleRate() > 0;   // uiugcitemeditdialog.cpp:1224
         var rows = new List<object>();
-        foreach (var d in Designs())
+        foreach (var d in designs)
             if (d.ItemId != 0 && d.Visible && FillDesignEntry(d) is { } row) rows.Add(row);
-        if (rows.Count == 0) return;
-        Host.Invoke(Host.Entity, "buildDesignItems", (object)rows);
+        Host.Invoke(Host.Entity, "buildDesignItems", DataProvider(rows));
     }
 
     /// <summary>

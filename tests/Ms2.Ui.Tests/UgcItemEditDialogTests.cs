@@ -592,6 +592,22 @@ public class UgcItemEditDialogTests
         Assert.That(r.Errs, Is.Empty);
     }
 
+    /// <summary>BuildDesignItems (:1222): a table without a design builds nothing; one whose designs are all refused builds an
+    /// empty list.</summary>
+    [GameData]
+    [Test] public void ARefusedDesignListIsBuiltEmpty() {
+        bool Built(params UgcDesignInfo[] designs)
+        {
+            var r = new Rig(before: c => c.Designs = () => designs);
+            Assert.That(Shown(r).Rows, Is.Empty);
+            Assert.That(r.Errs, Is.Empty);
+            var slot = r.C.Host.Entity.Class.InstanceTraits.All.First(x => x.Local == "m_dpDesignItemsAll" && x.Kind == BindingKind.Slot);
+            return r.C.Host.Entity.Slots[slot.Slot] is AsObject;   // not a public member
+        }
+        Assert.That(Built(new UgcDesignInfo(int.MaxValue, 1, 1, 100)), Is.True);
+        Assert.That(Built(), Is.False);
+    }
+
     /// <summary>vfunc_73 (@0x141b3bca0): the upload carries the edited item's uid in m_itemUid, the first number of its request, and
     /// keeps it through the design and image pick; a new item's is 0.</summary>
     [TestCase(77L)]
