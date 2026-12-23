@@ -433,8 +433,8 @@ public sealed class BeautyCustomize : IBeautyCustomize
     /// <summary>
     /// The worn item of the uid with its colour replaced (FUN_141423cf0's SetSlotColor / EditItems::SetColors' SetSlotRgbComponent
     /// on the PC's worn item, then the redraw): the worn item is copied, dyed and put on, which replaces the one in its slot. False
-    /// when nothing of the uid is worn. STILL-OPEN: the multi-slot colours of a CItemExtraData with m_bMulti (only slot 0 exists
-    /// on the record).
+    /// when nothing of the uid is worn. An item with several colours (m_bMulti) cannot be dyed (CItemData::IsCustomizable,
+    /// itemdata.cpp:1286-1294), so slot 0 is the only one.
     /// </summary>
     public bool DyeWorn(long uid, Func<EquipColor, EquipColor> dye)
     {

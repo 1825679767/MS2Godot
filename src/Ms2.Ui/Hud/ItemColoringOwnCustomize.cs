@@ -9,8 +9,9 @@ namespace Ms2.Ui.Hud;
 /// (@0x140cd2360), which go to EditItems::ApplyPalette (customize.cpp:441) and EditItems::SetColors (customize.cpp:460, @0x140ccbc00),
 /// plus avatar colour item preview (FUN_141423760 / FUN_141423650, itemugcmesh.cpp:560,587). Palette lock checks and AS3 colour
 /// payloads live in <see cref="ItemColoringPayload"/>.
-/// <para>STILL-OPEN: multi-slot colour of an item with m_bMulti (only slot 0 is kept), the owner palette override of
-/// Customize::GetPalette, the colour delay (m_n2c) and the hair-apply effect.</para>
+/// <para>One colour slot is the whole dye: CItemData::IsCustomizable (itemdata.cpp:1286-1294) refuses an item with more than one default
+/// colour, and the item's record on the wire carries slot 0 only (itemextradata.cpp:203). The colours of such an item run by themselves.</para>
+/// <para>STILL-OPEN: the owner palette override of Customize::GetPalette, the colour delay (m_n2c) and the hair-apply effect.</para>
 /// </summary>
 public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
 {
