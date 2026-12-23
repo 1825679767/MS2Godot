@@ -678,49 +678,49 @@
       "limit": 68
     },
     "gpu.buffs.draw_calls": {
-      "min": 1142,
-      "max": 1142,
-      "limit": 1154
+      "min": 1143,
+      "max": 1143,
+      "limit": 1155
     },
     "gpu.buffs.gpu_avg_ms": {
-      "median": 12.355,
-      "median_max": 12.355,
-      "worst": 12.355
+      "median": 4.05,
+      "median_max": 4.05,
+      "worst": 4.05
     },
     "gpu.buffs.gpu_max_ms": {
-      "median": 35.211,
-      "median_max": 35.211,
-      "worst": 35.211
+      "median": 23.242,
+      "median_max": 23.242,
+      "worst": 23.242
     },
     "gpu.buffs.objects_drawn": {
-      "min": 3549,
-      "max": 3549,
-      "limit": 3585
+      "min": 3550,
+      "max": 3550,
+      "limit": 3586
     },
     "gpu.buffs.primitives": {
-      "min": 1217033,
-      "max": 1217033,
-      "limit": 1229204
+      "min": 1217069,
+      "max": 1217069,
+      "limit": 1229240
     },
     "gpu.buffs.render_cpu_avg_ms": {
-      "median": 6.359,
-      "median_max": 6.359,
-      "worst": 6.359
+      "median": 5.187,
+      "median_max": 5.187,
+      "worst": 5.187
     },
     "gpu.buffs.render_cpu_max_ms": {
-      "median": 26.695,
-      "median_max": 26.695,
-      "worst": 26.695
+      "median": 22.652,
+      "median_max": 22.652,
+      "worst": 22.652
     },
     "gpu.buffs.texture_mem_mb": {
-      "min": 255.6,
-      "max": 255.6,
-      "limit": 261
+      "min": 220.1,
+      "max": 220.1,
+      "limit": 225
     },
     "gpu.buffs.video_mem_mb": {
-      "min": 384.8,
-      "max": 384.8,
-      "limit": 393
+      "min": 345.3,
+      "max": 345.3,
+      "limit": 353
     },
     "gpu.char_stats.buffer_mem_mb": {
       "min": 65.4,
