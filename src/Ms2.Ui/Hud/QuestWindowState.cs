@@ -164,6 +164,7 @@ public abstract class QuestWindowState : IQuestWindow
     public QuestLogNode Row(int row) => rows[row];
     /// <summary>The selected row, -1 for none.</summary>
     public int Selected { get; private set; } = -1;
+    public int SelectedId => (uint)Selected < (uint)rows.Count ? (int)rows[Selected].Id : 0;
 
     public static bool IsOpen(QuestLogNode n) => n.Type == QuestLogTree.TypeOpen;
     /// <summary>The row has a box that turns its tracking on and off.</summary>

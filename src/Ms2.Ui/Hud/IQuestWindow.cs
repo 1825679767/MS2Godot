@@ -37,6 +37,8 @@ public interface IQuestWindow
     int RowOf(int quest);
     /// <summary>Selects a row as a click does and scrolls to it; -1 selects none.</summary>
     void SelectRow(int row);
+    /// <summary>The quest of the selected row; 0 when none is, or a chapter or a heading.</summary>
+    int SelectedId { get; }
 
     /// <summary>What the detail pane shows (<see cref="QuestDetail"/>); id 0 empties it.</summary>
     void SetDetail(QuestInfoObject detail);

@@ -56,7 +56,7 @@ public sealed class DungeonRoomDialogController : UiController
     /// <summary>The packets the room panel sends and the boxes it shows.</summary>
     public Action<IOutPacket> Send = _ => { };
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
-    /// <summary>ShowSystemNotice(text, 1, 1): a system notice of the text itself (<see cref="Notice"/> takes a common string key).</summary>
+    /// <summary>ShowSystemNotice(text, 1, 1): a system notice of the text itself.</summary>
     public Action<string> NoticeText = _ => { };
 
     // The client's fields.
@@ -97,7 +97,9 @@ public sealed class DungeonRoomDialogController : UiController
     public Func<(ushort Level, uint GearScore)?> LocalPlayer = () => null;
     /// <summary>PC::GetJobGroupId of the local player (1 Beginner, 10 Knight ...), which the reward preview filters by.</summary>
     public Func<int> LocalJobGroup = () => 0;
-    /// <summary>FUN_140d73ff0: the system notice of a common string key.</summary>
+    /// <summary>FUN_140d73ff0: the OK box of a common string key.</summary>
+    public Action<string> KeyBox = _ => { };
+    /// <summary>ShowSystemNotice(GetStringByKey(key), 1, 1) (UIDungeonRoomInfo::CanAskHelp, uidungeonroomdialog.cpp:1650, :1655).</summary>
     public Action<string> Notice = _ => { };
 
     string Common(string key) => Model.Tables.Common(key) ?? "";
@@ -125,7 +127,7 @@ public sealed class DungeonRoomDialogController : UiController
     {
         if (id > 100000) return OpenRoom(id);
         var room = Table.GetFirstRoom(id);
-        if (room == null) { Notice("s_msg_preparing"); return false; }
+        if (room == null) { KeyBox("s_msg_preparing"); return false; }
         return OpenRoom(room.Id);
     }
 
@@ -133,7 +135,7 @@ public sealed class DungeonRoomDialogController : UiController
     public bool OpenRoom(uint id)
     {
         var room = Table.GetRoom(id);
-        if (room == null) { Notice("s_msg_preparing"); return false; }
+        if (room == null) { KeyBox("s_msg_preparing"); return false; }
         SetRoom(room);
         return true;
     }
@@ -205,7 +207,7 @@ public sealed class DungeonRoomDialogController : UiController
         {
             if (TypeOfGroup(group) != 0)
             {
-                Notice("s_room_dungeon_notFoundList");
+                KeyBox("s_room_dungeon_notFoundList");
                 Close();
                 return;
             }

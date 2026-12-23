@@ -459,8 +459,8 @@ public sealed class VipGoodsShopDialogController : UiController
 
     string SalesPeriodText(VipGoods g)
     {
-        var s = DateTimeOffset.FromUnixTimeSeconds(g.SalesStartDate).UtcDateTime;
-        var e = DateTimeOffset.FromUnixTimeSeconds(g.SalesEndDate).UtcDateTime;
+        var s = Ms2.Net.MsTime.LocalTm(g.SalesStartDate);
+        var e = Ms2.Net.MsTime.LocalTm(g.SalesEndDate);
         string fmt(DateTime d) => $"{d.Month}/{d.Day} {d.Hour:00}:{d.Minute:00}";
         return ClientFormat.Format(Model.Tables.Common("s_vip_dialog_goods_sales_duration") ?? "{0} ~ {1}", fmt(s), fmt(e));
     }

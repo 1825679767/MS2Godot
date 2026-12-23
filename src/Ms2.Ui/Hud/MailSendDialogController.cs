@@ -116,6 +116,10 @@ public sealed class MailSendDialogController : UiController
         Closed?.Invoke();
     }
 
+    /// <summary>FUN_1418fccc0 (uichatballoon.cpp:557), vfunc_74's test of a WM_CHAR: a printable character, Backspace and
+    /// Escape rebuild the receiver's candidates.</summary>
+    public static bool CharChangesText(int ch) => ch >= 0x20 || ch is 8 or 0x1b;
+
     /// <summary>vfunc_13: Enter forwards onEnterKey and Tab onTabKey; true when handled.</summary>
     public bool OnKeyCode(int code)
     {

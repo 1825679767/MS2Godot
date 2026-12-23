@@ -37,9 +37,8 @@ public partial class HudScene
         book.CommonKey = key => hudModel.Tables.Common(key) ?? "";
         book.ItemName = id => hudModel.Tables.ItemName(id) ?? "";
         book.RequestDuration = () => hudModel.Tables.TradeRequestDuration;
-        // CGameOption's community block +8 (Unk_CommunityStateB m_bDisableTradeRequest, trademanagerex_1.cpp:388)
-        book.RefuseTrade = () => GameOptions.AccountCommunity.DisableTradeRequest;
         book.Dialog = () => TradeOpen ? trade : null;
+        book.CanOpenDialog = () => !GuideRefusesOpen("TradeDialogEx");   // UIPopUpMenu::SendTradeRequest (uipartydialog.cpp:3261)
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;

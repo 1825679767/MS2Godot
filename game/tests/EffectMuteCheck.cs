@@ -13,7 +13,9 @@ namespace Ms2Godot.Tests;
 /// (CSoundEventEffect::vfunc_3 @0x141776760, soundeventmgr.cpp:460, before the cooltime at :463):
 /// - muted, a soundEvent part with a cooltimeID makes no sound: no voice, and the cooltime is not used;
 /// - unmuted, the same part plays at once (the muted play did not start its cooltime);
-/// - played again at once it is cooling, so the cooltime is real.
+/// - played again at once it is cooling, so the cooltime is real;
+/// - a talk's or side popup's voice (CEffectService::PlayVoiceAt) makes no sound while muted, and unmuted its id stops that voice and no
+///   other: stopped once, the id is spent.
 /// The option is set in memory only and put back. Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class EffectMuteCheck : Node
@@ -60,6 +62,24 @@ public partial class EffectMuteCheck : Node
         int again = audio.PlayEffectSound(part, owner, Vector3.Zero);
         GD.Print($"effect mute: again voice {again}, cooling {audio.EffectSoundsCooling}");
         if (again != 0 || audio.EffectSoundsCooling != 1) fails.Add($"again at once: voice {again}, cooling {audio.EffectSoundsCooling}; the cooltime did not hold");
+
+        string voice = DropEffects.SoundGroup + "/09200002";
+        sound.MuteAll = true;
+        int silent = World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero);
+        sound.MuteAll = false;
+        int spoken = World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero), next = World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero);
+        GD.Print($"effect mute: talk voice muted {silent}, unmuted {spoken} and {next}");
+        if (silent != 0) fails.Add($"muted: the talk voice played on {silent}");
+        if (spoken == 0 || next == 0 || spoken == next) fails.Add($"unmuted: the talk voices are {spoken} and {next}");
+        var limits = UiAudio.Instance?.EventLimits;
+        if (limits == null) { fails.Add("no voice limits to read the ids from"); return; }
+        if (limits.SlotOf(next) < 0) { fails.Add($"the second voice {next} holds no sound"); return; }
+        audio.StopEffectSound(next, false);
+        if (limits.SlotOf(next) >= 0) fails.Add($"the stopped voice {next} still holds its sound");
+        int after = World.NpcTalk.PlayVoiceAt(voice, Vector3.Zero);
+        audio.StopEffectSound(next, false);       // spent: it must not stop the sound that took its place
+        GD.Print($"effect mute: voice {next} stopped, then {after} played and {next} stopped again: slots {limits.SlotOf(next)} and {limits.SlotOf(after)}");
+        if (after == 0 || limits.SlotOf(after) < 0) fails.Add($"the spent id {next} stopped the later voice {after}");
     }
 
     public override void _Process(double delta)

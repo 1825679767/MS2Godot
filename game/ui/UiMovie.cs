@@ -86,7 +86,8 @@ public sealed class UiMovie
         return m;
     }
 
-    public double Fps => Scope.Layout["fps"] == null ? 30 : (double)Scope.Layout["fps"];
+    /// <summary>The rate its timelines play at: its root movie's, not its own header's.</summary>
+    public double Fps => Ms2.Ui.UiController.MovieFrameRate(Name, Scope.Layout["fps"] == null ? 30 : (double)Scope.Layout["fps"]);
     public double StageWidth => (double)Scope.Layout["stage"]["width"];
     public double StageHeight => (double)Scope.Layout["stage"]["height"];
 

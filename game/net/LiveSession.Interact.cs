@@ -1610,6 +1610,7 @@ public partial class LiveSession
         UserConditions.Apply(m);
         ItemBoxes.Apply(m);
         Snowmen.Apply(m);
+        ItemBuffs.Apply(m);
         Bingos.Apply(m);
         FinishPaybacks.Apply(m);
         MapleSurvivalPassBundle.Apply(m);
