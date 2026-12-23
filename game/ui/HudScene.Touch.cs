@@ -433,10 +433,10 @@ public partial class HudScene
 
     /// <summary>A screen density for tests at a desktop (MS2_TOUCH_DPI), 0 for the screen's own.</summary>
     static readonly float TouchTestDpi =
-        float.TryParse(System.Environment.GetEnvironmentVariable("MS2_TOUCH_DPI"), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
+        float.TryParse(TestHooks.Env(Hook.TOUCH_DPI), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
 
     /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
-    static readonly Vector4 TouchTestSafe = TestSafe(System.Environment.GetEnvironmentVariable("MS2_TOUCH_SAFE"));
+    static readonly Vector4 TouchTestSafe = TestSafe(TestHooks.Env(Hook.TOUCH_SAFE));
 
     static Vector4 TestSafe(string s)
     {
