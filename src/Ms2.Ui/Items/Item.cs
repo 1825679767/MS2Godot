@@ -24,6 +24,8 @@ public sealed class Item
     /// <summary>CItem::SetTransferCount on a made item (item.cpp:1512, CItemTransfer::SetCount): the trade count its transfer block shows
     /// instead of InitFromItem's; null leaves InitFromItem's. An item with a record keeps the count in its record.</summary>
     public uint? MadeTransferCount;
+    /// <summary>Rule bits a made item's transfer block has besides those of its transfer type (<see cref="LimitTrades"/>).</summary>
+    public int MadeTransferRule;
     /// <summary>CItem::BindToCharacter on a made item (item.cpp:2203, CItemTransfer::SetBinding itemsocketsystemutil.cpp:2830):
     /// the character its transfer block is bound to; null leaves InitFromItem's unbound block. An item with a record keeps the
     /// binding in its record.</summary>
@@ -59,6 +61,15 @@ public sealed class Item
         var c = (Item)MemberwiseClone();
         c.ownIconName = "";
         return c;
+    }
+
+    /// <summary>A reward's trade count on a made item (the field rewards window): the count rule (0x10) with the larger of the count and
+    /// the type's own; an item that trades freely (rule 4) and a count of 0 change nothing.</summary>
+    public void LimitTrades(int count)
+    {
+        if (count <= 0 || Data.TransferType == 0) return;
+        MadeTransferRule = 0x10;
+        MadeTransferCount = (uint)Math.Max(count, Data.TransferType is 3 or 5 ? 1 : 0);
     }
 
     public bool HasFlags(int mask) => (Flags & mask) == mask;

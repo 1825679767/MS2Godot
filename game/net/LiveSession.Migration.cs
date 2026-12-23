@@ -69,6 +69,7 @@ public partial class LiveSession
         Ms2.Ui.Hud.SceneChange.StateChanged();
         moveClock.Restart();
         ResetReconnect();
+        FieldRewards.Clear();    // they are the old server's; the next one sends its own
         var old = game;
         game = null;
         gameGeneration++;   // the old transport's late events are not this move's

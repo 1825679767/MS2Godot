@@ -1260,6 +1260,8 @@ public partial class LiveSession : Node
     /// <summary>The fishing book's catch records (the Fishing packets, 0xC4, modes 7 and 8; scenestategame.cpp, FUN_140cd9840);
     /// session-lived, so a field change keeps them.</summary>
     public readonly Ms2.Ui.FishingBookData FishingBook = new();
+    /// <summary>The fields with extra drops of an extended server (0xE004), for the field rewards window; gone with the game connection.</summary>
+    public readonly Ms2.Ui.Hud.FieldRewardBook FieldRewards = new();
     /// <summary>The breakable objects' and liftable cubes' server states (RecvOp Breakable 0x4F, Liftable 0x73).</summary>
     public readonly Ms2.Ui.BreakableObjects Breakables = new();
     public readonly Ms2.Ui.LiftableObjects Liftables = new();
@@ -3906,7 +3908,7 @@ public partial class LiveSession : Node
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
         // the read loop queues its last packet and then closes: with one left (or the warning of one that did not read), it is handled in the next frame and the close after it
-        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsDrained) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); FieldRewards.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -5249,6 +5251,10 @@ public partial class LiveSession : Node
             {
                 // the extended dialect's recharge refund; a malformed body is ignored (the other 0xE000-0xE00E packets fall to the quiet branch below)
                 if (Ms2.Net.Packets.RechargeRefund.TryRead(p.Body, out var refund)) Cooltimes.Refund(refund);
+            }
+            else if (p.Opcode == Ms2.Net.Packets.DialectExtension.FieldRewardsOp && game.Profile.ExtendedValues)
+            {
+                if (Ms2.Net.Packets.FieldRewardMessage.TryRead(p.Body, out var rewards)) FieldRewards.Apply(rewards);
             }
             else
             {
