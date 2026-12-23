@@ -5,7 +5,8 @@ namespace Ms2.Ui.Items;
 /// <summary>
 /// The icon of a dropped item: CDropItem::SetIconTexture (@0x14118d720, dropitem.cpp:386-414) asks the dropped record,
 /// CItem::GetIconPath, not its item data, so a design's icon, a pet skin's and a set icon name show on the drop; the pickup
-/// text gets the same path (dropitem.cpp:693). A record whose own icon is missing shows the data's (:402-407).
+/// text gets the same path (dropitem.cpp:693). In the client only a cube design whose file is
+/// not on disk goes back to the data's icon (:402-407); here a record without an icon of its own does too.
 /// </summary>
 public static class DropIcon
 {
