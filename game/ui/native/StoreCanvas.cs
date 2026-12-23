@@ -64,8 +64,8 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         expandPlays = win.ExpandPlays;
     }
 
-    string StateOf(StoreHit hit, bool enabled) =>
-        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string StateOf(StoreHit hit) =>
+        !win.Enabled(hit) ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
 
     protected override bool Moves => expandFrame >= 0;
 
@@ -87,7 +87,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         if (!Filled) DrawBack();
         if ((d & StoreDirty.Title) != 0) DrawTitle();
         if ((d & StoreDirty.Buttons) != 0)
-            for (int i = 0; i < buttons.Length; i++) Show(buttons[i], StateOf(new StoreHit(StorePart.Button, i), true));
+            for (int i = 0; i < buttons.Length; i++) Show(buttons[i], StateOf(new StoreHit(StorePart.Button, i)));
         if (changed != 0)
         {
             DrawGrounds();
@@ -96,10 +96,10 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         if (changed != 0 || (d & StoreDirty.Clocks) != 0) DrawClocks();
         if ((d & StoreDirty.Scroll) != 0) DrawScroll();
         if ((d & StoreDirty.Texts) != 0) DrawTexts();
-        if ((d & StoreDirty.Close) != 0) Show(close, StateOf(new StoreHit(StorePart.Close), true));
+        if ((d & StoreDirty.Close) != 0) Show(close, StateOf(new StoreHit(StorePart.Close)));
         if (win.Bank && (d & StoreDirty.Search) != 0) DrawSearch();
         if (win.Bank && (d & StoreDirty.Candidates) != 0) DrawCandidates();
-        if (!win.Bank && (d & StoreDirty.Grip) != 0) Show(grip, StateOf(new StoreHit(StorePart.Grip), true));
+        if (!win.Bank && (d & StoreDirty.Grip) != 0) Show(grip, StateOf(new StoreHit(StorePart.Grip)));
         if ((d & StoreDirty.Motion) != 0 || changed != 0) StartEffects();
     }
 
@@ -265,8 +265,8 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     void DrawScroll()
     {
         var s = win.Scroll;
-        Show(scrollUp, StateOf(new StoreHit(StorePart.ScrollUp), s.Last > 0 && s.First > 0));
-        Show(scrollDown, StateOf(new StoreHit(StorePart.ScrollDown), s.Last > 0 && s.First < s.Last));
+        Show(scrollUp, StateOf(new StoreHit(StorePart.ScrollUp)));
+        Show(scrollDown, StateOf(new StoreHit(StorePart.ScrollDown)));
         if (s.ThumbHeight > 0) Show(thumb, ThumbState(StorePart.Thumb)); else Hide(thumb);
     }
 
@@ -322,7 +322,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
                 DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)(StoreWindow.GoX - StoreWindow.SearchX - StoreWindow.SearchTextX), t[0].Rect.Size.Y)), Style = t[0].Style.AsInput() },
                     assets.Str("$s_achieve_search"), at, HintColor);
         }
-        Show(go, StateOf(new StoreHit(StorePart.SearchGo), true));
+        Show(go, StateOf(new StoreHit(StorePart.SearchGo)));
     }
 
     // ---- the names under the search field
@@ -333,12 +333,12 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         var s = win.List;
         int n = win.CandidateRows;
         for (int i = 0; i < rows.Length; i++)
-            if (i < n) Show(rows[i], StateOf(new StoreHit(StorePart.Candidate, s.First + i), true)); else Hide(rows[i]);
+            if (i < n) Show(rows[i], StateOf(new StoreHit(StorePart.Candidate, s.First + i))); else Hide(rows[i]);
         if (n == 0) { Hide(listUp); Hide(listDown); Hide(listThumb); return; }
         DrawPicture(candidates, pics.Get(List, 0, Stretch(StoreWindow.CandidateWidth / 20, StoreWindow.CandidateHeight * n / 20)),   // 20x20 in the library
             Vec(StoreWindow.CandidateX, StoreWindow.CandidateY));
-        Show(listUp, StateOf(new StoreHit(StorePart.CandidateUp), s.First > 0));
-        Show(listDown, StateOf(new StoreHit(StorePart.CandidateDown), s.First < s.Last));
+        Show(listUp, StateOf(new StoreHit(StorePart.CandidateUp)));
+        Show(listDown, StateOf(new StoreHit(StorePart.CandidateDown)));
         if (s.ThumbHeight > 0) Show(listThumb, ThumbState(StorePart.CandidateThumb)); else Hide(listThumb);
     }
 

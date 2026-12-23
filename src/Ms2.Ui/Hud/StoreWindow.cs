@@ -426,6 +426,23 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
         (pressed, strayed) = (to, false);
     }
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (StorePart.None, "no part"), (StorePart.Body, "the window's picture"), (StorePart.DragBar, "the title bar"),
+        (StorePart.Slot, "an item slot; its item sounds by itself"), (StorePart.Track, "a scroll bar's track"), (StorePart.CandidateTrack, "a scroll bar's track"),
+        (StorePart.Count, "a text"), (StorePart.Search, "a text field"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
+
+    /// <summary>Whether a part takes a press; an arrow at its end of the list does not.</summary>
+    public bool Enabled(StoreHit h) => h.Part switch
+    {
+        StorePart.ScrollUp => Scroll.First > 0,
+        StorePart.ScrollDown => Scroll.First < Scroll.Last,
+        StorePart.CandidateUp => List.First > 0,
+        StorePart.CandidateDown => List.First < List.Last,
+        _ => true,
+    };
+
     public void MouseMove(double x, double y)
     {
         mouseX = x; mouseY = y;

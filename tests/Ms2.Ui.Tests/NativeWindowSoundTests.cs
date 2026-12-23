@@ -14,6 +14,7 @@ public class NativeWindowSoundTests
         [nameof(CharacterWindow)] = new[] { "None", "Body", "DragBar", "News", "Wedding", "Slot", "Avatar", "TitleTrack", "StatTrack",
             "StatPoint", "PointsLeft", "StatLine", "ItemLevel", "Attack", "Defense", "Job", "Level", "Trophies" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
+        [nameof(StoreWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Track", "CandidateTrack", "Count", "Search" },
     };
 
     internal static IEnumerable<Type> Windows() =>

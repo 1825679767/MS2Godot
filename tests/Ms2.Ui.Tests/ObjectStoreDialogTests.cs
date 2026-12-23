@@ -20,7 +20,7 @@ namespace Ms2.Ui.Tests;
 /// over the movie uiobjectstoredialog, with the use reply the servers' FunctionCubePacket would send in the cube's second state.
 /// </summary>
 [DataFixture]
-public class ObjectStoreDialogTests
+public partial class ObjectStoreDialogTests
 {
     static byte[] Bytes(Action<ByteWriter> write)
     {
