@@ -205,6 +205,7 @@ public sealed partial class TargetBarCanvas : NativeWindowCanvas
         RenderingServer.CanvasItemSetVisible(trail.Id, bar.Filled);
         RenderingServer.CanvasItemSetCustomRect(frontCut, true, new Rect2(FillX, frontY, w, high));
         RenderingServer.CanvasItemSetCustomRect(trailCut, true, new Rect2(FillX, trailY, lead, high));
+        // at the front also while the bar fills up, where the movie's comes a frame late
         PlaceLight(frontLight, w, light);
         PlaceLight(trailLight, lead, light);
     }
