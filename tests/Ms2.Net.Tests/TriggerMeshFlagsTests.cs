@@ -1,5 +1,6 @@
 using Ms2.Formats.Model;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using NUnit.Framework;
 
 namespace Ms2.Net.Tests;
@@ -28,6 +29,49 @@ public class TriggerMeshFlagsTests
         Assert.That(f.Heard(mapValue, flag), Is.False, "told once");
         f.Heard(true, 1);
         Assert.That(f.Animates, Is.True, "a later equal value does not take it back");
+        f.Clear();
+        Assert.That(f.Animates, Is.False);
+    }
+
+    static readonly ExtensionSet Seamless = ExtensionSet.Of(ServerExtension.RemoteMotion, ServerExtension.SeamlessChannel);
+
+    /// <summary>A map whose records all equal the map's value cannot show the flag by itself: the server's offer does.</summary>
+    [Test]
+    public void AServerWithTheSeamlessSwitchSendsTheFlagFromTheFirstRecord()
+    {
+        var f = new TriggerMeshFlags();
+        f.From(Seamless);
+        Assert.That(f.Animates, Is.True);
+        Assert.That(f.Heard(false, 0), Is.False, "nothing to take back: no record came before");
+    }
+
+    [Test]
+    public void OtherOffersAndAStockServerAreJudgedByTheirRecords()
+    {
+        var older = ExtensionSet.Of(ServerExtension.ChannelLoad, ServerExtension.RemoteMotion, ServerExtension.SessionResume,
+            ServerExtension.PacketCompression, ServerExtension.WebLogin, ServerExtension.BalanceTables, ServerExtension.DesignLabScript);
+        foreach (var offer in new[] { ExtensionSet.Empty, older })
+        {
+            var f = new TriggerMeshFlags();
+            f.From(offer);
+            f.Heard(true, 1);
+            f.Heard(false, 0);
+            Assert.That(f.Animates, Is.False, $"offer 0x{offer.Bits:x}");
+            Assert.That(f.Heard(false, 1), Is.True);
+            f.From(offer);   // the next channel of the same login
+            Assert.That(f.Animates, Is.True, "what the records showed is kept");
+        }
+    }
+
+    [Test]
+    public void AMoveToAServerWithoutTheSwitchGoesBackToTheRecords()
+    {
+        var f = new TriggerMeshFlags();
+        f.From(Seamless);
+        f.Heard(true, 0);
+        f.From(ExtensionSet.Empty);
+        Assert.That(f.Animates, Is.False);
+        f.From(Seamless);
         f.Clear();
         Assert.That(f.Animates, Is.False);
     }

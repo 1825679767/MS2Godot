@@ -6,6 +6,7 @@ using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
@@ -102,7 +103,11 @@ public partial class TriggerMeshAnimationCheck : Node
         Is(triggers.Still.StoppedBatches == 0, $"{name}: map values made stopped draws");
         Is(!triggers.MeshFlags.Animates, $"{name}: map values read as the animation flag");
 
-        triggers.MeshFlags.Heard(true, 0);   // a field without a MinimapInVisible mesh cannot show it by itself
+        // a server that offers the seamless switch: its first records stop the meshes, on a field that cannot show the flag too
+        triggers.MeshFlags.From(ExtensionSet.Of(ServerExtension.SeamlessChannel));
+        Send(all.Where(a => !a.E.Bool("MinimapInVisible")).ToList(), (_, _) => (true, 0), 0);
+        foreach (var (id, e) in animated)
+            if (!e.Bool("MinimapInVisible")) Is(triggers.MeshStopped(id) == true, $"{name}: {id} runs on a server that sends the flag");
         Send(all, (_, _) => (true, 0), 0);
         State($"{name}: flag 0", true);
         int batches = draws.Values.SelectMany(d => d).Select(d => d.Batch).Distinct().Count();
@@ -134,6 +139,15 @@ public partial class TriggerMeshAnimationCheck : Node
 
         Send(all, (_, _) => (true, 1), 0);
         State($"{name}: a second flag 1", false);
+
+        // the field stays for another channel: a stopped mesh does not move before the new records, and a server that sends the
+        // map's value starts it again
+        Send(all, (_, _) => (true, 0), 0);
+        triggers.ResetToLoad();
+        Is(animated.All(a => triggers.MeshStopped(a.Id) == true), $"{name}: the channel change started a mesh before its record");
+        triggers.MeshFlags.From(ExtensionSet.Empty);
+        Send(all, (_, e) => (true, e.Bool("MinimapInVisible") ? (byte)1 : (byte)0), 0);
+        State($"{name}: map values after the flag", false);
         fb.World.QueueFree();
         props = null;
     }

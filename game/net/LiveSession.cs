@@ -2939,6 +2939,7 @@ public partial class LiveSession : Node
             if (TriggerObjects.NotPorted(ct)) TriggerNotApplied(ct, 0);     // the client applies it; this port does not (logged once)
             return;                                                          // a type without a client case does nothing
         }
+        MeshFlags.From(game.Session?.Offered ?? default);
         if (triggerField != null && GodotObject.IsInstanceValid(triggerField) && triggerField.Triggers != null) ApplyTrigger(triggerField, body, game.Profile);
         else pendingTriggers.Add(body);
     }

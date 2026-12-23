@@ -466,7 +466,11 @@ public sealed class FieldTriggers
             if (drawn && ev.Kind == TriggerObjectKind.Mesh)
             {
                 if (MeshFlags.Animates) Animate(ev.Id, t, ev.Flag != 0, ev.Show);
-                else if (entities.TryGetValue(ev.Id, out var me) && FieldBuilder.IsAnimatedTrigger(me)) meshFlag[ev.Id] = ev.Flag;
+                else if (entities.TryGetValue(ev.Id, out var me) && FieldBuilder.IsAnimatedTrigger(me))
+                {
+                    meshFlag[ev.Id] = ev.Flag;
+                    if (t.Stopped) Animate(ev.Id, t, true, ev.Show);   // stopped by a server before this one (the field stayed)
+                }
             }
             // SetCachedBoolProperty(entity, 0x4df0c0de, bFlag), triggeractioncli.cpp:745
             bool climbable = false;
@@ -581,6 +585,7 @@ public sealed class FieldTriggers
             if (climbs.TryGetValue(id, out var c)) c.Usable = e.Bool("Climbable");
         }
         touched.Clear();
+        meshFlag.Clear();   // a stopped mesh stands until the new channel's record: started here it would move for a moment
         foreach (int id in actorShown.Keys)
         {
             if (!entities.TryGetValue(id, out var e)) continue;
