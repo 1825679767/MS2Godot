@@ -94,7 +94,8 @@ public partial class MovieDialog : Node2D
         Player = p;
         stageController = controller;
         Resize(window);
-        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie) };
+        view = new As3View(p, assets) { Rs = native == null && As3View.RsFor(controller.Movie), KeepAtlases = controller.KeepsAtlases };
+        if (controller.KeepsAtlases) controller.ReleaseAtlases = () => view?.ReleaseAtlases();
         AddChild(view);
         Place(window);
         perf?.Step("view");
@@ -234,14 +235,14 @@ public partial class MovieDialog : Node2D
     (Vector2 Window, float OffsetX) LayoutWindow(Vector2 w) =>
         OwnMovie || stageController.FullViewportOverlay ? (w, 0f) : UiScale.SafeHudWindow(w);
 
-    /// <summary>The UI scale option this movie is drawn with (<see cref="UiController.StageOption"/>): the player's
-    /// <see cref="UiScale.OptionScale"/> for most movies.</summary>
-    float Option(Vector2 window) => stageController.StageOption(window.X, UiScale.ViewportFactor(window.X), UiScale.EffectiveOption(window));
+    /// <summary>The scale this movie is drawn at (<see cref="UiController.StageScale"/>): the one of the player's UI scale for most
+    /// movies.</summary>
+    float Scale(Vector2 window) => stageController.StageScale(window.X, window.Y, UiScale.For(window));
 
     void Resize(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var stage = UiScale.MovieStage(lw, Option(lw));
+        var stage = UiScale.MovieStageAt(lw, Scale(lw));
         Player.StageW = stage.X;
         Player.StageH = stage.Y;
     }
@@ -251,9 +252,9 @@ public partial class MovieDialog : Node2D
     public bool Fits(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        float option = Option(lw);
-        var stage = UiScale.MovieStage(lw, option);
-        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == UiScale.For(lw, option);
+        float scale = Scale(lw);
+        var stage = UiScale.MovieStageAt(lw, scale);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == scale;
     }
 
     Vector2 window;
@@ -270,7 +271,7 @@ public partial class MovieDialog : Node2D
     {
         this.window = window;
         var (lw, ox) = LayoutWindow(window);
-        view.StageScale = UiScale.For(lw, Option(lw));
+        view.StageScale = Scale(lw);
         if (ox > 0f)
         {
             if (clip == null)
@@ -466,6 +467,21 @@ public partial class MovieDialog : Node2D
         if (GetParent() is { } parent) DialogLayerOrder.ToLayerEnd(parent, this, LayerOf);
     }
 
+    /// <summary>
+    /// FUN_1422dc260 (CommonDepth.swapDepthLayer) of an open dialog: the movie goes to the top of <paramref name="layer"/>, drawn
+    /// and hit over every dialog of a lower layer and under those of a higher one, and follows that layer's visible.
+    /// </summary>
+    public void SwapDepthLayer(int layer)
+    {
+        if (released || Player == null) return;
+        DepthLayer = layer;
+        Player.HostLayer = layer;
+        stage?.SwapLayer(Player, layer);
+        if (GetParent() is not { } parent) return;
+        parent.MoveChild(this, parent.GetChildCount() - 1);
+        DialogLayerOrder.Added(parent, this, LayerOf);
+    }
+
     /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a
     /// <see cref="DepthSlot"/>'s layer; -1 for every other node and the movies of the other root movies.</summary>
     internal static int LayerOf(Node n) => n is MovieDialog d ? (d.released ? -1 : d.Player?.HostLayer ?? -1) : n is DepthSlot s ? s.Layer : -1;
@@ -512,7 +528,7 @@ public partial class MovieDialog : Node2D
     void SetClientStage(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var s = UiScale.Stage(lw, Option(lw));
+        var s = lw / Scale(lw);
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }

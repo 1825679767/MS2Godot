@@ -88,15 +88,7 @@ public partial class HudScene
         UseSkillById((uint)skill);
     }
 
-    int AutoFishingSmartPushBuffId() => SmartPushBuffId("AutoFishing");
-
-    /// <summary>The buff a smart push row gives (its action value), 0 without the row.</summary>
-    int SmartPushBuffId(string content)
-    {
-        foreach (var row in hudModel.Tables.SmartPush.All)
-            if (row.Content == content) return row.ActionValue;
-        return 0;
-    }
+    int AutoFishingSmartPushBuffId() => hudModel.Tables.SmartPush.ActionValueOf("AutoFishing");
 
     /// <summary>Opens the pane in mode 4 (fishing) or 5 (instrument); an open pane only changes its mode and fills again.</summary>
     public void OpenSystemShopDialog(int mode)
@@ -124,7 +116,8 @@ public partial class HudScene
             AutoFishingSaleRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoFishingSale ?? 0,
             SelectAutoFishingPackage = idx => smartPushManager?.SelectPackage("AutoFishing", idx),
             IsFirstUseRedMeratFishing = () => Ms2.Ui.Hud.SmartPushTable.IsFirstUseRedMerat(1, hudModel.IsFeatureEnabled(0x10c)),
-            AutoInstrumentBuffId = () => SmartPushBuffId("AutoPlayInstrument"),
+            // FUN_FindPush<CSmartPushAutoPlayInstrument>()->m_data (uisystemshopdialog.cpp:327-330): without its row no extend box opens
+            AutoInstrumentBuffId = () => hudModel.Tables.SmartPush.ActionValueOf("AutoPlayInstrument"),
             AutoInstrumentPackages = () => MapPackages(hudModel.Tables.SmartPush.GetPackages(Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentName ?? "AutoPlayInstrument")),
             AutoInstrumentSaleRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.AutoPlayInstrumentSale ?? 0,
             SelectAutoInstrumentPackage = idx => smartPushManager?.SelectPackage("AutoPlayInstrument", idx),

@@ -256,6 +256,7 @@ public partial class LiveSession
         r.Register(nameof(ExchangeScrollSales), () => ExchangeScrollSales.Clear());
         r.Register(nameof(EventFieldPopups), () => EventFieldPopups.Clear());
         r.Register(nameof(ShutdownItems), () => ShutdownItems.Clear());
+        r.Register(nameof(SaleItemsRestricted), () => SaleItemsRestricted.Clear());
         r.Register(nameof(QuestRewards), () => QuestRewards.Clear());
         r.Register(nameof(LevelUpPackage), () => LevelUpPackage.Clear());
         r.Register(nameof(BlueMarble), () => BlueMarble.Clear());

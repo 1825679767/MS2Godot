@@ -46,6 +46,8 @@ public partial class HudScene
         var c = new ClosetDialogController
         {
             Notice = SystemNoticeText,
+            // AssignKey (uiclosetdialog.cpp:1338) binds in the same set the tab's key is read from
+            KeyLayout = () => Ms2.Ui.KeyTable.PromptPriority,
             InBattle = () => live?.SelfInBattle ?? false,
             // UpdateTab (uiclosetdialog.cpp:827): FindKeyByActionAndPriority(id, FUN_1414319f0()), the pad's key with the pad option on
             KeyName = id => hudModel.Keys is { } k ? k.GetActionKeyName(id, Ms2.Ui.KeyTable.PromptPriority) ?? "" : "",

@@ -13,9 +13,8 @@ namespace Ms2.Ui.Hud;
 /// onOpenBanner (three checks with the notices 0xcfd, 0xcff, 0xcfe, then Microgame u16 0), onCloseBanner (a box with the banner close text
 /// while the banner is open), onReward(index) (RequestReward), getTooltipItem(item, rank) (an item tooltip by id).
 /// The close request (vfunc_71 @0x140e82e40) asks the s_rpsevent_ask_close box while the banner is open; its "askClose" answer 0 closes.
-/// STILL-OPEN: the banner minigame (the avatar's banner component, the player action states 0x1e / 0x3b / 0x3c) is the minigame feature, so
-/// <see cref="RpsBoard.BannerOpen"/> and the open banner checks are hooks that default to "not in the game"; the closing of the dialog by the
-/// event's end (GameEventRpsCli::vfunc_6 @0x140ce5990) is the held context's removal.
+/// <see cref="RpsBoard.BannerOpen"/> and the open banner checks are the owner's hooks over the own player (its banner state, its action key's
+/// current action); the closing of the dialog by the event's end (GameEventRpsCli::vfunc_6 @0x140ce5990) is the held context's removal.
 /// </summary>
 public sealed class RpsEventDialogController : UiController
 {
@@ -152,6 +151,17 @@ public sealed class RpsEventDialogController : UiController
         });
         box.Extra = "askClose";
         ShowBox(box);
+        return true;
+    }
+
+    /// <summary>The Esc close and the window's close button (UIDialog vfunc_69 / vfunc_70, uidialog.cpp:637 / :645): vfunc_71
+    /// first, vfunc_67 when it returns 0.</summary>
+    public override void EscapeClose() { if (!RequestClose()) Close(); }
+
+    public override bool OnCallbackBeforeDialog(string name, object[] args)
+    {
+        if (!string.Equals(name, "onCloseDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!RequestClose()) Close();
         return true;
     }
 

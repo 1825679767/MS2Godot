@@ -20,6 +20,7 @@ public sealed class SnowmanEventDialogController : UiController
     public const int UiId = 0x4f5d;
 
     public override string Movie => "uisnowmaneventdialog";
+    public override int LoadLayer => CommonDepth.LowerBuiltinDialog;   // m_2c = 0xd (uisnowmaneventdialog.cpp:87)
     protected override string EntityMethod => "init";
     /// <summary>GetTypeName (@0x140e94560).</summary>
     public override string TypeName => "SnowmanEventDialog";

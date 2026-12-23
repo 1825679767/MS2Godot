@@ -33,6 +33,37 @@ public class GameStringsKoreanRowTests
         Assert.That(GameStrings.Replaces("STRINGCOMMON_12_VALUE", "Runa", koreanGivesWay: false), Is.True, "a marker still takes the next language's text");
     }
 
+    /// <summary>The strings the client asks for that no English table has: our own text, unless the data has a row that can be shown.</summary>
+    [Test]
+    public void OurOwnTextStandsInForAMissingRowAndForAKoreanOne()
+    {
+        const string key = "s_mastery_autominingbuff_button";
+        string own = GameStrings.OwnCommonText[key], korean = "\uD3EC\uB8E8\uB098";
+        var none = new Dictionary<string, string>();
+        var hangul = new Dictionary<string, string> { [key] = korean, ["1"] = korean };
+        var english = new Dictionary<string, string> { [key] = "Row" };
+        Assert.That(GameStrings.Common(none, none)(key), Is.EqualTo(own));
+        Assert.That(GameStrings.Common(none, none)("no_such_key"), Is.Null);
+        Assert.That(GameStrings.Common(hangul, none, koreanGivesWay: true)(key), Is.EqualTo(own));
+        Assert.That(GameStrings.Common(hangul, none)(key), Is.EqualTo(korean), "kr is the language the game reads");
+        Assert.That(GameStrings.Common(hangul, none, koreanGivesWay: true)("1"), Is.EqualTo(korean), "only the listed strings have our text");
+        Assert.That(GameStrings.Common(english, none, koreanGivesWay: true)(key), Is.EqualTo("Row"), "the data's row wins");
+    }
+
+    /// <summary>In both data sets an English player reads no Korean in the listed strings.</summary>
+    [Test, GameData]
+    public void TheListedStringsAreNeverKoreanForAnEnglishPlayer()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var common = new GameStrings(packs, "en").Common();
+        foreach (string key in GameStrings.OwnCommonText.Keys)
+        {
+            string text = common(key);
+            Assert.That(text, Is.Not.Null.And.Not.Empty, key);
+            Assert.That(GameStrings.IsKorean(text), Is.False, key);
+        }
+    }
+
     [Test]
     public void ARawStringCommonKeyWithWordsIsAMarker()
     {
