@@ -201,6 +201,7 @@ public partial class LiveSession
         r.Register(nameof(PcBang), () => PcBang.ResetSession());
         r.Register(nameof(CashMarket), () => CashMarket.Reset());
         r.Register(nameof(Snowmen), () => { Snowmen.Clear(); snowmanBoard = null; });
+        r.Register(nameof(ItemBuffs), () => ItemBuffs.Clear());
         r.Register(nameof(Bingos), () => { Bingos.Clear(); bingoBoard = null; });
         r.Register(nameof(roulette), () => roulette = null);
         r.Register(nameof(FinishPaybacks), () => FinishPaybacks.Clear());
