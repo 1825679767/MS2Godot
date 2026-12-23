@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Ms2.Formats.Pack;
 using Ms2.Ui.Hud;
+using Ms2Godot.Tests;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -88,6 +89,64 @@ public class KeyInputTests
         k.MoveAndSkill(true, 2);
         k.Channels(false, 4 | 2, 3);               // FUN_141901310: 4 attack, 2 skill, 1 move
         Assert.That((k.MoveHeld, k.AttackHeld, k.SkillBlocked), Is.EqualTo((false, true, true)));
+    }
+
+    [Test]
+    public void TheSkillChannelHoldsTheWheelUntilItsLastRelease()
+    {
+        // FUN_141900f70 -> CUIService::FUN_141adbdc0(nBlock): GetMouseDelta reads the wheel as 0
+        var k = KeyInput.Shared;
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
+        k.MoveAndAttack(false, 1);
+        Assert.That(InputBlock.WheelHeld(null), Is.False, "a modal dialog holds move and attack");
+        k.MoveAndSkill(false, 2);
+        k.Skill(false, 3);
+        Assert.That(InputBlock.WheelHeld(null), Is.True);
+        k.MoveAndSkill(true, 2);
+        Assert.That(InputBlock.WheelHeld(null), Is.True, "the other window still holds it");
+        k.Skill(true, 3);
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
+        k.Skill(false, 3);
+        k.Clear();
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
+        k.Skill(false, 3);
+        k.ReleaseAll();
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
+    }
+
+    [Test]
+    public void ObservingAloneKeepsTheZoomAndAWindowBesideItHoldsTheWheel()
+    {
+        var k = KeyInput.Shared;
+        k.MoveAndSkill(false, ObserveDialogController.UiId);
+        Assert.That((k.SkillBlocked, InputBlock.WheelHeld(null)), Is.EqualTo((true, false)));
+        k.MoveAndSkill(false, StoreDialogController.UiId);
+        Assert.That(InputBlock.WheelHeld(null), Is.True);
+        k.MoveAndSkill(true, ObserveDialogController.UiId);
+        Assert.That(InputBlock.WheelHeld(null), Is.True);
+        k.MoveAndSkill(false, ObserveDialogController.UiId);
+        k.MoveAndSkill(true, StoreDialogController.UiId);
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
+    }
+
+    [Test]
+    public void ThePalettesHoldCountsWithoutAWindow()
+    {
+        var palette = new UgcKeyController();
+        Assert.That(InputBlock.WheelHeld(palette), Is.False);
+        palette.Frame(inCubeMode: true, hasGuide: true);
+        Assert.That((palette.WheelHeld, InputBlock.WheelHeld(palette), KeyInput.WheelHeld), Is.EqualTo((true, true, false)));
+    }
+
+    [Test]
+    public void ReadingTheWheelHoldMakesNothing()
+    {
+        var palette = new UgcKeyController();
+        KeyInput.MoveAndSkill(false, StoreDialogController.UiId);
+        int held = 0;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) if (InputBlock.WheelHeld(palette)) held++; });
+        Assert.That(bytes, Is.Zero);
+        Assert.That(held, Is.Positive);
     }
 
     [Test]
@@ -233,7 +292,9 @@ public class KeyInputTests
         c.SetTaxiMode(2);   // the same layer again holds once
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked, KeyInput.Shared.AttackHeld, flags), Is.EqualTo((true, true, false, 0x20u)));
         Assert.That(InputBlock.ActionKeys, Is.True, "the attack channel (CKeyTable mode) is not touched");
+        Assert.That(InputBlock.WheelHeld(null), Is.True);
         c.SetTaxiMode(0);
+        Assert.That(InputBlock.WheelHeld(null), Is.False);
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.SkillBlocked, flags), Is.EqualTo((false, false, 0u)));
     }
 }

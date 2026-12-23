@@ -35,25 +35,10 @@ public sealed class ObjectStoreDialogController : StoreDialogController
 
     protected override int DialogId => UiId;
 
-    /// <summary>The own pc's move key (FUN_141901390, uiobjectstoredialog.cpp:177 and :161): OnLoadInit takes it with the dialog's UI
-    /// id as the layer, the close (vfunc_67) gives it back.</summary>
-    readonly KeyLayerHold keys = new(KeyLayerHold.Move, UiId);
+    /// <summary>The own pc's move key alone, unlike the bank (FUN_141901390, uiobjectstoredialog.cpp:177 and :161): OnLoadInit
+    /// takes it with the dialog's UI id as the layer, the close (vfunc_67) gives it back.</summary>
+    public ObjectStoreDialogController() : base(new KeyLayerHold(KeyLayerHold.Move, UiId)) { }
 
-    public bool KeysHeld => keys.Held;
-
-    public ObjectStoreDialogController() { Unloaded += keys.Give; }
-
-    public override void OnLoadComplete()
-    {
-        base.OnLoadComplete();
-        keys.Take();
-    }
-
-    public override void Close()
-    {
-        keys.Give();
-        base.Close();
-    }
     protected override string BagId => Bag;
 
     /// <summary>UIDialog's vfunc_71: the close asks nothing.</summary>

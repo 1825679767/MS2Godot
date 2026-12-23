@@ -296,6 +296,20 @@ public class StoreDialogTests
         Assert.That(w.Sent.Single(), Is.InstanceOf<StorageSortRequest>(), "closing the dialog asks the server to sort the bank");
     }
 
+    /// <summary>UIObject::vfunc_47 (uistatuseventlistener.cpp:598 and :549): the bank holds the own pc's move and skill
+    /// channels from its load to its close, and with the skill channel the mouse wheel.</summary>
+    [Test]
+    [GameData]
+    public void TheBankHoldsTheMoveKeyAndTheWheelUntilItCloses()
+    {
+        var w = Rig();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+        Load(w.C, w.Model);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        w.C.Close();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+    }
+
     [Test]
     [GameData]
     public void ClosingAnNpcOpenedBankEndsTheTalkBeforeTheSort()

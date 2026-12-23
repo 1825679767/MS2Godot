@@ -205,9 +205,9 @@ public class RealEstateDialogTests
     {
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var (c, _, _) = OpenPlot(Home(Now + 40L * 86400));
-        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         c.Close();
-        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
         var sell = new RealEstateSellController
         {
             OwnInfo = () => Home(Now + 5L * 86400), Maps = () => Maps(), PlayerName = () => "Hero", ServerTime = () => Now,
@@ -215,9 +215,9 @@ public class RealEstateDialogTests
             CloseRealEstate = () => { }, OwnAccountId = () => 42,
         };
         Load(sell);
-        Assert.That((sell.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((sell.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         sell.Close();
-        Assert.That((sell.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((sell.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     [Test]

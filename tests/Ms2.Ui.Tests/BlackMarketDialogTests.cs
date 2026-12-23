@@ -144,9 +144,9 @@ public class BlackMarketDialogTests
     {
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         var r = new Rig();
-        Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         r.C.Close();
-        Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((r.C.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     [GameData]

@@ -3124,9 +3124,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // CameraMgr::FUN_140aea7f0 (camera.cpp:1912-1915) skips every mode's vfunc_9, where the camera reads the wheel, while a text field
             // has the focus (FUN_14116d7a0(0xb)); a wheel turn keeps the focus (only a left press moves it), so it zooms nothing then
             if (Ms2.Ui.InputBlock.TextFieldFocused()) return;
-            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): the build
-            // palette's mode 1 does that each frame, so there the wheel moves the construction cursor only
-            if (Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return;
+            // GetMouseDelta gives the wheel as 0 while the UI service holds it (CUIService::FUN_141adbd10): a window with the
+            // skill channel (bank, trade, black market, ...), or the build palette's mode 1, where the wheel moves the
+            // construction cursor only
+            if (Ms2.Ui.InputBlock.WheelHeld(Net.LiveSession.Instance?.CubeKeys)) return;
             // Unk_PCMove::IsActionKeyDown: wheel forward reads as zoom in (300008), back as zoom out (300009), for the one
             // frame whose mouse delta holds it; zoom in wins when both come in one frame. Each notch is counted, so a fast
             // turn at a low frame rate zooms as far as at 60 fps (WheelNotches)

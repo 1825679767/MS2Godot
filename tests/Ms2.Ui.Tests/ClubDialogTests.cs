@@ -300,10 +300,10 @@ public class ClubDialogTests
         PopupHost(c);
         Assert.That(KeyInput.Shared.MoveHeld, Is.False);
         c.OpenForClubMember(100, 200, m);
-        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((true, true)));
+        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((true, true, true)));
         c.ClosePopup();
         c.ClosePopup();
-        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld), Is.EqualTo((false, false)));
+        Assert.That((c.KeysHeld, KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false, false)));
     }
 
     [Test, GameData]

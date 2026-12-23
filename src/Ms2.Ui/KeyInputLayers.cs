@@ -10,8 +10,10 @@ namespace Ms2.Ui;
 /// (<see cref="InputBlock.OwnKeysBlocked"/>), and the move gate is shut (<see cref="MoveGate"/>);</item>
 /// <item>attack (FUN_141900ff0): CKeyTable::SetMode(0) (@0x14142bad0), the action keys (dialog toggles, quick slot items) are
 /// off while the mode is 0 (<see cref="InputBlock.ActionKeys"/>);</item>
-/// <item>skill (FUN_141900f70): CUIService::FUN_141adbdc0, the quick slot / skill use block. STILL-OPEN: not ported, the set
-/// and count are kept (<see cref="SkillBlocked"/>) and nothing reads them.</item>
+/// <item>skill (FUN_141900f70): CUIService::FUN_141adbdc0 (@0x141adbdc0, uiservice.cpp:1184), the UI service holds the
+/// mouse wheel: MS2InputService::GetMouseDelta (@0x140d8b130, ms2inputservice.cpp:372-386) then reads it as 0, so the field
+/// does not zoom (<see cref="WheelHeld"/>). STILL-OPEN: the flag's other readers, the character and item customizing cameras
+/// (customize.cpp:327, itemcustomizecontroller_1b.cpp:195) and the camera edit window (uicameraeditdialog.cpp:436).</item>
 /// </list>
 /// The callers: UIModalDialog::vfunc_47 (@0x141a556d0, uimodaldialog.cpp:84) is FUN_141901470 (move and attack), UIObject
 /// vfunc_47 (@0x14131edb0) FUN_141901420 (move and skill), UIMessageBox::vfunc_47 (@0x1419f7f00) the move and the attack
@@ -37,6 +39,11 @@ public sealed class KeyInputLayers
 
     /// <summary>A layer holds the skill channel.</summary>
     public bool SkillBlocked => nSkill > 0;
+
+    /// <summary>A layer other than the observe window's holds the skill channel: the mouse wheel does not zoom the field.
+    /// Unlike the client, whose observe window (uiobservedialog.cpp:62) holds the wheel as every other, the one who watches
+    /// another player can still zoom, on purpose.</summary>
+    public bool WheelHeld { get; private set; }
 
     /// <summary>A layer holds the attack channel (the action keys' mode is 0).</summary>
     public bool AttackHeld => nAttack > 0;
@@ -70,13 +77,14 @@ public sealed class KeyInputLayers
         LocalPcFlag(nBlock == 0);
     }
 
-    /// <summary>FUN_141900f70 (@0x141900f70): the skill channel (its effect, FUN_141adbdc0, is not ported).</summary>
+    /// <summary>FUN_141900f70 (@0x141900f70): the skill channel, CUIService::FUN_141adbdc0(nBlock).</summary>
     public void Skill(bool release, int layer)
     {
         lock (gate)
         {
             if (!Layer(release, layer, skill)) return;
             Count(release, ref nSkill, 1);
+            WheelHeld = nSkill > (skill.Contains(Hud.ObserveDialogController.UiId) ? 1 : 0);
         }
     }
 
@@ -112,6 +120,7 @@ public sealed class KeyInputLayers
         {
             move.Clear(); skill.Clear(); attack.Clear();
             nAttack = 0; nMove = 0; nSkill = 0;
+            WheelHeld = false;
         }
     }
 
@@ -156,6 +165,9 @@ public static class KeyInput
 
     /// <summary>CKeyTable m_nMode: 1 the action keys read, 0 a layer holds them.</summary>
     public static int ActionKeyMode => Shared.ActionKeyMode;
+
+    /// <summary>A window holds the mouse wheel from the field (<see cref="KeyInputLayers.WheelHeld"/>).</summary>
+    public static bool WheelHeld => Shared.WheelHeld;
 
     /// <summary>FUN_141901390 (@0x141901390).</summary>
     public static void Move(bool release, int layer) => Shared.Move(release, layer);
