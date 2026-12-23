@@ -4581,7 +4581,7 @@ public partial class LiveSession
             }
             // ridereturn:<item id>:<ladder|rope|wall|water>[:x y z[/x y z]]: rides the item (as rideitem does), then goes at the
             // field's nearest ladder or rope, at a wall toward the first point (the jump key pressed until the climb starts), or
-            // into water at the first point; then off it again (up to the top, or toward the second point). With a second point the
+            // into water at the first point; then off it again (up to the top, a rope down again, or toward the second point). With a second point the
             // run starts there. One ride off and one ride on are sent, and the same mount is back.
             if (step.StartsWith("ridereturn:"))
             {
@@ -4640,7 +4640,13 @@ public partial class LiveSession
                         if (reached = OnIt()) { hud.DriveScripted(new Vector2(0, 1), false); break; }
                         await until(() => live.OwnRidee != null, 60 * 4);
                     }
-                    if (reached) { Shot($"ridereturn_{kind}_on.png"); await until(() => !OnIt(), 60 * 20); }
+                    if (reached)
+                    {
+                        Shot($"ridereturn_{kind}_on.png");
+                        // a rope's upper end holds the pc, only climbing down past its lower end lets go (statemanager.cpp:1441-1482)
+                        if (rope) { await frames(60); hud.DriveScripted(new Vector2(0, -1), false); }
+                        await until(() => !OnIt(), 60 * 20);
+                    }
                 }
                 else if (kind == "wall")
                 {
