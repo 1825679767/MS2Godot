@@ -80,6 +80,8 @@ public sealed class MeratHeldProducts
     /// <summary>AddBasketLine / RemoveBasketLine (meratmarketman.cpp): the basket changed.</summary>
     public event Action<MeratBasketEntry, int> BasketAdded;
     public event Action<MeratKey, int> BasketRemoved;
+    /// <summary>A newer list brought the product of a basket line again (<see cref="RefreshBasket"/>).</summary>
+    public event Action<MeratBasketEntry, int> BasketUpdated;
 
     readonly List<MeratProduct> premium = new(), second = new(), searchProducts = new();
     readonly List<MeratSeller> sellers = new();
@@ -122,6 +124,22 @@ public sealed class MeratHeldProducts
         basket.RemoveAt(index);
         BasketRemoved?.Invoke(key, index);
         return true;
+    }
+
+    /// <summary>The basket lines take the product of a list that arrives, and with it the price and the packs the server sells now. The client's
+    /// line keeps the product it was added with, so its bill would show, and send, a price of long ago.</summary>
+    void RefreshBasket(IReadOnlyList<MeratProduct> arrived)
+    {
+        if (arrived == null) return;
+        for (int i = 0; i < basket.Count; i++)
+            foreach (var p in arrived)
+            {
+                if (p == null || !p.Key.Equals(basket[i].Product.Key) || ReferenceEquals(p, basket[i].Product)) continue;
+                basket[i].Product = p;
+                basket[i].Currency = MeratProductRules.BillCurrency(p);
+                BasketUpdated?.Invoke(basket[i], i);
+                break;
+            }
     }
 
     /// <summary>GetBasketLine (meratmarketman.cpp): the basket line at <paramref name="index"/>, null when out of range.</summary>
@@ -546,6 +564,11 @@ public sealed class MeratHeldProducts
     public void Apply(MeretMarketBrowse m)
     {
         if (m == null) return;
+        if (basket.Count > 0)
+        {
+            if (m.HomeGroups != null) foreach (var g in m.HomeGroups) RefreshBasket(g);
+            RefreshBasket(m.Products);
+        }
         switch (m.Mode)
         {
             case 0x00:                                       // OnErrorReply / HandleErrorByRequestKind (@0x140d5fea0, meratmarketman.cpp:2749, 2804)

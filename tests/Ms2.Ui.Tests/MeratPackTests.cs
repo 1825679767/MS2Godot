@@ -36,6 +36,7 @@ public class MeratPackTests
         public MarketBillParam Param;
         public UiHost BillHost;
         Player billPlayer;
+        readonly Player marketPlayer;
 
         public Rig(bool starEvent = false)
         {
@@ -55,7 +56,8 @@ public class MeratPackTests
             Market.Purchases.ShowResult = (_, text, _) => Results.Add(text);
             Market.Held.BasketAdded += Market.OnBasketAdded;
             Market.Held.BasketRemoved += Market.OnBasketRemoved;
-            MarketHost = Load(Market, out _);
+            Market.Held.BasketUpdated += Market.OnBasketUpdated;
+            MarketHost = Load(Market, out marketPlayer);
         }
 
         UiHost Load(UiController c, out Player player)
@@ -128,6 +130,22 @@ public class MeratPackTests
             BillHost.Invoke(menu, "open"); Tick();
             BillHost.Set(menu, "selectedIndex", choice);
             BillHost.Invoke(menu, "close"); Tick();
+        }
+        /// <summary>The basket's page, opened as a click on its tab does (the movie makes the page).</summary>
+        public void OpenBasket() { MarketHost.Invoke(MarketHost.Entity, "changeTab", 6); Assert.That(Market.Page(6), Is.Not.Null); }
+
+        /// <summary>A value of the row the basket page's list holds.</summary>
+        public string BasketText(int row, string field)
+        {
+            var list = MarketHost.Get(Market.Page(6), "m_itemList");
+            return (Rt.ToString(MarketHost.Get(MarketHost.Get(MarketHost.Get(list, "dataProvider"), row.ToString()), field)) ?? "").Trim();
+        }
+        /// <summary>The pack's name the basket page's first line has on the screen.</summary>
+        public string BasketDrawn()
+        {
+            for (int i = 0; i < 5; i++) marketPlayer.Tick();
+            var line = MarketHost.Invoke(MarketHost.Get(Market.Page(6), "m_itemList"), "getRendererAt", 0, 0);
+            return (Rt.ToString(MarketHost.Get(MarketHost.Get(line, "m_selectedOption"), "text")) ?? "").Trim();
         }
         /// <summary>The server's answer to the packet <paramref name="i"/>: 0 bought, else its error.</summary>
         public void Answer(int i, int error = 0) =>
@@ -442,6 +460,64 @@ public class MeratPackTests
         r.Market.OnCallback("onClickRemoveBasketItem", new object[] { 0 });
         r.Answer(0);
         Assert.That(r.Market.Held.Basket.Select(l => l.Product.Key.PremiumId), Is.EqualTo(new[] { ids[2] }));
+    }
+
+    /// <summary>A basket line is of the product as the last page brought it: its row, its bill and its packet have the price of now, also when
+    /// the page came long before the bill was opened.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void ABasketLineHasThePriceOfTheNewestPage(bool pageOpen)
+    {
+        var r = new Rig();
+        r.Page(r.Premium());
+        r.Market.Held.AddBasketLine(new MeratBasketEntry { Product = r.Market.Held.FindProduct(new MeratKey(Product, 0)), Option = Pack10 });
+        if (pageOpen) r.OpenBasket();
+        r.Page(r.Premium(pack10: 68));
+        if (!pageOpen) r.OpenBasket();
+        Assert.That(r.BasketText(0, "salePrice"), Does.Contain("68"));
+        r.Market.OnCallback("onClickBuyBasketItem", new object[] { r.MarketHost.Obj(("index", 0)) });
+        Assert.That((r.Bill.Total, r.LineText(0, "m_salePrice")), Is.EqualTo((68L, "68")));
+        r.BuyClick();
+        Assert.That(r.Sent, Is.EqualTo(new[] { (Product, Pack10, 68L, 2, 1) }));
+        Assert.That(r.Boxes, Is.Empty);
+    }
+
+    /// <summary>The product of a basket line lost its pack: the line shows no price (the single piece's is another offer) and a buy says why not.</summary>
+    [Test, GameData]
+    public void ABasketLineWhosePackIsGoneIsNotBought()
+    {
+        var r = new Rig();
+        r.Page(r.Premium());
+        r.Market.Held.AddBasketLine(new MeratBasketEntry { Product = r.Market.Held.FindProduct(new MeratKey(Product, 0)), Option = Pack10 });
+        r.OpenBasket();
+        Assert.That(r.BasketDrawn(), Is.EqualTo(r.Count(10)));
+        var newer = r.Premium();
+        newer.Subs.RemoveAll(s => s.Id == Pack10);
+        r.Page(newer);
+        Assert.That((r.BasketText(0, "salePrice"), r.BasketText(0, "price"), r.BasketText(0, "selectedOption")), Is.EqualTo(("", "", "")));
+        Assert.That(r.BasketDrawn(), Is.Empty);
+        r.Market.OnCallback("onClickBuyBasketItem", new object[] { r.MarketHost.Obj(("index", 0)) });
+        Assert.That((r.Param, r.Boxes.Single().Msg), Is.EqualTo(((MarketBillParam)null, r.T.Common("s_meratmarket_error_result_buy_not_sale"))));
+        Assert.That(r.Market.Held.Basket, Has.Count.EqualTo(1), "the player takes it out");
+    }
+
+    /// <summary>A page that came while the pack was picked for the basket: the line has the new price, and a pack that is gone does not go in.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void ThePackPutInTheBasketIsTheNewestPages(bool gone)
+    {
+        var r = new Rig();
+        r.Page(r.Premium());
+        r.Click("OnClickBasket");
+        r.Pick(1);
+        var newer = r.Premium(pack10: 68);
+        if (gone) newer.Subs.RemoveAll(s => s.Id == Pack10);
+        r.Page(newer);
+        r.BuyClick();
+        Assert.That(r.Market.Held.Basket.Select(l => (ReferenceEquals(l.Product.Premium, newer), l.Option)), Is.EqualTo(gone ? Array.Empty<(bool, int)>() : new[] { (true, Pack10) }));
+        Assert.That(r.Boxes.Count, Is.EqualTo(gone ? 1 : 0));
     }
 
     /// <summary>MailBook asks the field for its tutorial flag: the HUD hands it over where it takes the session's mails.</summary>

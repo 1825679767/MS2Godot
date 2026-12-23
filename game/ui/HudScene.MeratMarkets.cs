@@ -135,6 +135,7 @@ public partial class HudScene
         Action<int, int, int, int, bool> searchArrived = null;
         Action<MeratBasketEntry, int> basketAdded = null;
         Action<MeratKey, int> basketRemoved = null;
+        Action<MeratBasketEntry, int> basketUpdated = null;
         Action<MeratRandomPick> randomPick = null;
         Action homeRefresh = null;
         Action<int, string, int> gameEventChanged = null;
@@ -192,6 +193,7 @@ public partial class HudScene
             searchArrived = (page, first, last, total, end) => { if (!c.IsClosed) c.ShowSearchPage(page, first, last, total, end); };
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
             basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
+            basketUpdated = (e, idx) => { if (!c.IsClosed) c.OnBasketUpdated(e, idx); };
             randomPick = pick => { if (!c.IsClosed) c.OnRandomCouponPick(pick); };
             homeRefresh = c.RefreshHome;
             live.MeratHeld.ListsArrived += lists;
@@ -212,6 +214,7 @@ public partial class HudScene
             live.MeratHeld.SearchResultArrived += searchArrived;
             live.MeratHeld.BasketAdded += basketAdded;
             live.MeratHeld.BasketRemoved += basketRemoved;
+            live.MeratHeld.BasketUpdated += basketUpdated;
             live.MeratHeld.RandomPickArrived += randomPick;
             live.MeratHeld.HomeRefreshArrived += homeRefresh;
         }
@@ -249,6 +252,7 @@ public partial class HudScene
                 live.MeratHeld.SearchResultArrived -= searchArrived;
                 live.MeratHeld.BasketAdded -= basketAdded;
                 live.MeratHeld.BasketRemoved -= basketRemoved;
+                live.MeratHeld.BasketUpdated -= basketUpdated;
                 live.MeratHeld.RandomPickArrived -= randomPick;
                 live.MeratHeld.HomeRefreshArrived -= homeRefresh;
                 live.EventStates.Changed -= gameEventChanged;

@@ -166,7 +166,13 @@ public static class MeratMarketRows
         var model = env.Model;
         var packs = MeratPacks.Of(m, model.Tables, env.SalePrice);
         row["selectedOption"] = MeratPacks.OptionText(packs, entry.Option, model.Tables);
-        if (entry.Option == 0 || MeratPacks.Find(packs, entry.Option) is not { } pack) return row;
+        if (entry.Option == 0) return row;
+        if (MeratPacks.Find(packs, entry.Option) is not { } pack)
+        {
+            row["price"] = row["salePrice"] = "";   // the pack is not sold any more: not the price of the single piece
+            row.Remove("saleTagText");
+            return row;
+        }
         row.Remove("saleTagText");
         SaleTag.Set(row, model.Tables, m.SaleTag, pack.SalePrice, pack.Price);
         row["price"] = pack.Price > pack.SalePrice ? AchieveTexts.Group(pack.Price) : "";
