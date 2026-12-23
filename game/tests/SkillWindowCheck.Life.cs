@@ -46,6 +46,7 @@ public partial class SkillWindowDriver
         Check(last.Objects <= first.Objects + Openings / 2, "objects of closed windows are kept");
         Check(last.Textures <= first.Textures + (4 << 20), "textures of closed windows are kept");
         if (native) await CheckClosedAtOnce();
+        if (native) await CheckPages();
     }
 
     /// <summary>Windows closed in the frame they open, before they were drawn, leave no node.</summary>

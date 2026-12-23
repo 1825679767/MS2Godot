@@ -42,7 +42,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
     int textPercent;
-    bool made;
+    bool made, closed;
     Action<string> missing;
 
     /// <summary>The window has been drawn once.</summary>
@@ -54,6 +54,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
         (pics, text) = (art.Pictures, art.Text);
         art.Script ??= GetScript().AsGodotObject();
+        art.Opened();
     }
 
     // ---- what a window's canvas does itself
@@ -88,7 +89,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         drawn.MarkAll();
         Flush();
         Filled = true;
-        art.EndReads();
+        art.Drawn();
         TellMissing();
     }
 
@@ -112,7 +113,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     void Free_()
     {
         if (drawn != null && drawn.Changed == Wake) drawn.Changed = null;
-        art?.EndReads();
+        if (!closed) art?.Closed();
+        closed = true;
         foreach (var l in layers) l.Free();
         layers.Clear();
         running.Clear();
