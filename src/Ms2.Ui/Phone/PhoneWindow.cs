@@ -35,13 +35,20 @@ public abstract partial class PhoneWindow : IDrawnWindow
     /// <summary>The seconds the presses are measured with.</summary>
     public Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-    protected PhoneWindow(PhoneKit kit)
+    /// <summary>The screen behind the window is darkened and takes no taps.</summary>
+    public bool Dims { get; }
+
+    /// <param name="top">The window's top edge in pixels, for one that leaves the upper part of the screen free; below the safe edge
+    /// without one.</param>
+    /// <param name="dims">Off: the screen beside the window stays as it is, and a tap there is the game's.</param>
+    protected PhoneWindow(PhoneKit kit, int? top = null, bool dims = true)
     {
         Kit = kit;
+        Dims = dims;
         int side = M.S(20);
-        int top = M.SafeTop + M.S(4), bottom = M.SafeBottom - M.S(3);
-        Window = new PhoneRect(M.SafeLeft - side, top, M.SafeRight - M.SafeLeft + 2 * side, bottom - top);
-        TitleBar = new PhoneRect(Window.X + M.S(4), top + M.S(15), Window.W - 2 * M.S(4), 2 * M.Gap + M.Button);
+        int least = M.SafeTop + M.S(4), y = Math.Max(top ?? least, least), bottom = M.SafeBottom - M.S(3);
+        Window = new PhoneRect(M.SafeLeft - side, y, M.SafeRight - M.SafeLeft + 2 * side, bottom - y);
+        TitleBar = new PhoneRect(Window.X + M.S(4), y + M.S(15), Window.W - 2 * M.S(4), 2 * M.Gap + M.Button);
         int first = TitleBar.Bottom + M.S(4) + M.Gap;
         Inside = new PhoneRect(M.SafeLeft, first, M.SafeRight - M.SafeLeft, bottom - M.Gap - first);
         FootTop = Inside.Bottom - M.Gap - M.Foot;
@@ -57,6 +64,11 @@ public abstract partial class PhoneWindow : IDrawnWindow
 
     /// <summary>The window's frame, its title bar, and the room for the areas between the safe edges.</summary>
     public PhoneRect Window { get; }
+    /// <summary>The part of the screen whose taps are the window's: all of it while the screen is dimmed or a popup is open (a tap
+    /// beside the popup closes it).</summary>
+    public PhoneRect Touched => Dims || !Popup.Hidden ? new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height) : Window;
+    /// <summary><see cref="Touched"/> changed.</summary>
+    public Action TouchedChanged { get; set; }
     public PhoneRect TitleBar { get; }
     public PhoneRect Inside { get; }
     /// <summary>In an area: the top and height of its content, and the top of its last row of buttons.</summary>
@@ -108,7 +120,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Changed?.Invoke();
     }
 
-    public bool Dirty
+    /// <summary>Something waits to be laid out or drawn. A window with more to draw than its areas adds its own.</summary>
+    public virtual bool Dirty
     {
         get
         {
@@ -139,7 +152,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     void BuildFrame()
     {
         Frame.Box = new PhoneRect(0, 0, M.Screen.Width, M.Screen.Height);
-        Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
+        if (Dims) Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
         Frame.Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Window });
         foreach (var a in areas)
             if (a.Look == PhoneLook.Panel && a != Popup && a != Note)
@@ -159,14 +172,13 @@ public abstract partial class PhoneWindow : IDrawnWindow
     protected void SetMoney(IEnumerable<PhoneMoney> amounts) { money.Clear(); money.AddRange(amounts); Mark(Bar); }
 
     public PhoneRect SearchBox => SearchEdges.Empty ? default : new PhoneRect(SearchEdges.X, TitleBar.Y + M.Gap, SearchEdges.W, M.Button);
-    /// <summary>Where the search text is written: right of the magnifier.</summary>
+    /// <summary>Where the search text is written: between the magnifier and the cross that clears it.</summary>
     public PhoneRect SearchTextBox
     {
         get
         {
             var b = SearchBox;
-            int left = 2 * M.Gap + M.S(64) + M.S(20);
-            return new PhoneRect(b.X + left, b.Y, b.W - left - 2 * M.Gap, b.H);
+            return new PhoneRect(b.X + M.Button, b.Y, b.W - M.Button - (searchText.Length > 0 ? M.Button : 2 * M.Gap), b.H);
         }
     }
     string searchText = "", searchHint = "";
@@ -180,6 +192,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     }
     public bool SearchFocused => searchFocused;
     protected virtual void SearchTapped() { }
+    protected virtual void SearchCleared() { }
 
     void BuildBar()
     {
@@ -201,27 +214,30 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (!MoneyEdges.Empty) BuildMoney(new PhoneRect(MoneyEdges.X, y, MoneyEdges.W, h), middle);
         if (!SearchEdges.Empty) BuildSearch(middle);
         var close = CloseEdges.Empty ? new PhoneRect(M.SafeRight - h, y, h, h) : new PhoneRect(CloseEdges.X, y, CloseEdges.W, h);
-        Bar.Parts.Add(Kit.Button("close", close, null, AskClose, icon: "close", iconHeight: M.S(60), row: "title bar"));
+        Bar.Parts.Add(Kit.Button("close", close, null, AskClose, icon: "close", iconHeight: M.S(56), row: "title bar"));
     }
 
     void BuildSearch(int middle)
     {
         var b = SearchBox;
         var field = new PhonePart { Name = "search", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = b, Tap = SearchTapped, Row = "title bar" };
-        int s = M.S(64);
+        int s = M.S(52);
         double shape = Kit.Font.Shape("search");
         int w = Math.Max(1, (int)Math.Round(s * (shape > 0 ? shape : 1)));
-        field.Icons.Add(new PhoneIcon("search", new PhoneRect(b.X + 2 * M.Gap, middle - s / 2, w, s), PhoneKit.InField));
+        field.Icons.Add(new PhoneIcon("search", new PhoneRect(b.X + (M.Button - w) / 2, middle - s / 2, w, s), PhoneKit.InField));
         var t = SearchTextBox;
         // a text being written is drawn by its field
         if (!searchFocused)
         {
             string text = searchText.Length > 0 ? searchText : searchHint;
-            field.Label = Kit.Cut(text, M.S(44), t.W);
-            field.LabelSize = M.S(44);
+            field.Label = Kit.Cut(text, M.S(42), t.W);
+            field.LabelSize = M.S(42);
             field.Texts.Add(new PhoneText(field.Label, field.LabelSize, searchText.Length > 0 ? PhoneKit.White : PhoneKit.InField, t.X, middle));
         }
         Bar.Parts.Add(field);
+        if (searchText.Length == 0) return;
+        var clear = new PhonePart { Name = "clear search", Kind = PhoneKind.Button, Look = PhoneLook.None, Box = new PhoneRect(b.Right - M.Button, b.Y, M.Button, b.H), Tap = SearchCleared };
+        Bar.Parts.Add(Kit.Face(clear, null, 0, 0, "close", M.S(44), iconColor: PhoneKit.OnCell));
     }
 
     /// <summary>The amounts stand as one group in the middle of their field. Numbers that are too long are all made smaller alike.</summary>
@@ -230,7 +246,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         var field = new PhonePart { Name = "money", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = box, Row = "title bar" };
         Bar.Parts.Add(field);
         if (money.Count == 0) return;
-        int icon = M.S(76), gap = M.Gap, between = M.S(56), size = M.Big;
+        int icon = M.S(56), gap = M.Gap, between = 3 * M.Gap, size = M.Big;
         double Group(int s)
         {
             double sum = (money.Count - 1) * between;
@@ -391,7 +407,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
 
     // ---- time
 
-    public bool Counting
+    /// <summary>Something moves or counts, so the canvas asks for frames. A window with motion of its own adds it.</summary>
+    public virtual bool Counting
     {
         get
         {
@@ -438,6 +455,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (placing == null) return;
         placing = null;
+        Hush();
         foreach (var a in areas) Light(a);
     }
 
@@ -478,6 +496,15 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Wake();
     }
 
+    /// <summary>What was said is over: something else begins.</summary>
+    void Hush()
+    {
+        noteLeft = 0;
+        if (Note.Hidden) return;
+        Note.Hidden = true;
+        Mark(Note);
+    }
+
     void BuildNote()
     {
         if (Note.Hidden || note.Length == 0) return;
@@ -501,7 +528,6 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Lose();
         StopPlacing();
         ClosePopup();
-        noteLeft = 0;
-        if (!Note.Hidden) { Note.Hidden = true; Mark(Note); }
+        Hush();
     }
 }

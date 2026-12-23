@@ -27,7 +27,7 @@ public class PhonePartsTests
         public double Now;
         public readonly PhoneSheet Sheet = new();
 
-        public Window(PhoneKit kit) : base(kit)
+        public Window(PhoneKit kit, int? top = null, bool dims = true) : base(kit, top, dims)
         {
             Clock = () => Now;
             Grid = AddArea("grid", Inside.X + M.S(1200), M.S(832), list: true);
@@ -80,6 +80,30 @@ public class PhonePartsTests
             Assert.That((w.Inside.Y, w.Inside.H), Is.EqualTo((215, 1206)));
             Assert.That((w.ContentTop, w.ContentHeight, w.FootTop), Is.EqualTo((231, 1004, 1251)));
         });
+    }
+
+    [Test]
+    public void AWindowMayLeaveTheUpperPartOfTheScreenFree()
+    {
+        var w = new Window(Kit(Phone), top: 720, dims: false);
+        var whole = new PhoneRect(0, 0, 3120, 1440);
+        int changes = 0;
+        w.TouchedChanged = () => changes++;
+        Assert.Multiple(() =>
+        {
+            Assert.That(w.Window, Is.EqualTo(new PhoneRect(125, 720, 2870, 717)));
+            Assert.That(w.TitleBar.Y, Is.EqualTo(735));
+            Assert.That(w.Inside.Bottom, Is.EqualTo(Open().Inside.Bottom));
+            Assert.That(w.Frame.Find("behind"), Is.Null);
+            Assert.That(w.Touched, Is.EqualTo(w.Window));
+            Assert.That(Open().Frame.Find("behind"), Is.Not.Null);
+            Assert.That(Open().Touched, Is.EqualTo(whole));
+        });
+        w.Menu(new PhoneKit.Cell("one", "One", () => { }));
+        Assert.That((w.Touched, changes), Is.EqualTo((whole, 1)));   // a tap beside the menu closes it
+        w.ClosePopup();
+        Assert.That((w.Touched, changes), Is.EqualTo((w.Window, 2)));
+        Assert.That(new Window(Kit(Phone), top: -50).Window, Is.EqualTo(Open().Window));   // never above the safe edge
     }
 
     [TestCase(2560, 1600, 276), TestCase(1280, 720, 210), TestCase(2400, 1080, 400), TestCase(1920, 1080, 96)]
@@ -341,6 +365,20 @@ public class PhonePartsTests
     }
 
     [Test]
+    public void ABoxThatOpensEndsThePlacingAndItsNote()
+    {
+        var w = Open();
+        w.Place((_, _) => true, (_, _) => { });
+        w.Say("Tap a place");
+        w.Settle();
+        Assert.That((w.IsPlacing, w.Note.Hidden), Is.EqualTo((true, false)));
+        w.Menu(new PhoneKit.Cell("a", "A", null));
+        w.Settle();
+        Assert.That((w.IsPlacing, w.Note.Hidden, w.Popup.Hidden), Is.EqualTo((false, true, false)));
+        Assert.That(w.Grid.Parts.Concat(w.Grid.List.Parts).Any(p => p.Lit), Is.False);
+    }
+
+    [Test]
     public void AnythingOfTheMomentIsGoneAfterARest()
     {
         var w = Open();
@@ -404,7 +442,8 @@ public class PhonePartsTests
         Assert.That(list.View.H % list.Row, Is.Zero);
         Assert.That(list.Content, Is.EqualTo(20 * list.Row));
         Assert.That(list.View.Bottom, Is.LessThanOrEqualTo(w.Side.Find("r").Box.Y));
-        Assert.That(w.Side.Find("m").Box.Right, Is.EqualTo(w.Side.Box.Right - 16));
+        Assert.That(w.Side.Find("m").Box.X, Is.EqualTo(w.Side.Box.X + 16));
+        Assert.That(w.Side.Find("s").Box.Right, Is.EqualTo(w.Side.Box.Right - 16));
         foreach (var p in w.Side.Parts) Assert.That(w.Side.Box.Has(p.Box), p.Name);
     }
 

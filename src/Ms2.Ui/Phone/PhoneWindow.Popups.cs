@@ -17,10 +17,13 @@ public abstract partial class PhoneWindow
 
     void Open(string name, PhoneRect behind, Action build)
     {
+        StopPlacing();
+        Hush();
         (PopupName, popup, popupBehind) = (name, build, behind);
         Popup.Hidden = false;
         Popup.List.Scroll.Jump(0);
         Mark(Popup);
+        if (!Dims) TouchedChanged?.Invoke();
     }
 
     public void ClosePopup()
@@ -31,6 +34,7 @@ public abstract partial class PhoneWindow
         Popup.List.Clear();
         Popup.List.View = Popup.List.Bar = default;
         Mark(Popup);
+        if (!Dims) TouchedChanged?.Invoke();
     }
 
     void BuildPopup()

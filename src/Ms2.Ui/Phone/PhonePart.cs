@@ -18,7 +18,11 @@ public readonly record struct PhoneRun(string Text, uint Color);
 public readonly record struct PhoneText(string Text, int Size, uint Color, int X, int Y, PhoneAlign Align = PhoneAlign.Left, int Outline = 0);
 
 /// <summary>A picture in its box.</summary>
-public readonly record struct PhoneIcon(string Name, PhoneRect Box, uint Color = 0xffffff);
+public readonly record struct PhoneIcon(string Name, PhoneRect Box, uint Color = 0xffffff)
+{
+    /// <summary>No picture: the box filled with the colour.</summary>
+    public const string Fill = "fill";
+}
 
 /// <summary>What the layout asks of the font and the pictures. Sizes are pixels.</summary>
 public interface IPhoneInk
@@ -72,10 +76,12 @@ public sealed class PhoneList
     public readonly PhoneScroll Scroll = new();
     public readonly List<PhonePart> Parts = new();
     public int Content, Row;
+    /// <summary>How far beyond its view it is still drawn, for the frame around a chosen slot at its edge.</summary>
+    public int Rim;
     /// <summary>Where its scroll bar stands; no width = none.</summary>
     public PhoneRect Bar;
 
-    public void Clear() => Parts.Clear();
+    public void Clear() { Parts.Clear(); Rim = 0; }
     public void Sized() => Scroll.Size(Content, View.H, Row);
 
     public PhonePart At(double x, double y)

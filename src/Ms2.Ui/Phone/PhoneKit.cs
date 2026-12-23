@@ -90,7 +90,7 @@ public sealed class PhoneKit
         int iw = 0, ih = 0;
         if (shape > 0)
         {
-            ih = iconHeight;
+            ih = iconHeight > 0 ? iconHeight : M.S(44);
             iw = Math.Max(1, Round(ih * shape));
             if (iw > width) { ih = Math.Max(1, Round(ih * width / iw)); iw = (int)width; }
         }
@@ -228,11 +228,15 @@ public sealed class PhoneKit
     public PhonePart SlotAt(string name, int slot, PhoneRect box, Action tap, string row = null) =>
         new() { Name = name, Kind = PhoneKind.Slot, Look = PhoneLook.Slot, Box = box, Slot = slot, Tap = tap, Row = row };
 
+    /// <summary>How far the frame of a chosen slot reaches beyond it.</summary>
+    public const int Rim = 9;
+
     /// <summary>A grid of slots as a list's content.</summary>
     public void Slots(PhoneList list, PhoneRect view, int columns, int cell, int count, Func<int, string> name, Action<int> tap)
     {
         list.Clear();
         list.View = view;
+        list.Rim = M.S(Rim);
         int pitch = cell + M.Gap;
         list.Row = pitch;
         for (int i = 0; i < count; i++)

@@ -7,6 +7,12 @@ public sealed record PhoneLine(PhoneLineKind Kind, IReadOnlyList<PhoneRun> Runs,
 {
     public PhoneLine(PhoneLineKind kind, string text, uint color, string right = null, uint rightColor = PhoneKit.White, string icon = null)
         : this(kind, new[] { new PhoneRun(text, color) }, right, rightColor, icon) { }
+
+    /// <summary>The colour, or the two, the picture's place is filled with.</summary>
+    public uint? Paint { get; init; }
+    public uint? Paint2 { get; init; }
+    /// <summary>A line is drawn above it, as above a heading.</summary>
+    public bool Parted { get; init; }
 }
 
 /// <summary>What a details panel shows: the picture and names of a thing, its lines, and what can be done with it.</summary>
@@ -23,7 +29,7 @@ public sealed class PhoneSheet
     public readonly List<PhoneLine> Lines = new();
     /// <summary>A row of buttons above the last one.</summary>
     public readonly List<PhoneKit.Cell> Row = new();
-    /// <summary>The small buttons of the last row, and its main one.</summary>
+    /// <summary>The last row: its main button, and the small ones right of it.</summary>
     public readonly List<PhoneKit.Cell> Small = new();
     public PhoneKit.Cell? Main;
     /// <summary>Said in the middle when there is nothing to show.</summary>
@@ -77,7 +83,8 @@ public abstract partial class PhoneWindow
         SheetLines(a, sheet, new PhoneRect(content.X, y, content.W, bottom - y));
     }
 
-    void SheetHead(PhoneArea a, PhoneSheet sheet, PhoneRect box)
+    /// <summary>The picture, the name and the lines under it, in <paramref name="box"/>. For a window that places the head itself.</summary>
+    protected void SheetHead(PhoneArea a, PhoneSheet sheet, PhoneRect box)
     {
         a.Parts.Add(new PhonePart { Name = a.Name + " picture", Kind = PhoneKind.Slot, Look = PhoneLook.Slot, Box = new PhoneRect(box.X, box.Y, box.H, box.H), Slot = sheet.Slot, Binding = sheet.Binding });
         int x = box.X + box.H + M.Gap, w = box.Right - M.Gap - x, under = M.S(36);
@@ -97,18 +104,22 @@ public abstract partial class PhoneWindow
 
     void SheetFoot(PhoneArea a, PhoneSheet sheet, PhoneRect content)
     {
-        int g = M.Gap, quarter = (content.W - 3 * g) / 4, x = content.X, first = a.Parts.Count;
+        int g = M.Gap, quarter = (content.W - 3 * g) / 4, small = sheet.Small.Count * (quarter + g), x = content.X;
         string row = a.Name + " foot";
+        if (sheet.Main is { } m)
+        {
+            a.Parts.Add(Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
+            x = content.Right - small + g;
+        }
         foreach (var c in sheet.Small)
         {
             a.Parts.Add(Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
             x += quarter + g;
         }
-        if (sheet.Main is { } m)
-            a.Parts.Add(Kit.Button(m.Name, new PhoneRect(x, FootTop, content.Right - x, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
     }
 
-    void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room)
+    /// <summary>The list of the lines, in <paramref name="room"/>. For a window that places the lines itself.</summary>
+    protected void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room)
     {
         int g = M.Gap, pitch = Math.Max(M.S(60), M.Text(60)), head = M.Text(42), main = M.Text(40), small = M.Text(36), socket = M.S(52);
         int whole = Math.Max(1, room.H / pitch);
@@ -120,12 +131,18 @@ public abstract partial class PhoneWindow
         {
             int size = line.Kind switch { PhoneLineKind.Head => head, PhoneLineKind.Small => small, _ => main };
             int x = line.Kind is PhoneLineKind.Head or PhoneLineKind.Small ? 0 : g, right = room.W - g;
-            if (line.Kind == PhoneLineKind.Head && y > 0) list.Parts.Add(Kit.Divider(0, y, room.W));
+            if ((line.Kind == PhoneLineKind.Head || line.Parted) && y > 0) list.Parts.Add(Kit.Divider(0, y, room.W));
             if (line.Icon != null)
             {
                 var box = new PhoneRect(x, y + (pitch - socket) / 2, socket, socket);
                 var p = new PhonePart { Name = a.Name + " picture " + n, Kind = PhoneKind.Picture, Look = PhoneLook.Slot, Box = box };
-                if (line.Icon.Length > 0) p.Icons.Add(new PhoneIcon(line.Icon, box.Less(Math.Max(1, M.S(4)))));
+                if (line.Paint is { } paint)
+                {
+                    var fill = box.Less(M.S(8));
+                    p.Icons.Add(new PhoneIcon(PhoneIcon.Fill, fill, paint));
+                    if (line.Paint2 is { } second) p.Icons.Add(new PhoneIcon(PhoneIcon.Fill, new PhoneRect(fill.X + fill.W / 2, fill.Y, fill.W - fill.W / 2, fill.H), second));
+                }
+                else if (line.Icon.Length > 0) p.Icons.Add(new PhoneIcon(line.Icon, box.Less(Math.Max(1, M.S(4)))));
                 list.Parts.Add(p);
                 x += socket + g;
             }
