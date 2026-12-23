@@ -6164,7 +6164,7 @@ public partial class HudScene : Node, IUiStageHost
             Categories = UgcItemCategories,
             EditItemUid = editItemUid,
             MadeSound = () => FieldAudio.Instance?.PlayUi("PC_make_ugcItem"),
-            DesignTooltip = (id, grade) => Ms2.Ui.Items.ItemTooltip.ById(hudModel, 0, id, grade),   // uiugcitemeditdialog.cpp's vfunc_49 "design"
+            DesignTooltip = (id, grade) => Ms2.Ui.Items.ItemTooltip.ById(hudModel, 0x20, id, grade),   // uiugcitemeditdialog.cpp:589
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             LackCurrency = UgcItemLackCurrency,   // FUN_1418ff110(price type, price, true)'s notice (uiugcitemeditdialog.cpp:1111-1153)
             Voucher = () => BagFirstByTag(5) is { } v ? hudModel.Tables.ItemName(v.ItemId) ?? "" : null,   // the first tag-5 item (FUN_141b40300)

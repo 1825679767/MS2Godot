@@ -38,7 +38,7 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.cs", "BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,", TestName = "TargetBarStaysAwayFromTheMatchWindows")]
     [TestCase("game/ui/HudScene.Trade.cs", "book.CanOpenDialog = () => !GuideRefusesOpen(\"TradeDialogEx\");", TestName = "TradeRequestAsksTheDialogLimit")]
     [TestCase("game/ui/HudScene.cs", "MadeSound = () => FieldAudio.Instance?.PlayUi(\"PC_make_ugcItem\"),", TestName = "MakingADesignItemPlaysItsSound")]
-    [TestCase("game/ui/HudScene.cs", "DesignTooltip = (id, grade) => Ms2.Ui.Items.ItemTooltip.ById(hudModel, 0, id, grade),", TestName = "DesignRowsHaveATooltip")]
+    [TestCase("game/ui/HudScene.cs", "DesignTooltip = (id, grade) => Ms2.Ui.Items.ItemTooltip.ById(hudModel, 0x20, id, grade),", TestName = "DesignRowsHaveATooltip")]
     [TestCase("game/ui/HudScene.cs", "OpenWebUrl = WebBrowser.OpenExternal,", TestName = "BannerAddressOpensTheBrowser")]
     [TestCase("game/ui/HudScene.Beauty.cs", "new BeautyShopDialogController { CapSlotHidden = () =>", TestName = "BeautyShopKnowsTheHiddenCap")]
     [TestCase("game/ui/HudScene.Beauty.cs", "new BeautyStyleDialogController { CapSlotHidden = () =>", TestName = "StyleWindowKnowsTheHiddenCap")]
