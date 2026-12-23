@@ -177,8 +177,7 @@ public class SystemSoundPlayTests
     public void AFinishedMaidCraftSoundsOnceAndSetsTheBadge()
     {
         var model = HudTests.Model();
-        int recipe = Enumerable.Range(1, 200000).FirstOrDefault(id => model.Tables.MaidRecipe(id) != null);
-        if (recipe == 0) Assert.Ignore("no maid recipe in this data");
+        int recipe = model.Tables.MaidRecipeGroup(model.Tables.Items.Get(50800001).MaidId).First(r => model.Tables.MaidRecipe(r.RecipeId) != null).RecipeId;
         long now = 1000;
         var book = new MaidBook();
         book.Apply(new UserMaidPacket.List(new[] { Maid(1), Maid(2) }));

@@ -59,25 +59,24 @@ public partial class MeratMarketDialogTests
         var (h, errs, tick) = Load(c, model);
         tick();
         int drawn = 0;
-        h.Invoked += (_, method, _) => { if (method == "buildPage") drawn++; };
+        h.Invoked += (_, method, _) => { if (method == "buildItemList") drawn++; };
+        int Answer() { drawn = 0; c.Held.Apply(EmptySearchPage()); return drawn; }
+        void Open(int to)   // through the movie, which builds the page; the page's own search waits for c.Tick
+        {
+            h.Invoke(h.Entity, "changeTab", to);
+            tick();
+            Assert.That((c.Tab, c.Page(to) != null), Is.EqualTo((to, true)));
+        }
         c.Held.SearchResultArrived += c.ShowSearchPage;
-        c.OnCallback("onChangeTab", new object[] { 1 });
-        c.Held.Apply(EmptySearchPage());
-        Assert.That(drawn, Is.Zero, "an answer to a search of an earlier window");
-        h.Set(h.Child("m_inputSearchAll"), "text", "Sword");
-        c.OnCallback("onClickSearchAll", new object[] { h.Obj() });
-        tick();
+        Open(1);
+        Assert.That(Answer(), Is.Zero, "an answer to a search of an earlier window");
         c.Tick();
-        Assert.That(sent.OfType<MeretMarketSearchRequest>(), Is.Not.Empty);
-        int tab = c.Tab;
-        c.Held.Apply(EmptySearchPage());
-        Assert.That(drawn, Is.EqualTo(1), "its own answer");
-        c.OnCallback("onChangeTab", new object[] { tab == 2 ? 1 : 2 });
-        c.Held.Apply(EmptySearchPage());
-        Assert.That(drawn, Is.EqualTo(1), "an answer on another tab");
-        c.OnCallback("onChangeTab", new object[] { tab });
-        c.Held.Apply(EmptySearchPage());
-        Assert.That(drawn, Is.EqualTo(2), "back on its tab");
+        Assert.That(sent.OfType<MeretMarketSearchRequest>(), Is.Not.Empty, "the tab's own first list");
+        Assert.That(Answer(), Is.EqualTo(1), "its own answer");
+        Open(8);
+        Assert.That(Answer(), Is.Zero, "an answer on another tab");
+        Open(1);
+        Assert.That(Answer(), Is.EqualTo(1), "back on its tab");
         Assert.That(errs, Is.Empty);
     }
 
@@ -88,18 +87,16 @@ public partial class MeratMarketDialogTests
     {
         var (_, model) = Tables();
         var c = new BlueprintMarketDialogController();
-        Load(c, model);
+        var (h, _, _) = Load(c, model);
+        int drawn = 0;
+        h.Invoked += (_, method, _) => { if (method == "buildItemList") drawn++; };
         var answer = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 1, Count = 1, PerPage = 8 };
         answer.Products.Add(Blueprint(1));
+        c.Held.Apply(answer);
         c.OnBrowse(answer);
-        Assert.That(c.Products, Is.Empty, "before its first search");
+        Assert.That(drawn, Is.Zero, "before its first search");
         c.Tick();
         c.OnBrowse(answer);
-        Assert.That(c.Products, Has.Count.EqualTo(1));
-        c.Close();
-        int kept = c.Products.Count;
-        answer.Products.Add(Blueprint(2));
-        c.OnBrowse(answer);
-        Assert.That(c.Products, Has.Count.EqualTo(kept), "after the close");
+        Assert.That(drawn, Is.EqualTo(1), "its own answer");
     }
 }

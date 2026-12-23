@@ -2206,8 +2206,9 @@ public partial class MeratMarketDialogTests
         tick();
         c.Held.SearchResultArrived += c.ShowSearchPage;
 
-        c.SearchByKey("", false, "NoSuchProduct", 1);          // searchFromMeratmarket with a name
+        c.SearchByKey("30004567", false, "NoSuchProduct", 1);   // searchFromMeratmarket with a product and its name; a name alone sends no search
         tick();
+        Assert.That(sent.OfType<MeretMarketFindRequest>(), Is.Not.Empty, "the search the answer belongs to");
         c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
 
         Assert.That(c.LastSearchPage.IsItemLink, Is.True, "m_query.IsActive() when the result arrives");
