@@ -299,6 +299,13 @@ public sealed class MessengerBrowser
         foreach (var w in Windows.ToArray()) w?.SelectDefaultSubject();
     }
 
+    /// <summary>UIMessenger::FUN_141a0f550 (@0x141a0f550, uimessenger.cpp:1254), a SaleChat event started or stopped: each window's
+    /// target list is built again, with the new prices.</summary>
+    public void RebuildSubjectLists()
+    {
+        foreach (var w in Windows) if (w?.Host?.Entity != null) w.RebuildSubjectList();
+    }
+
     /// <summary>
     /// CSceneStateGame::OnMessengerBrowserStamp (@0x14173f0c0, scenestategame.cpp:6842-6855): all types shown again, the
     /// stamp's types hidden, then each window's subject list rebuilt.

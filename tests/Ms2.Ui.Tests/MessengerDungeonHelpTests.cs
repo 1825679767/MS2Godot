@@ -163,6 +163,33 @@ public class MessengerDungeonHelpTests
 
     [Test]
     [GameData]
+    public void AChatSaleThatStartsOrEndsGivesTheWindowsNewPrices()
+    {
+        var m = Model();
+        var sales = new GameRuleSales();
+        var browser = new MessengerBrowser { Model = m, WorldChatRate = () => sales.WorldChatRate };
+        sales.ChatSaleChanged += browser.RebuildSubjectLists;
+        var (c, h) = Window(m, browser, 0);
+        double Shown()
+        {
+            var dp = h.Get(Subject(h), "dataProvider");
+            for (int i = 0; i < (int)Rt.ToNumber(h.Get(dp, "length")); i++)
+                if (h.Get(dp, i.ToString()) is { } row && Rt.ToString(h.Get(row, "frame")) == "world") return Rt.ToNumber(h.Get(row, "price"));
+            Assert.Fail("no world row");
+            return 0;
+        }
+        double full = Shown();
+        Assert.That(full, Is.EqualTo((double)m.Tables.MeratConsumeWorldChat).And.GreaterThan(0));
+        sales.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+            { GameRuleSaleEvents = new[] { new GameRuleSaleEvent(GameRuleSaleKind.SuperChat, 1, 10000, WorldRate: 10000, ChannelRate: 0) } });
+        Assert.That(Shown(), Is.Zero, "the sale started");
+        sales.Apply(new GameEventMessage(2, Array.Empty<ShutdownInteractObjectEvent>(), new[] { 1 }, false));
+        Assert.That(Shown(), Is.EqualTo(full), "the sale ended");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void ATargetChoiceChangesTheCurrentWindowOnly()
     {
         var m = Model();

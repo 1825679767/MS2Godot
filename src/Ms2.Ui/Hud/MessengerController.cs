@@ -628,7 +628,7 @@ public sealed class MessengerController : UiController
     /// RebuildSubjectList (:4518): the target list's rows ({frame, price, originPrice, label, color}) for the types not
     /// hidden, at most 8 rows shown, the saved target selected.
     /// </summary>
-    void RebuildSubjectList()
+    internal void RebuildSubjectList()
     {
         BuildSubjectList();
         if (subject == null) return;
