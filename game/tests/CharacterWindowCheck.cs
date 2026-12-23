@@ -813,7 +813,7 @@ public partial class CharacterWindowDriver : Node
             await Reopen();   // the offline character puts its own things on at each open
             me.ReplaceWorn(list, null); await Seconds(1);
             await Shot(name + "-equipment");
-            if (name == "two-slots") { await CheckDark("the suit", 4, 6); await CheckDark("the two-handed weapon", 10, 11); }
+            if (name == "two-slots") { await CheckDark("the suit", 4, 6, true); await CheckDark("the two-handed weapon", 10, 11, false); }
             await Click(Tab(1)); Move(new Vector2(5, 5)); await Seconds(0.4);
             await Shot(name + "-outfit");
         }
@@ -822,18 +822,28 @@ public partial class CharacterWindowDriver : Node
     }
 
     /// <summary>The second slot of an item worn in two shows it in its colours at about a third of the brightness.</summary>
-    async Task CheckDark(string what, int first, int second)
+    async Task CheckDark(string what, int first, int second, bool edges)
     {
-        async Task<byte[]> Inner(int slot)
+        async Task<byte[]> Inner(int slot, double moved = 0)
         {
             var (x, y) = CharacterWindow.SlotPlace(slot, false);
-            return await Pixels(x + 8, y + 8, CharacterWindow.SlotSize - 16, CharacterWindow.SlotSize - 16);
+            return await Pixels(x + 8 + moved, y + 8, CharacterWindow.SlotSize - 16, CharacterWindow.SlotSize - 16);
         }
         var lit = await Inner(first);
         var dark = await Inner(second);
         int off = lit.Zip(dark).Count(v => Math.Abs(v.First * 0.35 - v.Second) > 12), bright = lit.Count(v => v > 60);
         Check(lit.Length == dark.Length && bright > lit.Length / 10 && off < lit.Length / 20, $"{what} is dark in its second slot: {off} of {lit.Length} values are not ({bright} bright)");
+        // an icon with edges (a glow has none): the same picture two pixels aside must not pass
+        if (!edges) return;
+        foreach (int by in new[] { -2, 2 })
+        {
+            int moved = lit.Zip(await Inner(second, by / Pixel)).Count(v => Math.Abs(v.First * 0.35 - v.Second) > 12);
+            Check(moved >= lit.Length / 20, $"{what} moved by {by} pixels is not found: {moved} of {lit.Length} values differ");
+        }
     }
+
+    /// <summary>The pixels of one unit of the window.</summary>
+    double Pixel => (At(1, 0) - At(0, 0)).X;
 
     /// <summary>UI packs that lack a part of the native window (a player's own or damaged ones): the original window opens, never
     /// an empty one.</summary>
