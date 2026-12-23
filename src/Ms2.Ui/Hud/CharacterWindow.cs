@@ -155,7 +155,8 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
     public bool HomeOn { get; private set; }
     public bool GuildOn { get; private set; }
     public WeddingMark Wedding { get; private set; }
-    public string SymbolIcon { get; private set; }
+    /// <summary>The mark beside the insignia button: the icon's small name tag mark. An icon without one shows nothing.</summary>
+    public string SymbolMark { get; private set; } = "";
     public string PicturePath { get; private set; }
     public string Period { get; private set; } = "";
     string symbolName = "", pictureLabel = "$s_myInfo_menu_select_profile_disable";
@@ -195,12 +196,12 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     void ICharacterWindow.SetSymbol(string name, string icon, bool disabled)
     {
-        symbolName = name ?? ""; SymbolIcon = icon;
+        symbolName = name ?? ""; SymbolMark = "nametag_small_mark_" + icon;
         SymbolOff = disabled;
         parts[(int)CharacterPart.Symbol] = true;
         Placed(0);
     }
-    /// <summary>No insignia is worn: its icon is the gray one.</summary>
+    /// <summary>The insignia's condition is not met: its mark is the gray one.</summary>
     public bool SymbolOff { get; private set; }
 
     void ICharacterWindow.SetMotto(bool own)

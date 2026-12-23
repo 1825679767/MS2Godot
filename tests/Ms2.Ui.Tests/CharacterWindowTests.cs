@@ -74,6 +74,17 @@ public class CharacterWindowTests
     static double PlusY(int row) => CharacterWindow.PointY + row * CharacterWindow.PointStep + 10;
 
     [Test]
+    public void TheInsigniaIsItsIconsSmallMark()
+    {
+        var w = new Win();
+        w.I.SetSymbol("Insignia", "guild", false);
+        Assert.That((w.W.SymbolMark, w.W.SymbolOff), Is.EqualTo(("nametag_small_mark_guild", false)));
+        Assert.That(w.Drawn().Parts & CharacterDirty.Buttons, Is.Not.EqualTo(default(CharacterDirty)));
+        w.I.SetSymbol("Insignia", "disabled", true);
+        Assert.That((w.W.SymbolMark, w.W.SymbolOff), Is.EqualTo(("nametag_small_mark_disabled", true)));
+    }
+
+    [Test]
     public void EveryPartIsFoundAtItsPlace()
     {
         var c = new Win();

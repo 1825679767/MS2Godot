@@ -410,7 +410,7 @@ public partial class CharacterWindowDriver : Node
         var made = pics.Made.ToDictionary(p => p.Name, p => p.Picture);
         var asked = fresh.Made.Select(p => p.Name).ToHashSet();
 // a face as wide as its text is made when the text is known
-        bool ByText(string symbol) => symbol is "myinfo_button_symbol" or "myinfo_button_detail" or "myinfo_dropdown_title" or "nametag_small_mark_disabled";
+        bool ByText(string symbol) => symbol is "myinfo_button_symbol" or "myinfo_button_detail" or "myinfo_dropdown_title" || symbol.StartsWith("nametag_small_mark_", StringComparison.Ordinal);
         Check(pics.Late.Count <= 5 && pics.Late.All(ByText), "pictures flattened at the open: " + string.Join("; ", made.Keys.Where(k => !asked.Contains(k))) + " / " + string.Join(", ", pics.Late));
         int compared = 0, quads = 0;
         foreach (var (name, want) in fresh.Made)
@@ -650,6 +650,7 @@ public partial class CharacterWindowDriver : Node
 
     async Task PartLook()
     {
+        await CheckInsignia();
         await CheckTextChange();
         await CheckSizes();
         await CheckLatePicture();
@@ -665,6 +666,23 @@ public partial class CharacterWindowDriver : Node
             Settings.OriginalInventory = on;
             await CloseAll();
         }
+    }
+
+    /// <summary>The mark beside the insignia button: in colour, gray while its condition is not met, none for an unknown icon.</summary>
+    async Task CheckInsignia()
+    {
+        await Reopen();
+        async Task<byte[]> Mark(string icon, bool off)
+        {
+            if (Info.Native != null) Info.Native.SetSymbol("I", icon, off); else Info.Host.Invoke("setSymbol", new object[] { "I", icon, off });
+            await Seconds(0.5);
+            return await Pixels(530, 66, 30, 32);
+        }
+        static int Differ(byte[] a, byte[] b) => a.Zip(b).Count(v => Math.Abs(v.First - v.Second) > 40);
+        byte[] none = await Mark("no_such_icon", false), guild = await Mark("guild", false), seller = await Mark("seller", false), gray = await Mark("seller", true);
+        GD.Print($"character window: insignia bytes against none: {Differ(none, guild)}, {Differ(none, seller)}, gray {Differ(none, gray)}; one to the other {Differ(guild, seller)}, to gray {Differ(seller, gray)}");
+        Check(Differ(none, guild) > 100 && Differ(none, seller) > 100 && Differ(none, gray) > 100, "a worn insignia shows its mark");
+        Check(Differ(guild, seller) > 100 && Differ(seller, gray) > 100, "each insignia has its own mark, gray while its condition is not met");
     }
 
     /// <summary>The window draws its texts again when the interface font or the text size changes: while it is open with the mouse
