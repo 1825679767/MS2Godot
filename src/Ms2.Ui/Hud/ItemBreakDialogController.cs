@@ -187,8 +187,8 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
             Mgr.RefreshActive -= RefreshActive;
             Mgr.RefreshDialog -= RefreshDialog;
             Mgr.ResetBreak -= ResetBreak;
-            ReleaseBindings(rewardBinds);
-            ReleaseBindings(previewBinds);
+            ReleaseRewardBindings();
+            ReleasePreviewBindings();
             Mgr.DialogOpen = false;
             Mgr.BreakInProgress = false;
             Mgr.CanSendOptions = false;
@@ -359,12 +359,18 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
 
     // ---- result and preview rows -------------------------------------------------------------------------------------
 
-    /// <summary>ReleaseRewardBindings (@0x1419a1fb0) and ReleasePreviewBindings (@0x1419a4c80), each with its own list: a preview
-    /// after a result leaves the result's slots alone.</summary>
-    void ReleaseBindings(List<string> binds)
+    /// <summary>@0x1419a1fb0: the slots of the result's rows. A preview after a result leaves them alone.</summary>
+    void ReleaseRewardBindings()
     {
-        foreach (var b in binds) Model.UnregisterItemSlot(b);
-        binds.Clear();
+        foreach (var b in rewardBinds) Model.UnregisterItemSlot(b);
+        rewardBinds.Clear();
+    }
+
+    /// <summary>@0x1419a4c80: the slots of the preview's rows.</summary>
+    void ReleasePreviewBindings()
+    {
+        foreach (var b in previewBinds) Model.UnregisterItemSlot(b);
+        previewBinds.Clear();
     }
 
     /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;".</summary>
@@ -388,7 +394,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     void OnResult(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing) return;
-        ReleaseBindings(rewardBinds);
+        ReleaseRewardBindings();
         if (donation) { EndBreak(); return; }
         var rows = new List<object>();
         foreach (var r in p.Rewards ?? Array.Empty<DismantleReward>())
@@ -407,7 +413,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     void OnPreview(ItemDismantlePacket p)
     {
         if (Host?.Entity == null || closing || donation) return;
-        ReleaseBindings(previewBinds);
+        ReleasePreviewBindings();
         var byId = new SortedDictionary<int, DismantlePreview>();
         foreach (var v in p.Previews ?? Array.Empty<DismantlePreview>()) byId[v.ItemId] = v;
         var rows = new List<object>();
