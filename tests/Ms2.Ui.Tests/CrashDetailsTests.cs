@@ -170,6 +170,14 @@ public class CrashDetailsTests
         NothingPrivate(CrashDetails.Build(run));
     }
 
+    [Test]
+    public void AnAbortWithoutTheRuntimesWordsIsNotCalledACrashInNativeCode()
+    {
+        var run = Run();
+        run.Record = "Crash record 1\nProcess: 4242, thread 4242\nSignal: 6 (ABRT), code -6\nEnd of the record\n";
+        Assert.That(End(CrashDetails.Build(run)), Is.EqualTo("the .NET runtime or a library ended the process (abort)"), "an unhandled C# exception ends the same way");
+    }
+
     [TestCase("c0000005 (access violation)", "an access violation in native code (c0000005)")]
     [TestCase("c00000fd (stack overflow)", "a stack overflow (c00000fd)")]
     [TestCase("abort() (the program ended itself)", "the C or C++ library ended the process (abort)")]

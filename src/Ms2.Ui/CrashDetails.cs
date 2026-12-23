@@ -196,6 +196,7 @@ public static class CrashDetails
         } + " (the event log names a program called " + run.Program + ", which can be another copy)";
         if (record.Signal != null) return record.Unsure
             ? "probably a crash in native code (the kernel names a thread of a program called " + run.Program + ", which can be another copy's)"
+            : record.Signal.StartsWith("6 ", StringComparison.Ordinal) ? "the .NET runtime or a library ended the process (abort)"
             : "a crash in native code (engine, driver or system library)";
         if (record.EarlyCode != null) return "probably " + WindowsReason(record.EarlyCode);
         if (record.GpuReset) return "not known; the graphics driver reported an error after the run's start (below)";
