@@ -44,6 +44,8 @@ public class RcG20SelectPoseTests
             Assert.That(group, Is.Not.Null, who);
             foreach (var (s, named) in new[] { (pose.Bore, true), (pose.BoreIdle, false) })
             {
+                // PCBase::TextKeyEvent's other keys (pcbase.cpp:997-1042), which the preview's player does not take
+                foreach (string other in new[] { "ani_eff_", "run", "walk" }) Assert.That(Texts(s, other), Is.Empty, $"{who}: {s.Name}");
                 var emo = Texts(s, "emo_");
                 if (emo.Count == 0) { noFace.Add($"{gender} {s.Name}"); continue; }
                 foreach (var e in emo)
