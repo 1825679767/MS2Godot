@@ -103,9 +103,12 @@ public partial class MovieDialog : Node2D
         model.WindowAnimation ??= ReadWindowAnimation;
         model.UiScrollSpeed ??= ReadUiScrollSpeed;
         model.CollectSiblingDialogs ??= CollectSiblingDialogs;
-        Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step };
+        Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step, HoldUnloadedInLoad = true };
         SetClientStage(window);
         Loaded = Host.Load();
+        // closed at once inside its own load: its owner subscribes to Unloaded and adds the dialog to the tree only after this
+        // constructor, so the event is raised at the end of this step, before the dialog is drawn
+        if (Host.UnloadedHeld) Callable.From(Host.RaiseHeldUnloaded).CallDeferred();
         // the atlases the first frame's sync draws, as the load left the display list, are read and decoded on the shared
         // readers while the frame goes on; that sync makes their images (UiAssets.ReadAtlases). A dialog the load shows
         // (VisibleOnLoad) but its controller hid until its data comes (the skill book until its tab packet) names what it
@@ -231,9 +234,9 @@ public partial class MovieDialog : Node2D
     (Vector2 Window, float OffsetX) LayoutWindow(Vector2 w) =>
         OwnMovie || stageController.FullViewportOverlay ? (w, 0f) : UiScale.SafeHudWindow(w);
 
-    /// <summary>The UI scale option this movie is drawn with (<see cref="UiController.StageOption"/>): the player's
-    /// <see cref="UiScale.OptionScale"/> for most movies.</summary>
-    float Option(Vector2 window) => stageController.StageOption(window.X, UiScale.ViewportFactor(window.X), UiScale.EffectiveOption(window));
+    /// <summary>The scale this movie is drawn at (<see cref="UiController.StageScale"/>): the one of the player's UI scale for most
+    /// movies.</summary>
+    float Scale(Vector2 window) => stageController.StageScale(window.X, window.Y, UiScale.For(window));
 
     void Resize(Vector2 window)
     {
@@ -512,7 +515,7 @@ public partial class MovieDialog : Node2D
     void SetClientStage(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var s = stageScale > 0f ? lw / stageScale : UiScale.Stage(lw, Option(lw));
+        var s = lw / MovieScale(lw);
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }

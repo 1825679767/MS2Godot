@@ -75,6 +75,8 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public Action<string, int, bool> ShowSystemNotice;
     /// <summary>BlindManager::IsBlocked(0, name) (<see cref="BlindList"/>); nobody until the game wires the account's list.</summary>
     public Func<string, bool> IsBlinded = _ => false;
+    /// <summary>CBanTextChecker::FUN_140225f70: the message when a window's new name is refused, else null.</summary>
+    public Func<string, string> CheckName = _ => null;
     /// <summary>The window's open (UIDialog vfunc_65: the movie made and loaded); false when it could not be opened.</summary>
     public Func<GroupMessengerController, bool> OpenWindow = _ => true;
     /// <summary>FindInviteGroupDialog (@0x14194dd10, :1398): the invite dialog (UI id 0x4e90) when it is made.</summary>

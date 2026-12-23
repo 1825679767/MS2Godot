@@ -62,6 +62,7 @@ public partial class HudScene
             // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
             NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Sound = key => FieldAudio.Instance?.PlayUi(key),
+            SoldLine = (item, count) => ChatLog.AddSoldItemLine(item, count),
         };
         if (live != null)
         {

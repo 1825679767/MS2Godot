@@ -62,10 +62,9 @@ public partial class MovieDialog
         Relayout(window);
     }
 
-    float MovieScale(Vector2 lw) => stageScale > 0f ? stageScale : UiScale.For(lw, Option(lw));
+    float MovieScale(Vector2 lw) => stageScale > 0f ? stageScale : Scale(lw);
 
-    Vector2 MovieStage(Vector2 lw) =>
-        stageScale > 0f ? ((lw + new Vector2(2, 2)) / stageScale).Floor() : UiScale.MovieStage(lw, Option(lw));
+    Vector2 MovieStage(Vector2 lw) => UiScale.MovieStageAt(lw, MovieScale(lw));
 
     /// <summary>Draws the movie at <paramref name="at"/>, or where the client has it.</summary>
     internal void FitTo(FitPlace? at)

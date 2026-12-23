@@ -74,6 +74,9 @@ public sealed class SmartPushField
     public Func<uint> GetAutoInstrumentCount = () => 0;
     public Action<uint> SetAutoInstrumentCount;
     public Func<uint> ExtendAutoInstrumentMaxCount = () => 10;
+    /// <summary>The confirmed package's index (from 0) into the character's etc options, before the price check (smartpush.cpp:595, :848).</summary>
+    public Action<int> SaveAutoFishingPackage;
+    public Action<int> SaveAutoInstrumentPackage;
     /// <summary>UISystemShopDialog (0x4f07) open state &amp; transitions for CSmartPushAutoPlayInstrument::vfunc_2 (:685-702).</summary>
     public Func<bool> IsSystemShopOpen = () => false;
     public Action OpenSystemShopMode5;
@@ -490,6 +493,7 @@ public sealed class SmartPushManager
                 (pkgIdx, extendChecked) =>
                 {
                     p.N1c = pkgIdx;
+                    field.SaveAutoFishingPackage?.Invoke(pkgIdx);
                     var pkg = table.GetPackage(field.AutoFishingPackageName(), pkgIdx);
                     if (!CanPayPackage(pkg, p.Id, field.Sale("AutoFishing")))
                     {
@@ -512,6 +516,7 @@ public sealed class SmartPushManager
                 (pkgIdx, extendChecked) =>
                 {
                     p.N1c = pkgIdx;
+                    field.SaveAutoInstrumentPackage?.Invoke(pkgIdx);
                     var pkg = table.GetPackage(field.AutoInstrumentPackageName(), pkgIdx);
                     if (!CanPayPackage(pkg, p.Id, field.Sale("AutoPlayInstrument")))
                     {

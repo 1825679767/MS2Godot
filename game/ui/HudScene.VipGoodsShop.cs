@@ -49,15 +49,16 @@ public partial class HudScene
         if (vipGoodsShopMovie != null) { vipGoodsShopMovie.Host.Unload(); vipGoodsShopMovie.QueueFree(); vipGoodsShopMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
         var tables = hudModel.Tables;
-        int periodLimitDays = FeatureElements.Constants(assets.Packs).Int("VIPServicePeriodLimitDay", 0);
+        var constants = FeatureElements.Constants(assets.Packs);
         var c = new VipGoodsShopDialogController(ActiveVipState)
         {
             Send = p => live?.SendPremiumClub(p),
             VipEndTime = () => live?.Me.PremiumTime ?? 0,
             ServerTime = () => live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            VipPeriodLimitDays = () => periodLimitDays,
-            FormatPrice = (payType, amount, _) =>
-                ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), payType, amount),
+            VipPeriodLimitDays = () => constants.Int("VIPServicePeriodLimitDay", 0),
+            FormatPrice = (payType, amount, large) => large   // CVIPGoods::GetPriceText (vipgoods.cpp:73-90): FUN_1418fef90's large icon
+                ? Ms2.Ui.Shop.MeratMarketRows.MeratLarge(hudModel, payType, amount)
+                : ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat), payType, amount),
             OpenMarketBill = OpenMarketBill,
             ShowBox = text => MessageBoxQueue.ShowMessageBox(text, 0, null, ""),
             ShowLackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),

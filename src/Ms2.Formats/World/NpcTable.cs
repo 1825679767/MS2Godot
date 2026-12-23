@@ -143,6 +143,8 @@ public sealed class NpcRow
     /// CNpc::GetTalkUiId (@0x141094170) and the minimap icon read, not the raw kind.
     /// </summary>
     public int NpcType => IsShopKind ? 1 : Kind >= 30 && Kind < 40 ? 4 : Kind;
+    /// <summary>CNpcData::GetNpcTypeGroup (@0x1406cd150, npcdata.cpp:904): the talk button set of the npc's type, 3 for a plain one.</summary>
+    public int NpcTypeGroup => NpcType switch { 0x50 => 11, 0x51 => 13, 0x52 or 0x55 => 14, 0x54 => 15, 4 => 10, 0x1f5 => 16, 0x57 => 2, _ => 3 };
     public bool Minimap = true;                  // environment minimap: shown on the minimap
     public string MinimapIcon;                   // environment minimapIconName: the minimap icon class suffix, when set
     public string Icon = "";                     // environment iconName (NpcDataCli m_strIcon, npcdatacli.cpp:169)

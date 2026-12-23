@@ -54,6 +54,7 @@ public partial class HudScene
             int region = lang switch { "KR" => 0, "JP" => 1, "CN" => 3, _ => 2 };   // as NewNotices: assumed from the language
             string Player() => hudModel.ShownSelfName;
             mailTexts.CommonByKey = hudModel.Tables.Common;
+            mailTexts.Updated = hudModel.Tables.UpdatedMail;
             mailTexts.TableString = hudModel.Tables.StringTableText;
             mailTexts.LocalizedText = t => ServerStringGroup.LocalizedText(t, lang, region);
             mailTexts.ReplaceValueWords = t => reserved.ReplaceValueWords(t, Player());
@@ -74,6 +75,7 @@ public partial class HudScene
         var book = live.Mails;
         book.Texts = MailTexts();
         live.MailListOpen = () => MailOpen;
+        book.HasTutorial = FieldHasTutorial;
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
@@ -118,6 +120,7 @@ public partial class HudScene
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ReadMail -= Read;
             book.RefreshRequested -= Refresh; book.MenuCount -= Count; book.Sent -= Sent; book.ErrorCode -= SendError; book.GiftReceived -= Gift;
             live.MailListOpen = () => false;
+            book.HasTutorial = () => false;
             mailsWatched = false;
         };
     }
@@ -162,7 +165,7 @@ public partial class HudScene
             };
             c.SystemNotice += text => SystemNoticeText(text);
             c.SendRequested += () => OpenMailSend(null);
-            c.ReplyRequested += m => OpenMailSend(m);
+            c.ReplyRequested += m => ToggleMailSend(m);   // ReplyToMail (uimaillistdialog.cpp:585): an open window closes
             c.SenderMenuRequested += (name, x, y) => EnsurePopupMenu().OpenForMailSender(x, y, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.OpenMarketBill += OpenMarketBill;
             c.Unloaded += () => { mailMovie?.Host.Unload(); mailMovie?.QueueFree(); mailMovie = null; gameMenu?.OnDialogClosed(0x4e49); };

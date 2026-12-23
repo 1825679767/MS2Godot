@@ -177,8 +177,12 @@ public sealed class ClientSession {
     /// The ResponseVersion answering <paramref name="offer"/>: the plain one when the hello offered nothing (a stock server gets the
     /// retail bytes), else the same with the extensions this build has, asked for in a block after it.
     /// </summary>
-    public static ResponseVersion Answer(ResponseVersion plain, ExtensionSet offer) =>
-        offer.IsEmpty ? plain : plain with { Request = ExtensionSet.Implemented };
+    public static ResponseVersion Answer(ResponseVersion plain, ExtensionSet offer, ExtensionSet without = default) =>
+        offer.IsEmpty ? plain : plain with { Request = ExtensionSet.Implemented.Without(without) };
+
+    /// <summary>What this connection does not ask for: a session whose compressed stream broke comes back without it. The resume sends the
+    /// same packets again, so a stream that breaks on one of them would break on every connection.</summary>
+    public ExtensionSet Without { get; init; }
 
     /// <summary>A keepalive or reconnect packet this session could not read: it is dropped and the connection goes on. Raised on the
     /// network thread; <see cref="PacketReceived"/> still gets the packet, whose owner reads it on its own.</summary>
@@ -195,10 +199,16 @@ public sealed class ClientSession {
     public async Task RunAsync(CancellationToken ct = default, ResponseVersion hello = null) {
         var hs = await channel.ReadHandshakeAsync(ct);
         ReceivedCount = 1;
-        var answer = Answer(hello ?? ResponseVersion.For(channel.Profile), hs.Offer);
+        var answer = Answer(hello ?? ResponseVersion.For(channel.Profile), hs.Offer, Without);
         await channel.SendAsync(answer, ct);
         Interlocked.Exchange(ref offeredBits, (long) hs.Offer.Bits);
         Interlocked.Exchange(ref extensionBits, (long) hs.Offer.Intersect(answer.Request).Bits);
+        channel.Unpacks = Extensions.Has(ServerExtension.PacketCompression);
+        try { await ReadLoop(hs, ct); }
+        finally { channel.Unpacks = false; }
+    }
+
+    async Task ReadLoop(Handshake hs, CancellationToken ct) {
         while (!ct.IsCancellationRequested) {
             var p = await channel.ReadPacketAsync(ct);
             ReceivedCount++;
