@@ -308,7 +308,7 @@ public sealed partial class ItemTooltip
     /// the data has (2 for stats 0x1b / 0x1c, else 1; the last such key wins), plus the random option pick count
     /// CItem::FUN_14052a060, plus the shown additional effects) as s_maid_recipe_item_option (0x7a8), and the socket max count
     /// (s_itemsocketsystem_socket_maxcount) unless flag 0x4000 is set, each in white.
-    /// The GMS2 client leaves out the main row's stat instead (<see cref="ItemData.IsRepresentStat"/>) and adds the static option pick count;
+    /// The GMS2 client leaves out the main row's stat instead (<see cref="ItemData.HasStat"/>) and adds the static option pick count;
     /// it has a "from - to" text for a count that is not fixed, which no row of the data needs.
     /// </summary>
     void SetItemStatusCount(Item item)
@@ -319,7 +319,7 @@ public sealed partial class ItemTooltip
         int specials = rec?.Options.Special[0].Count ?? 0;
         int skip = 0;
         foreach (int s in AtlMapOrder(stats.Keys))
-            if (d.IsGms2File ? d.IsRepresentStat(s) : d.HasStat(s)) skip = s == 0x1b || s == 0x1c ? 2 : 1;
+            if (d.HasStat(s)) skip = s == 0x1b || s == 0x1c ? 2 : 1;
         int picks = (Tables.ItemOptions.PickCount(d, item.Rarity) ?? 0) + Tables.ItemOptions.StaticPickCount(d, item.Rarity);
         int additional = VisibleAdditionalEffectNames(d).Count;                 // :1526-1541
         uint total = (uint)(stats.Count + specials - skip + picks + additional);

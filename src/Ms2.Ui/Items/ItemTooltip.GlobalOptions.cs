@@ -67,7 +67,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>
     /// <see cref="OptionDescription"/> of a nine group record. The constant and the static group share one block, with the static label; the main
-    /// row's stat (<see cref="ItemData.IsRepresentStat"/>) is left out of the constant group, and its static row comes first. The additional effects
+    /// row's stat (<see cref="ItemData.HasStat"/>) is left out of the constant group, and its static row comes first. The additional effects
     /// are rows of the same block. Then the random and the title block; the merge steps are the tooltip's "itemMerge" instead.
     /// Not here: the pet talents' level lock, which the client leaves out with its feature 0x102 (PetEvolution01, on in the data).
     /// </summary>
@@ -82,7 +82,7 @@ public sealed partial class ItemTooltip
             var block = blocks[Math.Max(group, ItemOptionReader.Static)];
             foreach (var (stat, special, v) in ShownOptions(item, options, group))
             {
-                bool main = stat != -1 && d.IsRepresentStat(stat);
+                bool main = stat != -1 && d.HasStat(stat);
                 if (group == ItemOptionReader.Constant && main) continue;
                 if (group == ItemOptionReader.Constant && petRow != null) { PetConstantRow(block, item, stat, special, v, petRow.ConstantOptionFactor); continue; }
                 string row = OptionRow(item, group, stat, special, v, OptionText(stat, special, v, d));
