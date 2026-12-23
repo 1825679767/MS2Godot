@@ -88,6 +88,9 @@ public static class GameMenuActions
     public const string OpenLongTermAttendGift = "OpenLongTermAttendGiftDialog";
     /// <summary>The characterSelect entry's handler, SendRequestQuit (@0x14193d3d0, uigamemenudialog.cpp:2158).</summary>
     public const string SelectCharacter = "FUN_14193d3d0";
+    /// <summary>The fieldrewards entry's handler: the field rewards window toggled (<see cref="RewardDashboardDialogController"/>; it has
+    /// no dialog id of its own here).</summary>
+    public const string ToggleFieldRewards = "ToggleFieldRewards";
     /// <summary>The end entry's handler: the game exit box 0x288 (@0x14193d400, uigamemenudialog.cpp:2164).</summary>
     public const string GameEnd = "FUN_14193d400";
 }
@@ -189,6 +192,8 @@ public sealed class GameMenuTable
         new(62, "payback", "$s_gamemenu_btn_payback", "s_tooltip_gamemenu_payback", "", 0, 0x4f93, 0, Action: GameMenuActions.TogglePayback, EnabledBy: "UIPaybackDialog::IsPaybackAvailable"),
         new(63, "wedding", "$s_gamemenu_btn_wedding", "s_tooltip_gamemenu_wedding", "", 0, 0x4f8c, 0),
         new(64, "longtermattendgift", "$s_gamemenu_popup_longtermattendgift", "s_tooltip_gamemenu_longtermattendgift", "", 0, 0x4f98, 0, Action: "OpenLongTermAttendGiftDialog"),
+        new(FieldRewardsId, "fieldrewards", "$s_gamemenu_btn_fieldrewards", "s_tooltip_gamemenu_fieldrewards", "", 0, 0, 0, Action: GameMenuActions.ToggleFieldRewards),
+        new(FishingBookId, "fishingbook", "$s_fishingbook_title", "s_tooltip_gamemenu_fishingbook", "", 0, 0x4ee6, 0),
         new(1000, "marketgroup", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
         new(1001, "charactergroup", "$s_gamemenu_btn_character_group", "", "", 0, 0, 0),
         new(1002, "contentsgroup", "$s_gamemenu_btn_contents_group", "", "", 0, 0, 0),
@@ -202,7 +207,14 @@ public sealed class GameMenuTable
         new(2005, "marketgroup_gamepad", "$s_gamemenu_btn_market_group", "", "", 0, 0, 0),
     };
 
-    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one.</summary>
+    /// <summary>
+    /// The entries no stock client has: an extended server's data names them in its table/gamemenu.xml (FieldRewards, FishingBook) and brings
+    /// their icons and strings. They are registered only when the table names them, so stock data keeps the stock list.
+    /// </summary>
+    public const int FieldRewardsId = 900, FishingBookId = 901;
+
+    /// <summary>Parse_14021b830 (commonenum.cpp, the table at 0x143aac760): a menu id by its XML name, 0 for an unknown one; and the two
+    /// names of an extended server's data.</summary>
     static readonly Dictionary<string, int> Ids = new(StringComparer.Ordinal)
     {
         ["WorldMap"] = 1, ["Mail"] = 2, ["Commuty"] = 3, ["Guild"] = 4, ["LevelUp"] = 5, ["Arcade"] = 6, ["Option"] = 7,
@@ -216,7 +228,8 @@ public sealed class GameMenuTable
         ["CharacterSelect"] = 48, ["GameExit"] = 49, ["SurvivalMap"] = 50, ["AdventureLevel"] = 51, ["WorldChampion"] = 52,
         ["CashAttend"] = 53, ["ChangeJob"] = 54, ["Lapenshard"] = 55, ["MushkingRoyal"] = 56, ["CoupleDanceEvent"] = 57,
         ["MeratCharge"] = 58, ["PssbShop"] = 59, ["CollectItemGroupEvent"] = 60, ["BingoEvent"] = 61, ["Payback"] = 62,
-        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
+        ["Wedding"] = 63, ["LongTermAttendGift"] = 64, ["FieldRewards"] = FieldRewardsId,
+        ["FishingBook"] = FishingBookId, ["MarketGroup"] = 1000, ["CharacterGroup"] = 1001, ["ContentsGroup"] =
         1002, ["GameGroup"] = 1003, ["CommunityGroup"] = 1004, ["GamePad_SystemGroup"] = 2000, ["GamePad_CharacterGroup"] =
         2001, ["GamePad_ContentsGroup"] = 2002, ["GamePad_GameGroup"] = 2003, ["GamePad_CommunityGroup"] = 2004,
         ["GamePad_MarketGroup"] = 2005,
@@ -230,11 +243,14 @@ public sealed class GameMenuTable
     readonly List<GameMenuItem>[] sets = { new(), new(), new(), new() };
 
     /// <summary>Init @0x140cf10d0: RegisterDefs, then LoadXml. <paramref name="featureOn"/> is CFeatureManager by id,
-    /// <paramref name="available"/> IsElementAvailable (the element's locale and feature).</summary>
-    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available)
+    /// <paramref name="available"/> IsElementAvailable (the element's locale and feature), <paramref name="movieExists"/> whether the data
+    /// has a movie (null: every one).</summary>
+    public GameMenuTable(XDocument xml, Func<int, bool> featureOn, Func<XElement, bool> available, Func<string, bool> movieExists = null)
     {
         foreach (var d in AllDefs)
         {
+            if (d.Id is FieldRewardsId or FishingBookId && !Names(xml, d.Id)) continue;
+            if (d.Id == FieldRewardsId && movieExists?.Invoke(RewardDashboardDialogController.MovieName) == false) continue;
             if (d.Feature != 0 && !featureOn(d.Feature)) continue;
             var def = d.Id == 51 && !featureOn(251) ? d with { UiId = 0x4f87 }
                 : d.Id == 50 && featureOn(SurvivalPassFeature) ? d with { UiId = 0x4fc1 } : d;
@@ -251,6 +267,18 @@ public sealed class GameMenuTable
                 if (available(menu)) sets[s].Add(Load(menu, available));
         }
         if (featureOn(SurvivalMenuFeature)) AddSurvivalChild(sets[SetGame]);
+    }
+
+    /// <summary>Whether the table has an element of the id, available or not, in any set or in <paramref name="set"/>.</summary>
+    static bool Names(XDocument xml, int id, int set = -1)
+    {
+        foreach (var s in xml?.Root?.Elements("menuSet") ?? Enumerable.Empty<XElement>())
+        {
+            if (set >= 0 && SetOf((string)s.Attribute("type")) != set) continue;
+            foreach (var e in s.Descendants())
+                if (Ids.TryGetValue((string)e.Attribute("id") ?? "", out int named) && named == id) return true;
+        }
+        return false;
     }
 
     /// <summary>SurvivalContents01 (gates the lobby's menu child) and SurvivalContents03 (the pass mode).</summary>
@@ -278,7 +306,8 @@ public sealed class GameMenuTable
     {
         var xml = packs.Exists("Xml", "table/gamemenu.xml") ? GameStrings.Parse(packs.Read("Xml", "table/gamemenu.xml")) : null;
         return new GameMenuTable(xml, featureOn, e => LobbyFeatures.IsLocaleInList(packs, (string)e.Attribute("locale") ?? "")
-            && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")));
+            && LobbyFeatures.IsEnabledByName(packs, (string)e.Attribute("feature")),
+            movie => packs.Exists("Resource/Gfx", movie + ".gfx"));
     }
 
     static int SetOf(string type) =>

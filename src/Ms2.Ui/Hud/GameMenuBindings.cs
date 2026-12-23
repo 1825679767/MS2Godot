@@ -61,6 +61,8 @@ public static class GameMenuBindings
         0x4ebc,
         // the Mushking Royale lobby (0x4fc0): entry 50 "survival" with the pass mode (feature 160) off, the pass window (0x4fc1) with it on
         0x4fc0, 0x4fc1,
+        // the fishing book (0x4ee6): an extended server's entry "fishingbook"
+        0x4ee6,
         // the web browser (0x4e6a): entries 14 / 36 "maver" and the key row 400015 (with no page backend, the maview home opens in
         // the system browser)
         0x4e6a,
@@ -77,6 +79,7 @@ public static class GameMenuBindings
         GameMenuActions.OpenLongTermAttendGift, GameMenuActions.ToggleRps, GameMenuActions.ToggleGallery,
         GameMenuActions.ToggleVip, GameMenuActions.ToggleCashShop, GameMenuActions.ReturnHome, GameMenuActions.ToggleCoupleDance,
         GameMenuActions.BeautyHair, GameMenuActions.BeautySkin, GameMenuActions.BeautyItem, GameMenuActions.EpicRestart, GameMenuActions.SkyFortress,
+        GameMenuActions.ToggleFieldRewards,
     };
 
     /// <summary>Entries whose click does nothing yet, by entry id, with the client handler and the reason.</summary>
