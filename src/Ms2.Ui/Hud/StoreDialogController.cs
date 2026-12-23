@@ -66,7 +66,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public Func<UiController> OpenInventory = () => null;
     /// <summary>vfunc_66 with the inventory closed: the "openWindowPos" message to the inventory with this id.</summary>
     public event Action<int> InventoryWindowPos;
-    /// <summary>FUN_141b109a0 on an expansion: s_strExpandBankSlot.</summary>
+    /// <summary>FUN_141b109a0 on an expansion.</summary>
     public event Action ExpandEffect;
     /// <summary>UITalkManager::GetTalking() != 0, and SendNpcTalkMode0.</summary>
     public Func<bool> IsTalking;
@@ -193,7 +193,8 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         if (Host?.Entity != null) Host.Invoke("changeMoney", new object[] { Group(meso) });
     }
 
-    /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays; the expand sound.</summary>
+    /// <summary>FUN_141b109a0: shown, m_198 = 6 and "m_expandEff" plays. Its PlaySystemSound("system_expandbankSlot")
+    /// (uistatuseventlistener.cpp:919) is silent in the client too: neither data set's systemsound.xml has that key.</summary>
     void OnExpandNotice()
     {
         if (Host?.Entity == null) return;
