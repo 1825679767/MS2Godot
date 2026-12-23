@@ -765,7 +765,12 @@ public partial class LiveSession : Node
 
     double? OwnSequenceSeconds(string name) => player != null && IsInstanceValid(player) ? player.SequenceSeconds(name) : null;
     /// <summary>CGroupChatManager's chats from the group chat packets (0x8B); live only. The HUD sets its texts and its browser.</summary>
-    public readonly Ms2.Ui.GroupChatBook GroupChats = new();
+    public Ms2.Ui.GroupChatBook GroupChats => groupChats ??= new Ms2.Ui.GroupChatBook
+    {
+        Send = SendGroupChat,
+        RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest,   // groupchatmanager.cpp:634
+    };
+    Ms2.Ui.GroupChatBook groupChats;
     /// <summary>The party window is loaded and open (FUN_141924630), for OnPartyMemberJoin's add-or-open; set by the HUD.</summary>
     public Func<bool> PartyWindowOpen = () => false;
     /// <summary>The game server session (its time sync), null before the field enter.</summary>
@@ -1362,6 +1367,8 @@ public partial class LiveSession : Node
     /// <summary>A live npc made (FieldAddNpc) and removed (FieldRemoveNpc, its object id), the quest navigator's notifies.</summary>
     public event Action<FieldNpcs.Placed> NpcAdded;
     public event Action<int> NpcRemoved;
+    /// <summary>An npc left the field: its cut scene balloons go with it (NotifyRemoveGameObject, worldservice_1.cpp:3214).</summary>
+    void OnNpcRemoved(int id) { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); }
     /// <summary>The live field's npcs, dead or not; none before the field is entered.</summary>
     public IEnumerable<FieldNpcs.Placed> LiveNpcs => remote?.Npcs ?? Enumerable.Empty<FieldNpcs.Placed>();
     /// <summary>The live npc of the object id is dead (CNpc IsDead); false when there is none.</summary>
@@ -1504,7 +1511,11 @@ public partial class LiveSession : Node
 
     /// <summary>CBuddyManager: the friends, requests and blocks from the Buddy packets (0x61, CSceneStateGame::OnBuddy); live
     /// only. Its sends (Buddy 0x30) go out while the game connection is up.</summary>
-    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook { Send = SendBuddy };
+    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook
+    {
+        Send = SendBuddy,
+        AutoReject = () => GameOptions.AccountCommunity.DisableBuddyRequest,     // buddymanager.cpp:186, :243
+    };
     Ms2.Ui.BuddyBook buddies;
     /// <summary>CMentoringManager: the mentors, mentees, attendance and counts from the Mentoring packets (0xA6,
     /// mentoringmanager.cpp:255); live only. Its sends (Mentor 0xA1) go out while the game connection is up.</summary>
@@ -1567,7 +1578,11 @@ public partial class LiveSession : Node
         get
         {
             if (guilds != null) return guilds;
-            guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
+            guilds = new Ms2.Ui.GuildBook
+            {
+                Send = SendGuild,
+                RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest,   // m_refuseGuildInvite, flag 5
+            };
             guilds.HeadGuildName += HeadGuildName;
             guilds.PreloadPlayer += PreloadPlayer;
             // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
@@ -1677,6 +1692,8 @@ public partial class LiveSession : Node
     {
         Send = SendTrade, FindPlayer = TradePartner,
         BlockedMessage = () => Blocks.BlockedMessage(0x20), TradeBlocked = () => Blocks.Blocked(0x20),
+        // CGameOption's community block +8 (Unk_CommunityStateB m_bDisableTradeRequest, trademanagerex_1.cpp:388)
+        RefuseTrade = () => GameOptions.AccountCommunity.DisableTradeRequest,
     };
     Ms2.Ui.TradeBook trades;
     /// <summary>The trade sends (Trade 0x49).</summary>
@@ -1696,30 +1713,55 @@ public partial class LiveSession : Node
             if (a.Add?.User is { } u && u.CharacterId != CharacterId) yield return u;
     }
 
-    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
-    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
-    /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
-    readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
-    readonly Dictionary<int, long> proxyCharacters = new();       // proxy id -> character id, for the remove (command 4)
+    /// <summary>The players of WorldService's proxy map (m_930), the own one too.</summary>
+    readonly Ms2.Net.PlayerProxyMap playerProxies = new();
 
-    void KeepProxyHome(ProxyGameObj p)
+    void KeepPlayerProxy(ProxyGameObj p)
     {
         if (p.Command == 3)
         {
-            proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
-            proxyCharacters[p.ObjectId] = p.CharacterId;
+            playerProxies.Add(p);
+            PlayerProxyAdded?.Invoke(p);                          // AddProxyObject (worldservice_1.cpp:5180)
         }
-        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id)) proxyHomes.Remove(id);
+        else if (p.Command == 4)
+        {
+            if (playerProxies.Remove(p.ObjectId) is { } gone) PlayerProxyRemoved?.Invoke(gone.CharacterId);
+        }
+        else if (p.Command == 5 && playerProxies.Update(p) is { } held)
+            PlayerProxyChanged?.Invoke(held, p.UpdateFlags);      // scenestategame.cpp:11390
     }
 
-    /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
-    /// map holds only the field's players).</summary>
-    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId)
+    /// <summary>A player's proxy came (ProxyGameObj command 3): the windows' vfunc_3 (UIEntityEventDispatcher,
+    /// uientityeventlistener.cpp:146).</summary>
+    public event Action<ProxyGameObj> PlayerProxyAdded;
+    /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
+    public event Action<ProxyGameObj, int> PlayerProxyChanged;
+    /// <summary>The field's player proxies with their updates, the own one too.</summary>
+    public IReadOnlyCollection<ProxyGameObj> PlayerProxies => playerProxies.All;
+    /// <summary>The proxy of a character in the field with its updates (FindProxyObjectByOwner), else null.</summary>
+    public ProxyGameObj PlayerProxy(long characterId) => playerProxies.ByCharacter(characterId);
+
+    /// <summary>What UIPopUpMenu::FUN_141a7eb60 (uipartydialog.cpp:2064) reads of a player's proxy, as a user block; null
+    /// without a proxy. The own character has one.</summary>
+    public UserBlock ProxyUser(long characterId) => ProxyUser(playerProxies.ByCharacter(characterId));
+    /// <summary>The same for FindProxyObjectByName.</summary>
+    public UserBlock ProxyUserByName(string name) => ProxyUser(playerProxies.ByName(name));
+    static UserBlock ProxyUser(ProxyGameObj p) => p == null ? null : new UserBlock
     {
-        if (!proxyHomes.TryGetValue(characterId, out var h)) return null;
-        foreach (var u in FieldUsers()) if (u.CharacterId == characterId) return h;
-        return null;
-    }
+        AccountId = p.AccountId, CharacterId = p.CharacterId, Name = p.Name, Picture = p.Picture, Motto = p.Motto,
+        Level = p.Level, JobCode = p.JobCode, Job = p.Job,
+        AchievementCombat = p.AchievementCombat, AchievementAdventure = p.AchievementAdventure, AchievementLifestyle = p.AchievementLifestyle,
+    };
+
+    /// <summary>A player's proxy was removed (ProxyGameObj command 4), by character id: the windows' vfunc_4
+    /// (UIEntityEventDispatcher, uientityeventlistener.cpp:159).</summary>
+    public event Action<long> PlayerProxyRemoved;
+
+    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
+    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
+    /// uicommon.cpp:537) reads them. Null for a character without a proxy.</summary>
+    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId) => playerProxies.ByCharacter(characterId) is { } p
+        ? new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId) : null;
 
     static Ms2.Ui.AchieveData.Background trophyData;
     static string trophyDataDir;
@@ -1775,7 +1817,9 @@ public partial class LiveSession : Node
     public event Action TalkEnded;
     /// <summary>The talk's state cleared (m_nTalking 0): by a talk end of ours, the server's close, the npc leaving or its range, or the field's end.</summary>
     public event Action TalkOver;
-    public void RaiseTalkOver() { ResetOwnTalk(); TalkOver?.Invoke(); }
+    /// <summary>UITalkManager::ResetTalk (uitalkcinematic.cpp:1507-1540), which every talk end runs with or without a window: the reward list
+    /// empties too (m_reward, :1537), so what this talk gave is not on the next one's reward page.</summary>
+    public void RaiseTalkOver() { ResetOwnTalk(); talkRewards?.Reward.Clear(); TalkOver?.Invoke(); }
     /// <summary>The Shop packets (0x51, UIShopDialog::OnShopPacket) for the npc shop; live only.</summary>
     public event Action<ShopPacket> ShopReceived;
     /// <summary>The system shop open result (0xA1, CSceneStateGame::OnSystemShop); live only.</summary>
@@ -1986,6 +2030,9 @@ public partial class LiveSession : Node
     public (int ObjectId, Ms2.Ui.Hud.PopupMenuTarget Target)? PopupTargetOf(ulong colliderId, Func<long, string, string> profileImage) =>
         remote?.PopupTargetOf(colliderId, profileImage);
 
+    /// <summary>The place (vfunc_18) of the player or pet the field menu is open on, by object id; null when it is not in the field.</summary>
+    public System.Numerics.Vector3? PopupTargetPlace(int objectId) => remote?.PositionOf(objectId) ?? remote?.NpcPositionOf(objectId);
+
     /// <summary>The other player of a character id as the couple cast reads it (<see cref="RemoteLayer.CouplePeerOf"/>).</summary>
     public Ms2.Ui.Skills.CouplePeer CouplePeerOf(long characterId) => remote?.CouplePeerOf(characterId);
 
@@ -2167,6 +2214,7 @@ public partial class LiveSession : Node
             if (args.HasAddress) { host = args.Host; port = args.Port; }
             else { host = launchHost; port = launchPort; }
             if (string.IsNullOrEmpty(host) || port <= 0) { GD.PushWarning("live: no login server"); return null; }
+            ResetBalance();
             NoteServer(host);
             Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(host, args.Dialect);   // the login, game and reconnect hellos read in it
             if (Ms2.Net.ServerDialects.Current != Ms2.Net.ServerDialect.Stock) GD.Print($"live: server dialect {Ms2.Net.ServerDialects.Current}");
@@ -2265,6 +2313,7 @@ public partial class LiveSession : Node
             BannerImageService.ReleaseAll();
             AdBanners.Clear();
             gameRanking?.Clear();
+            ResetBalance();
             login?.Dispose();
             UseLogin(new TcpTransport());
             var o = await new LoginClient(login)
@@ -2733,6 +2782,7 @@ public partial class LiveSession : Node
         ExchangeScrollSales.Clear();
         EventFieldPopups.Clear();
         ShutdownItems.Clear();
+        SaleItemsRestricted.Clear();
         QuestRewards.Clear();
         LevelUpPackage.Clear();
         BlueMarble.Clear();
@@ -2747,6 +2797,7 @@ public partial class LiveSession : Node
         UserConditions.Clear();
         ItemBoxes.Clear();
         Snowmen.Clear();
+        ItemBuffs.Clear();
         Bingos.Clear();
         FinishPaybacks.Clear();
         MapleSurvivalPassBundle.Clear();
@@ -2763,6 +2814,8 @@ public partial class LiveSession : Node
         SaleHousings.Clear();
         WorldmapEventIcons.Clear();
         CustomTriggerStrings.Clear();
+        StringUpdates.Clear();
+        Ontime.Clear();
         LongTermAttends.Clear();
         DtRewards.Clear();
         Rps.Clear();
@@ -2793,6 +2846,7 @@ public partial class LiveSession : Node
             StubHudData.Instance.VisitedFields = entry.Enter?.UnlockedMaps is { } maps ? new HashSet<int>(maps) : new HashSet<int>();   // DAT_143ab3058 (:2108-2114)
             StubHudData.Instance.LoadedFields.Clear();
             Me.Apply(entry.Enter);                 // the exp counters (OnServerEnter, scenestategame.cpp:2085-2086)
+            if (entry.Enter is { } enter) Guilds.NotifyNoticeIfChanged(enter.CharacterId);   // scenestategame.cpp:2126
         });
         GD.Print($"live: {entry.Early.Count} packets before the field: {Quests.All.Count} quests, {Items.All.Count} items, adventure claimed {Adventure.Claimed.Count}, missions {Adventure.Missions.Count}");
         Ms2.Ui.FieldEnter.Take(fieldEntry, entry.Field, Breakables, Liftables, LiftTargets, Vibrates);   // the login's field: its breakables and lifts wait for its entities
@@ -3207,7 +3261,7 @@ public partial class LiveSession : Node
         expOrbs = BuildExpOrbs(field);
         remote.NpcExpShown = (npc, exp) => { StartExpOrb(npc, exp); NpcExpShown?.Invoke(npc, exp); };
         remote.NpcAdded = npc => NpcAdded?.Invoke(npc);
-        remote.NpcRemoved = id => NpcRemoved?.Invoke(id);
+        remote.NpcRemoved = OnNpcRemoved;
         remote.UseEffectNifs(EffectNifs);
         remote.RegionSkillOf = id => regionSkills.TryGetValue(id, out var s) ? s : null;
         remote.RegionSkillRemoved = id => regionSkills.Remove(id);
@@ -3527,6 +3581,17 @@ public partial class LiveSession : Node
 
     /// <summary>An npc talk's reward item toast (UITalkManager::OnRewardItems to UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> TalkRewardSink;
+    /// <summary>An npc talk's exp and meso toasts (OnTalkPacket mode 3 subs 6 and 7, uitalkcinematic.cpp:1023-1024).</summary>
+    public Action<long> TalkExpSink, TalkMesoSink;
+
+    /// <summary>UITalkManager's m_reward and the notices it raises: kept over a field change, as the client's manager is.</summary>
+    public Ms2.Ui.Hud.TalkRewardIntake TalkRewards => talkRewards ??= new()
+    {
+        ItemNotice = (id, grade) => TalkRewardSink?.Invoke(id, grade),
+        ExpNotice = v => TalkExpSink?.Invoke(v),
+        MesoNotice = v => TalkMesoSink?.Invoke(v),
+    };
+    Ms2.Ui.Hud.TalkRewardIntake talkRewards;
 
     /// <summary>OnItemScript mode 4's cash coupon toast (UIRewardNotify::FUN_141ac1d10): the item id.</summary>
     public Action<int> CashCouponSink;
@@ -3819,6 +3884,7 @@ public partial class LiveSession : Node
             if (game == null) return;
             Send(new StateChange(mode, arg, game.Session.ServerTick, new System.Numerics.Vector3(pos.X, pos.Y, pos.Z)));   // mypc.cpp:3661: GetServerTick
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
+            if (mode == 0 && arg == 6 && OwnHideAndSeek is { Team: 1 }) Ms2.Ui.UiSound.Play("System_HideNSeek_Jump_01");   // StateJump::vfunc_4 (statejump.cpp:135-140): a hider's jump
         };
         player.BodyShownSet = OwnBodyShown;
         // the own FieldAddUser: the dead flag of a body with no health (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts
@@ -3915,7 +3981,7 @@ public partial class LiveSession : Node
         try
         {
             bool own = game.Is(p, Inbound.Stat) && p.Body.Length >= 4 && BitConverter.ToInt32(p.Body, 0) == selfObject;
-            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); OwnStatReceived?.Invoke(Me.Stats2[PlayerStat.Health], Me.Stats0[PlayerStat.Health]); }
+            if (own) OnOwnStat(PlayerStat.Read(p.Reader()));
             else remote?.Tracker.Inbound(p);     // others' users and npcs (FieldTracker keeps the rest)
             if (own) { }
             else if (game.Is(p, Inbound.FieldAddUser))
@@ -3964,6 +4030,7 @@ public partial class LiveSession : Node
             {
                 var removed = FieldRemoveUser.Read(p.Reader());
                 WaterGunInfos.Remove(removed.ObjectId);
+                Cinematic.RemoveGameObject(removed.ObjectId);
                 Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
             }
             else if (game.Is(p, Inbound.FieldAddItem))
@@ -4133,7 +4200,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.BuddyEmote)) OnBuddyEmote(BuddyEmoteMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.BuddyBadge)) OnBuddyBadge(BuddyBadgeMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.PlayArcade)) OnPlayArcade(PlayArcadeMessage.Read(p.Reader()));
-            else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader()));
+            else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader(), game.Profile));
             else if (game.Is(p, Inbound.CardReverseGame)) OnCardReverseGame(CardReverseMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.Ugd)) OnUgd(UgdReply.Read(p.Reader()));
@@ -4197,8 +4264,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
-                proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
-                proxyCharacters.Clear();
+                playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))
@@ -4914,6 +4980,10 @@ public partial class LiveSession : Node
                 var dm = Ms2.Net.Packets.DungeonMatchError.Read(p.Reader());   // OnDungeonMatch (scenestategame.cpp:5184): mode 0 only
                 if (dm != null) { GD.Print($"live: dungeon match error {dm.Error} ({dm.Param}, {dm.Name})"); DungeonMatchErrorReceived?.Invoke(dm); }
             }
+            else if (game.Is(p, Inbound.DungeonHelp))
+            {
+                if (Ms2.Net.Packets.DungeonHelpMessage.Read(p.Reader()) is { } dh) DungeonHelpReceived?.Invoke(dh);   // uimessenger.cpp:3003
+            }
             else if (game.Is(p, Inbound.DungeonWaiting))
             {
                 var dw = Ms2.Net.Packets.DungeonWaiting.Read(p.Reader());   // UIDungeonLobby::OnRoomPacket (uidungeonlobby.cpp:68)
@@ -5171,7 +5241,7 @@ public partial class LiveSession : Node
             {
                 var proxy = ProxyGameObj.Read(p.Reader());
                 Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
-                KeepProxyHome(proxy);
+                KeepPlayerProxy(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {
@@ -5241,7 +5311,8 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.GlobalFactor))
             {
-                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
+                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
+                if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
             }
             else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
@@ -6441,7 +6512,10 @@ public partial class LiveSession : Node
         // answer does. sell registers one of that item twice (the register page's OnClickRegister, as the slot and the
         // price box send it, then the boxes' OK) and cancels the second from its row's cancel button; buy searches from the
         // search page's button and buys the first row; bagreg right clicks a tradable bag item with the register page up and logs that the item
-        // went into the register slot (mode 11). A shot after each step as bm_<step>.png.
+        // went into the register slot (mode 11). offer:<item id,item id,...>:<price> registers each of those bag items, each one 10
+        // dearer than the last; pages:<category>[:<page>:<row>] picks the category in the two list boxes, searches, turns to the
+        // last page and back to <page> and buys its row <row> (0 first);
+        // clear[:<n>] takes the own listings back, newest first, down to n (0). A shot after each step as bm_<step>.png.
         string bmShots = TestHooks.Env(Hook.LIVE_BM_SHOTS);
         string bm = TestHooks.Env(Hook.LIVE_BM);
         if (!string.IsNullOrEmpty(bmShots) && !string.IsNullOrEmpty(bm) && tree.CurrentScene is Ui.HudScene bmHud)
@@ -6493,6 +6567,116 @@ public partial class LiveSession : Node
                 await Until(() => book.OwnProducts.Count < had, 60 * 8); await Frames(60);
                 GD.Print($"live: bm cancel: {had} -> {book.OwnProducts.Count} own");
                 Shot("bm_cancel.png");
+            }
+            else if (parts[0] == "offer" && parts.Length == 3 && book != null)
+            {
+                long price = long.Parse(parts[2]);
+                GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(60);
+                foreach (var id in parts[1].Split(','))
+                {
+                    int itemId = int.Parse(id);
+                    var item = Instance.Items.All.FirstOrDefault(i => i.Id == itemId);
+                    if (item == null) { GD.Print("live: bm no item " + itemId); continue; }
+                    int before = book.OwnProducts.Count;
+                    bmHud.BlackMarketDialog?.OnCallback("OnClickRegister", new object[] { item.Uid.ToString(), price.ToString(), 1 });
+                    await Frames(30);
+                    await Boxes();
+                    await Until(() => book.OwnProducts.Count > before, 60 * 8); await Frames(60);
+                    GD.Print($"live: bm offer item {itemId} at {price}: {before} -> {book.OwnProducts.Count} own");
+                    price += 10;
+                }
+                Shot("bm_offer.png");
+            }
+            else if (parts[0] == "clear" && book != null)
+            {
+                int keep = parts.Length > 1 ? int.Parse(parts[1]) : 0;
+                GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(120);
+                for (int n = 0; n < 28 && book.OwnProducts.Count > keep; n++)
+                {
+                    int had = book.OwnProducts.Count;
+                    bool clicked = bmHud.ClickBlackMarket("find:m_cancelSell");
+                    await Frames(30);
+                    await Boxes();
+                    await Until(() => book.OwnProducts.Count < had, 60 * 8); await Frames(60);
+                    GD.Print($"live: bm clear click {clicked}: {had} -> {book.OwnProducts.Count} own");
+                    if (book.OwnProducts.Count == had) break;
+                }
+                Shot("bm_clear.png");
+            }
+            else if (parts[0] == "pages" && parts.Length is 2 or 4 && book != null && bmHud.BlackMarketDialog is { } market)
+            {
+                var send = book.Send;
+                long bought = 0;
+                int asked = 0;
+                book.Send = pk =>
+                {
+                    if (pk is Ms2.Net.Packets.BlackMarketSearchRequest q) { asked++; GD.Print($"live: bm pages search sent: page {q.Condition.Page}"); }
+                    if (pk is Ms2.Net.Packets.BlackMarketBuyRequest b) { bought = b.Id; GD.Print($"live: bm pages buy sent: {b.Id} count {b.Count}"); }
+                    send(pk);
+                };
+                try
+                {
+                    void Row(string step) => GD.Print($"live: bm pages {step}: page {bmHud.BlackMarketTextScripted("m_searchPage", "m_page")} of {book.SearchProducts.Count} results, prev {bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage")} next {bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage")}, rows "
+                        + string.Join(" ", bmHud.BlackMarketShownScripted().Select(sn => $"{sn}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Item?.ItemId}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Product.UnitPrice}")));
+                    async Task Pick(string menu, int index)
+                    {
+                        bool open = bmHud.ClickBlackMarket("m_searchPage", menu);
+                        await Frames(40);
+                        Shot($"bm_pages_{menu}.png");
+                        GD.Print($"live: bm pages {menu} entry {index} \"{bmHud.BlackMarketMenuScripted(menu)[index].Label}\": open {open}, clicked {bmHud.ClickBlackMarketMenuEntry(menu, index)}");
+                        await Frames(40);
+                    }
+                    async Task Search()
+                    {
+                        await Frames(90);
+                        int was = asked;
+                        bool clicked = bmHud.ClickBlackMarket("m_searchPage", "find:m_search");
+                        await Until(() => asked > was, 60 * 5); await Frames(150);
+                        GD.Print($"live: bm pages search click {clicked}, sent {asked - was}");
+                    }
+                    async Task Turn(string button)
+                    {
+                        await Frames(90);
+                        bmHud.ClickBlackMarket("m_searchPage", button);
+                        await Frames(90);
+                    }
+                    // the main entry whose second list holds the category, then that entry
+                    var mains = bmHud.BlackMarketMenuScripted("m_category");
+                    // (the second list shows a tab's children, and theirs where a child shows them)
+                    Ms2.Ui.BlackMarketTable.Tab Low(IEnumerable<Ms2.Ui.BlackMarketTable.Tab> from) =>
+                        from.Select(c => c.Category == parts[1] ? c : c.ShowIncludeLowTab ? Low(c.Children) : null).FirstOrDefault(c => c != null);
+                    Ms2.Ui.BlackMarketTable.Tab LowOf(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? Low(t.Children) : null;
+                    int main = mains.FindIndex(m => LowOf(m.Id) != null);
+                    if (main < 0) GD.Print("live: bm pages FAIL: no second list holds " + parts[1]);
+                    else
+                    {
+                        int want = LowOf(mains[main].Id).Id;
+                        await Pick("m_category", main);
+                        await Pick("m_lowCategory", bmHud.BlackMarketMenuScripted("m_lowCategory").FindIndex(e => e.Id == want));
+                        await Search();
+                        Row("first"); Shot("bm_pages_1.png");
+                        for (int n = 2; n < 20 && bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage"); n++) { await Turn("m_nextPage"); Row("next"); Shot($"bm_pages_{n}.png"); }
+                        if (parts.Length == 4)
+                        {
+                            for (int n = 0; n < 20 && bmHud.BlackMarketTextScripted("m_searchPage", "m_page") != parts[2] && bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage"); n++) await Turn("m_prevPage");
+                            Row("buy page");
+                            int row = int.Parse(parts[3]);
+                            var shown = bmHud.BlackMarketShownScripted();
+                            long target = row < shown.Count ? shown[row] : 0;
+                            GD.Print($"live: bm pages buy click row {row}: " + bmHud.ClickBlackMarket("m_searchPage", "m_itemList", "row:" + row, "m_buy"));
+                            await Frames(30);
+                            await Boxes();
+                            await Frames(60 * 4);
+                            GD.Print($"live: bm pages {(target != 0 && bought == target ? "PASS" : "FAIL")}: row {row} shows {target}, the buy packet asked for {bought}");
+                            Row("after the buy"); Shot("bm_pages_bought.png");
+                            await Search();
+                            Row("new search"); Shot("bm_pages_again.png");
+                        }
+                    }
+                }
+                finally { book.Send = send; }
             }
             else if (parts[0] == "bagreg" && parts.Length == 2 && book != null)
             {

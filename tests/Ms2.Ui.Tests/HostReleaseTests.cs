@@ -43,6 +43,7 @@ public class HostReleaseTests
         var o = h.Obj(("a", 1));
         h.Entity = o;
         Assert.That(h.Get(o, "a"), Is.EqualTo(1), "a loaded host reads the movie");
+        h.Cursor = CursorDelegate.Listen(p);   // as Start does for a dialog; it holds the player
         return (h, c, new WeakReference(p), new WeakReference(rt));
     }
 
@@ -59,7 +60,7 @@ public class HostReleaseTests
         h.Release();
         Collect();
         Assert.That(c.Host, Is.SameAs(h), "the kept controller keeps its host");
-        Assert.That((h.Player, h.RT, h.Entity), Is.EqualTo(((Player)null, (Runtime)null, (AsObject)null)));
+        Assert.That((h.Player, h.RT, h.Entity, h.Cursor), Is.EqualTo(((Player)null, (Runtime)null, (AsObject)null, (CursorDelegate)null)));
         Assert.That(player.IsAlive, Is.False, "the closed movie's player is collected");
         Assert.That(rt.IsAlive, Is.False, "and its runtime");
         h.Release();   // a second release does nothing

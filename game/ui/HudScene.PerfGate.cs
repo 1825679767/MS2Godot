@@ -301,8 +301,14 @@ public partial class HudScene
         else if (t == gateRemoteStartAt) GateRemotesStart();
         else if (t == gateRemoteStartAt + GateIdle) GateRemotesEnd();
         else if (t == gateRemoteStartAt + GateIdle + 30 - GateQuiet) gateHoverAt = t + GateQuiet;
-        // the item tooltips (HudScene.PerfGateHover.cs), the last window
-        if (gateHoverAt is { } hoverAt && t >= hoverAt - GateQuiet && GateHoverStep(t - hoverAt))
+        // the item tooltips (HudScene.PerfGateHover.cs)
+        if (gateSkillAt == null && gateHoverAt is { } hoverAt && t >= hoverAt - GateQuiet && GateHoverStep(t - hoverAt)) gateSkillAt = t + GateQuiet;
+        // the skill window in use (HudScene.PerfGateSkill.cs)
+        if (gateCharAt == null && gateSkillAt is { } skillAt && t >= skillAt && GateSkillStep(t - skillAt)) gateCharAt = t + GateQuiet;
+        // the character window in use (HudScene.PerfGateCharacter.cs)
+        if (gateBuffsAt == null && gateCharAt is { } charAt && t >= charAt && GateCharacterStep(t - charAt)) gateBuffsAt = t + GateQuiet;
+        // the own buffs of a fight (HudScene.PerfGateBuffs.cs), the last window: those before it keep their numbers
+        if (gateBuffsAt is { } buffsAt && t >= buffsAt && GateBuffStep(t - buffsAt))
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;

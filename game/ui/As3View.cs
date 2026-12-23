@@ -18,6 +18,12 @@ public partial class As3View : Node2D
     public FlashPlayer Player { get; private set; }
     readonly UiAssets assets;
     readonly Dictionary<SymbolScope, UiScope> scopes = new();
+    readonly HashSet<Texture2D> heldAtlases = new();
+    /// <summary>The view holds every atlas it has drawn from until it is freed (<see cref="Ms2.Ui.UiController.KeepsAtlases"/>).
+    /// Set where the view is made.</summary>
+    public bool KeepAtlases { get; init; }
+    /// <summary>Lets the held atlases go: only what draws one holds it from now on, and the ones drawn from next are held again.</summary>
+    public void ReleaseAtlases() => heldAtlases.Clear();
     readonly HashSet<Entry> entries = new();
     readonly Dictionary<Node, Entry> byNode = new();          // each entry's holder and mask node
     readonly List<Node> detached = new();                     // nodes the sync took out of their parents (Sweep)
@@ -29,10 +35,10 @@ public partial class As3View : Node2D
     Transform2D viewXf;
     bool full = true;
     int fontRev = Settings.UiFontRevision;                    // Settings.UiFontRevision at the last sync
-    bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
-    double frameTime, caretTime;
+    FramePacer pacer;
+    double caretTime;
 
     /// <summary>The movie frames per second over the movie's own rate (the fast talk's open and close,
     /// TalkCinematicController.FrameSpeed); 1 for every other movie. Interval timers keep the real time.</summary>
@@ -78,6 +84,9 @@ public partial class As3View : Node2D
         {
             if (IsInstanceValid(caret) && caret.GetParent() == null) caret.Free();
             if (Rs) RsPredelete();
+            // a window closed in the frame of its open: its canvas was never put on a holder
+            if (NativeContent is Node canvas && IsInstanceValid(canvas) && canvas.GetParent() == null) canvas.Free();
+            NativeContent = null;
             // a parked holder (or the mask node over it) is out of the tree, so it does not go with the view
             foreach (var e in parked)
             {
@@ -103,6 +112,7 @@ public partial class As3View : Node2D
             selField = null;
             selContent = null;
             scopes.Clear();
+            heldAtlases.Clear();
         }
         else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
         else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { rsFilterDirty = true; canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
@@ -156,6 +166,7 @@ public partial class As3View : Node2D
         public Node2D Holder;            // transform, visibility, colour
         public Node2D Content;           // what the object itself draws (shape, text, bitmap, graphics)
         public object ContentKey;
+        public int FontRev;              // the font revision a static text's content was made at (FontStale)
         // the scale-9 contexts last given to the children and to the content (a grid shape's key holds its own): kept
         // while their values stay, so a sync under a grid makes no new ones
         public NineCtx ChildNine, ShapeNine;
@@ -260,26 +271,6 @@ public partial class As3View : Node2D
     /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
     public double MaxAdvanceDelta;
 
-    /// <summary>For <paramref name="seconds"/>, a game frame that runs no movie frame runs an enterFrame-only step
-    /// (the tween step of <see cref="Ms2.Avm2.Flash.Player.Advance"/>, an enterFrame with no timeline advance) once about 1/<paramref name="hz"/> s has gone by,
-    /// so the movie's time-based tweens (the message box's open and close, which read getTimer on enterFrame) draw at
-    /// <paramref name="hz"/> instead of the movie's frame rate. Timelines and timers keep the movie's own clock.
-    /// Only for a movie whose enterFrame listeners are tweens or one-shot (the message box).</summary>
-    public void StepTweensFor(double hz, double seconds)
-    {
-        if (hz <= 0 || seconds <= 0) return;
-        tweenHz = hz;
-        tweenLeft = Math.Max(tweenLeft, seconds);
-    }
-
-    /// <summary>Ends <see cref="StepTweensFor"/> early (the movie hid before its tween time ran out).</summary>
-    public void StopTweens()
-    {
-        tweenLeft = 0;
-        sinceEnterFrame = 0;
-    }
-    double tweenHz, tweenLeft, sinceEnterFrame;
-
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -296,26 +287,11 @@ public partial class As3View : Node2D
     {
         if (AutoPlay)
         {
-            frameTime += delta * FrameSpeed;
-            double step = 1.0 / Math.Max(1, Player.FrameRate);
-            int n = 0;
-            while (frameTime >= step && n < 4) { frameTime -= step; n++; }
-            if (frameTime > step) frameTime = 0;
+            int n = pacer.Take(delta * FrameSpeed, Player.FrameRate);   // perf-ok: FramePacer.Take, a struct's own method, no LINQ
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            bool tweenStep = false;
-            if (tweenLeft > 0)
-            {
-                tweenLeft -= delta;
-                if (n > 0) sinceEnterFrame = 0;
-                else if (tweenHz > Player.FrameRate && (sinceEnterFrame += delta) >= 1 / tweenHz - delta / 2)
-                {
-                    sinceEnterFrame = Math.Max(0, sinceEnterFrame - 1 / tweenHz);   // the frame nearest each step, the rest carried
-                    tweenStep = true;
-                }
-            }
-            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached
-            // (and the tween step), then one render event chain for all of them
-            Player.Advance(delta * 1000, n, tweenStep);
+            // MovieImpl::Advance: the interval timers on the real time of this game frame, then the movie frames it reached,
+            // then one render event chain for all of them
+            Player.Advance(delta * 1000, n);
             Ticks += n;
             TickMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
@@ -342,8 +318,8 @@ public partial class As3View : Node2D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
         int rev = Settings.UiFontRevision;
-        fontChangedPass = rev != fontRev;
-        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); FontChanged?.Invoke(); }
+        bool fontChangedPass = rev != fontRev;
+        if (fontChangedPass) { fontRev = rev; NativeContent?.TextChanged(); NativePartsTextChanged(); FontChanged?.Invoke(); }
         bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
@@ -371,7 +347,6 @@ public partial class As3View : Node2D
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
         else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) { if (Rs) RsSweep(); else Sweep(); }
-        fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
@@ -629,7 +604,7 @@ public partial class As3View : Node2D
     /// STILL-OPEN: SetIndirectTransform refuses a mask that is an ancestor of the masked object (no mask then); the
     /// runtime's mask setter does not, so such an object is not drawn here.
     /// </summary>
-    static bool Drawn(AsDisplayObject o) => o.IsVisible && o.MaskOwner == null;
+    static bool Drawn(AsDisplayObject o) => o.IsVisible && !o.OffStage && o.MaskOwner == null;
 
     /// <summary>A timeline mask: an object with a clip depth on a timeline depth (SyncChildren clips the following depths to it).</summary>
     static bool IsClipMask(AsDisplayObject k) => k.ClipDepth is int && k.Depth != int.MinValue;
@@ -639,9 +614,10 @@ public partial class As3View : Node2D
     /// hidden and its subtree is deferred (<see cref="SyncObject"/>), as nothing under it is drawn: a node without
     /// NF_Visible adds nothing to its parent (TreeContainer::NodeData::PropagateUp @0x14261c910, sfr_render_03c.cpp:687) and
     /// its cache node takes the flag on Change_Visible (sfr_render_04p.cpp:248), and a hidden Godot CanvasItem hides its
-    /// children the same way.
+    /// children the same way. An object the host put off the stage (<see cref="AsDisplayObject.OffStage"/>) is deferred like
+    /// a hidden one: no part of it can be seen.
     /// </summary>
-    static bool Defers(AsDisplayObject o, bool clipMask) => !o.IsVisible && !clipMask;
+    static bool Defers(AsDisplayObject o, bool clipMask) => (!o.IsVisible || o.OffStage) && !clipMask;
 
     /// <summary>Whether the sync draws <paramref name="o"/> as the display list stands: it is a visible display object and no
     /// ancestor defers it (a dialog's entity: MovieDialog reads ahead what a shown one draws).</summary>
@@ -997,20 +973,27 @@ public partial class As3View : Node2D
     static Transform2D Xf(Mat m) => new(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty));
     static Mat FromXf(Transform2D t) => new(t.X.X, t.X.Y, t.Y.X, t.Y.Y, t.Origin.X, t.Origin.Y);
 
+    /// <summary>
+    /// A static timeline text takes its font and size when its node is made: it is made again when either changed since. The
+    /// revision is kept per text, as one in a hidden part is not walked in the sync that sees the change.
+    /// </summary>
+    bool FontStale(Entry e) => e.FontRev != fontRev && e.Obj is AsStaticText && e.Content is TextNode;
+
     void SyncContent(Entry e, NineCtx nine)
     {
         var o = e.Obj;
         if (NativeContent != null && SyncNative(e)) return;
+        if (nativeParts != null && SyncNativePart(e)) return;
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
-        // static timeline text nodes (AsStaticText) cache their font at build time: rebuild on the single sync after a font swap
-        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
+        if (FontStale(e)) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
             if (e.Content != null) { (e.Content as FieldText)?.Release(); e.Content.GetParent()?.RemoveChild(e.Content); e.Content.QueueFree(); e.Content = null; }
             e.ContentKey = key;
+            e.FontRev = fontRev;
             e.Content = MakeContent(o, sn);
             if (e.Content != null) e.Holder.AddChild(e.Content);
             e.ContentMaterial = e.Content?.Material;
@@ -1043,9 +1026,13 @@ public partial class As3View : Node2D
             case AsBitmap bm when bm.bitmapData?.Source is string url: return (url, bm.bitmapData.width, bm.bitmapData.height);
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc: return (isc, ib.bitmapData.ImageId);
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return g2;
+            case AsVideo: return VideoKey;
             default: return null;
         }
     }
+
+    static readonly object VideoKey = new();
+    static readonly StringName VideoSlotName = "VideoSlot";
 
     /// <summary>The content key of a shape drawn through a scale-9 grid: its symbol and the grid context's values.</summary>
     sealed record ShapeNineKey(JsonObject Symbol, Rect2 Grid, Rect2 Bounds, float Sx, float Sy, Transform2D? Chain);
@@ -1069,6 +1056,7 @@ public partial class As3View : Node2D
                 return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
+            case AsVideo: return new Node2D { Name = VideoSlotName };     // the place a MovieVideo draws the picture in
             default: return null;
         }
     }
@@ -1151,7 +1139,7 @@ public partial class As3View : Node2D
 
     UiScope Scope(SymbolScope s)
     {
-        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key };
+        if (!scopes.TryGetValue(s, out var u)) scopes[s] = u = new UiScope(s.Layout, assets) { MovieKey = s.Key, RootKey = Player.Main.Key, Held = KeepAtlases ? heldAtlases : null };
         return u;
     }
 

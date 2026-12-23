@@ -59,7 +59,11 @@ public sealed class TcpTransport : IDisposable {
     public string LastFault { get; private set; }
 
     internal void NoteFault(RawPacket p, Exception e) {
-        LastFault = InboundFault.Describe(p, Profile, e);
+        Note(InboundFault.Describe(p, Profile, e));
+    }
+
+    void Note(string fault) {
+        LastFault = fault;
         if (Faults.Count < MaxFaults) Faults.Enqueue(LastFault);
     }
 
@@ -114,7 +118,9 @@ public sealed class TcpTransport : IDisposable {
 
     void Attach(MapleChannel channel) {
         var last = session;
-        var next = new ClientSession(channel) { Manager = Reconnection };
+        bool broke = last?.Channel.StreamBroke == true;
+        var next = new ClientSession(channel) { Manager = Reconnection, Without = broke ? ExtensionSet.Of(ServerExtension.PacketCompression) : last?.Without ?? default };
+        if (broke) Note($"a compressed packet of the server did not read ({Failure?.Message}): the session goes on without compression");
         if (last != null) { next.ContinueFrom(last); Failure = null; }   // a reconnect: the drop it recovers from is no failure of the new connection
         channel.KeepPending = () => Resuming;
         next.ResumeReady += OnResumeReady;

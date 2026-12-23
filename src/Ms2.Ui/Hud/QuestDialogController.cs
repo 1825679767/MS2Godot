@@ -21,6 +21,11 @@ public sealed class QuestDialogController : UiController
     public QuestLog Log;
     /// <summary>The live inputs of the detail pane (field, guild, time zone, button rules).</summary>
     public QuestDetailContext Detail = new();
+
+    /// <summary>s_strChapterOpen / s_strChapterClose (uiquestdialog.cpp:115-116), the system sounds of SelectChapter (:1895-1907).</summary>
+    public const string ChapterOpenSound = "QuestChapter_Open", ChapterCloseSound = "QuestChapter_Close";
+    /// <summary>PlaySystemSound(name, "").</summary>
+    public Action<string> PlaySound = UiSound.PlayName;
     /// <summary>m_180 / m_184: the tab and sub-tab the dialog opens on (ctor: 0 and 1).</summary>
     public int OpenTab = 0, OpenSubTab = 1;
     /// <summary>m_filterA / m_filterB per tab (ResetFilters): "proper level" and "progress only".</summary>
@@ -104,7 +109,12 @@ public sealed class QuestDialogController : UiController
                 Log?.Pinned.Remove((int)UInt(0));        // RemovePinned
                 return true;
             case "onselectchapter":
-                if (args.Length != 0) { Log?.SelectChapter(Int(0)); RefreshDetail(); }
+                if (args.Length != 0)
+                {
+                    // SelectChapter (:1895-1907): the chapter's flag turned over, with the sound of the way it went
+                    if (Log?.SelectChapter(Int(0)) is { } wasOpen) PlaySound(wasOpen ? ChapterCloseSound : ChapterOpenSound);
+                    RefreshDetail();
+                }
                 return true;
             case "onchangetab":
                 ChangeTab(GetTab());
@@ -216,6 +226,14 @@ public sealed class QuestDialogController : UiController
     public void OnQuestRemoved()
     {
         if (Open) RefreshAll();
+    }
+
+    /// <summary>OnPacketParty (uiquestdialog.cpp:1856-1875), the open log's party packet handler (OnLoadInit :300): a match search
+    /// that starts or ends (mode 0x1e) selects the shown quest again, so its party search button follows the search.</summary>
+    public void OnParty(int mode)
+    {
+        if (!Open || mode != 0x1e) return;
+        SelectQuest(Rt.ToInt32(Host.Invoke("getSelectedID")));      // GetSelectedID (:958-964)
     }
 
     /// <summary>vfunc_o178_6 @0x141a9ada0 (:630): a quest's tracking changed; RefreshTab when open. vfunc_o178_3 (progress)

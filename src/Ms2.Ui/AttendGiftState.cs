@@ -184,6 +184,26 @@ public sealed class AttendGiftState
         return false;
     }
 
+    /// <summary>
+    /// The talk's "AttendGiftDialog" action (UITalkManager::FUN_141b1eb90, uitalkcinematic.cpp:1201-1220): an open window closes at
+    /// once; with an argument the event of that id is asked for, and an id no held event has shows the not-found box and ends
+    /// the talk (SendNpcTalkMode0) with nothing opened; then the window opens.
+    /// </summary>
+    /// <param name="closeAtOnce">UIDialog::vfunc_68 of the open window; its unload forgets the request made before.</param>
+    /// <param name="notFoundBox">FUN_140d73ff0: an OK box of a common string key.</param>
+    /// <param name="endTalk">UITalkManager::SendNpcTalkMode0.</param>
+    public void OpenFromTalk(string argument, Action closeAtOnce, Action<string> notFoundBox, Action endTalk)
+    {
+        if (IsOpen()) closeAtOnce();
+        if (!string.IsNullOrEmpty(argument) && !SelectRequestedEvent((int)AchieveTexts.ParseUInt(argument)))
+        {
+            notFoundBox("s_attendGift_not_found_event");
+            endTalk();
+            return;
+        }
+        Open();
+    }
+
     /// <summary>UIAttendGiftDialog::HasActiveEvents @0x14102CB60.</summary>
     public bool HasActiveEvents => activeEvents.Count > 0;
 

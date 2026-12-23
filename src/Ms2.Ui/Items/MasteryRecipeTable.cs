@@ -74,38 +74,86 @@ public sealed class MasteryRecipeTable
     GradeRow[][] grades;                                   // mastery[type].Values in grade order, for the per-frame Grade
     Dictionary<int, (uint Factor, string Icon)> differentials;
 
+    /// <summary>The recipes and <see cref="byIngredient"/> with the connected server's numbers.</summary>
+    sealed record Book(IReadOnlyDictionary<int, Recipe> Recipes, Dictionary<int, List<(int RecipeId, int Count)>> ByIngredient);
+    readonly BalanceView<Book> inUse;
+
     public static readonly MasteryRecipeTable Empty = new((PackSet)null);
 
     public MasteryRecipeTable(PackSet packs)
     {
+        inUse = new(BalanceOverlay.Of(packs), WithNumbers);
         this.packs = packs;
         locale = LobbyFeatures.LocaleOf(packs);
     }
 
     /// <summary>A table read from documents (tests); every row is available.</summary>
-    public MasteryRecipeTable(XDocument doc, XDocument masteryDoc = null, XDocument differentialDoc = null, string locale = "KR")
+    public MasteryRecipeTable(XDocument doc, XDocument masteryDoc = null, XDocument differentialDoc = null, string locale = "KR", BalanceOverlay balance = null)
     {
+        inUse = new(balance, WithNumbers);
         this.locale = locale;
         this.doc = doc ?? new XDocument();
         this.masteryDoc = masteryDoc;
         this.differentialDoc = differentialDoc;
     }
 
+    Book WithNumbers(BalanceSet set)
+    {
+        Load();
+        var now = set.Over(recipes, BalanceSection.Recipe, id => id, 6, WithNumbers);
+        if (ReferenceEquals(now, recipes)) return new(recipes, byIngredient);
+        var lists = new Dictionary<int, List<(int RecipeId, int Count)>>(byIngredient.Count);
+        foreach (var (item, own) in byIngredient)
+        {
+            var list = new List<(int RecipeId, int Count)>(own.Count);
+            foreach (var use in own)
+            {
+                // a recipe has a pair for each of its ingredients of the item, in its order
+                var counts = now[use.RecipeId].Ingredients.Where(i => i.ItemId == item).Select(i => i.Count).ToList();
+                int nth = list.Count(u => u.RecipeId == use.RecipeId);
+                list.Add(counts.Count == 0 ? use : (use.RecipeId, counts[nth % counts.Count]));
+            }
+            lists[item] = list;
+        }
+        return new(now, lists);
+    }
+
+    /// <summary>Level, mastery, mesos, mastery reward, high and normal gather limits, then the ingredients and the rewards, each as a count
+    /// and the amounts by place. Amounts only for as many places as the recipe has.</summary>
+    internal static Recipe WithNumbers(Recipe r, long[] n)
+    {
+        int at = 6;
+        long[] Amounts()
+        {
+            if (at >= n.Length || n[at] < 0 || n[at] > n.Length - at - 1) { at = n.Length; return Array.Empty<long>(); }
+            int from = at + 1;
+            at = from + (int)n[at];
+            return n[from..at];
+        }
+        long[] needs = Amounts(), gives = Amounts();
+        var ingredients = needs.Length == r.Ingredients.Count ? r.Ingredients.Select((x, i) => x with { Count = (int)needs[i] }).ToArray() : r.Ingredients;
+        var rewards = gives.Length == r.Rewards.Count ? r.Rewards.Select((x, i) => x with { Count = (int)gives[i] }).ToArray() : r.Rewards;
+        ushort level = r.Type == 11 ? r.Level : (ushort)n[0];            // the client gives a type 11 recipe its own level (Load)
+        if (r.Level == level && r.RequireMastery == n[1] && r.RequireMeso == n[2] && r.RewardMastery == n[3] && r.HighPropLimit == n[4]
+            && r.NormalPropLimit == n[5] && ingredients.SequenceEqual(r.Ingredients) && rewards.SequenceEqual(r.Rewards)) return r;
+        return r with
+        {
+            Level = level, RequireMastery = (uint)n[1], RequireMeso = n[2], RewardMastery = (uint)n[3], HighPropLimit = (uint)n[4],
+            NormalPropLimit = (uint)n[5], Ingredients = ingredients, Rewards = rewards,
+        };
+    }
+
     /// <summary>CMasteryTable::Find: the recipe of an id, null when none.</summary>
-    public Recipe Find(int id) { Load(); return recipes.TryGetValue(id, out var r) ? r : null; }
+    public Recipe Find(int id) => inUse.Value.Recipes.TryGetValue(id, out var r) ? r : null;
 
     /// <summary>IngredientReceipes (:701): the (recipe id, count) pairs that use the item, null when none.</summary>
     public IReadOnlyList<(int RecipeId, int Count)> IngredientRecipes(int itemId)
-    {
-        Load();
-        return byIngredient.TryGetValue(itemId, out var l) ? l : null;
-    }
+        => inUse.Value.ByIngredient.TryGetValue(itemId, out var l) ? l : null;
 
     /// <summary>Receipes (:301): the recipes of a type sorted by requireMastery, then id (CompareReceipes, :291).</summary>
     public List<Recipe> Recipes(int type)
     {
-        Load();
-        var l = recipes.Values.Where(r => r.Type == type).ToList();
+        var l = inUse.Value.Recipes.Values.Where(r => r.Type == type).ToList();
         l.Sort((a, b) => a.RequireMastery == b.RequireMastery ? (a.Id > b.Id ? 1 : -1) : (a.RequireMastery > b.RequireMastery ? 1 : -1));
         return l;
     }
@@ -231,8 +279,7 @@ public sealed class MasteryRecipeTable
     /// <summary>HasTypeIngredient (:547): a recipe of the type has the item as an ingredient.</summary>
     public bool HasTypeIngredient(int type, int itemId, Func<int, ItemData> item)
     {
-        Load();
-        foreach (var r in recipes.Values)
+        foreach (var r in inUse.Value.Recipes.Values)
             if (r.Type == type && HasIngredient(r.Id, itemId, item)) return true;
         return false;
     }

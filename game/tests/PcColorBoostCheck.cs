@@ -30,6 +30,8 @@ namespace Ms2Godot.Tests;
 ///   (<see cref="BoostMaterials.Refreshes"/>);
 /// - an equip change during the boost (EquipApplier.Reapply puts a mesh on the body) is written from the next tick and
 ///   left at 1 at the end;
+/// - an override whose owner is the node above the body (a buff on an npc goes on its root) counts for the boost on the
+///   body as one on the body does;
 /// - a tick with no swap allocates nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -258,6 +260,40 @@ public partial class PcColorBoostCheck : Node3D
                 RemoveChild(v);
                 v.Free();
             }
+        }
+
+        // 8. the override's owner is the node above the boost's body (an npc's root over its model, a player over its body):
+        // a buff's part goes on the actor's node, and its end and start count for the boost on the body all the same
+        {
+            var above = new Node3D { Name = "Above" };
+            AddChild(above);
+            RemoveChild(actor);
+            above.AddChild(actor);
+            var fx = TextureOverrideEffect.Make(part, above, builder);
+            above.AddChild(fx);
+            Check(fx.Swapped > 0, "8: the override swapped nothing");
+            var boost = new PcColorBoost();
+            boost.Hit(70, actor, null);
+            Tick(boost, 70 + mid * 0.5, "8 override on");
+            above.RemoveChild(fx);
+            fx.Free();
+            Tick(boost, 70 + mid, "8 after the override");
+            NoneFreed(boost, "8 after the override");
+            Check(boost.Scale != 1f, "8: the boost is not running");
+            AllAt(actor, boost.Scale, "8 after the override");
+            fx = TextureOverrideEffect.Make(part, above, builder);
+            above.AddChild(fx);
+            Tick(boost, 70 + late, "8 override on again");
+            AllAt(actor, boost.Scale, "8 override on again");
+            Tick(boost, 70 + end, "8 end");
+            AllAt(actor, 1f, "8 end, override on");
+            above.RemoveChild(fx);
+            fx.Free();
+            AllAt(actor, 1f, "8 end, override off");
+            above.RemoveChild(actor);
+            AddChild(actor);
+            RemoveChild(above);
+            above.Free();
         }
 
         // 3. a running boost's tick with no swap allocates nothing

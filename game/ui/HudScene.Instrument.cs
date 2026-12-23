@@ -27,6 +27,7 @@ public partial class HudScene
     InstrumentAudio instrumentAudio;
     PlayInstrumentDialogController instrumentDialog;     // from open until the close
     MovieDialog instrumentMovie;                         // the movie, from open until the unload
+    static readonly PlayInstrumentDialogController.KeptState instrumentKept = new();     // the client's dialog lives for the process
     bool instrumentWatched;
     Action unwatchInstrument;
 
@@ -206,8 +207,10 @@ public partial class HudScene
             if (mgr.InstrumentSelected || InstrumentOpen) mgr.Stop();
         }, inst is { } row ? new Ms2.Net.Replay.InstrumentEffectRow(row.IsExpensive, row.ReadyEffect, row.PlayEffect) : null)) return;
         mgr.EnterPcState();
+        int bagTab = -1;
         var c = new PlayInstrumentDialogController
         {
+            Kept = instrumentKept,
             Manager = mgr,
             Table = hudModel.Tables.Instruments,
             FindItem = mgr.FindItem,
@@ -227,12 +230,8 @@ public partial class HudScene
             IsTextFieldFocused = () => UiFocus.IsTyping || Ms2.Ui.InputBlock.TextFieldFocused(),
             SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,
             InventoryClosed = () => !InventoryOpen,
-            // OpenDialog(0x4e2d), then UIInventoryDialog::FUN_141999d40(tab): the bar's index, or m_194 (the bag's tab the load binds)
-            OpenInventoryAtTab = tab =>
-            {
-                OpenInventory();
-                if (inventory is { IsClosed: false } inv && !inv.ShowTab(tab)) inv.View?.SelectTab(tab);
-            },
+            // asked for inside the load below: the bag is made after this window is in the tree
+            OpenInventoryAtTab = tab => bagTab = tab,
         };
         c.Unloaded += () =>
         {
@@ -240,10 +239,21 @@ public partial class HudScene
         };
         if (instrumentMovie != null) { instrumentMovie.Host.Unload(); instrumentMovie.QueueFree(); instrumentMovie = null; }
         instrumentDialog = c;
-        instrumentMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        // CInstrumentManager::SetInstrument @0x140d07130 stores the id and the uid, then calls OpenDialog(0x4eec): the load
+        // (OnLoadComplete @0x14100a470) takes the slot count from the set instrument, and opens the bag only when it finds one
         mgr.SetInstrument(item.Data.InstrumentId, item.Uid);
+        instrumentMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"instrument: open item {item.Data.Id} instrument {item.Data.InstrumentId} load={instrumentMovie.Loaded}");
         uiRoot.AddChild(instrumentMovie);
+        if (bagTab >= 0) OpenInstrumentBag(bagTab);
+    }
+
+    /// <summary>The bag beside the instrument window: OpenDialog(0x4e2d), then UIInventoryDialog::FUN_141999d40(tab), the bar's index, or
+    /// m_194 (the bag's tab the load binds).</summary>
+    void OpenInstrumentBag(int tab)
+    {
+        OpenInventory();
+        if (inventory is { IsClosed: false } inv && !inv.ShowTab(tab)) inv.View?.SelectTab(tab);
     }
 
     readonly bool[] instrumentKeyPressed = new bool[KeyIdEnd];

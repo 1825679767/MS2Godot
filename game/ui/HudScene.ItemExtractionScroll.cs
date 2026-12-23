@@ -58,7 +58,7 @@ public partial class HudScene
             // the client edits the shared CItem; here the inventory's record is replaced and redraws
             Store = item => { if (live != null && item?.Record is { } record && live.Items.Get(item.Uid) != null) live.Items.Apply(new ItemMessage.Update(item.Uid, record)); },
         };
-        c.NoticeText += SystemNoticeText;
+        c.NoticeText += (text, log) => SystemNoticeText(text, SystemTextController.Warning, log);
         c.InventoryRefresh += InventoryButtonsAndFlags;
         c.Unloaded += UnloadItemExtractionScroll;
         itemExtractionScroll = c;

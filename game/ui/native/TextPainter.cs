@@ -164,10 +164,10 @@ public sealed partial class TextPainter
         float shrink = Shrink(style, run.Width * k, field, scale);
         k *= shrink;
         float inner = field.Size.X - 2 * gutter * scale.X, x = field.Position.X + (MathF.Floor(start.X + gutter + 0.5f) - start.X) * scale.X;
-        // whole raster pixels, as the label the movie's field draws with places its line
-        int slack = (int)(inner / k - run.Width);
-        if (style.Align == HorizontalAlignment.Center) x += Math.Max(0, slack / 2) * k;   // a text wider than its field starts at its left edge
-        else if (style.Align == HorizontalAlignment.Right) x += slack * k;
+        // one line stands at its exact place, to a twentieth of a unit, as TextNode.ClientLineX places the movie's; a text wider
+        // than its field starts at its left edge
+        float slack = style.Align switch { HorizontalAlignment.Center => (inner - run.Width * k) / 2, HorizontalAlignment.Right => inner - run.Width * k, _ => 0 };
+        x += Math.Max(0, MathF.Round(slack / scale.X * 20) / 20 * scale.X);
         float baseline = run.Baseline * k / shrink;
         float top = start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - baseline / scale.Y;
         float y = (MathF.Floor(top + 0.5f) - start.Y) * scale.Y + baseline;

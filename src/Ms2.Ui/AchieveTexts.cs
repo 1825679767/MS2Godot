@@ -36,8 +36,8 @@ public sealed class AchieveTexts
     /// <summary>CStringTable::FUN_141811980(table, id): 1 item names, 4 skill names, 0x18 trophy names, 0x48 palette
     /// colour names.</summary>
     public Func<int, long, string> TableString = (_, _) => "";
-    /// <summary>FUN_141b720b0(code, 0), the name of a title reward (STILL-OPEN: the client reads it through
-    /// FUN_141b720b0, whose table is not confirmed; HudScene answers with the title name table).</summary>
+    /// <summary>FUN_141b720b0(code, 0), the name of a title reward in the local player's gender (util.cpp:1439, string
+    /// table 0x16); HudScene answers with <see cref="GameTables.TitleName"/>.</summary>
     public Func<int, string> TitleName = _ => "";
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureOn = _ => false;

@@ -434,6 +434,26 @@ public sealed class UiAssets
         return (JsonObject)Ms2.Swf.LayoutCodec.Clone(template);
     }
 
+    static readonly PackCache<Dictionary<string, WeakReference<JsonObject>>> readLayouts = new();
+
+    /// <summary>
+    /// The layout of <paramref name="movie"/> for readers that change nothing in it (the native windows' pictures): one copy
+    /// for all of them, of any UiAssets of the pack set and on any thread, let go with the last reader that holds it. Every
+    /// native window looks in the shared movies too, so a copy for each would be made at the same field load. Who builds or
+    /// changes a movie takes its own (<see cref="LoadLayout"/>).
+    /// </summary>
+    internal JsonObject ReadLayout(string movie)
+    {
+        var held = readLayouts.GetValue(Packs, static _ => new Dictionary<string, WeakReference<JsonObject>>(StringComparer.OrdinalIgnoreCase));
+        lock (held)
+        {
+            if (held.TryGetValue(movie, out var w) && w.TryGetTarget(out var layout)) return layout;
+            layout = LoadLayout(movie);
+            if (layout != null) held[movie] = new WeakReference<JsonObject>(layout);
+            return layout;
+        }
+    }
+
     /// <summary>
     /// The image an exported name stands for, looked up as MovieImpl::FindExportedResource does for an IMG tag's url
     /// (TextField::ProcessImageTags, sfr_gfx_03e.cpp:1441; sfr_gfx_01i.cpp:2534): in the field's own movie
@@ -646,7 +666,7 @@ public sealed class UiAssets
                 double waited = 0;
                 var ahead = TakeAtlasRead(file, ref waited, out bool named);
                 var entry = ahead?.Entry ?? Packs.FindByFileName("Resource/Gfx", file);
-                if (ahead == null && entry != null) { AtlasMainReads++; if (!named) AtlasMainUnnamed++; }
+                if (ahead == null && entry != null) { AtlasMainReads++; if (!named) { AtlasMainUnnamed++; AtlasMainUnnamedLast = file; } }
                 // the texture holds its own copy: the image's pixels are let go now, not at a later collection
                 if (entry != null && AtlasCache.Load(Packs, entry, ahead, waited) is { } img)
                     using (img) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); }
@@ -714,6 +734,8 @@ public sealed class UiAssets
     /// <summary>The atlases <see cref="Atlas"/> read on the main thread (none read ahead), and the ones of them no dialog had
     /// named to read ahead (<see cref="AtlasMainUnnamed"/>): the read-ahead check and the perf gate count them.</summary>
     public static int AtlasMainReads, AtlasMainUnnamed;
+    /// <summary>The last of <see cref="AtlasMainUnnamed"/>, for the check's message.</summary>
+    public static string AtlasMainUnnamedLast = "";
 
     /// <summary>The atlases named to read ahead, the ones of them read and no frame took (let go, their read wasted), and the
     /// most read at once: the read-ahead check counts them.</summary>
@@ -1099,8 +1121,11 @@ public sealed class UiAssets
     {
         if (string.IsNullOrEmpty(key)) return key;
         if (strings == null || stringsLanguage != Language) { strings = StringTable(Language); stringsLanguage = Language; }
-        return strings.TryGetValue(key, out var v) ? v : key;
+        return strings.TryGetValue(key, out var v) ? genderWords.ReplaceGenderForms(v) : key;
     }
+
+    /// <summary>The gender words of the movies' texts (the Portuguese table has some), in the local player's form.</summary>
+    static readonly ReservedWords genderWords = new(null, null) { LocalPlayerGender = () => Ms2Godot.Net.LiveSession.Instance?.Me.User?.Gender };
 
     // The flash string table of a language, read once per pack set and shared by all its UiAssets (each read its own copy
     // before: the login's, the HUD's, every npc talk's); read only once made.

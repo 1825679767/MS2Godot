@@ -75,7 +75,7 @@ public class StreamerModeModelTests
         (Passing, "WhisperNotifyController"),
         (Hover, "ItemTooltip PopupMenuController"),
         (Words, "BingoEventDialogController ChapterBookController GuideEventController ItemEventOpenBoxController RewardNotifyController"),
-        (Words, "ShopController SystemTextController"),
+        (Words, "ShopController SystemTextController UgcItemEditDialogController"),
         ("the options cannot be opened in the character list", "CharacterListController"),
         ("DungeonRoomDialogController draws its panel again", "DungeonRoomInfoPanel"),
         ("the rows of the two markets, whose windows follow the switch where a seller is drawn", "MeratMarketRows"),

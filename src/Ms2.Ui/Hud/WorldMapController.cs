@@ -1240,7 +1240,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>CEquipment::GetAbilityRate(0xaa), the air taxi fare's discount.</summary>
     public Func<float> AirTaxiDiscountRate = () => 0f;
     /// <summary>Client::Constants MeratAirTaxiPrice.</summary>
-    public long MeratAirTaxiPrice = CashCall.DefaultMeratAirTaxiPrice;
+    public Func<long> MeratAirTaxiPrice = () => CashCall.DefaultMeratAirTaxiPrice;
     /// <summary>Client::Constants WarpOpenContinent (Values&lt;int&gt;), read by Constants::AreSameGroup.</summary>
     public ICollection<int> WarpOpenContinents = Array.Empty<int>();
     /// <summary>CFieldDataCli::GetShadowContinent != 0 for a continent code (MapContinentTable's shadowContinent).</summary>
@@ -1314,7 +1314,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             {
                 if (FeatureEnabled(CashCall.MeratAirTaxiFeature))
                 {
-                    long price = MeratAirTaxiPrice;
+                    long price = MeratAirTaxiPrice();
                     if (price != 0) price = ScaleValue(price, 1.0f - AirTaxiDiscountRate());
                     ShowBox(MessageBoxQueue.CreateWithCallback(Fill(Common("s_err_cash_taxi_need_advanced_ticket_merat"), price), 1,
                         OnTaxiMeratConfirm));      // ShowYesNoMessageBox (@0x140d74230): type 1 with the callback
@@ -1354,7 +1354,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     bool OnTaxiMeratConfirm(int button, MessageBoxData data)
     {
         if (button != 0) return true;
-        if (!MeratsCover(MeratAirTaxiPrice)) { Notice(0x35); return true; }
+        if (!MeratsCover(MeratAirTaxiPrice())) { Notice(0x35); return true; }
         TakeCashTaxi((int)taxiTarget);
         return true;
     }
