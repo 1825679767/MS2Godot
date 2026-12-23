@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.World;
+using Ms2.Ui.Accessibility;
 using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
@@ -249,6 +250,8 @@ public sealed class TalkCinematicController : UiController
     public Func<int, string> NpcName = id => id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>NpcDataTableCli::GetIllust: the npc's illust name.</summary>
     public Func<int, string> NpcIllust = _ => "";
+    /// <summary>The size of the texts in percent (the option "Text size"), read at each page.</summary>
+    public Func<int> TextPercent = () => TextSizePolicy.DefaultPercent;
     /// <summary>FUN_141b70ea0: the file exists in the client's data (the path as FUN_140cc2c70 builds it).</summary>
     public Func<string, bool> FileExists = _ => false;
     /// <summary>The local player's name (PC::vfunc_77, the speaker of a myTalk page, cinematiccomponent.cpp:307).</summary>
@@ -758,7 +761,7 @@ public sealed class TalkCinematicController : UiController
         {
             var page = Host.Obj();
             SetIllust(page, left, right);
-            Host.Set(page, "script", script ?? "");
+            Host.Set(page, "script", Enlarged(script ?? ""));
             Host.Invoke("modifyScript", page);
         }
         if (!string.IsNullOrEmpty(sound)) PlayVoice?.Invoke(sound);
@@ -939,6 +942,22 @@ public sealed class TalkCinematicController : UiController
         Host.Set(page, "illust", illust);
     }
 
+    /// <summary>
+    /// The words for the movie at the size the player chose. The movie puts the choices and the reward below the lines it measures, so
+    /// the words have to have that size when it measures them: enlarged only where they are drawn, they lose their last lines. The
+    /// size they grow from is the movie's own, the largest whose line fits a row.
+    /// </summary>
+    string Enlarged(string script)
+    {
+        if (Host.FindNamed("typingText") is not AsObject typing || Host.Get(typing, "textField") is not AsTextField field) return script;
+        int percent = TextPercent();
+        field.HasChosenSize = percent > TextSizePolicy.DefaultPercent;
+        if (!field.HasChosenSize) return script;
+        double size = field.FontSize;
+        while (size > 1 && TextMeasure.LineHeight(field.FontClass, size, field.Leading) > TalkWindow.RowHeight + 0.01) size--;
+        return TextSizePolicy.Enlarge(script, percent, size);
+    }
+
     AsObject MoviePage(TalkPage p)
     {
         var h = Host;
@@ -946,7 +965,7 @@ public sealed class TalkCinematicController : UiController
         SetIllust(page, p.Left, p.Right);
         h.Set(page, "imagePlate", p.ImagePlate);
         h.Set(page, "npc", p.Npc);
-        h.Set(page, "script", p.Script);
+        h.Set(page, "script", Enlarged(p.Script));
         h.Set(page, "movie", p.Movie);
         if (p.Fade is { } f) h.Set(page, "screenEffect", h.Obj(("movie", f.Movie), ("action", f.Action), ("value", f.Value)));
         if (p.Reward != null) h.Set(page, "reward", MovieReward(p.Reward));

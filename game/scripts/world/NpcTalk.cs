@@ -677,6 +677,7 @@ public sealed partial class NpcTalk : Node
             GambleDialogOpen = () => GambleDialogOpen(),
             SingleClickChoices = () => Settings.TalkSingleClick,
             FastTalk = () => Settings.TalkFast,
+            TextPercent = () => Settings.TextSize,
             Talking = true,
             TalkNpcId = row.Id,
             Content = ContentOf(script, page),

@@ -94,6 +94,9 @@ public class AsTextField : AsInteractiveObject
     /// <summary>The last htmlText assigned (kept for the renderer).</summary>
     public string Html { get => html; set { if (html != value) { html = value; MarkChanged(); } } }
     public bool IsHtml { get => isHtml; set { if (isHtml != value) { isHtml = value; MarkChanged(); } } }
+    /// <summary>The text itself has the size the player chose (its markup says so), so the view does not enlarge the field again.
+    /// Set before the text, whose change draws the field.</summary>
+    public bool HasChosenSize;
     // TextField::OriginalTextValue and Flags_OriginalIsHtml (gfx_textfield.h:146): the string the movie last set, before the
     // translator (SetTextValue), or the plain text after a user edit (Editor_OnChanged @0x1425b7aa0, sfr_gfx_03e.cpp:596-603).
     // appendText / appendHtml / replaceText leave it. Only the reference is kept.
