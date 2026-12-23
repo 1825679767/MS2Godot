@@ -79,7 +79,8 @@ public partial class HudScene
             RpsCheckA = live.RpsTicket,
             TargetWithinDistance = live.IsWithinMicroGameDistanceOf,
             RequestsRefused = () => player != null && IsInstanceValid(player) && (player.Craft.CubeMode1 || MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
-            StateOk = () => player == null || !IsInstanceValid(player) || BannerState.CanJoinMicroGame(live.OwnCurStateIdNow, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
+            StateOk = MicroGameStateOk,
+            PositionOk = MicroGamePlaceOk,
             BoxSeconds = assets?.Packs != null ? Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("MicroGameRequestDuration", 20) : 20,
             ShowBox = ShowMicrogameBox,
             CloseBox = CloseMicrogameBox,
@@ -451,6 +452,19 @@ public partial class HudScene
         return c;
     }
 
+    /// <summary>FUN_140b73bc0 (<see cref="BannerState.CanJoinMicroGame"/>) of the own player.</summary>
+    bool MicroGameStateOk() => player == null || !IsInstanceValid(player) || Net.LiveSession.Instance is not { } live
+        || BannerState.CanJoinMicroGame(live.OwnCurStateIdNow, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop);
+
+    /// <summary>FUN_140b884e0 (@0x140b884e0, statemicrogame.cpp:633-662) of the own player's position (vfunc_18): the body of the couple
+    /// emotion's FUN_140b84dc0 (<see cref="Ms2.Ui.Skills.CoupleEmotionCast.Placeable"/>).</summary>
+    bool MicroGamePlaceOk()
+    {
+        if (player == null || !IsInstanceValid(player)) return true;
+        var g = player.GlobalPosition;
+        return Ms2.Ui.Skills.CoupleEmotionCast.Placeable(new CouplePlaceProbe(player.GetWorld3D().DirectSpaceState), new System.Numerics.Vector3(g.X, -g.Z, g.Y));
+    }
+
     CoupleDanceEventDialogController EnsureCoupleDanceEvent()
     {
         if (coupleDanceEvent != null) return coupleDanceEvent;
@@ -461,6 +475,9 @@ public partial class HudScene
             StepStates = () => Net.LiveSession.Instance?.UserValues.GetString(0, CoupleDanceEventDialogController.StepsValueType,
                 Net.LiveSession.Instance.CoupleDanceValue.Get()?.EventId ?? 0),
             Notice = key => SystemNoticeText(MicroText(key)),
+            StateOk = MicroGameStateOk,
+            NoAction = NoCurrentAction,
+            PositionOk = MicroGamePlaceOk,
             BannerOpenFlag = () => microgame?.State == MicrogameManager.StateBanner && microgame.BannerId == MicrogameManager.BannerDance,
             CloseInBannerState = () => { if (microgame?.State == MicrogameManager.StateBanner) microgame.ToIdle(); },
             CloseBannerBox = () => ShowMicrogameBox(new MicrogameBox(MicrogameManager.BannerCloseTag, MicroText("s_microgame_couple_dance_close"), "", 0, 0L, 0, 0)),

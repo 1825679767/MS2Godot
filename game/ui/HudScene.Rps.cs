@@ -10,7 +10,6 @@ namespace Ms2Godot.Ui;
 /// (FUN_14193d250 @0x14193d250, uigamemenudialog.cpp: no event shows the s_rpsevent_invalid_event notice, else ToggleDialog(0x4f5f)); its count
 /// is the unreceived rewards the plays reach (FUN_140e841a0). The daily reset packet refreshes an open window, the event's end closes it, and
 /// the tick (RefreshBannerButton) tells the movie when the banner's open state changed.
-/// STILL-OPEN: the banner minigame, see <see cref="RpsEventDialogController"/>.
 /// </summary>
 public partial class HudScene
 {
@@ -68,7 +67,7 @@ public partial class HudScene
         live.RpsBoard.MinigameAvailable = live.RpsTicket;
         live.RpsBoard.PlayerMayStart = () => player != null && IsInstanceValid(player)
             && BannerState.CanJoinMicroGame(player.ClientStateId, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop);
-        live.RpsBoard.InReadyState = () => true;
+        live.RpsBoard.InReadyState = NoCurrentAction;
         var c = new RpsEventDialogController(live.RpsBoard)
         {
             Notice = SystemNoticeText,
@@ -90,6 +89,11 @@ public partial class HudScene
         uiRoot.AddChild(m);
         gameMenu?.OnDialogOpened(0x4f5f);
     }
+
+    /// <summary>The own player's action key has no current action (Unk_ActionKeyManager::GetCur() == 0x1e): both event windows' open banner
+    /// check (uirpseventdialog.cpp:232, uicoupledanceeventdialog.cpp:246).</summary>
+    bool NoCurrentAction() => GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is not World.FieldContents fc
+        || fc.CurrentAction == ActionKeyTarget.None;
 
     /// <summary>The window's tick: RefreshBannerButton (@0x140e83e40).</summary>
     void TickRps()

@@ -203,13 +203,23 @@ public class MicrogameDialogsTests
         var stub = new EventWindowRig(sent, () => Event(1), () => "");
         var c = stub.C;
         c.Notice = notices.Add;
-        string why = "refused";
-        c.OpenBannerCheck = () => why;
+        // uicoupledanceeventdialog.cpp:242-257: the state, the action key, the position, each with its own notice
+        bool state = false, action = false, place = false;
+        c.StateOk = () => state; c.NoAction = () => action; c.PositionOk = () => place;
         Load(c);
         c.OnCallback("onOpenBanner", None);
-        Assert.That(notices, Is.EqualTo(new[] { "refused" }));
+        state = true;
+        c.OnCallback("onOpenBanner", None);
+        action = true;
+        c.OnCallback("onOpenBanner", None);
+        Assert.That(notices, Is.EqualTo(new[]
+        {
+            "s_microgame_couple_dance_open_banner_failed_wrong_state",
+            "s_microgame_couple_dance_open_banner_failed_action_key",
+            "s_microgame_couple_dance_request_failed_wrong_position",
+        }));
         Assert.That(sent, Is.Empty);
-        why = null;
+        place = true;
         c.OnCallback("onOpenBanner", None);
         Assert.That(sent, Is.EqualTo(new MicrogameSend[] { new DanceOpenBanner(55) }));
     }

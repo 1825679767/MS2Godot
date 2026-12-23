@@ -42,9 +42,6 @@ public sealed record MicrogameBox(string Tag, string Text, string Name, int Valu
 /// The scene supplies the boxes, notices and the player's checks.
 /// The own rock paper scissors state (StateMicroGameRps, <see cref="MicroGameRpsState"/>) and couple dance state
 /// (StateMicroGameCoupleDance, <see cref="MicroGameCoupleDanceState"/>) follow <see cref="StateChanged"/>.
-/// STILL-OPEN: the boxes' timer constant (m_boxSeconds), the reward notify dialog 0x4e5d, the buddy block check,
-/// the cube mode and sub scene checks, and the banner listeners' FUN_140b883c0 / FUN_140b884e0 / FUN_140b887b0 position and state
-/// checks (their delegates default to passing).
 /// </summary>
 public sealed class MicrogameManager
 {
@@ -86,7 +83,7 @@ public sealed class MicrogameManager
     public Func<bool> DanceEventRunning = () => true;
     /// <summary>The couple dance context's event id, 0 with none.</summary>
     public Func<int> DanceEventId = () => 0;
-    /// <summary>The box's timer (m_boxSeconds), STILL-OPEN: 0 sends none.</summary>
+    /// <summary>The box's timer (m_boxSeconds, the constant MicroGameRequestDuration); 0 sends none.</summary>
     public int BoxSeconds;
     /// <summary>Shows a box; closes the open box with the tag.</summary>
     public Action<MicrogameBox> ShowBox = _ => { };
