@@ -204,7 +204,7 @@ lays them over its own. Nothing changes in what the server accepts or does.
 | 3 PetExp | pet level | experience per rarity from 1 |
 | 4 PetEvolution | pet item level | evolution points per rarity from 1 |
 | 5 Gemstone | gem | next gem, each ingredient's count |
-| 6 Lapenshard | lapenshard | lapenshards needed, mesos, then each ingredient's tag and count |
+| 6 Lapenshard | lapenshard | lapenshards needed, mesos, then each ingredient the server takes: its tag (the client's number, `ItemTagMap.ToClient` on our server) and count |
 | 7 Recipe | recipe | level, mastery, mesos, mastery reward, high and normal rate limits, count and amounts of the ingredients, count and amounts of the rewards |
 | 9 VipGoods | premium goods | hours, price, sale price, red merets only, buy limit (-1: the server has none) |
 | 10 Dungeon | dungeon room | rewards, sub rewards, experience, experience rate (float bits), mesos, seconds, users from and to, gear score, level, revivals, cooldown value |
