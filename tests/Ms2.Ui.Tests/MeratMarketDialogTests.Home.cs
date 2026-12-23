@@ -290,6 +290,52 @@ public partial class MeratMarketDialogTests
         Console.WriteLine($"{DataSets.Name}: limited rows {ListRows(host, c.Page(7))}");
     }
 
+    /// <summary>The buy click on the limited tab (OnBuyProduct @0x141305ce0 and ShowBuyBill @0x1413061b0, uimeratmarketdialog.cpp:4640-4700):
+    /// the bill of type 3 at once. A random coupon among the ads is neither told to the server, at the click or at the payment, nor
+    /// checked for its day, and the click previews nothing.</summary>
+    [Test, GameData]
+    public void TheBuyClickOnTheLimitedTabOpensTheLimitedBillAndTellsNothing()
+    {
+        var (t, model) = Tables();
+        int plain = OtherItem(t);
+        MarketBillParam bill = null;
+        var sent = new List<object>();
+        var c = new MeratMarketDialogController
+        {
+            OpenTab = 7, Send = p => sent.Add(p), OpenMarketBill = p => bill = p, Categories = ShopCategoryTable.Of(packs),
+            BlueBalance = () => 50000, RedBalance = () => 50000, EmptySlotCount = _ => 5,
+            Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 50, LevelCap = () => 99, ServerTime = () => Now },
+        };
+        c.Purchases.Send = b => { sent.Add(b); return true; };
+        var (host, errs, tick) = Load(c, model);
+        c.Held.RequestAds(2);
+        c.Held.AdProductsArrived += flags => { if ((flags & 2) != 0) c.RefreshLimitedTab(c.Held.AdProducts.Count == 0); };
+        MeratProduct Sale(int id, byte type) => new()
+        {
+            Kind = 0, Key = new MeratKey(id, 0),
+            Premium = new MeratPremiumProduct { Id = id, Type = type, ItemId = plain, Grade = 1, Currency = 1, Price = 1000, SalePrice = 800, JobFlags = 0xfff },
+        };
+        c.Held.Apply(Answer(0x67, Sale(500, 3), Sale(506, 6), Sale(507, 7)));
+        for (int i = 0; i < 5; i++) tick();
+        Assert.That(c.Tab, Is.EqualTo(7));
+        Assert.Multiple(() =>
+        {
+            foreach (int id in new[] { 500, 506, 507 })
+            {
+                bill = null; sent.Clear();
+                Assert.That(c.OnCallback("OnClickBuy", new object[] { host.Obj(("productOID", "P_" + id)) }), Is.True);
+                Assert.That(sent, Is.Empty, $"{id}: the click");
+                Assert.That(bill?.Type, Is.EqualTo(3), $"{id}: the limited bill, also with the coupon's day over");
+                Assert.That((bill?.RandomSaleProduct, bill?.RandomCouponProduct), Is.EqualTo(((MeratProduct)null, (MeratProduct)null)), $"{id}");
+                Assert.That(c.SelectedProduct, Is.Null, $"{id}: no preview");
+                bill?.Buy(bill, new Dictionary<int, long>());
+                Assert.That(sent.Select(x => x.GetType()), Is.EqualTo(new[] { typeof(MeretMarketBuy) }), $"{id}: the payment is the buy alone");
+                c.Purchases.Cancel();
+            }
+        });
+        Assert.That(errs, Is.Empty);
+    }
+
     // ---- my shop -------------------------------------------------------------------------------------------------------
 
     /// <summary>OnRegisterItem (@0x14130e2e0, :6262) adds the row on my shop's tab, OnRemoveItem (@0x14130e560, :6287) removes it by

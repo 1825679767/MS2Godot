@@ -1160,14 +1160,22 @@ public sealed partial class MeratMarketDialogController
     /// expired when RandomSale == 0 or RandomSaleDay is not on the current server day (IsNotRecentDayChange).</summary>
     public bool IsRandomSaleExpired(MeratPremiumProduct p) => MeratProductRules.IsRandomSaleExpired(p, Buyer.ServerTime());
 
+    /// <summary>OnClickBuy (@0x1412ffb80, uimeratmarketdialog.cpp:3819-3860). The limited tab goes its own way (OnBuyProduct
+    /// @0x141305ce0, ShowBuyBill @0x1413061b0, :4640-4700): the ad product's bill of type 3 at once, no word to the server first, no random
+    /// sale kept in the bill and no preview.</summary>
     void OnClickBuy(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
+        if (Tab == 7)
+        {
+            if (Held.FindAdProduct(key) is { } ad) OpenBuyBill(new[] { (ad, 0L, ExtractPriceType(args[0], ad)) }, 3, 1);
+            return;
+        }
         long seller = CurrentSearchId();
-        var product = Tab == 7 ? Held.FindAdProduct(key) : Held.FindProduct(key, seller, IsCurrentShopTab());
+        var product = Held.FindProduct(key, seller, IsCurrentShopTab());
         if (product == null) return;
-        if (Tab != 7) SendRandomSaleRequest(product);
+        SendRandomSaleRequest(product);
         if (product.Kind == 0 && product.Premium is { Type: 7 or 8 } rand && IsRandomSaleExpired(rand))
         {
             Notice(CommonKey("s_meratmarket_error_random_expired"));
