@@ -122,6 +122,18 @@ public class ShopWindowTests
         var s = new Shop(form: form);
         s.RightClick(s.Buy(1));
         Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
+    [Test]
+    public void APressIsForTheCategoryItMet()
+    {
+        var s = new Shop();
+        var (x, y) = Shop.Mid(s.L.CategoryAt(1));
+        s.W.MouseDown(x, y);
+        s.I.SetCategories([new("All", 0, 0), new("Ring", 1, 2), new("Cape", 1, 1)]);
+        s.Take();
+        s.W.MouseUp(x, y, false);
+        Assert.That(s.Take(), Is.Empty, "another category stands there now");
+        s.Click((x, y));
+        Assert.That(s.Take(), Is.EqualTo(new[] { "onChangeCategory(2)" }));
     }
 
     /// <summary>The answer to a purchase comes after its box, and the list can be another one by then.</summary>

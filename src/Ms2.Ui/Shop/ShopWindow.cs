@@ -442,7 +442,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public ShopHit Hover => hover;
     public ShopHit Pressed => pressed;
     double mouseX = -1, mouseY = -1, pressX, pressY;
-    // a press is for the product or the worn item it began on: the list can change before the button is let go
+    // a press is for the product, the worn item or the category it began on: the list can change before the button is let go
     object pressedOn;
     int figureButton = -1;
     ShopHit rightPressed;
@@ -453,7 +453,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public bool Counting => Scroll.Repeating;
 
     object On(ShopHit h) => h.OnProduct && h.Index < rows.Count ? (long)rows[h.Index].Kind << 32 | (uint)rows[h.Index].Serial
-        : h.Part is ShopPart.Worn or ShopPart.WornDelete && h.Index < worn.Count ? worn[h.Index] : null;
+        : h.Part is ShopPart.Worn or ShopPart.WornDelete && h.Index < worn.Count ? worn[h.Index]
+        : h.Part == ShopPart.Category && h.Index < lines.Length ? lines[h.Index] : null;
 
     public ShopHit HitTest(double x, double y)
     {
