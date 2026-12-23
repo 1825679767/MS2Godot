@@ -267,7 +267,17 @@ public sealed class PhoneKit
         var lines = new List<PhoneRun[]>();
         var line = new List<PhoneRun>();
         double used = 0;
-        bool Fits(string s) => used + Advance(s, size) <= width;
+        // words measured one by one can be some pixels shorter than their line: near the end the line itself is measured
+        bool Fits(string s)
+        {
+            double all = used + Advance(s, size);
+            if (all > width || all <= width - size) return all <= width;
+            string last = line.Count > 0 && line[^1].Icon == null ? line[^1].Text : null;
+            double whole = Advance(last + s, size);
+            for (int i = 0; i < line.Count - (last != null ? 1 : 0); i++)
+                whole += line[i].Icon != null ? SignWidth(line[i].Icon, size) + SignGap(size) : Advance(line[i].Text, size);
+            return whole <= width;
+        }
         void End() { TrimEnd(line); lines.Add(line.ToArray()); line.Clear(); used = 0; }
         void Add(string s, uint color)
         {
