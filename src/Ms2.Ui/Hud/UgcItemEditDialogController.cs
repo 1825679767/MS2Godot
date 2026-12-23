@@ -72,9 +72,10 @@ public sealed class UgcItemViewer : IUgcViewer
 /// render target is loaded once a model is made (LoadRenderTarget @0x141b3cd10). The host's preview holds all five models (0 and 2 the
 /// default bodies, 3 the cube, 4 the mount), paints the picked image on the shown model and renders the thumbnail capture; a picked
 /// design switches the model (FUN_141b3fb60's ChangeModel @0x141b42b20 by GetModelIndexForItem) and a cleared one goes back to model 1.
-/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the screenshot (SaveScreenshot has no host), the
+/// STILL-OPEN: SetCameraPosition's frame after ResetCamera (@0x141b3f180), the
 /// edit item rows of FillEditItemEntry (buildDesignItems(items, -1, false)), the
-/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound.
+/// voucher box's layout (FUN_140d74b20), the guide trigger and the make sound. The screenshot mode is never on: every platform class
+/// recovered answers 0 (ms2clientplatformbase.cpp:191, ms2clientplatformtencent.cpp:90), so no host sets SaveScreenshot.
 /// Openers: the inventory's double click on a cube texture item (invenslot.cpp:788-795, the host's InventoryController.OpenUgcItemEdit)
 /// the game menu's design button (FUN_14193bbe0, uigamemenudialog.cpp:1881, the host's ToggleUgcDesign with the terms box 0x1e) and the
 /// cube palette's edit (uiugccubepalettedialog.cpp:1912-1943) and blueprint item use with ugc uid 0 (itemfunctiondispatch.cpp:999-1001, InventoryController.OpenBlueprintCreate) are wired. STILL-OPEN openers: the message box answer FUN_1419fb630 (uimessagebox.cpp:1266; no caller in the recovered source).
