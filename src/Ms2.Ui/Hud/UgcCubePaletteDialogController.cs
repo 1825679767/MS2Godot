@@ -136,6 +136,18 @@ public sealed class UgcCubePaletteDialogController : UiController
         Host.Align(e, 8, 5, -(StageMargins.BottomBar + StageMargins.AdventureBar(AdventureLevel())));
     }
 
+    /// <summary>vfunc_53 (@0x140eea350, uiugccubepalettedialog.cpp:754-768): a row for every id of the recent box.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (Holder == null) return;
+        foreach (int id in Holder.Palette.BoxItems(CubePalette.RecentBox)) s.AddRow(RecentRow, RecentId, id);
+    }
+
+    /// <summary>vfunc_54 (@0x140eea420, :771-784): the saved ids become the recent box.</summary>
+    protected override void LoadSettings(DialogSettings s) => Holder?.Palette.LoadRecent(s.Rows(RecentRow, RecentId));
+
+    const string RecentRow = "sort", RecentId = "id";     // DAT_142e6b390 / DAT_142e6b398, DAT_142e6b1bc / DAT_142e6b224
+
     /// <summary>vfunc_67 (@0x140eea550): UIDialog's close, the focus and the timer off and a new filter.</summary>
     public override void Close()
     {

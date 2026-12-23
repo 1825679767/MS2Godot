@@ -225,6 +225,14 @@ public sealed class CubeBoxes
         l.AddLast(itemId);
     }
 
+    /// <summary>FUN_140df1e00 (@0x140df1e00) and vfunc_54's loop (uiugccubepalettedialog.cpp:773-782): the recent box is made
+    /// new and gets the saved ids at its tail, in their order.</summary>
+    public void LoadRecent(IEnumerable<int> ids)
+    {
+        boxes[CubePalette.RecentBox] = new LinkedList<int>();
+        foreach (int id in ids) AddTail(CubePalette.RecentBox, id);
+    }
+
     /// <summary>AddBoxById (@0x140df20a0, :729-734): AddMenuById, then an empty box under the new filter.</summary>
     public int AddBoxById(CubeCategoryTable table, int nameId, int order) => NewBox(table.AddMenuById(nameId, order));
 
@@ -534,6 +542,9 @@ public sealed class CubePalette
     public void AddTail(int box, int itemId) => boxes.AddTail(box, itemId);
 
     public IReadOnlyCollection<int> BoxItems(int box) => boxes.Items(box);
+
+    /// <summary><see cref="CubeBoxes.LoadRecent"/>.</summary>
+    public void LoadRecent(IEnumerable<int> ids) => boxes.LoadRecent(ids);
 
     /// <summary>FUN_140df1a40 (@0x140df1a40, :636-684): the box or normal list, less the tagged (when IncludeTagged is off),
     /// the locked (UsableOnly), the ones whose name misses the text and the ones without the tag; then sorted and numbered.</summary>
