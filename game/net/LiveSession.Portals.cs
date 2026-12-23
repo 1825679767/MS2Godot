@@ -59,6 +59,7 @@ public partial class LiveSession
         PortalAction.Portals = Portals;
         PortalAction.Current = null;
         Liftables.QuestStatus = QuestStatusOf;
+        Liftables.RideReturning = () => rideReturn.Pending;
         if (!portalQuestsWatched)
         {
             portalQuestsWatched = true;

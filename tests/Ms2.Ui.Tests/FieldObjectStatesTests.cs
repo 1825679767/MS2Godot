@@ -327,6 +327,23 @@ public class FieldObjectStatesTests
     }
 
     [Test]
+    public void NoLiftIsPolledOrUsedWhileTheMountIsOnItsWayBack()
+    {
+        // LiftCubeAction (actionkeyobject.cpp:1279-1315) asks MyPC's kept mount first: the prompt goes, the highlight stays as it was
+        bool returning = false;
+        var l = new LiftableObjects { RideReturning = () => returning };
+        var a = Liftable(l, "a", 0);
+        Assert.That(l.Poll(new Vec3(0, 0, 0)), Is.True);
+        returning = true;
+        Assert.That(l.Poll(new Vec3(0, 0, 0)), Is.False);
+        Assert.That(l.Use(null), Is.Null);
+        Assert.That(a.Highlighted, Is.True);
+        returning = false;
+        Assert.That(l.Poll(new Vec3(0, 0, 0)), Is.True);
+        Assert.That(l.Use(null), Is.Not.Null);
+    }
+
+    [Test]
     public void ThePollMovesTheHighlightAndOnlyOnLiftsWithAnEntity()
     {
         // vfunc_1 (actionkeyobject.cpp:1279-1294): the old lift loses the highlight when another or none is found;
