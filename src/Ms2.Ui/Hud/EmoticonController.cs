@@ -1,3 +1,4 @@
+using Ms2.Avm2.Flash;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
@@ -563,9 +564,27 @@ public sealed class EmoticonController : UiController
         if (e.Kind == 3) y += -90f;
         else if (e.Kind == 2) y += 30f;
         y += pt.Shift;
-        if (e.Clip == null || (e.Placed && x == e.X && y == e.Y)) return;
+        if (e.Clip == null) return;
+        if (e.Clip is AsDisplayObject clip) clip.OffStage = Outside(x, y);
+        if (e.Placed && x == e.X && y == e.Y) return;
         e.X = x; e.Y = y; e.Placed = true;
         Host.Set(e.Clip, "x", (double)x);
         Host.Set(e.Clip, "y", (double)y);
+    }
+
+    /// <summary>How far from its point an emoticon can draw, in stage units, to either side, up and down: a little more than
+    /// the largest movie the client has does in any of its frames (145, 219 and 79). They stand over their point, so one above
+    /// the view is out of it much sooner than one below.</summary>
+    public const double ReachSide = 180, ReachUp = 260, ReachDown = 110;
+
+    /// <summary>
+    /// No part of an emoticon at the point is on the stage: an actor in front of the camera but beside, above or below the
+    /// view. The client goes on placing such a clip and its renderer culls it; ours leaves the clip undrawn while it plays on
+    /// (<see cref="AsDisplayObject.OffStage"/>), so it comes back at the frame it would be at.
+    /// </summary>
+    bool Outside(float x, float y)
+    {
+        var p = Host.Player;
+        return x < -ReachSide || x > p.StageW + ReachSide || y < -ReachDown || y > p.StageH + ReachUp;
     }
 }

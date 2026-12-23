@@ -49,6 +49,9 @@ public partial class HudScene
             Send = live.SendItemBillboard,
             Banner = SystemNoticeText,
             Notice = SystemNoticeText,
+            // CBanTextChecker::CheckBillboardTitle and CheckBillboardDescription (uiitembillboarddialog.cpp:547-552)
+            CheckTitle = t => MarketChecker().CheckBillboardTitle(t, out var msg) == 0 ? null : msg ?? "",
+            CheckDescription = t => MarketChecker().CheckBillboardDescription(t, out var msg) == 0 ? null : msg ?? "",
             GmLevel = () => ChatLog?.GmLevel() ?? 0,
             FindItem = BagItem,                                 // g_143ab2a90.FindItemByUid
             RequestUse = (item, arg) => inventory?.FunctionUse(item, arg) ?? false,    // FUN_140a63880

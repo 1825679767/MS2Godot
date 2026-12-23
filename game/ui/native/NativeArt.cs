@@ -51,7 +51,7 @@ public sealed class NativeSkin
 
 /// <summary>
 /// Turns movie symbols into native art at set-up time. It reads the layout the player's own Gfx.m2d gives
-/// (<see cref="UiAssets.LoadLayout"/>: symbols, timelines with their per-frame moves, atlas regions) and composes a
+/// (<see cref="UiAssets.ReadLayout"/>: symbols, timelines with their per-frame moves, atlas regions) and composes a
 /// symbol's frame from its DDS atlas regions into one image. Nothing of the movie runs afterwards: widgets only draw
 /// these textures. Symbols are named by export class ("login_btn_login"), by "#id" in the movie, or by a path of instance
 /// names under a class ("login_dialog/m_dialog").
@@ -73,13 +73,13 @@ public sealed class NativeArt
     {
         if (scopes.TryGetValue(movie, out var list)) return list;
         list = new List<UiScope>();
-        var layout = assets.LoadLayout(movie);
+        var layout = assets.ReadLayout(movie);     // shared with the other windows' pictures: read only
         if (layout != null)
         {
             list.Add(new UiScope(layout, assets));
             if (layout["library"] is JsonObject lib)
                 foreach (var (_, v) in lib)
-                    list.Add(new UiScope((JsonObject)v, assets));   // the layout is this reader's own copy already
+                    list.Add(new UiScope((JsonObject)v, assets));
         }
         scopes[movie] = list;
         return list;
@@ -126,18 +126,11 @@ public sealed class NativeArt
 
     public JsonObject Symbol(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Symbol(f.Id) : null;
 
-    /// <summary>The frame rate of the movie a symbol is found through (its own movie, else the shared one).</summary>
-    public double Fps(string movie, string symbol)
-    {
-        foreach (var m in new[] { movie }.Concat(SharedMovies))
-        {
-            var sc = ScopesOf(m);
-            if (sc.Count == 0) continue;
-            bool own = sc.Any(s => s.Symbols.Named.Any(n => n.Class == symbol.Split('/')[0])) || symbol.StartsWith('#');
-            if (own) return (double?)sc[0].Layout["fps"] ?? 30;
-        }
-        return 30;
-    }
+    /// <summary>The rate a symbol plays at in the movie: the root movie's (UiController.MovieFrameRate), wherever the symbol is
+    /// defined, so also for one of an imported or shared movie (a root has one FrameTime for all its timelines). For a movie
+    /// that is a root itself (the tooltip) that is the movie's own header, not the header of the movie the symbol comes from.</summary>
+    public double Fps(string movie, string symbol) =>
+        Ms2.Ui.UiController.MovieFrameRate(movie, ScopesOf(movie) is { Count: > 0 } own ? (double?)own[0].Layout["fps"] ?? 30 : 30);
 
     /// <summary>Frame labels of a symbol (name -> first frame) and its frame count.</summary>
     public (Dictionary<string, int> Labels, int Frames) Timeline(string movie, string symbol)

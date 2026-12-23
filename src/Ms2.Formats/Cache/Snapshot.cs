@@ -13,8 +13,9 @@ namespace Ms2.Formats.Cache;
 /// the client's files again. Every instance field is written: primitives, enums, strings, arrays, List, HashSet,
 /// Dictionary, SortedDictionary, SortedSet, structs (value tuples) and classes, with shared references kept shared. Delegate fields
 /// are not written; a class that has any is created with its parameterless constructor (its own defaults), and the owner
-/// sets the rest after the read. <see cref="Diff"/> compares two graphs the same way, delegates by their method and the
-/// state their closure holds, and is the cache's equivalence check against a fresh parse.
+/// sets the rest after the read. A field marked [NonSerialized] (a link to something outside the table) is left out the same way,
+/// by <see cref="Diff"/> too: it is null after the read until the owner sets it. <see cref="Diff"/> compares two graphs the
+/// same way, delegates by their method and the state their closure holds, and is the cache's equivalence check against a fresh parse.
 /// </summary>
 public static class Snapshot
 {
@@ -634,6 +635,7 @@ public static class Snapshot
             foreach (var f in b.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                                .OrderBy(f => f.MetadataToken))
             {
+                if (f.IsDefined(typeof(NonSerializedAttribute), false)) continue;
                 bool del = typeof(Delegate).IsAssignableFrom(f.FieldType);
                 list.Add(new Field
                 {

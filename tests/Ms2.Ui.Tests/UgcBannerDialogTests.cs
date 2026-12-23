@@ -371,6 +371,7 @@ public class UgcBannerDialogTests
             var sent = new List<UgcUploadCtrl>();
             var mgr = new UgcManager(new OneImageFiles(), tables)
             {
+                BannerPreview = (_, _) => true,
                 HasLocalPlayer = () => true,
                 InField = () => true,
                 PlayerName = () => "Hero",
@@ -422,6 +423,7 @@ public class UgcBannerDialogTests
         var posted = 0;
         var mgr = new UgcManager(new OneImageFiles(), tables)
         {
+            BannerPreview = (_, _) => true,
             HasLocalPlayer = () => true,
             InField = () => true,
             CanPay = (_, _) => true,
@@ -476,6 +478,7 @@ public class UgcBannerDialogTests
         var boxes = new List<int>();
         var mgr = new UgcManager(new OneImageFiles(), tables)
         {
+            BannerPreview = (_, _) => true,
             HasLocalPlayer = () => true,
             InField = () => true,
             Box = (id, _, _) => boxes.Add(id),

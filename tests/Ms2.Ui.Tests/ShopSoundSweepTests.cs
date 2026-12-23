@@ -8,7 +8,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>
 /// The shop's and the bag's sounds over the whole list, on each data set: every system sound key the shop dialog and the item
-/// answers play (UIShopDialog's PlaySystemSound keys, OnItemInventory's s_strWarningBag) has a table/systemsound.xml row whose
+/// answers play (UIShopDialog's PlaySystemSound keys, OnItemInventory's s_strWarningBag) and the item design's make sound has a table/systemsound.xml row whose
 /// event has a wave in the banks, for each gender; and every Table/uiMaterialSound.xml sound plus the no-material sound
 /// (PlayItemSound @0x1414047c0, invenslot.cpp:417, "ms2sound/sound/item") is an event with a wave. A key or a sound without
 /// a row or event would play nothing (PlaySystemSound returns 0 when the event cannot be had).
@@ -16,7 +16,8 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class ShopSoundSweepTests
 {
-    static readonly string[] ShopKeys = { "shop_itembuy", ShopController.SellSound, "shop_reset", Ms2.Net.Packets.ItemInventoryAnswer.WarningBagSound };
+    static readonly string[] ShopKeys = { "shop_itembuy", ShopController.SellSound, "shop_reset", Ms2.Net.Packets.ItemInventoryAnswer.WarningBagSound,
+        Ms2.Ui.Hud.UgcItemEditDialogController.MakeSound };
 
     static (PackSet, SoundLibrary) Data()
     {

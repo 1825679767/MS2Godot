@@ -47,8 +47,8 @@ public class HomeResizeDialogController : UiController
     public Func<string, string> CommonByKey = MessageBoxData.CommonByKey;
     /// <summary>FUN_141275260(text, 1, 1) / ShowSystemNotice: the system notice.</summary>
     public Action<string> Notice = _ => { };
-    /// <summary>The ASDialog vfunc_2 y offset (FUN_1418dd100, the global DAT_1439f8cd4).</summary>
-    public Func<int> AlignY = () => 0;
+    /// <summary>The ASDialog vfunc_2 y offset (FUN_1418dd100 @0x1418dd100, uibuiltindialog.cpp:59, DAT_1439f8cd4: 34, never written).</summary>
+    public const int AlignY = 34;
     public Action<IOutPacket> Send = _ => { };
     /// <summary>FUN_140d73c60 of a box built by CreateMessageBox and given its callback.</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
@@ -67,7 +67,7 @@ public class HomeResizeDialogController : UiController
     /// <summary>vfunc_43 (@0x140c2bdb0): the ASDialog's align 5 with the shared y offset.</summary>
     public override void Layout(double stageW, double stageH)
     {
-        if (Host?.Entity is { } e) Host.Align(e, 5, 0, AlignY());
+        if (Host?.Entity is { } e) Host.Align(e, 5, 0, AlignY);
     }
 
     /// <summary>vfunc_28 (@0x140c2be50): UIDialog's, then (_stricmp) the four buttons, each answered.</summary>

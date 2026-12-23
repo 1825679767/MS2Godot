@@ -625,7 +625,7 @@ public sealed class AdPushDialogTests
         Assert.That(sent, Is.Empty);
 
         // Confirm through the loaded uimarketbilldialog movie: sends exactly once; double-click confirm sends no repeat.
-        var billCtrl = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var billCtrl = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         billCtrl.SetParam(openedBill);
         var billHost = HudTests.Load(billCtrl, model);
         Assert.That(billHost.RT.Errors, Is.Empty, "uimarketbilldialog must load cleanly with limited-bundle fixed param");
@@ -661,7 +661,7 @@ public sealed class AdPushDialogTests
         openedBill = null;
         Assert.That(flow.OnClickBuy(bundle), Is.True);
         Assert.That(openedBill, Is.Not.Null);
-        var retryBill = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var retryBill = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         retryBill.SetParam(openedBill);
         var retryHost = HudTests.Load(retryBill, model);
         Assert.That(retryHost.RT.Errors, Is.Empty);
@@ -677,7 +677,7 @@ public sealed class AdPushDialogTests
         billOpen = false;
         Assert.That(flow.OnClickBuy(bundle), Is.True);
         Assert.That(openedBill, Is.Not.Null);
-        var secondBill = new MarketBillDialogController { Notice = notices.Add, Text = k => k, TextId = _ => "{0}" };
+        var secondBill = new MarketBillDialogController { Text = k => k, TextId = _ => "{0}" };
         secondBill.SetParam(openedBill);
         var secondHost = HudTests.Load(secondBill, model);
         Assert.That(secondHost.RT.Errors, Is.Empty);

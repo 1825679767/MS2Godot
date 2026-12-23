@@ -29,7 +29,14 @@ public sealed class UpperHudController : UiController
         if (Host?.Entity == null) return;
         Host.SetVisible(Host.Child("m_searchDungeon"), PartySearching);
     }
-    public int MaidReady;
+    /// <summary>m_nMaidReady: the maids with a finished craft, the badge of the maid button (<see cref="UpdateMaidReadyCount"/>).</summary>
+    public int MaidReady { get; private set; }
+    /// <summary>The own maids and their crafts (CUserMaidManager, CManufactureManager).</summary>
+    public Func<MaidBook> Maids = () => null;
+    /// <summary>GetServerTime.</summary>
+    public Func<long> ServerTime = () => 0;
+    /// <summary>s_maidFinish (uiupperhuddialog.cpp:122): the system sound of a craft that got ready.</summary>
+    public const string MaidFinishSound = "maid_Finish";
 
     /// <summary>
     /// The short commit a non-release build was made from, shown in m_version, the field the development client's watermark
@@ -117,6 +124,7 @@ public sealed class UpperHudController : UiController
             Host.Set(version, "multiline", true);
             Host.Set(version, "htmlText", watermark ? (Model.Tables.Common("s_upper_hud_version") ?? "") + "\n" + BuildCommit : BuildCommit);
         }
+        MaidReady = 0;                  // the unload's (uiupperhuddialog.cpp:371)
         if (Host.Child("m_maidStatusButton") is AsDisplayObject maid) Host.SetChildVisible("badge", false, maid);
         UpdateMoney();
         UpdateHotTime(true);
@@ -126,7 +134,7 @@ public sealed class UpperHudController : UiController
         UpdateSearchDungeon();
         RefreshNotice();
         Host.Invoke("arrangePos");
-        UpdateMaidReadyCount();
+        UpdateMaidReadyCount(true);
         Shown();
     }
 
@@ -263,7 +271,7 @@ public sealed class UpperHudController : UiController
         {
             lastTick = nowMs;
             UpdateClock();
-            UpdateMaidReadyCount();
+            UpdateMaidReadyCount(false);
             UpdateHotTime(false);
         }
         lastNoticeDelta = (float)delta;
@@ -422,13 +430,21 @@ public sealed class UpperHudController : UiController
         Host.Set(noticeText, "x", Rt.Box(x));   // the runtime's cached box: a bare int would box a new object per moved pixel
     }
 
-    /// <summary>UpdateMaidReadyCount (uiupperhuddialog.cpp:710) through SetButtonBadge.</summary>
-    void UpdateMaidReadyCount()
+    /// <summary>UpdateMaidReadyCount (@0x141357d90, uiupperhuddialog.cpp:710-740): a changed count goes to the badge
+    /// (SetButtonBadge), a higher one plays <see cref="MaidFinishSound"/> except for the count the HUD loads with
+    /// (<paramref name="quiet"/>, :337).</summary>
+    void UpdateMaidReadyCount(bool quiet)
     {
+        int ready = Maids()?.CountReady(hasMaidRecipe ??= id => Model.Tables.MaidRecipe(id) != null, ServerTime()) ?? 0;
+        if (ready == MaidReady) return;
+        if (ready > MaidReady && !quiet) UiSound.Play(MaidFinishSound);
+        MaidReady = ready;
         if (Host.Child("m_maidStatusButton") is not AsDisplayObject maid) return;
         Host.SetChildVisible("badge", MaidReady > 0, maid);
         Host.SetChildText("badgeCount", MaidReady.ToString(), maid);
     }
+
+    Func<int, bool> hasMaidRecipe;
 
     /// <summary>vfunc_49 @0x1413565c0 (uiupperhuddialog.cpp:386): the token pocket, hot time and merat tooltips.</summary>
     public override IDictionary<string, object> GetTooltip(object[] args) => Ms2.Avm2.Rt.ToString(args.ElementAtOrDefault(0)) switch

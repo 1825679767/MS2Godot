@@ -130,11 +130,14 @@ public sealed class WeddingFlowController
     public Func<int, string> StrById = _ => "";
     public Action<int> ShowError = _ => { };
     public Action<string> SystemNotice = _ => { };
-    public Action<string> ScreenNotice = _ => { };
     public Action<string, int> ChatNotice = (_, _) => { };
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
-    /// <summary>FUN_14151f200: dismiss current modal box / show next queued box.</summary>
-    public Action NextBox = MessageBoxQueue.Next;
+    /// <summary>Takes back one of the manager's own boxes. The client calls FUN_14151f200, which closes whichever box is up; the box
+    /// that is meant can already be answered, and the one that is up can be another window's.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
+    /// <summary>The last proposal box, the last box of the ceremony's steps and the box that waits for the partner's answer to a
+    /// reservation cancel.</summary>
+    MessageBoxData proposeBox, stepBox, waitingBox;
     /// <summary>CMsgBoxData::FUN_141a02d50 (GetInputText): reads typed input from a nickname message box.</summary>
     public Func<MessageBoxData, string> ReadBoxInput = box => MessageBoxQueue.Layer?.InputText(box) ?? "";
     public Action<IOutPacket> Send = _ => { };
@@ -200,6 +203,17 @@ public sealed class WeddingFlowController
         }
     }
 
+    /// <summary>FUN_140d73ff0 (unit_140d73aa0_messageboxfactory.cpp:128): an OK box without an answer.</summary>
+    MessageBoxData ResultBox(string key)
+    {
+        var box = MessageBoxQueue.CreateWithCallback(Str(key), 0, null);
+        ShowBox(box);
+        return box;
+    }
+
+    /// <summary>The no-refund question follows (weddingmanager.cpp:632): the box that waited for the partner closes.</summary>
+    public void CloseWaitingBox() => CloseBox(waitingBox);
+
     /// <summary>WeddingManager::OnResult (@0x141b83b80, weddingmanager.cpp:571-597).</summary>
     void OnResult(byte result)
     {
@@ -215,14 +229,14 @@ public sealed class WeddingFlowController
             case 4: SystemNotice(Str("s_wedding_result_cancel_propose_to")); break;
             case 5: SystemNotice(Fmt("s_wedding_result_cancel_propose_from", ShownName(Manager.Target))); break;
             case 6: SystemNotice(Str("s_wedding_result_cancel_propose_expire")); break;
-            case 0x0f: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation")); break;
-            case 0x10: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_change")); break;
-            case 0x11: ScreenNotice(Str("s_wedding_result_send_wedding_hall_reservation_cancel")); break;
+            case 0x0f: ResultBox("s_wedding_result_send_wedding_hall_reservation"); break;
+            case 0x10: ResultBox("s_wedding_result_send_wedding_hall_reservation_change"); break;
+            case 0x11: waitingBox = ResultBox("s_wedding_result_send_wedding_hall_reservation_cancel"); break;
         }
         if (result is 1 or 2 or 5 or 6)
         {
             PlayEmotion(3);
-            NextBox();
+            CloseBox(proposeBox);
         }
     }
 
@@ -236,7 +250,7 @@ public sealed class WeddingFlowController
         box.EnterAllowed = false;       // FUN_141a024a0(0)
         box.AddStringArg(proposerId.ToString(CultureInfo.InvariantCulture));
         box.Callback = OnProposeAnswer;
-        ShowBox(box);
+        ShowBox(proposeBox = box);
     }
 
     /// <summary>WeddingManager::OnProposeAnswer (@0x141b89bd0, weddingmanager.cpp:735-747).</summary>
@@ -261,7 +275,7 @@ public sealed class WeddingFlowController
         box.EnterAllowed = false;       // FUN_141a024a0(0)
         box.AddStringArg(target.Value.CharacterId.ToString(CultureInfo.InvariantCulture));
         box.Callback = OnProposeSentAnswer;
-        ShowBox(box);
+        ShowBox(proposeBox = box);
     }
 
     /// <summary>WeddingManager::OnProposeSentAnswer (@0x141b89ac0, weddingmanager.cpp:721-732).</summary>
@@ -277,7 +291,7 @@ public sealed class WeddingFlowController
     /// <summary>WeddingManager::OnProposeAccepted (@0x141b842b0, weddingmanager.cpp:249-255).</summary>
     void OnProposeAccepted()
     {
-        NextBox();
+        CloseBox(proposeBox);
         PlayEmotion(3);
         ChatNotice(Fmt("s_wedding_propose_ok", ShownName(Manager.PartnerName(CharacterId()))), 0x14);
     }
@@ -312,7 +326,7 @@ public sealed class WeddingFlowController
     }
 
     /// <summary>WeddingManager::OnMode1f (@0x141b85a20, weddingmanager.cpp:359-370).</summary>
-    void OnMode1f() => NextBox();
+    void OnMode1f() => CloseBox(stepBox);
 
     /// <summary>WeddingManager::ShowStepResult (@0x141b85fe0, weddingmanager.cpp:675-697).</summary>
     void ShowStepResult(byte result)
@@ -328,7 +342,7 @@ public sealed class WeddingFlowController
         var box = MessageBoxQueue.Create(1, message, null, "");
         box.Append((uint)result);
         box.Callback = OnActingAnswer;
-        ShowBox(box);
+        ShowBox(stepBox = box);
     }
 
     /// <summary>WeddingManager::OnActingAnswer (@0x141b8a3e0, weddingmanager.cpp:821-834).</summary>
@@ -355,7 +369,7 @@ public sealed class WeddingFlowController
         box.SetInput(2, "", 0, 0, 0);
         box.SetCheckbox0(Str("s_wedding_enter_nickname_confirm_checkbox"), false);
         box.Callback = OnNicknameAnswer;
-        ShowBox(box);
+        ShowBox(stepBox = box);
     }
 
     /// <summary>WeddingManager::OnNicknameAnswer (@0x141b89fd0, weddingmanager.cpp:780-807).</summary>
@@ -372,7 +386,7 @@ public sealed class WeddingFlowController
         }
         var retry = MessageBoxQueue.Create(0, Str("s_wedding_enter_nickname_error"), null, "");
         retry.Callback = OnStepNext;
-        ShowBox(retry);
+        ShowBox(stepBox = retry);
         return true;
     }
 
@@ -392,7 +406,7 @@ public sealed class WeddingFlowController
         string message = Fmt("s_wedding_enter_nickname_confirm_final", ShownName(StepPartnerName()));
         var box = MessageBoxQueue.Create(0, message, null, "");
         box.Callback = OnLastStepAnswer;
-        ShowBox(box);
+        ShowBox(stepBox = box);
     }
 
     /// <summary>WeddingManager::OnLastStepAnswer (@0x141b8a360, weddingmanager.cpp:810-818).</summary>

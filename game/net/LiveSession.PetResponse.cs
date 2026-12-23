@@ -16,6 +16,8 @@ public partial class LiveSession
 
     /// <summary>UIInventoryDialog::RefreshItemSlot(uid) of the open bag (the hud sets it).</summary>
     public Action<long> PetItemSlotRefresh;
+    /// <summary>CUIService::ShowLackMeratAsk of pet error 0x1c (the hud sets it).</summary>
+    public Action PetLackMeratAsk;
     /// <summary>UIGameMenuDialog::InitPetInfo of the open game menu (the hud sets it).</summary>
     public Action<bool, bool, int> PetInfoInit;
 
@@ -102,10 +104,19 @@ public partial class LiveSession
         return (type == 1, Pets.Auto);
     }
 
+    /// <summary>The packet read with the bag (g_143ab2a90.FindItemByUid): mode 0x11 rewrites the bag's item in place
+    /// (OnPetItemDataUpdate, petmanager.cpp:954-975); the bag's slot is drawn again for it.</summary>
+    internal PetResponse ReadPetResponse(Maple2.PacketLib.Tools.ByteReader reader, Ms2.Net.ProtocolProfile profile)
+    {
+        var r = PetResponse.Read(reader, profile, uid => uid == 0 ? null : Items.Get(uid));
+        if (r.Kind == PetResponseKind.ItemDataUpdate && r.Item != null) Items.NotifyChanged(r.Uid);
+        return r;
+    }
+
     /// <summary>CPetManager::OnResponsePet @0x140c895e0 (petmanager.cpp:722-745).</summary>
     void OnResponsePet(Ms2.Net.Wire.RawPacket p)
     {
-        var r = PetResponse.Read(p.Reader(), game.Profile);
+        var r = ReadPetResponse(p.Reader(), game.Profile);
         if (LiveCheck) GD.Print($"live: response pet mode {r.Mode} owner {r.OwnerId} value {r.Value} uid {r.Item?.Uid ?? r.Uid}");
         Pets.OnResponsePet(r, petHost ??= new PetResponseHost(this));
         if (r.Kind == PetResponseKind.TrainingComplete) PetTrainingCompleted?.Invoke();
@@ -265,6 +276,7 @@ public partial class LiveSession
 
         public long PcSummonedUid(int objectId) => Self(objectId) ? s.Me.PetUid : 0;
         public EquipItem InventoryItem(long uid) => uid == 0 ? null : s.Items.Get(uid);
+        public void RenameFieldPet(int ownerObjectId, string name) => s.remote?.RenamePet(ownerObjectId, name);
         public int OwnPetSlotCount() => s.OwnPetSlotCount();
         public void RefreshItemSlot(long uid) => s.PetItemSlotRefresh?.Invoke(uid);
 
@@ -285,7 +297,13 @@ public partial class LiveSession
         }
 
         public void MessageBox(int commonId) => MessageBoxQueue.ShowMessageBox(MessageBoxData.Common(commonId), 0, null, "");
-        public void OpenCharge() => NotApplied.Print("pet: the meret purchase dialog (CUIService::FUN_141add1f0) is not ported");
+        public void OpenCharge() => s.PetLackMeratAsk?.Invoke();
+
+        public (int PetObjectId, EquipItem Item) PcPet(int objectId) =>
+            Self(objectId) ? (s.Me.PetObjectId, s.Me.Pet) : s.remote?.PcPet(objectId) ?? (0, null);
+        public string ItemName(int itemId) => ItemDataOf(itemId) == null ? null : CaptionTables().ItemName(itemId) ?? "";
+        public string Common(string key) => MessageBoxData.CommonByKey(key) ?? "";
+        public void ChatLine(string text) => Ms2Godot.Ui.HudScene.ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
 
         public bool OwnPetShown(int ownerObjectId) =>
             Self(ownerObjectId) && s.Me.PetObjectId != 0 && (s.remote?.HasNpc(s.Me.PetObjectId) ?? false) && s.PetShown(s.Me.PetObjectId, ownerObjectId, true);

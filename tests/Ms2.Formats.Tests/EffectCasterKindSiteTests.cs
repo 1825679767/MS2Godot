@@ -273,10 +273,8 @@ public class EffectCasterKindSiteTests
             "1: Boss_Kill / Boss_EndKill, played for the own PC (CNpc::vfunc_33, unit_14108e1e0_npcactorandvibrate.cpp:1889-1902)"),
         // the npc talk page voice: CEffectService::PlayVoiceAt plays it with kind 0 (effectservice.cpp:1316); the string
         // overload has no kind, the same as PlayEventAt
-        new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, npc.Position, 0, 1, null)", "PlayEventVoice(voice,",
-            "0: the talk npc's page voice, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:356, effectservice.cpp:1316)"),
-        new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, player.GlobalPosition, 0, 1, null)", "PlayEventVoice(voice,",
-            "0: the without-npc talk page voice at the local player, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:455-469, effectservice.cpp:1316)"),
+        new("scripts/world/NpcTalk.cs", "FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null)", "PlayEventVoice(voice,",
+            "0: the voices of the npc talk's page (at the talk npc, or the local player without one), the side popup, the alliance quest dialog and the npc and pet monologues, PlayVoiceAt's kind 0 (uitalkcinematic.cpp:356, :455-469, uisidepopuptalk_1.cpp:140, effectservice.cpp:1316)"),
         new("audio/AmbientSounds.cs", "fa.PlayEventVoice(o.Event, o.At, 0, 1, null)", "PlayEventVoice(o.Event,",
             "0: a placed ambient sound that does not loop, no actor's; the string overload has no kind, as its looping ones have none"),
         new("ui/create/CharacterCreateScene.cs", "a.PlayEventVoice(voice, cam?.GlobalPosition ?? Vector3.Zero, 0, 1, cam)", "PlayEventVoice(voice,",

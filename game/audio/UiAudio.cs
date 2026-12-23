@@ -43,7 +43,8 @@ public partial class UiAudio : Node
     /// A null value keeps an event that resolves to nothing.</summary>
     readonly Dictionary<string, SoundClip[]> clips = new();
     /// <summary>The UI rows' streams by wave, fade-in and loop, decoded at their first play and kept for the bound bank (a
-    /// null value keeps a wave that cannot be decoded). Only the short ones (<see cref="KeepsStream"/>).</summary>
+    /// null value keeps a wave that cannot be decoded). Only the short ones (<see cref="KeepsStream"/>) and the ones
+    /// <see cref="PredecodeHud"/> decoded ahead, whatever their length.</summary>
     readonly Dictionary<(string, int, bool), AudioStreamWav> streams = new();
 
     /// <summary>The HUD keys' waves (<see cref="PredecodeHud"/>) decoded on a pool thread, as the main thread's steps
@@ -69,6 +70,8 @@ public partial class UiAudio : Node
     /// at most <see cref="KeptStreamBytes"/>.</summary>
     internal static bool KeepsStream(SoundClip clip) =>
         clip.Seconds * clip.Frequency * Math.Max(1, clip.Channels) * 2 <= KeptStreamBytes;
+
+    static (string, int, bool) StreamKey(SoundClip clip) => (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
 
     public UiAudio()
     {
@@ -136,14 +139,15 @@ public partial class UiAudio : Node
     }
 
     /// <summary>
-    /// The short waves of the HUD's own system sounds (<see cref="Ms2.Ui.UiSound.HudKeys"/>: the dialogs' open and close,
-    /// the click, the message box's, the quest updates', ...) for the local player's gender and job, decoded on a pool
+    /// The waves of the HUD's own system sounds (<see cref="Ms2.Ui.UiSound.HudKeys"/>: the dialogs' open and close,
+    /// the click, the message box's, the quest updates', the low health voice, ...) for the local player's gender and job, decoded on a pool
     /// thread and kept in <see cref="streams"/> as their first play would keep them, so that play does not decode in its
     /// frame. Each field open asks again (the player's job is known from the first field's own user on); a wave kept or on
     /// its way is not decoded twice. When the sounds start is unchanged: a play that comes first decodes the wave itself, as
     /// before. The cool time is not used (<see cref="SoundPath"/> uses it at the play).
     /// </summary>
-    void PredecodeHud() => Predecode(Ms2.Ui.UiSound.HudKeys, wait: false);
+    void PredecodeHud() => PredecodeHud(Ms2.Ui.UiSound.HudKeys);
+    internal void PredecodeHud(IReadOnlyList<string> keys) => Predecode(keys, wait: false);
 
     /// <summary>
     /// The short waves of a field's own system sounds (<paramref name="keys"/>: the sale sign popup's on a field with a sale
@@ -153,8 +157,9 @@ public partial class UiAudio : Node
     /// </summary>
     public void PredecodeSounds(IReadOnlyList<string> keys) => Predecode(keys, wait: true);
 
-    /// <summary><see cref="PredecodeHud"/> and <see cref="PredecodeSounds"/>: the kept waves of <paramref name="keys"/> not
-    /// kept or on their way yet, in one batch; with <paramref name="wait"/> their plays take the batch's results.</summary>
+    /// <summary><see cref="PredecodeHud"/> and <see cref="PredecodeSounds"/>: the waves of <paramref name="keys"/> not kept or
+    /// on their way yet, in one batch; with <paramref name="wait"/> only the short ones, and their plays take the batch's
+    /// results.</summary>
     void Predecode(IReadOnlyList<string> keys, bool wait)
     {
         if (library == null || systemSounds == null) return;
@@ -168,8 +173,8 @@ public partial class UiAudio : Node
             if (found == null) continue;
             foreach (var clip in found)
             {
-                if (clip == null || !KeepsStream(clip)) continue;
-                var key = (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
+                if (clip == null || wait && !KeepsStream(clip)) continue;   // a HUD key's wave is kept at any length
+                var key = StreamKey(clip);
                 if (streams.ContainsKey(key)) continue;
                 if (wait) awaited.Add(key);
                 if (predecoding.Add(key)) (todo ??= new()).Add((clip, key));
@@ -263,6 +268,16 @@ public partial class UiAudio : Node
         var path = systemSounds.Resolve(key, gender, job, off, arg);
         return path == null ? null : library.FindEvent(path);
     }
+    /// <summary>The kept stream of a system sound key's first wave (cooltime not used), for the checks; null when none is
+    /// kept.</summary>
+    internal AudioStreamWav KeptStream(string key)
+    {
+        if (systemSounds?.Find(key, "") == null || library == null) return null;
+        var (gender, job, off) = CurrentOwner();
+        var path = systemSounds.Resolve(key, gender, job, off, "");
+        var clip = path == null ? null : library.ResolveEventClips(path)?[0];
+        return clip != null && streams.TryGetValue(StreamKey(clip), out var wav) ? wav : null;
+    }
     /// <summary>The UI rows' streams decoded and kept so far, for the checks.</summary>
     internal int DecodedStreams => streams.Count;
 
@@ -286,7 +301,7 @@ public partial class UiAudio : Node
         if (clip == null) return found != null && !pick.Plays;   // its silence was picked: played, with nothing to hear
         // a sound the event's limit fails plays nothing and returns false, as the client's PlaySystemSound returns 0 when the
         // event cannot be had (getEvent fails, so the effect is not made)
-        bool played = PlayClip(clip, keep: KeepsStream(clip), pick.Volume, pick.Rate) != null;
+        bool played = PlayClip(clip, keep: KeepsStream(clip) || streams.ContainsKey(StreamKey(clip)), pick.Volume, pick.Rate) != null;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {path} -> {clip.Name} volume {clip.Volume * pick.Volume:F2} rate {pick.Rate:F3}{(clip.Loops ? " loops" : "")}{(played ? "" : " not played")}");
         return played;
     }
@@ -316,7 +331,7 @@ public partial class UiAudio : Node
         AudioStreamWav wav;
         if (keep)
         {
-            var key = (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
+            var key = StreamKey(clip);
             if (!streams.TryGetValue(key, out wav) && !(awaited.Contains(key) && TakePredecoded(key, out wav)))
             {
                 StreamsDecodedAtPlay++;

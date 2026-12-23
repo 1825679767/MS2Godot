@@ -10,6 +10,11 @@ public interface ITargetCameraView
     /// <paramref name="dt"/> seconds; <paramref name="offset"/> is the placed eye's offset from the look point. Returns whether
     /// its near plane is blocked.</summary>
     bool Show(Vector3 eye, Vector3 look, Vector3 offset, float dt);
+
+    /// <summary>The camera mode's own turn of the yaw (radians) and of <see cref="TargetCameraZoom.Pitch"/>, once a pass, after the
+    /// zoom's step and before the pass is shown. True when either changed and the eye has to be placed again. The follow and home
+    /// cameras take their yaw for the whole frame and turn nothing here.</summary>
+    bool Turn(ref float yaw, float dt) => false;
 }
 
 /// <summary>
@@ -275,6 +280,11 @@ public sealed class TargetCameraZoom
                 Velocity = 0;
                 VelocityActive = false;
                 PlacedEye = eye;                               // vfunc_37
+            }
+            if (view.Turn(ref yaw, dt))
+            {
+                Place(target, Distance, yaw, out eye, out look, out offset);
+                PlacedEye = eye;
             }
             // the zoom action (targetcameramode.cpp:257-271): m_84 += x * |x| * clamp(fTime, 0, 1/15) * 2000, within +-150, the
             // same push as the home camera's (HomeCameraMode.ZoomImpulse): the frame's own time, so a held key zooms as far

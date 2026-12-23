@@ -129,6 +129,9 @@ public class PoolThreadEngineCallTests
             "a failed send: the warning goes through EngineCalls"),
         new("net/LiveSession.cs", "live: login send {pk.GetType().Name} failed", null,
             "a failed login send: the warning goes through EngineCalls"),
+        new("net/LiveSession.Balance.cs", "GameTables.Shared(packs, language).CompareBalance()", null,
+            "the packet log's count of the server's other balance numbers: the shared tables (GameTables, WindowTables.GuildTables, " +
+            "loaded on a worker by the window tables too) and BalanceSet.Compared (Ms2.Formats, no engine); the lines go through EngineCalls"),
         new("net/LiveSession.cs", "ContinueWith(_ => active.Dispose()", null,
             "closes the socket (Ms2.Net, no engine)"),
         new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,
@@ -338,6 +341,9 @@ public class PoolThreadEngineCallTests
             "the field material list check: the worker only collects and waits for the finalizers, so that unused material copies are " +
             "destroyed off the main thread while the main thread goes through the list (the case it checks); the scene waits for the " +
             "task in every round"),
+        new("tests/UiAssetsShareCheck.cs", "new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie", null,
+            "the shared layout check: four readers on purpose at once, as NativeWindowArt's worker reads (UiAssets.ReadLayout under " +
+            "its lock, LayoutSymbols; pack reads and JSON, no engine); the check waits for all four"),
     };
 
     static readonly Regex Entry = new(

@@ -410,13 +410,22 @@ public sealed class GuideManager
         StateChanged = true;
     }
 
-    /// <summary>ResetEntity (@0x14138c850): not cleared, and its save id one step back.</summary>
+    /// <summary>
+    /// Not in the client: the record entry that says a 0 of <paramref name="saveId"/> was stored by <see cref="ResetEntity"/> and
+    /// not by this port's old default step (<see cref="ReceiveStates"/>). No event has a save id with the top bit, and the client
+    /// and the servers keep an id they do not know as it is.
+    /// </summary>
+    internal static int ResetMark(int saveId) => saveId | int.MinValue;
+
+    /// <summary>ResetEntity (@0x14138c850): not cleared, and its save id one step back. A 0 of an event that names no step also
+    /// stores its <see cref="ResetMark"/>, or the next login would read it as finished.</summary>
     void ResetEntity(GuideEntity e)
     {
         int step = e.SaveStep;
         if ((uint)step > 0) step--;
         cleared[e.Id] = 0;
         steps[e.SaveId] = step;
+        if (step == 0 && e.DefaultSaveStep && e.SaveId != 0) steps[ResetMark(e.SaveId)] = 1;
         QueueOccurrence(GuideOccurrence.GuideClear, 0);
     }
 
@@ -429,14 +438,20 @@ public sealed class GuideManager
     }
 
     /// <summary>ReceiveStates (@0x14138b280): every event cleared, the steps set (save id 0 skipped; the steps already
-    /// kept stay), and the bits.</summary>
+    /// kept stay), and the bits.
+    /// <para>Not in the client: a 0 of a save id with an event that names no step reads as 1. This port saved such an event as
+    /// 0 before its default was the client's 1, and a character with those records would see its finished guides again. A 0 that
+    /// <see cref="ResetEntity"/> stored stays 0: the record has its <see cref="ResetMark"/>.</para></summary>
     public void ReceiveStates(GuideRecordIn record)
     {
         ClearEntities();
+        var reset = new HashSet<int>();     // every mark first: the record's order is the server's
+        foreach (var (key, _) in record.Steps) if (key < 0) reset.Add(key);
         foreach (var (key, value) in record.Steps)
         {
             if (key == 0) continue;
-            steps[key] = value;
+            steps[key] = value == 0 && !reset.Contains(ResetMark(key)) && !steps.ContainsKey(ResetMark(key))
+                && entities.Values.Any(e => e.SaveId == key && e.DefaultSaveStep) ? 1 : value;
         }
         RecordBits = record.Bits;
     }
