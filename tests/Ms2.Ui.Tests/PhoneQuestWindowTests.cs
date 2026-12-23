@@ -119,6 +119,21 @@ public class PhoneQuestWindowTests
         Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, why: "no", icon: icon).Icons.Single().Color, Is.Not.EqualTo(PhoneKit.White), "off");
     }
 
+    /// <summary>A new quest carries the dot of new things, and its name ends before it.</summary>
+    [Test]
+    public void ANewQuestHasADot()
+    {
+        var c = new Win(3);
+        var (seen, fresh) = (Quest(8), Quest(9));
+        fresh.IsNew = 1;
+        seen.Label = fresh.Label = new string('m', 400);
+        c.W.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = new() { Chapter(1, true, seen, fresh) } });
+        c.W.Settle();
+        PhonePart old = c.W.List.Find("quest 8"), dotted = c.W.List.Find("quest 9");
+        Assert.That((old.Dot, dotted.Dot), Is.EqualTo((false, true)));
+        Assert.That(dotted.Texts[0].Text.Length, Is.LessThan(old.Texts[0].Text.Length));
+    }
+
     /// <summary>A used button clicks once; a chapter has the sound of its opening and an item's slot none.</summary>
     [Test]
     public void ATapClicksUnlessItHasASoundOfItsOwn()

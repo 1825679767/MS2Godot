@@ -238,9 +238,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
                 var p = Card("quest " + n.Id, new PhoneRect(0, y, w, M.Foot), () => Quests.PickRow(row), chosen ? PhoneLook.CardOn : PhoneLook.Card);
                 p.Clicks = true;      // a chapter does not: it opens and shuts with a sound of its own
                 p.Chosen = chosen;
+                p.Dot = n.IsNew != 0;
                 int x = side + Picture(p, StatePicture(QuestWindowState.StateOf(n)), side, M.S(90), M.S(90)) + side, room = w - side - x, middle = y + M.Foot / 2;
                 var (note, ready) = NoteOf(n);
-                Put(p, n.Label, M.S(46), PhoneKit.White, x, note.Length == 0 ? middle : middle - M.S(34), room);
+                Put(p, n.Label, M.S(46), PhoneKit.White, x, note.Length == 0 ? middle : middle - M.S(34), p.Dot ? room - M.S(24) : room);     // clear of the dot
                 Put(p, note, M.S(38), ready ? Good : Soft, x, middle + M.S(32), room, cut: true);
                 into.Add(p);
                 if (!track) return;
