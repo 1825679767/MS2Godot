@@ -466,6 +466,7 @@ public partial class LiveSession
             if (await live.HarnessStep(step, hud, frames, until, Shot, Check)) continue;     // place, sysshop, displayimage, trigger (LiveSession.HarnessRuns.cs)
             if (await live.HousingStep(step, hud, frames, until, Shot, Check)) continue;     // the housing checks (LiveSession.HousingRuns.cs)
             if (await live.UgcDesignStep(step, hud, frames, until, Shot, Check)) continue;     // the item design make (LiveSession.UgcDesignRuns.cs)
+            if (await live.MeratTipStep(step, hud, frames, until, Shot, Check)) continue;     // the merat market's tooltips and icons (LiveSession.MeratRuns.cs)
             if (await live.DungeonSweepStep(step, hud, frames, until, Shot, Check, () => FieldServerNpcs().Where(x => HitNpc(x.ObjectId) && Alive(x)).Select(x => x.ObjectId))) continue;     // the dungeon room sweep and the search dialog match (LiveSession.DungeonSweep.cs)
             if (await live.DungeonMatchStep(step, hud, frames, until, Shot, Check)) continue;
             if (step.StartsWith("warp:"))

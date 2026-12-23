@@ -48,6 +48,16 @@ public partial class HudScene
         else OpenPayback();
     }
 
+    /// <summary>PaybackManagerClient::TogglePaybackDialog (@0x140a8b290, paybackmanagerclient.cpp:148), the market's button: nothing
+    /// without a payback, box 0xd4f in the reset window, else the window opens or closes.</summary>
+    void TogglePayback()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.Payback is not { } manager || !manager.IsAvailable(notify: true)) return;
+        if (manager.IsResetWindow()) ShowPaybackBox(hudModel.Tables.Common(0xd4f));
+        else if (PaybackOpen) payback.Close();
+        else OpenPayback();
+    }
+
     static void ShowPaybackBox(string text) => MessageBoxQueue.Show(MessageBoxQueue.Create(0, text ?? "", null, ""));
 
     void OpenPayback()
