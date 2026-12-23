@@ -50,6 +50,8 @@ public sealed class VipDialogController : UiController
     public Action<VipBenefitItem> ShowClaimedBox = _ => { };
     /// <summary>GetItemUsableState(item): 0 ok, 1 locked, 2 disabled, 3 condition lock.</summary>
     public Func<ItemData, int> ItemUsableState = _ => 0;
+    /// <summary>MyPC::FUN_14152e2f0: the worn item a gift is compared with in its tooltip; null when none.</summary>
+    public Func<Item, Item> WornFor = _ => null;
 
     bool IsVip => VipEndTime() > ServerTime();
 
@@ -139,8 +141,7 @@ public sealed class VipDialogController : UiController
             int id = (int)Rt.ToNumber(args[1]);
             var benefit = Model.Tables.Vip.GetBenefitItem(id);
             if (benefit == null) return null;
-            var tip = ItemTooltip.ById(Model, 4, benefit.ItemId, benefit.ItemRank);
-            return tip;
+            return ItemTooltip.Gift(Model, WornFor, benefit.ItemId, benefit.ItemRank, benefit.ItemCount, benefit.ItemPeriod);
         }
         if (type == "effectIcon")
         {

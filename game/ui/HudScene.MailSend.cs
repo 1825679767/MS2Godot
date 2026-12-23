@@ -8,8 +8,8 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The mail send window: UIMailSendDialog (0x4e4a, movie uimailsenddialog) with its C++ side as
 /// <see cref="MailSendDialogController"/>. The mail list's send and reply buttons open it; its send goes out as Mail 0x2D mode 1
-/// through the live session; the book's "sent" (mode 1) closes it. STILL-OPEN: the send draft (attachments, meso, fee) and the
-/// block check (CBlockManager 0xb) before it opens (see the controller).
+/// through the live session; the book's "sent" (mode 1) closes it. The block check (CBlockManager 0xb) before it opens is the mail
+/// list's onSendMail (<see cref="MailListController"/>); the send draft (attachments, meso, fee) goes nowhere (see the controller).
 /// </summary>
 public partial class HudScene
 {
@@ -78,7 +78,8 @@ public partial class HudScene
             case Key.Enter: return mailSend.OnKeyCode(MailSendDialogController.EnterKey);
             case Key.Tab: return mailSend.OnKeyCode(MailSendDialogController.TabKey);
         }
-        if (k.Unicode >= 0x20) mailSendTyped = true;   // a typed character (vfunc_74)
+        int ch = k.Keycode switch { Key.Backspace => 8, Key.Escape => 0x1b, _ => (int)k.Unicode };
+        if (MailSendDialogController.CharChangesText(ch)) mailSendTyped = true;   // vfunc_74
         return false;
     }
 

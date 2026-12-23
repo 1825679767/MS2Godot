@@ -202,6 +202,13 @@ public sealed record GuildVsGameUnregisterRequest : IProfileOutPacket {
     public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(GuildModes.Send(0x74, profile)); }
 }
 
+/// <summary>CGuildManager::SendGuildMode120 (@0x1413c7cb0, guildmanager.cpp:3392-3394): enter the opened vs game (u8 0x78).</summary>
+public sealed record GuildVsGameEnterRequest : IProfileOutPacket {
+    public Outbound Op => Outbound.Guild;
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) { w.WriteByte(GuildModes.Send(0x78, profile)); }
+}
+
 /// <summary>CGuildManager::FUN_1413bb490 (@0x1413bb490, guildmanager.cpp:1046): send a storage item to a member (u8 0x6d, ItemEntity, the receiver's name).</summary>
 public sealed record GuildStorageGiftRequest(GuildStorageItem Item, string Receiver) : IProfileOutPacket {
     public Outbound Op => Outbound.Guild;

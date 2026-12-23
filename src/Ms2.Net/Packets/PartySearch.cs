@@ -144,6 +144,8 @@ public sealed partial class PartyBook {
     /// <summary>A system notice by common string id and its arguments (FUN_141275260(id, 1, 1), FUN_140f8ff40, the formatted
     /// PartyRecruitMessage @0x141632340 with the error's type and result).</summary>
     public event Action<int, object[]> Notice;
+    /// <summary>A chat log line of a common string id and its kind (FUN_1412751b0(BlockFormat(id), kind)).</summary>
+    public event Action<int, int> ChatLine;
     /// <summary>A message box of a common string id (FUN_140d73bc0(id, 0, 0, "")).</summary>
     public event Action<int> Box;
     /// <summary>A message box of a common string key (ShowMessageBox(GetStringCommonByKey(key), 0, 0, "")).</summary>
@@ -189,11 +191,11 @@ public sealed partial class PartyBook {
         playSound?.Invoke(InviteSound);
     }
 
-    /// <summary>SendPartyInviteFromRecruit (:792) and SendPartyMode23 (:775): nothing without a leader name; the own name is
-    /// notice 0x32e; else the join send and the sound.</summary>
+    /// <summary>SendPartyInviteFromRecruit (:792) and SendPartyMode23 (:775): nothing without a leader name; the own name
+    /// (compared with its case) is the chat line 0x32e of kind 0xe; else the join send and the sound.</summary>
     public void JoinRecruit(PartyRecruit recruit, string ownName) {
         if (recruit == null || string.IsNullOrEmpty(recruit.LeaderName)) return;
-        if (string.Equals(recruit.LeaderName, ownName, StringComparison.OrdinalIgnoreCase)) { Notice?.Invoke(0x32e, Array.Empty<object>()); return; }
+        if (recruit.LeaderName == ownName) { ChatLine?.Invoke(0x32e, 0xe); return; }
         Send(new PartyRecruitJoinRequest(recruit.PartyId, recruit.LeaderName, recruit.Id));
         PlaySound(InviteSound);                             // :787
     }

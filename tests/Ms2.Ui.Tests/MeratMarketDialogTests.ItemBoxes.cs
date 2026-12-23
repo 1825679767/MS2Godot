@@ -97,12 +97,12 @@ public partial class MeratMarketDialogTests
         var (t, model) = Tables();
         var c = new MeratMarketDialogController { Send = _ => { } };
         Load(c, model);
-        Assume.That(t.Items.Get(c.MusicScoreItemId), Is.Not.Null, "the score item in this data");
+        Assume.That(t.Items.Get(model.MusicScoreItemId), Is.Not.Null, "the score item in this data");
         var p = Listing(7, 0);
         p.Ugc.CategoryId = 401;
         p.Ugc.Music = new MeratMusicNote(5, 61000, 3, "writer", "title", "", 0, 0, 0, "");
         var item = c.CreateProductItem(p);
-        Assert.That(item?.ItemId, Is.EqualTo(c.MusicScoreItemId));
+        Assert.That(item?.ItemId, Is.EqualTo(model.MusicScoreItemId));
         Assert.That((item.Record.HasMusic, item.Record.MusicTitle, item.Record.MusicWriter, item.Record.MusicDuration, item.Record.MusicCategory, item.Record.MusicState),
             Is.EqualTo((true, "title", "writer", 61000, 3, (byte)1)));
     }

@@ -22,6 +22,9 @@ public sealed partial class ItemTooltip
         0x15, 0x16, 0x1f, 5, 6, 8, 9, 0xb, 0xc,
     };
 
+    /// <summary>The GMS2 client's order (GMS2_64 @0x1405368bf): the same with its own ids of the bonus attack stats, 0x21 and 0x22.</summary>
+    static readonly int[] CompareStatOrderGms2 = Array.ConvertAll(CompareStatOrder, s => s switch { 0x1d => 0x21, 0x1e => 0x22, _ => s });
+
     /// <summary>FormatTenthsPercent (astooltip.cpp:4650): FormatStringId(0x98e, "{0:0.1f}" of tenths / 10), the built-in
     /// string whose text is the number with a % sign.</summary>
     static string TenthsPercent(int tenths) => ClientFormat.Format("{0:0.1f}", tenths / 10.0f) + "%";
@@ -46,7 +49,7 @@ public sealed partial class ItemTooltip
         var rows = new List<object>();
         Dictionary<string, object> Row(string name, string key, string value, bool up) =>
             new() { ["statName"] = name, [key] = value, ["up"] = up };
-        foreach (int s in CompareStatOrder)
+        foreach (int s in Tables.Locale == "NA" ? CompareStatOrderGms2 : CompareStatOrder)
         {
             int v = stat[s];
             if (v == 0) continue;

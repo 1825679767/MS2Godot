@@ -92,6 +92,22 @@ public class CrashMarkerTests
     }
 
     [Test]
+    public void ACopyStillRunsAfterTheClockWasSet()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Ignore("Linux counts a start time from the boot");
+        using var other = System.Diagnostics.Process.Start("sleep", "30");
+        var real = CrashMarker.ProgramOf;
+        try
+        {
+            long moved = DateTime.UtcNow.Ticks - TimeSpan.TicksPerHour;
+            Assert.That(CrashMarker.ProcessAlive(other.Id, moved), Is.False, "another program has the id");
+            CrashMarker.ProgramOf = _ => "/opt/game";
+            Assert.That(CrashMarker.ProcessAlive(other.Id, moved), Is.True, "the same program: a copy of the game, its start time moved with the clock");
+        }
+        finally { CrashMarker.ProgramOf = real; other.Kill(); }
+    }
+
+    [Test]
     public void ATempFileOfARunStillWritingIsNeitherACrashNorRemovedButAStaleOneGoes()
     {
         string fresh = Path.Combine(dir, "running-300.tmp"), stale = Path.Combine(dir, "running-301.tmp");
@@ -151,13 +167,19 @@ public class CrashMarkerTests
         Log(logs, "webview.log", CrashMarker.RunToken(100, 5000));       // another log
         Assert.That(Path.GetFileName(CrashMarker.PreviousLog(log, crashed)), Is.EqualTo("godot2026-12-20T18.10.11.log"));
         Assert.That(CrashMarker.PreviousLog(log, Array.Empty<CrashMarker.CrashedRun>()), Is.Null, "no crashed run, no log");
-        string kept = CrashMarker.KeepLastCrashLog(log, crashed);
+        Log(logs, CrashMarker.LastCrashLogName, "an older crash");
+        string kept = CrashMarker.KeepLastCrashLog(log, crashed, out _, out string source);
         Assert.That(kept, Is.EqualTo(Path.Combine(logs, CrashMarker.LastCrashLogName)));
-        Assert.That(File.ReadAllText(kept), Does.EndWith("crashed run"));
+        Assert.That(File.ReadAllText(source), Does.EndWith("crashed run"));
+        Assert.That(File.ReadAllText(kept), Is.Empty, "never the log as it is: CrashDetails.AddTo writes it without names and secrets");
         Assert.That(CrashMarker.LastCrashLogName.StartsWith("godot", StringComparison.Ordinal), Is.False,
             "the engine's rotation removes the oldest files named like its log; the kept copy is not one of them");
         Log(logs, "godot2026-12-21T09.00.00.log", CrashMarker.RunToken(100, 5000) + "\na later start of the same run id");
-        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("a later start of the same run id"), "the newest holding it");
+        CrashMarker.KeepLastCrashLog(log, crashed, out _, out source);
+        Assert.That(File.ReadAllText(source), Does.EndWith("a later start of the same run id"), "the newest holding it");
+        File.Delete(kept);
+        Directory.CreateDirectory(kept);   // the file cannot be made
+        Assert.That(CrashMarker.KeepLastCrashLog(log, crashed, out _, out _), Is.Null, "the box then names no file");
     }
 
     [Test]
@@ -174,7 +196,9 @@ public class CrashMarkerTests
         File.WriteAllText(CrashMarker.MarkerPath(dir, 200), "6000");
         Assert.That(CrashMarker.Begin(dir, 300, 7000, (p, t) => p == 200, out var crashed), Is.True, "copy A is the crash, copy B still runs");
         Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(100, 5000) }));
-        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("copy A"), "not the newer log of the copy that still runs");
+        Assert.That(CrashMarker.KeepLastCrashLog(log, crashed, out var run, out string source), Is.Not.Null);
+        Assert.That(File.ReadAllText(source), Does.EndWith("copy A"), "not the newer log of the copy that still runs");
+        Assert.That(run, Is.EqualTo(new CrashMarker.CrashedRun(100, 5000)), "the run whose log it is");
     }
 
     [Test]
@@ -188,6 +212,7 @@ public class CrashMarkerTests
         File.WriteAllText(CrashMarker.MarkerPath(dir, 100), "");
         Assert.That(CrashMarker.Begin(dir, 200, 9000, (_, _) => true, out var crashed), Is.True);
         Assert.That(crashed, Is.EqualTo(new[] { new CrashMarker.CrashedRun(100, 0) }));
-        Assert.That(File.ReadAllText(CrashMarker.KeepLastCrashLog(log, crashed)), Does.EndWith("the run"));
+        CrashMarker.KeepLastCrashLog(log, crashed, out _, out string source);
+        Assert.That(File.ReadAllText(source), Does.EndWith("the run"));
     }
 }

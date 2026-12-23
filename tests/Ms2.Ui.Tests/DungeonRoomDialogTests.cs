@@ -32,7 +32,7 @@ public class DungeonRoomDialogTests
 
     sealed class Env
     {
-        public readonly List<string> Notices = new();
+        public readonly List<string> Notices = new(), Boxes = new();
         public PartyBook Book = new();
         public DungeonRoomDialogController C;
         public UiHost Host;
@@ -44,7 +44,7 @@ public class DungeonRoomDialogTests
         var t = Tables();
         var e = new Env();
         if (book != null) e.Book = book;
-        e.C = new DungeonRoomDialogController(e.Book) { Notice = e.Notices.Add, LocalPlayer = () => (level, 0u) };
+        e.C = new DungeonRoomDialogController(e.Book) { KeyBox = e.Boxes.Add, NoticeText = e.Notices.Add, LocalPlayer = () => (level, 0u) };
         before?.Invoke(e.C);
         if (!load) return e;
         var (rt, p) = src.Open(e.C.Movie, r => r.Budget = 20_000_000, e.C.Libraries);
@@ -132,7 +132,7 @@ public class DungeonRoomDialogTests
         var c2 = new DungeonRoomDialogController(new PartyBook()) { PreloadTables = Tables() };
         Assert.That(c2.OpenDungeonOrRoom(room.Id), Is.True);
         Assert.That(c2.Room?.Id, Is.EqualTo(room.Id));
-        var c3 = new DungeonRoomDialogController(new PartyBook()) { PreloadTables = Tables(), Notice = _ => { } };
+        var c3 = new DungeonRoomDialogController(new PartyBook()) { PreloadTables = Tables(), KeyBox = _ => { } };
         Assert.That(c3.OpenRoom(uint.MaxValue), Is.False, "an unknown room opens nothing");
     }
 
@@ -260,23 +260,24 @@ public class DungeonRoomDialogTests
         Assert.That(e.C.Room.Id, Is.EqualTo(room.Id));
         Assert.That(e.C.OpenDungeonOrRoom(dungeon), Is.True);
         Assert.That(e.C.Room.Id, Is.EqualTo(Rooms().GetFirstRoom(dungeon).Id));
-        Assert.That(e.Notices, Is.Empty);
+        Assert.That(e.Boxes, Is.Empty);
         Assert.That(e.C.OpenDungeonOrRoom(100001), Is.False);   // over 100000: a room id the table lacks
         Assert.That(e.C.OpenDungeonOrRoom(77), Is.False);       // a dungeon id with no rooms
-        Assert.That(e.Notices, Is.EqualTo(new[] { "s_msg_preparing", "s_msg_preparing" }));
+        Assert.That(e.Boxes, Is.EqualTo(new[] { "s_msg_preparing", "s_msg_preparing" }));
+        Assert.That(e.Notices, Is.Empty);
         Assert.That(e.C.Room.Id, Is.EqualTo(Rooms().GetFirstRoom(dungeon).Id), "a failed open leaves the room");
     }
 
     [Test]
     [GameData]
-    public void AGroupWithNoRoomsShowsTheNoticeAndCloses()
+    public void AGroupWithNoRoomsShowsTheBoxAndCloses()
     {
         int empty = 0;
         for (int t = 1; t <= 14 && empty == 0; t++)
             if (Rooms().GetGroupRooms(t).Count == 0) empty = t;
         if (empty == 0) Assert.Ignore("every group type has rooms (or the table has none and the test is moot)");
         var e = Make(c => c.SetGroupType(empty));
-        Assert.That(e.Notices, Does.Contain("s_room_dungeon_notFoundList"));
+        Assert.That(e.Boxes, Does.Contain("s_room_dungeon_notFoundList"));
         Assert.That(e.C.Room, Is.Null);
     }
 
@@ -286,7 +287,7 @@ public class DungeonRoomDialogTests
     {
         // The favourites (group 0) have no rooms, so the recommended or the normal group shows.
         var f = Make(c => c.SetGroupType(0));
-        Assert.That(f.Notices, Does.Not.Contain("s_room_dungeon_notFoundList"));
+        Assert.That(f.Boxes, Does.Not.Contain("s_room_dungeon_notFoundList"));
         if (f.C.Room != null) Assert.That(f.C.CurrentGroup, Is.AnyOf(1, 2));
     }
 

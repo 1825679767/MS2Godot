@@ -63,9 +63,7 @@ public sealed class MarketBillParam
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
 /// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
-/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4) and the per-row tooltip
-/// callbacks (m_dgTooltip) of the other callers: the cash shop, the merat market (:5035), the blueprint market, the ad-push limited
-/// dialog and the payback bill. VipGoodsShop and MailList already wire theirs.</para>
+/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {
@@ -83,8 +81,6 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>FUN_1418fec00(payType, amount): an amount as the currency's text; GetCurrencyName(payType).</summary>
     public Func<int, long, string> PriceText = (_, a) => a.ToString();
     public Func<int, string> CurrencyName = t => t.ToString();
-    /// <summary>ShowSystemNotice(text) for the gift refusals (strings 0xa6d, 0xa6e).</summary>
-    public Action<string> Notice = _ => { };
     /// <summary>The local player's name (MyPC::vfunc_77), for the own-name gift refusal.</summary>
     public Func<string> PlayerName = () => "";
     /// <summary>FindBlockedAction(0x26) with ShowBlockNotice(block, 0x26, 0) (uimarketbilldialog.cpp:369): true when the buy
@@ -473,17 +469,20 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>HasItemType (@0x140ea9c30, uimarketbilldialog.cpp:811): a row's item (vfunc_1, 0 skipped) is of the type.</summary>
     public bool HasItemType(int type) => AnyItem(d => d.Type == type);
 
-    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d; with a local player
+    /// <summary>FUN_140d73bc0: an OK box of a common string id.</summary>
+    void OkBox(int id) => ShowBox(MessageBoxQueue.Create(0, TextId?.Invoke(id) ?? "", null, ""));
+
+    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the box 0xa6d; with a local player
     /// (:896-914, none: both checks skipped) the own name is 0xa6e, and outside the cash shop (dialog id 0x4ebc) a name the buddy
     /// list blocks is the box s_cashshop_err_fail_gift_block and the bill stays open. Then the gift question
     /// (<see cref="AskGift"/>) when it applies, else m_dgGift once and the close.</summary>
     public void ClickGiftOk(string name, string message)
     {
         if (IsClosed || CloseAsked || Param == null) return;
-        if (name.Length == 0) { Notice(TextId?.Invoke(0xa6d) ?? ""); return; }
+        if (name.Length == 0) { OkBox(0xa6d); return; }
         if (Host?.Model is { HasLocalPlayer: true })                               // GetLocalPlayer() (uimarketbilldialog.cpp:896)
         {
-            if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { Notice(TextId?.Invoke(0xa6e) ?? ""); return; }
+            if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { OkBox(0xa6e); return; }
             if (Param.DialogId != 0x4ebc && BlockedBuddy(name))                   // uimarketbilldialog.cpp:906-913
             {
                 ShowBox(MessageBoxQueue.CreateWithCallback(T("s_cashshop_err_fail_gift_block"), 0, (_, _) => true));
