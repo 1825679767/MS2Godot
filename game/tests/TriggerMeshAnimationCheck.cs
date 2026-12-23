@@ -107,6 +107,10 @@ public partial class TriggerMeshAnimationCheck : Node
         State($"{name}: flag 0", true);
         int batches = draws.Values.SelectMany(d => d).Select(d => d.Batch).Distinct().Count();
         Is(triggers.Still.StoppedBatches == batches, $"{name}: {triggers.Still.StoppedBatches} stopped draws for {batches} batches");
+        // the groups of one built mesh share its stopped copy
+        int built = draws.Values.SelectMany(d => d).Select(d => d.Batch.Mesh).Distinct().Count(), held = draws.Values.SelectMany(d => d).Select(d => d.D.Mm.Mesh).Distinct().Count();
+        Is(held == built, $"{name}: {held} stopped meshes for {built} drawn ones");
+        GD.Print($"trigger mesh animation check: {name}: {batches} batches, {built} meshes, {held} stopped meshes");
 
         Send(all, (_, _) => (true, 1), 0);
         State($"{name}: flag 1", false);

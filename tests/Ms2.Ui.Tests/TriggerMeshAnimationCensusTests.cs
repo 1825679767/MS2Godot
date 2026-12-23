@@ -19,7 +19,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class TriggerMeshAnimationCensusTests
 {
-    sealed record Kind(string Entry, bool Material, bool Moves, bool Particles, bool Held, bool Clear);
+    sealed record Kind(string Entry, bool Material, bool Moves, bool Particles, bool Held, bool Clear, bool Haze, bool Tested);
 
     // the script actions' names: set the mesh, set a random one of the meshes, set the mesh's animation
     const string SetMesh = "\uba54\uc26c\ub97c\uc124\uc815\ud55c\ub2e4", SetRandomMesh = "\ub79c\ub364" + SetMesh,
@@ -73,7 +73,7 @@ public class TriggerMeshAnimationCensusTests
         int fields = 0, meshes = 0, still = 0, moving = 0;
         var rows = new List<string>();
         // dynamic meshes with their own animation: shown at the load or by a script, and of those the ones each server stops
-        int shownAtLoad = 0, everShown = 0, mapFlagStops = 0, mapFlagRuns = 0, scriptRuns = 0;
+        int apart = 0, shownAtLoad = 0, everShown = 0, mapFlagStops = 0, mapFlagRuns = 0, scriptRuns = 0;
         foreach (var x in packs.List(XBlock.Archive))
         {
             if (!x.StartsWith("xblock/", StringComparison.OrdinalIgnoreCase) || !x.EndsWith(".xblock", StringComparison.OrdinalIgnoreCase)) continue;
@@ -97,13 +97,15 @@ public class TriggerMeshAnimationCensusTests
                             var md = ModelData.Load(nif);
                             return new Kind(entry, md.Meshes.Any(m => m.AnimatesMaterial), SelfAnimation.MovesModel(KfAnimation.FromControllers(nif, loopWhenAnyLoops: true), md),
                                             EffectScene.LoadParticlesOnly(nif) != null, md.Meshes.Any(m => m.AlphaHeld || m.UvHolds.Count > 0),
-                                            md.Meshes.All(m => m.AlphaAnim is { } a && a.At(0) < 0.02f));
+                                            md.Meshes.All(m => m.AlphaAnim is { } a && a.At(0) < 0.02f),
+                                            md.Meshes.Any(m => m.Shimmer && m.HasOwnControllers), md.Meshes.Any(m => !m.Shimmer && !m.AlphaBlendOn && m.AlphaTests && m.HasOwnControllers));
                         });
                     kinds[llid] = k;
                 }
                 if (k == null || !(k.Material || k.Moves || k.Particles || k.Held)) continue;
                 bool isStatic = e.HasMixin("Bakeable") && e.Bool("IsStatic");
                 if (isStatic) still++; else moving++;
+                if (!isStatic && (k.Haze || k.Tested)) apart++;
                 script ??= Scripts(packs, scripts.GetValueOrDefault(name) ?? new());
                 int id = (int)e.Number("TriggerObjectID");
                 bool load = e.Bool("IsVisible", true), shown = load || script.Value.Shown.Contains(id), animated = script.Value.Animated.Contains(id), flag = e.Bool("MinimapInVisible");
@@ -113,7 +115,7 @@ public class TriggerMeshAnimationCensusTests
                     if (shown) { everShown++; if (flag) mapFlagRuns++; else mapFlagStops++; if (animated) scriptRuns++; }
                 }
                 rows.Add(string.Join('\t', name, id, k.Entry, isStatic ? "static" : "dynamic",
-                                     (k.Material ? "M" : "") + (k.Moves ? "T" : "") + (k.Particles ? "P" : "") + (k.Held ? "H" : "") + (k.Clear ? "0" : ""),
+                                     (k.Material ? "M" : "") + (k.Moves ? "T" : "") + (k.Particles ? "P" : "") + (k.Held ? "H" : "") + (k.Clear ? "0" : "") + (k.Haze ? "S" : "") + (k.Tested ? "A" : ""),
                                      load ? "load" : shown ? "script" : "never", flag ? 1 : 0, animated ? 1 : 0));
             }
         }
@@ -122,6 +124,8 @@ public class TriggerMeshAnimationCensusTests
                                        $"{shownAtLoad} shown at the load, {everShown} shown at the load or by a script: {mapFlagRuns} with MinimapInVisible, {mapFlagStops} without, {scriptRuns} animated by a script");
         unread.Check();
         Assert.That(moving, Is.GreaterThan(0));
+        // world/TriggerMeshAnimation holds the colour draws only: a haze or an alpha tested shadow would move on
+        Assert.That(apart, Is.Zero, "dynamic trigger meshes whose haze or alpha tested shadow animates");
     }
 
     [Test] [GameData("kms")] public void KmsTriggerMeshesThatAnimateThemselves() => Census("MS2_DATA");

@@ -14,8 +14,8 @@ namespace Ms2Godot.World;
 /// record and nothing runs in between. A field where no mesh stops has no such draw. A static entity is not one of these:
 /// the client updates it only at a record, and FieldBuilder holds its controllers already.
 /// STILL-OPEN: a running mesh starts from time 0 at each record in the client; here it is on the field's clock, so a looping
-/// one differs in phase, and a clamped one (the light walls) stands at its end at once instead of playing to it. The
-/// shadow-only copies keep the running material.
+/// one differs in phase, and a clamped one (the light walls) stands at its end at once instead of playing to it. Shadow
+/// and haze copies are not held: no dynamic trigger mesh of the data shows its animation there (TriggerMeshAnimationCensusTests).
 /// </summary>
 public sealed class TriggerMeshAnimation
 {
@@ -23,6 +23,9 @@ public sealed class TriggerMeshAnimation
     readonly List<AlphaSort.Entry> sorted;
     readonly Func<ModelMesh, ArrayMesh> build;
     readonly Dictionary<MultiMesh, MultiMesh> stopped = new(), running = new();
+    // one stopped mesh and material per drawn one: an opaque mesh's groups share theirs (FieldBuilder.AddDrawCells)
+    readonly Dictionary<Mesh, ArrayMesh> heldMeshes = new();
+    readonly Dictionary<ShaderMaterial, ShaderMaterial> heldMaterials = new();
 
     /// <summary>The field's camera fade, which holds the same copies.</summary>
     public FieldFade CameraFade;
@@ -80,8 +83,8 @@ public sealed class TriggerMeshAnimation
             var twin = new MultiMeshInstance3D
             {
                 Name = node.Name + "_stopped", Multimesh = to, Transform = node.Transform, Layers = node.Layers, CastShadow = node.CastShadow,
-                SortingOffset = node.SortingOffset, CustomAabb = node.CustomAabb,
-                MaterialOverride = node.MaterialOverride is ShaderMaterial own ? ModelBuilder.StoppedCopy(own, mesh) : null,
+                SortingOffset = node.SortingOffset, CustomAabb = node.CustomAabb, Visible = node.Visible,
+                MaterialOverride = node.MaterialOverride is ShaderMaterial own ? HeldMaterial(own, mesh) : null,
             };
             foreach (var p in InstanceParams)
             {
@@ -109,9 +112,14 @@ public sealed class TriggerMeshAnimation
     /// <summary>The mesh's geometry with a stopped copy of its material (one surface, as every field mesh).</summary>
     ArrayMesh HeldMesh(Mesh src, ModelMesh mesh)
     {
-        if (src == null || src.GetSurfaceCount() == 0 || src.SurfaceGetMaterial(0) is not ShaderMaterial material) return null;
-        var held = build(mesh);
-        held.SurfaceSetMaterial(0, ModelBuilder.StoppedCopy(material, mesh));
-        return held;
+        if (src == null) return null;
+        if (heldMeshes.TryGetValue(src, out var held)) return held;
+        if (src.GetSurfaceCount() == 0 || src.SurfaceGetMaterial(0) is not ShaderMaterial material) return null;
+        held = build(mesh);
+        held.SurfaceSetMaterial(0, HeldMaterial(material, mesh));
+        return heldMeshes[src] = held;
     }
+
+    ShaderMaterial HeldMaterial(ShaderMaterial src, ModelMesh mesh) =>
+        heldMaterials.TryGetValue(src, out var held) ? held : heldMaterials[src] = ModelBuilder.StoppedCopy(src, mesh);
 }
