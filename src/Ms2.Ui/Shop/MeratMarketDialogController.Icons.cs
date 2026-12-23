@@ -196,7 +196,7 @@ public sealed partial class MeratMarketDialogController
             if (m.Type == 3)
             {
                 if (m.Currency == 3) RefuseBuyAll("s_meratmarket_error_buy_equipall_limited");
-                else OpenBuyBill(new[] { (p, first.SellerId, ProductCurrency(p)) }, 3, 1);
+                else OpenBuyBill(new[] { (p, first.SellerId, MeratProductRules.BillCurrency(p)) }, 3, 1);
                 return;
             }
             if (m.Currency == 3 && (m.CouponFlags & 1) != 0)
@@ -209,13 +209,13 @@ public sealed partial class MeratMarketDialogController
         {
             if (icons.Count > 1 || first.Product is not { } score) return;
             long price = score.Kind == 1 ? score.Ugc?.Price ?? 0 : SalePrice(score.Premium);
-            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(ProductCurrency(score)), price, IsMusic(score))) return;
+            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(MeratProductRules.BillCurrency(score)), price, IsMusic(score))) return;
         }
         var items = new List<(MeratProduct, long, int)>();
         foreach (var icon in icons.Values)
         {
             if (icon.Product == null || icon.Product is { Kind: 0, Premium.Type: 6 }) continue;
-            items.Add((icon.Product, icon.SellerId, ProductCurrency(icon.Product)));
+            items.Add((icon.Product, icon.SellerId, MeratProductRules.BillCurrency(icon.Product)));
         }
         if (items.Count == 0) return;
         OpenBuyBill(items, 1, 3, validate: false);

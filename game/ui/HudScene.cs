@@ -4928,6 +4928,7 @@ public partial class HudScene : Node, IUiStageHost
         },
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
+        MeratMarketClosing = () => hudModel?.MeratMarketClosing == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),
         // STILL-OPEN: the charge page (a web page) is not drawn
         ChargeRequested = _ => { },
