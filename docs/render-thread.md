@@ -437,7 +437,8 @@ exception, the registers, the stack of the thread that crashed, and the build id
 names in it, a release build has none. The next start of the game moves it into `last-crash.log`.
 
 - **It runs only in a crash.** Before that it costs one signal stack per thread (64 KB of address space, no memory until
-  it is used; 20,000 threads started and joined one after the other take about a second). An editor and a debug template keep Godot's own
+  it is used; 20,000 threads started and joined one after the other take about a second). A null reference caught in C# takes
+  the same 2 to 3 microseconds with and without the patch, on .NET's garbage collector and on Satori. An editor and a debug template keep Godot's own
   handler.
 - **It works in a broken process.** The Linux handler uses system calls and memory that `/proc/self/maps` shows as readable: no
   allocation, no lock, and no `backtrace()`, which can wait for the lock of the library loader. It walks the stack by itself, by the
@@ -450,7 +451,10 @@ names in it, a release build has none. The next start of the game moves it into 
   names of the C# functions are in what the runtime writes to standard error, which the game keeps.
 - **On Windows the runtime does not hand on everything.** For a fault in native code that C# code has called it ends the process at
   once. The handler records such a fault before any other handler runs. A library may still take the fault and the game goes on, so the
-  record says when it was written, and a run writes at most eight of them.
+  record says when it was written, and a run writes at most eight of them. The next start of the game does not take such a
+  record for the end when the run went on writing to its log, and a clean quit removes it. The look at the stack can fault itself
+  when the stack is damaged: the handler then goes back and lets the first fault go its way. A fault that a library takes costs
+  5 to 10 microseconds more.
 - **The process ends as before**, with the same signal and exit code, so `coredumpctl` and the Windows event log still
   have it.
 - **Nothing private.** Files are named without their folder; a register that is no address and looks like text is left out; no
@@ -464,7 +468,9 @@ ids), and another build of the same source does not replace it, so it has to be 
 release's `symbols` archives.
 
 `engine/repro/crashrecord/run.sh <Godot source> <out dir>` forces 15 kinds of crash on two threads and checks the
-record and the exit code of each, without an engine build.
+record and the exit code of each, without an engine build. `run-windows.sh` beside it does so for what is special on Windows,
+with a MinGW-w64 and Wine: faults that a library takes itself, below C# code and with a damaged stack, and a crash while
+other threads take theirs.
 
 A small C# export that dies on purpose, one run per row and garbage collector (.NET's and Satori), Linux:
 

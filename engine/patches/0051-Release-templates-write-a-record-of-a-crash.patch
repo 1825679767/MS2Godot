@@ -14,34 +14,35 @@ the library loader. The default action follows, so the process ends as before.
 Windows: SetUnhandledExceptionFilter, chained to the filter that was there, and SIGABRT. Memory is read through
 ReadProcessMemory, the stack is walked with RtlVirtualUnwind, and each thread keeps 64 KB of its stack for a stack
 overflow. The .NET runtime ends the process for a fault in native code that C# code has called, without calling the
-filter. A vectored handler records those before any other handler runs, and the record says so.
+filter. A vectored handler records those before any other handler runs, and the record says so. It must not change how a
+fault ends that another library takes: a fault of its own walk up the stack brings it back to where it began.
 
 Both are installed before the .NET runtime, which handles the faults of C# code itself and hands on the others. Editors
 and debug templates are unchanged.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- core/os/crash_record_text.h                   |  137 ++
- core/os/os.h                                  |    1 +
- core/os/thread.cpp                            |    5 +
- core/os/thread.h                              |    2 +
- main/main.cpp                                 |    5 +
- platform/linuxbsd/SCsub                       |    1 +
- platform/linuxbsd/crash_handler_linuxbsd.cpp  |   22 +
- platform/linuxbsd/crash_handler_linuxbsd.h    |    3 +
- platform/linuxbsd/crash_record_linuxbsd.cpp   | 1248 +++++++++++++++++
- platform/linuxbsd/crash_record_linuxbsd.h     |   60 +
- platform/linuxbsd/os_linuxbsd.cpp             |   10 +
- platform/linuxbsd/os_linuxbsd.h               |    1 +
- platform/windows/SCsub                        |    1 +
- platform/windows/crash_handler_windows.h      |    3 +
- .../windows/crash_handler_windows_seh.cpp     |   22 +
- .../windows/crash_handler_windows_signal.cpp  |   22 +
- platform/windows/crash_record_windows.cpp     |  552 ++++++++
- platform/windows/crash_record_windows.h       |   57 +
- platform/windows/os_windows.cpp               |    9 +
- platform/windows/os_windows.h                 |    1 +
- 20 files changed, 2162 insertions(+)
+ core/os/crash_record_text.h                       |  137 +++++
+ core/os/os.h                                      |    1 +
+ core/os/thread.cpp                                |    5 +
+ core/os/thread.h                                  |    2 +
+ main/main.cpp                                     |    5 +
+ platform/linuxbsd/SCsub                           |    1 +
+ platform/linuxbsd/crash_handler_linuxbsd.cpp      |   22 +
+ platform/linuxbsd/crash_handler_linuxbsd.h        |    3 +
+ platform/linuxbsd/crash_record_linuxbsd.cpp       | 1248 +++++++++++++++++++++++++++++++++++++++++
+ platform/linuxbsd/crash_record_linuxbsd.h         |   60 ++
+ platform/linuxbsd/os_linuxbsd.cpp                 |   10 +
+ platform/linuxbsd/os_linuxbsd.h                   |    1 +
+ platform/windows/SCsub                            |    1 +
+ platform/windows/crash_handler_windows.h          |    3 +
+ platform/windows/crash_handler_windows_seh.cpp    |   22 +
+ platform/windows/crash_handler_windows_signal.cpp |   22 +
+ platform/windows/crash_record_windows.cpp         |  605 ++++++++++++++++++++
+ platform/windows/crash_record_windows.h           |   57 ++
+ platform/windows/os_windows.cpp                   |    9 +
+ platform/windows/os_windows.h                     |    1 +
+ 20 files changed, 2215 insertions(+)
  create mode 100644 core/os/crash_record_text.h
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.cpp
  create mode 100644 platform/linuxbsd/crash_record_linuxbsd.h
@@ -1868,10 +1869,10 @@ index 70cd180..30bc109 100644
  }
 diff --git a/platform/windows/crash_record_windows.cpp b/platform/windows/crash_record_windows.cpp
 new file mode 100644
-index 0000000..aecb1b7
+index 0000000..a7b2746
 --- /dev/null
 +++ b/platform/windows/crash_record_windows.cpp
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,605 @@
 +/**************************************************************************/
 +/*  crash_record_windows.cpp                                                */
 +/**************************************************************************/
@@ -2095,18 +2096,36 @@ index 0000000..aecb1b7
 +	return r_context.Rsp > before && is_code(r_context.Rip) ? STEP_FRAME : STEP_LOST;
 +}
 +
++// Whether a library's header says that it holds C# code, like the runtime's own System.Private.CoreLib.dll.
++static bool has_csharp(const Module &p_module) {
++	IMAGE_DOS_HEADER dos;
++	IMAGE_NT_HEADERS64 header;
++	return read_memory(p_module.base, dos) && dos.e_magic == IMAGE_DOS_SIGNATURE && read_memory(p_module.base + dos.e_lfanew, header) &&
++			header.Signature == IMAGE_NT_SIGNATURE && header.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR].VirtualAddress != 0;
++}
++
++// By hand: the C library's functions for it can allocate memory for the thread's language, and the fault may be in the heap.
++static bool is_name(const char *p_name, const char *p_lower_case) {
++	while (*p_name && (*p_name >= 'A' && *p_name <= 'Z' ? *p_name + ('a' - 'A') : *p_name) == *p_lower_case) {
++		p_name++;
++		p_lower_case++;
++	}
++	return *p_name == *p_lower_case;
++}
++
 +// Whether the .NET runtime ends the process for a fault there: one in native code that C# code has called. A fault in the
-+// runtime's own code is not one, the runtime makes some of those an exception of C#.
++// runtime's own code or in C# code is not one, the runtime makes some of those an exception of C#.
 +static bool is_below_csharp(const CONTEXT *p_context) {
 +	read_modules();
 +	static CONTEXT context;
 +	context = *p_context;
 +	for (int i = 0; i < MAX_FRAMES; i++) {
 +		const Module *module = module_of(context.Rip);
-+		if (!module && i > 0) {
-+			return true; // Generated code: step_up() has seen that it is code.
++		// Generated code or a library of the runtime's. A call to a wrong address has no code in the first place.
++		if (module ? has_csharp(*module) : is_code(context.Rip)) {
++			return i > 0;
 +		}
-+		if (module && _stricmp(module->name, "coreclr.dll") == 0) {
++		if (module && is_name(module->name, "coreclr.dll")) {
 +			return false;
 +		}
 +		if (step_up(context, i == 0) != STEP_FRAME) {
@@ -2313,6 +2332,7 @@ index 0000000..aecb1b7
 +	if (out_file != INVALID_HANDLE_VALUE) {
 +		write_record(p_exception, p_context, p_early);
 +		CloseHandle(out_file);
++		out_file = INVALID_HANDLE_VALUE;
 +	}
 +}
 +
@@ -2321,25 +2341,49 @@ index 0000000..aecb1b7
 +		return;
 +	}
 +	const DWORD thread = GetCurrentThreadId();
-+	DWORD none = 0;
-+	if (writer.compare_exchange_strong(none, thread)) {
-+		write_file(p_exception, p_context, false);
-+		written = true;
-+	} else if (none != thread) {
-+		// Another thread writes its crash and then ends the process; this one waits for that end.
-+		for (int i = 0; i < 50 && !written; i++) {
-+			Sleep(100);
++	for (int i = 0; i < 50; i++) {
++		DWORD none = 0;
++		if (writer.compare_exchange_strong(none, thread)) {
++			write_file(p_exception, p_context, false);
++			written = true;
++			return;
 +		}
-+		Sleep(1000);
++		if (none == thread) {
++			return; // This handler has failed itself. The process ends now, with what it could write.
++		}
++		if (written) {
++			break;
++		}
++		Sleep(i < 25 ? 1 : 200); // Another thread writes its crash, or before_handlers() looks at a fault, which is soon over.
 +	}
-+	// Else: this handler has failed itself. The process ends now, with what it could write.
++	Sleep(1000); // The other thread ends the process now.
++}
++
++static CONTEXT look_again;
++static std::atomic<bool> looking = false;
++static volatile bool look_failed = false;
++
++// The walk up the stack reads what the stack says, so it can fault itself. before_handlers() then goes on after the walk: the
++// first fault may still be one that a library takes. False when that happened.
++static bool __attribute__((noinline)) look(EXCEPTION_POINTERS *p_exception) {
++	static constexpr int MAX_EARLY_RECORDS = 8;
++	look_failed = false;
++	RtlCaptureContext(&look_again); // Goes on here for a second time after a fault.
++	if (look_failed) {
++		return false;
++	}
++	looking = true;
++	if (early_records < MAX_EARLY_RECORDS && is_below_csharp(p_exception->ContextRecord)) {
++		early_records++;
++		write_file(p_exception->ExceptionRecord, p_exception->ContextRecord, true);
++	}
++	return true;
 +}
 +
 +// Sees an exception before the handlers on the stack do. When native code that C# code has called faults, the .NET runtime
 +// is such a handler and ends the process at once: the filter below never runs. A library between the two may still take
 +// the fault, so the record says when it was written, and a few of them are enough.
 +static LONG WINAPI before_handlers(EXCEPTION_POINTERS *p_exception) {
-+	static constexpr int MAX_EARLY_RECORDS = 8;
 +	switch (p_exception->ExceptionRecord->ExceptionCode) { // Those the runtime ends the process for.
 +		case EXCEPTION_ACCESS_VIOLATION:
 +		case EXCEPTION_IN_PAGE_ERROR:
@@ -2349,21 +2393,31 @@ index 0000000..aecb1b7
 +		default:
 +			return EXCEPTION_CONTINUE_SEARCH;
 +	}
-+	if (!enabled || !record_path[0] || early_records >= MAX_EARLY_RECORDS) {
++	if (!enabled || !record_path[0]) {
 +		return EXCEPTION_CONTINUE_SEARCH;
 +	}
 +	const DWORD thread = GetCurrentThreadId();
 +	DWORD none = 0;
 +	if (writer.compare_exchange_strong(none, thread)) {
-+		if (is_below_csharp(p_exception->ContextRecord)) {
-+			early_records++;
-+			write_file(p_exception->ExceptionRecord, p_exception->ContextRecord, true);
++		if (!look(p_exception)) { // What there is of the record goes to the file, and nothing of it into the next one.
++			out.flush();
++			if (out_file != INVALID_HANDLE_VALUE) {
++				CloseHandle(out_file);
++				out_file = INVALID_HANDLE_VALUE;
++			}
 +		}
++		looking = false;
 +		writer = 0;
-+	} else if (none != thread) {
++	} else if (none == thread) {
++		if (looking.exchange(false)) {
++			look_failed = true;
++			*p_exception->ContextRecord = look_again;
++			return EXCEPTION_CONTINUE_EXECUTION;
++		}
++	} else {
 +		// Another thread writes; the runtime must not end the process for this one before that is done.
 +		for (int i = 0; i < 500 && writer; i++) {
-+			Sleep(10);
++			Sleep(i < 25 ? 1 : 10);
 +		}
 +	}
 +	return EXCEPTION_CONTINUE_SEARCH;
@@ -2375,7 +2429,7 @@ index 0000000..aecb1b7
 +}
 +
 +static void aborted(int) {
-+	static CONTEXT context;
++	CONTEXT context;
 +	RtlCaptureContext(&context);
 +	record(nullptr, &context); // abort() goes on after this and ends the process.
 +}
