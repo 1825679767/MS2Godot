@@ -48,7 +48,7 @@ public partial class HudScene
         {
             Send = p => { live.SendItemSocketSystem(p); return true; },
             InventoryItems = cat => BagItemsOf(live, cat, table),
-            WornItems = layer => WornItemsOfLayer(live, table, layer),
+            WornItems = layer => ItemEnchantDialogController.WornLayerItems(live.Me.Equips, table, hudModel.Tables.ItemModels, layer),   // CollectShownItemsInLayer
             FindItem = uid => ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, table),   // FUN_141425750
             InInventory = uid => live.Items.Get(uid) != null,                                                      // FUN_1414258e0
             CountOf = live.ItemCount,   // FUN_140a5f180 (itemsocketsystempagesbase.cpp:800): the items the character can use
@@ -79,13 +79,6 @@ public partial class HudScene
         itemSocketSystemMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"item socket system: load={itemSocketSystemMovie.Loaded}");
         uiRoot.AddChild(itemSocketSystemMovie);
-    }
-
-    /// <summary>CEquipment::CollectShownItemsInLayer(list, layer): the worn items of the item data's layer.</summary>
-    static IEnumerable<Item> WornItemsOfLayer(Ms2Godot.Net.LiveSession live, ItemDataTable table, int layer)
-    {
-        foreach (var e in live.Me.Equips ?? System.Array.Empty<EquipItem>())
-            if (e != null && (Ms2Godot.Net.LiveSession.WornLayer(e.Id) ?? 0) == layer && InventoryController.ToItem(e, table) is { } item) yield return item;
     }
 
     /// <summary>The dialog's packet entry (0xde) and its item events (the pages' UIItemEventListener).</summary>
