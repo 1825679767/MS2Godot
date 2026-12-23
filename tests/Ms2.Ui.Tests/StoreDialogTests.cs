@@ -333,6 +333,32 @@ public class StoreDialogTests
         Assert.That(window, Is.LessThan(256), "Process allocates per call");
     }
 
+    /// <summary>A record of a pet the player named: the pet's own name is what the search compares.</summary>
+    static EquipItem Pet(int id, long uid, short slot, string name) { var e = Item(id, uid, slot); e.PetName = name; return e; }
+
+    /// <summary>Names of one length in a language the client's code page lacks were all equal ("??"), so a search marked
+    /// every one of them.</summary>
+    [Test]
+    [GameData]
+    public void ASearchInAnyLanguageMarksOnlyTheItemOfThatName()
+    {
+        var w = Rig();
+        int pet = Enumerable.Range(60000001, 400).FirstOrDefault(i => w.Model.Tables.Items.Get(i) is { IsPetItem: true });
+        if (pet == 0) Assert.Ignore("no pet item in this data");
+        string[] names = { "\u0e14\u0e32\u0e1a", "\u0e42\u0e25\u0e48", "\u5251\u76fe", "\u5200\u67aa", "\u00c9p\u00e9e", "\u00c8p\u00e8e" };
+        for (int i = 0; i < names.Length; i++) w.Book.Apply(new StorageMessage.Add(0, Pet(pet, i + 1, (short)i, names[i])));
+        var h = Load(w.C, w.Model);
+        for (int i = 0; i < names.Length; i++)
+        {
+            string shown = ItemTooltip.FormatName(w.Model.Tables, InventoryController.ToItem(w.Book.Slot(i), w.Model.Tables.Items));
+            Assert.That(shown, Does.Contain(names[i]));
+            Assert.That(w.C.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(names[i])), Is.EqualTo(new[] { shown }), "offered");
+            w.C.OnCallback("OnItemSearch", new object[] { shown.ToUpperInvariant() });
+            Assert.That(Enumerable.Range(0, names.Length).Where(s => SearchMark(h, w.C, s)), Is.EqualTo(new[] { i }), "marked");
+        }
+        Assert.That(w.Boxes, Is.Empty);
+    }
+
     // ---- the sends -------------------------------------------------------------------------------------------------
 
     sealed class Wire
