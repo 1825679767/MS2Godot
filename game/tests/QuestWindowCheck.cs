@@ -43,6 +43,8 @@ public partial class QuestWindowDriver : Node
     /// <summary>The steps where the window is meant to differ from the movie's by more, and how much of it may.</summary>
     static readonly Dictionary<string, double> Meant = new()
     {
+        // a name a little too long for its row is drawn smaller, the movie cuts its end off
+        ["tab1-1"] = 0.015, ["tab1-1-quest"] = 0.015, ["tab3-0-quest"] = 0.015, ["tab3-1"] = 0.015, ["tab3-1-quest"] = 0.015, ["list-end"] = 0.006,
         ["tab0-2-quest"] = 0.006,       // a done quest's buttons stand over its reward slots, in the movie the slots over the buttons
         ["lu-end"] = 0.013,             // the pane's end is one pixel further than the movie's
         ["items-end"] = 0.08, ["over-item"] = 0.24,     // the movie cuts a sixth reward at the pane's edge, here it begins a second row
