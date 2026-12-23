@@ -105,7 +105,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
             pics.Part(K + "/m_nameAndRank", Unnamed, (n, c) => n == null && c != PcBang, pics.FrameOf(K + "/m_nameAndRank", "_" + grade), Transform2D.Identity);
             pics.Part(K + "/m_rankIcon", Unnamed, (n, c) => n == null && c != PcBang, rank, Transform2D.Identity);
         }
-        pics.Sweep(K + "/m_eff");
+        pics.Sweep(K + "/m_eff", added: true);
         pics.Get(Close);
         pics.Get(GaugeGlow, SparksFrom);
     }
@@ -410,7 +410,7 @@ public sealed partial class ItemTooltipCanvas : Node2D, ITooltipParts
 
     void PlaceShine(Drawn d, TipPiece p)
     {
-        if (d.Shine.Pages.Count == 0) pics.Sweep(p.Symbol + "/" + p.Child).Draw(d.Shine);      // once: it is the same for every item
+        if (d.Shine.Pages.Count == 0) pics.Sweep(p.Symbol + "/" + p.Child, added: true).Draw(d.Shine);      // once: it is the same for every item
         RenderingServer.CanvasItemSetTransform(d.Shine.Id, new Transform2D(0, new Vector2((float)p.X, (float)p.Y)));
     }
 

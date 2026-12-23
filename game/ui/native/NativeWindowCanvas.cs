@@ -1,0 +1,446 @@
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Accessibility;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot.Ui.Native;
+
+/// <summary>
+/// What the canvases of the natively drawn windows share: one node that owns the window's canvas items (<see cref="DrawLayer"/>),
+/// the parts with states and their animations, texts in the movie's own formats, item slots, and when any of it runs. A canvas
+/// item is filled again only when the window marks what it shows; nothing runs while nothing changes. The pictures are the
+/// player's own movie symbols (<see cref="NativePictures"/>), drawn straight from the atlas pages.
+/// </summary>
+public abstract partial class NativeWindowCanvas : Node2D, INativeContent
+{
+    protected const string Up = "export_scroll/upArrow", Down = "export_scroll/downArrow", Thumb = "export_scroll/thumb";
+    protected const string SlotOver = "export_slot_over", Efc = "export_dialog_efc", Clock = "export_slot/m_cooldown";
+    /// <summary>The frames of a state's animation run at the movies' speed.</summary>
+    protected const double Fps = NativeWindowHost.Fps;
+
+    /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
+    protected sealed class Part
+    {
+        public DrawLayer Layer;
+        public Action<Part> Draw;
+        public string Symbol, State;
+        public int Index, First, Rest, Frame;
+        public double Time;
+        public bool Runs;
+    }
+
+    readonly NativeWindowHost shell;
+    readonly IDrawnWindow drawn;
+    readonly string movie;
+    readonly NativeWindowArt art;
+    readonly TextPainter text;
+    readonly List<DrawLayer> layers = new();
+    readonly List<Part> running = new();
+    readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
+    protected readonly UiAssets assets;
+    protected readonly NativePictures pics;
+    protected readonly Func<string, Texture2D> image;
+    CanvasItemMaterial add;
+    int textPercent;
+    bool made, closed;
+    Action<string> missing;
+
+    /// <summary>The window has been drawn once.</summary>
+    protected bool Filled { get; private set; }
+
+    /// <summary><paramref name="missing"/> hears once, after the frame, of a picture the player's UI packs do not have.</summary>
+    protected NativeWindowCanvas(string movie, NativeWindowHost host, IDrawnWindow window, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
+    {
+        (this.movie, shell, drawn, this.assets, this.art, this.image, this.missing) = (movie, host, window, assets, art, image, missing);
+        (pics, text) = (art.Pictures, art.Text);
+        art.Script ??= GetScript().AsGodotObject();
+        art.Opened();
+    }
+
+    // ---- what a window's canvas does itself
+
+    /// <summary>Makes the window's layers and parts, in the order they are drawn.</summary>
+    protected abstract void Make();
+    /// <summary>Draws again what the window marked.</summary>
+    protected abstract void Fill();
+    /// <summary>An effect of the window's own runs.</summary>
+    protected virtual bool Moves => false;
+    protected virtual void Move(double delta) { }
+    /// <summary>Draws one of the shown slots, and what it shows (<see cref="DrawSlotLook"/>).</summary>
+    protected virtual void DrawSlot(int shown) { }
+    protected virtual BagSlotLook ShownLook(int shown) => null;
+    /// <summary>What an object of the host's display tree shows beside the window and the dragged item.</summary>
+    protected virtual Node2D OwnContentOf(AsDisplayObject o) => null;
+    /// <summary>The slot whose item is dragged, as it looks.</summary>
+    protected virtual BagSlotLook DraggedLook => null;
+
+    // ---- life
+
+    public override void _EnterTree()
+    {
+        if (made) return;
+        made = true;
+        add = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        Make();
+        drawn.Changed = Wake;
+        SetNotifyTransform(true);
+        textPercent = Settings.TextSize;
+        text.Follow(this);
+        drawn.MarkAll();
+        Flush();
+        Filled = true;
+        art.Drawn();
+        TellMissing();
+    }
+
+    /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
+    void TellMissing()
+    {
+        if (missing == null || pics.Broken == null) return;
+        var (tell, what) = (missing, pics.Broken);
+        missing = null;
+        Callable.From(() => tell(what)).CallDeferred();
+    }
+
+    public override void _Notification(int what)
+    {
+        // drawn again by the engine: also when the screen pixels per unit change without the canvas moving
+        if (what == NotificationTransformChanged || what == NotificationDraw) { if (Filled && text.Follow(this)) drawn.MarkAll(); }
+        else if (what == NotificationVisibilityChanged) { if (Filled && IsVisibleInTree()) Wake(); }
+        else if (what == NotificationPredelete) Free_();
+    }
+
+    void Free_()
+    {
+        if (drawn != null && drawn.Changed == Wake) drawn.Changed = null;
+        if (!closed) art?.Closed();
+        closed = true;
+        foreach (var l in layers) l.Free();
+        layers.Clear();
+        running.Clear();
+        add?.Dispose();
+        add = null;
+    }
+
+    protected void Wake() => SetProcess(true);
+
+    /// <summary>The canvas does not run while nothing changes, so the view tells it.</summary>
+    public void TextChanged()
+    {
+        if (!Filled) return;
+        textPercent = Settings.TextSize;
+        grown.Clear();
+        text.Follow(this);
+        drawn.MarkAll();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (shell.Running) shell.Advance(delta);
+        if (IsVisibleInTree())
+        {
+            Flush();
+            Animate(delta);
+            LookForLatePictures(delta);
+            TellMissing();
+        }
+        // a hidden window's animations wait: being shown wakes it
+        if (!shell.Running && (!IsVisibleInTree() || late == 0 && running.Count == 0 && glowFrame < 0 && !Moves)) SetProcess(false);
+    }
+
+    void Flush()
+    {
+        if (!drawn.Dirty) return;
+        Fill();
+        TextPainter.End();
+    }
+
+    // ---- canvas items
+
+    protected DrawLayer NewLayer(bool additive = false)
+    {
+        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
+        layers.Add(l);
+        return l;
+    }
+
+    protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
+
+    // ---- states
+
+    /// <summary>Shows a part in a state: the state's animation from its start when the state is new (from its end when the window
+    /// is filled the first time), and the part drawn again in any case.</summary>
+    protected void Show(Part p, string state)
+    {
+        if (p.State != state)
+        {
+            bool first = p.State == null || !Filled;
+            p.State = state;
+            (p.First, p.Rest) = pics.State(p.Symbol, state);
+            p.Frame = first ? p.Rest : p.First;
+            p.Time = 0;
+            if (p.Frame < p.Rest && !p.Runs) { p.Runs = true; running.Add(p); }
+        }
+        p.Layer.Clear();
+        p.Draw(p);
+    }
+
+    protected static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
+
+    void Animate(double delta)
+    {
+        bool drew = false;
+        for (int i = running.Count - 1; i >= 0; i--)
+        {
+            var p = running[i];
+            p.Time += delta;
+            int f = Math.Min(p.Rest, p.First + (int)(p.Time * Fps));
+            if (f != p.Frame && p.State != null) { p.Frame = f; p.Layer.Clear(); p.Draw(p); drew = true; }
+            if (f >= p.Rest || p.State == null) { p.Runs = false; running.RemoveAt(i); }
+        }
+        if (glowFrame >= 0)
+        {
+            glowTime += delta;
+            int last = pics.Timeline(SlotOver).Frames - 1, f = Math.Min(last, (int)(glowTime * Fps));
+            if (f != glowFrame) DrawGlow(f);
+            if (f >= last) glowFrame = -1;   // it stays as it is
+        }
+        Move(delta);
+        if (drew) TextPainter.End();
+    }
+
+    // ---- pictures and texts
+
+    /// <summary><paramref name="add"/>: the pieces that are added to what is under them, for a layer that adds; else the others.</summary>
+    protected static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
+
+    /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies.
+    /// A caption the movie loses words of, too wide for its field in some languages, is drawn smaller; what still has no room is
+    /// cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
+    protected void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        var style = StyleOf(t);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        if (!whole && t.Scale == Vector2.One && s.Contains('\n')) { DrawLines(l, t, style, s, field, color ?? style.Color); return; }
+        if (!whole && !text.Fits(style, s, field, t.Scale) && text.Width(t.Style, s, t.Scale.Y) is var width
+            && TextPainter.TextRect(field, t.Scale).Size.X is var room && width > room)
+        {
+            // the letters of a small size are not in proportion to those of a large one: the second step is what is still missing
+            float part = room / width;
+            style = t.Style.Sized(Math.Max(part, LeastCaption));
+            if (text.Width(style, s, t.Scale.Y) is var small && small > room) style = t.Style.Sized(Math.Max(part * room / small, LeastCaption));
+            // the smaller line stays in the middle of the one it would have been
+            field.Position += new Vector2(0, (1 - style.Grown) / 2 * assets.LineRatios(style.FontClass).Height * t.Style.Size * t.Scale.Y);
+        }
+        var item = whole || text.Fits(style, s, field, t.Scale) ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
+        text.Draw(item, style, s, field, t.Start, t.Scale, color ?? style.Color, l.Pages);
+    }
+
+    /// <summary>The least part of the movie's size a caption is drawn at so that none of it is lost.</summary>
+    const float LeastCaption = 0.6f;
+
+    // a caption with line breaks of its own
+    void DrawLines(DrawLayer l, PictureText t, PaintStyle style, string s, Rect2 field, Color color)
+    {
+        var room = TextPainter.TextRect(field, Vector2.One);
+        var block = text.Rich(style, s.Replace("&", "&amp;").Replace("<", "&lt;"), field.Size.X, null);
+        float fits = Math.Min(1, Math.Min(room.Size.X / block.Width, room.Size.Y / block.Height)), size = Math.Max(fits, LeastCaption / style.Grown);
+        text.Draw(size <= fits ? l.Id : l.Cut(room), style, block, field, t.Start, color, l.Pages, null, size);
+    }
+
+    PaintStyle StyleOf(PictureText t)
+    {
+        if (textPercent <= TextSizePolicy.DefaultPercent) return t.Style;
+        if (grown.TryGetValue(t.Style, out var s)) return s;
+        s = t.Style;
+        var size = t.Rect.Size / t.Scale;
+        float k = TextSizePolicy.ComputeScale(textPercent, s.Size, size.X, size.Y, assets.LineRatios(s.FontClass).Height, s.Multiline, false, false, false,
+            t.Name, movie, 1);
+        return grown[t.Style] = k > 1.001f ? s.Sized(k) : s;
+    }
+
+    protected static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
+
+    /// <summary>Asks for the frame each state of a part rests at (<see cref="NativeWindowArt.Start"/>).</summary>
+    protected static void Rests(NativePictures pics, string symbol, Action<int> get = null)
+    {
+        var labels = pics.Timeline(symbol).Labels;
+        if (labels.Count == 0) { if (get != null) get(0); else pics.Get(symbol, 0); return; }
+        foreach (var label in labels.Keys)
+        {
+            int frame = pics.State(symbol, label).End;
+            if (get != null) get(frame); else pics.Get(symbol, frame);
+        }
+    }
+
+    /// <summary>Where most windows have the light; the others say how low theirs is.</summary>
+    protected const float TitleLightY = 12;
+    static Transform2D EfcPlace(float y) => new(0, new Vector2(5, y));
+    protected static void AskTitleLight(NativePictures pics, float y = TitleLightY)
+    {
+        for (int f = pics.Timeline(Efc).Frames - 1; f >= 0; f--) pics.Get(Efc, f, EfcPlace(y));
+    }
+
+    /// <summary>The light that runs along the title bar. It is the rendering server's own flip book, so it costs no frame here.</summary>
+    protected void DrawTitleLight(DrawLayer still, DrawLayer sweep, float y = TitleLightY)
+    {
+        int frames = pics.Timeline(Efc).Frames;
+        Rect2? cut = null;
+        DrawPicture(still, pics.Get(Efc, 0, EfcPlace(y)), Vector2.Zero);
+        for (int f = 0; f < frames; f++)
+        {
+            RenderingServer.CanvasItemAddAnimationSlice(sweep.Id, frames / Fps, f / Fps, (f + 1) / Fps);
+            var pic = pics.Get(Efc, f, EfcPlace(y));
+            pic.Draw(sweep.Id, Vector2.Zero, Colors.White, true);
+            if (pic.Cut is { } c) cut = c;
+        }
+        // the light is a turned strip under a mask, which only the canvas item itself can cut
+        RenderingServer.CanvasItemSetCustomRect(sweep.Id, cut != null, cut ?? default);
+        RenderingServer.CanvasItemSetClip(sweep.Id, cut != null);
+    }
+
+    // ---- item slots
+
+    static readonly Color DraggedMul = new(0.5f, 0.5f, 0.5f);
+
+    /// <summary>Draws what a slot shows, in the slot's own 60 x 60 pixels.</summary>
+    protected void DrawSlotLook(DrawLayer l, int shown, BagSlotLook look, bool dragged)
+    {
+        l.Clear();
+        late &= ~(1UL << shown);
+        if (look.Empty) return;
+        foreach (var layer in look.Under) DrawSlotLayer(l, layer);
+        var icon = image(look.Icon);
+        if (icon == null && IsDownload(look.Icon)) late |= 1UL << shown;
+        if (icon != null)
+        {
+            l.Pages.Add(icon);
+            RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2((float)look.IconAt, (float)look.IconAt, (float)look.IconSize, (float)look.IconSize), icon.GetRid(), false, dragged ? DraggedMul : Colors.White);
+        }
+        foreach (var layer in look.Over) if (icon != null || !layer.NeedsIcon) DrawSlotLayer(l, layer);
+    }
+
+    // slots whose picture is a player's own design that is still on its way from the server
+    ulong late;
+    double lateTime;
+    const double LateStep = 0.5;
+    static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
+
+    void LookForLatePictures(double delta)
+    {
+        if (late == 0 || (lateTime += delta) < LateStep) return;
+        lateTime = 0;
+        for (int i = 0; i < 64; i++)
+            if ((late & 1UL << i) != 0 && image(ShownLook(i)?.Icon) != null) DrawSlot(i);
+        TextPainter.End();
+    }
+
+    void DrawSlotLayer(DrawLayer l, in BagSlotLayer layer)
+    {
+        var at = new Vector2((float)layer.X, (float)layer.Y);
+        var pic = pics.Get(layer.Symbol, 0, layer.ScaleX == 1 ? Transform2D.Identity : new Transform2D(new Vector2((float)layer.ScaleX, 0), new Vector2(0, 1), Vector2.Zero));
+        DrawPicture(l, pic, at);
+        if (layer.Text == null) return;
+        // the number keeps its own size and place while its plate is stretched
+        var own = pics.Get(layer.Symbol, 0);
+        if (own.Texts.Count > 0) DrawText(l, own.Texts[0], layer.Text, at + new Vector2((float)layer.TextX - (layer.TextX == 0 ? 0 : 2), 0), whole: true);
+    }
+
+    /// <summary>The cooldown over a slot at <paramref name="at"/>: the disc and the time left.</summary>
+    protected void DrawClock(DrawLayer clocks, Vector2 at, BagSlotLook look, float remain, float total)
+    {
+        var disc = pics.Get(Clock, 1);   // its first frame is empty
+        if (disc.Quads.Count > 0) DrawWipe(clocks, disc.Quads[0], at, BagWindow.CooldownStep(remain, total));
+        if (disc.Texts.Count > 0) DrawText(clocks, disc.Texts[0], look.CooldownText(remain), at, whole: true);
+    }
+
+    readonly Vector2[] wipe = new Vector2[6];
+
+    /// <summary>The dark disc over a cooling slot, open clockwise from the top by the steps that passed. The movie turns two half
+    /// discs behind masks; here each half is the part of its picture that is left.</summary>
+    void DrawWipe(DrawLayer clocks, in PictureQuad half, Vector2 at, int step)
+    {
+        float from = step * MathF.Tau / BagWindow.CooldownSteps;
+        if (from < MathF.PI) Sector(clocks, half, at, from, MathF.PI, true);
+        Sector(clocks, half, at, MathF.Max(from, MathF.PI), MathF.Tau, false);
+    }
+
+    void Sector(DrawLayer clocks, in PictureQuad half, Vector2 at, float a, float b, bool right)
+    {
+        if (b - a < 0.001f) return;
+        int n = 0;
+        wipe[n++] = Vector2.Zero;
+        wipe[n++] = Edge(a);
+        for (int k = 0; k < 4; k++)
+        {
+            float corner = MathF.PI / 4 + k * MathF.PI / 2;
+            if (corner > a + 0.001f && corner < b - 0.001f) wipe[n++] = Edge(corner);
+        }
+        wipe[n++] = Edge(b);
+        var points = new Vector2[n];
+        var uvs = new Vector2[n];
+        var page = half.Tex.GetSize();
+        for (int k = 0; k < n; k++)
+        {
+            var q = wipe[k] + new Vector2(30, 30);
+            points[k] = at + q;
+            if (right) q = new Vector2(60, 60) - q;   // the right half is the left one turned over
+            uvs[k] = (half.Src.Position + q * half.Src.Size / new Vector2(30, 60)) / page;
+        }
+        clocks.Pages.Add(half.Tex);
+        RenderingServer.CanvasItemAddPolygon(clocks.Id, points, new[] { half.Mul }, uvs, half.Tex.GetRid());
+    }
+
+    static Vector2 Edge(float angle)
+    {
+        var d = new Vector2(MathF.Sin(angle), -MathF.Cos(angle));
+        return d * (30 / MathF.Max(MathF.Abs(d.X), MathF.Abs(d.Y)));
+    }
+
+    // ---- the light of the slot under the mouse
+
+    DrawLayer glow, glowAdd;
+    int glowSlot = -1, glowFrame = -1;
+    double glowTime;
+    Vector2 glowAt;
+
+    protected void MakeGlow() { glow = NewLayer(); glowAdd = NewLayer(true); }
+
+    /// <summary>The slot under the mouse (-1 none) and its place: its light starts when it is another one.</summary>
+    protected void GlowOn(int slot, Vector2 at)
+    {
+        if (slot == glowSlot) return;
+        glowSlot = slot;
+        glowAt = at;
+        glow.Clear(); glowAdd.Clear();
+        glowFrame = -1;
+        if (slot >= 0) { glowTime = 0; DrawGlow(0); }
+    }
+
+    void DrawGlow(int f)
+    {
+        glowFrame = f;
+        glow.Clear(); glowAdd.Clear();
+        var pic = pics.Get(SlotOver, f);
+        pic.Draw(glow.Id, glowAt, Colors.White);
+        pic.Draw(glowAdd.Id, glowAt, Colors.White, true);
+    }
+
+    // ---- what the display tree asks for
+
+    /// <summary>The node that shows an object of the host's display tree, null when it is not one of the window's own.</summary>
+    public Node2D ContentOf(AsDisplayObject o)
+    {
+        if (ReferenceEquals(o, shell.Entity)) return this;
+        if (ReferenceEquals(o, shell.DragSprite) && DraggedLook is { Icon: { } path } look && image(path) is { } icon)
+            return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
+        return OwnContentOf(o);
+    }
+
+    /// <summary>The window's panel and title bar: their pictures are this canvas's.</summary>
+    public virtual bool ForMouseOnly(AsDisplayObject o) => o is AsSprite && !ReferenceEquals(o, shell.Entity) && !ReferenceEquals(o, shell.DragSprite);
+
+    /// <summary>What of the window's pictures could not be drawn as the movie draws it (for the picture check).</summary>
+    public IEnumerable<string> Missing => pics.Missing;
+}

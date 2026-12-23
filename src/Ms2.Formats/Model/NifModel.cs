@@ -761,7 +761,49 @@ public sealed class ModelData
     internal static float[] BoundOf(NifStruct b)
     {
         if (!b.TryGetValue("Bounding Sphere", out var v) || v is not NifStruct bs || !bs.TryGetValue("Center", out var cv) || cv is not NifStruct c) return null;
-        return new[] { c.Float("x"), c.Float("y"), c.Float("z"), bs.Float("Radius") };
+        var bound = new[] { c.Float("x"), c.Float("y"), c.Float("z"), bs.Float("Radius") };
+        return Array.TrueForAll(bound, float.IsFinite) ? bound : null;   // a NaN sphere says nothing about the mesh
+    }
+
+    /// <summary>
+    /// Takes the triangles (or lines) with a vertex that is not finite out of a mesh: they draw nothing in the client, but
+    /// the mesh's box would be NaN, and one transparent draw with a NaN distance breaks the renderer's sort. The Magic Claw
+    /// cast effect's sphere is such a mesh, all its vertices NaN. False when nothing is left to draw.
+    /// </summary>
+    internal static bool DropInvalidVertices(ModelMesh mesh)
+    {
+        var p = mesh.Positions;
+        bool[] bad = null;
+        for (int i = 0; i < p.Length; i++)
+            if (!float.IsFinite(p[i])) (bad ??= new bool[p.Length / 3])[i / 3] = true;
+        if (bad == null) return true;
+        for (int v = 0; v < bad.Length; v++)
+            if (bad[v]) p[v * 3] = p[v * 3 + 1] = p[v * 3 + 2] = 0;
+        return DropFacesOf(mesh, bad);
+    }
+
+    /// <summary>Takes the triangles (or lines) with a vertex marked in <paramref name="bad"/> out of the mesh; false when none is left.</summary>
+    internal static bool DropFacesOf(ModelMesh mesh, bool[] bad)
+    {
+        int n = mesh.Lines ? 2 : 3, kept = 0;
+        var ix = mesh.Indices;
+        var keep = new List<int>(ix.Length);
+        int good = -1;
+        for (int i = 0; i + n <= ix.Length; i += n)
+        {
+            bool drop = false;
+            for (int k = 0; k < n; k++) drop |= bad[ix[i + k]];
+            if (drop) continue;
+            for (int k = 0; k < n; k++) keep.Add(ix[i + k]);
+            good = ix[i];
+            kept++;
+        }
+        if (kept * n != ix.Length) mesh.Indices = keep.ToArray();
+        // the vertices no face uses any more go to one that is used, out of the mesh's box
+        if (good >= 0)
+            for (int v = 0; v < bad.Length; v++)
+                if (bad[v]) Array.Copy(mesh.Positions, good * 3, mesh.Positions, v * 3, 3);
+        return kept > 0;
     }
 
     static Xform XformOf(NifStruct b)
@@ -1738,7 +1780,7 @@ public sealed class ModelData
 
         int root = nif.Roots[0];
         md.RootName = nif.Name(root);
-        md.RootLocal = XformOf(B[root]);
+        md.RootLocal = XformOf(B[root]).Collapsed();
         var boneOf = new Dictionary<int, int>();     // block -> bone index
 
         void Add(int i, int parentBone, Xform parentWorld)
@@ -1746,7 +1788,7 @@ public sealed class ModelData
             foreach (var k in B[i].Ints("Children"))
             {
                 if (k < 0 || !IsNode(B[(int)k].Type)) continue;
-                var local = XformOf(B[(int)k]);
+                var local = XformOf(B[(int)k]).Collapsed();
                 var world = parentWorld.Compose(local);
                 var bone = new ModelBone { Name = nif.NodeName((int)k) ?? $"blk{k}", FileName = nif.Name((int)k), Parent = parentBone, Rest = local, World = world, Block = (int)k };
                 md.Bones.Add(bone);
@@ -1963,6 +2005,7 @@ public sealed class ModelData
             }
             ReadEnvMap(nif, parent, root, i, md, boneOf, mesh);
             mesh.Lines = lines;
+            if (!DropInvalidVertices(mesh)) continue;
             (lines ? md.Lines : md.Meshes).Add(mesh);
         }
         return md;

@@ -500,7 +500,7 @@ public sealed partial class NpcLayer
             BuildBody(i, model, row);
             SpawnDecodes += mb.Decodes - decodes0;
             ReleaseStaged();
-            i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
+            SetYaw(i, i.Yaw);
             FieldShadows.Character(i.Root, i.Visual, FieldShadows.NpcKind(row), row.ShadowScale, 1f);
         }
         else

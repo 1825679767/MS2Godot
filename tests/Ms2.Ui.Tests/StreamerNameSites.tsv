@@ -303,6 +303,7 @@ src/Ms2.Ui/Hud/SkillBookTreeController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	(object)t.Name	-	game data
 src/Ms2.Ui/Hud/SkillCompactControlController.cs	name	-	game data
+src/Ms2.Ui/Hud/SkillWindow.cs	name	1	not drawn: the name of the callback the window reports
 src/Ms2.Ui/Hud/SmartPushNotices.cs	name	-	game data
 src/Ms2.Ui/Hud/StoreDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/SystemMailNotifyDialogController.cs	name	-	game data

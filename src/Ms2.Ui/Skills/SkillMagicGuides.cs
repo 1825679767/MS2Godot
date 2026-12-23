@@ -64,12 +64,13 @@ public sealed class SkillMagicGuide
         MoveInput = moveInput;
         // vfunc_3 runs vfunc_68 every frame, a zero step too: the controller does not move (:1822) but a force zone's
         // push (FUN_141bc8420, pcbase.cpp:1771-1776) still carries the guide
-        if (worldDir == Vector3.Zero && Mover == null) return false;
+        var flat = new Vector3(worldDir.X, worldDir.Y, 0f);   // a direction straight up or down has no way to go on the ground
+        if (flat == Vector3.Zero && Mover == null) return false;
         var old = Position;
         var step = Vector3.Zero;
-        if (worldDir != Vector3.Zero)
+        if (flat != Vector3.Zero)
         {
-            var dir = Vector3.Normalize(new Vector3(worldDir.X, worldDir.Y, 0f));
+            var dir = Vector3.Normalize(flat);
             Forward = dir;
             step = dir * (MoveSpeed * dt);
         }
