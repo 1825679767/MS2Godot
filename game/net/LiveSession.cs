@@ -5867,17 +5867,20 @@ public partial class LiveSession : Node
             // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
             bool ListTakesInput() => tree.CurrentScene is Ui.CharacterListScene { ListReady: true } && Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
             await Until(ListTakesInput, 1800);
-            if (tree.CurrentScene is not Ui.CharacterListScene chars) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
-            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            // asked anew each time: a row whose character stands in another select field loads that field, with a new list scene
+            int MovieRow() => (tree.CurrentScene as Ui.CharacterListScene)?.ListIndex ?? -1;
+            void ClickRow(int row) => (tree.CurrentScene as Ui.CharacterListScene)?.SelectRow(row);
+            if (tree.CurrentScene is not Ui.CharacterListScene) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            if (MovieRow() != at || Session.SelectedIndex != at)
             {
-                if (chars.ListIndex == at) { chars.SelectRow(-1); await Frames(5); }
-                chars.SelectRow(at);
+                if (MovieRow() == at) { ClickRow(-1); await Frames(5); }
+                ClickRow(at);
                 await Frames(10);
                 await Until(ListTakesInput, 1800);
             }
-            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            if (MovieRow() != at || Session.SelectedIndex != at)
             {
-                GD.Print($"live: delete run failed: row {at} was not selected (movie row {chars.ListIndex}, dialog row {Session.SelectedIndex})");
+                GD.Print($"live: delete run failed: row {at} was not selected (movie row {MovieRow()}, dialog row {Session.SelectedIndex})");
                 tree.Quit(1); return;
             }
             UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);
