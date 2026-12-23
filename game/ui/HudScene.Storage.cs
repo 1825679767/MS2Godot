@@ -125,6 +125,7 @@ public partial class HudScene
         c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
         c.ActionKeyDown = ActionKeyDown;
         c.IsPreviewHudOn = () => itemPreviewHudOn;
+        c.CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport());
         c.PreviewItem = item => OpenItemPreview(item, 0);
         c.ExpandPrice = () => hudModel.Tables.StoreExpandPrice1Row;
         c.OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null;

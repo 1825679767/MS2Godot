@@ -918,7 +918,24 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     /// <summary>CStore::Allowed (bank, type 0), for the inventory's use mode.</summary>
     public bool Storable(Item item) => Book?.IsStorable(item.Data.Id) ?? true;
 
-    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+    /// <summary>As3View.AnyMouseOverUi: a drag that ends over any window is not a drop on the world.</summary>
+    public Func<bool> CursorOverUi = () => true;
+
+    /// <summary>
+    /// StoreSlot::vfunc_17 (@0x141809310, storeslot.cpp:293-311), a stored item dropped on the world: the binding check, whose box
+    /// for an item of a deleted character asks to destroy it (<see cref="CheckTransferBinding"/>; only its checked yes sends);
+    /// an item bound to another character: box 0xff; else the slot again. Nothing is sent here.
+    /// </summary>
+    public void SlotDropUnresolved(string name)
+    {
+        if (!CursorOverUi() && Model != null && StoreSlotItem(name) is { } rec
+            && !CheckTransferBinding(rec) && !StorageSender.BindingAllows(rec, SelfId()))
+        {
+            ShowBox(Model.Tables.Common(0xff) ?? "", 0);
+            return;
+        }
+        RefreshSlot(name);
+    }
 
     /// <summary>
     /// Routes a <see cref="StorageErrorText"/> from CStore::OnError (@0x140de4360, store.cpp:876-923) and the matching

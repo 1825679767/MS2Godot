@@ -980,6 +980,78 @@ public class StoreDialogTests
         Assert.That((del.Uid, destroyedSound), Is.EqualTo((88L, 1)));
     }
 
+    /// <summary>StoreSlot::vfunc_17 (storeslot.cpp:293-311): every answer by what it sends. Only the checked yes for an item of a
+    /// deleted character deletes, once.</summary>
+    [Test]
+    [GameData]
+    public void AStoredItemDroppedOnTheWorldAsksToDestroyOnlyADeletedCharactersItem()
+    {
+        var rec = Item(RealId(Rig().Model), 88, 0, 1);
+        rec.Transfer.HasBinding = true;
+        rec.Transfer.BindingId = 999;
+        rec.Transfer.BindingName = "OldAlt";
+        var (bag, _) = BagWith();
+        var w = BankedRig(rec, bag, self: 1);
+        var plain = new List<string>();
+        w.C.ShowBox = (m, _) => plain.Add(m);
+        var slots = w.C.Host.DragSlots;
+        string slot = StoreDialogController.SlotName(0);
+        void DropOnTheWorld(string name) => NotifyDragSlot.SlotDragEnd(slots, new object[] { name, "" });
+        MessageBoxData Ask() { w.Boxes.Clear(); DropOnTheWorld(slot); return w.Boxes.Single(); }
+        var mb = new MessageBoxController { DestroyStoreItem = uid => w.C.ConfirmDestroyStoreItem(uid) };
+        void Answer(MessageBoxData box, int button, bool check)
+        {
+            mb.data = box;
+            mb.HandleArgTag(button, StoreDialogController.DestroyStoreItemBox + (check ? ",true" : ",false"));
+        }
+
+        w.C.AccountHasCharacter = id => id == 1;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "over a window (the hook's default): nothing");
+
+        w.C.CursorOverUi = () => false;
+        DropOnTheWorld(StoreDialogController.SlotName(5));
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "an empty slot: nothing");
+
+        w.C.AccountHasCharacter = null;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xfc), 0)), "unknown characters: never the destroy box");
+        plain.Clear();
+        w.C.AccountHasCharacter = id => id is 1 or 999;
+        DropOnTheWorld(slot);
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xfc), 0)), "a living character's: box 0xfc");
+        plain.Clear();
+
+        w.C.AccountHasCharacter = id => id == 1;
+        var box = Ask();
+        Assert.That((box.Type, box.Extra, box.ItemUid, box.MustCheck), Is.EqualTo((0x1a, StoreDialogController.DestroyStoreItemBox, 88L, true)));
+        Assert.That(w.Sent, Is.Empty, "asked, not sent");
+        Answer(box, 0, false);
+        Assert.That(w.Sent, Is.Empty, "yes without the check");
+        Answer(Ask(), 1, true);
+        Assert.That(w.Sent, Is.Empty, "no with the check");
+        Answer(Ask(), 0, true);
+        Assert.That(((StorageDeleteRequest)w.Sent.Single()).Uid, Is.EqualTo(88), "the checked yes");
+        w.Sent.Clear();
+
+        box = Ask();
+        w.Book.Apply(new StorageMessage.Remove(0, 88));
+        Answer(box, 0, true);
+        Assert.That(w.Sent, Is.Empty, "the item is gone by the answer");
+
+        var foreign = Item(rec.Id, 89, 1, 1);
+        foreign.BindingId = 999;
+        w.C.AccountHasCharacter = id => id is 1 or 999;
+        w.Book.Apply(new StorageMessage.Add(0, foreign));
+        w.Boxes.Clear();
+        DropOnTheWorld(StoreDialogController.SlotName(1));
+        Assert.That((w.Boxes.Count, plain.Single(), w.Sent.Count), Is.EqualTo((0, w.Model.Tables.Common(0xff), 0)), "bound to another character: box 0xff");
+        plain.Clear();
+        w.Book.Apply(new StorageMessage.Add(0, Item(rec.Id, 90, 2, 1)));
+        DropOnTheWorld(StoreDialogController.SlotName(2));
+        Assert.That((w.Boxes.Count, plain.Count, w.Sent.Count), Is.EqualTo((0, 0, 0)), "a free item goes back to its slot");
+    }
+
     [Test]
     [GameData]
     public void InventorySlotDropDispatchesFittingDollPetEquipAndScrollOwners()
