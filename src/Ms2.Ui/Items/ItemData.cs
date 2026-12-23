@@ -165,6 +165,12 @@ public sealed class ItemData
     /// attachable may stand on it, the kinds that may stand on it (GetStackable @0x140548cb0) and whether it is a wall
     /// (FUN_1408a0480 copies them to the placed Cube, ugcmapdata_1.cpp:131-136).</summary>
     public int InstallPlaceable, InstallUnchangeable, InstallCannotStackAttach, InstallStackable, InstallWall;
+    /// <summary>The GMS2 install stackableD (ItemInstallData, itemdatastruct.cpp:3468): the kinds that stack on the item in a field
+    /// of indoor type 2 (indoor mask 4), see <see cref="InstallStackableIn"/>. The KMS data has none.</summary>
+    public int InstallStackableD;
+    /// <summary>The kinds that stack on the item in a field of the indoor mask: ItemInstallData::GetStackable, on a GMS2 item
+    /// ItemInstallData::FUN_140352990 (@0x140352990, itemdatastruct.cpp:3493), stackableD for mask 4, else stackable.</summary>
+    public int InstallStackableIn(int indoorMask) => IsGms2File && indoorMask == 4 ? InstallStackableD : InstallStackable;
     /// <summary>The GMS2 ItemInstallData bankType (GMS2 install reader @0x140352750 stores it at install +0x68, 0x1403528ac;
     /// the install block is item data +0x270, 0x14034557c): the GMS2 client's bank id. The KMS data has no such attribute.</summary>
     public int InstallBankType;
@@ -399,6 +405,7 @@ public sealed class ItemData
             Int(inst, "unchangeable", ref d.InstallUnchangeable);
             Int(inst, "cannotStackAttach", ref d.InstallCannotStackAttach);
             Int(inst, "stackable", ref d.InstallStackable);
+            Int(inst, "stackableD", ref d.InstallStackableD);
             Int(inst, "attachable", ref d.InstallAttachable);
             Int(inst, "wall", ref d.InstallWall);
             Int(inst, "bankType", ref d.InstallBankType);
