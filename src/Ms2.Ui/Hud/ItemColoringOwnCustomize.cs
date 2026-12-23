@@ -37,6 +37,10 @@ public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
     public bool HasChanges => cust.HasChanges;
     public bool IsEditItemColorChanged => cust.IsEditItemColorChanged;
     public bool IsDragging => cust.IsDragging;
+    /// <summary>The edit item's drag on the avatar, null when nothing of it can be dragged.</summary>
+    public ItemPartDrag Drag => cust.Drag;
+    public void UpdateEditItems() => cust.UpdateEditItems();
+    public void StopDrag() => cust.StopDrag();
     public void SelectUid(long uid) => cust.SelectUid(uid);
     public void RestoreUid(long uid) => cust.RestoreUid(uid);
     public void ResetEdit() => cust.ResetEdit();

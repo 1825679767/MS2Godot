@@ -41,6 +41,7 @@ public sealed class BeautyShopFlow
         c.Customize = customize;
         if (customize is BeautyCustomize bc) c.WireCommit(bc);
         c.Left += () => { if (!shuttingDown) ExitSubScene?.Invoke(); c.Close(); };
+        customize.DragListener = c;
         c.Closed += () => { if (Current == c) Current = null; };
         Current = c;
         Show?.Invoke(c);

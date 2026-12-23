@@ -26,6 +26,10 @@ public interface IBeautyCustomize
     bool IsEditItemAppearanceChanged => false;
     bool IsDragging { get; }
     void UpdateEditItems();
+    /// <summary>The window's close: a drag on the avatar ends and its mark goes.</summary>
+    void StopDrag() { }
+    /// <summary>The window a drag on the avatar tells of (Customize's IItemCustomizeEventListener).</summary>
+    IItemDragListener DragListener { get => null; set { } }
     void CommitSlot(int slot);
     void RestoreSlot(int slot);
     /// <summary>Customize::SelectSlot: the slot's worn item becomes the edit item (the item edit dialog selects slot 6 at its load).</summary>
@@ -45,13 +49,11 @@ public interface IBeautyCustomize
 /// HasEnoughCurrency) and the "not enough" box (FUN_14134a2e0) belong to the shop host, so <see cref="FeePriceText"/>,
 /// <see cref="CanPay"/> and <see cref="NotEnough"/> are set by it and a path that needs one does nothing without it.
 /// The per-frame state (vfunc_15) is <see cref="Tick"/>, and the camera dialog 0x4ef2 is <see cref="CameraEditDialogController"/>.
-/// STILL-OPEN (a separate subsystem, not a small leftover): the avatar drag of the item controllers (Customize::IsDragging @0x140cd27f0,
-/// UpdateEditItems @0x140cd1bf0 -> EditItems::Update): the 3D pick and drag of a hair part, a face decal and a cap on the avatar
-/// (itemcustomizecontroller_1/_1b/_3, makeupcontroller, caprotationcontroller, about 2700 lines of the client). Until it is ported
-/// <see cref="IBeautyCustomize.IsDragging"/> is never true, so the camera dialog is always enabled. The "[debug] shopId" suffix of the
+/// The drags of a part on the avatar (Customize::UpdateEditItems @0x140cd1bf0) are <see cref="ItemPartDrag"/>; this window follows
+/// them as an <see cref="IItemDragListener"/> (:926-1023). The "[debug] shopId" suffix of the
 /// title (uibeautyshopdialog.cpp:1661-1672) only shows while the client's debug mode is on, so it is not ported.</para>
 /// </summary>
-public sealed class BeautyShopDialogController : UiController
+public sealed class BeautyShopDialogController : UiController, IItemDragListener
 {
     public override string Movie => "uibeautyshopdialog";
     /// <summary>The CommonDepth layer of the movie: UIBeautyShopDialog's ctor sets m_2c to 0xc (uibeautyshopdialog.cpp:508).</summary>
@@ -322,6 +324,7 @@ public sealed class BeautyShopDialogController : UiController
     {
         if (Closing) return;
         Closing = true;
+        Customize?.StopDrag();
         ApplyCapPreview?.Invoke(true);   // vfunc_67 -> FUN_1418cae60 (uibeautyshopdialog.cpp:533): restore cap slot 6
         PreviewWithCap = false;
         Loaded = false; PageBuilt = false; Waiting = false; InputOff = false; StyleSelectOpen = false;
@@ -911,6 +914,43 @@ public sealed class BeautyShopDialogController : UiController
                 c.ReshapeEditItem(a => part.SetSize(a, n, size));
                 break;
         }
+    }
+
+    // ---- the drags on the avatar (IItemCustomizeEventListener, uibeautyshopdialog.cpp:926-1023) -------------------------
+
+    bool PartIsEdited(int itemId) => Customize != null && Host?.Entity != null && Customize.EditItemId == itemId;
+
+    /// <summary>vfunc_0 (@0x1418c58f0): the wheel over a part takes the cap preview off.</summary>
+    void IItemDragListener.OnPartWheel() { if (Customize != null) ForcePreviewWithCap(false); }
+
+    /// <summary>vfunc_1 (@0x1418c5980): a part's place is dragged: no preset is picked any more, and the buttons follow.</summary>
+    void IItemDragListener.OnPartDragStarted(int itemId)
+    {
+        if (!PartIsEdited(itemId)) return;
+        ForcePreviewWithCap(false);
+        Host.Invoke(Host.Entity, "startChangeCustomPosition");
+        RefreshButtons();
+    }
+
+    /// <summary>vfunc_2 (@0x1418c5a90): the page's slider follows a size the wheel set (the sliders are listed last to first).</summary>
+    void IItemDragListener.OnPartSized(int itemId, float value, int index)
+    {
+        if (!PartIsEdited(itemId) || Model?.Tables is not { } tables) return;
+        ForcePreviewWithCap(false);
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(itemId));
+        var r = part.RangeAt(index);
+        if (r.Reverse) value = r.Max - value + r.Min;
+        Host.Invoke(Host.Entity, "changeCustomSize", (double)value, Math.Max(0, part.SliderCount - index - 1));
+    }
+
+    /// <summary>vfunc_3 (@0x1418c5c90): the page's angle follows a turn, 0 to 359 degrees.</summary>
+    void IItemDragListener.OnPartTurned(int itemId, float degrees)
+    {
+        if (!PartIsEdited(itemId)) return;
+        ForcePreviewWithCap(false);
+        int d = (int)degrees;
+        if (d < 0) d += 360;
+        Host.Invoke(Host.Entity, "changeCustomDegree", d % 360);
     }
 
     static int ArgInt(object[] a, int i) => a != null && i < a.Length ? Ms2.Avm2.Rt.ToInt32(a[i]) : 0;

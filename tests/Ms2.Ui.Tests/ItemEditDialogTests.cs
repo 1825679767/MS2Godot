@@ -41,6 +41,9 @@ public class ItemEditDialogTests
         public void CommitSlot(int s) => Calls.Add("commit" + s);
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
         public void SelectSlot(int s) => Calls.Add("select" + s);
+        public void StopDrag() => Stops++;
+        public int Stops;
+        public IItemDragListener DragListener { get; set; }
     }
 
     sealed class Rig
@@ -205,6 +208,32 @@ public class ItemEditDialogTests
         r.C.Tick();
         Assert.That(r.Cu.Calls, Is.EqualTo(new List<string> { "update", "update" }));
         Assert.That(cam, Is.EqualTo(new[] { true, false }));
+    }
+
+    /// <summary>UIItemEditDialog's listener (vfunc_1 to vfunc_3): a drag of the worn hat is a change of the edit item.</summary>
+    [GameData]
+    [Test] public void ADragOfTheHatSwitchesTheButtonsOnAndTheCloseEndsIt() {
+        foreach (var tell in new Action<IItemDragListener>[] { l => l.OnPartDragStarted(11100000), l => l.OnPartSized(11100000, 1, 0), l => l.OnPartTurned(11100000, 5) })
+        {
+            var r = new Rig();
+            r.C.OnCustomizeChanged(0);
+            Assert.That(r.SaveOn, Is.False);
+            tell(r.C);
+            Assert.That((r.SaveOn, r.ResetOn), Is.EqualTo((true, true)));
+        }
+        var c = new Rig();
+        ((IItemDragListener)c.C).OnPartDragStarted(5);
+        Assert.That(c.SaveOn, Is.False, "another item's drag");
+        c.C.OnSceneExit();
+        Assert.That(c.Cu.Stops, Is.GreaterThan(0));
+    }
+
+    [Test] [GameData] public void TheFlowMakesTheWindowTheDragsListener() {
+        Packs();
+        var cu = new Cust();
+        var flow = new ItemEditFlow { CreateCustomize = () => cu, CreateController = () => new ItemEditDialogController() };
+        Assert.That(flow.Open(), Is.True);
+        Assert.That(cu.DragListener, Is.SameAs(flow.Current));
     }
 
     [GameData]

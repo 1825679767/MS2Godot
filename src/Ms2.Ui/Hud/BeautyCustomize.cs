@@ -47,8 +47,8 @@ public interface IBeautyAvatar
 /// (IsAvatarColorItem) and a new item of an id (CItem::FUN_140523c40) are host-set (<see cref="IsTopBottom"/>,
 /// <see cref="IsTwoHanded"/>, <see cref="SlotOfId"/>, <see cref="IsAvatarColorId"/>, <see cref="NewItem"/>); a path that needs one
 /// does nothing without it. The item controllers' sets of the size, angle and position pickers are <see cref="ReshapeEditItem"/>
-/// (with <see cref="ItemCustomizeModel"/>); their avatar drag (FUN_1414131e0's controllers' update), the palette colour tables
-/// (ApplyColor, ApplyPalette) and the hidden-slot tag effects are not ported.</para>
+/// (with <see cref="ItemCustomizeModel"/>); their drags on the avatar are <see cref="ItemPartDrag"/>, over the host's
+/// <see cref="DragHost"/>. The palette colour tables (ApplyColor, ApplyPalette) and the hidden-slot tag effects are not ported.</para>
 /// </summary>
 public sealed class BeautyCustomize : IBeautyCustomize
 {
@@ -406,11 +406,44 @@ public sealed class BeautyCustomize : IBeautyCustomize
     /// <summary>EditItems::Select @0x140ccb340: the worn item becomes the edit item (a copy of it); its controller's pickers act on the worn item (<see cref="ReshapeEditItem"/>).</summary>
     void Select(EquipItem worn)
     {
+        StopDrag();   // customize.cpp:350: also when nothing is worn there
         if (worn != null)
         {
             editItem = pc.Clone(worn);
             editDataId = editItem.Id;
+            drag = ItemPartDrag.Of(this, DragHost, DragModelOf(editDataId));   // FUN_1414131e0 (customize.cpp:369)
         }
+    }
+
+    ItemPartDrag drag;   // EditItems::m_pController
+    /// <summary>The drawn avatar and the mouse for the drags of a part; null: the avatar is not dragged on.</summary>
+    public IItemDragHost DragHost;
+    /// <summary>The open window (IItemCustomizeEventListener), told what a drag did.</summary>
+    public IItemDragListener DragListener { get; set; }
+    /// <summary>The item model of an id, for the edit item's drag controller.</summary>
+    public Func<int, ItemCustomizeModel> DragModelOf = _ => null;
+    /// <summary>The drags' speeds, from the client's constants.</summary>
+    public ItemDragSpeeds DragSpeeds = new();
+    /// <summary>A worn cap shows (CEquipItem::FUN_1411dc670: no Customize tag hides it): the hair under it cannot be dragged.</summary>
+    public bool CapShows
+    {
+        get
+        {
+            if (hidden.Contains(EquipSlot.CP)) return false;
+            var worn = pc.Worn;
+            for (int i = 0; i < worn.Count; i++) if (worn[i]?.Slot == EquipSlot.CP) return true;
+            return false;
+        }
+    }
+    /// <summary>The edit item's drag controller, null when nothing of it can be dragged.</summary>
+    public ItemPartDrag Drag => drag;
+
+    /// <summary>Ends a drag and lets the controller go: another edit item, a reset, the window's close.</summary>
+    public void StopDrag()
+    {
+        var was = drag;
+        drag = null;
+        was?.Close();
     }
 
     /// <summary>EditItems::SelectSlot @0x140ccb5f0.</summary>
@@ -424,6 +457,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
     {
         if (IsAvatarColorId(itemId))
         {
+            StopDrag();
             editItem = null; editDataId = itemId;
             return;
         }
@@ -475,16 +509,16 @@ public sealed class BeautyCustomize : IBeautyCustomize
     public void SetSkinColors(int color0, int color1) { pc.SetSkinColor(0, color0); pc.SetSkinColor(1, color1); }
 
     /// <summary>Customize::ResetEdit @0x140cd27a0: a fresh EditItems, nothing selected.</summary>
-    public void ResetEdit() { editItem = null; editDataId = 0; }
+    public void ResetEdit() { StopDrag(); editItem = null; editDataId = 0; }
 
     /// <summary>Customize::GetEditItemId @0x140cd17e0 (EditItems::GetItemId @0x140ccafa0).</summary>
     public int EditItemId => editItem != null ? editItem.Id : editDataId;
     /// <summary>Customize::GetEditItemUid @0x140cd1980.</summary>
     public long EditItemUid => editItem?.Uid ?? 0;
-    /// <summary>Customize::IsDragging @0x140cd27f0: the item controller's drag; STILL-OPEN (the drag is not ported), so never.</summary>
-    public bool IsDragging => false;
-    /// <summary>Customize::UpdateEditItems @0x140cd1bf0: EditItems::Update only drives the item controller's drag (STILL-OPEN), so it does nothing.</summary>
-    public void UpdateEditItems() { }
+    /// <summary>Customize::IsDragging @0x140cd27f0: the cursor is on the edit item's part, or drags it.</summary>
+    public bool IsDragging => drag?.Dragging ?? false;
+    /// <summary>Customize::UpdateEditItems @0x140cd1bf0 (EditItems::Update @0x140ccb230): the edit item's drag, once per frame.</summary>
+    public void UpdateEditItems() => drag?.Update();
 
     // ---- Customize ----
 

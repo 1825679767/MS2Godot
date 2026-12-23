@@ -22,7 +22,7 @@ namespace Ms2.Ui.Hud;
 /// listener's registration (the host calls <see cref="OnItemUpdated"/>), the NotifyChangeActiveMyCodiTab post (the host calls
 /// <see cref="OnCodiTabChanged"/>) and the guide text constant (Constants m_cc50, <see cref="GuideText"/>).</para>
 /// </summary>
-public sealed class ItemEditDialogController : UiController
+public sealed class ItemEditDialogController : UiController, IItemDragListener
 {
     public override string Movie => "uiitemeditdialog";
     /// <summary>UIItemEditDialog's ctor sets m_2c to 0xc (the scene layer).</summary>
@@ -126,6 +126,7 @@ public sealed class ItemEditDialogController : UiController
     {
         if (Closing) return;
         Closing = true;
+        Customize?.StopDrag();
         base.Close();
         if (Talking()) EndTalk();
         Saving = false;
@@ -168,6 +169,10 @@ public sealed class ItemEditDialogController : UiController
     {
         if (Customize != null && Customize.EditItemId == equipItemId) SetButtonsEnabled(true);
     }
+
+    void IItemDragListener.OnPartDragStarted(int itemId) => OnCustomizeChanged(itemId);
+    void IItemDragListener.OnPartSized(int itemId, float value, int index) => OnCustomizeChanged(itemId);
+    void IItemDragListener.OnPartTurned(int itemId, float degrees) => OnCustomizeChanged(itemId);
 
     /// <summary>vfunc_24 @0x1419bd210: a worn item changed; the apply effect plays and the buttons go off.</summary>
     public void OnItemUpdated()

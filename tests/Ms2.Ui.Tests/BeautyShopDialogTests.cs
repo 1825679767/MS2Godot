@@ -44,6 +44,8 @@ public class BeautyShopDialogTests
         public void UpdateEditItems() => Calls.Add("update");
         public void CommitSlot(int s) => Calls.Add("commit" + s);
         public void RestoreSlot(int s) => Calls.Add("restore" + s);
+        public int Stops;
+        public void StopDrag() => Stops++;
     }
 
     static readonly BeautyPayment Pay = new(1, 0, 5000, "");
@@ -109,6 +111,28 @@ public class BeautyShopDialogTests
         c.OnPacket(Rig.Open(1));
         c.Leave();
         Assert.That(cu.Calls, Is.EqualTo(new[] { "restore1" }));
+    }
+
+    [GameData]
+    [Test]
+    public void ADragOnTheAvatarTakesTheCapPreviewOffAndTheCloseEndsIt()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open(1));
+        r.Cu.EditItemId = 100;
+        var l = (IItemDragListener)r.C;
+        foreach (var tell in new Action[] { l.OnPartWheel, () => l.OnPartDragStarted(100), () => l.OnPartTurned(100, -5) })
+        {
+            r.C.PreviewWithCap = true;
+            Assert.That(r.C.PreviewWithCap, Is.True);
+            tell();
+            Assert.That(r.C.PreviewWithCap, Is.False);
+        }
+        r.C.PreviewWithCap = true;
+        l.OnPartDragStarted(101);
+        Assert.That(r.C.PreviewWithCap, Is.True, "another item's drag");
+        r.C.Close();
+        Assert.That(r.Cu.Stops, Is.GreaterThan(0));
     }
 
     [GameData]

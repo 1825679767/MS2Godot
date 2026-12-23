@@ -138,6 +138,9 @@ public static class PlayerLook
     public static int FaceItemOn(Node3D visual) =>
         visual != null && GodotObject.IsInstanceValid(visual) && dressers.TryGetValue(visual, out var d) ? d.Equip.FaceItem(visual) : 0;
 
+    /// <summary>The applier a body <see cref="Build"/> dressed keeps its worn parts in, else null.</summary>
+    internal static EquipApplier ApplierOf(Node3D visual) => visual != null && dressers.TryGetValue(visual, out var d) ? d.Equip : null;
+
     /// <summary>The cape wind's crawl gate (<see cref="Net.EquipApplier.SetWindStill"/>) of a body <see cref="Build"/> dressed.</summary>
     public static void SetWindStill(Node3D visual, Func<bool> still)
     {

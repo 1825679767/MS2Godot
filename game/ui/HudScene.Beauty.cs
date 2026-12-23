@@ -64,6 +64,7 @@ public partial class HudScene
         }
         void LeaveBeautyScene()   // vfunc_49 @0x141ac8130; FUN_141ada610 closes 0x4ef2 (:1155-1156)
         {
+            ReleaseItemDrag();
             live.Me.ClearHiddenSlots();
             MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, false);
             MovieLayerHost.Layers.LeaveSubScene(Ms2.Ui.SubSceneId.BeautyShop);
@@ -193,6 +194,7 @@ public partial class HudScene
             MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, false);
             MovieLayerHost.Layers.LeaveSubScene(Ms2.Ui.SubSceneId.BeautyShop);
             SetCameraEdit(false);
+            ReleaseItemDrag();
             OwnPlayer()?.LeaveWaitingSelect();
             beautyTalk = null;
             unwatchBeauty = null;
@@ -307,6 +309,9 @@ public partial class HudScene
             IsHairId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.FirstSlotType == (int)EquipSlot.HR,
             IsCapAttachId = id => tables.ItemModels.ForItem(tables.Items.Get(id))?.CapAttach == true,
             NextUid = () => --beautyPreviewUid,   // GenerateUniqueId is not recovered: a preview uid never meets a real one
+            DragHost = CreateItemDragHost(live),
+            DragModelOf = id => tables.ItemModels.CustomizeFor(tables.Items.Get(id)),
+            DragSpeeds = ItemDragConstants(),
         };
     }
 
