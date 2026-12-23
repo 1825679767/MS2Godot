@@ -328,6 +328,11 @@ public partial class HudTests
             Assert.That(notices, Is.EqualTo(new[] { "s_err_cannot_change_shortkey_page", "s_err_cannot_change_shortkey_page" }));
             c.HasSkillSet = null;
             notices.Clear();
+            t.Locked = true;                                                    // the quiz host's item list
+            Assert.That((Press(1), Press(3)), Is.EqualTo((true, true)));
+            Assert.That(notices, Has.Count.EqualTo(2));
+            t.Locked = false;
+            notices.Clear();
 
             m.ServerKeys = Pages(1);
             Assert.That(Press(2), Is.True, "a page the table lacks: the key is taken");

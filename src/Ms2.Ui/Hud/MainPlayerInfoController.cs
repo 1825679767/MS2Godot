@@ -1678,13 +1678,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>
     /// UIMainPlayerInfo::vfunc_13 (uimainplayerinfo.cpp:644-662), a key press on the shown bar: true when it takes the key. No
     /// local player, a held lift and build mode leave it to the scene; then FUN_1419f2b60 (:1320-1354): with a skill set any page
-    /// key shows <see cref="PageLockedKey"/>, else 300046 to 300048 set that page and 300049 is the bar's next page button.
+    /// key shows <see cref="PageLockedKey"/>, else 300046 to 300048 set that page and 300049 is the bar's next page button. Ours: the
+    /// quiz host's item list locks the slots like a set; there the client's key turns to an emptied page and the items are gone.
     /// </summary>
     public bool PageKey(KeyTable keys, int dik, bool holdsLift, bool buildMode)
     {
         long action = PageActionOfKey(keys, dik);
         if (action == 0 || !Model.HasLocalPlayer || holdsLift || buildMode) return false;
-        if (InSkillSet()) NoticeText(PageLockedKey);
+        if (PagesLocked) NoticeText(PageLockedKey);
         else if (action == NextPageAction) NextPage();
         else if (Model.ServerKeys is { Loaded: true } t) SetQuickSlotPage(t, (int)(action - FirstPageAction));
         return true;
@@ -1700,10 +1701,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         QuickSlotPageChanged?.Invoke(page);
     }
 
+    /// <summary>A skill set (FUN_140930d70), or ours: the quiz host's item list. It empties the pages too and lies on the current
+    /// one only, so another page would show empty slots and the items would be gone.</summary>
+    bool PagesLocked => InSkillSet() || Model.ServerKeys is { Locked: true };
+
     /// <summary>UIMainPlayerInfo::OnNextPage (@0x1419f36c0, uimainplayerinfo.cpp:1502-1513).</summary>
     void NextPage()
     {
-        if (InSkillSet()) return;
+        if (PagesLocked) return;
         if (Model.ServerKeys is { Loaded: true } t)
         {
             if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + 1) % t.PageCount);
@@ -1714,7 +1719,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499).</summary>
     void PrevPage()
     {
-        if (InSkillSet()) return;
+        if (PagesLocked) return;
         if (Model.ServerKeys is { Loaded: true } t)
         {
             if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + t.PageCount - 1) % t.PageCount);
