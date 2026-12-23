@@ -536,7 +536,7 @@ public partial class FieldContents : Node3D
         // No local player exists yet (WorldService::GetLocalPlayer() == nullptr, uiloadingprogress.cpp:90-91), so showGuide is 0.
         var picture = Picture(packs, Travel.LoadingImage);
         cover.Start(picture, picture == null ? screenShot ?? Capture(root.GetViewport()) : null,
-                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0);
+                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0, MaskOf(packs, Travel.Pending.FromFieldId));
         shownCover = cover;
         carried = (overlay, cover);
         return true;
@@ -657,7 +657,7 @@ public partial class FieldContents : Node3D
     {
         if (loading == null) return;
         var picture = Picture(packs, image);
-        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0);
+        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0, MaskOf(packs, fieldId));
         shownCover = loading;
     }
 
@@ -686,6 +686,14 @@ public partial class FieldContents : Node3D
     /// <summary><paramref name="vp"/>'s last drawn frame, or null when no window can draw or the read gives no image.</summary>
     static Texture2D Capture(Viewport vp) =>
         DisplayServer.WindowCanDraw() && vp.GetTexture().GetImage() is { } image ? ImageTexture.CreateFromImage(image) : null;
+
+    /// <summary>UILoadingProgress::GetMaskImagePath (@0x1419e0650, uiloadingprogress.cpp:281-289): the bgMask of the field being left
+    /// (GetMapId, the last field a loading screen stopped for), "" for none (0: the entry from the character select).</summary>
+    static string MaskOf(PackSet packs, int field)
+    {
+        try { return field == 0 ? "" : FieldData.FindById(packs, field)?.BgMask ?? ""; }
+        catch (Exception ex) { GD.PushWarning("loading mask: " + ex.Message); return ""; }
+    }
 
     /// <summary>The picture entry when the data has it, else null (the screenshot).</summary>
     static string Picture(PackSet packs, string entry)

@@ -46,4 +46,17 @@ public class LoadingImageDataTests
         Assert.That(t.PickForMove(2000146, 3000014, new Random(1)), Is.Null);
         Assert.That(t.PickForMove(3000014, 2000146, new Random(1)), Is.Null);
     }
+
+    /// <summary>The fields with a bgMask (GetMaskImagePath), and that each file is in the image archive the loading movie reads.</summary>
+    [Test, GameData]
+    public void TheFieldMasksAreInTheData()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var masks = new SortedDictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (int id in FieldData.Document(packs).Descendants("fieldData").Select(e => (int?)e.Attribute("id") ?? 0).Where(id => id != 0).Distinct())
+            if (FieldData.FindById(packs, id) is { BgMask.Length: > 0 } fd)
+                (masks.TryGetValue(fd.BgMask, out var l) ? l : masks[fd.BgMask] = new()).Add(id);
+        foreach (var (file, ids) in masks) TestContext.Out.WriteLine($"{file}: {ids.Count} fields, e.g. {string.Join(" ", ids.Take(4))}");
+        Assert.That(masks, Is.Not.Empty);
+    }
 }

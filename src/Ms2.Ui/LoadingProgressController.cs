@@ -68,7 +68,7 @@ public sealed class LoadingProgressController : UiController
     {
         /// <summary>GetLoadingImagePath: the target map's loading picture, "" for none (the movie then asks for the screenshot).</summary>
         public string FilePath = "";
-        /// <summary>GetMaskImagePath: the current field's m_strBgMask.</summary>
+        /// <summary>GetMaskImagePath: the m_strBgMask of the field being left (GetMapId, the last StopProgress's map).</summary>
         public string MaskPath = "";
         /// <summary>CLoadingDescriptionTable::GetRandomTip.</summary>
         public string Tip = "";
@@ -84,10 +84,17 @@ public sealed class LoadingProgressController : UiController
         public bool ShowFrame = true;
     }
 
+    /// <summary>The last object a StartProgress sent (scene checks).</summary>
+    public static StartInfo LastStarted { get; private set; }
+
     /// <summary>StartProgress (uiloadingprogress.cpp:85-111): startProgress(obj).</summary>
-    public void StartProgress(StartInfo s) => Host.Invoke("startProgress", Host.Obj(
-        ("filePath", s.FilePath ?? ""), ("maskPath", s.MaskPath ?? ""), ("tip", s.Tip ?? ""), ("useFadeOut", s.UseFadeOut),
-        ("showGuide", s.ShowGuide), ("showGuideType", s.ShowGuideType ?? ""), ("showMove", s.ShowMove), ("showFrame", s.ShowFrame)));
+    public void StartProgress(StartInfo s)
+    {
+        LastStarted = s;
+        Host.Invoke("startProgress", Host.Obj(
+            ("filePath", s.FilePath ?? ""), ("maskPath", s.MaskPath ?? ""), ("tip", s.Tip ?? ""), ("useFadeOut", s.UseFadeOut),
+            ("showGuide", s.ShowGuide), ("showGuideType", s.ShowGuideType ?? ""), ("showMove", s.ShowMove), ("showFrame", s.ShowFrame)));
+    }
 
     /// <summary>
     /// StopProgress (uiloadingprogress.cpp:115-122): SetModifier1(0), the key handler's loading lock that StartProgress set,

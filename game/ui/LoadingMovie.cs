@@ -57,9 +57,10 @@ public partial class LoadingMovie : Node2D
     /// <summary>
     /// StartProgress (uiloadingprogress.cpp:85-111). <paramref name="picture"/> is the table's picture (GetLoadingImagePath,
     /// an entry of LoadingImageTable.ImageArchive), or null for none: the movie then shows <paramref name="screenShot"/>.
-    /// The guide's device is GetInputDeviceName, read at each start (:106).
+    /// <paramref name="mask"/> is the bgMask of the field being left (GetMaskImagePath, :281-289). The guide's device is
+    /// GetInputDeviceName, read at each start (:106).
     /// </summary>
-    public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false)
+    public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false, string mask = "")
     {
         stopGen++;
         if (view != null) { view.MaxAdvanceDelta = 0; view.SetProcessUnhandledInput(true); }
@@ -69,7 +70,7 @@ public partial class LoadingMovie : Node2D
         ShowsMove = showMove;
         Controller.StartProgress(new LoadingProgressController.StartInfo
         {
-            FilePath = picture ?? "", ShowGuideType = GameOptionHost.InputDeviceName(packs), Tip = tip ?? "", ShowGuide = showGuide ? 1 : 0, ShowFrame = showFrame, ShowMove = showMove ? 1 : 0,
+            FilePath = picture ?? "", MaskPath = mask ?? "", ShowGuideType = GameOptionHost.InputDeviceName(packs), Tip = tip ?? "", ShowGuide = showGuide ? 1 : 0, ShowFrame = showFrame, ShowMove = showMove ? 1 : 0,
         });
     }
 
