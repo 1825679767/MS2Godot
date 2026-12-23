@@ -225,6 +225,8 @@ public partial class HudScene : Node, IUiStageHost
             sinks.Own(v => livePortals.ReactorRewardSink = v, () => livePortals.ReactorRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowItemReward(id, grade)));
             sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int, string, string>)((id, grade, name, icon) => EnsureRewardNotify()?.ShowPickedItem(id, grade, name, icon)));
             sinks.Own(v => livePortals.TalkRewardSink = v, () => livePortals.TalkRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
+            sinks.Own(v => livePortals.TalkExpSink = v, () => livePortals.TalkExpSink, (Action<long>)(v => EnsureRewardNotify()?.ShowExp(v, 0)));
+            sinks.Own(v => livePortals.TalkMesoSink = v, () => livePortals.TalkMesoSink, (Action<long>)(v => EnsureRewardNotify()?.ShowMoney(v, 0)));
             sinks.Own(v => livePortals.CashCouponSink = v, () => livePortals.CashCouponSink, (Action<int>)(id => EnsureRewardNotify()?.ShowCashCoupon(id)));
             sinks.Own(v => livePortals.GameMenuDirty = v, () => livePortals.GameMenuDirty, (Action)(() => gameMenu?.MarkDirty()));
             sinks.Own(v => livePortals.InventoryButtonsDirty = v, () => livePortals.InventoryButtonsDirty, (Action)(InventoryLevelButtons));
@@ -437,6 +439,10 @@ public partial class HudScene : Node, IUiStageHost
         unwatchQuestGuide = null;
         unwatchMinimapPcs?.Invoke();
         unwatchMinimapPcs = null;
+        unwatchFieldPopup?.Invoke();
+        unwatchFieldPopup = null;
+        unwatchCommunity?.Invoke();
+        unwatchCommunity = null;
         UnwatchObserving();
         unwatchMinimapNpcs?.Invoke();
         unwatchMinimapNpcs = null;
@@ -2086,6 +2092,7 @@ public partial class HudScene : Node, IUiStageHost
         live.EnchantBook.Find = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, hudModel.Tables.Items);   // inventory or worn (FUN_1419be700)
         live.EnchantBook.FindInInventory = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, null, hudModel.Tables.Items);   // the protectors: the inventory only (FindItemByUid, uiitemenchantdialog.cpp:982)
         live.EnchantBook.CanEnchantItem = hudModel.Tables.ItemOptions.CanEnchant;
+        live.EnchantBook.NoticeWithoutWindow = EnchantNotice;
         BindTalkDialogs(live);
         BindPetWindows(live);
         ChatLog.CommandHooks.ChatLine = ChatLog.AddSystemLine;
@@ -3228,6 +3235,7 @@ public partial class HudScene : Node, IUiStageHost
             Common = hudModel.Tables.Common,
             LocalName = localName,
             IsBlinded = name => GameOptions.Blind.IsBlocked(0, name),       // QueueTalkLog (uigroupmessenger.cpp:1757)
+            CheckName = name => CommunityChecker().CheckTabName(name, out var refused) == 0 ? null : refused ?? "",
             LocalCharacterId = () => live?.CharacterId ?? (groupChatFixture ? PartyFixture.SelfCharacterId : 0),
             SettingsDir = () => GameOptions.Folders()?.Character,
             ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
@@ -5112,10 +5120,35 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
         hudModel.IsAchieveGradeCleared = (id, grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves.IsGradeCleared(id, grade) == true;
         hudModel.RequireAchieveText = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? AchieveTextsFor(s.Achieves).RequireText(id, grade) : "";
+        hudModel.AchieveTime = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? (s.Achieves.Find(id)?.GetValue(grade) ?? 0, s.ServerTime) : default;
+        hudModel.CompareOtherHand = static () => Input.IsKeyPressed(Key.Shift);
+        int scoreItem = 0;
+        hudModel.MusicScoreItem = () => scoreItem != 0 ? scoreItem
+            : scoreItem = (int)FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);
         // an install item's tooltip price: the SaleHousing events (CGameRule::FUN_14047bc50) and a maid's owned count (FUN_141901d20)
         hudModel.HousingSalePrice = (filter, type, price) => Ms2Godot.Net.LiveSession.Instance is { } sale ? sale.SaleHousings.SalePrice(filter, type, price) : price;
         hudModel.CubeOwnedCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } owned
             ? new Ms2.Ui.Hud.CubePaletteContext { Tables = hudModel.Tables, Stock = owned.Furnishing }.OwnedCount(id, uid, ugc) : 0;
+        // a bag item's guide text: the stock (with the placed cubes while building), the visited house and a billboard's levels
+        hudModel.CubeStockCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } stock
+            ? new Ms2.Ui.Hud.CubePaletteContext
+            {
+                Tables = hudModel.Tables, Stock = stock.Furnishing, PlotMode = () => stock.CubeMap?.PlotMode ?? 0,
+                PlacedById = i => player?.Cubes?.Cells?.CountCubesByItemId(i) ?? 0,
+                PlacedByIdAndOwner = (i, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(i, look) ?? 0,
+                PlacedByUid = i => player?.Cubes?.Cells?.HasInstance(i) ?? 0,
+            }.StockAndPlacedCount(id, uid, ugc) : 0;
+        hudModel.Housing = () => Ms2Godot.Net.LiveSession.Instance?.Housing;
+        hudModel.SpammerMinLevels = () => Ms2Godot.Net.LiveSession.Instance is { } spam ? (spam.SpammerMinLevel, spam.SpammerMinAdventureLevel) : default;
+        // the VIP and wedding limit rows, the UGC market line, a maid item's lines, a blueprint's picture and the break dialogs
+        hudModel.IsVip = () => Ms2Godot.Net.LiveSession.Instance is { } vip && vip.Me.PremiumTime > vip.ServerTime;
+        hudModel.IsWeddingInProgress = () => Ms2Godot.Net.LiveSession.Instance?.Wedding.IsInProgress == true;
+        hudModel.OwnAccountId = () => Ms2Godot.Net.LiveSession.Instance?.OwnAccountId ?? 0;
+        hudModel.Maids = () => Ms2Godot.Net.LiveSession.Instance?.Maids;
+        hudModel.UgcBlueprintImage = url =>
+            Ms2Godot.Net.ProfileImageService.ProductIcons.Request(Ms2.Ui.UgcProductIcons.BlueprintImageKind, url, out string picture, out _) ? null : picture;
+        hudModel.IsItemBreakDialogOpen = id => ItemBreakOpen && itemBreak.Id == id;
+        hudModel.QuestSource = SessionQuestTable;
         hudModel.LocalPlayer = () =>
         {
             var live = Ms2Godot.Net.LiveSession.Instance;
@@ -5474,6 +5507,15 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog gameMenuMovie;
     static Ms2.Ui.Hud.GameMenuTable gameMenuTable;    // CGameMenuTable, read once
 
+    /// <summary>The game menu's table, read at its first use; names in the data that are no entry here go to the log then.</summary>
+    Ms2.Ui.Hud.GameMenuTable LoadGameMenuTable()
+    {
+        if (gameMenuTable != null) return gameMenuTable;
+        gameMenuTable = Ms2.Ui.Hud.GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
+        if (gameMenuTable.UnknownNames.Count > 0) GD.Print("game menu: entries of the data not known here, left out: " + string.Join(", ", gameMenuTable.UnknownNames));
+        return gameMenuTable;
+    }
+
     /// <summary>The game scene's HUD set opens with a local player (<see cref="Ms2.Ui.Hud.GameSceneHudOpen"/>): live, the field
     /// scene loads before the own FieldAddUser, whose MyPC opens it; offline the fixture is the player.</summary>
     Ms2.Ui.Hud.GameSceneHudOpen hudOpen;
@@ -5551,7 +5593,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void OpenGameMenu(Control slot)
     {
-        gameMenuTable ??= Ms2.Ui.Hud.GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
+        LoadGameMenuTable();
         var c = gameMenu = new Ms2.Ui.Hud.GameMenuController
         {
             Table = gameMenuTable, NotifyCount = CommunityNotifyCount, EnabledBy = GameMenuEnabledBy, NewBy = GameMenuNewBy, FilterPasses = GameMenuFilterPasses, ChangeJobStartQuest = ChangeJobStartQuest,
@@ -5652,6 +5694,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (id == Ms2.Ui.Hud.LapenshardSystemController.UiId) ToggleLapenshard();
         else if (id == GameMenuController.CharacterAbilityUiId) ToggleCharacterAbility();
         else if (id == 0x4f1e) ToggleMastery();
+        else if (id == 0x4ee6) ToggleFishingBook();     // an extended server's entry "fishingbook"
         else if (id == 0x4e7a) ToggleDynamicAction();   // UIDynamicActionDialog
         else if (id == 0x4f80) ToggleChatEmoticon();    // UIChatEmoticonDialog
         else if (id == BeautyListDialogController.UiId) ToggleBeautyList();   // entry 17 "beauty", key row 400024
@@ -5856,14 +5899,15 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// UIUGCEventDispatcher::OnProfileImage(character id, key) to the HUD's listeners: the minimap (changePlayer with
-    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the saved sellers of the Meret Market and the
-    /// two character windows (the key).
+    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the friend list (uibuddyeventlistener.cpp:706),
+    /// the saved sellers of the Meret Market and the two character windows (the key).
     /// </summary>
     void ProfileImageReady(long characterId, string key)
     {
         var images = Ms2Godot.Net.ProfileImageService.Images;
         minimapSide?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         popupMenu?.OnProfileImage(characterId, images.ProfileImagePath(key, false));
+        community?.OnProfile(characterId, key);
         meratMarket?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         myInfo?.OnProfileImage(characterId, key);
         pcInfo?.OnProfileImage(characterId, key);

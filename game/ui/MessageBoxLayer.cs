@@ -127,8 +127,6 @@ public partial class MessageBoxLayer : CanvasLayer
         controller.CloseFade = Settings.MsgBoxCloseFade;
         controller.KeyHints = Settings.MsgBoxKeyHints;
         controller.FadingChanged += OnFadingChanged;
-        controller.Tweening += open => { if (view != null && IsInstanceValid(view)) view.StepTweensFor(TweenHz, open ? OpenTweenSeconds : CloseTweenSeconds); };
-        controller.Hidden += () => { if (view != null && IsInstanceValid(view)) view.StopTweens(); };
         controller.PlayerInputNow = () => Engine.GetProcessFrames() - lastPlayerInputFrame <= 1;
         MessageBoxQueue.Layer = controller;
     }
@@ -263,9 +261,6 @@ public partial class MessageBoxLayer : CanvasLayer
 
     public bool Shown => controller?.IsIdle == false;
 
-    /// <summary>The rate the box's open and close tweens are stepped at (the movie runs at 30 fps); the open tween is
-    /// 160 + 80 ms and the close 100 ms (OpenCloseTween.startOpenAni / startCloseAni), each with a frame to spare.</summary>
-    const double TweenHz = 60, OpenTweenSeconds = 0.3, CloseTweenSeconds = 0.15;
     ulong lastPlayerInputFrame = ulong.MaxValue - 8;   // the process frame of the player's last key, mouse or pad button
 
     /// <summary>A closed box fades (MessageBoxController.CloseFade): the mouse passes the fading box by, to the scene and

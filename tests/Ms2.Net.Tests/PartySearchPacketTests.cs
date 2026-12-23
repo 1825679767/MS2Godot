@@ -141,12 +141,17 @@ public class PartySearchPacketTests {
         Assert.That(book.Recruitment.Id, Is.EqualTo(77));
         book.Apply(new PartyRecruitRemoved(77));
         Assert.That(book.Recruitment.IsEmpty, Is.True);
-        book.JoinRecruit(Recruit(5, leader: "Me"), "me");                        // the own name: notice 0x32e
+        var lines = new List<(int, int)>();
+        book.ChatLine += (id, kind) => lines.Add((id, kind));
+        book.JoinRecruit(Recruit(5, leader: "me"), "me");                        // the own name: the chat line 0x32e (partymanager.cpp:779)
+        Assert.That(lines, Is.EqualTo(new[] { (0x32e, 0xe) }));
         book.JoinRecruit(Recruit(5, leader: ""), "me");                          // no name: nothing
         book.JoinRecruit(Recruit(5), "me");
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PartyRecruitRegisterRequest("ab", false, 4), new PartyRecruitRemoveRequest(), new PartyRecruitJoinRequest(9, "Lead", 5) }));
-        Assert.That(notices, Is.EqualTo(new[] { 0xb2e, 0xb30, 0x32e }));
+        Assert.That(notices, Is.EqualTo(new[] { 0xb2e, 0xb30 }));
         Assert.That(sounds, Is.EqualTo(new[] { "PC_InviteSuccess" }), "only the join that went out sounds (partymanager.cpp:787)");
+        book.JoinRecruit(Recruit(5, leader: "Me"), "me");                        // another name by its case
+        Assert.That((sent.Count, lines.Count), Is.EqualTo((4, 1)));
     }
 
     [Test]

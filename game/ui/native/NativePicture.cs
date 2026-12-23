@@ -18,7 +18,7 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style);
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style, string Initial);
 
 /// <summary>
 /// One frame of a movie symbol as a flat list of atlas rectangles, for a window that draws itself. Nothing is baked into a
@@ -258,7 +258,7 @@ public sealed partial class NativePictures
     /// <summary>The movie a symbol is defined in: an IMG tag's name in its texts is looked up there first.</summary>
     public string MovieOf(string symbol) => Found(symbol)?.Scope.MovieKey ?? movie;
 
-    /// <summary>The frame rate of the movie the symbol is found through.</summary>
+    /// <summary>The rate a symbol plays at in this movie (<see cref="NativeArt.Fps"/>).</summary>
     public double Fps(string symbol) => art.Fps(movie, symbol);
 
     /// <summary>The frame of a label, 0 when the symbol has none of that name.</summary>
@@ -487,7 +487,7 @@ public sealed partial class NativePictures
                 if ((string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters)));
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? ""));
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };

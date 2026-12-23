@@ -41,6 +41,10 @@ public sealed class FieldNpcs
         public KfmFile Kfm;
         public string Folder;
         public string Archive;
+        public string Nif;
+        /// <summary>What its sequences' animations are kept under (<see cref="Anim"/>): its folder, shared by the models in it, or the
+        /// kfm itself when its model root leaves some nodes out of the sequences (<see cref="KfAnimation.On"/>).</summary>
+        public string ClipKey;
         public EffectScene Particles;
         public bool HasSeqUv;
         public Dictionary<ModelMesh, ArrayMesh> Meshes;
@@ -154,7 +158,7 @@ public sealed class FieldNpcs
                 bool hasSeqUv = false;
                 for (int i = 0; i < md.Meshes.Count; i++)
                     if (md.Meshes[i].HasSeqUv) { hasSeqUv = true; break; }
-                m = new ActorModel { Md = md, Kfm = kfm, Folder = folder, Archive = archive, Particles = ps, HasSeqUv = hasSeqUv, Meshes = new(), GlowMaterials = new() };
+                m = new ActorModel { Md = md, Kfm = kfm, Folder = folder, Archive = archive, Nif = nif, ClipKey = md.SequenceRootLimits(kfm.Root) ? key : archive + "/" + folder, Particles = ps, HasSeqUv = hasSeqUv, Meshes = new(), GlowMaterials = new() };
             }
         }
         catch (Exception ex) { GD.PushWarning($"actor model {kfmEntry}: {ex.Message}"); }
@@ -173,7 +177,7 @@ public sealed class FieldNpcs
     {
         var seq = byCycle ? m.Kfm.Sequences.FirstOrDefault(s => s.Name == seqName) : m.Kfm.ByName(seqName);
         if (seq == null) return null;
-        var slot = (m.Archive + "/" + m.Folder, seq.Name);
+        var slot = (m.ClipKey, seq.Name);
         bool had = anims.TryGetValue(slot, out var a);
         // a kfm of the same folder (another model) plays it too: its reach is its own, under the kf the animation was made
         // from, read again (once per model). Measured on every field's actors, KMS2 and GMS2 data, each trigger actor
@@ -185,7 +189,7 @@ public sealed class FieldNpcs
         {
             float reach;
             var (kfe, kfn) = kfEntryOf[a];
-            try { reach = OffscreenAnimation.Reach(m.Md, KfAnimation.Read(builder.Spec, packs.Read(m.Archive, kfe), kfn)); }
+            try { reach = OffscreenAnimation.Reach(m.Md, KfAnimation.Read(builder.Spec, packs.Read(m.Archive, kfe), kfn).On(m.Md, m.Kfm.Root)); }
             catch (Exception ex) { GD.PushWarning($"kf {kfe}: {ex.Message}"); reach = Gate.ReachOf(m.Md, null); }
             KeepReach(m.Md, a, reach);
             KfRereads++;
@@ -196,7 +200,7 @@ public sealed class FieldNpcs
         {
             if (packs.Exists(m.Archive, entry))
             {
-                var kf = KfAnimation.Read(builder.Spec, packs.Read(m.Archive, entry), seq.Name);
+                var kf = KfAnimation.Read(builder.Spec, packs.Read(m.Archive, entry), seq.Name).On(m.Md, m.Kfm.Root);
                 a = ClipCache.Build(kf, m.Md);
                 kfEntryOf[a] = (entry, seq.Name);
                 if (HasSeqEffects(kf)) seqKfs[a] = kf;
@@ -245,6 +249,8 @@ public sealed class FieldNpcs
             break;
         }
         Gate?.Add(player, body.GetNode<Node3D>(ModelPath), ReachOf(m.Md, playing));
+        if (FreeControllers.PlayOn(body, packs, builder.Spec, m.Archive, m.Folder, m.Nif, m.Kfm, m.Md) is { } free)
+            Gate?.Add(free, body.GetNode<Node3D>(ModelPath), FreeControllers.ReachOf(m.Md));
         return root;
     }
 

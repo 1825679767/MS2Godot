@@ -59,6 +59,9 @@ public sealed class AnimBake
     public static float MidTolerance = 0.005f;
     /// <summary>The most frames a clip gets: this many times the mixer's (30 a second).</summary>
     const int MaxRate = 4;
+    /// <summary>The clip id of the nif's own controllers (<see cref="KfAnimation.FreeControllers"/>), which run beside whatever
+    /// sequence plays; no kfm sequence has it.</summary>
+    public const int FreeSeq = int.MaxValue;
     // bake-form: end
 
     /// <summary>
@@ -72,7 +75,7 @@ public sealed class AnimBake
     /// is recorded (it did not). Code it calls outside those marks (a new helper) goes inside them. The nif.xml the readers
     /// follow is in the key itself (<see cref="NpcBakes"/>).
     /// </summary>
-    public const int Version = 5;
+    public const int Version = 6;
     public readonly ModelData Data;
     public readonly Dictionary<int, Clip> Clips = new();
     public readonly List<(int Bone, Transform3D Bind)> Entries = new();
@@ -82,6 +85,13 @@ public sealed class AnimBake
     public int PaletteCount;
     /// <summary>Per bone: the entry its skeleton-space transform is read from (entry * inverse bind).</summary>
     public int[] BoneEntry;
+    /// <summary>Per bone: whether the nif's own controllers move it (it or a node above it is in the <see cref="FreeSeq"/> clip),
+    /// so it is posed by that clip at all times; null for a model with none.</summary>
+    public bool[] FreeBone;
+    /// <summary>Per bone of <see cref="FreeBone"/>: the bone the sequences move that it hangs from, -1 for none. The free clip's
+    /// rows hold that bone still, so what is under it is drawn moved from there to where the playing sequence has it
+    /// (<see cref="BakedPlayer.Follow"/>).</summary>
+    public int[] FreeUnder;
     /// <summary>Per model mesh: the baked mesh (palette joints, baked material), null for a mesh left as it is.</summary>
     public ArrayMesh[] Meshes;
     public ImageTexture Texture;
@@ -434,6 +444,7 @@ public sealed class AnimBake
             Clips[seq] = new Clip { SeqId = seq, Row = Rows, Frames = nfr, Duration = (float)kf.Duration, Loop = loop };
             Rows += nfr;
             parts.Add(cur);
+            if (seq == FreeSeq) continue;   // it plays beside the others: neither leaves the other's bones untracked
             for (int k = 0; k < keyed.Length; k++) keyedAny[k] |= keyed[k];
             keyedBy.Add(keyed);
         }
@@ -443,7 +454,73 @@ public sealed class AnimBake
         foreach (var keyed in keyedBy)
             for (int k = 0; k < keyed.Length; k++)
                 if (!keyed[k] && keyedAny[k]) Untracked++;
+        FreeBones(clips, order);
     }
+
+    /// <summary>
+    /// Marks the bones the free clip poses (<see cref="FreeBone"/>) and the sequence bone each hangs from
+    /// (<see cref="FreeUnder"/>: a glass orb turning on a wizard's wand). A sequence's bone under one of them, or a mesh on bones
+    /// of both kinds or on two such hangings, has no one clip that draws it: that model is refused and keeps the skeleton,
+    /// where both players write their own bones.
+    /// </summary>
+    void FreeBones(IReadOnlyList<(int SeqId, KfAnimation Kf, int Loop)> clips, int[] order)
+    {
+        int nb = Data.Bones.Count;
+        bool[] free = null;
+        var moved = new bool[nb];
+        foreach (var (seq, kf, _) in clips)
+            foreach (var node in kf.Channels.Keys)
+                if (Data.BoneIndex(node) is >= 0 and var b)
+                    if (seq == FreeSeq) (free ??= new bool[nb])[b] = true;
+                    else moved[b] = true;
+        if (free == null) return;
+        var under = new int[nb];
+        Array.Fill(under, -1);
+        foreach (int b in order)
+        {
+            int p = Data.Bones[b].Parent;
+            if (p >= 0 && free[p])
+            {
+                if (moved[b]) { Refused = $"bone {Data.Bones[b].Name}: moved by the sequences under a node of the nif's own controllers"; return; }
+                free[b] = true; under[b] = under[p];
+                continue;
+            }
+            if (p >= 0) moved[b] |= moved[p] && !free[b];
+            if (!free[b] || p < 0 || !moved[p]) continue;
+            // its place on the moving bone is read against the free clip's rows, which hold that bone at its fill pose
+            if (Math.Abs(poses[((long)Clips[FreeSeq].Row * Entries.Count + BoneEntry[p]) * 8 + 7]) < 1e-4f)
+            { Refused = $"bone {Data.Bones[b].Name}: hangs from a bone of no size"; return; }
+            under[b] = p;
+        }
+        for (int i = 0; i < MeshEntries.Length; i++)
+        {
+            if (MeshEntries[i] == null) continue;
+            bool any = false, other = false;
+            int hung = -2;
+            foreach (int e in MeshEntries[i])
+            {
+                int b = Entries[e].Bone;
+                any |= free[b]; other |= moved[b];
+                int h = free[b] ? under[b] : -1;
+                if (hung == -2) hung = h;
+                else if (hung != h) other = true;
+            }
+            if (any && other) { Refused = $"mesh {Data.Meshes[i].Name}: on bones of the sequences and of the nif's own controllers"; return; }
+        }
+        FreeBone = free;
+        FreeUnder = under;
+    }
+
+    /// <summary>Whether mesh <paramref name="i"/> is drawn by the free clip (<see cref="FreeBone"/>).</summary>
+    bool FreeMesh(int i)
+    {
+        if (FreeBone == null || MeshEntries[i] == null) return false;
+        foreach (int e in MeshEntries[i]) if (FreeBone[Entries[e].Bone]) return true;
+        return false;
+    }
+
+    /// <summary>The bone mesh <paramref name="i"/>, one of <see cref="FreeMesh"/>, follows (<see cref="FreeUnder"/>), -1 for none.</summary>
+    int MeshUnder(int i) => FreeUnder[Entries[MeshEntries[i][0]].Bone];
 
     /// <summary>Each entry's bind as a rotation, a uniform scale and a translation; false (refused) when one is not.</summary>
     bool BindForms()
@@ -875,6 +952,8 @@ public sealed class AnimBake
         foreach (var mi in all)
             if (mi.HasMeta(ModelBuilder.MeshIndexMeta) && mi.Mesh != null) index[mi.Mesh] = mi.GetMeta(ModelBuilder.MeshIndexMeta).AsInt32();
         var rids = new List<Rid>();
+        List<Rid> free = null;
+        List<(MeshInstance3D, int)> hung = null;
         var drawn = new List<MeshInstance3D>();
         foreach (var g in all)
         {
@@ -895,11 +974,13 @@ public sealed class AnimBake
             var m = Data.Meshes[i];
             if (!m.Skinned && m.ParentBone >= 0) CharacterAlphaSort.Rebox(g, skel, m.ParentBone, ModelBuilder.ToGodot(m.Local));
             else CharacterAlphaSort.Rebox(g);
-            rids.Add(g.GetInstance());
+            bool own = FreeMesh(i);
+            (own ? free ??= new List<Rid>() : rids).Add(g.GetInstance());
+            if (own && MeshUnder(i) is >= 0 and var on) (hung ??= new List<(MeshInstance3D, int)>()).Add((g, on));
             drawn.Add(g);
         }
         if (stopPlayer && root.GetNodeOrNull<AnimationPlayer>(PlayerPath) is { } player) player.Active = false;
-        var made = new BakedPlayer(this, rids.ToArray());
+        var made = new BakedPlayer(this, rids.ToArray(), free?.ToArray(), hung?.ToArray());
         foreach (var g in drawn) BakedPlayer.Owners.AddOrUpdate(g, made);
         return made;
     }
@@ -984,23 +1065,25 @@ public sealed class AnimBake
     /// entry's translation over the clip's rows (lo xyz, hi xyz) and its largest scale. Between two rows the translation runs
     /// on the screw arc the blend draws, which leaves the chord by at most half its length while the turn stays under half a
     /// circle: the box is grown by half the longest step. A point at <c>u</c> under the entry (entry * u) is thus within
-    /// the box grown by the scale times |u| at any time of the clip.
+    /// the box grown by the scale times |u| at any time of the clip. An entry of the nif's own controllers takes the free clip's
+    /// rows, whatever clip plays.
     /// </summary>
     public float[] PickBounds(Clip c)
     {
         if (c.PickBound != null) return c.PickBound;
         int ne = Entries.Count;
         var r = new float[ne * PickBoundStride];
-        int last = Math.Max(c.Frames - 1, 0);
         for (int e = 0; e < ne; e++)
         {
+            var of = FreeBone != null && FreeBone[Entries[e].Bone] ? Clips[FreeSeq] : c;
+            int last = Math.Max(of.Frames - 1, 0);
             var lo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             var hi = -lo;
             float smax = 0, step = 0;
             Vector3 was = default;
             for (int f = 0; f <= last; f++)
             {
-                var p = Decoded(c.Row + f, e);
+                var p = Decoded(of.Row + f, e);
                 lo = lo.Min(p.T); hi = hi.Max(p.T);
                 smax = Math.Max(smax, Math.Abs(p.S));
                 if (f > 0) step = Math.Max(step, was.DistanceTo(p.T));
@@ -1091,6 +1174,8 @@ public sealed class AnimBake
                     w.Write(bind.Origin.X); w.Write(bind.Origin.Y); w.Write(bind.Origin.Z);
                 }
                 foreach (int b in BoneEntry) w.Write(b);
+                w.Write(FreeBone != null);
+                if (FreeBone != null) for (int b = 0; b < FreeBone.Length; b++) { w.Write(FreeBone[b]); w.Write(FreeUnder[b]); }
                 foreach (var map in MeshEntries)
                 {
                     w.Write(map?.Length ?? -1);
@@ -1139,6 +1224,18 @@ public sealed class AnimBake
             }
             b.BoneEntry = new int[md.Bones.Count];
             for (int k = 0; k < b.BoneEntry.Length; k++) b.BoneEntry[k] = r.ReadInt32();
+            if (r.ReadBoolean())
+            {
+                b.FreeBone = new bool[md.Bones.Count];
+                b.FreeUnder = new int[md.Bones.Count];
+                for (int k = 0; k < b.FreeBone.Length; k++)
+                {
+                    b.FreeBone[k] = r.ReadBoolean();
+                    b.FreeUnder[k] = r.ReadInt32();
+                    if (b.FreeUnder[k] < -1 || b.FreeUnder[k] >= md.Bones.Count) return null;
+                }
+                if (!b.Clips.ContainsKey(FreeSeq)) return null;
+            }
             b.MeshEntries = new int[md.Meshes.Count][];
             for (int k = 0; k < md.Meshes.Count; k++)
             {
@@ -1212,6 +1309,12 @@ public sealed class BakedPlayer
 {
     readonly AnimBake bake;
     readonly Rid[] rids;
+    // the meshes the nif's own controllers move, drawn by that clip from freeAt on whatever plays (null for none)
+    readonly Rid[] freeRids;
+    readonly AnimBake.Clip freeClip;
+    double freeAt;
+    // those of them on a bone the sequences move: each mesh, that bone and the inverse of its pose in the free clip's rows
+    readonly (MeshInstance3D Mesh, int Bone, Transform3D Back)[] hung;
     AnimBake.Clip cur, prev;
     // a clip's frame position: phase + rate * (now - t0), rate in frames per second
     double phaseA, t0A, phaseB, t0B, fadeStart, fadeLen;
@@ -1225,11 +1328,58 @@ public sealed class BakedPlayer
     AnimBake.Clip queued;
     static readonly StringName A = "bake_a", B = "bake_b", T = "bake_t";
     // the copies drawn over these meshes (the interact outline, FieldInteractDraws), allocated by the first one, and the values last pushed
-    List<MeshInstance3D> twins;
+    List<MeshInstance3D> twins, freeTwins;
     Vector4 lastA, lastB, lastT;
     bool pushed;
 
-    public BakedPlayer(AnimBake bake, Rid[] rids) { this.bake = bake; this.rids = rids; }
+    /// <param name="free">the instances the nif's own controllers move (<see cref="AnimBake.FreeBone"/>), not in
+    /// <paramref name="rids"/>; null for none</param>
+    /// <param name="hung">those of <paramref name="free"/> on a bone the sequences move, with it (<see cref="AnimBake.FreeUnder"/>)</param>
+    public BakedPlayer(AnimBake bake, Rid[] rids, Rid[] free = null, (MeshInstance3D Mesh, int Bone)[] hung = null)
+    {
+        this.bake = bake; this.rids = rids;
+        if (bake?.FreeBone == null || !bake.Clips.TryGetValue(AnimBake.FreeSeq, out freeClip)) return;
+        freeRids = free;
+        if (hung != null) this.hung = Array.ConvertAll(hung, h => (h.Mesh, h.Bone, Back(h.Bone)));
+        freeAt = AnimClock.Now - FreeControllers.At(freeClip.Duration, freeClip.Loop, AnimClock.Now);
+        PushFree();
+    }
+
+    /// <summary>The free clip's values on its meshes and their copies: it plays at its own speed from <see cref="freeAt"/>.</summary>
+    void PushFree()
+    {
+        if (freeRids != null) foreach (var r in freeRids) WriteFree(r);
+        if (freeTwins == null) return;
+        for (int i = freeTwins.Count - 1; i >= 0; i--)
+            if (GodotObject.IsInstanceValid(freeTwins[i])) WriteFree(freeTwins[i].GetInstance());
+            else freeTwins.RemoveAt(i);
+    }
+
+    void WriteFree(Rid r) => Write(r, new Vector4(freeClip.Row * 4 + freeClip.Loop, freeClip.Frames, 0f, freeClip.Fps), new Vector4(0, 1, 0, 0),
+        new Vector4(Wrapped(freeAt), 0, 0, 0));
+
+    /// <summary>From the pose the free clip's rows hold bone <paramref name="bone"/> at back to the skeleton's origin.</summary>
+    Transform3D Back(int bone) => bake.BoneAt(bone, freeClip.Row, freeClip.Row, 0f).AffineInverse();
+
+    /// <summary>Puts the meshes of the nif's own controllers that hang from a bone the sequences move where that bone is at
+    /// <paramref name="now"/>. Their vertices are the free clip's, whose rows hold the bone still.</summary>
+    void Follow(double now)
+    {
+        if (hung == null || cur == null) return;
+        foreach (var (mesh, bone, back) in hung)
+            if (GodotObject.IsInstanceValid(mesh)) mesh.Transform = BoneGlobal(bone, now) * back;
+    }
+
+    /// <summary>The free clip goes on from <paramref name="position"/> seconds of it (a body that played it on its skeleton
+    /// until now).</summary>
+    public void FreeFrom(double position)
+    {
+        if (freeClip == null) return;
+        freeAt = AnimClock.Now - position;
+        PushFree();
+    }
+
+    double FreePhase(double now) => freeClip.Fps * (now - freeAt);
 
     public AnimBake Bake => bake;
     public AnimBake.Clip Current => cur;
@@ -1282,7 +1432,21 @@ public sealed class BakedPlayer
     /// run is re-based before the clock's wrap. True when a clip ended.</summary>
     public bool Update(double now)
     {
+        // whole passes of the free clip are taken off before the clock's wrap: the pose does not change
+        if (freeClip != null && now - freeAt > 1000.0 && freeClip.Duration > 0)
+        {
+            double pass = freeClip.Duration * (freeClip.Loop == AnimBake.LoopPingPong ? 2 : 1);
+            freeAt = freeClip.Loop == AnimBake.LoopHold ? now - pass : freeAt + Math.Floor((now - freeAt) / pass) * pass;
+            PushFree();
+        }
         if (cur == null) return false;
+        bool ended = Step(now);
+        Follow(now);
+        return ended;
+    }
+
+    bool Step(double now)
+    {
         if (queued != null && curLoop == AnimBake.LoopHold && speed > 0)
         {
             double end = t0A + (cur.Frames - 1 - phaseA) / RateOf(cur);
@@ -1316,6 +1480,7 @@ public sealed class BakedPlayer
         var b = prev == null ? new Vector4(0, 1, 0, 0) : new Vector4(prev.Row * 4 + prevLoop, prev.Frames, (float)phaseB, (float)PrevRate);
         var t = new Vector4(Wrapped(t0A), Wrapped(t0B), Wrapped(fadeStart), prev == null ? 0f : (float)fadeLen);
         lastA = a; lastB = b; lastT = t; pushed = true;
+        Follow(AnimClock.Now);
         foreach (var r in rids) Write(r, a, b, t);
         if (twins == null) return;
         // a copy freed with its model (an outline whose end never came) is dropped here
@@ -1342,6 +1507,13 @@ public sealed class BakedPlayer
     /// pushed at once and each push after. Nothing for a mesh of another instance.</summary>
     public void TwinAdded(Rid mesh, MeshInstance3D twin)
     {
+        if (freeRids != null && System.Array.IndexOf(freeRids, mesh) >= 0)
+        {
+            freeTwins ??= new List<MeshInstance3D>(2);
+            if (!freeTwins.Contains(twin)) freeTwins.Add(twin);
+            WriteFree(twin.GetInstance());
+            return;
+        }
         if (System.Array.IndexOf(rids, mesh) < 0) return;
         twins ??= new List<MeshInstance3D>(2);
         if (!twins.Contains(twin)) twins.Add(twin);
@@ -1349,10 +1521,10 @@ public sealed class BakedPlayer
     }
 
     /// <summary>The outline's end drops <paramref name="twin"/> (FieldInteractDraws).</summary>
-    public void TwinRemoved(MeshInstance3D twin) => twins?.Remove(twin);
+    public void TwinRemoved(MeshInstance3D twin) { twins?.Remove(twin); freeTwins?.Remove(twin); }
 
     /// <summary>The copies held (for the checks).</summary>
-    public int TwinCount => twins?.Count ?? 0;
+    public int TwinCount => (twins?.Count ?? 0) + (freeTwins?.Count ?? 0);
 
     /// <summary>The row pair and the fraction between them of clip <paramref name="c"/> at phase <paramref name="p"/> (frames
     /// of the clip's rate), wrapped, held or mirrored by <paramref name="loop"/> (as the shader's bake_frames).</summary>
@@ -1385,12 +1557,21 @@ public sealed class BakedPlayer
     /// <summary>True when a clip is playing and <paramref name="bone"/> is in the bake's bone table (guards <see cref="BoneGlobal"/> before the first Play/Mirror).</summary>
     public bool CanPoseBone(int bone) => cur != null && bake != null && (uint)bone < (uint)bake.BoneEntry.Length;
 
+    /// <summary>Whether <paramref name="bone"/> is posed by the free clip (<see cref="AnimBake.FreeBone"/>).</summary>
+    public bool Free(int bone) => freeClip != null && bake.FreeBone[bone];
+
     /// <summary>Bone <paramref name="bone"/>'s skeleton-space transform at <paramref name="now"/>, the fade included (as the
     /// shader blends: the two clips' transforms, not their local poses; <see cref="AnimBake.Blend"/>).</summary>
     public Transform3D BoneGlobal(int bone, double now)
     {
         if (!CanPoseBone(bone)) return Transform3D.Identity;
         int e = bake.BoneEntry[bone];
+        if (Free(bone))
+        {
+            var (f0, f1, ff) = Frames(freeClip, freeClip.Loop, FreePhase(now));
+            var own = AnimBake.Compose(bake.EntryPose(e, f0, f1, ff)) * bake.InverseBindOf(e);
+            return bake.FreeUnder[bone] is >= 0 and var on ? BoneGlobal(on, now) * Back(on) * own : own;
+        }
         var (a0, a1, af) = Frames(cur, curLoop, PhaseA(now));
         var x = bake.EntryPose(e, a0, a1, af);
         if (prev != null && fadeLen > 0)

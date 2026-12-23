@@ -526,6 +526,90 @@ public class ItemMergeOptionDialogTests
         }));
     }
 
+    /// <summary>FUN_1419d1490 / ShowMergeResult (uiitemmergeoptiondialog.cpp:905, :917): the item's full name in its rarity's colour.</summary>
+    [GameData]
+    [Test]
+    public void TheResultNamesTheItemInFullAndInItsColour()
+    {
+        var r = new Rig();
+        var it = r.Add(1, rarity: 4); r.Add(2);
+        it.EnchantLevel = 15;
+        string name = Ms2.Ui.Items.ItemTooltip.FormatName(r.Model.Tables, it);
+        Assert.That(name, Does.StartWith("+15 "));
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ShowMergeResult(it);
+        for (int i = 0; i < 400; i++) r.Host.Player.Tick();
+        Assert.That(TooltipTests.TextFields(r.Host.Player.Stage).Any(t => t.Text?.Contains(name) == true), "the movie shows the full name");
+        Assert.That(r.C.ColoredName(it), Is.EqualTo($"<FONT color='#{r.Model.Tables.Items.TextColor(4):x}'>{name}</FONT>"));
+    }
+
+    /// <summary>The option texts are the options' own value texts (:871-895, GetCurrentOption :1088-1120), the ones the item tooltip
+    /// writes: every stat and every special but the skill tiers, on the loaded data.</summary>
+    [GameData]
+    [Test]
+    public void EveryOptionTextIsTheTooltipsValueText()
+    {
+        var r = new Rig();
+        var o = r.Model.Tables.ItemOptions;
+        int checkedOptions = 0;
+        for (int stat = 0; stat < 0x23; stat++)
+        {
+            string format = o.StatValueText(stat);
+            if (format.Length == 0) continue;
+            string want = o.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            Assert.That(r.C.StatOptionText(stat, 125), Is.EqualTo(want), $"stat {stat}");
+            checkedOptions++;
+        }
+        for (int sp = 1; sp < 0xcf; sp++)
+        {
+            string format = o.SpecialValueText(sp);
+            if (format.Length == 0 || Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp)) continue;
+            string want = o.IsSpecialRate(sp) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            Assert.That(r.C.SpecialOptionText(sp, 125), Is.EqualTo(want), $"special {sp}");
+            checkedOptions++;
+        }
+        Assert.That(checkedOptions, Is.GreaterThan(100));
+    }
+
+    /// <summary>ShowOptionPreview (:688-701) sorts the normal and the special options in one list: the special 26 stands before the
+    /// stat 15 in the constructor's table.</summary>
+    [GameData]
+    [Test]
+    public void ThePreviewSortsBothKindsTogether()
+    {
+        var r = new Rig();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Add(1); r.Add(2);
+        r.C.SelectItem(1);
+        r.C.SelectMaterial(2);
+        r.C.OnPacket(new ItemMergePacket(2) { Proxy = new MergeOptionProxy(1, Array.Empty<MergeIngredient>(), Array.Empty<int>(),
+            new[] { new MergeOptionRange(15, 1, 2), new MergeOptionRange(4, 1, 2) }, new[] { new MergeOptionRange(26, 1, 2) }) });
+        var t = r.Model.Tables;
+        string[] names = { t.StatName(4), t.SpecialAbilityName(26), t.StatName(15) };
+        r.C.Text = k => k == "s_item_merge_option_current" ? "{0}" : k;
+        string[] lines = r.C.PreviewText().Split('\n');
+        Assert.That(lines, Has.Length.EqualTo(3));
+        for (int i = 0; i < 3; i++) Assert.That(lines[i], Does.StartWith(names[i] + " "), $"line {i}");
+    }
+
+    /// <summary>CanShowTooltip (:1074-1080): no slot tooltip while the movie merges.</summary>
+    [GameData]
+    [Test]
+    public void TheSlotsShowNoTooltipWhileAMergeRuns()
+    {
+        var r = new Rig();
+        r.Add(1);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.C.ResetMergeItems();
+        string slot = r.C.GetBagSlotBindings(r.C.MergeBag).First();
+        Assert.That(r.C.GetSlotTooltip(slot), Is.Not.Empty);
+        r.Host.Set(r.Host.Entity, "m_merging", true);
+        Assert.That(r.C.GetSlotTooltip(slot), Is.Empty);
+        r.Host.Set(r.Host.Entity, "m_merging", false);
+        Assert.That(r.C.GetSlotTooltip(slot), Is.Not.Empty);
+    }
+
     [Test]
     public void OptionOrderFollowsTheConstructorTable()
     {

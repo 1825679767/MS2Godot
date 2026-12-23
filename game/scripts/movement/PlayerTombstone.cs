@@ -118,6 +118,7 @@ public sealed partial class PlayerTombstone : Node3D
             t.AddChild(body);
             t.player = body.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer");
             if (t.player != null) t.player.AnimationFinished += t.SequenceEnded;
+            FreeControllers.PlayOn(body, packs, builder.Spec, archive, folder, nif, kfm, md);   // the mushroom tomb's ghosts
             // EntityWorldManager::FUN_1411ce7c0's rotation: the gem row's (pc.cpp:4069), else zero
             if (gem?.Data is { } row && row.Rotation != System.Numerics.Vector3.Zero)
                 t.Basis = Ms2Godot.Net.ReactorLayer.Placement(System.Numerics.Vector3.Zero, row.Rotation).Basis;
@@ -250,7 +251,7 @@ public sealed partial class PlayerTombstone : Node3D
             {
                 if (packs.Exists(archive, entry))
                 {
-                    var kf = KfAnimation.Read(builder.Spec, packs.Read(archive, entry), seq.Name);
+                    var kf = KfAnimation.Read(builder.Spec, packs.Read(archive, entry), seq.Name).On(md, kfm.Root);
                     a = ClipCache.Build(kf, md);
                     player?.GetAnimationLibrary("").AddAnimation(seq.Name, a);
                 }

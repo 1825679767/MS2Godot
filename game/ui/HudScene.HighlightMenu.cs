@@ -53,7 +53,7 @@ public partial class HudScene
                 NowMs = () => Time.GetTicksMsec(),
                 FirstBagItemUid = id => live?.FirstItemUid(id) ?? 0,
                 FindItemByUid = uid => live?.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null,
-                FindMenu = name => (gameMenuTable ??= GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled)).FindByName(name),
+                FindMenu = name => LoadGameMenuTable().FindByName(name),
                 MenuAction = GameMenuAction,
                 ToggleDialog = GameMenuToggle,
                 InventoryClosed = () => inventory == null || inventory.IsClosed,
