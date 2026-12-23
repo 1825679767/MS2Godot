@@ -227,6 +227,7 @@ public class StreamerModeAnswerTests
         var reports = new List<string>();
         var c = new BlueprintMarketDialogController { Send = _ => { }, PlayerName = () => Own, Report = (key, id, item, seller) => reports.Add($"{key} {id} {item} {seller}") };
         var h = Load(c, model);
+        c.Tick();
         var browse = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 1, Count = 1, PerPage = 8 };
         browse.Products.Add(Plan(7, First));
         c.Held.Apply(browse);

@@ -45,6 +45,7 @@ public partial class MeratMarketDialogTests
     /// <summary>A blueprint answer as the live session routes it: the manager holds its products, then the dialog shows the page.</summary>
     static void BlueprintAnswer(BlueprintMarketDialogController c, MeretMarketBrowse b)
     {
+        c.Tick();   // the window's own search goes out first
         c.Held.Apply(b);
         c.OnBrowse(b);
     }
