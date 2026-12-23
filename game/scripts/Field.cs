@@ -1858,11 +1858,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (s != fogSet || on != (fogParams.W == 0f)) SetFogRange(on, s.Near, s.Far, s.Color);
     }
 
-    /// <summary>ApplyEffect::ApplyFieldFog's depth fog (@0x1409a49b0, applyeffect.cpp:497-514): the field's own again.</summary>
+    /// <summary>ApplyEffect::ApplyFieldFog (@0x1409a49b0, applyeffect.cpp:497-514): the field's own depth fog and height fog again.</summary>
     public void ApplyFieldFog()
     {
         var f = LoadedFog;
         SetFogRange(Ms2.Formats.Options.GraphicGates.IsFogEnabled(f.Fog), f.FogNear, f.FogFar, f.FogColor);
+        SetFogEffect(f.HeightFog, f.HeightFogColor, f.HeightFogUpper, f.HeightFogLower, f.HeightFogPercentage);
     }
 
     /// <summary>ApplyEffect::SetFogEffect (@0x1409a46a0, applyeffect.cpp:625): the height fog's colour, upper and lower heights

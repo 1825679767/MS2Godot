@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Model;
@@ -20,10 +21,12 @@ namespace Ms2Godot.Tests;
 /// --eye x,y,z and --look x,y,z (the camera and its direction in the client's units; without them the field's camera);
 /// --steps "name:key=value,key=value;name2:..." with the keys:
 /// <list type="bullet">
-/// <item>on, off: the TriggerObjectID that is set</item>
+/// <item>off, on: the TriggerObjectIDs that are set, the off ones first (a "+" between two)</item>
+/// <item>telescope: a telescope's depth and height fog is set (TelescopeView's SetFogRange and SetFogEffect)</item>
+/// <item>again: the own FieldAddUser comes once more on this field (LiveSession.TryBindPlayer), last of the three</item>
 /// <item>t: the seconds it runs then (0)</item>
 /// <item>want: NEAR/FAR/RRGGBB the fog must be at the end, own for the field's own, or mid for one strictly between the fog
-/// before the step and the end of the effect that runs</item>
+/// before the step and the end of the effect that runs; own asks for the field's own height fog too</item>
 /// </list>
 /// and --paths EFFECT: that effect also plays as a region skill's and as a combat effect, each from the field's own fog.
 /// While the path tracer draws the field the environment's fog stays off (the traced picture draws the fog itself), and turning
@@ -120,6 +123,7 @@ public partial class FogEffectCheck : Node
         var fx = field.FindChild("RegionSkills", true, false) as RegionSkills;
         if (fx?.Fog == null) { fails.Add("the field's effect service has no fog"); return 1; }
         var own = Own(field);
+        ownHeightFog = HeightFog();
         GD.Print($"fog effect: own fog {Text(own)}, on {field.LoadedFog.Fog}, shown {field.FogShown.Split(' ')[0]}, day and night {field.DayNightActive}, path traced {field.PathTraced}");
         Camera3D cam = null;
         if (dir != null && eye is { } at)
@@ -131,8 +135,16 @@ public partial class FogEffectCheck : Node
         foreach (var (name, set) in steps)
         {
             var before = field.FogNow;
-            if (set.TryGetValue("on", out var on) && field.Triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Event(int.Parse(on), true))) != 1) fails.Add($"{name}: no effect object {on}");
-            if (set.TryGetValue("off", out var off) && field.Triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Event(int.Parse(off), false))) != 1) fails.Add($"{name}: no effect object {off}");
+            foreach (bool on in new[] { false, true })
+                foreach (var id in set.TryGetValue(on ? "on" : "off", out var ids) ? ids.Split('+') : [])
+                    if (field.Triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Event(int.Parse(id), on))) != 1) fails.Add($"{name}: no effect object {id}");
+            if (set.ContainsKey("telescope"))
+            {
+                field.SetFogRange(true, 300, 900, 0xff102030);
+                field.SetFogEffect(true, field.LoadedFog.HeightFogColor, 800, -200, 70);
+                if (HeightFog() == ownHeightFog) fails.Add($"{name}: the telescope's height fog is the field's own");
+            }
+            if (set.ContainsKey("again")) AddAgain();
             await Wait(set.TryGetValue("t", out var t) ? Number(t) : 0.05);
             Check(name, set.TryGetValue("want", out var want) ? want : null, before, own, fx.Fog.Count);
             if (dir != null) await Shot(name);
@@ -147,20 +159,43 @@ public partial class FogEffectCheck : Node
         return fails.Count == 0 ? 0 : 1;
     }
 
+    string ownHeightFog;
+    /// <summary>The height fog globals and their colour (<see cref="Field.FogShown"/> after the depth fog's).</summary>
+    string HeightFog() => field.FogShown[(field.FogShown.IndexOf(')') + 2)..];
+
+    LiveSession session;
+    /// <summary>The own FieldAddUser on the field the player is in already: a session bound to this field and its player.</summary>
+    void AddAgain()
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var t = typeof(LiveSession);
+        if (session == null)
+        {
+            var player = (Player)GetTree().Root.FindChild("Player", true, false);
+            player.Live = true;
+            AddChild(session = new LiveSession { ProcessMode = ProcessModeEnum.Disabled });
+            ((System.Threading.CancellationTokenSource)t.GetField("exitCts", Any).GetValue(session)).Cancel();
+            t.GetField("player", Any).SetValue(session, player);
+            t.GetField("triggerField", Any).SetValue(session, field);
+        }
+        t.GetField("bindPending", Any).SetValue(session, true);
+        t.GetMethod("TryBindPlayer", Any).Invoke(session, null);
+    }
+
     void Check(string name, string want, FogState before, FogState own, int running)
     {
         var now = field.FogNow;
         bool ok = want switch
         {
             null => true,
-            "own" => now == own,
+            "own" => now == own && HeightFog() == ownHeightFog,
             "mid" => running > 0 && now != before && now.Far != before.Far,
             _ => Text(now) == want && running == 0,
         };
         // the shaders' switch follows the field: off where its mapxblock has no fog
         bool shownOn = field.FogShown.Split(' ')[0].Split(',')[2] == "0";
         if (shownOn != field.LoadedFog.Fog) { ok = false; fails.Add($"{name}: the shaders' fog is {(shownOn ? "on" : "off")}"); }
-        GD.Print($"fog effect {name}: {Text(before)} -> {Text(now)}, {running} running, shown {field.FogShown.Split(' ')[0]}, environment {Env().FogEnabled} {Env().FogDepthBegin:0.#} {Env().FogDepthEnd:0.#}: {(ok ? "ok" : "FAIL want " + want)}");
+        GD.Print($"fog effect {name}: {Text(before)} -> {Text(now)}, {running} running, shown {field.FogShown.Split(' ')[0]}, height fog {HeightFog()}, environment {Env().FogEnabled} {Env().FogDepthBegin:0.#} {Env().FogDepthEnd:0.#}: {(ok ? "ok" : "FAIL want " + want)}");
         if (!ok) fails.Add($"{name}: fog {Text(now)}, want {want}");
     }
 
