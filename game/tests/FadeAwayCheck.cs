@@ -403,8 +403,7 @@ public partial class FadeAwayCheck : Node3D
         pc.FaceRotZ(270);                                   // the walk turned the body to the diagonal; with no hold the cast aims the facing
         float AimOf(Vector3 k) => Norm(Ms2.Ui.Skills.SkillCast.AimRotZ(Norm(pc.FacingRotZ), new System.Numerics.Vector3(k.X, -k.Z, 0)));
         float aim = AimOf(pc.CastAimDirection());
-        var worldDir = typeof(Player).GetMethod("WorldDir", BindingFlags.Instance | BindingFlags.NonPublic);
-        float diag = AimOf((Vector3)worldDir.Invoke(pc, new object[] { new Vector2(1, 1) }));
+        float diag = AimOf(pc.WorldDir(new Vector2(1, 1)));
         GD.Print($"fade away held diagonal: aim {aim:0.#} on the release frame after a 40 ms start frame (the diagonal is {diag:0.#})");
         if (Mathf.Abs(Mathf.AngleDifference(Mathf.DegToRad(aim), Mathf.DegToRad(diag))) > 0.01f)
             fails.Add($"held diagonal: aim {aim:0.#}, not the up-right diagonal {diag:0.#} (the 50 ms timer runs from its start frame's time)");

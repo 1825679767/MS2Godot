@@ -129,7 +129,7 @@ public sealed class ItemDropTable
 
     static DropStyle Row(XElement v, int type) => new()
     {
-        TypeId = type, Scale = F(v, "scale", 1f), RestHeight = F(v, "bias", 50f), ShadowScale = F(v, "shadowscale"), ShadowBias = F(v, "shadowbias"),
+        TypeId = type, Scale = F(v, "scale", 1f), RestHeight = F(v, "bias", 50f), ShadowScale = F(v, "shadowscale", 100f), ShadowBias = F(v, "shadowbias", 5f),
         DropAni = V(v, "dropani"), DropAniSpeed = F(v, "dropanispeed"), BeAni = V(v, "beani"), BeAniSpeed = F(v, "beanispeed"),
         GetAni = V(v, "getani"), GetAniSpeed = F(v, "getanispeed"), BounceHeight = F(v, "bounceheight", 30f), BouncePeriod = F(v, "bounceperiod", 1f),
         BeEffect = S(v, "beeffect"), DropSoundId = S(v, "dropSoundID"), GetSoundId = S(v, "getSoundID"), AssetName = S(v, "assetName"),

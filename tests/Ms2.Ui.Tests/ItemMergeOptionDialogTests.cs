@@ -173,6 +173,8 @@ public class ItemMergeOptionDialogTests
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.Picked(1, 2, 400000);      // the mode 2 preview shows its price
         Assert.That(Label(), Is.EqualTo("400,000 meso"));
+        r.C.OnCallback("onResetDialog", Array.Empty<object>());
+        Assert.That(Label(), Is.EqualTo("400,000 meso"), "m_spProxy is kept by onResetDialog (:565)");
     }
 
     [Test]
@@ -264,15 +266,36 @@ public class ItemMergeOptionDialogTests
         r.Host.Invoked += (_, method, args) => { if (method == "setStaticIngredient") ready.Add(Rt.ToBoolean(r.Host.Get(args[0], "ready"))); };
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Is.Empty, "no item picked");
-        r.Picked(1, 2, 500, new MergeIngredient(20000001, 0, 3));
+        r.Picked(1, 2, 500, new MergeIngredient(20000004, 0, 3));
         Assert.That(ready, Is.EqualTo(new[] { false }), "the preview, none held");
-        r.ById[20000001] = 3;
+        r.ById[20000004] = 3;
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Is.EqualTo(new[] { false, true }), "three came into the bag");
         r.Inv.Remove(1);
         r.C.OnBagItemAddedOrUpdated();
         Assert.That(ready, Has.Count.EqualTo(2), "the picked item is gone");
         Assert.That(r.Sent, Is.Empty);
+    }
+
+    /// <summary>ApplyMergeItem (uiitemmergeoptiondialog.cpp:669): an ingredient without item data has no row and leaves "ready"
+    /// alone; the next one keeps its number.</summary>
+    [GameData]
+    [Test]
+    public void AnIngredientWithoutItemDataHasNoRow()
+    {
+        var r = new Rig();
+        r.Add(1); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        object rows = null;
+        r.Host.Invoked += (_, method, args) => { if (method == "setStaticIngredient") rows = args[0]; };
+        const int Unknown = 1999999999;
+        Assert.That(r.Model.Tables.Items.Get(Unknown), Is.Null);
+        r.ById[20000004] = 3;
+        r.Picked(1, 2, 500, new MergeIngredient(Unknown, 0, 3), new MergeIngredient(20000004, 0, 3));
+        Assert.That(Rt.IsNullish(r.Host.Get(rows, "ingredient1")), Is.True);
+        Assert.That(Rt.ToInt32(r.Host.Get(r.Host.Get(rows, "ingredient2"), "itemID")), Is.EqualTo(20000004));
+        Assert.That(Rt.ToBoolean(r.Host.Get(rows, "ready")), Is.True);
+        Assert.That(r.C.CheckMerge(), Is.EqualTo(ItemMergeOptionDialogController.CheckLackMaterial), "the merge itself still asks for it");
     }
 
     [GameData]
@@ -326,6 +349,51 @@ public class ItemMergeOptionDialogTests
         Assert.That((r.C.Phase, r.C.CanClose), Is.EqualTo((5, false)));
     }
 
+    /// <summary>A second press before the server's answer sends nothing: the movie leaves its button on until then, and the server would
+    /// take a second crystal and its materials for an item merged a moment ago, with no question. The answer, a refusal or a new pick
+    /// opens it again.</summary>
+    [GameData]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AMergeIsSentOncePerAnswer(bool isGms2)
+    {
+        var r = new Rig(isGms2);
+        var item = r.Add(1); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        string merge = Hex(ItemMergeRequest.Merge(1, 2));
+        int Merges() { int n = r.Sent.Select(Hex).Count(h => h == merge); r.Sent.Clear(); return n; }
+        r.Picked(1, 2);
+        r.C.OnCallback("onMerge", Array.Empty<object>());
+        r.C.OnCallback("onMerge", Array.Empty<object>());
+        r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "three presses");
+        r.C.ShowMergeError(1);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after a refusal");
+        r.C.ShowMergeResult(item);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after the result");
+        r.C.ResetDialog();
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        Assert.That(Merges(), Is.EqualTo(1), "after a new pick");
+        Assert.That(r.Notices, Is.EqualTo(new[] { "s_item_merge_option_error_lack_material" }), "a dropped press says nothing");
+    }
+
+    /// <summary>Two answers to the question of a merged item send one merge.</summary>
+    [GameData]
+    [Test]
+    public void TheMergedItemsQuestionSendsOneMerge()
+    {
+        var r = new Rig();
+        r.Add(1, merged: true); r.Add(2);
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge(); r.C.ClickMerge();
+        foreach (var box in r.Boxes.ToArray()) box.Callback(0, box);
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
+    }
+
     [GameData]
     [Test]
     public void MergedItemAsksFirstAndTheFirstButtonSends()
@@ -354,9 +422,15 @@ public class ItemMergeOptionDialogTests
         r.Add(1); r.Add(2);
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.C.FindBag = u => r.Bag.FirstOrDefault(i => i.Uid == u);
+        int shown = 0;
+        r.Host.Invoked = (_, method, _) => { if (method == "setIngredient") shown++; };
         r.C.SelectItem(1);
-        r.Bag.RemoveAll(i => i.Uid == 2);                  // only equipped now
         r.C.SelectMaterial(2);
+        r.C.OnPacket(new ItemMergePacket(2));
+        Assert.That(shown, Is.EqualTo(1), "a bag item shows in the material slot");
+        r.Bag.RemoveAll(i => i.Uid == 2);                  // only equipped now
+        r.C.OnPacket(new ItemMergePacket(2));
+        Assert.That(shown, Is.EqualTo(1), "a worn one does not");
         Assert.That(r.C.CheckMerge(), Is.EqualTo(ItemMergeOptionDialogController.CheckNoMaterial));
     }
 
@@ -470,7 +544,7 @@ public class ItemMergeOptionDialogTests
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.Picked(1, 2, 500);
         r.C.OnCallback("onResetDialog", Array.Empty<object>());
-        Assert.That((r.C.Phase, r.C.Proxy.Meso), Is.EqualTo((1, 0L)));
+        Assert.That((r.C.Phase, r.C.Proxy.Meso, r.Sent.Count), Is.EqualTo((1, 500L, 0)));
     }
 
     [GameData]

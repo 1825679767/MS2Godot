@@ -50,6 +50,8 @@ public sealed class CombatLayer
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal System.Func<System.Numerics.Vector3?> ViewerOf;
+    /// <summary>The field's running fog effects (its effect service's); a check sets its own.</summary>
+    internal System.Func<Ms2.Formats.World.FogEffects> FogOf = static () => LiveSession.Instance?.FieldEffects?.Fog;
     public readonly HashSet<string> MissingEffects = new();
     public readonly HashSet<string> ParticleEffects = new();
     public bool ShowEffects = true;
@@ -188,7 +190,7 @@ void fragment() {
                 EffectSounds++;
                 continue;
             }
-            if (part.Type == "light" && part.Light != null) { if (!skipVisual) QueueLight(part, at, rotation, actor); continue; }
+            if (part.Type == "light" && part.Light != null) { if (!skipVisual) QueueLight(part, at, actor); continue; }
             if (string.Equals(part.Type, "soundMusic", StringComparison.OrdinalIgnoreCase))
             {
                 FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind);
@@ -206,6 +208,12 @@ void fragment() {
                 if (eye != null && Skip.PartOutOfView(part, casterKind, EffectView.Client(actor != null ? actor.GlobalPosition : at), eye))
                 { PartsOutOfView++; continue; }
                 if (!CameraShakes.Play(parts, part, owner)) EffectsNotNif++;   // the camera shake (CVibrateEffect::vfunc_3)
+                continue;
+            }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeFog)
+            {
+                // the field's depth fog (CFogEffect::vfunc_3 @0x141220d90), run by the field's effect service
+                if (FogOf()?.Start(part, 0) != true) EffectsNotNif++;
                 continue;
             }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
@@ -229,9 +237,17 @@ void fragment() {
                 continue;
             }
             if (skipVisual) continue;
+            if (part.Post != null)
+            {
+                // a full-screen post effect: the field's one of its kind (CPostEffect::vfunc_3, ApplyEffect); a hit or a cast keeps
+                // no handle, so a loop, which nothing could end, is not made (EffectPostParam.Makes)
+                if (World.ScreenEffects.Current?.Play(part, owner, kept: false) == null) EffectsNotNif++;
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) { EffectsNotNif++; continue; }
             // lodSkipLevel above the effect step: the part is not made (CNifEffect::vfunc_3, nifeffectparam.cpp:768-771)
             if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;
+            if (part.ReferCount(casterKind) == -1) continue;   // a count of -1 makes no part (:675-678)
             Transform3D place; Node3D host; bool own = true;
             if (actor == null) { place = new Transform3D(rotation, at); host = parent; }
             else if (part.AttachKind == 0) { place = WorldPlace(part, actor); host = parent; }
@@ -259,7 +275,7 @@ void fragment() {
                     || part.RandomParent >= 0 && Skip.RandomOutOfView(parts[part.RandomParent], casterKind, spot, eye))
                 { PartsOutOfView++; continue; }
             }
-            if (Particles && TryScene(part, place, basePlace, host, own, isDanger, opacityGroup)) continue;
+            if (Particles && TryScene(part, casterKind, place, basePlace, host, own, isDanger, opacityGroup)) continue;
             var e = Effect(part.FilePath);
             if (e == null) { EffectsNoNif++; MissingEffects.Add(part.FilePath); continue; }
             if (e.Value.particles) { EffectsWithParticles++; ParticleEffects.Add(part.FilePath); }
@@ -340,17 +356,12 @@ void fragment() {
     readonly List<LiveLight> lights = new();
     public int EffectLightsStarted;
 
-    void QueueLight(EffectPart part, Godot.Vector3 at, Basis rotation, Node3D actor)
+    void QueueLight(EffectPart part, Godot.Vector3 at, Node3D actor)
     {
         // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
-        // lighteffectparam.cpp:338-347); else the part's translate is in the effect's own space (Z up, turned by the
-        // effect's rotation), the light's place in client space
+        // lighteffectparam.cpp:338-347); else at EffectLightParam.PlaceAt
         var follow = actor != null ? LightFollow.On(actor, part) : null;
-        if (follow == null || !follow.Place(out var pos))
-        {
-            var g = at + rotation * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
-            pos = new Ms2.Formats.Model.Vec3(g.X, -g.Z, g.Y);
-        }
+        if (follow == null || !follow.Place(out var pos)) pos = part.Light.PlaceAt(new Ms2.Formats.Model.Vec3(at.X, -at.Z, at.Y), part.Translate);
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
         lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + Mathf.Min(dur, 3f), Follow = follow });
     }
@@ -446,12 +457,13 @@ void fragment() {
     /// <summary>Plays an effect part through the scene runtime (particles and controllers) at <paramref name="place"/> under
     /// <paramref name="host"/>; false when the nif could not be read as a scene. An onGround part's root snaps on each step from
     /// <paramref name="basePlace"/>, the placement before the snap.</summary>
-    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger, EffectOpacityGroup opacityGroup)
+    bool TryScene(EffectPart part, int casterKind, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger, EffectOpacityGroup opacityGroup)
     {
         var sc = Scene(part.FilePath);
         if (sc == null) return false;
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0, danger: danger, opacityGroup: opacityGroup) { Transform = place, Delay = part.StartDelay };
+        var inst = EffectInstance.For(part, casterKind, sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), danger, opacityGroup);
+        inst.Transform = place; inst.Delay = part.StartDelay;
         float s = part.Scale <= 0 ? 1 : part.Scale;
         var q = new Godot.Quaternion(Godot.Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Godot.Quaternion(Godot.Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Godot.Quaternion(Godot.Vector3.Right, Mathf.DegToRad(part.Rotation[0]));
         inst.FileSpace = own ? new Transform3D(new Basis(q).Scaled(new Godot.Vector3(s, s, s)), new Godot.Vector3(part.Translate[0], part.Translate[1], part.Translate[2])) : Transform3D.Identity;

@@ -165,6 +165,12 @@ public sealed class ItemData
     /// attachable may stand on it, the kinds that may stand on it (GetStackable @0x140548cb0) and whether it is a wall
     /// (FUN_1408a0480 copies them to the placed Cube, ugcmapdata_1.cpp:131-136).</summary>
     public int InstallPlaceable, InstallUnchangeable, InstallCannotStackAttach, InstallStackable, InstallWall;
+    /// <summary>The GMS2 install stackableD (ItemInstallData, itemdatastruct.cpp:3468): the kinds that stack on the item in a field
+    /// of indoor type 2 (indoor mask 4), see <see cref="InstallStackableIn"/>. The KMS data has none.</summary>
+    public int InstallStackableD;
+    /// <summary>The kinds that stack on the item in a field of the indoor mask: ItemInstallData::GetStackable, on a GMS2 item
+    /// ItemInstallData::FUN_140352990 (@0x140352990, itemdatastruct.cpp:3493), stackableD for mask 4, else stackable.</summary>
+    public int InstallStackableIn(int indoorMask) => IsGms2File && indoorMask == 4 ? InstallStackableD : InstallStackable;
     /// <summary>The GMS2 ItemInstallData bankType (GMS2 install reader @0x140352750 stores it at install +0x68, 0x1403528ac;
     /// the install block is item data +0x270, 0x14034557c): the GMS2 client's bank id. The KMS data has no such attribute.</summary>
     public int InstallBankType;
@@ -399,6 +405,7 @@ public sealed class ItemData
             Int(inst, "unchangeable", ref d.InstallUnchangeable);
             Int(inst, "cannotStackAttach", ref d.InstallCannotStackAttach);
             Int(inst, "stackable", ref d.InstallStackable);
+            Int(inst, "stackableD", ref d.InstallStackableD);
             Int(inst, "attachable", ref d.InstallAttachable);
             Int(inst, "wall", ref d.InstallWall);
             Int(inst, "bankType", ref d.InstallBankType);
@@ -570,6 +577,14 @@ public sealed class ItemData
     public void FillGms2File() => gms2File = (Type, Subtype);
     /// <summary>The item was read from a GMS2 per-item file (<see cref="FillGms2File"/>): the GMS2 client's rules hold for it.</summary>
     public bool IsGms2File => gms2File != null;
+
+    /// <summary>The trade and main stat rules of a GMS2 item file; null on the KMS data (<see cref="LoadGms2Rules"/>).</summary>
+    public Gms2ItemRules Gms2;
+
+    /// <summary>Reads <see cref="Gms2"/> from the item's environment, with the transfer type's NA form
+    /// (<see cref="Gms2ItemRules.Load"/>); only on the GMS2 per-item path.</summary>
+    internal void LoadGms2Rules(XElement env, bool globalTransferType, bool globalTransferTypeNA) =>
+        Gms2 = Gms2ItemRules.Load(env, globalTransferType, globalTransferTypeNA, ref TransferType);
 
     /// <summary>property@survival (the GMS2 &lt;property&gt; reader @0x140351a8d keeps it at +0x38 of the block, data+0x320).</summary>
     public int Survival;
@@ -767,9 +782,11 @@ public sealed class ItemData
     /// CItemData::HasStat (itemdata.cpp:1849): the stat is the part's own base stat, which the tooltip's constant rows
     /// leave out: 0x1b and 0x1c for a weapon (FUN_14053d760 :999, equip subtype 0x1e-0x22 or 0x32-0x38), else the
     /// subtype's one (FUN_14053f7c0): 0xc / 0x14 0x1a, 0x12 / 0x13 0x19, 0xd-0x11 / 0x15 / 0x16 / 0x29 0x14, 0x28 0x18.
+    /// A GMS2 item's is the one its file names (<see cref="Gms2ItemRules.IsMainStat"/>).
     /// </summary>
     public bool HasStat(int stat)
     {
+        if (Gms2 != null) return Gms2.IsMainStat(stat);
         int sub = EquipSubtype;
         if ((stat == 0x1b || stat == 0x1c) && Type == 1 && (sub >= 0x1e && sub <= 0x22 || sub >= 0x32 && sub <= 0x38)) return true;
         int own = sub switch
@@ -1093,15 +1110,20 @@ public sealed class ItemDataTable
 
     /// <summary>LobbyFeatures GlobalTransferType (feature 0x84), asked once: 0 not asked yet, 1 off, 2 on. An int, so a thread
     /// never reads half of another's write.</summary>
-    int globalTransferType;
+    int globalTransferType, globalTransferTypeNA;
 
-    bool GlobalTransferType()
+    bool GlobalTransferType() => FeatureOnce(ref globalTransferType, "GlobalTransferType");
+
+    /// <summary>The GMS2 table's GlobalTransferTypeNA (its feature 0x93; the KMS table has no such name).</summary>
+    bool GlobalTransferTypeNA() => FeatureOnce(ref globalTransferTypeNA, "GlobalTransferTypeNA");
+
+    bool FeatureOnce(ref int kept, string name)
     {
-        int v = System.Threading.Volatile.Read(ref globalTransferType);
+        int v = System.Threading.Volatile.Read(ref kept);
         if (v == 0)
         {
-            v = LobbyFeatures.IsEnabled(packs, "GlobalTransferType") ? 2 : 1;
-            System.Threading.Volatile.Write(ref globalTransferType, v);
+            v = LobbyFeatures.IsEnabled(packs, name) ? 2 : 1;
+            System.Threading.Volatile.Write(ref kept, v);
         }
         return v == 2;
     }
@@ -1118,7 +1140,10 @@ public sealed class ItemDataTable
         if (perItemRows.TryGetValue(id, out var d)) return d;
         if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is { } root
             && FeatureElements.SelectEnvironment(packs, root) is { } env)
+        {
             d = ItemData.Load(id, env, GlobalTransferType());
+            d.LoadGms2Rules(env, GlobalTransferType(), GlobalTransferTypeNA());
+        }
         d?.FillGms2File();
         d?.FillEquipSubtype();
         d?.FillBoxType();

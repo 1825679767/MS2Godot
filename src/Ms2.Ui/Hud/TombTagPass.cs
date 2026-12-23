@@ -76,8 +76,9 @@ public readonly record struct TombHit(TombstoneRequest Request, int HitSound, Ve
 /// (0x2A: object id, hitter) goes out, then the record's FUN_1417591b0.</item>
 /// </list>
 /// m_3f0 is a tree keyed by the record pointer, so its order is the heap's; here it is the registration order.
-/// The registrations come from the own cast's magics (<see cref="OwnTagMagics"/>); the magics of the 0x3d mode 0 cast records
-/// (scenestategame.cpp:5509) are not the local player's (FUN_141464410), so they register nothing.
+/// The registrations come from the local player's magics (<see cref="OwnTagMagics"/>): the own cast's, and the arrows the
+/// server makes for it (a 0x3d mode 0 with bServer, scenestategame.cpp:5511, <see cref="OwnTagMagics.AddServer"/>). Another
+/// owner's register nothing.
 /// The field markers' loop runs first (<see cref="RunMarkers"/>), the movers' after the tombs' (<see cref="RunMovers"/>), and
 /// the areas are emptied last (<see cref="End"/>).
 /// </summary>

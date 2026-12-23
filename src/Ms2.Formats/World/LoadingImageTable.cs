@@ -76,7 +76,9 @@ public sealed class LoadingImageTable
         try { return new DateTime(n[0], Math.Max(n[1], 1), Math.Max(n[2], 1), n[3], n[4], n[5]); } catch { return null; }
     }
 
-    static bool InPeriod(Row r, DateTime now) => (r.Start == null || now >= r.Start) && (r.End == null || now < r.End);
+    /// <summary>LoadingImage::IsInPeriod (@0x140d442c0, loadingimagetable.cpp:115-131): whole seconds, and only now &gt; end ends it, so the
+    /// row holds through its end second.</summary>
+    static bool InPeriod(Row r, DateTime now) => (r.Start == null || now >= r.Start) && (r.End == null || now < r.End.Value.AddSeconds(1));
 
     /// <summary>CLoadingImageTable::CollectImages: the map's own rows in their period and, with <paramref name="common"/>, the
     /// common rows (code 0) in their period that do not skip the map.</summary>
@@ -147,17 +149,19 @@ public sealed class LoadingImageTable
     /// no picture for the target, or a scene video (UICutSceneMovie::HasSceneVideo @0x14190f1d0, uicutscenemovie.cpp:186-193), gives
     /// the screenshot; so does a target whose own pictures are those of the map being left (IsSameImages), e.g. one town to another.
     /// Otherwise a random picture of the target. HasSceneVideo is a scene the talk queued (<paramref name="pendingScene"/>, its
-    /// m_strScenePath) or GetMovieFile(the field id, GetMapId): the progress starts while the field being left is still the
-    /// world's (WorldService FUN_141bbc580 runs StartProgress before the next map is set, worldservice_1.cpp:10019 and :3316), and
-    /// GetMapId is the map of the last StopProgress, the same field, so both arguments are <paramref name="fromMap"/>.
+    /// m_strScenePath) or GetMovieFile(the world's field id, GetMapId). GetMapId is the map of the last StopProgress, the field being
+    /// left. The world's field id is already the target at a field move (WorldService::LoadMap sets it at worldservice_1.cpp:3316,
+    /// before FUN_141bbc1d0 -&gt; FUN_141bbc580 -&gt; StartProgress(0), :3320, :3353, :10019), so the movie asked for is the one the target's
+    /// entry plays. It is still the field being left at a move to another server or the leave for the login
+    /// (<paramref name="serverMove"/>: networkservice.cpp:935, :953 call FUN_141bbc580 themselves, before any LoadMap).
     /// </summary>
     /// <remarks><paramref name="at"/>: as for <see cref="Pick"/>, the server's time in the server's zone.</remarks>
     public string PickForMove(int toMap, int fromMap, Random rng, bool pendingScene = false, Func<int, bool> visited = null,
-        DateTime? at = null)
+        DateTime? at = null, bool serverMove = false)
     {
         var now = at ?? DateTime.Now;
         if (Collect(toMap, true, now).Count == 0) return null;
-        if (pendingScene || MovieFile(fromMap, fromMap, visited).Length != 0) return null;
+        if (pendingScene || MovieFile(serverMove ? fromMap : toMap, fromMap, visited).Length != 0) return null;
         if (SameImages(toMap, fromMap, now)) return null;
         return Pick(toMap, rng, now);
     }

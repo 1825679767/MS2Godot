@@ -80,7 +80,8 @@ public sealed class ShopSaleEvents
 
     /// <summary>The same GetSalePrice of a meret market premium product (CMeratMarketPremiumProduct::GetSalePriceOf(0), the
     /// premium block is a CDBPremiumProduct): the random sale rate is its m_n1b0.</summary>
-    public long SalePrice(MeratPremiumProduct p) => SalePrice(p.Type, p.SalePrice, p.RandomRate, p.Currency, p.CouponFlags, p.CategoryId);
+    public long SalePrice(MeratPremiumProduct p) =>
+        SalePrice(p.Type, p.SalePrice, p.RandomRate, p.Currency, p.Type == 2 && p.Parent != null ? p.Parent.CouponFlags : p.CouponFlags, p.CategoryId);
 
     long SalePrice(int type, long salePrice, int randomRate, int productCurrency, int flags, int categoryId)
     {

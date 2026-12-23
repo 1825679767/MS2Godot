@@ -79,6 +79,14 @@ public class LoginDialogTypingTests
 
         Assert.That((id.displayAsPassword, pw.displayAsPassword), Is.EqualTo((false, true)), "only the password field is masked");
         Assert.That((c.Id, c.Password), Is.EqualTo(("hero", "hunter2")), "the controller reads the real text");
+        Assert.That((id.DrawnText, pw.DrawnText), Is.EqualTo(("hero", "*******")), "the password is drawn as its mask");
+        Assert.That(FieldTextSource.Html(pw), Is.Null, "never drawn from html, which has the text");
+        int before = pw.TextVersion;
+        pw.displayAsPassword = true;
+        Assert.That(pw.TextVersion, Is.EqualTo(before), "the same mask is no new text");
+        pw.displayAsPassword = false;
+        Assert.That(pw.TextVersion, Is.Not.EqualTo(before), "a mask taken off is drawn again");
+        pw.displayAsPassword = true;
         Assert.That(WindowIme.WantsIme(id), Is.True, "the id field keeps the window's IME");
         Assert.That(WindowIme.WantsIme(pw), Is.False, "a password field keeps it off");
         Assert.That(WindowIme.TakesText(pw), Is.True, "the masked field still takes typed text");

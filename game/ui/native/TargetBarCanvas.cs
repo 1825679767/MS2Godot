@@ -258,7 +258,7 @@ public sealed partial class TargetBarCanvas : NativeWindowCanvas
         string type = TypeMark + bar.Type;
         float x = Twips(nameX + wide + TypeGap), typeWide = (float)LaidOut(typeText, type);
         float field = (float)NativeTargetBar.TypeRoom(x, typeText.Rect.Size.X, typeWide, hpText.Rect.End.X);
-        DrawText(texts, typeText with { Rect = new Rect2(x, typeText.Rect.Position.Y, field, typeText.Rect.Size.Y) }, type, Vector2.Zero);
+        DrawText(texts, typeText with { Rect = new Rect2(x, typeText.Rect.Position.Y, field, typeText.Rect.Size.Y) }, type, Vector2.Zero, full: true);
         leftEnd = Math.Max(leftEnd, x + Gutter + Math.Min(typeWide, Math.Max(0, field - 2 * Gutter)));
     }
 
