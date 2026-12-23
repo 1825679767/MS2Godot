@@ -48,7 +48,7 @@ public interface IBeautyAvatar
 /// <see cref="IsTwoHanded"/>, <see cref="SlotOfId"/>, <see cref="IsAvatarColorId"/>, <see cref="NewItem"/>); a path that needs one
 /// does nothing without it. The item controllers' sets of the size, angle and position pickers are <see cref="ReshapeEditItem"/>
 /// (with <see cref="ItemCustomizeModel"/>); their avatar drag (FUN_1414131e0's controllers' update), the palette colour tables
-/// (ApplyColor, ApplyPalette) and the hidden-slot tag effects are not ported.</para>
+/// (ApplyColor, ApplyPalette) are not here.</para>
 /// </summary>
 public sealed class BeautyCustomize : IBeautyCustomize
 {
