@@ -498,6 +498,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var regionSkills = new World.RegionSkills(packs, builder) { Lease = models };   // WorldService's region skill objects (OnRegionSkill 0x4C)
         AddChild(regionSkills);
         effectService = regionSkills;   // and the click mark of click to move
+        regionSkills.PlayAreaEffect(defaultMapEffectId);   // the map effect's screen parts (the sky object is fieldWeather's)
+        World.ScreenPassNode.Preload();
         if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
         Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
         Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
@@ -1984,8 +1986,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>
     /// FieldPropertyWeatherCli::vfunc_4/vfunc_5 (fieldpropertycli.cpp:197-199) and CEffectService::FUN_1411a7e80
-    /// (effectservice.cpp:1934-1966): swaps the field's weather sky object to the CommonResource effect XML for
-    /// weather 1..7, or restores the field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
+    /// (effectservice.cpp:1934-1966): swaps the field's area effect, its weather sky object and its screen parts
+    /// (<see cref="World.RegionSkills.PlayAreaEffect"/>), to the CommonResource effect XML for weather 1..7, or restores the
+    /// field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
     /// </summary>
     public void ApplyWeatherProperty(byte weather)
     {
@@ -2004,6 +2007,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             fieldWeather = next;
             AddChild(next);
         }
+        if (effectService != null && IsInstanceValid(effectService)) effectService.PlayAreaEffect(effectId);
     }
 
     /// <summary>The field's own <c>mapEffectId</c> (FieldData), the area effect a field effect event replaces.</summary>
