@@ -5240,9 +5240,9 @@ public partial class HudScene : Node, IUiStageHost
         slotSources.SkillCooldown = BagItemCooldown;
         slotSources.GemstoneLevel = hudModel.Tables.GemstoneUpgrades.Level;         // FUN_140626f20 (itemsocketsystemutil.cpp:205)
         slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
+        slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
         // PC::GetEquipByUid over the worn layers (offline: none worn)
-        slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.Wears = session == null ? null : uid => session.Me is { } me && (WornHas(me.Equips, uid) || WornHas(me.Outfit2, uid) || WornHas(me.Gems, uid));
         WatchLivePlayer(hudModel);
     }
@@ -5589,9 +5589,6 @@ public partial class HudScene : Node, IUiStageHost
         });
     }
 
-    static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
-
-    /// <summary>What the loaded data set shows under the game menu's buttons: feature 0xc4 MainMenuText (KMS on, GMS2 off).</summary>
     readonly RayQuery bagFloorRay = RayQuery.CastRay(Movement.MoveConfig.DownRayGroups);
 
     /// <summary>InvenSlot::vfunc_26's last check (invenslot.cpp:1491-1502): CPhysXHelper::CastRay from the player's point
@@ -5604,6 +5601,9 @@ public partial class HudScene : Node, IUiStageHost
         return bagFloorRay.NearestDown(p.GetWorld3D().DirectSpaceState, at, 0f, p.GetRid(), Movement.MoveConfig.DownRayGroups) != null;
     }
 
+    static bool? MenuButtonLabelsOption() => Settings.MenuButtonLabels;
+
+    /// <summary>What the loaded data set shows under the game menu's buttons: feature 0xc4 MainMenuText (KMS on, GMS2 off).</summary>
     bool MenuButtonLabelsDataDefault() => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs);
 
     /// <summary>"Show button labels" changed (saved, or a settings import): the game menu rebuilds its entries, so its top
@@ -6887,10 +6887,10 @@ public partial class HudScene : Node, IUiStageHost
             MaxSlots = Ms2Godot.Net.BagSlotTable.LoadMax(assets.Packs),
             Wearer = () => me?.ToPcInfo(now()),
             LocalPlayerDead = () => me.Dead,              // PCBase::IsDead (FieldAddUser, UserState 12 / DeadUser, Revival)
+            FloorBelow = FloorBelowPlayer,
             ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
             ActionKeyDown = ActionKeyDown,
             IsPreviewHudOn = () => itemPreviewHudOn,
-            FloorBelow = FloorBelowPlayer,
             PreviewItem = item => OpenItemPreview(item, 0),
             SlotWorld = QuickSlotWorld,
             FunctionShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ShutdownItems.IsFunctionShutdown(id) == true,
