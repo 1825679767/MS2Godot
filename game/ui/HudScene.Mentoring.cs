@@ -12,7 +12,7 @@ namespace Ms2Godot.Ui;
 /// mentoring entry (FUN_14193c930: the Mentor u8 9 request, the dialog shown on the manager's mode 9 answer), and the dialog's
 /// invite buttons for the invite window, placed beside it.
 /// STILL-OPEN: the manager's CharacterName (the character list dialog's names, class 0x4ef1) has no source in the game scene, so the
-/// game menu's waiting-role notices give the candidate line; the content shutdown list is not kept by the session (nothing is shut down).
+/// game menu's waiting-role notices give the candidate line. The content shutdown list is the session's (<see cref="Ms2Godot.Net.LiveSession.ContentShutdown"/>).
 /// </summary>
 public partial class HudScene
 {
