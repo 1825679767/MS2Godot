@@ -1,6 +1,8 @@
 using Godot;
+using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
+using Caster = Ms2.Audio.SoundMusicEffectState;
 
 namespace Ms2Godot.Ui;
 
@@ -17,7 +19,9 @@ namespace Ms2Godot.Ui;
 /// <item>Camera (UIModelView::vfunc_15 and vfunc_13): the frustum <see cref="RideeAvatar.Frustum"/> at near 10, far 100000;
 /// the eye at the row's faceCamera cameraPosition looking at its lookAtPosition, up z, both in the model's space.</item>
 /// </list>
-/// STILL-OPEN: AvatarRidee keeps the row's loopEffect on this model too (avatarpc.cpp:1365-1370); the view has no effect layer.
+/// The row's loopEffect stays on this model as on the field mount's (AvatarRidee::vfunc_12 @0x1409f98e0, avatarpc.cpp:1362-1371;
+/// <see cref="RideeLoopEffect"/>), in an effect layer of the view's own world that only a row with one gets; it goes with the
+/// view (the destructor's stop, avatarpc.cpp:1294-1300).
 /// </summary>
 public sealed partial class RideeAvatarView : Node
 {
@@ -25,6 +29,14 @@ public sealed partial class RideeAvatarView : Node
 
     SubViewport view;
     Mount mount;
+    PackSet packs;
+    NifSpec spec;
+
+    /// <summary>The view's effect layer, null for a row without a loopEffect (for the checks).</summary>
+    public WindowEffects Effects { get; private set; }
+
+    /// <summary>The loopEffect's handle in <see cref="Effects"/>, 0 without one (for the checks).</summary>
+    public int LoopEffect => mount?.LoopFx.Handle ?? 0;
 
     /// <summary>The riding row the view shows.</summary>
     public RideeRow Row { get; private set; }
@@ -35,8 +47,18 @@ public sealed partial class RideeAvatarView : Node
     /// <summary>The camera's eye and target in Godot axes, for the live check.</summary>
     public (Vector3 Eye, Vector3 Target) CameraAt { get; private set; }
 
-    /// <summary>AvatarRidee::vfunc_12: Idle_A looping, once the model is in the tree.</summary>
-    public override void _Ready() => mount?.PlaySequence("Idle_A");
+    /// <summary>AvatarRidee::vfunc_12, once the model is in the tree: Idle_A looping, then the row's loopEffect on the model
+    /// (kind 0, the ridee as the actor), kept while the view lives.</summary>
+    public override void _Ready()
+    {
+        if (mount == null) return;
+        mount.PlaySequence("Idle_A");
+        string loop = mount.Data.LoopEffect;
+        if (string.IsNullOrEmpty(loop)) return;
+        var fx = Effects = new WindowEffects(packs, spec);
+        view.AddChild(fx);
+        mount.LoopFx.Start(loop, fx, path => fx.SpawnOn(path, mount.Visual, Caster.CasterSystem), h => fx.FadeOut(h, 0));
+    }
 
     /// <summary>The faceView/&lt;w&gt;/&lt;h&gt; size of a render target url, or null.</summary>
     public static Vector2I? SizeOf(string url)
@@ -62,7 +84,9 @@ public sealed partial class RideeAvatarView : Node
             };
             v.AddChild(v.view);
             AlphaSortGuard.Attach(v.view);
-            var mount = v.mount = Mount.Load(packs, ModelBuilder.Ui(packs, nifXml), row.Id, 1);
+            var builder = ModelBuilder.Ui(packs, nifXml);
+            (v.packs, v.spec) = (packs, builder.Spec);
+            var mount = v.mount = Mount.Load(packs, builder, row.Id, 1);
             var model = mount.Visual;
             // UIAvatarBase::vfunc_20: the root's rotation FromEulerAnglesXYZ(0, 0, angle); the client's z is Godot's Y, and
             // Gamebryo's MakeZRotation turns clockwise (Foundation/efd/Win32/Matrix3_Win32.cpp:76-107), so 270 turns the

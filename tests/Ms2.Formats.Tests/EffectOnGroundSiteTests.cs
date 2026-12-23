@@ -25,7 +25,7 @@ public class EffectOnGroundSiteTests
         new("scripts/world/GroundEffects.cs", 1, true, "a ground action's effect xml (a step's, a land's) at the character's feet"),
         new("scripts/world/TaxiStations.cs", 1, true, "the taxi station's reveal and default effect xmls at the station"),
         new("ui/WindowEffects.cs", 2, true, "a window avatar's effect xml nif parts (the skin preview's tail links, glide and mount "
-            + "loop effects) on the avatar, its node or a place in the view's own world; and HangModel's raw instrument/chair nif attached to the avatar (no effect xml)"),
+            + "loop effects, a pet window's keep effect) on the avatar, its node or a place in the view's own world; and HangModel's raw instrument/chair nif attached to the avatar (no effect xml)"),
         new("scripts/world/FieldWeather.cs", 1, false, "the field's sky nif, no effect xml"),
         new("scripts/world/CubeGuideMark.cs", 1, false, "the cube guide mark nif, no effect xml"),
         new("scripts/world/FieldEffects.cs", 3, false, "a field entity's own effect nif (its EffectSpace), or an attached object nif "
