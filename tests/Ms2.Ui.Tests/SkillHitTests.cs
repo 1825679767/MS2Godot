@@ -121,6 +121,71 @@ public class SkillHitTests
             "Ridee::vfunc_10 builds the box as an npc's: (width, depth / 2, height), add (0, depth / 2, 0)");
     }
 
+    static Ms2.Formats.World.NpcRow BoxRow(int width, int depth, int height, int widthOffset = 0, int depthOffset = 0, int heightOffset = 0) => new()
+    {
+        Id = 1, CollisionShape = "box", CollisionWidth = width, CollisionDepth = depth, CollisionHeight = height,
+        CollisionWidthOffset = widthOffset, CollisionDepthOffset = depthOffset, CollisionHeightOffset = heightOffset,
+    };
+
+    static HitCandidate NpcAt(Ms2.Formats.World.NpcRow row, Vector3 at, float rotZ = 0, float scale = 1f, Vector3? bound = null, float lift = 0f) =>
+        new() { Id = row.Id, Position = at, Kind = HitKind.Npc, Body = SkillHit.NpcBody(row, at, rotZ, scale, bound, lift) };
+
+    const string Reach100 = "<attack><range rangeType=\"cylinder\" distance=\"100\" height=\"100\"/></attack>";
+
+    [Test]
+    public void AScaledNpcIsHitByItsScaledBox()
+    {
+        // GameObject::vfunc_50 (gameobject.cpp:1030) poses the box at GetScale: CBoxCollision::vfunc_3 scales the bounds' extents
+        var row = BoxRow(100, 100, 100);
+        var at = new Vector3(200, 0, 0);
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, at)), Is.Empty, "scale 1: the side is 150 away");
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, at, scale: 3f)), Is.EqualTo(new[] { 1 }), "scale 3: the side is 50 away");
+        var b = SkillHit.NpcBody(row, at, 0, 3f, null, 0f);
+        Assert.That((b.Extents, b.Center, b.MinZ, b.MaxZ), Is.EqualTo((new Vector3(150, 150, 150), new Vector3(200, 0, 150), 0f, 300f)),
+            "the box grows from the feet");
+        Assert.That(b.Height, Is.EqualTo(100f), "vfunc_6: the height without the scale");
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, new Vector3(140, 0, 0))), Is.EqualTo(new[] { 1 }), "scale 1: 90 away");
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, new Vector3(140, 0, 0), scale: 0.5f)), Is.Empty, "scale 0.5: 115 away");
+        Assert.That(SkillHit.NpcBody(row, at, 0, 0.5f, null, 0f).Extents, Is.EqualTo(new Vector3(25, 25, 25)), "a small npc's box shrinks");
+    }
+
+    [Test]
+    public void AnNpcsCollisionOffsetsMoveItsBoxAndAreNotScaled()
+    {
+        // CNpc::vfunc_51 (unit_14108e1e0_npcactorandvibrate.cpp:2231): turned by rotZ - 180 degrees
+        var row = BoxRow(100, 100, 100, widthOffset: 120, heightOffset: 40);
+        var at = new Vector3(200, 0, 0);
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, at)), Is.EqualTo(new[] { 1 }), "facing 0 the offset is -x: the side is 30 away");
+        Assert.That(Detect(Attack(Reach100), 0, NpcAt(row, at, rotZ: 180)), Is.Empty, "turned round it is +x: 270 away");
+        var b = SkillHit.NpcBody(row, at, 0, 2f, null, 0f);
+        Assert.That(b.Center.X, Is.EqualTo(80f).Within(1e-3f), "the scale leaves the offset as it is");
+        Assert.That((b.MinZ, b.MaxZ), Is.EqualTo((40f, 240f)), "the height offset is not scaled either");
+        b = SkillHit.NpcBody(BoxRow(100, 100, 100, depthOffset: 60), Vector3.Zero, 0, 1f, null, 0f);
+        Assert.That(b.Center.Y, Is.EqualTo(-60f).Within(1e-3f), "a depth offset is to the front (-y at 0 degrees)");
+    }
+
+    [Test]
+    public void ABoundNpcsBoxIsAtItsOwner()
+    {
+        // CNpc::vfunc_51 (:2217-2222): the owner's position minus the npc's, unturned, without offsets and lift
+        var row = BoxRow(100, 100, 100, widthOffset: 500);
+        var at = new Vector3(900, 0, 0);
+        var npc = NpcAt(row, at, rotZ: 90, bound: new Vector3(-850, 0, 10), lift: 70f);
+        Assert.That(Detect(Attack(Reach100), 0, npc), Is.EqualTo(new[] { 1 }), "hit where its owner is");
+        Assert.That((npc.Body.Center.X, npc.Body.MinZ), Is.EqualTo((50f, 10f)));
+    }
+
+    [Test]
+    public void ALiftedNpcsBoxIsLifted()
+    {
+        // m_unk_108, the sequence's height, is in vfunc_51's z with offsets and without
+        var up = NpcAt(BoxRow(100, 100, 100), new Vector3(50, 0, 0), lift: 150f);
+        Assert.That(Detect(Attack(Reach100), 0, up), Is.Empty, "150 up it is above the 100 high area");
+        Assert.That((up.Body.MinZ, up.Body.MaxZ), Is.EqualTo((150f, 250f)));
+        var b = SkillHit.NpcBody(BoxRow(100, 100, 100, heightOffset: -30), Vector3.Zero, 0, 2f, null, 150f);
+        Assert.That((b.MinZ, b.MaxZ), Is.EqualTo((120f, 320f)), "the lift adds to the height offset, unscaled");
+    }
+
     [Test]
     public void SideSortAndFacingSortOrderTheHits()
     {

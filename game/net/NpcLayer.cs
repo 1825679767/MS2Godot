@@ -1628,7 +1628,8 @@ public sealed partial class NpcLayer
 
     /// <summary>
     /// The live npcs' body boxes for an own attack's area pick, in client space (z up): CNpc::BuildCollision
-    /// (unit_14108e1e0_npcactorandvibrate.cpp:1648) gives a box only to an npc whose collision shape is "box".
+    /// (unit_14108e1e0_npcactorandvibrate.cpp:1648) gives a box only to an npc whose collision shape is "box". The box stands
+    /// at the npc's collision offset (or at the owner it is bound to), lifted with its sequence and at the body's scale.
     /// Dead npcs stay in (hp 0, the corpse's hitAble) for <see cref="Ms2.Ui.Skills.SkillHit.FilterTarget"/>: team is the row's
     /// friendly (CNpc::vfunc_116; a pet's is always 1, CPet::vfunc_116), the class its npc class.
     /// Hidden is FilterTarget's untargetable test (basecollision.cpp:797-805): the npc's buff list hides it
@@ -1660,16 +1661,16 @@ public sealed partial class NpcLayer
             bool corpse = i.Dead && row.CorpseHitAble && i.State == 0xc;
             Ms2.Ui.Skills.HitBox corpseBox = default;
             if (corpse && !CorpseBox(row, i, p, out corpseBox)) continue;   // vfunc_50 places no corpse box: nothing to hit
+            System.Numerics.Vector3? bound = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null;
+            float lift = SequenceLift(i);
             into.Add(new Ms2.Ui.Skills.HitCandidate
             {
                 PartsPosed = parts >= 0, PartBoxes = parts > 0 ? i.PartBoxes.AsMemory(0, parts) : default,
                 Id = id, Position = p,
-                Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight, p, i.TargetYaw),
+                Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row, p, i.TargetYaw, i.ScaleAc * i.BuffRatio, bound, lift),
                 Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, PetOfSelf = i.Pet && i.PetOwner != 0 && i.PetOwner == SelfObjectId(), Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
                 CorpseHit = corpse, Dead = i.Dead, DefenceMaterial = row.DefenceMaterial, Boss = row.IsBoss, FixedBig = row.FixedBigMonster,
-                CollisionOffset = new System.Numerics.Vector3(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset),
-                BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,
-                Lift = SequenceLift(i),
+                CollisionOffset = Ms2.Ui.Skills.SkillHit.CollisionOffset(row), BoundOffset = bound, Lift = lift,
                 Parts = row.NodeCollisions.Length != 0,
                 Ground = i.GroundPoint.Under(p, stepProbe ??= new StepProbe(parent)),
                 Hidden = BuffHidden(id) || HasHideReason(i, Ms2.Ui.AutoHideZones.HideReason) || HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason),

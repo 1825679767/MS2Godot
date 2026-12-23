@@ -134,6 +134,15 @@ public class DamageHitEffectTests
     }
 
     [Test]
+    public void AScaledNpcsExtentTakesTheBoxHeightWithoutTheScale()
+    {
+        // CBoxCollision::vfunc_6 @0x140adae00 returns m_ptBox.z; the pose's scale is only in the posed box
+        var npc = new HitCandidate { Kind = HitKind.Npc, Body = SkillHit.NpcBody(60, 60, 80, Vector3.Zero, 0, 3f), Lift = 30f };
+        Assert.That(npc.Body.MaxZ, Is.EqualTo(240f));
+        Assert.That(DamageHitEffects.Extent(npc, 0f), Is.EqualTo(new Vector3(0, 0, 70)));
+    }
+
+    [Test]
     public void AnNpcsExtentTurnsItsCollisionOffset()
     {
         Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 90f, 40f), Is.EqualTo(new Vector3(0, 0, 40)), "no offset: GameObject's");

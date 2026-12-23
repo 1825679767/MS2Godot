@@ -15,13 +15,16 @@ public struct HitBox
     public Vector3 AxisX, AxisY, AxisZ;
     /// <summary>The lowest and highest corner z (FUN_140adad80 @0x140adad80, FUN_140adad00 @0x140adad00).</summary>
     public float MinZ, MaxZ;
+    /// <summary>vfunc_6 @0x140adae00: the box's own height (m_ptBox.z), which the pose's scale does not change.</summary>
+    public float Height;
 
     /// <summary>
-    /// vfunc_3 @0x140ada620 (boxcollision.cpp:46) at scale 1: M = rotZ(rot.z), times rotX(rot.x) when rot.x is not 0 (NxMat33's
+    /// vfunc_3 @0x140ada620 (boxcollision.cpp:46): the bounds' extents (NxBounds3::scale) and the centre are multiplied by
+    /// <paramref name="scale"/>, the position is not; M = rotZ(rot.z), times rotX(rot.x) when rot.x is not 0 (NxMat33's
     /// counter-clockwise rotations); the centre is pos + M * (bounds centre with y negated) (m_ptDir is 0 from the ctor); the 8
     /// corners give the z range.
     /// </summary>
-    public static HitBox Pose(Vector3 size, Vector3 add, Vector3 pos, Vector3 rotDegrees)
+    public static HitBox Pose(Vector3 size, Vector3 add, Vector3 pos, Vector3 rotDegrees, float scale = 1f)
     {
         float z = rotDegrees.Z * 3.1415927f / 180f, cz = MathF.Cos(z), sz = MathF.Sin(z);
         var ax = new Vector3(cz, sz, 0);
@@ -36,7 +39,7 @@ public struct HitBox
             ay = y1;
             az = z1;
         }
-        return PoseAxes(size, add, pos, ax, ay, az);
+        return PoseAxes(size, add, Vector3.Zero, pos, ax, ay, az, scale);
     }
 
     /// <summary>CBoxCollision::vfunc_2 @0x140ada910 at scale 1: the same box posed by a rotation given as its columns
@@ -44,18 +47,18 @@ public struct HitBox
     public static HitBox PoseAxes(Vector3 size, Vector3 add, Vector3 pos, Vector3 ax, Vector3 ay, Vector3 az) =>
         PoseAxes(size, add, Vector3.Zero, pos, ax, ay, az);
 
-    /// <summary>CBoxCollision::vfunc_2 @0x140ada910 (boxcollision.cpp:30-49) at scale 1 with the box's m_ptDir
-    /// <paramref name="offset"/>: it joins the bounds centre (y negated) before the rotation.</summary>
-    public static HitBox PoseAxes(Vector3 size, Vector3 add, Vector3 offset, Vector3 pos, Vector3 ax, Vector3 ay, Vector3 az)
+    /// <summary>CBoxCollision::vfunc_2 @0x140ada910 (boxcollision.cpp:30-49) with the box's m_ptDir
+    /// <paramref name="offset"/>: it joins the bounds centre (y negated) before the <paramref name="scale"/> and the rotation.</summary>
+    public static HitBox PoseAxes(Vector3 size, Vector3 add, Vector3 offset, Vector3 pos, Vector3 ax, Vector3 ay, Vector3 az, float scale = 1f)
     {
         var min = new Vector3(-size.X / 2f, -add.Y, -add.Z);
         var max = new Vector3(size.X / 2f, size.Y, size.Z);
         var local = (min + max) * 0.5f;
         local.Y = -local.Y;
-        local += offset;
+        local = (local + offset) * scale;
         var b = new HitBox
         {
-            Extents = (max - min) * 0.5f,
+            Extents = (max - min) * (0.5f * scale), Height = size.Z,
             AxisX = ax, AxisY = ay, AxisZ = az,
             Center = pos + ax * local.X + ay * local.Y + az * local.Z,
         };
@@ -994,10 +997,41 @@ public static class SkillHit
 
     /// <summary>
     /// The body box of an npc with a box collision (CNpc::BuildCollision, unit_14108e1e0_npcactorandvibrate.cpp:1648): size
-    /// (width, depth / 2, height), add (0, depth / 2, 0).
+    /// (width, depth / 2, height), add (0, depth / 2, 0), posed at <paramref name="pos"/> and <paramref name="scale"/>.
     /// </summary>
-    public static HitBox NpcBody(float width, float depth, float height, Vector3 pos, float rotZDegrees) =>
-        HitBox.Pose(new Vector3(width, depth / 2f, height), new Vector3(0, depth / 2f, 0), pos, new Vector3(0, 0, rotZDegrees));
+    public static HitBox NpcBody(float width, float depth, float height, Vector3 pos, float rotZDegrees, float scale = 1f) =>
+        HitBox.Pose(new Vector3(width, depth / 2f, height), new Vector3(0, depth / 2f, 0), pos, new Vector3(0, 0, rotZDegrees), scale);
+
+    /// <summary>
+    /// The body box where CNpc::vfunc_50 puts it (@0x141095bd0, :2207, GameObject::vfunc_50 @0x14123dd10, gameobject.cpp:1030):
+    /// at the npc's position plus vfunc_51's offset (<see cref="NpcOffset"/>) and at its GetScale. The scale is the box's
+    /// alone: the offset and the lift stay as they are.
+    /// </summary>
+    /// <param name="scale">GetScale: the model scale (a pet's own when it has one) times the buff list's.</param>
+    /// <param name="bound">The owner's position minus the npc's when bound to one (<see cref="HitCandidate.BoundOffset"/>).</param>
+    /// <param name="lift">m_unk_108 (<see cref="HitCandidate.Lift"/>).</param>
+    public static HitBox NpcBody(Ms2.Formats.World.NpcRow row, Vector3 pos, float rotZDegrees, float scale, Vector3? bound, float lift) =>
+        NpcBody(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight,
+            pos + NpcOffset(CollisionOffset(row), rotZDegrees, bound, lift), rotZDegrees, scale);
+
+    /// <summary>An npc row's collision widthOffset, depthOffset and heightOffset.</summary>
+    public static Vector3 CollisionOffset(Ms2.Formats.World.NpcRow row) =>
+        new(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset);
+
+    /// <summary>
+    /// CNpc::vfunc_51 (@0x141096340, unit_14108e1e0_npcactorandvibrate.cpp:2215): with all three collision offsets 0
+    /// GameObject::vfunc_51's (0, 0, <paramref name="lift"/>) (gameobject.cpp:1044-1049), else (width, depth, height offset +
+    /// lift, :2231) turned by MakeZRotation(DirectionToNegYawRadians(forward) + pi), counter-clockwise by rotZ - 180 degrees.
+    /// An npc bound to an owner whose actor is here (m_nF20, :2217-2222) has <paramref name="bound"/>, the owner's position
+    /// minus its own, unturned and without the lift.
+    /// </summary>
+    public static Vector3 NpcOffset(Vector3 offset, float rotZ, Vector3? bound, float lift)
+    {
+        if (bound is { } b) return b;
+        if (offset == Vector3.Zero) return new Vector3(0, 0, lift);
+        float a = (rotZ - 180f) * 3.1415927f / 180f, s = MathF.Sin(a), c = MathF.Cos(a);
+        return new Vector3(c * offset.X - s * offset.Y, s * offset.X + c * offset.Y, offset.Z + lift);
+    }
 
     /// <summary>
     /// The corpse box of a dead npc whose &lt;corpse hitAble&gt; is set (CNpc::vfunc_125 @0x141091210,
