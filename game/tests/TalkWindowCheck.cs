@@ -18,10 +18,11 @@ using Ms2Godot.World;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/talk_window.tscn; run with --fixed-fps 60; args after `--`: --size WxH, --only NAME[,NAME], --shot-dir DIR):
-/// the npc talk in the original's movie and in the native window, over the same pages. Both are shown at the same frames and
+/// Display check (res://tests/talk_window.tscn; run with --fixed-fps 60; args after `--`: --size WxH, --only NAME[,NAME], --shot-dir DIR,
+/// --texts, --cost, --text N (text size in percent)): the npc talk in the original's movie and in the native window, over the same pages. Both are shown at the same frames and
 /// under the same mouse, and their pictures are compared pixel by pixel; the shots hold the original, the native window and
-/// what differs. Each shot has the share of pixels it may differ in. Quits with 0 when every shot keeps to it.
+/// what differs. Each shot has the share of pixels it may differ in. With --texts the talk texts of the data are laid out in both
+/// instead (each fortieth, and the 500 longest): as many lines, and a scroll bar where the original has one. --cost counts what an open and the frames allocate. Quits with 0 when all of it holds.
 /// </summary>
 public partial class TalkWindowCheck : Node
 {
@@ -107,6 +108,14 @@ public partial class TalkWindowCheck : Node
             await Mouse(t, 1200, 1170); await Shot(t, "over end");
         });
         yield return new("rich", 4, Page("A <b>bold</b> word, a <font color='#ff8000'>coloured</font> one,\n<font size='40'>a large</font> one and <i>others</i>\nEin gro\u00dfes \u00dcbel, \u00e7a va, \u0417\u0430\u0439\u043a\u0430"), async t => { await Frames(30); await Shot(t, "rest"); });
+        // the longest name, text and choices of the data, and its text with the most colours
+        // (a letter our fonts lack stands lower in the movie's view: the engine's label moves such a line down)
+        string longName = scripts.AllNpcs().Select(n => scripts.NpcDisplayName(n.Id)).Where(n => n != null && n.All(char.IsAscii)).MaxBy(n => n.Length);
+        string text = scripts.ScriptTexts.Where(t => t != null).MaxBy(t => t.Split('\n').Max(l => l.Length)), colours = scripts.ScriptTexts.Where(t => t != null).MaxBy(t => t.Split("<font").Length);
+        var picks = scripts.AllNpcs().SelectMany(n => n.Scripts).SelectMany(s => s.Contents).SelectMany(c => c.Distractors).Select(d => d.Text ?? "").Distinct().OrderByDescending(t => t.Length).Take(4).ToArray();
+        foreach (var (of, words) in new[] { ("longest", text), ("colours", colours) })
+            yield return new(of, 4, Page(words), async t => { await Frames(30); await Shot(t, "rest", 0.06); }, c => c.NpcName = _ => longName);
+        yield return new("longest choices", 9, Page("One", picks), async t => { await Frames(30); await Shot(t, "rest"); }, c => c.NpcName = _ => longName);
         yield return new("choices", 9, Page("One\nTwo", "Yes, tell me more.", "No.", "A choice so long that it does not fit in the row it stands in, and is made smaller until it does", "Four", "Five", "Six", "Seven"), async t =>
         {
             await Frames(30); await Shot(t, "rest");
@@ -128,7 +137,14 @@ public partial class TalkWindowCheck : Node
             await Mouse(t, 900, 1000);
             Wheel(false); await Frames(12); await Shot(t, "one down");
             for (int i = 0; i < 9; i++) { Wheel(false); await Frames(2); }
-            await Frames(12); await Shot(t, "end");
+            // at this size every third line stands on a whole pixel, and the movie's view puts one of them a pixel up from one scroll place to another
+            await Frames(12); await Shot(t, "end", size.Y == 1440 ? 0.15 : Same);
+        });
+        yield return new("another text", 9, Page("One\nTwo", "Yes, tell me more.", "No."), async t =>
+        {
+            await Frames(30);
+            t.C.ModifyScript("Three\nFour", null);
+            await Frames(10); await Shot(t, "rest");
         });
         yield return new("accept", 6, Page(Words), async t => { await Frames(30); await Shot(t, "rest"); });
         yield return new("complete", 7, Page(Words), async t =>
@@ -211,6 +227,100 @@ public partial class TalkWindowCheck : Node
     }
 
     static double ChoiceY(int at) => 894 + (2 + at) * 46 + 20;
+
+    /// <summary>The data's talk texts in both windows, each fortieth and the longest: as many lines as the original's field says it has
+    /// (its choices and rewards are placed by that), and a scroll bar where it has one.</summary>
+    async Task Texts()
+    {
+        static int Rows(string s) => s.Split('\n').Sum(l => 1 + l.Length / 60);
+        var texts = scripts.ScriptTexts.Where(t => !string.IsNullOrEmpty(t)).Distinct().ToList();
+        int all = texts.Count;
+        texts = texts.Where((_, i) => i % 40 == 0).Concat(texts.OrderByDescending(Rows).Take(500)).Distinct().ToList();
+        var seen = new (int Lines, bool Scrolls)[2, texts.Count];
+        var both = Enumerable.Range(0, texts.Count).ToList();
+        var widths = new ClientWidths(UiAssets.Shared(PackSet.Shared(Settings.DataDir)));
+        for (int w = 0; w < 2; w++)
+        {
+            bool native = w == 0;
+            var t = Open(new("texts", 4, Page("One"), null), native);
+            // the movie takes the client's advances, as the native text does
+            if (!native) TextMeasure.Width = widths.Of;
+            openedAt = now;
+            while (!t.C.IsLoaded && now - openedAt < 120) await Frames(1);
+            var field = native ? null : (AsTextField)t.Window.Host.Get(t.Window.Host.FindNamed("typingText"), "textField");
+            var bar = native ? null : (AsDisplayObject)t.Window.Host.FindNamed("m_scrollBar");
+            foreach (int i in both)
+            {
+                if (!t.C.IsTalkComplete) await Frames(3);
+                if (!t.C.OnServerPage(Page(texts[i]), 4)) { fails.Add($"text {i} is not shown"); return; }
+                int lines = native ? ((TalkWindow)t.C.Native).Lines : field.numLines;
+                bool near = lines >= TalkWindow.ShownRows - 1;
+                if (near || i % 100 == 0) await Frames(2);
+                seen[w, i] = (lines, near && (native ? ((TalkWindow)t.C.Native).HasScroll : bar.visible));
+            }
+            t.Window.Host.Unload();
+            t.Window.QueueFree();
+            await Frames(2);
+        }
+        int bad = 0;
+        foreach (int i in both)
+            if (seen[0, i] != seen[1, i] && bad++ < 20 && Settings.TextSize == 100) fails.Add($"original {seen[1, i]}, native {seen[0, i]}: {texts[i]}");
+        int Scrolls(int w) => both.Count(i => seen[w, i].Scrolls);
+        int most = both.Max(i => seen[1, i].Lines);
+        GD.Print($"talk window: {both.Count} of {all} texts at {Settings.TextSize}%, {most} lines at the most, {Scrolls(1)} scroll in the original, {Scrolls(0)} in the native window, {bad} differ");
+        if (both.Count < 1000 || most < 2) fails.Add($"only {both.Count} texts of {most} lines at the most in this data");
+    }
+
+    /// <summary>What the native window allocates: its opens, then its frames with a page, a reward and nothing to do.</summary>
+    async Task Cost()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            openedAt = now;
+            var t = Open(new("cost", 4, Page(Words), null), true);
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            while (!t.C.IsLoaded && now - openedAt < 120) await Frames(1);
+            GD.Print(FormattableString.Invariant($"talk window: cost: open {i + 1}: {bytes / 1024} KB, page after {now - openedAt} frames"));
+            if (i == 1)
+            {
+                var canvas = (TalkCanvas)t.Window.View.FindChild("TalkCanvas", true, false);
+                if (canvas.IsProcessing()) Count(canvas, "after the opening");
+                if (!t.C.OnServerPage(Page(Words, "Yes", "No"), 9)) fails.Add("cost: the page with choices is not shown");
+                Count(canvas, "a page with choices");
+                foreach (string time in new[] { "the first", "another" })
+                {
+                    t.C.Reward.Items.AddRange(Items(4));
+                    t.C.Reward.Meso = 99;
+                    if (!t.C.OnServerPage(new() { Script = "One", OpenTalkReward = true }, 3)) fails.Add("cost: the page with a reward is not shown");
+                    Count(canvas, time + " page with a reward");
+                    if (!t.C.OnServerPage(Page(Words), 4)) fails.Add("cost: the page after it is not shown");
+                    Count(canvas, "the page after it");
+                }
+            }
+            t.Window.Host.Unload();
+            t.Window.QueueFree();
+            await Frames(2);
+        }
+
+        void Count(TalkCanvas canvas, string what)
+        {
+            int frames = 0, filled = 0;
+            long all = 0, most = 0;
+            while (canvas.IsProcessing() && frames < 1000)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                canvas._Process(1 / 60.0);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                frames++;
+                all += bytes;
+                most = Math.Max(most, bytes);
+                if (bytes > 0) filled++;
+            }
+            GD.Print($"talk window: cost: {what}: {frames} frames, {filled} of them allocate, {all / 1024} KB, {most / 1024} KB at the most, then it stops");
+            if (frames is 0 or 1000) fails.Add($"cost: {what} ran {frames} frames");
+        }
+    }
 
     // ---- the two windows
 
@@ -297,6 +407,7 @@ public partial class TalkWindowCheck : Node
 
     async Task Run()
     {
+        if (int.TryParse(Arg("--text"), out int percent)) Settings.TextSize = percent;
         packs = PackSet.Shared(Settings.DataDir);
         assets = UiAssets.Shared(packs);
         tables = GameTables.Shared(packs, GameOptions.StringLanguage);
@@ -311,6 +422,8 @@ public partial class TalkWindowCheck : Node
         await Frames(5);
         // else part of the window lies beside the picture, and what is not in it is not compared
         if (GetViewport().GetVisibleRect().Size != size) { fails.Add($"the picture is {GetViewport().GetVisibleRect().Size}, not {size}"); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--texts")) { await Texts(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--cost")) { await Cost(); return; }
         foreach (var of in Cases(illusts.FirstOrDefault(), illusts.LastOrDefault()).ToList())
         {
             if (only != null && !only.Contains(of.Name)) continue;
