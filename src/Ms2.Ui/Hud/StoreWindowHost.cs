@@ -36,6 +36,7 @@ public sealed class StoreWindowHost : NativeWindowHost
         Window.SlotMembers = controller.BuildSlotMembers;
         Window.ItemAt = slot => ItemIn(controller.SlotOf(slot));
         Window.Hovered = OnHover;
+        Window.Filled = CheckDragged;
         Window.SlotDrag = slot => StartSlotDrag(controller.SlotOf(slot));
         Window.Scroll.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
         Window.WindowDrag = StartWindowDrag;
@@ -77,7 +78,7 @@ public sealed class StoreWindowHost : NativeWindowHost
 
     /// <summary>The slot an item is dragged to is lit, as in the movie.</summary>
     protected override bool HoversInDrag => true;
-    protected override void Dragged(string binding) => Window.SetDragged(DragSlot);
+    protected override void Dragged(string binding) => Window.SetDragged(binding == null ? -1 : DragSlot);
 
     void OnHover(StoreHit from, StoreHit to)
     {

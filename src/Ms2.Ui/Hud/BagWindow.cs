@@ -91,6 +91,8 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public Action<int> TabSelected;
     /// <summary>The part under the mouse changed: from, to. The host shows and takes down the tooltip.</summary>
     public Action<BagHit, BagHit> Hovered;
+    /// <summary>The controller filled a slot, or all of them, again.</summary>
+    public Action Filled;
     /// <summary>A slot's item is picked up / the title bar is taken / it is let go.</summary>
     public Action<int> SlotDrag;
     public Action WindowDrag, WindowDrop, CloseAsked;
@@ -240,6 +242,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         var was = hover;
         Rehover();
         if (hover == was) HoverAgain(was.Index);
+        Filled?.Invoke();
     }
 
     void IBagWindow.SlotChanged(int slot)
@@ -247,6 +250,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         cooldowns.Remove(slot);
         MarkShown(ShownOf(slot));
         HoverAgain(slot);
+        Filled?.Invoke();
     }
 
     // the tooltip of a slot that is filled again under the mouse follows what is in it now

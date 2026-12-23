@@ -271,7 +271,7 @@ public abstract class NativeWindowHost : INativeWindowHost
         var (x, y) = At();
         var s = Make<AsSprite>("flash.display.Sprite");
         Entity.addChild(s);
-        s.x = x; s.y = y;   // the picture hangs from the mouse by its corner
+        s.x = x; s.y = y;   // the middle of the picture is under the mouse, whatever point of the slot was pressed
         s.mouseEnabled = false;
         DragSprite = s;
         DragBinding = binding;
@@ -280,6 +280,16 @@ public abstract class NativeWindowHost : INativeWindowHost
         Stage.StartNativeDrag(Player, s, binding);
         Dragged(binding);
         window.MouseGone();
+    }
+
+    /// <summary>For a window whose slots were filled again: when the picked up item left its slot the drag goes on without a
+    /// picture, no slot looks as if it gave its item, and letting go moves nothing.</summary>
+    protected void CheckDragged()
+    {
+        if (DragSprite == null || ItemIn(DragBinding) == dragUid) return;
+        dragUid = -1;
+        DragSprite.visible = false;
+        Dragged(null);
     }
 
     void EndSlotDrag()

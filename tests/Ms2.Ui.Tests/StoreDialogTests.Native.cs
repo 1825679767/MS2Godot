@@ -191,6 +191,37 @@ public partial class StoreDialogTests
         Assert.That(w.Sent, Is.Empty);
     }
 
+    /// <summary>The picked up item left its slot, or another one took its place: no picture, nothing dimmed, nothing moved.
+    /// A changed count alone leaves the drag as it is.</summary>
+    [Test]
+    [GameData]
+    public void ADragInTheNativeBankFollowsItsItem([Values("removed", "replaced", "count")] string what)
+    {
+        var w = Rig();
+        w.Book.Apply(new StorageMessage.Extend(24));
+        w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 50, 2, 9)));
+        w.Sender.CanMove = _ => true;
+        var (h, n) = LoadNative(w.C, w.Model);
+        var p = n.Player;
+        var stage = new UiStage();
+        stage.Add(h, () => (p.MouseX, p.MouseY), () => 0);
+        n.Join(stage);
+        void At(int slot) { var (sx, sy) = n.Window.SlotPlace(slot); var (x, y) = On(h, sx + 30, sy + 30); p.MouseMove(x, y); p.Tick(); }
+        At(2); p.MouseButton(true); p.Tick(); At(3); At(4);
+        Assert.That((n.DragSprite?.visible, n.Window.Dragged), Is.EqualTo((true, 2)));
+        w.Sent.Clear();
+        if (what == "count") w.Book.Apply(new StorageMessage.CountSet(0, 50, 4));
+        else w.Book.Apply(new StorageMessage.Remove(0, 50));
+        if (what == "replaced") w.Book.Apply(new StorageMessage.Add(0, Item(RealId(w.Model), 51, 2)));
+        w.C.Process();
+        p.Tick();
+        bool kept = what == "count";
+        Assert.That((n.DragSprite?.visible, n.Window.Dragged), Is.EqualTo((kept, kept ? 2 : -1)));
+        p.MouseButton(false); p.Tick();
+        Assert.That(w.Sent.Count(m => m is StorageMoveRequest), Is.EqualTo(kept ? 1 : 0));
+        Assert.That((n.DragSprite, n.Window.Dragged), Is.EqualTo(((AsSprite)null, -1)));
+    }
+
     // the window's objects stay in this frame: the test keeps only the controller and weak references
     [MethodImpl(MethodImplOptions.NoInlining)]
     static (Wire W, WeakReference Window, WeakReference Player, WeakReference Runtime) ClosedNative()

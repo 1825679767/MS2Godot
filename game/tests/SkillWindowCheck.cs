@@ -308,6 +308,13 @@ public partial class SkillWindowDriver : Node
         await Click(At(98, 76)); await Seconds(1); await Shot("tab-1");
         await Click(At(98, 76), MouseButton.Right); await Seconds(0.4); await Shot("tab-right");
         Move(new Vector2(3, 3)); await Seconds(0.4);
+        if (learnt != null)
+        {
+            var wrong = await DraggedPicture.Wrong(this, "skill", SkillAt(learnt, 40, 43), At(410, 157), At(1, 0).X - At(0, 0).X,
+                (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+            Check(wrong == null, wrong);
+            Move(new Vector2(3, 3)); await Seconds(0.4);
+        }
         foreach (var (name, s) in new[] { ("learnt", learnt), ("raised", up) })
         {
             if (s == null) continue;

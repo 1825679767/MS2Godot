@@ -424,6 +424,10 @@ public partial class BagWindowDriver : Node
         await Held("search button", BagWindow.GoX, BagWindow.GoY, BagWindow.GoWidth, BagWindow.GoHeight);
         Move(At(BagWindow.CloseX + 8, BagWindow.CloseY + 8)); await Seconds(0.3); await Shot("hover-close");
 
+        var hangs = await DraggedPicture.Wrong(this, "item", At(SlotAt(0).X, SlotAt(0).Y), At(215, 628), At(1, 0).X - At(0, 0).X,
+            (p, held) => Move(p, held ? MouseButtonMask.Left : 0), down => Button(MouseButton.Left, down));
+        Check(hangs == null, hangs);
+
         // drag of slot 0 to the first free slot of the tab
         Move(At(SlotAt(0).X, SlotAt(0).Y)); await Frames(3);
         Button(MouseButton.Left, true); await Frames(2);

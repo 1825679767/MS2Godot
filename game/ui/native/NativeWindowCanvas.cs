@@ -523,7 +523,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     {
         if (ReferenceEquals(o, shell.Entity)) return this;
         if (ReferenceEquals(o, shell.DragSprite) && DraggedLook is { Icon: { } path } look && image(path) is { } icon)
-            return new Sprite2D { Texture = icon, Centered = false, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
+            return new Sprite2D { Texture = icon, Scale = new Vector2((float)look.IconSize, (float)look.IconSize) / icon.GetSize() };
         return OwnContentOf(o);
     }
 

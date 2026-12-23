@@ -276,6 +276,13 @@ public partial class StoreWindowDriver : Node
         Check(wrong == null, wrong);
     }
 
+    /// <summary>Where the picture of the item at the first point of the window hangs while it is dragged over the second one.</summary>
+    async Task Dragged(double x, double y, double toX, double toY)
+    {
+        var wrong = await DraggedPicture.Wrong(this, "item", At(x, y), At(toX, toY), At(1, 0).X - At(0, 0).X, (p, _) => Move(p), down => Button(MouseButton.Left, down));
+        Check(wrong == null, wrong);
+    }
+
     Vector2 BagSlot(int slot)
     {
         var m = Field<MovieDialog>("inventoryMovie");
@@ -329,6 +336,7 @@ public partial class StoreWindowDriver : Node
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
+                case "dragged": await Dragged(Num(1), Num(2), Num(3), Num(4)); break;
                 case "held": await Held(a[1], Num(2), Num(3), Num(4), Num(5)); break;
                 default: Check(false, "unknown step " + line); break;
             }
