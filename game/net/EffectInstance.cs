@@ -131,7 +131,7 @@ public sealed partial class EffectInstance : Node3D
     readonly bool[] hidden, hidDone; readonly bool visDyn;
     // the effect level of detail (EffectLod): the nodes the Eff_LOD walk culled (null for an effect without the walk or a scene
     // with no tagged node), the step it last ran at, and whether it runs again when the step changes (a zero duration)
-    readonly bool[] lodCulled; readonly bool lodRecheck; int lodLevel;
+    readonly bool[] lodCulled; bool lodRecheck; int lodLevel;
     readonly bool needCam;               // a billboard node or a particle system reads the camera
     readonly bool needAxes;              // a system has NiPSAlignedQuadGenerator quads, or is a world-space mesh-particle system
     readonly bool anyWorld;              // a system with particles is a world-space one (KeepWorld)
@@ -205,7 +205,7 @@ public sealed partial class EffectInstance : Node3D
     Basis lastAxesBasis; bool haveAxes;
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
-    readonly float emitUntil, life;
+    float emitUntil, life;
     float t;
     NifEffectFade fade;
     public bool Finished { get; private set; }
@@ -1220,14 +1220,10 @@ void fragment() {
     public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
-        // The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
-        // and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest
-        // controller end time of the loaded nif (CNifEffect::vfunc_3).
-        emitUntil = duration > 0 ? duration : (float)scene.Duration;
-        life = emitUntil;
         world = new Transform3D[scene.Nodes.Count]; done = new bool[scene.Nodes.Count];
         hidden = new bool[scene.Nodes.Count]; hidDone = new bool[scene.Nodes.Count]; visDyn = scene.Nodes.Any(n => n.Vis != null);
-        if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; lodRecheck = partDuration0 && scene.Duration <= 1e-6; ApplyLod(); }
+        if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; ApplyLod(); }
+        SetLife(duration, partDuration0);
         rest = new Transform3D[scene.Nodes.Count]; restBasis = new Basis[scene.Nodes.Count]; restScale = new float[scene.Nodes.Count];
         for (int i = 0; i < scene.Nodes.Count; i++)
         {
@@ -1407,6 +1403,15 @@ void fragment() {
         foreach (var ps in systems) anyKeyed |= ps.Keyed;
         foreach (var em in scene.Meshes) anyKeyed |= em.Master && !em.Mesh.NoSort && !em.Mesh.Shimmer && em.Mesh.Blend != BlendForm.Opaque && em.Mesh.Bound != null;
         Advance(0);
+    }
+
+    /// <summary>The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
+    /// and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest controller end
+    /// time of the loaded nif (CNifEffect::vfunc_3).</summary>
+    void SetLife(float duration, bool partDuration0)
+    {
+        life = emitUntil = duration > 0 ? duration : (float)scene.Duration;
+        lodRecheck = lodCulled != null && partDuration0 && scene.Duration <= 1e-6;
     }
 
     /// <summary>Called in place of QueueFree when the effect's time is over, for an owner that keeps finished effects to play

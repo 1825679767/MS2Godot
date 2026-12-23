@@ -104,6 +104,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     {
         Settings.CombatOptionsChanged -= OnCombatOptionsChanged;
         if (projector != null) TearDownProjector();
+        EffectInstance.ForgetCounted();   // the field's effects go with it
         if (LiveSession.Instance is { } ls)
         {
             if (ls.FieldEffects == this) ls.FieldEffects = null;
@@ -652,7 +653,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                     || part.RandomParent >= 0 && skipTable.RandomOutOfView(all[part.RandomParent], casterKind, N(PartPlace(world, part)), eye)))
             { PartsOutOfView++; continue; }
             // lodSkipLevel above the effect step: CNifEffect::vfunc_3 is false (nifeffectparam.cpp:768-771), the part does not count
-            if (part.Type == "nif" && Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;
+            if (part.Type == "nif" && (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step) || part.ReferCount(casterKind) == -1)) continue;   // and a count of -1 (:675-678)
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh && (actor == null || SwooshOutOfView(part, actor, casterKind, eye))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeLightning && (actor == null || !LightningEffect.Makes(all, part, points))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeBeam && (actor == null || !BeamEffect.Makes(all, part, points))) continue;
@@ -844,14 +845,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger, opacityGroup: opacityGroup)
-            {
-                Delay = part.StartDelay,
-                NotForceStop = part.NotForceStop,
-                OffFadeOut = part.OffFadeOut,
-                LoopPart = part.Loop,
-                AttachNode = part.AttachKind == 1,
-            };
+            if (part.ReferCount(casterKind) == -1) continue;   // counted by the pre-pass above
+            var fx = EffectInstance.For(part, casterKind, sc, builder, duration, seed++, isDanger, opacityGroup);
+            fx.Delay = part.StartDelay;
+            fx.NotForceStop = part.NotForceStop;
+            fx.OffFadeOut = part.OffFadeOut;
+            fx.LoopPart = part.Loop;
+            fx.AttachNode = part.AttachKind == 1;
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
             fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer
@@ -879,6 +879,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 {
                     if (!onNode.TryGetValue(handle, out var on)) onNode[handle] = on = new();
                     on.Add(fx);
+                    fx.OnNodeIn = on;
                 }
             }
             else
@@ -894,7 +895,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 }
                 AddChild(fx);
             }
-            if (keep) nodes.Add(fx);
+            if (keep) { nodes.Add(fx); fx.KeptIn = nodes; }
             if (keep && part.Loop) looping.Add(handle);
             Spawned++;
         }

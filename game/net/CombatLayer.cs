@@ -232,6 +232,7 @@ void fragment() {
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) { EffectsNotNif++; continue; }
             // lodSkipLevel above the effect step: the part is not made (CNifEffect::vfunc_3, nifeffectparam.cpp:768-771)
             if (Ms2.Formats.World.EffectLod.PartSkipped(part.LodSkipLevel, Ms2.Formats.World.EffectLod.Step)) continue;
+            if (part.ReferCount(casterKind) == -1) continue;   // a count of -1 makes no part (:675-678)
             Transform3D place; Node3D host; bool own = true;
             if (actor == null) { place = new Transform3D(rotation, at); host = parent; }
             else if (part.AttachKind == 0) { place = WorldPlace(part, actor); host = parent; }
@@ -259,7 +260,7 @@ void fragment() {
                     || part.RandomParent >= 0 && Skip.RandomOutOfView(parts[part.RandomParent], casterKind, spot, eye))
                 { PartsOutOfView++; continue; }
             }
-            if (Particles && TryScene(part, place, basePlace, host, own, isDanger, opacityGroup)) continue;
+            if (Particles && TryScene(part, casterKind, place, basePlace, host, own, isDanger, opacityGroup)) continue;
             var e = Effect(part.FilePath);
             if (e == null) { EffectsNoNif++; MissingEffects.Add(part.FilePath); continue; }
             if (e.Value.particles) { EffectsWithParticles++; ParticleEffects.Add(part.FilePath); }
@@ -446,12 +447,13 @@ void fragment() {
     /// <summary>Plays an effect part through the scene runtime (particles and controllers) at <paramref name="place"/> under
     /// <paramref name="host"/>; false when the nif could not be read as a scene. An onGround part's root snaps on each step from
     /// <paramref name="basePlace"/>, the placement before the snap.</summary>
-    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger, EffectOpacityGroup opacityGroup)
+    bool TryScene(EffectPart part, int casterKind, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger, EffectOpacityGroup opacityGroup)
     {
         var sc = Scene(part.FilePath);
         if (sc == null) return false;
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0, danger: danger, opacityGroup: opacityGroup) { Transform = place, Delay = part.StartDelay };
+        var inst = EffectInstance.For(part, casterKind, sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), danger, opacityGroup);
+        inst.Transform = place; inst.Delay = part.StartDelay;
         float s = part.Scale <= 0 ? 1 : part.Scale;
         var q = new Godot.Quaternion(Godot.Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Godot.Quaternion(Godot.Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Godot.Quaternion(Godot.Vector3.Right, Mathf.DegToRad(part.Rotation[0]));
         inst.FileSpace = own ? new Transform3D(new Basis(q).Scaled(new Godot.Vector3(s, s, s)), new Godot.Vector3(part.Translate[0], part.Translate[1], part.Translate[2])) : Transform3D.Identity;
