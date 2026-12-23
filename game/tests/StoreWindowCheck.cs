@@ -218,8 +218,8 @@ public partial class StoreWindowDriver : Node
 
     static readonly string[] Survey =
     {
-        "open bank 30 24", "away", "wait 1", "shot bank", "scroll 3", "shot bank-scrolled", "open bank 0 0", "away", "wait 1", "shot bank-empty",
-        "open cube 30", "away", "wait 1", "shot cube",
+        "open bank 30 24", "away", "wait 1", "shot bank", "align", "scroll 3", "shot bank-scrolled", "open bank 0 0", "away", "wait 1", "shot bank-empty",
+        "open cube 30", "away", "wait 1", "shot cube", "align",
     };
 
     /// <summary>A point of the window (its own coordinates) on the screen.</summary>
@@ -270,6 +270,54 @@ public partial class StoreWindowDriver : Node
         return m.View.GetGlobalTransformWithCanvas() * new Vector2((float)(e.x + BagWindow.SlotX + slot * BagWindow.SlotStep + 30), (float)(e.y + BagWindow.SlotY + 30));
     }
 
+    /// <summary>
+    /// Measures the drawn pixels of the window: every button's icon and label stand in the middle of the button, icons and labels each keep
+    /// one line, the two texts under the slots share theirs, and nothing touches the edge of its field (which would be a cut-off).
+    /// </summary>
+    async Task Align()
+    {
+        await Frames(3);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetViewport().GetTexture().GetImage();
+        var ink = new DrawnInk(image);
+        float pixel = At(1, 0).X - At(0, 0).X, near = MathF.Max(1, pixel);
+        Rect2 Ink(string what, double x, double y, double w, double h)
+        {
+            var part = new Rect2(At(x, y), At(x + w, y + h) - At(x, y));
+            var box = ink.Box(part);
+            Check(box != null, $"{what}: nothing is drawn");
+            var b = box ?? part;
+            GD.Print($"   ink {what}: {b.Position.X - part.Position.X:0.#} left, {b.Position.Y - part.Position.Y:0.#} top, {part.End.X - b.End.X:0.#} right, {part.End.Y - b.End.Y:0.#} bottom");
+            return b;
+        }
+        void Same(string what, float a, float b) => Check(MathF.Abs(a - b) <= near + 0.01f, $"{what}: {a:0.#} and {b:0.#} are more than a pixel apart");
+        void Inside(string what, Rect2 box, double x, double w)
+            => Check(box.Position.X > At(x, 0).X + 0.5f && box.End.X < At(x + w, 0).X - 0.5f, $"{what} touches the edge of its field");
+
+        var close = Ink("close", StoreWindow.CloseX, StoreWindow.CloseY, StoreWindow.CloseWidth, StoreWindow.CloseHeight);
+        Same("close, middle", close.GetCenter().X, At(StoreWindow.CloseX + StoreWindow.CloseWidth / 2.0, 0).X);
+        if (Store is ObjectStoreDialogController) return;
+
+        Rect2? firstIcon = null, firstLabel = null;
+        foreach (var b in new StoreWindow().Buttons)
+        {
+            float middle = At(b.X + StoreWindow.IconSize / 2, 0).X;
+            var icon = Ink(b.Label + " icon", b.X, StoreWindow.ButtonY, StoreWindow.IconSize, StoreWindow.IconSize);
+            var label = Ink(b.Label, b.X + StoreWindow.LabelX, StoreWindow.ButtonY + StoreWindow.LabelY, StoreWindow.LabelWidth, StoreWindow.LabelHeight);
+            Same(b.Label + " icon, middle", icon.GetCenter().X, middle);
+            Same(b.Label + ", middle", label.GetCenter().X, middle);
+            Same(b.Label + " icon, top", icon.Position.Y, (firstIcon ??= icon).Position.Y);
+            Same(b.Label + " icon, height", icon.Size.Y, firstIcon.Value.Size.Y);
+            Same(b.Label + ", top", label.Position.Y, (firstLabel ??= label).Position.Y);
+            Inside(b.Label, label, b.X + StoreWindow.LabelX, StoreWindow.LabelWidth);
+        }
+        var count = Ink("count", StoreWindow.CountX, 493, 92, 23);
+        var meso = Ink("money", 240, 493, 178, 24);
+        Same("count and money, top", count.Position.Y, meso.Position.Y);
+        Inside("count", count, 24, 92);
+        Inside("money", meso, 240, 178);
+    }
+
     async Task RunSteps(string[] lines)
     {
         string[] before = Array.Empty<string>();
@@ -315,6 +363,7 @@ public partial class StoreWindowDriver : Node
                 case "key": await KeyPress(Enum.Parse<Key>(a[1])); break;
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
+                case "align": await Align(); break;
                 default: Check(false, "unknown step " + line); break;
             }
             await Seconds(0.35);
