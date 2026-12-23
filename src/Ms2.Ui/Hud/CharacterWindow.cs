@@ -942,8 +942,7 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
         rightPressed = null;
         if (turning)
         {
-            MouseMove(x, y);
-            turning = false;
+            turning = false;   // it stays as the last mouse move left it, also when let go beside the window
             MouseMove(x, y);
             Mark(CharacterDirty.Avatar);
             return;

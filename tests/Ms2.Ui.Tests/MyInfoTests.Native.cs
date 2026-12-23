@@ -437,4 +437,30 @@ public partial class MyInfoTests
             });
         }
     }
+
+    /// <summary>The right button turns the character by the way of the mouse, inside the window or beside it; letting go beside the
+    /// window, or a second press after a release nobody heard, leaves the character as it was turned.</summary>
+    [Test, GameData]
+    public void TheTurnedCharacterStaysWhereTheButtonIsLetGo([Values("inside", "beside", "unheard")] string how)
+    {
+        Packs();
+        var (n, _, c, _) = LoadNative();
+        var p = n.Player;
+        var (x, y) = n.Entity.LocalToGlobal(CharacterWindow.AvatarX + CharacterWindow.AvatarWidth / 2, CharacterWindow.AvatarY + CharacterWindow.AvatarHeight / 2);
+        var (left, _) = n.Entity.LocalToGlobal(0, 0);
+        double to = how == "inside" ? x - 50 : left - 40;
+        Assert.That(c.Avatar, Is.Not.Null);
+        p.MouseMove(x, y);
+        p.MouseButton(true, Player.RightButton);
+        Assert.That(c.Avatar.Mode, Is.EqualTo(1), "the press takes the character");
+        float start = c.Avatar.Angle.Z;
+        p.MouseMove(to, y);
+        float turned = c.Avatar.Angle.Z;
+        Assert.That(turned, Is.Not.EqualTo(start), "the move turns it");
+        p.MouseButton(how == "unheard", Player.RightButton);
+        Assert.That(c.Avatar.Angle.Z, Is.EqualTo(turned), "after the release");
+        p.MouseMove(x, y);
+        Assert.That(c.Avatar.Angle.Z, Is.EqualTo(turned), "the turning is over");
+        Assert.That(p.RT.Errors, Is.Empty);
+    }
 }
