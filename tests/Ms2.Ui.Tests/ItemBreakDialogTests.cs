@@ -432,6 +432,11 @@ public class ItemBreakDialogTests
         Result();
         Preview(3);
         Assert.That((Icons(Reward), Icons(Shown)), Is.EqualTo((true, true)), "both lists");
+        foreach (string name in ids.SelectMany(id => new[] { Reward + id, Shown + id }))
+        {
+            Assert.That(Rt.IsNullish(r.Host.Get(r.C.GetBinding(name), "itemCount")), Is.True, name + ": no count on the icon, the text has it");
+            Assert.That(r.Model.ItemSlots[name].Flags, Is.EqualTo(0x20), name + ": the plain item tooltip");
+        }
         r.C.Close();
         Assert.That(r.Model.ItemSlots.Keys.Where(k => k.StartsWith(Reward)), Is.Empty, "close releases both");
     }

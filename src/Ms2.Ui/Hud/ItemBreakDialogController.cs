@@ -85,8 +85,9 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     public string Bag => TypeName;
     /// <summary>ItemBreakSlot::vfunc_8 (@0x141410370): ASSlot(2) built with flags 0x1401f; ITooltip::vfunc_0: ASTooltip flags 0x20.</summary>
     public const int SlotFlags = 0x1401f, TooltipFlags = 0x20;
-    /// <summary>BindRewardItem's slot flags (the reward rows' ItemInfoSlot).</summary>
-    public const int RewardFlags = 0x401;
+    /// <summary>The icon type of BindRewardItem and BindPreviewItem (uiinventorydialog.cpp:2486, :2904): the item without its count,
+    /// which the row's text has, and no drag. Their slot flags are 0, the plain item tooltip.</summary>
+    public const int RewardIconType = 0x401;
     /// <summary>The confirm boxes' types: the rarity 5/6 box with its checkbox, the rarity 4 yes/no.</summary>
     public const int LegendaryBoxType = 0x19, CommonBoxType = 1;
     /// <summary>The text id of "nothing to break" (BlockFormat 0xe6) and its chat line kind (FUN_1412751b0's 0x14).</summary>
@@ -366,7 +367,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         binds.Clear();
     }
 
-    /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;" (flags 0x401).</summary>
+    /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;".</summary>
     string BindReward(List<string> binds, string suffix, int itemId, uint amount)
     {
         string bind = TypeName + "_" + suffix + itemId.ToString(CultureInfo.InvariantCulture);
@@ -374,7 +375,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         if (item != null)
         {
             item.SetCountClamped((int)amount);
-            Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, 0x415, RewardFlags);
+            Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, RewardIconType, 0);
             binds.Add(bind);
         }
         return bind;
