@@ -1315,6 +1315,20 @@ public class BlackMarketDialogTests
             return ids;
         }
 
+        /// <summary>The row's data on screen.</summary>
+        public object RowData(int i) => H.Get(H.Invoke(H.Get(Page, "m_itemList"), "getRendererAt", i), "data");
+        /// <summary>The buy button of the row on screen, with what the movie sends for it.</summary>
+        public void ClickBuy(int i)
+        {
+            var data = RowData(i);
+            R.C.OnCallback("OnClickBuy", new[] { H.Get(data, "marketSN"), H.Get(data, "saleState") });
+        }
+        public void Bought(long id, int count)
+        {
+            R.Book.OnBlackMarket(new BlackMarketMessage.Bought(id, count));
+            Settle();
+        }
+
         /// <summary>One batch of a search with <paramref name="total"/> results, as the server cuts it: 70 rows from the page asked.</summary>
         public BlackMarketProduct[] Batch(int page, int total, long idBase = 0) =>
             Enumerable.Range((page - 1) * 7, 70).Where(i => i < total).Select(i => R.Product(idBase + i + 1)).ToArray();
@@ -1484,6 +1498,48 @@ public class BlackMarketDialogTests
         Assert.That(s.Shown(), Is.EqualTo(new[] { 8L, 9L, 10L }));
         Assert.That(s.Turn("m_prevPage"), Is.Empty);
         Assert.That(s.Shown(), Is.EqualTo(Enumerable.Range(1, 7).Select(i => (long)i)));
+    }
+
+    /// <summary>
+    /// The answer to a buy that arrives while the next batch is still on its way: the batch's own answer brings its rows. (The
+    /// client builds the list at the buy's answer, which takes the place of the batch's.)
+    /// </summary>
+    [GameData]
+    [Test]
+    public void ABuyAnsweredBeforeTheNextBatchKeepsItsRows()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 75));
+        for (int page = 2; page <= 10; page++) Assert.That(s.Turn("m_nextPage"), Is.Empty);
+        s.ClickBuy(0);
+        s.R.Answer(0, 0);
+        Assert.That(s.R.Buys.Select(b => (b.Id, b.Count)), Is.EqualTo(new[] { (64L, 1) }));
+        Assert.That(s.Turn("m_nextPage").Select(q => q.Page), Is.EqualTo(new[] { 11 }));
+        s.Bought(64, 1);
+        s.Answer(s.Batch(11, 75));
+        Assert.That((s.PageText, s.Shown()), Is.EqualTo(("11", new List<long> { 71, 72, 73, 74, 75 })));
+        s.ClickBuy(1);
+        s.R.Answer(1, 0);
+        Assert.That(s.R.Buys.Last().Id, Is.EqualTo(72));
+        Assert.That(s.H.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The answer to a buy that arrives while a new search is on its way: the new search shows its rows.</summary>
+    [GameData]
+    [Test]
+    public void ABuyAnsweredDuringANewSearchKeepsItsRows()
+    {
+        var s = new SearchRig();
+        s.PressSearch();
+        s.Answer(s.Batch(1, 3));
+        s.ClickBuy(1);
+        s.R.Answer(0, 0);
+        Assert.That(s.PressSearch(), Has.Count.EqualTo(1));
+        s.Bought(2, 1);
+        s.Answer(s.Batch(1, 4, idBase: 100));
+        Assert.That(s.Shown(), Is.EqualTo(new[] { 101L, 102L, 103L, 104L }));
+        Assert.That(s.H.RT.Errors, Is.Empty);
     }
 
     /// <summary>vfunc_74 -> UpdateNameCandidates (@0x140f0d630): on an autoCompleteName tab (every tab of the data is one)
