@@ -227,6 +227,28 @@ public partial class StoreWindowDriver : Node
         "open cube 30", "away", "wait 1", "shot cube", "align",
     };
 
+    /// <summary>What 240 frames cost with the window as it is, untouched and then with the mouse going over it: in how many its canvas
+    /// runs, what the main thread allocates in one, and the memory of the pictures.</summary>
+    async Task Cost(string name)
+    {
+        for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await Seconds(0.3); }
+        foreach (bool moving in new[] { false, true })
+        {
+            var canvas = Movie is { } m && IsInstanceValid(m) ? m.FindChildren("*", "", true, false).OfType<Ms2Godot.Ui.Native.NativeWindowCanvas>().FirstOrDefault() : null;
+            if (moving && canvas == null) break;
+            int ran = 0;
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 240; i++)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (canvas?.IsProcessing() == true) ran++;
+                if (moving) Move(At(20 + i, 200));
+            }
+            GD.Print($"   cost {name} {(moving ? "moving" : "still")}: {(canvas == null ? "no window" : $"ran in {ran} of 240 frames")}, " +
+                     $"{(GC.GetAllocatedBytesForCurrentThread() - bytes) / 240} B a frame, pictures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0.0} MB");
+        }
+    }
+
     /// <summary>A point of the window (its own coordinates) on the screen.</summary>
     Vector2 At(double x, double y)
     {
@@ -338,6 +360,7 @@ public partial class StoreWindowDriver : Node
                 case "place": PrintPlace(); break;
                 case "meso": book.Apply(new StorageMessage.Currency((long)Num(1))); break;
                 case "expanded": book.Apply(new StorageMessage.Extend((int)Num(1))); book.Apply(new StorageMessage.Close()); break;
+                case "windows": Settings.OriginalInventory = a[1] == "classic"; break;      // the option switched with the windows open: the next open follows it
                 case "bag": Call("OfflineInventory"); Call("OpenInventory"); break;
                 case "put": await Drag(BagSlot((int)Num(1)), At(Num(2), Num(3)), a.ElementAtOrDefault(4)); break;
                 case "take": await Drag(At(Num(1), Num(2)), BagSlot((int)Num(3)), a.ElementAtOrDefault(4)); break;
@@ -364,6 +387,7 @@ public partial class StoreWindowDriver : Node
                 case "wait": await Seconds(Num(1)); break;
                 case "shot": await Shot(a[1]); DumpTo(a[1]); break;
                 case "align": await Align(); break;
+                case "cost": await Cost(line.Length > 5 ? line[5..] : ""); break;
                 case "dragged": await Dragged(Num(1), Num(2), Num(3), Num(4)); break;
                 case "flash": await Flash(Num(1), Num(2), Num(3), Num(4)); break;
                 case "held": await Held(a[1], Num(2), Num(3), Num(4), Num(5)); break;
