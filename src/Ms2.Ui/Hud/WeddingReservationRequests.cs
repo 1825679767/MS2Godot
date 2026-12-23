@@ -40,12 +40,13 @@ public sealed class WeddingReservationRequests
     string MeratText(long v) => ClientFormat.Format(StrById(0x987), v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Shows what the packet brings: an outcome is a chat line only (FUN_1412751b0(text, 0x14), :313, :866, :902), a request a Yes / No
-    /// box; the no-refund question first closes the box that waited for the partner (FUN_14151f200, :632).</summary>
-    public void Show(WeddingPacket m, Action<string> chatLine, Action nextBox, Action<MessageBoxData> showBox, Action<IOutPacket> send)
+    /// box; the no-refund question first closes the box that waited for the partner (<paramref name="closeWaiting"/>; the client's
+    /// FUN_14151f200, :632, closes whichever box is up).</summary>
+    public void Show(WeddingPacket m, Action<string> chatLine, Action closeWaiting, Action<MessageBoxData> showBox, Action<IOutPacket> send)
     {
         if (Notice(m) is { } notice) { chatLine(notice); return; }
         if (Request(m) is not { } ask) return;
-        if (m.Mode == WeddingAction.NoRefundAnswer) nextBox();
+        if (m.Mode == WeddingAction.NoRefundAnswer) closeWaiting();
         showBox(MessageBoxQueue.CreateWithCallback(ask.Text, 1, (button, _) =>
         {
             send(WeddingAction.Answer7Or8(ask.AnswerMode, button == 0));

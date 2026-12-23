@@ -84,7 +84,7 @@ public partial class HudScene
             StrById = id => hudModel.Tables.Common(id) ?? "",
             HallName = id => hudModel.Tables.MapName(id) ?? "",
         };
-        r.Show(m, text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice), MessageBoxQueue.Next, MessageBoxQueue.Show, live.SendBirthdayWedding);
+        r.Show(m, text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice), () => EnsureWeddingFlow()?.CloseWaitingBox(), MessageBoxQueue.Show, live.SendBirthdayWedding);
     }
 
     // the live run's steps

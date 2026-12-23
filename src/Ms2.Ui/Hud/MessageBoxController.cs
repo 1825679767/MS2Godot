@@ -84,6 +84,21 @@ public static class MessageBoxQueue
         lock (Lock) Queue.Remove(data);
     }
 
+    /// <summary>
+    /// Takes one box back: the shown one closes and the newest queued box follows (<see cref="Next"/>), a queued one leaves the
+    /// queue, any other box stays. Our own addition: where the client's code means the box it showed itself it calls FUN_14151f200,
+    /// which closes whichever box is up, also one of another window.
+    /// </summary>
+    public static void Withdraw(MessageBoxData data)
+    {
+        if (data == null) return;
+        lock (Lock)
+        {
+            if (Current() == data) Next();
+            else Queue.Remove(data);
+        }
+    }
+
     /// <summary>FUN_14151f820: the box shown now.</summary>
     public static MessageBoxData Current() => Layer?.CurrentBox;
 
