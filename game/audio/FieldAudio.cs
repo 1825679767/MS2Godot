@@ -1215,6 +1215,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         return PlayBgm(spec.BgmId, spec.BgmParam, spec.BgmValue, MusicController.DefaultPriority, force);
     }
 
+    /// <summary>The field's own music after another cue: WorldService::FUN_141bc7b80(0) (worldservice_1.cpp:4866-4872). A field without
+    /// a bgm leaves the cue playing.</summary>
+    public bool PlayMapBgm(FieldBgmSpec spec) => PlayBgm(spec.BgmId, spec.BgmParam, spec.BgmValue);
+
     /// <summary>
     /// Starts the login screen BGM per WorldService::FUN_141bc7b80 (@0x141bc7b80, worldservice_1.cpp:4856-4872):
     /// uses LoginBgBgmTable::GetBgm() when CueId != 0, otherwise falls back to map 1's FieldBgmSpec.

@@ -116,4 +116,60 @@ public class CharacterCreateSelectTests
         Assert.That(closed, Is.True);
         Assert.That(picked, Is.EqualTo(0));
     }
+
+    static readonly Dictionary<int, int> JobCues = new()
+    {
+        [10] = 152, [20] = 156, [30] = 150, [40] = 153, [50] = 154, [60] = 151, [70] = 155, [80] = 149, [90] = 96, [100] = 122, [110] = 127,
+    };
+
+    /// <summary>JobData::Load reads characterBGM and characterVoice in either layout. Every job but the beginner has its music, and a
+    /// cue of the bank; the KMS table has a line for each of them, the GMS2 one for the Soul Binder only.</summary>
+    [Test]
+    [GameData]
+    public void EveryJobHasItsMusicAndTheLineOfItsTable()
+    {
+        var c = new CharacterCreateSelectController();
+        c.Load(Packs(), "en");
+        Assert.That(c.Jobs.Where(j => j.JobCode != 1).ToDictionary(j => j.JobCode, j => j.Bgm), Is.EqualTo(JobCues));
+        bool kr = LobbyFeatures.LocaleOf(Packs()) == "KR";
+        Assert.That(c.Jobs.Where(j => j.Voice.Length > 0).Select(j => j.JobCode), Is.EqualTo(kr ? JobCues.Keys.ToArray() : new[] { 110 }));
+        var soundDir = Path.Combine(DataSets.Dir(), "Sound");
+        if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore("no sound bank");
+        var lib = new Ms2.Audio.SoundLibrary(soundDir, kr ? 0 : 2);
+        foreach (var j in c.Jobs)
+        {
+            if (j.Bgm != 0) Assert.That(lib.Fev.GetMusicCue(j.Bgm), Is.Not.Null, $"job {j.JobCode} cue {j.Bgm}");
+            if (j.Voice.Length > 0) Assert.That(lib.ResolveEventClips(j.Voice)?.All(w => w != null), Is.True, $"job {j.JobCode} line {j.Voice}");
+        }
+    }
+
+    /// <summary>FUN_140f2ffb0 on the load and on each tab, FUN_140f30110 on the back button and on Esc, once, and only after a music.</summary>
+    [Test]
+    [GameData]
+    public void TheJobsSoundsAndTheMusicBack([Values] bool escape, [Values] bool music)
+    {
+        var heard = new List<string>();
+        var c = new CharacterCreateSelectController { KeepJob = 30 };
+        c.Load(Packs(), "en");
+        for (int i = 0; i < c.Jobs.Count; i++) c.Jobs[i] = c.Jobs[i] with { Bgm = music ? c.Jobs[i].JobCode + 1000 : 0, Voice = c.Jobs[i].JobCode == 30 ? "" : "line" + c.Jobs[i].JobCode };
+        c.PlayMusic += cue => heard.Add("music " + cue);
+        c.PlayVoice += v => heard.Add("voice " + v);
+        c.StopMusic += () => heard.Add("back");
+        c.Closed += () => heard.Add("closed");
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, new UiModel(tables));
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        Tick(h, 60);
+        c.OnCallback("onChangeTab", new object[] { 0, 10 });
+        c.OnCallback("onChangeTab", new object[] { 1, 10 });     // the index's job is another one: nothing
+        c.OnCallback("onChangeTab", new object[] { 1, 20 });
+        if (escape) { Assert.That(c.EscapeKey(), Is.True); c.EscapeKey(); }
+        else h.Invoke(h.Entity, "onClickPrev", (object)null);
+        Tick(h, 120);
+        var want = music
+            ? new[] { "music 1030", "music 1010", "voice line10", "music 1020", "voice line20", "back", "closed" }
+            : new[] { "voice line10", "voice line20", "closed" };
+        Assert.That(heard, Is.EqualTo(want));
+    }
 }
