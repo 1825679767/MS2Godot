@@ -1049,6 +1049,32 @@ public class BeautyShopDialogTests
         Assert.That(caps, Is.Empty, "other shops ignore the box");
     }
 
+    /// <summary>The notice of another outfit tab (uibeautyshopdialog.cpp:1679-1700, 1769-1779): a tab that ran out shows a box whose OK looks at the worn cap again, a
+    /// chosen tab does it at once; the hair shop only.</summary>
+    [GameData]
+    [Test]
+    public void AnExpiredOutfitTabAsksAndLooksAtTheCapAgain()
+    {
+        var r = new Rig();
+        r.C.OnPacket(Rig.Open(1));
+        var caps = new List<bool>();
+        int looked = 0;
+        r.C.ApplyCapPreview = caps.Add;
+        r.C.IsEquipCap = () => { looked++; return true; };
+        r.C.PreviewWithCap = true;
+        r.C.OnCodiTabChanged(false);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1));
+        Assert.That((r.Boxes[0].Type, looked), Is.EqualTo((0, 0)));
+        Assert.That(r.Boxes[0].InvokeCallback(1, null), Is.True);
+        Assert.That(looked, Is.Zero, "only OK");
+        Assert.That(r.Boxes[0].InvokeCallback(0, null), Is.True);
+        Assert.That((looked, caps.Single()), Is.EqualTo((1, true)));
+        r.C.PreviewWithCap = false;
+        r.C.OnCodiTabChanged(true);
+        Assert.That(r.Boxes, Has.Count.EqualTo(1), "a chosen tab shows no box");
+        Assert.That((looked, caps[^1]), Is.EqualTo((2, false)));
+    }
+
     /// <summary>Customize::Equipment::SendColors / SendAdded / SendModified / SendRemoved (customize.cpp:1421-1489) and
     /// CItem::WriteItemBody (item.cpp:799, itemextradata.cpp:193,513,646,784) wired through BeautyShopFlow and
     /// BeautyShopDialogController.WireCommit on both KMS (with Context) and GMS2 (without Context).</summary>

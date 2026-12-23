@@ -156,6 +156,9 @@ public partial class HudTests
         var ud = c.GetUserData("getExp", Array.Empty<object>());
         Assert.That((string)ud["text"], Does.StartWith($"{m.Player.Exp:N0} / {m.NextLevelExp:N0}".Replace(' ', ',')));
         Assert.That((string)ud["text"], Does.Contain("Level 21"));
+        // uiexpbar.cpp:232: the bonus is the constant of the data files, or the server's
+        Assert.That(m.Tables.RestExpAcquireRate, Is.GreaterThan(0u));
+        Assert.That((string)ud["text"], Does.Match($@"(?<![\d.,]){m.Tables.RestExpAcquireRate / 100}%"));
         // status event 3 redraws
         m.Player.Exp = m.NextLevelExp / 2; m.Notify(StatusEvent.Exp); h.Player.Tick();
         Assert.That(Text(h, "textField", h.Child("m_point") as AsDisplayObject), Is.EqualTo("50.00%"));

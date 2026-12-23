@@ -361,12 +361,15 @@ public sealed class ItemGachaBoxDialogController : UiController
     /// FUN_140c42160 @0x140c42160: one item fills m_singleItem (its slot bound as ItemGacha_ItemGachaBoxDialog_1, the name
     /// "{0} X {1}" with the count, m_uncommonEffect shown when special); more fill m_multi1..10 (slot i bound as
     /// ItemGacha_ItemGachaBoxDialog_i, the effect shown and played from frame 1 when special); slots past the result get "".
+    /// Every item carries the box's gacha id (SetGachaId, uiitemgachaboxdialog.cpp:585, :611), so its tooltip lists the coin
+    /// breaking it gives.
     /// </summary>
     void BindResult()
     {
         if (result.Count == 0 || resultItem == null) return;
         ReleaseSlotBinds();
         var t = Model.Tables;
+        int gachaId = t.Items.Get(boxItemId)?.OpenGachaBoxParam0 ?? 0;     // from the item data: the last box may be gone from the bag
         if (result.Count == 1)
         {
             if (Host.Child("m_singleItem", resultItem) is not { } single) return;
@@ -376,6 +379,7 @@ public sealed class ItemGachaBoxDialogController : UiController
             if (Item.Create(t.Items, e.ItemId, e.Rank) is not { } item) return;
             if (Host.Child("m_uncommonEffect", single) is { } unc) Host.SetVisible(unc, special.Contains((e.ItemId, e.Rank, e.Count)));
             item.SetCountClamped(e.Count);
+            item.MadeGachaId = gachaId;
             string key = $"ItemGacha_{TypeName}_1";
             Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, IconType, SlotFlags);
             Host.Set(slot, "binding", key);
@@ -393,6 +397,7 @@ public sealed class ItemGachaBoxDialogController : UiController
                 var e = result[i];
                 if (Item.Create(t.Items, e.ItemId, e.Rank) is not { } item) continue;
                 item.SetCountClamped(e.Count);
+                item.MadeGachaId = gachaId;
                 key = $"ItemGacha_{TypeName}_{i + 1}";
                 Model.ItemSlots[key] = new ItemInfoSlot(key, item, i, IconType, SlotFlags);
                 slotBinds.Add(key);

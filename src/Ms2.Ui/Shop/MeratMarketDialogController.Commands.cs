@@ -179,10 +179,17 @@ public sealed partial class MeratMarketDialogController
         Host.Invoke(page, "buildPage", ToArray(rows));
     }
 
-    /// <summary>ShowSearchPage (@0x14130d390, uimeratmarketdialog.cpp:6101): renders a 0x1b / 0x20 / 0x21 search page.</summary>
+    /// <summary>ClearSearchInput (@0x141310970, uimeratmarketdialog.cpp:6727): a refused word leaves the search input.</summary>
+    public void ClearSearchInput()
+    {
+        if (Host?.Child("m_inputSearchAll") is { } input) Host.Set(input, "text", "");
+    }
+
+    /// <summary>ShowSearchPage (@0x14130d390, uimeratmarketdialog.cpp:6101): renders a 0x1b / 0x20 / 0x21 search page, when this window
+    /// sent a search from the open tab.</summary>
     public void ShowSearchPage(int page, int first, int last, int total, bool endPage)
     {
-        if (Host?.Entity == null || !Buyer.HasPlayer() || Tab is 0 or 4 or 5 or 6 or 7) return;
+        if (Host?.Entity == null || !Buyer.HasPlayer() || Tab is 0 or 4 or 5 or 6 or 7 || searchTab != Tab) return;
         if (Page(Tab) is not { } pageObj) return;
         bool firstPage = page == 1;
         string notice = "";
@@ -324,8 +331,10 @@ public sealed partial class MeratMarketDialogController
         var obj = args[0];
         int tab = (int)Rt.ToNumber(Host.Get(obj, "selectedTab"));
         string text = Rt.IsNullish(Host.Get(obj, "searchText")) ? "" : (Rt.ToString(Host.Get(obj, "searchText")) ?? "");
+        int from = tab is 1 or 2 or 3 or 8 ? tab : Tab;
         if (text.Length > 0)
         {
+            searchTab = from;
             var cond = new MeratSearchCond(1, (byte)GenderCode(2), 0xfff, 0, text, 1, 1, 0, 0, ConditionTail);
             Send(new MeretMarketSortedSearchRequest(cond, 0));
             return;
@@ -333,6 +342,7 @@ public sealed partial class MeratMarketDialogController
         string sn = Rt.IsNullish(Host.Get(obj, "marketSN")) ? "" : (Rt.ToString(Host.Get(obj, "marketSN")) ?? "");
         if (tab is not (1 or 2 or 3 or 8) || sn.Length == 0) return;
         bool premium = !Rt.ToBoolean(Host.Get(obj, "isUgc"));
+        searchTab = from;
         if (sn.Contains(','))
         {
             var parts = sn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -888,6 +898,10 @@ public sealed partial class MeratMarketDialogController
 
     /// <summary>My shop after OnSellerList (@0x140d5cf10, meratmarketman.cpp:2250), whose RecalcSalesSums ends a run.</summary>
     public void OnSellerHistory() => ShowSettlementState();
+
+    /// <summary>My shop after changed settlement days (OnSettleSettings, meratmarketman.cpp:2476-2494, and OnSellerVisible,
+    /// uimeratmarketdialog.cpp:6454): a run ends and the collectable sum is counted again.</summary>
+    public void OnSettleDaysChanged() => ShowSettlementState();
 
     void ShowSettlementState()
     {

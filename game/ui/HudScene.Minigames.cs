@@ -209,6 +209,7 @@ public partial class HudScene
             RankingSource = rankingSource,
             DetachRankingSource = detachRanking,
             Player = () => live?.Me?.User == null ? null : (live.Me.Dead, live.SelfInBattle, live.FieldId ?? 0),
+            Movable = MayMoveFromHere,      // FUN_1418fe060 (uiarcademaindialog.cpp:415): else the box asks before the move
             Notice = id => SystemNoticeText(hudModel.Tables.Common(id)),
             ShowBox = MessageBoxQueue.Show,
             Send = p => live?.SendMinigame(p),

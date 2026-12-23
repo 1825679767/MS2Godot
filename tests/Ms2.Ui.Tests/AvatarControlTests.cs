@@ -49,6 +49,46 @@ public class AvatarControlTests
         Assert.That(Yaw(a), Is.EqualTo(-35).Within(1e-3), "turned 35 toward the screen's left");
     }
 
+    /// <summary>vfunc_10 (@0x1418b7f00, uiavatarbase.cpp:216-255): the left button drags a locked avatar 0.2 a pixel along the
+    /// client's y and down its z, from the place it had at the press; the turn stays.</summary>
+    [Test]
+    public void LeftDragMovesALockedAvatar()
+    {
+        var a = new AvatarControl(None, 0, 0, 90) { Locked = true, PivotHeight = 50 };
+        int moved = 0;
+        a.Moved += () => moved++;
+        a.MouseDown(0);
+        a.MouseMove(2, -2, 0);                                               // within 2 pixels: nothing
+        Assert.That((moved, a.Mode), Is.EqualTo((0, 2)));
+        a.MouseMove(50, 0, 0);
+        a.MouseMove(100, 50, 0);                                             // since the press, not added to the last move
+        Assert.That((a.Offset.X, a.Offset.Y, a.Offset.Z), Is.EqualTo((0f, 20f, -10f)));
+        Assert.That(a.GodotOffset, Is.EqualTo((0f, -10f, -20f)));
+        a.MouseMove(300, 300, 1);                                            // the other button's move is ignored
+        a.OnCallback("OnAvatarMouseUp", Array.Empty<object>());
+        a.MouseDown(0);
+        a.MouseMove(-50, 0, 0);
+        Assert.That((a.Offset.Y, a.Offset.Z), Is.EqualTo((10f, -10f)), "the next drag starts where this one ended");
+        Assert.That((a.Angle, moved), Is.EqualTo(((0f, 0f, 90f), 3)));
+        a.ResetPosition();
+        a.ResetPosition();
+        Assert.That((a.Offset, moved), Is.EqualTo(((0f, 0f, 0f), 4)), "back in its place, once");
+    }
+
+    /// <summary>Farther than the pivot's height each axis is kept within it; without a loaded model (0) nothing moves away.</summary>
+    [TestCase(30f, 1000, 1000, 30f, -30f)]
+    [TestCase(30f, -1000, 10, -30f, -2f)]
+    [TestCase(30f, 140, 140, 28f, -28f)]                                      // 39.6 away, but each axis within 30
+    [TestCase(0f, 100, 100, 0f, 0f)]
+    public void ADragStaysWithinThePivotHeight(float height, int dx, int dy, float y, float z)
+    {
+        var a = new AvatarControl(None, 0, 0, 90) { Locked = true, PivotHeight = height };
+        a.MouseDown(0);
+        a.MouseMove(dx, dy, 0);
+        Assert.That(a.Offset.Y, Is.EqualTo(y).Within(1e-3));
+        Assert.That(a.Offset.Z, Is.EqualTo(z).Within(1e-3));
+    }
+
     /// <summary>UIAvatarPC::vfunc_27 (@0x1418bac20): the base's mouse calls, then OnAvatarSkinColor and OnAvatarClickPose; SetPose
     /// (@0x1418bd860) turns back to the start angle with the zoom kept and plays a pose of 0 or more.</summary>
     [Test]

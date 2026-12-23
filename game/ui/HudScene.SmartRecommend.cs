@@ -70,9 +70,9 @@ public partial class HudScene
         var c = new SmartRecommendNotifyDialogController
         {
             OpenBilling = OpenSmartRecommendBilling,
+            PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             ServerTick = () => (uint)Math.Max(0, live?.ServerTick ?? 0),
             CloseDelayMs = () => delayMs,
-            PlaySound = key => FieldAudio.Instance?.PlayUi(key),
         };
         c.SetItem(item);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));

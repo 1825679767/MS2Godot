@@ -93,6 +93,7 @@ public class TouchKeysTests
         Assert.That(TouchRoute.IsWindow(chat), Is.False, "a standing HUD piece in the windows' layer");
         Assert.That(TouchRoute.Of(chat, false, false, true), Is.EqualTo(TouchOwner.Either));
         Assert.That(TouchRoute.LayerOf(CommonDepth.Dialog, false), Is.EqualTo(CommonDepth.Dialog));
+        Assert.That(TouchRoute.IsWindow(new Ms2.Ui.Hud.SnowmanEventDialogController(new Ms2.Ui.SnowmanBoard()).LoadLayer), Is.False, "the snowman board is a HUD piece");
         Assert.That(TouchRoute.LayerOf(CommonDepth.PopupModal, true), Is.EqualTo(CommonDepth.PopupModal));
         foreach (int notice in new[] { CommonDepth.HeadUpDisplay, CommonDepth.SystemText, CommonDepth.Tooltip, CommonDepth.TopLayerNotify })
             Assert.That(TouchRoute.IsWindow(notice), Is.False, notice.ToString());

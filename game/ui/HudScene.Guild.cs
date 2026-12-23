@@ -43,6 +43,8 @@ public partial class HudScene
         book.ShownName = name => hudModel.ShownName(name);
         book.ShownGuild = name => hudModel.ShownGuild(name);
         book.CommonByKey = key => t.Common(key) ?? "";
+        book.UseItems(t.Items);   // the slot max and the tag SendStorageGift checks
+        book.GuildStorageGiftNeedPeriod = () => t.GuildStorageGiftNeedPeriod;
         book.NameLengthMin = () => t.GuildNameLengthMin;
         book.CreateMinLevel = () => t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
@@ -65,9 +67,6 @@ public partial class HudScene
         book.GuildSkillSaleRate = () => guildEvents?.SkillSaleRate ?? 0;
         book.GuildPersonalSkillSaleRate = () => guildEvents?.PersonalSkillSaleRate ?? 0;
         book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
-        // CGuildManager's storage send: the item's stack limit and its tag 0xd7 ("only to me")
-        book.ItemSlotMax = id => t.Items.Get(id) is { } d ? (int)d.SlotMax : null;
-        book.ItemHasStringTag0xd7 = id => t.Items.Get(id) is { } d && Ms2.Ui.Items.ItemTags.ByName(d.StringTag) == 0xd7;
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = () => t.GuildDonateMeso;

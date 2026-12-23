@@ -388,7 +388,8 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (FindProduct(ResaleKey) is not { Ugc: { } u } product) return false;
         var data = Model.Tables.Items.Get(u.ItemId);
         if (data == null) return false;
-        var item = Item.Create(data, 0);
+        // CreateProductItem (:745): the product's own look, blueprint or score, at the item's grade
+        var item = MeratProductTooltip.CreateItem(Model, product);
         if (item == null) return false;
         Selected = item;
         var (min, max) = SellPriceRange(data);

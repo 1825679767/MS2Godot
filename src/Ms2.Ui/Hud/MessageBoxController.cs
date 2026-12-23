@@ -84,6 +84,21 @@ public static class MessageBoxQueue
         lock (Lock) Queue.Remove(data);
     }
 
+    /// <summary>
+    /// Takes one box back: the shown one closes and the newest queued box follows (<see cref="Next"/>), a queued one leaves the
+    /// queue, any other box stays. Our own addition: where the client's code means the box it showed itself it calls FUN_14151f200,
+    /// which closes whichever box is up, also one of another window.
+    /// </summary>
+    public static void Withdraw(MessageBoxData data)
+    {
+        if (data == null) return;
+        lock (Lock)
+        {
+            if (Current() == data) Next();
+            else Queue.Remove(data);
+        }
+    }
+
     /// <summary>FUN_14151f820: the box shown now.</summary>
     public static MessageBoxData Current() => Layer?.CurrentBox;
 
@@ -185,6 +200,25 @@ public static class MessageBoxQueue
         box.SetButtonPreset(1);
         box.Title = title ?? "";
         box.SetCheckbox0(MessageBoxData.Common(0x9d0), true);
+        box.SetAgreement(IsAgreed(bit));
+        box.Callback = callback;
+        Show(box);
+        return box;
+    }
+
+    /// <summary>
+    /// FUN_140d74b20: the terms box with a second check box (type 0x1c, "MessageBoxTermsCoupon"), checked, labelled
+    /// <paramref name="coupon"/> (the caller's s_ugc_edit_terms_coupon_agree with the voucher's name); shown now.
+    /// </summary>
+    public static MessageBoxData ShowTermsCouponWithCallback(int bit, string title, string coupon, string text,
+        Func<int, MessageBoxData, bool> callback)
+    {
+        termsBit = bit;
+        var box = new MessageBoxData(0x1c) { Msg = text ?? "", Extra = "terms" };
+        box.SetButtonPreset(1);
+        box.Title = title ?? "";
+        box.SetCheckbox0(MessageBoxData.Common(0x9d0), true);
+        box.SetCheckbox1(coupon ?? "", true);
         box.SetAgreement(IsAgreed(bit));
         box.Callback = callback;
         Show(box);
