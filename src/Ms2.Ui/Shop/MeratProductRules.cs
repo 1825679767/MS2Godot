@@ -210,6 +210,22 @@ public static class MeratProductRules
     public static bool IsUgcGiftable(bool isOwnUgc, Func<int, bool> feature, Func<int, bool> shutdown) =>
         !isOwnUgc && shutdown?.Invoke(UgcGiftShutdownContent) != true && feature != null && feature(0x45) && feature(0x46);
 
+    /// <summary>GetStarPointText (@0x140ec05f0, uimeratmarketcommon.cpp:1047): the star points a product gives while the star point
+    /// event runs, "" without the event or without points (HasPointPrice).</summary>
+    public static string StarPointText(UiModel model, bool hasPoint, long point) =>
+        model.Player.StarPointEvent && hasPoint && point > 0
+            ? Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", point) : "";
+
+    /// <summary>GetLevelLimitText (uimeratmarketcommon.cpp:930-947): the product's level limits (read unsigned) as the key's
+    /// level_only / level_range text when both are set, level_min with only the lowest, else level_max.</summary>
+    public static string LevelLimitText(short minLevel, short maxLevel, string key, Func<string, object[], string> commonKey)
+    {
+        int min = (ushort)minLevel, max = (ushort)maxLevel;
+        if (min > 0 && max > 0)
+            return min == max ? commonKey(key + "level_only", new object[] { min }) : commonKey(key + "level_range", new object[] { min, max });
+        return min > 0 ? commonKey(key + "level_min", new object[] { min }) : commonKey(key + "level_max", new object[] { max });
+    }
+
     /// <summary>ItemGachaBoxTable::FUN_14059e6a0 (@0x14059e6a0, itemgachaboxtable.cpp:177): the coin item of the gacha box an item opens,
     /// or of the first gacha item among a box item's drops; 0 for none.</summary>
     public static int GachaCoinItem(int itemId, UiModel model)
@@ -232,22 +248,6 @@ public static class MeratProductRules
             if (d.OpenGachaBoxParam0 != 0) return tables.GachaBoxes.Coin(d.OpenGachaBoxParam0)?.ItemId ?? 0;
         }
         return 0;
-    }
-
-    /// <summary>GetStarPointText (@0x140ec05f0, uimeratmarketcommon.cpp:1047): the star points a product gives while the star point
-    /// event runs, "" without the event or without points (HasPointPrice).</summary>
-    public static string StarPointText(UiModel model, bool hasPoint, long point) =>
-        model.Player.StarPointEvent && hasPoint && point > 0
-            ? Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_meratmarket_text_add_star_point") ?? "", point) : "";
-
-    /// <summary>GetLevelLimitText (uimeratmarketcommon.cpp:930-947): the product's level limits (read unsigned) as the key's
-    /// level_only / level_range text when both are set, level_min with only the lowest, else level_max.</summary>
-    public static string LevelLimitText(short minLevel, short maxLevel, string key, Func<string, object[], string> commonKey)
-    {
-        int min = (ushort)minLevel, max = (ushort)maxLevel;
-        if (min > 0 && max > 0)
-            return min == max ? commonKey(key + "level_only", new object[] { min }) : commonKey(key + "level_range", new object[] { min, max });
-        return min > 0 ? commonKey(key + "level_min", new object[] { min }) : commonKey(key + "level_max", new object[] { max });
     }
 
     /// <summary>
