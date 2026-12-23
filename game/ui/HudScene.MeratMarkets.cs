@@ -98,8 +98,10 @@ public partial class HudScene
             BanText = BanMarketSearchOrNull,
             OpenTab = tab,
             EventTab = () => live?.GameRuleSales.MeratMarketOpenTab ?? "",
+            MarketNotice = () => t.Common(0xa46) ?? "",      // GetMarketNotice (meratmarketman.cpp:1517): its text while no notice event runs
             Report = OpenReportDesignItem,
             OpenSellerPopup = (x, y, id, name) => EnsurePopupMenu().OpenForMarketSeller(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null),
+            BuyMerat = OpenCashShop,        // CClientPlatformBase::vfunc_45 (ms2clientplatformbase.cpp:349): OpenDialog(0x4ebc)
             Notice = SystemNoticeText,
             ChatNotice = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),
             OpenMarketBill = OpenMarketBill,
@@ -134,6 +136,7 @@ public partial class HudScene
         Action<MeratBasketEntry, int> basketAdded = null;
         Action<MeratKey, int> basketRemoved = null;
         Action<MeratRandomPick> randomPick = null;
+        Action homeRefresh = null;
         Action<int, string, int> gameEventChanged = null;
         if (live != null)
         {
@@ -189,6 +192,7 @@ public partial class HudScene
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
             basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
             randomPick = pick => { if (!c.IsClosed) c.OnRandomCouponPick(pick); };
+            homeRefresh = c.RefreshHome;
             live.MeratHeld.ListsArrived += lists;
             live.MeratHeld.Registered += registered;
             live.MeratHeld.Removed += removed;
@@ -207,6 +211,7 @@ public partial class HudScene
             live.MeratHeld.BasketAdded += basketAdded;
             live.MeratHeld.BasketRemoved += basketRemoved;
             live.MeratHeld.RandomPickArrived += randomPick;
+            live.MeratHeld.HomeRefreshArrived += homeRefresh;
         }
         c.ShowHelperMark = on => gameMenu?.SetEventMark(on);
         c.CloseRegisterDialog = () => { if (meratRegister is { IsClosed: false }) meratRegister.Close(); };
@@ -242,6 +247,7 @@ public partial class HudScene
                 live.MeratHeld.BasketAdded -= basketAdded;
                 live.MeratHeld.BasketRemoved -= basketRemoved;
                 live.MeratHeld.RandomPickArrived -= randomPick;
+                live.MeratHeld.HomeRefreshArrived -= homeRefresh;
                 live.EventStates.Changed -= gameEventChanged;
                 // OnDialogClosed(0x4ec1) (meratmarketman.cpp:1602): the page lists cleared and the pending buys finished
                 live.MeratHeld.ClearLists();

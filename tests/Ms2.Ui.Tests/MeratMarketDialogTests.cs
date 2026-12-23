@@ -261,6 +261,29 @@ public partial class MeratMarketDialogTests
         Assert.That(sent.OfType<MeretMarketTabRequest>().Any(), Is.True, "the home page's list is asked");
     }
 
+    /// <summary>UIMeratMarketDialog::RefreshHome (uimeratmarketdialog.cpp:6527), the 0x6e packet: only the home page asks again.</summary>
+    [Test, GameData]
+    public void TheRefreshPacketAsksForTheHomeListAgain()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Send = sent.Add };
+        c.Held.HomeRefreshArrived += c.RefreshHome;
+        var (_, errs, _) = Load(c, model);
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent.OfType<MeretMarketTabRequest>().Count(), Is.EqualTo(1));
+        c.OnCallback("onChangeTab", new object[] { 4 });
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent.OfType<MeretMarketTabRequest>(), Is.Empty, "another page is open");
+        c.CloseAtOnce();
+        sent.Clear();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x6e });
+        Assert.That(sent, Is.Empty, "the market is closed");
+        Assert.That(errs, Is.Empty);
+    }
+
     [Test, GameData]
     public void ChangingToTheMyShopTabAsksForTheSellersOnceAndTheLimitedTabEveryTime()
     {
@@ -1265,7 +1288,7 @@ public partial class MeratMarketDialogTests
 
         // MyShop: onClickStopSale asks confirm 0xa2b then sends mode 0x0f; onClickReSale opens register in mode 1
         c.Held.Add(ownUgc);
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
         c.OnCallback("onClickStopSale", new object[] { "U_9001" });
         Assert.That(boxes.Count, Is.EqualTo(1));
@@ -1563,7 +1586,7 @@ public partial class MeratMarketDialogTests
             },
         };
         c.Held.Add(expiredFree);
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
 
         c.OnCallback("onClickReSale", new object[] { "U_9001" });
@@ -1713,7 +1736,7 @@ public partial class MeratMarketDialogTests
         var s2 = new MeratSeller(102L, 0, "ItemB", 0, null, 1, 300, now - 12 * 86400L, 330);
         var pending = new MeratSeller(103L, 0, "ItemC", 0, null, 1, 900, now - 2 * 86400L, 990);
         c.Held.Apply(new MeretMarketBrowse { Mode = 0x0c, Sellers = new List<MeratSeller> { s1, s2, pending } });
-        c.ChangeTab(4);
+        c.OnCallback("onChangeTab", new object[] { 4 });
         sent.Clear(); boxes.Clear();
 
         // Double-click Collect: sends exactly one 9-byte mode 0x14 for s1 (no duplicate)
