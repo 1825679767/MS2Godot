@@ -49,7 +49,8 @@ public class ItemRemakeOptionDialogTests
         public List<Item> Bag = new(), Worn = new();
         public Dictionary<int, int> ByTag = new();
         public long Meso;
-        public int Cleared, ClosedCount;
+        public int Cleared, ClosedCount, PetClosed;
+        public (int State, bool Locked, int Sent) AtPetClose;
         public UiModel Model;
         public UiHost Host;
 
@@ -68,6 +69,7 @@ public class ItemRemakeOptionDialogTests
             C.Store = Stored.Add;
             C.ShowData = Boxes.Add;
             C.ClearBoxes = () => Cleared++;
+            C.ClosePetWindow = () => { PetClosed++; AtPetClose = (C.State, C.InputLocked, Sent.Count); };
             C.NoticeText += Notices.Add;
             C.ChatLine += (t, k) => Chat.Add((t, k));
             C.PlaySound += Sounds.Add;
@@ -213,6 +215,19 @@ public class ItemRemakeOptionDialogTests
         Assert.That(r.Host.Child("m_enchantAni"), Is.Not.Null);
         r.Open();
         Assert.That((r.C.State, r.C.InputLocked), Is.EqualTo((1, false)), "kind 6 result 0: input on, state 1");
+    }
+
+    /// <summary>The load closes the pet window once, after the state and before the input lock and the open send (:246-256).</summary>
+    [GameData]
+    [Test]
+    public void TheLoadClosesThePetWindow([Values] bool gms2)
+    {
+        var r = new Rig(gms2);
+        Assert.That(r.PetClosed, Is.EqualTo(1));
+        Assert.That(r.AtPetClose, Is.EqualTo((gms2 ? 1 : 0, false, 0)));
+        r.C.FillBag();
+        r.C.Close();
+        Assert.That(r.PetClosed, Is.EqualTo(1), "only the load closes it");
     }
 
     [GameData]

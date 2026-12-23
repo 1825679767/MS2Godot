@@ -130,6 +130,7 @@ public partial class HudScene
             },
             NoticeText = SystemNoticeText,
             Notice = key => SystemNoticeText(tables.Common(key) ?? ""),
+            KeyBox = key => MessageBoxQueue.ShowMessageBox(tables.Common(key) ?? "", 0, null, ""),
             LocalPlayer = () => hudModel.HasLocalPlayer ? ((ushort, uint)?)((ushort)hudModel.Player.Level, live?.Me.GearScore ?? 0u) : null,
             LocalJobGroup = () => hudModel.Player.JobGroup,
         };

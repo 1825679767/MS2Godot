@@ -43,6 +43,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     public ItemEnchantBook Book;
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     public event Action<string> NoticeText;
+    /// <summary>FUN_140d73ff0: the refund's OK box (mode 9, scenestategame.cpp:6180).</summary>
+    public event Action<string> BoxText;
     public event Action Closed;
     /// <summary>The server time (the lock test of the equip bag).</summary>
     public Func<long> Now = () => 0;
@@ -152,9 +154,15 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     void OnNotice(int id, int arg)
     {
-        string text = id == 0 ? T(ItemEnchantBook.RefundOkKey) : Model?.Tables.Common(id) ?? "";
-        if (id != 0 && arg != 0 && text.Length > 0) text = ClientFormat.Format(text, arg);
-        if (text.Length > 0) NoticeText?.Invoke(text);
+        string text = NoticeOf(Model?.Tables, id, arg);
+        if (text.Length > 0) (id == 0 ? BoxText : NoticeText)?.Invoke(text);
+    }
+
+    /// <summary>The text of a book notice: id 0 is the refund's box (FUN_140d73ff0), the others a system notice.</summary>
+    public static string NoticeOf(GameTables tables, int id, int arg)
+    {
+        string text = (id == 0 ? tables?.Common(ItemEnchantBook.RefundOkKey) : tables?.Common(id)) ?? "";
+        return id != 0 && arg != 0 && text.Length > 0 ? ClientFormat.Format(text, arg) : text;
     }
 
     void OnSlotReset()

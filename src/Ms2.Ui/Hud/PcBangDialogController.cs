@@ -50,6 +50,8 @@ public sealed class PcBangDialogController : UiController
     public Func<int> PlayerLevel = () => 1;
     /// <summary>GetItemUsableState(item): 0 ok, 1 locked, 2 disabled, 3 condition.</summary>
     public Func<ItemData, int> ItemUsableState = _ => 0;
+    /// <summary>MyPC::FUN_14152e2f0: the worn item a gift is compared with in its tooltip; null when none.</summary>
+    public Func<Item, Item> WornFor = _ => null;
     /// <summary>Plays a system sound by name (cash_Buy, system_pcbang_gift{0}).</summary>
     public Action<string> PlaySound = _ => { };
     /// <summary>Shows the reward item message box (0x11, 0xad4, button 0x475; uipcbangdialog.cpp:340-351).</summary>
@@ -174,14 +176,18 @@ public sealed class PcBangDialogController : UiController
         {
             int giftId = (int)Rt.ToNumber(args[1]);
             var gift = state.GetGift(giftId);
-            return gift == null ? null : ItemTooltip.ById(Model, 4, gift.ItemId, gift.Rank);
+            return gift == null ? null : ItemTooltip.Gift(Model, WornFor, gift.ItemId, gift.Rank, gift.Count);
         }
         if (type == "playGift" && args.Length > 1)
         {
             int idx = (int)Rt.ToNumber(args[1]);
             if (idx < 0 || idx >= state.PlayBonuses.Count) return null;
             var bonus = state.PlayBonuses[idx];
-            return ItemTooltip.ById(Model, 4, bonus.ItemId, bonus.Rank);
+            var item = Item.Create(Model.Tables.Items, bonus.ItemId, bonus.Rank);   // FUN_1409e2ed0 (astooltip.cpp:5033)
+            if (item == null) return null;
+            item.SetCountClamped(bonus.Count);
+            var tip = new ItemTooltip(Model, 0x20);
+            return tip.Fill(item) ? tip.Data : null;
         }
         return null;
     }

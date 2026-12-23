@@ -30,7 +30,11 @@ public partial class QuitFinalizers : Node
         ProcessMode = ProcessModeEnum.Always;   // a paused tree still writes the workers' lines
     }
 
-    public override void _Process(double delta) => EngineCalls.Drain();
+    public override void _Process(double delta)
+    {
+        CrashReport.Beat();
+        EngineCalls.Drain();
+    }
 
     // the engine sends the application pause and resume on Android and iOS only; the check keeps the desktop path explicit
     public override void _Notification(int what)

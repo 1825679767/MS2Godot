@@ -62,7 +62,11 @@ public sealed partial class NpcTalk
 
     // NotifyChangeMyPC (FUN_140e771b0): ClearOpenedQuests. Live, EnterGame posts it for a character other than the saved one;
     // the check below covers the sandbox, which enters no game.
-    static NpcTalk() => Ms2.Ui.NotifyChangeMyPc.Posted += () => popupOpened.Clear();
+    static NpcTalk() => Ms2.Ui.NotifyChangeMyPc.Posted += ClearOpenedQuests;
+
+    /// <summary>UIPopupNpcTalkDialog::ClearOpenedQuests: every field quest may open its popup again. The character's change calls
+    /// it, and a quest list that comes whole or loses its daily quests (CloseQuestDialogs, questmanager_2.cpp:2280).</summary>
+    public static void ClearOpenedQuests() => popupOpened.Clear();
 
     /// <summary>NotifyChangeMyPC: ClearOpenedQuests.</summary>
     void ClearOpenedOnCharacterChange()

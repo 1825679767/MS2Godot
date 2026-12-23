@@ -779,6 +779,14 @@ public class UgcItemEditDialogTests
         r.C.Host.Set(renderer, "data", data);
         Assert.That(r.C.GetTooltip(new object[] { "image", renderer }), Is.Not.Null);
         Assert.That(r.C.GetTooltip(new object[] { "other", renderer }), Is.Null);
+
+        // uiugcitemeditdialog.cpp:586-592: a design row shows its item, one that is no design shows nothing
+        var known = r.C.Model.Tables.UgcDesigns.All.First(d => r.C.Model.Tables.Items.Get(d.ItemId) != null);
+        r.C.Design = id => id == known.ItemId ? new UgcDesignInfo(id, 1, 1, 100) : null;
+        r.C.Host.Set(renderer, "data", r.Row(known.ItemId));
+        Assert.That(r.C.GetTooltip(new object[] { "design", renderer })?["itemName"], Is.EqualTo(r.C.Model.Tables.ItemName(known.ItemId)));
+        r.C.Host.Set(renderer, "data", r.Row(1));
+        Assert.That(r.C.GetTooltip(new object[] { "design", renderer }), Is.Null);
     }
 
     [GameData]

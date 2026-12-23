@@ -55,7 +55,7 @@ public static class RideItemUse
     }
 
     /// <summary>Notice 0x655 (a mount action of another type, the fallback refusal), 0xe1 (expired), 0xe2 (PC bang),
-    /// 0xfe (owner bind), plus CanUseItem notices 0x55 (cooldown), 0xea (unusable), 0x2d (gender).</summary>
+    /// 0xfe (owner bind), plus CanUseItem's boxes 0x55 (cooldown), 0xea (unusable), 0x2d (gender).</summary>
     public const int RefusedNotice = 0x655, ExpiredNotice = 0xe1, PcBangNotice = 0xe2, BindNotice = 0xfe;
     public const int CooldownNotice = 0x55, UnusableNotice = 0xea, GenderNotice = 0x2d;
     public const string VipKey = "s_item_err_puton_vip", WeddingKey = "s_item_err_puton_wedding";
@@ -93,23 +93,25 @@ public static class RideItemUse
 
     /// <summary>
     /// CanUseItem (@0x140d1b610, unit_140d1ae30_itemfunctiondispatch.cpp:430-490), called by MyPC::UseRideeItem
-    /// (mypc.cpp:4643, :4676): checks cooldown (0x55), item usable/expired (0xe1 / 0xea), PC bang (0xe2), VIP (box),
-    /// wedding (box), level (notice), job (box), gender (0x2d), and owner bind (0xfe) in exact client order. Zero allocations.
+    /// (mypc.cpp:4643, :4676): checks cooldown (0x55), item usable/expired (0xe1 / 0xea), PC bang (0xe2), VIP, wedding,
+    /// level, job, gender (0x2d), and owner bind (0xfe) in exact client order. Each refusal is an OK box (FUN_140d73bc0 /
+    /// ShowMessageBox) but the level's, which is a system notice. Zero allocations.
     /// </summary>
     public static bool CanUseItem(in CanUseFacts f, out int noticeId, out string noticeKey, out bool isBox)
     {
         noticeId = 0;
         noticeKey = null;
-        isBox = false;
+        isBox = true;
         if (f.Cooling) { noticeId = CooldownNotice; return false; }
         if (!f.ItemUsable) { noticeId = f.Expired ? ExpiredNotice : UnusableNotice; return false; }
         if (f.PcBangRefused) { noticeId = PcBangNotice; return false; }
-        if (f.VipRefused) { noticeKey = VipKey; isBox = true; return false; }
-        if (f.WeddingRefused) { noticeKey = WeddingKey; isBox = true; return false; }
-        if (!f.LevelAllowed) { noticeKey = LevelKey; return false; }
-        if (!f.JobAllowed) { noticeKey = JobKey; isBox = true; return false; }
+        if (f.VipRefused) { noticeKey = VipKey; return false; }
+        if (f.WeddingRefused) { noticeKey = WeddingKey; return false; }
+        if (!f.LevelAllowed) { noticeKey = LevelKey; isBox = false; return false; }
+        if (!f.JobAllowed) { noticeKey = JobKey; return false; }
         if (!f.GenderAllowed) { noticeId = GenderNotice; return false; }
         if (f.BindRefused) { noticeId = BindNotice; return false; }
+        isBox = false;
         return true;
     }
 

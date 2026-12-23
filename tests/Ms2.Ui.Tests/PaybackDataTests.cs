@@ -109,6 +109,8 @@ public class PaybackDataTests
         Assert.That(param.Rows, Has.Count.EqualTo(1));
         Assert.That((param.Rows[0].SerialId, param.Rows[0].ItemId, param.Rows[0].Price), Is.EqualTo((1000200013, 11300001, 700L)));
         Assert.That(param.Rows[0].Icon, Is.Not.Null.And.Not.Empty, "ASSlot 0x1c03f populated");
+        param.Rows[0].MarketProduct.Premium.LimitProducts.Add(new MeratPremiumProduct { Id = 1, ItemId = 11300001, Grade = 1, Quantity = 1 });
+        Assert.That(param.Tooltip(new object[] { "row", 0 }, param), Is.InstanceOf<AsTooltip>(), "the bill's row has the product's tooltip");
         Assert.That(sent, Is.Empty, "opening the bill sends nothing until confirmed");
 
         // Cancel sends nothing
