@@ -55,6 +55,8 @@ public sealed class TalkCinematicController : UiController
         /// <summary>The page's screen effect (scriptcontent.cpp:268-270): the movie ("" for none), its action and value.</summary>
         public string ScreenEffectMovie = "", ScreenEffectAction = "";
         public int ScreenEffectValue;
+        /// <summary>The page's place in its script, from 0, and the script's pages; 0 for a page without a script.</summary>
+        public int Page, Pages;
 
         /// <summary>
         /// GetCinematicContent (:890): the page as CCinematicContent::vfunc_2 reads a CScriptContent (scriptcontent.cpp:255-270), the text
@@ -1326,8 +1328,15 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     void FillQuestReward(TalkPage page, int questId)
     {
+        if (RewardOfQuest(questId) is not { } reward) return;
+        page.Reward = reward;
+        page.Button = Button("s_quest_talk_complete");
+    }
+
+    TalkPageReward RewardOfQuest(int questId)
+    {
         var r = QuestRewardOf(questId);
-        if (r == null) return;
+        if (r == null) return null;
         var reward = new TalkPageReward { Title = Common("s_quest_talk_reward_title") };
         if (r.Exp != 0) reward.Gain(TalkGain.Exp, Num(r.Exp));
         if (r.Meso != 0) reward.Gain(TalkGain.Meso, Num(r.Meso));
@@ -1351,8 +1360,19 @@ public sealed class TalkCinematicController : UiController
             ItemSlot(item, key);
             reward.Items.Add(key);
         }
-        page.Reward = reward;
-        page.Button = Button("s_quest_talk_complete");
+        return reward;
+    }
+
+    /// <summary>A quest of the talk for a window that shows its name and its state apart, null for an unknown one. The words behind
+    /// the name are those of the choice list's own text.</summary>
+    TalkQuest QuestShown(int quest, int state)
+    {
+        if (QuestOf(quest) is not { } e) return null;
+        string words = Ms2.Quest.ClientFormat.Format(Common("s_quest_distactor_quest_name"), "", Common(StateKey(state)), e.Level).Trim().Trim('(', ')', '\uff08', '\uff09');
+        return new TalkQuest(e.Name, state switch
+        {
+            0x5db => TalkQuestState.Complete, 0x5da => TalkQuestState.InProgress, 0x5d9 or 0x5dc => TalkQuestState.Available, _ => TalkQuestState.NotYet,
+        }, words);
     }
 
     /// <summary>The texts of the shown page's choice list (a live run logs them): the select list or a page's distractors; empty on a page without one.</summary>
@@ -1387,7 +1407,7 @@ public sealed class TalkCinematicController : UiController
                     var e = QuestOf(q);
                     if (e == null) continue;
                     string text = Ms2.Quest.ClientFormat.Format(Common("s_quest_distactor_quest_name"), e.Name, Common(StateKey(state)), e.Level);
-                    list.Add(new TalkChoice(icon + e.IconSuffix, text));
+                    list.Add(new TalkChoice(icon + e.IconSuffix, text, QuestShown(q, state)));
                     texts.Add(text);
                 }
             }
@@ -1508,6 +1528,9 @@ public sealed class TalkCinematicController : UiController
                     c.ScreenEffectMovie, c.ScreenEffectAction, c.ScreenEffectValue,
                     owner.ReduceFlashing?.Invoke() == true, out var fxMovie, out var fxAction, out var fxValue))
                 page.Fade = new(fxMovie, fxAction, (uint)fxValue);
+            (page.At, page.Count) = (c.Page, c.Pages);
+            bool quest = owner.Native?.ShowsQuest == true && c.QuestId != 0;
+            if (quest) page.Quest = owner.QuestShown(c.QuestId, owner.QuestStateString(c.QuestId));
             owner.ShownChoices = Array.Empty<string>();
             switch (kind)
             {
@@ -1519,6 +1542,7 @@ public sealed class TalkCinematicController : UiController
                 case Kind.QuestProgress:
                     reward = owner.FillTalkReward(page);
                     page.Button = owner.Button("s_quest_talk_end");
+                    page.OnlyNext = kind == Kind.QuestProgress;
                     break;
                 case Kind.TakeBoat:             // :1170, 0x669 s_take_boat_accept
                     page.Button = owner.Button("s_take_boat_accept");
@@ -1543,6 +1567,10 @@ public sealed class TalkCinematicController : UiController
                     page.Button = owner.Button("s_changejob_accept");
                     break;
                 case Kind.QuestAccept:          // :557, 0x5d3
+                    // the client shows what a quest gives only where it is completed
+                    if (quest) page.Reward = owner.RewardOfQuest(c.QuestId);
+                    page.Button = owner.Button("s_quest_talk_accept");
+                    break;
                 case Kind.UgcSign:              // CUgcSignCinematicComponent::vfunc_5 @0x141080c20 (:1056-1060), the same 0x5d3
                     page.Button = owner.Button("s_quest_talk_accept");
                     break;

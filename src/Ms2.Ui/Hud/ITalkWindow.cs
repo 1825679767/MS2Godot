@@ -7,8 +7,14 @@ public readonly record struct TalkFace(string Picture, bool Speaks);
 /// and the time in milliseconds.</summary>
 public readonly record struct TalkFade(string Movie, string Action, uint Value);
 
-/// <summary>One choice: its icon (a symbol of the talk movie) and its text.</summary>
-public readonly record struct TalkChoice(string Icon, string Text);
+/// <summary>How far a quest is, as the choice list's icons tell it.</summary>
+public enum TalkQuestState { NotYet, Available, InProgress, Complete }
+
+/// <summary>A quest of the talk: its name, how far it is, and the words the choice list puts behind the name (state and level).</summary>
+public sealed record TalkQuest(string Name, TalkQuestState State, string Words);
+
+/// <summary>One choice: its icon (a symbol of the talk movie) and its text; a quest's also has the parts of its text.</summary>
+public readonly record struct TalkChoice(string Icon, string Text, TalkQuest Quest = null);
 
 /// <summary>The amounts a reward can have, in the order the window lists them.</summary>
 public enum TalkGain { Exp, Meso, Karma, Lu, GuildExp, GuildFund, Fame, Merat }
@@ -47,6 +53,13 @@ public sealed class TalkPage
     public string Button;
     public IReadOnlyList<TalkChoice> Choices;
     public TalkPageReward Reward;
+    /// <summary>The quest the page speaks of, only for a window that shows it (<see cref="ITalkWindow.ShowsQuest"/>).</summary>
+    public TalkQuest Quest;
+    /// <summary>The page's place in its script, from 0, and the script's pages; 0 when they are not known.</summary>
+    public int At, Count;
+    /// <summary>The page knows no end: only its next button puts it away (a quest that goes on). A window with a cross takes it for
+    /// that button.</summary>
+    public bool OnlyNext;
 }
 
 /// <summary>
@@ -58,6 +71,10 @@ public interface ITalkWindow
 {
     /// <summary>Makes the window on its host's stage and gives the clip the talk is placed by.</summary>
     Ms2.Avm2.AsObject Open(UiHost host);
+
+    /// <summary>The window shows the quest a page speaks of, and what it gives already where it is accepted. The original window
+    /// shows neither.</summary>
+    bool ShowsQuest => false;
 
     /// <summary>The client area and the scale of a stage unit; places the window (UITalkCinematic::vfunc_43).</summary>
     void SetStage(double clientWidth, double clientHeight, double scale);

@@ -573,10 +573,12 @@ public sealed partial class NpcTalk : Node
     }
 
     /// <summary>The page as the client builds it (CCinematicContent): the text with its words, the illust, the voice, the choices.</summary>
-    TalkCinematicController.TalkContent ContentOf(NpcScriptTable.Content c)
+    TalkCinematicController.TalkContent ContentOf(NpcScriptTable.Script script, int page)
     {
         var st = Scripts(packs);
-        return TalkCinematicController.TalkContent.Of(c, text => st.Resolve(text, ShownPlayerName, player?.Gender));
+        var content = TalkCinematicController.TalkContent.Of(script.Contents[page], text => st.Resolve(text, ShownPlayerName, player?.Gender));
+        (content.Page, content.Pages) = (page, script.Contents.Count);
+        return content;
     }
 
     /// <summary>
@@ -677,7 +679,7 @@ public sealed partial class NpcTalk : Node
             FastTalk = () => Settings.TalkFast,
             Talking = true,
             TalkNpcId = row.Id,
-            Content = ContentOf(script.Contents[page]),
+            Content = ContentOf(script, page),
             ButtonSet = buttonSet,
             ScriptId = script.Id,
             Page = page,
@@ -726,7 +728,7 @@ public sealed partial class NpcTalk : Node
                 // DELIBERATE DEPARTURE (TalkCinematicController.PredictNext): a plain next within the server's script shows its page
                 // before the answer; a talk turned the client's own (mode 10) pages itself
                 side.PredictNext = (sid, pg) => !withoutNpc && script is { } s && s.Id == sid && s.NextPageIsPlain(pg, flags, questId)
-                    ? new TalkCinematicController.PagePrediction(ContentOf(s.Contents[pg + 1]), ButtonsOf(pg + 1), sid, pg + 1, flags)
+                    ? new TalkCinematicController.PagePrediction(ContentOf(s, pg + 1), ButtonsOf(pg + 1), sid, pg + 1, flags)
                     : null;
             }
             side.SendQuestAccept += (q, _) => { GD.Print($"talk: quest {q} accept sent"); live.SendTalk(new QuestAcceptRequest(q, obj)); };
@@ -955,7 +957,7 @@ public sealed partial class NpcTalk : Node
         if (side == null || script == null) return;
         page++;
         if (page >= script.Contents.Count) { side.OnServerEnd(); return; }
-        side.OnServerPage(ContentOf(script.Contents[page]), ButtonsWithoutNpc());
+        side.OnServerPage(ContentOf(script, page), ButtonsWithoutNpc());
     }
 
     /// <summary>GetTalkButtonSet (talkscript.cpp:866, @0x140857990) for a talk without an npc: flag 8 gives 5, then the page's own
@@ -1135,7 +1137,7 @@ public sealed partial class NpcTalk : Node
                             flags = 0x10; questId = 0; page = 0;
                             if (side == null) return;
                             side.Flags = flags;
-                            side.OnServerPage(ContentOf(script.Contents[0]), ButtonsWithoutNpc());
+                            side.OnServerPage(ContentOf(script, 0), ButtonsWithoutNpc());
                             return;
                         default:
                             GD.Print($"talk: mode 10 sub {s.Sub} for object {s.NpcId}: {(s.Script.Contents.Count == 0 ? "no content" : "no such npc")}");
@@ -1212,7 +1214,7 @@ public sealed partial class NpcTalk : Node
         }
         side.Flags = flags;
         side.QuestIds.Clear(); side.QuestIds.AddRange(talkQuests);
-        side.OnServerPage(ContentOf(script.Contents[page]), buttonSet, script.Id, page);
+        side.OnServerPage(ContentOf(script, page), buttonSet, script.Id, page);
     }
 
     /// <summary>
@@ -1287,7 +1289,7 @@ public sealed partial class NpcTalk : Node
     {
         side.Flags = flags;
         if (questId != 0) { side.QuestIds.Clear(); side.QuestIds.Add(questId); }
-        side.OnServerPage(ContentOf(script.Contents[page]), ButtonsOf(page));
+        side.OnServerPage(ContentOf(script, page), ButtonsOf(page));
     }
 
     /// <summary>The player ends the talk (Esc: NpcTalk mode 0 and ResetTalk).</summary>
