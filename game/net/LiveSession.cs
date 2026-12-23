@@ -3237,6 +3237,7 @@ public partial class LiveSession : Node
         PcHud.Clear();
         if (LiveCheck) PcHud.Changed ??= (id, s) => GD.Print($"live: pc hud {id}: state 0x3f {s.StateHidden}, hidden {s.Hidden}, dead {s.Dead} -> parts {(s.HidesPart ? "hidden" : "shown")}");
         var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), PortalSummonTarget = PortalSummonTargetPosition, FurnitureBone = FurnitureBoneOf, FurnitureCubeTime = FurnitureSequenceTimeOf };
+        field.CameraNpcs = remote.CameraNpcs;   // the npcs that pull the camera back
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
         remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
