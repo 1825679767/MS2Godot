@@ -1175,10 +1175,12 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         void Changed() => MarkChanged(nowMs());
         void EquipChanged() => MarkDirty(nowMs());
+        void GemChanged(EquipItem _) => MarkDirty(nowMs());
         void OtherStats() => OtherStatsChanged(nowMs());
         void StatPoints() => StatPointsChanged(nowMs());
+        me.OwnGemPutOn += GemChanged; me.OwnGemTakenOff += GemChanged;
         me.Changed += Changed; me.StatPoints.Changed += StatPoints; me.EquipChanged += EquipChanged; me.OtherStatsChanged += OtherStats;
-        return () => { me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
+        return () => { me.OwnGemPutOn -= GemChanged; me.OwnGemTakenOff -= GemChanged; me.Changed -= Changed; me.StatPoints.Changed -= StatPoints; me.EquipChanged -= EquipChanged; me.OtherStatsChanged -= OtherStats; };
     }
 
     // ---- vfunc_88: the equipment bag -------------------------------------------------------------------------------

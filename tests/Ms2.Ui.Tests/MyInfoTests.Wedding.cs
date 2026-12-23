@@ -72,4 +72,31 @@ public partial class MyInfoTests
             Is.EqualTo((2, "Me", "Partner", 30L, 40L)));
         Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy)"));
     }
+
+    /// <summary>UIMyInfoDialog::vfunc_30 / vfunc_31 (@0x141a59fa0 / @0x141a5a090, uimyinfodialog.cpp:562-579) set m_20c: a gem the
+    /// server puts on or takes off shows in the open gem tab at the next update, without a tab change.</summary>
+    [Test]
+    [GameData]
+    public void AGemPutOnOrTakenOffRedrawsTheOpenGemTab()
+    {
+        Packs();
+        var (h, c, me, errors) = Load();
+        Assert.That(errors, Is.Empty);
+        var unwatch = c.WatchRecord(me, () => 1000);
+        c.OnCallback("onChangeTab", new object[] { 2 });
+        c.Process(1000);
+        string slot = MyInfoController.GemBag + ".2";                  // gem type 3
+        Assert.That(c.GetBinding(slot), Is.Not.Null, "the fixture's gem");
+        var worn = me.Gems.Single(g => g.GemType == 3);
+        Assert.That(me.Apply(new BadgeEquipMessage(1, me.ObjectId, null, 3, 0)), Is.True);
+        c.Process(1016);
+        Assert.That(c.GetBinding(slot), Is.Null, "taken off");
+        Assert.That(me.Apply(new BadgeEquipMessage(0, me.ObjectId, worn, 3, 0)), Is.True);
+        c.Process(1032);
+        Assert.That(c.GetBinding(slot), Is.Not.Null, "put on again");
+        unwatch();
+        Assert.That(me.Apply(new BadgeEquipMessage(1, me.ObjectId, null, 3, 0)), Is.True);
+        c.Process(1048);
+        Assert.That(c.GetBinding(slot), Is.Not.Null, "unwatched: no listener");
+    }
 }
