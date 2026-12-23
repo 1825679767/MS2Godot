@@ -15,13 +15,15 @@ namespace Ms2Godot.Tests;
 /// (EffectInstance.For; CNifLoadingService::Load @0x141551ea0, nifeffectparam.cpp:2404-2422): the fourth own fire tornado hit
 /// takes the first one's copy and keeps nothing of it, the other casters have a ring of their own, a part without a count is
 /// never taken, the older effect's stop or visibility does not reach the copy it lost, and neither a freed host nor a field
-/// change leaves a dead copy behind. Then it counts a crowded fight, the own PC and ten others hitting one boss, with and
+/// change leaves a dead copy behind; a caster that leaves in the frame of the next play takes no copy along, and a thousand hits
+/// leave no node or material behind. Then it counts a crowded fight, the own PC and ten others hitting one boss, with and
 /// without the counts. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class EffectReferCheck : Node3D
 {
     const string Tornado = "ch/skill/wizard/eff_wizard_firetornado_hit_01.xml";      // one nif, 3 own and 2 others
     const string Multishot = "ch/skill/ranger/eff_ranger_multishot_hit_01.xml";      // bow hit a 1 and 1, b 3 and 1
+    const string Powershot = "ch/skill/ranger/eff_ranger_powerstrikeshot_hit_01.xml"; // one nif on the actor, 1 and 1
     const string Lucky = "ch/skill/assassin/eff_assassin_luckyseven_hit_01.xml";     // its first nif has no count
     const int Own = 1, Other = 3;
     int fails;
@@ -123,6 +125,42 @@ public partial class EffectReferCheck : Node3D
         Want(shown.All(f => !f.IsQueuedForDeletion() && !f.Finished), "stopping the older effect stopped the newer one's copy");
         skills.FadeOut(h2, 0);
         Want(shown.All(f => f.IsQueuedForDeletion()), "the newer effect does not hold its copy");
+
+        // a caster that leaves the map in the frame of the next play: the copy it held goes on on the other one
+        foreach (var host in new[] { a, b }) host.SetMeta(EffectAttach.PlainNodeMeta, true);
+        int h3 = skills.SpawnOn(Powershot, a, Other);
+        var held = Live(a);
+        a.QueueFree();
+        int h4 = skills.SpawnOn(Powershot, b, Other);
+        Want(held.Count == 1 && held.All(f => b.IsAncestorOf(f)), $"{held.Count} copies of a leaving caster, {held.Count(f => b.IsAncestorOf(f))} of them on the next one");
+        a.Free();
+        Want(held.All(IsInstanceValid), "the leaving caster took the next play's copies along");
+        skills.FadeOut(h3, 0); skills.FadeOut(h4, 0);
+        foreach (var fx in held) if (IsInstanceValid(fx)) fx.Free();
+        a = Host("A2");
+        a.SetMeta(EffectAttach.PlainNodeMeta, true);
+
+        // a thousand hits of the own pc and of two others, some stopped, some run out
+        long Objects() => (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);
+        static void Sweep(Node n)
+        {
+            for (int c = n.GetChildCount() - 1; c >= 0; c--) { var k = n.GetChild(c); if (k.IsQueuedForDeletion()) k.Free(); else if (k is not EffectInstance) Sweep(k); }
+        }
+        void Hits(int from, int to)
+        {
+            for (int i = from; i < to; i++)
+            {
+                int k = skills.SpawnOn(i % 3 == 0 ? Multishot : i % 3 == 1 ? Tornado : Powershot, i % 2 == 0 ? a : b, i % 5 == 0 ? Own : Other);
+                foreach (var fx in Live(this).Where(f => !field.IsAncestorOf(f))) fx._Process(i % 7 == 0 ? 0.6 : 0.05);
+                if (i % 4 == 0) skills.FadeOut(k, i % 8 == 0 ? 0 : 0.2f);
+                foreach (var host in new[] { a, b, (Node)skills }) Sweep(host);
+            }
+        }
+        Hits(0, 100);
+        long objects = Objects();
+        Hits(100, 1100);
+        Want(Math.Abs(Objects() - objects) < 60, $"a thousand hits left {Objects() - objects} objects");
+        GD.Print($"effect refer: a thousand hits: {objects} objects before, {Objects()} after");
 
         // a field change: nothing of the old field is counted
         skills.SpawnOn(Multishot, a, Other);
