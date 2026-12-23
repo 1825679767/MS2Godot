@@ -729,11 +729,13 @@ public sealed class UgcCubePaletteDialogController : UiController
     }
 
     /// <summary>RequestCubeByIndex (@0x140ef41b0): the row's cube is asked for when the craft holds another one; no cube
-    /// puts the craft back in mode 1 (RequestCube 0 with 1). Nothing while a lift is held.</summary>
+    /// puts the craft back in mode 1 (RequestCube 0 with 1). Nothing while a lift is held, and nothing for a row that is not
+    /// there (:2467-2469): a search or a tab without a result leaves the cube in the hand.</summary>
     public void RequestCubeByIndex(int index)
     {
         if (ActiveCraft is not { } craft || craft.HoldsLift) return;
-        var info = Holder?.FindByIndex(index)?.Info;
+        if (Holder?.FindByIndex(index) is not { } row) return;
+        var info = row.Info;
         if (info != null)
         {
             if (craft.Item?.InstanceId != info.InstanceId || (craft.Item?.ItemId ?? 0) != info.ItemId) RequestCube(craft, info);
