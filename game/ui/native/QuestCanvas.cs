@@ -91,7 +91,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         Rests(p, Tab, f => { TabFace(p, f, TabPlace); TabFace(p, f, Transform2D.Identity); });
         Rests(p, WhiteBox, f => { p.Get(WhiteBox, f); p.Get(WhiteBox, f, BoxPlace); });
         foreach (string s in new[] { SubTab, CheckBox, Up, Down, Thumb, InfoUp, InfoDown, InfoThumb, Action }) Rests(p, s);
-        foreach (string s in new[] { QuestRow, ChapterRow, ContinentRow, RegionRow }) Rests(p, s, f => { RowFace(p, s, f); if (s != QuestRow) RowTexts(p, s, f); });   // a quest's name is a symbol of its own
+        foreach (string s in new[] { QuestRow, ChapterRow, ContinentRow, RegionRow }) Rests(p, s, f => { RowFace(p, s, f); if (s != QuestRow) RowTexts(p, s, f); });
         foreach (string s in new[] { State, Opener }) foreach (int f in p.Timeline(s).Labels.Values) p.Get(s, f);
         foreach (string s in new[] { Name_, GoalLabel, Slot, New, "export_label_title" }) p.Get(s);
         foreach (string s in WindowTexts) Only(p, Dialog, s);
@@ -300,7 +300,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
         var at = At(QuestWindow.ListX, QuestWindow.ListY + p.Index * QuestWindow.RowHeight);
         var l = p.Layer;
         DrawPicture(l, RowFace(pics, p.Symbol, p.Frame), at);
-        var texts = RowTexts(pics, p.Symbol, p.Frame);
+        var texts = p.Symbol == QuestRow ? null : RowTexts(pics, p.Symbol, p.Frame);   // a quest's name is a symbol of its own
         switch (p.Symbol)
         {
             case QuestRow:
