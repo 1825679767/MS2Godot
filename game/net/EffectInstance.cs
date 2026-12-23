@@ -2033,7 +2033,10 @@ void fragment() {
     /// (its world transform, <paramref name="zs"/> its scale), for the camera at <paramref name="eye"/> looking along
     /// <paramref name="fwd"/>.</summary>
     static float KeyOffset(in Transform3D zg, float zs, Vector3 eye, Vector3 fwd, Vector3 c, float r, Vector3 sortAt)
-        => eye.DistanceTo(zg * sortAt) - ((zg * c - eye).Dot(fwd) - r * zs);
+    {
+        float o = eye.DistanceTo(zg * sortAt) - ((zg * c - eye).Dot(fwd) - r * zs);
+        return float.IsFinite(o) ? o : 0;   // a bone of the bound can be NaN on a frame the mesh is not; a NaN offset breaks the engine's sort
+    }
 
 #if MS2_TESTHOOKS
     /// <summary>Each keyed draw of this effect drawn now: its node, its bound in world space, its sort point in world space,

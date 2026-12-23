@@ -31,9 +31,9 @@ public class MagicClawEffectTests
     }
 
     /// <summary>Every effect node whose transform keys give a non-finite value at some time (sampled every 1/30 s over the
-    /// effect), and what hangs under it in both data sets: meshes (hidden by EffectInstance.Place) and particle systems whose
-    /// system, emitter or emitter mesh node is such a node or under one. In both data sets the Magic Claw cast sphere is the
-    /// one mesh and no particle system is: a NaN particle cannot come from the keys.</summary>
+    /// effect), and what hangs under it in both data sets: meshes (EffectInstance.Place would hide them) and particle systems whose
+    /// system, emitter or emitter mesh node is such a node or under one. In both data sets the Magic Claw cast sphere node is
+    /// there with no mesh left (its vertices are NaN too) and no particle system: a NaN particle cannot come from the keys.</summary>
     [Test, GameData]
     public void EveryNonFiniteNodeKey()
     {
@@ -79,7 +79,7 @@ public class MagicClawEffectTests
         TestContext.Out.WriteLine($"load errors {loadErrors.Count}: {string.Join("; ", loadErrors.Take(5))}");
         Assert.That(list.Any(l => l.StartsWith(Nif + ":", StringComparison.Ordinal)), "the Magic Claw cast effect is listed");
         Assert.That(badSystems, Is.Zero, "no particle system hangs from a node whose key is not finite");
-        Assert.That(badMeshes, Is.EqualTo(1), "the cast sphere is the one mesh that does");
+        Assert.That(badMeshes, Is.Zero, "the cast sphere has no finite vertex and is no mesh (InvalidModelDataTests)");
     }
 
     /// <summary>Every kf animation (characters, npcs, items, tools, maps, cameras, paths, effects) and every nif's own
