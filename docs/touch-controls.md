@@ -45,7 +45,8 @@ stick has it only for a drag.
 
 These stay, because they are short or lie elsewhere: the boss bar, the party list, the minimap, the notes at the top and
 the tutorial's bubbles. The notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
-The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area.
+The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area. It grows
+with the interface size, so the buttons go up as far as the large one needs to stay above it.
 
 ## Using a skill
 

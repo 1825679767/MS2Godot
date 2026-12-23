@@ -21,8 +21,8 @@ public partial class HudScene
     const double TouchPlaceSeconds = 1.5, TouchPlaceCheckSeconds = 0.1;
     const int TouchParts = TouchHudPlaces.Parts;
     /// <summary>Stage units: the tracker's width and page bar, one of its rows with the gap, the notices' handle, and how far down the
-    /// menu's own column of icons its bottom row starts.</summary>
-    const float QuestWidth = 298f, QuestBar = 36f, NoticeHandleW = 40f, NoticeHandleH = 100f, MenuBottomRow = 90f;
+    /// menu's own column of icons its bottom row starts, and how far that row reaches up from the window's edge.</summary>
+    const float QuestWidth = 298f, QuestBar = 36f, NoticeHandleW = 40f, NoticeHandleH = 100f, MenuBottomRow = 90f, MenuRowTop = 108f;
     /// <summary>Stage units: the health globe, and a full row of buffs.</summary>
     const float GlobeWidth = 140f, BuffRowW = 292f, BuffRowH = 40f;
 

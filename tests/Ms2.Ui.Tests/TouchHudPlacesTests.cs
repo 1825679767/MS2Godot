@@ -20,6 +20,7 @@ public class TouchHudPlacesTests
     {
         new("3120x1440 at 150 %, inset left", 3120, 1440, 512, 1.5f, L: 145),
         new("3120x1440 at 150 %, inset right", 3120, 1440, 512, 1.5f, R: 145),
+        new("3120x1440 at 150 %, a lower density", 3120, 1440, 420, 1.5f, L: 145),
         new("2400x1080", 2400, 1080, 405, 1f),
         new("1920x1080", 1920, 1080, 339, 1f),
         new("1280x720", 1280, 720, 226, .697f),
@@ -34,7 +35,7 @@ public class TouchHudPlacesTests
     static (TouchLayout, TouchHudPlaces) Place(Screen s, bool left, bool party = true, float mission = Bars)
     {
         var layout = new TouchLayout();
-        layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0);
+        layout.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, 106f * s.Unit);
         var p = new TouchHudPlaces();
         float u = s.Unit;
         void Set(P part, float x, float y, float w, float h, float pw = 0, float ph = 0, float min = 0) =>
@@ -133,7 +134,7 @@ public class TouchHudPlacesTests
     [Test]
     public void The_buffs_and_debuffs_share_the_free_side([Values] bool left)
     {
-        var (_, p) = Place(Screens[3], left);
+        var (_, p) = Place(Screens[4], left);
         var (under, free) = left ? (P.Buffs, P.Debuffs) : (P.Debuffs, P.Buffs);
         Assert.That((p.Moved(under), p.Moved(free)), Is.EqualTo((true, false)));
         Assert.That(p.X(under), Is.EqualTo(p.X(free)));
@@ -143,8 +144,8 @@ public class TouchHudPlacesTests
     [Test]
     public void The_left_handed_chat_is_the_mirror_of_the_right_handed_one()
     {
-        var (_, right) = Place(Screens[3], false);
-        var (_, left) = Place(Screens[3], true);
+        var (_, right) = Place(Screens[4], false);
+        var (_, left) = Place(Screens[4], true);
         Assert.That(left.X(P.Chat) + left.Width(P.Chat), Is.EqualTo(1920f - right.X(P.Chat)).Within(.01f));
         Assert.That(left.Y(P.Chat), Is.EqualTo(right.Y(P.Chat)).Within(.01f));
     }

@@ -99,22 +99,27 @@ public sealed class TouchLayout
 
     /// <summary>Places every button for a window of <paramref name="width"/> x <paramref name="height"/> pixels with the safe area's
     /// insets. A size that does not fit the window's height is lowered, never below the smallest sizes. The wider side inset
-    /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.</summary>
+    /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.
+    /// <paramref name="menuRow"/> is how far the menu's bottom icons reach up from the window's edge, in pixels: they grow with the
+    /// interface and not with the screen, so the buttons go up as far as the large one needs to stay above them (with either hand: the mirrored layout has the same heights).</summary>
     public void Resolve(float width, float height, float dpi, int sizePercent, bool mirrored,
-        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchPlace[] places = null)
+        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, float menuRow = 0f, TouchPlace[] places = null)
     {
         places ??= Default;
         PxPerMm = MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / ShortSideMm);
-        float top = 0f, side = 0f;
+        float top = 0f, side = 0f, under = 0f;
         foreach (var p in places)
         {
             if (p.Button == TouchButton.Cancel) continue;   // placed in the window by itself below
             top = MathF.Max(top, PivotY + p.Y + p.Size * 0.5f);
             side = MathF.Max(side, PivotX + p.X + p.Size * 0.5f);
+            under = MathF.Max(under, p.Size * 0.5f - p.Y);
         }
         float insetSide = MathF.Max(insetLeft, insetRight);
         float want = Math.Clamp(sizePercent, SizeMin, SizeMax) / 100f;
         float fit = MathF.Min((height - insetTop - insetBottom) / (top * PxPerMm), (width - 2f * insetSide) * 0.5f / (side * PxPerMm));
+        under += GapMm;
+        if (menuRow > 0f) fit = MathF.Min(fit, (height - insetTop - menuRow) / ((top - PivotY + under) * PxPerMm));
         Scale = MathF.Max(SizeMin / 100f, MathF.Min(want, fit));
         float mm = PxPerMm * Scale;
         Width = width;
@@ -125,6 +130,7 @@ public sealed class TouchLayout
         // whole pixels: a button's rim and what it shows are then the same on both sides of its centre
         PivotPxX = MathF.Round(mirrored ? insetSide + PivotX * mm : width - insetSide - PivotX * mm);
         PivotPxY = MathF.Round(height - insetBottom - PivotY * mm);
+        if (menuRow > 0f) PivotPxY = MathF.Min(PivotPxY, MathF.Floor(height - menuRow - under * mm));
         ArcReach = 0f;
         foreach (var p in places)
         {

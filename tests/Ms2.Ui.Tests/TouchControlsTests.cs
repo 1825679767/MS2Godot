@@ -95,6 +95,30 @@ public class TouchControlsTests
         }
     }
 
+    /// <summary>The menu's bottom icons grow with the interface size, not with the screen: whatever the density and the size setting,
+    /// the buttons are above them by the gap they have to each other, and still in the window.</summary>
+    [Test]
+    public void TheButtonsStayAboveTheMenusBottomIcons([Values(320, 420, 512)] int dpi, [Values(90, 100, 120, 150)] int size, [Values] bool mirrored)
+    {
+        const float Row = 106f * 1.5f;
+        layout.Resolve(3120, 1440, dpi, size, mirrored, 145, 0, 0, 0, Row);
+        float gap = TouchLayout.GapMm * layout.PxPerMm * layout.Scale;
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            Assert.That(layout.Y(b) + layout.Radius(b), Is.LessThanOrEqualTo(1440f - Row - gap + 0.01f), $"{b} bottom");
+            Assert.That(layout.Y(b) - layout.Radius(b), Is.GreaterThanOrEqualTo(-1.5f), $"{b} top");
+        }
+    }
+
+    [Test]
+    public void AButtonArcAlreadyAboveTheMenusIconsStaysWhereItIs()
+    {
+        layout.Resolve(3120, 1440, 512, 150, false);
+        float y = layout.PivotPxY, scale = layout.Scale;
+        layout.Resolve(3120, 1440, 512, 150, false, menuRow: 106f);
+        Assert.That((layout.PivotPxY, layout.Scale), Is.EqualTo((y, scale)));
+    }
+
     /// <summary>Each ring has buttons of one size with one gap between neighbours and to the ring outside it, to a pixel; the page
     /// button is level with slot 4; the large button is as far from its side as the stick's rest place is from the other.</summary>
     [TestCase(3120, 1440, 512, 100)]

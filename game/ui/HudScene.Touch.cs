@@ -53,6 +53,7 @@ public partial class HudScene
     bool touchClickDown;                    // a tap's click goes up at the next tick
     float touchDpi, touchPinch;
     Vector2 touchSize;
+    float touchMenuRow;
     Vector4 touchInsets;
     double touchSlotWait, touchAreaWait;
     int touchReasons = -1, touchActionCode = -1, touchWindows;
@@ -445,10 +446,12 @@ public partial class HudScene
                 insets = new Vector4(Mathf.Max(0, safe.Position.X), Mathf.Max(0, safe.Position.Y),
                     Mathf.Max(0, win.X - safe.End.X), Mathf.Max(0, win.Y - safe.End.Y)) / scale;
         }
-        if (size == touchSize && dpi == touchDpi && insets == touchInsets) return;
-        (touchSize, touchDpi, touchInsets) = (size, dpi, insets);
+        // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
+        float menuRow = gameMenuMovie is { Released: false, View: { } menu } ? MenuRowTop * Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
+        if (size == touchSize && dpi == touchDpi && insets == touchInsets && menuRow == touchMenuRow) return;
+        (touchSize, touchDpi, touchInsets, touchMenuRow) = (size, dpi, insets, menuRow);
         if (touchReader.AnyFinger) touchReader.ReleaseAll();
-        touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W);
+        touchLayout.Resolve(size.X, size.Y, dpi, Settings.TouchSize, Settings.TouchLeftHanded, insets.X, insets.Y, insets.Z, insets.W, menuRow);
         for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++) touchLayout.Show(b, true);
         touchLayout.Show(TouchButton.NextTarget, true);
         touchLayout.Show(TouchButton.Page, true);

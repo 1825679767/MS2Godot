@@ -75,7 +75,7 @@ public partial class TouchAlignCheck : Node
             {
                 string at = $"{s.W}x{s.H} {s.Size} %{(mirrored ? " left-handed" : "")}";
                 viewport.Size = new Vector2I(s.W, s.H);
-                layout.Resolve(s.W, s.H, s.Dpi, s.Size, mirrored, s.Left, 0f, s.Right, 0f);
+                layout.Resolve(s.W, s.H, s.Dpi, s.Size, mirrored, s.Left, 0f, s.Right, 0f, 108f * (s.W == 3120 ? 1.5f : s.H < 1080 ? s.H / 1080f : 1f));
                 for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) layout.Show(b, true);
                 Places(at, s.Left, s.Right);
                 float worst = 0f;

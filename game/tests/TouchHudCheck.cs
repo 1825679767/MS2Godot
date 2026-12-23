@@ -247,6 +247,14 @@ public partial class TouchHudDriver : Node, ICastingEventListener
                 }
                 Check(hits == 0, $"{when}: {m.Host.Controller.TypeName} under {b} at {hits} of 49 points, first {(hits == 0 ? "" : Under(m, first))}");
             }
+        // the menu's bottom row: its icons take the finger with an unseen shape over the picture, so its box counts
+        if (Places.Width(TouchHudPart.MenuRow) > 0f)
+        {
+            var row = new Rect2(Places.X(TouchHudPart.MenuRow), Places.Y(TouchHudPart.MenuRow), Places.Width(TouchHudPart.MenuRow), Places.Height(TouchHudPart.MenuRow));
+            for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+                Check(!layout.Shown(b) || !Meets(row, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b)), $"{when}: {b} lies on the menu's bottom icons");
+            Say($"{when}: the menu's bottom icons start at {row.Position.Y:0.0}, the large button ends at {layout.Y(TouchButton.Slot1) + layout.Radius(TouchButton.Slot1):0.0}");
+        }
         var size = GetTree().Root.Size;
         var on = new Dictionary<(string, string), (int, Vector2)>();
         for (int y = 3; y < size.Y; y += 6)
@@ -256,6 +264,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
                 foreach (var m in movies)
                 {
                     if (!m.View.HitsShapesAt(new Vector2(x, y))) continue;
+                    if (m.Host.Controller is MainPlayerInfoController && BesideTheName(m, new Vector2(x, y))) continue;
                     if (first == null) { first = m; continue; }
                     var key = (first.Host.Controller.TypeName, m.Host.Controller.TypeName);
                     on[key] = on.TryGetValue(key, out var had) ? (had.Item1 + 1, had.Item2) : (1, new Vector2(x, y));
@@ -268,6 +277,17 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     /// <summary>Whether the topmost thing at a point is the unseen shape a menu icon only takes the mouse with: a button of the
     /// controls over its edge hides nothing and gets the finger first.</summary>
     static bool OnlyHitArea(MovieDialog m, Vector2 at) => Under(m, at).Contains("m_hitArea");
+
+    /// <summary>The own player's name stands in the middle of a wide text field: beside its letters the field shows nothing.</summary>
+    static bool BesideTheName(MovieDialog m, Vector2 at)
+    {
+        if (!Under(m, at).EndsWith("m_tag flash.text.TextField")) return false;
+        var tag = m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") as AsTextField;
+        if (tag == null) return false;
+        var box = OnScreen(m, tag);
+        float half = (float)(tag.textWidth / tag.width) * box.Size.X * .5f + 4f;
+        return Mathf.Abs(at.X - box.GetCenter().X) > half;
+    }
 
     /// <summary>A point and the shown objects of a movie whose boxes have it, down to the smallest.</summary>
     static string Under(MovieDialog m, Vector2 at)
