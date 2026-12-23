@@ -36,6 +36,9 @@ its end the next start adds what the system knows of the end:
 - The **last words** of the .NET runtime or the C library. They go to standard error only, so an export sends its
   standard error to `logs/runtime-<process id>.log` while it runs, unless a terminal or a file already gets it. A clean
   quit removes the file.
+- The **engine's record** of a crash in native code: the registers and the stack of the thread that crashed, as
+  addresses (`engine/crash-names.py` turns them into names, `docs/render-thread.md`, bug 13). The engine writes it to
+  `logs/crash-<process id>.txt`, and the next start moves it here. Engines before patch 0051 write none.
 - On Linux, the crashed thread's stack from systemd's crash record (`coredumpctl`) and the kernel's lines on this
   crash or on the graphics driver. On Windows, the same from the event log.
 - The commit, the engine, the system, the GPU and its driver of the start that wrote the section. The crashed

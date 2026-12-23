@@ -90,7 +90,7 @@ public static class CrashReport
         }
         CrashMarker.CrashedRun run = default;
         KeptLog = LastRunCrashed ? CrashMarker.KeepLastCrashLog(logPath, crashedRuns, out run) : null;
-        RuntimeStderr.RemoveOthers(logFolder, pid => (KeptLog != null && pid == run.Pid) || System.IO.File.Exists(CrashMarker.MarkerPath(dir, pid)));
+        CrashDetails.RemoveOthers(logFolder, pid => (KeptLog != null && pid == run.Pid) || System.IO.File.Exists(CrashMarker.MarkerPath(dir, pid)));
         if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; {(KeptLog == null ? "no log file of it was found" : "its log kept as " + KeptLog)}");
         if (KeptLog != null) AddDetails(KeptLog, run);
         return LastRunCrashed;
