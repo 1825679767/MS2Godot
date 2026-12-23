@@ -153,6 +153,8 @@ public sealed class TalkCinematicController : UiController
     }
     public TalkReward Reward => Rewards.Reward;
 
+    /// <summary>GetTalkNpc()->GetMaid(): the maid the player talks to, null for another npc.</summary>
+    public Func<Ms2.Net.Packets.MaidRecord> TalkMaid = () => null;
 
     /// <summary>The talk manager's rewards: the session's own in the game (m_reward is the manager's, not the window's), so one
     /// that comes with no window up is still shown by the next page that lists rewards.</summary>
@@ -1194,10 +1196,18 @@ public sealed class TalkCinematicController : UiController
         return key;
     }
 
+    /// <summary>The affinity line (:386-397): the gain (0x7c2), after a jackpot the maid's level too (0x7c3); "" for an npc that is no maid.</summary>
+    internal string AffinityLine(int gain, bool jackpot)
+    {
+        if (TalkMaid() is not { } maid) return "";
+        string line = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_affinity"), gain);
+        return jackpot ? line + " " + Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_affinity_grade_up"), maid.Level) : line;
+    }
+
     /// <summary>
     /// FillTalkReward (:353): with the page's openTalkReward, a "reward" of what the talk handed out: title
     /// s_talk_reward_title (0x94b), "exp" the merat, "meso", "mood" (title s_manufacture_cinematic_title 0x7c1;
-    /// s_manufacture_cinematic_mood_plus / _minus 0x7c4 / 0x7c5 with the value), "affinityExp" (the npc's maid: not here),
+    /// s_manufacture_cinematic_mood_plus / _minus 0x7c4 / 0x7c5 with the value), "affinityExp" of a maid (0x7c2, with 0x7c3 of the maid's level after a jackpot),
     /// and reward1.. the items as slots "&lt;type name&gt;_&lt;n&gt;"; then the data is cleared. True when anything was shown.
     /// </summary>
     bool FillTalkReward(AsObject page)
@@ -1222,7 +1232,7 @@ public sealed class TalkCinematicController : UiController
         {
             h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
             any = true;
-            h.Set(reward, "affinityExp", "");       // the talk npc's maid (CNpc::GetMaid): no maid npcs here
+            h.Set(reward, "affinityExp", AffinityLine(Reward.Affinity, Reward.Jackpot));
         }
         for (int i = 0; i < Reward.Items.Count; i++)
         {

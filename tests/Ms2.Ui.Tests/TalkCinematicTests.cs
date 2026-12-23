@@ -937,6 +937,27 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>FillTalkReward's affinity line (cinematiccomponent.cpp:382-399): the talking maid's gain, with the maid's level after a
+    /// jackpot; an npc that is no maid has an empty line.</summary>
+    [Test]
+    [GameData]
+    public void AMaidsRewardPageHasItsAffinityLine([Values(0, 1, 2)] int maidCase)
+    {
+        var maid = new Ms2.Net.Packets.MaidRecord(0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, Array.Empty<int>(), Ms2.Net.Packets.MaidProfile.Empty);
+        var (_, c, p, rt) = Load(new() { Script = "Here you go.", OpenTalkReward = true }, 4, x =>
+        {
+            if (maidCase != 0) x.TalkMaid = () => maid;
+            x.Rewards.OnRewardAffinity(35, maidCase == 2);
+        });
+        var t = GameTables.Shared(Packs(), "en");
+        string gain = Ms2.Quest.ClientFormat.Format(t.Common("s_manufacture_cinematic_affinity"), 35);
+        string level = Ms2.Quest.ClientFormat.Format(t.Common("s_manufacture_cinematic_affinity_grade_up"), 6);
+        Assert.That((gain, level), Is.Not.EqualTo(("", "")));
+        Assert.That(c.AffinityLine(35, maidCase == 2), Is.EqualTo(maidCase switch { 0 => "", 1 => gain, _ => gain + " " + level }));
+        Assert.That(TooltipTests.TextFields(p.Stage).Any(f => f.Text?.Contains(gain) == true), Is.EqualTo(maidCase != 0), "the page shows it");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheRewardItemsOfAPacketKeepAmountMesoAndOrder()

@@ -677,6 +677,7 @@ public sealed partial class NpcTalk : Node
         side = new TalkCinematicController
         {
             Rewards = Rewards,
+            TalkMaid = () => npc is { MaidUid: not 0 } ? live?.Maids.Find(npc.MaidUid) : null,
             SingleClickChoices = () => Settings.TalkSingleClick,
             FastTalk = () => Settings.TalkFast,
             Talking = true,
