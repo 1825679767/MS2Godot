@@ -204,7 +204,7 @@ public partial class MoveEffectsCheck : Node3D
         // the ride on stops the water idle effect, the mount's idle and runs on water start none, the ride off starts it again
         tubes.Clear();
         int waterIdle = pc.SwimTubes.IdleEffect;
-        pc.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+        pc.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5, EnableSwim = true }, Visual = new Node3D() });
         Steps(1f);
         pc.Input2 = new Vector2(0, 1);
         Steps(1f);
@@ -216,6 +216,11 @@ public partial class MoveEffectsCheck : Node3D
         pc.RideOff();
         Steps(0.5f);
         Expect(pc.OnWater && tubes.Count >= 1 && tubes[0] == "start 30", $"ride off on water: {string.Join(", ", tubes)}");
+
+        // a mount that neither swims nor runs on water sends its rider off by itself (pcbase.cpp:4037-4056)
+        pc.RideOn(new Mount { Data = new Movement.RideData { Id = 2, RunSpeed = 5 }, Visual = new Node3D() });
+        Steps(0.5f);
+        Expect(pc.OnWater && pc.Mount == null, "a mount that cannot swim keeps its rider on water");
 
         // a step allocates nothing once its ground is read (no sound bank: the table and the effect file hand-off)
         steps.EffectFile = null;

@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// What the player should see: the picture goes black within 0.1 s of the add and stays black while the effect is on (a loop
 /// holds), then the remove fades the black out over its 3 s fade end (CScreenEffectBase::vfunc_3, posteffectparam.cpp:300) and
 /// the screen is clear and the effect gone after it. The mask is a full-screen picture on a canvas layer over the 3D view
-/// and under the HUD (layer 2 of 10).
+/// and under every 2D movie (1 and up).
 /// Frames are stepped by hand at 60 per second. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class ScreenMaskCheck : Node
@@ -47,7 +47,7 @@ public partial class ScreenMaskCheck : Node
         if (mask == null) { fails.Add("the add made no screen mask: the black fade is never drawn"); return; }
         var rect = Rect(mask);
         if (rect == null) { fails.Add("the mask has no picture"); return; }
-        if (mask.FindChild("ScreenMaskLayer", false, false) is CanvasLayer l && l.Layer is < 1 or >= 10) fails.Add($"canvas layer {l.Layer} is not over the 3D view and under the HUD");
+        if (mask.FindChild("ScreenMaskLayer", false, false) is CanvasLayer l && l.Layer is <= -10 or >= 1) fails.Add($"canvas layer {l.Layer} is not over the 3D view and its backdrop (-10) and under the 2D movies (1 and up)");
         if (rect.Visible) fails.Add("the mask shows before its first frame");
 
         double t = 0;
@@ -84,12 +84,13 @@ public partial class ScreenMaskCheck : Node
         OneSlot(service);
     }
 
-    /// <summary>The masks still on (not freed and not queued for it).</summary>
+    /// <summary>The masks still on: not freed, not queued for it and not replaced (a replaced one is a still picture until the next
+    /// one starts).</summary>
     static List<ScreenMaskEffectNode> Live(Node service)
     {
         var list = new List<ScreenMaskEffectNode>();
         foreach (var c in service.GetChildren())
-            if (c is ScreenMaskEffectNode m && IsInstanceValid(m) && !m.IsQueuedForDeletion()) list.Add(m);
+            if (c is ScreenMaskEffectNode { Replaced: false } m && IsInstanceValid(m) && !m.IsQueuedForDeletion()) list.Add(m);
         return list;
     }
 
@@ -119,6 +120,10 @@ public partial class ScreenMaskCheck : Node
         if (live.Count != 1) { fails.Add($"after the second add {live.Count} masks are on, not 1"); return; }
         var second = live[0];
         double added = t;
+        if (!IsInstanceValid(first) || first.IsQueuedForDeletion() || !Rect(first).Visible || Rect(first).SelfModulate.A < 0.99f)
+            fails.Add("the first mask's black goes before the second has started: the picture flashes up between them");
+        Step(added + Frame);
+        if (IsInstanceValid(first) && !first.IsQueuedForDeletion()) fails.Add("the first mask is still drawn once the second has started");
         Step(added + 0.5);
         float fadeIn = MathF.Log(10f * (0.5f / 3f) + 1f) / 2.397895f;   // FUN_141b6fe40 interpolator 2 at a sixth of the fade start
         if (MathF.Abs(Rect(second).SelfModulate.A - fadeIn) > 0.02f) fails.Add($"0.5 s into the second mask alpha {Rect(second).SelfModulate.A}, not {fadeIn}");

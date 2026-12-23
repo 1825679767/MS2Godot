@@ -156,6 +156,9 @@ public partial class HudTests
         var ud = c.GetUserData("getExp", Array.Empty<object>());
         Assert.That((string)ud["text"], Does.StartWith($"{m.Player.Exp:N0} / {m.NextLevelExp:N0}".Replace(' ', ',')));
         Assert.That((string)ud["text"], Does.Contain("Level 21"));
+        // uiexpbar.cpp:232: the bonus is the constant of the data files, or the server's
+        Assert.That(m.Tables.RestExpAcquireRate, Is.GreaterThan(0u));
+        Assert.That((string)ud["text"], Does.Match($@"(?<![\d.,]){m.Tables.RestExpAcquireRate / 100}%"));
         // status event 3 redraws
         m.Player.Exp = m.NextLevelExp / 2; m.Notify(StatusEvent.Exp); h.Player.Tick();
         Assert.That(Text(h, "textField", h.Child("m_point") as AsDisplayObject), Is.EqualTo("50.00%"));
@@ -3235,6 +3238,7 @@ public partial class HudTests
         h.Invoke(Entity(2), "onTracing", new object[] { null });
         Assert.That(selected, Is.EqualTo(2), "onTrace selects the quest in the navigator");
         Assert.That(TopId(), Is.EqualTo(2u), "the traced quest moves to the top slot");
+        Assert.That(c.TrackerHasQuest(2), Is.True, "the tracker still has it there");
         Assert.That(top.Children.Count, Is.EqualTo(1));
         Assert.That(Entity(1), Is.Not.Null, "the old one goes back to the list");
         // and off again: the selection clears, nothing is in the top slot

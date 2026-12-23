@@ -215,8 +215,8 @@ lays them over its own. Nothing changes in what the server accepts or does.
 - Only numbers. The client takes the constants of its own list only (`BalanceRules` in `src/Ms2.Formats/World`), and no rows its own
   data does not have (it has no name, icon or model for them), but for the experience of further levels up to 999.
 - A constant or a row with a number the client cannot hold is left out, and the client keeps its own: below 0 (but for a buy limit of
-  -1), too large for its type, a factor that is no number, or a 0 for `AdventureLevelLvUpExp` and `BothHandGearScorePenaltyDiv`, which
-  divide.
+  -1), too large for its type, a factor that is no number, a 0 for `AdventureLevelLvUpExp` and `BothHandGearScorePenaltyDiv`, which
+  divide, or a 0 for `MaxChatLength`, which would lift the limit of the chat boxes.
 - A new constant needs a line in both lists: the server's and the client's. An older client leaves it out.
 - At most 256 KB deflated and 1 MB raw. A set that is larger, does not read or has another hash is refused with one warning in
   the log, and the client shows its data files' numbers.

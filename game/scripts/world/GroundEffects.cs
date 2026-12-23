@@ -53,10 +53,11 @@ public partial class GroundEffects : Node3D
             if (sc == null) continue;
             float s = part.Scale <= 0 ? 1 : part.Scale;
             var q = new Quaternion(Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Quaternion(Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Quaternion(Vector3.Right, Mathf.DegToRad(part.Rotation[0]));
-            // a finished effect of the same scene, duration and lighting is played again (Restart) in place of a new one
-            var bin = BinOf(sc, part.Duration, part.UseLighting);
+            // a finished effect of the same scene, duration, lighting and shadow is played again (Restart) in place of a new one
+            var bin = BinOf(sc, part.Duration, part.UseLighting, part.UseShadow);
             bool reuse = bin.Free.Count > 0;
             var fx = reuse ? bin.Free.Pop() : new EffectInstance(sc, builder, part.Duration, seed++, part.UseLighting, true, part.Duration <= 0);
+            if (!reuse && part.UseShadow) fx.CastShadows();
             fx.Position = at; fx.Rotation = new Vector3(0, yawRadians, 0);
             fx.FileSpace = new Transform3D(new Basis(q).Scaled(new Vector3(s, s, s)), new Vector3(part.Translate[0], part.Translate[1], part.Translate[2]));
             // onGround (EffectNode::UpdateWorldData, effectservice.cpp:971-983): the root on the ground below it, at the start
@@ -76,19 +77,20 @@ public partial class GroundEffects : Node3D
     /// <summary>The finished effects taken back to be played again.</summary>
     public int Released;
 
-    /// <summary>The finished effects of one scene, duration and lighting, out of the tree, and the callback that takes one back
+    /// <summary>The finished effects of one scene, duration, lighting and shadow, out of the tree, and the callback that takes one back
     /// (EffectInstance.Release), made once per bin. A scene's other durations and lightings chain on <see cref="Next"/>.</summary>
     sealed class Bin
     {
         public readonly float Duration;
-        public readonly bool UseLighting;
+        public readonly bool UseLighting, UseShadow;
         public Bin Next;
         public readonly Stack<EffectInstance> Free = new();
         public readonly Action<EffectInstance> Release;
-        public Bin(GroundEffects owner, float duration, bool useLighting)
+        public Bin(GroundEffects owner, float duration, bool useLighting, bool useShadow)
         {
             Duration = duration;
             UseLighting = useLighting;
+            UseShadow = useShadow;
             Release = fx => { owner.RemoveChild(fx); Free.Push(fx); owner.Released++; };
         }
     }
@@ -96,12 +98,12 @@ public partial class GroundEffects : Node3D
     // the duration and lighting made a generic instance compiled at its first step
     readonly Dictionary<EffectScene, Bin> pool = new();
 
-    Bin BinOf(EffectScene sc, float duration, bool useLighting)
+    Bin BinOf(EffectScene sc, float duration, bool useLighting, bool useShadow)
     {
         pool.TryGetValue(sc, out var first);
         for (var b = first; b != null; b = b.Next)
-            if (b.Duration == duration && b.UseLighting == useLighting) return b;
-        var bin = new Bin(this, duration, useLighting) { Next = first };
+            if (b.Duration == duration && b.UseLighting == useLighting && b.UseShadow == useShadow) return b;
+        var bin = new Bin(this, duration, useLighting, useShadow) { Next = first };
         pool[sc] = bin;
         return bin;
     }

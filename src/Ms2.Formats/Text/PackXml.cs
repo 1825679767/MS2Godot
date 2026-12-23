@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using Ms2.Formats.Pack;
 using System.Xml.Linq;
 
@@ -70,7 +71,18 @@ public static class PackXml
         public override void Write(byte[] buffer, int offset, int length) => throw new NotSupportedException();
     }
 
-    public static XDocument Parse(byte[] data) => XDocument.Parse(Text(data));
+    /// <summary>The entry's document. A file an XML reader refuses is read as the client's reader takes it (<see cref="TinyXml"/>):
+    /// a second root element, a lone '&amp;' and the like do not stop it there. Throws where the client refuses the file too.</summary>
+    public static XDocument Parse(byte[] data)
+    {
+        string text = Text(data);
+        try { return XDocument.Parse(text); }
+        catch (XmlException)
+        {
+            if (TinyXml.Parse(text) is { } doc) return doc;
+            throw;
+        }
+    }
 
     public static XDocument Read(PackSet packs, string archive, string entry) => Parse(packs.Read(archive, entry));
 }
