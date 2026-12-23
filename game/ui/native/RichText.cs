@@ -16,6 +16,7 @@ public sealed class RichText
         public float X, OffsetX, OffsetY;  // from the line's start and baseline
         public Color? Color;               // null: the field's
         public bool Underline;
+        public string Url;                 // the address of the link it is in
         public float Advance;
         public Vector2 Faux;
         public TextNode.ImageBox? Image;
@@ -51,6 +52,35 @@ public sealed class RichText
     public float Height { get; internal set; }
     /// <summary>The height of its first line.</summary>
     public float LineHeight { get; internal set; }
+
+    /// <summary>The address of the link at a place of a left-aligned field, from the field's corner; null for none.</summary>
+    public string LinkAt(double x, double y)
+    {
+        x -= TextPainter.Gutter;
+        y -= TextPainter.Gutter;
+        foreach (var line in Lines)
+        {
+            if (y < line.Baseline || y >= line.Baseline + LineHeight) continue;
+            foreach (ref readonly var g in line.Glyphs.AsSpan())
+                if (g.Url != null && x >= g.X && x < g.X + g.Advance) return g.Url;
+        }
+        return null;
+    }
+
+    /// <summary>The links of a left-aligned field in reading order, each with the middle of its first char from the field's corner.
+    /// A link that goes on in the next line is one.</summary>
+    public List<(string Url, Vector2 At)> Links()
+    {
+        var found = new List<(string, Vector2)>();
+        string last = null;
+        foreach (var line in Lines)
+            foreach (var g in line.Glyphs)
+            {
+                if (g.Url != null && g.Url != last) found.Add((g.Url, new Vector2(TextPainter.Gutter + g.X + g.Advance / 2, TextPainter.Gutter + line.Baseline + LineHeight / 2)));
+                last = g.Url;
+            }
+        return found;
+    }
 }
 
 public sealed partial class TextPainter
@@ -274,7 +304,7 @@ public sealed partial class TextPainter
                     var f = at < formats.Length ? formats[at] : default;
                     if (g.Index == 0 && g.Count > 0 && ImageAt(at) is { } box)
                     {
-                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance });
+                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance, Url = f.Url });
                         shown = pen + box.W;
                         pen += box.Advance;
                         continue;
@@ -283,11 +313,11 @@ public sealed partial class TextPainter
                     int raster = size == style.Size ? ramp : (int)MathF.Max(1, MathF.Round(TextNode.CachedSize(size * Scale, false)));
                     var (face, shift) = FauxStyle.Font(font, g.FontRid, f.Bold, f.Italic, raster, (ratios.Height - ascRatio) * raster);
                     for (int r = 0; r < g.Repeat; r++, pen += g.Advance * shaped)
-                        if (g.Index != 0 || f.Underline)
+                        if (g.Index != 0 || f.Underline || f.Url != null)
                             Put(new RichText.Glyph
                             {
                                 Font = face, Index = g.Index, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
-                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline,
+                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline, Url = f.Url,
                                 Color = f.Color is uint c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null,
                             });
                     if (text[at] != ' ') shown = pen;

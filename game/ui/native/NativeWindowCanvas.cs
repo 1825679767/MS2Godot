@@ -38,7 +38,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
     protected readonly UiAssets assets;
-    protected readonly NativePictures pics;
+    protected internal readonly NativePictures pics;
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
     int textPercent;
@@ -156,9 +156,10 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     // ---- canvas items
 
-    protected DrawLayer NewLayer(bool additive = false)
+    /// <param name="under">The layer it is moved and cut with; null: the window itself.</param>
+    protected DrawLayer NewLayer(bool additive = false, DrawLayer under = null)
     {
-        var l = new DrawLayer(GetCanvasItem(), layers.Count, additive ? add : null);
+        var l = new DrawLayer(under?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -211,11 +212,11 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     // ---- pictures and texts
 
     /// <summary><paramref name="add"/>: the pieces that are added to what is under them, for a layer that adds; else the others.</summary>
-    protected static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
+    protected internal static void DrawPicture(DrawLayer l, NativePicture p, Vector2 at, bool add = false) => p.Draw(l.Id, at, Colors.White, add);
 
     /// <summary>A text of a picture's field, in the field's own format; the size grows with the text size option as in the movies,
     /// and a text its field has no room for is cut at the field. <paramref name="whole"/>: a number whose field the movie sizes to it.</summary>
-    protected void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
+    protected internal void DrawText(DrawLayer l, PictureText t, string s, Vector2 at, Color? color = null, bool whole = false)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t);
@@ -275,8 +276,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         text.Draw(l.Id, style, text.Rich(style, html, t.Rect.Size.X, static _ => default), new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages);
     }
 
+    /// <summary>A text with markup laid out in a field as wide as the picture's, for its height and its links; it is drawn with
+    /// <see cref="DrawBlock"/>.</summary>
+    protected internal RichText BlockOf(PictureText t, string html) => text.Rich(StyleOf(t), html, t.Rect.Size.X, inline ??= im => TextNode.BoxOf(assets, pics.MovieOf(im.Src), movie, im));
+    Func<HtmlImage, TextNode.ImageBox> inline;
+
+    protected internal void DrawBlock(DrawLayer l, PictureText t, RichText block, Vector2 at)
+    {
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, style.Color, l.Pages);
+    }
+
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
-    protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+    protected internal float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
 
     /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
     /// brightness; measured against the original window.</summary>
@@ -442,7 +454,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     double glowTime;
     Vector2 glowAt;
 
-    protected void MakeGlow() { glow = NewLayer(); glowAdd = NewLayer(true); }
+    protected void MakeGlow(DrawLayer under = null) { glow = NewLayer(false, under); glowAdd = NewLayer(true, under); }
 
     /// <summary>The slot under the mouse (-1 none) and its place: its light starts when it is another one.</summary>
     protected void GlowOn(int slot, Vector2 at)
