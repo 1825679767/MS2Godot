@@ -34,7 +34,8 @@ public sealed partial class ItemTooltip
         if ((Flags & 0x40) == 0) Data["itemMovie"] = d.Movie;                     // SetItemMovie(int) (:2855)
         SetHousingSetItem(itemId);                                                // FUN_1409c8df0
         Data["iconPath"] = d.IconPath;                                            // FUN_1409d5770
-        if (Item.Create(d, rank) is { } made)                                     // FUN_1409d5860: SetItemSellPrice of a new CItem at the rank
+        var made = Item.Create(d, rank);
+        if (made != null)                                                         // FUN_1409d5860: SetItemSellPrice of a new CItem at the rank
         {
             SetSellPrice(made);
             SetNotExchange(made);
@@ -46,7 +47,7 @@ public sealed partial class ItemTooltip
         SetGuideDescriptionById(d);                                               // FUN_1409d5b70
         SetStatDescriptionById(d);                                                // FUN_1409d6120
         SetExtraDescription(d, rank, 0, 0);                                       // FUN_1409d64a0
-        SetMaidInfo(Item.Create(d, rank));                                        // FUN_1409d6730
+        SetMaidInfo(made);                                                        // FUN_1409d6730
         Data["itemPiece"] = d.IsPieceItem;                                        // SetItemPiece
         SetDataPeriod(d, 0);                                                      // FUN_1409d6a40
         if (UgcMarketItem(d) && !d.EnableRegisterMeratMarket)                     // SetUgcItemLimitRegister(data) (:3347)
