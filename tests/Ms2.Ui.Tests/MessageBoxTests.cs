@@ -670,6 +670,11 @@ public class MessageBoxTests
         Assert.That(movie.AskExitOnEsc(), Is.True, "the visible button asks again");
         movie.Stop();
         Assert.That(movie.AskExitOnEsc(), Is.False, "the stop takes the button with the movie");
+        movie.PlayDefaultScene("Common/GoldusElevatorUP.usm");      // no id: the yes stops it at once
+        Assert.That(movie.AskExitOnEsc(), Is.True);
+        h.Player.Tick();
+        Click(h, "m_button0");
+        Assert.That((movie.IsPlaying, movie.ExitShown, sent.Count), Is.EqualTo((false, false, 1)), "no button is left without a movie");
     }
 
     /// <summary>Whole list: every swf cut scene the trigger scripts play (KMS and GMS2 data alike) skips with Esc and with the exit

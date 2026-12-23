@@ -236,6 +236,8 @@ public sealed partial class NpcLayer
         public Ms2.Net.Replay.StunState Stun;     // StateStun (0x12), made at the first stun buff entry; kept across entries as the client's is
         public string StunAnimation;              // the list's m_motion.m_strStunAnimation (additionalcli_2.cpp:830), StateStun sub 0x46's
         public bool StunPaused;                   // GameObject::FUN_14123d7a0("stun", 1): the body's animation paused (sub 0x41)
+        public double PausedAt;                   // the layer time the sequence's clock stands at while StunPaused (ShiftClock)
+        public bool PausedPlaying;                // the pause stopped a playing player: the resume plays it on
         public int StunPlays;                     // the StateStun plays already put on the body
         public Ms2.Net.Replay.SequenceEndClock SeqEnd;   // the played sequence's "end" key on the layer time (EndOfSequence), from Play
         public ushort Serial;                     // m_nDAC: the last block's state serial (0 at spawn, CNpc init :473)
@@ -894,6 +896,7 @@ public sealed partial class NpcLayer
             i.FaceKeys.Restart();
             i.EffectKeys?.Activated(i.Playing);      // PCBase::AnimActivated: another sequence removes the kept ones
         }
+        if (i.StunPaused) return;   // a paused NiActorManager's Update returns at once: no key until it goes on
         bool face = i.Face != null && i.Face.TextKeys;
         bool effects = i.Model.EffectKeySeqs.Contains(i.Sequence);
         if (!face && !effects) return;
@@ -1630,6 +1633,7 @@ public sealed partial class NpcLayer
         i.LiftDropped = a == null;
         if (a == null) { SequencesMissing++; LiftSet(i); return; }
         var (name, key) = SeqName(seqId);
+        if (i.StunPaused) ShiftClock(i, Now);   // a play in a pause: the new sequence stands at its start until the resume
         if (force || i.Playing != name)
             i.SeqEnd = i.Model.Ends.TryGetValue(seqId, out var end)
                 ? Ms2.Net.Replay.SequenceEndClock.Start(Now, end.EndKey, end.Duration, end.Loops, Math.Max(speed, 0.01f))
@@ -1637,7 +1641,7 @@ public sealed partial class NpcLayer
         Wake(i);
         var lib = i.Player.GetAnimationLibrary(DefaultLibrary);
         if (!lib.HasAnimation(key)) lib.AddAnimation(key, Clip(i, seqId, a));
-        bool again = force && OnAnimation(i.Player, key);
+        bool again = force && (OnAnimation(i.Player, key) || i.StunPaused && i.Playing == name);   // a paused player names no current animation
         i.Player.Play(key, 0.12);
         if (again) i.Player.Seek(0, true);
         if (again || (force && i.FaceKeySeq == seqId)) i.FaceKeys.Restart();
@@ -1678,6 +1682,18 @@ public sealed partial class NpcLayer
         i.PlayedAt = Now - at / rate; i.PlaySpeed = speed;
         i.PlayEnds = Now + Math.Max(i.Player.CurrentAnimationLength - at, 0) / rate;
         i.PlayLoops = a.LoopMode != Godot.Animation.LoopModeEnum.None;
+    }
+
+    /// <summary>The time the sequence stood still, from <see cref="Inst.PausedAt"/> to <paramref name="at"/>, taken out of its
+    /// clock: its keys, its "end" key and the end of its first pass come as much later. The client's goes on from where it stood
+    /// (NiActorManager::SetPaused; NiControllerManager::Update unpauses each sequence at the resume, NiControllerManager.cpp:175-196).</summary>
+    static void ShiftClock(Inst i, double at)
+    {
+        double held = at - i.PausedAt;
+        i.PlayedAt += held;
+        i.PlayEnds += held;
+        i.SeqEnd = i.SeqEnd.Resumed(i.PausedAt, at);
+        i.PausedAt = at;
     }
 
     /// <summary>A live npc by object id (WorldService::FindObjectById), dead or not; null when there is none.</summary>
@@ -2962,6 +2978,7 @@ public sealed partial class NpcLayer
         i.LiftDropped = a == null;   // its PlayAnimation sets the death sequence's height, 0 (as here) for one the model lacks
         if (a == null) { NoDeathSequence++; return; }
         var (name, key) = SeqName(seq.Id);
+        if (i.StunPaused) ShiftClock(i, Now);   // StateStun::vfunc_5 lets the body go on before this state's play
         Wake(i);
         var lib = i.Player.GetAnimationLibrary(DefaultLibrary);
         var clip = Clip(i, seq.Id, a);
@@ -3454,13 +3471,37 @@ public sealed partial class NpcLayer
             i.StunPlays = s.Plays;
             if (!string.IsNullOrEmpty(s.Played) && i.Model != null) PlayNamed(i, s.Played, 1f, s.Force);
         }
-        bool paused = i.State == 0x12 && s.Paused;
-        if (paused == i.StunPaused || i.Player == null) return;
-        i.StunPaused = paused;
-        Wake(i);
-        if (paused) i.Player.Pause();
-        else i.Player.Play();
-        SyncBaked(i, 0f);
+        StunHold(i, Now);
+    }
+
+    /// <summary>
+    /// The body stands still from <paramref name="at"/> on while StateStun pauses it, or goes on from where it stood
+    /// (GameObject::FUN_14123d7a0("stun", ...), gameobject.cpp:902-909): the player and the sequence's clock both. A play in
+    /// the pause starts the player, which is stopped again here. A player that was at its end at the pause stays there: a
+    /// play would start it over.
+    /// </summary>
+    void StunHold(Inst i, double at)
+    {
+        if (i.Player == null) return;
+        bool paused = i.State == 0x12 && i.Stun.Paused;
+        if (paused)
+        {
+            if (!i.StunPaused) { i.StunPaused = true; i.PausedAt = at; i.PausedPlaying = false; }
+            if (!i.Player.IsPlaying()) return;
+            i.PausedPlaying = true;
+            Wake(i);
+            i.Player.Pause();
+            SyncBaked(i, 0f);
+        }
+        else if (i.StunPaused)
+        {
+            i.StunPaused = false;
+            ShiftClock(i, at);
+            if (!i.PausedPlaying || i.Player.IsPlaying()) return;   // the state entered since has played its own
+            Wake(i);
+            i.Player.Play();
+            SyncBaked(i, 0f);
+        }
     }
 
     /// <summary>
@@ -3985,6 +4026,9 @@ public sealed partial class NpcLayer
         foreach (var i in inst.Values)
         {
             if (i.Fade != null) FadeStep(i);
+            // StateStun left for another state since the last frame (vfunc_5, statestun.cpp:116-120), or a body made or played
+            // in the pause: from this frame's start, before its keys are read
+            if (i.Stun != null && (i.StunPaused || i.Stun.Paused)) StunHold(i, Now - dt);
             if (i.Baked != null)
             {
                 i.Baked.Update(AnimClock.Now);
@@ -4063,11 +4107,7 @@ public sealed partial class NpcLayer
                 PetReviveStep(i, nowMs); PetExpireStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
                 if (i.State == Ms2.Net.Replay.NpcStates.PetItemPickState && !i.Dead) PetItemPickFrame(i.Talk.ObjectId, i.PetOwner);
             }
-            if (i.Stun != null)
-            {
-                if (i.State == 0x12) StunStep(i, i.Talk.ObjectId, dt);
-                else if (i.StunPaused) StunShow(i);        // StateStun::vfunc_5 (statestun.cpp:116-120): left for another state
-            }
+            if (i.Stun != null && i.State == 0x12) StunStep(i, i.Talk.ObjectId, dt);
             if (i.Spawn.Active) SpawnStep(i, dt);
             if (i.Regen.Active) RegenStep(i, dt);
             // the CNpc update's shake (:2419-2424): the drawn point is the npc's own plus the offset, each frame anew

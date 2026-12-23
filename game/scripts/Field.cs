@@ -498,6 +498,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var regionSkills = new World.RegionSkills(packs, builder) { Lease = models, Fog = new Ms2.Formats.World.FogEffects(() => FogNow, ShowEffectFog) };   // WorldService's region skill objects (OnRegionSkill 0x4C)
         AddChild(regionSkills);
         effectService = regionSkills;   // and the click mark of click to move
+        regionSkills.PlayAreaEffect(defaultMapEffectId);   // the map effect's screen parts (the sky object is fieldWeather's)
+        World.ScreenPassNode.Preload();
         if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
         Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
         Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
@@ -591,6 +593,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // the portals the server spawns have no xblock entity: their template entity's model, drawn on its own
             spawnedPortals = new World.SpawnedPortalDraws(packs, builder, flats, assets, this);
             spawnedPortals.Bind(Net.LiveSession.Instance?.Portals);
+            liveContents = contents;   // what a channel switch that keeps the field binds again (BindServerObjects)
         }
         else if (contents.Portals != null)
             foreach (var p in contents.Portals.All)
@@ -602,11 +605,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
             PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
             AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
-            Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
-            BindInteracts(lsInteract, Interacts);
-            RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
-            RankingBoards.BindPosters(lsInteract.GuildPosters, lsInteract.InteractObjects?.All);   // the guild house posters (UpdatePoster)
-            BannerPictures.Bind(lsInteract.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
+            BindInteractObjects(lsInteract, contents);
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();
@@ -955,6 +954,69 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the root viewport outlives the field: a size change during the scene change (the HUD scene restoring the window's
         // content scale mode as it leaves) must not reach a field that is no longer in the tree
         if (rasterSource != null) { rasterSource.SizeChanged -= RasterOrigin; rasterSource = null; }
+    }
+
+    World.FieldContents liveContents;   // a live field's contents, for BindServerObjects; null offline and before the build's end
+
+    void BindInteractObjects(Net.LiveSession ls, World.FieldContents contents)
+    {
+        Interacts.Bind(ls.InteractObjects, contents.InteractActors);
+        BindInteracts(ls, Interacts);
+        RankingBoards.Bind(ls.DisplayRanking, ls.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
+        RankingBoards.BindPosters(ls.GuildPosters, ls.InteractObjects?.All);   // the guild house posters (UpdatePoster)
+        BannerPictures.Bind(ls.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
+    }
+
+    /// <summary>What keeps this field from staying for another channel of its map, null when it can: it is loaded live, and everything
+    /// the server changed in it can be put back as the load left it. A lift the server took away, another backdrop and a trigger's
+    /// camera cannot.</summary>
+    internal string ChannelKeepRefusal()
+    {
+        if (!IsLoaded || liveContents == null) return "the field is not loaded";
+        if (serverBackdrop) return "a backdrop of the server";
+        if (PlacedCubes is { Count: > 0 }) return "placed cubes";
+        if (Liftables is not { RemovedAny: false }) return "a lift the server took away";
+        if (PhotoModeOn || FreeCameraOn) return "the photo or the free camera";
+        return TriggerCamera is null or { AllowsMove: true, RunsModeSetting: false, MoveOn: false, HasNpcTarget: false, PendingMode: 0 }
+            ? null : "a trigger's camera";
+    }
+
+    /// <summary>The field stays for another channel of its map: what the old channel's server put into it goes, and what it
+    /// changed is as the load left it. The new channel's objects then come in with <see cref="BindServerObjects"/>.</summary>
+    internal void ResetForChannel()
+    {
+        if (Net.LiveSession.Instance is { } ls) UnbindInteracts(ls, Interacts);
+        Interacts.Detach();
+        RankingBoards.Detach();
+        BannerPictures.Detach();
+        portalDraws?.Detach();
+        spawnedPortals?.Detach();
+        Triggers.ResetToLoad();
+        Breakables.ResetToLoad();
+        Liftables.ResetToLoad();
+        Vibrates.ResetToLoad();
+        LiftMarkers.ResetToLoad();
+        effectService.ResetForChannel();
+        // the camera's shakes and a trigger's camera effects end with the field in _ExitTree
+        Net.CameraShakes.Effects.Clear();
+        TriggerCamera?.StopEffects();
+        // the old channel's weather: the session forgot the property without a field to take it off (LeaveField)
+        if (weatherProperty != 0) ApplyWeatherProperty(0);
+        // what the own body stands on may have been the old channel's (an npc's box, a lift, a broken prop): it falls by itself
+        // instead of holding where it stood
+        Movement.SceneChange.Report();
+    }
+
+    /// <summary>The new channel's registries on this field's draws, once the session attached the field's entities to them: the
+    /// binds the load ends with.</summary>
+    internal void BindServerObjects()
+    {
+        if (Net.LiveSession.Instance is not { } ls || liveContents == null) return;
+        Triggers.Bind(liveContents.TriggerActors);
+        portalDraws?.Bind(ls.Portals);
+        spawnedPortals?.Bind(ls.Portals);
+        Breakables.BindActors(liveContents.BreakableActors);
+        BindInteractObjects(ls, liveContents);
     }
 
     /// <summary>The session's interact object and map weapon hooks to this field's draws (<see cref="UnbindInteracts"/> takes
@@ -2015,8 +2077,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>
     /// FieldPropertyWeatherCli::vfunc_4/vfunc_5 (fieldpropertycli.cpp:197-199) and CEffectService::FUN_1411a7e80
-    /// (effectservice.cpp:1934-1966): swaps the field's weather sky object to the CommonResource effect XML for
-    /// weather 1..7, or restores the field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
+    /// (effectservice.cpp:1934-1966): swaps the field's area effect, its weather sky object and its screen parts
+    /// (<see cref="World.RegionSkills.PlayAreaEffect"/>), to the CommonResource effect XML for weather 1..7, or restores the
+    /// field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
     /// </summary>
     public void ApplyWeatherProperty(byte weather)
     {
@@ -2035,6 +2098,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             fieldWeather = next;
             AddChild(next);
         }
+        if (effectService != null && IsInstanceValid(effectService)) effectService.PlayAreaEffect(effectId);
     }
 
     /// <summary>The field's own <c>mapEffectId</c> (FieldData), the area effect a field effect event replaces.</summary>

@@ -18,6 +18,7 @@ public class HarnessStepsTests
     [TestCase("displayimage:<a name=\"x\"/>")]
     [TestCase("trigger:camera:first:1")]
     [TestCase("labx:trade:Someone")]
+    [TestCase("chanx:other:kept")]
     [TestCase("reactable:5")]
     [TestCase("telescope:1")]
     [TestCase("learningauto:off")]

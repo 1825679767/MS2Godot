@@ -110,7 +110,7 @@ public class ReleasePcActionTests
         string ride = File.ReadAllText(Path.Combine(net, "LiveSession.Ride.cs"));
         string reset = File.ReadAllText(Path.Combine(net, "LiveSession.SessionReset.cs"));
         const string clear = "ReleasePc.Clear()";
-        Assert.That(Between(live, "void DropOwnPc()", "\n    }\n", "field change"), Does.Contain(clear), "field change");
+        Assert.That(Between(live, "void DropOwnPc(", "\n    }\n", "field change"), Does.Contain(clear), "field change");
         Assert.That(reset, Does.Contain("r.Register(nameof(ReleasePc), () => ReleasePc.Clear())"), "session reset");
         Assert.That(Between(live, "if (game.IsDrained)", "\n", "connection lost"), Does.Contain(clear), "connection lost");
         Assert.That(Between(live, "if (m.ObjectId == selfObject) { ServerMoves++", "\n", "server move"), Does.Contain(clear), "own server move");
@@ -131,7 +131,7 @@ public class ReleasePcActionTests
         string reset = File.ReadAllText(Path.Combine(net, "LiveSession.SessionReset.cs"));
         var set = new Regex(@"\bOwnRideAction\s*=[^=]");
         Assert.That(set.Matches(live).Count, Is.EqualTo(1), "LiveSession.cs sets it once");
-        Assert.That(set.IsMatch(Between(live, "void DropOwnPc()", "\n    }\n", "field change")), Is.True, "only in DropOwnPc");
+        Assert.That(set.IsMatch(Between(live, "void DropOwnPc(", "\n    }\n", "field change")), Is.True, "only in DropOwnPc");
         Assert.That(set.Matches(Between(ride, "case OwnRide.Step.RideOff:", "\n        }", "ride off")).Count, Is.EqualTo(1), "ride off drops it");
         Assert.That(set.Matches(Between(ride, "void ReapplyOwnRideOnAddedAgain()", "\n    }\n", "repeat add")).Count, Is.EqualTo(1), "repeat own FieldAddUser drops it before remounting");
         Assert.That(set.Matches(Between(ride, "void OwnRideOn(RideOnAction a)", "\n    }\n", "ride on")).Count, Is.EqualTo(2), "ride on keeps it, both paths");

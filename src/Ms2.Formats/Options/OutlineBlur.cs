@@ -13,11 +13,12 @@ namespace Ms2.Formats.Options;
 /// steps, one texel of the window's longer side, along the shorter side, and the other pass is a copy (<see cref="Steps"/>).
 /// At 16:9 the down taps land 0.5625 texel apart: the ring is a thin line above and below the mask's edges, nothing beside a
 /// vertical edge and single-pixel steps along a near-vertical one.
-/// <para>Not ported: the gaussianBlur screen effect (GaussianBlurEffect::vfunc_7, gaussianblureffectparam.cpp:80-111) and
-/// the visual effect dialog's blur slider (ApplyEffect::SetScreenRatio, applyeffect.cpp:452-470) set both values while they
-/// run, which makes the ring a 2D blur scaled by the effect's offset; port that when gaussianBlur plays (EffectSkipTable
-/// skips it now). GaussianBlurRenderStep::vfunc_22 (postprocessingservice.cpp:880-886) zeroes both when step 0xb toggles,
-/// hiding the ring until the next map load: an original bug, not ported.</para>
+/// <para>Not ported, for the ring only: the gaussianBlur screen effect (GaussianBlurEffect::vfunc_7,
+/// gaussianblureffectparam.cpp:80-111) and the visual effect dialog's blur slider (ApplyEffect::SetScreenRatio,
+/// applyeffect.cpp:452-470) set both values while they run, which makes the ring a 2D blur scaled by the effect's offset. The
+/// screen effect itself plays (ScreenPassNode), but no skill, buff or map of the KMS or GMS2 data uses one, so an outline is
+/// never up beside it. GaussianBlurRenderStep::vfunc_22 (postprocessingservice.cpp:880-886) zeroes both when step 0xb
+/// toggles, hiding the ring until the next map load: an original bug, not ported.</para>
 /// </summary>
 public static class OutlineBlur
 {

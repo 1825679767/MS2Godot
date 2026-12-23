@@ -4,9 +4,9 @@ namespace Ms2.Net.Packets;
 
 /// <summary>
 /// The packets a server of the extended dialect (<see cref="ServerDialect.Extended"/>) sends beyond the stock opcode table: 0xE000-0xE00E. Only
-/// <see cref="RechargeRefund"/> changes game state; the others drive that server's own cosmetic or convenience features (channel labels, a
-/// fishing effect, a message style, the day cycle light, reward sources, saved dyes, camera framing, a training dummy, a compass, a
-/// fishing bar, a party finder region; 0xE006 and 0xE007 have no handler) and are ignored, as any opcode the profile has no name for.
+/// <see cref="RechargeRefund"/> changes game state and <see cref="FieldRewardMessage"/> fills the field rewards window; the others drive that
+/// server's own cosmetic or convenience features (channel labels, a fishing effect, a message style, the day cycle light, saved dyes, camera
+/// framing, a training dummy, a compass, a fishing bar, a party finder region; 0xE006 and 0xE007 have no handler) and are ignored, as any opcode the profile has no name for.
 /// </summary>
 public static class DialectExtension
 {
@@ -14,6 +14,8 @@ public static class DialectExtension
     public const ushort Last = 0xE00E;
     /// <summary>The recharge refund (<see cref="RechargeRefund"/>).</summary>
     public const ushort RechargeRefundOp = 0xE009;
+    /// <summary>The fields with extra drops (<see cref="FieldRewardMessage"/>).</summary>
+    public const ushort FieldRewardsOp = 0xE004;
 
     /// <summary>True for an opcode of the extended range.</summary>
     public static bool IsExtension(ushort opcode) => opcode is >= First and <= Last;

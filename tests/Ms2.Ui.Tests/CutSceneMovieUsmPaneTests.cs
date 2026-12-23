@@ -47,6 +47,51 @@ public class CutSceneMovieUsmPaneTests
         Assert.That(state.AskExitOnEsc(), Is.False);
     }
 
+    /// <summary>vfunc_15 (@0x14190f600, uicutscenemovie.cpp:256-267): the intro story's button shows once the video has run for
+    /// TutorialIntroSkipTime of the constants table; from then on Esc asks the skip box, whose yes stops the movie with nothing sent
+    /// (it is a field enter's movie, without a cut scene id).</summary>
+    [Test]
+    [GameData]
+    public void TheIntroStorysSkipWindowComesWithTheVideosTime()
+    {
+        var (packs, src) = CutSceneMovieSwfTests.Open();
+        float at = FeatureElements.Constants(packs).Float(CutSceneMovie.IntroSkipTimeKey, CutSceneMovie.DefaultIntroSkipTime);
+        TestContext.Out.WriteLine($"{CutSceneMovie.IntroSkipTimeKey} = {at}");
+        Assert.That(at, Is.GreaterThan(0f).And.LessThan(CutSceneMovie.DefaultIntroSkipTime), "the table shortens the compiled time");
+        var (c, state, rt, p, sent) = CutSceneMovieSwfTests.Pane(src, packs, s => s.PlayDefaultScene("Common/MS2IntroStory.usm"));
+        c.IntroSkipTime = at;
+        c.Play(state.Path);
+        void Run(double time) { for (int i = 0; i < 5; i++) { c.VideoTime(time); p.Tick(); } }
+        Run(0);
+        Run(at - 0.05);
+        Assert.That(Child(c, "m_exit")?.IsVisible ?? false, Is.False, "before its time");
+        Assert.That(state.ExitShown, Is.False);
+        Assert.That(state.AskExitOnEsc(), Is.False);
+        Run(at);
+        Assert.That(Child(c, "m_exit")?.IsVisible, Is.True, "at its time");
+        Assert.That(state.ExitShown, Is.True);
+        Assert.That(state.AskExitOnEsc(), Is.True, "Esc asks once the button shows");
+        state.Exit();
+        Assert.That(state.IsPlaying, Is.False, "no cut scene id: the skip stops the movie at once");
+        Assert.That(sent, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void AStoppedIntroStoryShowsNoSkipWindow()
+    {
+        var (packs, src) = CutSceneMovieSwfTests.Open();
+        var (c, state, rt, p, _) = CutSceneMovieSwfTests.Pane(src, packs, s => s.PlayDefaultScene("Common/MS2IntroStory.usm"));
+        c.Play(state.Path);
+        state.Stop();
+        c.Stop();
+        c.VideoTime(60);
+        for (int i = 0; i < 5; i++) p.Tick();
+        Assert.That(Child(c, "m_exit")?.IsVisible ?? false, Is.False);
+        Assert.That(state.ExitShown, Is.False);
+    }
+
     [Test]
     [GameData]
     public void TheSkipWindowShowsWhileTheGuideAndTheSystemTextLayersAreHidden()

@@ -27,8 +27,22 @@ public sealed partial class MeratMarketDialogController
     public Action<int, MeratKey> OpenRegisterDialog;
     /// <summary>Open MaidRecipeListDialog (0x4ecb) at (maidId, x, y) (uimeratmarketdialog.cpp:4021).</summary>
     public Action<int, float, float> OpenMaidRecipe;
-    /// <summary>Open coin shop by item id (OnClickExtraButton, uimeratmarketdialog.cpp:4145).</summary>
+    /// <summary>OnClickExtraButton (uimeratmarketdialog.cpp:4145): the shop of a coin item (an open npc shop closes first), the payback
+    /// window (TogglePaybackDialog) and the web window (0x4e6a) on an address.</summary>
     public Action<int> OpenCoinShop;
+    public Action TogglePayback;
+    public Action<string> OpenWebPage;
+    /// <summary>Whether <see cref="OpenWebPage"/> opens the address; an address button that opens nothing is not shown.</summary>
+    public Func<string, bool> CanOpenWebPage;
+    /// <summary>Whether a shop window is open, and how many of an item the player has: for a coin shop the server does not open.</summary>
+    public Func<bool> ShopOpened;
+    public Func<int, int> HeldCount;
+    /// <summary>PaybackManagerClient::GetMenuButton: the payback button's text, null while there is no payback.</summary>
+    public Func<string> PaybackButton = () => null;
+    /// <summary>IsKeyDown(0x2a), Shift: a click on a product links it (<see cref="LinkProduct"/>) instead of showing it (:1752).</summary>
+    public Func<bool> LinkKeyHeld = () => false;
+    /// <summary>FUN_140d2ce40 (chatlinkhelpers.cpp:559): the product's link in the chat log's input.</summary>
+    public Action<MeratProduct> LinkProduct;
     /// <summary>Right-click popup menu on a bookmarked seller (OnRightClickSeller, uimeratmarketdialog.cpp:4399): (x, y, charId, name).</summary>
     public Action<float, float, long, string> OpenSellerPopup;
     /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
@@ -90,7 +104,7 @@ public sealed partial class MeratMarketDialogController
     /// <summary>Raised on OnAvatarClickPose (pose index) for PC avatar slots (models 0 and 1).</summary>
     public event Action<int> AvatarPoseChanged;
 
-    MeratRowEnv RowEnv() => new() { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice };
+    MeratRowEnv RowEnv() => new() { Model = Model, Now = Buyer.ServerTime(), SalePrice = SalePrice, PaybackButton = PaybackButton, CanOpenPage = CanOpenWebPage, Translate = Host?.Player?.Translate };
     string Common(int id, params object[] args) => ClientFormat.Format(Model?.Tables.Common(id) ?? "", args);
     string CommonKey(string key, params object[] args) => ClientFormat.Format(Model?.Tables.Common(key) ?? "", args);
     bool HasAchieve(int id, int grade) => Buyer.BeforeStartGrade(id, grade);
@@ -511,6 +525,7 @@ public sealed partial class MeratMarketDialogController
         if (icons != null && icons.Remove(slot, out var icon))
         {
             Undress(kind, icon);
+            HideClip(kind, icon);
             bool always = slot is IconSet or IconScore;
             if (always || ReferenceEquals(icon, shownIcon))
             {
@@ -625,12 +640,13 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1772): refuses an already-blinded design item
-    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)), else previews <paramref name="product"/> on the avatar of its path
+    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)); with Shift held links the product in the chat (FUN_140d2ce40), else previews <paramref name="product"/> on the avatar of its path
     /// (<see cref="OpenProduct"/>).</summary>
     public void PreviewProduct(MeratProduct product)
     {
         if (product == null) return;
         if (product.Kind == 1 && product.Ugc is { } ugc && IsBlindProduct?.Invoke(ugc.Uid) == true) return;
+        if (LinkKeyHeld()) { LinkProduct?.Invoke(product); return; }
         SelectedProduct = product;
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
         int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
@@ -1295,13 +1311,43 @@ public sealed partial class MeratMarketDialogController
         RunQuery();
     }
 
+    /// <summary>OnClickExtraButton (@0x1413025a0, uimeratmarketdialog.cpp:4145-4186), by the product's button kind (m_n158): 0 the shop of
+    /// the coin its gacha box takes (ItemGachaBoxTable::FUN_14059e6a0), 1 the payback window, 2 the product's address.</summary>
     void OnClickExtraButton(object[] args)
     {
         if (args.Length == 0 || Rt.IsNullish(args[0])) return;
         var key = ExtractOid(args[0]);
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
-        int coinId = Model?.Tables.GachaBoxes.CoinItemIdByShopId(prem.ItemId) ?? 0;
-        if (coinId != 0) OpenCoinShop?.Invoke(coinId);
+        switch (prem.Value158)
+        {
+            case 0:
+                if (MeratProductRules.GachaCoinItem(prem.ItemId, Model) is > 0 and int coin)
+                {
+                    OpenCoinShop?.Invoke(coin);
+                    askedCoin = coin;
+                    coinShopDue = Clock() + CoinShopWaitMs;
+                }
+                break;
+            case 1: TogglePayback?.Invoke(); break;
+            case 2: if (!string.IsNullOrEmpty(prem.Text160)) OpenWebPage?.Invoke(prem.Text160); break;
+        }
+    }
+
+    internal const int CoinShopWaitMs = 3000;
+    int askedCoin, coinShopDue;
+
+    /// <summary>A server may answer the coin shop's request with nothing (the player has no such coin, or no shop sells it): the button says
+    /// so then. The original stays silent.</summary>
+    void TickCoinShop()
+    {
+        if (askedCoin == 0) return;
+        if (ShopOpened?.Invoke() == true) { askedCoin = 0; return; }
+        if (unchecked(Clock() - coinShopDue) < 0) return;
+        int coin = askedCoin;
+        askedCoin = 0;
+        Notice(HeldCount?.Invoke(coin) == 0
+            ? CommonKey("s_itemgacha_dialog_not_enough_capsulemachine", Model.Tables.ItemName(coin) ?? "")
+            : CommonKey("s_itemgacha_dialog_err_unknown"));
     }
 
     /// <summary>OnBlindTarget (@0x14130ba70, uimeratmarketdialog.cpp:5851-5863): a reported product (NotifyBlindTarget) is
@@ -1429,7 +1475,7 @@ public sealed partial class MeratMarketDialogController
             7 => Held.FindAdProduct(key),
             _ => Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()),
         };
-        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);
+        return MeratProductTooltip.Of(Model, p, Host?.Player?.Translate, plain: Tab == 4);   // GetProductTooltip (@0x14130b770, :5804)
     }
 
     // ---- Bill preparation & purchase queue (uimeratmarketcommon.cpp:543, 685, 1139; meratmarketman.cpp:3037) ----------
@@ -1520,7 +1566,7 @@ public sealed partial class MeratMarketDialogController
             if (u.State == 4) { ShowData(MessageBoxQueue.Create(0, Common(0xa15), null, "")); return false; }
             if (u.State == 3) { ShowData(MessageBoxQueue.Create(0, Common(0xa0e), null, "")); return false; }
             if (IsOwnUgc(u)) { ShowData(MessageBoxQueue.Create(0, Common(0xa14), null, "")); return false; }
-            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), u.Price)) return false;
+            if (!CanAfford(MeratProductRules.PayTypeOfCurrency(currency), u.Price, IsMusic(p))) return false;
             return true;
         }
         if (p.Kind == 0 && p.Premium is { } m)
@@ -1549,9 +1595,28 @@ public sealed partial class MeratMarketDialogController
         return false;
     }
 
-    bool CanAfford(int payType, long price)
+    static bool IsMusic(MeratProduct p) => p is { Kind: 1, Ugc: { } u } && MeratHeldProducts.IsMusicType(u);
+
+    /// <summary>The refusal in data without its text (GMS2).</summary>
+    internal const string ScoreGradeText = "Music scores cannot be purchased with event merets.";
+
+    /// <summary>CanAffordProduct (@0x140ebc630, uimeratmarketcommon.cpp:365): <paramref name="music"/>, a player's score, takes only the
+    /// first three kinds of merat (FUN_1406a6140, mask 7); when all kinds together would do, its own message says so.</summary>
+    bool CanAfford(int payType, long price, bool music = false)
     {
         if (price <= 0) return true;
+        if (music)
+        {
+            if ((ScoreBalance ?? BlueBalance)() >= price) return true;
+            if (BlueBalance() >= price)
+            {
+                string grade = CommonKey("s_meratmarket_buy_fail_music_score_by_merat_grade");
+                ShowData(MessageBoxQueue.Create(0, string.IsNullOrEmpty(grade) ? ScoreGradeText : grade, null, ""));
+                return false;
+            }
+            Notice(CommonKey("s_err_lack_merat"));
+            return false;
+        }
         long have = payType == 9 ? RedBalance() : BlueBalance();
         if (have >= price) return true;
         Notice(CommonKey(payType == 9 ? "s_err_lack_redmerat" : "s_err_lack_merat"));
@@ -1574,6 +1639,8 @@ public sealed partial class MeratMarketDialogController
         var pay = new Dictionary<int, long>();
         foreach (var r in rows) pay[r.PayType] = pay.GetValueOrDefault(r.PayType) + r.Price;
         foreach (var kv in pay) if (!CanAfford(kv.Key, kv.Value)) return;
+        // the scores of one bill share the three kinds they may take; the original checks each alone and leaves the rest to the server
+        if (!CanAfford(3, rows.Where(r => IsMusic(r.MarketProduct)).Sum(r => r.Price), music: true)) return;
         if (!gift)
         {
             // FUN_140ebcc20 (uimeratmarketcommon.cpp:426-455), with the extended dialect's instrument and score tabs (ItemBook.IsCategory)

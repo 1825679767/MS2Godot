@@ -58,6 +58,15 @@ public struct SequenceEndClock
         return first + (Math.Floor((now - first) / period) + 1) * period;
     }
 
+    /// <summary>The clock of a sequence that stood still from <paramref name="from"/> to <paramref name="to"/> (a paused
+    /// NiActorManager updates nothing, and at the resume each sequence goes on from its place: NiControllerManager::SetPaused and
+    /// Update, NiControllerManager.cpp:1380, :175-196): what was to come at <paramref name="from"/> comes as much later.</summary>
+    public readonly SequenceEndClock Resumed(double from, double to)
+    {
+        double next = Next(from);
+        return double.IsNaN(next) ? None : new SequenceEndClock { set = true, first = to + (next - from), period = period };
+    }
+
     /// <summary>The time of the "end" text key in a sequence's keys (the first such key); -1 when it has none.</summary>
     public static double EndKey(IReadOnlyList<(double time, string text)> keys)
     {

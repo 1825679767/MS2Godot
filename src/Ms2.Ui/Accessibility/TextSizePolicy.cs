@@ -28,6 +28,7 @@ public static class TextSizePolicy
     /// overlap if enlarged.</summary>
     static readonly HashSet<string> ExcludedFields = new(StringComparer.OrdinalIgnoreCase)
     {
+        "m_salePrice", "m_originalPrice",   // on a buy button
         "m_count", "m_stackCount", "m_quantity", "m_num", "m_itemCount",
         "m_key", "m_hotKey", "m_hotkey", "m_keyText", "m_shortcut",
         "m_cooltime", "m_coolTime", "m_cooldown", "m_time", "m_remainTime",
@@ -57,6 +58,10 @@ public static class TextSizePolicy
         "uiquestguidedialog",
         "commontooltip",
     };
+
+    /// <summary>Wrapped fields (movie, field) that hold one line on a banner: a wrapped second line would fall outside it. The meret
+    /// market's row text is the sales period on the home page's banners, and a tall text of several lines on the special tab.</summary>
+    static readonly HashSet<(string Movie, string Field)> OneLineFields = new() { ("uimeratmarketdialog", "m_desc") };
 
     /// <summary>Parses a stored text-size percentage string (e.g. "125" or "125%"), snapped to the nearest supported step
     /// in 100..150 (100 when invalid).</summary>
@@ -132,6 +137,9 @@ public static class TextSizePolicy
         // Compact fixed-size multiline button/badge boxes (e.g. "Close\nESC", "Next\nSpace" buttons in 1080p uitalkcinematic
         // or standard 720p dialogs): keep at 1.0x so wrapped second lines never clip below the fixed button graphic.
         if (multiline && !autoSize && boxW > 0f && boxW <= 260f && boxH > 0f && boxH <= 110f)
+            return 1f;
+
+        if (multiline && wordWrap && boxH > 0f && boxH < baseLineH * want * 2f && OneLineFields.Contains((movieName, fieldName)))
             return 1f;
 
         // Wide wrapped multiline body fields (talk dialog, chat, quest log, notices):
