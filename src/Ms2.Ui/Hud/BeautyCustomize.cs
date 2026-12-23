@@ -412,6 +412,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
             editItem = pc.Clone(worn);
             editDataId = editItem.Id;
             drag = ItemPartDrag.Of(this, DragHost, DragModelOf(editDataId));   // FUN_1414131e0 (customize.cpp:369)
+            drag?.Open();
         }
     }
 

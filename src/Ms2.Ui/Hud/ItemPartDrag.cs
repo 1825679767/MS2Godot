@@ -201,6 +201,8 @@ public abstract class ItemPartDrag
     protected virtual bool KeepsDistance => true;
     /// <summary>The part can be grabbed now.</summary>
     protected virtual bool Available => true;
+    /// <summary>vfunc_3: what the controller sets on the worn item as it takes it.</summary>
+    internal virtual void Open() { }
     /// <summary>What goes on without the mouse, before the frame's other work.</summary>
     protected virtual void Tick() { }
     /// <summary>The controller closes: what still goes on ends now.</summary>
@@ -498,6 +500,23 @@ public sealed class PonyDrag : ItemPartDrag
     protected override bool Available => !Customize.CapShows;
     protected override IReadOnlyList<string> PartNames => Parts;
     protected override IReadOnlyList<string> SurfaceNames => HairMeshes;
+
+    /// <summary>vfunc_3 (@0x141691b40, :293-312): both parts take the first one's size, within the hair's range (ReadValues,
+    /// itemcustomizecontroller_1.cpp:341-363; SetPartTransform writes both sizes, itemugcmesh.cpp:377-387). A new hair's two
+    /// sizes are random ones of the list and can differ.</summary>
+    internal override void Open()
+    {
+        if (Model.Ponies.Count == 0) return;
+        var r = Model.RangeAt(0);
+        Write(a =>
+        {
+            if (a.Length <= PartFloats) return false;
+            float size = Math.Clamp(a[0], Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+            if (!float.IsFinite(size) || (a[0] == size && a[PartFloats] == size)) return false;
+            a[0] = a[PartFloats] = size;
+            return true;
+        });
+    }
 
     /// <summary>vfunc_30 (@0x141692db0, :532-577): the grabbed part leads, the other one follows.</summary>
     protected override bool Begin(in ItemDragHit hit)

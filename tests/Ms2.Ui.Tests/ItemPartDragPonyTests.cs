@@ -149,6 +149,32 @@ public partial class ItemPartDragTests
         Assert.That(r.App[0], Is.EqualTo(1f).Within(1e-5f), "the step is the client's constant");
     }
 
+    [TestCase(0.9f, 1.1f, 0.9f)]
+    [TestCase(1.1f, 0.9f, 1.1f)]
+    [TestCase(0f, 0f, 0.8f)]
+    [TestCase(5f, 1f, 1.2f)]
+    public void BothPartsTakeTheFirstOnesSizeWhenTheHairIsPicked(float first, float second, float size)
+    {
+        var r = Pony(PonyHair(2));
+        r.App[0] = first; r.App[7] = second;
+        r.App[1] = 3;
+        r.C.SelectSlot((int)EquipSlot.HR);
+        Assert.That((r.App[0], r.App[7], r.App[1]), Is.EqualTo((size, size, 3f)), "a new hair's two sizes are random ones; its place stays");
+        int redraws = r.Me.Redraws;
+        r.C.SelectSlot((int)EquipSlot.HR);
+        Assert.That(r.Me.Redraws, Is.EqualTo(redraws), "equal sizes redraw nothing");
+        Assert.That(r.S.Told, Is.Empty, "the window hears of no size the player set");
+    }
+
+    [Test]
+    public void AHairWithoutPonyPartsKeepsItsSizesWhenItIsPicked()
+    {
+        var r = Pony(PonyHair(0));
+        r.App[0] = 0.9f; r.App[7] = 1.1f;
+        r.C.SelectSlot((int)EquipSlot.HR);
+        Assert.That((r.App[0], r.App[7]), Is.EqualTo((0.9f, 1.1f)));
+    }
+
     [Test]
     public void APresetAfterADragTakesThePartsBackToItsPlaces()
     {
