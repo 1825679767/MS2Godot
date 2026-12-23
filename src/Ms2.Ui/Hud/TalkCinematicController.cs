@@ -1604,7 +1604,11 @@ public sealed class TalkCinematicController : UiController
                     break;
                 case Kind.QuestAccept:          // :557, 0x5d3
                     // the client shows what a quest gives only where it is completed
-                    if (quest) page.Reward = owner.RewardOfQuest(c.QuestId);
+                    if (quest && owner.RewardOfQuest(c.QuestId) is { } gives)
+                    {
+                        gives.Ahead = true;
+                        page.Reward = gives;
+                    }
                     page.Button = owner.Button("s_quest_talk_accept");
                     break;
                 case Kind.UgcSign:              // CUgcSignCinematicComponent::vfunc_5 @0x141080c20 (:1056-1060), the same 0x5d3

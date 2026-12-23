@@ -304,7 +304,7 @@ public class TalkStage
         Choices = choices ?? Array.Empty<TalkChoice>();
         SetReward(reward);
         Filled();
-        if (Reward == null) Told(); else if (AtOnce) TellReward();
+        if (rewardTold) Told();
     }
 
     /// <summary>A page or another text is in: its places are to be found.</summary>
@@ -344,8 +344,12 @@ public class TalkStage
     double End => Reward?.ByMaid == true ? MaidEnd : RewardEnd;
     bool rewardTold = true;
 
-    /// <summary>A reward does not come in piece by piece: it stands with its page, and the talk goes on at once.</summary>
+    /// <summary>A reward does not come in piece by piece: it stands with its page. The controller hears of it as late as from the
+    /// window where it comes in, or by <see cref="Skip"/>, so that a held key goes on alike.</summary>
     public bool AtOnce { get; init; }
+    double untold;      // the frames until then
+    /// <summary>A reward stands with its page and the controller has not heard of it yet: time passes, nothing moves.</summary>
+    public bool Waits => AtOnce && !rewardTold;
 
     /// <summary>The items the reward has places for.</summary>
     public int ItemCount => Reward == null ? 0 : Math.Min(Reward.Items.Count, Reward.ByMaid ? 1 : TalkPageReward.MaxItems);
@@ -373,8 +377,8 @@ public class TalkStage
         }
         if (values.Count == 0 && reward.Items.TrueForAll(static i => i == null)) return;
         Reward = reward;
-        (RewardFrame, rewardTold) = (0, false);
-        if (AtOnce) RewardFrame = End + EffectsTime;
+        (RewardFrame, untold, rewardTold) = (0, End, reward.Ahead);
+        if (AtOnce || reward.Ahead) RewardFrame = End + EffectsTime;
         LuckyFrame = 0;
         if (Lucky) PlayFirework();
     }
@@ -439,6 +443,7 @@ public class TalkStage
             Mark(TalkDirty.Motion);
             if (!Fading) { Mark(TalkDirty.Buttons); PlacesChanged(); }
         }
+        if (Waits && (untold -= dt * Fps) <= 0) TellReward();
         if (!Moving) return;
         // a long frame, as the one that built the window, does not skip its motion
         double frames = (phase == Phase.Opening ? Math.Min(dt, LongestStep) : dt) * Fps * (phase is Phase.Opening or Phase.Closing ? Speed?.Invoke() ?? 1 : 1);

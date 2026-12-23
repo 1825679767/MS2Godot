@@ -125,8 +125,8 @@ public partial class TalkWindowTests
         Assert.That(sent, Has.Count.EqualTo(5), "each choice sends its own place");
     }
 
-    /// <summary>The action key held for three seconds goes on as often, and sends the same, on every kind of page. On the phone a
-    /// reward stands with its page, so the first press answers there and not the second: the same requests, earlier.</summary>
+    /// <summary>The action key held for three seconds goes on as often, and sends the same, on every kind of page, also
+    /// on the phone, where a reward stands with its page.</summary>
     [Test]
     [GameData]
     public void AHeldKeyGoesOnAsInTheOriginal([ValueSource(nameof(Kinds))] int kind)
@@ -149,8 +149,45 @@ public partial class TalkWindowTests
         TestContext.WriteLine(original.All);
         if (kind > 2) Assert.That(original.All, Is.Not.Empty);
         Assert.That(Try(1), Is.EqualTo(original));
-        var phone = Try(2);
-        if (kind is 3 or 7 or 17) Assert.That(phone.Sent, Is.EqualTo(original.Sent), "the phone");
-        else Assert.That(phone, Is.EqualTo(original), "the phone");
+        Assert.That(Try(2), Is.EqualTo(original), "the phone");
+    }
+
+    /// <summary>A tap on the phone's button answers a reward at once, one time, whenever it comes; a key first ends the wait, as in the original.</summary>
+    [Test]
+    [GameData]
+    public void ATapAnswersAPhonesRewardAtOnce([Values(3, 7, 17)] int kind, [Values(0, 20, 90)] int after)
+    {
+        string Sent(Action<Talk, TalkPhoneWindow> act, int wait)
+        {
+            var (t, w) = OpenPhone(Page(kind), kind, c => Setup(c, kind));
+            t.Run(wait);
+            act(t, w);
+            t.Run(90);
+            return string.Join(" ", t.Log.Where(l => l.StartsWith("Send")));
+        }
+        static void Key(Talk t) => t.C.Key(TalkCinematicController.TalkKey.Next);
+        string part = OpenPhone(Page(kind), kind, c => Setup(c, kind)).Window.Stage.NextText == null ? "end" : "next";
+        string late = Sent((t, w) => Tap(t, w, part), 90);
+        Assert.That(late, Is.Not.Empty);
+        Assert.That(Sent((t, w) => Tap(t, w, part), after), Is.EqualTo(late));
+        Assert.That(Sent((t, w) => { Tap(t, w, part); Tap(t, w, part); }, after), Is.EqualTo(late), "two taps");
+        if (part != "next") return;
+        Assert.That(Sent((t, _) => Key(t), after), after < 58 ? Is.Empty : Is.EqualTo(late), "one key");
+        Assert.That(Sent((t, _) => { Key(t); Key(t); }, after), Is.EqualTo(late), "two keys");
+    }
+
+    /// <summary>What an accepted quest will give is no reward yet: the accept page answers its first key, as the original's, which does not show it.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptPageWaitsForNoReward()
+    {
+        string Try(int window)
+        {
+            var t = window == 2 ? OpenPhone(Page(6), 6, c => Setup(c, 6)).Talk : Open(window == 1, Page(6), 6, c => Setup(c, 6));
+            t.C.Key(TalkCinematicController.TalkKey.Next);
+            return string.Join(" ", t.Log);
+        }
+        Assert.That(Try(0), Does.Contain("SendQuestAccept"));
+        Assert.That((Try(1), Try(2)), Is.EqualTo((Try(0), Try(0))));
     }
 }

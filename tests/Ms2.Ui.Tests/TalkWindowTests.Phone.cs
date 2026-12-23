@@ -261,6 +261,30 @@ public partial class TalkWindowTests
         Assert.That(sent, Has.One.EqualTo("onNext"));
     }
 
+    /// <summary>The time until the controller hears of a reward that stands already draws nothing, and then nobody counts any more.</summary>
+    [Test]
+    public void AStandingRewardWaitsWithoutBeingDrawn()
+    {
+        var (w, _) = NewPhone();
+        var told = new List<int>();
+        int frame = 0, asked = 0;
+        w.Stage.Report = (what, _) => { if (what == "onTalkComplete") told.Add(frame); };
+        var reward = new TalkPageReward { Title = "Reward" };
+        reward.Gain(TalkGain.Meso, "12");
+        w.SetPage(new() { Script = "One", Button = "Next\nSpace", Reward = reward });
+        w.Settle();
+        foreach (var a in w.Areas) a.Dirty = a.Reframed = false;
+        w.Stage.TakeDirty();
+        w.Changed = () => asked++;
+        for (frame = 1; frame < 100; frame++)
+        {
+            Assert.That(w.Counting, Is.EqualTo(told.Count == 0), "frame " + frame);
+            w.Advance(1 / 60.0);
+        }
+        Assert.That((told.Count, w.Dirty, asked), Is.EqualTo((1, false, 0)));
+        Assert.That(told[0], Is.InRange(58, 59));
+    }
+
     /// <summary>Nothing is laid out or drawn while nothing changes, and a frame then allocates nothing.</summary>
     [Test]
     public void AtRestThePhoneWindowDoesNothing()

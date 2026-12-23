@@ -35,6 +35,9 @@ public sealed class TalkPageReward
     /// <summary>The items' slot names (<see cref="UiModel.ItemSlots"/>) by their place; null for one that could not be made.</summary>
     public readonly List<string> Items = new();
 
+    /// <summary>What an accepted quest will give, not what comes now: nothing comes in, and the page waits for none of it.</summary>
+    public bool Ahead;
+
     public bool ByMaid => Mood != null || Affinity != null;
 
     public void Gain(TalkGain gain, object amount) => Gains.Add((gain, amount));

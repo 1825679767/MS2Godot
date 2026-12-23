@@ -159,7 +159,13 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public void PickFocused() { if (ChoiceCount > 0) Send("onSelect", focus); }
 
     void Send(string what, params object[] args) { if (Stage.Ready) Stage.Report?.Invoke(what, args); }
-    void Next() { if (Stage.ButtonsShown) Send("onNext"); }
+    /// <summary>The reward stands there already: a tap answers it, also before the controller would hear of it by itself.</summary>
+    void Next()
+    {
+        if (!Stage.Ready || !Stage.ButtonsShown) return;
+        Stage.Skip();
+        Send("onNext");
+    }
     void End() { if (Stage.ButtonsShown) Send("onEnd"); }
     /// <summary>The cross and the back gesture first put an open item away, then end the talk.</summary>
     protected override void AskClose() { if (item >= 0) ShowItem(-1); else if (Stage.OnlyNext) Next(); else End(); }
@@ -167,7 +173,7 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     // ---- time
 
     public override bool Dirty => base.Dirty || Stage.Dirty;
-    public override bool Counting => base.Counting || Stage.Moving;
+    public override bool Counting => base.Counting || Stage.Moving || Stage.Waits;
 
     public override void Advance(double dt)
     {
