@@ -197,11 +197,11 @@ public sealed partial class NativeMinimap
     }
 
     /// <summary>The sound a press on it asks for as the mouse goes down, null for none: the movie's buttons, list rows, arrows,
-    /// player icons and its grip click by themselves (NotifySwfEntity::playSound, notifyswfentity.cpp:60). A view without a mouse asks here too.</summary>
+    /// player icons, sliders and its grip click by themselves (NotifySwfEntity::playSound, notifyswfentity.cpp:60). A view without a mouse asks here too.</summary>
     public static string SoundOf(object hit) => hit switch
     {
         MinimapRow or MinimapPlayer => ClickSound,
-        Part p when p == Resize || Array.IndexOf(Buttons, p) >= 0 => ClickSound,
+        Part p when p == Resize || IsSlider(p) || Array.IndexOf(Buttons, p) >= 0 => ClickSound,
         _ => null,
     };
 

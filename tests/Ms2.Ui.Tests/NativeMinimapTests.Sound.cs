@@ -29,6 +29,7 @@ public partial class HudTests
                     ScrollPart.Up => new RectD(list.X, list.Y, list.Width, list.Arrow),
                     ScrollPart.Down => new RectD(list.X, list.Y + list.Arrow + list.Track, list.Width, list.Arrow),
                     ScrollPart.Thumb => new RectD(list.X, list.ThumbY, list.Width, list.ThumbHeight),
+                    RectD place => place,
                     _ => n.PlaceOf(at),
                 };
                 Assert.That(of.W * of.H, Is.GreaterThan(0), what);
@@ -53,6 +54,8 @@ public partial class HudTests
             Press("zoom out", _ => NativeMinimap.ZoomOut);
             Press("map slider", _ => NativeMinimap.MapSlider);
             Press("back slider", _ => NativeMinimap.BackSlider);
+            Press("map slider's thumb", n => n.ThumbOf(NativeMinimap.MapSlider));
+            Press("back slider's thumb", n => n.ThumbOf(NativeMinimap.BackSlider));
             Press("grip", _ => NativeMinimap.Resize);
             Press("more players", _ => NativeMinimap.MorePlayers);
             Press("a player", n => n.Players[0]);
