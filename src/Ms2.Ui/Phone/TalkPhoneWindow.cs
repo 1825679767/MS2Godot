@@ -380,6 +380,9 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     }
 
     /// <summary>An amount's number in white, or gold for money, and the words around it in green.</summary>
+    /// <summary>A maid's two lines in the colours the original gives them.</summary>
+    const uint MaidCloser = 0x7ef2ad, MaidMood = 0xff9cc8;
+
     PhoneRun[] RunsOf(TalkGain gain, string text)
     {
         text = Plain(text);
@@ -387,7 +390,8 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
         int a = 0, b = text.Length;
         while (a < b && !char.IsDigit(text[a])) a++;
         while (b > a && !char.IsDigit(text[b - 1])) b--;
-        if (Stage.Reward.ByMaid || a == b) return new[] { new PhoneRun(text, PhoneKit.White) };
+        if (Stage.Reward.ByMaid) return new[] { new PhoneRun(text, gain == TalkGain.Exp ? MaidCloser : MaidMood) };
+        if (a == b) return new[] { new PhoneRun(text, PhoneKit.White) };
         var runs = new List<PhoneRun>(3);
         if (a > 0) runs.Add(new(text[..a], PhoneKit.Good));
         runs.Add(new(text[a..b], number));

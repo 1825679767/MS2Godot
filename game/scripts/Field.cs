@@ -495,9 +495,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             AddChild(weather);
         }
         if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField, fb.TaxiEnabledDraws, fb.TaxiDisabledDraws, Fade));
-        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models };   // WorldService's region skill objects (OnRegionSkill 0x4C)
+        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models, Fog = new Ms2.Formats.World.FogEffects(() => FogNow, ShowEffectFog) };   // WorldService's region skill objects (OnRegionSkill 0x4C)
         AddChild(regionSkills);
         effectService = regionSkills;   // and the click mark of click to move
+        regionSkills.PlayAreaEffect(defaultMapEffectId);   // the map effect's screen parts (the sky object is fieldWeather's)
+        World.ScreenPassNode.Preload();
         if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
         Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
         Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
@@ -521,6 +523,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
         cameraPlanes = CameraFrustum.Gameplay(flats);
         BuildEnvironment(map, fieldName, hdrOn);
+        regionSkills.Fog.Open();   // the fog effects of the field entry's packets run from the field's own fog
         await Budget();
         GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
         FieldLights.SetLamps(lampGrid);
@@ -1257,6 +1260,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // The client's depth fog for field_lit and character_lit (ms2_fog.gdshaderinc): the colour as its gamma value, and the
         // bias the camera distance, set each frame by UpdateCamera; a view without a target camera mode (the lobby) keeps the
         // CCameraMode default m_50 = 1200 (cameramode.cpp:284, :297). The environment fog below serves the other materials.
+        fogSet = new Ms2.Formats.World.FogState(ff.FogNear, ff.FogFar, ff.FogColor);
         RenderingServer.GlobalShaderParameterSet("ms2_fog_color", fogColorShown = new Vector3(fog.R, fog.G, fog.B));
         fogParams = new Vector4(fogNear, fogFar, DefaultFogBias, fogOn ? 0f : 1f);
         RenderingServer.GlobalShaderParameterSet("ms2_fog", fogParams);
@@ -1821,20 +1825,47 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public void SetFogRange(bool on, float near, float far, uint color)
     {
         // the day and night cycle leaves a fog the server or a trigger sets, and takes the field's own back (the telescope's skip)
+        fogSet = new Ms2.Formats.World.FogState(near, far, color);
         serverFog = loadedFog is not { } own || on != own.Fog || near != own.FogNear || far != own.FogFar || color != own.FogColor;
         var c = Unpacked(color);
         (near, far) = cameraPlanes.ShaderFogRange(near, far);
-        RenderingServer.GlobalShaderParameterSet("ms2_fog_color", fogColorShown = new Vector3(c.R, c.G, c.B));
+        RenderingServer.GlobalShaderParameterSet(FogColourName, fogColorShown = new Vector3(c.R, c.G, c.B));
         fogParams = new Vector4(near, far, fogParams.Z, on ? 0f : 1f);
-        RenderingServer.GlobalShaderParameterSet("ms2_fog", fogParams);
+        RenderingServer.GlobalShaderParameterSet(FogRangeName, fogParams);
         if (environment != null)
         {
-            environment.FogEnabled = on;
+            environment.FogEnabled = on && pt == null;   // the traced picture draws the fog itself (PtEncode), from fogParams
             environment.FogLightColor = c.LinearToSrgb();
             environment.FogDepthBegin = near;
             environment.FogDepthEnd = far;
         }
         if (dayNightOn && !serverFog) ApplyDayNight(dayNightState);
+    }
+
+    static readonly StringName FogRangeName = "ms2_fog";
+    Ms2.Formats.World.FogState fogSet;   // the depth fog as last set, before the shaders' range (ApplyEffect's m_fFogNear, m_fFogFar, m_uiFogColor)
+
+    /// <summary>ApplyEffect::GetFog (applyeffect.cpp:304-309): the depth fog a fog effect starts from. While the day and night cycle
+    /// colours the field's own fog it is that colour, so the effect starts from what is seen.</summary>
+    public Ms2.Formats.World.FogState FogNow => !dayNightOn || serverFog ? fogSet : fogSet with
+    {
+        Color = Ms2.Formats.World.FogState.Rgb(Mathf.RoundToInt(fogColorShown.X * 255f), Mathf.RoundToInt(fogColorShown.Y * 255f), Mathf.RoundToInt(fogColorShown.Z * 255f)),
+    };
+
+    /// <summary>A fog effect's SetFogRange (fogeffectparam.cpp:148-151, :158-170): on only where the field has a fog of its own
+    /// (IsFogEnabled), so on a map without one the effect is not seen. A fog that is already set is left alone.</summary>
+    void ShowEffectFog(Ms2.Formats.World.FogState s)
+    {
+        bool on = Ms2.Formats.Options.GraphicGates.IsFogEnabled(LoadedFog.Fog);
+        if (s != fogSet || on != (fogParams.W == 0f)) SetFogRange(on, s.Near, s.Far, s.Color);
+    }
+
+    /// <summary>ApplyEffect::ApplyFieldFog (@0x1409a49b0, applyeffect.cpp:497-514): the field's own depth fog and height fog again.</summary>
+    public void ApplyFieldFog()
+    {
+        var f = LoadedFog;
+        SetFogRange(Ms2.Formats.Options.GraphicGates.IsFogEnabled(f.Fog), f.FogNear, f.FogFar, f.FogColor);
+        SetFogEffect(f.HeightFog, f.HeightFogColor, f.HeightFogUpper, f.HeightFogLower, f.HeightFogPercentage);
     }
 
     /// <summary>ApplyEffect::SetFogEffect (@0x1409a46a0, applyeffect.cpp:625): the height fog's colour, upper and lower heights
@@ -1986,8 +2017,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>
     /// FieldPropertyWeatherCli::vfunc_4/vfunc_5 (fieldpropertycli.cpp:197-199) and CEffectService::FUN_1411a7e80
-    /// (effectservice.cpp:1934-1966): swaps the field's weather sky object to the CommonResource effect XML for
-    /// weather 1..7, or restores the field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
+    /// (effectservice.cpp:1934-1966): swaps the field's area effect, its weather sky object and its screen parts
+    /// (<see cref="World.RegionSkills.PlayAreaEffect"/>), to the CommonResource effect XML for weather 1..7, or restores the
+    /// field's default <c>mapEffectId</c> when <paramref name="weather"/> is 0.
     /// </summary>
     public void ApplyWeatherProperty(byte weather)
     {
@@ -2006,6 +2038,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             fieldWeather = next;
             AddChild(next);
         }
+        if (effectService != null && IsInstanceValid(effectService)) effectService.PlayAreaEffect(effectId);
     }
 
     /// <summary>The field's own <c>mapEffectId</c> (FieldData), the area effect a field effect event replaces.</summary>

@@ -12,12 +12,12 @@ namespace Ms2Godot.Ui;
 /// <item>--map ID: the loading picture of that map (LoadingImageTable.Pick with a fixed seed; the candidates are printed);
 /// --picture FILE: that picture (a file of LoadingImageTable.ImageArchive) instead; neither: no picture, so the screenshot;</item>
 /// <item>--screenshot PNG: the scene screenshot shown without a picture;</item>
-/// <item>--tip TEXT, --guide (showGuide 1), --noframe (showFrame false), --progress COUNT,TOTAL.</item>
+/// <item>--tip TEXT, --guide (showGuide 1), --noframe (showFrame false), --mask FILE (maskPath, a field's bgMask), --progress COUNT,TOTAL.</item>
 /// </list>
 /// </summary>
 public partial class LoadingShot : Node
 {
-    string shotDir, picture, screenShot, tip = "";
+    string shotDir, picture, screenShot, tip = "", mask = "";
     bool guide, frame = true;
     int count = -1, total;
     LoadingMovie movie;
@@ -37,6 +37,7 @@ public partial class LoadingShot : Node
                 case "--picture": picture = args[++i]; break;
                 case "--screenshot": screenShot = args[++i]; break;
                 case "--tip": tip = args[++i]; break;
+                case "--mask": mask = args[++i]; break;
                 case "--guide": guide = true; break;
                 case "--noframe": frame = false; break;
                 case "--progress": var p = args[++i].Split(','); count = int.Parse(p[0]); total = int.Parse(p[1]); break;
@@ -54,7 +55,7 @@ public partial class LoadingShot : Node
         movie = new LoadingMovie(assets, ScreenMode.PixelSize(GetWindow()));
         layer.AddChild(movie);
         GD.Print($"loading movie: load={movie.Dialog.Loaded}, compiled bodies {Ms2.Avm2.GeneratedCode.Count}");
-        movie.Start(picture, screenShot != null ? LoadPng(screenShot) : null, tip, guide, frame);
+        movie.Start(picture, screenShot != null ? LoadPng(screenShot) : null, tip, guide, frame, mask: mask);
         if (count >= 0) movie.Progress(count, total);
     }
 

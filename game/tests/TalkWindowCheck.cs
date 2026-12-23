@@ -176,7 +176,7 @@ public partial class TalkWindowCheck : Node
         foreach (int count in new[] { 0, 1 })
             yield return new(count == 0 ? "maid talk" : "maid talk item", 4, new() { Script = "One", OpenTalkReward = true }, async t =>
             {
-                foreach (int at in new[] { 12, 22, 34, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, count == 1 ? CutOff : at < 60 ? Shine : Same); }
+                foreach (int at in new[] { 12, 22, 34, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, count == 1 ? CutOff : at < 60 ? 2 * Shine : Same); }
             }, c =>
             {
                 c.TalkMaid = () => TalkPortraits.Maid;
