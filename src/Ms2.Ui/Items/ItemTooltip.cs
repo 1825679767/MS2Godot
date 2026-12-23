@@ -197,12 +197,15 @@ public sealed partial class ItemTooltip
     public string UgcItemName(Ms2.Net.Packets.UgcLook look, string fallback) => UgcItemName(Tables, look, fallback);
 
     /// <inheritdoc cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/>
-    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback)
-    {
-        if (look.State == 2) return tables.Common(0xf4);
-        bool localPath = look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
-        return localPath ? PlayerText.Escape(look.ItemName) : fallback;
-    }
+    public static string UgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State != 2 && HasLocalPath(look) ? PlayerText.Escape(look.ItemName) : PlainUgcItemName(tables, look, fallback);
+
+    /// <summary><see cref="UgcItemName(Ms2.Net.Packets.UgcLook, string)"/> as its maker typed it, for a field that reads no markup.</summary>
+    public static string PlainUgcItemName(GameTables tables, Ms2.Net.Packets.UgcLook look, string fallback) =>
+        look.State == 2 ? tables.Common(0xf4) : HasLocalPath(look) ? look.ItemName ?? "" : fallback;
+
+    static bool HasLocalPath(Ms2.Net.Packets.UgcLook look) =>
+        look.Flag30 != 0 && (look.Url.Contains("item/", StringComparison.Ordinal) || look.Url.Contains("blueprint/", StringComparison.Ordinal));
 
     /// <summary>
     /// CItem::GetMusicTitle (@0x1405296c0, item.cpp:2393): a custom score with its music block (FUN_140525680, m_spMusic)

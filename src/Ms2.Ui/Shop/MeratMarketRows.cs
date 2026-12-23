@@ -30,17 +30,39 @@ public static class MeratMarketRows
     internal static string ReportedSeller(string seller, MeratProduct held) =>
         seller == Ms2.Formats.Options.StreamerMode.NeutralSelfLabel && held?.Ugc?.SellerName is { Length: > 0 } name ? name : seller;
 
+    /// <summary>The name a report gives: the one the row showed, as its maker typed it when the row had to escape it.</summary>
+    internal static string ReportedName(string shown, MeratProduct held, UiModel model) =>
+        model != null && held?.Ugc != null && shown == RowName(held, model, false) ? RowName(held, model, true) : shown ?? "";
+
     /// <summary>FUN_140222b90 (@0x140222b90): the packet's gender as the movie's (3 to 2, 1 to 0, 2 to 1, else 3).</summary>
     public static int Gender(int g) => g switch { 3 => 2, 1 => 0, 2 => 1, _ => 3 };
 
     /// <summary>CMeratMarketProduct::GetName (@0x1406a4770) of a ugc product: a music product (category 400..499) its music
-    /// title (m_music.m_str30), else GetUgcItemName of its look over the item's string-table name.</summary>
+    /// title (m_music.m_str30), else GetUgcItemName of its look over the item's string-table name. What the maker typed is escaped:
+    /// for the fields that read markup (rows, basket, bill, notices); <see cref="PlainProductName"/> for the others.</summary>
     public static string ProductName(MeratProduct p, UiModel model)
+    {
+        if (p?.Ugc is not { } u) return "";
+        if (MeratHeldProducts.IsMusicType(u)) return PlayerText.Escape(u.Music?.Text30);
+        string name = model.Tables.ItemName(u.ItemId) ?? "";
+        return u.Look == null ? name : Items.ItemTooltip.UgcItemName(model.Tables, u.Look, name);
+    }
+
+    /// <summary><see cref="ProductName"/> as the maker typed it, for a plain text field, a search box or a packet.</summary>
+    public static string PlainProductName(MeratProduct p, UiModel model)
     {
         if (p?.Ugc is not { } u) return "";
         if (MeratHeldProducts.IsMusicType(u)) return u.Music?.Text30 ?? "";
         string name = model.Tables.ItemName(u.ItemId) ?? "";
-        return u.Look == null ? name : new Items.ItemTooltip(model, 0).UgcItemName(u.Look, name);
+        return u.Look == null ? name : Items.ItemTooltip.PlainUgcItemName(model.Tables, u.Look, name);
+    }
+
+    /// <summary>The name of a row: the tags of a product without one. The own shop's rows are the only ones the movie puts in a plain field
+    /// (MeratMarketMyShopItemRenderer).</summary>
+    static string RowName(MeratProduct p, UiModel model, bool myShop)
+    {
+        string name = myShop ? PlainProductName(p, model) : ProductName(p, model);
+        return name.Length > 0 ? name : myShop ? p.Ugc.Title ?? "" : PlayerText.Escape(p.Ugc.Title);
     }
 
     /// <summary>A my-shop product's sale end as text (asitemslot.cpp:2105-2111, uimeratmarketdialog.cpp:6228-6234): "-" without an
@@ -72,7 +94,7 @@ public static class MeratMarketRows
             ["gender"] = Gender(u.Gender),
             ["sn"] = u.Uid.ToString(System.Globalization.CultureInfo.InvariantCulture),   // the ugc's +0x20 (asitemslot.cpp:2062), the listing id OnRemoveItem matches
             ["ugctag"] = data != null ? 1 : 0,
-            ["itemName"] = ProductName(p, model) is { Length: > 0 } pn ? pn : (u.Title ?? ""),
+            ["itemName"] = RowName(p, model, myShop),
             ["iconPath"] = data?.IconPath ?? "",
             ["saleState"] = (int)u.State,
             ["seller"] = model.ShownName(u.SellerName),

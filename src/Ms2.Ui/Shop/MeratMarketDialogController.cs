@@ -1321,12 +1321,13 @@ public sealed partial class MeratMarketDialogController : UiController
                     string local = PlayerName();
                     if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
                     var key = MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? "");
-                    string seller = MeratMarketRows.ReportedSeller(RealName(Rt.ToString(args[3])), Held?.FindProduct(key, selectedSellerId));
+                    var held = Held?.FindProduct(key, selectedSellerId);
+                    string seller = MeratMarketRows.ReportedSeller(RealName(Rt.ToString(args[3])), held);
                     if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
                         Notice(Common(Ms2.Ui.Hud.UserReportData.SelfProductNotice));
                     else
                         Report?.Invoke(key, NumberText.ParseInt64W(Rt.ToString(args[1])),
-                            Rt.ToString(args[2]) ?? "", seller);
+                            MeratMarketRows.ReportedName(Rt.ToString(args[2]), held, Host?.Model), seller);
                 }
                 return true;
             case "onchangepage":

@@ -815,9 +815,10 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>FUN_140d2ef00 (:802): "&amp;" in the text escaped (EscapeAmpersand, :460), then
-    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;.</summary>
+    /// &lt;a href={href}&gt;&lt;FONT color='{color}'&gt;[{text}]&lt;/FONT&gt;&lt;/a&gt;. The entities of an angle bracket stay: a name a player typed comes escaped (<see cref="PlayerText.Escape"/>).</summary>
     public static string LinkMarkup(string href, string color, string text) =>
-        "<a href=" + href + "><FONT color='" + color + "'>[" + (text ?? "").Replace("&", "&amp;") + "]</FONT></a>";
+        "<a href=" + href + "><FONT color='" + color + "'>["
+        + (text ?? "").Replace("&", "&amp;").Replace("&amp;lt;", "&lt;").Replace("&amp;gt;", "&gt;") + "]</FONT></a>";
 
     /// <summary>
     /// FUN_141a24fb0 (uimessenger.cpp:3332): AppendToInput on each window whose name is GetState()->GetCurrentName()

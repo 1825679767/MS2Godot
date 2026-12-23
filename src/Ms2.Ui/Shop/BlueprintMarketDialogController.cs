@@ -378,7 +378,7 @@ public sealed class BlueprintMarketDialogController : UiController
         if (now - previewAt < PreviewCooldownMs()) { Notice("s_err_ugcmap_blueprint_preview_after"); return; }
         previewAt = now;
         previewId = bp.Uid;
-        HomeItemInfo(MeratMarketRows.ProductName(p, Model), p.Ugc.SellerName ?? "");
+        HomeItemInfo(MeratMarketRows.PlainProductName(p, Model), p.Ugc.SellerName ?? "");
         Send(new BlueprintPreviewRequest(bp.Uid));
     }
 
@@ -562,7 +562,7 @@ public sealed class BlueprintMarketDialogController : UiController
                         Notice(Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice) ?? "");
                     else
                         Report?.Invoke(key, NumberText.ParseInt64W(Rt.ToString(args[1])),
-                            Rt.ToString(args[2]) ?? "", seller);
+                            MeratMarketRows.ReportedName(Rt.ToString(args[2]), held, Host?.Model), seller);
                 }
                 return true;
         }
