@@ -265,7 +265,7 @@ public partial class TalkWindowTests
     /// text that is all in view and past one that scrolls.</summary>
     [Test]
     [GameData]
-    public void AnotherTextLeavesTheChoicesToTheKeys([Values(5, 9, 10, 19)] int kind, [Values(3, 5, 6, 12, 60)] int lines)
+    public void AnotherTextLeavesTheChoicesToTheKeys([Values(5, 9, 10, 19)] int kind, [Values(3, 4, 5, 6, 12, 60)] int lines)
     {
         string text = string.Join("\n", Enumerable.Range(1, lines).Select(i => "Line " + i));
         string Try(int window, (string Name, Action<Talk> Before, Action<Talk, TalkPhoneWindow> After) pick)
@@ -286,8 +286,8 @@ public partial class TalkWindowTests
             string original = Try(0, pick);
             TestContext.WriteLine($"{pick.Name}: {original}");
             if (Try(1, pick) is var native && native != original) wrong.Add($"{pick.Name}:\n  original {original}\n  native   {native}");
-            // six lines and twelve scroll on the PC, the phone shows them at once
-            if (lines is 6 or 12) continue;
+            // the phone's view holds another number of lines
+            if (lines is > 3 and < 12) continue;
             original = Regex.Replace(original, @" row \S+$", "");
             if (Try(2, pick) is var phone && phone != original) wrong.Add($"{pick.Name}:\n  original {original}\n  phone    {phone}");
         }

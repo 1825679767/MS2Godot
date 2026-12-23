@@ -106,8 +106,8 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
         if (PickCount == 0) { scroll.MoveTo(scroll.First + step); return; }
         if (step > 0)
         {
-            // the focus waits until its choice is in view; past a text that is all in view, hidden choices too go one by one
-            if (HasScroll && Lines + Focus >= scroll.First + ShownRows) { scroll.MoveTo(scroll.First + 1); return; }
+            // the focus waits until its choice is in view; hidden choices all count as the row below the text
+            if (Lines + (ChoiceCount > 0 ? Focus : 0) >= scroll.First + ShownRows) { scroll.MoveTo(scroll.First + 1); return; }
             FocusChoice(Math.Min(Focus + 1, PickCount - 1));
             if (Lines + Focus >= scroll.First + ShownRows) scroll.MoveTo(scroll.First + 1);
         }
