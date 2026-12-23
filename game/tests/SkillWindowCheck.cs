@@ -245,6 +245,7 @@ public partial class SkillWindowDriver : Node
         c.OnSkillBookTree(SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(3, 1, new[] { Tab(1, "Boss"), Tab(2, "Field 2") }))));
         await Seconds(1);
         await Shot("mixed");
+        if (c.Native != null) Check(Cuts(Dialog) == 0, $"every caption shows its whole text ({Cuts(Dialog)} are cut)");
         if (layout) PrintLayout((AsDisplayObject)Dialog.Host.Entity, "", 4);
 
         var shown = c.Jobs.GetSkills(false, true).Where(s => s.Data != null && !s.IsSubSkill && s.JobLevel == c.JobLevel && s.Data.UiX >= 0).ToList();

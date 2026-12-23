@@ -94,4 +94,11 @@ public partial class SkillWindowDriver
         double Get(Performance.Monitor m) => Performance.GetMonitor(m);
         return (Get(Performance.Monitor.ObjectNodeCount), Get(Performance.Monitor.ObjectOrphanNodeCount), Get(Performance.Monitor.ObjectCount), Get(Performance.Monitor.RenderTextureMemUsed));
     }
+
+    /// <summary>How many texts of the native window are cut at their fields.</summary>
+    static int Cuts(Node dialog)
+    {
+        var used = typeof(DrawLayer).GetField("cutsUsed", Private)!;
+        return Canvases(dialog).Sum(c => ((List<DrawLayer>)typeof(NativeWindowCanvas).GetField("layers", Private)!.GetValue(c)!).Sum(l => (int)used.GetValue(l)!));
+    }
 }
