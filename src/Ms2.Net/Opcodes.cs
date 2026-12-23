@@ -271,6 +271,7 @@ public enum Inbound : ushort {
     EventReward = 0xF7,         // RecvOp EventReward (commonfiles/opcodes.h:250): UIItemEventOpenBoxDialog's answer (@0x140e47f10); GMS2 0xF9
     Gamble = 0x9C,              // RecvOp Gamble (commonfiles/opcodes.h): UIGambleDialog result packet; GMS2 0x9E
     Wardrobe = 0x123,           // RecvOp Wardrobe (commonfiles/opcodes.h): UIClosetDialog::OnPacket (uiclosetdialog.cpp); GMS2 0x125
+    SkillRechargeUses = 0x139,  // no RecvOp name: CSceneStateGame::FUN_14173fc40 (scenestategame.cpp:1984, :8959): charges of a recharge skill given back; no GMS2 opcode (its switch ends at 0x131)
     TermTag = 0x137,            // RecvOp TermTag (commonfiles/opcodes.h): TermTagManagerCli::OnPacket (scenestategame.cpp:1765); no GMS2 row upstream, and the GMS2 client has no TermTagManagerCli class
     // Minigames part B: the arcade, the card reverse game, Mapleopoly, the Mushtopia spectate and the roulette bonus game
     PlayArcade = 0xD8,          // RecvOp PlayArcade (commonfiles/opcodes.h:221): CSceneStateGame::OnPlayArcade (scenestategame.cpp:8208); GMS2 0xDA
