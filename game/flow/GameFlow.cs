@@ -141,7 +141,7 @@ public partial class GameFlow : Node
         };
         Ui.MessageBoxLayer.AlreadyReconnect += onAlreadyReconnect;
         // HandleExternalBlockButton: ShellExecuteEx of the page; type 0 then quits as the maintenance exit does
-        onExternalBlock = (url, quit) => { OS.ShellOpen(url); if (quit) QuitNow(); };
+        onExternalBlock = (url, quit) => { Ms2.Ui.RuntimeStderr.ForChild(() => OS.ShellOpen(url)); if (quit) QuitNow(); };
         Ui.MessageBoxLayer.ExternalBlock += onExternalBlock;
         // HandleChangeInvalidCharNameButton: the rename request (SendCharacterManagementMode5), or the cancel (FUN_1418f20d0)
         onRename = RenameLive;
@@ -341,6 +341,7 @@ public partial class GameFlow : Node
             case State.Lobby:
                 DiscordPresence.SetMenus();
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
+                GameOptions.AskAgainAtCharacterSelect();     // :354-361
                 if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
                 else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
                 else Change(LobbyScene);

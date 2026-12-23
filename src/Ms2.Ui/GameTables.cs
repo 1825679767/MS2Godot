@@ -585,9 +585,11 @@ public sealed partial class GameTables
     public string StatName(int stat) => (uint)stat < 0x23 && statNames.TryGetValue(stat, out var n) ? n : "";
     /// <summary>GetSATypeName (itemsocketsystemutil.cpp:2132): the special ability's common text (SpecialAbilityInfo m_strName).</summary>
     public string SpecialAbilityName(int type) => specialNames.TryGetValue(type, out var n) ? n : "";
-    /// <summary>CStringTable::FUN_141811980(0x16, id): the title name (table/string.xml 22 = titleName), "" when unknown. The
-    /// reserved word tokens (CReservedWordTable::ReplaceTokensForPc / ForGender, util.cpp:1439) are not replaced.</summary>
-    public string TitleName(int id) => titleNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? n : "";
+    /// <summary>CStringTable::FUN_141811980(0x16, id): the title name (table/string.xml 22 = titleName), "" when unknown, its
+    /// "$male:..,female:..$" words in the form of <paramref name="gender"/>, the title's player (FUN_141b720b0 of a PC and
+    /// FUN_141b72150 of a gender, util.cpp:1439-1456). Null is the local player (Rw_GenderOf of no PC, reservedwordtable.cpp:862).</summary>
+    public string TitleName(int id, int? gender = null) => titleNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null
+        ? n.Contains('$') ? ReservedWords.GenderWords(n, gender ?? ReservedWords.LocalPlayerGender?.Invoke()) : n : "";
 
     static (float, float, float) Unpack(uint c) => (((c >> 16) & 0xff) / 255f, ((c >> 8) & 0xff) / 255f, (c & 0xff) / 255f);
     static uint Rgb((float r, float g, float b) c)
@@ -670,7 +672,7 @@ public sealed partial class GameTables
     {
         var key = id.ToString(CultureInfo.InvariantCulture);
         if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
-        return n;
+        return ReservedWords.ReplaceGenderForms(n);
     }
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
@@ -736,10 +738,10 @@ public sealed partial class GameTables
     public StoryBookTable StoryBooks => storyBooks ??= packs == null
         ? new StoryBookTable(Array.Empty<System.Xml.Linq.XElement>(), "", null)
         : new StoryBookTable(packs, CommonResource("IMAGE_PATH"), s => ReservedWords.ReplaceObjectWords(s));
-    public string Common(string key) => common(key);
+    public string Common(string key) => ReservedWords.ReplaceGenderForms(updated is { } u && key != null && u.Common.TryGetValue(key, out var v) ? v : common(key));
     /// <summary>GetStringCommon (commonutil.cpp:860): the common string of the id (CommonString::RegisterIds keys); "" when
     /// the id or its key is unknown.</summary>
-    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? common(key) ?? "" : "";
+    public string Common(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } key ? Common(key) ?? "" : "";
     Hud.ServerStringGroup triggerStrings;
     /// <summary>CServerString m_trigger: string/&lt;language&gt;/stringtrigger.xml, read on first use.</summary>
     public Hud.ServerStringGroup TriggerStrings => triggerStrings ??= packs == null ? Hud.ServerStringGroup.CreateEmpty()
@@ -1406,6 +1408,7 @@ public sealed partial class GameTables
             }
             levelDescs.TryGetValue(id, out byLevel);
         }
+        byLevel = WithUpdatedLevels(id, byLevel);
         string text = "";
         if (byLevel != null)
         {
@@ -1554,7 +1557,7 @@ public sealed partial class GameTables
     public string SlotName(int id) => Lazy(ref slotNames, "slotname", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
     /// <summary>The "name" text of the skill's row in stringSkillDescription.xml (CStringTable::GetSkillDescription
     /// @stringtable.cpp:750 reads the tag "name"); null when the skill has no row.</summary>
-    public string SkillDescriptionText(uint id) => Lazy(ref skillDescs, "stringskilldescription", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : null;
+    public string SkillDescriptionText(uint id) => updated is { } u && u.SkillNames.TryGetValue((int)id, out var now) ? now : Lazy(ref skillDescs, "stringskilldescription", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : null;
 
     /// <summary>
     /// The GMS2 data's skill description of a level: it has no stringSkillDescription.xml in any language, only
@@ -1616,10 +1619,12 @@ public sealed partial class GameTables
         if (t < 0) return "";
         long key = (long)id << 3 | (uint)t;
         lock (itemDescTexts)
-            if (itemDescTexts.TryGetValue(key, out var kept)) return kept;
-        string text = ItemDescriptions.Text(id, t) ?? "";
+            if (itemDescTexts.TryGetValue(key, out var kept)) return ReservedWords.ReplaceGenderForms(kept);
+        var up = updated;
+        string text = (up != null && up.Items.TryGetValue(id, out var row) ? row.GetValueOrDefault(tag) : ItemDescriptions.Text(id, t)) ?? "";
         if (text.Contains('$')) text = ReservedWords.ReplaceObjectWords(text);
-        lock (itemDescTexts) return itemDescTexts.TryAdd(key, text) ? text : itemDescTexts[key];
+        lock (itemDescTexts) if (up == updated && !itemDescTexts.TryAdd(key, text)) text = itemDescTexts[key];
+        return ReservedWords.ReplaceGenderForms(text);
     }
     readonly Dictionary<long, string> itemDescTexts = new();
     Ms2.Ui.Items.ItemDescriptionTable itemDescriptions;
@@ -1676,7 +1681,8 @@ public sealed partial class GameTables
     Dictionary<string, string> nametagSymbolTitles, nametagSymbolDescs;
     /// <summary>CStringTable::FUN_141811980(0x28, id): string table 40 "nametagSymbolDesc", how a name tag symbol is unlocked; ""
     /// when unknown.</summary>
-    public string NametagSymbolDesc(int id) => Lazy(ref nametagSymbolDescs, "nametagsymboldesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
+    public string NametagSymbolDesc(int id) => Lazy(ref nametagSymbolDescs, "nametagsymboldesc", "name").TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n)
+        ? ReservedWords.ReplaceGenderForms(n) ?? "" : "";
 
     /// <summary>CStringTable::FUN_141811980(2, id): the npc name (string table 2, npcname.xml), "" when unknown.</summary>
     public string NpcName(int id) => (npcNames ??= SharedOrEmpty("npcname")).TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) ? n ?? "" : "";
@@ -2189,7 +2195,7 @@ public sealed partial class GameTables
         if (n == null) return "";
         // CStringTable::Load @0x141810f70 runs the object words over every table at load (stringtable.cpp:640), the name
         // tables too (achievename's "$map:61000001$ Participant")
-        if (n.Contains('$')) n = ObjectWords(n);
+        if (n.Contains('$')) n = ReservedWords.ReplaceGenderForms(ObjectWords(n));
         return n.Replace("\\n", "\n");   // FUN_141814310, LoadRaceNames: each text's written \n is a line break (stringtable.cpp:1066, :1104)
     }
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, string>> numberedTables = new(StringComparer.Ordinal);

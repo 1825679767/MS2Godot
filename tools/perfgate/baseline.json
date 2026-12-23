@@ -6,7 +6,6 @@
     "Xml.m2d": "8da7798293104d90",
     "pack_index": "6c33e3e410fd473c"
   },
-  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "added": {
     "field.install.jit_methods": 4,
     "field.session.jit_methods": 4,
@@ -22,9 +21,375 @@
     "open.inventory.install.main_bytes": 1,
     "open.inventory.session.main_bytes": 1,
     "open.inventory.install.jit_methods": 1,
-    "open.inventory.session.jit_methods": 1
+    "open.inventory.session.jit_methods": 1,
+    "open.myinfo.": 1,
+    "char_tab.": 1,
+    "char_stats.": 1,
+    "gpu.open.myinfo.": 1,
+    "gpu.char_": 1
   },
+  "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
   "metrics": {
+    "char_stats.install.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "char_stats.install.finalized_other_per_frame": {
+      "min": 0.38,
+      "max": 0.38,
+      "limit": 1
+    },
+    "char_stats.install.frame_median_ms": {
+      "median": 13.037,
+      "median_max": 13.037,
+      "worst": 13.037
+    },
+    "char_stats.install.frame_p99_ms": {
+      "median": 33.3,
+      "median_max": 33.3,
+      "worst": 33.3
+    },
+    "char_stats.install.frame_worst_ms": {
+      "median": 41.084,
+      "median_max": 41.084,
+      "worst": 41.084
+    },
+    "char_stats.install.fx_bytes_per_effect_frame": {
+      "min": 3.31,
+      "max": 3.31,
+      "limit": 12
+    },
+    "char_stats.install.fx_us_per_effect_ms": {
+      "median": 37.432,
+      "median_max": 37.432,
+      "worst": 37.432
+    },
+    "char_stats.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_stats.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_stats.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_stats.install.jit_all_methods": {
+      "median": 221,
+      "median_max": 221,
+      "worst": 221
+    },
+    "char_stats.install.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "char_stats.install.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_stats.install.main_bytes_per_frame": {
+      "min": 5855.6,
+      "max": 5855.6,
+      "limit": 14048
+    },
+    "char_stats.install.nodes": {
+      "min": 0,
+      "max": 0,
+      "limit": 16
+    },
+    "char_stats.install.objects": {
+      "min": 2,
+      "max": 2,
+      "limit": 18
+    },
+    "char_stats.install.total_bytes_per_frame": {
+      "median": 5855.6,
+      "median_max": 5855.6,
+      "worst": 5855.6
+    },
+    "char_stats.install.wrappers_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
+      "limit": 1
+    },
+    "char_stats.session.finalized_godot_per_frame": {
+      "min": 0,
+      "max": 0,
+      "limit": 1
+    },
+    "char_stats.session.finalized_other_per_frame": {
+      "min": 0.38,
+      "max": 0.38,
+      "limit": 1
+    },
+    "char_stats.session.frame_median_ms": {
+      "median": 9.917,
+      "median_max": 9.917,
+      "worst": 9.917
+    },
+    "char_stats.session.frame_p99_ms": {
+      "median": 23.542,
+      "median_max": 23.542,
+      "worst": 23.542
+    },
+    "char_stats.session.frame_worst_ms": {
+      "median": 29.983,
+      "median_max": 29.983,
+      "worst": 29.983
+    },
+    "char_stats.session.fx_bytes_per_effect_frame": {
+      "min": 3.31,
+      "max": 3.31,
+      "limit": 12
+    },
+    "char_stats.session.fx_us_per_effect_ms": {
+      "median": 22.784,
+      "median_max": 22.784,
+      "worst": 22.784
+    },
+    "char_stats.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_stats.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_stats.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_stats.session.jit_all_methods": {
+      "median": 221,
+      "median_max": 221,
+      "worst": 221
+    },
+    "char_stats.session.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "char_stats.session.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_stats.session.main_bytes_per_frame": {
+      "min": 5854.7,
+      "max": 5854.7,
+      "limit": 14047
+    },
+    "char_stats.session.nodes": {
+      "min": 0,
+      "max": 0,
+      "limit": 16
+    },
+    "char_stats.session.objects": {
+      "min": 3,
+      "max": 3,
+      "limit": 19
+    },
+    "char_stats.session.total_bytes_per_frame": {
+      "median": 5854.7,
+      "median_max": 5854.7,
+      "worst": 5854.7
+    },
+    "char_stats.session.wrappers_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
+      "limit": 1
+    },
+    "char_tab.install.finalized_godot_per_frame": {
+      "min": 0.01,
+      "max": 0.01,
+      "limit": 1
+    },
+    "char_tab.install.finalized_other_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
+      "limit": 1
+    },
+    "char_tab.install.frame_median_ms": {
+      "median": 10.263,
+      "median_max": 10.263,
+      "worst": 10.263
+    },
+    "char_tab.install.frame_p99_ms": {
+      "median": 25.378,
+      "median_max": 25.378,
+      "worst": 25.378
+    },
+    "char_tab.install.frame_worst_ms": {
+      "median": 34.229,
+      "median_max": 34.229,
+      "worst": 34.229
+    },
+    "char_tab.install.fx_bytes_per_effect_frame": {
+      "min": 3.35,
+      "max": 3.35,
+      "limit": 12
+    },
+    "char_tab.install.fx_us_per_effect_ms": {
+      "median": 30.609,
+      "median_max": 30.609,
+      "worst": 30.609
+    },
+    "char_tab.install.gc0": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_tab.install.gc1": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_tab.install.gc2": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_tab.install.jit_all_methods": {
+      "median": 63,
+      "median_max": 63,
+      "worst": 63
+    },
+    "char_tab.install.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "char_tab.install.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_tab.install.main_bytes_per_frame": {
+      "min": 4129.3,
+      "max": 4129.3,
+      "limit": 12322
+    },
+    "char_tab.install.nodes": {
+      "min": -20,
+      "max": -20,
+      "limit": -4
+    },
+    "char_tab.install.objects": {
+      "min": -2,
+      "max": -2,
+      "limit": 14
+    },
+    "char_tab.install.total_bytes_per_frame": {
+      "median": 4129.3,
+      "median_max": 4129.3,
+      "worst": 4129.3
+    },
+    "char_tab.install.wrappers_per_frame": {
+      "min": 0.36,
+      "max": 0.36,
+      "limit": 1
+    },
+    "char_tab.session.finalized_godot_per_frame": {
+      "min": 0.01,
+      "max": 0.01,
+      "limit": 1
+    },
+    "char_tab.session.finalized_other_per_frame": {
+      "min": 0.37,
+      "max": 0.37,
+      "limit": 1
+    },
+    "char_tab.session.frame_median_ms": {
+      "median": 12.831,
+      "median_max": 12.831,
+      "worst": 12.831
+    },
+    "char_tab.session.frame_p99_ms": {
+      "median": 36.552,
+      "median_max": 36.552,
+      "worst": 36.552
+    },
+    "char_tab.session.frame_worst_ms": {
+      "median": 48.3,
+      "median_max": 48.3,
+      "worst": 48.3
+    },
+    "char_tab.session.fx_bytes_per_effect_frame": {
+      "min": 4.06,
+      "max": 4.06,
+      "limit": 13
+    },
+    "char_tab.session.fx_us_per_effect_ms": {
+      "median": 30.187,
+      "median_max": 30.187,
+      "worst": 30.187
+    },
+    "char_tab.session.gc0": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_tab.session.gc1": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_tab.session.gc2": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "char_tab.session.jit_all_methods": {
+      "median": 61,
+      "median_max": 61,
+      "worst": 61
+    },
+    "char_tab.session.jit_methods": {
+      "min": 0,
+      "max": 0,
+      "limit": 8
+    },
+    "char_tab.session.jit_ms": {
+      "median": 0,
+      "median_max": 0,
+      "worst": 0
+    },
+    "char_tab.session.main_bytes_per_frame": {
+      "min": 4228.7,
+      "max": 4228.7,
+      "limit": 12421
+    },
+    "char_tab.session.nodes": {
+      "min": -20,
+      "max": -20,
+      "limit": -4
+    },
+    "char_tab.session.objects": {
+      "min": 12,
+      "max": 12,
+      "limit": 28
+    },
+    "char_tab.session.total_bytes_per_frame": {
+      "median": 4228.7,
+      "median_max": 4228.7,
+      "worst": 4228.7
+    },
+    "char_tab.session.wrappers_per_frame": {
+      "min": 0.48,
+      "max": 0.48,
+      "limit": 1
+    },
     "field.install.gc0": {
       "min": 26,
       "max": 27,
@@ -124,6 +489,106 @@
       "min": 1498862440,
       "max": 1501367968,
       "limit": 1533900856
+    },
+    "gpu.char_stats.buffer_mem_mb": {
+      "min": 65.4,
+      "max": 65.4,
+      "limit": 70
+    },
+    "gpu.char_stats.draw_calls": {
+      "min": 1181,
+      "max": 1181,
+      "limit": 1193
+    },
+    "gpu.char_stats.gpu_avg_ms": {
+      "median": 7.088,
+      "median_max": 7.088,
+      "worst": 7.088
+    },
+    "gpu.char_stats.gpu_max_ms": {
+      "median": 41.367,
+      "median_max": 41.367,
+      "worst": 41.367
+    },
+    "gpu.char_stats.objects_drawn": {
+      "min": 4244,
+      "max": 4244,
+      "limit": 4287
+    },
+    "gpu.char_stats.primitives": {
+      "min": 1225555,
+      "max": 1225555,
+      "limit": 1237811
+    },
+    "gpu.char_stats.render_cpu_avg_ms": {
+      "median": 5.714,
+      "median_max": 5.714,
+      "worst": 5.714
+    },
+    "gpu.char_stats.render_cpu_max_ms": {
+      "median": 23.04,
+      "median_max": 23.04,
+      "worst": 23.04
+    },
+    "gpu.char_stats.texture_mem_mb": {
+      "min": 230.2,
+      "max": 230.2,
+      "limit": 235
+    },
+    "gpu.char_stats.video_mem_mb": {
+      "min": 361.7,
+      "max": 361.7,
+      "limit": 369
+    },
+    "gpu.char_tab.buffer_mem_mb": {
+      "min": 65.4,
+      "max": 65.4,
+      "limit": 70
+    },
+    "gpu.char_tab.draw_calls": {
+      "min": 1187,
+      "max": 1187,
+      "limit": 1199
+    },
+    "gpu.char_tab.gpu_avg_ms": {
+      "median": 5.85,
+      "median_max": 5.85,
+      "worst": 5.85
+    },
+    "gpu.char_tab.gpu_max_ms": {
+      "median": 31.445,
+      "median_max": 31.445,
+      "worst": 31.445
+    },
+    "gpu.char_tab.objects_drawn": {
+      "min": 4252,
+      "max": 4252,
+      "limit": 4295
+    },
+    "gpu.char_tab.primitives": {
+      "min": 1225617,
+      "max": 1225617,
+      "limit": 1237874
+    },
+    "gpu.char_tab.render_cpu_avg_ms": {
+      "median": 6.173,
+      "median_max": 6.173,
+      "worst": 6.173
+    },
+    "gpu.char_tab.render_cpu_max_ms": {
+      "median": 35.326,
+      "median_max": 35.326,
+      "worst": 35.326
+    },
+    "gpu.char_tab.texture_mem_mb": {
+      "min": 230.2,
+      "max": 230.2,
+      "limit": 235
+    },
+    "gpu.char_tab.video_mem_mb": {
+      "min": 361.7,
+      "max": 361.7,
+      "limit": 369
     },
     "gpu.hover.buffer_mem_mb": {
       "min": 63,
@@ -426,54 +891,54 @@
       "limit": 317
     },
     "gpu.open.myinfo.buffer_mem_mb": {
-      "min": 63.1,
-      "max": 63.1,
-      "limit": 68
+      "min": 58.4,
+      "max": 58.4,
+      "limit": 63
     },
     "gpu.open.myinfo.draw_calls": {
-      "min": 896,
-      "max": 896,
-      "limit": 905
+      "min": 871,
+      "max": 871,
+      "limit": 880
     },
     "gpu.open.myinfo.gpu_avg_ms": {
-      "median": 3.923,
-      "median_max": 10.641,
-      "worst": 10.641
+      "median": 6.641,
+      "median_max": 6.641,
+      "worst": 6.641
     },
     "gpu.open.myinfo.gpu_max_ms": {
-      "median": 7.628,
-      "median_max": 10.747,
-      "worst": 10.747
+      "median": 16.478,
+      "median_max": 16.478,
+      "worst": 16.478
     },
     "gpu.open.myinfo.objects_drawn": {
-      "min": 3275,
-      "max": 3275,
-      "limit": 3308
+      "min": 3213,
+      "max": 3213,
+      "limit": 3246
     },
     "gpu.open.myinfo.primitives": {
-      "min": 1120838,
-      "max": 1120838,
-      "limit": 1132047
+      "min": 1120009,
+      "max": 1120009,
+      "limit": 1131210
     },
     "gpu.open.myinfo.render_cpu_avg_ms": {
-      "median": 1.386,
-      "median_max": 1.506,
-      "worst": 1.506
+      "median": 3.404,
+      "median_max": 3.404,
+      "worst": 3.404
     },
     "gpu.open.myinfo.render_cpu_max_ms": {
-      "median": 1.75,
-      "median_max": 2.132,
-      "worst": 2.132
+      "median": 6.023,
+      "median_max": 6.023,
+      "worst": 6.023
     },
     "gpu.open.myinfo.texture_mem_mb": {
-      "min": 187.9,
-      "max": 187.9,
-      "limit": 192
+      "min": 189.8,
+      "max": 189.8,
+      "limit": 194
     },
     "gpu.open.myinfo.video_mem_mb": {
-      "min": 324.1,
-      "max": 326.1,
-      "limit": 335
+      "min": 306.3,
+      "max": 306.3,
+      "limit": 313
     },
     "gpu.open.options.buffer_mem_mb": {
       "min": 56.3,
@@ -2171,54 +2636,54 @@
       "worst": 0
     },
     "open.myinfo.install.jit_all_methods": {
-      "median": 99,
-      "median_max": 103,
-      "worst": 103
+      "median": 278,
+      "median_max": 278,
+      "worst": 278
     },
     "open.myinfo.install.jit_methods": {
-      "min": 92,
-      "max": 96,
-      "limit": 108
+      "min": 277,
+      "max": 277,
+      "limit": 285
     },
     "open.myinfo.install.jit_ms": {
-      "median": 13.314,
-      "median_max": 14.335,
-      "worst": 14.335
+      "median": 101.238,
+      "median_max": 101.238,
+      "worst": 101.238
     },
     "open.myinfo.install.kept_objects": {
-      "min": 9,
-      "max": 9,
-      "limit": 73
+      "min": 12,
+      "max": 12,
+      "limit": 76
     },
     "open.myinfo.install.main_bytes": {
-      "min": 22004024,
-      "max": 22017376,
-      "limit": 22471076
+      "min": 3137496,
+      "max": 3137496,
+      "limit": 3200246
     },
     "open.myinfo.install.ms": {
-      "median": 102.856,
-      "median_max": 160.568,
-      "worst": 160.568
+      "median": 211.29,
+      "median_max": 211.29,
+      "worst": 211.29
     },
     "open.myinfo.install.nodes": {
-      "min": 976,
-      "max": 976,
-      "limit": 1006
+      "min": 51,
+      "max": 51,
+      "limit": 67
     },
     "open.myinfo.install.objects": {
-      "min": 1208,
-      "max": 1208,
-      "limit": 1245
+      "min": 165,
+      "max": 165,
+      "limit": 181
     },
     "open.myinfo.install.total_bytes": {
-      "median": 31185800,
-      "median_max": 31198568,
-      "worst": 31198568
+      "median": 17299776,
+      "median_max": 17299776,
+      "worst": 17299776
     },
     "open.myinfo.install.wrappers_kept": {
-      "min": 1237,
-      "max": 1237,
-      "limit": 1299
+      "min": 173,
+      "max": 173,
+      "limit": 189
     },
     "open.myinfo.repeat.atlas_main_reads": {
       "min": 0,
@@ -2246,59 +2711,59 @@
       "limit": 2
     },
     "open.myinfo.repeat.jit_all_methods": {
-      "median": 48.5,
-      "median_max": 75,
-      "worst": 267
+      "median": 34,
+      "median_max": 34,
+      "worst": 86
     },
     "open.myinfo.repeat.jit_methods": {
       "min": 1,
-      "max": 6,
-      "limit": 19
+      "max": 3,
+      "limit": 13
     },
     "open.myinfo.repeat.jit_ms": {
-      "median": 0.214,
-      "median_max": 0.35,
-      "worst": 0.844
+      "median": 0.294,
+      "median_max": 0.294,
+      "worst": 0.453
     },
     "open.myinfo.repeat.kept_objects": {
-      "min": 1,
-      "max": 3,
-      "limit": 21
+      "min": 0,
+      "max": 1,
+      "limit": 18
     },
     "open.myinfo.repeat.main_bytes": {
-      "min": 8823064,
-      "max": 8895304,
-      "limit": 9145451
+      "min": 1616608,
+      "max": 1619904,
+      "limit": 1655599
     },
     "open.myinfo.repeat.ms": {
-      "median": 58.634,
-      "median_max": 64.638,
-      "worst": 80.873
+      "median": 33.784,
+      "median_max": 33.784,
+      "worst": 132.556
     },
     "open.myinfo.repeat.nodes": {
-      "min": 976,
-      "max": 976,
-      "limit": 1006
+      "min": 51,
+      "max": 51,
+      "limit": 67
     },
     "open.myinfo.repeat.objects": {
-      "min": 1200,
-      "max": 1200,
-      "limit": 1236
+      "min": 155,
+      "max": 155,
+      "limit": 171
     },
     "open.myinfo.repeat.total_bytes": {
-      "median": 18045040,
-      "median_max": 18046384,
-      "worst": 18076720
+      "median": 9486868,
+      "median_max": 9486868,
+      "worst": 9488576
     },
     "open.myinfo.repeat.wrappers_kept": {
-      "min": 1091,
-      "max": 1092,
-      "limit": 1148
+      "min": 131,
+      "max": 132,
+      "limit": 149
     },
     "open.myinfo.repeat1.kept_objects": {
-      "min": 1,
-      "max": 3,
-      "limit": 69
+      "min": 0,
+      "max": 0,
+      "limit": 64
     },
     "open.myinfo.session.atlas_main_reads": {
       "min": 0,
@@ -2326,54 +2791,54 @@
       "limit": 2
     },
     "open.myinfo.session.jit_all_methods": {
-      "median": 98.75,
-      "median_max": 101.5,
-      "worst": 106
+      "median": 277,
+      "median_max": 277,
+      "worst": 277
     },
     "open.myinfo.session.jit_methods": {
-      "min": 93,
-      "max": 96,
-      "limit": 107
+      "min": 276,
+      "max": 276,
+      "limit": 284
     },
     "open.myinfo.session.jit_ms": {
-      "median": 13.31,
-      "median_max": 16.175,
-      "worst": 20.399
+      "median": 44.408,
+      "median_max": 44.408,
+      "worst": 44.408
     },
     "open.myinfo.session.kept_objects": {
-      "min": 9,
-      "max": 9,
-      "limit": 73
+      "min": 15,
+      "max": 15,
+      "limit": 79
     },
     "open.myinfo.session.main_bytes": {
-      "min": 22002568,
-      "max": 22017072,
-      "limit": 22471918
+      "min": 3146168,
+      "max": 3146168,
+      "limit": 3209092
     },
     "open.myinfo.session.ms": {
-      "median": 98.344,
-      "median_max": 119.939,
-      "worst": 143.236
+      "median": 100.73,
+      "median_max": 100.73,
+      "worst": 100.73
     },
     "open.myinfo.session.nodes": {
-      "min": 976,
-      "max": 976,
-      "limit": 1006
+      "min": 51,
+      "max": 51,
+      "limit": 67
     },
     "open.myinfo.session.objects": {
-      "min": 1208,
-      "max": 1208,
-      "limit": 1245
+      "min": 165,
+      "max": 165,
+      "limit": 181
     },
     "open.myinfo.session.total_bytes": {
-      "median": 31185676,
-      "median_max": 31192140,
-      "worst": 31198264
+      "median": 17308984,
+      "median_max": 17308984,
+      "worst": 17308984
     },
     "open.myinfo.session.wrappers_kept": {
-      "min": 1237,
-      "max": 1237,
-      "limit": 1299
+      "min": 173,
+      "max": 173,
+      "limit": 189
     },
     "open.options.install.atlas_main_reads": {
       "min": 0,

@@ -63,8 +63,8 @@ public sealed class GroupChatBook
     public Func<IGroupMessengerUi> Messenger = () => null;
     /// <summary>GetLocalPlayerName @0x14137e410 (:421): the local player's name (vfunc_77), "" without one.</summary>
     public Func<string> LocalName = () => "";
-    /// <summary>The Buddy settings' refuse group chat invite option (Unk_ChatSettings m_refuseInvite, CGameOption).
-    /// STILL-OPEN: the option dialog's setting is not ported, so false.</summary>
+    /// <summary>The option dialog's refuse group chat invite option (Unk_ChatSettings m_refuseInvite, CGameOption); the session
+    /// gives the account's stored one.</summary>
     public Func<bool> RefuseInvite = () => false;
     /// <summary>CBlockManager::FindBlockedAction(2) with GetBlockActionMessage(.., 2): the block's message, or null when chat
     /// is not blocked (the host's <see cref="BlockBook.BlockedMessage"/>).</summary>

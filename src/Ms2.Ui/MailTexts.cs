@@ -107,9 +107,13 @@ public sealed class MailTexts
         catch (System.Xml.XmlException) { return null; }
     }
 
+    /// <summary>The template a string update event brought for an id (<see cref="GameTables.UpdatedMail"/>), before the files' one.</summary>
+    public Func<int, SystemMail> Updated = _ => null;
+
     /// <summary>CSystemMailContent::GetMail: null for an id with no template (0 included).</summary>
     public SystemMail GetMail(int id)
     {
+        if (id != 0 && Updated(id) is { } now) return new SystemMail(id, objectWords(now.Sender), objectWords(now.Subject), objectWords(now.Content));
         if (system.TryGetValue(id, out var had)) return had;
         return rows.TryGetValue(id, out var m)
             ? system[id] = new SystemMail(id, objectWords(m.Sender), objectWords(m.Subject), objectWords(m.Content))

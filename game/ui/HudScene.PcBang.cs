@@ -99,6 +99,9 @@ public partial class HudScene
             Send = p => live?.SendPcBangBonus(p),
             ServerTick = () => (uint)Math.Max(0, live?.ServerTick ?? 0),
             PlayerLevel = () => hudModel.HasLocalPlayer ? hudModel.Player.Level : 1,
+            ItemUsableState = PremiumItemUsableState,
+            PlaySound = key => FieldAudio.Instance?.PlayUi(key),   // cash_Buy, system_pcbang_gift{0}
+            WornFor = item => inventory?.WornCompare(item),
             ShowRewardBox = gift =>
             {
                 var box = MessageBoxQueue.Create(0x11, tables.Common(0xad4) ?? "", null, "");

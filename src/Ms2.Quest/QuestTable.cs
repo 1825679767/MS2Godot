@@ -256,6 +256,42 @@ public sealed partial class QuestTable
         Wire(featureOn);
     }
 
+    // a quest's completion exp and money as the files give them, once rates were applied
+    Dictionary<uint, (int Exp, int Money)> fileRewards;
+
+    /// <summary>
+    /// QuestDataTable::FUN_14074ee30 (@0x14074ee30, questdata.cpp:2349), after the global factor packet: every quest's completion exp
+    /// and money times the rates of its type and level (each cut to an int), and the rates kept for the relative rewards. The client
+    /// runs it once a process on its own table; ours outlives a session, so the rates always go over the files' values and null
+    /// puts those back.
+    /// </summary>
+    /// <param name="rates">(exp, meso) of a quest type and level.</param>
+    public void ApplyRates(Func<int, int, (float Exp, float Meso)> rates)
+    {
+        if (rates == null)
+        {
+            if (fileRewards == null) return;
+            foreach (var (id, file) in fileRewards)
+            {
+                var r = questById[id].Complete;
+                (r.Exp, r.Money, r.ExpRate, r.MesoRate) = (file.Exp, file.Money, 1f, 1f);
+            }
+            fileRewards = null;
+            return;
+        }
+        fileRewards ??= new();
+        foreach (var (id, d) in quests)
+        {
+            var r = d.Complete;
+            if (!fileRewards.TryGetValue(id, out var file)) fileRewards[id] = file = (r.Exp, r.Money);
+            var (exp, meso) = rates(d.Type, d.Level);
+            r.Exp = (int)((float)file.Exp * exp);
+            r.Money = (int)((float)file.Money * meso);
+            r.ExpRate = exp;
+            r.MesoRate = meso;
+        }
+    }
+
     /// <summary>The table's functions over its own data: set by the constructor, and again on a table read from a cache.</summary>
     void Wire(Func<string, bool> featureOn)
     {

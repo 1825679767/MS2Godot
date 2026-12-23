@@ -148,6 +148,7 @@ public sealed class PaybackDialogController : UiController
         };
         param.Rows.Add(row);
         param.Buy = (pa, prices) => ConfirmBuy(item, row, pa, prices);
+        param.Tooltip = (args, pa) => MeratProductTooltip.OfBillRow(Model, args, pa, Host?.Player?.Translate);
         return param;
     }
 

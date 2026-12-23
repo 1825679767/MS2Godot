@@ -54,6 +54,13 @@ public sealed partial class NpcLayer
         /// the spawn on (<see cref="ReadClips"/>), taken as <see cref="Clips"/> by the first clip made once it is done; until
         /// then a first play reads its clip in its frame as before.</summary>
         public Task<ClipSet> ClipRead;
+        /// <summary>The nif's own controllers that go on beside the sequences (<see cref="FreeControllers"/>; the ghost stump's
+        /// bats), null for none; read with <see cref="Clips"/>.</summary>
+        public KfAnimation Free;
+        /// <summary>The off-screen gate's reach under <see cref="Free"/>.</summary>
+        public float FreeReach;
+        /// <summary><see cref="Free"/> as the clip every body's second player plays, made by the first.</summary>
+        public Godot.Animation FreeClip;
     }
 
     /// <summary>The model's get-up sequence (Damg_C) id, -1 when the kfm has none; looked up once per model.</summary>
@@ -500,7 +507,7 @@ public sealed partial class NpcLayer
         var seq = m.Kfm.ById(seqId);
         if (seq == null) return null;
         MainThreadClipReads++;
-        try { c = ReadClip(packs, mb.Spec, m.Folder, m.Data, seq, CompanionKeys(m)); }
+        try { c = ReadClip(packs, mb.Spec, m.Folder, m.Data, m.Kfm.Root, seq, CompanionKeys(m)); }
         catch (Exception ex) { GD.PushWarning($"kf {ClipEntry(m.Folder, seq)}: {ex.Message}"); return null; }
         return MakeClip(m, seqId, c, bones);
     }
@@ -529,19 +536,21 @@ public sealed partial class NpcLayer
         foreach (var w in set.Warnings) GD.PushWarning(w);
         if (set.Companion != null) companionKeys.TryAdd(set.CompanionEntry, set.Companion);
         m.Clips = set.Clips;
+        m.Free = set.Free;
+        m.FreeReach = set.FreeReach;
         ListKeyEffects(m);
     }
 
     static string ClipEntry(string folder, KfmFile.Sequence seq) => KfmFile.ResolveIn(folder, seq.KfPath);
 
-    /// <summary>The sequence's clip data from its kf (null when the kf is not in the pack); no engine call, so a worker may
-    /// read it. Throws what the kf's load throws.</summary>
-    static ClipData ReadClip(PackSet packs, NifSpec spec, string folder, ModelData md, KfmFile.Sequence seq,
+    /// <summary>The sequence's clip data from its kf (null when the kf is not in the pack), moving what lies under the kfm's model
+    /// root <paramref name="root"/> only (<see cref="KfAnimation.On"/>); no engine call, so a worker may read it. Throws what the kf's load throws.</summary>
+    static ClipData ReadClip(PackSet packs, NifSpec spec, string folder, ModelData md, string root, KfmFile.Sequence seq,
         Dictionary<string, List<(double time, string text)>> companion)
     {
         string entry = ClipEntry(folder, seq);
         if (!packs.Exists(NpcArchive, entry)) return null;
-        var kf = KfAnimation.Read(spec, packs.Read(NpcArchive, entry), seq.Name);
+        var kf = KfAnimation.Read(spec, packs.Read(NpcArchive, entry), seq.Name).On(md, root);
         var c = new ClipData { Kf = kf, Reach = World.OffscreenAnimation.Reach(md, kf) };
         // the kf's keys with the kfm's companion xml's (NiTextKeyExtraData::LoadBinary): its "end" key may be there,
         // the first one in that order; then in time order once, as the sequence throws them, so a cast walks them
@@ -710,6 +719,47 @@ public sealed partial class NpcLayer
         TargetBar?.Invoke()?.Spawned(n.ObjectId);  // CNpc init (unit_14108e1e0_npcactorandvibrate.cpp:578-580): a living tag-4 npc's bar
     }
 
+    // bodies on the skeleton route whose model's clip read, which finds the nif's own controllers, is not done yet
+    readonly List<Inst> pendingFree = new();
+
+    /// <summary>The body's own controllers on its skeleton (<see cref="FreeControllers.Play"/>), when its model has any; false while
+    /// the model's worker read (<see cref="Model.ClipRead"/>) is not done.</summary>
+    bool PlayFree(Inst i)
+    {
+        var m = i.Model;
+        if (m.ClipRead is { } read)
+        {
+            if (!read.IsCompleted) return false;
+            TakeClipRead(m);
+        }
+        if (m.Free == null || i.ModelNode == null || i.Skel == null) return true;
+        var player = FreeControllers.Play(i.ModelNode, m.FreeClip ??= ClipCache.Build(m.Free, m.Data));
+        Gate()?.AddLive(player, i.ModelNode, m.FreeReach, FreeControllers.MayStop);
+        return true;
+    }
+
+    /// <summary>The bodies built before their model's clip read was done get their own controllers once it is.</summary>
+    void PlayPendingFree()
+    {
+        for (int k = pendingFree.Count - 1; k >= 0; k--)
+        {
+            var i = pendingFree[k];
+            bool gone = i.Root == null || !GodotObject.IsInstanceValid(i.Root) || !GodotObject.IsInstanceValid(i.ModelNode) || i.Baked != null;
+            if (gone || PlayFree(i)) pendingFree.RemoveAt(k);
+        }
+    }
+
+    /// <summary>The body's bake draws its own controllers from here on, from where their player was.</summary>
+    void FreeToBake(Inst i)
+    {
+        if (FreeControllers.Of(i.ModelNode) is not { } player) return;
+        gate?.Settle(player);
+        i.Baked.FreeFrom(player.CurrentAnimationPosition);
+        gate?.Remove(player);
+        i.ModelNode.RemoveChild(player);
+        player.QueueFree();
+    }
+
     static readonly NodePath ModelPath = "Model";
     static readonly NodePath HpBarPath = "HpBar";   // CombatLayer.HpBar's fallback bar under the root
 
@@ -759,6 +809,7 @@ public sealed partial class NpcLayer
             i.MayStop ??= () => MayStop(i);
             gate.AddLive(i.Player, i.ModelNode, gate.ReachOf(model.Data, null), i.MayStop, poseFree: i.Baked != null);
         }
+        if (i.Baked == null && model.Data.Controlled.Count > 0 && !PlayFree(i) && !pendingFree.Contains(i)) pendingFree.Add(i);
         // PCBase::vfunc_10 (pcbase.cpp:919) from CNpc::vfunc_10 (unit_14108e1e0_npcactorandvibrate.cpp:526): the face's group is
         // the Npc library's group of the row's emotion id. An npc is no MyPC, so its frames wait for their textures
         // (CTextureAnimation state 1). A rebuilt body (NpcNotice mode 2) gets a new face on the new body.
@@ -1424,6 +1475,7 @@ public sealed partial class NpcLayer
             i.FaceTex?.Release();
             i.Baked = bake.Apply(i.Visual);
             i.Baked.Bind(i.Skel);
+            FreeToBake(i);
             var lib = p.GetAnimationLibrary(DefaultLibrary);
             foreach (var name in lib.GetAnimationList())
             {
@@ -2197,6 +2249,22 @@ public sealed partial class NpcLayer
         if (Tags == null) return;
         Tags.AddNpc(i.Root, i.Placeholder ? null : i.Visual, table.Find(i.NpcId), i.PetAdd, tamingMax, i.Talk?.MaidUid ?? 0);
         if (i.Dead) Tags.Died(i.Root);
+    }
+
+    /// <summary>CPetManager::OnPetRenamed's first part (@0x140c8a140, petmanager.cpp:873-880): the owner's pet takes the name
+    /// (CPet::vfunc_76) and its tag is built again with it; an empty name shows the pet name table's
+    /// (<see cref="Ms2.Ui.Items.PetActor.TagText"/>). False when the owner has no pet here.</summary>
+    public bool RenamePet(int ownerObjectId, string name)
+    {
+        if (ownerObjectId == 0) return false;
+        foreach (var (id, i) in inst)
+        {
+            if (!i.Pet || i.PetOwner != ownerObjectId || i.PetAdd == null) continue;
+            i.PetAdd = i.PetAdd with { Name = name ?? "" };
+            RetagPet(id, i.TamingMax);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>The FieldAddPet an id's pet was made from; null for none.</summary>
@@ -3893,6 +3961,8 @@ public sealed partial class NpcLayer
         Now += dt;
         playout?.Update(Now, dt);
         AnimClock.Tick(dt);
+        // after the clock's step: a player made here takes its first own step next frame
+        if (pendingFree.Count > 0) PlayPendingFree();
         long nowMs = NowMs;
         Vector3? me = null; bool viewerRead = false;
         if (leaving.Count > 0) Leave();

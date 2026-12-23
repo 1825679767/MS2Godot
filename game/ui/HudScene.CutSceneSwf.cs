@@ -23,8 +23,8 @@ namespace Ms2Godot.Ui;
 /// Sound fade during cut scenes (SetSoundFade @0x14190f270, uicutscenemovie.cpp:197-213) is driven by
 /// <see cref="Ms2.Ui.Hud.CutSceneMovie.SoundFade"/> (<see cref="FieldAudio.CutSceneSoundFade"/>).
 /// Deviation from the client: the swf plays at its own frame rate on the real clock, following its stream sound
-/// (<see cref="CutSceneMovieController.StepSwf"/>). The client ran it at the pane movie's 24 fps (sfr_gfx_01i.cpp:3177, FrameTime
-/// from the level-0 movie only), so the 60 fps cut scenes ran 2.5x their length, long after their sound.
+/// (<see cref="CutSceneMovieController.StepSwf"/>). The client runs it at the root movie's 60 fps, at most one movie frame per
+/// game frame.
 /// STILL-OPEN: a non-zero start offset (no client caller passes one).
 /// </summary>
 public partial class HudScene
