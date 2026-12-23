@@ -100,6 +100,8 @@ public partial class HudScene
             ServerTick = () => (uint)Math.Max(0, live?.ServerTick ?? 0),
             PlayerLevel = () => hudModel.HasLocalPlayer ? hudModel.Player.Level : 1,
             WornFor = item => inventory?.WornCompare(item),
+            ItemUsableState = data => itemUse?.UsableState(Ms2.Ui.Items.Item.Create(tables.Items, data.Id, 1)) ?? 0,   // uipcbangdialog.cpp:561
+            PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             ShowRewardBox = gift =>
             {
                 var box = MessageBoxQueue.Create(0x11, tables.Common(0xad4) ?? "", null, "");

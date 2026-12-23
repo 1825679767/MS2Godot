@@ -73,6 +73,7 @@ public partial class HudScene
         mailsWatched = true;
         var book = live.Mails;
         book.Texts = MailTexts();
+        book.HasTutorial = FieldHasTutorial;
         live.MailListOpen = () => MailOpen;
         void Notice(string text, int type, bool log)
         {

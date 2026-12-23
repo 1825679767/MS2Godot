@@ -24,6 +24,7 @@ public partial class HudScene
         var book = live.EnchantBook;
         book.IsGms2 = live.GameProfile.IsGms2;
         book.Send = live.SendEnchant;
+        book.CanUseItem = item => item?.Record is { } e && live.CanUseOwnItem(e);
         // vfunc_85 @0x1419bfca0 and OnSelectItem (uiitemenchantdialog.cpp:566, 747): FUN_141b213c0, a talk without an npc, sends
         // mode 6 with GetTalkNpcId (the npc data id, else the special npc); a field npc's talk sends mode 4
         book.Talk = () => (live.TalkWithoutNpc(), live.TalkNpcDataId);

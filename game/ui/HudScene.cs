@@ -1585,6 +1585,8 @@ public partial class HudScene : Node, IUiStageHost
         ActionTooltip = new ActionTooltipController
         {
             HasPlayer = () => Ms2Godot.Net.LiveSession.Instance is { HasLocalPlayer: true },
+            // Unk_ActionKeyManager::IsEnabled: off while the player observes (stateobserver.cpp:405, :425)
+            Enabled = () => Ms2Godot.Net.LiveSession.Instance is not { } ls || ls.OwnCurStateIdNow != StateObserverController.StateId,
             Current = Code,
             Caption = ActionTooltipCaption,
             Title = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.ActionKeyTitle(Code()) : "",
@@ -5433,6 +5435,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchQuickSlotState();
         WireClosetTabs();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        expBarCtrl.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
             p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);

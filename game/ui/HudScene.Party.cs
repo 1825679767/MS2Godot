@@ -384,6 +384,8 @@ public partial class HudScene
                 FieldUserByName = live != null ? live.ProxyUserByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
+                // FindProxyObject(own object id)->GetTally()->Sum() (uipartydialog.cpp:2004-2008), 0 without a proxy
+                OwnTrophy = () => Ms2Godot.Net.LiveSession.Instance is { } own ? own.Me.ProxyTrophySum(own.SelfObjectId) ?? 0 : 0,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
                 InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
                 IsGms2 = Gms2Community,
