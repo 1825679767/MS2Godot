@@ -5809,8 +5809,8 @@ public partial class LiveSession : Node
             int n0 = Session.List().Count;
             // MS2_LIVE_DELETE_NAME: that character instead of the last; a name that is not on the list deletes nobody
             string wanted = TestHooks.Env(Hook.LIVE_DELETE_NAME);
-            int at = string.IsNullOrEmpty(wanted) ? n0 - 1 : Session.List().FindIndex(c => c.User.Name == wanted);
-            if (at < 0) { GD.Print("live: delete run failed: the character is not on the list"); tree.Quit(1); return; }
+            int at = Ms2.Ui.ScriptedDelete.Row(Session.List().ConvertAll(c => c.User.Name), wanted);
+            if (at < 0) { GD.PrintErr($"live: delete run failed: '{wanted}' is not on the list of {n0}, nobody is deleted"); tree.Quit(1); return; }
             string victim = Session.List()[at].User.Name;
             // the row is selected as a click selects it: the box's answer compares the typed name with the previewed character's
             // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
