@@ -2207,8 +2207,11 @@ public sealed partial class GameTables
     };
     /// <summary>The chat colours by key (<see cref="ChatColorKeys"/>).</summary>
     public readonly Dictionary<string, uint> ChatTextColors = ChatColorKeys.ToDictionary(k => k, _ => 0xffffffu);
-    /// <summary>s_color<paramref name="n"/> (<see cref="ChatColorKeys"/>).</summary>
-    public uint ChatColor(int n) => ChatTextColors[ChatColorKeys[n]];
+    /// <summary>s_color25, the dungeon help lines' colour: no constant sets it (FUN_14183e690 @0x14183e690 writes s_color0 .. 24
+    /// only), so it keeps the exe's initial value (texttohtml.cpp:62).</summary>
+    public const uint DungeonHelpColor = 0xa493fe;
+    /// <summary>s_color<paramref name="n"/> (<see cref="ChatColorKeys"/>; 25 = <see cref="DungeonHelpColor"/>).</summary>
+    public uint ChatColor(int n) => n == 25 ? DungeonHelpColor : ChatTextColors[ChatColorKeys[n]];
     /// <summary>MentoringDataTable m_bShowIcon (+0x30, mentoringdatatable.cpp:37 default true): table/MentoringConfig.xml
     /// &lt;ms2&gt;&lt;MentoringConfig isShowIcon&gt; (LoadConfig :77, XmlGetAttr bool).</summary>
     public bool MentoringShowIcon = true;

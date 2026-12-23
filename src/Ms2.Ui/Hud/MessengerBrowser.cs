@@ -33,6 +33,8 @@ public static class TalkKind
     /// <summary>SubjectSetting "party" (messengerdata.cpp:561): the party chat lines; NoticeSetting "party" (:299): the party
     /// notice lines (FUN_1412751b0(.., 0xe)); SubjectSetting "partyInvite": the invite line (FUN_141a239e0).</summary>
     public const int PartyChat = 2, PartyNotice = 0xe, PartyInvite = 0x19;
+    /// <summary>SubjectSetting "dungeonHelp": a party looks for a dungeon helper or for members (uimessenger.cpp:3033, :3065).</summary>
+    public const int DungeonHelp = 0x1b;
     /// <summary>SubjectSetting::FUN_141481e90 never hides it: the top layer notices (ShowTopLayerNotify @0x141275400).</summary>
     public const int TopLayer = 0x1d;
 }
@@ -447,6 +449,38 @@ public sealed class MessengerBrowser
             return ClientFormat.Format(Tables.Common("s_html_chat_system_notice"), Tables.ChatColor(16), (uint)GlobalScreen.FontSize, message);
         }
         AddLog(Line(IsStreamerMode), TalkKind.PartyInvite, Line);
+    }
+
+    /// <summary>
+    /// The line of a party that looks for a dungeon helper (FUN_141841c60 @0x141841c60, texttohtml.cpp:655) or for members
+    /// (FUN_141a233d0 @0x141a233d0, uimessenger.cpp:3055-3065): the leader's user link, the room's link, the members of the room's
+    /// most, for members also how many members and helpers are needed (in that order), and the join link; in
+    /// s_html_chat_system_notice with the colour s_color25 and the font size, kind 0x1b.
+    /// </summary>
+    public void AddDungeonHelpLine(Ms2.Net.Packets.DungeonHelpMessage m, Ms2.Formats.World.DungeonRoomData room)
+    {
+        var need = m as Ms2.Net.Packets.DungeonHelpMember;
+        string leader = PlayerText.Attribute(m.Leader);
+        string user = $"'event:userSelect,{leader},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
+        string join = ClientFormat.Format(Tables.Common("s_html_chat_join_party"),
+            $"'event:{(need != null ? "joinPartyDungeonMember" : "joinPartyDungeonHelper")},{(uint)m.PartyId},{leader},{(uint)m.RoomId}'");
+        string group = room.GroupType > 0 && room.GroupType < AchieveController.DungeonGroupKeys.Length       // TranslateEnumDungeonGroup
+            ? Tables.Common("s_enum_dungeon_group_" + AchieveController.DungeonGroupKeys[room.GroupType]) ?? "" : "";
+        string dungeon = ClientFormat.Format(Tables.Common("s_html_chat_dungeon_name"), $"'event:dungeonRoom,{(uint)m.RoomId}'", group,
+            Tables.FieldEnteranceName(m.RoomId) ?? "");
+        // the links keep the name; the data's strings draw no name, and one that does is hidden in streamer mode
+        string Line(bool sm)
+        {
+            string shown = PlayerText.Escape(ShownName(m.Leader, sm));
+            string body = need != null
+                ? ClientFormat.Format(Tables.Common("s_html_chat_find_dungeon_member"),
+                    ClientFormat.Format(Tables.Common("s_html_chat_user_dungeon_member"), user, shown), dungeon, m.Members, room.MaxUserCount,
+                    need.NeedMember, need.NeedHelper, join)
+                : ClientFormat.Format(Tables.Common("s_html_chat_find_dungeon_helper"),
+                    ClientFormat.Format(Tables.Common("s_html_chat_user_dungeon_helper"), user, shown), dungeon, m.Members, room.MaxUserCount, join);
+            return ClientFormat.Format(Tables.Common("s_html_chat_system_notice"), Tables.ChatColor(25), (uint)GlobalScreen.FontSize, body);
+        }
+        AddLog(Line(IsStreamerMode), TalkKind.DungeonHelp, Line);
     }
 
     /// <summary>
