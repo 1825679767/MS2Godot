@@ -161,7 +161,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public MeratMarketDialogController()
     {
         Unloaded += UnsubscribeImages;
-        Purchases.MarkBasketLineBought = i => Held?.MarkBasketLineBought(i);
+        Purchases.MarkBasketLineBought = line => Held?.MarkBasketLineBought(line);
         Purchases.ClearBoughtBasketLines = () => Held?.ClearBoughtBasketLines();
     }
 

@@ -127,16 +127,13 @@ public sealed class MeratHeldProducts
     /// <summary>GetBasketLine (meratmarketman.cpp): the basket line at <paramref name="index"/>, null when out of range.</summary>
     public MeratBasketEntry GetBasketLine(int index) => index >= 0 && index < basket.Count ? basket[index] : null;
 
-    /// <summary>MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281-1292): marks basket line
-    /// <paramref name="index"/> as bought and sets m_b1f0 so ClearPendingPurchases drops it.</summary>
-    public void MarkBasketLineBought(int index)
+    /// <summary>MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281-1292): marks the basket line
+    /// as bought and sets m_b1f0 so ClearPendingPurchases drops it.</summary>
+    public void MarkBasketLineBought(MeratBasketEntry line)
     {
-        if (index < 0 || index >= basket.Count) return;
-        if (basket[index] is { } line)
-        {
-            line.Bought = true;
-            hasBoughtBasketLines = true;
-        }
+        if (line == null) return;
+        line.Bought = true;
+        hasBoughtBasketLines = true;
     }
 
     /// <summary>ClearPendingPurchases' basket pass (@0x140d595b0, meratmarketman.cpp:1457-1477): drops every basket line

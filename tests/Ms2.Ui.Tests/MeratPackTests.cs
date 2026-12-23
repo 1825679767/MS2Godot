@@ -54,6 +54,7 @@ public class MeratPackTests
             Market.Purchases.Text = id => T.Common(id);
             Market.Purchases.ShowResult = (_, text, _) => Results.Add(text);
             Market.Held.BasketAdded += Market.OnBasketAdded;
+            Market.Held.BasketRemoved += Market.OnBasketRemoved;
             MarketHost = Load(Market, out _);
         }
 
@@ -128,6 +129,9 @@ public class MeratPackTests
             BillHost.Set(menu, "selectedIndex", choice);
             BillHost.Invoke(menu, "close"); Tick();
         }
+        /// <summary>The server's answer to the packet <paramref name="i"/>: 0 bought, else its error.</summary>
+        public void Answer(int i, int error = 0) =>
+            Market.Purchases.OnAnswer(new MeretMarketPacket { Mode = (byte)(error == 0 ? 0x1e : 0x1f), Error = error, Buy = Buys[i] });
         public void GiftPage() { BillHost.Invoke(BillHost.Entity, "goGiftMode"); Tick(); }
         public void Tick() { for (int i = 0; i < 5; i++) billPlayer.Tick(); }
         public void BuyClick() => Bill.OnCallback("onClickBuy", Array.Empty<object>());
@@ -401,6 +405,43 @@ public class MeratPackTests
         r.BuyClick();
         Assert.That(r.Buys, Has.Count.EqualTo(sent));
         Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(sent == 0 ? new[] { r.PriceChanged } : Array.Empty<string>()));
+    }
+
+    /// <summary>A basket of which the server refuses one line: the box says so, the bought line goes and the refused one stays for another try.</summary>
+    [Test, GameData]
+    public void ARefusedLineStaysInTheBasket()
+    {
+        var r = new Rig();
+        const int other = Product + 100;
+        r.Page(r.Premium(), r.Premium(other));
+        r.Market.Held.AddBasketLine(new MeratBasketEntry { Product = r.Market.Held.FindProduct(new MeratKey(Product, 0)), Option = Pack10 });
+        r.Market.Held.AddBasketLine(new MeratBasketEntry { Product = r.Market.Held.FindProduct(new MeratKey(other, 0)) });
+        r.Market.ChangeTab(6);
+        r.ClickBasketRows("onClickBuyBasketItemAll", 0, 1);
+        r.BuyClick();
+        r.Answer(0, error: 0x95);
+        r.Answer(1);
+        Assert.That(r.Results, Has.Count.EqualTo(1));
+        Assert.That(r.Market.Held.Basket.Select(l => (l.Product.Key.PremiumId, l.Option)), Is.EqualTo(new[] { (Product, Pack10) }));
+        r.Market.OnCallback("onClickBuyBasketItem", new object[] { r.MarketHost.Obj(("index", 0)) });
+        r.BuyClick();
+        Assert.That(r.Sent.Last(), Is.EqualTo((Product, Pack10, 65L, 2, 1)), "and can be bought again");
+    }
+
+    /// <summary>A line taken out of the basket while the answer is on its way moves the others up: the bought one still is the one that goes.</summary>
+    [Test, GameData]
+    public void ALineRemovedDuringTheBuyDoesNotChangeWhichOneWasBought()
+    {
+        var r = new Rig();
+        int[] ids = { Product, Product + 100, Product + 200 };
+        r.Page(ids.Select(id => r.Premium(id)).ToArray());
+        foreach (int id in ids) r.Market.Held.AddBasketLine(new MeratBasketEntry { Product = r.Market.Held.FindProduct(new MeratKey(id, 0)) });
+        r.Market.ChangeTab(6);
+        r.Market.OnCallback("onClickBuyBasketItem", new object[] { r.MarketHost.Obj(("index", 1)) });
+        r.BuyClick();
+        r.Market.OnCallback("onClickRemoveBasketItem", new object[] { 0 });
+        r.Answer(0);
+        Assert.That(r.Market.Held.Basket.Select(l => l.Product.Key.PremiumId), Is.EqualTo(new[] { ids[2] }));
     }
 
     /// <summary>MailBook asks the field for its tutorial flag: the HUD hands it over where it takes the session's mails.</summary>
