@@ -51,6 +51,9 @@ public sealed class VipDialogController : UiController
     /// <summary>GetItemUsableState (uivipdialog.cpp:331) of the item made from the data and rank: 0 ok, 1 locked, 2 disabled, 3 condition lock.</summary>
     public Func<ItemData, int, int> ItemUsableState = (_, _) => 0;
 
+    /// <summary>MyPC::FUN_14152e2f0: the worn item the benefit's tooltip compares with, null for none.</summary>
+    public Func<Item, Item> WornFor = _ => null;
+
     bool IsVip => VipEndTime() > ServerTime();
 
     /// <summary>OnLoadComplete (@0x140fb8040, uivipdialog.cpp:134).</summary>
@@ -139,8 +142,13 @@ public sealed class VipDialogController : UiController
             int id = (int)Rt.ToNumber(args[1]);
             var benefit = Model.Tables.Vip.GetBenefitItem(id);
             if (benefit == null) return null;
-            var tip = ItemTooltip.ById(Model, 4, benefit.ItemId, benefit.ItemRank);
-            return tip;
+            // uivipdialog.cpp:182-191: the item with the benefit's count against the worn one, then the benefit's period
+            if (Item.Create(Model.Tables.Items, benefit.ItemId, benefit.ItemRank) is not { } item) return null;
+            item.SetCountClamped(benefit.ItemCount);
+            var tip = new ItemTooltip(Model, 4) { Localize = k => Host?.Player?.Translate?.Invoke(k) ?? k };
+            if (!tip.FillCompare(WornFor(item), item)) return null;
+            if (benefit.ItemPeriod > 0) tip.SetUsePeriodMinutes(benefit.ItemId, benefit.ItemPeriod);
+            return tip.Data;
         }
         if (type == "effectIcon")
         {

@@ -145,4 +145,51 @@ public class VipDialogTests
             host.Unload();
         }
     }
+
+    /// <summary>RefreshBenefitList's lock states (uivipdialog.cpp:331) ask for the item with the benefit's rank, and the benefit's tooltip
+    /// (:182-191) carries its count and its period.</summary>
+    [Test, GameData]
+    public void BenefitRowsAskWithTheirRankAndTheTooltipHasTheCountAndPeriod()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, "en");
+        var asked = new List<(int, int)>();
+        var worn = new List<int>();
+        var c = new VipDialogController(new VipState())
+        {
+            ItemUsableState = (d, rank) => { asked.Add((d.Id, rank)); return 3; },
+            WornFor = item => { worn.Add(item.ItemId); return null; },
+        };
+        var (rt, player) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+        player.StageW = 1280; player.StageH = 720;
+        var host = new UiHost(player, c, new UiModel(tables) { HasLocalPlayer = true });
+        Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        try
+        {
+            asked.Clear();
+            c.RefreshBenefitList();
+            var rows = tables.Vip.BenefitItems.Where(b => tables.Items.Get(b.ItemId) != null).ToList();
+            Assert.That(asked, Is.EqualTo(rows.Select(b => (b.ItemId, b.ItemRank))));
+            var dp = host.Get(host.Child("m_benefitItemList"), "dataProvider");
+            Assert.That(Ms2.Avm2.Rt.ToNumber(host.Get(host.Invoke(dp, "requestItemAt", 0), "itemConditionLock")), Is.EqualTo(1));
+            foreach (var b in rows)
+            {
+                var item = Ms2.Ui.Items.Item.Create(tables.Items, b.ItemId, b.ItemRank);
+                item.SetCountClamped(b.ItemCount);
+                var want = new Ms2.Ui.Items.ItemTooltip(host.Model, 4) { Localize = k => player.Translate?.Invoke(k) ?? k };
+                want.FillCompare(null, item);
+                if (b.ItemPeriod > 0) want.SetUsePeriodMinutes(b.ItemId, b.ItemPeriod);
+                var got = c.GetTooltip(new object[] { "benefitItem", b.Id });
+                Assert.That(got.Keys, Is.EquivalentTo(want.Data.Keys), $"benefit {b.Id}");
+                foreach (var k in new[] { "itemCount", "itemUsePeriod" })
+                    Assert.That(got.TryGetValue(k, out var v) ? v : null, Is.EqualTo(want.Data.TryGetValue(k, out var w) ? w : null), $"benefit {b.Id} {k}");
+            }
+            Assert.That(worn, Is.EqualTo(rows.Select(b => b.ItemId)));
+        }
+        finally
+        {
+            host.Unload();
+        }
+    }
 }

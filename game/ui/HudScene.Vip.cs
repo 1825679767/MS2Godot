@@ -73,6 +73,7 @@ public partial class HudScene
             ShowClaimedBox = benefit => ShowVipClaimedBox(tables, benefit),
             ToggleGoodsShop = ToggleVipGoodsShopHook,
             ItemUsableState = PremiumItemUsableState,
+            WornFor = item => inventory?.WornCompare(item),
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
