@@ -10,21 +10,9 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public partial class TalkCinematicTests
 {
-    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
-    static readonly PerDataSet<PackSet> packsBySet = new();
-    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
-    static readonly PerDataSet<MovieSource> srcBySet = new();
-
-    internal static PackSet Packs()
-    {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
-        }
-        return packs;
-    }
+    // not kept here: other classes load the window too, beside this one, and each has its own movie source until it ends
+    internal static PackSet Packs() => TestData.Packs(DataSets.Dir());
+    static MovieSource src => TestData.Movies(Packs());
 
     internal const int Guard = 11000349;     // the Royal Guard by the Tria spawn plaza; the illust name is synthetic
 
@@ -562,7 +550,7 @@ public partial class TalkCinematicTests
     [GameData]
     public void EveryBoatNpcsJobPageLeavesForTheFieldAndTakesTheBoat()
     {
-        Packs();
+        var packs = Packs();
         var npcs = Ms2.Formats.World.NpcTable.For(packs);
         var tables = GameTables.Shared(packs, "en");
         var scripts = new Ms2.Formats.World.NpcScriptTable(packs, new Ms2.Formats.World.GameStrings(packs, "en"), e => Ms2.Ui.FeatureElements.IsAvailable(packs, e));
