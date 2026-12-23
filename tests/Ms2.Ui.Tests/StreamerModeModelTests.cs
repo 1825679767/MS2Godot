@@ -79,6 +79,7 @@ public class StreamerModeModelTests
         ("the options cannot be opened in the character list", "CharacterListController"),
         ("DungeonRoomDialogController draws its panel again", "DungeonRoomInfoPanel"),
         ("the rows of the two markets, whose windows follow the switch where a seller is drawn", "MeratMarketRows"),
+        ("not a window: a market product's hover text, built each time it opens", "MeratProductTooltip"),
         ("the lines are kept with the real names, and the chat window draws them again", "MessengerBrowser"),
         ("the movie does not draw the writer; the hover text is built each time", "PlayInstrumentDialogController"),
         ("a side popup, gone on its own", "SidePopupTalkController"),

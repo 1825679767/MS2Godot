@@ -117,6 +117,10 @@ public sealed class NativeArt
         foreach (var m in new[] { movie }.Concat(SharedMovies))
             foreach (var sc in ScopesOf(m))
                 if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
+        // a movie's library holds only the classes its own frames place; an insignia mark is chosen by name
+        if (cls.StartsWith("nametag_", StringComparison.Ordinal))
+            foreach (var sc in ScopesOf("commonNameTag"))
+                if (sc.Symbols.OfClass(cls, out var id) != null) return (sc, id);
         return null;
     }
 

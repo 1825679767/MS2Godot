@@ -74,4 +74,35 @@ public class Gms2ShopTests {
             }
         } finally { ItemReader.SlotOf = s; ItemReader.ExtraOf = e; ItemReader.Known = k; }
     }
+
+    /// <summary>The life of a shop product (NpcShopItemLife) in the KMS2 recordings: every product answer reads whole, and the
+    /// counts say how many products came with one. The GMS2 recordings have no such block
+    /// (<see cref="EveryRecordedGms2AnswerReadsWhole"/> reads them to the end without it).</summary>
+    [Test]
+    [GameData("kms")]      // the recordings' item ids; EveryRecordedGms2AnswerReadsWhole is the GMS2 case
+    public void EveryRecordedKms2ProductReadsWholeWithItsLife() {
+        var all = Gms2Sniffs.Inbound("kms2", ProtocolProfile.Kms2525.Number(Inbound.Shop));
+        Assert.That(all, Is.Not.Empty);
+        var packs = new Ms2.Formats.Pack.PackSet(DataSets.Dir());
+        var kinds = new Ms2Godot.Net.ItemKinds(packs); var slots = new Ms2Godot.Net.ItemModelSlots(packs);
+        var (s, e, k) = (ItemReader.SlotOf, ItemReader.ExtraOf, ItemReader.Known);
+        int products = 0, answers = 0;
+        var lives = new SortedDictionary<int, int>();
+        try {
+            ItemReader.SlotOf = slots.SlotOf; ItemReader.ExtraOf = kinds.ExtraOf; ItemReader.Known = null;
+            foreach (var (file, d) in all) {
+                var r = new ByteReader(d);
+                var p = ShopPacket.Read(r, ProtocolProfile.Kms2525);
+                Assert.That(r.Available, Is.EqualTo(0), $"{file} mode {d[0]}: bytes left");
+                if (p.Products == null) continue;
+                answers++;
+                foreach (var product in p.Products) {
+                    products++;
+                    if (product.Life is { } life) lives[life.Type] = lives.GetValueOrDefault(life.Type) + 1;
+                }
+            }
+        } finally { ItemReader.SlotOf = s; ItemReader.ExtraOf = e; ItemReader.Known = k; }
+        TestContext.Out.WriteLine($"{answers} answers, {products} products, lives by type: {string.Join(", ", lives.Select(l => l.Key + "=" + l.Value))}");
+        Assert.That(products, Is.GreaterThan(0));
+    }
 }

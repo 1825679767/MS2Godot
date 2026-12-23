@@ -304,7 +304,9 @@ public partial class HudScene
         // the item tooltips (HudScene.PerfGateHover.cs)
         if (gateSkillAt == null && gateHoverAt is { } hoverAt && t >= hoverAt - GateQuiet && GateHoverStep(t - hoverAt)) gateSkillAt = t + GateQuiet;
         // the skill window in use (HudScene.PerfGateSkill.cs)
-        if (gateBuffsAt == null && gateSkillAt is { } skillAt && t >= skillAt && GateSkillStep(t - skillAt)) gateBuffsAt = t + GateQuiet;
+        if (gateCharAt == null && gateSkillAt is { } skillAt && t >= skillAt && GateSkillStep(t - skillAt)) gateCharAt = t + GateQuiet;
+        // the character window in use (HudScene.PerfGateCharacter.cs)
+        if (gateBuffsAt == null && gateCharAt is { } charAt && t >= charAt && GateCharacterStep(t - charAt)) gateBuffsAt = t + GateQuiet;
         // the own buffs of a fight (HudScene.PerfGateBuffs.cs), the last window: those before it keep their numbers
         if (gateBuffsAt is { } buffsAt && t >= buffsAt && GateBuffStep(t - buffsAt))
         {

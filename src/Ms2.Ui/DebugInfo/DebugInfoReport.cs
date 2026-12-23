@@ -156,7 +156,7 @@ public static class DebugInfoText
     }
 
     static void SafeLine(StringBuilder sb, string key, string value) =>
-        Line(sb, key, string.IsNullOrEmpty(value) ? value : MaskAddresses(Paths.Replace(value, m => "<path>/" + LastName(m.Value))));
+        Line(sb, key, string.IsNullOrEmpty(value) ? value : MaskPrivate(value));
 
     static void Line(StringBuilder sb, string key, string value) =>
         sb.Append(key).Append(": ").Append(string.IsNullOrWhiteSpace(value) ? "unknown" : OneLine(value)).Append('\n');
@@ -185,8 +185,7 @@ public static class DebugInfoText
             string line = all[i].TrimEnd('\r', '\n', ' ');
             if (string.IsNullOrWhiteSpace(line) || CarriesCredential(line, known)) continue;
             if (serverMask != null) line = serverMask.Replace(line, ServerMark);
-            line = Paths.Replace(line, m => "<path>/" + LastName(m.Value));
-            line = MaskAddresses(line);
+            line = MaskPrivate(line);
             line = line.Replace('\r', ' ').Replace('\n', ' ');
             if (line.Length > MaxLineLength) line = line[..MaxLineLength] + "...";
             kept.Add(line);
@@ -195,11 +194,17 @@ public static class DebugInfoText
         return kept;
     }
 
+    /// <summary>The line with each absolute path cut to its last name and public addresses masked.</summary>
+    internal static string MaskPrivate(string line) => MaskAddresses(Paths.Replace(line, m => "<path>/" + LastName(m.Value)));
+
     static readonly System.Text.RegularExpressions.Regex Credential = new(
         @"pass\s*word|passwd|\bpwd\b|token|ticket|secret|credential|authoriz|\baccount|\blogin\s*(id|name)|\buser\s*(id|name)\b|session\s*(key|id)|sessionkey|api[-_ ]?key|\bcookie|[0-9a-f]{32,}",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     const int ShortSecret = 4;
+
+    /// <summary>Whether the line names a password, a token, an account or the like.</summary>
+    internal static bool CarriesCredential(string line) => Credential.IsMatch(line);
 
     static bool CarriesCredential(string line, string[] known)
     {
@@ -240,7 +245,7 @@ public static class DebugInfoText
     /// A one-word name ("srv", "localhost") matches only with a port after it, so it does not take ordinary words of the log.
     /// Null when there is none.
     /// </summary>
-    static System.Text.RegularExpressions.Regex ServerPattern(IEnumerable<string> servers)
+    internal static System.Text.RegularExpressions.Regex ServerPattern(IEnumerable<string> servers)
     {
         var hosts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in servers ?? Array.Empty<string>())
@@ -306,12 +311,12 @@ public static class DebugInfoText
         return !((b[0] == 0xFE && (b[1] & 0xC0) == 0x80) || (b[0] & 0xFE) == 0xFC);   // fe80::/10 link-local, fc00::/7 unique-local
     }
 
-    /// <summary>A path's last name; none for a folder (a trailing separator) or a user's own folder (/home/name, C:\Users\name).</summary>
+    /// <summary>A path's last name; none for a folder (a trailing separator) or a user's own folder (/home/name, C:\Users\name, /media/name).</summary>
     static string LastName(string path)
     {
         var parts = path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0 || path.EndsWith('/') || path.EndsWith('\\')) return "";
-        if (parts.Length >= 2 && (parts[^2].Equals("home", StringComparison.OrdinalIgnoreCase) || parts[^2].Equals("Users", StringComparison.OrdinalIgnoreCase))) return "";
+        if (parts.Length >= 2 && (parts[^2].Equals("home", StringComparison.OrdinalIgnoreCase) || parts[^2].Equals("Users", StringComparison.OrdinalIgnoreCase) || parts[^2].Equals("media", StringComparison.OrdinalIgnoreCase))) return "";
         return parts[^1];
     }
 }

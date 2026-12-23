@@ -1,5 +1,5 @@
 #!/bin/bash
-# engine/repro/run.sh <godot binary> <txtrace|quit|matstress|handles|compositor|shaderfree|resize|quitpool> <safe|separate> <runs> <out dir> [display]
+# engine/repro/run.sh <godot binary> <txtrace|quit|matstress|handles|compositor|shaderfree|resize|quitpool|nandepth> <safe|separate> <runs> <out dir> [display]
 # Runs one repro project <runs> times on an X11 display (default $DISPLAY; Vulkan, Forward+), each run from a fresh
 # copy of the project in <out dir>, and prints one line per run plus a total:
 #   rc, glyph upload errors (_texture_2d_update / Required size for texture update), quit errors (finalize),
@@ -13,10 +13,11 @@
 # Mesa can hang in its own swap chain wait there (hang=1), on every engine; see docs/render-thread.md, bug 10.
 # handles is a C# project: it needs the .NET build of Godot and the dotnet SDK (it is built once per run, before Godot
 # starts), and its run line adds the count of wrong reads from its HANDLES line ("none" when it crashed first).
+# nandepth runs on an editor binary (a template takes no --path) and adds the count of sort errors, which does not change rc.
 set -u
 godot=$1 repro=$2 mode=$3 runs=$4 out=$5 disp=${6:-${DISPLAY:-}}
 here=$(cd "$(dirname "$0")" && pwd)
-case $repro in txtrace) secs=120 ;; quit) secs=60 ;; matstress) secs=180 ;; handles) secs=300 ;; compositor) secs=120 ;; shaderfree) secs=60 ;; resize) secs=60 ;; quitpool) secs=30 ;; *) echo "unknown repro $repro" >&2; exit 2 ;; esac
+case $repro in txtrace) secs=120 ;; quit) secs=60 ;; matstress) secs=180 ;; handles) secs=300 ;; compositor) secs=120 ;; shaderfree) secs=60 ;; resize) secs=60 ;; quitpool) secs=30 ;; nandepth) secs=120 ;; *) echo "unknown repro $repro" >&2; exit 2 ;; esac
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 tot_bad=0 tot_glyph=0 tot_fin=0 tot_list=0 tot_hang=0
 for i in $(seq 1 "$runs"); do
@@ -65,6 +66,7 @@ for i in $(seq 1 "$runs"); do
         reads=$(grep -o "HANDLES .*" "$p/out.txt" | grep -o "wrong=[0-9]* cast_errors=[0-9]*")
         extra=" reads=${reads:-none}"
     fi
+    [ "$repro" = nandepth ] && extra=" sort_errors=$(grep -c "bad comparison function" "$p/out.txt")"
     echo "run $i rc=$rc glyph_errors=$glyph finalize_errors=$fin list_errors=$list hang=$hang over_memory=$overmem peak_mb=$(sort -k2 -n "$p/mem.txt" 2> /dev/null | tail -n 1 | cut -d" " -f2)$extra"
     [ $rc = 0 ] || tot_bad=$((tot_bad + 1))
     tot_glyph=$((tot_glyph + glyph)) tot_fin=$((tot_fin + fin)) tot_list=$((tot_list + list)) tot_hang=$((tot_hang + hang))

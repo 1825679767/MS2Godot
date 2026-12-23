@@ -608,7 +608,8 @@ public static class ActorPick
         w.Poses = PosesOf(sk, bones, w.Now, w.Frame);
         w.InBone = false;
         w.Clip = null;
-        if (Cull && w.Baked != null && w.Baked.Current != null && !w.Baked.Fading(w.Now))
+        // a bake with bones of the nif's own controllers draws rows of two clips at once: each bone is posed on its own (BoneGlobal)
+        if (Cull && w.Baked != null && w.Baked.Current != null && w.Baked.Bake.FreeBone == null && !w.Baked.Fading(w.Now))
         {
             var inv = w.SkelGlobal.AffineInverse();
             w.SkelStart = inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z);
@@ -837,6 +838,8 @@ public static class ActorPick
         {
             int b = p.Bones[k];
             if (b < 0 || b >= bake.BoneEntry.Length) { p.Entries[k] = -1; continue; }
+            // a bone of the nif's own controllers on a bone the sequences move is where neither clip's rows have it
+            if (bake.FreeUnder != null && bake.FreeUnder[b] >= 0) { p.Entries[k] = -1; continue; }
             int e = bake.BoneEntry[b];
             var ib = bake.InverseBindOf(e);
             var u = ib * new Vector3(p.Centres[k].X, p.Centres[k].Y, p.Centres[k].Z);
