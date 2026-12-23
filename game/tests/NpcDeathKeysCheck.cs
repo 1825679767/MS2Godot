@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// - one that loops plays each once a pass;
 /// - whatever the npc did before: its looping Idle_A, a looping Walk_A or Run_A at another speed, a one-shot (Damg_A) under way.
 /// A looping sequence asked for again while it plays keeps its keys at once a pass too (<see cref="AskedAgain"/>), and a
-/// cast's repeats throw theirs once a round at their times (<see cref="Rounds"/>).
+/// cast's repeats throw theirs once a round at their times (<see cref="Rounds"/>). A stun that pauses the body (sub 0x41) holds
+/// the keys, and the end of a cast begun in it, for as long as it lasts (<see cref="Stunned"/>).
 /// MS2_DEATHKEYS: the npc rows (comma list, default the three stumps and a ghost stump), or "all": the first row of every
 /// model and death sequence with such keys; "a/b" after it takes part a of b. Rows the data lacks are skipped. Quits with 0
 /// when all hold, else 1.
@@ -55,11 +56,13 @@ public partial class NpcDeathKeysCheck : Node3D
             if (cases.Count == 0) fails.Add("no death sequence with an effect key in these rows");
             var loops = Loops(packs, mb, table, 4);
             var casts = Casts(packs, mb, table, 8);
+            var clamps = Clamps(packs, mb, table, 4);
             foreach (bool route in new[] { true, false })
             {
                 Settings.BakedNpcAnimation = route;
                 AskedAgain(packs, mb, table, loops, route);
                 Rounds(packs, mb, table, casts, route);
+                Stunned(packs, mb, table, loops.Concat(clamps).ToList(), cases.Take(4).ToList(), route);
                 Run(packs, mb, table, cases, route);
             }
         }
@@ -196,6 +199,165 @@ public partial class NpcDeathKeysCheck : Node3D
         }
         GD.Print($"npc death keys, {(route ? "baked" : "skeleton")} route: {looked} looping sequences asked for again");
         if (looked == 0) fails.Add("no looping sequence with an effect key was looked at");
+        npcs.DropBakes();
+    }
+
+    /// <summary>The first few models with a clamped sequence whose last effect key comes late enough to pause before it.</summary>
+    static List<Case> Clamps(PackSet packs, ModelBuilder mb, NpcTable table, int count)
+    {
+        var kfms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in packs.List(NpcArchive))
+            if (e.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase)) kfms[Path.GetFileNameWithoutExtension(e)] = e;
+        var found = new List<Case>();
+        var seen = new HashSet<string>();
+        foreach (var row in table.Rows.Where(r => !string.IsNullOrEmpty(r.Kfm)).OrderBy(r => r.Id))
+        {
+            if (!kfms.TryGetValue(row.Kfm, out var entry) || !seen.Add(entry)) continue;
+            if (Companion(packs, entry) is not { } xml) continue;
+            var kfm = KfmFile.Load(packs, NpcArchive, entry);
+            foreach (var seq in kfm.Sequences)
+                if (seq.Name != null && Of(packs, mb, row, entry, kfm, xml, seq.Name) is { Loops: false } c
+                    && c.Keys.Any(k => k.Time > 0.5 * c.Duration && k.Time < c.Duration - 0.1 && k.Time > 0.5)) { found.Add(c); break; }
+            if (found.Count == count) break;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// StateStun's pause (sub 0x41, GameObject::FUN_14123d7a0) on a playing sequence: the client's paused NiActorManager updates
+    /// nothing, and each sequence goes on from its place at the resume, so the sequence's keys come at their times on a clock
+    /// that stands still in the pause: paused at the start, in the middle, twice. A death in the pause plays its sequence at
+    /// once, from its start; a cast begun in it, or after it, ends its own duration later.
+    /// </summary>
+    void Stunned(PackSet packs, ModelBuilder mb, NpcTable table, List<Case> cases, List<Case> deaths, bool route)
+    {
+        const int id = 1, sub = 0x41;
+        const double pause = 0.77, slack = 4.5 * Step;
+        string on = route ? "baked" : "skeleton";
+        var npcs = new NpcLayer(packs, mb, table, this);
+        var thrown = new List<(double At, string File)>();
+        double body = 0;             // the seconds the body has played: it stands still in a pause
+        bool stunned = false;
+        npcs.BuffStunned = _ => stunned;
+        npcs.InsertOn = (fx, _, _) => thrown.Add((body, fx));
+        AnimationPlayer player = null;
+        int looked = 0, wrong = 0;
+
+        bool Add(Case c)
+        {
+            var add = new FieldAddNpc { ObjectId = id, NpcId = c.Row.Id };
+            add.Stats[0].Health = add.Stats[2].Health = 100;
+            npcs.Add(new NpcAddedEvent(0, add));
+            stunned = false;
+            player = npcs.HoldInfo(id, out _, out _, out var b) ? b?.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer") : null;
+            bool onBake = b != null && b.FindChildren("*", "Skeleton3D", true, false).FirstOrDefault() is Skeleton3D sk && BakedPlayer.Of(sk) != null;
+            if (player == null || route && !onBake) { npcs.Remove(id, false); return false; }
+            player.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+            npcs.SetAttackSpeed(id, 100);
+            Go(0.5, false);
+            return true;
+        }
+        void Go(double seconds, bool counts)
+        {
+            for (int n = (int)Math.Round(seconds / Step); n > 0; n--)
+            {
+                if (counts) body += Step;
+                if (player.IsPlaying()) player.Advance(Step);   // a paused player's own process is off, but Advance would move it
+                npcs.Process(Step);
+            }
+        }
+        void Pause()
+        {
+            stunned = true;
+            npcs.BuffStun(id, 3, sub, null);
+            Go(pause, false);
+            stunned = false;
+            Go(Step, false);        // StateStun's frame that finds the list has let go
+        }
+        void Look(Case c, string what, double until)
+        {
+            looked++;
+            foreach (var g in c.Keys.GroupBy(k => k.File))
+            {
+                var want = new List<double>();
+                foreach (var (t, _) in g)
+                    for (double at = t; at < until - slack; at += c.Duration) { want.Add(at); if (!c.Loops) break; }
+                want.Sort();
+                var got = thrown.Where(t => t.File == g.Key && t.At < until - slack).Select(t => t.At).ToList();
+                // one just before the last time looked at may fall on either side of it
+                bool Near(int n) => n < want.Count && n < got.Count ? Math.Abs(got[n] - want[n]) <= slack : (n < want.Count ? want[n] : got[n]) > until - 3 * slack;
+                if (Enumerable.Range(0, Math.Max(want.Count, got.Count)).All(Near)) continue;
+                if (wrong++ < 40)
+                    fails.Add($"{on}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} ({(c.Loops ? "loops" : "clamps")}, {c.Duration:0.###} s) {what}: {g.Key} at {string.Join(", ", got.Select(x => x.ToString("0.##")))}, want {string.Join(", ", want.Select(x => x.ToString("0.##")))}");
+            }
+        }
+
+        foreach (var c in cases)
+        {
+            double until = c.Loops ? 3.5 * c.Duration : c.Duration;
+            foreach (var (what, at) in new[]
+            {
+                ("paused at its start", new[] { 0.0 }), ("paused in the middle", new[] { 0.4 * c.Duration }),
+                ("paused twice", new[] { 0.3 * c.Duration, 0.6 * c.Duration }), ("paused twice in a row", new[] { 0.4 * c.Duration, 0.4 * c.Duration }),
+            })
+            {
+                if (!Add(c)) continue;
+                if (c.Loops) npcs.PlaySequence(id, c.Sequence == "Idle_A" ? "Walk_A" : "Idle_A");
+                Go(0.1, false);
+                thrown.Clear(); body = 0;
+                if (npcs.PlaySequence(id, c.Sequence) != null)
+                {
+                    foreach (double p in at) { Go(p - body, true); Pause(); }
+                    Go(until - body, true);
+                    Look(c, what, until);
+                }
+                npcs.Remove(id, false);
+            }
+        }
+        foreach (var c in deaths)
+        {
+            var (actions, ups) = (c.Row.DeadDefaultActions, c.Row.DeadUpActions);
+            c.Row.DeadDefaultActions = new[] { c.Sequence };
+            c.Row.DeadUpActions = Array.Empty<string>();
+            if (Add(c))
+            {
+                stunned = true;
+                npcs.BuffStun(id, 3, sub, null);
+                Go(pause, false);
+                npcs.Remove(id, true);
+                thrown.Clear(); body = 0;
+                Go(Lies, true);
+                Look(c, "a death in the pause", Lies);
+                npcs.Remove(id, false);
+            }
+            (c.Row.DeadDefaultActions, c.Row.DeadUpActions) = (actions, ups);
+        }
+        foreach (var c in cases.Where(c => !c.Loops))
+            foreach (bool inPause in new[] { true, false })
+            {
+                if (!Add(c)) continue;
+                var motion = new Ms2.Formats.World.SkillMotion { SequenceName = c.Sequence };
+                bool Cast(long uid) => npcs.PlayCastSequence(id, motion, true) is { } anim && npcs.BeginCast(id, uid, 0, true, motion, anim);
+                bool cast = Cast(77);
+                Go(0.4 * c.Duration, true);
+                stunned = true;
+                npcs.BuffStun(id, 3, sub, null);
+                Go(pause, false);
+                if (!inPause) { stunned = false; Go(0.2, false); }
+                thrown.Clear(); body = 0;
+                if (cast && Cast(78))
+                {
+                    stunned = false;
+                    while (body < c.Duration + 1 && npcs.StunViewOf(id)?.State == 0x10) Go(Step, true);
+                    string what = inPause ? "cast again in the pause" : "cast again after the pause";
+                    if (Math.Abs(body - c.Duration) > slack)
+                        fails.Add($"{on}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} {what}: the skill state ends at {body:0.##}, want {c.Duration:0.##}");
+                    Look(c, what, Math.Min(body, c.Duration));
+                }
+                npcs.Remove(id, false);
+            }
+        GD.Print($"npc death keys, {on} route: {looked} sequences in a stun's pause, {wrong} keys wrong");
+        if (looked == 0) fails.Add($"{on}: no sequence was looked at in a stun's pause");
         npcs.DropBakes();
     }
 
