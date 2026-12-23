@@ -2754,6 +2754,15 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
+    /// <summary>The windows' form for fingers ([touch] touch_windows): auto (by the device and its screen), on (as on a phone) or
+    /// off (as on a PC). A window reads it when it opens.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
+    {
+        get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));
+        set { touchWindows = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchWindows;
+
     /// <summary>The buttons' size in percent ([touch] touch_size).</summary>
     public static int TouchSize
     {
@@ -2821,6 +2830,7 @@ public static class Settings
     static void ReloadTouchOptions()
     {
         touchMode = null;
+        touchWindows = null;
         touchSize = null;
         touchOpacity = null;
         touchChainPlace = null;
