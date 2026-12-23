@@ -126,12 +126,12 @@ public partial class DropDataCheck : Node
         }
         int soundOk = 0;
         foreach (var id in soundIds)
-            if (sounds?.ResolveEvent(DropEffects.SoundGroup + "/" + id) != null) soundOk++; else fails.Add($"item sound {id} has no event with a wave");
+            if (sounds?.FindEvent(DropEffects.SoundGroup + "/" + id) != null) soundOk++; else fails.Add($"item sound {id} has no event with a wave");
         var system = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
         // the bag-full sound, as PlaySystemSound gives it to a male and a female beginner (job group 1): byGender and byJob rows
         // take the gender's category and the job's name; the waves come from the voice language's banks
         var warns = new[] { system.Resolve(DropPickup.BagFullSound, 0, 1), system.Resolve(DropPickup.BagFullSound, 1, 1) };
-        bool warnOk = warns.All(w => w != null && sounds?.ResolveEvent(w) != null);
+        bool warnOk = warns.All(w => w != null && sounds?.FindEvent(w) != null);
         if (!warnOk) fails.Add($"bag-full sound {string.Join(" ", warns)} has no event with a wave");
         var warn = string.Join(" ", warns);
         var strings = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
@@ -144,7 +144,7 @@ public partial class DropDataCheck : Node
         var materialSounds = new SortedSet<string>(itemData.UiMaterialRows.Values) { itemData.UiMaterialSound(0), Ms2.Ui.Items.ItemDataTable.DefaultUiMaterialSound };
         int materialSoundOk = 0;
         foreach (var snd in materialSounds)
-            if (sounds?.ResolveEvent(Ms2.Ui.Items.ItemDataTable.SoundGroup + "/" + snd) != null) materialSoundOk++; else fails.Add($"item material sound {snd} has no event with a wave");
+            if (sounds?.FindEvent(Ms2.Ui.Items.ItemDataTable.SoundGroup + "/" + snd) != null) materialSoundOk++; else fails.Add($"item material sound {snd} has no event with a wave");
         var materialUse = new SortedDictionary<int, int>();
         int materialNoRow = 0;
 

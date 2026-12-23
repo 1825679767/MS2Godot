@@ -61,7 +61,7 @@ public partial class AmbientSounds : Node3D
                 if (past) s.Player.StopVoice();
                 // FMOD's event kept running while virtual: back where it is by now, at its full level (EventFadeIn.LoopPosition)
                 else if (s.On && s.Player.Stream != null)
-                    s.Player.PlayFrom(EventFadeIn.LoopPosition(clock - s.StartedAt, s.LoopBegin, s.LoopEnd, s.Rate));
+                    s.Player.PlayFrom(EventFadeIn.LoopPosition((clock - s.StartedAt) * s.Clip.Rate, s.LoopBegin, s.LoopEnd, s.Rate));
             }
         }
     }
@@ -140,7 +140,7 @@ public partial class AmbientSounds : Node3D
         float min = clip.MinDistance > 0 ? clip.MinDistance : 60;
         var player = new AmbientVoice
         {
-            Name = e.Name, Position = pos, VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip),
+            Name = e.Name, Position = pos, VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip),
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance, UnitSize = min, MaxDistance = max,
         };
         var sound = sounds[e] = new Sound { Player = player, Clip = clip, At = new(pos.X, pos.Y, pos.Z), OldMin = min, OldMax = max };

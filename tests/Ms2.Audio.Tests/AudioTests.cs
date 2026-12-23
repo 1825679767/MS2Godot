@@ -501,8 +501,8 @@ public class AudioTests
             Assert.That(Path.GetFileName(en.Bank("MS2Sound_Voice").Path), Is.EqualTo(hasEn ? "MS2Sound_Voice_en.fsb" : "MS2Sound_Voice_Kor_def.fsb"));
             if (hasEn)
             {
-                var krVoice = kr.ResolveEvent("ko/Npc/01000022", new Random(0));
-                var enVoice = en.ResolveEvent("ko/Npc/01000022", new Random(0));
+                var krVoice = AudioData.AnyClip(kr, "ko/Npc/01000022");
+                var enVoice = AudioData.AnyClip(en, "ko/Npc/01000022");
                 Assert.That(krVoice, Is.Not.Null);
                 Assert.That(enVoice, Is.Not.Null);
                 Assert.That(krVoice.Name, Does.StartWith("Male_Age30_Doctor_Normal_Greet_"));
@@ -538,7 +538,7 @@ public class AudioTests
             Assert.That(kr.HasBankForVoice("MS2Sound_Voice", 0), Is.False);
             Assert.That(en.HasBankForVoice("MS2Sound_Voice", 2), Is.True);
             Assert.That(Path.GetFileName(en.Bank("MS2Sound_Voice").Path), Is.EqualTo("MS2Sound_Voice_en.fsb"));
-            var enVoice = en.ResolveEvent("ko/Npc/01000022", new Random(0));
+            var enVoice = AudioData.AnyClip(en, "ko/Npc/01000022");
             Assert.That(enVoice, Is.Not.Null);
             Assert.That(enVoice.Name, Does.StartWith("en_Male_Age30_Doctor_Normal_Greet_"));
             Assert.That(WalkMpeg(enVoice.Mp3).frames, Is.GreaterThan(5));

@@ -88,7 +88,7 @@ public partial class FieldAudio
             if (gains3d.PastSilentChanged(i, out bool past))
             {
                 if (past) voices3d[i].Stop();
-                else if (started3d[i]) voices3d[i].Play((float)EventFadeIn.LoopPosition(loopClock - startedAt3d[i], loopBegin3d[i], loopEnd3d[i], rate3d[i]));
+                else if (started3d[i]) voices3d[i].Play((float)EventFadeIn.LoopPosition((loopClock - startedAt3d[i]) * voices3d[i].PitchScale, loopBegin3d[i], loopEnd3d[i], rate3d[i]));
             }
         }
         Ambient?.RollOff(l, r, u);
