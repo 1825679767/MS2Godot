@@ -129,6 +129,15 @@ public class BalanceTablesTests
         Assert.That(LapenshardTable.WithNumbers(shard, new long[] { 3, 500, 93, 4 }), Is.SameAs(shard));
         var dear = LapenshardTable.WithNumbers(shard, new long[] { 4, 90000, 12, 1, 93, 25 });
         Assert.That((dear.MinCount, dear.Meso, dear.Ingredients[0].Count, dear.Ingredients[1].Count), Is.EqualTo((4, 90000L, 25, 5)));
+
+        int red = ItemTags.ByName("RedCrystal"), onyx = ItemTags.ByName("Onix");
+        Assert.That((red, onyx), Is.EqualTo((93, 97)), "the numbers the server sends");
+        var three = shard with { Ingredients = new MasteryRecipeTable.Ingredient[] { new(1, 78, red), new(2, 8333, onyx), new(77, 5) } };
+        MasteryRecipeTable.Ingredient[] Taken(params long[] n) => LapenshardTable.WithNumbers(three, n).Ingredients.ToArray();
+        Assert.That(Taken(3, 500, red, 80), Is.EqualTo(new MasteryRecipeTable.Ingredient[] { new(1, 80, red), new(77, 5) }), "the server takes no onyx");
+        Assert.That(Taken(3, 500), Is.EqualTo(new MasteryRecipeTable.Ingredient[] { new(77, 5) }), "the server takes neither");
+        Assert.That(Taken(3, 500, red, 80, 0, 4), Is.EqualTo(new MasteryRecipeTable.Ingredient[] { new(1, 80, red), new(2, 8333, onyx), new(77, 5) }),
+            "the server takes something this client has no tag for");
     }
 
     [Test]

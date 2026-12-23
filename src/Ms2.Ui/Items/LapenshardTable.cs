@@ -32,15 +32,15 @@ public sealed class LapenshardTable
         inUse = new(BalanceOverlay.Of(packs), set => { Load(); return set.Over(rows, BalanceSection.Lapenshard, id => id, 2, WithNumbers); });
     }
 
-    /// <summary>The lapenshards needed, the mesos and the count of each ingredient the server names by its tag.</summary>
+    /// <summary>The lapenshards needed, the mesos and the ingredients of the server: each by its tag, with its count. An ingredient
+    /// the server does not name is not taken by it, so it goes, unless the server names one this row has no item for.</summary>
     internal static Row WithNumbers(Row row, long[] n)
     {
-        var ingredients = row.Ingredients.Select(i =>
-        {
-            for (int at = 2; i.Tag != 0 && at + 1 < n.Length; at += 2)
-                if (n[at] == i.Tag) return i with { Count = (int)n[at + 1] };
-            return i;
-        }).ToArray();
+        var counts = new Dictionary<int, int>();
+        for (int at = 2; at + 1 < n.Length; at += 2) counts.TryAdd((int)n[at], (int)n[at + 1]);
+        bool whole = counts.Keys.All(tag => tag != 0 && row.Ingredients.Any(i => i.Tag == tag));
+        var ingredients = row.Ingredients.Where(i => i.Tag == 0 || !whole || counts.ContainsKey(i.Tag))
+            .Select(i => i.Tag != 0 && counts.TryGetValue(i.Tag, out int count) ? i with { Count = count } : i).ToArray();
         return row.MinCount == n[0] && row.Meso == n[1] && ingredients.SequenceEqual(row.Ingredients) ? row
             : row with { MinCount = (int)n[0], Meso = n[1], Ingredients = ingredients };
     }
