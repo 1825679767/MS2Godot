@@ -34,7 +34,7 @@ public partial class DialogCloseAllDriver
     void StartTouchCensus()
     {
         if (!OpenOnly) return;
-        TouchScreen.TestDevice = touchForm != "off";
+        TouchDisplay.TestDevice = touchForm != "off";
         Ms2Godot.Settings.TouchWindows = touchForm switch
         {
             "off" => Ms2.Formats.Options.TouchOptions.Mode.Off,
@@ -170,7 +170,7 @@ public partial class DialogCloseAllDriver
             var d = dc.ShownBounds();
             b = new RectD(d.X, d.Y, d.Width, d.Height);
         }
-        var screen = TouchScreen.Read(GetViewport());
+        var screen = TouchDisplay.Read(GetViewport());
         float mm = screen.PxPerMm;
         var area = screen.Area;
         var xf = md.View.GetGlobalTransformWithCanvas();

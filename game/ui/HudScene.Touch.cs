@@ -323,7 +323,7 @@ public partial class HudScene
     {
         touchRevision = Settings.TouchRevision;
         bool was = touchOn;
-        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         touchMouseMode = Settings.TouchMode == TouchOptions.Mode.On;
         bool turned = touchTurns;
         touchTurns = touchOn && Settings.TouchCameraDrag;
@@ -442,7 +442,7 @@ public partial class HudScene
         touchAreaWait -= delta;
         if (size == touchSize && touchAreaWait > 0) return;
         touchAreaWait = TouchAreaSeconds;
-        var (_, dpi, insets) = TouchScreen.Read(vp);
+        var (_, dpi, insets) = TouchDisplay.Read(vp);
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
         float menuRow = gameMenuMovie is { Released: false, View: { } menu } ? MenuRowTop * Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
         if (size == touchSize && dpi == touchDpi && insets == touchInsets && menuRow == touchMenuRow) return;

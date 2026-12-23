@@ -68,7 +68,7 @@ public partial class PhoneWindows : Node
     int seen = -1, frame;
     bool wanted, started;
     double screenWait;
-    TouchScreen.Measure screen;
+    TouchDisplay.Measure screen;
     FitBox area;
     MovieDialog dragged;
     Vector2 dragFrom;
@@ -96,7 +96,7 @@ public partial class PhoneWindows : Node
         {
             seen = revision;
             var mode = Settings.TouchWindows;
-            wanted = mode == TouchOptions.Mode.On || (mode == TouchOptions.Mode.Auto && TouchScreen.Device);
+            wanted = mode == TouchOptions.Mode.On || (mode == TouchOptions.Mode.Auto && TouchDisplay.Device);
             screenWait = 0;
         }
         if (!wanted && form == WindowForm.Pc) { started = true; return; }
@@ -119,14 +119,14 @@ public partial class PhoneWindows : Node
         var vp = GetViewport();
         if (screenWait > 0 && vp.GetVisibleRect().Size == screen.Size) return;
         screenWait = ScreenSeconds;
-        var now = TouchScreen.Read(vp);
+        var now = TouchDisplay.Read(vp);
         if (now != screen)
         {
             screen = now;
             area = now.Area;
             frame = -1;                 // the windows are placed again
         }
-        var next = wanted ? WindowFit.FormOf(Settings.TouchWindows, TouchScreen.Device, now.ShortSideMm) : WindowForm.Pc;
+        var next = wanted ? WindowFit.FormOf(Settings.TouchWindows, TouchDisplay.Device, now.ShortSideMm) : WindowForm.Pc;
         if (next == form) { ScaleTooltips(); return; }
         if (form == WindowForm.Pc && started) KeepOpenOnes();
         started = true;

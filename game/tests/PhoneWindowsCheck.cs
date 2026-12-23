@@ -58,7 +58,7 @@ public partial class PhoneWindowsDriver : Node
     int fails, ticks, wait;
     HudScene hud;
     IEnumerator<int> run;
-    TouchScreen.Measure screen;
+    TouchDisplay.Measure screen;
 
     void Check(bool ok, string what) { if (ok) return; fails++; GD.PrintErr("phone windows: FAIL " + what); }
     static void Note(string what) => GD.Print("phone windows: " + what);
@@ -163,7 +163,7 @@ public partial class PhoneWindowsDriver : Node
 
     IEnumerator<int> Run()
     {
-        screen = TouchScreen.Read(GetViewport());
+        screen = TouchDisplay.Read(GetViewport());
         float mm = screen.PxPerMm;
         // the game's flow gives the field its Escape after the scene had it (GameFlow._Input); this scene starts without a login
         GetTree().Root.AddChild(new FieldEscape());
@@ -304,12 +304,12 @@ public partial class PhoneWindowsDriver : Node
             Check(As3View.FocusedInputField(out _) == field, "a tap does not take the text field");
             float keyboard = screen.Size.Y - at.Y;      // it covers the field's lower half
             float y = Px(bag, field).Position.Y;
-            TouchScreen.TestKeyboard = keyboard;
+            TouchDisplay.TestKeyboard = keyboard;
             yield return 5;
             Check(Px(bag, field).End.Y <= screen.Size.Y - keyboard + 1 && Px(bag, field).Position.Y >= 0, "the keyboard covers the text field");
             Shot("keyboard");
             yield return 1;
-            TouchScreen.TestKeyboard = 0f;
+            TouchDisplay.TestKeyboard = 0f;
             yield return 40;
             Check(As3View.FocusedInputField(out _) == null, "the closed keyboard left the field its focus");
             Check(Mathf.Abs(Px(bag, field).Position.Y - y) <= 1f, "the bag did not come back down");
@@ -456,11 +456,11 @@ public partial class PhoneWindowsDriver : Node
         }
 
         // a tablet, told by its size: the two stand beside each other and can be moved
-        TouchScreen.TestDevice = true;
+        TouchDisplay.TestDevice = true;
         GetTree().Root.Size = new Vector2I(1600, 1000);
         Settings.TouchWindows = TouchOptions.Mode.Auto;
         yield return Settle;
-        screen = TouchScreen.Read(GetViewport());
+        screen = TouchDisplay.Read(GetViewport());
         Call("OpenShop");
         yield return Settle;
         (shop, bag) = (Of<ShopController>(), Of<InventoryController>());
@@ -487,7 +487,7 @@ public partial class PhoneWindowsDriver : Node
             shop.Host.Controller.Close();
             yield return Settle;
         }
-        TouchScreen.TestDevice = false;
+        TouchDisplay.TestDevice = false;
         Settings.TouchWindows = TouchOptions.Mode.Off;
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;

@@ -98,7 +98,7 @@ public partial class PhoneWindows
     /// the field's focus with it, so the next tap on the field opens it again.</summary>
     void FollowKeyboard(double delta)
     {
-        float height = TouchScreen.Keyboard(GetViewport());
+        float height = TouchDisplay.Keyboard(GetViewport());
         MovieDialog d = null;
         float by = 0f;
         if (height > 0f)

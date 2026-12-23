@@ -145,7 +145,7 @@ its size in mm and its smallest button to `MS2_DIALOG_TOUCH_OUT`; one that needs
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/PhoneWindows*.cs`: the large windows: their place, the dark behind them, the fingers on them, the back key and the keyboard.
   `game/ui/MovieDialog.Fit.cs` puts one window in its place, `game/ui/FingerMenu.cs` is the menu after a hold,
-  `game/ui/TouchScreen.cs` the screen in mm.
+  `game/ui/TouchDisplay.cs` the screen in mm.
 - `src/Ms2.Ui/Touch/Window*.cs`: the sizes (`WindowFit`), what one finger means (`WindowFinger`), what is under it (`WindowTargets`)
   and which movies are windows (`WindowMovies`). No Godot here either.
 - `game/ui/TouchView.cs`: draws the controls.

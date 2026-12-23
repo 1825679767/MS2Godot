@@ -4,7 +4,7 @@ using Ms2.Ui.Touch;
 namespace Ms2Godot.Ui;
 
 /// <summary>The screen as the touch controls and the large windows measure it, in units of the viewport's visible rectangle.</summary>
-public static class TouchScreen
+public static class TouchDisplay
 {
     /// <summary>Its size, pixels per inch, and the safe area's insets (left, top, right, bottom).</summary>
     public readonly record struct Measure(Vector2 Size, float Dpi, Vector4 Insets)
