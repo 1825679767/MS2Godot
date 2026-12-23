@@ -297,7 +297,16 @@ public sealed class BannerUploadViewer : IUgcViewer
     }
 
     public void Restore() => manager.BannerRestore?.Invoke(BannerId);
-    public void MarkRefreshed() => Refreshed = true;
+
+    /// <summary>CUgcViewerBanner::vfunc_1 (@0x1418a02f0, ugcviewerequip.cpp:540-559): the refresh mark, then, with the banner in the
+    /// field and a local player, a player farther from it than RegistUgcDistanceClose closes the upload window
+    /// (<see cref="UgcManager.SetInitialized"/>).</summary>
+    public void MarkRefreshed()
+    {
+        Refreshed = true;
+        if (manager.BannerPosition(BannerId) is not { } banner || manager.OwnPosition() is not { } own) return;
+        if (System.Numerics.Vector3.Distance(own, banner) > manager.GameTables.RegistUgcDistanceClose) manager.SetInitialized();
+    }
 }
 
 /// <summary>
@@ -646,6 +655,10 @@ public sealed class UgcManager
     /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture).</summary>
     public Action<int, string> BannerPreview;
     public Action<int> BannerRestore;
+    /// <summary>WorldService::FindUgcBanner's position (client space); null when the field has no such banner.</summary>
+    public Func<int, System.Numerics.Vector3?> BannerPosition = _ => null;
+    /// <summary>The local player's position (client space, the feet); null without one.</summary>
+    public Func<System.Numerics.Vector3?> OwnPosition = () => null;
     /// <summary>Opens a banner web URL (OpenBannerUpload rolling banner or ad == 2 webOpenURL, ugcmanager_4.cpp:693, 712).</summary>
     public Action<string> OpenWebUrl;
     /// <summary>CUgcManager::FUN_141883400 (ugcmanager_4.cpp:1488): sends UgcBannerReserveRequest (mode 0x13).</summary>
@@ -1561,7 +1574,7 @@ public sealed class UgcManager
 
     /// <summary>
     /// Update (@0x14187f1c0), each frame: FUN_14188bbb0. m_bInit cleared, the upload's RefreshPreview (@0x1418a38a0): with
-    /// its dialog up, the viewer's refresh mark, and a picked file whose write time moved gets a new thumbnail, a new
+    /// its dialog up, the viewer's refresh mark (a banner's also tests the player's distance and sets m_bInit), and a picked file whose write time moved gets a new thumbnail, a new
     /// preview and the dialog's thumbnail update (UIUGCEventDispatcher vfunc_4 -> m_18c). Set m_bInit closes the dialog.
     /// The downloads (FUN_14188bce0) run in <see cref="ProfileImages"/>.
     /// </summary>
