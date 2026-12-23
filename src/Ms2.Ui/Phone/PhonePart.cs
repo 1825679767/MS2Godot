@@ -51,6 +51,8 @@ public sealed class PhonePart
     public readonly List<PhoneIcon> Icons = new();
     /// <summary>What a tap does; null = the part takes none.</summary>
     public Action Tap;
+    /// <summary>A field that clicks as a button does.</summary>
+    public bool Clicks;
     /// <summary>Why the part cannot be used now: it looks switched off, and a tap says this.</summary>
     public string Why;
     /// <summary>A long press.</summary>

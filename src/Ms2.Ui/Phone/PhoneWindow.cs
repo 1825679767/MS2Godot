@@ -390,7 +390,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (placing != null && !area.Popup) { Placed(area, p); return; }
         if (p == null || p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
-        if (p.Tap != null && p.Kind is not (PhoneKind.Slot or PhoneKind.Field)) Click?.Invoke();
+        if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
         p.Tap?.Invoke();
         if (Counting) Wake();      // the tap may have moved a list
     }

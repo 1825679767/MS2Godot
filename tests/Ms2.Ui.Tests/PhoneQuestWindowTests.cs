@@ -119,6 +119,19 @@ public class PhoneQuestWindowTests
         Assert.That(kit.Button("b", new PhoneRect(0, 0, 600, 150), "label", null, why: "no", icon: icon).Icons.Single().Color, Is.Not.EqualTo(PhoneKit.White), "off");
     }
 
+    /// <summary>A used button clicks once; a chapter has the sound of its opening and an item's slot none.</summary>
+    [Test]
+    public void ATapClicksUnlessItHasASoundOfItsOwn()
+    {
+        var c = new Win();
+        int clicks = 0;
+        c.W.Click = () => clicks++;
+        int Of(PhoneArea area, string name) { clicks = 0; c.Tap(area, name); return clicks; }
+        c.W.Quests.SetDetail(Detail(7, buttons: new[] { "gotoNpc" }));
+        Assert.That(new[] { Of(c.W.List, "quest 3"), Of(c.W.List, "track 4"), Of(c.W.List, "state 0"), Of(c.Categories, "category 1"), Of(c.W.Detail, "gotoNpc"), Of(c.W.Bar, "close") }, Is.All.EqualTo(1));
+        Assert.That(new[] { Of(c.W.List, "chapter 1"), Of(c.W.Detail, "reward 0") }, Is.All.Zero);
+    }
+
     /// <summary>A server's answer while a finger is down can move the list or show another quest: letting go chooses what it was put
     /// on, or nothing.</summary>
     [Test]

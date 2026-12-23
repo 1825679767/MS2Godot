@@ -17,8 +17,22 @@ public class NativeWindowSoundTests
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
     };
 
-    internal static IEnumerable<Type> Windows() =>
+    /// <summary>What stands between a host and a window without being one.</summary>
+    static readonly Dictionary<string, string> NoWindows = new()
+    {
+        ["PhoneWindowHost+Finger"] = "it hands a window for fingers what the finger does",
+        ["PhoneWornHost+Nothing"] = "it has no parts",
+    };
+    static string NameOf(Type t) => t.FullName[(t.Namespace.Length + 1)..];
+    static IEnumerable<Type> All() =>
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false });
+
+    /// <summary>The windows that click with the press. Those for fingers click with the tap, for a press may begin a swipe
+    /// (<see cref="Ms2.Ui.Phone.PhoneWindow.Click"/>, by the part's kind).</summary>
+    internal static IEnumerable<Type> Windows() => All().Where(t => !typeof(Ms2.Ui.Phone.PhoneWindow).IsAssignableFrom(t) && !NoWindows.ContainsKey(NameOf(t)));
+
+    [Test]
+    public void WhatIsNoWindowIsStillThere() => Assert.That(All().Select(NameOf), Is.SupersetOf(NoWindows.Keys));
 
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)

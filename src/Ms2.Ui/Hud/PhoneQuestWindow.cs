@@ -236,6 +236,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
                 bool track = QuestWindowState.HasCheck(n), chosen = row == Quests.Selected;
                 int button = M.S(TrackWidth), w = track ? width - button - M.Gap : width;
                 var p = Card("quest " + n.Id, new PhoneRect(0, y, w, M.Foot), () => Quests.PickRow(row), chosen ? PhoneLook.CardOn : PhoneLook.Card);
+                p.Clicks = true;      // a chapter does not: it opens and shuts with a sound of its own
                 p.Chosen = chosen;
                 int x = side + Picture(p, StatePicture(QuestWindowState.StateOf(n)), side, M.S(90), M.S(90)) + side, room = w - side - x, middle = y + M.Foot / 2;
                 var (note, ready) = NoteOf(n);
