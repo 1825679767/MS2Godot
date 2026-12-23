@@ -262,24 +262,24 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         {
             if (!(feature?.Invoke(0xec) ?? false)) return false;
             if (r.Blueprint is not { Uid: not 0 } plan || !Sellable(r.Ugc)) return false;
-            // the blueprint's own account (m_blueprint.m_n40), an exact match (AccountId == 0 must not bypass)
-            if (accountId != 0 && plan.AccountId != accountId) return false;
+            // the blueprint's own account (m_blueprint.m_n40), an exact match (an unknown account, 0, owns nothing of ours)
+            if (plan.AccountId != accountId) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         if (d.HasCubeTextureMesh || r.HasUgc)
         {
             if (r.Ugc is not { Uid: > 0 } u || !Sellable(u)) return false;
             // meratmarketbasketinfo.cpp:2625: CItem::FUN_140526060 requires exact owner match.
-            if (accountId != 0 && u.AccountId != accountId) return false;
+            if (u.AccountId != accountId) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         if ((feature?.Invoke(0xa9) ?? false) && r.HasMusic && !string.IsNullOrEmpty(r.MusicWriter))
         {
             if (r.MusicState != 0 || item.Rarity != 2) return false;
-            if (accountId != 0 && r.MusicOwnerId != accountId) return false;          // m_nNoteId
+            if (r.MusicOwnerId != accountId) return false;          // m_nNoteId
             // meratmarketbasketinfo.cpp:2644-2646 (CItem::FUN_140527340 item.cpp:371 vs ItemMusicScore::GetPlayCount):
             // only unused scores (RemainUses == MusicPlayCount) may be listed.
-            if (d.MusicPlayCount > 0 && r.RemainUses != d.MusicPlayCount) return false;
+            if (r.RemainUses != d.MusicPlayCount) return false;
             return CanRegisterItem(item, itemTable, feature);
         }
         return false;

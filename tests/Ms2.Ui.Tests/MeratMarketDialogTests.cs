@@ -1987,6 +1987,11 @@ public partial class MeratMarketDialogTests
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(usedScore, 10, t.Items, _ => true), Is.False,
             "partially used score (RemainUses < MusicPlayCount) must be rejected");
         unusedScore.Record.MusicOwnerId = 11;
+        // an account that is not known yet owns nothing (meratmarketbasketinfo.cpp:2617, :2626, :2636: always an exact match)
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 0, t.Items, _ => true), Is.False, "score, no account");
+        zeroAccDesign.Record.Ugc.AccountId = 10;
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 10, t.Items, _ => true), Is.True);
+        Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(zeroAccDesign, 0, t.Items, _ => true), Is.False, "design, no account");
         Assert.That(MeratMarketRegisterDialogController.IsListableCandidate(unusedScore, 10, t.Items, _ => true), Is.False, "another account's score");
     }
 
