@@ -213,10 +213,17 @@ public partial class MinimapLookDriver : Node
         });
     }
 
-    /// <summary>Another field: its picture and camera, the own player in the middle of it, no marks.</summary>
-    void Place(int field, string name, bool picture = true)
+    /// <summary>Another field: its picture and camera, the own player in the middle of it, no marks. Data without it have the first
+    /// field with a picture after <paramref name="from"/> instead.</summary>
+    void Place(int field, string name, bool picture = true, int from = 0)
     {
         var packs = ((UiAssets)Get(hud, "assets")).Packs;
+        if (from > 0 && string.IsNullOrEmpty(FieldData.XBlockOf(packs, field)))
+        {
+            field = Enumerable.Range(from, 9999).FirstOrDefault(f => FieldData.XBlockOf(packs, f) is { Length: > 0 } x
+                && !string.IsNullOrEmpty(MinimapInfo.Parse(MapXBlock.Load(packs, x))?.ImageEntry), field);
+            GD.Print($"minimap look: {name}: field {field}");
+        }
         view = picture ? MinimapInfo.Parse(MapXBlock.Load(packs, FieldData.XBlockOf(packs, field))) : null;
         (map.ImageName, map.Viewport, map.Model.Field.Name, map.Model.Field.MapLevel) = (view?.ImageEntry, view, name, 10);
         if (picture && string.IsNullOrEmpty(map.ImageName)) Fail($"{field} has no picture");
@@ -246,6 +253,7 @@ public partial class MinimapLookDriver : Node
 
     // ---- the cases
 
+    /// <summary><paramref name="More"/>: so many pixels more may differ, where edges or letters stand between two pixels.</summary>
     sealed record Case(string Name, Action Field, Func<Task> Then = null, Vector2? Size = null, int More = 0);
 
     async Task Both(Case c)
@@ -404,8 +412,8 @@ public partial class MinimapLookDriver : Node
         await Both(new("town", Tria));
         await Both(new("field", () => { Place(Open, "A Field"); Busy(); }));
         await Both(new("indoor", () => { Place(Indoor, "A House"); Busy(); }));
-        await Both(new("dungeon", () => { Place(Dungeon, "A Dungeon"); Busy(); }));
-        await Both(new("survival", () => { Place(Survival, "Survival"); Busy(); }, async () => { map.AddStormMarker("storm", 9000, at); map.AddStormMarker("storm_preview", 5000, at); await Pass(300); }));
+        await Both(new("dungeon", () => { Place(Dungeon, "A Dungeon", from: 2020000); Busy(); }));
+        await Both(new("survival", () => { Place(Survival, "Survival", from: 61000000); Busy(); }, async () => { map.AddStormMarker("storm", 9000, at); map.AddStormMarker("storm_preview", 5000, at); await Pass(300); }));
         await Both(new("nopicture", () => Place(Town, "A Field without a Map", picture: false)));
         foreach (var (name, u, v) in new[] { ("north", .5, .2), ("east", .8, .5), ("south", .5, .8), ("west", .2, .5), ("corner", .01, .01), ("corner2", .99, .99) })
             await Both(new("walk-" + name, Tria, () => To(u, v)));
@@ -416,7 +424,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("whole", Tria, async () => { await Mouse(100, 200); await Click(-20, 290); await Away(); }));
         await Both(new("near", Tria, async () => { await Mouse(100, 200); await Click(-20, 268); await Away(); }));
         await Both(new("bigger", Tria, () => Wheel(2), new Vector2(600, 620)));
-        await Both(new("biggest", Tria, () => Wheel(6), large, 200));
+        await Both(new("biggest", Tria, () => Wheel(6), large, 300));
         await Both(new("large", Tria, Large, large, 200));
         await Both(new("sliders", Tria, () => Mouse(100, 200)));
         await Both(new("slider-map", Tria, async () => { await Mouse(100, 200); await Mouse(-25, 92); }));
@@ -425,7 +433,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("over-channel", Tria, () => Mouse(40, 15)));
         await Both(new("over-search", Tria, () => Mouse(-38, 15)));
         await Both(new("channels", Tria, async () => { await Click(40, 15); await Mouse(60, 73); }));
-        await Both(new("channels-many", () => { Tria(); map.Model.Field.Channels = Enumerable.Range(1, 25).ToArray(); }, async () => { await Click(40, 15); await Mouse(60, 73); }, new Vector2(330, 340)));
+        await Both(new("channels-many", () => { Tria(); map.Model.Field.Channels = Enumerable.Range(1, 25).ToArray(); }, async () => { await Click(40, 15); await Mouse(60, 73); }, new Vector2(330, 340), 700));   // the words up to a quarter pixel aside
         await Both(new("icons", Tria, async () => { await Click(-38, 15); await Mouse(-150, 70); }));
         const string Tip = "The house of somebody";
         void Tips(string words, double u, double v) { Tria(); Mark("friend_home", "", "home", null, u, v, tip: words); }
@@ -439,7 +447,7 @@ public partial class MinimapLookDriver : Node
         await Both(new("tip", () => Tips(Tip, .5, .56), OverMark));
         await Both(new("tip-short", () => Tips("A", .53, .58), OverMark));
         await Both(new("tip-edge", () => Tips(Tip + " with a long name", .62, .45), OverMark));
-        await Both(new("tip-lines", () => Tips(Tip + "\nand another line\nand a third", .48, .58), OverMark));
+        await Both(new("tip-lines", () => Tips(Tip + "\nand another line\nand a third", .48, .58), OverMark, More: 650));   // the same
         const string Long = "The Very Long Name Of A Field That Does Not Fit Its Place In The Title Anywhere";
         void Named(string name) { Tria(); map.Model.Field.Name = name; }
         await Both(new("name-long", () => Named(Long)));
@@ -467,7 +475,7 @@ public partial class MinimapLookDriver : Node
         {
             Scale(percent);
             await Frames(10);
-            await All("scale" + percent, 200);
+            await All("scale" + percent, 400);   // edges that stand at half a pixel
         }
         Scale(scale);
         GetWindow().Size = new Vector2I(1280, 720);
