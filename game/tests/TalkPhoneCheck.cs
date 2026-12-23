@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Options;
@@ -214,9 +216,19 @@ public partial class TalkPhoneCheck : Node
         var c = PhoneMeasure.Of(window, ink, art, image);
         // a page of words alone keeps its buttons where a quest page has them, so its area has no equal margins
         bool plain = window.Side.Hidden && window.Cards.Hidden;
-        var faults = c.Faults.Where(f => !(plain && f.StartsWith("words / ") && f.Contains(": margins of "))).ToList();
+        // and an item's details have their only slot at the left of its text
+        var faults = c.Faults.Where(f => !(f.Contains(": margins of ") && (plain && f.StartsWith("words / ") || f.StartsWith("item / "))) && !AtTheEdge(f)).ToList();
         GD.Print($"talk phone {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {faults.Count} faults");
         foreach (var f in faults) Check(false, $"{name}: {f}");
+    }
+
+    /// <summary>A line of an item's details that begins at the very edge of its list, where the measure takes the ground from: its first
+    /// letters are not seen as text. Its other three edges must be right.</summary>
+    bool AtTheEdge(string fault)
+    {
+        if (!fault.StartsWith("item / item line ") || !fault.Contains(" is drawn at ")) return false;
+        var n = Regex.Matches(fault[fault.LastIndexOf(" is drawn at ")..], @"-?\d+(\.\d+)?").Select(x => double.Parse(x.Value, CultureInfo.InvariantCulture)).ToArray();
+        return n.Length == 8 && Math.Abs(n[4] - window.Details.List.View.X) <= 2 && n[0] >= n[4] - 1 && Enumerable.Range(1, 3).All(i => Math.Abs(n[i] - n[i + 4]) <= 1.5);
     }
 
     bool ImageExists(string path)
