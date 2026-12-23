@@ -352,7 +352,7 @@ public sealed class StoreWindow : IStoreWindow, IDrawnWindow
     {
         StorePart.Button => StoreDirty.Buttons,
         StorePart.ScrollUp or StorePart.ScrollDown or StorePart.Thumb => StoreDirty.Scroll,
-        StorePart.Search or StorePart.SearchGo => StoreDirty.Search,
+        StorePart.SearchGo => StoreDirty.Search,   // the box itself has no look of its own under the mouse
         StorePart.Close => StoreDirty.Close,
         StorePart.Slot => StoreDirty.Motion,
         StorePart.Grip => StoreDirty.Grip,

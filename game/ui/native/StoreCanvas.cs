@@ -301,7 +301,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
         }
         else
         {
-            DrawPicture(search, pics.Get(Field, pics.State(Field, win.Hover.Part == StorePart.Search ? "over" : "default").End, SearchPlace), at);
+            DrawPicture(search, pics.Get(Field, pics.State(Field, "default").End, SearchPlace), at);
             // the hint stands where the field's own text begins, at its own size
             if (win.SearchText.Length == 0 && pics.Get(Field, 0).Texts is { Count: > 0 } t)
                 DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)(StoreWindow.GoX - StoreWindow.SearchX - StoreWindow.SearchTextX), t[0].Rect.Size.Y)), Style = t[0].Style.AsInput() },
