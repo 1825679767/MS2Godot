@@ -1363,6 +1363,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         ApplyHistoryGuildMarks();
     }
 
+    /// <summary>vfunc_oa0_11 (@0x141976a60, uiguilddialog.cpp:3224): the personal skill page's mesos follow the player's.</summary>
+    public override void OnStatus(StatusEvent e)
+    {
+        base.OnStatus(e);
+        if (e == StatusEvent.Meso && !NoMovie && skillPage2 != null) SetChildText(skillPage2, "m_guildFund", GroupText(Book.Mesos()));
+    }
+
     /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos. A skill whose
     /// own effect still runs (AdditionalCli::GetRemainTicks / 1000, uiguilddialog.cpp:2334-2336) is state 3 with its icon in the
     /// active list and its id in m_1c0; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262);
@@ -1617,6 +1624,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void UpdateGuildInfo()
     {
         string count = ClientFormat.Format(Common(1000), Book.MemberCount, Book.Capacity);
+        if (acceptRequestPage != null) SetChildText(acceptRequestPage, "m_memberCountText", count);   // :1810, with or without the info page
         if (infoPage == null) return;
         bool sm = IsStreamerMode;
         SetChildText(infoPage, "m_guildNameText", Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, sm));
