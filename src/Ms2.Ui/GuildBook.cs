@@ -2,6 +2,7 @@ using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui;
 
@@ -195,10 +196,21 @@ public sealed class GuildBook
     /// <summary>The constant guildStorageGiftNeedPeriod (default 7, unit_1402ab440_constantsblocks.cpp:952).</summary>
     public Func<int> GuildStorageGiftNeedPeriod = () => 7;
     /// <summary>CItemData::GetSlotMax of an item id (FUN_14053f870 then GetSlotMax); null when there is no item data.
-    /// The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, int?> ItemSlotMax;
-    /// <summary>CItemData::HasStringTag(0xd7) of an item id. The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// <summary>CItemData::HasStringTag(0xd7) of an item id. Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, bool> ItemHasStringTag0xd7;
+    /// <summary>String tag 0xd7: an item of the guild storage the master may only send to oneself (guildmanager.cpp:1079).</summary>
+    public const string StorageItemOnlyToMeTag = "GuildStorageItemOnlyToMe";
+
+    /// <summary>The item table <see cref="SendStorageGift"/> reads: the slot max and the string tag of an item id. The tag goes by
+    /// its name: the KMS item files give it as the stringTag, the GMS2 ones as an attributeTag.</summary>
+    public void UseItems(ItemDataTable items)
+    {
+        ItemSlotMax = id => (int?) items.Get(id)?.SlotMax;
+        ItemHasStringTag0xd7 = id => items.Get(id) is { } d && (IsOnlyToMe(d.StringTag) || d.AttributeTag.Split(',').Any(IsOnlyToMe));
+        static bool IsOnlyToMe(string tag) => string.Equals(tag, StorageItemOnlyToMeTag, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>CGuildInfo::GetStorageItemCount (@0x1404d2db0): the count of (item id, rank), 0 when absent.</summary>
     public int StorageItemCount(int itemId, int rank) =>
@@ -224,7 +236,7 @@ public sealed class GuildBook
     /// nothing; not the master common 0x416; no receiver s_guild_err_empty_member; unknown member common 0x40d; count 0
     /// s_guild_err_empty_count; no item data nothing; over the slot max s_guild_err_storage_over_slot_max_count; more than stored
     /// s_guild_err_storage_not_enough_count; an item with the string tag 0xd7 only to oneself s_guild_err_storage_send_only_to_me.
-    /// The send is throttled (key 0x6d, 1000 ms); the item data and tag hooks must be set.</summary>
+    /// The send is throttled (key 0x6d, 1000 ms); the item data comes from <see cref="UseItems"/>.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
         if (!InGuild) return false;

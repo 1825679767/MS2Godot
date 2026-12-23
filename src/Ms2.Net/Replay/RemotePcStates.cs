@@ -3242,7 +3242,9 @@ public sealed class RemotePcStates
 
     /// <summary>
     /// StateMicroGameCoupleDance::vfunc_9 (@0x140b89160, statemicrogame.cpp:810-820): empty m_str plays idle
-    /// (FUN_140b89e40: ActBattleIdle/ActIdle + FaceRest); non-empty plays GetEmotionAnimation(m_str, 0) unforced.
+    /// (FUN_140b89e40: ActBattleIdle/ActIdle + FaceRest); non-empty plays m_str itself unforced
+    /// (PlayAnimation(m_str, 1, false), :811): the event's names are the body's sequence names, not emotion names as
+    /// rock-paper-scissors' are.
     /// </summary>
     void CoupleDanceFrame()
     {
@@ -3252,7 +3254,7 @@ public sealed class RemotePcStates
             if (!pc.IsAction(key)) { pc.PlayAction(key, pc.AnimSpeed, false); Emotion?.FaceRest(); }
             return;
         }
-        if (Emotion != null && Emotion.Animation(coupleDance.Action, 0) is { } anim) Emotion.Play(anim, false);
+        Emotion?.Play(coupleDance.Action, false);
     }
 
     /// <summary>

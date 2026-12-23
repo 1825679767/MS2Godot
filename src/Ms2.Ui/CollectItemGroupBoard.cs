@@ -42,7 +42,7 @@ public sealed class CollectItemGroupBoard
         return count == 1 && Worn(itemId);
     }
 
-    /// <summary>IsComplete (@0x140be8790): every condition of the event's map (item id and rarity to the summed amount) is held.</summary>
+    /// <summary>IsComplete (@0x140be8790): every condition of the event's map (item id and rarity to the amount) is held.</summary>
     public bool IsComplete(CollectItemGroupEvent e)
     {
         if (e == null) return false;
@@ -51,14 +51,16 @@ public sealed class CollectItemGroupBoard
         return true;
     }
 
-    /// <summary>The condition map the client builds on read (m_conditionKeys, std::map ordered by (id, rarity)): the amounts of equal keys add.</summary>
+    /// <summary>The condition map the client builds on read (CollectItemGroupContext::AddCondition @0x140405ae0, gameeventcontext.cpp:2202:
+    /// m_conditionKeys, a std::map ordered by (id, rarity), filled by insert): the first condition of a key counts, a later one of the
+    /// same key does not.</summary>
     public static IEnumerable<KeyValuePair<(int, int), int>> ConditionKeys(CollectItemGroupEvent e)
     {
         var map = new SortedDictionary<(int, int), int>();
         foreach (var c in e.Conditions)
         {
             var key = (c.ItemId, c.Rank);
-            map[key] = map.TryGetValue(key, out int n) ? n + c.Count : c.Count;
+            map.TryAdd(key, c.Count);
         }
         return map;
     }

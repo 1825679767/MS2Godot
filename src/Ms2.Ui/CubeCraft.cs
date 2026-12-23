@@ -70,6 +70,9 @@ public sealed class CubeCraftState
         /// <summary>m_nHud (1 in the ctor, cubecraft_2.cpp:290): 0 while the pc is in state 0x10, which hid the guides
         /// (Update, :1540-1551).</summary>
         public bool HudShown { get; internal set; } = true;
+        /// <summary>m_bFirstMove (0 at the craft's start, 1 from its first cell change, cubecraft_2.cpp:347, :1589): the first
+        /// move of a craft makes no sound.</summary>
+        public bool Moved { get; internal set; }
         /// <summary>RebuildGuides' second guide (@0x1410a9cc0, cubecraft_2.cpp:523-531): in cube mode 2 (a lifted object
         /// carried) with craft mode 0 or 2, FUN_1410a9630 (:467-520) makes m_spGuide2 from the craft's item, for any owner
         /// (no local test): the item's install model at half scale on the owner's Extra_Point01 node. True when that branch
@@ -185,6 +188,8 @@ public sealed class CubeCraftState
     public const string ChangeModeSound = "ugc_changeMode";
     /// <summary>DAT_143ae14b8 (mypc.cpp:861): the system sound of leaving the cube mode.</summary>
     public const string EndModeSound = "ugc_EndMode";
+    /// <summary>DAT_143acf6c0 (cubecraft_2.cpp:151): the system sound of the guide's step to another cell.</summary>
+    public const string MoveSound = "ugc_moveblock";
 
     /// <summary>The value entering the cube mode gives <see cref="ConstructionUnlocked"/>; null (or no function) = unknown.
     /// See <see cref="ConstructionUnlock"/>.</summary>
@@ -251,6 +256,7 @@ public sealed class CubeCraftState
     {
         var o = Owner;
         bool local = o != null && o.IsLocal;
+        c.Moved = false;
         if (local)
         {
             c.Lift = 0f;
@@ -801,9 +807,9 @@ public sealed class CubeCraftState
     /// the construction guide's (:1557-1561, <see cref="GuideCell"/>), nothing without the guide.
     /// Before the move the craft's current cell is checked again (FUN_1410ae380 on m_ptCell, :1568-1573) and a changed
     /// m_nCheck makes the guide again (CreateGuide, the other look).
-    /// A placed cube's rotate answer turns over 200 ms in the field (<see cref="CubeTurns"/>). STILL-OPEN: the move sound
-    /// (PlaySystemSound(DAT_143acf6c0), :1585-1586). The guide's own yaw blend on m_tRotate (:1590-1606) is never started: the
-    /// timer is only reset (:299, :1605) and read, no function of the exe writes the timer at +0xe0 or m_fRotFrom/m_fRotTo
+    /// A placed cube's rotate answer turns over 200 ms in the field (<see cref="CubeTurns"/>). A step to another cell plays
+    /// <see cref="MoveSound"/> (:1585-1586), but not the craft's first one and not with a held lift.
+    /// The guide's own yaw blend on m_tRotate (:1590-1606) is never started: the timer is only reset (:299, :1605) and read, no function of the exe writes the timer at +0xe0 or m_fRotFrom/m_fRotTo
     /// (+0x118/+0x11c) of the craft (the decompiled craft unit and every other unit were searched), so the yaw is always the
     /// snapped target yaw and there is nothing to show.
     /// </summary>
@@ -844,6 +850,8 @@ public sealed class CubeCraftState
         c.Cell = down;                                  // the drawn guide slides there (m_ptLast, m_tSlide.Start(200), :1576-1580: CubeGuide.Slide)
         c.GuideYaw = GuideYawOf(o.TargetYaw);
         ShowGuideOnCell(c);                             // FUN_1410aa6f0 (:883-919) shows the guide on the new cell
+        if (c.Moved && !c.HoldsLift) UiSound.Play(MoveSound);
+        c.Moved = true;
     }
 
     /// <summary>FUN_1410aeec0 (@0x1410aeec0, cubecraft_2.cpp:1456-1480): the cell of the point one down, then the cell,

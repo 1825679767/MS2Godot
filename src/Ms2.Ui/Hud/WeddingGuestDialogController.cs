@@ -30,6 +30,7 @@ public sealed class WeddingGuestDialogController : UiController
     public const string PageFriend = "PageFriend", PageGuild = "PageGuild", PageStranger = "PageStranger";
 
     public override string Movie => "uiweddingguestdialog";
+    public override int LoadLayer => CommonDepth.CinematicDialog;   // m_2c = 0x1b (uiweddingguestdialog.cpp:108): shown during the npc talk, as the invitation that opens it
     protected override bool TweenEnabled => true;   // UIWeddingGuestDialog ctor: SetTweenEnabled(1) (uiweddingguestdialog.cpp:110)
     protected override string EntityMethod => "";
     public override AsObject FindEntity() => FindByClass(EntityClass);

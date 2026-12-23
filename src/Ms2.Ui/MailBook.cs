@@ -37,7 +37,7 @@ public sealed class MailBook
     /// <summary>DAT_143af37b4: a mail was deleted.</summary>
     public bool ListRemoved;
 
-    /// <summary>WorldService::HasTutorial (the HUD's FieldHasTutorial): no mail sounds or notices in the tutorial.</summary>
+    /// <summary>WorldService::HasTutorial: in a tutorial field a mail makes no sound and shows no notice.</summary>
     public Func<bool> HasTutorial = () => false;
     /// <summary>DAT_143ab2828: the local character's id.</summary>
     public Func<long> CharacterId = () => 0;

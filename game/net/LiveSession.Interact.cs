@@ -202,6 +202,8 @@ public partial class LiveSession
 
     /// <summary>The game event list's ShutdownFunctionItem / ShutdownSkillItem item ids (Ms2.Ui.ShutdownItems).</summary>
     public readonly Ms2.Ui.ShutdownItems ShutdownItems = new();
+    /// <summary>The game event list's SaleItemsRestricted item ids (Ms2.Ui.SaleItemsRestricted).</summary>
+    public readonly Ms2.Ui.SaleItemsRestricted SaleItemsRestricted = new();
     /// <summary>The game event list's QuestAdditionalReward rates (Ms2.Ui.QuestAdditionalRewards), read by the quest reward toasts.</summary>
     public readonly Ms2.Ui.QuestAdditionalRewards QuestRewards = new();
     /// <summary>The game event list's LevelUpPackage (Ms2.Ui.LevelUpPackageRule, CGameRule m_b40 / m_b48): the level-up package dialog's quests.</summary>
@@ -1597,6 +1599,7 @@ public partial class LiveSession
         ExchangeScrollSales.Apply(m);
         EventFieldPopups.Apply(m);
         ShutdownItems.Apply(m);
+        SaleItemsRestricted.Apply(m);
         QuestRewards.Apply(m);
         LevelUpPackage.Apply(m);
         BlueMarble.Apply(m);

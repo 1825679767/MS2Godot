@@ -258,6 +258,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             DisplayMyBalloon = () => GameOptions.Current.CommunityOption.DisplayMyChatBalloon,
             DisplayOtherBalloon = () => GameOptions.Current.CommunityOption.DisplayOtherChatBalloon,
             ProgressiveLoading = ProgressiveLoading.Value,
+            IsUpperTarget = IsOwnObject,
             // uichatballoon.cpp:200: shown in the field scene (0x620001d) and the cut scene sub scenes (FUN_1422b9ea0)
             SceneShowsBalloons = () => !MovieLayerHost.Layers.InTalk,
         };
@@ -701,6 +702,9 @@ public sealed partial class NpcEmoticons : CanvasLayer
         }
     }
 
+    /// <summary>IsUpperTargetId (@0x140930110): the object is the local player's.</summary>
+    static bool IsOwnObject(int id) => id != 0 && id == Ms2Godot.Net.LiveSession.Instance?.SelfObjectId;
+
     /// <summary>
     /// UIPopupProfileImage (0x4e57, uipopupprofileimage), made with the field (CUIService loads it with the HUD, LoadSwf(7)):
     /// the constants of the entity and of CPopupProfileImageMan, the sub scene vfunc_8 reads and the PC's chat balloon.
@@ -710,6 +714,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
         profiles = new PopupProfileImageController
         {
             SubScene = () => MovieLayerHost.Layers.OtherSubScene,
+            IsUpperTarget = IsOwnObject,
         };
         profiles.ApplyConstants(constants);
         if (HudScene.GateTickMs != null) profiles.TickMs = HudScene.GateTickMs;

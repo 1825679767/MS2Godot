@@ -62,6 +62,29 @@ public class MessageBoxTests
             }));
     }
 
+    /// <summary>FUN_140d74b20: the terms box with the voucher check box (type 0x1c, the movie's MessageBoxTermsCoupon): both
+    /// check boxes with their labels, the voucher's checked; its answer comes with the voucher's check.</summary>
+    [Test]
+    [GameData]
+    public void TheCouponTermsBoxHasBothCheckBoxes()
+    {
+        var (h, c) = Load();
+        int answer = -1;
+        MessageBoxQueue.Agree(30);
+        var box = MessageBoxQueue.ShowTermsCouponWithCallback(30, "T", "use it", "text", (b, _) => { answer = b; return true; });
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That(MessageBoxQueue.Current(), Is.SameAs(box));
+        Assert.That((box.Type, box.Title, box.Msg, box.Extra), Is.EqualTo((0x1c, "T", "text", "terms")));
+        Assert.That((box.Check0, box.Check1), Is.EqualTo((MessageBoxData.Common(0x9d0), "use it")));
+        var voucher = h.Get(Box(h), "m_checkbox1");
+        Assert.That(voucher, Is.Not.Null, "the box with two check boxes");
+        Assert.That((Rt.ToBoolean(h.Get(h.Get(Box(h), "m_checkbox0"), "selected")), Rt.ToBoolean(h.Get(voucher, "selected"))), Is.EqualTo((true, true)));
+        h.Set(voucher, "selected", false);
+        Click(h, "m_button0");
+        Assert.That((answer, box.Check1Selected), Is.EqualTo((0, false)));
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>vfunc_13 @0x1419f7560 (uimessagebox.cpp:435-480): with Enter off the enter key, and so the pad's confirm button, is used
     /// up without an answer; the buttons (a mouse click, or the pad's cursor) and the cancel key still answer.</summary>
     [TestCaseSource(nameof(ClickOnlyBoxes))]
@@ -1428,7 +1451,6 @@ public class MessageBoxTests
             {
                 Manager = state,
                 ShowBox = MessageBoxQueue.Show,
-                NextBox = MessageBoxQueue.Next,
             };
             state.Applied += m => flow.HandlePacket(m);
             state.OnPacket(new Ms2.Net.Packets.WeddingPacket(0x1E) { Result = 3, Name = "Partner" });

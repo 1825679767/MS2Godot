@@ -65,9 +65,8 @@ public sealed record StorageSortRequest : IOutPacket {
 /// Nothing in the book or the inventory changes here; the server's StorageInventory packets do that.
 /// <see cref="CanMove"/> (CItem::FUN_14052a580, the item's binding against the character) defaults to refused so a withdraw cannot
 /// be sent unchecked; the dialog wires it to <see cref="BindingAllows"/>.
-/// STILL-OPEN: Unk_Inventory::FUN_140a661e0 is a constant 1 in the client (no check); the transfer-binding boxes of
-/// StoreSlot::vfunc_26 are not ported, so an item they would ask about is not sent. The count boxes (ShowUseStoreCountInput /
-/// ShowSwapStoreCountInput) are the dialog's.
+/// Unk_Inventory::FUN_140a661e0 is a constant 1 in the client (no check). The transfer-binding boxes of StoreSlot::vfunc_26 and the
+/// count boxes (ShowUseStoreCountInput / ShowSwapStoreCountInput) are the dialog's.
 /// </summary>
 public sealed class StorageSender {
     readonly StorageBook book;
