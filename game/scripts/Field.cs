@@ -963,12 +963,19 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         BannerPictures.Bind(ls.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
     }
 
-    /// <summary>Whether this field can stay for another channel of its map: loaded live, and everything the server changed in
-    /// it can be put back as the load left it. A lift the server took away, another backdrop and a trigger's camera cannot.</summary>
-    internal bool KeepsForChannel =>
-        IsLoaded && liveContents != null && !serverBackdrop && PlacedCubes is not { Count: > 0 }
-        && Liftables is { RemovedAny: false } && !PhotoModeOn && !FreeCameraOn
-        && (TriggerCamera == null || TriggerCamera is { AllowsMove: true, RunsModeSetting: false, MoveOn: false, HasNpcTarget: false, PendingMode: 0 });
+    /// <summary>What keeps this field from staying for another channel of its map, null when it can: it is loaded live, and everything
+    /// the server changed in it can be put back as the load left it. A lift the server took away, another backdrop and a trigger's
+    /// camera cannot.</summary>
+    internal string ChannelKeepRefusal()
+    {
+        if (!IsLoaded || liveContents == null) return "the field is not loaded";
+        if (serverBackdrop) return "a backdrop of the server";
+        if (PlacedCubes is { Count: > 0 }) return "placed cubes";
+        if (Liftables is not { RemovedAny: false }) return "a lift the server took away";
+        if (PhotoModeOn || FreeCameraOn) return "the photo or the free camera";
+        return TriggerCamera is null or { AllowsMove: true, RunsModeSetting: false, MoveOn: false, HasNpcTarget: false, PendingMode: 0 }
+            ? null : "a trigger's camera";
+    }
 
     /// <summary>The field stays for another channel of its map: what the old channel's server put into it goes, and what it
     /// changed is as the load left it. The new channel's objects then come in with <see cref="BindServerObjects"/>.</summary>

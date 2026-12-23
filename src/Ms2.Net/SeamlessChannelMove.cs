@@ -12,6 +12,9 @@ public sealed class SeamlessChannelMove
 {
     int asked, granted;
 
+    /// <summary>An ask went out and its GameToGame has not come.</summary>
+    public bool Asks => asked != 0;
+
     /// <summary>
     /// The ask that goes out right before the Channel request; null (nothing is sent) on a connection without the extension and when
     /// <paramref name="keepableMap"/> is 0, a field that cannot be kept. An earlier ask is over either way.

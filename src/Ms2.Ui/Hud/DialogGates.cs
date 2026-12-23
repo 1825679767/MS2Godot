@@ -237,20 +237,20 @@ public static class DialogGates
     }
 
     /// <summary>
-    /// Whether every open dialog may stay over a channel change that keeps the field (LiveSession.Seamless; not the client's,
-    /// which closes them all with the field): the windows of the own character and account, whose contents come from no object of
-    /// the old channel's field. A shop, a trade, an npc's talk, a mail, a market or any window not named here is tied to it, and
+    /// The first open dialog that may not stay over a channel change that keeps the field, null when all may (LiveSession.Seamless;
+    /// not the client's, which closes them all with the field). The windows of the own character and account may, whose contents
+    /// come from no object of the old channel's field. A shop, a trade, an npc's talk, a mail, a market or any window not named here is tied to it, and
     /// the change then goes the client's way.
     /// </summary>
-    public static bool AllStayForChannel(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
+    public static UiController LeavesForChannel(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
     {
         for (int i = 0; i < dialogs.Count; i++)
         {
             var d = dialogs[i];
             if (!d.IsDialogEntity || d.IsClosed || d.AlwaysOn || d.KeptAtSceneLeave || d.IsReopenedAtFieldEnter(in ctx)) continue;
-            if (!StaysForChannel.Contains(d.GetType())) return false;
+            if (!StaysForChannel.Contains(d.GetType())) return d;
         }
-        return true;
+        return null;
     }
 
     /// <summary>The exact types: a class derived from one of these is another window. The party, the menu, the messengers and the

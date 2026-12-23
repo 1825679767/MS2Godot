@@ -58,7 +58,7 @@ public partial class LiveSession
         }
         NoteServer(m.Address?.ToString());
         GD.Print($"live: GameToGame to {m.Address}:{m.Port} field {m.FieldId} kind {m.Kind}");
-        int keep = seamless.Take(m, KeepableMap());   // both servers' word on it: the field stays until the next one's entry
+        int keep = TakeKeptField(m);   // both servers' word on it: the field stays until the next one's entry
         if (keep == 0) TearDownForMove();
         moveClock.Restart();
         ResetReconnect();

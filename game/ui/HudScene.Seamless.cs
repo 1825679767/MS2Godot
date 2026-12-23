@@ -12,7 +12,7 @@ namespace Ms2Godot.Ui;
 /// field unload (<see cref="WorldUnLoadComplete"/>, <see cref="OnSceneLeft"/>) and of the field entry
 /// (<see cref="WorldLoadComplete"/>) that belong to the old channel's objects and state. The map's own movies (minimap, screen
 /// mask, system text) and the open windows stay; a window that may not stay keeps the change the client's
-/// (<see cref="DialogGates.AllStayForChannel"/>).
+/// (<see cref="DialogGates.LeavesForChannel"/>).
 /// </summary>
 public partial class HudScene
 {
@@ -23,7 +23,7 @@ public partial class HudScene
     {
         UnwatchSeamlessChannel();
         if (LiveSession.Instance is not { } live) return;
-        Func<bool> keeps = KeepsFieldForChannel;
+        Func<string> keeps = ChannelKeepRefusal;
         Action left = SeamlessChannelLeft, entered = SeamlessChannelEntered;
         (live.HudKeepsField, live.HudChannelLeft, live.HudChannelEntered) = (keeps, left, entered);
         unwatchSeamlessChannel = () =>
@@ -40,12 +40,16 @@ public partial class HudScene
         unwatchSeamlessChannel = null;
     }
 
-    /// <summary>The plain field scene, no minigame, photo mode, spectating or popup, no message box, and only windows that may stay.</summary>
-    internal bool KeepsFieldForChannel() =>
-        StoryTalkSubScene() && microgame?.State is null or MicrogameManager.StateIdle
-        && !photoMode.Active && !stateObserver.Active
-        && (popupMenu == null || popupMenu.IsClosed) && MessageBoxLayer.Instance?.Shown != true
-        && DialogGates.AllStayForChannel(MovieDialog.Live, CurrentFieldEnterReopenContext());
+    /// <summary>What of the HUD keeps the field from staying, null when nothing does: the plain field scene, no minigame, photo mode,
+    /// spectating or popup, no message box, and only windows that may stay.</summary>
+    internal string ChannelKeepRefusal()
+    {
+        if (!StoryTalkSubScene()) return "another scene";
+        if (microgame?.State is not (null or MicrogameManager.StateIdle)) return "a minigame";
+        if (photoMode.Active || stateObserver.Active) return "photo mode or spectating";
+        if (popupMenu is { IsClosed: false } || MessageBoxLayer.Instance?.Shown == true) return "a menu or message box";
+        return DialogGates.LeavesForChannel(MovieDialog.Live, CurrentFieldEnterReopenContext())?.GetType().Name;
+    }
 
     void SeamlessChannelLeft()
     {

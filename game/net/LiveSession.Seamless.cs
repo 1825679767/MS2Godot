@@ -29,8 +29,9 @@ public partial class LiveSession
     /// <summary>The new server's packets that wait for the own body, or for the field loaded instead.</summary>
     readonly ChannelEntryHold entryHold = new();
 
-    /// <summary>The HUD's say: nothing is open or running in it that a channel change ends. Without a HUD no field is kept.</summary>
-    internal Func<bool> HudKeepsField;
+    /// <summary>The HUD's say: null when nothing is open or running in it that a channel change ends, else what is. Without a HUD no
+    /// field is kept.</summary>
+    internal Func<string> HudKeepsField;
     /// <summary>The HUD's field leave and field entry for a field that stays, around the new server's registries.</summary>
     internal Action HudChannelLeft, HudChannelEntered;
 
@@ -40,15 +41,41 @@ public partial class LiveSession
 
     /// <summary>The loaded map when it can stay for another channel, else 0. Asked before the Channel request, at the GameToGame
     /// and again at the next server's entry: anything that began in between brings the loading screen.</summary>
-    int KeepableMap()
+    int KeepableMap() => ChannelKeepRefusal() == null ? fieldEntry.Current?.MapId ?? 0 : 0;
+
+    /// <summary>The ask before a Channel request; null when the server has no such extension or the field cannot stay.</summary>
+    SeamlessChannelAsk AskToKeepField(short channel)
     {
-        if (fieldEntry.Current is not { } at || !SeamlessChannelMove.Open(at) || !fieldEntry.Answered || dungeonRoomId != 0) return 0;
-        if (triggerField == null || !IsInstanceValid(triggerField) || triggerField != Field.Active || !triggerField.KeepsForChannel) return 0;
-        if (fieldBuilder == null || attachedField.Entities == null || remote == null || FieldProperties.ChangedField) return 0;
-        if (channelBody != null || !BodyKeepsForChannel(player) || Me.Dead || HeldItem.Held || InInteractionStateNow()) return 0;
-        if (recallCast is { IsCasting: true } || AutoInteracting) return 0;
-        if (Cinematic.KeyMode || Cinematic.IsShowing || Movie.IsPlaying) return 0;
-        return HudKeepsField?.Invoke() == true ? at.MapId : 0;
+        string no = ChannelKeepRefusal();
+        var ask = seamless.Ask(game.Session.Extensions, channel, KeepableMap());
+        GD.Print($"live: channel {channel}: {(ask != null ? "asks to keep the field" : no != null ? $"loading screen, {no}" : "loading screen, the server does not know the extension")}");
+        return ask;
+    }
+
+    /// <summary>The map a GameToGame keeps, 0 for the loading screen.</summary>
+    int TakeKeptField(GameToGame m)
+    {
+        bool asked = seamless.Asks;
+        int keep = seamless.Take(m, KeepableMap());
+        if (asked && keep == 0) GD.Print($"live: the field does not stay: {ChannelKeepRefusal() ?? "the server did not agree"}");
+        return keep;
+    }
+
+    /// <summary>What keeps the loaded field from staying for another channel, for the log; null when it can stay.</summary>
+    string ChannelKeepRefusal()
+    {
+        if (fieldEntry.Current is not { } at || !SeamlessChannelMove.Open(at) || !fieldEntry.Answered || dungeonRoomId != 0) return "not an open field";
+        if (triggerField == null || !IsInstanceValid(triggerField) || triggerField != Field.Active) return "no field";
+        if (triggerField.ChannelKeepRefusal() is { } changed) return changed;
+        if (fieldBuilder == null || attachedField.Entities == null || remote == null) return "the field is not attached";
+        if (FieldProperties.ChangedField) return "a field property";
+        if (channelBody != null) return "the last change's body still waits";
+        if (!BodyKeepsForChannel(player) || Me.Dead) return "the own character's state";
+        if (HeldItem.Held) return "a held item";
+        if (InInteractionStateNow() || AutoInteracting) return "an interaction";
+        if (recallCast is { IsCasting: true }) return "a recall";
+        if (Cinematic.KeyMode || Cinematic.IsShowing || Movie.IsPlaying) return "a cut scene";
+        return HudKeepsField == null ? "no HUD" : HudKeepsField();
     }
 
     /// <summary>The own body stands, walks or falls by itself: no mount, seat, instrument, rod, skill or other state the

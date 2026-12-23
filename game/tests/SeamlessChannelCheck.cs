@@ -58,7 +58,7 @@ public partial class SeamlessChannelCheck : Node
 
         // the word is there, the field cannot stay
         OldField();
-        session.HudKeepsField = () => true;
+        session.HudKeepsField = () => null;
         Must((int)Call(session, "KeepableMap") == 0, "a field that is not loaded counts as one that can stay");
         ((SeamlessChannelMove)Get(session, "seamless")).Granted(new SeamlessChannelKept(Map));
         Call(session, "OnGameToGame", new GameToGame(0, 1, 2, new byte[] { 127, 0, 0, 1 }, 1, Map, 0));

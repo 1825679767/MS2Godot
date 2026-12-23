@@ -198,7 +198,7 @@ public partial class LiveSession
             Dead = Me.Dead,
         };
         return Ms2.Ui.ChannelChange.Request(channel, s, id => ChannelNoticeSink?.Invoke(id, -1), SendChannelFunctionCube, Send,
-            n => seamless.Ask(game.Session.Extensions, n, KeepableMap()));
+            AskToKeepField);
     }
 
     /// <summary>MyPC::SendFunctionCube (@0x1415293b0, mypc.cpp:2835-2856): the guide states, then FunctionCube mode 5 with the

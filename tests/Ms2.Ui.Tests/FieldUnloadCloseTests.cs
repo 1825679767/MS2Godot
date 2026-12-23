@@ -83,7 +83,7 @@ public class FieldUnloadCloseTests
     [Test]
     public void OnlyTheOwnCharactersWindowsStayOverAChannelChange()
     {
-        static bool Stay(params UiController[] open) => DialogGates.AllStayForChannel(open, default);
+        static bool Stay(params UiController[] open) => DialogGates.LeavesForChannel(open, default) == null;
         Assert.That(Stay(), Is.True);
         Assert.That(Stay(Opened(typeof(InventoryController)), Opened(typeof(MyInfoController)), Opened(typeof(WorldMapController))), Is.True);
         Assert.That(Stay(Opened(typeof(InventoryController)), new Dlg()), Is.False, "a window nobody named");
@@ -97,7 +97,7 @@ public class FieldUnloadCloseTests
     {
         var stay = typeof(UiController).Assembly.GetTypes()
             .Where(t => t.IsSubclassOf(typeof(UiController)) && !t.IsAbstract && !Reopened(t))
-            .Where(t => { var d = Opened(t); return d.IsDialogEntity && !d.AlwaysOn && !d.KeptAtSceneLeave && !d.IsClosed && DialogGates.AllStayForChannel([d], default); })
+            .Where(t => { var d = Opened(t); return d.IsDialogEntity && !d.AlwaysOn && !d.KeptAtSceneLeave && !d.IsClosed && DialogGates.LeavesForChannel([d], default) == null; })
             .Select(t => t.Name).ToArray();
         Assert.That(stay, Is.EquivalentTo(new[]
         {
