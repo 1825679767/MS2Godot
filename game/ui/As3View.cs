@@ -2475,7 +2475,7 @@ public partial class FieldNode : Node2D
     {
         var (fittedLines, fit) = tf.Fitted();
         IReadOnlyList<string> lines = imeComp is { Active: true }
-            ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
+            ? imeComp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
             : fittedLines;
         var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
@@ -2572,7 +2572,7 @@ public partial class FieldText : Node2D
         if (imeVersion == comp.Version && version == tf.TextVersion) return;
         imeVersion = comp.Version;
         version = tf.TextVersion;
-        node.Text = comp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
+        node.Text = comp.Compose(tf.DrawnText, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
         ApplyTextScale();
         node.RefreshClip();
     }
@@ -2585,7 +2585,7 @@ public partial class FieldText : Node2D
         if (!hasBuilt || node == null) return;
         version = tf.TextVersion;
         if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-        else node.Text = tf.Text;
+        else node.Text = tf.DrawnText;
         ApplyTextScale();
         node.RefreshClip();
     }
@@ -2659,7 +2659,7 @@ public partial class FieldText : Node2D
             var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, key.TextScale, fontClass));
             string drawHtml = Ms2.Ui.FieldTextSource.Html(tf);
             bool html = drawHtml != null;
-            string source = html ? drawHtml : tf.Text;
+            string source = html ? drawHtml : tf.DrawnText;
             node = pool?.Claim(scope, def, key, source, html);
             version = -1;
             if (node != null)
@@ -2708,7 +2708,7 @@ public partial class FieldText : Node2D
                 if (imeVersion == 0)
                 {
                     if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-                    else node.Text = tf.Text;
+                    else node.Text = tf.DrawnText;
                 }
             }
             if (rebuilt || textChanged) SyncLinkRegistration();
@@ -2721,7 +2721,7 @@ public partial class FieldText : Node2D
         shownLine = tf.FirstShownLine; shownAtEnd = tf.AtScrollEnd;
         if (shownLine == 0) node.FirstLine = 0;
         else if (built.TextScale > 1.001f) node.FirstLine = node.ScaledFirstLine(shownLine, Math.Max(1, tf.maxScrollV - 1), shownAtEnd);
-        else node.FirstLine = node.FirstLineFor(tf.Text, tf.FirstShownChar, shownAtEnd);
+        else node.FirstLine = node.FirstLineFor(tf.DrawnText, tf.FirstShownChar, shownAtEnd);
         node.RefreshClip();
         return true;
     }

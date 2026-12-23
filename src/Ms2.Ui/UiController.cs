@@ -52,8 +52,25 @@ public abstract class UiController
 
     /// <summary>UIDialog subclasses open with the movie's tween (UIDialog::OnLoadComplete invokes startOpen, uidialog.cpp:704).</summary>
     protected virtual bool IsDialog => true;
+    /// <summary>Whether the movie is no dialog but a piece of the HUD (UIHeadUpDisplay): see <see cref="Touch.TouchRoute.LayerOf"/>.</summary>
+    public bool IsHudPiece => !IsDialog;
 
-    public virtual AsObject FindEntity() => Host.Player.FindOwner(EntityMethod);
+    public virtual AsObject FindEntity() => PartHost != null ? PartHost.Placed() : Host.Player.FindOwner(EntityMethod);
+
+    /// <summary>What stands in for the movie of a part of the main display that is drawn without one, null with the movie.</summary>
+    public Hud.NativePartHost PartHost { get; internal set; }
+
+    /// <summary>The entity's y and its height in whole units (GetHeightCeil, asdisplayobject.cpp:546), below which another part is
+    /// placed. A movie says its own height whatever it shows; a part without one takes its host's room.</summary>
+    public float Bottom
+    {
+        get
+        {
+            float y = (float)Rt.ToNumber(Host.Get(Host.Entity, "y"));
+            int h = (int)Math.Ceiling(PartHost?.Area.H ?? Rt.ToNumber(Host.Get(Host.Entity, "height")));
+            return y + h;
+        }
+    }
 
     /// <summary>The first display object of the movie whose class is, or derives from, the named one (movies whose dialog class adds no public method of its own).</summary>
     protected AsObject FindByClass(string className)
@@ -856,6 +873,9 @@ public abstract class UiController
     Ms2.Avm2.Flash.AsStage dragSnapStage;
     Ms2.Avm2.Flash.AsSprite draggedSprite;
     List<DialogRect> dragSnapSiblings;
+    /// <summary>Where a dialog was when a drag of it began while the touch controls have it at a place of their own: such a drag moves
+    /// nothing and saves nothing.</summary>
+    (float X, float Y)? shiftedDrag;
     float dragW, dragH, dragTitleH, dragOriginX, dragOriginY, dragBottomHudMargin;
 
     /// <summary>vfunc_76 (uidialog.cpp:787): begins a drag, clamping the AS3 drag rect to keep the title bar and close button
@@ -864,7 +884,14 @@ public abstract class UiController
     {
         dragging = true;
         draggedSprite = null;
+        shiftedDrag = null;
         if (Host?.Entity == null || Host.Player == null) return;
+        if (Host.Player.HostLoader is { } shift && (shift.Matrix.Tx != 0.0 || shift.Matrix.Ty != 0.0))
+        {
+            shiftedDrag = Position();
+            Host.Invoke("stopDrag");
+            return;
+        }
         // Only clamp startDrag() bounds and attach magnetic snapping when startDrag() actually started a sprite drag;
         // DockingDialog subclasses drive movement through their own onMoveWindow docking loop without startDrag().
         if (Host.Player.DraggedSprite is not Ms2.Avm2.Flash.AsSprite dragged) return;
@@ -957,6 +984,13 @@ public abstract class UiController
     void StopDrag()
     {
         if (!dragging) return;
+        if (shiftedDrag is { } home)
+        {
+            (shiftedDrag, dragging) = (null, false);
+            Host.Invoke("stopDrag");
+            SetPosition(home.X, home.Y);
+            return;
+        }
         var sprite = draggedSprite;
         draggedSprite = null;
         if (sprite != null) ApplyDragSnapTo(sprite);

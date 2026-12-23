@@ -2663,8 +2663,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         int rhsFlags = 4;
         if (p.Item.Data.Type == 1 && (info.ComparesItems || type == 2)) rhsFlags |= 0x4800;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
-        var worn = equipment?.ForCompare(p.Item, Model.Tables.ItemModels, ShiftHeld());
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
+        var worn = equipment?.InSlotOf(p.Item, Model.Tables.ItemModels, ShiftHeld());
         var t = new ItemTooltip(Model, rhsFlags)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
@@ -2692,7 +2692,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var item = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);   // FUN_141b05180
         if (item == null) return null;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
         var t = new ItemTooltip(Model, 4)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
@@ -2705,7 +2705,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             string req = RequireAchieveTooltipText(prem.AchieveId, prem.AchieveGrade);
             if (!string.IsNullOrEmpty(req)) t.ShopGuideText = Common("s_shop_tooltip_require_achieve", req);   // FUN_1409dbc30
         }
-        var worn = equipment?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
+        var worn = equipment?.InSlotOf(item, Model.Tables.ItemModels, ShiftHeld());
         return MeratProductTooltip.FillCompared(t, Model.Tables, worn, item, 4, 4, caption: true, preview: hover) ? t.Data : null;
     }
 

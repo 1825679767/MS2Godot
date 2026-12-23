@@ -44,7 +44,7 @@ public sealed class GuideControllerDialog : GuideDialog
         get
         {
             if (host?.Entity is not { } e || Rt.IsNullish(e)) return null;
-            if (root == null || !ReferenceEquals(root.Target, e)) root = new GuideObjectNode(host, e);
+            if (root == null || !ReferenceEquals(root.Target, e)) root = new GuideObjectNode(host, e, root: true);
             return root;
         }
     }
@@ -94,12 +94,15 @@ public sealed class GuideObjectNode : GuideNode
     readonly UiHost host;
     readonly object obj;
     readonly Ms2.Avm2.Flash.AsDisplayObject disp;
+    readonly Ms2.Avm2.Flash.AsDisplayObject loader;
     readonly bool nativeWidth;
     readonly int clikWidthSlot = -1;
 
-    public GuideObjectNode(UiHost host, object obj)
+    /// <param name="root">The movie's root: its place includes the shift the touch controls gave the movie (its loader's).</param>
+    public GuideObjectNode(UiHost host, object obj, bool root = false)
     {
         this.host = host;
+        if (root) loader = host.Player?.HostLoader;
         this.obj = obj;
         if (obj is Ms2.Avm2.Flash.AsDisplayObject d)
         {
@@ -123,7 +126,7 @@ public sealed class GuideObjectNode : GuideNode
 
     /// <summary>ASDisplayObject::GetPosition / GetX / GetY / GetZ (@0x1422c0f60..@0x1422c1180, asdisplayobject.cpp:465-508): reads DisplayInfo directly.</summary>
     public override (double X, double Y, double Z) Position =>
-        disp != null ? (disp.x, disp.y, disp.z)
+        disp != null ? loader != null ? (disp.x + loader.x, disp.y + loader.y, disp.z) : (disp.x, disp.y, disp.z)
         : (Rt.ToNumber(host.Get(obj, "x")), Rt.ToNumber(host.Get(obj, "y")), Rt.ToNumber(host.Get(obj, "z")));
 
     /// <summary>ASDisplayObject::GetWidthCeil (@0x1422c1340, asdisplayobject.cpp:539): GetMember("width"), reading the

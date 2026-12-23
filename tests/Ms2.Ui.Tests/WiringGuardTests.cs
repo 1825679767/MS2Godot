@@ -413,7 +413,7 @@ public class WiringGuardTests
     public void DropOwnPcClearsPendingAddUserPositionAndConstructUgcDistanceDoesNotLatchZero()
     {
         var live = Source("game/net/LiveSession.cs");
-        int start = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        int start = live.IndexOf("void DropOwnPc(", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThan(-1));
         int end = live.IndexOf("void OnRequestFieldEnter(", start, StringComparison.Ordinal);
         Assert.That(end, Is.GreaterThan(start));
