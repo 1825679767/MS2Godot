@@ -293,13 +293,23 @@ public partial class CharacterWindowDriver : Node
         if (!Settings.OriginalInventory) CheckPreparedArt();
         Move(new Vector2(5, 5)); await Seconds(0.3); await Shot("open");
         Move(Worn(10)); await Seconds(1.2); await Shot("hover-weapon");
+        var sounds = new List<string>();
+        void Heard(string step, string want)
+        {
+            string got = string.Join(",", sounds);
+            GD.Print($"character window: sounds of {step}: [{got}]");
+            Check(got == want, $"sounds of {step}: [{got}], not [{want}]");
+            sounds.Clear();
+        }
+        UiSound.Requested = (name, _) => { if (name != "button_over") sounds.Add(name); };   // that row names no sound
         for (int t = 1; t >= 0; t--)
         {
             await Click(Tab(t)); await Seconds(0.3);
             Check(Info.Tab == t, $"tab {t} opens: {Info.Tab}");
+            Heard("tab " + t, UiSound.ButtonClick);
             await Shot("tab" + t);
         }
-        await Click(At(610, 240)); await Seconds(0.4); await Shot("stats");
+        await Click(At(610, 240)); await Seconds(0.4); Heard("the stat button", UiSound.ButtonClick); await Shot("stats");
         Move(At(850, 300)); await Frames(2);
         Button(MouseButton.WheelDown, true); Button(MouseButton.WheelDown, false); await Seconds(0.3); await Shot("stats-scrolled");
         await Click(At(610, 240)); await Seconds(0.4); await Shot("stats-closed");
@@ -308,7 +318,10 @@ public partial class CharacterWindowDriver : Node
         Move(CloseButton); await Frames(2); Button(MouseButton.Left, true); await Frames(2);
         Move(At(300, 180), MouseButtonMask.Left); await Frames(2); Button(MouseButton.Left, false); await Seconds(0.5);
         Check(IsOpen(Me), "a press of the close button let go elsewhere leaves the window open");
+        sounds.Clear();
         await Click(CloseButton); await Seconds(0.6);
+        Heard("the close button", UiSound.ButtonClick + "," + UiController.CloseSound);
+        UiSound.Requested = null;
         Check(Movie(Me) == null, "the close button closes the window");
         await Shot("closed");
     }

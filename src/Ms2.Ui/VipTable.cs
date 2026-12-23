@@ -80,6 +80,19 @@ public sealed class VipTable
         foreach (var b in benefitItems) benefitById[b.Id] = b;
     }
 
+    /// <summary>The table with the connected server's hours, prices and buy limits; itself without any.</summary>
+    internal VipTable With(BalanceSet set)
+    {
+        if (set.Section(BalanceSection.VipGoods).Count == 0) return this;
+        var goods = Goods.Select(g => set.Row(BalanceSection.VipGoods, g.Id, 5) is not { } n ? g : g with
+        {
+            VipPeriodSeconds = n[0] * 3600, Price = n[1], SalePrice = n[2], PriceType = n[3] != 0 ? 1 : g.PriceType == 1 ? 0 : g.PriceType,
+            BuyLimit = n[4] < 0 ? g.BuyLimit : (int)n[4],                // below 0: the server does not know it
+        }).ToList();
+        set.Compare(nameof(BalanceSection.VipGoods), Goods.Zip(goods, (a, b) => (set.Row(BalanceSection.VipGoods, a.Id, 5) != null, a, b)));
+        return new(goods, BenefitItems, BenefitEffects, goodsNames);
+    }
+
     public VipGoods GetGoods(int id) => goodsById.TryGetValue(id, out var g) ? g : null;
     public VipBenefitItem GetBenefitItem(int id) => benefitById.TryGetValue(id, out var b) ? b : null;
     public string GoodsName(int id) => goodsNames.TryGetValue(id, out var n) ? n : "";

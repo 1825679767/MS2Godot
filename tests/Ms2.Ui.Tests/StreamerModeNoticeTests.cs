@@ -181,7 +181,7 @@ public class StreamerModeNoticeTests
         var flow = new WeddingFlowController
         {
             Manager = state, CharacterId = () => 10L, HasLocalPlayer = () => true, FindFieldUserByName = n => n == First ? (20L, (byte)1) : null, CurrentStateId = () => 1,
-            ShowBox = b => { boxes.Add(b); drawn.Add(b.Msg); }, NextBox = () => { }, Send = p => sent.Add(Hex(p)), SystemNotice = drawn.Add, ChatNotice = (t, _) => drawn.Add(t),
+            ShowBox = b => { boxes.Add(b); drawn.Add(b.Msg); }, CloseBox = _ => { }, Send = p => sent.Add(Hex(p)), SystemNotice = drawn.Add, ChatNotice = (t, _) => drawn.Add(t),
             FacePartner = _ => { }, EnterEmotionState = _ => { }, ExitEmotionState = () => { }, Str = k => k + " {0} {1}", StrById = id => "c" + id.ToString("x") + " {0} {1}",
             ReadBoxInput = _ => typed, ShownName = model.ShownName,
         };

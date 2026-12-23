@@ -2,6 +2,7 @@ using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui;
 
@@ -79,14 +80,14 @@ public sealed class GuildBook
     /// <summary>CGuildXmlData::GetProperty(level), or null without one.</summary>
     public Func<int, GuildProperty?> Property = _ => null;
     /// <summary>Client::Constants guildDonateMeso: the meso of one donation.</summary>
-    public int DonateMeso = 10000;
+    public Func<int> DonateMeso = () => 10000;
     /// <summary>DAT_143ab2898: the local player's meso.</summary>
     public Func<long> Mesos = () => 0;
     /// <summary>CGameEventValueManager GuildFund()->GetRate(): the fund bonus of a donation (1/10000). The host reads
     /// <see cref="GuildGameEvents.FundRate"/>.</summary>
     public Func<int> FundEventRate = () => 0;
     /// <summary>Client::Constants GuildNameLengthMin and GuildCreateMinLevel.</summary>
-    public int NameLengthMin = 2, CreateMinLevel;
+    public Func<int> NameLengthMin = () => 2, CreateMinLevel = () => 0;
 
     /// <summary>ShowSystemNotice(text, 1, 1): a notice of the text, its type and whether it also goes to the chat log.</summary>
     public event Action<string, int, bool> Notice;
@@ -195,10 +196,21 @@ public sealed class GuildBook
     /// <summary>The constant guildStorageGiftNeedPeriod (default 7, unit_1402ab440_constantsblocks.cpp:952).</summary>
     public Func<int> GuildStorageGiftNeedPeriod = () => 7;
     /// <summary>CItemData::GetSlotMax of an item id (FUN_14053f870 then GetSlotMax); null when there is no item data.
-    /// The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, int?> ItemSlotMax;
-    /// <summary>CItemData::HasStringTag(0xd7) of an item id. The HUD sets it; without it <see cref="SendStorageGift"/> sends nothing.</summary>
+    /// <summary>CItemData::HasStringTag(0xd7) of an item id. Set by <see cref="UseItems"/>; without it <see cref="SendStorageGift"/> sends nothing.</summary>
     public Func<int, bool> ItemHasStringTag0xd7;
+    /// <summary>String tag 0xd7: an item of the guild storage the master may only send to oneself (guildmanager.cpp:1079).</summary>
+    public const string StorageItemOnlyToMeTag = "GuildStorageItemOnlyToMe";
+
+    /// <summary>The item table <see cref="SendStorageGift"/> reads: the slot max and the string tag of an item id. The tag goes by
+    /// its name: the KMS item files give it as the stringTag, the GMS2 ones as an attributeTag.</summary>
+    public void UseItems(ItemDataTable items)
+    {
+        ItemSlotMax = id => (int?) items.Get(id)?.SlotMax;
+        ItemHasStringTag0xd7 = id => items.Get(id) is { } d && (IsOnlyToMe(d.StringTag) || d.AttributeTag.Split(',').Any(IsOnlyToMe));
+        static bool IsOnlyToMe(string tag) => string.Equals(tag, StorageItemOnlyToMeTag, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>CGuildInfo::GetStorageItemCount (@0x1404d2db0): the count of (item id, rank), 0 when absent.</summary>
     public int StorageItemCount(int itemId, int rank) =>
@@ -224,7 +236,7 @@ public sealed class GuildBook
     /// nothing; not the master common 0x416; no receiver s_guild_err_empty_member; unknown member common 0x40d; count 0
     /// s_guild_err_empty_count; no item data nothing; over the slot max s_guild_err_storage_over_slot_max_count; more than stored
     /// s_guild_err_storage_not_enough_count; an item with the string tag 0xd7 only to oneself s_guild_err_storage_send_only_to_me.
-    /// The send is throttled (key 0x6d, 1000 ms); the item data and tag hooks must be set.</summary>
+    /// The send is throttled (key 0x6d, 1000 ms); the item data comes from <see cref="UseItems"/>.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
         if (!InGuild) return false;
@@ -442,7 +454,7 @@ public sealed class GuildBook
         if (Property(GuildLevel) is not { } property) return false;
         if (DonationToday(m) + amount > property.DonationMax) { Notice?.Invoke(CommonByKey("s_guild_err_donateMax"), 1, true); return false; }
         int bonusRate = FundEventRate();
-        long cost = (long)DonateMeso * amount;
+        long cost = (long)DonateMeso() * amount;
         long fund = cost;
         fund = (long)(fund + fund * ((float)bonusRate / 10000.0f));     // the C++ compound add, in float
         long guildFund = Info?.Fund ?? 0, guildFundMax = MaxFund;
@@ -1806,10 +1818,10 @@ public sealed class GuildBook
     {
         name ??= "";
         if (InGuild || HasInvite) return false;
-        if (name.Length < NameLengthMin) { Notice?.Invoke(CommonByKey("s_guild_err_invalide_create_name"), 1, true); return false; }
+        if (name.Length < NameLengthMin()) { Notice?.Invoke(CommonByKey("s_guild_err_invalide_create_name"), 1, true); return false; }
         if (CheckName?.Invoke(name) is { } message) { Notice?.Invoke(message, 1, true); return false; }
         if (Level() is not { } level) return false;
-        if ((ushort)level <= CreateMinLevel) { ShowGuildError(1, 0x13, 0); return false; }
+        if ((ushort)level <= CreateMinLevel()) { ShowGuildError(1, 0x13, 0); return false; }
         Send(new GuildCreateRequest(name));
         return true;
     }
@@ -2046,7 +2058,7 @@ public sealed class GuildBook
         1 => Common(0x403),
         >= 3 and <= 8 => Common(0x401 + code),
         >= 0xa and <= 0x12 => Common(0x400 + code),
-        0x13 => ClientFormat.Format(Common(0x413), CreateMinLevel),   // BlockFormat<int>(0x413, GuildCreateMinLevel)
+        0x13 => ClientFormat.Format(Common(0x413), CreateMinLevel()),   // BlockFormat<int>(0x413, GuildCreateMinLevel)
         >= 0x14 and <= 0x1c => Common(0x400 + code),
         0x1e => Common(0x41d),
         0x20 => Common(0x41e),

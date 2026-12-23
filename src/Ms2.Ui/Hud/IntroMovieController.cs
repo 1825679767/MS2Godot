@@ -19,6 +19,7 @@ public sealed class IntroMovieController : UiController
     const string EntityClass = "scaleform.ms2.video.IntroMovie";
 
     public override string Movie => "uiintromovie";
+    public override int LoadLayer => CommonDepth.Scene;   // m_2c = 0xc (UIVideoContents, uiupperhuddialog.cpp:1051)
     protected override string EntityMethod => "";
     protected override bool IsDialog => false;      // a UISwfEntity on layer 2 (vfunc_52 AddToLayer(this, 2))
     public override AsObject FindEntity() => FindByClass(EntityClass);

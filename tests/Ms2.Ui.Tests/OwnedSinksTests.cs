@@ -47,6 +47,23 @@ public class OwnedSinksTests
     }
 
     [Test]
+    public void ACallbackThatIsAlwaysCalledGetsItsDefaultBack()
+    {
+        Func<int, bool> sink = _ => false, none = _ => false, mine = _ => true, newer = _ => true;
+        var old = new OwnedSinks();
+        old.Own(v => sink = v, () => sink, mine, none);
+        Assert.That(sink, Is.SameAs(mine));
+        old.ReleaseAll();
+        Assert.That(sink, Is.SameAs(none), "never null: its reader calls it without a test");
+
+        old.Own(v => sink = v, () => sink, mine, none);
+        var next = new OwnedSinks();
+        next.Own(v => sink = v, () => sink, newer, none);
+        old.ReleaseAll();
+        Assert.That(sink, Is.SameAs(newer), "the default never replaces a newer scene's callback");
+    }
+
+    [Test]
     public void ReleasingTwiceKeepsALaterOwnersCallback()
     {
         var s = new Session();

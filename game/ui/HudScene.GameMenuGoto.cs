@@ -14,8 +14,8 @@ public partial class HudScene
 {
     bool HasLocalPlayerNode => GetTree().GetFirstNodeInGroup(Player.Group) is Player;
 
-    /// <summary>FUN_1418fe060 (uicommon.cpp:666) as the beauty list reads it: the player may start the beauty request from this map.</summary>
-    bool BeautyCanMoveFromHere()
+    /// <summary>FUN_1418fe060 (uicommon.cpp:666), read by the beauty list and the arcade window: the player may leave this map without the warning.</summary>
+    bool MayMoveFromHere()
     {
         var l = Ms2Godot.Net.LiveSession.Instance;
         if (l?.FieldId is not int id) return false;
@@ -30,7 +30,7 @@ public partial class HudScene
         if (!HasLocalPlayerNode) return;   // FUN_14193e2e0: no local player, nothing
         int field = Ms2Godot.Net.LiveSession.Instance?.FieldId ?? 0;
         bool salon = BeautyListDialogController.IsSalonMap(hudModel.Tables, field);   // FUN_14193e940
-        string key = GameMenuGoto.BeautyBoxKey(BeautyCanMoveFromHere(), salon, mapType);
+        string key = GameMenuGoto.BeautyBoxKey(MayMoveFromHere(), salon, mapType);
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: beauty goto entry: map type {mapType} box {key}");
         var box = MessageBoxQueue.CreateWithCallback(hudModel.Tables.Common(key) ?? "", 1, (answer, data) =>
         {

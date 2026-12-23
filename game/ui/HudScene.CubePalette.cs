@@ -184,7 +184,7 @@ public partial class HudScene
             PreviewHudOn = () => itemPreviewHudOn,
             OpenPreview = item => OpenItemPreview(item, 0),
             EditDialogOpen = () => ugcItemEdit is { IsClosed: false },
-            OpenEditDialog = item => OpenUgcItemEdit(item.Uid),
+            OpenEditDialog = item => OpenUgcItemEdit(item),
             ConfirmPlacement = () => live.ConfirmPlacement(),
             LiftUp = () => live.CubeLiftStep(true),
             LiftDown = () => live.CubeLiftStep(false),
