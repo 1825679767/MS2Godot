@@ -20,7 +20,7 @@ public partial class BlobShadow : MeshInstance3D
     /// <summary>&lt;shadow simpleshadow&gt; of the field.</summary>
     public static float Strength = 0.5f;
     static Texture2D texture;
-    static Shader shader;
+    static Shader shader, instancedShader;
 
     float radius, lift;
     /// <summary>The side of the square (CObjectShadow's size).</summary>
@@ -48,7 +48,6 @@ public partial class BlobShadow : MeshInstance3D
     public static BlobShadow Add(Node3D owner, float radius, float lift = 3f, CollisionObject3D exclude = null)
     {
         if (TestHooks.Env(Hook.NOSHADOW) == "1" || radius <= 0 || texture == null) return null;   // before shots
-        shader ??= GD.Load<Shader>("res://shaders/blob_shadow.gdshader");
         var s = new BlobShadow
         {
             Name = FieldShadows.ShadowNode,
@@ -56,15 +55,50 @@ public partial class BlobShadow : MeshInstance3D
             lift = lift,
             TopLevel = true,
             CastShadow = ShadowCastingSetting.Off,
-            // CObjectShadow vertices (0,0) (0,1) (1,1) (1,0), centred: a unit square, corners at +-0.5
-            Mesh = new QuadMesh { Size = new Vector2(1, 1), Orientation = PlaneMesh.OrientationEnum.Y },
+            Mesh = Square(),
         };
-        s.mat = new ShaderMaterial { Shader = shader };
-        s.mat.SetShaderParameter(ShaderParam.ShadowTex, texture);
-        s.MaterialOverride = s.mat;
+        s.MaterialOverride = s.mat = NewMaterial();
         s.self = exclude ?? owner as CollisionObject3D;
         owner.AddChild(s);
         return s;
+    }
+
+    /// <summary>The shadow can be drawn: its texture is loaded and no test hook turned it off.</summary>
+    internal static bool Ready => texture != null && TestHooks.Env(Hook.NOSHADOW) != "1";
+
+    /// <summary>CObjectShadow vertices (0,0) (0,1) (1,1) (1,0), centred: a unit square, corners at +-0.5.</summary>
+    internal static QuadMesh Square() => new() { Size = new Vector2(1, 1), Orientation = PlaneMesh.OrientationEnum.Y };
+
+    internal static ShaderMaterial NewMaterial()
+    {
+        shader ??= GD.Load<Shader>("res://shaders/blob_shadow.gdshader");
+        var m = new ShaderMaterial { Shader = shader };
+        m.SetShaderParameter(ShaderParam.ShadowTex, texture);
+        return m;
+    }
+
+    /// <summary>The material of many squares in one draw, each with its strength in its instance's custom data
+    /// (<see cref="Net.DropShadows"/>).</summary>
+    internal static ShaderMaterial NewInstancedMaterial()
+    {
+        instancedShader ??= GD.Load<Shader>("res://shaders/drop_shadow.gdshader");
+        var m = new ShaderMaterial { Shader = instancedShader };
+        m.SetShaderParameter(ShaderParam.ShadowTex, texture);
+        return m;
+    }
+
+    internal static void WriteStrength(ShaderMaterial m, float strength) { m.SetShaderParameter(StrengthParam, strength); StrengthWrites++; }
+
+    /// <summary>What is left of the square's side and alpha <paramref name="height"/> above the ground: half at 400.</summary>
+    internal static float FadeAt(float height) => 1f - Mathf.Clamp(height / FadeHeight, 0f, 1f) * (1f - FadeScale);
+
+    /// <summary>The square of side <paramref name="size"/> on the ground point <paramref name="p"/> of normal <paramref name="n"/>:
+    /// local up along the normal, a fixed heading.</summary>
+    internal static Transform3D Laid(Vector3 p, Vector3 n, float size, float lift)
+    {
+        var x = (Vector3.Right - n * n.Dot(Vector3.Right)).Normalized();
+        // + 10: the client lifts by 3 on a depth buffer with its bias; Godot z-fights at the camera distance without more
+        return new Transform3D(new Basis(x, n, x.Cross(n)).Scaled(Vector3.One * size), p + n * (lift + 10f));
     }
 
     // One ray node per shadow, cast on demand: IntersectRay's result is a new tracked Dictionary per cast (about 22 MB of
@@ -144,16 +178,12 @@ public partial class BlobShadow : MeshInstance3D
         var p = ray.GetCollisionPoint();
         var n = ray.GetCollisionNormal().Normalized();
         float dist = Mathf.Max(pos.Y - p.Y, 0);
-        float fade = 1f - Mathf.Clamp(dist / FadeHeight, 0f, 1f) * (1f - FadeScale);
-        // orient: local up along the ground normal, keep a fixed heading
-        var x = (Vector3.Right - n * n.Dot(Vector3.Right)).Normalized();
-        var basis = new Basis(x, n, x.Cross(n)).Scaled(Vector3.One * radius * fade);
-        // + 10: the client lifts by 3 on a depth buffer with its bias; Godot z-fights at the camera distance without more
-        GlobalTransform = new Transform3D(basis, p + n * (lift + 10f));
+        float fade = FadeAt(dist);
+        GlobalTransform = Laid(p, n, radius * fade, lift);
         // written only when it changes: every write queues the material's uniform buffer rebuild for the frame, and a
         // walking owner on flat ground keeps the same value
         float strength = Strength * fade;
-        if (strength != shownStrength) { shownStrength = strength; mat.SetShaderParameter(StrengthParam, strength); StrengthWrites++; }
+        if (strength != shownStrength) { shownStrength = strength; WriteStrength(mat, strength); }
     }
 
     float shownStrength = float.NaN;

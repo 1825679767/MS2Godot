@@ -1963,6 +1963,7 @@ public partial class LiveSession
         summonCast?.Tick(playerMoved);   // StateSummon::vfunc_8, the body's move standing in for the move input
         recallCast?.Tick(playerMoved);   // StateRecall::vfunc_8, likewise
         autoInteraction?.Tick(playerMoved);   // StateAutoInteraction::vfunc_3 & vfunc_8 (stateinteractdata.cpp:727-761)
+        TickRideReturn();                // MyPC::vfunc_53 (mypc.cpp:2953)
     }
 
     /// <summary>The field's ugc banner and prop entities (the MS2UccProp model) by position, MS2 axes.</summary>

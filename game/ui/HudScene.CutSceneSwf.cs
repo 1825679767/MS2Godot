@@ -33,6 +33,7 @@ public partial class HudScene
     CutSceneMovieController cutSceneSwfPane;
     MovieDialog cutSceneSwfMovie;
     string cutSceneSwfPath;
+    int cutSceneSwfPlay;                 // CutSceneMovie.Plays of the movie the pane has
     AudioStreamPlayer cutSceneSwfSound;
     int cutSceneSwfSoundGeneration;
     bool cutSceneSwfSoundWaits;          // built before the movie's first frame: it plays with that frame
@@ -49,15 +50,18 @@ public partial class HudScene
     {
         while (cutSceneSwfSoundReady.TryDequeue(out var start)) start();
         string path = movie?.IsPlaying == true ? movie.Path : null;
-        if (path != cutSceneSwfPath)
+        int play = path != null ? movie.Plays : 0;
+        if (path != cutSceneSwfPath || play != cutSceneSwfPlay)
         {
             if (cutSceneSwfPane != null && !cutSceneSwfPane.Hiding) cutSceneSwfPane.Stop();      // vfunc_53 -> the movie's hide
             if (path != null) { FreeCutSceneSwf(); OpenCutSceneSwf(movie, path); }               // a new movie replaces the old at once
             cutSceneSwfPath = path;
+            cutSceneSwfPlay = play;
         }
         // the loaded swf at its own rate on the real clock (the UI's), synced to its stream sound: the picture catches up when the
         // sound leads (StepSwf), the sound moves to the picture when the picture leads (SetPosition, sfr_gfx_08e.cpp:430-433)
         if (cutSceneSwfPane == null) return;
+        if (cutSceneVideo != null && Ms2.Ui.Hud.CutSceneMovie.IsUsm(path)) cutSceneSwfPane.VideoTime(cutSceneVideo.Time);     // vfunc_15: the intro story's skip button
         bool playing = CutSceneSwfSoundPlaying;
         double heard = playing ? Math.Max(0, cutSceneSwfSound.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - cutSceneSwfSoundLatency) : -1;
         cutSceneSwfPane.StepSwf(realDelta, heard);
@@ -80,14 +84,17 @@ public partial class HudScene
             return;
         }
         // ShowSkipButton's key (uicutscenemovie.cpp:368): the pad's cancel key with the pad option on
-        var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null));
+        var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null))
+        {
+            IntroSkipTime = World.FieldContents.Constants(assets.Packs).Float(Ms2.Ui.Hud.CutSceneMovie.IntroSkipTimeKey, Ms2.Ui.Hud.CutSceneMovie.DefaultIntroSkipTime),
+        };
         var size = ScreenMode.PixelSize(GetWindow());
         c.HideComplete += () => { if (cutSceneSwfPane == c) FreeCutSceneSwf(); };
         if (Ms2Godot.Net.LiveSession.LiveCheck)
         {
             ulong opened = Time.GetTicksMsec();
             int id = movie.CutSceneId;
-            c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(id != 0 ? ", Trigger stop request sent" : "")}");
+            c.SwfStopped += () => GD.Print($"cut scene movie {id}: {path} reached its last frame {(Time.GetTicksMsec() - opened) / 1000.0:F2} s after the open, own clock {c.SwfClock:F2} s at {c.SwfFrameRate} fps{(movie.IsPlaying ? ", Trigger stop request sent" : "")}");
         }
         cutSceneSwfPane = c;
         if (cutSceneSwfLayer == null) AddChild(cutSceneSwfLayer = new CanvasLayer { Layer = UiCanvasOrder.Dialogs });   // Cutscene (33): over the talk, under the message box

@@ -284,6 +284,7 @@ public partial class LiveSession
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
         r.Register(nameof(OwnRideAction), () => OwnRideAction = null);   // PCBase m_spB00 goes with the own pc
         r.Register("ownRideLook", ClearOwnRideLook);   // PCBase m_spB18 (RideeItemInfo) goes with the own pc
+        r.Register(nameof(rideReturn), () => rideReturn.Clear());        // MyPC m_sp1608 goes with the own pc
         r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null);
         r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false);  // PC m_b1224 starts false (pc.cpp:646)
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC

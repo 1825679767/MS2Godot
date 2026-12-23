@@ -284,7 +284,7 @@ public partial class MovieClipNode : Node2D
                     nine9 = true;
                     m = new Transform2D(Vector2.Right, Vector2.Down, m.Origin);
                 }
-                else if (id < 0) node = Movie.BuildClass((string)c["class"], sx * csx, sy * csy) ?? Movie.Assets.Common.BuildClass((string)c["class"], sx * csx, sy * csy) ?? new MovieClipNode(Movie, Scope, null, null, sx * csx, sy * csy) { ClassName = (string)c["class"] };   // placed by class name (an imported library symbol)
+                else if (id < 0) node = Movie.BuildClass((string)c["class"], sx * csx, sy * csy) ?? Movie.Assets.Common.BuildClass((string)c["class"], sx * csx, sy * csy) ?? PlacedImage((string)c["class"], m) ?? (Node2D)new MovieClipNode(Movie, Scope, null, null, sx * csx, sy * csy) { ClassName = (string)c["class"] };   // placed by class name (an imported library symbol)
                 else
                 {
                     // Chain mode (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534): accumulate each child's full matrix up to the grid sprite
@@ -334,6 +334,19 @@ public partial class MovieClipNode : Node2D
                 else if (node is TextNode tn && c["filters"] != null) tn.ApplyFilters(c["filters"], (float)(sy * csy));
             }
         GotoFrame(0);
+    }
+
+    /// <summary>
+    /// An image a placement names (the EXP glyph of commondamagefont is CommonImage's exp.png): AvmSprite::AddDisplayObject
+    /// (@0x1424e7140, sfr_as3_16z.cpp:1553) makes a bitmap of any exported image resource of the name, at its own size.
+    /// The clip's bounds take it in, which the layout cannot (the image is in another movie). Null when the name is none.
+    /// </summary>
+    Sprite2D PlacedImage(string name, Transform2D placed)
+    {
+        if (Movie.Assets.ExportedImage(Scope.MovieKey, Scope.RootKey, name) is not { Tex: not null } r) return null;
+        var box = placed * new Rect2(Vector2.Zero, r.Region.Size);
+        Bounds = Bounds.HasArea() ? Bounds.Merge(box) : box;
+        return new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region, TextureFilter = TextureFilterEnum.Linear };
     }
 
     static Color ToColor(JsonNode c) => new((float)(double)c["mul"][0], (float)(double)c["mul"][1], (float)(double)c["mul"][2], (float)(double)c["mul"][3]);
@@ -516,6 +529,7 @@ public partial class MovieClipNode : Node2D
         {
             MovieClipNode mc => mc.ContentRect(fitText),
             TextNode t => fitText ? new Rect2(t.Bounds.Position, new Vector2(t.TextWidth + 4, t.Bounds.Size.Y)) : t.Bounds,
+            Sprite2D image => image.GetRect(),
             _ => c.Def["id"] != null && Scope.Symbol((int)c.Def["id"]) is { } sym ? UiBuilder.Rc(sym["bounds"]) : null,
         };
         // Sprite::PointTestLocal (@0x1425dc2e0): a sprite with a scale-9 grid skips its bounds test and tests its children

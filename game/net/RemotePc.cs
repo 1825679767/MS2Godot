@@ -199,6 +199,8 @@ public sealed partial class RemotePc : IRemotePc
         gameTime += dt;
         DyeCycles?.Tick(Time.GetTicksMsec());         // PC::vfunc_53 -> CEquipment::FUN_1411e76c0 -> CEquipModel::FUN_1411ffee0
         TickFace();                                   // the face first (FUN_14166f940, pcbase.cpp:3729)
+        // PC::vfunc_53's first call (pc.cpp:4433; Ridee::vfunc_53 ridee.cpp:1148): a platform that rises into the body takes it up
+        if (PlatformRiseRay.Step(Platforms, Body, rayQ, MoveConfig.DownRayGroups, hitOwner, hitSub, out var riseCollider, out int riseShape)) SetHitEntity(riseCollider, riseShape);
         ProbeGround();
         TickBlendHold(dt);
         SequencePassTick();
