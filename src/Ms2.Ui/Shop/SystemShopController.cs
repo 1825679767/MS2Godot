@@ -225,6 +225,7 @@ public sealed class SystemShopController : UiController, Hud.IItemScrollSlotOwne
                         AutoFishingPackages?.Invoke(),
                         AutoFishingBuffId(),
                         "s_msg_autofishing_extend_showcurrentduration_desc",
+                        "s_msg_autofishing_extend_showcurrentduration_buff_desc",
                         Model?.Tables.ExtendAutoFishMaxCount ?? 8,
                         "s_auto_action_fishing",
                         IsFirstUseRedMeratFishing(),
@@ -248,6 +249,7 @@ public sealed class SystemShopController : UiController, Hud.IItemScrollSlotOwne
                     AutoInstrumentPackages?.Invoke(),
                     AutoInstrumentBuffId(),
                     "s_msg_auto_play_instrument_extend_showcurrentduration_desc",
+                    "s_msg_auto_play_instrument_extend_showcurrentduration_buff_desc",
                     Model?.Tables.ExtendAutoPlayInstrumentMaxCount ?? 8,
                     "s_auto_action_play_instrument",
                     IsFirstUseRedMeratInstrument(),
@@ -262,6 +264,7 @@ public sealed class SystemShopController : UiController, Hud.IItemScrollSlotOwne
         IReadOnlyList<AutoActionPackage> packages,
         int buffId,
         string descKey,
+        string buffDescKey,
         uint maxCount,
         string actionNameKey,
         bool firstUseRedMerat,
@@ -272,6 +275,7 @@ public sealed class SystemShopController : UiController, Hud.IItemScrollSlotOwne
         var box = Hud.MessageBoxQueue.Create(0x24, Common(descKey, maxCount), null, "");
         box.SetButtonPreset(1);
         box.Callback = callback;
+        box.SetBuff(buffId, 1, Common(buffDescKey), "");   // FUN_141a029b0 (uisystemshopdialog.cpp:285-291, :337-343)
         box.EnterAllowed = false;
         for (int i = 0; i < packages.Count; i++)
         {

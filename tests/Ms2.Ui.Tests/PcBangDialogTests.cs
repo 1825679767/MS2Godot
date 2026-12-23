@@ -94,6 +94,7 @@ public class PcBangDialogTests
         var sent = new List<IOutPacket>();
         var sounds = new List<string>();
         var rewardBoxes = new List<int>();
+        var asked = new List<(int, int)>();
         bool openFired = false;
         state.OpenRequested += () => openFired = true;
 
@@ -124,6 +125,7 @@ public class PcBangDialogTests
             Send = p => sent.Add(p),
             ServerTick = () => 1000,
             PlaySound = s => sounds.Add(s),
+            ItemUsableState = (d, rank) => { asked.Add((d.Id, rank)); return 3; },
             ShowRewardBox = g => rewardBoxes.Add(g.GiftId),
         };
         var (rt, player) = src.Open(c.Movie, x => x.Budget = 40_000_000);
@@ -134,6 +136,7 @@ public class PcBangDialogTests
         {
             for (int i = 0; i < 10; i++) player.Tick();
             Assert.That(sent, Is.EqualTo(new IOutPacket[] { PcBangBonusRequest.Load() }));
+            Assert.That(asked, Is.Not.Empty.And.All.EqualTo((anyItemId, 1)), "the gift row's lock state (uipcbangdialog.cpp:561)");
 
             Assert.That(c.OnCallback("onClickReceive", new object[] { 42 }), Is.True);
             Assert.That(sent[^1], Is.EqualTo(PcBangBonusRequest.ReceiveGift(42)));
@@ -150,6 +153,11 @@ public class PcBangDialogTests
 
             Assert.That(c.GetTooltip(new object[] { "giftItem", 42 }), Is.Not.Null);
             Assert.That(c.GetTooltip(new object[] { "playGift", 0 }), Is.Not.Null);
+
+            // uipcbangdialog.cpp:203-218: only the gift stands beside the worn item
+            c.WornFor = i => Ms2.Ui.Items.Item.Create(i.Data, 1);
+            Assert.That(c.GetTooltip(new object[] { "giftItem", 42 })["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+            Assert.That(c.GetTooltip(new object[] { "playGift", 0 })["tooltip"], Is.EqualTo("export_common_tooltip_kindsItem"));
         }
         finally
         {

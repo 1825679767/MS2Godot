@@ -44,9 +44,8 @@ public sealed partial class ItemTooltip
     /// <summary>The owner player's CEquipment by item uid (PC::GetEquipByUid) for FUN_1409cd750; null: the tooltip has no owner
     /// player (FUN_1409c6540() == 0) and that block is left out.</summary>
     public Func<long, bool> OwnerWearsUid;
-    /// <summary>CUIService: the dialog of an id is open (not IsDialogClosed). The item break dialogs (0x4e8d, 0x4e8e) are
-    /// not in this port, so by default none is open.</summary>
-    public Func<int, bool> IsDialogOpen = _ => false;
+    /// <summary>CUIService: the item break dialog of an id (0x4e8d, 0x4e8e) is open (not IsDialogClosed): the model's answer.</summary>
+    bool IsDialogOpen(int id) => model.IsItemBreakDialogOpen?.Invoke(id) == true;
 
     GameTables Tables => model.Tables;
     string Common(string key) => Tables.Common(key) ?? "";
@@ -237,12 +236,12 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// FUN_1409d0710 (astooltip.cpp:2131), "itemDescription": the string table's tooltipDescription with its value words
     /// replaced (ReplaceValueWords: the local player's name); a written custom score (FUN_140525790, :2154-2163) shows
-    /// BlockFormat(0x9be, masteryValueMax). Not ported: a UGC block item's UGC text 0xf3.
+    /// BlockFormat(0x9be, masteryValueMax); a designed item has its own text (<see cref="UgcOwnText"/>).
     /// </summary>
     public void SetItemDescription(Item item)
     {
         var d = item.Data;
-        if (item.Record?.HasUgc == true) return;
+        if (UgcOwnText(item) is { } own) { Data["itemDescription"] = own; return; }
         if (IsWrittenCustomScore(item))
         {
             Data["itemDescription"] = Format(Tables.Common(0x9be), d.MusicMasteryValueMax);
@@ -253,32 +252,6 @@ public sealed partial class ItemTooltip
     }
 
     /// <summary>
-    /// FUN_1409d0a80 (astooltip.cpp:2178), "itemGuideDescription": the string table's guideDescription, then m_50 (set
-    /// only by the shop and merat market tooltips, FUN_1409dbc30). A written custom score (FUN_140525790, :2197-2201)
-    /// shows GetStringCommon(0x9bf). Ported: the plain text, with an install object's rights (objCode: FormatStringId
-    /// 0xafa / 0xaf9, <see cref="InstallRights"/>). Not ported: a UGC block, multi-ride item with feature 0xad, gacha
-    /// box (type 0x1a), InstallBillBoard, install item housing/stock counts, type 0x19 expiry notice.
-    /// </summary>
-    public void SetItemGuideDescription(Item item)
-    {
-        var d = item.Data;
-        string text = null;
-        if (IsWrittenCustomScore(item))
-            text = Tables.Common(0x9bf);                                                  // astooltip.cpp:2197-2201
-        else if (item.Record?.HasUgc != true
-            && !(d.IsMultiRideItem && model.IsFeatureEnabled(0xad))
-            && !(d.Type == 0x1a || d.FunctionName == "InstallBillBoard" || d.IsInstallItem || d.Type == 0x19))
-            text = InstallRights(d.InstallObjCode, Tables.ItemDescription(d.Id, "guideDescription"));   // :2262-2268
-        if (!string.IsNullOrEmpty(ShopGuideText))
-            text = string.IsNullOrEmpty(text) ? ShopGuideText : text + "\n" + ShopGuideText;   // :2355-2361
-        if (text != null) Data["itemGuideDescription"] = text;
-    }
-
-    /// <summary>ASTooltip m_50 (FUN_1409dbc30, astooltip.cpp:506): the text the shop tooltip appends to the guide
-    /// description (the missing achievement requirement); set before filling.</summary>
-    public string ShopGuideText;
-
-    /// <summary>
     /// FUN_1409d1d30 (astooltip.cpp:2367), "statDescription": flag 0x800 picks the compact FUN_1409d26d0 (:2450), else the
     /// full FUN_1409d1d80 (:2379). Both start with the string table's mainDescription as a { type 0, text } row and stop
     /// there (every item has an enchant info: CItemStatus::CItemStatus, itemsocketsystemutil.cpp:1600); then a pet item
@@ -287,8 +260,8 @@ public sealed partial class ItemTooltip
     /// (CItemData::HasQuestStartFunction, itemdata.cpp:1093); both then take the constant-stat rows
     /// (<see cref="SetConstantStat"/>) and last a score item's text (<see cref="ScoreStatText"/>, FUN_1409da1c0).
     /// A type 1 (taming) pet's row is s_word_petlevel_sizeup with the pet level (FUN_1409d1d80 :2398-2410, FUN_1409d26d0 :2466-2480).
-    /// STILL-OPEN, so nothing is set for it: the quest-book text. A QuestStart item whose first
-    /// argument is 0 (FUN_1408d1fd0) goes on in the client; it is not an equip item, so only the score text would differ.
+    /// A QuestStart item's row is the name of the quest its first argument names, set even when empty; an argument of 0
+    /// (FUN_1408d1fd0) goes on.
     /// </summary>
     public void SetStatDescription(Item item)
     {
@@ -313,7 +286,11 @@ public sealed partial class ItemTooltip
                 Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = ChatEmoticonStatText(d) };
                 return;
             }
-            if (d.FunctionName == "QuestStart") return;
+            if (d.FunctionName == "QuestStart" && d.FunctionArgInt(0, 0) is var quest && quest != 0)
+            {
+                Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = model.Quests?.QuestName(quest) ?? "" };
+                return;
+            }
         }
         if (SetConstantStat(item)) return;
         if (d.IsScoreItem)
@@ -331,9 +308,7 @@ public sealed partial class ItemTooltip
         var d = item.Data;
         string str = "";
         if (IsEmptyCustomScore(item))
-            str = d.CustomNote
-                ? Format(Tables.Common(0x9c0), d.MusicNoteLengthMax)
-                : Format(Tables.Common(0x9c1), CategoryName(d.MusicRecommendCategory), ScoreTimeSpan((uint)(d.MusicPlayTime / 1000)));
+            str = Format(Tables.Common(0x9c0), d.MusicNoteLengthMax);
         if (str.Length == 0)
         {
             int durMs = Ms2.Ui.Hud.InstrumentManager.ScoreDuration(item);
@@ -431,10 +406,9 @@ public sealed partial class ItemTooltip
     /// ASTooltip::FUN_1409d64a0 (astooltip.cpp:3014), "extraDescription": with the local player, { text, color } rows in
     /// this order: the item level (AddItemLevelRow), the level limit (AddLevelLimitRow), the name row (FUN_1409de140;
     /// an install item adds its place and housing category rows, FUN_1409de630 and FUN_1409dea00, a gemstone its
-    /// equip-part row, FUN_1409df760), the enabled jobs (AddJobLimitRows), the VIP and wedding limits. The level comes
-    /// from CItem::FUN_140529070 / FUN_140529090 (<see cref="ItemLevels.Of"/>).
-    /// STILL-OPEN, so the member is left out: a VIP or wedding item (PC::IsVip and WeddingManager::IsInProgress pick the
-    /// row color; neither state is in the port).
+    /// equip-part row, FUN_1409df760), the enabled jobs (AddJobLimitRows), the VIP and wedding limits (AddVipLimitRow,
+    /// AddWeddingLimitRow), red while the player does not meet them. The level comes from CItem::FUN_140529070 /
+    /// FUN_140529090 (<see cref="ItemLevels.Of"/>).
     /// </summary>
     public void SetExtraDescription(Item item)
     {
@@ -446,7 +420,6 @@ public sealed partial class ItemTooltip
     void SetExtraDescription(ItemData d, int rank, int level, int additional)
     {
         if (!model.HasLocalPlayer) return;                                    // FUN_1409c6540() == 0
-        if (d.Vip || d.Wedding) return;
         var rows = new List<object>();
         AddItemLevelRow(rows, d, rank, level, additional);
         AddLevelLimitRow(rows, d);
@@ -458,6 +431,9 @@ public sealed partial class ItemTooltip
         }
         else if (d.IsGemstone) AddGemPartRow(rows, d);                        // FUN_14053d840: FUN_1409df760
         AddJobLimitRows(rows, d);
+        if (d.Vip) rows.Add(Row(Common("s_word_item_limit_vip"), model.IsVip?.Invoke() == true ? "aaaaaa" : "ff4040"));
+        if (d.Wedding && Common("s_word_item_limit_wedding") is { Length: > 0 } wedding)      // the GMS2 text is a placeholder
+            rows.Add(Row(wedding, model.IsWeddingInProgress?.Invoke() == true ? "aaaaaa" : "ff4040"));
         Data["extraDescription"] = rows;
     }
 
@@ -627,8 +603,8 @@ public sealed partial class ItemTooltip
     /// ASTooltip::FUN_1409d2cb0 (astooltip.cpp:2499), "customizeColor": with the local player, a customizable item's dye
     /// hint (s_msg_tooltip_customize_color, 0x9b7). With flag 4 and no default color the client first checks the
     /// player's equipment for the item (PC::GetEquipByUid, <see cref="OwnerWearsUid"/>): an item it does not wear puts
-    /// 0x9b8 (s_msg_tooltip_customize_buy_random_color) and a new line above it. Without that lookup the member is left
-    /// out there. Returns whether the member was set.
+    /// 0x9b8 (s_msg_tooltip_customize_buy_random_color) and a new line above it. A tooltip without that lookup is not of a
+    /// worn item. Returns whether the member was set.
     /// </summary>
     public bool SetCustomizeColor(Item item)
     {
@@ -637,11 +613,8 @@ public sealed partial class ItemTooltip
         if (!IsCustomizable(d)) return false;
         bool defaultColor = Tables.ItemModels.ForItem(d).DefaultColor(0) >= 0;   // CItemData::FUN_14053e2b0(0)
         string text = Tables.Common(0x9b7);
-        if ((Flags & 4) != 0 && !defaultColor)
-        {
-            if (OwnerWearsUid == null) return false;
-            if (!OwnerWearsUid(item.Record?.Uid ?? 0)) text = Tables.Common(0x9b8) + "\n" + text;
-        }
+        if ((Flags & 4) != 0 && !defaultColor && OwnerWearsUid?.Invoke(item.Record?.Uid ?? 0) != true)
+            text = Tables.Common(0x9b8) + "\n" + text;
         Data["customizeColor"] = text;
         return true;
     }
@@ -709,72 +682,45 @@ public sealed partial class ItemTooltip
     string MesoText(long amount) => CommonF("s_common_payment", NumberText.MesoText(amount.ToString(System.Globalization.CultureInfo.InvariantCulture)), "export_common_icon_meso_h21", -6);
 
     /// <summary>
-    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part (flag 0x2000 clear): FUN_1409e6120's
-    /// trade, bind and move lines (:5397), then FUN_1409d98a0's dismantle line (:3553), the socket transfer line
-    /// (feature 0xa7 ItemSocketTransfer01, a skin item that cannot transfer its socket), the pet line (feature 0x8d) and the
-    /// couple partner, joined with line breaks. The member is left out where an
-    /// input is not ported: a UGC block, a socket with a gem (the gem checks), a gacha dismantle id or a pet
-    /// item (the dismantle check), a move-disabled item's stored character and a skin item's dismantle reward (CItemBreakManager::HasBreakReward's ingredient table and Lua).
-    /// A made item (no record) has the transfer block the constructor's InitFromItem gives it (<see cref="MadeRecord"/>), as every CItem does.
+    /// SetItemSellPrice (@0x1409cd9c0, astooltip.cpp:1772), the "notExchange" part, set for every item but an install item
+    /// without a housing row (the client returns before it): with flag 0x2000 clear the trade, bind and move lines
+    /// (<see cref="TradeText"/>, FUN_1409e6120), a skin item's dismantle line (FUN_1409d98a0, :3553: feature 0x3a and
+    /// CItemBreakManager::CanBreakItem, <see cref="UiModel.CanBreakItem"/>) and its socket transfer line (feature 0xa7
+    /// ItemSocketTransfer01); then the pet compose line (feature 0x8d, a type 0 pet of CPetDataTable) and the couple partner,
+    /// joined with line breaks. A made item (no record) has the transfer block the constructor's InitFromItem gives it
+    /// (<see cref="MadeRecord"/>), as every CItem does.
     /// </summary>
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
+        if (d.IsInstallItem && Tables.Housing?.Get(d.Id) == null) return;
         var r = RecordOf(item);
-        if (r.HasUgc || HasGem(r) || d.IsPetItem) return;
-        var t = r.Transfer;
-        bool locked = IsLocked(item);
-        // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems (none here), the enchant's IsEnabled
-        bool tradeable = TradeRule(t, locked) != 0 && r.Enchant.HistoryEnabled;
-        // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
-        bool personal = d.ShopSell && !locked;
-        bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
-        string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
-        bool countLeft = ItemTradeRules.HasTradeCountLeft(t);
-        int count = countLeft ? t.Count : 0;
-        // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-        bool remainOnly = locked && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
         string text = "";
-        if (remainOnly) text = CommonF("s_word_item_limit_trade_count_without_sell_for_itemlock", count);   // 0x525
-        else if (tradeable && count > 0)
-            text = personal ? CommonF("s_word_item_limit_trade_count", count) : CommonF("s_word_item_limit_trade_count_without_sell", count);   // 0x523 / 0x524
-        else if (!personal && !tradeable) text = Common("s_word_item_limit_sell_trade");   // 0x520
-        else if (!personal) text = Common("s_word_item_limit_sell");                       // 0x51e
-        else if (!tradeable) text = Common("s_word_item_limit_trade");                     // 0x51f
-        if (bindable)
+        if ((Flags & 0x2000) == 0)
         {
-            if (bindOnGet) text = Join(text, CommonF("s_word_item_limit_bind_format", bindName));   // 0x527
-            else
-            {
-                string bind = Common("s_word_item_limit_bind");                                     // 0x526
-                switch (d.TransferType)
-                {
-                    case 2: bind = Common("s_word_item_limit_bind_get"); break;
-                    case 3: case 4:
-                        bind = Common(d.IsPetItem ? "s_word_item_limit_bind_pet" : d.IsEquipItem ? "s_word_item_limit_bind_equip" : "s_word_item_limit_bind_use");
-                        break;
-                }
-                text = Join(text, bind);
-            }
-        }
-        if (model.IsFeatureEnabled(0xcf) && d.MoveDisable)
-        {
-            if (r.BindingId != 0) return;                                         // s_word_item_limit_moveDisable_store_in: the stored character
-            text = Join(text, Common("s_word_item_limit_moveDisable"));
-        }
-        // FUN_1409d98a0: feature 0x3a, a skin item that CItemBreakManager::CanBreakItem refuses
-        if (model.IsFeatureEnabled(0x3a) && d.HasSkinType)
-        {
-            if (CanBreak(item, r, locked) is not { } canBreak) return;
-            if (!canBreak) text = Join(text, Common("s_invalid_break_skinitem"));   // 0xc44
-        }
-        if (model.IsFeatureEnabled(0xa7) && d.HasSkinType)
-        {
+            var t = r.Transfer;
+            bool locked = IsLocked(item);
+            bool gems = ItemTradeRules.GemsTradeable(r.Socket, id => Tables.Items.Get(id), new DateTimeOffset(model.Now).ToUnixTimeSeconds());
+            // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems, the enchant's IsEnabled
+            bool tradeable = ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
+            // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
+            bool personal = d.ShopSell && !locked;
+            // FUN_1409dfa50: the bind rule, the binding and its owner's name
+            bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
+            string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
+            // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0;
+            text = TradeText(item, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
+            if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
+                text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44
             // CanTransferSocket: m_b42 (read) and m_b41 (InitFromItem: CItemSocketTable::FUN_14062d980 with the rarity);
             // the line is appended after a line break even to an empty text
-            if (!(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
+            if (model.IsFeatureEnabled(0xa7) && d.HasSkinType
+                && !(t.SocketTransferEnabled && Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled)))
                 text += "\n" + Common("s_word_item_limit_socket_transfer");
         }
+        if (model.IsFeatureEnabled(0x8d) && d.IsPetItem && Tables.Pets.TypeOf((uint)d.PetId) == 0)
+            text = Join(text, Common("s_word_limit_petcompose"));
         if (!string.IsNullOrEmpty(r.CoupleName)) text = Join(text, CommonF("s_couple_effect_partner", model.ShownName(r.CoupleName)));
         Data["notExchange"] = text;
     }
@@ -919,9 +865,8 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// ASTooltip::SetItemUsePeriod (astooltip.cpp:1890), "itemUsePeriod": an item with an expiry time (CItem m_80) that
     /// is not a pet shows its end date in the server zone (s_item_end_time, the maid and PC cafe variants, each with an
-    /// _expired form once the time has passed). Without one, a shop item's life (FUN_1409cf4d0) comes first; shop
-    /// items are not ported, and an owned item has none. Then an item data period or a PC cafe item takes
-    /// <see cref="SetDataPeriod"/>.
+    /// _expired form once the time has passed). Without one, a shop item's life (<see cref="ShopLifeText"/>) comes first, then an
+    /// item data period or a PC cafe item takes <see cref="SetDataPeriod"/>.
     /// </summary>
     public void SetItemUsePeriod(Item item)
     {
@@ -937,7 +882,31 @@ public sealed partial class ItemTooltip
             Data["itemUsePeriod"] = CommonF(key, t.Year, t.Month, t.Day, t.Hour, t.Minute);
             return;
         }
-        if (d.HasPeriod || d.PCBang) SetDataPeriod(d, 0);
+        if (ShopLifeText(item.ShopLife) is { } life) Data["itemUsePeriod"] = life;
+        else if (d.HasPeriod || d.PCBang) SetDataPeriod(d, 0);
+    }
+
+    /// <summary>
+    /// FUN_1409cf4d0 (astooltip.cpp:1970): how long the item a shop sells lasts, null for a life that is not valid
+    /// (NpcShopItemLife::IsValid): type 1 the minutes as "{days}{ hours}{ minutes}" in 0xbe, type 2 the end date in 0xbf, type 3
+    /// and 4 the weeks and months, at least one.
+    /// </summary>
+    string ShopLifeText(Ms2.Net.Packets.ShopItemLife? life)
+    {
+        switch (life)
+        {
+            case { Type: 1, Value: not 0 } l:
+                return CommonF("s_item_end_time_tooltip", PeriodSpan((uint)(l.Value * 60)));
+            case { Type: 2, Time: not 0 } l:
+                var t = Ms2.Net.MsTime.LocalTm(l.Time);
+                return CommonF("s_item_end_time_tooltip_expiration", CommonF("s_item_end_time", t.Year, t.Month, t.Day, t.Hour, t.Minute));
+            case { Type: 3 } l:
+                return CommonF("s_item_end_time_tooltip_expirationtype_weekly", (uint)Math.Max(1, l.Value));
+            case { Type: 4 } l:
+                return CommonF("s_item_end_time_tooltip_expirationtype_monthly", (uint)Math.Max(1, l.Value));
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -952,6 +921,17 @@ public sealed partial class ItemTooltip
         if (Tables?.Items.Get(itemId) is { } d) SetDataPeriod(d, minutes);
     }
 
+    /// <summary>A span as "{days}{ hours}{ minutes}" (ATL::CTimeSpan), each only when above 0.</summary>
+    string PeriodSpan(long seconds)
+    {
+        long days = seconds / 86400, hours = seconds / 3600 % 24, minutes = seconds / 60 % 60;
+        var parts = new List<string>();
+        if (days > 0) parts.Add(CommonF("s_item_word_d", days));                                   // 0xc5
+        if (hours > 0) parts.Add(CommonF("s_item_word_h", hours));                                 // 0xc6
+        if (minutes > 0) parts.Add(CommonF("s_item_word_m", minutes));                             // 199
+        return string.Join(" ", parts);
+    }
+
     void SetDataPeriod(ItemData d, long minutes)
     {
         if (d.UsePeriod > 0 || d.PCBang || minutes > 0)
@@ -960,20 +940,7 @@ public sealed partial class ItemTooltip
             if (d.UsePeriod > 0) seconds = d.UsePeriod * 60L;
             else if (d.PCBang) seconds = Tables.PCBangItemDefaultPeriod * 60L;
             if (minutes > 0) seconds = minutes * 60;
-            long days = seconds / 86400, hours = seconds / 3600 % 24, mins = seconds / 60 % 60;   // ATL::CTimeSpan
-            string dayText = "", hourText = "", minuteText = "";
-            if (days > 0) dayText = CommonF("s_item_word_d", days);                                // 0xc5
-            if (hours > 0)
-            {
-                hourText = CommonF("s_item_word_h", hours);                                        // 0xc6
-                if (days > 0) hourText = " " + hourText;
-            }
-            if (mins > 0)
-            {
-                minuteText = CommonF("s_item_word_m", mins);                                       // 199
-                if (days > 0 || hours > 0) minuteText = " " + minuteText;
-            }
-            string period = dayText + hourText + minuteText;
+            string period = PeriodSpan(seconds);
             Data["itemUsePeriod"] = d.PCBang ? CommonF("s_item_end_time_tooltip_pcbang", period)   // 0xc0
                 : d.HasMaidId ? CommonF("s_item_end_time_tooltip_maid", period)                    // 0xc1
                 : CommonF("s_item_end_time_tooltip", period);                                      // 0xbe
@@ -999,13 +966,12 @@ public sealed partial class ItemTooltip
 
     static string Join(string text, string line) => text.Length == 0 ? line : text + "\n" + line;
 
-    static bool HasGem(Ms2.Net.Packets.EquipItem r) => r.Socket.MaxSlot != 0 && r.Socket.Gems.Any(g => g != null && g.GemId != 0);
-
     /// <summary>
     /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
     /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
     /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
-    /// (FUN_14062d980, m_b41 = m_b42), and the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter). The other blocks are the constructor's (no couple, a history enabled).
+    /// (FUN_14062d980, m_b41 = m_b42), the binding of <see cref="Item.MadeBinding"/> (CItem::BindToCharacter) and the gacha of
+    /// <see cref="Item.MadeGachaId"/> (CItem::SetGachaId). The other blocks are the constructor's (no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
     public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
@@ -1015,7 +981,7 @@ public sealed partial class ItemTooltip
         int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
         var made = new Ms2.Net.Packets.EquipItem
         {
-            Id = d.Id, Rarity = item.Rarity,
+            Id = d.Id, Rarity = item.Rarity, GachaDismantleId = item.MadeGachaId,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
         };
         if (item.MadeBinding is { } bind)
@@ -1049,40 +1015,12 @@ public sealed partial class ItemTooltip
     /// <summary>CItem::FUN_140528e20 (item.cpp): lock state 1, or 0 with an unlock time still ahead of the server time.</summary>
     bool IsLocked(Item item) => item.LockState == 1 || (item.LockState == 0 && new DateTimeOffset(model.Now).ToUnixTimeSeconds() < item.UnlockTime);
 
-    /// <summary>CItemTransfer::FUN_140635590: 0 when bound or locked (FUN_140634cc0 is always 1: the enchant's FUN_14058c8a0
-    /// returns 0); else the trade count rule (0x10) with a count left, else the trade rule bit 4.</summary>
-    static int TradeRule(Ms2.Net.Packets.ItemTransfer t, bool locked)
-    {
-        if (t.HasBinding || locked) return 0;
-        int result = (t.Rule & 0x10) != 0 && t.Count > 0 ? 1 : 0;
-        return result == 0 ? t.Rule & 4 : result;
-    }
-
-    /// <summary>
-    /// CItemBreakManager::CanBreakItem (itembreakmanager.cpp:276) for an item without gems; null where it needs what is not
-    /// ported: a gacha dismantle id (FUN_140531510: the gacha box and the content shutdown flag 0x71), the summoned pet
-    /// (FUN_140531630, a pet item) and a skin item's reward (HasBreakReward).
-    /// </summary>
-    bool? CanBreak(Item item, Ms2.Net.Packets.EquipItem r, bool locked)
-    {
-        var d = item.Data;
-        if (locked) return false;
-        if (r.GachaDismantleId != 0 || d.IsPetItem) return null;
-        // FUN_140633bf0: CItemTransfer::CanBreak (m_b3F, InitFromItem's m_b3E = enableBreak 0, a PC bang item, locked,
-        // a skin item with feature 0x3a off or a cube mesh with no socket slots), then the gems (none here)
-        if (r.Transfer.BreakDisabled || d.EnableBreak == 0 || d.PCBang) return false;
-        if (d.HasSkinType && !model.IsFeatureEnabled(0x3a)) return false;
-        if (d.HasSkinType && d.HasCubeTextureMesh && r.Socket.Gems.Count == 0) return false;
-        if (d.HasSkinType) return null;                                            // HasBreakReward
-        return true;
-    }
-
     /// <summary>
     /// FUN_1409cd750 (astooltip.cpp:1736): with an owner player, an item it wears gets itemEquip s_word_equiped (0x58a);
     /// else, with flag 0x80, an equipment item while neither item break dialog is open (FUN_1409e6c80) gets the default
     /// enablePuton (0x751) and, for subtype 0x1f / 0x22 (FUN_14053d510), enableCompareSwap (0x765); a usable item
     /// (CItem::FUN_140525a80) gets enableUseDbClick: a StoryBook s_msg_dclick_readable (0x763), a score item the default
-    /// only when FUN_140525730 holds (not ported: the score items get none), a shop item s_msg_dclick_open_shop, else the
+    /// only while it is an unwritten custom score (FUN_140525730), a shop item s_msg_dclick_open_shop, else the
     /// default s_msg_dclick_usable (0x762). Puton and compare swap are skipped with flag 0x100.
     /// </summary>
     public void SetUseHints(Item item)
@@ -1099,7 +1037,7 @@ public sealed partial class ItemTooltip
         }
         if (!IsDoubleClickUsable(item)) return;
         if (d.FunctionName == "StoryBook") Data["enableUseDbClick"] = Common("s_msg_dclick_readable");
-        else if (d.IsScoreItem) { }
+        else if (d.IsScoreItem) { if (IsEmptyCustomScore(item)) Data["enableUseDbClick"] = Common("s_msg_dclick_usable"); }
         else if (d.ShopId > 0) Data["enableUseDbClick"] = Common("s_msg_dclick_open_shop");
         else Data["enableUseDbClick"] = Common("s_msg_dclick_usable");
     }
@@ -1130,7 +1068,13 @@ public sealed partial class ItemTooltip
     {
         if (item?.Data == null) return;
         if (item.ExpiryTime > 0 && item.ExpiryTime <= new DateTimeOffset(model.Now).ToUnixTimeSeconds()) return;
-        if (item.Data.DoNotPreview != 0) return;
+        SetEnablePreview(item.Data);
+    }
+
+    /// <summary>FUN_1409db870 (astooltip.cpp:3839): the same line by item data, which has no expiry.</summary>
+    public void SetEnablePreview(ItemData data)
+    {
+        if (data == null || data.DoNotPreview != 0) return;
         var keys = model.Keys;
         Data["enablePreview"] = CommonF("s_msg_tooltip_enable_preview", keys.GetKeyName(keys.FindKeyByActionAndPriority(0x49406, 0)));
     }
@@ -1139,7 +1083,7 @@ public sealed partial class ItemTooltip
     ItemTooltip lhs, rhs;
 
     /// <summary>A side tooltip: ASTooltip(the owner, flags, 2) (FUN_1409e13f0 passes m_40 on).</summary>
-    ItemTooltip Side(int flags) => new(model, flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid, IsDialogOpen = IsDialogOpen,
+    ItemTooltip Side(int flags) => new(model, flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid,
         OwnerEquipment = OwnerEquipment, OwnerGender = OwnerGender, ShiftHeld = ShiftHeld };
 
     /// <summary>

@@ -12,10 +12,9 @@ namespace Ms2.Ui.Hud;
 /// movie uiattendgiftdialog) over <see cref="AttendGiftState"/> (the part of the client's one dialog object that outlives the window:
 /// the events, the request and the selection). Up to three event buttons (m_eventButton0..2) pick an event, m_giftList shows its 28
 /// days of gifts, m_payAttendButton asks to attend a missed day early (for meso or merat), m_usePointButton spends the event's points
-/// and m_detailButton shows its description.
+/// and m_detailButton opens the web page its description holds (FUN_1418fe220, uicommon.cpp:713-721).
 /// STILL-OPEN: GetClientPlatform()->vfunc_43(2, 0, 1000) at the end of OnLoadComplete (the platform's call, not recovered);
-/// FUN_1418fe220, the detail button's description window (<see cref="ShowDetail"/> is the owner's); the item preview window of the
-/// right click (<see cref="PreviewItem"/> is the owner's, as the shop's).
+/// the item preview window of the right click (<see cref="PreviewItem"/> is the owner's, as the shop's).
 /// </summary>
 public sealed class AttendGiftDialogController : UiController
 {
@@ -65,7 +64,7 @@ public sealed class AttendGiftDialogController : UiController
     public Func<int, long> FindItemUid = _ => 0;
     /// <summary>GetLanguage: the date text's field order.</summary>
     public Func<int> Language = () => NumberText.DefaultLanguage;
-    /// <summary>FUN_1418fe220: the description window of an event.</summary>
+    /// <summary>FUN_1418fe220: the browser window at the address of an event's description.</summary>
     public Action<string> ShowDetail = _ => { };
     /// <summary>The key action held (CInputKeyHandler::IsActionKeyDown).</summary>
     public Func<long, bool> ActionKeyDown = _ => false;
@@ -163,7 +162,7 @@ public sealed class AttendGiftDialogController : UiController
         if (state.SelectEventByIndex(index)) RefreshAll();
     }
 
-    /// <summary>FUN_14102cea0 (:296): the description of the shown event in its own window; nothing without one.</summary>
+    /// <summary>FUN_14102cea0 (:296): the page of the shown event; nothing without one.</summary>
     void OnDetail()
     {
         if (state.Selected == null) return;

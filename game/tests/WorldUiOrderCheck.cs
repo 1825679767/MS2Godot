@@ -18,7 +18,8 @@ namespace Ms2Godot.Tests;
 /// CommonDepth groups must not share a number. Every world movie node is made with its real constructor and its group is the
 /// CommonDepth its movie loads into: DamageEffect 1, NameTag 2, HpBar 3, ChatBalloon 7 (NpcEmoticons hosts both emoticons and
 /// chat balloons on one node), Damage 8. Also checks MovieLayerHost.WorldCanvasLayer gives each world depth group its own layer
-/// strictly between ScreenMaskEffectNode.Layer (2) and the HUD's canvas layer (9 and up). Quits with 0 when all hold, else 1.
+/// strictly between the full-screen effects' layers (ScreenPassNode, ScreenMaskEffectNode: below 0, in the client's post step
+/// order) and the HUD's canvas layer (9 and up). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class WorldUiOrderCheck : Node
 {
@@ -69,10 +70,14 @@ public partial class WorldUiOrderCheck : Node
                 int want = MovieLayerHost.WorldCanvasLayer(g);
                 if (n.Layer != want)
                     fails.Add($"{n.GetType().Name} (CommonDepth {g}) has canvas {n.Layer}, expected WorldCanvasLayer({g})={want}");
-                if (n.Layer <= ScreenMaskEffectNode.Layer && g != CommonDepth.DamageEffect)
-                    fails.Add($"{n.GetType().Name} (canvas {n.Layer}) is not over the effects' screen mask ({ScreenMaskEffectNode.Layer})");
+                if (n.Layer <= ScreenPassNode.PostShimmerLayer)
+                    fails.Add($"{n.GetType().Name} (canvas {n.Layer}) is not over the full-screen effects ({ScreenPassNode.PostShimmerLayer} and below): they would change it");
                 if (n.Layer >= 9) fails.Add($"{n.GetType().Name} (canvas {n.Layer}) is not under the HUD (9)");
             }
+            // the client's post steps 7, 8, 9, 0xb, 0x12
+            int[] post = { ScreenPassNode.MonochromeLayer, ScreenMaskEffectNode.Layer, ScreenPassNode.RadialBlurLayer, ScreenPassNode.GaussianBlurLayer, ScreenPassNode.PostShimmerLayer };
+            for (int i = 1; i < post.Length; i++)
+                if (post[i - 1] >= post[i]) fails.Add($"the full-screen effects' layers {string.Join(", ", post)} are not in the post step order");
             // WorldCanvasLayer gives each distinct world CommonDepth group its own canvas layer under the HUD (9)
             int[] depthGroups = { CommonDepth.DamageEffect, CommonDepth.NameTag, CommonDepth.HpBar, CommonDepth.Emoticon, CommonDepth.DropIcon, CommonDepth.ChatBalloon, CommonDepth.Damage };
             for (int i = 1; i < depthGroups.Length; i++)

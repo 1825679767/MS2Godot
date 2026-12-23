@@ -122,7 +122,8 @@ public sealed class ItemBreakManager
 
     /// <summary>CItemTransfer::CanBreak (@0x140635770, itemsocketsystemutil.cpp:2993): m_b3F (the server's flag), m_b3E (set by
     /// InitFromItem, :2651, when the item data's limit enableBreak is 0, its default), a PC bang item, a locked one, then a skin
-    /// item needs feature 0x3a and, with a cube texture mesh and a socket, an open socket slot (GetOpenSlotCount).</summary>
+    /// item needs feature 0x3a and, with a cube texture mesh, an open socket slot (GetOpenSlotCount); an item without a record has
+    /// the empty socket its constructor makes, so none.</summary>
     bool TransferCanBreak(Item it)
     {
         var tr = it.Record?.Transfer;
@@ -133,7 +134,7 @@ public sealed class ItemBreakManager
         if (it.Data.HasSkinType)
         {
             if (!SkinFeature()) return false;
-            if (it.Data.HasCubeTextureMesh && it.Record?.Socket is { Gems.Count: 0 }) return false;
+            if (it.Data.HasCubeTextureMesh && (it.Record?.Socket?.Gems.Count ?? 0) == 0) return false;
         }
         return true;
     }
@@ -153,8 +154,8 @@ public sealed class ItemBreakManager
     /// <summary>CItem::FUN_140526190 (@0x140526190, item.cpp:1793): gacha box dismantle check via GachaDismantleId.</summary>
     public static bool IsGachaBoxBreakable(Item it, GachaBoxTable gacha, ItemDataTable items)
     {
-        if (it?.Record is not { GachaDismantleId: not 0 } r || gacha == null || items == null) return false;
-        return gacha.Coin(r.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
+        if (it is not { GachaDismantleId: not 0 } || gacha == null || items == null) return false;
+        return gacha.Coin(it.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
     }
 
     object wiredOwner;

@@ -216,6 +216,35 @@ public class PartyObserveRoomsDataTests
     }
 
     [Test, GameData]
+    public void TheCameraArrowFollowsAMovedPartyWindow()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var book = new PartyBook();
+        book.Apply(new PartyInfo(false, 1, 2, new[]
+        {
+            new PartyInfoMember(false, new PartyUser { CharacterId = 2, Name = "Own", Level = 50, Hp = 100, MaxHp = 100 }),
+            new PartyInfoMember(false, new PartyUser { CharacterId = 3, Name = "Ally", Level = 50, Hp = 100, MaxHp = 100 }),
+        }, false, 0), 2, true);
+        var c = new PartyController
+        {
+            Party = book, SelfCharacterId = 2, LocalPlayerDead = () => true,
+            Field = new FieldData { GlobalSplit = true, CheckPartyObserve = true },
+        };
+        var (_, p) = TestData.Movies(packs).Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720; p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true });
+        Assert.That(h.Load(), Is.True);
+        Assert.That(c.GuideCameraButtonPosition(), Is.Not.Null, "the other member's camera button");
+        var home = c.GuideCameraButtonPosition().Value;
+
+        // the touch controls move the window by its loader
+        var t = p.HostLoader.Matrix;
+        (t.Tx, t.Ty) = (97, -20);
+        p.HostLoader.Matrix = t;
+        Assert.That(c.GuideCameraButtonPosition(), Is.EqualTo((home.X + 97, home.Y - 20)));
+    }
+
+    [Test, GameData]
     public void ReturnUserBadgeFollowsMentoringShowIconAndReturnUserKind()
     {
         var packs = TestData.Packs(DataSets.Dir());

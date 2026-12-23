@@ -227,6 +227,7 @@ public class StreamerModeAnswerTests
         var reports = new List<string>();
         var c = new BlueprintMarketDialogController { Send = _ => { }, PlayerName = () => Own, Report = (key, id, item, seller) => reports.Add($"{key} {id} {item} {seller}") };
         var h = Load(c, model);
+        c.Tick();
         var browse = new MeretMarketBrowse { Mode = 0x1c, Page = 1, Total = 1, Count = 1, PerPage = 8 };
         browse.Products.Add(Plan(7, First));
         c.Held.Apply(browse);
@@ -341,7 +342,7 @@ public class StreamerModeAnswerTests
     {
         var c = new HouseMarkController
         {
-            TickMs = () => 0, ServerTime = () => 1050, SaleWaitingTime = 200, PcPosition = () => new Vec3(0, 0, 1000), Project = _ => (320f, 200f), IconState = _ => (1, 0),
+            TickMs = () => 0, ServerTime = () => 1050, SaleWaitingTime = () => 200, PcPosition = () => new Vec3(0, 0, 1000), Project = _ => (320f, 200f), IconState = _ => (1, 0),
             SaleState = _ => (4, 1000), Address = _ => new HouseMarkController.AddressArgs(1, "Map", First, "100", "item", "Addr"), ToggleContract = _ => { }, PlaySound = _ => { },
         };
         c.Add(5, new Vec3(300, 0, 1000), true);

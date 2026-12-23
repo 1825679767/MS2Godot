@@ -36,7 +36,8 @@ public class UgcItemEditDialogTests
         }
         static string N(string p) => p.Replace('/', '\\');
         public bool Exists(string path) => OnDisk.Contains(N(path)) || path.Contains("Thumbnail") || path.Contains("Equip");
-        public long? WriteTime(string path) => null;
+        public long? Written;
+        public long? WriteTime(string path) => Written;
         public (int Width, int Height)? ImageSize(string path) => (64, 64);
         public int MakeThumbnail(string src, string dst, int size) { OnDisk.Add(N(dst)); return 0; }
         public void DeleteFiles(string folder) { }
@@ -58,12 +59,12 @@ public class UgcItemEditDialogTests
         public List<int> Common = new(), BoxIds = new();
         public List<string> Notices = new();
         public List<(int Kind, int Count, string Name, long Price, int Meret)> Sent = new();
-        public int Sounds; public IEnumerable<string> Errs; Action tick;
+        public int Sounds; public List<int> Triggers = new(); public IEnumerable<string> Errs; Action tick;
         public List<string> Urls = new();
 
         public readonly List<string> Pages = new();
 
-        public Rig(bool load = true, string[] guideRows = null)
+        public Rig(bool load = true, string[] guideRows = null, Action<UgcItemEditDialogController> before = null)
         {
             Packs();
             var tables = guideRows == null ? GameTables.Shared(packs, "en") : GuideRows.Over(new GameTables(packs, "en"), guideRows);
@@ -84,18 +85,27 @@ public class UgcItemEditDialogTests
                     Terms.Add(b);
                     return b;
                 },
+                ShowVoucherBox = (bit, title, coupon, text, cb) =>
+                {
+                    var b = new MessageBoxData(0x1c) { Title = title, Msg = text, Callback = cb };
+                    b.SetCheckbox1(coupon, true);
+                    Terms.Add(b);
+                    return b;
+                },
                 Notice = Notices.Add,
                 Design = id => id == 11100001 ? new UgcDesignInfo(id, 1, 1, 100) : null,
                 Designs = () => new[] { new UgcDesignInfo(11100001, 1, 1, 100) },
                 ContentKind = _ => 1,
                 SendItemUpload = (k, c, n, p, m) => { Sent.Add((k, c, n, p, m)); return 1; },
                 MadeSound = () => Sounds++,
+                AddGuideTrigger = t => Triggers.Add((int)t),
             };
             var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             p.ImageSize = url => { Urls.Add(url); return url.Contains(":avatar/") ? (10, 10) : null; };
             Errs = rt.Errors; tick = () => p.Tick(); var host = new UiHost(p, C, model);
+            before?.Invoke(C);
             if (load) { Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors)); for (int i = 0; i < 10; i++) p.Tick(); }
             Assert.That(M.OpenEquipUpload(), Is.True);
         }
@@ -180,17 +190,18 @@ public class UgcItemEditDialogTests
     [Test] public void TheAvatarCallsTurnTheShownModel() {
         var r = new Rig();
         var events = new List<string>();
-        r.C.PcAvatarEvent = (n, _) => events.Add(n);
         r.C.OnCallback("onChangeModel", new object[] { 1 });
         var pc = r.C.Avatar;
         Assert.That(pc, Is.Not.Null);
+        pc.PoseChanged += pose => events.Add("pose " + pose);
+        pc.SkinColorChanged += (a, b) => events.Add($"skin {a} {b}");
         Assert.That(r.C.OnCallback("OnAvatarMouseDown", new object[] { 1 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarMouseMove", new object[] { 20, 0, 1 }), Is.True);
         Assert.That(pc.Angle.Z, Is.Not.EqualTo(AvatarControl.PlayerStartZ));
         Assert.That(r.C.OnCallback("OnAvatarMouseWheel", new object[] { 1 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarClickPose", new object[] { 2 }), Is.True);
         Assert.That(r.C.OnCallback("OnAvatarSkinColor", new object[] { 1u, 2u }), Is.True);
-        Assert.That(events, Is.EqualTo(new[] { "OnAvatarClickPose", "OnAvatarSkinColor" }));
+        Assert.That(events, Is.EqualTo(new[] { "pose 2", "skin 1 2" }));
         // the cube model (3) is no UIAvatarPC: the pose and skin calls are not its
         r.C.OnCallback("onChangeModel", new object[] { 3 });
         Assert.That(r.C.Avatar, Is.Not.SameAs(pc));
@@ -284,6 +295,158 @@ public class UgcItemEditDialogTests
         Assert.That((rows > 0, equips > 0), Is.EqualTo((true, true)), "design rows with item data");
     }
 
+    /// <summary>The picture frame's place in the movie (m_camera), and the place setCameraPosition gives for x and y: each clamped
+    /// so that the frame stays in the view (m_mouseArea).</summary>
+    static (double X, double Y) FrameAt(Rig r)
+    {
+        var cam = r.C.Host.Child("m_camera");
+        return (Rt.ToNumber(r.C.Host.Get(cam, "x")), Rt.ToNumber(r.C.Host.Get(cam, "y")));
+    }
+
+    static (double X, double Y) FramePlace(Rig r, (int X, int Y)? at)
+    {
+        AsObject cam = (AsObject)r.C.Host.Child("m_camera"), area = (AsObject)r.C.Host.Child("m_mouseArea");
+        double N(AsObject o, string k) => Rt.ToNumber(r.C.Host.Get(o, k));
+        double w = N(area, "width") - N(cam, "actualWidth"), h = N(area, "height") - N(cam, "actualHeight");
+        double left = N(area, "x"), top = N(area, "y");
+        return at is { } p ? (Math.Clamp(p.X, left, left + w), Math.Clamp(p.Y, top, top + h)) : (left + w / 2, top + h / 2);
+    }
+
+    /// <summary>GetCameraFrame's table (@0x141b3ea70, uiugcitemeditdialog.cpp:826-910), written out: x for a male and a female body,
+    /// y for both; <paramref name="slot"/> is the slot the design is worn on.</summary>
+    static (int X, int Y) FrameOf(int slot, bool twoHanded, bool male, bool defaultBody) => slot switch
+    {
+        8 => (male ? 140 : 150, 300),
+        6 or 12 => male ? (137, 165) : (142, 180),
+        9 => (male ? 145 : 155, 375),
+        11 => (male ? 145 : 160, 440),
+        4 or 5 or 10 when twoHanded => (male ? 140 : 150, 300),
+        4 or 5 or 10 => (male && defaultBody ? 95 : 115, 380),
+        7 => (male && defaultBody ? 115 : 140, 335),
+        _ => (150, 230),
+    };
+
+    /// <summary>Every design of the table, for a male and a female player, on the model the pick switches to: the picture frame is at
+    /// the design's place, and a cleared design puts it back in the middle of the view.</summary>
+    [GameData]
+    [TestCase(0)]
+    [TestCase(1)]
+    public void EveryDesignPutsThePictureFrameAtItsPlace(int gender) {
+        var r = new Rig();
+        var t = r.C.Model.Tables;
+        r.C.Gender = () => gender;
+        r.C.Design = id => t.UgcDesigns.Get(id)?.Info;
+        r.C.ContentKind = id => t.Items.Get(id) is not { } d ? 0 : d.IsEquip ? 1 : d.IsInstallItem ? 2 : d.IsRideItem ? 7 : 0;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        var middle = FramePlace(r, null);
+        var wrong = new List<string>();
+        var places = new HashSet<(double, double)>();
+        var models = new HashSet<int>();
+        int rows = 0;
+        foreach (var row in t.UgcDesigns.All)
+        {
+            if (t.Items.Get(row.ItemId) is not { } d) continue;
+            Assert.That(r.C.OnChangeIndexDesign(r.Row(row.ItemId)), Is.True, "design " + row.ItemId);
+            int m = r.C.ModelIndex, slot = t.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+            bool male = r.C.ModelGender(m) == 0;
+            var want = FramePlace(r, m >= 3 ? (145, 270)
+                : FrameOf(slot == 0x13 ? 5 : slot, Ms2.Ui.Items.WornEquipment.IsTwoHanded(d, t.ItemModels), male, m is 0 or 2));
+            var got = FrameAt(r);
+            if (got != want) wrong.Add($"design {row.ItemId} model {m} slot {slot}: {got}, not {want}");
+            places.Add(got); models.Add(m); rows++;
+        }
+        Assert.That(wrong, Is.Empty, wrong.Count + " of " + rows);
+        Assert.That((rows > 100, places.Count >= 4, models.Contains(3)), Is.EqualTo((true, true, true)), $"{rows} rows, {places.Count} places, models {string.Join(",", models)}");
+        r.C.OnCallback("onChangeIndexDropDownGender", new object[] { 0 });
+        var back = FrameAt(r);
+        Assert.That((back.X, back.Y), Is.EqualTo(middle).Within(1.0), "no design: the middle of the view");
+        TestContext.Out.WriteLine($"{rows} designs, {places.Count} places, models {string.Join(",", models.Order())}");
+    }
+
+    /// <summary>A design cleared on the player's own model (no model change) centres the frame, as does the restart after a make; the
+    /// CN region leaves the frame of a design with a place alone.</summary>
+    [GameData]
+    [Test] public void AClearedDesignCentresThePictureFrame() {
+        var r = new Rig();
+        r.C.Gender = () => 0;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        var t = r.C.Model.Tables;
+        r.C.Design = x => t.UgcDesigns.Get(x)?.Info;
+        int id = t.UgcDesigns.All.First(x => t.Items.Get(x.ItemId) is { IsEquip: true } d && d.IsGenderAllowed(0)).ItemId;
+        var middle = FramePlace(r, null);
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That((r.C.ModelIndex, r.C.CameraFrame() != null), Is.EqualTo((1, true)));
+        Assert.That(FrameAt(r), Is.EqualTo(FramePlace(r, r.C.CameraFrame())));
+        r.C.OnCallback("onChangeIndexDropDownGender", new object[] { 0 });
+        Assert.That(r.C.CameraFrame(), Is.Null);
+        var at = FrameAt(r);
+        Assert.That((at.X, at.Y), Is.EqualTo(middle).Within(1.0));
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That(FrameAt(r), Is.Not.EqualTo(at), "the design's place");
+        r.C.OnCallback("onChangeIndexImage", new object[] { 0 });
+        r.PickFile();
+        r.C.ShowRenameBox(r.MadeItem());
+        r.Boxes[^1].InvokeCallback(0, null);
+        Assert.That((r.C.ItemId, FrameAt(r)), Is.EqualTo((0, at)), "the restart after a make");
+        r.M.IsRegionCn = () => true;
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
+        Assert.That(FrameAt(r), Is.EqualTo(at), "the CN region moves no frame");
+    }
+
+    /// <summary>The model's load answer (@0x141b3d7e0) previews the picked image again on the viewer of the new design; without an image
+    /// the viewer's own look comes back (RefreshUploadPreview @0x141b417e0).</summary>
+    [GameData]
+    [Test] public void TheNextDesignOfAKindShowsThePickedImage() {
+        var r = new Rig();
+        var shown = new List<string>();
+        int restored = 0;
+        r.C.Gender = () => 0;
+        r.C.PreviewTexture = f => { shown.Add(f.Path); return true; };
+        r.C.RestoreTexture = () => restored++;
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That((shown.Count, restored > 0), Is.EqualTo((0, true)), "no image yet: the own look");
+        r.C.OnCallback("onChangeIndexImage", new object[] { 0 });
+        Assert.That(shown, Has.Count.EqualTo(1));
+        restored = 0;
+        var first = r.M.Current.Viewer;
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(shown, Has.Count.EqualTo(2), "the image again on the new design");
+        Assert.That(shown[1], Is.EqualTo(shown[0]));
+        Assert.That(r.M.Current.Viewer, Is.Not.SameAs(first), "on the new design's viewer");
+        Assert.That(restored, Is.EqualTo(0));
+    }
+
+    /// <summary>FUN_141420b30 (@0x141420b30, unit_141420a70.cpp:53-76): an either-hand design goes in the hand that holds a
+    /// weapon when only one does; with both, in the left one only when the right alone has a skin on (0 none, 1 a weapon, 2 its skin).</summary>
+    [TestCase(0, 0, 5)]
+    [TestCase(0, 1, 5)]
+    [TestCase(1, 0, 4)]
+    [TestCase(2, 0, 4)]
+    [TestCase(1, 1, 5)]
+    [TestCase(2, 1, 5)]
+    [TestCase(2, 2, 5)]
+    [TestCase(1, 2, 4)]
+    [GameData]
+    public void AnEitherHandDesignTakesTheHandInUse(int left, int right, int hand) {
+        var r = new Rig();
+        var t = r.C.Model.Tables;
+        r.C.Design = id => t.UgcDesigns.Get(id)?.Info;
+        var designs = t.UgcDesigns.All.Select(w => t.Items.Get(w.ItemId))
+            .Where(d => d is { Type: 1 } && t.ItemModels.ForItem(d)?.SlotTypes is { Count: > 0 } st && st[0] == 0x13).ToList();
+        Assert.That(designs, Is.Not.Empty);
+        Assert.That(designs.All(d => d.HasSkinType && (d.EquipSubtype is 0x1f or 0x22)), Is.True, "all take the skin branch");
+        r.C.OnCallback("onChangeModel", new object[] { 1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(designs[0].Id)), Is.True);
+        int plain = Enumerable.Range(13100001, 400).Select(i => t.Items.Get(i)).First(d => d is { Type: 1, HasSkinType: false }).Id;
+        var own = new List<Ms2.Net.Packets.EquipItem>();
+        if (left > 0) own.Add(new() { Id = left == 2 ? designs[^1].Id : plain, Uid = 101, Slot = (Ms2.Net.Packets.EquipSlot)4 });
+        if (right > 0) own.Add(new() { Id = right == 2 ? designs[^1].Id : plain, Uid = 102, Slot = (Ms2.Net.Packets.EquipSlot)5 });
+        var kept = own.Where(e => (int)e.Slot != hand).Select(e => e.Uid).ToArray();
+        Assert.That(r.C.DressPc(own, 1).Select(e => (e.Id, (int)e.Slot)).Last(), Is.EqualTo((designs[0].Id, hand)));
+        Assert.That(r.C.DressPc(own, 1).SkipLast(1).Select(e => e.Uid), Is.EqualTo(kept));
+    }
+
     [GameData]
     [Test] public void ThePlayersModelWearsTheDesignOverItsOwnSlot() {
         var r = new Rig();
@@ -363,6 +526,7 @@ public class UgcItemEditDialogTests
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Is.EqualTo(new[] { (1, count, "", 100L * count, 0) }));
         Assert.That(r.Sounds, Is.EqualTo(1));
+        Assert.That(r.Triggers, Is.EqualTo(new[] { 11 }), "the guide's item design trigger");
     }
 
     /// <summary>The design sale event (GameEventSaleUGCDesign, CGameRule::GetSaleUgcDesignRate): every visible design row of the
@@ -423,12 +587,145 @@ public class UgcItemEditDialogTests
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That(r.C.Dirty & 2, Is.EqualTo(0), "no change, no redraw");
         rate = 0;
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That(r.C.EventSale, Is.True, "an edited item keeps it");
-        r.C.EditItemUid = 0;
+        r.C.EditItem = null;
         r.C.OnGameEventChanged("SaleUgcDesign");
         Assert.That((r.C.EventSale, r.C.Dirty & 2), Is.EqualTo((false, 2)), "the sale went");
+    }
+
+    /// <summary>SetDesignDataImpl (@0x141b44e80): the rows on screen carry the sale's price after it came, and the list price after
+    /// it went, without a new list.</summary>
+    [GameData]
+    [Test] public void AShownRowTakesTheSalePriceWhenTheSaleComes() {
+        Packs();
+        var tabs = DesignTabs(GameTables.Shared(packs, "en"));
+        uint rate = 0;
+        int id = 0;
+        var r = new Rig(before: c =>
+        {
+            c.Categories = () => tabs;
+            c.SaleRate = () => rate;
+            c.Design = i => c.Model.Tables.UgcDesigns.Get(i)?.Info;
+            c.Designs = () => c.Model.Tables.UgcDesigns.All.Where(d => d.Visible && d.Price > 1 && c.Model.Tables.Items.Get(d.ItemId) != null).Take(1).Select(d => d.Info);
+            id = c.Designs().Single().ItemId;
+        });
+        var d = r.C.Design(id);
+        string Sale(AsObject row) => Rt.ToString(r.C.Host.Get(row, "salePrice"));
+        string At(uint x) => (string)new Func<string>(() => { rate = x; return (string)r.C.FillDesignEntry(d)["salePrice"]; })();
+        string full = At(0), half = At(5000);
+        Assert.That(half, Is.Not.EqualTo(full));
+        rate = 0;
+        var row = Shown(r).Rows.Single();
+        Assert.That(Sale(row), Is.EqualTo(full));
+        foreach (var (x, text) in new[] { (5000u, half), (0u, full) })
+        {
+            rate = x;
+            r.C.OnGameEventChanged("SaleUgcDesign");
+            r.C.Tick();
+            r.Tick(3);
+            row = Shown(r).Rows.Single();
+            Assert.That((Sale(row), Rt.ToBoolean(r.C.Host.Get(row, "eventSale"))), Is.EqualTo((text, x > 0)), "rate " + x);
+        }
+        Assert.That(r.Errs, Is.Empty);
+    }
+
+    /// <summary>BuildDesignItems (:1222): a table without a design builds nothing; one whose designs are all refused builds an
+    /// empty list.</summary>
+    [GameData]
+    [Test] public void ARefusedDesignListIsBuiltEmpty() {
+        bool Built(params UgcDesignInfo[] designs)
+        {
+            var r = new Rig(before: c => c.Designs = () => designs);
+            Assert.That(Shown(r).Rows, Is.Empty);
+            Assert.That(r.Errs, Is.Empty);
+            var slot = r.C.Host.Entity.Class.InstanceTraits.All.First(x => x.Local == "m_dpDesignItemsAll" && x.Kind == BindingKind.Slot);
+            return r.C.Host.Entity.Slots[slot.Slot] is AsObject;   // not a public member
+        }
+        Assert.That(Built(new UgcDesignInfo(int.MaxValue, 1, 1, 100)), Is.True);
+        Assert.That(Built(), Is.False);
+    }
+
+    /// <summary>vfunc_73 (@0x141b3bca0): the upload carries the edited item's uid in m_itemUid, the first number of its request, and
+    /// keeps it through the design and image pick; a new item's is 0.</summary>
+    [TestCase(77L)]
+    [TestCase(0L)]
+    [GameData]
+    public void TheUploadNamesTheEditedItem(long uid) {
+        var r = new Rig();
+        r.C.EditItem = uid == 0 ? null : Own(uid);
+        Assert.That(r.C.Open(), Is.True);
+        Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid));
+        r.Ready();
+        Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid), "after the picks");
+    }
+
+    /// <summary>RefreshPreview (@0x1418a38a0) -> vfunc_ugc_4 (@0x141b3d770): the picked picture saved again in the paint program
+    /// gives a new capture; the same write time or another dialog's file does nothing.</summary>
+    [GameData]
+    [Test] public void APictureSavedAgainIsCapturedAgain() {
+        var r = new Rig();
+        r.C.CaptureRenderTarget = (_, _, _, _, _) => true;
+        r.Ready();
+        r.M.DialogOpen = id => id == r.C.DialogId;
+        r.M.ItemEditDialog = () => r.C;
+        r.Tick(5);
+        for (int i = 0; i < 3; i++) r.C.Tick();
+        Assert.That(r.C.Capturing, Is.False);
+        Assert.That(r.M.Current.File, Is.Not.Null);
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.False, "nothing changed");
+        r.Fs.Written = 5;
+        r.C.ThumbnailChanged(1);
+        Assert.That(r.C.Capturing, Is.False, "another dialog");
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.True, "the new picture");
+        for (int i = 0; i < 3; i++) r.C.Tick();
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.False, "once");
+        Assert.That(r.Errs, Is.Empty);
+    }
+
+    /// <summary>FUN_141b3fb60 -> ChangeModel (uiugcitemeditdialog.cpp:1020, :1076): the first design picked before any model was shown
+    /// brings its model, and a cleared one model 1.</summary>
+    [GameData]
+    [Test] public void TheFirstDesignBringsItsModel() {
+        var r = new Rig();
+        int model = r.C.GetModelIndexForItem(11100001);
+        Assert.That(model, Is.Not.EqualTo(r.C.ModelIndex), "the movie opens on another model");
+        r.C.OnCallback("onChangeModel", new object[] { -1 });
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(r.C.ModelIndex, Is.EqualTo(model));
+        r.C.OnCallback("onChangeModel", new object[] { -1 });
+        r.C.OnCallback("onChangeIndexDropDownGender", Array.Empty<object>());
+        Assert.That(r.C.ModelIndex, Is.EqualTo(1));
+    }
+
+    /// <summary>CreateAvatar's SetLocked(1): the left button moves the model of every kind, the initialize button and another design put
+    /// it back (ApplyPosition @0x1418ba280).</summary>
+    [GameData]
+    [Test] public void TheLeftButtonMovesTheModel() {
+        var r = new Rig();
+        void Drag()
+        {
+            r.C.Avatar.PivotHeight = 50;
+            r.C.OnCallback("OnAvatarMouseDown", new object[] { 0 });
+            r.C.OnCallback("OnAvatarMouseMove", new object[] { 100, 50, 0 });
+            r.C.OnCallback("OnAvatarMouseUp", new object[0]);
+            Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 20f, -10f)), "model " + r.C.ModelIndex);
+        }
+        foreach (int model in new[] { 0, 1, 2, 3, 4 })
+        {
+            r.C.OnCallback("onChangeModel", new object[] { model });
+            Drag();
+            r.C.OnCallback("onClickInitialize", new object[0]);
+            Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 0f, 0f)), "initialize, model " + model);
+        }
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Drag();
+        Assert.That(r.C.OnChangeIndexDesign(r.Row(11100001)), Is.True);
+        Assert.That(r.C.Avatar.Offset, Is.EqualTo((0f, 0f, 0f)), "another design");
     }
 
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
@@ -460,7 +757,7 @@ public class UgcItemEditDialogTests
         var meso = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 1, 20000, Price: 20000));
         Assert.That(meso["price"], Is.EqualTo(""));
         Assert.That((string)meso["salePrice"], Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
         Assert.That(edit.ContainsKey("price") || edit.ContainsKey("salePrice") || edit.ContainsKey("eventSale"), Is.False);
     }
@@ -490,7 +787,7 @@ public class UgcItemEditDialogTests
         Assert.That(none["saleTag"], Is.EqualTo(0));
         var t = r.C.Model.Tables.UgcDesigns.Get(id);
         Assert.That(t.Info.SaleTag, Is.EqualTo(t.SaleTag));
-        r.C.EditItemUid = 5;
+        r.C.EditItem = Own(5);
         var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
         Assert.That(edit.ContainsKey("saleTag") || edit.ContainsKey("saleTagText"), Is.False);
     }
@@ -523,6 +820,7 @@ public class UgcItemEditDialogTests
         r.C.HasFunds = (_, _) => false;
         Assert.That(r.C.Send(total, 0), Is.False, "no money");
         Assert.That(r.C.Send(total, 1), Is.False, "the meret flag without a voucher");
+        Assert.That((r.Sounds, r.Triggers.Count), Is.EqualTo((0, 0)), "no sound and no guide trigger for a refused make");
         r.C.VoucherCount = () => 1;
         r.C.HasFunds = (_, _) => true;
         Assert.That(r.C.Send(total, 1), Is.True);
@@ -570,10 +868,15 @@ public class UgcItemEditDialogTests
         r.C.VoucherCount = () => 99;
         Assert.That(r.C.OnClickMake(0), Is.True);
         var box = r.Terms[0];
-        Assert.That(box.Check1, Is.EqualTo("Voucher"));
+        var t = r.C.Model.Tables;
+        Assert.That(box.Type, Is.EqualTo(0x1c), "the terms box with two check boxes");
+        Assert.That(box.Check1, Does.Contain("Voucher"));
+        Assert.That(box.Check1, Is.EqualTo(t.ReplaceObjectAndValueWords(
+            Ms2.Quest.ClientFormat.Format(t.Common("s_ugc_edit_terms_coupon_agree"), "Voucher"), r.C.Model.ShownSelfName)));
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Has.Count.EqualTo(1));
         Assert.That(r.Sent[0].Meret, Is.EqualTo(1));
+        Assert.That(r.Triggers, Is.EqualTo(new[] { 11 }));
     }
 
     [GameData]
@@ -710,7 +1013,7 @@ public class UgcItemEditDialogTests
     [GameData]
     [Test] public void AnEditClosesAfterTheRenameBox() {
         var r = new Rig();
-        r.C.EditItemUid = 77;
+        r.C.EditItem = Own(77);
         r.Ready();
         r.PickFile();
         r.C.ShowRenameBox(r.MadeItem());
@@ -779,6 +1082,14 @@ public class UgcItemEditDialogTests
         r.C.Host.Set(renderer, "data", data);
         Assert.That(r.C.GetTooltip(new object[] { "image", renderer }), Is.Not.Null);
         Assert.That(r.C.GetTooltip(new object[] { "other", renderer }), Is.Null);
+
+        // uiugcitemeditdialog.cpp:586-592: a design row shows its item, one that is no design shows nothing
+        var known = r.C.Model.Tables.UgcDesigns.All.First(d => r.C.Model.Tables.Items.Get(d.ItemId) != null);
+        r.C.Design = id => id == known.ItemId ? new UgcDesignInfo(id, 1, 1, 100) : null;
+        r.C.Host.Set(renderer, "data", r.Row(known.ItemId));
+        Assert.That(r.C.GetTooltip(new object[] { "design", renderer })?["itemName"], Is.EqualTo(r.C.Model.Tables.ItemName(known.ItemId)));
+        r.C.Host.Set(renderer, "data", r.Row(1));
+        Assert.That(r.C.GetTooltip(new object[] { "design", renderer }), Is.Null);
     }
 
     [GameData]
@@ -806,12 +1117,61 @@ public class UgcItemEditDialogTests
         Assert.That(r.Terms, Has.Count.EqualTo(1));
     }
 
+    /// <summary>BuildDesignItems with an edited item (uiugcitemeditdialog.cpp:1203-1216): the list holds that item alone, the category
+    /// and gender lists are off, no price; every design of the table as the edited item, a few of them through the movie.</summary>
+    [GameData]
+    [Test] public void AnEditedItemIsTheOnlyRow() {
+        Packs();
+        var t = GameTables.Shared(packs, "en");
+        var tabs = DesignTabs(t);
+        var ids = t.UgcDesigns.All.Where(d => t.Items.Get(d.ItemId) != null).Select(d => d.ItemId).ToList();
+        foreach (int id in new[] { ids[0], ids[ids.Count / 2], ids[^1] })
+        {
+            var item = Ms2.Ui.Items.Item.Create(t.Items, id, 4);
+            item.Uid = 77; item.Count = 3;
+            var r = new Rig(before: c => { c.Categories = () => tabs; c.EditItem = item; });
+            var (rows, on) = Shown(r);
+            Assert.That((rows.Count, on), Is.EqualTo((1, (false, false))), "item " + id);
+            object Of(string k) => r.C.Host.Get(rows[0], k);
+            Assert.That(((int)Rt.ToNumber(Of("itemID")), Rt.ToString(Of("itemName")), (int)Rt.ToNumber(Of("slotMax")), (int)Rt.ToNumber(Of("category")),
+                (int)Rt.ToNumber(Of("displayOrder")), Rt.ToString(Of("salePrice"))), Is.EqualTo((id, t.ItemName(id), 3, 0, 1, "")));
+            Assert.That(Of("iconData"), Is.InstanceOf<AsObject>());
+            Assert.That(Of("price") is null or Undefined, Is.True, "no list price");
+        }
+        var all = new Rig(before: c => { c.Categories = () => tabs; c.Designs = () => t.UgcDesigns.All.Select(d => d.Info); });
+        Assert.That(ids.Where(id => all.C.FillEditItemEntry(Ms2.Ui.Items.Item.Create(t.Items, id, 1)) == null), Is.Empty);
+        TestContext.Out.WriteLine($"{ids.Count} designs as the edited item");
+        var (designs, keep) = Shown(all);
+        Assert.That((designs.Count > 100, keep), Is.EqualTo((true, (true, true))), "a new design keeps the lists");
+        var (none, off) = Shown(new Rig(before: c => { c.Categories = () => tabs; c.EditItem = Own(77); }));
+        Assert.That((none.Count, off), Is.EqualTo((0, (false, false))), "an edited item without a slot: an empty list, not the designs");
+    }
+
+    /// <summary>The movie shows only the rows of the picked category, so the real category list (the first one's id is 0, all).</summary>
+    static List<UgcCategory> DesignTabs(GameTables t) => Ms2.Ui.Shop.ShopCategoryTable.Of(packs).StaticTabs(99999).Where(x => x.IsSort)
+        .Select(x => new UgcCategory(t.CategoryName(x.NameId), x.Id, x.SortGender)).ToList();
+
+    /// <summary>An edited item of that uid without data in the item table.</summary>
+    static Ms2.Ui.Items.Item Own(long uid) { var it = Ms2.Ui.Items.Item.Create(new Ms2.Ui.Items.ItemData(), 1); it.Uid = uid; return it; }
+
+    /// <summary>The movie's shown design rows, and whether its category and gender lists are on.</summary>
+    static (List<AsObject> Rows, (bool Category, bool Gender) On) Shown(Rig r)
+    {
+        var h = r.C.Host;
+        var panel = (AsObject)h.Child("m_designItem");
+        AsObject Of(string n) => (AsObject)h.Get(panel, n);
+        var dp = (AsObject)h.Get(Of("m_list"), "dataProvider");
+        var rows = Enumerable.Range(0, (int)Rt.ToNumber(h.Get(dp, "length"))).Select(i => (AsObject)h.Invoke(dp, "requestItemAt", i)).ToList();
+        bool On(string n) => Rt.ToBoolean(h.Get(Of(n), "enabled"));
+        return (rows, (On("m_dropDownCategory"), On("m_dropDownGender")));
+    }
+
     [GameData]
     [Test] public void ClosingForgetsTheEditedItem() {
         var r = new Rig();
-        r.C.EditItemUid = 77;
+        r.C.EditItem = Own(77);
         r.C.Close();
-        Assert.That(r.C.EditItemUid, Is.Zero, "the next design is a new item, not the old one's edit");
+        Assert.That(r.C.EditItem, Is.Null, "the next design is a new item, not the old one's edit");
     }
 
     [GameData]

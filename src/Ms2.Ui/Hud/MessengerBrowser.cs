@@ -33,6 +33,8 @@ public static class TalkKind
     /// <summary>SubjectSetting "party" (messengerdata.cpp:561): the party chat lines; NoticeSetting "party" (:299): the party
     /// notice lines (FUN_1412751b0(.., 0xe)); SubjectSetting "partyInvite": the invite line (FUN_141a239e0).</summary>
     public const int PartyChat = 2, PartyNotice = 0xe, PartyInvite = 0x19;
+    /// <summary>SubjectSetting "dungeonHelp": a party looks for a dungeon helper or for members (uimessenger.cpp:3033, :3065).</summary>
+    public const int DungeonHelp = 0x1b;
     /// <summary>SubjectSetting::FUN_141481e90 never hides it: the top layer notices (ShowTopLayerNotify @0x141275400).</summary>
     public const int TopLayer = 0x1d;
 }
@@ -297,6 +299,35 @@ public sealed class MessengerBrowser
         foreach (var w in Windows.ToArray()) w?.SelectDefaultSubject();
     }
 
+    /// <summary>UIMessenger::FUN_141a0f550 (@0x141a0f550, uimessenger.cpp:1254), a SaleChat event started or stopped: each window's
+    /// target list is built again, with the new prices. Nothing without the local player (RebuildSubjectList :4521-4523): the sales
+    /// also stop when the session ends.</summary>
+    public void RebuildSubjectLists()
+    {
+        if (Model?.HasLocalPlayer != true) return;
+        foreach (var w in Windows) if (w?.Host?.Entity != null) w.RebuildSubjectList();
+    }
+
+    /// <summary>
+    /// UIMessengerBrowser::vfunc_43 (@0x141a21e90, uimessenger.cpp:2784), the reset of the UI positions: the windows are stacked upwards
+    /// from the bottom left corner, 10 apart, above the HUD's bottom area (<see cref="StageMargins.BottomOfStage"/>). Past 50 below the
+    /// top the next ones go 100 to the right, from the left again at 100 before the right edge; the client does not go back down then.
+    /// Nothing is written to the windows' files here.
+    /// </summary>
+    public void RestackWindows(int stageW, int stageH, int bottomOfStage)
+    {
+        float x = 0, y = -bottomOfStage;
+        int top = 50 - stageH, right = stageW - 100;
+        foreach (var w in Windows)
+        {
+            if (w?.Host?.Entity == null) continue;
+            y -= w.PlaceAtBottomLeft((int)x, (int)y) + 10;
+            if (y >= top) continue;
+            x += 100;
+            if (x > right) x = 0;
+        }
+    }
+
     /// <summary>
     /// CSceneStateGame::OnMessengerBrowserStamp (@0x14173f0c0, scenestategame.cpp:6842-6855): all types shown again, the
     /// stamp's types hidden, then each window's subject list rebuilt.
@@ -315,6 +346,37 @@ public sealed class MessengerBrowser
     public UiModel Model;
 
     public MessengerBrowser(UiModel model = null) { Model = model; }
+
+    static readonly System.Reflection.FieldInfo[] HostFields = CallbackFields(typeof(MessengerBrowser)), HookFields = CallbackFields(typeof(UserCommands.Hooks));
+
+    static System.Reflection.FieldInfo[] CallbackFields(Type type) =>
+        type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).ToArray();
+
+    object host;
+
+    /// <summary>The HUD that sets the callbacks from here on. The log outlives every HUD (a field move makes a new one), so what
+    /// an earlier one still has here goes back first.</summary>
+    public void BeginHost(object owner)
+    {
+        if (host != null) ReleaseHost(host);
+        host = owner;
+    }
+
+    /// <summary>The HUD's end: each callback field, <see cref="CommandHooks"/>' as well, is again what a new log has. The lines, tabs
+    /// and settings stay, and of the model what a line said before the next HUD is made with: the tables, the own name and the
+    /// streamer labels (its functions are the HUD's). Nothing when a newer HUD has the log.</summary>
+    public void ReleaseHost(object owner)
+    {
+        if (host == null || !ReferenceEquals(host, owner)) return;
+        host = null;
+        var plain = new MessengerBrowser();
+        foreach (var f in HostFields) f.SetValue(this, f.GetValue(plain));
+        foreach (var f in HookFields) f.SetValue(CommandHooks, f.GetValue(plain.CommandHooks));
+        if (Model is not { } m) return;
+        Model = new UiModel(m.Tables) { StreamerMode = m.StreamerMode, StreamerNames = m.StreamerNames, HasLocalPlayer = m.HasLocalPlayer };
+        Model.Player.Name = m.Player.Name;
+    }
 
     public IReadOnlyCollection<TalkLog> Logs => logs;
     public IReadOnlyList<TalkLog> Pending => pending;
@@ -450,6 +512,38 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>
+    /// The line of a party that looks for a dungeon helper (FUN_141841c60 @0x141841c60, texttohtml.cpp:655) or for members
+    /// (FUN_141a233d0 @0x141a233d0, uimessenger.cpp:3055-3065): the leader's user link, the room's link, the members of the room's
+    /// most, for members also how many members and helpers are needed (in that order), and the join link; in
+    /// s_html_chat_system_notice with the colour s_color25 and the font size, kind 0x1b.
+    /// </summary>
+    public void AddDungeonHelpLine(Ms2.Net.Packets.DungeonHelpMessage m, Ms2.Formats.World.DungeonRoomData room)
+    {
+        var need = m as Ms2.Net.Packets.DungeonHelpMember;
+        string leader = PlayerText.Attribute(m.Leader);
+        string user = $"'event:userSelect,{leader},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
+        string join = ClientFormat.Format(Tables.Common("s_html_chat_join_party"),
+            $"'event:{(need != null ? "joinPartyDungeonMember" : "joinPartyDungeonHelper")},{(uint)m.PartyId},{leader},{(uint)m.RoomId}'");
+        string group = room.GroupType > 0 && room.GroupType < AchieveController.DungeonGroupKeys.Length       // TranslateEnumDungeonGroup
+            ? Tables.Common("s_enum_dungeon_group_" + AchieveController.DungeonGroupKeys[room.GroupType]) ?? "" : "";
+        string dungeon = ClientFormat.Format(Tables.Common("s_html_chat_dungeon_name"), $"'event:dungeonRoom,{(uint)m.RoomId}'", group,
+            Tables.FieldEnteranceName(m.RoomId) ?? "");
+        // the links keep the name; the data's strings draw no name, and one that does is hidden in streamer mode
+        string Line(bool sm)
+        {
+            string shown = PlayerText.Escape(ShownName(m.Leader, sm));
+            string body = need != null
+                ? ClientFormat.Format(Tables.Common("s_html_chat_find_dungeon_member"),
+                    ClientFormat.Format(Tables.Common("s_html_chat_user_dungeon_member"), user, shown), dungeon, m.Members, room.MaxUserCount,
+                    need.NeedMember, need.NeedHelper, join)
+                : ClientFormat.Format(Tables.Common("s_html_chat_find_dungeon_helper"),
+                    ClientFormat.Format(Tables.Common("s_html_chat_user_dungeon_helper"), user, shown), dungeon, m.Members, room.MaxUserCount, join);
+            return ClientFormat.Format(Tables.Common("s_html_chat_system_notice"), Tables.ChatColor(25), (uint)GlobalScreen.FontSize, body);
+        }
+        AddLog(Line(IsStreamerMode), TalkKind.DungeonHelp, Line);
+    }
+
+    /// <summary>
     /// OnItemDropNotice (scenestategame.cpp:8023): common string 0x342 of the dropper's name and the item's link
     /// (FUN_140d2e2b0, <see cref="ItemLink"/>), as a system line of kind 0x14 (FUN_1412751b0).
     /// </summary>
@@ -487,7 +581,15 @@ public sealed class MessengerBrowser
 
     /// <summary>FUN_1412750f0(item, count, 0x2ba, 0x2b9) itself, with no UGC-type skip: the blueprint result
     /// (UIItemBlueprintCreateDialog::OnItemEditComplete, uiitemblueprintcreatedialog.cpp:5319) calls it for its made item.</summary>
-    public void AddTakeItemLine(Item item, uint count)
+    public void AddTakeItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x2ba, 0x2b9);
+
+    /// <summary>FUN_1412750f0(item, count, 0x28b, 0x28a) at the end of RequestSellItem (@0x141425fc0, itemugcmesh.cpp:1106): the
+    /// line of an item sold to a shop.</summary>
+    public void AddSoldItemLine(Item item, uint count) => AddItemCountLine(item, count, 0x28b, 0x28a);
+
+    /// <summary>FUN_141a24890 (uimessenger.cpp:3258): the caller's string for a count over 1 and the one for a single item; an
+    /// install item always takes the _ugc_cube pair (700 / 699), so a sold one writes the line of a taken one, as the client does.</summary>
+    void AddItemCountLine(Item item, uint count, int manyId, int oneId)
     {
         if (item?.Data == null) return;
         var t = Tables;
@@ -496,8 +598,8 @@ public sealed class MessengerBrowser
             (uint)GlobalScreen.FontSize, ClientFormat.Format(t.Common("s_format_item"), name));
         bool install = item.Data.IsInstallItem;
         string text = count > 1
-            ? ClientFormat.Format(t.Common(install ? "s_msg_take_item_count_ugc_cube" : "s_msg_take_item_count"), html, count)
-            : ClientFormat.Format(t.Common(install ? "s_msg_take_item_ugc_cube" : "s_msg_take_item"), html);
+            ? ClientFormat.Format(t.Common(install ? 700 : manyId), html, count)
+            : ClientFormat.Format(t.Common(install ? 699 : oneId), html);
         AddSystemLine(text, TalkKind.Item);
     }
 

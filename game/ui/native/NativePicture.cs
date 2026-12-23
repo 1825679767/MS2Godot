@@ -18,7 +18,7 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style);
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style, string Initial);
 
 /// <summary>
 /// One frame of a movie symbol as a flat list of atlas rectangles, for a window that draws itself. Nothing is baked into a
@@ -42,6 +42,8 @@ public sealed class NativePicture
     internal bool Ready;
     /// <summary>It has a whole image as a piece, whose size only the texture tells.</summary>
     internal bool NeedsTexture;
+    /// <summary>Whether the symbol had a child the picture was to show.</summary>
+    internal bool Took;
 
     internal void TakeTextures(Func<string, Texture2D> page)
     {
@@ -127,16 +129,19 @@ public sealed partial class NativePictures
 
     /// <summary>Some of the symbol's own children only: those <paramref name="keep"/> takes by instance name and class
     /// (<paramref name="part"/> names the choice, for the cache). With <paramref name="within"/> the choice and the frame are
-    /// those of that child, drawn where the symbol has it and through the symbol's grid.</summary>
-    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null) =>
-        Get(symbol, frame, place, 0, part, keep, within);
+    /// those of that child, drawn where the symbol has it and through the symbol's grid. <paramref name="from"/> and
+    /// <paramref name="to"/> take the children of these depths only: what lies under or over something the window draws itself.</summary>
+    public NativePicture Part(string symbol, string part, Func<string, string, bool> keep, int frame, Transform2D place, string within = null,
+        int from = int.MinValue, int to = int.MaxValue) =>
+        Get(symbol, frame, place, 0, part, keep, within, from, to);
 
-    NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null)
+    NativePicture Get(string symbol, int frame, Transform2D place, int nested, string part, Func<string, string, bool> keep, string within = null,
+        int from = int.MinValue, int to = int.MaxValue)
     {
         var key = (symbol, frame, place, nested, part, within);
         if (!cache.TryGetValue(key, out var p))
         {
-            p = Flatten(symbol, frame, place, nested, keep, within);
+            p = Flatten(symbol, frame, place, nested, keep, within, from, to);
             if (!preparing) Late.Add(symbol);
             else if (p.NeedsTexture) return p;      // the main thread flattens it when it is first drawn
             cache[key] = p;
@@ -204,11 +209,12 @@ public sealed partial class NativePictures
         return t;
     }
 
-    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within = null)
+    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
+        Vector2? fit = null)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, Frame = frame }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
+            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
@@ -228,6 +234,30 @@ public sealed partial class NativePictures
     {
         if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
             foreach (var k in Kids(sym)) if (k.Name == child && k.First == 0) return k.Xf;
+        return null;
+    }
+
+    /// <summary>How a frame of the symbol (from 0) places a child, null when that frame has none of that name.</summary>
+    public Transform2D? TransformAt(string symbol, string child, int frame)
+    {
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) return null;
+        foreach (var k in Kids(sym))
+        {
+            if (k.Name != child || k.First > frame || k.Last < frame) continue;
+            var xf = k.Xf;
+            foreach (var mv in k.Moves ?? [])
+                if (mv.Frame <= frame && mv.Xf is { } to) xf = to;
+            return xf;
+        }
+        return null;
+    }
+
+    /// <summary>The colour the symbol gives its first child that is a <paramref name="cls"/>, null when it has none.</summary>
+    public Color? ColorOf(string symbol, string cls)
+    {
+        if (Found(symbol) is { } f && f.Scope.Symbol(f.Id) is { } sym)
+            foreach (var k in Kids(sym))
+                if ((k.Class ?? (k.Id < 0 ? null : (string)f.Scope.Symbol(k.Id)?["class"])) == cls) return k.Color.Mul;
         return null;
     }
 
@@ -254,7 +284,7 @@ public sealed partial class NativePictures
     /// <summary>The movie a symbol is defined in: an IMG tag's name in its texts is looked up there first.</summary>
     public string MovieOf(string symbol) => Found(symbol)?.Scope.MovieKey ?? movie;
 
-    /// <summary>The frame rate of the movie the symbol is found through.</summary>
+    /// <summary>The rate a symbol plays at in this movie (<see cref="NativeArt.Fps"/>).</summary>
     public double Fps(string symbol) => art.Fps(movie, symbol);
 
     /// <summary>The frame of a label, 0 when the symbol has none of that name.</summary>
@@ -265,7 +295,7 @@ public sealed partial class NativePictures
     readonly Dictionary<string, Stretched> stretched = new();     // by symbol, the last made first
 
     /// <summary>A symbol at one size. By the symbol's name alone, so that the release build holds the dictionary's code.</summary>
-    sealed record Stretched(string Part, float W, float H, NativePicture Picture, Stretched Next);
+    sealed record Stretched(string Part, int Frame, float W, float H, NativePicture Picture, Stretched Next);
 
     IEnumerable<NativePicture> StretchedPictures()
     {
@@ -279,13 +309,32 @@ public sealed partial class NativePictures
     {
         stretched.TryGetValue(symbol, out var last);
         NativePicture p = null;
-        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Part == part) p = s.Picture;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Frame < 0 && s.Part == part) p = s.Picture;
         if (p == null)
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
-            p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep);
-            stretched[symbol] = new Stretched(part, w, h, p, last);
+            p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
+            stretched[symbol] = new Stretched(part, -1, w, h, p, last);
+            stretchedCount++;
+        }
+        if (!p.Ready && !preparing) p.TakeTextures(Page);
+        if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
+        return p;
+    }
+
+    /// <summary>One child of the symbol's frame alone, made as large as <paramref name="size"/> through its own grid, from the
+    /// picture's corner: what a window does that sets the child's width and height. The last sizes stay made.</summary>
+    public NativePicture Fitted(string symbol, string child, int frame, Vector2 size)
+    {
+        stretched.TryGetValue(symbol, out var last);
+        NativePicture p = null;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == size.X && s.H == size.Y && s.Frame == frame && s.Part == child) p = s.Picture;
+        if (p == null)
+        {
+            if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
+            p = Flatten(symbol, frame, Transform2D.Identity, 0, (n, _) => n == child, null, int.MinValue, int.MaxValue, size);
+            stretched[symbol] = new Stretched(child, frame, size.X, size.Y, p, last);
             stretchedCount++;
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
@@ -295,6 +344,11 @@ public sealed partial class NativePictures
 
     /// <summary>What of the pictures made so far could not be drawn.</summary>
     public IEnumerable<string> Missing => cache.SelectMany(p => p.Value.Left.Select(l => p.Key.Symbol + ": " + l)).Distinct();
+
+    /// <summary>The parts asked of a symbol that has children, where no picture made so far took one of them: a name the symbol does not
+    /// have (for the scene test).</summary>
+    internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Found(p.Key.Symbol) is { } f && Kids(f.Scope.Symbol(f.Id)).Length > 0)
+        .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd());
 
     /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
     public sealed record StateSpan(int First, int End);
@@ -381,7 +435,11 @@ public sealed partial class NativePictures
         public Func<string, string, bool> Keep;
         /// <summary>The one child to draw, <see cref="Keep"/> and <see cref="Frame"/> are then its; null for the symbol itself.</summary>
         public string Within;
+        /// <summary>The depths <see cref="Keep"/> chooses from.</summary>
+        public int From, UpTo;
         public int Frame;
+        /// <summary>The size the symbol's own children get instead of their placement; null leaves them where they are.</summary>
+        public Vector2? Fit;
 
         /// <summary>Deeper than any symbol of the game's movies nests; a loop in broken data ends here.</summary>
         const int MaxDepth = 24;
@@ -417,7 +475,11 @@ public sealed partial class NativePictures
             {
                 if (c.First > frame || c.Last < frame) continue;
                 if (depth == 0 && Within != null && c.Name != Within) continue;
-                if (depth == (Within == null ? 0 : 1) && Keep != null && !Keep(c.Name, c.Class)) continue;
+                if (depth == (Within == null ? 0 : 1))
+                {
+                    if (Keep != null && (c.Depth < From || c.Depth > UpTo || !Keep(c.Name, c.Class))) continue;
+                    To.Took = true;
+                }
                 var m = c.Xf;
                 var col = c.Color;
                 bool visible = c.Visible;
@@ -430,18 +492,27 @@ public sealed partial class NativePictures
                 }
                 var childScope = scope;
                 int id = c.Id;
+                // an image a movie exports, placed by its name (the "new" mark's icon_new.png): the sprite's own movie is asked
+                // first, then the window's (As3View does the same); or one of the sprite's own movie, placed by its id
+                (string File, Rect2 Region)? image = null;
                 if (id < 0)
                 {
                     if (Owner.FoundClass(c.Class) is { } r) (childScope, id) = r;
+                    else if (c.Class != null && Owner.art.Assets.ExportedImageRegion(scope.MovieKey, Owner.movie, c.Class) is { File: not null } named) image = named;
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
-                var cs = childScope.Symbol(id);
-                if (cs == null) continue;
+                var cs = image == null ? childScope.Symbol(id) : null;
+                if (cs == null && image == null && (image = childScope.AtlasPiece(id)) == null) continue;
+                if (depth == 0 && Fit is { } fit && cs != null && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
+                {
+                    var k = fit / natural.Size;
+                    m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
+                }
                 var at = xf * m;
                 if (c.Clip >= 0)
                 {
-                    if (cs["bounds"] == null || !Straight(at)) { To.Left.Add("mask"); continue; }
-                    var mb = UiBuilder.Rc(cs["bounds"]);
+                    Rect2? box = image is { } mask ? new Rect2(Vector2.Zero, mask.Region.Size) : cs["bounds"] is { } bounds ? UiBuilder.Rc(bounds) : null;
+                    if (box is not { } mb || !Straight(at)) { To.Left.Add("mask"); continue; }
                     (masks ??= new()).Add((c.Clip, (at * mb).Abs()));
                     continue;
                 }
@@ -452,13 +523,14 @@ public sealed partial class NativePictures
                     foreach (var (until, rect) in masks)
                         if (c.Depth <= until) cut = cut is { } old ? old.Intersection(rect) : rect;
                 bool childAdd = add || c.Add;
-                if ((string)cs["kind"] == "text")
+                if (cs != null && (string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters)));
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? ""));
                     continue;
                 }
                 var inner = grid == null ? null : new Grid { Nine = grid.Nine, Outer = grid.Outer, Shift = grid.Shift, Inner = grid.Inner * m };
+                if (image is { } im) { Bitmap(null, im.File, im.Region, Transform2D.Identity, at, mul * col.Mul, childAdd, inner, cut); continue; }
                 int frames = Nested == 0 ? 1 : (int?)cs["timeline"]?["frames"] ?? 1;
                 Symbol(childScope, id, depth == 0 && Within != null ? Frame : frames > 1 ? Nested % frames : 0, at, m, mul * col.Mul, childAdd, inner, cut, depth + 1);
             }
@@ -500,14 +572,18 @@ public sealed partial class NativePictures
                     Owner.pages[file = scope.AtlasFile((int)f["id"])] = tex;
                 }
                 else { To.Left.Add("no bitmap"); continue; }
-                var fm = ShapeNode.FillMatrix(f["matrix"]);
-                var size = region.Size;
-                if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); continue; }
-                var inGrid = grid.Inner * fm;
-                // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
-                if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); continue; }
-                Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
+                Bitmap(tex, file, region, ShapeNode.FillMatrix(f["matrix"]), xf, mul, add, grid, clip);
             }
+        }
+
+        void Bitmap(Texture2D tex, string file, Rect2 region, Transform2D fm, Transform2D xf, Color mul, bool add, Grid grid, Rect2? clip)
+        {
+            var size = region.Size;
+            if (grid == null) { Put(tex, file, region, new Rect2(Vector2.Zero, size), xf * fm, mul, add, clip); return; }
+            var inGrid = grid.Inner * fm;
+            // a turn that moves no pixel over the bitmap is dropped, as the shape drawing does
+            if (Math.Abs(inGrid.X.Y) * size.X > 0.5f || Math.Abs(inGrid.Y.X) * size.Y > 0.5f) { To.Left.Add("turned grid piece"); return; }
+            Cells(tex, file, region, new Rect2(inGrid.Origin, size * new Vector2(inGrid.X.X, inGrid.Y.Y)), grid, mul, add, clip);
         }
 
         /// <summary>A grid shape's bitmap cut at the grid's lines, each cell at its stretched place.</summary>

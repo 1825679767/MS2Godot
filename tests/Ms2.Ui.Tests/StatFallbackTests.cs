@@ -25,6 +25,10 @@ public class StatFallbackTests
         Assert.That(t.FindStatByName("ndd"), Is.EqualTo(20));
         Assert.That(t.FindStatByName("INT"), Is.EqualTo(2));
         Assert.That(t.FindStatByName("rmsp"), Is.EqualTo(32));
+        // the ids the GMS2 client gives them (GMS2_64 @0x1404789b0); KMS has bonus attack at 29 and 30
+        Assert.That(t.FindStatByName("pen"), Is.EqualTo(31));
+        Assert.That(t.FindStatByName("bap"), Is.EqualTo(33));
+        Assert.That(t.FindStatByName("bap_pet"), Is.EqualTo(34));
     }
 
     [Test]

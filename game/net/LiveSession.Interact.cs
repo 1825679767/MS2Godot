@@ -202,6 +202,8 @@ public partial class LiveSession
 
     /// <summary>The game event list's ShutdownFunctionItem / ShutdownSkillItem item ids (Ms2.Ui.ShutdownItems).</summary>
     public readonly Ms2.Ui.ShutdownItems ShutdownItems = new();
+    /// <summary>The game event list's SaleItemsRestricted item ids (Ms2.Ui.SaleItemsRestricted).</summary>
+    public readonly Ms2.Ui.SaleItemsRestricted SaleItemsRestricted = new();
     /// <summary>The game event list's QuestAdditionalReward rates (Ms2.Ui.QuestAdditionalRewards), read by the quest reward toasts.</summary>
     public readonly Ms2.Ui.QuestAdditionalRewards QuestRewards = new();
     /// <summary>The game event list's LevelUpPackage (Ms2.Ui.LevelUpPackageRule, CGameRule m_b40 / m_b48): the level-up package dialog's quests.</summary>
@@ -250,6 +252,9 @@ public partial class LiveSession
         catch (Exception e) { GD.PushWarning($"live: special ability table: {e.Message}"); return false; }
     }
 
+    /// <summary>A telescope was used for the first time (its interact row id).</summary>
+    public event Action<int> TelescopeFound;
+
     void NewFieldInteractObjects(int mapId)
     {
         InteractObjects?.CancelCast();
@@ -270,13 +275,15 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering, sharedCollectedIds: Me.UsedInteractIds) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects.TelescopeFound = id => TelescopeFound?.Invoke(id);
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held
     /// 0x63, Breakable and Liftable messages.</summary>
     public void AttachInteractObjects(string xblock, IReadOnlyList<FieldEntity> entities)
     {
+        attachedField = (xblock, entities);
         if (InteractObjects == null || InteractObjects.Attached) return;
         string want = null;
         try { want = FieldData.FindById(PackSet.Shared(Settings.DataDir), fieldEntry.Current?.MapId ?? 0)?.XBlock; } catch { }
@@ -1597,6 +1604,7 @@ public partial class LiveSession
         ExchangeScrollSales.Apply(m);
         EventFieldPopups.Apply(m);
         ShutdownItems.Apply(m);
+        SaleItemsRestricted.Apply(m);
         QuestRewards.Apply(m);
         LevelUpPackage.Apply(m);
         BlueMarble.Apply(m);
@@ -1610,6 +1618,7 @@ public partial class LiveSession
         UserConditions.Apply(m);
         ItemBoxes.Apply(m);
         Snowmen.Apply(m);
+        ItemBuffs.Apply(m);
         Bingos.Apply(m);
         FinishPaybacks.Apply(m);
         MapleSurvivalPassBundle.Apply(m);
@@ -1625,6 +1634,8 @@ public partial class LiveSession
         SaleHousings.Apply(m);
         WorldmapEventIcons.Apply(m);
         CustomTriggerStrings.Apply(m);
+        StringUpdates.Apply(m);
+        Ontime.Apply(m);
         LongTermAttends.Apply(m);
         DtRewards.Apply(m);
         Rps.Apply(m);
@@ -1957,6 +1968,7 @@ public partial class LiveSession
         summonCast?.Tick(playerMoved);   // StateSummon::vfunc_8, the body's move standing in for the move input
         recallCast?.Tick(playerMoved);   // StateRecall::vfunc_8, likewise
         autoInteraction?.Tick(playerMoved);   // StateAutoInteraction::vfunc_3 & vfunc_8 (stateinteractdata.cpp:727-761)
+        TickRideReturn();                // MyPC::vfunc_53 (mypc.cpp:2953)
     }
 
     /// <summary>The field's ugc banner and prop entities (the MS2UccProp model) by position, MS2 axes.</summary>
@@ -2120,7 +2132,7 @@ public partial class LiveSession
     {
         readonly LiveSession s;
         readonly int fieldId;
-        Dictionary<string, string> actionNames, noticeTexts, itemNames;
+        Dictionary<string, string> actionNames, noticeTexts;
         float? masteryDist;
 
         public InteractHost(LiveSession s, int fieldId) { this.s = s; this.fieldId = fieldId; }
@@ -2218,8 +2230,8 @@ public partial class LiveSession
 
         public string ItemName(uint itemCode)
         {
-            try { itemNames ??= Strings.Table("itemname", "name"); } catch { itemNames = new(); }
-            return itemNames.TryGetValue(itemCode.ToString(), out var n) ? n : itemCode.ToString();
+            try { return GameTables.Shared(Packs, GameOptions.StringLanguage).ItemName((int)itemCode) is { Length: > 0 } n ? n : itemCode.ToString(); }
+            catch { return itemCode.ToString(); }
         }
 
         public string InteractActionName(int rowId)

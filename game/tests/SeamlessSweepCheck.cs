@@ -1,0 +1,260 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Ui.Hud;
+using Ms2Godot.Movement;
+using Ms2Godot.Ui;
+using Ms2Godot.World;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/seamless_sweep.tscn): the state after a channel change that keeps the field against the state a load
+/// gives (docs/server-extensions.md, SeamlessChannel). The HUD opens on 02000001_tw_tria; every instance field of the loaded field, its
+/// parts, the HUD and the minimap is written down (a value as it is, a collection by its count, anything else by whether it is there);
+/// what an old channel's server puts into them is put in; the two sides of the kept change run (HudScene.SeamlessChannelLeft,
+/// Field.ResetForChannel, HudScene.SeamlessChannelEntered); and every field that then reads otherwise than after the load is a failure
+/// unless <see cref="Moves"/> says why it may. A new per-field value nobody resets fails here once something sets it. The second part
+/// stands the own body on a thing of the old channel: it falls to the floor when that goes, as a body that is placed anew does.
+/// What the server changes in the triggers, breakables and lifts has its own checks (trigger_actor, breakable_actors, lift_collision).
+/// Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class SeamlessSweepCheck : Node
+{
+    public override void _Ready()
+    {
+        FieldContents.ShowInputGuide = false;
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new SeamlessSweepDriver());
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
+    }
+}
+
+/// <summary>The check's driver, at the tree root so it outlives the scene change to the HUD.</summary>
+public partial class SeamlessSweepDriver : Node
+{
+    const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    HudScene hud;
+    Field field;
+    int stage, wait, failures;
+    readonly ulong startMs = Time.GetTicksMsec();
+
+    /// <summary>The fields that move by themselves, are the map's or the character's, or need a session: owner.name, and why.</summary>
+    static readonly Dictionary<string, string> Moves = new()
+    {
+        ["HudScene.FieldMoves"] = "counts the change, as it counts a load",
+        ["HudScene.slotRefreshStamp"] = "read again on the next slot refresh",
+        ["HudScene.slotRefreshWorld"] = "made again on the next slot refresh",
+        ["HudScene.playArcadeHudHost"] = "a helper without state, made when it is first asked for",
+        ["Field.PullInResets"] = "counts the resets",
+        ["Field.CameraAtPlacedView"] = "the camera still eases in after a load; here it has come to rest",
+        ["Minimap.npcs"] = "the server sends the new channel's; this field without a server had its map's own",
+        ["DamageText.entryPool"] = "the used clips wait there for the next number",
+    };
+
+    /// <summary>Written on any frame of a field nobody touches: found by reading the same state twice, frames apart.</summary>
+    readonly HashSet<string> alive = new();
+
+    static object Get(object o, string name) => o?.GetType().GetField(name, Any)?.GetValue(o);
+    static void Call(object o, string name) => o.GetType().GetMethod(name, Any, Type.EmptyTypes)!.Invoke(o, null);
+
+    void Fail(string what) { failures++; GD.Print("seamless sweep: FAIL " + what); }
+
+    static string Sign(object v) => v switch
+    {
+        null => "none",
+        GodotObject g when !IsInstanceValid(g) => "freed",
+        string s => s,
+        ICollection c => "count " + c.Count,
+        ValueType t when t.GetType().IsPrimitive || t is Enum => t.ToString(),
+        ValueType => "value",
+        _ => v.GetType().GetProperty("Count", typeof(int))?.GetValue(v) is int n ? "count " + n : "set",
+    };
+
+    Dictionary<string, string> Read()
+    {
+        var all = new Dictionary<string, string>();
+        void Take(string owner, object o)
+        {
+            if (o == null) { all[owner] = "none"; return; }
+            for (var t = o.GetType(); t != null && t.Namespace?.StartsWith("Ms2") == true; t = t.BaseType)
+                foreach (var f in t.GetFields(Any | BindingFlags.DeclaredOnly))
+                    if (!typeof(Delegate).IsAssignableFrom(f.FieldType))
+                    {
+                        string name = f.Name.StartsWith('<') ? f.Name[1..f.Name.IndexOf('>')] : f.Name;
+                        all[owner + "." + name] = Sign(f.GetValue(o));
+                    }
+        }
+        Take("Field", field);
+        Take("Triggers", field.Triggers);
+        Take("Breakables", field.Breakables);
+        Take("Liftables", field.Liftables);
+        Take("Vibrates", field.Vibrates);
+        Take("RegionSkills", Get(field, "effectService"));
+        Take("TriggerCamera", field.TriggerCamera);
+        Take("CameraShakes", Net.CameraShakes.Effects);
+        Take("HudScene", hud);
+        Take("Minimap", MinimapNow);
+        Take("DamageText", Get(hud, "damageText"));
+        return all;
+    }
+
+    MinimapController MinimapNow => (Get(hud, "minimap") as MovieDialog)?.Host.Controller as MinimapController;
+
+    /// <summary>What a channel's server and its players leave behind in the field and the HUD.</summary>
+    void OldChannel()
+    {
+        field.ApplyWeatherProperty(3);
+        Net.CameraShakes.Effects.Add(new CameraVibrate(0, 1e9, 10, 5, 1, 1e9), true);
+        ((DamageText)Get(hud, "damageText")).OnPlayer(100, 0);
+        var m = MinimapNow;
+        if (m == null) { Fail("no minimap"); return; }
+        m.AddOtherPlayer(new MinimapController.OtherPlayer { ObjectId = 70001, CharacterId = 7, Name = "old", Position = () => default });
+        m.AddNpc(new MinimapController.Npc { ObjectId = 70002, Row = new NpcRow { Id = 21000001, Class = 4 }, Position = () => default });
+        bool allowed = m.PingAllowed;   // the map's
+        m.PingAllowed = true;
+        m.AddPing(7, 0, default);
+        m.PingAllowed = allowed;
+        m.AddStormMarker("old", 100, default);
+        var magics = Get(hud, "ownTagMagics");
+        var list = (IList)magics.GetType().GetFields(Any).First(f => typeof(IList).IsAssignableFrom(f.FieldType) && f.FieldType.IsGenericType
+            && f.FieldType.GetGenericArguments()[0].Name == "Magic").GetValue(magics);
+        list.Add(Activator.CreateInstance(list.GetType().GetGenericArguments()[0], nonPublic: true));
+    }
+
+    void Compare(Dictionary<string, string> loaded, Dictionary<string, string> now, string when, bool must)
+    {
+        int differ = 0;
+        foreach (var (name, was) in loaded)
+        {
+            if (alive.Contains(name) || Moves.ContainsKey(name) || !now.TryGetValue(name, out var v) || v == was) continue;
+            differ++;
+            if (must) Fail($"{when}: {name} is {v}, after a load it is {was}");
+            else GD.Print($"seamless sweep: {when}: {name} {was} -> {v}");
+        }
+        if (!must && differ < 6) Fail($"{when}: only {differ} fields differ, the check proves nothing");
+    }
+
+    Dictionary<string, string> fresh;
+    StaticBody3D box;
+    float floor;
+
+    public override void _Process(double delta)
+    {
+        if (Time.GetTicksMsec() - startMs > 420_000) { Fail($"timed out at stage {stage}"); Finish(); return; }
+        try { Step(); }
+        catch (Exception e) { Fail($"stage {stage}: {e}"); Finish(); }
+    }
+
+    /// <summary>The HUD's own field has no player: one is stood on its start point.</summary>
+    Player MakeBody()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
+        var map = FieldMap.Load(packs, new FlatLibrary(packs), "02000001_tw_tria");
+        var (visual, anim, md, dir) = Look.PlayerLook.Build(builder, packs);
+        var pc = Player.Create(visual, anim, new NxController.FaceGrids());
+        pc.Gender = dir == "male" ? 0 : 1;
+        pc.Anims = ActionAnims.Load(packs, builder, md, anim, dir);
+        MoveConfig.LoadConstants(packs);
+        pc.Gravity = MoveConfig.FieldGravity(map);
+        pc.BoundsMin = new Vector3(-50000, -50000, -50000);
+        pc.BoundsMax = new Vector3(50000, 50000, 50000);
+        var start = map.Entities.First(e => e.ModelName.StartsWith("SpawnPointPC", StringComparison.Ordinal));
+        pc.SpawnPoint = FieldBuilder.ToGodotPoint(start.Position) + new Vector3(0, 5, 0);
+        field.AddChild(pc);
+        pc.GlobalPosition = pc.SpawnPoint;
+        return pc;
+    }
+
+    Player body;
+
+    /// <summary>The body stands at this height above the floor; false: not yet, the stage runs again.</summary>
+    bool Stands(float above, string what)
+    {
+        if (body.Grounded && Mathf.Abs(body.GlobalPosition.Y - floor - above) < 2) { tries = 0; return true; }
+        if (++tries < 20) { stage--; return false; }
+        Fail($"{what}: the body is {body.GlobalPosition.Y - floor:0.0} above the floor, grounded {body.Grounded}");
+        tries = 0;
+        return true;
+    }
+
+    void Step()
+    {
+        if (stage == 0)
+        {
+            if (GetTree().CurrentScene is not HudScene h || !Field.LoadComplete || Field.Active == null) return;
+            hud = h; field = Field.Active;
+        }
+        // by the clock too: the minimap takes its marks in turns of 60 ms (Minimap.Process), a frame here is shorter
+        if (++wait < (stage == 0 ? 60 : 20) || Time.GetTicksMsec() - stageMs < 600) return;
+        wait = 0;
+        stageMs = Time.GetTicksMsec();
+        switch (stage++)
+        {
+            case 0: fresh = Read(); break;
+            case 1:
+            case 2:
+            case 3:
+                foreach (var (name, was) in Read()) if (fresh.TryGetValue(name, out var v) && v != was) alive.Add(name);
+                break;
+            case 4:
+                GD.Print($"seamless sweep: {fresh.Count} fields read, {alive.Count} change by themselves");
+                OldChannel();
+                Compare(fresh, Read(), "with the old channel's state", must: false);
+                Call(hud, "SeamlessChannelLeft");
+                field.ResetForChannel();
+                field.ApplyAreaEffect(field.MapEffectId);   // OnFieldBuilt's, with no field effect event
+                Call(hud, "SeamlessChannelEntered");
+                // at once: the HUD of this field without an own character empties the list by itself on its next frame
+                if (Read()["HudScene.ownTagMagics"] is var magics && magics != fresh["HudScene.ownTagMagics"])
+                    Fail($"after the kept change: the own magics in flight are {magics}: they would hit on the new server");
+                break;
+            case 5: Compare(fresh, Read(), "after the kept change", must: true); break;
+            case 6:
+                body = MakeBody();
+                floor = body.GlobalPosition.Y;
+                break;
+            case 7:
+                if (!body.Grounded && ++tries < 20) { stage--; break; }
+                if (!body.Grounded) Fail("the body found no floor at the start point");
+                tries = 0;
+                floor = body.GlobalPosition.Y;
+                box = new StaticBody3D { Name = "OldChannelsBox" };
+                box.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(100, 22, 100) } });
+                NpcPresence.SetGroup(box, NpcPresence.TerrainGroup);
+                field.AddChild(box);
+                box.GlobalPosition = body.GlobalPosition + new Vector3(0, 11, 0);
+                body.GlobalPosition += new Vector3(0, 40, 0);
+                body.ResetMotion();
+                break;
+            case 8:
+                if (!Stands(22, "on the old channel's box")) break;
+                field.RemoveChild(box);
+                box.QueueFree();
+                field.ResetForChannel();
+                break;
+            case 9:
+                if (!Stands(0, "after its ground went with the old channel")) break;
+                Finish();
+                break;
+        }
+    }
+
+    int tries;
+    ulong stageMs;
+
+    void Finish()
+    {
+        SetProcess(false);
+        GD.Print($"seamless sweep: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        GetTree().Quit(failures == 0 ? 0 : 1);
+    }
+}

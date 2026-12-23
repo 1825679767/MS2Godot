@@ -115,6 +115,8 @@ public class CashShopBuyFlowTests
             Assert.That((bill.Rows[0].ItemId, bill.Rows[0].Price, bill.Rows[0].PayType, bill.Rows[0].EnableGift, bill.Rows[0].SerialId),
                 Is.EqualTo((item, 200L, 0, true, 7L)));
             Assert.That(bill.Rows[0].Icon, Is.Not.Empty);
+            Assert.That(bill.Tooltip(new object[] { "row", 0 }, bill)?["itemName"], Is.EqualTo(r.C.GetTooltip(new object[] { "7" })["itemName"]));
+            Assert.That(bill.Tooltip(new object[] { "row", 1 }, bill), Is.Null, "no such row");
 
             // The basket's bill: three products, no gift; the buy sends the first and keeps the rest waiting.
             r.Bills.Clear();

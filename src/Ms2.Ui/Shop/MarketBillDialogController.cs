@@ -17,10 +17,9 @@ public sealed class MarketBillRow
     public long Payback, PrevPayback;   // vfunc_6 / vfunc_7 (the star point)
     public long RandomPayback;          // vfunc_9
     public string SelectedOption = "";
-    public bool EnableGift;
+    public bool EnableGift;             // m_b40 (SetEnableGift, asbilldata.cpp:190), IsChecked @0x140eacf60: the row can be given as a gift
     public string StarPointText = "";
     public int SerialId;                // productOID
-    public bool Checked = true;         // IsChecked (basket)
     public bool Hidden;                 // FUN_140eacf20: not counted in the total text
     public Ms2.Net.Packets.PremiumProduct Premium;
     public Ms2.Net.Packets.MeratProduct MarketProduct;
@@ -63,9 +62,7 @@ public sealed class MarketBillParam
 /// InitData hands the rows and texts to the movie ("initData"); onClickBuy, onClickGiftOk, onUpdateTotalPrice and onChangeMode
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
 /// <para>STILL-OPEN: the merat market's type 4 bill (the opener UIMeratMarketDialog::CreateBillParam with m_dgCancel = OnBillToBasket ->
-/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4) and the per-row tooltip
-/// callbacks (m_dgTooltip) of the other callers: the cash shop, the merat market (:5035), the blueprint market, the ad-push limited
-/// dialog and the payback bill. VipGoodsShop and MailList already wire theirs.</para>
+/// CMeratMarketMan::AddBasketLine, uimeratmarketdialog.cpp:5014-5085; the basket rows themselves are InitData's mode 4).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
 {
@@ -83,8 +80,6 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>FUN_1418fec00(payType, amount): an amount as the currency's text; GetCurrencyName(payType).</summary>
     public Func<int, long, string> PriceText = (_, a) => a.ToString();
     public Func<int, string> CurrencyName = t => t.ToString();
-    /// <summary>ShowSystemNotice(text) for the gift refusals (strings 0xa6d, 0xa6e).</summary>
-    public Action<string> Notice = _ => { };
     /// <summary>The local player's name (MyPC::vfunc_77), for the own-name gift refusal.</summary>
     public Func<string> PlayerName = () => "";
     /// <summary>FindBlockedAction(0x26) with ShowBlockNotice(block, 0x26, 0) (uimarketbilldialog.cpp:369): true when the buy
@@ -473,17 +468,20 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>HasItemType (@0x140ea9c30, uimarketbilldialog.cpp:811): a row's item (vfunc_1, 0 skipped) is of the type.</summary>
     public bool HasItemType(int type) => AnyItem(d => d.Type == type);
 
-    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the notice 0xa6d; with a local player
+    /// <summary>FUN_140d73bc0: an OK box of a common string id.</summary>
+    void OkBox(int id) => ShowBox(MessageBoxQueue.Create(0, TextId?.Invoke(id) ?? "", null, ""));
+
+    /// <summary>OnClickGiftOk (@0x140eaa1e0, uimarketbilldialog.cpp:886): an empty name is the box 0xa6d; with a local player
     /// (:896-914, none: both checks skipped) the own name is 0xa6e, and outside the cash shop (dialog id 0x4ebc) a name the buddy
     /// list blocks is the box s_cashshop_err_fail_gift_block and the bill stays open. Then the gift question
     /// (<see cref="AskGift"/>) when it applies, else m_dgGift once and the close.</summary>
     public void ClickGiftOk(string name, string message)
     {
         if (IsClosed || CloseAsked || Param == null) return;
-        if (name.Length == 0) { Notice(TextId?.Invoke(0xa6d) ?? ""); return; }
+        if (name.Length == 0) { OkBox(0xa6d); return; }
         if (Host?.Model is { HasLocalPlayer: true })                               // GetLocalPlayer() (uimarketbilldialog.cpp:896)
         {
-            if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { Notice(TextId?.Invoke(0xa6e) ?? ""); return; }
+            if (string.Equals(name, PlayerName(), StringComparison.OrdinalIgnoreCase)) { OkBox(0xa6e); return; }
             if (Param.DialogId != 0x4ebc && BlockedBuddy(name))                   // uimarketbilldialog.cpp:906-913
             {
                 ShowBox(MessageBoxQueue.CreateWithCallback(T("s_cashshop_err_fail_gift_block"), 0, (_, _) => true));
@@ -540,7 +538,7 @@ public sealed class MarketBillDialogController : ModalDialogController
 
     /// <summary>OnChangeMode (@0x140eaa860, uimarketbilldialog.cpp:956): SetMode(2) when on, else SetMode(1), then RebuildSums
     /// (@0x140eaa8d0, :969): nothing with a fixed price (m_n30 &gt; 0); else the total and the three maps cleared and every row
-    /// (only the checked ones in mode 2) adds AddPrice(vfunc_4, vfunc_2), AddPayback(vfunc_8, vfunc_6) and
+    /// (in mode 2, the gift, only those that can be gifted: IsChecked @0x140eacf60 reads the byte SetEnableGift writes) adds AddPrice(vfunc_4, vfunc_2), AddPayback(vfunc_8, vfunc_6) and
     /// AddRandomPayback(vfunc_8, vfunc_9).</summary>
     public void ChangeMode(bool on)
     {
@@ -549,7 +547,7 @@ public sealed class MarketBillDialogController : ModalDialogController
         Total = 0; Prices.Clear(); Paybacks.Clear(); RandomPaybacks.Clear();
         foreach (var r in Param.Rows)
         {
-            if (on && !r.Checked) continue;
+            if (on && !r.EnableGift) continue;
             AddPrice(r.PayType, r.Price); AddPayback(r.PaybackType, r.Payback); AddRandomPayback(r.PaybackType, r.RandomPayback);
         }
         Dirty = true;

@@ -39,8 +39,10 @@ public static class ChannelChange
     /// False (nothing sent) with no player or when the channel is the current one; false with a notice for the other
     /// refusals; otherwise <paramref name="prepare"/> (MyPC::SendFunctionCube) runs, the packet goes through
     /// <paramref name="send"/> and the result is true. The server answers with a GameToGame move.
+    /// <paramref name="ask"/>, not the client's: what goes out right before the packet (the ask to keep the field,
+    /// <see cref="SeamlessChannelMove.Ask"/>); null, and a null from it, sends nothing.
     /// </summary>
-    public static bool Request(int channel, ChannelChangeState s, Action<int> notice, Action prepare, Action<IOutPacket> send)
+    public static bool Request(int channel, ChannelChangeState s, Action<int> notice, Action prepare, Action<IOutPacket> send, Func<short, IOutPacket> ask = null)
     {
         if (!s.HasPlayer) return false;
         if (s.Current == channel) return false;
@@ -48,6 +50,7 @@ public static class ChannelChange
         if (s.EmoteActive) { notice(NoticeEmote); return false; }
         if (s.Dead) { notice(NoticeDead); return false; }
         prepare();
+        if (ask?.Invoke((short)channel) is { } keep) send(keep);
         send(new ChannelRequest((short)channel));
         return true;
     }

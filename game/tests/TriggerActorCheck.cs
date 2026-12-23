@@ -200,6 +200,17 @@ public partial class TriggerActorCheck : Node
         if (!kept) fails.Add($"{tag} {doors[0]}: an unknown sequence name changed it");
         if (opened != doors.Length) fails.Add($"{tag}: after the events {doors.Length - opened} not shown opened");
         if (hides && hidden != doors.Length) fails.Add($"{tag}: after the hide events {doors.Length - hidden} still drawn");
+
+        // the field stays for another channel: every door is back as its entity was loaded, before the new server's states
+        triggers.ResetToLoad();
+        foreach (int id in doors)
+        {
+            var a = (FieldNpcs.TriggerActor)triggers.Actor(id);
+            bool want = a.Entity.Bool("IsVisible", true);
+            string first = a.Entity.Get("InitialSequence");
+            if (a.Root.Visible != want) fails.Add($"{tag} {id}: drawn {a.Root.Visible} after the reset to the load, its IsVisible is {want}");
+            if (!string.IsNullOrEmpty(first) && a.Sequence != first) fails.Add($"{tag} {id}: plays {a.Sequence} after the reset to the load, not {first}");
+        }
     }
 
     /// <summary>The alpha the actor's current sequence gives its mesh: the seq_alpha the playing animation wrote to the drawn mesh; null when the sequence drives no material alpha.</summary>

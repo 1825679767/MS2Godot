@@ -212,20 +212,23 @@ public partial class RemoteNpcMagicCheck : Node3D
             Check(!F<bool>(r2, "Waiting") && inState && System.Math.Abs(fired - keyAt) < 0.25,
                 $"the waiting root started {fired:0.00} s into the cast (state {npcs.StateOf(Owner)}), not at its p0 key {keyAt:0.00} s");
         }
-        // the local player's own echo (its magics are made at its attack, OwnTagMagics): a bServer mode 0 of the own object id
-        // makes no magic, on the players' path or this one
+        // the local player's own packets: a bServer mode 0 of the own object id is handed to its own magics
+        // (LiveSession.OwnServerMagics) and makes none on the players' path or this one; the echo of its own attack (bServer 0)
+        // is dropped
         const int Self = 77;
         layer.Tracker.Entered(Self);
         int selfNpc = Counter("NpcMagicsMade"), selfPc = Counter("MagicsMade");
-        layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, new SkillDamage
-        {
-            Mode = 0, OwnerId = Self, SkillId = Skill, Level = 1, CastUid = 703, Motion = Motion, AttackPoint = 0,
-            Position = new Vector3S((short)from.X, (short)from.Y, (short)from.Z), MagicDirection = new System.Numerics.Vector3(0, -1, 0),
-            FromServer = true, Projectiles = new List<SkillDamageTarget> { new(7031, A, 0, System.Array.Empty<SkillDamageLink>()) },
-        }));
+        foreach (bool fromServer in new[] { true, false })
+            layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, new SkillDamage
+            {
+                Mode = 0, OwnerId = Self, SkillId = Skill, Level = 1, CastUid = 703, Motion = Motion, AttackPoint = 0,
+                Position = new Vector3S((short)from.X, (short)from.Y, (short)from.Z), MagicDirection = new System.Numerics.Vector3(0, -1, 0),
+                FromServer = fromServer, Projectiles = new List<SkillDamageTarget> { new(7031, A, 0, System.Array.Empty<SkillDamageLink>()) },
+            }));
         await Frame();
         Check(Counter("NpcMagicsMade") == selfNpc && Counter("MagicsMade") == selfPc,
             $"the own echo made {Counter("NpcMagicsMade") - selfNpc} npc-path and {Counter("MagicsMade") - selfPc} player-path magics");
+        Check(layer.OwnServerPackets == 1, $"{layer.OwnServerPackets} own packets handed on, not the bServer one only");
         string perf = await Stress(from);
         Done($"{perf}; npc {OwnerNpc} skill {Skill} motion {Motion}: made {made}, end effects {allEnds}, root {start} -> {rootEnd}, link -> {linkEnd}, p0 at {keyAt:0.00} s of {duration:0.00}, fired {fired:0.00} s");
     }

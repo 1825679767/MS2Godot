@@ -149,6 +149,14 @@ public partial class HudScene
         if (live != null) live.DungeonRoomName = id => tables.FieldEnteranceName(id);          // CStringTable::FUN_141811980(0x14, id): reward notice kind 4
         Action<Ms2.Net.Packets.DungeonMatchError> matchError = notices.OnDungeonMatchError;
         if (live != null) live.DungeonMatchErrorReceived += matchError;    // OnDungeonMatchError (uidungeonhelper.cpp:333)
+        var helpLines = new DungeonHelpLines
+        {
+            Browser = ChatLog,
+            RoomOf = tables.DungeonRooms.GetRoom,
+            IsBlocked = id => CommunityBook()?.IsBlocked(id) == true,
+            SetPartyDeadline = id => partyBook?.SetPartyDeadline(id, live?.ServerTick ?? 0),
+        };
+        if (live != null) live.DungeonHelpReceived += helpLines.Apply;     // UIMessengerBrowser's 0x109 handler (uimessenger.cpp:3003)
         if (live != null)
         {
             // DungeonRecordManagerCli::OnError code 4: the record of the room the table names (GetRecord makes a zeroed one).
@@ -221,7 +229,7 @@ public partial class HudScene
             book.Opened -= opened; book.Closed -= closed; book.MemberAdded -= added; book.MemberRemoved -= removed;
             book.MemberUpdated -= updated; book.MembersRefreshed -= refreshed; book.ChiefChanged -= chief; book.OwnLeadChanged -= ownLead; book.Applied -= applied;
             book.VoteStarted -= voteStarted; book.VoteEnded -= voteEnded; book.Noted -= noted; book.ChaosMeterAsked -= ChaosDpsOnPartyOpen;
-            if (live != null) { live.PartyWindowOpen = () => false; live.DungeonMatchErrorReceived -= matchError; live.RoomDungeonErrorReceived -= notices.OnRoomDungeonError; live.DungeonWaitingReceived -= OnDungeonWaiting; live.ShadowExpeditionReceived -= OnShadowExpedition; live.DarkStreamReceived -= OnDarkStream; UnhookFishing(live); live.DungeonRewardReceived -= OnDungeonReward; live.DungeonRewardOpenRequested -= OnDungeonRewardOpenRequested; live.DungeonClosingPhotoReceived -= OnDungeonClosingPhoto; }
+            if (live != null) { live.PartyWindowOpen = () => false; live.DungeonMatchErrorReceived -= matchError; live.DungeonHelpReceived -= helpLines.Apply; live.RoomDungeonErrorReceived -= notices.OnRoomDungeonError; live.DungeonWaitingReceived -= OnDungeonWaiting; live.ShadowExpeditionReceived -= OnShadowExpedition; live.DarkStreamReceived -= OnDarkStream; UnhookFishing(live); live.DungeonRewardReceived -= OnDungeonReward; live.DungeonRewardOpenRequested -= OnDungeonRewardOpenRequested; live.DungeonClosingPhotoReceived -= OnDungeonClosingPhoto; }
             ChatLog.PartyLinks = null;
             if (partyMissionHandler != null) { live?.DungeonMissionHandlers.Unregister(partyMissionHandler); partyMissionHandler = null; }   // the window's handler leaves with the HUD
         };
@@ -372,12 +380,13 @@ public partial class HudScene
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
                 // FUN_141bd1530: the field's users. FIXTURE (offline): an online fixture member on the own map and channel
                 PlayerInField = live != null ? live.UserInField : FixtureUserInField,
-                FieldUser = live != null ? live.OtherUserInField : FixtureFieldUser,
-                FieldUserByName = live != null ? live.OtherUserInFieldByName : _ => null,
+                FieldUser = live != null ? live.ProxyUser : FixtureFieldUser,
+                FieldUserByName = live != null ? live.ProxyUserByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
                 InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
+                OwnTrophy = () => (int)(Ms2Godot.Net.LiveSession.Instance?.AchieveSum ?? 0),   // CAchieveManager::GetTally, summed
                 IsGms2 = Gms2Community,
                 GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
@@ -414,6 +423,7 @@ public partial class HudScene
             // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
             var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
             popupMenu = c; popupMovie = m;
+            if (live != null) WatchFieldPopup(live);
             popupLayer.AddChild(m);
         }
         popupMenu.Field = SlotFieldData();

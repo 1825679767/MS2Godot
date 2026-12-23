@@ -656,6 +656,9 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     bool OpenBillDialog(string name, IReadOnlyList<int> ids, bool gift)
     {
         var param = new MarketBillParam { Type = 1, DialogId = UiId, Currency = 0, Gift = gift, Buy = OnBuy, GiftBuy = OnGift };
+        // FUN_141039540 (uicashshopdialog.cpp:1206): the row's product by its id, the tooltip of an item id with flags 0x20
+        param.Tooltip = (args, pa) => !IsClosed && MeratProductTooltip.BillRow(args, pa) is { } row && state.FindSaleProduct(row.SerialId) is { } sale
+            ? ItemTooltip.ById(Model, 0x20, sale.Data.ItemId, sale.Data.ItemRank) : null;
         foreach (int id in ids)
         {
             var product = state.FindSaleProduct(id);

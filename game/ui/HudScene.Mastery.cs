@@ -102,7 +102,8 @@ public partial class HudScene
             };
             c.SendChatCommand += text => GD.Print($"mastery: chat command {text}");
             // UIMasteryObjectMark's lack-mastery test (CMasteryManager::FUN_140b6d470, @0x140e5b720) asks this dialog's precheck
-            Ms2Godot.Net.LiveMasteryMarks.Insufficient = id => c.CraftBlocked(id) != MasteryController.CraftBlock.None;
+            sinks.Own(v => Ms2Godot.Net.LiveMasteryMarks.Insufficient = v, () => Ms2Godot.Net.LiveMasteryMarks.Insufficient,
+                id => c.CraftBlocked(id) != MasteryController.CraftBlock.None, static _ => false);
             c.Unloaded += () =>
             {
                 masteryMovie?.Host.Unload();

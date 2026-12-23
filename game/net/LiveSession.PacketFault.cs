@@ -21,11 +21,12 @@ public partial class LiveSession
     void DrainGame()
     {
         while (game != null && game.Faults.TryDequeue(out var fault)) PacketFault(fault);
+        if (entryHold.Holds || entryHold.Due) TakeHeldPackets();   // a channel change on a kept field (LiveSession.Seamless.cs)
         if (NetDelayMs > 0 || NetJitterMs > 0) { DrainGameDelayed(); return; }
         while (game != null && game.Incoming.TryDequeue(out var p))
         {
             if (p.Opcode == (ushort)Inbound.SkillDamage) HitLatencyTrace.Row("recv", 0, 0, p.Body.Length);
-            Handle(p); SyncDeadFlag();
+            TakePacket(p);
         }
     }
 
@@ -71,9 +72,9 @@ public partial class LiveSession
         while (game != null && delayed.TryTakeDue(game, now, out var e))
         {
             if (e.Bunched && !hasHeld) { held = e.Packet; hasHeld = true; continue; }
-            if (hasHeld) { var h = held; hasHeld = false; held = default; Handle(h); SyncDeadFlag(); }
+            if (hasHeld) { var h = held; hasHeld = false; held = default; TakePacket(h); }
             if (!ReferenceEquals(game, heldFrom)) break;   // the held packet ended or changed the connection
-            Handle(e.Packet); SyncDeadFlag();
+            TakePacket(e.Packet);
         }
     }
 

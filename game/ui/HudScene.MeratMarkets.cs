@@ -98,7 +98,10 @@ public partial class HudScene
             BanText = BanMarketSearchOrNull,
             OpenTab = tab,
             EventTab = () => live?.GameRuleSales.MeratMarketOpenTab ?? "",
+            MarketNotice = () => t.Common(0xa46) ?? "",      // GetMarketNotice (meratmarketman.cpp:1517): its text while no notice event runs
             Report = OpenReportDesignItem,
+            OpenSellerPopup = (x, y, id, name) => EnsurePopupMenu().OpenForMarketSeller(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null),
+            BuyMerat = OpenCashShop,        // CClientPlatformBase::vfunc_45 (ms2clientplatformbase.cpp:349): OpenDialog(0x4ebc)
             Notice = SystemNoticeText,
             ChatNotice = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),
             OpenMarketBill = OpenMarketBill,
@@ -111,7 +114,6 @@ public partial class HudScene
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = bag => InventoryController.InventoryTabName(t, bag),
             TaggedAchieveTitle = (id, grade, fmt) => live != null ? AchieveTextsFor(live.Achieves).TaggedTitle(id, grade, fmt) : "",
-            RequireAchieveTooltipText = (id, grade) => live != null ? AchieveTextsFor(live.Achieves).RequireText(id, grade) : "",
             PcBangGrade = () => live?.Me.User?.PcBangGrade ?? 0,
             SendChatCommand = cmd => live?.SendChat(new Ms2.Net.Packets.UserChatRequest(0, cmd, "", 0)),
             OpenRandomCouponPick = (mode, a, coupon, text, prod) => OpenRandomCoupon(mode, a, coupon, text, prod),
@@ -126,7 +128,7 @@ public partial class HudScene
         };
         Action<int> ads = null, lists = null;
         Action<MeratProduct> registered = null, removed = null, updated = null, stateChanged = null;
-        Action myShopLoaded = null, sellerHistory = null, bmLoaded = null, saleNotice = null;
+        Action myShopLoaded = null, sellerHistory = null, bmLoaded = null, saleNotice = null, settleDays = null;
         Action<long> bmAdded = null, bmRemoved = null, bmUpdated = null;
         Action<long, int, long> sellerSettled = null;
         Action<MeratMarketError> errorReceived = null;
@@ -134,6 +136,7 @@ public partial class HudScene
         Action<MeratBasketEntry, int> basketAdded = null;
         Action<MeratKey, int> basketRemoved = null;
         Action<MeratRandomPick> randomPick = null;
+        Action homeRefresh = null;
         Action<int, string, int> gameEventChanged = null;
         if (live != null)
         {
@@ -158,7 +161,6 @@ public partial class HudScene
             c.MeratBanners = () => live.AdBanners.Running(Ms2.Ui.Shop.AdBannerStore.Merat, ClientLanguageIndex(), live.ServerTime);
             c.Images = Net.BannerImageService.Images;
             c.OpenUrl = WebBrowser.OpenExternal;   // ShopBanner::OpenBannerLink: FUN_1418fe1c0, no prefix expanded
-            c.MusicScoreItemId = (int)Ms2.Ui.FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);   // CreateProductItem (+0x8ff0)
             int region = LobbyFeatures.RegionOf(assets.Packs);
             c.Region = () => region;   // ShowUgcTerms: GetRegion
             c.TermsGuide = NewUgcTermsGuide;   // OnUgcTermsConfirm: FUN_141900c80
@@ -186,10 +188,12 @@ public partial class HudScene
             bmRemoved = id => { if (!c.IsClosed) c.OnRemoveSellerComplete(id); };
             bmUpdated = id => { if (!c.IsClosed) c.ShowSellerShop(id, true); };
             saleNotice = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
+            settleDays = () => { if (!c.IsClosed) c.OnSettleDaysChanged(); };
             searchArrived = (page, first, last, total, end) => { if (!c.IsClosed) c.ShowSearchPage(page, first, last, total, end); };
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
             basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
             randomPick = pick => { if (!c.IsClosed) c.OnRandomCouponPick(pick); };
+            homeRefresh = c.RefreshHome;
             live.MeratHeld.ListsArrived += lists;
             live.MeratHeld.Registered += registered;
             live.MeratHeld.Removed += removed;
@@ -204,10 +208,12 @@ public partial class HudScene
             live.MeratHeld.BookMarkRemoved += bmRemoved;
             live.MeratHeld.BookMarkUpdated += bmUpdated;
             live.MeratHeld.SaleNoticeUpdated += saleNotice;
+            live.MeratHeld.SettleDaysChanged += settleDays;
             live.MeratHeld.SearchResultArrived += searchArrived;
             live.MeratHeld.BasketAdded += basketAdded;
             live.MeratHeld.BasketRemoved += basketRemoved;
             live.MeratHeld.RandomPickArrived += randomPick;
+            live.MeratHeld.HomeRefreshArrived += homeRefresh;
         }
         c.ShowHelperMark = on => gameMenu?.SetEventMark(on);
         c.CloseRegisterDialog = () => { if (meratRegister is { IsClosed: false }) meratRegister.Close(); };
@@ -239,10 +245,12 @@ public partial class HudScene
                 live.MeratHeld.BookMarkRemoved -= bmRemoved;
                 live.MeratHeld.BookMarkUpdated -= bmUpdated;
                 live.MeratHeld.SaleNoticeUpdated -= saleNotice;
+                live.MeratHeld.SettleDaysChanged -= settleDays;
                 live.MeratHeld.SearchResultArrived -= searchArrived;
                 live.MeratHeld.BasketAdded -= basketAdded;
                 live.MeratHeld.BasketRemoved -= basketRemoved;
                 live.MeratHeld.RandomPickArrived -= randomPick;
+                live.MeratHeld.HomeRefreshArrived -= homeRefresh;
                 live.EventStates.Changed -= gameEventChanged;
                 // OnDialogClosed(0x4ec1) (meratmarketman.cpp:1602): the page lists cleared and the pending buys finished
                 live.MeratHeld.ClearLists();

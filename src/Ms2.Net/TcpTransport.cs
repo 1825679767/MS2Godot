@@ -59,7 +59,11 @@ public sealed class TcpTransport : IDisposable {
     public string LastFault { get; private set; }
 
     internal void NoteFault(RawPacket p, Exception e) {
-        LastFault = InboundFault.Describe(p, Profile, e);
+        Note(InboundFault.Describe(p, Profile, e));
+    }
+
+    void Note(string fault) {
+        LastFault = fault;
         if (Faults.Count < MaxFaults) Faults.Enqueue(LastFault);
     }
 
@@ -114,7 +118,9 @@ public sealed class TcpTransport : IDisposable {
 
     void Attach(MapleChannel channel) {
         var last = session;
-        var next = new ClientSession(channel) { Manager = Reconnection };
+        bool broke = last?.Channel.StreamBroke == true;
+        var next = new ClientSession(channel) { Manager = Reconnection, Without = broke ? ExtensionSet.Of(ServerExtension.PacketCompression) : last?.Without ?? default };
+        if (broke) Note($"a compressed packet of the server did not read ({Failure?.Message}): the session goes on without compression");
         if (last != null) { next.ContinueFrom(last); Failure = null; }   // a reconnect: the drop it recovers from is no failure of the new connection
         channel.KeepPending = () => Resuming;
         next.ResumeReady += OnResumeReady;
@@ -174,11 +180,12 @@ public sealed class TcpTransport : IDisposable {
 
     /// <summary>
     /// What a resume may send late: the answers of the field load, which the server waits for whatever the time is, and the fall that ended
-    /// during the gap, so a pulled plug saves nobody from it. Everything else is a request or a state of its moment. It is dropped, never
+    /// during the gap, so a pulled plug saves nobody from it. The exit of a cut scene movie too: the client sends it once, at the skip or at a
+    /// swf movie's last frame, and only the server's stop takes that frame, a black one, off the screen; late it does what it did at its time. Everything else is a request or a state of its moment. It is dropped, never
     /// queued: a purchase or a trade step made while the notice is up must not happen a minute later, or twice.
     /// </summary>
     public static bool KeptWhileResuming(IOutPacket packet) =>
-        packet is ResponseFieldEnter or RequestLoadUgcMap or UgcLoadBannersRequest || packet.Op == Outbound.StateFallDamage;
+        packet is ResponseFieldEnter or RequestLoadUgcMap or UgcLoadBannersRequest or CutSceneExitTrigger || packet.Op == Outbound.StateFallDamage;
 
     /// <summary>Seconds without one packet after which a connection counts as dead: a server that holds sessions
     /// sends something at least every 5 s, so a live one is never this quiet, and a socket whose network went away may not say so for minutes.

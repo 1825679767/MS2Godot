@@ -38,6 +38,15 @@ public sealed class LiftTargetMarkers
         if (boxes != null && effects != null) boxes.MarkerSet -= OnMarker;
     }
 
+    /// <summary>Ends the running markers, before the boxes are given up and the same entities attached again (a channel
+    /// change that keeps the map).</summary>
+    public void ResetToLoad()
+    {
+        foreach (int h in handles.Values)
+            if (h != 0) effects.FadeOut(h, 0);
+        handles.Clear();
+    }
+
     void OnMarker(LiftableTargetBoxes.Box b, bool on)
     {
         if (handles.Remove(b, out int h) && h != 0) effects.FadeOut(h, 0);
