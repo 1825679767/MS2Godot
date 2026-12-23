@@ -106,6 +106,7 @@ public class DialogDepthLayerTests
         [typeof(ChaosDpsController)] = 0x11,                // uichaosdpsdialog.cpp:95
         [typeof(IndividualDpsController)] = 0x11,           // uiindividualdpsdialog.cpp:52
         [typeof(QuestGuideController)] = 0xd,               // uiquesteventlistener.cpp:337
+        [typeof(DungeonRewardDialogController)] = 0x1b,     // uidungeonrewarddialog.cpp:294
         [typeof(RevivalDialogController)] = 0x1d,           // uirevivaldialog.cpp:156
         [typeof(TimerDialogController)] = 19,               // uitimerdialog.cpp:33
         [typeof(TimerGaugeDialogController)] = 19,          // uitimergaugedialog.cpp ctor @0x140edec30
