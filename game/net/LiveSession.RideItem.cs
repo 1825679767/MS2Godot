@@ -214,7 +214,11 @@ public partial class LiveSession
         public SummonHost(LiveSession s) { this.s = s; }
 
         public bool HasPlayer => s.player != null && IsInstanceValid(s.player) && s.selfObject > 0;
-        public void Send(IOutPacket packet) => s.Send(packet);
+        public void Send(IOutPacket packet)
+        {
+            if (packet is RideOnItemRequest) s.rideReturn.Chosen();   // the player's own mount, not the one that waits to come back
+            s.Send(packet);
+        }
 
         public bool StartCasting(ICastingEventListener listener, string text, int durationMs)
         {

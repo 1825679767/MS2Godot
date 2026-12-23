@@ -58,8 +58,14 @@ public sealed class RideReturn
         itemUid = rideOn.Type == 1 ? rideOn.ItemUid : 0;
     }
 
-    /// <summary>A mount is there: no ride off waits for an answer any more. The kept item stays, as in the client.</summary>
-    public void RodeOn() => sent = null;
+    /// <summary>The pc sits on a mount: no ride off waits for an answer any more, and an item kept from before is dropped. The
+    /// client keeps it: a pc sent off mount A by water that rides a swimming mount B ashore and gets off gets A under it,
+    /// unasked. Ours brings back only the mount the last forced ride off took.</summary>
+    public void RodeOn() { sent = null; itemUid = 0; }
+
+    /// <summary>The pc chose a mount itself (a summon's request went out, or it boarded another player's): the kept item is
+    /// dropped, so no second ride on follows the chosen one.</summary>
+    public void Chosen() => itemUid = 0;
 
     /// <summary>~MyPC, or a new session: nothing is kept and nothing waits.</summary>
     public void Clear() { itemUid = 0; sent = null; }

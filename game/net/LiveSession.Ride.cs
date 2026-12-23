@@ -265,7 +265,7 @@ public partial class LiveSession
             }
             if (player == null || !IsInstanceValid(player)) return;
             // mode 3 with the own pc as the rider: vfunc_59(0x20, StateHoldData{owner, the seat's rideBone}) (:12073-12087)
-            if (RidePassengers.BoardsSelf(r, selfObject)) player.HoldOn(r.ObjectId, remote?.SeatBone(r.ObjectId, r.Seat) ?? "");
+            if (RidePassengers.BoardsSelf(r, selfObject)) { rideReturn.Chosen(); player.HoldOn(r.ObjectId, remote?.SeatBone(r.ObjectId, r.Seat) ?? ""); }
             // modes 4 / 5: CameraMgr::SetTarget(the own pc) when the own pc holds on to this owner (:12096-12112)
             else if (r.Mode is 4 or 5) player.HoldCameraBack(r.ObjectId);
             return;
@@ -399,7 +399,7 @@ public partial class LiveSession
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
         catch (Exception ex) { GD.PushWarning($"live: ride {a.RideId}: {ex.Message}"); return; }
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
-        InteractObjects?.CancelCast();
+        InteractKey.LeaveForRide(InteractObjects, InteractNpcs, reactState, summonCast, recallCast);
         player.LeaveHomemade();
         DropOwnRideeBuffs();   // a swap: the old ridee's list goes with it; the new ridee starts with an empty one
         rideReturn.RodeOn();   // before RideOn, which may send a new mount off the water
