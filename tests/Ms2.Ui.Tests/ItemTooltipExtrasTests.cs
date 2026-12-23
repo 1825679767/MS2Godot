@@ -459,9 +459,10 @@ public class ItemTooltipExtrasTests
         var r = new EquipItem { Id = id, Uid = 11, Rarity = 1, Amount = 1 };
         var item = Ms2.Ui.Hud.InventoryController.ToItem(r, m.Tables.Items);
         string dye = m.Tables.Common(0x9b7);
-        // without the equipment lookup the member is left out
+        // a tooltip that knows no worn items is not of a worn one
         var none = new ItemTooltip(m, 4);
-        Assert.That(none.SetCustomizeColor(item), Is.False);
+        Assert.That(none.SetCustomizeColor(item), Is.True);
+        Assert.That(none.Data["customizeColor"], Is.EqualTo(m.Tables.Common(0x9b8) + "\n" + dye));
         var unworn = new ItemTooltip(m, 4) { OwnerWearsUid = _ => false };
         Assert.That(unworn.SetCustomizeColor(item), Is.True);
         TestContext.WriteLine($"{id}: {unworn.Data["customizeColor"]}");

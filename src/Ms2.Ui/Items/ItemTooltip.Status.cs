@@ -78,7 +78,7 @@ public sealed partial class ItemTooltip
 
     /// <summary>FUN_140631600 (itemsocketsystemutil.cpp:2203): a stat value in its value text; a rate stat
     /// (IsStatKindTwo) in tenths (FUN_1409e0bf0), else the int (FUN_1409e0970).</summary>
-    string StatValue(int stat, int value)
+    internal string StatValue(int stat, int value)
     {
         var o = Tables.ItemOptions;
         return o.IsStatRate(stat) ? ClientFormat.Format(o.StatValueText(stat), value / 10.0f) : ClientFormat.Format(o.StatValueText(stat), value);

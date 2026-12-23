@@ -455,6 +455,58 @@ public class ItemTooltipLinesTests
         Assert.That(Hint(), Is.True);
     }
 
+    /// <summary>GetGemstoneOptionText (itemsocketsystemutil.cpp:1284): the first option at the map's start position, for every gem
+    /// (the lowest key is another one once a key is 17 or more).</summary>
+    [Test]
+    [GameData]
+    public void AGemNamesTheOptionItsMapStartsWith()
+    {
+        var m = NewModel();
+        var tip = new ItemTooltip(m, 0x20);
+        int gems = 0, differ = 0;
+        foreach (var g in AllItems().Where(x => x.IsGemstone))
+        {
+            if (m.Tables.ItemOptions.ConstantOptions(g, g.Rank) is not { } c || c.Stat.Count == 0) continue;
+            int first = c.Stat.Keys.Reverse().OrderBy(k => k % 17).First();
+            Assert.That(tip.GemOptionText(g), Is.EqualTo(tip.StatValue(first, c.Stat[first])), g.Id.ToString());
+            if (first != c.Stat.Keys.Min()) differ++;
+            gems++;
+        }
+        TestContext.Out.WriteLine($"gems {gems}, another first {differ}");
+        Assert.That(gems, Is.GreaterThan(0));
+    }
+
+    /// <summary>:1162 and :1223: a pet's constant option of value 0 keeps its row with empty texts.</summary>
+    [Test]
+    [GameData]
+    public void APetOptionOfZeroHasAnEmptyRow()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => x.IsPetItem && m.Tables.Pets.Find((uint)x.PetId) != null && !x.HasStat(3));
+        Assert.That(d, Is.Not.Null);
+        string Text(int value)
+        {
+            var r = new EquipItem { Id = d.Id, Uid = 6, Rarity = 1, Amount = 1, PetLevel = 5 };
+            r.Options.Stat[0][3] = value;
+            return new ItemTooltip(m, 0).OptionDescription(Held(m, r));
+        }
+        string C(string key, params object[] args) => Ms2.Quest.ClientFormat.Format(m.Tables.Common(key) ?? "", args);
+        string empty = C("s_tooltip_itemoption_stat_row", "") + C("s_tooltip_itemoption_stat_row_pet_constant_desc", "", "", "");
+        Assert.That(Text(0), Does.Contain(empty));
+        Assert.That(Text(7), Does.Not.Contain(empty));
+    }
+
+    /// <summary>FUN_1409d2cb0 (:2499): a shop item no lookup says is worn has both dye lines.</summary>
+    [Test]
+    [GameData]
+    public void AShopItemHasTheRandomColorLineWithoutAWornLookup()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => m.Tables.ItemModels.ForItem(x) is { ColorEnabled: true, MultiColor: false } c && c.Palette != 0 && c.DefaultColor(0) < 0);
+        Assert.That(d, Is.Not.Null);
+        Assert.That(Tip(m, Item.Create(d, 1), 4)["customizeColor"], Is.EqualTo(m.Tables.Common(0x9b8) + "\n" + m.Tables.Common(0x9b7)));
+    }
+
     /// <summary>FUN_1409d88e0 (:3359): a designed item and a written score show the limit line unless the own account may list
     /// them (FUN_1406a5a50).</summary>
     [Test]
