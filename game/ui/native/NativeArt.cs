@@ -122,7 +122,7 @@ public sealed class NativeArt
 
     public JsonObject Symbol(string movie, string symbol) => Find(movie, symbol) is { } f ? f.Scope.Symbol(f.Id) : null;
 
-    /// <summary>The frame rate of the movie a symbol is found through (its own movie, else the shared one).</summary>
+    /// <summary>The rate a symbol of the movie plays at: its root movie's, not its own header's (UiController.MovieFrameRate).</summary>
     public double Fps(string movie, string symbol)
     {
         foreach (var m in new[] { movie }.Concat(SharedMovies))
@@ -130,7 +130,7 @@ public sealed class NativeArt
             var sc = ScopesOf(m);
             if (sc.Count == 0) continue;
             bool own = sc.Any(s => s.Symbols.Named.Any(n => n.Class == symbol.Split('/')[0])) || symbol.StartsWith('#');
-            if (own) return (double?)sc[0].Layout["fps"] ?? 30;
+            if (own) return Ms2.Ui.UiController.MovieFrameRate(movie, (double?)sc[0].Layout["fps"] ?? 30);
         }
         return 30;
     }
