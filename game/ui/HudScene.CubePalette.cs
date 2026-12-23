@@ -157,6 +157,7 @@ public partial class HudScene
     {
         CloseCubePalette();
         var tables = hudModel.Tables;
+        live.ConstructShowItems.Boxes.RecentOf(live.CharacterId);
         var ctx = new CubePaletteContext
         {
             Tables = tables,

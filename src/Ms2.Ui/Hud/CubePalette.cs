@@ -225,12 +225,22 @@ public sealed class CubeBoxes
         l.AddLast(itemId);
     }
 
-    /// <summary>FUN_140df1e00 (@0x140df1e00) and vfunc_54's loop (uiugccubepalettedialog.cpp:773-782): the recent box is made
-    /// new and gets the saved ids at its tail, in their order.</summary>
+    /// <summary>FUN_140df1e00 (@0x140df1e00) and vfunc_54's loop (uiugccubepalettedialog.cpp:773-782): the recent box is made when there
+    /// is none yet, else kept, and each saved id goes to its tail, in their order.</summary>
     public void LoadRecent(IEnumerable<int> ids)
     {
-        boxes[CubePalette.RecentBox] = new LinkedList<int>();
+        if (!Has(CubePalette.RecentBox)) boxes[CubePalette.RecentBox] = new LinkedList<int>();
         foreach (int id in ids) AddTail(CubePalette.RecentBox, id);
+    }
+
+    long recentOf;
+
+    /// <summary>Ours: the recent box is of one character. The client keeps its boxes over a character change, so the next character's
+    /// file would get the cubes of the one before.</summary>
+    public void RecentOf(long characterId)
+    {
+        if (recentOf != characterId && boxes.TryGetValue(CubePalette.RecentBox, out var l)) l.Clear();
+        recentOf = characterId;
     }
 
     /// <summary>AddBoxById (@0x140df20a0, :729-734): AddMenuById, then an empty box under the new filter.</summary>

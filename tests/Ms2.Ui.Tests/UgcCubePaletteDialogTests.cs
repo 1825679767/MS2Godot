@@ -234,6 +234,33 @@ public class UgcCubePaletteDialogTests
         var r = Open();
         for (int i = 0; i < 3; i++) { r.Now += 300; r.C.Tick(); }
         r.Sent.Clear();
+    /// <summary>The recent box lives in the session (FUN_140df1e00 returns when it is there): a load keeps the cubes used since and puts the
+    /// saved ones behind them.</summary>
+    [Test]
+    public void ALoadKeepsTheRecentBox()
+    {
+        var boxes = new CubeBoxes();
+        boxes.AddHead(CubePalette.RecentBox, 10);
+        boxes.AddHead(CubePalette.RecentBox, 11);
+        boxes.LoadRecent(new[] { 10, 12 });
+        Assert.That(boxes.Items(CubePalette.RecentBox), Is.EqualTo(new[] { 11, 10, 12 }));
+    }
+
+    /// <summary>Another character starts with an empty recent box: its file never gets the cubes of the one before.</summary>
+    [Test]
+    public void TheRecentBoxIsOfOneCharacter()
+    {
+        var boxes = new CubeBoxes();
+        boxes.RecentOf(1);
+        boxes.LoadRecent(new[] { 11, 10, 12 });
+        boxes.RecentOf(1);
+        Assert.That(boxes.Items(CubePalette.RecentBox), Has.Count.EqualTo(3), "the same character opens the palette again");
+        boxes.RecentOf(2);
+        Assert.That(boxes.Items(CubePalette.RecentBox), Is.Empty);
+        boxes.LoadRecent(new[] { 20 });
+        Assert.That(boxes.Items(CubePalette.RecentBox), Is.EqualTo(new[] { 20 }));
+    }
+
         r.C.RequestCubeByIndex(1_000_000);
         Assert.That(r.Sent, Is.Empty);
     }

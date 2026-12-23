@@ -143,7 +143,7 @@ public sealed class UgcCubePaletteDialogController : UiController
         foreach (int id in Holder.Palette.BoxItems(CubePalette.RecentBox)) s.AddRow(RecentRow, RecentId, id);
     }
 
-    /// <summary>vfunc_54 (@0x140eea420, :771-784): the saved ids become the recent box.</summary>
+    /// <summary>vfunc_54 (@0x140eea420, :771-784): the saved ids go into the recent box.</summary>
     protected override void LoadSettings(DialogSettings s) => Holder?.Palette.LoadRecent(s.Rows(RecentRow, RecentId));
 
     const string RecentRow = "sort", RecentId = "id";     // DAT_142e6b390 / DAT_142e6b398, DAT_142e6b1bc / DAT_142e6b224
