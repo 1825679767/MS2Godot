@@ -152,7 +152,7 @@ public class AsTextField : AsInteractiveObject
         Format.leading = Rt.Num(J.D(t["leading"]) ?? 0);
         wordWrap = (bool?)t["wordWrap"] ?? false;
         multiline = (bool?)t["multiline"] ?? false;
-        displayAsPassword = (bool?)t["password"] ?? false;
+        password = (bool?)t["password"] ?? false;
         type = (bool?)t["readOnly"] ?? true ? "dynamic" : "input";
         selectable = (bool?)t["selectable"] ?? true;
         maxChars = J.I(t["maxLength"]) ?? 0;
@@ -263,7 +263,7 @@ public class AsTextField : AsInteractiveObject
     List<(string Line, int Start)> MakeSpans()
     {
         // CR LF and LF are paragraph ends as CR; map: index in that text -> index in Text
-        string raw = displayAsPassword ? new string('*', Text.Length) : Text;
+        string raw = DrawnText;
         // a text with no LF has none to fold: it is its own paragraph text and every index maps to itself (no map, no copy)
         List<int> map = null;
         string src = raw;
@@ -1409,7 +1409,11 @@ public class AsTextField : AsInteractiveObject
     bool wordWrapFlag;
     [As] public bool wordWrap { get => wordWrapFlag; set { if (wordWrapFlag != value) { wordWrapFlag = value; autoSizePending = true; MarkChanged(); } needGeom = true; } }
     [As] public bool selectable { get; set; } = true;
-    [As] public bool displayAsPassword { get; set; }
+    bool password;
+    /// <summary>Drawn as one '*' per character (<see cref="DrawnText"/>); a change is a new text for the renderer.</summary>
+    [As] public bool displayAsPassword { get => password; set { if (password != value) { password = value; Changed(); } } }
+    /// <summary>What a renderer may put on the screen for <see cref="Text"/>: the text itself, or its mask in a password field.</summary>
+    public string DrawnText => password ? new string('*', Text.Length) : Text;
     /// <summary>TextField's Flags_IMEDisabled (gfx_textfield.h:281), set by TextFieldEx.setIMEEnabled (@0x1424cbab0, sfr_as3_15.cpp:585).</summary>
     public bool ImeDisabled;
     [As] public int maxChars { get; set; }

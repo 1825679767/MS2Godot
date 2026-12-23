@@ -453,7 +453,7 @@ public partial class MovieDialog : Node2D
     }
 
     /// <summary>The layer for a finger's owner (<see cref="Ms2.Ui.Touch.TouchRoute.LayerOf"/>).</summary>
-    public int TouchLayer => Ms2.Ui.Touch.TouchRoute.LayerOf(depthLayer, stageController.AlwaysOn && stageController.ReopenedAtFieldEnter);
+    public int TouchLayer => Ms2.Ui.Touch.TouchRoute.LayerOf(depthLayer, stageController.AlwaysOn && stageController.ReopenedAtFieldEnter, stageController.IsHudPiece);
 
     void LayerChanged(int layer, bool on)
     {

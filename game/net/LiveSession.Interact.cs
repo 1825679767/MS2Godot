@@ -252,6 +252,9 @@ public partial class LiveSession
         catch (Exception e) { GD.PushWarning($"live: special ability table: {e.Message}"); return false; }
     }
 
+    /// <summary>A telescope was used for the first time (its interact row id).</summary>
+    public event Action<int> TelescopeFound;
+
     void NewFieldInteractObjects(int mapId)
     {
         InteractObjects?.CancelCast();
@@ -272,13 +275,15 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering, sharedCollectedIds: Me.UsedInteractIds) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
+        InteractObjects.TelescopeFound = id => TelescopeFound?.Invoke(id);
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held
     /// 0x63, Breakable and Liftable messages.</summary>
     public void AttachInteractObjects(string xblock, IReadOnlyList<FieldEntity> entities)
     {
+        attachedField = (xblock, entities);
         if (InteractObjects == null || InteractObjects.Attached) return;
         string want = null;
         try { want = FieldData.FindById(PackSet.Shared(Settings.DataDir), fieldEntry.Current?.MapId ?? 0)?.XBlock; } catch { }
@@ -1963,6 +1968,7 @@ public partial class LiveSession
         summonCast?.Tick(playerMoved);   // StateSummon::vfunc_8, the body's move standing in for the move input
         recallCast?.Tick(playerMoved);   // StateRecall::vfunc_8, likewise
         autoInteraction?.Tick(playerMoved);   // StateAutoInteraction::vfunc_3 & vfunc_8 (stateinteractdata.cpp:727-761)
+        TickRideReturn();                // MyPC::vfunc_53 (mypc.cpp:2953)
     }
 
     /// <summary>The field's ugc banner and prop entities (the MS2UccProp model) by position, MS2 axes.</summary>

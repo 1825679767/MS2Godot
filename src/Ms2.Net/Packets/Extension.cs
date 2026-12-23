@@ -17,6 +17,8 @@ public enum ExtensionCommand : byte {
     SessionResume = 5,
     /// <summary>Extension bit BalanceTables: the hash of the server's set of numbers, the client's ask for it (no body) and the set.</summary>
     BalanceTables = 6,
+    /// <summary>Extension bit SeamlessChannel: the client's ask to keep its field over a channel change, and the word of each server that it stays.</summary>
+    SeamlessChannel = 7,
     /// <summary>Extension bit PacketCompression: one or more whole packets, compressed (server to client only, <see cref="PacketInflater"/>).</summary>
     Compressed = 9,
 }
@@ -169,4 +171,32 @@ public sealed record SessionResumeKey(byte[] Key) : IOutPacket {
 public sealed record SessionLeave : IOutPacket {
     public Outbound Op => Outbound.Extension;
     public void Write(ByteWriter w) => w.WriteByte((byte) ExtensionCommand.SessionResume);
+}
+
+/// <summary>
+/// Outbound Extension SeamlessChannel: i16 channel, i32 the map this client has loaded. Sent right before the Channel request it
+/// belongs to, only on a connection that agreed on <see cref="ServerExtension.SeamlessChannel"/>; the next Channel request uses it up.
+/// </summary>
+public sealed record SeamlessChannelAsk(short Channel, int MapId) : IOutPacket {
+    public Outbound Op => Outbound.Extension;
+    public void Write(ByteWriter w) { w.WriteByte((byte) ExtensionCommand.SeamlessChannel); w.WriteShort(Channel); w.WriteInt(MapId); }
+}
+
+/// <summary>
+/// Inbound Extension SeamlessChannel: i32 the map that stays. The server the player leaves sends it right before GameToGame, the one
+/// the player comes to right before RequestFieldEnter; the field is kept only with both (<see cref="SeamlessChannelMove"/>).
+/// </summary>
+public sealed record SeamlessChannelKept(int MapId) {
+    /// <summary>The word an Extension packet carries for a connection that agreed on <paramref name="agreed"/>: null for another
+    /// command, and null unread when the connection did not agree on it. Throws when an agreed one does not read.</summary>
+    public static SeamlessChannelKept Accept(ExtensionSet agreed, RawPacket p) =>
+        agreed.Has(ServerExtension.SeamlessChannel) && ChannelLoadAnswer.CommandOf(p) == ExtensionCommand.SeamlessChannel ? Read(p.Reader()) : null;
+
+    /// <summary>Reads an Extension packet body that starts with the SeamlessChannel command.</summary>
+    public static SeamlessChannelKept Read(ByteReader r) {
+        if (r.ReadByte() != (byte) ExtensionCommand.SeamlessChannel) throw new InvalidDataException("not an extension SeamlessChannel");
+        var kept = new SeamlessChannelKept(r.ReadInt());
+        r.ExpectEnd("Extension SeamlessChannel");
+        return kept;
+    }
 }

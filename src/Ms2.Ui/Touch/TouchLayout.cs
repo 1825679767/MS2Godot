@@ -80,6 +80,8 @@ public sealed class TouchLayout
     public float ArcReach { get; private set; }
     /// <summary>Raised by each <see cref="Resolve"/> and <see cref="Show"/> that changed something.</summary>
     public int Version { get; private set; }
+    /// <summary>Raised by each <see cref="Resolve"/> only: a button that shows or hides does not move the others.</summary>
+    public int Resolved { get; private set; }
 
     public float X(TouchButton b) => x[(int)b];
     public float Y(TouchButton b) => y[(int)b];
@@ -143,6 +145,7 @@ public sealed class TouchLayout
             if (i < Places) ArcReach = MathF.Max(ArcReach, MathF.Sqrt(p.X * p.X + p.Y * p.Y) * mm + r[i]);
         }
         Version++;
+        Resolved++;
     }
 
     /// <summary>The shown button under a point: the one whose centre is nearest for its size, with a tenth of its radius to spare.</summary>

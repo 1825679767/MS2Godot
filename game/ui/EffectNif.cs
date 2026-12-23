@@ -66,6 +66,9 @@ public static class EffectNif
         public bool Timed;
         /// <summary>The meshes built from <see cref="Md"/> per builder (<see cref="MeshesFor"/>).</summary>
         public readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelBuilder, MeshTable> Meshes = new();
+        /// <summary>The clips of the nif's controllers started again every so many seconds (<see cref="ClipOf"/>), by those
+        /// seconds; an entry's rows name one or two.</summary>
+        public readonly Dictionary<float, Animation> PeriodClips = new();
     }
 
     /// <summary>
@@ -115,6 +118,32 @@ public static class EffectNif
         };
     }
 
+    /// <summary>A part without useShadow casts none: SetShadowCaster(root, false) (nifeffectparam.cpp:804).</summary>
+    static void NoShadows(Node n)
+    {
+        for (int i = n.GetChildCount() - 1; i >= 0; i--)
+        {
+            var c = n.GetChild(i);
+            if (c is GeometryInstance3D { CastShadow: GeometryInstance3D.ShadowCastingSetting.ShadowsOnly }) { c.Free(); continue; }
+            if (c is GeometryInstance3D g) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            NoShadows(c);
+        }
+    }
+
+    /// <summary>The clip a part plays: the nif's own, or for a bipedLoop part one that starts every controller again each
+    /// <see cref="Ms2.Formats.World.EffectPart.LoopPeriod"/> (KfAnimation.FromControllers with a period), built once per entry
+    /// and period. Null when no controller moves a node.</summary>
+    static Animation ClipOf(Parts model, float period, Func<NifFile> nif)
+    {
+        if (model.Clip == null || period <= 0) return model.Clip;
+        lock (model.PeriodClips)
+        {
+            if (!model.PeriodClips.TryGetValue(period, out var clip))
+                model.PeriodClips[period] = clip = ClipCache.Build(KfAnimation.FromControllers(nif(), period: period), model.Md);
+            return clip;
+        }
+    }
+
     /// <summary>The emitting particle systems of one effect nif entry (<see cref="Scene"/> null: none), kept in the process's
     /// model cache (<see cref="NifCache"/>, the client's CNifLoadingService) under <see cref="ParticlesKey"/>, so an entry
     /// without systems is kept too and read once. The scene is shared by every instance (as the field shares a model's).</summary>
@@ -150,7 +179,7 @@ public static class EffectNif
         if (ps == null) return;
         var fx = new Net.EffectInstance(ps, builder, 1e7f, ++particleSeed, part.UseLighting, true, part.Duration <= 0)
         {
-            Name = ParticlesNode, Delay = delay, OffViewRadius = offViewRadius, FileSpace = Transform3D.Identity,
+            Name = ParticlesNode, Delay = delay, OffViewRadius = offViewRadius, FileSpace = Transform3D.Identity, LoopPeriod = part.LoopPeriod,
         };
         root.AddChild(fx);
         ParticleParts++;
@@ -178,10 +207,12 @@ public static class EffectNif
         // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
         var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, MeshesFor(model, builder));
         AddLodCull(root, model, part);
-        if (model.Clip != null)
+        if (!part.UseShadow) NoShadows(root);
+        root.SetMeta(FieldShadows.EffectRootMeta, true);
+        if (ClipOf(model, part.LoopPeriod, Nif) is { } clip)
         {
             var player = root.GetNode<AnimationPlayer>("Model/AnimationPlayer");
-            player.GetAnimationLibrary("").AddAnimation("fx", model.Clip);
+            player.GetAnimationLibrary("").AddAnimation("fx", clip);
             player.Play("fx");
             // a negative start delay starts the nif that far into its timeline, its controllers as its particles
             // (EffectPart.NifStart, EffectInstance.Delay; CNifEffect::vfunc_4 sets the phase, nifeffectparam.cpp:867-884)

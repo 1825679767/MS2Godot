@@ -600,6 +600,24 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         rightPressed = lastClick = lastRight = -1;
     }
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (BagPart.None, "no part"), (BagPart.Body, "the window's picture"), (BagPart.DragBar, "the title bar"),
+        (BagPart.Slot, "an item slot; its item sounds by itself"), (BagPart.Track, "a scroll bar's track"), (BagPart.CandidateTrack, "a scroll bar's track"),
+        (BagPart.Count, "a text"), (BagPart.Search, "a text field"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h) ? PartSounds[(int)h.Part] : null;
+
+    /// <summary>The part takes a press.</summary>
+    public bool Enabled(BagHit h) => h.Part switch
+    {
+        BagPart.Button => Buttons[h.Index].Enabled,
+        BagPart.ScrollUp => FirstRow > 0,
+        BagPart.ScrollDown => FirstRow < LastRow,
+        BagPart.CandidateUp => FirstCandidate > 0,
+        BagPart.CandidateDown => FirstCandidate < LastCandidate,
+        _ => true,
+    };
+
     public void MouseDown(double x, double y)
     {
         MouseMove(x, y);

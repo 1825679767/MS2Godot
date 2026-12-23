@@ -12,6 +12,8 @@ public enum TouchOwner : byte
     Either,
     /// <summary>On the chat's lines: a drag scrolls them, a tap is a click there.</summary>
     Scroll,
+    /// <summary>The action key's of a game that is played with that key alone: held while the finger is down, wherever it is.</summary>
+    Action,
 }
 
 /// <summary>What of the pieces that never give a finger to the stick lies under it: something to tap (the chat window, the quests of the
@@ -25,19 +27,23 @@ public static class TouchRoute
     /// are the HUD's own pieces, notices and tips.</summary>
     public static bool IsWindow(int layer) =>
         layer == CommonDepth.Scene || (layer >= CommonDepth.Dialog && layer is not (CommonDepth.HeadUpDisplay or CommonDepth.SystemText
-            or CommonDepth.Tooltip or CommonDepth.TopLayerNotify));
+            or CommonDepth.Tooltip or CommonDepth.TopLayerNotify or CommonDepth.MassiveEvent));
 
     /// <summary>The layer a movie counts as for a finger. The chat, the minimap and the like are always on and open again with every
-    /// field, but the client loads them in the windows' layer: they are HUD pieces here.</summary>
-    public static int LayerOf(int layer, bool standing) => standing && layer == CommonDepth.Dialog ? CommonDepth.BuiltinDialog : layer;
+    /// field, but the client loads them in the windows' layer: they are HUD pieces here. So are an npc's side popup and the notice
+    /// while the connection comes back, which come by themselves in the layer above: they must not take the stick from a finger.</summary>
+    public static int LayerOf(int layer, bool standing, bool hudPiece = false) =>
+        standing && layer == CommonDepth.Dialog || hudPiece && layer == CommonDepth.PopupDialog ? CommonDepth.BuiltinDialog : layer;
 
     /// <param name="topLayer">The topmost movie's layer under the finger, -1 with none.</param>
     /// <param name="control">An engine control (a text field, a native window) lies under it.</param>
     /// <param name="button">A shown button of the controls lies under it.</param>
     /// <param name="stick">The stick can start there and no finger is on it.</param>
     /// <param name="piece">Something to tap or the chat's lines under it.</param>
-    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick, TouchPiece piece = TouchPiece.None)
+    /// <param name="action">A game in the windows' layer waits for the action key alone.</param>
+    public static TouchOwner Of(int topLayer, bool control, bool button, bool stick, TouchPiece piece = TouchPiece.None, bool action = false)
     {
+        if (action && !control && (topLayer <= CommonDepth.Dialog || !IsWindow(topLayer))) return TouchOwner.Action;
         if (control || IsWindow(topLayer)) return TouchOwner.Ui;
         if (topLayer < 0 || button) return TouchOwner.Controls;
         if (piece != TouchPiece.None) return piece == TouchPiece.Lines ? TouchOwner.Scroll : TouchOwner.Ui;

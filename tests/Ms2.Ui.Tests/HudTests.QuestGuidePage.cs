@@ -152,4 +152,43 @@ public partial class HudTests
         c.Close();
         Assert.That(c.SavedPages[1001], Is.EqualTo(1));
     }
+
+    /// <summary>The touch controls on and off again, or a save in between, leave the page the player had: three quests a page do not
+    /// divide the client's four. A page the player turned to counts by its first quest.</summary>
+    [Test, GameData]
+    public void QuestGuideGivesThePageBackAfterAnyLimit([Values(1, 2, 3)] int rows)
+    {
+        var t = new QuestTable("KR", _ => true) { Common = k => k == "s_quest_name_with_level" ? "{0} (Lv. {1})" : "" };
+        var state = new ChangingQuests();
+        var quests = new XElement("ms2");
+        for (int i = 1; i <= 11; i++)
+        {
+            quests.Add(XElement.Parse($@"<quest id=""{i}""><basic questType=""0"" standardLevel=""{i}"" /><condition type=""npc"" code=""7"" value=""1"" /></quest>"));
+            state.Set(new QuestRecord(i, 1, i * 100, 0, 1, false, false, new long[] { 0 }));
+        }
+        t.AddQuests(new XDocument(quests));
+        t.BuildIndexes();
+        for (int saved = 0; saved <= 2; saved++)
+        {
+            var c = new QuestGuideController { Table = t, State = state, CharacterId = () => 1001, SavedPages = new Dictionary<long, int> { [1001] = saved } };
+            var h = Load(c, Model());
+            int Page() => Rt.ToInt32(h.Get(h.Entity, "m_pageIndex"));
+            Assert.That(Page(), Is.EqualTo(saved));
+            c.SetPageRows(rows);
+            c.SavePageIndex();
+            Assert.That(c.SavedPages[1001], Is.EqualTo(saved), "saved under the limit");
+            c.FieldEntered();
+            c.Tick();
+            c.SetPageRows(rows == 1 ? 2 : 1);       // the room changed
+            c.SavePageIndex();
+            Assert.That(c.SavedPages[1001], Is.EqualTo(saved), "saved under another limit");
+            c.SetPageRows(QuestGuideController.AllRows);
+            Assert.That(Page(), Is.EqualTo(saved), "the limit is off");
+            if (saved != 0) continue;
+            c.SetPageRows(rows);
+            for (int i = 0; i < 3; i++) h.Invoke("onClickNextPage", (object)null);
+            c.SetPageRows(QuestGuideController.AllRows);
+            Assert.That(Page(), Is.EqualTo(3 * rows / 4), "the page with the quest the player went to");
+        }
+    }
 }

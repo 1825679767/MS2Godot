@@ -34,17 +34,23 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | buffs, debuffs | the strip on the buttons' side goes above the other one |
 | portrait and menu icons | the icons go under the minimap; the portrait goes beside the large button, or to the top beside the minimap |
 | cast bar | up, or beside the buttons, if a button would lie on it |
+| kill combo | to the middle, under the boss bar, or beside the quest tracker |
+| party list, minimap | where the client puts them, or just inside the safe area if a camera hole or a rounded corner would cut them |
 | group chat, notices | out of the stick's way |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place. On a tablet most stay.
+Parts keep a gap to each other, and the ones in a column share an edge. A part that has its place keeps it while other parts
+come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
+moves while a finger is on the interface.
 When a key or a game pad hides the controls, or the option goes off, every part is back at its own place at once. Typing, a
 message box or a loading screen hides the controls too, but the parts wait where they are.
 
 With the left-handed layout the buttons and the parts beside them are mirrored; the menu keeps its corner, and there the
 stick has it only for a drag.
 
-These stay, because they are short or lie elsewhere: the boss bar, the party list, the minimap, the notes at the top and
-the tutorial's bubbles. The notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
+These stay, because they are short or lie elsewhere: the boss bar, the notes at the top and the tutorial's bubbles. The
+notice while the connection comes back is wide and lies over a few buttons on a narrow screen.
+
 The menu's bottom row of icons is at the edge of the window, as in the original, not at the edge of the safe area. It grows
 with the interface size, so the buttons go up as far as the large one needs to stay above it.
 
@@ -65,6 +71,8 @@ but cannot be moved nearer or further.
 A tap on a monster marks it with a ring, and the next-target button goes to the next one near you. A tap anywhere else
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
+
+In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 
 ## Windows
 
@@ -152,7 +160,11 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 ## Not covered yet
 
 - Layouts made for a phone, but for the bag and the character window. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
-- A chat window split off from the first one stays where it is.
+- The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
+- An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
+  still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
+  the notice's button.
+- A chat window split off from the first one stays where it is; a finger scrolls its lines too.
 - The on-screen keyboard for chat.
 - The keyboard over a text field that is in no window, such as the chat's or the login's: it can cover the field.
 - Moving single buttons.

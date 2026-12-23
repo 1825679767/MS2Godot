@@ -53,9 +53,8 @@ public partial class Player
         if (RideOffClimbCooling) return false;
         if (RequestRideOffAutoClimb != null)
         {
-            bool sent = RequestRideOffAutoClimb();
-            if (sent) rideOffClimbSentAt = gameTime;
-            return sent;
+            rideOffClimbTriedAt = gameTime;
+            return RequestRideOffAutoClimb();
         }
         RideOff();
         return TryAutoClimbAfterRideOff();

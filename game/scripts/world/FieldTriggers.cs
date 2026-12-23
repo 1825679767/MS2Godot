@@ -113,6 +113,7 @@ public sealed class FieldTriggers
     /// </summary>
     public event Action<int, bool, bool> MinimapVisible;
 
+    readonly HashSet<int> touched = new();   // the meshes, ropes and sounds an event reached since the load (ResetToLoad)
     readonly Dictionary<int, bool> actorShown = new();
     readonly Dictionary<int, bool> cubeShown = new();
 
@@ -383,6 +384,7 @@ public sealed class FieldTriggers
             }
             if (ev.Kind is not (TriggerObjectKind.Mesh or TriggerObjectKind.Rope)) continue;
             bool drawn = meshes.TryGetValue(ev.Id, out var t);
+            touched.Add(ev.Id);
             // WorldService::FadeEntity(id, bShow, nFade * 0.1f), triggeractioncli.cpp:650-651 (rope: :743-744)
             // it is true when the entity's show state starts to change (FUN_141bd8860 / FUN_141bd8ae0)
             bool faded = false;
@@ -470,10 +472,63 @@ public sealed class FieldTriggers
         }
         if (kind == "AMB")
         {
+            touched.Add(ev.Id);
             if (id.Length != 0) sounds.SetTriggerAmbient(e, on);
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Puts every trigger object an event reached back to what the field load gave it, at once and with no effect: the field
+    /// stays in the scene for another server's copy of the same map (a kept channel change), whose own states come after this
+    /// as they do after a load. The original loads the field again there. Objects no event reached are not touched, so nothing
+    /// that stands as loaded restarts or flickers.
+    /// </summary>
+    public void ResetToLoad()
+    {
+        ResetCamera(0f);
+        foreach (int id in touched)
+        {
+            if (!entities.TryGetValue(id, out var e)) continue;
+            if (kinds[id] == TriggerObjectKind.Sound) { sounds?.SetTriggerAmbient(e, false); continue; }   // no trigger sound plays at the load
+            bool shown = e.Bool("IsVisible", true);
+            if (meshes.TryGetValue(id, out var t))
+            {
+                bool changed = t.Shown != shown || Fader?.Fading(id) == true;
+                if (Fader != null) Fader.Stop(id, t, shown); else TriggerFade.Switch(t, shown);
+                if (changed && kinds[id] == TriggerObjectKind.Mesh) MinimapVisible?.Invoke(id, shown, false);
+            }
+            else ShowAttached(id, shown);
+            if (colliders.TryGetValue(id, out var tc)) tc.SetGroup(tc.Group);
+            if (climbs.TryGetValue(id, out var c)) c.Usable = e.Bool("Climbable");
+        }
+        touched.Clear();
+        foreach (int id in actorShown.Keys)
+        {
+            if (!entities.TryGetValue(id, out var e)) continue;
+            bool shown = e.Bool("IsVisible", true);
+            MinimapVisible?.Invoke(id, shown, true);
+            ShowAttached(id, shown);
+            if (!actors.TryGetValue(id, out var a)) continue;
+            a.Visible = shown;
+            a.PlayAnimation(e.Get("InitialSequence"), true);
+        }
+        actorShown.Clear();
+        foreach (int id in cubeShown.Keys)
+        {
+            if (!entities.TryGetValue(id, out var e)) continue;
+            bool shown = e.Bool("IsVisible", true);
+            CubeVisible?.Invoke(e, shown);
+            if (meshes.TryGetValue(id, out var cube)) TriggerFade.Switch(cube, shown);
+        }
+        cubeShown.Clear();
+        foreach (int h in effectHandles.Values) if (h != 0) effects?.FadeOut(h, 0);
+        effectHandles.Clear();
+        bool music = false;
+        foreach (int h in soundHandles.Values) music |= h != 0;
+        if (music) sounds?.PlayTriggerMusic(0);
+        soundHandles.Clear();
     }
 
     /// <summary>CTriggerService::FindObjectsByModel (triggerservice.cpp:914) with the camera object's model (0x65338ec3,

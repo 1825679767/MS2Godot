@@ -19,15 +19,15 @@ namespace Ms2.Ui.Hud;
 /// (vfunc_13 @0x14190f510, :246-254) takes Esc to the same box while the button shows and no box is up
 /// (<see cref="AskExitOnEsc"/>); the field's Esc does not skip (FUN_1418fcb70 returns at the playing movie,
 /// uichatballoon.cpp:528-530, <see cref="TakesEsc"/>). Nothing in the client stops the pane on a field change: a usm plays
-/// to its end, a load error, the server's stop or a confirmed skip.
+/// to its end, a load error, the server's stop or a confirmed skip. Here too, but its skip and end no longer wait for the left
+/// field's trigger (<see cref="FieldLeft"/>).
 /// The HUD plays a usm path (<see cref="IsUsm"/>, UICutSceneMovie::Play @0x14190fef0 picks the player by the extension) and
 /// stops the pane at its end or on a load error (<see cref="Stop"/>). A swf path plays in the pane's own movie
 /// (<see cref="CutSceneMovieController"/>, PlaySwf), whose onSwfStop calls <see cref="Exit"/>.
 /// A usm's pane is loaded as a swf movie's is (<see cref="CutSceneMovieController.Play"/> picks PlayUsm by the extension): m_exit is its skip
 /// window, shown at OnLoadComplete except for the intro story, whose button waits for the video time (vfunc_15 @0x14190f600).
-/// STILL-OPEN: the intro story's video time that shows the button (vfunc_15 compares ASVideoPlayer::GetTime with Client::Constants
-/// m_3c00, a value read from the constants table; <see cref="ExitShown"/> stays false for that path and so does the button);
-/// the "cut_scene_stop" log (CBigDataLogSystem) the box's OK writes.
+/// The intro story's button comes with the video's time (<see cref="IntroSkipTimeKey"/>, <see cref="CutSceneMovieController.VideoTime"/>).
+/// STILL-OPEN: the "cut_scene_stop" log (CBigDataLogSystem) the box's OK writes.
 /// </summary>
 public sealed class CutSceneMovie
 {
@@ -40,6 +40,10 @@ public sealed class CutSceneMovie
     public int CutSceneId { get; private set; }
     public bool IsPlaying => Path != null;
 
+    /// <summary>Counts the plays: the host starts its player at each one, also when the same path plays again before the host saw the
+    /// stop between them (every play is a new vfunc_52, which starts the movie from its beginning).</summary>
+    public int Plays { get; private set; }
+
     /// <summary>The Trigger requests <see cref="Exit"/> sent (a live check counts them).</summary>
     public int Sends { get; private set; }
 
@@ -49,6 +53,15 @@ public sealed class CutSceneMovie
 
     /// <summary>vfunc_52 (@0x14190ec00, :80): m_bIntroStory is the path "Common/MS2IntroStory.usm".</summary>
     public static bool IsIntroStory(string path) => path == "Common/MS2IntroStory.usm";
+
+    /// <summary>Client::Constants +0x3c00 (clientconstants.h:320), the seconds of the intro story's video before its skip button shows
+    /// (vfunc_15 @0x14190f600, uicutscenemovie.cpp:256-267); the default is the one compiled in
+    /// (unit_1402ab440_constantsblocks.cpp:904).</summary>
+    public const string IntroSkipTimeKey = "TutorialIntroSkipTime";
+    public const float DefaultIntroSkipTime = 10f;
+
+    /// <summary>The pane showed the intro story's skip button (ShowSkipButton from vfunc_15).</summary>
+    internal void IntroSkipShown() => ExitShown = IsPlaying;
 
     /// <summary>The sound fade the host runs (CSoundEventMgr's fade of the environment and bgm categories, 1000 ms): true fades
     /// them out, false back in. Called only when the state changes (<see cref="SoundFaded"/>).</summary>
@@ -109,6 +122,9 @@ public sealed class CutSceneMovie
     void Play(string path, float startSeconds)
     {
         Path = path;
+        exitAsked = false;
+        Plays++;
+        introTalk = IsIntroStory(path);
         StartSeconds = startSeconds;
         ExitShown = !IsIntroStory(path);
         if (!string.IsNullOrEmpty(path))
@@ -192,14 +208,29 @@ public sealed class CutSceneMovie
     /// VideoPlayer (PlayUsm), ".swf" in the pane's movie (PlaySwf).</summary>
     public static bool IsUsm(string path) => path != null && path.EndsWith(".usm", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>MyPC::FUN_141529a50(0) (@0x141529a50, mypc.cpp:3013-3025): the talk starts with the nearest talkable npc, when the talk
+    /// start allows it. <see cref="Stop"/> calls it after the intro story.</summary>
+    public Action TalkToNearestNpc { get; set; }
+
+    /// <summary>A field cut scene has the cinematic key group on (<see cref="CutSceneCinematic.KeyMode"/>): the intro story's stop starts no talk.</summary>
+    public Func<bool> CutSceneHoldsKeys { get; set; }
+
+    bool introTalk;     // the intro story plays in the field it started in
+
     /// <summary>vfunc_53 (@0x14190ed50): stops the movie, SetSoundFade(false) (:113), shows the next queued box or closes the shown one
     /// (FUN_14151f200, :114), resumes the taxi auto-find (CAutoFindTaxiStation::Resume, :122, <see cref="AutoFindResume"/>: the
     /// pause of <see cref="PlayDefaultScene"/>) and clears the cut scene id (m_nCutSceneId = 0, uicutscenemovie.cpp:124).
     /// STILL-OPEN: FUN_1422ae920(0) sets the GFxManager flag (m_184, read by FUN_1422ae940) that StateIdle's bore timer
     /// (stateidle.cpp:~649) and the Scaleform movie advance catch-up (GFxMovie::vfunc_8 @0x1422bda00) consult; neither is ported (no
-    /// generic idle bore, no Scaleform Advance).</summary>
-    public void Stop()
+    /// generic idle bore, no Scaleform Advance).
+    /// After the intro story, and with a local player (<paramref name="hasLocalPlayer"/>), the talk with the nearest talkable npc starts
+    /// (:118-119, <see cref="TalkToNearestNpc"/>), whichever way it stops: its end, the skip, or a file that is missing or cannot be
+    /// played. The client asks m_bIntroStory alone, which stays set after the stop; here a stop without a movie starts no talk.
+    /// Two more deviations: no talk once the player has left the field the intro played in (<see cref="FieldLeft"/>), whose npc the talk
+    /// is with, and none while a cut scene holds the keys (<see cref="CutSceneHoldsKeys"/>), which the talk's scene would end.</summary>
+    public void Stop(bool hasLocalPlayer = true)
     {
+        bool talk = IsPlaying && introTalk && hasLocalPlayer && CutSceneHoldsKeys?.Invoke() != true;
         SetSoundFade(false);
         // vfunc_53's FUN_14151f200 (:114): the next queued box, else the shown one closes, so a skip box still open when the movie
         // ends or the server stops it does not stay up in the box's own layer, which the cut scene sub scene hides (GitHub issue #65).
@@ -208,10 +239,28 @@ public sealed class CutSceneMovie
         KeyInput.Move(true, KeyLayer);
         SetPlayLayers(true);      // FUN_141adb7b0(1) (:109)
         BoxOverMovie(false);
+        if (talk) TalkToNearestNpc?.Invoke();
         AutoFindResume?.Invoke();
         Path = null;
         CutSceneId = 0;
+        exitAsked = false;
         ExitShown = false;
+    }
+
+    bool exitAsked;     // Exit sent its request and the server's stop has not come
+
+    /// <summary>
+    /// The player leaves the field (a field move or a server move). Deviation from the client, which keeps the cut scene id: the stop a
+    /// movie with an id waits for comes from the left field's trigger, so after the move no answer came to the skip or to a swf's
+    /// last frame (<see cref="Exit"/>), and that frame, a black one, covered the new field until a relog. The movie plays on over the
+    /// new field as in the client, but without its id: its skip and its end stop it at once. One that already waits for the stop
+    /// stops here. An intro story that plays on starts no talk at its end: its npc is in the left field.
+    /// </summary>
+    public void FieldLeft()
+    {
+        introTalk = false;
+        if (exitAsked) Stop(hasLocalPlayer: false);
+        else CutSceneId = 0;
     }
 
     /// <summary>UICutSceneMovie::StopIfCutScene (@0x14190f0d0): the id has to be the stored one.</summary>
@@ -224,7 +273,7 @@ public sealed class CutSceneMovie
     public void Exit()
     {
         if (CutSceneId == 0) Stop();
-        else { Sends++; send(new CutSceneExitTrigger(CutSceneId)); }
+        else { Sends++; exitAsked = true; send(new CutSceneExitTrigger(CutSceneId)); }
     }
 
     /// <summary>The pane's own m_exit widget when the pane has one (true while it is visible, false while the movie has no m_exit yet),
@@ -268,7 +317,7 @@ public sealed class CutSceneMovie
         {
             if (button != 0) return false;
             m.Exit();
-            m.ExitShown = true;
+            m.ExitShown = m.IsPlaying;      // a movie without an id has stopped, its button is gone with it
             m.ExitAnswered?.Invoke();
             MessageBoxQueue.Next();
             return true;

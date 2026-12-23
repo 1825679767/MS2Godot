@@ -802,6 +802,25 @@ public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
 
     public void PressedOutside() => CloseTitles();
 
+    static readonly PressSounds PartSounds = PressSounds.Of(
+        (CharacterSpot.None, "no part"), (CharacterSpot.Body, "the window's picture"), (CharacterSpot.DragBar, "the title bar"),
+        (CharacterSpot.News, "a clip, not a button"), (CharacterSpot.Wedding, "a clip, not a button"),
+        (CharacterSpot.Slot, "a slot"), (CharacterSpot.Avatar, "the character's picture"),
+        (CharacterSpot.TitleTrack, "a scroll bar's track"), (CharacterSpot.StatTrack, "a scroll bar's track"),
+        (CharacterSpot.StatPoint, "a text"), (CharacterSpot.PointsLeft, "a text"), (CharacterSpot.StatLine, "a text"),
+        (CharacterSpot.ItemLevel, "a text"), (CharacterSpot.Attack, "a text"), (CharacterSpot.Defense, "a text"),
+        (CharacterSpot.Job, "a text"), (CharacterSpot.Level, "a text"), (CharacterSpot.Trophies, "a text"));
+    public PressSounds Sounds => PartSounds;
+    public string PressSound(double x, double y) => !turning && HitTest(x, y) is var h && Takes(h) ? PartSounds[(int)h.Part] : null;
+    /// <summary>A button that is off takes no press.</summary>
+    bool Takes(CharacterHit h) => h.Part switch
+    {
+        CharacterSpot.Title => titlesOn,
+        CharacterSpot.StatPlus => points[h.Index].CanAdd,
+        >= CharacterSpot.Close and <= CharacterSpot.Reset => Enabled(h.Part),
+        _ => true,
+    };
+
     string pressedSlot;
     public void MouseDown(double x, double y)
     {
