@@ -75,6 +75,7 @@ public partial class HudScene
         var book = live.Mails;
         book.Texts = MailTexts();
         live.MailListOpen = () => MailOpen;
+        book.HasTutorial = FieldHasTutorial;
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
@@ -119,6 +120,7 @@ public partial class HudScene
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ReadMail -= Read;
             book.RefreshRequested -= Refresh; book.MenuCount -= Count; book.Sent -= Sent; book.ErrorCode -= SendError; book.GiftReceived -= Gift;
             live.MailListOpen = () => false;
+            book.HasTutorial = () => false;
             mailsWatched = false;
         };
     }

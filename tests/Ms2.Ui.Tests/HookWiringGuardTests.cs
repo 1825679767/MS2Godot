@@ -50,6 +50,7 @@ public class HookWiringGuardTests
     [TestCase("game/ui/HudScene.BlackMarket.cs", "if (BlackMarketOpen) blackMarket.CheckDead();", TestName = "BlackMarketClosesOnDeath")]
     [TestCase("game/ui/HudScene.BlackMarket.cs", "book.PropertyProtectionTime = () => t.PropertyProtectionTime;", TestName = "BlackMarketNamesTheProtectionTime")]
     [TestCase("game/ui/HudScene.SmartRecommend.cs", "PlaySound = key => FieldAudio.Instance?.PlayUi(key),", TestName = "RecommendationPopupPlaysItsSound")]
+    [TestCase("game/ui/HudScene.Mail.cs", "book.HasTutorial = FieldHasTutorial;", TestName = "MailIsQuietInTheTutorial")]
     [TestCase("game/ui/HudScene.SystemMail.cs", "live.Ontime.Flush();", TestName = "AnOnTimeEventBeforeTheHudIsShown")]
     [TestCase("game/ui/HudScene.cs", "live.StringUpdates.Attach(hudModel.Tables);", TestName = "StringUpdatesReachTheHudsTables")]
     [TestCase("game/net/LiveSession.cs", "if (first) DataCache.SetQuestRates(Factors.QuestRates);", TestName = "QuestRatesReachTheQuestTables")]
