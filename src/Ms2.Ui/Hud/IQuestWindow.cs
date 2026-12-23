@@ -13,6 +13,8 @@ public interface IQuestWindow
     Ms2.Avm2.AsObject Open(UiHost host);
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
+    /// <summary>The window covers the whole screen and stays at its corner.</summary>
+    bool FillsStage => false;
     /// <summary>The guide button shows.</summary>
     void SetGuide(bool shown);
 

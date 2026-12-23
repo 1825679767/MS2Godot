@@ -50,6 +50,27 @@ public class QuestNotesTests
         Assert.That(counted, Is.GreaterThan(100));
     }
 
+    /// <summary>A name that ends with its level in brackets has no level in the line under it; any other has.</summary>
+    [Test, GameData]
+    public void TheLevelIsSaidOnce()
+    {
+        var table = Table;
+        var q = table.Quests.First(q => q.Conditions.Count > 0 && q.Level > 9);
+        var w = new PhoneQuestWindowTests.Win().W;
+        w.Notes = Of(new QuestShotState(table, 45, new[] { q.Id })).Notes;
+        string Under(string name)
+        {
+            var row = PhoneQuestWindowTests.Quest((uint)q.Id);
+            row.Label = name;
+            w.Quests.SetList(new QuestLogNode { Type = QuestLogTree.TypeOpen, Nodes = new() { PhoneQuestWindowTests.Chapter(1, true, row) } });
+            w.Settle();
+            return w.Areas.First(a => a.Name == "list").List.Parts.First(p => p.Name == "quest " + q.Id).Texts[1].Text;
+        }
+        Assert.That(Under("a name"), Does.StartWith("Lv. " + q.Level));
+        Assert.That(Under($"a name (Lv. {q.Level})"), Does.Not.Contain("Lv."));
+        Assert.That(Under("a name (2)"), Does.StartWith("Lv. " + q.Level));
+    }
+
     /// <summary>In a long-played character's journal each chapter counts its finished quests, a quest with every goal met is ready, and
     /// a finished one's goals are done.</summary>
     [Test, GameData]

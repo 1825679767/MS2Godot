@@ -45,6 +45,7 @@ public abstract class QuestWindowState : IQuestWindow
 
     Ms2.Avm2.AsObject IQuestWindow.Open(UiHost host) => Opening(host);
     public abstract (double Width, double Height) CentredSize { get; }
+    public virtual bool FillsStage => false;
 
     // ---- what a layout does about a change
 

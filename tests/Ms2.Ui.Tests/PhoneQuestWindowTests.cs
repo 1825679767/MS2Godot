@@ -10,10 +10,10 @@ namespace Ms2.Ui.Tests;
 [TestFixture]
 public class PhoneQuestWindowTests
 {
-    static QuestLogNode Quest(uint id, bool progress = true, int regist = 0, int force = 0) =>
+    internal static QuestLogNode Quest(uint id, bool progress = true, int regist = 0, int force = 0) =>
         new() { Renderer = QuestWindowState.QuestRow, Id = id, Label = "quest " + id, Progress = progress, Regist = regist, ForceRegist = force, Icon = progress ? "progress" : "complete" };
 
-    static QuestLogNode Chapter(int id, bool open, params QuestLogNode[] quests) =>
+    internal static QuestLogNode Chapter(int id, bool open, params QuestLogNode[] quests) =>
         new() { Renderer = QuestWindowState.ChapterRow, Chapter = id, Label = "chapter " + id, Level = "", Type = open ? QuestLogTree.TypeOpen : QuestLogTree.TypeClosed, Nodes = quests.ToList() };
 
     static QuestInfoObject Object(params (string Name, object Value)[] members)
@@ -29,7 +29,7 @@ public class PhoneQuestWindowTests
         ("summary", Enumerable.Range(0, goals).Select(i => (object)Object(("condition", "goal " + i), ("binding", i == 1 ? "S.1" : ""))).ToList()),
         ("reward", Object(("exp", "100"), ("meso", 20L), ("items", Enumerable.Range(0, items).Select(i => (object)("R." + i)).ToList()))));
 
-    sealed class Win
+    internal sealed class Win
     {
         public readonly PhoneQuestWindow W;
         public readonly List<string> Sent = new();

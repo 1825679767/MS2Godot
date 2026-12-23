@@ -43,6 +43,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     sealed class Journal(PhoneQuestWindow w) : QuestWindowState
     {
         public override (double Width, double Height) CentredSize => (w.M.Screen.Width, w.M.Screen.Height);
+        public override bool FillsStage => true;
         protected override void Mark(QuestDirty what) => w.Changes(what);
         protected override void RowsChanged() { w.Resize(); w.Refresh(); }
         protected override void RowChanged(int row) => w.Refresh();
@@ -121,8 +122,10 @@ public sealed class PhoneQuestWindow : PhoneWindow
     {
         get
         {
-            int top = ContentTop + pitch;
-            return new(list.Box.X + M.Gap, top, list.Box.W - 2 * M.Gap, FootTop - M.Gap - top);
+            int top = ContentTop + pitch, high = FootTop - M.Gap - top;
+            // only whole rows show, the room that is left over is under them
+            if (Quests.RowCount * pitch - M.Gap > high) high = Math.Max(1, (high + M.Gap) / pitch) * pitch - M.Gap;
+            return new(list.Box.X + M.Gap, top, list.Box.W - 2 * M.Gap, high);
         }
     }
 

@@ -23,9 +23,12 @@ public sealed class QuestDialogController : UiController
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
+    protected override bool FillsStage => Native is { FillsStage: true };
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (FillsStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
