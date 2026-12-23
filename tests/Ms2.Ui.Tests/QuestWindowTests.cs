@@ -221,6 +221,26 @@ public class QuestWindowTests
         Assert.That(c.W.Counting, Is.False);
     }
 
+    /// <summary>The right button has no part in the window: the host tells one that is pressed beside it as let go at (-1, -1), which
+    /// moves neither a bar the left button holds nor the light under the mouse.</summary>
+    [Test]
+    public void TheRightButtonBesideTheWindowMovesNoBar()
+    {
+        var c = new Win();
+        double y = c.W.List.ThumbY + 5;
+        c.W.MouseDown(549, y);
+        c.W.MouseMove(549, y + 150);
+        int first = c.W.List.First;
+        Assert.That(first, Is.GreaterThan(0));
+        c.W.RightUp(-1, -1);
+        Assert.That(c.W.List.First, Is.EqualTo(first));
+        c.W.MouseUp(549, y + 150, false);
+        c.W.MouseMove(RowX, RowY(3));
+        c.Drawn();
+        c.W.RightUp(-1, -1);
+        Assert.That(c.Drawn(), Is.EqualTo((QuestDirty.None, 0u)));
+    }
+
     /// <summary>More rewards than a row holds stand in a second one, inside the pane.</summary>
     [Test]
     public void ManyRewardsWrap()

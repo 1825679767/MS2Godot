@@ -414,8 +414,9 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
         }
     }
 
-    public void RightDown(double x, double y) => MouseMove(x, y);
-    public void RightUp(double x, double y) => MouseMove(x, y);
+    // the right button does nothing here; one pressed beside the window is told as let go at (-1, -1)
+    public void RightDown(double x, double y) { }
+    public void RightUp(double x, double y) { }
 
     /// <summary>The wheel moves the list a row for each notch, times the scroll speed option, or the detail pane a step.</summary>
     public bool Wheel(double x, double y, int notches)
