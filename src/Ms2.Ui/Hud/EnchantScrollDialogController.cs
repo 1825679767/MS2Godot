@@ -166,7 +166,7 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
     /// <summary>
     /// FUN_140f3d5b0 (:370): the rows kept in a CAtlMap(17, 0.75, 0.25, 2.25) (a repeated key keeps its place and takes the
     /// later value), walked in the map's order; each row with a value: the group 0 stat (GetStatValue(key, 0, 0)) scaled by
-    /// the item's enchant ratio before, and by the ratio plus the row's rate after.
+    /// the item's enchant ratio before, and by the ratio plus the row's rate after. A GMS2 record: <see cref="GlobalRow"/>.
     /// </summary>
     public List<OptionRow> LevelRowValues(EquipItem item, IReadOnlyList<EnchantScrollRow> rows)
     {
@@ -177,6 +177,7 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
         {
             var r = last[key];
             if (!r.HasValue) continue;
+            if (ItemOptionReader.IsGlobal(item.Options)) { l.Add(GlobalRow(item, key, r.WireRate)); continue; }
             long b = BaseStat(item, key);
             float extra = EnchantRatio(item, key);
             l.Add(new OptionRow(StatName(key), Num(ItemTooltip.ScaleValue(b, extra)), Num(ItemTooltip.ScaleValue(b, extra + r.Rate))));
@@ -200,12 +201,27 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
         {
             if (!lo.TryGetValue(key, out var a) || !hi.TryGetValue(key, out var z)) continue;
             if (!a.HasValue || !z.HasValue) continue;
+            if (ItemOptionReader.IsGlobal(item.Options)) { l.Add(GlobalRow(item, key, a.WireRate, z.WireRate)); continue; }
             long b = BaseStat(item, key);
             float extra = EnchantRatio(item, key);
             l.Add(new OptionRow(StatName(key), Num(ItemTooltip.ScaleValue(b, extra)),
                 ClientFormat.Format("{0}~{1}", ItemTooltip.ScaleValue(b, extra + a.Rate), ItemTooltip.ScaleValue(b, extra + z.Rate))));
         }
         return l;
+    }
+
+    /// <summary>
+    /// The GMS2 client's row (uienchantscrolldialog.cpp of the global version, the same two functions): the base is the constant and the
+    /// static option together, before is the base times the item's enchant rate, and after the base times the row's rate alone. A
+    /// change that rounds down to 0 is s_word_item_stat_zero (0x58f). <paramref name="high"/> is a random scroll's second row.
+    /// </summary>
+    OptionRow GlobalRow(EquipItem item, int key, float low, float? high = null)
+    {
+        long b = BaseStat(item, key) + (ItemOptionReader.Stat(item.Options, ItemOptionReader.Static, key)?.Value ?? 0);
+        float now = ItemOptionReader.Enchant(item, key).Rate;
+        long before = (long)((float)b * now), from = (long)((float)b * low), to = (long)((float)b * (high ?? low));
+        return new OptionRow(StatName(key), before == 0 && MathF.Abs(now) >= 1e-6f ? T("s_word_item_stat_zero") : Num(before),
+            from == 0 && to == 0 ? T("s_word_item_stat_zero") : high == null ? Num(from) : ClientFormat.Format("{0}~{1}", from, to));
     }
 
     List<object> LevelRows(EquipItem item, IReadOnlyList<EnchantScrollRow> rows) => AsRows(LevelRowValues(item, rows));
