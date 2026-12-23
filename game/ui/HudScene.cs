@@ -439,6 +439,10 @@ public partial class HudScene : Node, IUiStageHost
         unwatchQuestGuide = null;
         unwatchMinimapPcs?.Invoke();
         unwatchMinimapPcs = null;
+        unwatchFieldPopup?.Invoke();
+        unwatchFieldPopup = null;
+        unwatchCommunity?.Invoke();
+        unwatchCommunity = null;
         UnwatchObserving();
         unwatchMinimapNpcs?.Invoke();
         unwatchMinimapNpcs = null;
@@ -2091,6 +2095,7 @@ public partial class HudScene : Node, IUiStageHost
         live.EnchantBook.Find = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, hudModel.Tables.Items);   // inventory or worn (FUN_1419be700)
         live.EnchantBook.FindInInventory = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, null, hudModel.Tables.Items);   // the protectors: the inventory only (FindItemByUid, uiitemenchantdialog.cpp:982)
         live.EnchantBook.CanEnchantItem = hudModel.Tables.ItemOptions.CanEnchant;
+        live.EnchantBook.NoticeWithoutWindow = EnchantNotice;
         BindTalkDialogs(live);
         BindPetWindows(live);
         ChatLog.CommandHooks.ChatLine = ChatLog.AddSystemLine;
@@ -3237,6 +3242,7 @@ public partial class HudScene : Node, IUiStageHost
             Common = hudModel.Tables.Common,
             LocalName = localName,
             IsBlinded = name => GameOptions.Blind.IsBlocked(0, name),       // QueueTalkLog (uigroupmessenger.cpp:1757)
+            CheckName = name => CommunityChecker().CheckTabName(name, out var refused) == 0 ? null : refused ?? "",
             LocalCharacterId = () => live?.CharacterId ?? (groupChatFixture ? PartyFixture.SelfCharacterId : 0),
             SettingsDir = () => GameOptions.Folders()?.Character,
             ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
@@ -5901,14 +5907,15 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// UIUGCEventDispatcher::OnProfileImage(character id, key) to the HUD's listeners: the minimap (changePlayer with
-    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the saved sellers of the Meret Market and the
-    /// two character windows (the key).
+    /// GetProfileImagePath(key, 1)), the popup menu (GetProfileImagePath(key, 0)), the friend list (uibuddyeventlistener.cpp:706),
+    /// the saved sellers of the Meret Market and the two character windows (the key).
     /// </summary>
     void ProfileImageReady(long characterId, string key)
     {
         var images = Ms2Godot.Net.ProfileImageService.Images;
         minimapSide?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         popupMenu?.OnProfileImage(characterId, images.ProfileImagePath(key, false));
+        community?.OnProfile(characterId, key);
         meratMarket?.OnProfileImage(characterId, images.ProfileImagePath(key, true));
         myInfo?.OnProfileImage(characterId, key);
         pcInfo?.OnProfileImage(characterId, key);

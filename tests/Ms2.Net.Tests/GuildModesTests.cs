@@ -54,6 +54,7 @@ public class GuildModesTests {
         (new GuildDonateRequest(1), 0x71, 110),
         (new GuildVsGameRegisterRequest(), 0x73, 112),
         (new GuildVsGameUnregisterRequest(), 0x74, 113),
+        (new GuildVsGameEnterRequest(), 0x78, 117),
         (new GuildHouseUpgradeRequest(2), 0x65, 98),
         (new GuildHouseThemeRequest(2), 0x66, 99),
         (new GuildHouseEnterRequest(), 0x67, 100),
@@ -78,7 +79,7 @@ public class GuildModesTests {
             Assert.That(w.Buffer.AsSpan(0, w.Length).ToArray(), Is.EqualTo(k), name + " plain write");
             checkedSends++;
         }
-        Assert.That(checkedSends, Is.EqualTo(37));
+        Assert.That(checkedSends, Is.EqualTo(38));
     }
 
     /// <summary>The guild house sends' bodies (guildmanager.cpp): the enter has none (:932), the upgrade and the theme change

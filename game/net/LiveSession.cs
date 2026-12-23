@@ -765,7 +765,12 @@ public partial class LiveSession : Node
 
     double? OwnSequenceSeconds(string name) => player != null && IsInstanceValid(player) ? player.SequenceSeconds(name) : null;
     /// <summary>CGroupChatManager's chats from the group chat packets (0x8B); live only. The HUD sets its texts and its browser.</summary>
-    public readonly Ms2.Ui.GroupChatBook GroupChats = new();
+    public Ms2.Ui.GroupChatBook GroupChats => groupChats ??= new Ms2.Ui.GroupChatBook
+    {
+        Send = SendGroupChat,
+        RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest,   // groupchatmanager.cpp:634
+    };
+    Ms2.Ui.GroupChatBook groupChats;
     /// <summary>The party window is loaded and open (FUN_141924630), for OnPartyMemberJoin's add-or-open; set by the HUD.</summary>
     public Func<bool> PartyWindowOpen = () => false;
     /// <summary>The game server session (its time sync), null before the field enter.</summary>
@@ -1506,7 +1511,11 @@ public partial class LiveSession : Node
 
     /// <summary>CBuddyManager: the friends, requests and blocks from the Buddy packets (0x61, CSceneStateGame::OnBuddy); live
     /// only. Its sends (Buddy 0x30) go out while the game connection is up.</summary>
-    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook { Send = SendBuddy };
+    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook
+    {
+        Send = SendBuddy,
+        AutoReject = () => GameOptions.AccountCommunity.DisableBuddyRequest,     // buddymanager.cpp:186, :243
+    };
     Ms2.Ui.BuddyBook buddies;
     /// <summary>CMentoringManager: the mentors, mentees, attendance and counts from the Mentoring packets (0xA6,
     /// mentoringmanager.cpp:255); live only. Its sends (Mentor 0xA1) go out while the game connection is up.</summary>
@@ -1569,7 +1578,11 @@ public partial class LiveSession : Node
         get
         {
             if (guilds != null) return guilds;
-            guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
+            guilds = new Ms2.Ui.GuildBook
+            {
+                Send = SendGuild,
+                RefuseInvite = () => GameOptions.AccountCommunity.DisableGuildRequest,   // m_refuseGuildInvite, flag 5
+            };
             guilds.HeadGuildName += HeadGuildName;
             guilds.PreloadPlayer += PreloadPlayer;
             // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
@@ -1679,6 +1692,8 @@ public partial class LiveSession : Node
     {
         Send = SendTrade, FindPlayer = TradePartner,
         BlockedMessage = () => Blocks.BlockedMessage(0x20), TradeBlocked = () => Blocks.Blocked(0x20),
+        // CGameOption's community block +8 (Unk_CommunityStateB m_bDisableTradeRequest, trademanagerex_1.cpp:388)
+        RefuseTrade = () => GameOptions.AccountCommunity.DisableTradeRequest,
     };
     Ms2.Ui.TradeBook trades;
     /// <summary>The trade sends (Trade 0x49).</summary>
@@ -1698,30 +1713,55 @@ public partial class LiveSession : Node
             if (a.Add?.User is { } u && u.CharacterId != CharacterId) yield return u;
     }
 
-    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
-    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
-    /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
-    readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
-    readonly Dictionary<int, long> proxyCharacters = new();       // proxy id -> character id, for the remove (command 4)
+    /// <summary>The players of WorldService's proxy map (m_930), the own one too.</summary>
+    readonly Ms2.Net.PlayerProxyMap playerProxies = new();
 
-    void KeepProxyHome(ProxyGameObj p)
+    void KeepPlayerProxy(ProxyGameObj p)
     {
         if (p.Command == 3)
         {
-            proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
-            proxyCharacters[p.ObjectId] = p.CharacterId;
+            playerProxies.Add(p);
+            PlayerProxyAdded?.Invoke(p);                          // AddProxyObject (worldservice_1.cpp:5180)
         }
-        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id)) proxyHomes.Remove(id);
+        else if (p.Command == 4)
+        {
+            if (playerProxies.Remove(p.ObjectId) is { } gone) PlayerProxyRemoved?.Invoke(gone.CharacterId);
+        }
+        else if (p.Command == 5 && playerProxies.Update(p) is { } held)
+            PlayerProxyChanged?.Invoke(held, p.UpdateFlags);      // scenestategame.cpp:11390
     }
 
-    /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
-    /// map holds only the field's players).</summary>
-    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId)
+    /// <summary>A player's proxy came (ProxyGameObj command 3): the windows' vfunc_3 (UIEntityEventDispatcher,
+    /// uientityeventlistener.cpp:146).</summary>
+    public event Action<ProxyGameObj> PlayerProxyAdded;
+    /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
+    public event Action<ProxyGameObj, int> PlayerProxyChanged;
+    /// <summary>The field's player proxies with their updates, the own one too.</summary>
+    public IReadOnlyCollection<ProxyGameObj> PlayerProxies => playerProxies.All;
+    /// <summary>The proxy of a character in the field with its updates (FindProxyObjectByOwner), else null.</summary>
+    public ProxyGameObj PlayerProxy(long characterId) => playerProxies.ByCharacter(characterId);
+
+    /// <summary>What UIPopUpMenu::FUN_141a7eb60 (uipartydialog.cpp:2064) reads of a player's proxy, as a user block; null
+    /// without a proxy. The own character has one.</summary>
+    public UserBlock ProxyUser(long characterId) => ProxyUser(playerProxies.ByCharacter(characterId));
+    /// <summary>The same for FindProxyObjectByName.</summary>
+    public UserBlock ProxyUserByName(string name) => ProxyUser(playerProxies.ByName(name));
+    static UserBlock ProxyUser(ProxyGameObj p) => p == null ? null : new UserBlock
     {
-        if (!proxyHomes.TryGetValue(characterId, out var h)) return null;
-        foreach (var u in FieldUsers()) if (u.CharacterId == characterId) return h;
-        return null;
-    }
+        AccountId = p.AccountId, CharacterId = p.CharacterId, Name = p.Name, Picture = p.Picture, Motto = p.Motto,
+        Level = p.Level, JobCode = p.JobCode, Job = p.Job,
+        AchievementCombat = p.AchievementCombat, AchievementAdventure = p.AchievementAdventure, AchievementLifestyle = p.AchievementLifestyle,
+    };
+
+    /// <summary>A player's proxy was removed (ProxyGameObj command 4), by character id: the windows' vfunc_4
+    /// (UIEntityEventDispatcher, uientityeventlistener.cpp:159).</summary>
+    public event Action<long> PlayerProxyRemoved;
+
+    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
+    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
+    /// uicommon.cpp:537) reads them. Null for a character without a proxy.</summary>
+    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId) => playerProxies.ByCharacter(characterId) is { } p
+        ? new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId) : null;
 
     static Ms2.Ui.AchieveData.Background trophyData;
     static string trophyDataDir;
@@ -1989,6 +2029,9 @@ public partial class LiveSession : Node
     /// <summary>The other player whose PC body the ray hit (<see cref="RemoteLayer.PopupTargetOf"/>); null without the field.</summary>
     public (int ObjectId, Ms2.Ui.Hud.PopupMenuTarget Target)? PopupTargetOf(ulong colliderId, Func<long, string, string> profileImage) =>
         remote?.PopupTargetOf(colliderId, profileImage);
+
+    /// <summary>The place (vfunc_18) of the player or pet the field menu is open on, by object id; null when it is not in the field.</summary>
+    public System.Numerics.Vector3? PopupTargetPlace(int objectId) => remote?.PositionOf(objectId) ?? remote?.NpcPositionOf(objectId);
 
     /// <summary>The other player of a character id as the couple cast reads it (<see cref="RemoteLayer.CouplePeerOf"/>).</summary>
     public Ms2.Ui.Skills.CouplePeer CouplePeerOf(long characterId) => remote?.CouplePeerOf(characterId);
@@ -2799,6 +2842,7 @@ public partial class LiveSession : Node
             StubHudData.Instance.VisitedFields = entry.Enter?.UnlockedMaps is { } maps ? new HashSet<int>(maps) : new HashSet<int>();   // DAT_143ab3058 (:2108-2114)
             StubHudData.Instance.LoadedFields.Clear();
             Me.Apply(entry.Enter);                 // the exp counters (OnServerEnter, scenestategame.cpp:2085-2086)
+            if (entry.Enter is { } enter) Guilds.NotifyNoticeIfChanged(enter.CharacterId);   // scenestategame.cpp:2126
         });
         GD.Print($"live: {entry.Early.Count} packets before the field: {Quests.All.Count} quests, {Items.All.Count} items, adventure claimed {Adventure.Claimed.Count}, missions {Adventure.Missions.Count}");
         Ms2.Ui.FieldEnter.Take(fieldEntry, entry.Field, Breakables, Liftables, LiftTargets, Vibrates);   // the login's field: its breakables and lifts wait for its entities
@@ -4215,8 +4259,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
-                proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
-                proxyCharacters.Clear();
+                playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))
@@ -5193,7 +5236,7 @@ public partial class LiveSession : Node
             {
                 var proxy = ProxyGameObj.Read(p.Reader());
                 Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
-                KeepProxyHome(proxy);
+                KeepPlayerProxy(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {
