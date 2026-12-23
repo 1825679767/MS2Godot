@@ -130,9 +130,13 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
     }
 
+    /// <summary>The window puts right what hangs on something else (what is chosen, what it shows of it) before anything is laid out.</summary>
+    protected virtual void BeforeSettle() { }
+
     /// <summary>Lays out what changed since the last time. The canvas calls it before it draws, a press before it looks for a part.</summary>
     public void Settle()
     {
+        BeforeSettle();
         for (int i = 0; i < areas.Count; i++)
         {
             var a = areas[i];

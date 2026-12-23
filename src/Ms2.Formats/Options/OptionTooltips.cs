@@ -32,6 +32,7 @@ public static class OptionTooltips
         ["pad_radial"] = "Hold the left stick button for a wheel of quick slots, emotes and calls.\n\n<FONT color='#FFD200' >Default: On. The original had no wheel.</FONT>",
         ["pad_prompt_style"] = "Which button art the game pad prompts use.\n\n<FONT color='#FFD200' >Default: Original (the game's own art for your pad).</FONT>",
         ["touch_mode"] = "Shows a stick, skill buttons and action buttons on the screen. A key or a gamepad hides them until the next touch.\n\n<FONT color='#FFD200' >Default: Auto (on for a touch device). On also shows them at a desktop, where the mouse is one finger.</FONT>",
+        ["touch_windows"] = "Opens the bag and other windows in a full screen layout with large buttons. A window that is open keeps its layout.\n\n<FONT color='#FFD200' >Default: Auto (on for a phone, off for a tablet or a desktop). On also uses them at a desktop.</FONT>",
         ["touch_size"] = "Size of the on-screen stick and buttons.\n\n<FONT color='#FFD200' >Default: 100%. Range 90 to 150%.</FONT>",
         ["touch_opacity"] = "How solid the on-screen controls are drawn.\n\n<FONT color='#FFD200' >Default: 80%. Range 30 to 100%.</FONT>",
         ["touch_left_handed"] = "Swaps the sides: the skill buttons on the left, the stick on the right.\n\n<FONT color='#FFD200' >Default: Off.</FONT>",

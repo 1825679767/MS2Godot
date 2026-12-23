@@ -29,7 +29,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
     sealed class AreaView
     {
         public PhoneArea Area;
-        public DrawLayer Root, Behind, Track, Thumb;
+        public DrawLayer Root, Behind, Picture, Track, Thumb;
         /// <summary>What stands still, and what is cut to the list's view and moves in it.</summary>
         public Sheet Still, Moving;
         public DrawLayer View;
@@ -59,7 +59,7 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
     protected PhoneCanvas(string movie, PhoneWindowHost host, UiAssets assets, PhoneArt art, PhoneInk ink, Func<string, Texture2D> image, Action<string> missing)
         : base(movie, host, host.Shown, assets, art.Slots, image, missing)
     {
-        (this.host, window, this.art, Ink, m) = (host, host.Shown, art, ink, art.Metrics);
+        (this.host, window, this.art, Ink, m) = (host, host.Shown, art, ink, host.Shown.M);
         ground = Box(PhoneArt.Rgb(0x1d232c), m.S(14));
         dark = Box(new Color(0, 0, 0, 0.8f), m.S(16));
         chosen = Box(default, m.S(14), m.S(9), PhoneArt.Rgb(0xffd21f));
@@ -73,6 +73,9 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
 
     /// <summary>What the slot of a part shows; null or an empty look = nothing.</summary>
     protected virtual BagSlotLook LookOf(PhoneArea area, PhonePart part) => null;
+
+    /// <summary>What the owner draws of an area itself, under its parts, each time the area is laid out.</summary>
+    protected virtual void DrawPicture(PhoneArea area, DrawLayer layer) { }
 
     // ---- items
 
@@ -92,11 +95,12 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
     {
         var v = new AreaView { Area = a, Root = Own(Ground, index) };
         v.Behind = Own(v.Root.Id, 0);
-        v.Still = NewSheet(Own(v.Root.Id, 1));
+        v.Picture = Own(v.Root.Id, 1);
+        v.Still = NewSheet(Own(v.Root.Id, 2));
         if (a.List == null) return v;
-        v.View = Own(v.Root.Id, 2);
+        v.View = Own(v.Root.Id, 3);
         v.Moving = NewSheet(Own(v.View.Id, 0));
-        v.Track = Own(v.Root.Id, 3);
+        v.Track = Own(v.Root.Id, 4);
         v.Thumb = Own(v.Track.Id, 0);
         return v;
     }
@@ -168,6 +172,8 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
             RenderingServer.CanvasItemAddRect(v.Behind.Id, R(a.Box), PhoneArt.Rgb(0x262d37), false);
             DrawLook(v.Behind, a.Look, a.Box);
         }
+        v.Picture.Clear();
+        DrawPicture(a, v.Picture);
         DrawSheet(v.Still, a.Parts);
         if (v.Moving != null)
         {
@@ -213,7 +219,12 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var p in parts)
         {
             DrawLook(s.Parts, p.Look, p.Box);
-            if (p.Kind != PhoneKind.Slot) { DrawInside(s.Parts, p, Vector2.Zero); continue; }
+            if (p.Kind != PhoneKind.Slot) 
+            {
+                DrawInside(s.Parts, p, Vector2.Zero);
+                if (p.Dot) dot.Draw(s.Parts.Id, new Rect2(p.Box.Right - m.S(42), p.Box.Y + m.S(12), m.S(30), m.S(30)));
+                continue;
+            }
             if (s.Used == s.Slots.Count)
                 s.Slots.Add(new SlotView { Pictures = Own(s.Root.Id, 1 + 2 * s.Used), Texts = Own(s.Root.Id, 2 + 2 * s.Used) });
             var slot = s.Slots[s.Used++];
