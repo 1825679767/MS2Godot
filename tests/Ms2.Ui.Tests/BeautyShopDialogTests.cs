@@ -1483,6 +1483,45 @@ public class BeautyShopDialogTests
         Assert.That(Rt.ToInt32(r.Host.Get(colorDp, "length")), Is.GreaterThan(0), "skin colour palette must be populated");
     }
 
+    /// <summary>GetPaletteId (@0x1418cbdc0, uibeautyshopdialog.cpp:2193-2205): the talking npc's own palette replaces the skin item's
+    /// when the colour table has one of the npc's id. Npc 11000072 sells ten colours more than the item's palette.</summary>
+    [GameData("kms")]
+    [Test]
+    public void TheSkinColoursAreTheTalkingNpcsPalette()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no avatar colour item 10100001, so no skin palette");
+        var r = new Rig();
+        var tables = r.Model.Tables;
+        var cust = new BeautyCustomize(new BeautyOwnAvatar(new MyCharacter
+        {
+            User = new UserBlock { Level = 10 }, Equips = new List<EquipItem>(), Outfit2 = new List<EquipItem>(),
+        }, _ => 0));
+        int Colours(int npc)
+        {
+            r.C.NpcPalette = npc;
+            var d = ItemColoringPayload.BuildBeautySkinColor(cust, WornEquipment.AvatarColorItemId, tables, shopPalette: r.C.ShopPalette);
+            return ((System.Collections.ICollection)d["skincolor"]).Count;
+        }
+        int own = tables.ItemModels.ForItem(tables.Items.Get(WornEquipment.AvatarColorItemId)).Palette;
+        Assert.That(Colours(0), Is.EqualTo(tables.ColorPalettes.Rows(own).Count).And.EqualTo(20));
+        Assert.That(Colours(11000072), Is.EqualTo(30));
+        Assert.That(Colours(11000001), Is.EqualTo(20), "an npc without a palette of its own");
+        Assert.That(r.C.ShopPalette, Is.EqualTo(0));
+    }
+
+    /// <summary>The shop palette on both data sets: every npc palette of the colour table is used, an id without one is 0.</summary>
+    [GameData]
+    [Test]
+    public void TheShopPaletteIsTheNpcsOnlyWhenTheTableHasIt()
+    {
+        var r = new Rig();
+        Assert.That(r.Model.Tables.ColorPalettes.Rows(11000072).Count, Is.GreaterThan(0));
+        r.C.NpcPalette = 11000072;
+        Assert.That(r.C.ShopPalette, Is.EqualTo(11000072));
+        r.C.NpcPalette = 11000001;
+        Assert.That(r.C.ShopPalette, Is.EqualTo(0));
+    }
+
     /// <summary>GMS2 companion for <see cref="SkinColorPagePopulatesSkinPaletteViaVfunc86"/>: GMS2 data has no item 10100001,
     /// so BuildBeautySkinColor returns null cleanly without throwing.</summary>
     [GameData("gms2")]

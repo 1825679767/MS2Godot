@@ -32,13 +32,15 @@ public sealed class BeautyShopFlow
     public bool IsOpen => Current != null;
 
     /// <summary>Opens the dialog. False when it is already open, or when there is no Customize to edit.</summary>
-    public bool Open()
+    /// <param name="npcPalette">UIBeautyShopDialog::SetPalette (uibeautyshopdialog.cpp:1784): the talking npc's id, 0 outside a talk.</param>
+    public bool Open(int npcPalette = 0)
     {
         if (IsOpen || CreateController == null) return false;
         var customize = CreateCustomize?.Invoke();
         if (customize == null) { Log("beauty shop: no own-avatar customize, the dialog stays shut"); return false; }
         var c = CreateController();
         c.Customize = customize;
+        c.NpcPalette = npcPalette;
         if (customize is BeautyCustomize bc) c.WireCommit(bc);
         c.Left += () => { if (!shuttingDown) ExitSubScene?.Invoke(); c.Close(); };
         c.Closed += () => { if (Current == c) Current = null; };
