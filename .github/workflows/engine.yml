@@ -106,8 +106,8 @@ jobs:
             -cJf dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz .
           tar -tJf dist/godot-4.8-stable-ms2-linux-x86_64.tar.xz
           # the template's function names, for engine/crash-names.py: a crash report has only addresses
-          tar -C "$WORK/godot/bin" -cf - godot.linuxbsd.template_release.x86_64.mono.debugsymbols |
-            xz -T0 > dist/godot-4.8-stable-ms2-symbols-linux-x86_64.tar.xz
+          XZ_OPT=-T0 tar -C "$WORK/godot/bin" -cJf dist/godot-4.8-stable-ms2-symbols-linux-x86_64.tar.xz \
+            godot.linuxbsd.template_release.x86_64.mono.debugsymbols
       - name: Upload engine
         uses: actions/upload-artifact@v4
         with:
@@ -201,7 +201,7 @@ jobs:
           cd "$WORK/godot/bin"
           zip -r -9 "$out" . -x 'build_deps/*' -x '*.debugsymbols'
           unzip -l "$out"
-          tar -cf - godot.windows.template_release.x86_64.mono.exe.debugsymbols | xz -T0 > "$symbols"
+          XZ_OPT=-T0 tar -cJf "$symbols" godot.windows.template_release.x86_64.mono.exe.debugsymbols
       - name: Upload engine
         uses: actions/upload-artifact@v4
         with:
