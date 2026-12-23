@@ -85,6 +85,13 @@ public class UgcItemEditDialogTests
                     Terms.Add(b);
                     return b;
                 },
+                ShowVoucherBox = (bit, title, coupon, text, cb) =>
+                {
+                    var b = new MessageBoxData(0x1c) { Title = title, Msg = text, Callback = cb };
+                    b.SetCheckbox1(coupon, true);
+                    Terms.Add(b);
+                    return b;
+                },
                 Notice = Notices.Add,
                 Design = id => id == 11100001 ? new UgcDesignInfo(id, 1, 1, 100) : null,
                 Designs = () => new[] { new UgcDesignInfo(11100001, 1, 1, 100) },
@@ -830,7 +837,11 @@ public class UgcItemEditDialogTests
         r.C.VoucherCount = () => 99;
         Assert.That(r.C.OnClickMake(0), Is.True);
         var box = r.Terms[0];
-        Assert.That(box.Check1, Is.EqualTo("Voucher"));
+        var t = r.C.Model.Tables;
+        Assert.That(box.Type, Is.EqualTo(0x1c), "the terms box with two check boxes");
+        Assert.That(box.Check1, Does.Contain("Voucher"));
+        Assert.That(box.Check1, Is.EqualTo(t.ReplaceObjectAndValueWords(
+            Ms2.Quest.ClientFormat.Format(t.Common("s_ugc_edit_terms_coupon_agree"), "Voucher"), r.C.Model.ShownSelfName)));
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Has.Count.EqualTo(1));
         Assert.That(r.Sent[0].Meret, Is.EqualTo(1));

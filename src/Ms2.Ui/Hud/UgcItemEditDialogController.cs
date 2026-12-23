@@ -100,6 +100,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     /// <summary>ShowTermsMessageBoxWithCallback (bit, title, text, callback): the price boxes' terms box.</summary>
     public Func<int, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowTermsBox = MessageBoxQueue.ShowTermsWithCallback;
+    /// <summary>FUN_140d74b20 (bit, title, coupon label, text, callback): the terms box with the voucher check box.</summary>
+    public Func<int, string, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowVoucherBox = MessageBoxQueue.ShowTermsCouponWithCallback;
     /// <summary>CUGCDesignTable::GetData(item id): null for an unknown design.</summary>
     public Func<int, UgcDesignInfo> Design = _ => null;
     /// <summary>The visible designs (CUGCDesignTable's map).</summary>
@@ -930,8 +932,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         string priceText = EditItem == null ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
         string title = ClientFormat.Format(Model.Tables.Common(0x9d3) ?? "", priceText);
         string text = Model.Tables.Common(0x9cf) ?? "";
-        var box = ShowTermsBox(0, title, text, voucher != null ? OnMeratPriceBox : OnMesoPriceBox);
-        if (voucher != null) box.SetCheckbox1(voucher, true);
+        // the voucher check box's label: the voucher's name in s_ugc_edit_terms_coupon_agree, its josa words resolved (FUN_140d74b20)
+        var box = voucher != null
+            ? ShowVoucherBox(0, title, Model.Tables.ReplaceObjectAndValueWords(ClientFormat.Format(ByKey("s_ugc_edit_terms_coupon_agree"), voucher), Model.ShownSelfName), text, OnMeratPriceBox)
+            : ShowTermsBox(0, title, text, OnMesoPriceBox);
         box.Append(price);
         return true;
     }
