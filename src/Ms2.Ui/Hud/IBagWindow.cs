@@ -10,7 +10,7 @@ public sealed record BagTab(string Label, string Tooltip, int Tab);
 /// controller otherwise sets on the movie's objects. The controller keeps the bag's logic and packets; the window only shows
 /// it and reports input back through <see cref="UiController.OnCallback"/> and <see cref="InventoryController.SelectTabButton"/>.
 /// </summary>
-public interface IBagWindow
+public interface IBagWindow : IItemSearchField
 {
     /// <summary>Makes the window on its host's stage and gives the clip the dialog's placing, layer and drag work on.</summary>
     Ms2.Avm2.AsObject Open(UiHost host);
@@ -48,12 +48,4 @@ public interface IBagWindow
     void ShowSlot(int slot) => ScrollToRow(slot / BagWindow.Columns);
     void CooldownStart(int slot, float remain, float total);
     void CooldownEnd(int slot);
-
-    string SearchText { get; }
-    bool SearchFocused { get; }
-    void FocusSearch(bool on);
-    void ClearSearch();
-    void SetCandidates(IReadOnlyList<string> names);
-    /// <summary>The window itself takes or drops the keyboard focus.</summary>
-    void FocusWindow(bool on);
 }

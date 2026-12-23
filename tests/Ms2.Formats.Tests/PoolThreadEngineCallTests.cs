@@ -341,6 +341,9 @@ public class PoolThreadEngineCallTests
             "the field material list check: the worker only collects and waits for the finalizers, so that unused material copies are " +
             "destroyed off the main thread while the main thread goes through the list (the case it checks); the scene waits for the " +
             "task in every round"),
+        new("tests/UiAssetsShareCheck.cs", "new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie", null,
+            "the shared layout check: four readers on purpose at once, as NativeWindowArt's worker reads (UiAssets.ReadLayout under " +
+            "its lock, LayoutSymbols; pack reads and JSON, no engine); the check waits for all four"),
     };
 
     static readonly Regex Entry = new(

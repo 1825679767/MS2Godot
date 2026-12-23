@@ -452,4 +452,12 @@ public class SmartPushTests
         var tables = GameTables.Shared(packs, "en");
         Assert.That(tables.SmartPush.Count, Is.GreaterThan(0));
     }
+
+    [Test]
+    public void ARowsActionValueIsFoundByItsPush()
+    {
+        var t = new SmartPushTable(XDocument.Parse(Xml), _ => true, XDocument.Parse(PackageXml));
+        Assert.That(t.ActionValueOf("AutoFishing"), Is.EqualTo(70000006));
+        Assert.That(t.ActionValueOf("Nothing"), Is.Zero);
+    }
 }

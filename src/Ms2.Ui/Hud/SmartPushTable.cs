@@ -102,6 +102,15 @@ public sealed class SmartPushTable
 
     public IEnumerable<Data> All => rows.Values;
 
+    /// <summary>The m_nActionValue of the row whose push is <paramref name="content"/> (Unk_SsPushMgr::FUN_FindPush, then its m_data,
+    /// uisystemshopdialog.cpp:275, :327); 0 without one.</summary>
+    public int ActionValueOf(string content)
+    {
+        foreach (var row in rows.Values)
+            if (row.Content == content) return row.ActionValue;
+        return 0;
+    }
+
     /// <summary>GetPackageCount (@0x1408115a0, smartpushtable.cpp:253): count of packages for <paramref name="content"/>.</summary>
     public int GetPackageCount(string content) =>
         !string.IsNullOrEmpty(content) && packages.TryGetValue(content, out var list) ? list.Count : 0;

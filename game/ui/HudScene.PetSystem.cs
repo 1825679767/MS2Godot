@@ -146,6 +146,7 @@ public partial class HudScene
         c.ItemSoundByUid = uid => { if (BagItem(uid) is { } i) PlayItemSound(i.Data); };   // PlayItemSoundByUid
         c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);
         c.WornFor = item => inventory?.WornCompare(item);
+        c.DaggerSwap = (item, worn) => inventory?.PlayDaggerSwap(item, worn);
         c.IsContentShutdown = id => live.ContentShutdown.IsShutdown(id);
         c.GameExit = () => ShowGameExitBox(hudModel.Tables.Common);
         c.GameOption = () => OpenGameOption(0);

@@ -1711,4 +1711,35 @@ public class GuildBookTests {
         b.Apply(new GuildMessage(0x28) { Accepted = false });
         Assert.That((championConfirms, boxes.Count, notices.Last()), Is.EqualTo((1, 1, "c3c0")));
     }
+
+    /// <summary>The gift against what changed while its window was open: each check reads the guild of the press, so a receiver who left,
+    /// a count that went down and a master who handed over are each refused, and nothing is sent.</summary>
+    [Test]
+    public void TheStorageGiftFollowsWhatChangedWhileItsWindowWasOpen()
+    {
+        var sent = new List<IOutPacket>();
+        var b = GuildDialogTests.InGuild();
+        b.Send = sent.Add;
+        b.ItemSlotMax = _ => 9;
+        b.ItemHasStringTag0xd7 = _ => false;
+        var notices = new List<string>();
+        b.Notice += (t, _, _) => notices.Add(t);
+        var bo = new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 5, Triple = (0, 0, 0) };
+        b.Info.Members.Add(bo);
+        b.Apply(new GuildMessage((byte)0x6e) { StorageItem = Item(1, 0, 5) });
+        b.Apply(new GuildMessage((byte)0x6e) { StorageItem = Item(1, 0, 1) });
+        Assert.That(b.SendStorageGift(Item(1, 0, 2), "Bo"), Is.False, "fewer are left");
+        b.Info.Members.Remove(bo);
+        Assert.That(b.SendStorageGift(Item(1, 0, 1), "Bo"), Is.False, "the member left");
+        b.Info.Members.Add(bo);
+        b.Info.MasterCharId = 13;
+        b.Info.Members[0].Grade = 1;
+        bo.Grade = 0;
+        Assert.That(b.SendStorageGift(Item(1, 0, 1), "Bo"), Is.False, "the master handed over");
+        Assert.That(notices, Is.EqualTo(new[] { "s_guild_err_storage_not_enough_count", "c40d", "c416" }));
+        Assert.That(sent, Is.Empty);
+        b.PlayerName = () => "Bo";
+        Assert.That(b.SendStorageGift(Item(1, 0, 1), "Ma"), Is.True, "the new master may");
+        Assert.That(sent, Has.Count.EqualTo(1));
+    }
 }

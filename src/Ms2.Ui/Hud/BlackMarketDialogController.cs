@@ -152,7 +152,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>vfunc_72: dead while open → the dead notice and close.</summary>
     public void CheckDead()
     {
-        if (!IsDead() || IsClosed) return;
+        if (IsClosed || CloseAsked || !IsDead()) return;   // once: the close plays its tween
         Notice(CommonKey("s_blackmarket_error_not_useable_by_dead"));
         Close();
     }
@@ -378,9 +378,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         _ => null,
     };
 
-    /// <summary>vfunc_15: the current page's vfunc_5 each frame.</summary>
+    /// <summary>vfunc_15: the current page's vfunc_5 each frame, after vfunc_72's death check.</summary>
     public void Process()
     {
+        CheckDead();
         if (Root == null || IsClosed) return;
         if (curPage == 0) search.Tick();
         else if (curPage == 1) register.Tick();
@@ -1219,7 +1220,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         readonly BlackMarketDialogController d;
         readonly Request request = new();
-        readonly List<BlackMarketTable.Tab> tabs = new();
+        /// <summary>m_tabs: the tabs shown so far by id. The second list's tabs join when their main tab is picked.</summary>
+        readonly Dictionary<int, BlackMarketTable.Tab> tabs = new();
         object page, itemList, inputName;
         BlackMarketSearch cond;
         int pending, optionId = -1;
@@ -1307,7 +1309,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     {
                         int first = Rt.ToInt32(Arg(a, 0)), count = Rt.ToInt32(Arg(a, 1));
                         int pos = first < d.Book.SearchProducts.Count ? first : -1;
-                        Host.Invoke("buildPage", Rows(first, first + count, pos), count);
+                        // the count is the whole list's, not the page's (FillSearchResults @0x140f0f0f0, uiblackmarketpage.cpp:796)
+                        Host.Invoke("buildPage", Rows(first, first + count, pos), d.Book.SearchProducts.Count);
                         r = true;
                     }
                     Host.Set(Arg(a, 2), "result", r);
@@ -1352,13 +1355,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return false;
         }
 
-        /// <summary>AppendTabs: each tab as {label, id, priority} into the list and m_tabs, with its children when it shows them.</summary>
+        /// <summary>AppendTabs (@0x140f0e7b0, uiblackmarketpage.cpp:700): each tab as {label, id, priority} into the list and
+        /// by its id into m_tabs, with its children when it shows them.</summary>
         void AppendTabs(List<object> list, IEnumerable<BlackMarketTable.Tab> from)
         {
             foreach (var t in from)
             {
                 list.Add(new Dictionary<string, object> { ["label"] = t.Name, ["id"] = t.Id, ["priority"] = t.Priority });
-                tabs.Add(t);
+                tabs[t.Id] = t;
                 if (t.ShowIncludeLowTab) AppendTabs(list, t.Children);
             }
         }
@@ -1380,22 +1384,25 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             });
         }
 
-        BlackMarketTable.Tab FindTab(int id) => tabs.FirstOrDefault(t => t.Id == id);
+        BlackMarketTable.Tab FindTab(int id) => tabs.GetValueOrDefault(id);
 
-        /// <summary>FillSubTabArray: ret.array = the tab's children when the tab is found and does not show them itself.</summary>
+        /// <summary>
+        /// FillSubTabArray (@0x140f0efe0, uiblackmarketpage.cpp:784): ret.array = the tab's children through
+        /// <see cref="AppendTabs"/>, so a search finds the picked one in m_tabs (@0x140f0f310 looks it up there and sends
+        /// nothing without it). The array is always set: an empty one for a tab that shows its children itself or has none
+        /// turns the second list off, without one the movie keeps the last tab's list and searches by it.
+        /// </summary>
         void FillSubTabArray(object ret, int id)
         {
-            if (FindTab(id) is not { } t || t.ShowIncludeLowTab) return;
             var list = new List<object>();
-            foreach (var c in t.Children)
-                list.Add(new Dictionary<string, object> { ["label"] = c.Name, ["id"] = c.Id, ["priority"] = c.Priority });
+            if (FindTab(id) is { ShowIncludeLowTab: false } t) AppendTabs(list, t.Children);
             Host.Set(ret, "array", list);
         }
 
-        /// <summary>BuildOptionLists: the tab's option stat lists when its option is new, then autoCompleteName, optionId, result.</summary>
+        /// <summary>BuildOptionLists (@0x140f0e940, uiblackmarketpage.cpp:719): the tab's option stat lists when its option is new, then autoCompleteName, optionId, result.</summary>
         void BuildOptionLists(object ret, int id)
         {
-            var t = d.Table.GetTab(id) ?? FindTab(id);
+            var t = FindTab(id);
             if (t == null) return;
             int opt = t.OptionId;
             if (opt >= 0 && optionId != opt && d.Table.OptionStats((uint)opt) is { Length: > 0 } stats)
@@ -1507,14 +1514,25 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             return list;
         }
 
-        /// <summary>BuildItemList(a, b, p): the answer of the pending search → buildItemList(rows, count, a == 0).</summary>
+        /// <summary>
+        /// BuildItemList (@0x140f0d990, uiblackmarketpage.cpp:580): the answer of the pending search → buildItemList(rows, total,
+        /// first == 0). The total is the row walk's return (@0x140f15350, :1737), the length of the whole list: the movie makes
+        /// its page count from it.
+        /// Two differences from the original, both on purpose. It walks an added batch from the old last row, which shows that row
+        /// again and leaves out a later one; here the walk starts at the first new row. And when the asked batch is empty (the
+        /// results end exactly at a batch of 70), the original gives the whole length all the same: its movie opens a page that does
+        /// not exist and fills it with the first rows again. Here the movie gets 0, which is its own way to stay on the page and
+        /// switch the next button off, and then its item count back.
+        /// </summary>
         public void BuildItemList(int first, int end, int tail)
         {
             if (Host?.Entity == null || cond == null || cond.MajorCategory != pending) return;
             pending = 0;
-            // The client walks from the old tail position; the next one is the first new row.
-            var rows = Rows(first, end, tail + 1 < d.Book.SearchProducts.Count ? tail + 1 : -1);
-            Host.Invoke("buildItemList", rows, rows.Count, first == 0);
+            int total = d.Book.SearchProducts.Count;
+            bool added = first < total;
+            var rows = added ? Rows(first, end, tail + 1) : new List<object>();
+            Host.Invoke("buildItemList", rows, added ? total : 0, first == 0);
+            if (!added && first > 0) Host.Invoke(page, "offsetTotalItemCount", total);
         }
 
         /// <summary>UpdateItem(entry, state): the row's state, price and count.</summary>

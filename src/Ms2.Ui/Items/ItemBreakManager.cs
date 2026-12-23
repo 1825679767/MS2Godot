@@ -154,8 +154,8 @@ public sealed class ItemBreakManager
     /// <summary>CItem::FUN_140526190 (@0x140526190, item.cpp:1793): gacha box dismantle check via GachaDismantleId.</summary>
     public static bool IsGachaBoxBreakable(Item it, GachaBoxTable gacha, ItemDataTable items)
     {
-        if (it?.Record is not { GachaDismantleId: not 0 } r || gacha == null || items == null) return false;
-        return gacha.Coin(r.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
+        if (it is not { GachaDismantleId: not 0 } || gacha == null || items == null) return false;
+        return gacha.Coin(it.GachaDismantleId) is { ItemId: > 0, Count: > 0 } c && items.Get(c.ItemId) != null;
     }
 
     object wiredOwner;

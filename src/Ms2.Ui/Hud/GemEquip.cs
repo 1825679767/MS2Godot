@@ -217,6 +217,16 @@ public sealed class GemEquip
         return changed;
     }
 
+    /// <summary>PCGemEquip::IsSlotHidden (@0x1412706f0, gemslot_2.cpp:219-225): the flag of the first worn transparency gem for a
+    /// slot index (0 the cap); false without one.</summary>
+    public static bool IsSlotHidden(IReadOnlyList<Ms2.Net.Packets.EquipItem> gems, int slot)
+    {
+        for (int i = 0; gems != null && i < gems.Count; i++)
+            if (gems[i] is { GemType: TransparencyType, GemHidden: var flags })
+                return flags != null && slot >= 0 && slot < flags.Length && flags[slot];
+        return false;
+    }
+
     /// <summary>
     /// The slots a character record's transparency gem hides on its window avatar: UIPCInfoDialog::FUN_14132c330
     /// (uipcinfodialog.cpp:436-446) wears each of the record's gems on the AvatarPC (PCGemEquip::EquipItem, gemslot_2.cpp:270

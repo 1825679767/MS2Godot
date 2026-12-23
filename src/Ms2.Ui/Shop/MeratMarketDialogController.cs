@@ -205,6 +205,10 @@ public sealed partial class MeratMarketDialogController : UiController
     /// flavour (mode 0x68), else a category request (mode 0x65, or 0x1b with the condition).</summary>
     public bool SendPending { get; private set; }
     public bool SearchPending { get; private set; }
+    /// <summary>The tab the last search was sent from, -1 before one and after the close. The client fills whatever page is up with any
+    /// answer that comes; here an answer that comes for a search of an earlier window, or of a tab that was left, fills nothing
+    /// (<see cref="ShowSearchPage"/>).</summary>
+    int searchTab = -1;
     /// <summary>The tabs whose page was filled (GetTabCount / MarkTab).</summary>
     readonly bool[] loaded = new bool[TabCount];
     object layerPage;
@@ -312,6 +316,7 @@ public sealed partial class MeratMarketDialogController : UiController
         layerPage = null;
         Array.Clear(loaded);
         SendPending = SearchPending = false;
+        searchTab = -1;
         eventTabAdded = LimitedShown = loadDone = queryOpened = bannersDirty = starShopDirty = false;
         lastTickSecond = lastRandomRefreshTime = 0;
         ClearQuery();
@@ -1128,6 +1133,13 @@ public sealed partial class MeratMarketDialogController : UiController
         data.Add(("dpDropDownJobSelectedIndex", selected));
     }
 
+    /// <summary>RefreshHome (uimeratmarketdialog.cpp:6527), the 0x6e packet: the open home page asks its list again.</summary>
+    public void RefreshHome()
+    {
+        if (Host?.Entity == null || IsClosed || CloseAsked || Tab != 0) return;
+        SelectCategory(ShopKindOf(Tab), 10);
+    }
+
     /// <summary>SelectCategory (@0x1412f9990): a shop category asks the shop's list.</summary>
     void SelectCategory(int kind, int category)
     {
@@ -1216,7 +1228,7 @@ public sealed partial class MeratMarketDialogController : UiController
         if (Tab == 8) { SearchAll(args[0], false); SearchReset = refresh; return true; }
         int category = (int)Rt.ToNumber(Host.Get(args[0], "categoryIndex"));
         Category = category;
-        if (IsShopCategory(category)) return true;
+        if (IsShopCategory(category)) { if (searchTab == Tab) searchTab = -1; return true; }   // the shop's own list: a late search answer does not replace it
         FillSearchData(args[0], false);
         SearchCategory = category;
         SearchText = "";
@@ -1262,6 +1274,7 @@ public sealed partial class MeratMarketDialogController : UiController
         var cond = new MeratSearchCond(SearchCategory, (byte)GenderCode(SearchGender), MeratProductRules.JobBit(SearchLevel), (byte)SearchSort, SearchText,
             page, page, (byte)SearchCurrency, (byte)(SearchReset ? 1 : 0), ConditionTail);
         cond = MeratSearchCond.ForPage(cond, page, SearchBack);
+        searchTab = Tab;
         // SendMeretMarketMode104(m_spSearch, m_spSearch->m_48) (uimeratmarketdialog.cpp:936): the trailer is the condition's tab index
         Send(SearchPending ? new MeretMarketSortedSearchRequest(cond, (byte)SearchTabIndex) : new MeretMarketSearchRequest(cond));
         SearchPending = false;

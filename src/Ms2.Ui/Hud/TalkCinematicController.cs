@@ -309,8 +309,8 @@ public sealed class TalkCinematicController : UiController
     public Func<bool> BoxFree = () => MessageBoxQueue.IsIdle;
     /// <summary>FUN_14151f200: the shown box closes and the newest queued one shows (a listener's answer).</summary>
     public Action NextBox = MessageBoxQueue.Next;
-    /// <summary>FUN_14151f460: the queue dropped and every box closed with the result.</summary>
-    public Action<int> ClearBoxes = MessageBoxQueue.Clear;
+    /// <summary>Takes back one box of this window.</summary>
+    public Action<MessageBoxData> CloseBox = MessageBoxQueue.Withdraw;
     /// <summary>FUN_141275260(id, 1, 1): the common string <c>id</c> as a system notice (cinematiccomponent.cpp:1080, :1088).</summary>
     public event Action<int> SystemNotice;
     /// <summary>s_nextKey (cinematiccomponent.cpp:45): SkipTalk, CNext and CDistractor play it.</summary>
@@ -1680,29 +1680,35 @@ public sealed class TalkCinematicController : UiController
             if (msg != 0x493e2) return;
             bool hard = owner.JobChangeHard();
             if (!owner.BoxFree()) return;
-            owner.ShowBox(MessageBoxQueue.CreateWithCallback(MessageBoxData.Common(hard ? 0x75 : 0x7cb), 1, (button, _) =>
+            confirm = MessageBoxQueue.CreateWithCallback(MessageBoxData.Common(hard ? 0x75 : 0x7cb), 1, (button, _) =>
             {
                 // OnMessage @0x141080780 (:984-1002): the box closes first (FUN_14151f200), so the talk's end below finds no box
-                // to clear; a box answered after this component left goes to nobody (the dtor closed it with 1).
+                // to close; a box answered after this component left goes to nobody (the dtor took it back).
+                confirm = null;
                 owner.NextBox();
                 if (released || button != 0) return false;
                 owner.SendJobChange?.Invoke();
                 owner.EndTalk();
                 owner.CloseJobChangeDialog?.Invoke();
                 return false;
-            }));
+            });
+            owner.ShowBox(confirm);
         }
 
         bool released;
+        /// <summary>The confirm box asked and not answered yet.</summary>
+        MessageBoxData confirm;
 
-        /// <summary>The component's dtor: CChangeJobComponent's (@0x141080610, :960-964) closes every box with 1 (FUN_14151f460)
-        /// and the job change dialog. The other components' dtors only free their members.</summary>
+        /// <summary>The component's dtor: CChangeJobComponent's (@0x141080610, :960-964) closes the confirm box and the job change
+        /// dialog. The client's FUN_14151f460(1) closes every box, also another window's or an invitation's, which would then go
+        /// unanswered. The other components' dtors only free their members.</summary>
         public void Release()
         {
             if (released) return;
             released = true;
             if (kind != Kind.ChangeJob) return;
-            owner.ClearBoxes(1);
+            if (confirm != null) owner.CloseBox(confirm);
+            confirm = null;
             owner.CloseJobChangeDialog?.Invoke();
         }
 
