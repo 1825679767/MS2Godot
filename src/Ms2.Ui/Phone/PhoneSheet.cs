@@ -35,10 +35,13 @@ public sealed class PhoneSheet
     /// <summary>Said in the middle when there is nothing to show.</summary>
     public string Empty = "";
     public bool Nothing;
+    /// <summary>The head has no room for <see cref="Limit"/>.</summary>
+    internal bool LimitBelow;
 
     public void Clear()
     {
         (Slot, Binding, Name, Under, Limit, Tab, Main, Nothing) = (-1, null, "", "", "", 0, null, false);
+        LimitBelow = false;
         (NameColor, UnderColor, LimitColor) = (PhoneKit.White, 0xccd2da, 0x9be04a);
         Tabs.Clear(); Lines.Clear(); Row.Clear(); Small.Clear();
     }
@@ -83,7 +86,7 @@ public abstract partial class PhoneWindow
         SheetLines(a, sheet, new PhoneRect(content.X, y, content.W, bottom - y));
     }
 
-    /// <summary>The picture, the name and the lines under it, in <paramref name="box"/>. For a window that places the head itself.</summary>
+    /// <summary>The picture, the name and the lines under it, in <paramref name="box"/>; before <see cref="SheetLines"/>. For a window that places the head itself.</summary>
     protected void SheetHead(PhoneArea a, PhoneSheet sheet, PhoneRect box)
     {
         a.Parts.Add(new PhonePart { Name = a.Name + " picture", Kind = PhoneKind.Slot, Look = PhoneLook.Slot, Box = new PhoneRect(box.X, box.Y, box.H, box.H), Slot = sheet.Slot, Binding = sheet.Binding });
@@ -93,7 +96,9 @@ public abstract partial class PhoneWindow
         if (names[0].EndsWith('\u2026') || size < M.S(40)) (names, size) = Kit.Fit(sheet.Name, M.S(40), w, box.H - 2 * under, 2);
         foreach (var n in names) texts.Add((n, size, sheet.NameColor));
         if (sheet.Under.Length > 0) texts.Add((sheet.Under, under, sheet.UnderColor));
-        if (names.Length == 1 && sheet.Limit.Length > 0) texts.Add((sheet.Limit, under, sheet.LimitColor));
+        // three lines have room: with a name of two and a line under it, the limit is the first of the lines
+        sheet.LimitBelow = sheet.Limit.Length > 0 && texts.Count > 2;
+        if (sheet.Limit.Length > 0 && !sheet.LimitBelow) texts.Add((sheet.Limit, under, sheet.LimitColor));
         // every line stands in the middle of an equal share of the picture's height
         for (int i = 0; i < texts.Count; i++)
         {
@@ -127,7 +132,9 @@ public abstract partial class PhoneWindow
         list.View = new PhoneRect(room.X, room.Y + (room.H - whole * pitch) / 2, room.W, whole * pitch);
         list.Row = pitch;
         int y = 0, n = 0;
-        foreach (var line in sheet.Lines)
+        IEnumerable<PhoneLine> lines = sheet.Lines;
+        if (sheet.LimitBelow) lines = lines.Prepend(new PhoneLine(PhoneLineKind.Small, sheet.Limit, sheet.LimitColor));
+        foreach (var line in lines)
         {
             int size = line.Kind switch { PhoneLineKind.Head => head, PhoneLineKind.Small => small, _ => main };
             int x = line.Kind is PhoneLineKind.Head or PhoneLineKind.Small ? 0 : g, right = room.W - g;
