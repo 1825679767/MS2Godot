@@ -197,11 +197,33 @@ public class MicrogameManagerTests
         var got = new List<int>();
         var box = new MicrogameBox(tag, "text", "", 0, 4, seconds, label).Create(got.Add, "label");
         Assert.That(box.EnterAllowed, Is.False);
-        Assert.That((box.Type, box.Msg, box.Extra, box.Modaless, box.NoInputBlock), Is.EqualTo((1, "text", tag, true, true)));
+        bool waiting = label != 0, request = tag is MicrogameManager.RpsRequestTag or MicrogameManager.DanceRequestTag;
+        Assert.That((box.Type, box.Msg, box.Extra, box.Modaless, box.NoInputBlock), Is.EqualTo((waiting ? 0 : 1, "text", tag, false, request)));
+        Assert.That(box.Sound, Is.EqualTo(MessageBoxData.SoundName(waiting ? 2 : 3)));
         Assert.That(box.HasTimer, Is.EqualTo(seconds > 0));
         Assert.That(box.Btn0 == "label", Is.EqualTo(label != 0));
         Assert.That(box.InvokeCallback(1, null), Is.True);
         Assert.That(got, Is.EqualTo(new[] { 1 }), "the button goes to the owner");
+    }
+
+    /// <summary>The waiting box has the cancel alone (microgamemanagercli.cpp:253, :522), so neither a button nor Esc closes it without
+    /// taking the challenge back; its time running out sends nothing (uibannereventlistener.cpp:216) and the state waits for the server.</summary>
+    [Test]
+    public void TheWaitingBoxHasTheCancelAloneAndATimeoutSendsNothing()
+    {
+        foreach (bool dance in new[] { false, true })
+            foreach (bool timeout in new[] { false, true })
+            {
+                var e = new Env();
+                if (dance) e.M.OnPacket(new DanceRequestSentMessage(1, 4)); else e.M.OnPacket(new RpsRequestSentMessage(4));
+                int sent = e.Sent.Count, state = e.M.State;
+                var box = e.Boxes.Single().Create(b => e.M.WaitingBoxResult(b), "Cancel");
+                Assert.That((box.Btn0, box.Btn1, box.Btn2, box.EscapeButton), Is.EqualTo(("Cancel", "", "", 0)));
+                if (timeout) box.OnPopupTimerComplete(true);
+                box.InvokeCallback(box.EscapeButton, null);
+                Assert.That(e.Sent.Count - sent, Is.EqualTo(timeout ? 0 : 1), $"dance {dance} timeout {timeout}");
+                Assert.That(e.M.State, Is.EqualTo(timeout ? state : MicrogameManager.StateIdle));
+            }
     }
 
     [Test]

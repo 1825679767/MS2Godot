@@ -18,18 +18,28 @@ public sealed record MicrogameBox(string Tag, string Text, string Name, int Valu
     /// (microgamemanagercli.cpp:231, 252, 501, 521), the banner listeners' close question (uibannereventlistener.cpp:176, 268) and the
     /// event windows' own (uirpseventdialog.cpp:246, uicoupledanceeventdialog.cpp:274).
     /// </summary>
+    /// <remarks>A waiting box (microgamemanagercli.cpp:246-254, :515-523) is type 0 with the cancel as its only button
+    /// (SetButtonLabelIds(0x476, 0, 0)), so Esc cancels too; one whose time ran out answers <see cref="TimedOut"/> (its results return at
+    /// GetTimer().m_nButton != 0, uibannereventlistener.cpp:216). The others are type 1 (yes / no). Only the two request boxes let the player
+    /// walk on (FUN_141a02460(1), :230, :500), and none is modaless.</remarks>
     public MessageBoxData Create(Action<int> answered, string cancelLabel)
     {
-        var box = MessageBoxQueue.CreateWithCallback(Text, 1, (button, _) => { answered(button); return true; });
-        box.SetButtonPreset(1);
+        bool waiting = CancelLabelId != 0;
+        var box = MessageBoxQueue.CreateWithCallback(Text, waiting ? 0 : 1, (button, d) =>
+        {
+            answered(waiting && d.Timer.Button != 0 ? TimedOut : button);
+            return true;
+        });
         box.Extra = Tag;
-        if (CancelLabelId != 0) box.Btn0 = cancelLabel ?? "";
+        if (waiting) box.SetButtonLabels(cancelLabel, "", "");
         if (Seconds > 0) box.SetTimer(Seconds, 1, MessageBoxData.Common(0x2b8));
-        box.NoInputBlock = true;
-        box.Modaless = true;
+        box.NoInputBlock = Tag is MicrogameManager.RpsRequestTag or MicrogameManager.DanceRequestTag;
         box.EnterAllowed = false;
         return box;
     }
+
+    /// <summary>The answer of a waiting box whose time ran out: no cancel goes out, the server ends the request.</summary>
+    public const int TimedOut = -1;
 }
 
 /// <summary>
