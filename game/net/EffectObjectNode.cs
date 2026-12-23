@@ -44,7 +44,7 @@ public sealed class EffectObjectModel
     public ModelData Data { get; private init; }
     /// <summary>The model's built meshes, shared by every actor of it (<see cref="ModelBuilder.Build(ModelData, string, Dictionary{ModelMesh, ArrayMesh})"/>).</summary>
     public readonly Dictionary<ModelMesh, ArrayMesh> Meshes = new();
-    string archive, folder;
+    string archive, folder, nif;
     readonly Dictionary<int, Clip> clips = new();
 
     public sealed class Clip
@@ -79,7 +79,7 @@ public sealed class EffectObjectModel
             // the model's textures sit with the effect textures (or the npc ones)
             foreach (string a in (ReadOnlySpan<string>)[EffectArchive, NpcArchive])
                 if (Array.IndexOf(mb.TextureArchives, a) < 0) mb.TextureArchives = [.. mb.TextureArchives, a];
-            return new EffectObjectModel { Kfm = kfm, Data = mb.LoadModel(archive, nif), archive = archive, folder = folder };
+            return new EffectObjectModel { Kfm = kfm, Data = mb.LoadModel(archive, nif), archive = archive, folder = folder, nif = nif };
         }
         return null;
     }
@@ -104,7 +104,7 @@ public sealed class EffectObjectModel
             {
                 if (packs.Exists(archive, entry))
                 {
-                    var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), seq.Name);
+                    var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), seq.Name).On(Data, Kfm.Root);
                     var anim = ClipCache.Build(kf, Data);
                     c = new Clip { Kf = kf, Anim = anim, Name = new StringName("e" + seq.Id) };
                 }
@@ -113,6 +113,9 @@ public sealed class EffectObjectModel
         }
         return clips[id] = c;
     }
+
+    /// <summary>The nif's own controllers beside the sequences on the actor <paramref name="visual"/> (<see cref="FreeControllers.PlayOn"/>).</summary>
+    public void PlayFree(Node3D visual, PackSet packs, ModelBuilder mb) => FreeControllers.PlayOn(visual, packs, mb.Spec, archive, folder, nif, Kfm, Data);
 
     /// <summary>Every sequence built, for the preload (the cast then builds nothing).</summary>
     public void BuildAll(PackSet packs, ModelBuilder mb)
@@ -231,6 +234,7 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
         actor = mb.Build(model.Data, "EffectObject", model.Meshes);
         actor.TopLevel = true;
         AddChild(actor);
+        model.PlayFree(actor, packs, mb);
         player = actor.GetNodeOrNull<AnimationPlayer>(PlayerPath);
         if (player != null)
         {
