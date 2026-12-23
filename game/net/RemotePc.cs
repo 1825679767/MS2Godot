@@ -297,9 +297,9 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>The swim exit's water test of FUN_141675ed0 (pcbase.cpp:4328-4345): a mounted PC answers with its ridee's test,
     /// else the PC's own ground hit.</summary>
     public bool OnWater => Ridee is { } r ? r.OnWater : hitGroup == MoveConfig.WaterGroup;
-    /// <summary>PCBase::vfunc_99 as the local player has it: the fall timer past the delay, more than 0.3 m above the ground
+    /// <summary>PCBase::vfunc_99 as the local player has it: the fall timer past the delay (0 is 100 ms), more than 0.3 m above the ground
     /// (the down ray) and not touching down.</summary>
-    public bool InAirFor(int ms) => fallTimerRunning && airTime * 1000f > ms && groundDistance > MoveConfig.FallMinHeight && !OnGround;
+    public bool InAirFor(int ms) => fallTimerRunning && Ms2.Net.Replay.FallDelay.PassedMs(airTime, ms) && groundDistance > MoveConfig.FallMinHeight && !OnGround;
     public bool Jumping => jumping;
     public bool Rising => jumping && jumpTime < jumpApex;
     public float JumpApexTime => jumpApex;
