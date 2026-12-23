@@ -15,7 +15,7 @@ namespace Ms2Godot.Net;
 ///              dialog's debug button, a GM's), so its talk asks for the salary; the talk by the action key, then up to four picks
 ///              of the answer that names the salary (its digits); logs each page and its answers; checks: no reserved word is
 ///              left raw on a page, in an answer or in the maid's name, the salary goes from the mesos.
-/// guidewatch:s  each frame of s seconds, the place of the first other player's construction guide; logs a line per 0.1 s and
+/// cubeguidewatch:s  each frame of s seconds, the place of the first other player's construction guide; logs a line per 0.1 s and
 ///              the steps' sizes; checks: a guide came, it moved, and no step is larger than the flight speed gives.
 /// </summary>
 public partial class LiveSession
@@ -69,7 +69,7 @@ public partial class LiveSession
 
     async Task GuideWatchStep(string step, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
     {
-        double seconds = double.Parse(step["guidewatch:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+        double seconds = double.Parse(step["cubeguidewatch:".Length..], System.Globalization.CultureInfo.InvariantCulture);
         Ms2.Ui.CubeCraftState.ConstructionGuide First() => remote?.FirstGuideForCheck();
         await until(() => First() != null, 60 * 120);
         var guide = First();
@@ -91,14 +91,14 @@ public partial class LiveSession
             last = at;
             n++;
             if (d > 0.01) { moved++; way += d; worst = Math.Max(worst, d / Math.Max(dt, 1e-3)); }
-            if (moved == 30) shot("guidewatch.png");
+            if (moved == 30) shot("cubeguidewatch.png");
             if (now - line < 100_000) continue;
             line = now;
-            GD.Print($"live: guidewatch {(now - t0) / 1e6:0.0} s: ({at.X:0},{at.Y:0},{at.Z:0}) turn {guide.Direction.Z:0}, input ({guide.MoveInput.X:0},{guide.MoveInput.Y:0}), step {d:0.0} in {dt * 1000:0} ms");
+            GD.Print($"live: cubeguidewatch {(now - t0) / 1e6:0.0} s: ({at.X:0},{at.Y:0},{at.Z:0}) turn {guide.Direction.Z:0}, input ({guide.MoveInput.X:0},{guide.MoveInput.Y:0}), step {d:0.0} in {dt * 1000:0} ms");
         }
-        GD.Print($"live: guidewatch: {n} frames, {moved} with a step, {way:0} units, fastest {worst:0} units/s");
+        GD.Print($"live: cubeguidewatch: {n} frames, {moved} with a step, {way:0} units, fastest {worst:0} units/s");
         check($"{step}: the guide moved in {moved} of {n} frames over {way:0} units", moved > 20 && way > 100);
-        shot("guidewatch_end.png");
+        shot("cubeguidewatch_end.png");
     }
 }
 

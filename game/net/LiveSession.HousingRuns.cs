@@ -71,7 +71,7 @@ public partial class LiveSession
         if (step == "ballkick") { await BallKickStep(hud, frames); return true; }
         if (step.StartsWith("liftwheel:", StringComparison.Ordinal)) { await LiftWheelStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("maidpay:", StringComparison.Ordinal)) { await MaidPayStep(step, frames, until, shot, check); return true; }
-        if (step.StartsWith("guidewatch:", StringComparison.Ordinal)) { await GuideWatchStep(step, frames, until, shot, check); return true; }
+        if (step.StartsWith("cubeguidewatch:", StringComparison.Ordinal)) { await GuideWatchStep(step, frames, until, shot, check); return true; }
         if (step.StartsWith("guideflight:", StringComparison.Ordinal)) { await GuideFlightStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeclick:", StringComparison.Ordinal)) { await CubeClickStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubewheel:", StringComparison.Ordinal)) { await CubeWheelStep(step, hud, frames, until, shot, check); return true; }
