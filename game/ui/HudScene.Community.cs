@@ -151,58 +151,63 @@ public partial class HudScene
         else GD.Print($"community: offline, not sent: {packet}");
     }
 
-    /// <summary>The field's users as the nearby tab reads them (FUN_1418d8540); the own character is one of them. Offline,
-    /// the HUD's player alone. The address is CProxyGameObject::FUN_1416c2600 (<see cref="AddressTable.ProxyAddress"/>): the
-    /// own GetHomeAddress, a buddy's home from its buddy entry, another character's proxy home fields (m_b4 map, m_b8 plot,
-    /// m_c0 home name, from its 0x7E add: <see cref="Ms2Godot.Net.LiveSession.FieldProxyHome"/>).</summary>
-    static string ProxyAddress(bool self, string own, Ms2.Net.Packets.BuddyInfo buddy, Ms2.Ui.Hud.FieldProxyHome? home, UgcMapTable maps,
-        Func<int, string> mapName) =>
-        AddressTable.ProxyAddress(self, own, buddy, home?.MapId ?? 0, home?.Plot ?? 0, home?.HomeName ?? "", maps, mapName);
-
+    /// <summary>BuildNearbyPlayerList's players (uibuddyeventlistener.cpp:1067): every player of the proxy map, the own one too.
+    /// Offline, the HUD's player alone.</summary>
     IEnumerable<NearbyPlayer> NearbyPlayers()
     {
-        if (Ms2Godot.Net.LiveSession.Instance is { } live)
-        {
-            var address = NearbyAddresses(live);
-            return live.FieldUsers().Select(u => u.CharacterId != live.CharacterId && live.PlayerProxy(u.CharacterId) is { } p
-                ? NearbyOf(p, address)
-                : new NearbyPlayer(u.CharacterId, u.Name ?? "", u.Picture ?? "", u.Level, u.Job, address(u.CharacterId),
-                    u.Motto ?? "", (u.AchievementCombat, u.AchievementAdventure, u.AchievementLifestyle)));
-        }
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) return NearbyRows(live, NearbyRowOf);
         if (!hudModel.HasLocalPlayer) return Enumerable.Empty<NearbyPlayer>();
         var p = hudModel.Player;
         return new[] { new NearbyPlayer(0, p.Name ?? "", "", p.Level, p.SubJob, "", "", (0, 0, 0)) };
     }
 
-    /// <summary>The nearby rows' address by character id (<see cref="ProxyAddress"/>).</summary>
-    Func<long, string> NearbyAddresses(Ms2Godot.Net.LiveSession live)
+    internal static IEnumerable<NearbyPlayer> NearbyRows(Ms2Godot.Net.LiveSession live,
+        Func<Ms2Godot.Net.LiveSession, Ms2.Net.Packets.ProxyGameObj, NearbyPlayer> row) =>
+        live.PlayerProxies.Where(p => p.CharacterId != 0).Select(p => row(live, p));
+
+    /// <summary>One nearby row by character id (FindProxyObjectByOwner), null for none.</summary>
+    NearbyPlayer FindNearby(long id)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return NearbyPlayers().FirstOrDefault(p => p.CharacterId == id);
+        return live.PlayerProxy(id) is { } p ? NearbyRowOf(live, p) : null;
+    }
+
+    /// <summary>A proxy's row with its address, CProxyGameObject::FUN_1416c2600 (<see cref="AddressTable.ProxyAddress"/>): the own
+    /// GetHomeAddress, a buddy's home from its buddy entry, another character's proxy home fields (m_b4 map, m_b8 plot, m_c0 home
+    /// name).</summary>
+    NearbyPlayer NearbyRowOf(Ms2Godot.Net.LiveSession live, Ms2.Net.Packets.ProxyGameObj p)
     {
         var maps = live.UgcMaps();
         string MapName(int id) => hudModel.Tables.MapName(id);
-        string own = AddressTable.HomeAddress(live.Home, maps, MapName);
-        return id => ProxyAddress(id == live.CharacterId, own, live.Buddies.FindByAccount(id), live.FieldProxyHome(id), maps, MapName);
+        return NearbyOf(live, p, p.CharacterId == live.CharacterId
+            ? AddressTable.HomeAddress(live.Home, maps, MapName)
+            : AddressTable.ProxyAddress(false, "", live.Buddies.FindByAccount(p.CharacterId), p.HomePlotMapId, p.HomePlotNumber, p.HomeName ?? "", maps, MapName));
     }
 
-    /// <summary>A player's proxy as FUN_1418d8540 reads it (uibuddyeventlistener.cpp:1327).</summary>
-    static NearbyPlayer NearbyOf(Ms2.Net.Packets.ProxyGameObj p, Func<long, string> address) =>
-        new(p.CharacterId, p.Name ?? "", p.Picture ?? "", p.Level, p.Job, address(p.CharacterId), p.Motto ?? "",
+    /// <summary>A player's proxy as FUN_1418d8540 reads it (uibuddyeventlistener.cpp:1327). GetTodayMemo (@0x1416c2570) gives the
+    /// local player's own text for the own proxy.</summary>
+    internal static NearbyPlayer NearbyOf(Ms2Godot.Net.LiveSession live, Ms2.Net.Packets.ProxyGameObj p, string address) =>
+        new(p.CharacterId, p.Name ?? "", p.Picture ?? "", p.Level, p.Job, address,
+            (p.CharacterId == live.CharacterId && live.Me.User is { } me ? me.Motto : p.Motto) ?? "",
             (p.AchievementCombat, p.AchievementAdventure, p.AchievementLifestyle));
 
     Action unwatchCommunity;
 
     /// <summary>The friend list as the entity events' listener (OnLoadComplete, uibuddyeventlistener.cpp:345): a player's proxy
-    /// that comes, leaves or changes (vfunc_3 :883, vfunc_4 :904, vfunc_5 :923). The controller drops them while it is closed.
-    /// The result ends the watch.</summary>
-    internal static Action WatchNearby(Ms2Godot.Net.LiveSession live, CommunityController c, Func<Ms2Godot.Net.LiveSession, Func<long, string>> addresses)
+    /// that comes, leaves or changes (vfunc_3 :883, vfunc_4 :904, vfunc_5 :923). A row is built only where the
+    /// controller writes one: the moves of a full field, and every change on another tab, build none. The result ends the watch.</summary>
+    internal static Action WatchNearby(Ms2Godot.Net.LiveSession live, CommunityController c,
+        Func<Ms2Godot.Net.LiveSession, Ms2.Net.Packets.ProxyGameObj, NearbyPlayer> row)
     {
         Action<Ms2.Net.Packets.ProxyGameObj> came = p =>
         {
-            if (!c.IsClosed) c.OnPlayerAdded(NearbyOf(p, addresses(live)), p.CharacterId != 0 && p.CharacterId != live.CharacterId);
+            bool other = p.CharacterId != 0 && p.CharacterId != live.CharacterId;
+            if (other) c.OnPlayerAdded(c.ShowsNearby ? row(live, p) : null, true);
         };
         Action<long> left = id => c.OnPlayerRemoved(id, id != 0 && id != live.CharacterId);
         Action<Ms2.Net.Packets.ProxyGameObj, int> changed = (p, flags) =>
         {
-            if (!c.IsClosed) c.OnPlayerUpdated(NearbyOf(p, addresses(live)), flags);
+            if (c.ShowsPlayerUpdate(flags)) c.OnPlayerUpdated(row(live, p), flags);
         };
         live.PlayerProxyAdded += came;
         live.PlayerProxyRemoved += left;
@@ -238,6 +243,7 @@ public partial class HudScene
                 IsPartyMember = id => Ms2Godot.Net.LiveSession.Instance?.Party.Find(id) != null,
                 FieldId = () => communityFieldId ??= FieldData.FindByXBlock(assets.Packs, xblock)?.Id ?? 0,   // GetFieldId
                 NearbyPlayers = NearbyPlayers,
+                FindNearby = FindNearby,
                 Checker = CommunityChecker(),
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 Send = SendBuddy,
@@ -258,7 +264,7 @@ public partial class HudScene
             c.Unloaded += () => { communityMovie?.Host.Unload(); communityMovie?.QueueFree(); communityMovie = null; gameMenu?.OnDialogClosed(0x4e4d); };
             community = c;
             unwatchCommunity?.Invoke();
-            unwatchCommunity = live == null ? null : WatchNearby(live, c, NearbyAddresses);
+            unwatchCommunity = live == null ? null : WatchNearby(live, c, NearbyRowOf);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         communityMovie = new MovieDialog(assets, community, hudModel, ScreenMode.PixelSize(GetWindow()));

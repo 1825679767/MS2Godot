@@ -403,6 +403,39 @@ public class CommunityTests
 
     [Test]
     [GameData]
+    public void OnePlayerIsLookedUpAndAskedForWithoutTheWholeList()
+    {
+        int walks = 0;
+        var eve = new NearbyPlayer(205, "Eve", "", 21, 100, "", "", (1, 2, 3));
+        var (h, c) = Load(new CommunityController(Book())
+        {
+            Common = Text, ShowBox = _ => { }, SelfCharacterId = () => 7,
+            NearbyPlayers = () => { walks++; return new[] { eve }; }, FindNearby = id => id == 205 ? eve : null,
+        });
+        c.BuildBuddyList(0);
+        walks = 0;
+        var asked = new List<long>();
+        c.PopupRequested += (_, _, id, _) => asked.Add(id);
+        c.OnCallback("onbuddypopupmenu", new object[] { 1.0, 2.0, "205" });
+        c.OnCallback("onbuddypopupmenu", new object[] { 1.0, 2.0, "206" });
+        Assert.That(asked, Is.EqualTo(new[] { 205L }));
+        Assert.That(walks, Is.Zero, "the menu of one player walks no list");
+
+        // vfunc_5: the position and the state byte write no row; another tab writes none
+        Assert.That((c.ShowsNearby, c.ShowsPlayerUpdate(0), c.ShowsPlayerUpdate(3), c.ShowsPlayerUpdate(4)), Is.EqualTo((true, false, false, true)));
+        var marks = new List<string>();
+        h.Invoked += (_, method, _) => { if (method is "setNew" or "addBuddy") marks.Add(method); };
+        c.OnPlayerAdded(null, true);
+        Assert.That(marks, Is.Empty, "no row on tab 0 without its player");
+        c.ChangeTab(1);
+        marks.Clear();
+        Assert.That((c.ShowsNearby, c.ShowsPlayerUpdate(4)), Is.EqualTo((false, false)));
+        c.OnPlayerAdded(null, true);
+        Assert.That(marks, Is.EqualTo(new[] { "setNew" }), "the mark of tab 0 needs no row");
+    }
+
+    [Test]
+    [GameData]
     public void TheQueryMovieLoadsAndTakesItsKeys()
     {
         var q = new CommunityQueryController(Book()) { Common = Text, Checker = NoBans, ShowBox = _ => { }, NextBox = () => { } };

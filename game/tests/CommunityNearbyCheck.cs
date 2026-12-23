@@ -55,7 +55,7 @@ public partial class CommunityNearbyCheck : Node
         typeof(LiveSession).GetField("entry", hidden)!.SetValue(live, new GameEntry(enter, null, new RequestFieldEnter(0, 2000001, 0, 0, 0, 0, default, default, 0)));
         typeof(LiveSession).GetMethod("TakeEntry", hidden)!.Invoke(live, null);
         Check(live.CharacterId == Own, $"the own character is {live.CharacterId}");
-        var keep = typeof(LiveSession).GetMethod("KeepProxyHome", hidden)!;
+        var keep = typeof(LiveSession).GetMethod("KeepPlayerProxy", hidden)!;
         void Proxy(ProxyGameObj p) => keep.Invoke(live, new object[] { p });
 
         var packs = PackSet.Shared(Settings.DataDir);
@@ -64,7 +64,9 @@ public partial class CommunityNearbyCheck : Node
         var movie = new MovieDialog(UiAssets.Shared(packs), c, new UiModel(tables), new Vector2(1280, 720));
         AddChild(movie);
         Check(movie.Loaded, "the friend list did not load");
-        var end = HudScene.WatchNearby(live, c, _ => id => $"home{id}");
+        int built = 0;
+        NearbyPlayer Row(LiveSession l, ProxyGameObj p) { built++; return HudScene.NearbyOf(l, p, $"home{p.CharacterId}"); }
+        var end = HudScene.WatchNearby(live, c, Row);
         c.ChangeTab(0);
         c.Host.Invoked += (_, method, args) =>
         {
@@ -72,7 +74,7 @@ public partial class CommunityNearbyCheck : Node
             if (method is "addBuddy" or "updateBuddy")
             {
                 object Of(string member) => c.Host.Get(args[0], member);
-                calls.Add($"{method} {Of("buddysn")} {Of("charname")} new{Of("isNew")} {Of("address")} {Of("todaymemo")} {$"{Of("charinfo")}" == Info(tables, live.PlayerProxy(Other))}");
+                calls.Add($"{method} {Of("buddysn")} {Of("charname")} new{Of("isNew")} {Of("address")} {Of("todaymemo")} {$"{Of("charinfo")}" == Info(tables, live.PlayerProxy(Convert.ToInt64(Of("buddysn"))))}");
             }
             else calls.Add($"{method} {string.Join(",", args)}");
         };
@@ -92,7 +94,31 @@ public partial class CommunityNearbyCheck : Node
         Calls("a leaver", $"removeBuddy {Other}");
         Check(live.PlayerProxy(Other) == null, "the leaver's proxy is still held");
 
+        // the list is the proxy map (BuildNearbyPlayerList, uibuddyeventlistener.cpp:1067): the own row and the others, without
+        // a field user of them; the own character is found as the others are
+        Proxy(new ProxyGameObj { Command = 3, ObjectId = 40, CharacterId = Other, Name = "Eve" });
+        long[] Rows() => HudScene.NearbyRows(live, Row).Select(r => r.CharacterId).OrderBy(x => x).ToArray();
+        Check(!live.FieldUsers().Any() && Rows().SequenceEqual(new[] { Own, Other }), "the rows are " + string.Join(",", Rows()));
+        Check(live.ProxyUser(Own) is { Name: "Me" } && live.ProxyUserByName("Me") is { CharacterId: Own }, "the own proxy has no user block");
+        // back under a new proxy id before the old one goes
+        Proxy(new ProxyGameObj { Command = 3, ObjectId = 41, CharacterId = Other, Name = "Eve", Level = 23 });
+        Proxy(new ProxyGameObj { Command = 4, ObjectId = 40 });
+        Check(live.PlayerProxy(Other) is { ObjectId: 41, Level: 23 }, "a player that came back lost its proxy with the old id");
+        Proxy(new ProxyGameObj { Command = 4, ObjectId = 41 });
+
+        // a full field: rows are built only where one is written
+        const int Crowd = 50;
+        for (int i = 0; i < Crowd; i++) Proxy(new ProxyGameObj { Command = 3, ObjectId = 100 + i, CharacterId = 1000 + i, Name = $"P{i}" });
+        int BuiltBy(Action what) { built = 0; what(); return built; }
+        void Moves() { for (int i = 0; i < Crowd; i++) Proxy(new ProxyGameObj { Command = 5, ObjectId = 100 + i, UpdateFlags = 3, UpdateKind = 0 }); }
+        void Levels() { for (int i = 0; i < Crowd; i++) Proxy(new ProxyGameObj { Command = 5, ObjectId = 100 + i, UpdateFlags = 4, UpdateLevel = 30 }); }
+        int moves = BuiltBy(Moves), levels = BuiltBy(Levels);
         c.ChangeTab(1);
+        int otherTab = BuiltBy(() => { Moves(); Levels(); });
+        GD.Print($"community_nearby: {Crowd} players, rows built: a move of each {moves}, a level of each {levels}, both on another tab {otherTab}");
+        Check((moves, levels, otherTab) == (0, Crowd, 0), $"rows built {moves}, {levels}, {otherTab}");
+        for (int i = 0; i < Crowd; i++) Proxy(new ProxyGameObj { Command = 4, ObjectId = 100 + i });
+
         calls.Clear();
         Proxy(new ProxyGameObj { Command = 3, ObjectId = 31, CharacterId = Other, Name = "Eve" });
         Check(calls.Count == 1 && calls[0].StartsWith("setNew 0,", StringComparison.Ordinal), "a newcomer on the friends tab: " + string.Join(" | ", calls));

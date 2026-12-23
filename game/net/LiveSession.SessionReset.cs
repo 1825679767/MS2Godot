@@ -270,7 +270,7 @@ public partial class LiveSession
         r.Register("termTags", () => TermTagStore.Instance.Clear());
 
         // 7. Field/character transient caches, dialogs, and global UI state
-        r.Register(nameof(proxyHomes), () => { proxyHomes.Clear(); playerProxies.Clear(); });
+        r.Register(nameof(playerProxies), () => playerProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());

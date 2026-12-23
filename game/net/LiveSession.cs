@@ -1711,30 +1711,22 @@ public partial class LiveSession : Node
             if (a.Add?.User is { } u && u.CharacterId != CharacterId) yield return u;
     }
 
-    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
-    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
-    /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
-    readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
-    readonly Dictionary<int, ProxyGameObj> playerProxies = new();  // by proxy id: WorldService's proxy map (m_930), the players of it
+    /// <summary>The players of WorldService's proxy map (m_930), the own one too.</summary>
+    readonly Ms2.Net.PlayerProxyMap playerProxies = new();
 
-    void KeepProxyHome(ProxyGameObj p)
+    void KeepPlayerProxy(ProxyGameObj p)
     {
         if (p.Command == 3)
         {
-            proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
-            playerProxies[p.ObjectId] = p;
+            playerProxies.Add(p);
             PlayerProxyAdded?.Invoke(p);                          // AddProxyObject (worldservice_1.cpp:5180)
         }
-        else if (p.Command == 4 && playerProxies.Remove(p.ObjectId, out var gone))
+        else if (p.Command == 4)
         {
-            proxyHomes.Remove(gone.CharacterId);
-            PlayerProxyRemoved?.Invoke(gone.CharacterId);
+            if (playerProxies.Remove(p.ObjectId) is { } gone) PlayerProxyRemoved?.Invoke(gone.CharacterId);
         }
-        else if (p.Command == 5 && playerProxies.TryGetValue(p.ObjectId, out var held))
-        {
-            held.Take(p);
+        else if (p.Command == 5 && playerProxies.Update(p) is { } held)
             PlayerProxyChanged?.Invoke(held, p.UpdateFlags);      // scenestategame.cpp:11390
-        }
     }
 
     /// <summary>A player's proxy came (ProxyGameObj command 3): the windows' vfunc_3 (UIEntityEventDispatcher,
@@ -1742,25 +1734,32 @@ public partial class LiveSession : Node
     public event Action<ProxyGameObj> PlayerProxyAdded;
     /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
     public event Action<ProxyGameObj, int> PlayerProxyChanged;
-    /// <summary>The proxy of a character in the field with its updates, else null.</summary>
-    public ProxyGameObj PlayerProxy(long characterId)
+    /// <summary>The field's player proxies with their updates, the own one too.</summary>
+    public IReadOnlyCollection<ProxyGameObj> PlayerProxies => playerProxies.All;
+    /// <summary>The proxy of a character in the field with its updates (FindProxyObjectByOwner), else null.</summary>
+    public ProxyGameObj PlayerProxy(long characterId) => playerProxies.ByCharacter(characterId);
+
+    /// <summary>What UIPopUpMenu::FUN_141a7eb60 (uipartydialog.cpp:2064) reads of a player's proxy, as a user block; null
+    /// without a proxy. The own character has one.</summary>
+    public UserBlock ProxyUser(long characterId) => ProxyUser(playerProxies.ByCharacter(characterId));
+    /// <summary>The same for FindProxyObjectByName.</summary>
+    public UserBlock ProxyUserByName(string name) => ProxyUser(playerProxies.ByName(name));
+    static UserBlock ProxyUser(ProxyGameObj p) => p == null ? null : new UserBlock
     {
-        foreach (var p in playerProxies.Values) if (p.CharacterId == characterId) return p;
-        return null;
-    }
+        AccountId = p.AccountId, CharacterId = p.CharacterId, Name = p.Name, Picture = p.Picture, Motto = p.Motto,
+        Level = p.Level, JobCode = p.JobCode, Job = p.Job,
+        AchievementCombat = p.AchievementCombat, AchievementAdventure = p.AchievementAdventure, AchievementLifestyle = p.AchievementLifestyle,
+    };
 
     /// <summary>A player's proxy was removed (ProxyGameObj command 4), by character id: the windows' vfunc_4
     /// (UIEntityEventDispatcher, uientityeventlistener.cpp:159).</summary>
     public event Action<long> PlayerProxyRemoved;
 
-    /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
-    /// map holds only the field's players).</summary>
-    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId)
-    {
-        if (!proxyHomes.TryGetValue(characterId, out var h)) return null;
-        foreach (var u in FieldUsers()) if (u.CharacterId == characterId) return h;
-        return null;
-    }
+    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
+    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
+    /// uicommon.cpp:537) reads them. Null for a character without a proxy.</summary>
+    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId) => playerProxies.ByCharacter(characterId) is { } p
+        ? new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId) : null;
 
     static Ms2.Ui.AchieveData.Background trophyData;
     static string trophyDataDir;
@@ -4242,8 +4241,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
-                proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
-                playerProxies.Clear();
+                playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))
@@ -5216,7 +5214,7 @@ public partial class LiveSession : Node
             {
                 var proxy = ProxyGameObj.Read(p.Reader());
                 Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
-                KeepProxyHome(proxy);
+                KeepPlayerProxy(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {
