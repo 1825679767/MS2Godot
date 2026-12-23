@@ -2490,6 +2490,7 @@ public partial class HudScene : Node, IUiStageHost
             Place(MinimapIcons.Taxi(data.FoundTaxis.Contains(fc.FieldId), best, World.TaxiStations.HomeTaxiField(assets.Packs, fc.FieldId) == true,
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
+        MinimapTelescopes(fc, marks);
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;
@@ -2528,6 +2529,25 @@ public partial class HudScene : Node, IUiStageHost
     Action unwatchMinimapPortals;
     /// <summary>The field's xblock portal ids at the minimap's build (a scripted run compares them with the marks).</summary>
     int[] minimapXblockPortals = Array.Empty<int>();
+
+    /// <summary>
+    /// BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791), after BuildTaxi: a mark for each MS2Telescope of the field whose interact row
+    /// rewards a telescope's first use (<see cref="MinimapIcons.TelescopeMarked"/>), enabled once this character used it.
+    /// </summary>
+    void MinimapTelescopes(World.FieldContents fc, List<Ms2.Ui.Hud.MinimapController.Mark> marks)
+    {
+        // perf-ok: once per field load
+        foreach (var t in MinimapIcons.TelescopeMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(), () => InteractObjectTable.Shared(assets.Packs)))
+        {
+            var (id, at) = t;
+            MinimapIcons.Entity Now() => MinimapIcons.Telescope(Net.LiveSession.Instance?.Me.UsedInteractIds.Contains(id) == true);
+            marks.Add(new()
+            {
+                Entity = Now(), Remade = Now, Position = () => at, GroupType = 3, TelescopeId = id,
+                TooltipText = hudModel.Tables.Common("s_word_telescope"),
+            });
+        }
+    }
 
     /// <summary>The local player for RefreshLocalPlayer: its position, GetPlayerHeading and dead state (none offline).</summary>
     (Vec3, float, bool) LocalMinimapPlayer()

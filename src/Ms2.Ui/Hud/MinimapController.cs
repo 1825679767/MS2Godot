@@ -88,6 +88,11 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         public Func<int> PortalDest;
         /// <summary>For a portal: the field it leads to now (CPortal's target field), indoor or not.</summary>
         public Func<int> PortalTarget;
+        /// <summary>A telescope's interact object id (BuildTelescope, uiminimapentity.cpp:2791), else 0.</summary>
+        public int TelescopeId;
+        /// <summary>The entity as BuildEntities would make it now, for a mark whose state is read from a list at the build; null = <see cref="Entity"/>
+        /// stands.</summary>
+        public Func<MinimapIcons.Entity> Remade;
         /// <summary>UIMinimapEntity::m_type (1 proxy, 2 taxi, 3 telescope, 4 home, 7 trigger, 8 map object, 10 ping).</summary>
         public int GroupType = 1;
         /// <summary>A trigger object's mark (AddTrigger, uiminimapentity.cpp:2818): <see cref="TriggerId"/> is its id, the key of
@@ -232,6 +237,22 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (!m.IsTaxi) continue;
             if (m.Clip != null) Host.Invoke("changeEntityFrame", m.Clip, "enabled");
             return;
+        }
+    }
+
+    /// <summary>
+    /// EnableTelescopeFrame (@0x141a3a890, uiminimapentity.cpp:1998), from the first use of a telescope: nothing in a house field or before
+    /// the movie; else the telescope's entity goes to the "enabled" frame (changeEntityFrame). The client changes its last telescope
+    /// (m_telescope), which in a field with several marks one that was not used; here the used one changes.
+    /// </summary>
+    public void EnableTelescopeFrame(int interactId, bool houseField)
+    {
+        if (houseField || interactId <= 0) return;
+        foreach (var m in Marks)
+        {
+            if (m.TelescopeId != interactId) continue;
+            m.Entity = MinimapIcons.Telescope(true);
+            if (m.Clip != null && Host?.Entity != null) Host.Invoke("changeEntityFrame", m.Clip, "enabled");
         }
     }
 
@@ -1108,6 +1129,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         BuildBuddyHomes();
         foreach (var m in Marks)
         {
+            if (m.Remade?.Invoke() is { } now) m.Entity = now;
             if (m.HasPortal && m.PortalDest?.Invoke() > 0 && m.FromPortal?.Invoke() is { } e) { m.Entity = e; m.Visible = e.Visible; }
             CreateMark(m);
         }

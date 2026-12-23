@@ -991,11 +991,19 @@ public sealed class MyCharacter {
         return ep;
     }
 
+    /// <summary>The interact objects (telescopes, collections) this character used once, by interact row id: UserEnv mode 4 replaces the list
+    /// (scenestategame.cpp:4459-4468), each first use adds to it (:6251-6254). Kept over the fields.</summary>
+    public readonly HashSet<int> UsedInteractIds = new();
+
     public void Apply(UserEnvMessage m) {
         switch (m) {
             case UserEnvMessage.TitleAdded a: Titles.Add((uint) a.Id); break;
             case UserEnvMessage.TitleChanged c when c.ObjectId == ObjectId: Title = c.Title; break;
             case UserEnvMessage.Titles t: Titles.Clear(); Titles.AddRange(t.Ids); break;
+            case UserEnvMessage.Templates t:
+                UsedInteractIds.Clear();
+                foreach (int id in t.Ids) UsedInteractIds.Add(id);
+                break;
             default: return;
         }
         Changed?.Invoke();

@@ -135,8 +135,11 @@ public partial class HudScene
         Action<Ms2.Ui.LiveInteractObject> gone = o => { minimapSide?.RemoveNamedObject(o.Name); minimapInteracts.Remove(o); };
         Action<PetProxies.Proxy> petAdded = p => minimapSide?.AddPet(MinimapPet(live, p));
         Action<int> petRemoved = id => minimapSide?.RemovePet(id);
+        // EnableTelescopeFrame's house test is the field's map type 3 (FUN_1418fd2f0)
+        Action<int> telescope = id => minimapSide?.EnableTelescopeFrame(id, CurrentFieldMapType() == 3);
         live.PetProxies.Added += petAdded;
         live.PetProxies.Removed += petRemoved;
+        live.TelescopeFound += telescope;
         live.NpcAdded += added;
         live.NpcRemoved += removed;
         live.InteractChanged += changed;
@@ -145,6 +148,7 @@ public partial class HudScene
         {
             live.PetProxies.Added -= petAdded;
             live.PetProxies.Removed -= petRemoved;
+            live.TelescopeFound -= telescope;
             live.NpcAdded -= added;
             live.NpcRemoved -= removed;
             live.InteractChanged -= changed;

@@ -209,6 +209,37 @@ public sealed class MinimapIcons
     /// s_strLayerMyHome "myhome", no frame, shown, no text.</summary>
     public static readonly Entity MyHome = new("my_home", "", "myhome", null, true, false);
 
+    /// <summary>BuildTelescope's entity (@0x141a3df40, uiminimapentity.cpp:2791): UIMinimapEntity(3), icon and layer "telescope", state
+    /// "enabled" for one whose object id is in the used list, else "disabled"; shown, no text drawn beside it.</summary>
+    public static Entity Telescope(bool used) => used ? usedTelescope : freshTelescope;
+    static readonly Entity usedTelescope = new("telescope", "enabled", "telescope", null, true, false);
+    static readonly Entity freshTelescope = new("telescope", "disabled", "telescope", null, true, false);
+
+    /// <summary>BuildTelescope's test: an object whose interact row gives another first use experience than the telescope's (type 3) has
+    /// no mark; one without a row has it.</summary>
+    public static bool TelescopeMarked(InteractObjectRow row) => row == null || row.FirstExpTelescope;
+
+    /// <summary>The model whose entities BuildTelescope walks.</summary>
+    public const string TelescopeModel = "MS2Telescope";
+
+    /// <summary>A telescope's mark: its interact object id (property interactID) and the point.</summary>
+    public readonly record struct TelescopeMark(int Id, Vec3 Position);
+
+    /// <summary>BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791): the field's MS2Telescope entities that have a mark, in the
+    /// field's order.</summary>
+    public static List<TelescopeMark> TelescopeMarks(IEnumerable<FieldEntity> entities, Func<InteractObjectTable> table)
+    {
+        var marks = new List<TelescopeMark>();
+        InteractObjectTable rows = null;
+        foreach (var e in entities)
+        {
+            if (!string.Equals(e.ModelName, TelescopeModel, StringComparison.OrdinalIgnoreCase) && !e.HasMixin(TelescopeModel)) continue;
+            int id = (int)e.Number("interactID");
+            if (TelescopeMarked((rows ??= table()).Get(id))) marks.Add(new(id, e.Position));
+        }
+        return marks;
+    }
+
     /// <summary>UpdatePet's entity (@0x141a43ac0, uiminimapentity.cpp:2413): icon and layer "taming_pet", state "alive", shown, no
     /// guide.</summary>
     public static readonly Entity TamingPet = new("taming_pet", "alive", "taming_pet", null, true, false);
