@@ -3218,6 +3218,7 @@ public partial class HudScene : Node, IUiStageHost
         book.ShownName = name => hudModel.ShownName(name);
         book.LocalName = localName;
         book.Send = live != null ? live.SendGroupChat : packet => GD.Print($"groupchat: offline, not sent: {packet}");
+        book.RefuseInvite = () => GameOptions.AccountCommunity.DisableGroupRequest;   // m_refuseInvite (groupchatmanager.cpp:634)
         book.ChatLimited = () => live?.FieldHasLimitContent(0x100) ?? false;    // groupchatmanager.cpp:566
         book.BlockedMessage = () => live?.Blocks.BlockedMessage(2);     // FindBlockedAction(2), GetBlockActionMessage
         var b = new GroupMessengerBrowserController

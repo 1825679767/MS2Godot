@@ -52,7 +52,7 @@ public sealed class BuddyBook
     public Func<string, string> ShownName = name => name;
     /// <summary>FUN_140710590: the send (SendOp::Buddy 0x30).</summary>
     public Action<IOutPacket> Send = _ => { };
-    /// <summary>CGameOption's buddy auto reject (+0x144). STILL-OPEN: the game option is not ported, so false.</summary>
+    /// <summary>CGameOption's buddy auto reject (+0x144, the community block's disableBuddyRequest); the session sets it.</summary>
     public Func<bool> AutoReject = () => false;
 
     /// <summary>Unk_AkoMessage(id, 1, 1, x) and ShowSystemNotice: a notice of a text, its type and whether it also goes to

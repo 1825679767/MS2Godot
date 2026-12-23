@@ -1504,7 +1504,11 @@ public partial class LiveSession : Node
 
     /// <summary>CBuddyManager: the friends, requests and blocks from the Buddy packets (0x61, CSceneStateGame::OnBuddy); live
     /// only. Its sends (Buddy 0x30) go out while the game connection is up.</summary>
-    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook { Send = SendBuddy };
+    public Ms2.Ui.BuddyBook Buddies => buddies ??= new Ms2.Ui.BuddyBook
+    {
+        Send = SendBuddy,
+        AutoReject = () => GameOptions.AccountCommunity.DisableBuddyRequest,   // the community block's disableBuddyRequest
+    };
     Ms2.Ui.BuddyBook buddies;
     /// <summary>CMentoringManager: the mentors, mentees, attendance and counts from the Mentoring packets (0xA6,
     /// mentoringmanager.cpp:255); live only. Its sends (Mentor 0xA1) go out while the game connection is up.</summary>
