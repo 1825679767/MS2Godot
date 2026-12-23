@@ -1,0 +1,75 @@
+using System;
+using System.Linq;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Net;
+using Ms2.Net.Packets;
+using Ms2.Quest;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+public partial class MyInfoTests
+{
+    /// <summary>UIPCInfoDialog::vfunc_106 (@0x141334550) and GetWeddingTooltip (@0x14132f5d0, uipcinfodialog.cpp:802): a promised,
+    /// married or cooling off record shows the mark with the partner's name and its date or day count; 0 and 5 hide it.</summary>
+    [Test]
+    [GameData]
+    public void TheWeddingMarkHasItsTooltip()
+    {
+        Packs();
+        long now = 1_700_000_000;
+        var record = UiFixture.Character().ToPcInfo(0);
+        record.WeddingName1 = record.Name; record.WeddingName2 = "Partner";
+        record.WeddingPromiseTime = now; record.WeddingMarriageTime = now - 10 * 86400;
+        var (h, c, me, errors) = Load(x => { x.Record = () => record; x.ServerTime = () => now; });
+        Assert.That(errors, Is.Empty);
+        if (h.Child("m_wedding") is not { } mark) { Assert.Ignore("the movie has no wedding mark"); return; }
+        long ms = 1000;
+        void Show(int state) { record.Wedding = state; c.MarkChanged(ms); c.Process(ms); ms += 1000; }
+        string Tip()
+        {
+            var fn = h.Get(mark, "externalTooltipFunction") as AsFunction;
+            Assert.That(fn, Is.Not.Null, "the mark's tooltip function");
+            return fn.Call(mark, Array.Empty<object>()) is { } tip ? Rt.ToString(h.Get(tip, "text")) : null;
+        }
+        // data without the wedding's strings gives an empty text, as the client's formatter does
+        string Text(string key, params object[] a) => ClientFormat.Format(c.Model.Tables.Common(key), a);
+        bool Shown() => Rt.ToBoolean(h.Get(mark, "visible"));
+
+        Show(0);
+        Assert.That(Shown(), Is.False);
+        Show(1);
+        var end = MsTime.LocalTm(now + 7 * 86400);
+        Assert.That((Shown(), Tip()), Is.EqualTo((true, Text("s_wedding_state_promise", "Partner",
+            Text("s_common_year_month_day_hour", end.Year, end.Month, end.Day, end.Hour)))));
+        Show(2);
+        Assert.That(Tip(), Is.EqualTo(Text("s_wedding_state_marriage", "Partner", 10)));
+        record.WeddingName1 = "Partner"; record.WeddingName2 = record.Name;
+        Show(3);
+        Assert.That(Tip(), Is.EqualTo(Text("s_wedding_state_coolingoff", "Partner")));
+        Show(4);
+        Assert.That(Tip(), Is.EqualTo(Text("s_wedding_state_coolingoff", "Partner")), "the names in either order");
+        record.WeddingMarriageTime = 0;
+        Show(2);
+        Assert.That((Shown(), Tip()), Is.EqualTo((true, (string)null)), "a server without the marriage's time: no wrong day count");
+        Show(5);
+        Assert.That(Shown(), Is.False);
+    }
+
+    /// <summary>MyPC::vfunc_125 (@0x141522d40, mypc.cpp:2889): the own record's wedding fields are the wedding manager's proxy.</summary>
+    [Test]
+    public void TheOwnRecordTakesTheWeddingFromTheProxy()
+    {
+        var record = new PcInfo { Name = "Me" };
+        Assert.That(WeddingManagerState.FillRecord(record, null), Is.SameAs(record));
+        Assert.That(record.Wedding, Is.Zero);
+        Assert.That(WeddingManagerState.FillRecord(null, null), Is.Null);
+        WeddingManagerState.FillRecord(record, new WeddingProxyState(1, 2, 30, 40, new WeddingPartner(1, 1, "Me", true),
+            new WeddingPartner(2, 2, "Partner", true), 0, "", "", "", "", Array.Empty<WeddingLogEntry>()));
+        Assert.That((record.Wedding, record.WeddingName1, record.WeddingName2, record.WeddingPromiseTime, record.WeddingMarriageTime),
+            Is.EqualTo((2, "Me", "Partner", 30L, 40L)));
+        Assert.That(HudSource.Body("HudScene.cs", "void OpenMyInfo()"), Does.Contain("WeddingManagerState.FillRecord(me.ToPcInfo(now()), live?.Wedding?.Proxy)"));
+    }
+}

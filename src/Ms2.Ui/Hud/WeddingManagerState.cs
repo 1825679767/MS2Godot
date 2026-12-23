@@ -23,6 +23,17 @@ public sealed class WeddingManagerState
     /// <summary>m_proxy as the last proxy mode read it; null before one.</summary>
     public WeddingProxyState Proxy { get; private set; }
 
+    /// <summary>MyPC::vfunc_125 (@0x141522d40, mypc.cpp:2889-2905): the own window record's wedding fields from the proxy: the state,
+    /// the groom's and the bride's name, N28 and N30. Without a proxy (or a record) nothing changes. Returns the record.</summary>
+    public static PcInfo FillRecord(PcInfo record, WeddingProxyState p)
+    {
+        if (record == null || p == null) return record;
+        record.Wedding = p.State;
+        record.WeddingName1 = p.Groom.Name ?? ""; record.WeddingName2 = p.Bride.Name ?? "";
+        record.WeddingPromiseTime = p.N28; record.WeddingMarriageTime = p.N30;
+        return record;
+    }
+
     /// <summary>WeddingProxy::GetSelf (@0x1408ff3b0): despite the name the other partner of the character (the bride for the groom).</summary>
     public static WeddingPartner Self(WeddingProxyState p, long characterId) =>
         p == null ? default : p.Groom.CharacterId == characterId ? p.Bride : p.Groom;

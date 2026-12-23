@@ -255,6 +255,10 @@ public sealed class PcInfo {
     public string Motto = "";                   // m_408: GetName (the proxy's motto)
     public readonly List<uint> Titles = new();  // m_aIds (MyPC: DAT_143ab3268)
     public int Wedding;                         // the wedding state vfunc_106 reads (MyPC fills it from WeddingManager)
+    /// <summary>GetWeddingTooltip's (@0x14132f5d0) couple names (m_str420, m_str428: the partner is the one that is not
+    /// <see cref="Name"/>), the promise's time (m_n430) and the marriage's (m_n438); 0 for a time the server did not send.</summary>
+    public string WeddingName1 = "", WeddingName2 = "";
+    public long WeddingPromiseTime, WeddingMarriageTime;
     public bool CodiActive;                     // m_508: the title layer's IsActive
     public long CodiStart, CodiEnd;             // m_510 / m_520: the title layer's period (CEquipmentSlotLayerInfo m_start / m_end)
     /// <summary>m_mapEquip2's count: the shown items of equip layer 2 (PC::vfunc_126(spInfo, 2), pc.cpp:4180).</summary>
@@ -1066,7 +1070,8 @@ public sealed class MyCharacter {
     }
 
     /// <summary>MyPC::vfunc_125 / PC::vfunc_125 (pc.cpp:4114) for the local player: null before the own FieldAddUser.
-    /// Not filled yet: the equipment abilities (m_3b0), the guild grade name, the home address, the wedding state.</summary>
+    /// Not filled yet: the equipment abilities (m_3b0), the guild grade name, the home address. The wedding fields come from
+    /// the wedding manager (Ms2.Ui.Hud.WeddingManagerState.FillRecord).</summary>
     public PcInfo ToPcInfo(long serverTime) {
         if (User == null) return null;
         var i = new PcInfo {
