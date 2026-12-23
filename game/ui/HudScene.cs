@@ -6224,12 +6224,12 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// CUIService::ToggleDialog(0x4e69) after CUgcManager::OpenEquipUpload: the item design dialog's movie over the HUD, for the bag item of
-    /// <paramref name="editItemUid"/> (SetEditItem, invenslot.cpp:793; 0 = a new design). The name check is FUN_140225630 (:1763) and the
+    /// <paramref name="editItem"/> (SetEditItem, invenslot.cpp:793; null = a new design). The name check is FUN_140225630 (:1763) and the
     /// bag room check reads the live inventory (uimeratmarketcommon.cpp:425-453); the avatar preview is <see cref="BindUgcItemEditAvatar"/>.
     /// The item upload post is the manager's (<see cref="Ms2.Ui.Hud.UgcManager.SendItemUpload"/>); the design rows are the UGCDesign
     /// table's.
     /// </summary>
-    public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(long editItemUid = 0)
+    public Ms2.Ui.Hud.UgcItemEditDialogController OpenUgcItemEdit(Ms2.Ui.Items.Item editItem = null)
     {
         if (ugcItemEdit is { IsClosed: false }) return null;
         if (GuideRefusesOpen("UGCItemEditDialog")) return null;
@@ -6245,9 +6245,9 @@ public partial class HudScene : Node, IUiStageHost
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
-            EditItemUid = editItemUid,
-            MadeSound = () => FieldAudio.Instance?.PlayUi("PC_make_ugcItem"),
+            EditItem = editItem,
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
+            AddGuideTrigger = t => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(t, 0, 0),
             LackCurrency = UgcItemLackCurrency,   // FUN_1418ff110(price type, price, true)'s notice (uiugcitemeditdialog.cpp:1111-1153)
             Voucher = () => BagFirstByTag(5) is { } v ? hudModel.Tables.ItemName(v.ItemId) ?? "" : null,   // the first tag-5 item (FUN_141b40300)
             VoucherCount = () => BagCountOfTag(5),   // GetItemCountByTag(5, 0) (uiugcitemeditdialog.cpp:1121)
@@ -7011,7 +7011,7 @@ public partial class HudScene : Node, IUiStageHost
         c.CanOpenInstrument = item => CanOpenInstrument(c, item);
         c.OpenInstrument = OpenInstrumentItem;
         c.OpenMusicScore = OpenMusicScoreItem;
-        c.OpenUgcItemEdit = item => OpenUgcItemEdit(item.Uid);   // invenslot.cpp:788-795: SetEditItem + OpenDialog(0x4e69) when closed
+        c.OpenUgcItemEdit = item => OpenUgcItemEdit(item);   // invenslot.cpp:788-795: SetEditItem + OpenDialog(0x4e69) when closed
         // OpenDungeonItemBox (@0x140d24e70): DungeonRoomTable::GetRoom, then the record of the room's reward room
         c.DungeonRewardCount = roomId =>
         {
