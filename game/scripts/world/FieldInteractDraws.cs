@@ -76,6 +76,7 @@ public sealed class FieldInteractDraws
     readonly Dictionary<string, List<Node>> outlinedBanners = new(StringComparer.Ordinal);   // the highlighted ugc banners' (entity id)
     readonly Dictionary<string, List<Node>> outlinedLifts = new(StringComparer.Ordinal);     // the highlighted field lifts' (lift name)
     readonly Dictionary<int, List<Node>> outlinedPlaced = new();            // the highlighted placed function cubes' (cell key)
+    readonly Dictionary<int, List<Node>> outlinedReactors = new();          // the highlighted reactors' (object id)
     readonly List<Node> playerOutline = new();                              // the local player's, in black
     static StandardMaterial3D outlineColour, outlineBlack;
     static Shader outlineMaskShader, outlineMaskBakedShader;
@@ -100,6 +101,8 @@ public sealed class FieldInteractDraws
     public Func<string, FieldEntity> LiftEntity { get; set; }
     /// <summary>A placed cube's node (world/FieldCubes.NodeAt: its copies, its props model or its actor) by cell key; null for none.</summary>
     public Func<int, Node3D> PlacedNode { get; set; }
+    /// <summary>A reactor's model root (game/net/ReactorLayer.RootOf) by object id; null for none.</summary>
+    public Func<int, Node3D> ReactorNode { get; set; }
     /// <summary>The drawn instances of the interact objects that have no state draws (FieldBuilder.InteractOutlineDraws: telescopes,
     /// UI objects, ranking boards, guild posters), which only the highlight outlines.</summary>
     public IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index, Transform3D Xf)>> OutlineOnlyDraws { get; set; }
@@ -115,6 +118,7 @@ public sealed class FieldInteractDraws
             foreach (var l in outlinedBanners.Values) n += l.Count;
             foreach (var l in outlinedLifts.Values) n += l.Count;
             foreach (var l in outlinedPlaced.Values) n += l.Count;
+            foreach (var l in outlinedReactors.Values) n += l.Count;
             return n;
         }
     }
@@ -236,6 +240,8 @@ public sealed class FieldInteractDraws
         foreach (var l in outlinedLifts.Values) Free(l);
         foreach (var l in outlinedPlaced.Values) Free(l);
         outlinedPlaced.Clear();
+        foreach (var l in outlinedReactors.Values) Free(l);
+        outlinedReactors.Clear();
         outlinedLifts.Clear();
         UpdateOutline();
         model = null;
@@ -512,6 +518,24 @@ public sealed class FieldInteractDraws
             CopyMeshes(node, false, copies);
             CopyInstances(node, false, copies);
             outlinedPlaced[key] = copies;
+        }
+        UpdateOutline();
+    }
+
+    /// <summary>
+    /// CReactor::FUN_140b78b40 (@0x140b78b40, reactor.cpp:217-222): SetEntityHighlight(entity id, on, 1, false) on the reactor the
+    /// action key polled (ReactorAction::vfunc_1 switches it off on the old one and on on the new one, actionkeyobject.cpp:2873,
+    /// :2878). Its model's meshes get green outline copies as their children, so they follow its animation; built only on a change.
+    /// The model layer switches it off before the model goes (<see cref="Net.ReactorLayer.Remove"/>).
+    /// </summary>
+    public void HighlightReactor(int objectId, bool on)
+    {
+        if (outlinedReactors.Remove(objectId, out var old)) Free(old);
+        if (on && Outline != null)
+        {
+            var copies = new List<Node>();
+            CopyMeshes(ReactorNode?.Invoke(objectId), false, copies);
+            outlinedReactors[objectId] = copies;
         }
         UpdateOutline();
     }
@@ -876,6 +900,7 @@ public sealed class FieldInteractDraws
         foreach (var l in outlinedBanners.Values) if (l.Count > 0) return true;
         foreach (var l in outlinedLifts.Values) if (l.Count > 0) return true;
         foreach (var l in outlinedPlaced.Values) if (l.Count > 0) return true;
+        foreach (var l in outlinedReactors.Values) if (l.Count > 0) return true;
         return false;
     }
 

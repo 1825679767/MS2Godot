@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// - a frame with no change allocates 0 B;
 /// - a reactor with a connected effect keeps it while the own character is in its player set, drops it when the set
 ///   loses the character, and drops it when the reactor goes; the removed reactor's model goes.
+/// - the action key's poll outlines the reactor's model (CReactor::FUN_140b78b40), and out of reach or removed it has none.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class ReactorLayerCheck : Node3D
@@ -30,6 +31,15 @@ public partial class ReactorLayerCheck : Node3D
     const long Me = 777;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    /// <summary>A player who may use every reactor.</summary>
+    sealed class Near : IReactorUser
+    {
+        public bool CanReact => true;
+        public long CharacterId => Me;
+        public int ItemCount(int code, int rank) => 1000;
+        public int ItemRank(int code) => 100;
+    }
 
     static bool HasMesh(Node n)
     {
@@ -120,6 +130,27 @@ public partial class ReactorLayerCheck : Node3D
             long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
             Check(bytes == 0, $"10 reactor frames allocated {bytes} B");
 
+            // the action key's outline (CReactor::FUN_140b78b40): copies on the model while it is polled, none after it leaves or goes
+            var camera = new Camera3D();
+            AddChild(camera);
+            var draws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), new Node3D { Name = "Colliders" })
+                { Outline = OutlinePass.Attach(this, camera), OutlineParent = layer, ReactorNode = layer.RootOf };
+            all.HighlightSet = draws.HighlightReactor;
+            int polled = 0;
+            var user = new Near();
+            Check(all.Poll(pos, user, ref polled) && draws.OutlineCopies > 0, $"the polled reactor has {draws.OutlineCopies} outline copies");
+            int copies = draws.OutlineCopies;
+            Check(!all.Poll(pos + new System.Numerics.Vector3(100000, 0, 0), user, ref polled) && draws.OutlineCopies == 0, $"out of reach {draws.OutlineCopies} outline copies stay");
+            all.Poll(pos, user, ref polled);
+            Check(draws.OutlineCopies == copies, $"back in reach {draws.OutlineCopies} outline copies, want {copies}");
+            GD.Print($"reactor {anim.Id}: {copies} outline copies");
+            layer.Remove(r);
+            Check(draws.OutlineCopies == 0, $"the removed reactor left {draws.OutlineCopies} outline copies");
+            layer.Add(r);
+            root = layer.RootOf(11);
+
+            all.Remove(11);
+            layer.Remove(r);
             all.Remove(11);
             layer.Remove(r);
             Check(layer.RootOf(11) == null && root != null && root.IsQueuedForDeletion(), "the removed reactor's model stayed");

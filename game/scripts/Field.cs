@@ -971,6 +971,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.RegistUgcAction.Highlight = d.HighlightBanner;   // RegistUgcAction::HighlightUgcEntity (actionkeyobject.cpp:1801-1806)
         ls.Liftables.HighlightSet = d.HighlightLift;   // CLiftableObject::SetHighlight (liftableobject.cpp:348-353)
         ls.FunctionCubeHighlight = d.HighlightPlaced;   // FunctionCubeAction::vfunc_1 / vfunc_3 (actionkeyobject.cpp:2054-2059, :2112-2116)
+        ls.ReactorHighlight = d.HighlightReactor;   // CReactor::FUN_140b78b40 (reactor.cpp:217-222)
         ls.OwnVisualRedressed = d.RefreshPlayerOutline;
     }
 
@@ -983,6 +984,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.InteractReactionEffect = null; ls.InteractReactObjectAni = null; ls.InteractHighlight = null; ls.WeaponHighlight = null;
         ls.RegistUgcAction.Highlight = null;
         ls.Liftables.HighlightSet = null;
+        ls.ReactorHighlight = null;
         // the poll's highlighted cube was this field's: forgotten with no draw left to switch off
         ls.FunctionCubeHighlight = null;
         ls.OwnVisualRedressed = null;

@@ -23,6 +23,10 @@ public partial class LiveSession
     /// <summary>A reactor was added (or replaced) or removed: the field's reactor layer follows.</summary>
     public event Action<FieldReactors.Reactor> ReactorAdded, ReactorRemoved;
 
+    /// <summary>SetEntityHighlight(entity, on, 1, false) on a reactor (its object id, on): the field's outline of it
+    /// (<see cref="World.FieldInteractDraws.HighlightReactor"/>).</summary>
+    public Action<int, bool> ReactorHighlight;
+
     FieldReactors reactors;
     bool reactorTableTried;
     // ReactorAction::m_nReactorId: the polled reactor's object id, 0 when none
@@ -43,7 +47,8 @@ public partial class LiveSession
             try
             {
                 var packs = PackSet.Shared(Settings.DataDir);
-                reactors = new FieldReactors(new ReactorTable(packs, e => FeatureElements.IsAvailable(packs, e)));
+                reactors = new FieldReactors(new ReactorTable(packs, e => FeatureElements.IsAvailable(packs, e)))
+                    { HighlightSet = (id, on) => ReactorHighlight?.Invoke(id, on) };
             }
             catch (Exception e) { GD.PushWarning($"live: no reactor table ({e.Message})"); }
             return reactors;
@@ -141,6 +146,7 @@ public partial class LiveSession
     {
         var layer = new ReactorLayer(PackSet.Shared(Settings.DataDir), builder, () => CharacterId);
         field.AddChild(layer);
+        if (field.Interacts is { } draws) draws.ReactorNode = layer.RootOf;   // the polled reactor's outline
         layer.AddAll(reactors);
         ReactorAdded += layer.Add;
         ReactorRemoved += layer.Remove;

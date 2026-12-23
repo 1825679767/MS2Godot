@@ -252,6 +252,29 @@ public class FieldReactorsTests
     }
 
     [Test]
+    public void TheHostIsToldOfAHighlightOnlyWhenItChanges()
+    {
+        var f = new FieldReactors(Table());
+        var u = new User();
+        var a = f.Add(Add(1, "a", 10, new Vector3(100, 0, 0), St(0)), out _);
+        var b = f.Add(Add(2, "b", 10, new Vector3(-100, 0, 0), St(0)), out _);
+        var seen = new List<(int, bool)>();
+        f.HighlightSet = (id, on) => seen.Add((id, on));
+        int polled = 0;
+        f.Poll(new Vector3(50, 0, 0), u, ref polled);
+        Assert.That(seen, Is.Empty, "no entity yet");
+        a.HasEntity = b.HasEntity = true;
+        for (int i = 0; i < 3; i++) f.Poll(new Vector3(50, 0, 0), u, ref polled);
+        Assert.That(seen, Is.EqualTo(new[] { (1, true) }));
+        f.Poll(new Vector3(-50, 0, 0), u, ref polled);
+        Assert.That(seen.Skip(1), Is.EqualTo(new[] { (1, false), (2, true) }));
+        b.HasEntity = false;
+        b.ClearHighlight();
+        b.ClearHighlight();
+        Assert.That(seen.Skip(3), Is.EqualTo(new[] { (2, false) }), "the model went: the outline goes with it");
+    }
+
+    [Test]
     public void TheCaptionIsTheReactorFormatOfTheStateActionString()
     {
         var f = new FieldReactors(Table());
