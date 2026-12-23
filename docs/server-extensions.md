@@ -192,11 +192,12 @@ packets in the same order as without the bit.
 - The server puts into one frame what already waits to be sent, up to about 64 KB, and never waits for more. Plain packets may come
   between the frames at any time: a packet of a few bytes alone, one longer than a frame may be, and everything before the login.
 - Offered on game connections only. What the client sends is small and stays plain, so the server never unpacks anything.
-- Never compressed: packets with a secret (GameToGame, GameToLogin, NewsNotification, Reconnect, extension command 5). The length of a
+- Never compressed: packets with a secret (LoginToGame, GameToGame, GameToLogin, NewsNotification, Reconnect, extension command 5). The length of a
   compressed text tells how much of it the stream has seen, and other players' chat is in the same stream.
 - Limits: a frame's plain size is 1 to 1,048,576 bytes and is checked before anything is unpacked. A size outside that, fewer bytes than
-  the size, more behind them, or packet lengths that do not fit end the connection: the stream cannot go on. With session resume (bit 5)
-  the client comes back on a new connection with a new stream; without it that is a lost connection as today.
+  the size, more behind them, or packet lengths that do not fit end the connection: the stream cannot go on. So does a frame with far
+  more deflated bytes than its size can need (over 1.25 times the size and 64 bytes), before they are copied. With session resume
+  (bit 5) the client comes back on a new connection with a new stream; without it that is a lost connection as today.
 - When the server cannot compress it logs it and goes on with plain packets on that connection.
 - The packet counts of the retail Ping and of the session resume count the packets in a frame, never the frame.
 

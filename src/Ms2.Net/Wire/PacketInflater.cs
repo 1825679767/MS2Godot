@@ -24,6 +24,8 @@ public sealed class PacketInflater : IDisposable {
         int at = 0;
         int size = ReadVarint(data, ref at);
         if (size is < 1 or > MaxPlain) throw new InvalidDataException($"a compressed frame of {size} bytes");
+        // what does not get smaller grows by an eighth at most, and by a few bytes for its blocks
+        if (data.Length - at > size + size / 4 + 64) throw new InvalidDataException($"a compressed frame of {size} bytes in {data.Length - at}");
         if (plain.Length < size) plain = new byte[Math.Max(size, plain.Length * 2)];
         input.Add(data[at..]);
         // never read past the size: the stream would take the end of this frame for its own end

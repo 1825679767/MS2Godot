@@ -118,6 +118,7 @@ public class PacketCompressionTests {
         Refused(new Packer().PackPlain([5, 0x1C, 0]), "a packet past the end");
         Refused(new Packer().PackPlain([1, 0x1C]), "a packet without an opcode");
         Refused([(byte) ExtensionCommand.Compressed, 4, 0xFF, 0xFF, 0xFF, 0xFF], "not deflated");
+        Refused([.. new Packer().Pack(one), .. new byte[4096]], "far more behind the packets");
     }
 
     [Test] public void AFullFrameReads() {
@@ -126,6 +127,18 @@ public class PacketCompressionTests {
         ch.Feed(Compressed(srv, new Packer().Pack((Inbound.LoadCubes, body))));
         Assert.That(ch.TryRead(out var p), Is.True);
         Assert.That(p.Body.AsSpan().SequenceEqual(body), Is.True);
+    }
+
+    /// <summary>What does not compress grows a little: the limit on a frame's own bytes leaves room for it, at every size.</summary>
+    [Test] public void WhatDoesNotCompressReads() {
+        var (ch, srv) = Channel(true);
+        var packer = new Packer();
+        foreach (int length in new[] { 0, 1, 14, 100, 1000, 16_384, 70_000, 1_000_000 }) {
+            var body = new byte[length]; new Random(length).NextBytes(body);
+            ch.Feed(Compressed(srv, packer.Pack((Inbound.LoadCubes, body))));
+            Assert.That(ch.TryRead(out var p), Is.True);
+            Assert.That(p.Body.AsSpan().SequenceEqual(body), Is.True, $"{length}");
+        }
     }
 
     /// <summary>A packet out of a frame costs no more than a plain one (its body, and its share of the decrypted frame).</summary>
