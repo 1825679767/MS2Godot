@@ -567,6 +567,17 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
+    /// The field's load threw and no newer move waits: what was built is shown, with no loading screen left to stop, so the input the
+    /// move took is given back here (the menus, the chat and the way out still work).
+    /// </summary>
+    public static void LoadFailed()
+    {
+        if (Travel.Pending != null || Covered || !Ms2.Ui.FieldMoveCover.Up) return;
+        GD.PushWarning("field load failed: the input its move held is given back");
+        Ms2.Ui.FieldMoveCover.Lower();
+    }
+
+    /// <summary>
     /// The return to the login scene: a loading screen a field move carried to the tree root for the next field (Fire), which
     /// no field will adopt now, comes down, and the move it was for is dropped (the login scene's fields load none).
     /// </summary>
@@ -606,7 +617,7 @@ public partial class FieldContents : Node3D
             (overlay, loading) = carried;
             carried = default;
             overlay.Reparent(this, false);
-            if (loading != null) loading.Controller.FadeInComplete += OnLoadingClosed;
+            if (loading != null) loading.Closed += OnLoadingClosed;
             return loading != null;
         }
         carried = default;
@@ -616,7 +627,7 @@ public partial class FieldContents : Node3D
         {
             loading = new LoadingMovie(Ui(packs), ScreenMode.PixelSize(GetTree().Root));
             overlay.AddChild(loading);
-            loading.Controller.FadeInComplete += OnLoadingClosed;
+            loading.Closed += OnLoadingClosed;
         }
         catch (Exception ex) { GD.PushWarning("loading screen: " + ex.Message); loading = null; }
         return false;
@@ -629,8 +640,15 @@ public partial class FieldContents : Node3D
     {
         if (Current == this) Current = null;
         SettleHeldForPreload = false;
-        if (loading != null && GodotObject.IsInstanceValid(loading)) loading.Controller.FadeInComplete -= OnLoadingClosed;
+        if (loading != null && GodotObject.IsInstanceValid(loading)) loading.Closed -= OnLoadingClosed;
     }
+
+    /// <summary>
+    /// Something still has the loading lock to give back (<see cref="Ms2.Ui.FieldMoveCover"/>): a move, a field's load or settle, or a
+    /// loading screen that has not ended its stop. False with the lock up means nobody will (<see cref="Ms2.Ui.InputHoldWatch"/>).
+    /// </summary>
+    public static bool CoverDue => Travel.Pending != null || Covered || Current is not { started: true } here || here.moving
+        || !here.SettleDone || here.loading is { Active: true } || Net.LiveSession.Instance is { Migrating: true };
 
     void OnLoadingClosed()
     {
@@ -675,7 +693,10 @@ public partial class FieldContents : Node3D
     /// </summary>
     async void ShowLoadingOverField(string tip, Action then)
     {
-        var image = await CharacterListScene.CaptureField(this);
+        Image image = null;
+        // no picture is no reason to stay: the move goes on without one, or the field stays under its cover for good
+        try { image = await CharacterListScene.CaptureField(this); }
+        catch (Exception ex) { GD.PushWarning("loading screen's screenshot: " + ex.Message); }
         // the field gone meanwhile (the session went back to the login scene) or its move given up: nothing is shown over
         // the scene that follows
         bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
@@ -765,6 +786,7 @@ public partial class FieldContents : Node3D
         moveAbandoned = abandoned;
         if (moving) return;
         moving = true;
+        LeaveSettle();
         Travel.ProgressMap = ready != null ? target : 0;   // a GameToGame's screen is started for its field, a field move's for 0
         Ms2.Ui.FieldMoveCover.Raise();      // the field and MyPC go at the move (FUN_141bbc580): no input reaches them from now
         talk?.End();
@@ -806,6 +828,21 @@ public partial class FieldContents : Node3D
             ChangeField(GetTree());
         }
     }
+
+    /// <summary>
+    /// This field is left while its own load still settles (a move that comes right after the entry): its loading screen's stop is
+    /// not due any more. The client has one stop per load: FUN_141adb900 starts the screen for the new map (uiservice.cpp:1317-1333)
+    /// and HideLoadingProgress stops it when that map is in (:1373-1383). Without this the settle of the field being left stopped the
+    /// screen the move had just put up, and the next field had no screen to stop and took no input until the move after it.
+    /// </summary>
+    void LeaveSettle()
+    {
+        settleFrames = -1;
+        settleHeldSince = 0;
+        SettleHeldForPreload = false;
+        loading?.CancelStop();
+    }
+
     Func<Travel.Move> nextMove;
     Func<bool> moveReady;
     Func<bool> moveAbandoned;
@@ -840,6 +877,7 @@ public partial class FieldContents : Node3D
     {
         if (moving) return;
         moving = true;
+        LeaveSettle();
         Travel.ProgressMap = target;
         talk?.End();
         string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow());

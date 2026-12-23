@@ -217,7 +217,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             World.FieldContents.AbandonLoad(this, loadMove);
             FieldAudio.DropReadAhead(bgmReadAhead);   // nor its music's read ahead (the next cue start reads its own)
             DropUnbuiltPlayer();
-            if (IsInstanceValid(this) && !IsLoaded) EndLoad();   // what was built is shown, as when the build ran in one frame
+            if (IsInstanceValid(this) && !IsLoaded)
+            {
+                EndLoad();   // what was built is shown, as when the build ran in one frame
+                World.FieldContents.LoadFailed();
+            }
         }
     }
 
