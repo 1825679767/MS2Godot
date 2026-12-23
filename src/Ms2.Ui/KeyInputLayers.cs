@@ -104,6 +104,13 @@ public sealed class KeyInputLayers
     /// <summary>FUN_141901470 (@0x141901470): move and attack (UIModalDialog::vfunc_47).</summary>
     public void MoveAndAttack(bool release, int layer) { Move(release, layer); Attack(release, layer); }
 
+    /// <summary>The held layers by their dialog ids, for a log line: "move 0x4e48, attack 0x4e48".</summary>
+    public string Describe()
+    {
+        lock (gate)
+            return string.Join(", ", move.Select(l => $"move 0x{l:x}").Concat(skill.Select(l => $"skill 0x{l:x}")).Concat(attack.Select(l => $"attack 0x{l:x}")));
+    }
+
     /// <summary>FUN_1419012a0 (@0x1419012a0): every set and count cleared. The mode and the pc's flag are left as they are,
     /// as the client's does.</summary>
     public void Clear()

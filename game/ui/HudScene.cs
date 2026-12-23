@@ -7847,10 +7847,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     ulong slotRefreshTick;
+    readonly Ms2.Ui.InputHoldWatch inputHolds = new() { Log = m => GD.PushWarning(m) };
 
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
+        if (Ms2.Ui.FieldMoveCover.Up || inputHolds.Any || Ms2.Ui.InputHoldWatch.Held() != 0)
+            inputHolds.Tick(Time.GetTicksMsec(), World.FieldContents.CoverDue);
         TickCutSceneMovie(Ms2Godot.GameClock.Real(delta));   // UICutSceneMovie's pane
         WeddingTick();                                        // WeddingManager::RefreshTicketsIfDirty, the hall list's vfunc_72
         CinematicTick();                                      // UICutSceneCinematic's pane (0x4e52)
