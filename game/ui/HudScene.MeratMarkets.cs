@@ -110,6 +110,8 @@ public partial class HudScene
             PaybackButton = () => live?.Payback.MenuButton,
             OpenWebPage = WebBrowser.Navigate,
             StarShop = () => ToggleShopTab(8),
+            LinkKeyHeld = () => Input.IsKeyPressed(Key.Shift),
+            LinkProduct = p => ChatLog.LinkMeratProduct(p),
             EmptySlotCount = bag => live?.Inventory?.Cells(bag).Count(cell => cell.Empty) ?? 0,
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = bag => InventoryController.InventoryTabName(t, bag),

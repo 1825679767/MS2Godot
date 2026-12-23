@@ -34,6 +34,10 @@ public sealed partial class MeratMarketDialogController
     public Action<string> OpenWebPage;
     /// <summary>PaybackManagerClient::GetMenuButton: the payback button's text, null while there is no payback.</summary>
     public Func<string> PaybackButton = () => null;
+    /// <summary>IsKeyDown(0x2a), Shift: a click on a product links it (<see cref="LinkProduct"/>) instead of showing it (:1752).</summary>
+    public Func<bool> LinkKeyHeld = () => false;
+    /// <summary>FUN_140d2ce40 (chatlinkhelpers.cpp:559): the product's link in the chat log's input.</summary>
+    public Action<MeratProduct> LinkProduct;
     /// <summary>Right-click popup menu on a bookmarked seller (OnRightClickSeller, uimeratmarketdialog.cpp:4399): (x, y, charId, name).</summary>
     public Action<float, float, long, string> OpenSellerPopup;
     /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
@@ -621,12 +625,13 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1772): refuses an already-blinded design item
-    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)), else previews <paramref name="product"/> on the avatar of its path
+    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)); with Shift held links the product in the chat (FUN_140d2ce40), else previews <paramref name="product"/> on the avatar of its path
     /// (<see cref="OpenProduct"/>).</summary>
     public void PreviewProduct(MeratProduct product)
     {
         if (product == null) return;
         if (product.Kind == 1 && product.Ugc is { } ugc && IsBlindProduct?.Invoke(ugc.Uid) == true) return;
+        if (LinkKeyHeld()) { LinkProduct?.Invoke(product); return; }
         SelectedProduct = product;
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
         int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : Model != null ? MeratProductTooltip.ItemGrade(Model.Tables, itemId) : 0;
