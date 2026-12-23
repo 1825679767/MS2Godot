@@ -5,8 +5,9 @@ using Ms2.Formats.World;
 namespace Ms2.Ui.Items;
 
 /// <summary>One entry GetBoxItems and GetUniqueBoxItems emit (ItemDropResult, itemdroptable.cpp:945); <paramref name="Tradable"/> is the row's
-/// tradableCountDeduction (IsTradableCountDeduction, ItemDropData::Load :220).</summary>
-public sealed record ItemDropEntry(int ItemId, int Count, int Rank, int Enchant, int Tooltip, bool Tradable = false, int MaxCount = 0);
+/// tradableCountDeduction (IsTradableCountDeduction, ItemDropData::Load :220); <paramref name="LifeType"/> is the kind of life the
+/// item gets (ItemDropItemLife: 1 minutes, 2 an end date, 3 weekly, 4 monthly), 0 for none.</summary>
+public sealed record ItemDropEntry(int ItemId, int Count, int Rank, int Enchant, int Tooltip, bool Tradable = false, int MaxCount = 0, int LifeType = 0);
 
 /// <summary>
 /// ItemDropTable's individual boxes (ms2/commonfiles/itemdroptable.cpp), the part the select-item-box dialog lists.
@@ -26,7 +27,7 @@ public sealed record ItemDropEntry(int ItemId, int Count, int Rank, int Enchant,
 /// </summary>
 public sealed class IndividualDropTable
 {
-    sealed record Item(int ItemId, int ItemId2, int Rank, int Enchant, int Count, int Tooltip, bool Tradable, bool ShowIconOnGachaUI = true, int MaxCount = 0);
+    sealed record Item(int ItemId, int ItemId2, int Rank, int Enchant, int Count, int Tooltip, bool Tradable, bool ShowIconOnGachaUI = true, int MaxCount = 0, int LifeType = 0);
     sealed record Group(bool SmartGender, int SmartDropRate, List<Item> Items);
 
     readonly PackSet packs;
@@ -66,7 +67,8 @@ public sealed class IndividualDropTable
                         ItemData.Atoi((string)v.Attribute("showTooltip") ?? "0"),
                         Bool(v, "tradableCountDeduction"),
                         GachaIcon(v),
-                        max));
+                        max,
+                        LifeType(v)));
                 }
                 if (items.Count == 0) continue;
                 groups.Add(new Group(ItemData.Atoi((string)g.Attribute("isApplySmartGenderDrop") ?? "0") != 0,
@@ -101,7 +103,7 @@ public sealed class IndividualDropTable
                 }
                 int min = e.Attribute("minCount") != null ? Int(e, "minCount") : 1;
                 int max = Math.Max(min, Int(e, "maxCount"));
-                list[at].Value.Items.Add(new Item(Int(e, "item"), Int(e, "item2"), Int(e, "PackageUIShowGrade"), Int(e, "enchantLevel"), min, Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), max));
+                list[at].Value.Items.Add(new Item(Int(e, "item"), Int(e, "item2"), Int(e, "PackageUIShowGrade"), Int(e, "enchantLevel"), min, Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), max, LifeType(e)));
             }
         foreach (var (box, list) in groupsOf) into[box] = list.Select(g => g.Value).ToList();
         return into;
@@ -115,6 +117,17 @@ public sealed class IndividualDropTable
     /// <summary>XmlQuery(showIconOnGachaUI) (itemdroptable.cpp:224): true unless the attribute says otherwise (the
     /// ItemDropDataIndividual ctor's m_showIconOnGachaUI(true), :939).</summary>
     static bool GachaIcon(XElement e) => e.Attribute("showIconOnGachaUI") == null || Bool(e, "showIconOnGachaUI");
+
+    /// <summary>ItemDropItemLife::LoadFromXml (@0x14026f290, commonstruct_wa.cpp:574): itemLifeType when the row's life loads (1
+    /// needs an itemLifeValue, 2 an itemLifeDateTime of six parts), else 0. A life that loads is valid (IsValid, :623).</summary>
+    static int LifeType(XElement e) => Int(e, "itemLifeType") switch
+    {
+        1 when Int(e, "itemLifeValue") != 0 => 1,
+        2 when ((string)e.Attribute("itemLifeDateTime") ?? "").Split('-', StringSplitOptions.RemoveEmptyEntries).Length == 6 => 2,
+        3 => 3,
+        4 => 4,
+        _ => 0,
+    };
 
     static bool Bool(XElement e, string a) =>
         ((string)e.Attribute(a) ?? "") is var v && (v.Equals("true", StringComparison.OrdinalIgnoreCase) || ItemData.Atoi(v) != 0);
@@ -142,8 +155,8 @@ public sealed class IndividualDropTable
                 if (skipHidden && i.Tooltip == 2) continue;
                 if (g.SmartGender && !data.IsGenderAllowed(gender)) continue;
                 if (g.SmartDropRate > 0 && !data.IsJobRecommended(job)) continue;
-                output.Add(new ItemDropEntry(i.ItemId, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount));
-                if (i.ItemId2 != 0) output.Add(new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount));
+                output.Add(new ItemDropEntry(i.ItemId, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType));
+                if (i.ItemId2 != 0) output.Add(new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType));
             }
         return true;
     }
@@ -172,11 +185,11 @@ public sealed class IndividualDropTable
                 if (data == null || seen.Contains(i.ItemId) || i.Tooltip == 2) continue;
                 if (g.SmartGender && !data.IsGenderAllowed(gender)) continue;
                 if (g.SmartDropRate > 0 && !data.IsJobRecommended(job)) continue;
-                output.Add(new ItemDropEntry(i.ItemId, 1, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount));
+                output.Add(new ItemDropEntry(i.ItemId, 1, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType));
                 seen.Add(i.ItemId);
                 if (i.ItemId2 != 0)
                 {
-                    output.Add(new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount));
+                    output.Add(new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType));
                     seen.Add(i.ItemId2);
                 }
             }
@@ -194,8 +207,8 @@ public sealed class IndividualDropTable
         foreach (var g in groups)
             foreach (var i in g.Items)
             {
-                output.Add((new ItemDropEntry(i.ItemId, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount), i.ShowIconOnGachaUI));
-                if (i.ItemId2 != 0) output.Add((new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount), true));
+                output.Add((new ItemDropEntry(i.ItemId, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType), i.ShowIconOnGachaUI));
+                if (i.ItemId2 != 0) output.Add((new ItemDropEntry(i.ItemId2, i.Count, i.Rank, i.Enchant, i.Tooltip, i.Tradable, i.MaxCount, i.LifeType), true));
             }
         return true;
     }

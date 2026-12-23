@@ -135,6 +135,16 @@ public sealed class ReservedWords
         ["$roulettePrev"] = (_, _, _) => Int(Roulette?.Invoke()?.Index),
     });
 
+    /// <summary>The text with only its $male and $female words in the local player's form, the male one while there is no
+    /// player; every other word stays. For the names and descriptions the client shows without ReplaceValueWords: its
+    /// German and Portuguese texts have the words in them ("Titel: $male:Fischer,female:Fischerin$"), and the original
+    /// shows them as written.</summary>
+    public string ReplaceGenderForms(string s) =>
+        string.IsNullOrEmpty(s) || !s.Contains("$male:", StringComparison.Ordinal) && !s.Contains("$female:", StringComparison.Ordinal)
+            ? s : Replace(s, genderForms ??= new(StringComparer.Ordinal) { ["$male"] = LocalForm, ["$female"] = LocalForm });
+    Dictionary<string, Word> genderForms;
+    string LocalForm(string token, string argument, string whole) => Gender(token, LocalPlayerGender?.Invoke() ?? 0);
+
     static string Int(int? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>
@@ -198,6 +208,22 @@ public sealed class ReservedWords
             else if (string.Equals(parts[0], "female", StringComparison.OrdinalIgnoreCase) && gender == 1) pick = parts[1];
         }
         return pick;
+    }
+
+    /// <summary>ReplaceTokensForPc / ReplaceTokensForGender (@0x1416fbda0, reservedwordtable.cpp:332-375): every "$...$" of
+    /// the text becomes its form for the gender (<see cref="Gender"/>), also one that is no gender word: its key test is
+    /// always true. A null gender (no player) leaves nothing of them.</summary>
+    public static string GenderWords(string s, int? gender)
+    {
+        if (string.IsNullOrEmpty(s)) return s ?? "";
+        int pos;
+        while ((pos = s.IndexOf('$')) != -1)
+        {
+            int end = s.IndexOf('$', pos + 1);
+            if (end == -1) break;
+            s = string.Concat(s.AsSpan(0, pos), Gender(s.Substring(pos, end - pos + 1), gender), s.AsSpan(end + 1));
+        }
+        return s;
     }
 
     /// <summary>FUN_1416fc320: the scan over the text with one word map.</summary>

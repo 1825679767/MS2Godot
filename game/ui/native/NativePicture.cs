@@ -18,7 +18,7 @@ public struct PictureQuad
 }
 
 /// <summary>A text field of a flattened symbol: its rect in the picture's space, its placement scale and its format.</summary>
-public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style)
+public sealed record PictureText(string Name, Rect2 Rect, Vector2 Start, Vector2 Scale, PaintStyle Style, string Initial)
 {
     /// <summary>A field that stands turned: its own box and how it is placed; <see cref="Rect"/> is only the box around it.</summary>
     public (Rect2 Box, Transform2D Place)? Turned { get; init; }
@@ -222,11 +222,12 @@ public sealed partial class NativePictures
         return t;
     }
 
-    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to)
+    NativePicture Flatten(string symbol, int frame, Transform2D place, int nested, Func<string, string, bool> keep, string within, int from, int to,
+        Vector2? fit = null)
     {
         var p = new NativePicture();
         if (Found(symbol) is { } f)
-            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
+            new Walker { Owner = this, To = p, Nested = nested, Keep = keep, Within = within, From = from, UpTo = to, Frame = frame, Fit = fit }.Symbol(f.Scope, f.Id, within == null ? frame : 0, place, place, Colors.White, false, null, null, 0);
         else p.Left.Add("no symbol " + symbol);
         return p;
     }
@@ -296,7 +297,7 @@ public sealed partial class NativePictures
     readonly Dictionary<string, Stretched> stretched = new();     // by symbol, the last made first
 
     /// <summary>A symbol at one size. By the symbol's name alone, so that the release build holds the dictionary's code.</summary>
-    sealed record Stretched(string Part, float W, float H, NativePicture Picture, Stretched Next);
+    sealed record Stretched(string Part, int Frame, float W, float H, NativePicture Picture, Stretched Next);
 
     IEnumerable<NativePicture> StretchedPictures()
     {
@@ -310,13 +311,32 @@ public sealed partial class NativePictures
     {
         stretched.TryGetValue(symbol, out var last);
         NativePicture p = null;
-        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Part == part) p = s.Picture;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == w && s.H == h && s.Frame < 0 && s.Part == part) p = s.Picture;
         if (p == null)
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
             var natural = Found(symbol) is { } f && UiBuilder.Rc(f.Scope.Symbol(f.Id)?["bounds"]) is { } b && b.Size.X > 0 && b.Size.Y > 0 ? b.Size : new Vector2(w, h);
             p = Flatten(symbol, 0, new Transform2D(new Vector2(w / natural.X, 0), new Vector2(0, h / natural.Y), Vector2.Zero), 0, keep, null, int.MinValue, int.MaxValue);
-            stretched[symbol] = new Stretched(part, w, h, p, last);
+            stretched[symbol] = new Stretched(part, -1, w, h, p, last);
+            stretchedCount++;
+        }
+        if (!p.Ready && !preparing) p.TakeTextures(Page);
+        if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
+        return p;
+    }
+
+    /// <summary>One child of the symbol's frame alone, made as large as <paramref name="size"/> through its own grid, from the
+    /// picture's corner: what a window does that sets the child's width and height. The last sizes stay made.</summary>
+    public NativePicture Fitted(string symbol, string child, int frame, Vector2 size)
+    {
+        stretched.TryGetValue(symbol, out var last);
+        NativePicture p = null;
+        for (var s = last; s != null && p == null; s = s.Next) if (s.W == size.X && s.H == size.Y && s.Frame == frame && s.Part == child) p = s.Picture;
+        if (p == null)
+        {
+            if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
+            p = Flatten(symbol, frame, Transform2D.Identity, 0, (n, _) => n == child, null, int.MinValue, int.MaxValue, size);
+            stretched[symbol] = new Stretched(child, frame, size.X, size.Y, p, last);
             stretchedCount++;
         }
         if (!p.Ready && !preparing) p.TakeTextures(Page);
@@ -415,6 +435,8 @@ public sealed partial class NativePictures
         /// <summary>The depths <see cref="Keep"/> chooses from.</summary>
         public int From, UpTo;
         public int Frame;
+        /// <summary>The size the symbol's own children get instead of their placement; null leaves them where they are.</summary>
+        public Vector2? Fit;
 
         /// <summary>Deeper than any symbol of the game's movies nests; a loop in broken data ends here.</summary>
         const int MaxDepth = 24;
@@ -469,6 +491,11 @@ public sealed partial class NativePictures
                     else { if (c.Class != null) To.Left.Add("no class " + c.Class); continue; }
                 }
                 var cs = childScope.Symbol(id);
+                if (depth == 0 && cs != null && Fit is { } fit && UiBuilder.Rc(cs["bounds"]) is { } natural && natural.HasArea())
+                {
+                    var k = fit / natural.Size;
+                    m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
+                }
                 var at = xf * m;
                 // a bitmap may be placed as it is, without a shape around it
                 bool bare = cs == null && c.Clip < 0 && childScope.AtlasPiece(id) != null;
@@ -497,7 +524,7 @@ public sealed partial class NativePictures
                 if ((string)cs["kind"] == "text")
                 {
                     if (UiBuilder.Rc(cs["bounds"]) is { } tb)
-                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters))
+                        To.Texts.Add(new PictureText(c.Name, at * tb, tb.Position, new Vector2(at.X.Length(), at.Y.Length()), new PaintStyle(cs["text"], c.Filters), (string)cs["text"]?["initial"] ?? "")
                         {
                             Turned = at.X.Y != 0 || at.Y.X != 0 ? (tb, at) : null,
                             Margins = new Vector2(UiBuilder.F(cs["text"]?["leftMargin"], 0), UiBuilder.F(cs["text"]?["rightMargin"], 0)),

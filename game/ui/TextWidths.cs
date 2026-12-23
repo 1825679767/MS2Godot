@@ -39,7 +39,10 @@ static class TextWidths
     [ThreadStatic] static Dictionary<Key, float> widths;
     [ThreadStatic] static Key probe;
 
-    /// <summary>The width of <paramref name="text"/> (one line, left aligned, no width limit) at font size <paramref name="size"/>.</summary>
+    /// <summary>
+    /// The width of <paramref name="text"/> (left aligned, no width limit) at font size <paramref name="size"/>. A text with line
+    /// breaks is as wide as its widest line (ParaWidth, sfr_render_03b.cpp:1741); the engine's GetStringSize adds the lines up.
+    /// </summary>
     public static float Of(Font font, string text, int size)
     {
         if (string.IsNullOrEmpty(text)) return 0;
@@ -48,7 +51,14 @@ static class TextWidths
         bool kept = map.TryGetValue(key, out float w);
         key.Clear();
         if (kept) return w;
-        w = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        w = 0;
+        for (int at = 0; at <= text.Length;)
+        {
+            int end = text.AsSpan(at).IndexOfAny('\n', '\r');
+            end = end < 0 ? text.Length : at + end;
+            if (end > at) w = Math.Max(w, font.GetStringSize(at == 0 && end == text.Length ? text : text[at..end], HorizontalAlignment.Left, -1, size).X);
+            at = end + 1;
+        }
         if (map.Count >= Capacity) map.Clear();
         map[new Key().Set(font, size, text)] = w;
         return w;

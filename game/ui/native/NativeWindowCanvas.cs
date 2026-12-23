@@ -247,15 +247,56 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text without markup, for the calls that read markup.</summary>
     static string Plain(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
 
-    const float OneLine = 1e5f;
-
-    /// <summary>The field moved so that its one line stands halfway down it (TextFieldEx.setVerticalAlign "center").</summary>
-    PictureText Middle(PictureText t)
+    /// <summary><see cref="DrawText"/> for a field that breaks long lines: the words that find no room go to the next line, and only
+    /// the lines the field has the height for show.</summary>
+    protected void DrawWrapped(DrawLayer l, PictureText t, string s, Vector2 at)
     {
         var style = StyleOf(t);
-        float room = TextPainter.TextRect(t.Rect, t.Scale).Size.Y - assets.LineRatios(style.FontClass).Height * style.Size * t.Scale.Y;
+        if (!style.Wrap || t.Scale != Vector2.One || TextWidth(t, s) <= t.Rect.Size.X - 4) { DrawText(l, t, s, at); return; }
+        var block = text.Rich(style, Plain(s), t.Rect.Size.X, static _ => default);
+        var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
+        var room = TextPainter.TextRect(field, t.Scale);
+        room.Size = new Vector2(room.Size.X, Math.Max(1, MathF.Floor(room.Size.Y / block.LineHeight)) * block.LineHeight);
+        text.Draw(l.Cut(room), style, block, field, t.Start, style.Color, l.Pages);
+    }
+
+    /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>;
+    /// <paramref name="middle"/>: halfway down its field.</summary>
+    protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    {
+        float width = TextWidth(t, s), size = width <= room ? 1 : room / width;
+        if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
+        var style = StyleOf(t);
+        if (t.Scale == Vector2.One)
+        {
+            // the line is laid out at its own size and made smaller as a whole, as the movie's text is
+            var block = text.Rich(style, Plain(s), OneLine, static _ => default);
+            float lower = middle ? Math.Max(0, (t.Rect.Size.Y - 4 - MathF.Floor(block.Height * size * 20 + 1e-4f) / 20) / 2) : 0;
+            text.Draw(l.Id, style, block, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, color ?? style.Color, l.Pages, null, size, lower);
+            return;
+        }
+        if (middle) t = Middle(t, size);
+        text.Draw(l.Id, style.Sized(style.Grown * size), s, new Rect2(t.Rect.Position + at, t.Rect.Size), t.Start, t.Scale, color ?? style.Color, l.Pages);
+    }
+
+    const float OneLine = 1e5f;
+
+    /// <summary>The field moved so that its one line, drawn <paramref name="size"/> times as large, stands halfway down it
+    /// (TextFieldEx.setVerticalAlign "center").</summary>
+    protected PictureText Middle(PictureText t, float size = 1)
+    {
+        var style = StyleOf(t);
+        float room = TextPainter.TextRect(t.Rect, t.Scale).Size.Y - assets.LineRatios(style.FontClass).Height * style.Size * size * t.Scale.Y;
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
+
+    /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
+    /// brightness; measured against the original window.</summary>
+    const float DarkLevel = 0.35f;
+
+    /// <summary>Whether a layer shows its pictures darkened.</summary>
+    protected static void SetDark(DrawLayer l, bool dark) =>
+        RenderingServer.CanvasItemSetModulate(l.Id, dark ? new Color(DarkLevel, DarkLevel, DarkLevel) : Colors.White);
 
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
@@ -415,7 +456,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     ulong late;
     double lateTime;
     const double LateStep = 0.5;
-    static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
+    protected static bool IsDownload(string path) => path != null && path.Contains("custom/", StringComparison.OrdinalIgnoreCase);
 
     void LookForLatePictures(double delta)
     {
