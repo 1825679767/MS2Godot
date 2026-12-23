@@ -1578,10 +1578,10 @@ public sealed partial class MeratMarketDialogController
         if (music)
         {
             if ((ScoreBalance ?? BlueBalance)() >= price) return true;
-            // the GMS2 data has no such text
-            if (BlueBalance() >= price && CommonKey("s_meratmarket_buy_fail_music_score_by_merat_grade") is { Length: > 0 } grade)
+            if (BlueBalance() >= price)
             {
-                ShowData(MessageBoxQueue.Create(0, grade, null, ""));
+                string grade = CommonKey("s_meratmarket_buy_fail_music_score_by_merat_grade");
+                ShowData(MessageBoxQueue.Create(0, string.IsNullOrEmpty(grade) ? ScoreGradeText : grade, null, ""));
                 return false;
             }
             Notice(CommonKey("s_err_lack_merat"));
@@ -1597,6 +1597,9 @@ public sealed partial class MeratMarketDialogController
     /// (meratmarketman.cpp:3037): checks affordability, bag room and per-product rules, then queues exact MeretMarketBuy packets.</summary>
     void QueueMarketBuys(MarketBillParam pa, bool gift, string name, string message)
     {
+    /// <summary>The refusal in data without its text (GMS2).</summary>
+    internal const string ScoreGradeText = "Music scores cannot be purchased with event merets.";
+
         if (pa == null || pa.Rows.Count == 0) return;
         var rows = new List<MarketBillRow>();
         foreach (var r in pa.Rows)
@@ -1636,6 +1639,8 @@ public sealed partial class MeratMarketDialogController
             // FUN_140ebef60 (uimeratmarketcommon.cpp:685-731): gift confirm checks affordability and UGC state/ownership only
             // (not the buyer's job/level/PC-bang/achievement limits).
             foreach (var r in rows)
+        // the scores of one bill share the three kinds they may take; the original checks each alone and leaves the rest to the server
+        if (!CanAfford(3, rows.Where(r => IsMusic(r.MarketProduct)).Sum(r => r.Price), music: true)) return;
             {
                 if (r.MarketProduct is { Kind: 1, Ugc: { } u })
                 {
