@@ -18,6 +18,7 @@ as3view_sync	-	MS2_PERF_SYNCCHECK=1
 color_map	-	MS2_PERF_SYNCCHECK=1	
 gc_recorder_finalize	-	MS2_GCLOG=@TMP@/gc.tsv	
 camera_pull	-		--options-file @OPTS@ --field 02010086_bf --spawn 4350,2250,1200 --no-npcs
+device_textures	headless	MS2_NO_BC=1 XDG_DATA_HOME=@TMP@/data	
 camera_option	-		--options-file @OPTS@ --field 52000100_qd --no-npcs ;; --options-file @OPTS@ --field 52000100_qd --no-npcs --camopt-phase restart
 multisample_option	-		--options-file @OPTS@
 option_window	-		--options-file @OPTS@

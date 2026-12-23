@@ -179,9 +179,11 @@ public partial class HudScene : Node, IUiStageHost
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
+        PrepareTargetBarArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
+        worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
         AddChild(fieldScene = GD.Load<PackedScene>("res://field.tscn").Instantiate());      // the field scene, untouched
         BuildHud();
@@ -416,6 +418,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchPvpTeam();
         UnwatchPvpGuildTeam();
         UnwatchStateObserver();
+        UnwatchSeamlessChannel();
         UnwatchHideAndSeek();
         UnwatchWorldChampion();
         UnwatchQuiz();
@@ -583,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChangeJob = null;
         unwatchFishingBook?.Invoke();
         unwatchFishingBook = null;
+        fieldRewards?.Unwatch();
         unwatchMeso?.Invoke();
         unwatchMeso = null;
         unwatchGlobalPortal?.Invoke();
@@ -857,6 +861,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchPvpTeam();
         WatchPvpGuildTeam();
         WatchStateObserver();
+        WatchSeamlessChannel();
         WatchHideAndSeek();
         WatchWorldChampion();
         WatchQuiz();
@@ -1284,7 +1289,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
-            OriginalWindowsChanged = ShowBuffs,
+            OriginalWindowsChanged = ShowNativeParts,
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
@@ -1539,7 +1544,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.TargetBar = TargetBar;   // the field's npcs and players feed it
-        targetBar = new MovieDialog(assets, TargetBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        targetBar = NewTargetBar();
         ui.AddChild(targetBar);
     }
 
@@ -1958,6 +1963,7 @@ public partial class HudScene : Node, IUiStageHost
             // the own magic guide's remove (OnGuideObject mode 1): RemoveCasterModels(tag, 1, 1) on the own magics
             Action<long> onCasterRemoved = tag => ownTagMagics.RemoveCaster(tag);
             live.MagicCasterRemoved += onCasterRemoved;
+            live.OwnServerMagics += OnOwnServerMagics;
             // OnUgc (@0x1418897f0) modes 0, 2 and 4: FUN_14188f450 (the upload error), OnUploadAccepted, CheckUploadResponse then FUN_141883860
             Action<Ms2.Net.Packets.UgcMessage> onUgcAnswer = m =>
             {
@@ -1977,7 +1983,7 @@ public partial class HudScene : Node, IUiStageHost
             live.UgcBannerMessage += onUgcBanner;
             live.OpenUgcBannerRequested += onOpenBanner;
             live.VersionTimeReceived += onVersionTime;
-            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
+            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.OwnServerMagics -= OnOwnServerMagics; live.ServerLeft -= onServerLeft; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             live.StringUpdates.Attach(hudModel.Tables);
             live.CustomTriggerStrings.Attach(hudModel.Tables.TriggerStrings,
@@ -2467,8 +2473,10 @@ public partial class HudScene : Node, IUiStageHost
             c.NpcFieldOpen = NpcFieldOpen;
             c.NpcWindowStamp = () => meta.NpcWindowStamp(NpcWindowTime, Ms2.Net.MsTime.CalcZoneOffset);
         }
-        var icons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
+        var icons = minimapIcons = new MinimapIcons(assets.Packs, World.FieldContents.Npcs(assets.Packs), new GameStrings(assets.Packs, assets.Language),
             meta?.FieldNpcs ?? new Dictionary<int, List<int>>(), meta == null ? Array.Empty<int>() : meta.TaxiStations.Keys, meta == null ? null : meta.ConnectedFields, meta?.TimedNpcFields, (n, f) => c.NpcFieldOpen(n, f));
+        icons.DungeonRooms = () => hudModel?.Tables.DungeonRooms;
+        c.Icons = icons;
         // every portal of the field gets its proxy, a hidden one too: RefreshPortal shows it when FUN_14169d1d0 (the minimap
         // flag and IsShown) turns true. Live, the portals are the server's (WorldService's proxies: one per registered portal,
         // RegisterPortal's AddProxyObject): an xblock portal the server never lists has no proxy and no mark, a spawned one
@@ -2485,15 +2493,16 @@ public partial class HudScene : Node, IUiStageHost
             {
                 int field = fc.FieldId, target = p.TargetField, type = (int)p.Entity.Number("PortalType"), id = p.Id;
                 bool own = p.Visible && p.Entity.Bool("MinimapIconVisible", true);
-                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible);
+                var e = icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id);
                 if (e == null) continue;
                 var at = p.Position;
                 marks.Add(new()
                 {
                     Entity = e, Position = () => at, ShowGuide = true, HasPortal = true, PortalType = type, PortalId = id,
                     PortalVisible = () => own,
-                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible),
+                    FromPortal = () => icons.Portal(field, target, type, own, true, c.HomeIconFor(target), p.Visible, portalId: id),
                     PortalDest = () => target > 0 && icons.IsIndoor(target) ? target : 0,
+                    PortalTarget = () => target,
                 });
             }
         static bool IsModel(FieldEntity e, string model) =>
@@ -2509,6 +2518,7 @@ public partial class HudScene : Node, IUiStageHost
             Place(MinimapIcons.Taxi(data.FoundTaxis.Contains(fc.FieldId), best, World.TaxiStations.HomeTaxiField(assets.Packs, fc.FieldId) == true,
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
+        MinimapTelescopes(fc, marks);
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;
@@ -2548,6 +2558,25 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>The field's xblock portal ids at the minimap's build (a scripted run compares them with the marks).</summary>
     int[] minimapXblockPortals = Array.Empty<int>();
 
+    /// <summary>
+    /// BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791), after BuildTaxi: a mark for each MS2Telescope of the field whose interact row
+    /// rewards a telescope's first use (<see cref="MinimapIcons.TelescopeMarked"/>), enabled once this character used it.
+    /// </summary>
+    void MinimapTelescopes(World.FieldContents fc, List<Ms2.Ui.Hud.MinimapController.Mark> marks)
+    {
+        // perf-ok: once per field load
+        foreach (var t in MinimapIcons.TelescopeMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(), () => InteractObjectTable.Shared(assets.Packs)))
+        {
+            var (id, at) = t;
+            MinimapIcons.Entity Now() => MinimapIcons.Telescope(Net.LiveSession.Instance?.Me.UsedInteractIds.Contains(id) == true);
+            marks.Add(new()
+            {
+                Entity = Now(), Remade = Now, Position = () => at, GroupType = 3, TelescopeId = id,
+                TooltipText = hudModel.Tables.Common("s_word_telescope"),
+            });
+        }
+    }
+
     /// <summary>The local player for RefreshLocalPlayer: its position, GetPlayerHeading and dead state (none offline).</summary>
     (Vec3, float, bool) LocalMinimapPlayer()
     {
@@ -2559,7 +2588,7 @@ public partial class HudScene : Node, IUiStageHost
         // yaw, not follow m_68): follow ms2yaw = 180 - godotMoveYaw; zero flat dir (straight-down) gives atan2(0,0)=0 -> 270 - rotZ.
         if (field != null && player.Visual != null)
             heading = PlayerHeading(player.CameraYawValid ? 180f - Mathf.RadToDeg(player.CameraYaw) : 0f, player.FacingRotZ);
-        return (ToMs2(player.GlobalPosition), heading, false);
+        return (ToMs2(player.GlobalPosition), heading, Net.LiveSession.Instance?.Me.Dead == true);
     }
 
     /// <summary>
@@ -2750,6 +2779,7 @@ public partial class HudScene : Node, IUiStageHost
         // the state sync leaves the old PC's banner and rps/dance state while it is still the own PC
         microgame?.ToIdle();
         player = null; field = null;
+        ownTagMagics.Clear();                        // their owner is gone (FindObjectById, magicdata.cpp:1399): no box of theirs in the new field
         playerNameTag?.FieldChanged();
         playerBar?.FieldChanged();
         epGauge?.FieldChanged();
@@ -2779,6 +2809,7 @@ public partial class HudScene : Node, IUiStageHost
         fieldEnterMoviePending = true;
         fieldNamePending = true;
         houseMarkEntry.FieldMoved();
+        worldMapTrail.Entered(xblockFieldId, worldMapTable);
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
         FieldMoves++;
@@ -3437,6 +3468,7 @@ public partial class HudScene : Node, IUiStageHost
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
+        CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
@@ -4028,6 +4060,7 @@ public partial class HudScene : Node, IUiStageHost
     MovieDialog worldMap;
     Ms2.Ui.WorldMap.WorldMapQuests worldMapQuests;      // the quest lines; its npc field table is read once, the character's state each open
     Ms2.Ui.Hud.WorldMapController worldMapSide;     // kept between opens, as the client keeps the dialog (the island indices)
+    readonly Ms2.Ui.WorldMap.WorldMapFieldTrail worldMapTrail = new();     // SelectFieldTile at each field entry
     Ms2.Ui.WorldMap.WorldMapTable worldMapTable;    // WorldMapManager (WindowTables.WorldMap: one per string language)
     static Ms2.Ui.WorldMap.FieldMissionTable fieldMissionTable;    // CFieldMissionTable, read once
     UiAssets.ImageReadAhead worldMapTileReads;    // the open's tile files read on a worker (WorldMapController.TilesQueued)
@@ -4181,8 +4214,11 @@ public partial class HudScene : Node, IUiStageHost
             }
             catch (Exception e) { GD.PushWarning("world map: " + e.Message); return; }
             int fieldId = xblockFieldId;
+            worldMapTrail.Entered(fieldId, worldMapTable);
             worldMapSide = new Ms2.Ui.Hud.WorldMapController
             {
+                InHome = id => HomeOptionHost.FieldIsHome(assets.Packs, id),
+                HomeReturnMap = () => Ms2Godot.Net.LiveSession.Instance?.HomeReturnMap ?? 0,
                 Table = worldMapTable,
                 Meta = meta,
                 NpcFieldOpen = NpcFieldOpen,
@@ -4303,6 +4339,7 @@ public partial class HudScene : Node, IUiStageHost
             var qtable = questLog?.Table;
             var attackConstants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
             worldMapSide.IsMissionAttackField = fid => qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
+            worldMapSide.MissionAttackAlliance = fid => qtable?.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) ?? 0;
             worldMapSide.RemainingMissionAttackCount = () => attackConstants.Int("FameContentsMissionAttackCount", 5) - live.Quests.RefreshCount;
             worldMapSide.SendMissionAttack = fid =>
             {
@@ -4323,6 +4360,7 @@ public partial class HudScene : Node, IUiStageHost
         else
         {
             worldMapSide.IsMissionAttackField = _ => false;
+            worldMapSide.MissionAttackAlliance = null;
             worldMapSide.RemainingMissionAttackCount = () => 0;
             worldMapSide.SendMissionAttack = null;
         }
@@ -4890,6 +4928,7 @@ public partial class HudScene : Node, IUiStageHost
         },
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
+        MeratMarketClosing = () => hudModel?.MeratMarketClosing == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),
         // STILL-OPEN: the charge page (a web page) is not drawn
         ChargeRequested = _ => { },
@@ -5702,6 +5741,7 @@ public partial class HudScene : Node, IUiStageHost
         else if (def.Action == GameMenuActions.BeautyHair || def.Action == GameMenuActions.BeautySkin || def.Action == GameMenuActions.BeautyItem)
             BeautyGotoMenu(GameMenuGoto.BeautyMapType(def.Action));   // FUN_14193bf70 / bfa0 / bfd0 -> FUN_14193e2e0
         else if (def.Action == GameMenuActions.EpicRestart) EpicRestartMenu();   // FUN_14193c000, uigamemenudialog.cpp:1946
+        else if (def.Action == GameMenuActions.ToggleFieldRewards) ToggleFieldRewards();   // an extended server's entry "fieldrewards"
         else if (def.Action == GameMenuActions.SkyFortress) SkyFortressMenu();   // FUN_14193d030, uigamemenudialog.cpp:2100
     }
 
@@ -7944,6 +7984,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickChannelNotice();                                  // a channel change without a loading screen
         TickReconnectNotify();                                // over the loading cover while that is up
         TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
@@ -8097,6 +8138,7 @@ public partial class HudScene : Node, IUiStageHost
             else GD.PushError($"{Flag.UIGEN_OPEN} {openShot}: no chapter book row with that id");
         }
         if (openShot == "fishingbook" && frames == 200) ToggleFishingBook();
+        if (openShot == "fieldrewards" && frames == 200) FieldRewardsShot();
         if (openShot == "tokenpocket" && frames == 200) ToggleTokenPocket();
         if (openShot == "changejob" && frames == 200) ToggleChangeJob();
         if (openShot == "randomcoupon" && frames == 200) OpenRandomCoupon(1, 0, 1, "coupon");    // a pick with the first coupon

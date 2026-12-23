@@ -87,6 +87,16 @@ public partial class Player
         if (falling && State == MoveState.Fall) PlayAct(Act.JumpFall, restart: true, setNameFirst: true);
     }
 
+    /// <summary>The own FieldAddUser of another channel on the body that stayed at the server's place (not the client's, whose new
+    /// MyPC always falls in): what <see cref="EnterAddedAgain"/> ends of the old body ends, and it goes on standing.</summary>
+    public void EnterKeptInPlace()
+    {
+        CancelSkillSequence();
+        StopInteractAnim();
+        deadSequence = null;
+        deadReviveInPlace = false;
+    }
+
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>
     public bool DeathHoldsMove => DeadFlag || State is MoveState.Dead or MoveState.Revival;
 

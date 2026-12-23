@@ -1938,12 +1938,35 @@ public sealed partial class RemoteLayer : Node3D
         LiveSession.Instance?.PcDied(r.Pvp);
     }
 
-    void Drain(int budget = 200)
+    void Drain(int budget = 200, double limitMs = 0)
     {
         if (heldUsers.Count > 0) TakeReadyHeld();
+        long end = limitMs > 0 ? System.Diagnostics.Stopwatch.GetTimestamp() + (long)(limitMs * System.Diagnostics.Stopwatch.Frequency / 1000) : 0;
         // an add whose gear prep is not done is held with its player's events (HoldFor); the rest runs in order
         while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
+        {
             if (!HoldFor(ev)) Apply(ev);
+            if (end != 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= end) return;
+        }
+    }
+
+    ulong spreadUntil;   // Time.GetTicksMsec; 0: the frames take the budget
+    /// <summary>The time of one frame that goes to a new channel's objects while they are spread (<see cref="SpreadAdds"/>).</summary>
+    const double SpreadMs = 4;
+
+    /// <summary>
+    /// The players and npcs of a channel that comes in on a field that stays on screen (LiveSession.Seamless) are made over the next
+    /// frames, <see cref="SpreadMs"/> of each, in the order the server sent them: a loaded field makes them in one frame, but behind
+    /// its loading screen. A packet that names one of them still finds it (<see cref="CatchUp"/>). It ends with the queue, or after
+    /// <paramref name="ms"/>, so a slow machine is not behind the server for longer.
+    /// </summary>
+    public void SpreadAdds(ulong ms) => spreadUntil = Time.GetTicksMsec() + ms;
+
+    /// <summary>The frame's <see cref="Drain"/>.</summary>
+    void DrainFrame()
+    {
+        if (spreadUntil != 0 && Time.GetTicksMsec() >= spreadUntil) spreadUntil = 0;
+        Drain(200, spreadUntil != 0 ? SpreadMs : 0);
     }
 
     void Apply(ReplayEvent ev)
@@ -2344,7 +2367,7 @@ public sealed partial class RemoteLayer : Node3D
         // longer than a quarter second (a field load) is cut, so every PC steps the same time
         float dt = (float)System.Math.Min(delta, MaxFrameDt);
         damageCarry?.Pump();   // the records that waited for the pick budget first, in order, before this frame's
-        Drain();
+        DrainFrame();
         // PCBase::vfunc_53 for each PC, once per drawn frame with that frame's time (the local player's step)
         // and PC's update for each (pc.cpp:4468-4470): FUN_1416615f0, the invincible blink and end, then FUN_141661ac0, the
         // confirm count expiring at its end tick

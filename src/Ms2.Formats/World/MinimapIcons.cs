@@ -11,7 +11,7 @@ namespace Ms2.Formats.World;
 ///   minimapIconName, else event_boss / elite_boss / boss / gatekeeper by type, else the icon of the npc's function kind,
 ///   else friendly or enemy. They have no label, only a tooltip.
 /// - Portals (SetFromPortal / UpdatePortal): a portal to the field itself is left out. The icon is event_portal (type 4),
-///   dungeon (type 8) or portal. The label is the target map's name. The portal shows when MinimapIconVisible is set and the
+///   the dungeon room's icon (type 8) or portal. The label is the portal's name (PortalName). The portal shows when MinimapIconVisible is set and the
 ///   portal is shown. A portal into an indoor field instead shows the icon of that field's first npc with a function
 ///   (FieldMetaData npc list, a function kind icon and an npcFunctionName), still labelled with the map name.
 /// </summary>
@@ -24,6 +24,11 @@ public sealed class MinimapIcons
         public int PortalState { get; init; }
         /// <summary>m_guideName of a portal drawn with its field npc's quest (FUN_141a44c00); empty otherwise.</summary>
         public string Guide { get; init; } = "";
+        /// <summary>m_field of a state 1 portal: the npc it is drawn with (the best quest npc, else the first npc with a minimap
+        /// icon of its own); 0 otherwise.</summary>
+        public int Npc { get; init; }
+        /// <summary>m_flag of a state 1 portal: it is drawn with its npc's quest.</summary>
+        public bool NpcQuest { get; init; }
     }
 
     /// <summary>
@@ -31,7 +36,7 @@ public sealed class MinimapIcons
     /// (CQuestManager::GetBestNpcQuestState) after ResolveQuestIcon: the frame and layer it gives and
     /// GetQuestGuideText's guide.
     /// </summary>
-    public sealed record PortalQuest(string Frame, string Layer, string Guide);
+    public sealed record PortalQuest(string Frame, string Layer, string Guide, int Npc = 0);
 
     /// <summary>
     /// CFieldMetaTable::GetGroupNpcs (fieldmetatable.cpp:540-558) of a portal's destination <paramref name="group"/>, asked from
@@ -87,6 +92,8 @@ public sealed class MinimapIcons
         [82] = "emoticon_movie_npc_trans", [83] = "emoticon_movie_npc_container", [84] = "emoticon_movie_npc_landagent",
     };
 
+    readonly GameStrings text;
+
     /// <summary>
     /// <paramref name="fieldNpcs"/> and <paramref name="taxiFields"/> are CFieldMetaTable's m_fieldNpcs (field -> its npcs, in
     /// file order) and m_taxi fields: the caller passes the field meta table it already holds, so the 1.8 MB
@@ -106,6 +113,7 @@ public sealed class MinimapIcons
         this.npcs = npcs;
         this.fieldNpcs = fieldNpcs;
         this.taxiFields = taxiFields;
+        this.text = text;
         mapNames = text.Shared("mapname");
         functionNames = text.Shared("npcfunctionname");
         // CFieldData: <indoor type="1|2"/> makes a field indoor (mask 2 or 4)
@@ -163,11 +171,18 @@ public sealed class MinimapIcons
     /// destination field itself (IsNpcInField) and has minimap info.</summary>
     public NpcRow PortalNpc(int currentField, int targetField)
     {
-        if (!fieldNpcs.TryGetValue(targetField, out var own)) return null;
+        if (!fieldNpcs.ContainsKey(targetField)) return null;
         foreach (var id in GroupNpcs(currentField, targetField))
-            if (own.Contains(id) && Here(id, targetField) && npcs.Find(id) is { } r && HasNpcMinimapInfo(r)) return r;
+            if (MinimapNpcOf(id, targetField) is { } r) return r;
         return null;
     }
+
+    /// <summary>The npc's row when it stands in the field itself (IsNpcInField) and has minimap info, else null.</summary>
+    public NpcRow MinimapNpcOf(int npc, int field) =>
+        fieldNpcs.TryGetValue(field, out var own) && own.Contains(npc) && Here(npc, field) && npcs.Find(npc) is { } r && HasNpcMinimapInfo(r) ? r : null;
+
+    /// <summary>The npc table's row, null without one.</summary>
+    public NpcRow NpcRowOf(int npc) => npcs.Find(npc);
 
     /// <summary>CTaxiManager::FUN_14085f6e0: the field has a taxi station (fieldmetadata taxiStation), so BuildTaxi runs.</summary>
     public bool HasTaxi(int fieldId) => taxiFields.Contains(fieldId);
@@ -193,6 +208,41 @@ public sealed class MinimapIcons
     /// <summary>BuildReturn's entity (uiminimapentity.cpp:2730-2745): UIMinimapEntity(4), icon s_strMyHome "my_home", layer
     /// s_strLayerMyHome "myhome", no frame, shown, no text.</summary>
     public static readonly Entity MyHome = new("my_home", "", "myhome", null, true, false);
+
+    /// <summary>BuildTelescope's entity (@0x141a3df40, uiminimapentity.cpp:2791): UIMinimapEntity(3), icon and layer "telescope", state
+    /// "enabled" for one whose object id is in the used list, else "disabled"; shown, no text drawn beside it.</summary>
+    public static Entity Telescope(bool used) => used ? usedTelescope : freshTelescope;
+    static readonly Entity usedTelescope = new("telescope", "enabled", "telescope", null, true, false);
+    static readonly Entity freshTelescope = new("telescope", "disabled", "telescope", null, true, false);
+
+    /// <summary>BuildTelescope's test: an object whose interact row gives another first use experience than the telescope's (type 3) has
+    /// no mark; one without a row has it.</summary>
+    public static bool TelescopeMarked(InteractObjectRow row) => row == null || row.FirstExpTelescope;
+
+    /// <summary>The model whose entities BuildTelescope walks.</summary>
+    public const string TelescopeModel = "MS2Telescope";
+
+    /// <summary>A telescope's mark: its interact object id (property interactID) and the point.</summary>
+    public readonly record struct TelescopeMark(int Id, Vec3 Position);
+
+    /// <summary>BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791): the field's MS2Telescope entities that have a mark, in the
+    /// field's order.</summary>
+    public static List<TelescopeMark> TelescopeMarks(IEnumerable<FieldEntity> entities, Func<InteractObjectTable> table)
+    {
+        var marks = new List<TelescopeMark>();
+        InteractObjectTable rows = null;
+        foreach (var e in entities)
+        {
+            if (!string.Equals(e.ModelName, TelescopeModel, StringComparison.OrdinalIgnoreCase) && !e.HasMixin(TelescopeModel)) continue;
+            int id = (int)e.Number("interactID");
+            if (TelescopeMarked((rows ??= table()).Get(id))) marks.Add(new(id, e.Position));
+        }
+        return marks;
+    }
+
+    /// <summary>UpdatePet's entity (@0x141a43ac0, uiminimapentity.cpp:2413): icon and layer "taming_pet", state "alive", shown, no
+    /// guide.</summary>
+    public static readonly Entity TamingPet = new("taming_pet", "alive", "taming_pet", null, true, false);
 
     static readonly PackCache<Dictionary<int, (string icon, int type)>> interactRows = new();
 
@@ -279,8 +329,63 @@ public sealed class MinimapIcons
     /// <summary>BuildTriggers' two world lists: MS2TriggerMesh (0x74b363a7) then MS2TriggerActor (0x4714f9ea).</summary>
     public static readonly string[] TriggerMarkModels = { "MS2TriggerMesh", "MS2TriggerActor" };
 
-    /// <summary>CPortal::FUN_14169c5f0: the portal icon by type (the dungeon room's boss and time-up variants are not read).</summary>
-    public static string PortalIcon(int portalType) => portalType switch { 4 => "event_portal", 8 => "dungeon", _ => "portal" };
+    /// <summary>The dungeon room table a dungeon portal's icon is read from; null = no room is found.</summary>
+    public Func<DungeonRoomTable> DungeonRooms;
+
+    /// <summary>
+    /// CPortal::FUN_14169c5f0 (portal.cpp:354-383): event_portal for type 4; for type 8 the icon of the dungeon room the portal id
+    /// names (an id below 100000 is a dungeon: its last room; else the room itself): boss_portal with isUseBossIcon, else dungeon,
+    /// each with "_special" while the room's isTimeUp is set, and the plain portal without a room; portal for the other types.
+    /// </summary>
+    public string PortalIcon(int portalType, int portalId)
+    {
+        if (portalType == 4) return "event_portal";
+        if (portalType != 8) return "portal";
+        var rooms = DungeonRooms?.Invoke();
+        var room = portalId < 100000 ? rooms?.GetLastRoom(unchecked((uint)portalId)) : rooms?.GetRoom(portalId);
+        if (room == null) return "portal";
+        bool special = room.IsTimeUp != 0;
+        return room.IsUseBossIcon ? special ? "boss_portal_special" : "boss_portal" : special ? "dungeon_special" : "dungeon";
+    }
+
+    /// <summary>
+    /// CPortal::GetName (@0x14169cae0, portal.cpp:387-400): string table 0x14 (stringFieldEnterance) by the portal id for type 0x11;
+    /// the destination's map name; without a destination stringPortal's name of the (field, portal id) pair. Null when there is none.
+    /// </summary>
+    public string PortalName(int fieldId, int targetField, int portalType, int portalId)
+    {
+        if (portalType == 0x11) return text.SharedIds("stringfieldenterance").TryGetValue(portalId, out var room) ? room : null;
+        if (targetField > 0) return MapName(targetField);
+        return (portalNames ??= ReadPortalNames()).TryGetValue((fieldId, portalId), out var name) ? name : null;
+    }
+
+    Dictionary<(int Field, int Portal), string> portalNames;
+
+    Dictionary<(int Field, int Portal), string> ReadPortalNames() =>
+        PortalNames(text.RowFiles("stringportal", "v", available: true));
+
+    /// <summary>CPortalTable::LoadNames (@0x1407301d0, portaltable.cpp:97-124): stringPortal.xml's names by (fieldID, portalID); each row sets
+    /// its key, so the last row of a file wins. Of the languages' files (<paramref name="files"/>, preferred language first) the first
+    /// with the key wins, and its untranslated marker gives way to another language's text, as in <see cref="GameStrings"/>' tables.</summary>
+    public static Dictionary<(int Field, int Portal), string> PortalNames(IEnumerable<IEnumerable<XElement>> files)
+    {
+        var names = new Dictionary<(int Field, int Portal), string>();
+        foreach (var file in files)
+        {
+            var own = new Dictionary<(int Field, int Portal), string>();
+            foreach (var v in file)
+                if (int.TryParse((string)v.Attribute("fieldID"), out int field) && int.TryParse((string)v.Attribute("portalID"), out int portal))
+                {
+                    string name = (string)v.Attribute("name") ?? "";
+                    if (!own.TryGetValue((field, portal), out var had) || GameStrings.IsUntranslated(had) || !GameStrings.IsUntranslated(name))
+                        own[(field, portal)] = name;
+                }
+            foreach (var (key, name) in own)
+                if (!names.TryGetValue(key, out var had) || GameStrings.IsUntranslated(had) && !GameStrings.IsUntranslated(name))
+                    names[key] = name;
+        }
+        return names;
+    }
 
     /// <summary>
     /// UpdatePortal(init) for a portal of <paramref name="fieldId"/>: null for a portal into the field itself.
@@ -295,21 +400,21 @@ public sealed class MinimapIcons
     /// (uiminimapentity.cpp:3325-3331), and the portal is drawn as the quest npc's quest mark (FUN_141a44c00 with its first
     /// flag set: icon "quest", the quest's frame and layer and guide, shown by IsShown), state 1.
     /// </summary>
-    public Entity Portal(int fieldId, int targetField, int portalType, bool shown, bool minimapVisible, string homeIcon = null, bool? homeShown = null, PortalQuest quest = null)
+    public Entity Portal(int fieldId, int targetField, int portalType, bool shown, bool minimapVisible, string homeIcon = null, bool? homeShown = null, PortalQuest quest = null, int portalId = 0)
     {
         if (targetField == fieldId) return null;
         bool visible = minimapVisible && shown;
-        string label = targetField > 0 ? MapName(targetField) : null;
+        string label = PortalName(fieldId, targetField, portalType, portalId);
         bool housing = targetField > 0 && IsIndoor(targetField) && portalType != 4;
         if (housing && quest != null)
-            return new Entity("quest", quest.Frame, quest.Layer, label, homeShown ?? shown, true) { PortalState = 1, Guide = quest.Guide ?? "" };
+            return new Entity("quest", quest.Frame, quest.Layer, label, homeShown ?? shown, true) { PortalState = 1, Guide = quest.Guide ?? "", Npc = quest.Npc, NpcQuest = true };
         if (housing && !string.IsNullOrEmpty(homeIcon))
             return new Entity(homeIcon, "", "home", null, homeShown ?? shown, true) { PortalState = 2 };
         if (housing && PortalNpc(fieldId, targetField) is { } npc)
         {
             var icon = NpcIcon(npc);     // FUN_141a44c00: the npc's icon, frame = icon, layer npc, label shown
-            return new Entity(icon, icon, "npc", label, visible, true) { PortalState = 1 };
+            return new Entity(icon, icon, "npc", label, visible, true) { PortalState = 1, Npc = npc.Id };
         }
-        return new Entity(PortalIcon(portalType), "", "portal", label, visible, false);
+        return new Entity(PortalIcon(portalType, portalId), "", "portal", label, visible, false);
     }
 }
