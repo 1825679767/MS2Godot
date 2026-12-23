@@ -1716,20 +1716,38 @@ public partial class LiveSession : Node
     /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
     /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
     readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
-    readonly Dictionary<int, long> proxyCharacters = new();       // proxy id -> character id, for the remove (command 4)
+    readonly Dictionary<int, ProxyGameObj> playerProxies = new();  // by proxy id: WorldService's proxy map (m_930), the players of it
 
     void KeepProxyHome(ProxyGameObj p)
     {
         if (p.Command == 3)
         {
             proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
-            proxyCharacters[p.ObjectId] = p.CharacterId;
+            playerProxies[p.ObjectId] = p;
+            PlayerProxyAdded?.Invoke(p);                          // AddProxyObject (worldservice_1.cpp:5180)
         }
-        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id))
+        else if (p.Command == 4 && playerProxies.Remove(p.ObjectId, out var gone))
         {
-            proxyHomes.Remove(id);
-            PlayerProxyRemoved?.Invoke(id);
+            proxyHomes.Remove(gone.CharacterId);
+            PlayerProxyRemoved?.Invoke(gone.CharacterId);
         }
+        else if (p.Command == 5 && playerProxies.TryGetValue(p.ObjectId, out var held))
+        {
+            held.Take(p);
+            PlayerProxyChanged?.Invoke(held, p.UpdateFlags);      // scenestategame.cpp:11390
+        }
+    }
+
+    /// <summary>A player's proxy came (ProxyGameObj command 3): the windows' vfunc_3 (UIEntityEventDispatcher,
+    /// uientityeventlistener.cpp:146).</summary>
+    public event Action<ProxyGameObj> PlayerProxyAdded;
+    /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
+    public event Action<ProxyGameObj, int> PlayerProxyChanged;
+    /// <summary>The proxy of a character in the field with its updates, else null.</summary>
+    public ProxyGameObj PlayerProxy(long characterId)
+    {
+        foreach (var p in playerProxies.Values) if (p.CharacterId == characterId) return p;
+        return null;
     }
 
     /// <summary>A player's proxy was removed (ProxyGameObj command 4), by character id: the windows' vfunc_4
@@ -4226,7 +4244,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
                 proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
-                proxyCharacters.Clear();
+                playerProxies.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))

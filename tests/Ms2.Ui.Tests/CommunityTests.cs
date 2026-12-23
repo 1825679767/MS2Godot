@@ -335,6 +335,31 @@ public class CommunityTests
         Assert.That(c.Online, Is.EqualTo(1));
     }
 
+    /// <summary>vfunc_ugc_1 (uibuddyeventlistener.cpp:706): a picture that arrives is written to the player's row on tab 0;
+    /// the HUD hands every arrived picture to the open list.</summary>
+    [Test]
+    [GameData]
+    public void AnArrivedPictureIsWrittenToItsRow()
+    {
+        var (h, c) = Load(new CommunityController(Book(B(1, "Ann"))) { Common = Text, ShowBox = _ => { }, ProfileImagePath = (id, key) => $"{id}:{key}" });
+        var calls = new List<string>();
+        h.Invoked += (_, method, args) => { if (method == "updateBuddyProfile") calls.Add(string.Join(" ", args)); };
+        c.ChangeTab(0);
+        c.OnProfile(205, "a/b");
+        Assert.That(calls, Is.EqualTo(new[] { "205 205:a/b" }));
+
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); ; d = d.Parent)
+        {
+            Assert.That(d, Is.Not.Null, "no game/ui folder above the test");
+            string hud = Path.Combine(d.FullName, "game", "ui", "HudScene.cs");
+            if (!File.Exists(hud)) continue;
+            string text = File.ReadAllText(hud);
+            int at = text.IndexOf("void ProfileImageReady(", StringComparison.Ordinal);
+            Assert.That(text[at..text.IndexOf("\n    }", at, StringComparison.Ordinal)], Does.Contain("community?.OnProfile("));
+            break;
+        }
+    }
+
     static IEnumerable<AsDisplayObject> Named(AsDisplayObject o, string name)
     {
         if (o.name == name) yield return o;

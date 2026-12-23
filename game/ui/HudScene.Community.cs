@@ -163,18 +163,51 @@ public partial class HudScene
     {
         if (Ms2Godot.Net.LiveSession.Instance is { } live)
         {
-            var maps = live.UgcMaps();
-            var book = live.Buddies;
-            string MapName(int id) => hudModel.Tables.MapName(id);
-            string own = AddressTable.HomeAddress(live.Home, maps, MapName);
-            return live.FieldUsers().Select(u => new NearbyPlayer(u.CharacterId, u.Name ?? "", u.Picture ?? "",
-                u.Level, u.Job,
-                ProxyAddress(u.CharacterId == live.CharacterId, own, book.FindByAccount(u.CharacterId), live.FieldProxyHome(u.CharacterId), maps, MapName),
-                u.Motto ?? "", (u.AchievementCombat, u.AchievementAdventure, u.AchievementLifestyle)));
+            var address = NearbyAddresses(live);
+            return live.FieldUsers().Select(u => u.CharacterId != live.CharacterId && live.PlayerProxy(u.CharacterId) is { } p
+                ? NearbyOf(p, address)
+                : new NearbyPlayer(u.CharacterId, u.Name ?? "", u.Picture ?? "", u.Level, u.Job, address(u.CharacterId),
+                    u.Motto ?? "", (u.AchievementCombat, u.AchievementAdventure, u.AchievementLifestyle)));
         }
         if (!hudModel.HasLocalPlayer) return Enumerable.Empty<NearbyPlayer>();
         var p = hudModel.Player;
         return new[] { new NearbyPlayer(0, p.Name ?? "", "", p.Level, p.SubJob, "", "", (0, 0, 0)) };
+    }
+
+    /// <summary>The nearby rows' address by character id (<see cref="ProxyAddress"/>).</summary>
+    Func<long, string> NearbyAddresses(Ms2Godot.Net.LiveSession live)
+    {
+        var maps = live.UgcMaps();
+        string MapName(int id) => hudModel.Tables.MapName(id);
+        string own = AddressTable.HomeAddress(live.Home, maps, MapName);
+        return id => ProxyAddress(id == live.CharacterId, own, live.Buddies.FindByAccount(id), live.FieldProxyHome(id), maps, MapName);
+    }
+
+    /// <summary>A player's proxy as FUN_1418d8540 reads it (uibuddyeventlistener.cpp:1327).</summary>
+    static NearbyPlayer NearbyOf(Ms2.Net.Packets.ProxyGameObj p, Func<long, string> address) =>
+        new(p.CharacterId, p.Name ?? "", p.Picture ?? "", p.Level, p.Job, address(p.CharacterId), p.Motto ?? "",
+            (p.AchievementCombat, p.AchievementAdventure, p.AchievementLifestyle));
+
+    Action unwatchCommunity;
+
+    /// <summary>The friend list as the entity events' listener (OnLoadComplete, uibuddyeventlistener.cpp:345): a player's proxy
+    /// that comes, leaves or changes (vfunc_3 :883, vfunc_4 :904, vfunc_5 :923). The controller drops them while it is closed.
+    /// The result ends the watch.</summary>
+    internal static Action WatchNearby(Ms2Godot.Net.LiveSession live, CommunityController c, Func<Ms2Godot.Net.LiveSession, Func<long, string>> addresses)
+    {
+        Action<Ms2.Net.Packets.ProxyGameObj> came = p =>
+        {
+            if (!c.IsClosed) c.OnPlayerAdded(NearbyOf(p, addresses(live)), p.CharacterId != 0 && p.CharacterId != live.CharacterId);
+        };
+        Action<long> left = id => c.OnPlayerRemoved(id, id != 0 && id != live.CharacterId);
+        Action<Ms2.Net.Packets.ProxyGameObj, int> changed = (p, flags) =>
+        {
+            if (!c.IsClosed) c.OnPlayerUpdated(NearbyOf(p, addresses(live)), flags);
+        };
+        live.PlayerProxyAdded += came;
+        live.PlayerProxyRemoved += left;
+        live.PlayerProxyChanged += changed;
+        return () => { live.PlayerProxyAdded -= came; live.PlayerProxyRemoved -= left; live.PlayerProxyChanged -= changed; };
     }
 
     /// <summary>
@@ -224,6 +257,8 @@ public partial class HudScene
             c.VipPageRequested += () => WebBrowser.Navigate(Ms2.Ui.FeatureElements.Constants(assets.Packs).String("TencentWebURL", ""));   // the constant at +0x8838
             c.Unloaded += () => { communityMovie?.Host.Unload(); communityMovie?.QueueFree(); communityMovie = null; gameMenu?.OnDialogClosed(0x4e4d); };
             community = c;
+            unwatchCommunity?.Invoke();
+            unwatchCommunity = live == null ? null : WatchNearby(live, c, NearbyAddresses);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         communityMovie = new MovieDialog(assets, community, hudModel, ScreenMode.PixelSize(GetWindow()));
