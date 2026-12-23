@@ -74,6 +74,7 @@ public sealed class ShopWindowHost : NativeWindowHost
         var f = Search = Make<AsTextField>("flash.text.TextField");
         f.name = "m_inputSearch";
         f.type = "input";
+        f.maxChars = ShopWindow.SearchMaxChars;
         var format = Make<AsTextFormat>("flash.text.TextFormat");
         format.font = "$Font_SD_Neo_1";
         format.size = 15;
@@ -142,14 +143,14 @@ public sealed class ShopWindowHost : NativeWindowHost
                 var cell = l.CellAt(part.Index - Window.FirstCell);
                 var button = l.CellButton(Window.RowAt(part) is { } row && ShopWindow.ShowsOnly(row));
                 return button with { X = cell.X + button.X, Y = cell.Y + button.Y };
-            case ShopPart.Tab: return l.TabAt(part.Index);
-            case ShopPart.Usable: return Window.UsableBox;
+            case ShopPart.Tab: return l.TabAt(part.Index) with { Y = l.Tab.Y + l.TabTipDrop };
+            case ShopPart.Usable: return Window.UsableBox with { Y = Window.UsableBox.Y + ShopLayout.UsableTipDrop };
             case ShopPart.Search: return l.Search;
             case ShopPart.UnequipAll: return l.UnequipAll;
             case ShopPart.MyEquip: return l.MyEquip;
             case ShopPart.Reset: return l.Reset;
             case ShopPart.Truck: return l.TruckAt(Window.GaugeAt);
-            case ShopPart.Coins: return l.Coins;
+            case ShopPart.Coins: return l.Coins with { Height = ShopLayout.CoinsTipHeight };
             default: return ShopLayout.Worn(part.Index);
         }
     }

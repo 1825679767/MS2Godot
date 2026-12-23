@@ -37,6 +37,11 @@ public sealed class ShopLayout
     public double CategoryStep { get; private init; }
     /// <summary>The right edge of the check box, whose width is its text's.</summary>
     public (double Right, double Y) Usable { get; private init; }
+    /// <summary>Whether the check box stands in front of the tabs, which a long text brings it to, or behind them.</summary>
+    public bool UsableInFront { get; private init; }
+    /// <summary>The movie gives its tooltips the place of the tab's and the check box's symbol, which lies lower than what the symbol draws.</summary>
+    public double TabTipDrop => Wood ? 6 : 9;
+    public const double UsableTipDrop = 4, CoinsTipHeight = 46;
     public ShopBox Search { get; private init; }
     public ShopBox SearchGo { get; private init; }
     /// <summary>The first cell of the list.</summary>
@@ -98,7 +103,7 @@ public sealed class ShopLayout
         Close = new(1057, 14, 40, 40),
         Tab = woodTab, TabStep = 140,
         Category = new(46, 122, 154, 32), CategoryStep = 32,
-        Usable = (636, 56), Search = new(660, 56, 204, 30), SearchGo = new(837, 59, 24, 25),
+        Usable = (636, 56), UsableInFront = true, Search = new(660, 56, 204, 30), SearchGo = new(837, 59, 24, 25),
         Cell = (230, 117), RowStep = 193, Buy = new(3, 149, 144, 38),
         Scroll = (848, 112, 22, 22, 542),
         Gauge = new(44, 748, 210, 18), Reset = new(757, 737, 123, 42), Npc = new(879.5, 69, 434, 748),
@@ -110,7 +115,7 @@ public sealed class ShopLayout
         Close = new(784, 15, 26, 27),
         Tab = plainTab with { X = 27, Y = 62 }, TabStep = 98,
         Category = new(29, 104, 137, 31), CategoryStep = 31,
-        Usable = (586, 60), Search = new(606, 61, 204, 30), SearchGo = new(783, 64, 24, 25),
+        Usable = (586, 60), UsableInFront = true, Search = new(606, 61, 204, 30), SearchGo = new(783, 64, 24, 25),
         Cell = (169, 104), RowStep = 192, Buy = new(3, 151, 144, 38),
         Scroll = (783, 108, 24, 25, 524), MaxThumb = PlainMaxThumb,
         Gauge = new(19.2, 732, 210, 18),
@@ -122,7 +127,7 @@ public sealed class ShopLayout
         Close = new(847, 12, 40, 40), Guide = new(808, 13, 38, 38),
         Tab = woodTab, TabStep = 140,
         Category = new(46, 122, 154, 32), CategoryStep = 32,
-        Usable = (636, 54.2), Search = new(660, 54.2, 204, 30), SearchGo = new(837, 57.2, 24, 25),
+        Usable = (636, 54.2), UsableInFront = true, Search = new(660, 54.2, 204, 30), SearchGo = new(837, 57.2, 24, 25),
         Cell = (230, 117), RowStep = 193, Buy = new(3, 149, 144, 38),
         Scroll = (848, 116, 22, 22, 534),
         Gauge = new(44, 750.9, 210, 18), Reset = new(757, 739.9, 123, 42),

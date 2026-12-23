@@ -308,6 +308,9 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public double UsableWidth { get => usableWidth; set { if (usableWidth == value) return; usableWidth = value; Mark(ShopDirty.Usable); } }
     public ShopBox UsableBox => new(Layout.Usable.Right - usableWidth, Layout.Usable.Y, usableWidth, 31);
 
+    /// <summary>The longest text the original search field takes.</summary>
+    public const int SearchMaxChars = 15;
+
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
     void IShopWindow.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
@@ -391,9 +394,10 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         if (rows.RemoveAll(r => r.Serial == serial) > 0) Counted();
     }
-    void IShopWindow.UpdateProduct(int index, ShopRow row)
+    void IShopWindow.UpdateProduct(ShopRow row)
     {
-        if (index < 0 || index >= rows.Count) return;
+        int index = rows.FindIndex(r => r.Kind == row.Kind && r.Serial == row.Serial);
+        if (index < 0) return;
         rows[index] = row;
         int cell = index - FirstCell;
         if (cell is >= 0 and < ShopLayout.Cells) { ReadLook(cell); Mark(ShopDirty.None, 1u << cell); }
@@ -441,7 +445,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public ShopHit Hover => hover;
     public ShopHit Pressed => pressed;
     double mouseX = -1, mouseY = -1, pressX, pressY;
-    // a press is for the product or the worn item it began on: the list can change before the button is let go
+    // a press is for the product, the worn item or the category it began on: the list can change before the button is let go
     object pressedOn;
     int figureButton = -1;
     ShopHit rightPressed;
@@ -452,7 +456,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public bool Counting => Scroll.Repeating;
 
     object On(ShopHit h) => h.OnProduct && h.Index < rows.Count ? (long)rows[h.Index].Kind << 32 | (uint)rows[h.Index].Serial
-        : h.Part is ShopPart.Worn or ShopPart.WornDelete && h.Index < worn.Count ? worn[h.Index] : null;
+        : h.Part is ShopPart.Worn or ShopPart.WornDelete && h.Index < worn.Count ? worn[h.Index]
+        : h.Part == ShopPart.Category && h.Index < lines.Length ? lines[h.Index] : null;
 
     public ShopHit HitTest(double x, double y)
     {
@@ -467,6 +472,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         var l = Layout;
         if (GuideShown && l.Guide.Has(x, y)) return new(ShopPart.Guide);
+        if (l.UsableInFront && UsableBox.Has(x, y)) return new(ShopPart.Usable);
         for (int i = 0; i < Tabs.Count; i++) if (l.TabAt(i).Has(x, y)) return new(ShopPart.Tab, i);
         if (UsableBox.Has(x, y)) return new(ShopPart.Usable);
         if (l.SearchGo.Has(x, y)) return new(ShopPart.SearchGo);
@@ -579,6 +585,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         {
             case ShopPart.DragBar: barTaken = true; WindowDrag?.Invoke(); break;
             case ShopPart.Figure: TakeFigure(0, x, y); break;
+            // the whole box takes the cursor, also its edge around the text field
+            case ShopPart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
                 Scroll.Press(ScrollOf(hover.Part), y);
                 if (hover.Part != ShopPart.Thumb) Rehover();
@@ -591,8 +599,11 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     {
         var from = pressed;
         var item = pressedOn;
+        var held = hover;
         Drop();
         MouseMove(x, y);
+        // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
+        if (from.Part != ShopPart.None && hover == held && hover != from && hover.Part != ShopPart.None) Hovered?.Invoke(hover, hover);
         if (from.Part == ShopPart.None || hover != from || !Equals(item, On(from))) return;
         Click(from, x, y, shift);
     }
@@ -619,6 +630,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public void Buy(int product) { if (ForSale(product) is { } row) Say("onBuyItem", row, product); }
     /// <summary>Tries a product on, or shows it.</summary>
     public void Use(int product) { if (ForSale(product) is { } row) Say("onUsePreview", row); }
+    /// <summary>Tries a product on while the preview is up, and buys nothing.</summary>
+    public void TryOn(int product) { if (ForSale(product) is { } row) Say("onRightClick", row); }
     /// <summary>Puts a product's link into the chat.</summary>
     public void Link(int product) { if (ForSale(product) is { } row) Say("onUseLink", row); }
     /// <summary>Opens the preview of a product.</summary>
@@ -629,7 +642,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (!ShowsOnly(row)) Say("onUsePreview", row);
     }
     /// <summary>Sells what a slot of the bag holds, by the slot's binding.</summary>
-    public void Sell(string binding) => Say("onSell", binding);
+    public void Sell(string binding) { if (Enabled) Say("onSell", binding); }
     /// <summary>Searches for the text in the field.</summary>
     public void Search() { if (Enabled) Say("onSearch", SearchText); }
     /// <summary>Shows only what the player can use, or everything again.</summary>
@@ -683,7 +696,11 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
                 SearchFocus?.Invoke(false);
                 break;
             case ShopPart.Cell: if (shift) Link(at.Index); else Use(at.Index); break;
-            case ShopPart.Buy: Buy(at.Index); break;
+            case ShopPart.Buy:
+                if (!TakePress(at.Index)) break;
+                Buy(at.Index);
+                if (shift) Link(at.Index);     // the original asks for both, and the question box stays open under the chat line
+                break;
             case ShopPart.Preview: Preview(at.Index); break;
             case ShopPart.Reset: Restock(); break;
             case ShopPart.Pose: PickPose(at.Index); break;
@@ -694,7 +711,21 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         }
     }
 
-    /// <summary>The right button on a product buys it, as its price button does.</summary>
+    /// <summary>How long a price button is deaf after a press it took, in ms: a double click buys once. The other products' buttons and
+    /// the right button are not held.</summary>
+    public const int BuyAgainAfter = 500;
+    readonly Dictionary<(int Kind, int Serial), long> pricePressed = new();
+
+    bool TakePress(int product)
+    {
+        if (ForSale(product) is not { } row) return false;
+        long now = Clock();
+        if (pricePressed.TryGetValue((row.Kind, row.Serial), out long at) && now - at < BuyAgainAfter) return false;
+        pricePressed[(row.Kind, row.Serial)] = now;
+        return true;
+    }
+
+    /// <summary>The right button on a product buys it, as its price button does; in the capsule shop it only shows it.</summary>
     public void RightDown(double x, double y)
     {
         if (pressed.Part != ShopPart.None) return;
@@ -715,7 +746,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (!from.OnProduct || pressed.Part != ShopPart.None) return;
         var at = HitTest(x, y);
         if (!at.OnProduct || at.Index != from.Index || !Equals(item, On(at))) return;
-        Buy(at.Index);
+        if (Form == ShopForm.Gacha) TryOn(at.Index); else Buy(at.Index);
     }
 
     public bool Wheel(double x, double y, int notches)

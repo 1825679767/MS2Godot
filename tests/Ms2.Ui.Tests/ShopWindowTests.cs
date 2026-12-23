@@ -55,6 +55,19 @@ public class ShopWindowTests
 
     static readonly ShopForm[] Forms = Enum.GetValues<ShopForm>();
 
+    // a long text brings the check box over the last tab: the movie has it in front of the tabs in the wooden and star shops, behind them in the plain one
+    [TestCase(ShopForm.Plain, false)]
+    [TestCase(ShopForm.Wander, true)]
+    [TestCase(ShopForm.Star, true)]
+    [TestCase(ShopForm.Pssb, true)]
+    public void ALongCheckBoxAndTheLastTab(ShopForm form, bool box)
+    {
+        var s = new Shop(form: form);
+        var tab = s.L.TabAt(2);
+        s.W.UsableWidth = s.L.Usable.Right - tab.X - tab.Width / 2;
+        Assert.That(s.At((tab.X + tab.Width - 5, s.L.Usable.Y + 15)), Is.EqualTo(box ? ShopPart.Usable : ShopPart.Tab));
+    }
+
     [TestCaseSource(nameof(Forms))]
     public void EveryPartIsFoundAtItsPlace(ShopForm form)
     {
@@ -92,6 +105,51 @@ public class ShopWindowTests
         Assert.That(s.Take(), Is.EqualTo(new[] { "onBuyItem(serial 5,4)" }), "a row further down");
     }
 
+    /// <summary>The original answers Shift on a price with both: it asks for the purchase and puts the link into the chat.</summary>
+    [Test]
+    public void ShiftOnAPriceBuysAndLinks()
+    {
+        var s = new Shop();
+        s.Click(s.Buy(2), shift: true);
+        Assert.That(s.Take(), Is.EqualTo(new[] { "onBuyItem(serial 3,2)", "onUseLink(serial 3)" }));
+        s.Click(s.Buy(2), shift: true);
+        Assert.That(s.Take(), Is.Empty, "the second press of a double click");
+    }
+
+    [Test]
+    public void TheSearchBoxsEdgeTakesTheCursorToo()
+    {
+        var s = new Shop();
+        double x = s.L.Search.X + 3, y = s.L.Search.Y + 3;
+        s.W.MouseDown(x, y);
+        Assert.That(s.Sent, Does.Contain("focus True"));
+        s.W.MouseUp(x, y, false);
+        s.W.SearchFocusChanged(true);
+        s.Sent.Clear();
+        s.W.MouseDown(x, y);
+        Assert.That(s.Sent, Is.Empty, "it has the cursor already");
+    }
+
+    /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
+    [Test]
+    public void ThePartAPressEndsOnIsHoveredAgain()
+    {
+        var s = new Shop();
+        var told = new List<string>();
+        s.W.Hovered += (from, to) => told.Add($"{from.Part} {from.Index} > {to.Part} {to.Index} {(s.W.Pressing ? "held" : "free")}");
+        (double X, double Y) At(int shown) { var c = s.L.CellAt(shown); return (c.X + 10, c.Y + 10); }
+        s.W.MouseMove(At(0).X, At(0).Y);
+        s.W.MouseDown(At(0).X, At(0).Y);
+        s.W.MouseMove(At(1).X, At(1).Y);
+        s.W.MouseUp(At(1).X, At(1).Y, false);
+        Assert.That(told, Is.EqualTo(new[] { "None 0 > Cell 0 free", "Cell 0 > Cell 1 held", "Cell 1 > Cell 1 free" }));
+        Assert.That(s.Take(), Is.Empty);
+        told.Clear();
+        s.W.MouseDown(At(1).X, At(1).Y);
+        s.W.MouseUp(At(1).X, At(1).Y, false);
+        Assert.That(told, Is.Empty, "a click where the mouse rests");
+    }
+
     [Test]
     public void APressIsForTheProductItMet()
     {
@@ -114,6 +172,61 @@ public class ShopWindowTests
         s.W.MouseDown(x, y);
         s.RightClick((x, y));
         Assert.That(s.Take(), Is.Empty, "no right click while the left button is held");
+    }
+
+    [Test]
+    public void TheRightButtonBuysNothingInTheCapsuleShop([Values] ShopForm form)
+    {
+        var s = new Shop(form: form);
+        s.RightClick(s.Buy(1));
+        Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
+    }
+
+    [Test]
+    public void ADoubleClickOnAPriceBuysOnce()
+    {
+        var s = new Shop();
+        string[] Names() => s.Take().Select(c => c.Split('(')[0]).ToArray();
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }));
+        s.Now += ShopWindow.BuyAgainAfter - 1;
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.Empty);
+        s.Click(s.Buy(2));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "the next product's button is its own");
+        s.RightClick(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "the right button is not held");
+        s.Now += 1;
+        s.Click(s.Buy(1));
+        Assert.That(Names(), Is.EqualTo(new[] { "onBuyItem" }), "a press that was not taken holds nothing longer");
+    }
+
+    [Test]
+    public void APressIsForTheCategoryItMet()
+    {
+        var s = new Shop();
+        var (x, y) = Shop.Mid(s.L.CategoryAt(1));
+        s.W.MouseDown(x, y);
+        s.I.SetCategories([new("All", 0, 0), new("Ring", 1, 2), new("Cape", 1, 1)]);
+        s.Take();
+        s.W.MouseUp(x, y, false);
+        Assert.That(s.Take(), Is.Empty, "another category stands there now");
+        s.Click((x, y));
+        Assert.That(s.Take(), Is.EqualTo(new[] { "onChangeCategory(2)" }));
+    }
+
+    /// <summary>The answer to a purchase comes after its box, and the list can be another one by then.</summary>
+    [Test]
+    public void ABoughtProductIsFoundByItsNumber()
+    {
+        var s = new Shop(3);
+        s.I.SetProducts([Shop.Row(3), new ShopRow(1, 2, 20000002, [("label", "meret")]), Shop.Row(2)], true);
+        s.I.UpdateProduct(Shop.Row(2, ("soldOut", 1)));
+        Assert.That(s.W.Rows.Select(r => (r.Kind, r.Serial, s.W.IsSoldOut(r))), Is.EqualTo(new[] { (0, 3, false), (1, 2, false), (0, 2, true) }));
+        s.Drawn();
+        s.I.UpdateProduct(Shop.Row(9, ("soldOut", 1)));
+        Assert.That(s.W.Rows, Has.Count.EqualTo(3), "a product that is not listed changes nothing");
+        Assert.That(s.Drawn().Cells, Is.Empty);
     }
 
     [Test]
@@ -178,6 +291,7 @@ public class ShopWindowTests
         foreach (var act in all) act();
         s.W.PickTab(1);
         s.W.PickCategory(1);
+        s.W.Sell("InventoryDialog.0");
         Assert.That(s.Take(), Is.Empty, "the shop waits for an answer");
     }
 
@@ -211,9 +325,9 @@ public class ShopWindowTests
         Assert.That(s.W.Dirty, Is.False);
         s.W.MouseMove(s.Buy(1).X + 1, s.Buy(1).Y);
         Assert.That(s.W.Dirty, Is.False, "nor does a move on the same part");
-        s.I.UpdateProduct(3, Shop.Row(4, ("soldOut", 1)));
+        s.I.UpdateProduct(Shop.Row(4, ("soldOut", 1)));
         Assert.That(s.Drawn(), Is.EqualTo((ShopDirty.None, new[] { 3 })).Using<(ShopDirty, int[])>((a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2)));
-        s.I.UpdateProduct(15, Shop.Row(16, ("soldOut", 1)));
+        s.I.UpdateProduct(Shop.Row(16, ("soldOut", 1)));
         Assert.That(s.W.Dirty, Is.False, "a row out of sight");
     }
 
