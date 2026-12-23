@@ -23,6 +23,7 @@ public sealed class ItemBreakManager
     readonly long[] uids = new long[Slots];
     readonly uint[] counts = new uint[Slots];
     readonly HashSet<long> pending = new();
+    int lastMade;       // the highest slot that got an item since the list was last emptied
 
     /// <summary>m_type: 0 closed, 1 the break dialog, 2 the donation dialog.</summary>
     public byte Type { get; private set; }
@@ -111,10 +112,15 @@ public sealed class ItemBreakManager
         }
     }
 
-    /// <summary>GetLastItemIndex: the index of the last filled slot, 0 without.</summary>
-    public int LastItemIndex
+    /// <summary>GetLastItemIndex (@0x140533e20): the last slot that has its slot object, 0 without. An added item makes the object
+    /// (modes 1 and 6); a removed one (mode 2) only empties it, so the index stays; mode 0 and a finished break drop them all.</summary>
+    public int LastItemIndex => lastMade;
+
+    void EmptyList()
     {
-        get { for (int i = Slots - 1; i >= 0; i--) if (uids[i] != 0) return i; return 0; }
+        Array.Clear(uids);
+        Array.Clear(counts);
+        lastMade = 0;
     }
 
     // ---- the checks ---------------------------------------------------------------------------------------------------
@@ -209,8 +215,7 @@ public sealed class ItemBreakManager
     {
         Type = type;
         pending.Clear();
-        Array.Clear(uids);
-        Array.Clear(counts);
+        EmptyList();
         Send?.Invoke(ItemDismantleRequest.SetMode(type));
     }
 
@@ -224,8 +229,7 @@ public sealed class ItemBreakManager
     {
         Type = 0;
         pending.Clear();
-        Array.Clear(uids);
-        Array.Clear(counts);
+        EmptyList();
         DialogOpen = BreakInProgress = CanSendOptions = false;
     }
 
@@ -356,6 +360,7 @@ public sealed class ItemBreakManager
                     {
                         uids[s.Index] = s.Uid;
                         counts[s.Index] = (uint)s.Amount;
+                        lastMade = Math.Max(lastMade, s.Index);
                         SlotChanged?.Invoke(s.Index);
                         found = true;
                     }
@@ -373,8 +378,7 @@ public sealed class ItemBreakManager
                 break;
             case 3:
                 if (p.Type != Type) return;
-                Array.Clear(uids);
-                Array.Clear(counts);
+                EmptyList();
                 ResultForwarded?.Invoke(p);
                 if (p.Type == 1) ShopCoinRefresh?.Invoke(0);
                 RefreshDialog?.Invoke();

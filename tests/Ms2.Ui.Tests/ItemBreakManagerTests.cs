@@ -398,6 +398,29 @@ public class ItemBreakManagerTests
         Assert.That(m.HasBreakItems, Is.False);
     }
 
+    /// <summary>GetLastItemIndex (@0x140533e20): the last slot that has an object; a removed item's slot keeps it, mode 0 and a
+    /// finished break drop them.</summary>
+    [Test]
+    public void TheLastIndexStaysWhenItsItemIsRemovedUntilTheListIsEmptied()
+    {
+        void List() => m.OnPacket(new ItemDismantlePacket(1) { Slots = new[] { new DismantleSlot(27, 1, 1) } });
+        Make(1); Make(2);
+        Assert.That(m.LastItemIndex, Is.EqualTo(0));
+        List();
+        m.OnPacket(new ItemDismantlePacket(6) { Slots = new[] { new DismantleSlot(2, 2, 1), new DismantleSlot(40, 99, 1) } });
+        Assert.That(m.LastItemIndex, Is.EqualTo(27), "an item the bag has not makes no slot");
+        m.OnPacket(new ItemDismantlePacket(2) { Uid = 1 });
+        Assert.That((m.Uid(27), m.LastItemIndex), Is.EqualTo((0L, 27)));
+        m.OnPacket(new ItemDismantlePacket(3) { Type = 1 });
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after the break");
+        List();
+        m.SendMode0(1);
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after mode 0");
+        List();
+        m.Clear();
+        Assert.That(m.LastItemIndex, Is.EqualTo(0), "after the session");
+    }
+
     [Test]
     public void ModeThreeNeedsItsTypeThenClearsAndForwards()
     {
