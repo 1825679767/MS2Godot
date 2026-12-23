@@ -51,8 +51,11 @@ public sealed class TargetLookCenterCamera
     public TargetLookCenterCamera(in LocalCameraSetting startSetting, in LocalCameraPrev prev,
         (float Final, float Now, float Update) loose)
     {
+        // SetMode ends in the mode's vfunc_6(1) (camera.cpp:2186; @0x140a4c610 runs CTargetCameraMode's, targetcameramode.cpp:
+        // 137-171) with m_f8 0: m_50 takes m_54, the farthest zoom, the shown camera takes the placed one on the first frame
+        // (m_f0 0), and the loose starts at the client's constants. The yaw and the angle stay as CCameraMode::FUN_140afdaa0
+        // copied them (cameramode.cpp:277-292).
         setting = startSetting;
-        distance = prev.Distance > 0f ? prev.Distance : 800f;
         yaw = prev.Yaw;
         pitch = prev.Pitch > 0f ? prev.Pitch : 0.7853982f;
         nearest = prev.Nearest > 0f ? prev.Nearest : 150f;
@@ -65,7 +68,7 @@ public sealed class TargetLookCenterCamera
         looseFinal = loose.Final > 0f ? loose.Final : (prev.LooseFinal > 0f ? prev.LooseFinal : 2f);
         looseNow = loose.Now > 0f ? loose.Now : (prev.LooseNow > 0f ? prev.LooseNow : 2f);
         looseUpdate = loose.Update > 0f ? loose.Update : (prev.LooseUpdate > 0f ? prev.LooseUpdate : 1f);
-        eased = prev.Type != 0;
+        distance = farthest;
     }
 
     public LocalCameraPrev AsPrev() => new()

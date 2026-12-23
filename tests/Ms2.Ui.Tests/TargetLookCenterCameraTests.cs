@@ -159,4 +159,26 @@ public class TargetLookCenterCameraTests
         var want = player + 1000f * new Vector3(MathF.Cos(a), MathF.Sin(a), MathF.Cos(0.5f));
         Assert.That(Vector3.Distance(eye, want), Is.LessThan(0.5f), $"eye {eye} want {want}");
     }
+
+    static readonly LocalCameraPrev Follow = new()
+    {
+        Type = 2, Distance = 600f, Yaw = 1f, Pitch = 0.9f, Nearest = 400f, Farthest = 1200f,
+        LooseFinal = 5f, LooseNow = 5f, LooseUpdate = 5f,
+        Shown = new CameraPose(new Vector3(9000, 9000, 9000), Vector3.Zero), Placed = new CameraPose(new Vector3(9000, 9000, 9000), Vector3.Zero),
+    };
+
+    static TargetLookCenterCamera Entered() => new(new LocalCameraSetting(34f, 250f, 18000f, new Vector3(0, 0, 800), Vector3.Zero), Follow, (2f, 2f, 1f));
+
+    static float Ground(CameraPose eye, Vector3 at) => new Vector2(eye.Position.X - at.X, eye.Position.Y - at.Y).Length();
+
+    /// <summary>CameraMgr::SetMode ends in the mode's vfunc_6(1) (camera.cpp:2186), CTargetCameraMode's (targetcameramode.cpp:137-171)
+    /// with m_f8 0: the distance becomes the farthest zoom and the first frame shows the placed camera at once.</summary>
+    [Test]
+    public void TheModeStartsAtTheFarthestZoomAndCutsToItsPlace()
+    {
+        var cam = Entered();
+        cam.Frame(1f / 60f, Vector3.Zero, 9000);
+        Assert.That(Ground(cam.Placed, Vector3.Zero), Is.EqualTo(1200f).Within(0.5f), "the farthest zoom, not the distance before");
+        Assert.That(Vector3.Distance(cam.Shown.Position, cam.Placed.Position), Is.LessThan(1e-3f), "no ease from the camera before");
+    }
 }
