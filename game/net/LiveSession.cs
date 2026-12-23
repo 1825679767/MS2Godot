@@ -1362,6 +1362,8 @@ public partial class LiveSession : Node
     /// <summary>A live npc made (FieldAddNpc) and removed (FieldRemoveNpc, its object id), the quest navigator's notifies.</summary>
     public event Action<FieldNpcs.Placed> NpcAdded;
     public event Action<int> NpcRemoved;
+    /// <summary>An npc left the field: its cut scene balloons go with it (NotifyRemoveGameObject, worldservice_1.cpp:3214).</summary>
+    void OnNpcRemoved(int id) { Cinematic.RemoveGameObject(id); NpcRemoved?.Invoke(id); }
     /// <summary>The live field's npcs, dead or not; none before the field is entered.</summary>
     public IEnumerable<FieldNpcs.Placed> LiveNpcs => remote?.Npcs ?? Enumerable.Empty<FieldNpcs.Placed>();
     /// <summary>The live npc of the object id is dead (CNpc IsDead); false when there is none.</summary>
@@ -1775,7 +1777,9 @@ public partial class LiveSession : Node
     public event Action TalkEnded;
     /// <summary>The talk's state cleared (m_nTalking 0): by a talk end of ours, the server's close, the npc leaving or its range, or the field's end.</summary>
     public event Action TalkOver;
-    public void RaiseTalkOver() { ResetOwnTalk(); TalkOver?.Invoke(); }
+    /// <summary>UITalkManager::ResetTalk (uitalkcinematic.cpp:1507-1540), which every talk end runs with or without a window: the reward list
+    /// empties too (m_reward, :1537), so what this talk gave is not on the next one's reward page.</summary>
+    public void RaiseTalkOver() { ResetOwnTalk(); talkRewards?.Reward.Clear(); TalkOver?.Invoke(); }
     /// <summary>The Shop packets (0x51, UIShopDialog::OnShopPacket) for the npc shop; live only.</summary>
     public event Action<ShopPacket> ShopReceived;
     /// <summary>The system shop open result (0xA1, CSceneStateGame::OnSystemShop); live only.</summary>
@@ -2747,6 +2751,7 @@ public partial class LiveSession : Node
         UserConditions.Clear();
         ItemBoxes.Clear();
         Snowmen.Clear();
+        ItemBuffs.Clear();
         Bingos.Clear();
         FinishPaybacks.Clear();
         MapleSurvivalPassBundle.Clear();
@@ -3207,7 +3212,7 @@ public partial class LiveSession : Node
         expOrbs = BuildExpOrbs(field);
         remote.NpcExpShown = (npc, exp) => { StartExpOrb(npc, exp); NpcExpShown?.Invoke(npc, exp); };
         remote.NpcAdded = npc => NpcAdded?.Invoke(npc);
-        remote.NpcRemoved = id => NpcRemoved?.Invoke(id);
+        remote.NpcRemoved = OnNpcRemoved;
         remote.UseEffectNifs(EffectNifs);
         remote.RegionSkillOf = id => regionSkills.TryGetValue(id, out var s) ? s : null;
         remote.RegionSkillRemoved = id => regionSkills.Remove(id);
@@ -3527,6 +3532,17 @@ public partial class LiveSession : Node
 
     /// <summary>An npc talk's reward item toast (UITalkManager::OnRewardItems to UIRewardNotify::FUN_141abfa10): item id and grade.</summary>
     public Action<int, int> TalkRewardSink;
+    /// <summary>An npc talk's exp and meso toasts (OnTalkPacket mode 3 subs 6 and 7, uitalkcinematic.cpp:1023-1024).</summary>
+    public Action<long> TalkExpSink, TalkMesoSink;
+
+    /// <summary>UITalkManager's m_reward and the notices it raises: kept over a field change, as the client's manager is.</summary>
+    public Ms2.Ui.Hud.TalkRewardIntake TalkRewards => talkRewards ??= new()
+    {
+        ItemNotice = (id, grade) => TalkRewardSink?.Invoke(id, grade),
+        ExpNotice = v => TalkExpSink?.Invoke(v),
+        MesoNotice = v => TalkMesoSink?.Invoke(v),
+    };
+    Ms2.Ui.Hud.TalkRewardIntake talkRewards;
 
     /// <summary>OnItemScript mode 4's cash coupon toast (UIRewardNotify::FUN_141ac1d10): the item id.</summary>
     public Action<int> CashCouponSink;
@@ -3964,6 +3980,7 @@ public partial class LiveSession : Node
             {
                 var removed = FieldRemoveUser.Read(p.Reader());
                 WaterGunInfos.Remove(removed.ObjectId);
+                Cinematic.RemoveGameObject(removed.ObjectId);
                 Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
             }
             else if (game.Is(p, Inbound.FieldAddItem))

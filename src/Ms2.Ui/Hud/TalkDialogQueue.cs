@@ -51,7 +51,7 @@ public sealed class TalkDialogQueue
         new TalkAction("BeautyShopDialog", TalkActionRoute.SubScene, "", "uitalkcinematic.cpp:1186 (OpenBeautyShopDialog; BeautyTalkCommand)", true),
         new TalkAction("BeautyStyleDialog", TalkActionRoute.SubScene, "", "uitalkcinematic.cpp:1190 (OpenBeautyStyleDialog; BeautyTalkCommand)", true),
         new TalkAction("ItemEnchantDialog", TalkActionRoute.Queued, "ItemEnchantDialog", "uitalkcinematic.cpp:1194 (the mode set first)", true),
-        new TalkAction("AttendGiftDialog", TalkActionRoute.Direct, "", "uitalkcinematic.cpp:1201 (FUN_141924680, no queue)", false),
+        new TalkAction("AttendGiftDialog", TalkActionRoute.Direct, "", "uitalkcinematic.cpp:1201 (FUN_141924680, no queue; AttendGiftState.OpenFromTalk)", true),
         new TalkAction("ItemTreasureMapDialog", TalkActionRoute.Queued, "ItemTreasureMapDialog", "uitalkcinematic.cpp:1222 (the map argument first)", true),
         new TalkAction("WeddingHallReservationDialog", TalkActionRoute.Queued, "WeddingHallReservationDialog", "uitalkcinematic.cpp:1229 (a planner's package only)", true),
     };

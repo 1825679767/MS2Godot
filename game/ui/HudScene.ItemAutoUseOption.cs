@@ -32,6 +32,7 @@ public partial class HudScene
             CountPetItems = id => PetBagCount(live, id),
             FindPetItemByUid = uid => live?.Pets.Inventory?.ItemByUid(uid) is { } e ? InventoryController.ToItem(e, hudModel.Tables.Items) : null,
             ItemSoundById = id => PlayItemSound(hudModel.Tables.Items.Get(id)),
+            SlotWorld = QuickSlotWorld,
             LinkItem = ChatLog.LinkItem,                    // Slot::vfunc_15: Shift+click links the row's item into the chat input
         };
         c.Unloaded += () =>

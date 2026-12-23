@@ -76,6 +76,8 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     public Action<MessageBoxData> ShowData = d => MessageBoxQueue.Show(d);
     /// <summary>FUN_14151f460(1): the queue is dropped and every box closed with 1.</summary>
     public Action ClearBoxes = () => MessageBoxQueue.Clear(1);
+    /// <summary>The load closes the pet window (UIPetSystemDialog 0x4f38) when it is shown (unit_14129cfa0_itemremakeoptiondialog.cpp:246-250).</summary>
+    public Action ClosePetWindow = () => { };
     /// <summary>ShowSystemNotice(text, 1, 1).</summary>
     public event Action<string> NoticeText;
     /// <summary>FUN_1412751b0(text, type): a chat line.</summary>
@@ -119,7 +121,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// OnLoadComplete (@0x14129d2c0, :238). UIItemModifyDialogBase::OnLoadComplete (@0x1419bea10, uiitemenchantdialog.cpp:356)
     /// first: initData with the mode (2) and feature 0x86, then without m_enchantAni the window closes (and the rest still runs),
     /// else the debug children are hidden (m_forceEnchant shows only in debug mode). Then state 0, the bag, input off and mode 6
-    /// [1] tells the server the window opened. The pet window (0x4f38) the client closes is the HUD's.
+    /// [1] tells the server the window opened. Between the bag and the input an open pet window closes.
     /// <para>GMS2 (the GMS2 client's OnLoadComplete @0x1409ea4e0): the state is 1 at once (m_state +0x1f0 = 1 @0x1409ea4f7),
     /// with no open send and input left on. Its input goes off only after the remake send (@0x1409ef1f3, after the mode 0
     /// writer @0x140391d80) and comes back on with the 0xca answer (vfunc_79 @0x1409eab51).</para>
@@ -135,6 +137,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
                 if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
         State = Gms2 ? 1 : 0;
         FillBag();
+        ClosePetWindow();
         if (Gms2) return;
         SetInputEnabled(false);
         Send(ChangeAttributesRequest.Opened());
