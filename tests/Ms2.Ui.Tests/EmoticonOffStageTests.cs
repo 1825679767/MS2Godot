@@ -78,6 +78,21 @@ public class EmoticonOffStageTests
         }
     }
 
+    /// <summary>A new font or text size is given to a timeline text in the one sync it changes in, which an emoticon off the
+    /// stage is not walked in: the movie and its library have no such text to miss it.</summary>
+    [Test]
+    [GameData]
+    public void NoEmoticonHasATextAFontChangeCouldMiss()
+    {
+        packs ??= TestData.Packs(DataSets.Dir());
+        foreach (var movie in new EmoticonController().Libraries.Append(new EmoticonController().Movie))
+        {
+            var kinds = TestData.Movies(packs).Open(movie, r => r.Budget = 20_000_000).Item2.Main.Symbols.Select(s => (string)s.Value["kind"]).ToList();
+            Assert.That(kinds, Does.Contain("sprite"), movie);
+            Assert.That(kinds, Has.None.EqualTo("staticText"), movie);
+        }
+    }
+
     [Test]
     [GameData]
     public void OffTheStageItMarksNothingAndMakesNothing()

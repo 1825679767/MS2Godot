@@ -60,7 +60,9 @@ public partial class HudTests
         public AsContainer Guides => (AsContainer)H.Get(Panel, "m_guide");
 
         /// <summary>Everything the panel shows: place, turn, size, alpha, frame and text of each object, top to bottom.</summary>
-        public string Picture()
+        public string Picture() => Picture(Panel);
+
+        public static string Picture(AsDisplayObject root)
         {
             var sb = new StringBuilder();
             void Add(AsDisplayObject o, int depth)
@@ -73,7 +75,7 @@ public partial class HudTests
                 sb.Append('\n');
                 if (o is AsContainer c) for (int i = 0; i < c.Children.Count; i++) Add(c.Children[i], depth + 1);
             }
-            Add(Panel, 0);
+            Add(root, 0);
             return sb.ToString();
         }
     }
@@ -195,6 +197,42 @@ public partial class HudTests
         gated.Frame(30); always.Frame(30);
         SamePicture(gated, always, "at the end");
         Assert.That(gated.Count.Skipped, Is.GreaterThan(0));
+    }
+
+    /// <summary>A font change alone moves no guide, held back or not (its field has a fixed box); a text set under
+    /// the new font shows the same either way.</summary>
+    [Test, NonParallelizable]   // sets the process-wide text measure
+    [GameData]
+    public void TheMinimapFollowsAFontChangeWithItsGuideRunsHeldBack()
+    {
+        var gated = new GuideMap(true); var always = new GuideMap(false);
+        gated.Frame(120); always.Frame(120);
+        SamePicture(gated, always, "before");
+        var (width, height) = (TextMeasure.Width, TextMeasure.HeightRatio);
+        try
+        {
+            string text = "A much longer field name";
+            foreach (double by in new[] { 1.6, 1.02, 0.98, 0.7 })
+            {
+                TextMeasure.Width = (font, size, s) => width(font, size, s) * by;
+                TextMeasure.HeightRatio = font => (height?.Invoke(font) ?? 1.25) * by;
+                string before = GuideMap.Picture(always.Guides);
+                for (int f = 1; f <= 40; f++) { gated.Frame(); always.Frame(); SamePicture(gated, always, $"texts {by} as large, frame {f}"); }
+                Assert.That(GuideMap.Picture(always.Guides), Is.EqualTo(before), $"texts {by} as large: no guide moves by itself");
+                text += "s";
+                foreach (var m in new[] { gated, always })
+                {
+                    var field = (AsTextField)m.H.Get(m.H.Get(m.Guides.Children[0], "m_text") as AsObject, "textField");
+                    field.text = text;
+                }
+                for (int f = 1; f <= 40; f++) { gated.Frame(); always.Frame(); SamePicture(gated, always, $"texts {by} as large, a text set, frame {f}"); }
+                Assert.That(GuideMap.Picture(always.Guides), Is.Not.EqualTo(before), $"texts {by} as large: the new text shows");
+                int skipped = gated.Count.Skipped;
+                gated.Frame(60); always.Frame(60);
+                Assert.That(gated.Count.Skipped, Is.GreaterThan(skipped), $"texts {by} as large: quiet again");
+            }
+        }
+        finally { (TextMeasure.Width, TextMeasure.HeightRatio) = (width, height); }
     }
 
     [Test]
