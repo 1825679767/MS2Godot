@@ -78,6 +78,22 @@ public partial class MyInfoTests
         Assert.That(c.WeddingTooltipText(), Is.EqualTo(Ms2.Quest.ClientFormat.Format(c.Model.Tables.Common("s_wedding_state_marriage") ?? "", "First", 5)));
     }
 
+    /// <summary>The tooltip is html: a partner's name with markup in it is shown as typed, in each state.</summary>
+    [TestCase(1, "s_wedding_state_promise")]
+    [TestCase(2, "s_wedding_state_marriage")]
+    [TestCase(3, "s_wedding_state_coolingoff")]
+    [GameData]
+    public void ThePartnersNameIsNotReadAsMarkup(int state, string key)
+    {
+        Packs();
+        var data = new PcDataPack { Record = new() { Name = "Second", Wedding = (byte)state, WeddingName1 = "<b>x</b>", WeddingName2 = "Second", PromiseTime = WeddingNow, MarriageTime = WeddingNow } };
+        var remote = data.ToPcInfo();
+        var (_, c, _, _) = Load(null, _ => new MyInfoController { PcInfoDialog = true, Requests = new PcInfoRequests { FormatBuddy = _ => "" }, Record = () => remote, ServerTime = () => WeddingNow });
+        string text = c.WeddingTooltipText();
+        Assert.That(text, Does.Not.Contain("<b>"));
+        if ((c.Model.Tables.Common(key) ?? "").Contains("{0}")) Assert.That(text, Does.Contain("&lt;b&gt;x&lt;/b&gt;"));
+    }
+
     static Dictionary<string, string> Looks(AsDisplayObject root)
     {
         var r = new Dictionary<string, string>();
