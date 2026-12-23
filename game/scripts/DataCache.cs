@@ -41,7 +41,12 @@ public static class DataCache
         if (outcome == null) return;
         // check mode: a cached table that differs from the rebuilt one is a cache bug, not a log line
         if (outcome.Diff != null) EngineCalls.Warn("table cache: " + outcome);
-        else if (PerfLog.On) EngineCalls.Print("table cache: " + outcome);
+        else if (PerfLog.On)
+        {
+            // a piece parsed on first use: who asked for it (the setup step should have built it)
+            string asker = outcome.Source == "parse" ? "\n" + string.Join("\n", new System.Diagnostics.StackTrace(1).ToString().Split('\n').Take(24)) : "";
+            EngineCalls.Print("table cache: " + outcome + asker);
+        }
     }
 
     /// <summary>The client archives the tables are read from.</summary>
@@ -169,29 +174,18 @@ public static class DataCache
         progress?.Invoke(phase, 0);
         built.AddRange(QuestMapGraph.BuildCache(packs, s));
         progress?.Invoke(phase, 0.1);
-        if (QuestTable.BuildCacheEnabled(packs, quests.Languages, quests.Locale, quests.FeaturesOn, s)) built.Add("quests");
-        progress?.Invoke(phase, 0.7);
-        if (FieldMissions.BuildCacheEnabled(packs, quests.Languages, quests.Locale, quests.FeaturesOn, s)) built.Add("missions");
-        progress?.Invoke(phase, 0.9);
         // the item files' rows by id (CItemDataTable::LoadItemDataFile): an item window's first open reads the rows it shows
         // (before the tables: the beauty coupons look their items up)
         if (Ms2.Ui.Items.ItemDataTable.BuildCache(packs, s)) built.Add("item files");
-        if (Ms2.Ui.GameTables.BuildCache(packs, quests.Language, s)) built.Add("gametables");
         if (PerFileTable.BuildCache(packs, s, "map/", "fieldData")) built.Add("map files");
         if (PerFileTable.BuildCache(packs, s, "npc/", "npc")) built.Add("npc files");
         if (PerFileTable.BuildCache(packs, s, "quest/", "quest")) built.Add("quest files");
-        // the npc rows and names: every field's npc spawn and quest guide read them (after the npc files: GMS2's rows are read from them)
-        if (NpcTable.BuildCache(packs, quests.Language, s)) built.Add("npc table");
-        // the npc talk scripts and their texts: every field's first talk check reads them
-        if (NpcScriptTable.BuildCache(packs, quests.Language, s)) built.Add("npc scripts");
-        progress?.Invoke(phase, 0.95);
         if (Ms2.Ui.Guide.GuideTable.BuildCache(packs, s)) built.Add("guide events");
-        progress?.Invoke(phase, 0.97);
-        if (Ms2.Ui.Guide.GuideStrings.BuildCache(packs, quests.Language, s)) built.Add("guide strings");
         // the item models' heads and slots: an item's first tooltip and its worn look read them
         if (Ms2.Ui.Items.ItemModelTable.BuildCache(packs, s)) built.Add("item models");
         if (Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s)) built.Add("glide rows");
-        progress?.Invoke(phase, 0.99);
+        progress?.Invoke(phase, 0.3);
+        BuildLanguage(packs, quests, s, built, f => progress?.Invoke(phase, 0.3 + 0.69 * f));
         // a table built: the archive was read, so its bytes are hashed again; a folder named for other bytes than the ones
         // its files were built from (a file changed under its stamp) is removed and the tables are built in the folder of
         // the file as it is, so no session reads tables of other bytes
@@ -227,5 +221,46 @@ public static class DataCache
         int atlases = AtlasCache.BuildAll(packs, f => progress?.Invoke(atlasPhase, f));
         if (atlases > 0) built.Add(atlases + " atlases");
         return built;
+    }
+
+    /// <summary>The tables that hold a language's text (after the ones that hold none: the beauty coupons look their items up
+    /// in the item files, GMS2's npc rows are read from the npc files). A table with a language in its key belongs here, not in
+    /// <see cref="Build(PackSet, QuestConfig, System.Action{string, double})"/>'s own list: a language chosen in the session
+    /// finds only these missing.</summary>
+    static void BuildLanguage(PackSet packs, QuestConfig c, CacheStore s, List<string> built, System.Action<double> progress)
+    {
+        if (QuestTable.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s)) built.Add("quests");
+        progress?.Invoke(0.6);
+        if (FieldMissions.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s)) built.Add("missions");
+        progress?.Invoke(0.8);
+        if (Ms2.Ui.GameTables.BuildCache(packs, c.Language, s)) built.Add("gametables");
+        // the npc rows and names: every field's npc spawn and quest guide read them
+        if (NpcTable.BuildCache(packs, c.Language, s)) built.Add("npc table");
+        // the npc talk scripts and their texts: every field's first talk check reads them
+        if (NpcScriptTable.BuildCache(packs, c.Language, s)) built.Add("npc scripts");
+        progress?.Invoke(0.95);
+        if (Ms2.Ui.Guide.GuideStrings.BuildCache(packs, c.Language, s)) built.Add("guide strings");
+        progress?.Invoke(1);
+    }
+
+    /// <summary>The setup step's part for a language chosen in the session (<see cref="GameOptions.PendingLanguageTables"/>): the
+    /// setup built the files of the language it started with, so the first use of another one parsed its tables and wrote
+    /// their files on whichever thread asked, the main one too. The task ends when they are written (at once when they are
+    /// current); a build that fails is logged, and the tables are then parsed on first use as before. Main thread.</summary>
+    public static System.Threading.Tasks.Task PrepareLanguage(PackSet packs, string language)
+    {
+        _ = UiCode.RootPath;   // an engine call: read here, not on the worker
+        return System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (Store(packs.DataDir) is not { } s || CacheStore.Mode == "off") return;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var built = new List<string>();
+                BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null);
+                if (built.Count > 0) EngineCalls.Print($"table cache built for {language}: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s");
+            }
+            catch (System.Exception e) { EngineCalls.Warn("table cache build failed: " + e.GetBaseException().Message); }
+        });
     }
 }

@@ -74,6 +74,9 @@ public class PoolThreadEngineCallTests
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
+        new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null)", null,
+            "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +
+            "first and the log lines go through EngineCalls"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,

@@ -368,6 +368,18 @@ public static class GameOptions
         return true;
     }
 
+    /// <summary>Writes the table files the waiting language still lacks, on a worker (<see cref="DataCache.PrepareLanguage"/>): await it
+    /// before <see cref="ApplyPendingLanguage"/>, whose readers ask for the tables at once on the main thread. The first call for
+    /// a language starts the build, a later one gives the same task. Null when no language waits (or there is no data).</summary>
+    public static System.Threading.Tasks.Task PendingLanguageTables()
+    {
+        if (pendingLanguage < 0 || Settings.DataDir is not { } data || PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
+        if (languageTables.Task == null || languageTables.Language != pendingLanguage || languageTables.Data != data)
+            languageTables = (data, pendingLanguage, DataCache.PrepareLanguage(PackSet.Shared(data), GameOptionLocale.StringDirectory(pendingLanguage)));
+        return languageTables.Task;
+    }
+    static (string Data, int Language, System.Threading.Tasks.Task Task) languageTables;
+
     /// <summary>Puts a waiting language (<see cref="SwitchLanguageLater"/>) to use; true when the language changed.</summary>
     public static bool ApplyPendingLanguage()
     {

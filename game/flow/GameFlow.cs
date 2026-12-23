@@ -523,10 +523,17 @@ public partial class GameFlow : Node
         CharacterCreateScene.Enter(GetTree(), startJob);
     }
 
-    void Change(string path)
+    async void Change(string path)
     {
         GameTts.Stop();
-        GameOptions.ApplyPendingLanguage();   // ours: a language chosen in the field is used from the next scene on
+        // ours: a language chosen in the field is used from the next scene on; its tables are built first, off this thread
+        if (GameOptions.PendingLanguageTables() is { } tables)
+        {
+            int gen = transitionGen;
+            await tables;
+            if (gen != transitionGen || !IsInstanceValid(this) || !IsInsideTree()) return;
+            GameOptions.ApplyPendingLanguage();
+        }
         GetTree().ChangeSceneToFile(path);
     }
 
