@@ -6549,64 +6549,67 @@ public partial class LiveSession : Node
                     if (pk is Ms2.Net.Packets.BlackMarketBuyRequest b) { bought = b.Id; GD.Print($"live: bm pages buy sent: {b.Id} count {b.Count}"); }
                     send(pk);
                 };
-                void Row(string step) => GD.Print($"live: bm pages {step}: page {bmHud.BlackMarketTextScripted("m_searchPage", "m_page")} of {book.SearchProducts.Count} results, prev {bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage")} next {bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage")}, rows "
-                    + string.Join(" ", bmHud.BlackMarketShownScripted().Select(sn => $"{sn}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Item?.ItemId}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Product.UnitPrice}")));
-                async Task Pick(string menu, int index)
+                try
                 {
-                    bool open = bmHud.ClickBlackMarket("m_searchPage", menu);
-                    await Frames(40);
-                    Shot($"bm_pages_{menu}.png");
-                    GD.Print($"live: bm pages {menu} entry {index} \"{bmHud.BlackMarketMenuScripted(menu)[index].Label}\": open {open}, clicked {bmHud.ClickBlackMarketMenuEntry(menu, index)}");
-                    await Frames(40);
-                }
-                async Task Search()
-                {
-                    await Frames(90);
-                    int was = asked;
-                    bool clicked = bmHud.ClickBlackMarket("m_searchPage", "find:m_search");
-                    await Until(() => asked > was, 60 * 5); await Frames(150);
-                    GD.Print($"live: bm pages search click {clicked}, sent {asked - was}");
-                }
-                async Task Turn(string button)
-                {
-                    await Frames(90);
-                    bmHud.ClickBlackMarket("m_searchPage", button);
-                    await Frames(90);
-                }
-                // the main entry whose second list holds the category, then that entry
-                var mains = bmHud.BlackMarketMenuScripted("m_category");
-                // (the second list shows a tab's children, and theirs where a child shows them)
-                Ms2.Ui.BlackMarketTable.Tab Low(IEnumerable<Ms2.Ui.BlackMarketTable.Tab> from) =>
-                    from.Select(c => c.Category == parts[1] ? c : c.ShowIncludeLowTab ? Low(c.Children) : null).FirstOrDefault(c => c != null);
-                Ms2.Ui.BlackMarketTable.Tab LowOf(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? Low(t.Children) : null;
-                int main = mains.FindIndex(m => LowOf(m.Id) != null);
-                if (main < 0) GD.Print("live: bm pages FAIL: no second list holds " + parts[1]);
-                else
-                {
-                    int want = LowOf(mains[main].Id).Id;
-                    await Pick("m_category", main);
-                    await Pick("m_lowCategory", bmHud.BlackMarketMenuScripted("m_lowCategory").FindIndex(e => e.Id == want));
-                    await Search();
-                    Row("first"); Shot("bm_pages_1.png");
-                    for (int n = 2; n < 20 && bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage"); n++) { await Turn("m_nextPage"); Row("next"); Shot($"bm_pages_{n}.png"); }
-                    if (parts.Length == 4)
+                    void Row(string step) => GD.Print($"live: bm pages {step}: page {bmHud.BlackMarketTextScripted("m_searchPage", "m_page")} of {book.SearchProducts.Count} results, prev {bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage")} next {bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage")}, rows "
+                        + string.Join(" ", bmHud.BlackMarketShownScripted().Select(sn => $"{sn}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Item?.ItemId}/{book.SearchProducts.FirstOrDefault(e => e.Product.Id == sn)?.Product.UnitPrice}")));
+                    async Task Pick(string menu, int index)
                     {
-                        for (int n = 0; n < 20 && bmHud.BlackMarketTextScripted("m_searchPage", "m_page") != parts[2] && bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage"); n++) await Turn("m_prevPage");
-                        Row("buy page");
-                        int row = int.Parse(parts[3]);
-                        var shown = bmHud.BlackMarketShownScripted();
-                        long target = row < shown.Count ? shown[row] : 0;
-                        GD.Print($"live: bm pages buy click row {row}: " + bmHud.ClickBlackMarket("m_searchPage", "m_itemList", "row:" + row, "m_buy"));
-                        await Frames(30);
-                        await Boxes();
-                        await Frames(60 * 4);
-                        GD.Print($"live: bm pages {(target != 0 && bought == target ? "PASS" : "FAIL")}: row {row} shows {target}, the buy packet asked for {bought}");
-                        Row("after the buy"); Shot("bm_pages_bought.png");
+                        bool open = bmHud.ClickBlackMarket("m_searchPage", menu);
+                        await Frames(40);
+                        Shot($"bm_pages_{menu}.png");
+                        GD.Print($"live: bm pages {menu} entry {index} \"{bmHud.BlackMarketMenuScripted(menu)[index].Label}\": open {open}, clicked {bmHud.ClickBlackMarketMenuEntry(menu, index)}");
+                        await Frames(40);
+                    }
+                    async Task Search()
+                    {
+                        await Frames(90);
+                        int was = asked;
+                        bool clicked = bmHud.ClickBlackMarket("m_searchPage", "find:m_search");
+                        await Until(() => asked > was, 60 * 5); await Frames(150);
+                        GD.Print($"live: bm pages search click {clicked}, sent {asked - was}");
+                    }
+                    async Task Turn(string button)
+                    {
+                        await Frames(90);
+                        bmHud.ClickBlackMarket("m_searchPage", button);
+                        await Frames(90);
+                    }
+                    // the main entry whose second list holds the category, then that entry
+                    var mains = bmHud.BlackMarketMenuScripted("m_category");
+                    // (the second list shows a tab's children, and theirs where a child shows them)
+                    Ms2.Ui.BlackMarketTable.Tab Low(IEnumerable<Ms2.Ui.BlackMarketTable.Tab> from) =>
+                        from.Select(c => c.Category == parts[1] ? c : c.ShowIncludeLowTab ? Low(c.Children) : null).FirstOrDefault(c => c != null);
+                    Ms2.Ui.BlackMarketTable.Tab LowOf(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? Low(t.Children) : null;
+                    int main = mains.FindIndex(m => LowOf(m.Id) != null);
+                    if (main < 0) GD.Print("live: bm pages FAIL: no second list holds " + parts[1]);
+                    else
+                    {
+                        int want = LowOf(mains[main].Id).Id;
+                        await Pick("m_category", main);
+                        await Pick("m_lowCategory", bmHud.BlackMarketMenuScripted("m_lowCategory").FindIndex(e => e.Id == want));
                         await Search();
-                        Row("new search"); Shot("bm_pages_again.png");
+                        Row("first"); Shot("bm_pages_1.png");
+                        for (int n = 2; n < 20 && bmHud.BlackMarketButtonOn("m_searchPage", "m_nextPage"); n++) { await Turn("m_nextPage"); Row("next"); Shot($"bm_pages_{n}.png"); }
+                        if (parts.Length == 4)
+                        {
+                            for (int n = 0; n < 20 && bmHud.BlackMarketTextScripted("m_searchPage", "m_page") != parts[2] && bmHud.BlackMarketButtonOn("m_searchPage", "m_prevPage"); n++) await Turn("m_prevPage");
+                            Row("buy page");
+                            int row = int.Parse(parts[3]);
+                            var shown = bmHud.BlackMarketShownScripted();
+                            long target = row < shown.Count ? shown[row] : 0;
+                            GD.Print($"live: bm pages buy click row {row}: " + bmHud.ClickBlackMarket("m_searchPage", "m_itemList", "row:" + row, "m_buy"));
+                            await Frames(30);
+                            await Boxes();
+                            await Frames(60 * 4);
+                            GD.Print($"live: bm pages {(target != 0 && bought == target ? "PASS" : "FAIL")}: row {row} shows {target}, the buy packet asked for {bought}");
+                            Row("after the buy"); Shot("bm_pages_bought.png");
+                            await Search();
+                            Row("new search"); Shot("bm_pages_again.png");
+                        }
                     }
                 }
-                book.Send = send;
+                finally { book.Send = send; }
             }
             else if (parts[0] == "bagreg" && parts.Length == 2 && book != null)
             {
