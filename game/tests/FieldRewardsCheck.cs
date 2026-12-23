@@ -202,6 +202,19 @@ public partial class FieldRewardsDriver : Node
             Is(!Shown, $"{profile.Name}: the toggle opens nothing");
         }
 
+        // between two servers: no connection, the menus go by the one that was left
+        Connect(null);
+        Is(!session.ExtendedServer && !InClassic(), "no connection: no entry");
+        typeof(LiveSession).GetProperty("Migrating")!.SetValue(session, true);
+        foreach (bool left in new[] { false, true })
+        {
+            typeof(LiveSession).GetField("leftExtendedServer", Private)!.SetValue(session, left);
+            Is(session.ExtendedServer == left && InClassic() == (left && data), $"a move from {(left ? "an extended" : "a stock")} server keeps its answer");
+        }
+        Connect(ProtocolProfile.Gms2);
+        Is(!session.ExtendedServer && !InClassic(), "a move that ends on a stock server: no entry");
+        typeof(LiveSession).GetProperty("Migrating")!.SetValue(session, false);
+
         Connect(ProtocolProfile.Gms2Extended);
         Is(session.ExtendedServer, "an extended server's connection");
         Is((InClassic(), InGamePad(), InNative()) == (data, data, data), "the menus have the entry where the data has it");

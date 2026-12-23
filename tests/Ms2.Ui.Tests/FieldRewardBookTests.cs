@@ -106,6 +106,19 @@ public class FieldRewardBookTests
         Assert.That(s[a..s.IndexOf("\n    }\n", a, StringComparison.Ordinal)], Does.Contain("fieldRewards?.Unwatch()"));
     }
 
+    /// <summary>Between two servers there is no game connection; a menu made again then keeps the entry of the server that was left, so
+    /// the move notes that server's answer while its connection is still there.</summary>
+    [Test]
+    public void AServerMoveNotesTheLeftServerBeforeItsConnectionGoes()
+    {
+        string s = File.ReadAllText(Path.Combine(GameDir(), "net", "LiveSession.Migration.cs")).Replace("\r\n", "\n");
+        int a = s.IndexOf("void OnGameToGame(", StringComparison.Ordinal);
+        string body = s[a..s.IndexOf("\n    }\n", a, StringComparison.Ordinal)];
+        int noted = body.IndexOf("leftExtendedServer = ExtendedServer;", StringComparison.Ordinal);
+        Assert.That(noted, Is.GreaterThan(0));
+        Assert.That(noted, Is.LessThan(body.IndexOf("game = null;", StringComparison.Ordinal)));
+    }
+
     [Test]
     public void OnlyAnExtendedServersPacketFillsIt()
     {
