@@ -105,6 +105,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         hostileColor = new Color(hr, hg, hb);
         tables = GameTables.Shared(packs, GameOptions.StringLanguage);
         MaidTitle = (uid, function) => LiveSession.Instance is { } s ? Ms2.Ui.MaidBook.NpcTitle(s.Maids.Find(uid), tables.MaidDesc, function) : function;
+        MaidName = (uid, name) => LiveSession.Instance is { } s ? Ms2.Ui.MaidReservedWords.NpcName(s.Maids.Find(uid), name) : name;
         try { movie = new UiMovie(FieldContents.Ui(packs), "uinametag"); }
         catch (Exception e) { GD.PushWarning("live name tags: " + e.Message); }
     }
@@ -172,6 +173,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls
     /// back to; the live session's maids by default.</summary>
     public Func<long, string, string> MaidTitle;
+    /// <summary>CNpc::GetName of an npc with a maid uid (<see cref="Ms2.Ui.MaidReservedWords.NpcName"/>), given its name in the tables.</summary>
+    public Func<long, string, string> MaidName;
 
     /// <summary>An npc's tag (FieldAddNpc), hung from its model's Eff_UI dummy. A pet's name is the packet's, or the pet name table's
     /// for its pet id when that is empty (CPet::FUN_140b10c80, <see cref="Ms2.Ui.Items.PetActor.TagText"/>); the pet's taming point
@@ -185,6 +188,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         string tableName = pet != null ? tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId) : null;
         if (Ms2.Ui.Items.PetActor.TagName(row.Name, row.Nametag, pet != null, pet?.Name, tableName, pet?.OwnerId ?? 0, tamingPointMax,
                 tables.Common) is not { } name) return;
+        if (maidUid > 0 && MaidName != null) name = MaidName(maidUid, name);   // CNpc::vfunc_77
         var color = NpcPresence.TagColor(constants, row, false, pet != null);
         string guild = maidUid > 0 && MaidTitle != null ? MaidTitle(maidUid, row.NameTagGuild) : row.NameTagGuild;   // CNpc::GetTitle
         var node = NpcPresence.BuildTag(movie, u, name, guild, color);
@@ -215,6 +219,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         TitleReads++;
         string guild = MaidTitle(t.MaidUid, t.Row.NameTagGuild);
         if (guild != LineText(t.Node.FindClip("m_guild"))) NpcPresence.SetLabel(t.Node.FindClip("m_guild"), guild ?? "", null, t.Color);
+        if (MaidName?.Invoke(t.MaidUid, t.Row.Name) is { Length: > 0 } name && name != LineText(t.Node.FindClip("m_name")))
+            NpcPresence.SetLabel(t.Node.FindClip("m_name"), name, null, t.Color);
     }
 
     /// <summary>A drawn frame of the tag: coming back into range or view marks the entity dirty (FUN_140f48e80(0),

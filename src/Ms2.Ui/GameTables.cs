@@ -269,6 +269,7 @@ public sealed partial class GameTables
         UgcNameLengthMax = k.Int("UgcNameLengthMax", UgcNameLengthMax);
         UgcTagLengthMax = k.Int("UgcTagLengthMax", UgcTagLengthMax);
         MaidAffinityMax = k.Int("MaidAffinityMax", MaidAffinityMax);
+        PeriodOfMaidEmployment = k.Int("PeriodOfMaidEmployment", PeriodOfMaidEmployment);
         MaidNameLengthMin = k.Int("MaidNameLengthMin", MaidNameLengthMin);
         MaidNameLengthMax = k.Int("MaidNameLengthMax", MaidNameLengthMax);
         MaidDescLengthMin = k.Int("MaidDescLengthMin", MaidDescLengthMin);

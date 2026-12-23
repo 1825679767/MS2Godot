@@ -127,12 +127,26 @@ public sealed partial class NpcTalk : Node
 
     /// <summary>The choice texts the talk window last listed (a live run logs them).</summary>
     public IReadOnlyList<string> ShownChoices => side?.ShownChoices ?? System.Array.Empty<string>();
+    /// <summary>The page text the talk window shows (a live run logs it).</summary>
+    public string ShownText => side?.ShownText ?? "";
     /// <summary>UITalkManager::m_nNpcId / m_nTalking: the npc the talk is with, null when there is no talk.</summary>
     public FieldNpcs.Placed TalkingNpc => talking;
     /// <summary>The npc scripts (LoadNpcTalks), the monologues included.</summary>
     public NpcScriptTable ScriptTable => Scripts(packs);
     /// <summary>A content's text with its object and value words replaced, for this character.</summary>
     public string ResolveText(string text) => Scripts(packs).Resolve(text, ShownPlayerName, player?.Gender);
+    /// <summary>CNpc::GetName (@0x141093310) of an npc: a maid's own name, else its name in the tables.</summary>
+    public string MaidNameOf(FieldNpcs.Placed npc) =>
+        MaidReservedWords.NpcName(npc.MaidUid != 0 ? live?.Maids.Find(npc.MaidUid) : null, Scripts(packs).NpcDisplayName(npc.Row.Id));
+    /// <summary>The maid words of a text an npc says (<see cref="MaidReservedWords"/>).</summary>
+    public string MaidText(FieldNpcs.Placed npc, string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.IndexOf('$') < 0) return text;
+        maidWords ??= MaidReservedWords.Source.Of(tables ??= GameTables.Shared(packs, GameOptions.StringLanguage));
+        return MaidReservedWords.Replace(text, npc.MaidUid != 0 ? live?.Maids.Find(npc.MaidUid) : null, MaidNameOf(npc), maidWords,
+            live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    }
+    MaidReservedWords.Source maidWords;
     /// <summary>CEffectService::PlayVoiceAt: the voice event at a place, and its id for CEffectService's stop (0 when nothing plays).
     /// With "mute all" on nothing plays (CSoundEventEffect::vfunc_3 @0x141776760, soundeventmgr.cpp:460): a voice does not come in when the option goes off.</summary>
     public static int PlayVoiceAt(string voice, Vector3 at) =>
@@ -679,6 +693,9 @@ public sealed partial class NpcTalk : Node
         {
             Rewards = Rewards,
             TalkMaid = () => npc is { MaidUid: not 0 } ? live?.Maids.Find(npc.MaidUid) : null,
+            TalkNpcIsMaid = () => npc is { MaidUid: not 0 },
+            MaidName = () => MaidNameOf(npc),
+            MaidWords = npc == null ? null : text => MaidText(npc, text),
             SingleClickChoices = () => Settings.TalkSingleClick,
             FastTalk = () => Settings.TalkFast,
             Talking = true,
@@ -689,7 +706,7 @@ public sealed partial class NpcTalk : Node
             Page = page,
             Flags = flags,
             AutoPressSeconds = FieldContents.Constants(packs).UInt("AutoPressActionKeyDuration", 500) / 1000.0,
-            PickTalkChoices = () => Scripts(packs).Find(row.Id)?.Select?.Contents.FirstOrDefault()?.Distractors.Select(d => d.Text ?? "").ToList(),
+            PickTalkChoices = () => Scripts(packs).Find(row.Id)?.Select?.Contents.FirstOrDefault()?.Distractors.Select(d => MaidText(npc, ResolveText(d.Text ?? ""))).ToList(),
             QuestOf = q => ClientQuests(packs).Quest(q) is { } d ? new(ClientQuests(packs).QuestName(q), d.Level, NpcQuestMarks.Suffix(d)) : null,
             QuestStateString = q => StateString(q, row.Id),
             IsQuestActive = q => QuestState(q) == 1,
