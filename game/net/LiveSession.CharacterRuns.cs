@@ -11,8 +11,8 @@ namespace Ms2Godot.Net;
 /// picks it in the character window's title menu (RequestUserEnv 1) and waits for the server's UserEnv mode 1 on the own record
 /// and the own name tag's prefix; title:0 takes it off. The item maker has its own step (enhcreate:&lt;item id&gt;).
 /// pcinfo:&lt;name&gt;[:&lt;title id&gt;[:&lt;item id&gt;]] waits for that player in the field, opens its character window from the popup menu (a right
-/// press on its PC, or the nearby list's menu) and logs what the window shows; with a title or an item it asks again until the
-/// answer has them. It then presses everything the window has, which may send and change nothing. pcinfoclose shuts it.
+/// press on its PC, or the nearby list's menu) and logs what the window shows; with a title or an item it closes the window and
+/// asks again until the answer has them. It then presses everything the window has, which may send and change nothing. pcinfoclose shuts it.
 /// </summary>
 public partial class LiveSession
 {
@@ -69,6 +69,11 @@ public partial class LiveSession
             bool Has() => seen != null && (title == 0 || seen.Title == title) && (item == 0 || seen.Equips?.Any(e => e.Id == item) == true);
             for (int i = 0; i < 40 && !Has(); i++)
             {
+                if (hud.PcInfoScripted() != null)       // no new request goes out while the window is open on that character
+                {
+                    hud.ClosePcInfoScripted();
+                    await frames(60);
+                }
                 var menu = hud.RightClickPcScripted(who.Name);
                 bool Offers() => menu?.Contains(Ms2.Ui.Hud.PopupMenuController.ViewCharacter) == true;
                 string from = "the pc";
