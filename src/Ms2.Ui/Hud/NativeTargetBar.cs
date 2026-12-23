@@ -242,7 +242,7 @@ public sealed class NativeTargetBar : NativeHudPart
     {
         if (phase == Phase.Gone) return;
         if (Fill.Step(ms)) Mark(Marks.Fill);
-        if (popFrame < PopScale.Length - 1 && Clip.visible)
+        if (Popping && Clip.visible)
         {
             popAt += ms;
             Pop(Math.Clamp((int)(popAt / FrameMs + .1), 0, PopScale.Length - 1));
@@ -280,6 +280,9 @@ public sealed class NativeTargetBar : NativeHudPart
         Clip.visible = false;
         Showing?.Invoke(false);
     }
+
+    /// <summary>It is still growing to its size; nothing is to be drawn again for the sizes in between.</summary>
+    public bool Popping => popFrame < PopScale.Length - 1;
 
     void Pop(int frame)
     {
