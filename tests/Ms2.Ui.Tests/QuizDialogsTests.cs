@@ -287,6 +287,10 @@ public class QuizDialogsTests
         Assert.That(sent, Has.Count.EqualTo(2));
         Assert.That(notices, Has.Count.EqualTo(1));
         c.UpdatePromoteState(new UgcOxPromoteState(1, 30000, 5, 60000));
+        Assert.That(c.LastCooltime, Is.EqualTo((30f, 60f)));
+        // UpdatePromoteState (unit_140dfef30_ugcoxevent.cpp:750): none left, the cool time that runs stays
+        c.UpdatePromoteState(new UgcOxPromoteState(5, 7000, 5, 8000));
+        Assert.That(c.LastCooltime, Is.EqualTo((30f, 60f)));
         Assert.That(rt.Errors, Is.Empty);
     }
 
