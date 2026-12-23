@@ -55,6 +55,7 @@ public partial class LiveSession
         if (step.StartsWith("dismantle:", StringComparison.Ordinal)) { await DismantleStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("labx:", StringComparison.Ordinal)) return await LabRefusalStep(step, hud, frames, until, shot, check);
         if (step.StartsWith("chanx:", StringComparison.Ordinal)) return await ChannelStep(step, hud, frames, until, shot, check);
+        if (step.StartsWith("quickbar", StringComparison.Ordinal)) return QuickBarStep(step, hud, check);
         if (step.StartsWith("wearown:", StringComparison.Ordinal)) return await WearOwnStep(step, hud, frames, until, check);
         if (step.StartsWith("worngear:", StringComparison.Ordinal)) return await WornGearStep(step, hud, frames, until, shot, check);
         if (step.StartsWith("guild:", StringComparison.Ordinal)) return await GuildStep(step, frames, until, shot, check);
