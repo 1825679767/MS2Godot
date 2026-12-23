@@ -619,6 +619,8 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public void Buy(int product) { if (ForSale(product) is { } row) Say("onBuyItem", row, product); }
     /// <summary>Tries a product on, or shows it.</summary>
     public void Use(int product) { if (ForSale(product) is { } row) Say("onUsePreview", row); }
+    /// <summary>Tries a product on while the preview is up, and buys nothing.</summary>
+    public void TryOn(int product) { if (ForSale(product) is { } row) Say("onRightClick", row); }
     /// <summary>Puts a product's link into the chat.</summary>
     public void Link(int product) { if (ForSale(product) is { } row) Say("onUseLink", row); }
     /// <summary>Opens the preview of a product.</summary>
@@ -715,7 +717,7 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (!from.OnProduct || pressed.Part != ShopPart.None) return;
         var at = HitTest(x, y);
         if (!at.OnProduct || at.Index != from.Index || !Equals(item, On(at))) return;
-        Buy(at.Index);
+        if (Form == ShopForm.Gacha) TryOn(at.Index); else Buy(at.Index);
     }
 
     public bool Wheel(double x, double y, int notches)

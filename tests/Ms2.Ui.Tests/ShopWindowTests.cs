@@ -117,6 +117,14 @@ public class ShopWindowTests
     }
 
     [Test]
+    public void TheRightButtonBuysNothingInTheCapsuleShop([Values] ShopForm form)
+    {
+        var s = new Shop(form: form);
+        s.RightClick(s.Buy(1));
+        Assert.That(s.Take().Select(c => c.Split('(')[0]), Is.EqualTo(new[] { form == ShopForm.Gacha ? "onRightClick" : "onBuyItem" }));
+    }
+
+    [Test]
     public void ASoldOutProductHasNoPriceButton()
     {
         var s = new Shop();
