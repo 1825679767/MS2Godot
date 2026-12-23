@@ -361,18 +361,29 @@ public sealed class MinimapIcons
 
     Dictionary<(int Field, int Portal), string> portalNames;
 
-    /// <summary>CPortalTable::LoadNames (@0x1407301d0, portaltable.cpp:97): stringPortal.xml's names by (fieldID, portalID). A
-    /// language's untranslated marker gives way to another language's text, as in <see cref="GameStrings"/>' tables.</summary>
-    Dictionary<(int Field, int Portal), string> ReadPortalNames()
+    Dictionary<(int Field, int Portal), string> ReadPortalNames() =>
+        PortalNames(text.RowFiles("stringportal", "v", available: true));
+
+    /// <summary>CPortalTable::LoadNames (@0x1407301d0, portaltable.cpp:97-124): stringPortal.xml's names by (fieldID, portalID); each row sets
+    /// its key, so the last row of a file wins. Of the languages' files (<paramref name="files"/>, preferred language first) the first
+    /// with the key wins, and its untranslated marker gives way to another language's text, as in <see cref="GameStrings"/>' tables.</summary>
+    public static Dictionary<(int Field, int Portal), string> PortalNames(IEnumerable<IEnumerable<XElement>> files)
     {
         var names = new Dictionary<(int Field, int Portal), string>();
-        foreach (var v in text.Rows("stringportal", "v", available: true))
-            if (int.TryParse((string)v.Attribute("fieldID"), out int field) && int.TryParse((string)v.Attribute("portalID"), out int portal))
-            {
-                string name = (string)v.Attribute("name") ?? "";
-                if (!names.TryGetValue((field, portal), out var had) || GameStrings.IsUntranslated(had) && !GameStrings.IsUntranslated(name))
-                    names[(field, portal)] = name;
-            }
+        foreach (var file in files)
+        {
+            var own = new Dictionary<(int Field, int Portal), string>();
+            foreach (var v in file)
+                if (int.TryParse((string)v.Attribute("fieldID"), out int field) && int.TryParse((string)v.Attribute("portalID"), out int portal))
+                {
+                    string name = (string)v.Attribute("name") ?? "";
+                    if (!own.TryGetValue((field, portal), out var had) || GameStrings.IsUntranslated(had) || !GameStrings.IsUntranslated(name))
+                        own[(field, portal)] = name;
+                }
+            foreach (var (key, name) in own)
+                if (!names.TryGetValue(key, out var had) || GameStrings.IsUntranslated(had) && !GameStrings.IsUntranslated(name))
+                    names[key] = name;
+        }
         return names;
     }
 

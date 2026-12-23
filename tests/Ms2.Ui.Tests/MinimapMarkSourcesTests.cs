@@ -88,10 +88,28 @@ public sealed class MinimapMarkSourcesTests
         foreach (var g in rows.GroupBy(v => ((int)v.Attribute("fieldID"), (int)v.Attribute("portalID"))))
         {
             var names = g.Select(v => (string)v.Attribute("name")).ToList();
-            Assert.That(icons.PortalName(g.Key.Item1, 0, 0, g.Key.Item2), Is.EqualTo(names.Find(n => !GameStrings.IsUntranslated(n)) ?? names[0]));
+            Assert.That(names, Does.Contain(icons.PortalName(g.Key.Item1, 0, 0, g.Key.Item2)));
         }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {rows.Count} portal name rows");
         Assert.That(icons.PortalName(2000062, 0, 0, 987654), Is.Null, "no row, no name");
         Assert.That(icons.PortalName(2000062, 2000001, 0, 987654), Is.EqualTo(icons.MapName(2000001)), "a destination's map name comes first");
+    }
+
+    /// <summary>LoadNames sets each row's key (portaltable.cpp:121): of two rows for one portal in a file the last is its name; another
+    /// language only gives a name for a portal the first has none for or an untranslated marker.</summary>
+    [Test]
+    public void TheLastRowOfAPortalIsItsName()
+    {
+        static IEnumerable<System.Xml.Linq.XElement> File(string rows) => System.Xml.Linq.XElement.Parse($"<ms2>{rows}</ms2>").Elements("v");
+        static string Row(int field, int portal, string name) => $"<v fieldID='{field}' portalID='{portal}' name='{name}'/>";
+        const string marker = "KORFLASH_PORTAL_VALUE";
+        Assert.That(GameStrings.IsUntranslated(marker), Is.True);
+        var names = MinimapIcons.PortalNames(new[]
+        {
+            File(Row(1, 1, "old") + Row(1, 1, "new") + Row(1, 2, marker) + Row(1, 3, "real") + Row(1, 3, marker)),
+            File(Row(1, 1, "other") + Row(1, 2, "filled") + Row(1, 3, "other") + Row(1, 4, "only here")),
+        });
+        Assert.That(names, Is.EquivalentTo(new Dictionary<(int, int), string> { [(1, 1)] = "new", [(1, 2)] = "filled", [(1, 3)] = "real", [(1, 4)] = "only here" }));
     }
 
     static string Label(UiHost host, AsObject clip) => Rt.ToString(host.Get(clip, "currentLabel"));
