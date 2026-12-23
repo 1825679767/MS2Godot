@@ -155,16 +155,17 @@ public partial class TalkWindowCheck : Node
                 t.LoadedAt = now;
                 foreach (int at in new[] { 12, 22, 34, 46, 70, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
             });
-        // what a maid's own talk gives, as the server's packets bring it; the longest line, after a jackpot
+        // what a maid's own talk gives, as the server's packets bring it. After a jackpot some languages' line is wider than its field:
+        // the original cuts it off, the native window makes it smaller
         foreach (int count in new[] { 0, 1 })
             yield return new(count == 0 ? "maid talk" : "maid talk item", 4, new() { Script = "One", OpenTalkReward = true }, async t =>
             {
-                foreach (int at in new[] { 12, 22, 34, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, at < 60 ? Shine : Same); }
+                foreach (int at in new[] { 12, 22, 34, 110 }) { await Until(t, at, true); await Shot(t, "frame" + at, count == 1 ? CutOff : at < 60 ? Shine : Same); }
             }, c =>
             {
                 c.TalkMaid = () => TalkPortraits.Maid;
                 c.Rewards.OnRewardExp(-1000);
-                c.Rewards.OnRewardAffinity(10000, true);
+                c.Rewards.OnRewardAffinity(count == 0 ? 35 : 10000, count == 1);
                 c.Reward.Items.AddRange(Items(count));
             });
         yield return new("firework", 4, Page("One"), async t =>
@@ -271,8 +272,8 @@ public partial class TalkWindowCheck : Node
     }
 
     /// <summary>The share of pixels (in percent) that may differ: a label that falls between two pixels, and the amounts while
-    /// they shine, whose bright copy our movie view draws without adding it.</summary>
-    const double Same = 0.03, Shine = 0.35;
+    /// they shine, whose bright copy our movie view draws without adding it, and a line the original cuts off.</summary>
+    const double Same = 0.03, Shine = 0.35, CutOff = 1.3;
     /// <summary>The share allowed in each shot, by its name.</summary>
     readonly Dictionary<string, double> allowed = new();
 
