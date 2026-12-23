@@ -159,6 +159,7 @@ public sealed class PlayInstrumentDialogController : UiController
         Manager.ScorePlayStarted += OnScorePlayStart;
         Manager.ScorePlayEnded += OnScorePlayEnd;
         Manager.PlayModeReset += ResetMode;
+        Manager.PlayModeRefresh += RefreshMode;
         UpdateMasteryBar();
         Kind = 0;
         Host.Set(tab, "selectedIndex", SavedTab);
@@ -541,6 +542,7 @@ public sealed class PlayInstrumentDialogController : UiController
     void SetLabel(object button, string key) { if (button != null) Host.Set(button, "label", Common(key)); }
 
     void ResetMode() { if (Mode != 0) SetMode(1); }
+    void RefreshMode() => SetMode(Mode);
 
     string ScoreTitle(Item it) => ItemTooltip.MusicTitle(it, Model.Tables.ItemName(it.Data.Id));
     string UnfoldKey => Kind == 0 ? "s_play_instrument_ui_unfold_solo_text" : "s_play_instrument_ui_unfold_ensemble_text";
@@ -704,6 +706,7 @@ public sealed class PlayInstrumentDialogController : UiController
                 mgr.ScorePlayStarted -= OnScorePlayStart;
                 mgr.ScorePlayEnded -= OnScorePlayEnd;
                 mgr.PlayModeReset -= ResetMode;
+                mgr.PlayModeRefresh -= RefreshMode;
                 // vfunc_67 (uiplayinstrumentdialog.cpp:492-499) closes 0x4f07 and cancels any auto-play extension
                 CancelAutoPlayPane();
                 Stopped = true; AutoPlay = false;

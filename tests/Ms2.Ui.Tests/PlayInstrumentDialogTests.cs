@@ -193,6 +193,40 @@ public class PlayInstrumentDialogTests
         Assert.That((again.C.SlotCount, again.C.Mode), Is.EqualTo((3, r.C.Mode)), "only the octave is kept");
     }
 
+    /// <summary>CheckPlayState @0x140d0b030 (a new party leader): SetMode(GetMode()), so a playing solo score keeps its stop button and
+    /// time, and an idle ensemble page changes its button with the leader.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void A_new_party_leader_takes_the_dialogs_own_mode_again(string set)
+    {
+        var r = Open(set);
+        r.C.OnCallback("OnSelectTab", new object[] { 1 });
+        r.C.OnCallback("OnItemDragEnd", new object[] { 1, Slot(ScoreUidA), null });
+        r.C.OnCallback("onPlayNote", Array.Empty<object>());
+        r.M.OnPacket(new InstrumentMessage.ScoreStart(0, 0, 5, default, 100, 40, 0, false, ""));
+        Assert.That(r.C.Mode, Is.EqualTo(3));
+        int sent = r.Sent.Count;
+        Assert.That(r.M.CheckPlayState(), Is.True);
+        Assert.That((r.C.Mode, r.M.Performing, r.Sent.Count), Is.EqualTo((3, true, sent)));
+        object scorePage = r.Child("m_playScorePage");
+        bool Visible(string n) => Rt.ToBoolean(r.Host.Get(r.Child(n, scorePage), "visible"));
+        Assert.That((Visible("m_stop"), Visible("m_play"), Visible("m_timeText")), Is.EqualTo((true, false, true)));
+
+        var e = Open(set);
+        bool leader = false;
+        e.C.IsPartyLeader = () => leader;
+        e.C.OnCallback("OnSelectTab", new object[] { 1 });
+        e.C.OnCallback("onNoteRadioSelectChange", new object[] { 1 });
+        string Label() => Rt.ToString(e.Host.Get(e.Child("m_play", e.Child("m_playScorePage")), "label"));
+        string ready = Label();
+        leader = true;
+        Assert.That(e.M.CheckPlayState(), Is.True);
+        Assert.That(e.C.Mode, Is.EqualTo(1));
+        Assert.That(Label(), Is.Not.EqualTo(ready).And.Not.Empty);
+        e.C.Close();
+        Assert.DoesNotThrow(() => e.M.CheckPlayState(), "a closed dialog no longer listens");
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void A_key_press_starts_the_solo_then_sends_the_note_and_release_sends_velocity_zero(string set)
