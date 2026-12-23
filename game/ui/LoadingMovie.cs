@@ -22,6 +22,7 @@ public partial class LoadingMovie : Node2D
     public readonly LoadingProgressController Controller = new();
     public MovieDialog Dialog { get; }
     readonly As3View view;
+    readonly Ms2.Formats.Pack.PackSet packs;
     Vector2I window;
     int stopGen;
 
@@ -31,6 +32,7 @@ public partial class LoadingMovie : Node2D
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the loading screen runs interpreted");
         var model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         window = windowSize;
+        packs = assets.Packs;
         Dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(Dialog);
         view = Dialog.View;
@@ -55,6 +57,7 @@ public partial class LoadingMovie : Node2D
     /// <summary>
     /// StartProgress (uiloadingprogress.cpp:85-111). <paramref name="picture"/> is the table's picture (GetLoadingImagePath,
     /// an entry of LoadingImageTable.ImageArchive), or null for none: the movie then shows <paramref name="screenShot"/>.
+    /// The guide's device is GetInputDeviceName, read at each start (:106).
     /// </summary>
     public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false)
     {
@@ -66,7 +69,7 @@ public partial class LoadingMovie : Node2D
         ShowsMove = showMove;
         Controller.StartProgress(new LoadingProgressController.StartInfo
         {
-            FilePath = picture ?? "", Tip = tip ?? "", ShowGuide = showGuide ? 1 : 0, ShowFrame = showFrame, ShowMove = showMove ? 1 : 0,
+            FilePath = picture ?? "", ShowGuideType = GameOptionHost.InputDeviceName(packs), Tip = tip ?? "", ShowGuide = showGuide ? 1 : 0, ShowFrame = showFrame, ShowMove = showMove ? 1 : 0,
         });
     }
 
