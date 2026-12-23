@@ -400,6 +400,9 @@ public sealed class BuffEffectManager
     /// <summary>The buff (A) and debuff (B) containers.</summary>
     public object ContainerA => a;
     public object ContainerB => b;
+    /// <summary>Whether a child of the clip belongs to the buffs, or to the debuffs: the icons' container or its badge's.</summary>
+    public bool IsBuffSide(object child) => child == a || child == overflowA;
+    public bool IsDebuffSide(object child) => child == b || child == overflowB;
 
     /// <summary>The ctor @0x1409b5200: two flash.display.MovieClip containers added to the clip (preceded by two sibling
     /// containers for "+N" overflow badges so ContainerA/B stay the last two children and hold only icon clips).</summary>

@@ -3235,6 +3235,7 @@ public partial class HudTests
         h.Invoke(Entity(2), "onTracing", new object[] { null });
         Assert.That(selected, Is.EqualTo(2), "onTrace selects the quest in the navigator");
         Assert.That(TopId(), Is.EqualTo(2u), "the traced quest moves to the top slot");
+        Assert.That(c.TrackerHasQuest(2), Is.True, "the tracker still has it there");
         Assert.That(top.Children.Count, Is.EqualTo(1));
         Assert.That(Entity(1), Is.Not.Null, "the old one goes back to the list");
         // and off again: the selection clears, nothing is in the top slot

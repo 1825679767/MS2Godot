@@ -841,6 +841,9 @@ public abstract class UiController
     Ms2.Avm2.Flash.AsStage dragSnapStage;
     Ms2.Avm2.Flash.AsSprite draggedSprite;
     List<DialogRect> dragSnapSiblings;
+    /// <summary>Where a dialog was when a drag of it began while the touch controls have it at a place of their own: such a drag moves
+    /// nothing and saves nothing.</summary>
+    (float X, float Y)? shiftedDrag;
     float dragW, dragH, dragTitleH, dragOriginX, dragOriginY, dragBottomHudMargin;
 
     /// <summary>Port extension, not in the client: true when the window's place is not the movie's now (a touch screen's large
@@ -858,7 +861,14 @@ public abstract class UiController
         }
         dragging = true;
         draggedSprite = null;
+        shiftedDrag = null;
         if (Host?.Entity == null || Host.Player == null) return;
+        if (Host.Player.HostLoader is { } shift && (shift.Matrix.Tx != 0.0 || shift.Matrix.Ty != 0.0))
+        {
+            shiftedDrag = Position();
+            Host.Invoke("stopDrag");
+            return;
+        }
         // Only clamp startDrag() bounds and attach magnetic snapping when startDrag() actually started a sprite drag;
         // DockingDialog subclasses drive movement through their own onMoveWindow docking loop without startDrag().
         if (Host.Player.DraggedSprite is not Ms2.Avm2.Flash.AsSprite dragged) return;
@@ -951,6 +961,13 @@ public abstract class UiController
     void StopDrag()
     {
         if (!dragging) return;
+        if (shiftedDrag is { } home)
+        {
+            (shiftedDrag, dragging) = (null, false);
+            Host.Invoke("stopDrag");
+            SetPosition(home.X, home.Y);
+            return;
+        }
         var sprite = draggedSprite;
         draggedSprite = null;
         if (sprite != null) ApplyDragSnapTo(sprite);

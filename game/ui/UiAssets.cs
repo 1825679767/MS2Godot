@@ -972,9 +972,29 @@ public sealed class UiAssets
     Texture2D Decode(string entry, out long bytes)
     {
         bytes = 0;
+        if (ReadImage(entry) is not { } img) return null;
+        bytes = img.GetDataSize();
+        var tex = ImageTexture.CreateFromImage(img);
+        img.Dispose();   // the texture copies the pixels
+        return tex;
+    }
+
+    /// <summary>
+    /// The part of a Resource/Image picture that is not wholly transparent, and the picture's size (both 0 when absent). It
+    /// reads the file once more: asking the texture for its pixels would make the renderer wait. For a caller that keeps the answer.
+    /// </summary>
+    public (Rect2I Used, Vector2I Size) ImageInk(string entry)
+    {
+        using var img = ReadImage(entry);
+        if (img == null || (img.IsCompressed() && img.Decompress() != Error.Ok)) return default;
+        return (img.GetUsedRect(), img.GetSize());
+    }
+
+    Image ReadImage(string entry)
+    {
         if (string.IsNullOrEmpty(entry)) return null;
         ImageDecodes++;
-        Texture2D tex = null;
+        Image img = null;
         try
         {
             var name = ImageName(entry);
@@ -982,14 +1002,12 @@ public sealed class UiAssets
             {
                 var file = TakePrefetched(name);
                 if (file == null) { ImageArchiveReads++; file = Packs.Read("Resource/Image", name); }
-                Image img;
                 if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { img = new Image(); if (img.LoadPngFromBuffer(file) != Error.Ok) img = null; }
                 else img = DdsLoader.Load(file, $"Resource/Image/{name}");
-                if (img != null) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); img.Dispose(); }   // the texture copies the pixels
             }
         }
         catch (Exception e) { GD.PushWarning($"image {entry}: {e.Message}"); }
-        return tex;
+        return img;
     }
 
     /// <summary>

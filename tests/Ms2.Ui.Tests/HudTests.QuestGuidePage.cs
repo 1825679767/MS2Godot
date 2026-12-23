@@ -89,4 +89,67 @@ public partial class HudTests
         Assert.That(savedPages[1001], Is.EqualTo(1), "character A keeps its saved page");
         Assert.That(savedPages[2002], Is.EqualTo(0), "character B saves its own page");
     }
+
+    /// <summary>A page of fewer quests, for a place with less room: the rest are on the next pages, every quest is still there, and
+    /// taking the limit off gives the client's page back.</summary>
+    [Test, GameData]
+    public void QuestGuideShowsFewerRowsWhereThereIsLessRoomAndAllOfThemAgainAfter()
+    {
+        var t = new QuestTable("KR", _ => true) { Common = k => k == "s_quest_name_with_level" ? "{0} (Lv. {1})" : "" };
+        var state = new ChangingQuests();
+        var quests = new XElement("ms2");
+        var names = new XElement("ms2");
+        for (int i = 1; i <= 6; i++)
+        {
+            quests.Add(XElement.Parse($@"<quest id=""{i}""><basic questType=""0"" standardLevel=""{i}"" /><condition type=""npc"" code=""7"" value=""1"" /></quest>"));
+            names.Add(XElement.Parse($@"<quest questID=""{i}"" name=""{(i == 3 ? "A title that is long enough for a second line of the guide" : $"Q{i}")}"" />"));
+            state.Set(new QuestRecord(i, 1, i * 100, 0, 1, false, false, new long[] { 0 }));
+        }
+        t.AddQuests(new XDocument(quests));
+        t.BuildIndexes();
+        t.AddDescriptions(new XDocument(names));
+        var c = new QuestGuideController { Table = t, State = state, CharacterId = () => 1001, SavedPages = new Dictionary<long, int>() };
+        var h = Load(c, Model());
+        int Rows() => ((AsContainer)h.Get(h.Entity, "m_dragContainer")).Children.Count;
+
+        Assert.That((Rows(), c.ListedRows), Is.EqualTo((4, 4)));
+        float top = c.ListTop;
+        c.SetPageRows(2);
+        Assert.That((Rows(), c.ListedRows, c.ListTop), Is.EqualTo((2, 4, top)), "what a full page takes does not follow the limit");
+        for (int page = 1; page <= 2; page++)
+        {
+            h.Invoke("onClickNextPage", (object)null);
+            Assert.That(Rows(), Is.EqualTo(2), $"page {page + 1}");
+        }
+        int Page() => Rt.ToInt32(h.Get(h.Entity, "m_pageIndex"));
+        c.SetPageRows(0);
+        Assert.That((Rows(), Page()), Is.EqualTo((1, 4)), "never none, and the page's first quest stays");
+        c.SetPageRows(QuestGuideController.AllRows);
+        Assert.That((Rows(), Page()), Is.EqualTo((2, 1)));
+        h.Invoke("onClickPrevPage", (object)null);
+        Assert.That((Rows(), Page()), Is.EqualTo((4, 0)));
+        Assert.That(h.RT.Errors, Is.Empty);
+
+        // the room a page needs is that of its tallest quests, also of those on another page
+        var list = (AsContainer)h.Get(h.Entity, "m_dragContainer");
+        double Row(int i) => list.Children[i + 1].y - list.Children[i].y;
+        Assert.That(Row(2), Is.GreaterThan(Row(0) + 10), "the third title has two lines");
+        Assert.That(c.ListHeight(1), Is.EqualTo(Row(2)).Within(.1));
+        Assert.That(c.ListHeight(4), Is.EqualTo(Row(2) + 3 * Row(0)).Within(.1));
+        c.SetPageRoom(c.ListHeight(2));
+        Assert.That(Rows(), Is.EqualTo(2));
+        c.SetPageRoom(c.ListHeight(2) - 1f);
+        Assert.That(Rows(), Is.EqualTo(1));
+        c.SetPageRoom(0f);
+        Assert.That(Rows(), Is.EqualTo(1));
+        c.SetPageRoom(c.ListHeight(4));
+        Assert.That((Rows(), Page()), Is.EqualTo((4, 0)));
+
+        // the saved page is the client's, whatever the limit
+        h.Invoke("onClickNextPage", (object)null);
+        c.SetPageRows(2);
+        Assert.That(Page(), Is.EqualTo(2));
+        c.Close();
+        Assert.That(c.SavedPages[1001], Is.EqualTo(1));
+    }
 }
