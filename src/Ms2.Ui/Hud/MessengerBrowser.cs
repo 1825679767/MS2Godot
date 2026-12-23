@@ -316,6 +316,37 @@ public sealed class MessengerBrowser
 
     public MessengerBrowser(UiModel model = null) { Model = model; }
 
+    static readonly System.Reflection.FieldInfo[] HostFields = CallbackFields(typeof(MessengerBrowser)), HookFields = CallbackFields(typeof(UserCommands.Hooks));
+
+    static System.Reflection.FieldInfo[] CallbackFields(Type type) =>
+        type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).ToArray();
+
+    object host;
+
+    /// <summary>The HUD that sets the callbacks from here on. The log outlives every HUD (a field move makes a new one), so what
+    /// an earlier one still has here goes back first.</summary>
+    public void BeginHost(object owner)
+    {
+        if (host != null) ReleaseHost(host);
+        host = owner;
+    }
+
+    /// <summary>The HUD's end: each callback field, <see cref="CommandHooks"/>' as well, is again what a new log has. The lines, tabs
+    /// and settings stay, and of the model what a line said before the next HUD is made with: the tables, the own name and the
+    /// streamer labels (its functions are the HUD's). Nothing when a newer HUD has the log.</summary>
+    public void ReleaseHost(object owner)
+    {
+        if (host == null || !ReferenceEquals(host, owner)) return;
+        host = null;
+        var plain = new MessengerBrowser();
+        foreach (var f in HostFields) f.SetValue(this, f.GetValue(plain));
+        foreach (var f in HookFields) f.SetValue(CommandHooks, f.GetValue(plain.CommandHooks));
+        if (Model is not { } m) return;
+        Model = new UiModel(m.Tables) { StreamerMode = m.StreamerMode, StreamerNames = m.StreamerNames, HasLocalPlayer = m.HasLocalPlayer };
+        Model.Player.Name = m.Player.Name;
+    }
+
     public IReadOnlyCollection<TalkLog> Logs => logs;
     public IReadOnlyList<TalkLog> Pending => pending;
 
