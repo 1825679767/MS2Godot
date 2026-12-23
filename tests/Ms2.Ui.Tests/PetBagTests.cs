@@ -133,18 +133,23 @@ public class PetBagTests
         r.Bag.Apply(new PetInventoryMessage.Add(new EquipItem { Id = id, Uid = BagUid2, InventorySlot = 2, Amount = 3 }), null, null);
         for (int i = 0; i < 4; i++) r.Host.Player.Tick();
         var calls = new List<string>();
-        void Count(string n) { if (n.Contains("onCooldown")) calls.Add(n[(n.LastIndexOf("on", StringComparison.Ordinal))..]); }
-        Interp.OnCall += Count;
-        try
-        {
-            r.C.OnCooldownStarted(skill.CooldownKey + (3ul << 40));
-            Assert.That(calls, Is.Empty, "another key");
-            r.C.OnCooldownStarted(skill.CooldownKey);
-            left = 0;
-            r.C.OnCooldownEnded(skill.CooldownKey);
-            Assert.That(calls, Is.EqualTo(new[] { "onCooldownStart", "onCooldownEnd" }));
-        }
-        finally { Interp.OnCall -= Count; }
+        var slots = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        r.Host.Invoked += (slot, method, _) => { if (method.StartsWith("onCooldown", StringComparison.Ordinal)) { calls.Add(method); slots.Add(slot); } };
+        // the rig's stack in slot 0 may be a potion of the same cooldown: each slot is told once
+        int sameKey = r.Model.Tables.Items.Get(r.StackId) is { SkillId: > 0 } stack
+            && skills.GetSkillData((uint)stack.SkillId) is { } other && other.CooldownKey == skill.CooldownKey ? 2 : 1;
+        r.C.OnCooldownStarted(skill.CooldownKey);
+        Assert.That((calls.Count, slots.Count), Is.EqualTo((sameKey, sameKey)), "a call for each slot of the cooldown");
+        r.Bag.RemoveItem(BagUid);
+        calls.Clear();
+        slots.Clear();
+        r.C.OnCooldownStarted(skill.CooldownKey + (3ul << 40));
+        Assert.That(calls, Is.Empty, "another key");
+        r.C.OnCooldownStarted(skill.CooldownKey);
+        left = 0;
+        r.C.OnCooldownEnded(skill.CooldownKey);
+        Assert.That(calls, Is.EqualTo(new[] { "onCooldownStart", "onCooldownEnd" }));
+        Assert.That(slots, Has.Count.EqualTo(1), "the potion's slot alone");
     }
 
     /// <summary>PetSlot's UIQuestEventListener slots 1, 2 and 5 (petslot.cpp:372-393) refresh a slot only when a quest uses its

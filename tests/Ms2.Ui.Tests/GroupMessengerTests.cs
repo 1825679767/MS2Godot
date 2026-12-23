@@ -140,9 +140,20 @@ public class GroupMessengerTests
     /// <summary>FUN_14194ce40 (uigroupmessenger.cpp:1287): a refused name is the checker's message in an OK box, before the test
     /// for another window of the name.</summary>
     [Test, NonParallelizable]
+    [GameData]
     public void ARefusedWindowNameShowsTheCheckersMessage()
     {
+        var before = MessageBoxQueue.Layer;
         MessageBoxQueue.Clear(0);
+        var layer = new MessageBoxController();
+        Load(layer, Model());
+        MessageBoxQueue.Layer = layer;
+        try { RefusedName(); }
+        finally { MessageBoxQueue.Clear(0); MessageBoxQueue.Layer = before; }
+    }
+
+    void RefusedName()
+    {
         var b = Browser(new UiModel(null) { HasLocalPlayer = true });
         b.CheckName = name => name == "bad" ? "refused" : null;
         b.Book.AddChat(Chat(7));
@@ -152,7 +163,6 @@ public class GroupMessengerTests
         Assert.That(MessageBoxQueue.Current(), Is.Null);
         Assert.That(w.NameTaken("bad"), Is.True);
         Assert.That((MessageBoxQueue.Current()?.Type, MessageBoxQueue.Current()?.Msg), Is.EqualTo(((int?)0, "refused")));
-        MessageBoxQueue.Clear(0);
     }
 
     [Test]
