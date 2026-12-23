@@ -51,7 +51,7 @@ public sealed class NativeSkin
 
 /// <summary>
 /// Turns movie symbols into native art at set-up time. It reads the layout the player's own Gfx.m2d gives
-/// (<see cref="UiAssets.LoadLayout"/>: symbols, timelines with their per-frame moves, atlas regions) and composes a
+/// (<see cref="UiAssets.ReadLayout"/>: symbols, timelines with their per-frame moves, atlas regions) and composes a
 /// symbol's frame from its DDS atlas regions into one image. Nothing of the movie runs afterwards: widgets only draw
 /// these textures. Symbols are named by export class ("login_btn_login"), by "#id" in the movie, or by a path of instance
 /// names under a class ("login_dialog/m_dialog").
@@ -73,13 +73,13 @@ public sealed class NativeArt
     {
         if (scopes.TryGetValue(movie, out var list)) return list;
         list = new List<UiScope>();
-        var layout = assets.LoadLayout(movie);
+        var layout = assets.ReadLayout(movie);     // shared with the other windows' pictures: read only
         if (layout != null)
         {
             list.Add(new UiScope(layout, assets));
             if (layout["library"] is JsonObject lib)
                 foreach (var (_, v) in lib)
-                    list.Add(new UiScope((JsonObject)v, assets));   // the layout is this reader's own copy already
+                    list.Add(new UiScope((JsonObject)v, assets));
         }
         scopes[movie] = list;
         return list;
