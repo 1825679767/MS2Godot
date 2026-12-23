@@ -271,6 +271,7 @@ public partial class LiveSession
 
         // 7. Field/character transient caches, dialogs, and global UI state
         r.Register(nameof(proxyHomes), () => { proxyHomes.Clear(); proxyCharacters.Clear(); });
+        r.Register(nameof(petProxies), () => petProxies.Clear());
         r.Register(nameof(pendingTriggers), () => pendingTriggers.Clear());
         r.Register(nameof(pendingBuffs), () => pendingBuffs.Clear());
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());

@@ -1101,6 +1101,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // the proxies without a portal (WorldService's CAtlMap order; here the order they were added), before the portals
         foreach (var o in others) CreateOther(o);
         foreach (var n in npcs) CreateNpc(n);
+        foreach (var p in pets) CreatePet(p);
         // the portals' indoor destinations are listed, then the friends' homes (BuildBuddyHomes), then each portal is made again
         // from its state now (AddProxy -> UpdatePortal(true)), so its icon sees the homes
         ListPortalHomes();
@@ -1302,6 +1303,14 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (!n.Kept) continue;
             if (refreshKind == 2) RefreshNpc(n);
             else if (n.Visible && !ProjectClip(n.Position(), n.Clip)) { n.Visible = false; Show(n.Clip, false); }
+        }
+        for (int i = 0; i < pets.Count; i++)
+        {
+            // kind 3 is a pet (RefreshProxy -> RefreshPet)
+            var p = pets[i];
+            if (p.Clip == null) continue;
+            if (refreshKind == 3) RefreshPet(p);
+            else if (p.Visible && !ProjectClip(p.Position(), p.Clip)) { p.Visible = false; Show(p.Clip, false); }
         }
         foreach (var m in Marks)
         {

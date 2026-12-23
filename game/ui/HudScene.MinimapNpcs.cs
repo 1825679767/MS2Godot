@@ -40,8 +40,11 @@ public partial class HudScene
         foreach (var n in fc.SpawnedNpcs)
             if (n.Row != null) c.AddNpc(MinimapNpc(n.ObjectId != 0 ? n.ObjectId : --offlineId, n));
         if (live != null)
+        {
             foreach (var n in live.LiveNpcs)
-                if (n.Row != null) c.AddNpc(MinimapNpc(n.ObjectId, n));
+                if (n.Row != null && !live.IsPetObject(n.ObjectId)) c.AddNpc(MinimapNpc(n.ObjectId, n));
+            foreach (var p in live.PetProxies.All) c.AddPet(MinimapPet(live, p));
+        }
 
         minimapInteracts.Clear();
         minimapInteractList.Clear();
@@ -95,6 +98,19 @@ public partial class HudScene
         };
     }
 
+    /// <summary>A pet's proxy as the minimap reads it: the pet's point while it is placed, else the one its packet gave; null without npc
+    /// data (the client then adds no proxy, scenestategame.cpp:11431).</summary>
+    MinimapController.Pet MinimapPet(Net.LiveSession live, PetProxies.Proxy p)
+    {
+        if (World.FieldContents.Npcs(assets.Packs).Find(p.NpcId) == null) return null;
+        return new MinimapController.Pet
+        {
+            ObjectId = p.ObjectId,
+            Name = Ms2.Ui.GameTables.Shared(assets.Packs, assets.Language).NpcName(p.NpcId),
+            Position = () => live.NpcGodotPosition(p.ObjectId) is { } at ? World.FieldPortals.ToMs2(at) : p.Position,
+        };
+    }
+
     /// <summary>A colour constant ("0xa2ff8c" or "8cafff") as the client's uint; 0 when the tables do not set it.</summary>
     static uint HexConstant(ClientConstants k, string key)
     {
@@ -113,16 +129,22 @@ public partial class HudScene
         unwatchMinimapNpcs?.Invoke();
         unwatchMinimapNpcs = null;
         if (Net.LiveSession.Instance is not { } live) return;
-        Action<World.FieldNpcs.Placed> added = n => { if (n.Row != null) minimapSide?.AddNpc(MinimapNpc(n.ObjectId, n)); };
+        Action<World.FieldNpcs.Placed> added = n => { if (n.Row != null && !live.IsPetObject(n.ObjectId)) minimapSide?.AddNpc(MinimapNpc(n.ObjectId, n)); };
         Action<int> removed = id => minimapSide?.RemoveNpc(id);
         Action<Ms2.Ui.LiveInteractObject> changed = o => minimapSide?.RefreshNamedObject(MinimapInteract(o));
         Action<Ms2.Ui.LiveInteractObject> gone = o => { minimapSide?.RemoveNamedObject(o.Name); minimapInteracts.Remove(o); };
+        Action<PetProxies.Proxy> petAdded = p => minimapSide?.AddPet(MinimapPet(live, p));
+        Action<int> petRemoved = id => minimapSide?.RemovePet(id);
+        live.PetProxies.Added += petAdded;
+        live.PetProxies.Removed += petRemoved;
         live.NpcAdded += added;
         live.NpcRemoved += removed;
         live.InteractChanged += changed;
         live.InteractGone += gone;
         unwatchMinimapNpcs = () =>
         {
+            live.PetProxies.Added -= petAdded;
+            live.PetProxies.Removed -= petRemoved;
             live.NpcAdded -= added;
             live.NpcRemoved -= removed;
             live.InteractChanged -= changed;

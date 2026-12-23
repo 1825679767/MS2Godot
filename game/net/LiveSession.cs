@@ -4199,6 +4199,7 @@ public partial class LiveSession : Node
             {
                 proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
                 proxyCharacters.Clear();
+                petProxies.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))
@@ -5172,6 +5173,7 @@ public partial class LiveSession : Node
                 var proxy = ProxyGameObj.Read(p.Reader());
                 Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
                 KeepProxyHome(proxy);
+                KeepPetProxy(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {

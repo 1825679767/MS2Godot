@@ -209,6 +209,10 @@ public sealed class MinimapIcons
     /// s_strLayerMyHome "myhome", no frame, shown, no text.</summary>
     public static readonly Entity MyHome = new("my_home", "", "myhome", null, true, false);
 
+    /// <summary>UpdatePet's entity (@0x141a43ac0, uiminimapentity.cpp:2413): icon and layer "taming_pet", state "alive", shown, no
+    /// guide.</summary>
+    public static readonly Entity TamingPet = new("taming_pet", "alive", "taming_pet", null, true, false);
+
     static readonly PackCache<Dictionary<int, (string icon, int type)>> interactRows = new();
 
     /// <summary>The interact object row (table/interactobject.xml): its display minimapIcon ("" when none) and type.</summary>

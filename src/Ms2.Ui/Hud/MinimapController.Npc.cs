@@ -438,6 +438,11 @@ public sealed partial class MinimapController
             n.Clip = null;
             n.Kept = false;
         }
+        for (int i = 0; i < pets.Count; i++)
+        {
+            if (pets[i].Clip != null) Host.Invoke("removeEntity", pets[i].Clip, "");
+            pets[i].Clip = null;
+        }
         for (int i = 0; i < named.Count; i++)
             if (named[i].Clip != null) Host.Invoke("removeEntity", named[i].Clip, "");
         named.Clear();
