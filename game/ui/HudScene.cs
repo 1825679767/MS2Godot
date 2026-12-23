@@ -5578,6 +5578,7 @@ public partial class HudScene : Node, IUiStageHost
         c.OwnPetInfo = () => Ms2Godot.Net.LiveSession.Instance?.OwnPetMenuInfo();   // uigamemenudialog.cpp:1513-1518
         c.TogglePetAuto = () => Ms2Godot.Net.LiveSession.Instance?.TogglePetAuto() ?? 0;   // OnPetAttack: SendRequestPet
         c.MenuAction += GameMenuAction;
+        c.SelectTrigger = id => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.SelectGameMenu, id, 0);
         c.Button += GameMenuButton;   // OnContract (uigamemenudialog.cpp:2170-2183)
         Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
         Settings.MenuButtonLabelsChanged += ApplyMenuButtonLabels;
