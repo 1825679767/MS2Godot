@@ -332,7 +332,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
     {
         DrawChild(p, child);
         var t = pics.Get(p.Symbol, p.Frame).Texts;
-        if (t.Count > 0) DrawFitting(p.Layer, t[0], assets.Str(label), pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero, false);
+        if (t.Count > 0) DrawText(p.Layer, t[0], assets.Str(label), pics.PlaceOf(skin.Dialog, child) ?? Vector2.Zero);
     }
 
     void DrawBack()
@@ -357,14 +357,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (pic.Texts.Count == 0 || string.IsNullOrEmpty(s)) return;
         // a title stretched along its line is a wider field, its letters and margins stay as they are
         var t = pic.Texts[0] with { Scale = new Vector2(pic.Texts[0].Scale.Y, pic.Texts[0].Scale.Y) };
-        if (s.Contains('<')) DrawRich(l, t, s, Vector2.Zero, middle: middle, shrinks: true); else DrawFitting(l, t, s, Vector2.Zero, middle);
-    }
-
-    /// <summary>A text that is made smaller when its field has no room for it, as the movie's own fields do.</summary>
-    void DrawFitting(DrawLayer l, PictureText t, string s, Vector2 place, bool middle)
-    {
-        if (DrawnWidth(t, s) <= t.Rect.Size.X - 4) DrawText(l, middle ? Middle(t) : t, s, place);
-        else DrawRich(l, t, s.Replace("&", "&amp;").Replace("<", "&lt;"), place, null, true, shrinks: true);
+        if (s.Contains('<')) DrawRich(l, t, s, Vector2.Zero, middle: middle, shrinks: true); else DrawText(l, t, s, Vector2.Zero, middle: middle);
     }
 
     /// <summary>The capsule shop's panel: one of four pictures, over which only a light moves.</summary>
@@ -442,7 +435,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         {
             var t = own[0];
             if (!at.Wood) t = t with { Rect = new Rect2(1, t.Rect.Position.Y, (float)at.Tab.Width - 2, t.Rect.Size.Y) };
-            DrawFitting(p.Layer, t, assets.Str(win.Tabs[p.Index].Label), place, false);
+            DrawText(p.Layer, t, assets.Str(win.Tabs[p.Index].Label), place);
         }
         if (win.IsNew(p.Index)) DrawPicture(p.Layer, TabNew(pics, tabSymbol), place);
     }
@@ -466,7 +459,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         var face = LineFace(pics, p.Symbol, p.Frame);
         DrawPicture(p.Layer, face, place);
         // the wood column's lower rows keep their text at the top of its field
-        if (face.Texts.Count > 0) DrawFitting(p.Layer, face.Texts[0], win.Lines[p.Index].Name, place, !at.Wood || win.Lines[p.Index].Depth == 0);
+        if (face.Texts.Count > 0) DrawText(p.Layer, face.Texts[0], win.Lines[p.Index].Name, place, middle: !at.Wood || win.Lines[p.Index].Depth == 0);
     }
 
     // ---- the check box and the search field
@@ -641,7 +634,7 @@ public sealed partial class ShopCanvas : NativeWindowCanvas
         if (pic.Texts.Count == 0 || pic.Texts[0].Turned is not { } turned) return;
         // the letters run along the ribbon: a layer of their own that stands turned
         RenderingServer.CanvasItemSetTransform(letters.Id, turned.Place.Translated(place + corner));
-        DrawFitting(letters, pic.Texts[0] with { Rect = turned.Box, Scale = Vector2.One }, assets.Str("$s_saletag_" + name.ToLowerInvariant()), Vector2.Zero, false);
+        DrawText(letters, pic.Texts[0] with { Rect = turned.Box, Scale = Vector2.One }, assets.Str("$s_saletag_" + name.ToLowerInvariant()), Vector2.Zero);
     }
 
     /// <summary>The parts of a cell the mouse changes.</summary>
