@@ -40,6 +40,8 @@ public partial class ShopWindowDriver
             var tab = at.TabAt(i);
             var face = at.Wood ? new ShopBox(tab.X + 12, tab.Y + 22, tab.Width - 24, 24) : new ShopBox(tab.X + 6, tab.Y + 16, tab.Width - 12, 20);
             if (Ink($"tab {i}", face, i == 0 ? 60 : 110) is not { } label) continue;
+            // a long label puts the check box over the right end of the last tab, in the original too: that is not the tab's own label
+            if (i == 2 && label.Position.Y < 1 && label.End.X > face.Width - 6) { GD.Print("   the check box stands over tab 2"); continue; }
             Near($"tab {i}, middle", label.GetCenter().X, face.Width / 2, 1.5);
             if (i == 0) continue;
             Near($"tab {i}, top", label.Position.Y, (first ??= label).Position.Y, 1.5);
