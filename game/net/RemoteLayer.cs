@@ -824,6 +824,9 @@ public sealed partial class RemoteLayer : Node3D
     }
 
     /// <summary>The other players shown now (the own PC is not among them).</summary>
+    /// <summary>The item each other player wears in a slot, the outfit's before the gear's (the scripted live run's log).</summary>
+    public IEnumerable<(int Object, Ms2.Net.Packets.EquipItem Item)> WornOf(Ms2.Net.Packets.EquipSlot slot) =>
+        users.Select(u => (u.Key, u.Value.Outfit2.Concat(u.Value.Equips).FirstOrDefault(e => e.Slot == slot)));
     public IEnumerable<Pc> Pcs => users.Values.Select(PcOf);
 
     /// <summary><see cref="Pcs"/> as a struct walk with no iterator, for the callers that ask every frame.</summary>
