@@ -422,9 +422,15 @@ public class ItemMergeOptionDialogTests
         r.Add(1); r.Add(2);
         r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
         r.C.FindBag = u => r.Bag.FirstOrDefault(i => i.Uid == u);
+        int shown = 0;
+        r.Host.Invoked = (_, method, _) => { if (method == "setIngredient") shown++; };
         r.C.SelectItem(1);
-        r.Bag.RemoveAll(i => i.Uid == 2);                  // only equipped now
         r.C.SelectMaterial(2);
+        r.C.OnPacket(new ItemMergePacket(2));
+        Assert.That(shown, Is.EqualTo(1), "a bag item shows in the material slot");
+        r.Bag.RemoveAll(i => i.Uid == 2);                  // only equipped now
+        r.C.OnPacket(new ItemMergePacket(2));
+        Assert.That(shown, Is.EqualTo(1), "a worn one does not");
         Assert.That(r.C.CheckMerge(), Is.EqualTo(ItemMergeOptionDialogController.CheckNoMaterial));
     }
 

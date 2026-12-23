@@ -580,7 +580,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// <summary>RefreshSelectedIngredient: setIngredient {iconPath, itemGrade, index (in the material uids), itemGUID}.</summary>
     void RefreshSelectedIngredient()
     {
-        if (Host?.Entity == null || Find(MaterialUid) is not { } mat) return;
+        if (Host?.Entity == null || (FindBag ?? Find)(MaterialUid) is not { } mat) return;
         Host.Invoke(Host.Entity, "setIngredient", Host.Obj(("iconPath", mat.IconPath ?? ""), ("itemGrade", mat.Rarity),
             ("index", materials.IndexOf(MaterialUid)), ("itemGUID", UidText(MaterialUid))));
     }
