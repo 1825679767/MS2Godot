@@ -325,7 +325,8 @@ public partial class CharacterCreateScene : LobbyFieldScene
     void PlayJobVoice(FieldAudio a, string voice)
     {
         var cam = GetViewport()?.GetCamera3D();
-        jobVoice = a.PlayEventVoice(voice, cam?.GlobalPosition ?? Vector3.Zero, 0, 1, cam);
+        // PlayVoiceAt starts nothing with "mute all" on (NpcTalk.PlayVoiceAt): the line does not come in when the option goes off
+        jobVoice = GameOptions.Current.SoundOption.MuteAll ? 0 : a.PlayEventVoice(voice, cam?.GlobalPosition ?? Vector3.Zero, 0, 1, cam);
     }
 
     int jobVoice;

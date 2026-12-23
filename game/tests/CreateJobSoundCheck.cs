@@ -10,7 +10,7 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/create_job_sound.tscn) of the job page's music and spoken lines (UICharacterCreateSelectDialog
 /// FUN_140f2ffb0 and FUN_140f30110): the page opens with its first job's music over the field's; each tab clicked plays its
 /// job's cue and line (a job without a line says nothing); tabs clicked frame after frame end on the last one's cue; muted
-/// music and voices are silent; Esc and the back button give the field's own music back and leave the page once; Create goes on
+/// music is silent and no line starts; Esc and the back button give the field's own music back and leave the page once; Create goes on
 /// to the look page with its field's music. Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class CreateJobSoundCheck : Node
@@ -57,7 +57,7 @@ public partial class CreateJobSoundDriver : Node
     }
 
     /// <summary>The shown job's cue plays, and its line when it has one.</summary>
-    void CheckJob(int code, string when)
+    void CheckJob(int code, string when, bool spoken = true)
     {
         var (audio, voice, job) = CharacterCreateScene.JobSoundScripted;
         if (job == null || audio == null) { fails.Add($"{when}: no page or no audio"); return; }
@@ -65,6 +65,7 @@ public partial class CreateJobSoundDriver : Node
         if (job.Bgm == 0 || job.Bgm == fieldCue) fails.Add($"{when}: job {code} has cue {job.Bgm}, the field {fieldCue}");
         if (Cue != job.Bgm) fails.Add($"{when}: cue {Cue}, not job {code}'s {job.Bgm}");
         if (!audio.MusicPlaying) fails.Add($"{when}: no music plays");
+        if (!spoken) { if (voice != 0) fails.Add($"{when}: job {code}'s line started"); return; }
         if (job.Voice.Length > 0) { if (voice != 0 && (voice != lastVoice || audio != lastAudio)) lines++; else fails.Add($"{when}: job {code}'s line {job.Voice} did not start (voice {voice}, before {lastVoice}, failed {audio.EventSoundsFailed})"); }
         (lastVoice, lastAudio) = (voice, audio);
     }
@@ -100,19 +101,21 @@ public partial class CreateJobSoundDriver : Node
                 if (wait <= 4) { CharacterCreateScene.PickJobTabScripted(codes[wait - 1]); return; }
                 if (wait < 60) return;
                 CheckJob(codes[3], "four tabs quickly");
+                GameOptions.Current.SoundOption.MuteAll = true;
                 SoundMix.Shared.SetAllMute(true);
                 SoundBuses.Sync();
                 CharacterCreateScene.PickJobTabScripted(110);
                 Next(3);
                 return;
-            case 3:     // muted: the voice and the music have no gain; job 110 has a line on every data set
+            case 3:     // muted: no line starts, and the voices and the music have no gain; job 110 has a line on every data set
             {
                 if (wait < 40) return;
                 var (audio, _, _) = CharacterCreateScene.JobSoundScripted;
-                CheckJob(110, "muted");
+                CheckJob(110, "muted", spoken: false);
                 if (SoundBuses.ChainGain(SoundBuses.Music) != 0) fails.Add("muted music has a gain");
                 var clip = audio.Library.ResolveEventClips(CharacterCreateScene.JobSoundScripted.Job.Voice)?.FirstOrDefault(c => c != null);
                 if (clip == null || SoundBuses.ChainGain(SoundBuses.Of(clip)) != 0) fails.Add("a muted voice has a gain");
+                GameOptions.Current.SoundOption.MuteAll = false;
                 SoundMix.Shared.SetAllMute(false);
                 SoundBuses.Sync();
                 if (SoundBuses.ChainGain(SoundBuses.Music) == 0) fails.Add("the music stays muted");
