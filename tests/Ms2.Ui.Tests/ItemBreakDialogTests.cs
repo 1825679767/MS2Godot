@@ -659,6 +659,23 @@ public class ItemBreakDialogTests
         Assert.That(r.Sounds, Is.EqualTo(new[] { "Extract_Progress", "Extract_End" }));
     }
 
+    /// <summary>BindPreviewItem (@0x1419a4aa0) sets no count and gives no binding to an item without data; BindRewardItem sets the amount.</summary>
+    [GameData]
+    [Test]
+    public void ThePreviewsItemHasNoAmountAndAnUnknownItemNoBinding()
+    {
+        var r = new Rig();
+        int id = Enumerable.Range(40100001, 400).First(i => r.Model.Tables.Items.Get(i) is { SlotMax: >= 7 });
+        const int unknown = 99999999;
+        Assert.That(r.Model.Tables.Items.Get(unknown), Is.Null);
+        r.M.OnPacket(new ItemDismantlePacket(5) { Previews = new[] { new DismantlePreview(id, 7, 9), new DismantlePreview(unknown, 1, 1) } });
+        Assert.That(r.Model.ItemSlots[PreviewBind + id].Item.Count, Is.EqualTo(1));
+        Ticks(r, 3);
+        Assert.That(Rows(r, "m_resultPreview"), Is.EqualTo(PreviewBind + id + "+,-"));
+        r.M.OnPacket(new ItemDismantlePacket(3) { Type = 1, Rewards = new[] { new DismantleReward(id, 7) } });
+        Assert.That(r.Model.ItemSlots[RewardBind + id].Item.Count, Is.EqualTo(7));
+    }
+
     [GameData]
     [Test]
     public void PreviewSkipsEmptyRangesAndBindsPerItem()

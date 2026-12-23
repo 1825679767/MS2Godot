@@ -385,17 +385,16 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         previewBinds.Clear();
     }
 
-    /// <summary>BindRewardItem: the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;".</summary>
-    string BindReward(List<string> binds, string suffix, int itemId, uint amount)
+    /// <summary>BindRewardItem (@0x1419a1dc0): the item made at its own rank with the amount, bound as "&lt;type&gt;_&lt;id&gt;";
+    /// BindPreviewItem (@0x1419a4aa0): the same without an amount, as "&lt;type&gt;_preview_&lt;id&gt;". No binding ("") for an unknown item.</summary>
+    string BindReward(List<string> binds, string suffix, int itemId, uint? amount)
     {
         string bind = TypeName + "_" + suffix + itemId.ToString(CultureInfo.InvariantCulture);
         var item = Item.Create(Model.Tables.Items, itemId, Model.Tables.Items.Get(itemId)?.Rank ?? 0);
-        if (item != null)
-        {
-            item.SetCountClamped((int)amount);
-            Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, RewardIconType, 0);
-            binds.Add(bind);
-        }
+        if (item == null) return "";
+        if (amount is uint n) item.SetCountClamped((int)n);
+        Model.ItemSlots[bind] = new ItemInfoSlot(bind, item, 0, RewardIconType, 0);
+        binds.Add(bind);
         return bind;
     }
 
@@ -433,7 +432,7 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
         {
             if (v.Low == 0 && v.High == 0) continue;
             string text = RowText(id, (uint)v.Low, (uint)v.High);
-            string bind = BindReward(previewBinds, "preview_", id, (uint)v.Low);
+            string bind = BindReward(previewBinds, "preview_", id, null);
             rows.Add(Host.Obj(("slotBinding", bind), ("toggle", false), ("text", text)));
         }
         Host.Invoke(Host.Entity, "setPreview", Host.Obj(("dp", DataProvider(rows))));
