@@ -1,0 +1,206 @@
+using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The lines of an item tooltip the client always builds (FUN_1409e0d40, astooltip.cpp:4675): the guide text and the
+/// trade lines of every kind of item, on both data sets.</summary>
+[DataFixture]
+public class ItemTooltipLinesTests
+{
+    static readonly PerDataSet<PackSet> packs = new();
+    static PackSet Packs() => packs.Value ??= TestData.Packs(DataSets.Dir());
+
+    // the tables and the item data are read once for the fixture; each test has its own model over them
+    static readonly PerDataSet<GameTables> tables = new();
+    static GameTables Shared => tables.Value ??= new GameTables(Packs(), "en");
+    static readonly PerDataSet<List<ItemData>> items = new();
+    static List<ItemData> AllItems() => items.Value ??= Shared.Items.Ids().Distinct().Select(Shared.Items.Get).Where(d => d != null).ToList();
+
+    static UiModel NewModel() => new(Shared) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f), HasLocalPlayer = true };
+
+    static UiModel With(UiModel m, params int[] features)
+    {
+        var names = features.Select(f => FeatureTable.Names[f - 1]).ToHashSet();
+        var data = m.FeatureEnabledByName;
+        m.FeatureEnabledByName = n => names.Contains(n) || data(n);
+        return m;
+    }
+
+    static AsTooltip Tip(UiModel m, Item item, int flags = 0x80, Action<ItemTooltip> set = null)
+    {
+        var tip = new ItemTooltip(m, flags) { Owner = (2, "Solo") };
+        set?.Invoke(tip);
+        Assert.That(tip.Fill(item), Is.True);
+        return tip.Data;
+    }
+
+    static Item Held(UiModel m, EquipItem r) => Ms2.Ui.Hud.InventoryController.ToItem(r, m.Tables.Items);
+    const string Design = "item/ms2/01/11400607/48.m2u";
+    static string Guide(AsTooltip t) => (string)t["itemGuideDescription"];
+    static ItemData FirstItem(UiModel m, Func<ItemData, bool> pick) => AllItems().FirstOrDefault(pick);
+
+    /// <summary>The bag tooltip has the table's guide text the tooltip by id has, whatever the kind of item.</summary>
+    [Test]
+    [GameData]
+    public void TheBagTooltipHasTheGuideTextOfEveryKindOfItem()
+    {
+        var m = NewModel();
+        var seen = new Dictionary<string, int>();
+        var missing = new List<string>();
+        foreach (var d in AllItems())
+        {
+            string kind = d.Type == 0x1a ? "gacha box" : d.Type == 0x19 ? "box" : d.IsInstallItem ? "install" : d.FunctionName == "InstallBillBoard" ? "billboard" : null;
+            if (kind == null) continue;
+            string guide = m.Tables.ItemDescription(d.Id, "guideDescription");
+            if (guide.Length == 0 || (kind == "install" && m.Tables.Housing?.Get(d.Id) == null)) continue;
+            var tip = new ItemTooltip(m, 0x80);
+            tip.SetItemGuideDescription(Item.Create(d, 1));
+            seen[kind] = seen.GetValueOrDefault(kind) + 1;
+            if (!tip.Data.TryGetValue("itemGuideDescription", out var text) || !((string)text).Contains(guide)) missing.Add(kind + " " + d.Id);
+        }
+        TestContext.Out.WriteLine(string.Join(", ", seen.Select(s => s.Key + " " + s.Value)));
+        Assert.That(seen.Keys, Is.SupersetOf(new[] { "gacha box", "box", "install" }));
+        Assert.That(missing, Is.Empty);
+    }
+
+    /// <summary>FUN_1409dfba0 (:4466): the contents of a gacha box, the higher ranks first, each name once and in its rank's
+    /// colour, between s_gachaitem_acquire and s_gachaitem_open_desc.</summary>
+    [Test]
+    [GameData]
+    public void AGachaBoxListsItsContents()
+    {
+        var m = NewModel();
+        int boxes = 0;
+        foreach (var d in AllItems().Where(d => d.Type == 0x1a))
+        {
+            var drops = new List<ItemDropEntry>();
+            int box = ItemTooltip.BoxId(d, m.Tables);
+            if (box <= 0 || !m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, box, m.Player.JobGroup, m.Player.Gender, true, drops) || drops.Count == 0) continue;
+            string text = Guide(Tip(m, Item.Create(d, 1)));
+            Assert.That(text, Does.Contain("\n\n" + m.Tables.Common("s_gachaitem_acquire") + "\n<FONT"), d.Id.ToString());
+            Assert.That(text, Does.Contain("</FONT>\n" + m.Tables.Common("s_gachaitem_open_desc")), d.Id.ToString());
+            var ranks = System.Text.RegularExpressions.Regex.Matches(text, "<FONT color='#([0-9a-f]+)'>- (.*)\n</FONT>").ToList();
+            var names = ranks.Select(r => r.Groups[2].Value).ToList();
+            Assert.That(names, Is.Unique, d.Id.ToString());
+            var always = drops.Where(x => x.Tooltip == 1).Select(x => m.Tables.ItemName(x.ItemId)).Distinct().Count();
+            int all = drops.Select(x => m.Tables.ItemName(x.ItemId)).Distinct().Count();
+            Assert.That(names.Count, Is.EqualTo(Math.Max(always, Math.Min(all, 15))), d.Id.ToString());
+            // a name two rows give stands at its lower rank
+            int first = drops.GroupBy(x => m.Tables.ItemName(x.ItemId)).Max(g => g.Min(x => x.Rank));
+            string top = m.Tables.Items.TextColor(first).ToString("x");
+            if (always == 0 && all <= 15) Assert.That(ranks[0].Groups[1].Value, Is.EqualTo(top), d.Id.ToString());
+            boxes++;
+        }
+        TestContext.Out.WriteLine("boxes " + boxes);
+        Assert.That(boxes, Is.GreaterThan(0));
+    }
+
+    /// <summary>FUN_1409e0450 (:4562): a box with an item that expires says so; the notice follows an item life of the drop
+    /// row, a period of the item and the box's end date.</summary>
+    [Test]
+    [GameData]
+    public void ABoxWithAnExpiringItemHasTheNotice()
+    {
+        var m = NewModel();
+        string notice = m.Tables.Common("s_item_end_time_tooltip_expiration_notice");
+        Assert.That(notice, Is.Not.Empty);
+        int with = 0, without = 0;
+        foreach (var d in AllItems().Where(d => d.Type == 0x19))
+        {
+            int box = d.FunctionArgs.Count > 0 ? d.FunctionArgInt(d.FunctionArgs.Count - 1, 0) : d.HasFunctionXml ? d.FunctionXmlInt("individualDropBoxId") : 0;
+            var drops = new List<ItemDropEntry>();
+            if (box != 0) m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, box, m.Player.JobGroup, m.Player.Gender, true, drops);
+            bool expires = drops.Any(x => x.LifeType != 0 || m.Tables.Items.Get(x.ItemId).HasPeriod);
+            var tip = new ItemTooltip(m, 0x80);
+            tip.SetItemGuideDescription(Item.Create(d, 1));
+            Assert.That(Guide(tip.Data).EndsWith("\n" + notice, StringComparison.Ordinal), Is.EqualTo(expires), d.Id.ToString());
+            if (expires) with++; else without++;
+        }
+        TestContext.Out.WriteLine($"with {with}, without {without}");
+        Assert.That(with, Is.GreaterThan(0));
+        Assert.That(without, Is.GreaterThan(0));
+    }
+
+    /// <summary>:2279-2341: an install item's level and trophy lines over the own housing grade, over the owner's in an owner's
+    /// house, and the counts only outside of one.</summary>
+    [Test]
+    [GameData]
+    public void AnInstallItemReadsTheHouseItIsIn()
+    {
+        var m = With(NewModel(), CubeLock.HousingLevelFeature);
+        m.CubeOwnedCount = (_, _, _) => 7;
+        m.CubeStockCount = (_, _, _) => 3;
+        m.IsAchieveGradeCleared = (_, _) => true;
+        m.RequireAchieveText = (id, grade) => $"trophy {id}/{grade}";
+        var d = FirstItem(m, x => x.IsInstallItem && m.Tables.Housing.Get(x.Id) is { InteriorLevel: > 1, MoneyType: 1 });
+        Assert.That(d, Is.Not.Null);
+        var row = m.Tables.Housing.Get(d.Id);
+        int need = Math.Max((int)row.InteriorLevel, m.Tables.CubeInteriors?.RequireLevel(row.CategoryIndex) ?? 0);
+        string level = m.Tables.Common(0x6fa).Replace("{0}", need.ToString());
+        string counts = m.Tables.Common(0x6fd).Replace("{0}", "3").Replace("{1}", "7");
+        string Text() => Guide(Tip(m, Item.Create(d, 1)));
+
+        m.HousingGrade = () => 0;
+        Assert.That(Text(), Does.Contain(level).And.EndsWith(counts));
+        m.HousingGrade = () => need;
+        Assert.That(Text(), Does.Not.Contain(level).And.EndsWith(counts));
+        m.CubeOwnedCount = m.CubeStockCount = (_, _, _) => 0;
+        Assert.That(Text(), Does.Not.Contain(m.Tables.Common(0x6fd).Split('{')[0]));
+        m.CubeOwnedCount = (_, _, _) => 7;
+
+        var house = new HousingState();
+        m.Housing = () => house;
+        house.Apply(new ResponseCubeHouseOwner(5, 9, 0, 0), 5);
+        Assert.That(house.InOwnersHouse, Is.True);
+        house.Apply(new ResponseCubeOwnerTrophies(0, new[] { ((int)row.TrophyId, (int)row.TrophyLevel) }));
+        Assert.That(Text(), Does.Contain(level).And.EndsWith(m.Tables.Common("s_construct_require_trophy").Replace("{0}", $"trophy {row.TrophyId}/{row.TrophyLevel}")));
+        house.Apply(new ResponseCubeOwnerTrophies((ushort)need, Array.Empty<(int, int)>()));
+        Assert.That(Text(), Does.Not.Contain(level).And.Not.Contain("trophy "));
+    }
+
+    /// <summary>:2261-2267: the level and adventure level a billboard needs, each only when the server set one.</summary>
+    [Test]
+    [GameData]
+    public void ABillboardNamesTheLevelsItNeeds()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => x.FunctionName == "InstallBillBoard") ?? new ItemData { Id = 20600001, FunctionName = "InstallBillBoard" };
+        string guide = m.Tables.ItemDescription(d.Id, "guideDescription");
+        string Line(string key, int n) => (m.Tables.Common(key) ?? "").Replace("{0}", n.ToString());
+        Assert.That(Guide(Tip(m, Item.Create(d, 1))), Is.EqualTo(guide));
+        m.SpammerMinLevels = () => (20, 0);
+        string level = Line("s_special_item_billboard_tooltip_limit_defence_spamer_level", 20);
+        Assert.That(Guide(Tip(m, Item.Create(d, 1))), Is.EqualTo(guide + level));
+        m.SpammerMinLevels = () => (20, 5);
+        Assert.That(Guide(Tip(m, Item.Create(d, 1))), Is.EqualTo(guide + level + Line("s_special_item_billboard_tooltip_limit_defence_spamer_adventure_level", 5)));
+    }
+
+    /// <summary>FUN_1409d0710 (:2131) and FUN_1409d0a80 (:2186): a design that is still the template has common 0xf3, a made one
+    /// no text, and a UGC block without a design the item's own.</summary>
+    [Test]
+    [GameData]
+    public void ADesignedItemHasItsOwnText()
+    {
+        var m = NewModel();
+        var d = FirstItem(m, x => x.HasCubeTextureMesh && m.Tables.ItemDescription(x.Id, "tooltipDescription").Length != 0 && !x.IsInstallItem);
+        Assert.That(d, Is.Not.Null);
+        AsTooltip Look(UgcLook look) => Tip(m, Held(m, new EquipItem { Id = d.Id, Uid = 7, Rarity = 1, Amount = 1, HasUgc = true, Ugc = look }));
+        string own = m.Tables.ReservedWords.ReplaceValueWords(m.Tables.ItemDescription(d.Id, "tooltipDescription"), m.ShownSelfName);
+
+        var template = Look(new UgcLook { Uid = 1 });
+        Assert.That(template["itemDescription"], Is.EqualTo(m.Tables.Common(0xf3)));
+        Assert.That(Guide(template), Is.Empty);
+        var made = Look(new UgcLook { Uid = 99, Flag30 = 1, Url = Design });
+        Assert.That(made["itemDescription"], Is.EqualTo(""));
+        Assert.That(Guide(made), Is.Empty);
+        var bare = Look(new UgcLook { Uid = 99 });
+        Assert.That(bare["itemDescription"], Is.EqualTo(own));
+        Assert.That(Guide(bare), Is.EqualTo(m.Tables.ItemDescription(d.Id, "guideDescription")));
+
+        m.CubeOwnedCount = (id, uid, ugc) => id == d.Id && uid == 7 && ugc == 99 ? 4 : 0;
+        Assert.That(Guide(Look(new UgcLook { Uid = 99, Flag30 = 1, Url = Design })), Is.EqualTo(m.Tables.Common(0x6fd).Replace("{0}", "0").Replace("{1}", "4")));
+    }
+}

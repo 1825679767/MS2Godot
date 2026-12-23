@@ -237,12 +237,12 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// FUN_1409d0710 (astooltip.cpp:2131), "itemDescription": the string table's tooltipDescription with its value words
     /// replaced (ReplaceValueWords: the local player's name); a written custom score (FUN_140525790, :2154-2163) shows
-    /// BlockFormat(0x9be, masteryValueMax). Not ported: a UGC block item's UGC text 0xf3.
+    /// BlockFormat(0x9be, masteryValueMax); a designed item has its own text (<see cref="UgcOwnText"/>).
     /// </summary>
     public void SetItemDescription(Item item)
     {
         var d = item.Data;
-        if (item.Record?.HasUgc == true) return;
+        if (UgcOwnText(item) is { } own) { Data["itemDescription"] = own; return; }
         if (IsWrittenCustomScore(item))
         {
             Data["itemDescription"] = Format(Tables.Common(0x9be), d.MusicMasteryValueMax);
@@ -251,32 +251,6 @@ public sealed partial class ItemTooltip
         string text = Tables.ItemDescription(d.Id, "tooltipDescription");
         Data["itemDescription"] = Tables.ReservedWords.ReplaceValueWords(text, model.ShownSelfName);
     }
-
-    /// <summary>
-    /// FUN_1409d0a80 (astooltip.cpp:2178), "itemGuideDescription": the string table's guideDescription, then m_50 (set
-    /// only by the shop and merat market tooltips, FUN_1409dbc30). A written custom score (FUN_140525790, :2197-2201)
-    /// shows GetStringCommon(0x9bf). Ported: the plain text, with an install object's rights (objCode: FormatStringId
-    /// 0xafa / 0xaf9, <see cref="InstallRights"/>). Not ported: a UGC block, multi-ride item with feature 0xad, gacha
-    /// box (type 0x1a), InstallBillBoard, install item housing/stock counts, type 0x19 expiry notice.
-    /// </summary>
-    public void SetItemGuideDescription(Item item)
-    {
-        var d = item.Data;
-        string text = null;
-        if (IsWrittenCustomScore(item))
-            text = Tables.Common(0x9bf);                                                  // astooltip.cpp:2197-2201
-        else if (item.Record?.HasUgc != true
-            && !(d.IsMultiRideItem && model.IsFeatureEnabled(0xad))
-            && !(d.Type == 0x1a || d.FunctionName == "InstallBillBoard" || d.IsInstallItem || d.Type == 0x19))
-            text = InstallRights(d.InstallObjCode, Tables.ItemDescription(d.Id, "guideDescription"));   // :2262-2268
-        if (!string.IsNullOrEmpty(ShopGuideText))
-            text = string.IsNullOrEmpty(text) ? ShopGuideText : text + "\n" + ShopGuideText;   // :2355-2361
-        if (text != null) Data["itemGuideDescription"] = text;
-    }
-
-    /// <summary>ASTooltip m_50 (FUN_1409dbc30, astooltip.cpp:506): the text the shop tooltip appends to the guide
-    /// description (the missing achievement requirement); set before filling.</summary>
-    public string ShopGuideText;
 
     /// <summary>
     /// FUN_1409d1d30 (astooltip.cpp:2367), "statDescription": flag 0x800 picks the compact FUN_1409d26d0 (:2450), else the
