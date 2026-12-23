@@ -497,6 +497,8 @@ public sealed class MessengerController : UiController
         base.OnLoadComplete();
         Host.Invoke("setTopMostEnable", 1);                  // FUN_141923680(1) -> ASWindow::SetTopMostEnable (aswindow.cpp:31)
         RebuildSubjectList();
+        // vfunc_46 (@0x141a0c9f0, :4081): the target button's tooltip lists the chat commands
+        if (subject != null) Host.SetTooltipText(subject, Commands.Tooltip());
         if (textInput != null) Host.Set(textInput, "maxChars", (double)(float)Model.Tables.MaxChatLength);    // SetMaxChars
         if (buttonBar != null)
         {

@@ -149,6 +149,20 @@ public class MessengerDungeonHelpTests
 
     [Test]
     [GameData]
+    public void TheTargetButtonsTooltipListsTheChatCommands()
+    {
+        var m = Model();
+        var (_, h) = Window(m, new MessengerBrowser { Model = m }, 0);
+        string expected = m.Tables.UserCommands.Tooltip();
+        Assert.That(expected, Is.Not.Empty);
+        var data = h.Get(Subject(h), "_tooltipData");
+        Assert.That(Rt.IsNullish(data), Is.False, "the target button has a tooltip");
+        Assert.That(new[] { h.Get(data, "text"), h.Get(data, "id") }.Where(v => !Rt.IsNullish(v)).Select(Rt.ToString), Does.Contain(expected));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void ATargetChoiceChangesTheCurrentWindowOnly()
     {
         var m = Model();
