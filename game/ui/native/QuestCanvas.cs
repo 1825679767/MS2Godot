@@ -111,7 +111,7 @@ public sealed partial class QuestCanvas : NativeWindowCanvas
     {
         foreach (var t in p.Texts) if (t.Name == name) return t;
         pics.Fail("no text field " + name);
-        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, new PaintStyle(null, null));
+        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, new PaintStyle(null, null), "");
     }
 
     PictureText Field(string symbol, string child) => Named(Only(pics, symbol, child), child);

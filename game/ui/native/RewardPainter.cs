@@ -42,7 +42,7 @@ public sealed class RewardPainter
     {
         var t = canvas.pics.Has(symbol) && canvas.pics.Get(symbol).Texts is { Count: > 0 } own ? own[0] : new PictureText("textField", new Rect2(0, 0, 320, 26), new Vector2(-2, -2), Vector2.One,
             new PaintStyle(new JsonObject { ["fontClass"] = "$Font_SD_Neo_3", ["size"] = 18, ["color"] = color, ["align"] = "left", ["leading"] = 2, ["multiline"] = false },
-                new JsonArray(new JsonObject { ["type"] = "dropShadow", ["color"] = "#000000", ["blurX"] = 1, ["blurY"] = 1, ["angle"] = 1.571, ["distance"] = 1, ["strength"] = 6 })));
+                new JsonArray(new JsonObject { ["type"] = "dropShadow", ["color"] = "#000000", ["blurX"] = 1, ["blurY"] = 1, ["angle"] = 1.571, ["distance"] = 1, ["strength"] = 6 })), "");
         return grown == 1 ? t : t with { Style = t.Style.Sized(grown), Rect = new Rect2(t.Rect.Position, t.Rect.Size * grown) };
     }
 
