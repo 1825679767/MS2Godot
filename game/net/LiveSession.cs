@@ -6444,7 +6444,7 @@ public partial class LiveSession : Node
         // went into the register slot (mode 11). offer:<item id,item id,...>:<price> registers each of those bag items, each one 10
         // dearer than the last; pages:<category>[:<page>:<row>] picks the category in the two list boxes, searches, turns to the
         // last page and back to <page> and buys its row <row> (0 first);
-        // clear takes every own listing back. A shot after each step as bm_<step>.png.
+        // clear[:<n>] takes the own listings back, newest first, down to n (0). A shot after each step as bm_<step>.png.
         string bmShots = TestHooks.Env(Hook.LIVE_BM_SHOTS);
         string bm = TestHooks.Env(Hook.LIVE_BM);
         if (!string.IsNullOrEmpty(bmShots) && !string.IsNullOrEmpty(bm) && tree.CurrentScene is Ui.HudScene bmHud)
@@ -6519,9 +6519,10 @@ public partial class LiveSession : Node
             }
             else if (parts[0] == "clear" && book != null)
             {
+                int keep = parts.Length > 1 ? int.Parse(parts[1]) : 0;
                 GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
                 await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(120);
-                for (int n = 0; n < 28 && book.OwnProducts.Count > 0; n++)
+                for (int n = 0; n < 28 && book.OwnProducts.Count > keep; n++)
                 {
                     int had = book.OwnProducts.Count;
                     bool clicked = bmHud.ClickBlackMarket("find:m_cancelSell");
@@ -6570,12 +6571,15 @@ public partial class LiveSession : Node
                 }
                 // the main entry whose second list holds the category, then that entry
                 var mains = bmHud.BlackMarketMenuScripted("m_category");
-                int Child(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? t.Children.FindIndex(c => c.Category == parts[1]) : -1;
-                int main = mains.FindIndex(m => Child(m.Id) >= 0);
+                // (the second list shows a tab's children, and theirs where a child shows them)
+                Ms2.Ui.BlackMarketTable.Tab Low(IEnumerable<Ms2.Ui.BlackMarketTable.Tab> from) =>
+                    from.Select(c => c.Category == parts[1] ? c : c.ShowIncludeLowTab ? Low(c.Children) : null).FirstOrDefault(c => c != null);
+                Ms2.Ui.BlackMarketTable.Tab LowOf(int id) => market.Table.GetTab(id) is { ShowIncludeLowTab: false } t ? Low(t.Children) : null;
+                int main = mains.FindIndex(m => LowOf(m.Id) != null);
                 if (main < 0) GD.Print("live: bm pages FAIL: no second list holds " + parts[1]);
                 else
                 {
-                    int want = market.Table.GetTab(mains[main].Id).Children[Child(mains[main].Id)].Id;
+                    int want = LowOf(mains[main].Id).Id;
                     await Pick("m_category", main);
                     await Pick("m_lowCategory", bmHud.BlackMarketMenuScripted("m_lowCategory").FindIndex(e => e.Id == want));
                     await Search();

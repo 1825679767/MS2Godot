@@ -251,7 +251,9 @@ public partial class HudScene
     {
         if (BlackMarketObject(new[] { "m_searchPage", menu }) is not { } at) return false;
         var h = blackMarketMovie.Host;
-        if (h.Get(at, "_dropdownRef") is not { } open) return false;
+        // the menu puts its open list there (AS3 AnimationDropDownMenu.showDropdown); its own reference to it is protected
+        if (h.Get(h.Get(at, "m_dropdownAni"), "m_dummy") is not Ms2.Avm2.Flash.AsContainer { Children.Count: > 0 } holder) return false;
+        var open = holder.Children[^1];
         int rows = Ms2.Avm2.Rt.ToInt32(h.Get(open, "rowCount"));
         if (index >= rows) h.Set(open, "scrollPosition", index - rows + 1);
         int first = Ms2.Avm2.Rt.ToInt32(h.Get(open, "scrollPosition"));
