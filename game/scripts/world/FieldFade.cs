@@ -7,7 +7,7 @@ namespace Ms2Godot.World;
 
 /// <summary>
 /// BGTransparencyMgr (bgtransparencymgr.cpp): a field prop between the player and the camera fades to its
-/// TransparencyAlpha and back. The targets are FieldBuilder's <see cref="FieldBuilder.FadeDraws"/> (the entities
+/// TransparencyFadeOutAlpha and back. The targets are FieldBuilder's <see cref="FieldBuilder.FadeDraws"/> (the entities
 /// WorldService::FUN_141bbfe30 records, worldservice_1.cpp:3638-3659).
 ///
 /// Tick (0x140a0d000): UpdateFadeOut, UpdateFadeIn, and every 300 ms vfunc_1 (0x140a0db00). The user flags start at 1
@@ -17,7 +17,8 @@ namespace Ms2Godot.World;
 /// every target whose world bound sphere is in the camera frustum (WorldService::FUN_141bc7920). A hit adds the entity and,
 /// with a TransparencyGroupID above 0, every target of its group. Apply (0x140a0e330): no hit sends every faded entity back
 /// (MoveAllToFadeIn); otherwise each faded entity not hit goes back (MoveMissingToFadeIn), and each hit entity in neither
-/// map starts fading out: its alpha floor is property 0x188f01c1 (0.3 when unset), its meshes get a TransparencyStandardMaterial,
+/// map starts fading out: its alpha floor is property 0x188f01c1 (TransparencyFadeOutAlpha, 0.3 when unset:
+/// <see cref="FieldEntity.FadeOutAlpha"/>), its meshes get a TransparencyStandardMaterial,
 /// its timer starts at 300 ms. UpdateFadeOut sets each running element's materials to clamp(1 - ratio, alpha, 1);
 /// UpdateFadeIn to clamp(ratio, alpha, 1), and a stopped fade-in releases the materials. An entity fading in is skipped by
 /// Apply until it is released. The timers and the 300 ms test read the game clock (GameTimeClock), which moves at most
@@ -37,6 +38,12 @@ namespace Ms2Godot.World;
 /// Only a mesh whose active material is an MS2StandardMaterial is faded (Apply, bgtransparencymgr.cpp:517-520: the
 /// DynamicCast of GetActiveMaterial); a glass mesh or one without a material keeps its own draw, and the entity is in the map
 /// all the same.
+///
+/// The floor is read from the entity when its fade starts, so nothing is kept per entity, and it reaches the draw as the
+/// fade_alpha of the held copy's own material: the batch the entity left is not touched. A copy at a floor of 0 (or 0.0001)
+/// is not drawn at all (PropFadeTiming.Drawn). Its shadow stays, as in the client: the shadow lists take a caster by its
+/// caster mark and its visibility and never by its alpha (ms2shadowclickgenerator.cpp:800-975); here the batch's shadow copy
+/// is another MultiMesh, which no fade touches.
 ///
 /// The props world/FieldProps draws (models that animate themselves, an entity's own or a reactable twin's) are targets
 /// too, as the same entity (<see cref="UseProps"/>). Their pick is PerformPick's on each mesh as it is now: the ray must
@@ -150,7 +157,15 @@ public partial class FieldFade : Node
         /// each test reads (Refresh).</summary>
         public Vector3 centre; public PropPick pick;
         public Vector3 Centre => pick != null ? pick.WC : centre;
-        public void SetFade(float a) => ModelBuilder.SetFade(mat, shell, model, a, ref TestRef);
+        bool gone;
+        public void SetFade(float a)
+        {
+            ModelBuilder.SetFade(mat, shell, model, a, ref TestRef);
+            // nothing left to see: the copy's two passes are not drawn (a prop's mesh stays, its material shows nothing)
+            if (node == null || gone == !PropFadeTiming.Drawn(a)) return;
+            gone = !gone;
+            node.Visible = !gone;
+        }
 
         /// <summary>The faded draw goes: the copy is freed, or the prop mesh's override is taken off. Its shell is let go
         /// first, also when another fade has replaced it (TriggerFade then does not put it back).</summary>
@@ -901,6 +916,14 @@ public partial class FieldFade : Node
         return el == null ? Array.Empty<(Material, ShaderMaterial)>() : el.Parts.Select(p => (p.prop != null ? p.prop.MaterialOverride : p.node.MaterialOverride, p.mat)).ToList();
     }
 
+    /// <summary>For the headless check: how many of the parts a fade of the entity holds are drawn.</summary>
+    internal int DrawnParts(FieldEntity e)
+    {
+        if (e == null || !byEntity.TryGetValue(e, out var t)) return 0;
+        var el = fadeOut.TryGetValue(t, out var a) ? a : fadeIn.TryGetValue(t, out a) ? a : null;
+        return el == null ? 0 : el.Parts.Count(p => p.node == null || p.node.Visible);
+    }
+
     /// <summary>For the headless check: when the entity's fade (out, or back in) started, on the fade clock.</summary>
     internal double? StartOf(FieldEntity e)
     {
@@ -997,8 +1020,8 @@ public partial class FieldFade : Node
                 continue;
             }
             if (LiveTransparency?.Invoke(t.Entity) == false) continue;
-            // the alpha floor is property 0x188f01c1, which no flat model carries, so it stays 0.3
-            var el = new Element { Alpha = 0.3f, Start = now, Length = PropFadeTiming.OutMs(Quick) };
+            // the alpha floor is property 0x188f01c1, 0.3 when the entity has none (bgtransparencymgr.cpp:503-505)
+            var el = new Element { Alpha = t.Entity.FadeOutAlpha, Start = now, Length = PropFadeTiming.OutMs(Quick) };
             foreach (var d in t.Draws)
             {
                 // a hidden draw (an out-of-area/away placed cube, a state, a trigger, an interact mesh's other model) is not drawn, so not faded
@@ -1064,17 +1087,17 @@ public partial class FieldFade : Node
     /// UpdateFadeOut (0x140a0ebf0): each running element's materials go to clamp(1 - ratio, alpha, 1); an element whose timer
     /// has run out is skipped (Timer::IsRunning, timer.cpp:159-164) and keeps the value its last running frame set. The
     /// timer reads the game clock (service 0xE001001B, GameTimeClock), which moves at most m_maxDelta = 0.25 s per frame
-    /// (GameTimeClock.cpp:34, 108), and so does <see cref="clock"/>: the first frame after the Apply is always running, at a
-    /// ratio of 250 / 300 or less, so a fade whose floor is 1/6 or more reaches it however long that frame took.
+    /// (GameTimeClock.cpp:34, 108), and so does <see cref="clock"/>.
+    /// <para>What the last running frame sets is above a floor near 0: at 60 frames per second up to 0.05 is left, after one
+    /// long frame up to 1/6, and it stays for as long as the entity is held. Here a fade whose timer has run out always ends
+    /// at its floor (<see cref="PropFadeTiming.EndOut"/>), so an object meant to go away does, at any frame rate.</para>
     /// </summary>
     void UpdateFadeOut(double now)
     {
         foreach (var el in fadeOut.Values)
         {
             if (el.Running(now)) el.Show(PropFadeTiming.OutAlpha(el.Ratio(now), el.Alpha));
-            // a timer no longer than a clock step (the quick fade's 150 ms, MaxStepMs) can pass whole in one hitch before a
-            // frame showed it: it ends at its alpha instead of staying opaque. The original's 300 ms always gets a frame.
-            else if (el.Length <= MaxStepMs && el.Shown > el.Alpha) el.Show(el.Alpha);
+            else if (PropFadeTiming.EndOut(el.Shown, el.Alpha)) el.Show(el.Alpha);
         }
     }
 

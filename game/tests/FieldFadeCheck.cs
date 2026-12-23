@@ -39,6 +39,9 @@ namespace Ms2Godot.Tests;
 /// rest, not once a cast breaks it (entityvibrator.cpp:168-171), and again after its return (:262-264);</item>
 /// <item>a prop target with a mesh out of the tree when it is taken builds its outer sphere once, not on every test, and
 /// again once the mesh is back.</item>
+/// <item>each object fades to its own TransparencyFadeOutAlpha: on 02000355_bf the ones at 0 and on 52000138_qd the ones at
+/// 0.0001 are not drawn at the floor, their shadow copies still are, and they come back; on 82000006_survival the ones at 0.7
+/// stay drawn at 0.7;</item>
 /// <item>the triangles the fade tests are made from the model meshes (ModelBuilder.Faces), not read back from the renderer
 /// (Mesh.GetFaces waits on the render thread): on 02000110_bf, 52000094_qd and 02000161_bf every fade draw's mesh and every
 /// prop target's mesh gives GetFaces' triangles, value for value, with no mesh read back.</item>
@@ -47,7 +50,6 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class FieldFadeCheck : Node
 {
-    const float Floor = 0.3f;
     const double Past = 400;   // a frame longer than the 300 ms timer (the clock moves 250 ms of it)
 
     ModelBuilder builder;
@@ -112,13 +114,13 @@ public partial class FieldFadeCheck : Node
 
     static float Alpha(ShaderMaterial m) => m.GetShaderParameter(ShaderParam.FadeAlpha).AsSingle();
 
-    /// <summary>Every part of the entity's fade at the floor (its material alpha times 0.3).</summary>
+    /// <summary>Every part of the entity's fade at the floor (its material alpha times the entity's own TransparencyFadeOutAlpha).</summary>
     void AtFloor(Built b, FieldEntity e, string what)
     {
         foreach (var (mat, mesh) in b.Fade.FadeMaterials(e))
-            if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * Floor) > 1e-4f)
+            if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * e.FadeOutAlpha) > 1e-4f)
             {
-                fails.Add($"{what}: a faded part is at {Alpha(mat):0.###}, not the floor {mesh.MaterialAlpha * Floor:0.###}");
+                fails.Add($"{what}: a faded part is at {Alpha(mat):0.###}, not the floor {mesh.MaterialAlpha * e.FadeOutAlpha:0.###}");
                 return;
             }
     }
@@ -259,8 +261,8 @@ public partial class FieldFadeCheck : Node
             else fails.Add($"fade-in: {two[0].Name} is not held from the next fade's Apply");
             cam.Transform = Transform3D.Identity;
         }
-        // a fade stepped 100 ms, then a 400 ms frame: its timer runs out in that frame, which it skips, so it keeps the
-        // 1 - 1/3 of the frame before (UpdateFadeOut, Timer::IsRunning)
+        // a fade stepped 100 ms, then a 400 ms frame: its timer runs out in that frame, which ends it at its floor (the
+        // original skips that frame and keeps the 1 - 1/3 of the one before, UpdateFadeOut, Timer::IsRunning)
         var late = b.Fb.FadeDraws.Where(kv => kv.Value.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial)) && !b.Fade.Holds(kv.Key)).Select(kv => kv.Key).FirstOrDefault();
         if (late != null)
         {
@@ -271,7 +273,7 @@ public partial class FieldFadeCheck : Node
             if (mats.Count == 0) fails.Add($"late: {late.Name} was not faded");
             foreach (var (mat, mesh) in mats)
             {
-                float want = mesh.MaterialAlpha * Math.Max(1f - 1f / 3f, Floor);
+                float want = mesh.MaterialAlpha * late.FadeOutAlpha;
                 if (Math.Abs(Alpha(mat) - want) > 1e-4f) { fails.Add($"late: {late.Name} at {Alpha(mat):0.####} after 100 ms and a 400 ms frame, not {want:0.####}"); break; }
             }
         }
@@ -322,6 +324,53 @@ public partial class FieldFadeCheck : Node
         int split = groups.Values.GroupBy(x => x.Mesh).Count(m => m.Count() > 1 && m.Sum(x => x.Tris * x.Copies) >= FieldBuilder.DrawSplit);
         GD.Print($"field fade check: cells {split} meshes split over more than one MultiMesh");
         if (targets == 0 || split < 2) fails.Add($"cells: {xblock}: too few split meshes to tell");
+    }
+
+    /// <summary>The objects of one strength on a field: at the floor, drawn or not, and back.</summary>
+    void Strength(string xblock, float strength)
+    {
+        var b = BuildField(xblock);
+        b.Fade.ApplyNone();
+        int n = 0, parts = 0;
+        // every MultiMesh that casts: a fade leaves its rows alone
+        var casters = new List<MultiMesh>();
+        void Walk(Node at)
+        {
+            for (int i = 0; i < at.GetChildCount(); i++)
+            {
+                var c = at.GetChild(i);
+                if (c is MultiMeshInstance3D { Multimesh: { } mm } m && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) casters.Add(mm);
+                Walk(c);
+            }
+        }
+        Walk(b.Fb.World);
+        int Folded() => casters.Sum(mm => Enumerable.Range(0, mm.InstanceCount).Count(i => InstanceRows.Transform(mm, i).Basis.Determinant() == 0));
+        int foldedBefore = Folded();
+        foreach (var (e, draws) in b.Fb.FadeDraws)
+        {
+            if (e.FadeOutAlpha != strength || !draws.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial))) continue;
+            b.Fade.FadeOutNow(e);
+            b.Fade.StepFrame(150);
+            if (b.Fade.DrawnParts(e) == 0) fails.Add($"strength: {xblock} {e.Name}: not drawn half way");
+            // the timer runs out between two frames: the last running one is above the floor
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(16);
+            AtFloor(b, e, $"strength: {xblock} {e.Name}");
+            int drawn = b.Fade.DrawnParts(e), all = b.Fade.FadeMaterials(e).Count;
+            if (drawn != (strength < 0.001f ? 0 : all)) fails.Add($"strength: {xblock} {e.Name} at {strength}: {drawn} of its {all} parts drawn");
+            parts += all;
+            if (n == 0 && Folded() != foldedBefore) fails.Add($"strength: {xblock} {e.Name}: its fade took {Folded() - foldedBefore} shadow copies away");
+            b.Fade.ApplyNone();   // back in
+            b.Fade.StepFrame(150);
+            if (b.Fade.Holds(e) && b.Fade.DrawnParts(e) == 0) fails.Add($"strength: {xblock} {e.Name}: not drawn half way back");
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            if (b.Fade.Holds(e)) fails.Add($"strength: {xblock} {e.Name}: still held after the fade back in");
+            if (++n == 40) break;
+        }
+        GD.Print($"field fade check: strength {strength}: {n} objects of {xblock}, {parts} parts, {casters.Count} shadow batches");
+        if (n == 0) fails.Add($"strength: no object at {strength} on {xblock}");
+        Drop(b);
     }
 
     void Gate()
@@ -813,7 +862,7 @@ public partial class FieldFadeCheck : Node
         if (done) return;
         done = true;
         if (fails.Count == 0)
-            foreach (var step in new Action[] { Settle, Gate, VibrateLive,
+            foreach (var step in new Action[] { () => Strength("02000355_bf", 0f), () => Strength("52000138_qd", 0.0001f), () => Strength("82000006_survival", 0.7f), Settle, Gate, VibrateLive,
                 () => Props("52000094_qd", "he_fi_nature_reed_a02", "skinned"),
                 () => Props("02000161_bf", "clockwork", "rigid"), OutOfTree,
                 () => FacesFromModel("02000110_bf"), () => FacesFromModel("52000094_qd"), () => FacesFromModel("02000161_bf") })

@@ -164,6 +164,11 @@ public sealed class FieldEntity
     /// </summary>
     public bool CastsShadow => Bool("IsCastingShadow");
 
+    /// <summary>How strongly the entity stays visible while it stands between the camera and the player: the alpha floor
+    /// BGTransparencyMgr::Apply reads as its fade starts (property 0x188f01c1, bgtransparencymgr.cpp:503-505), 0.3 when unset.
+    /// 0 and 0.0001 take the object away, 0.7 leaves it nearly solid. Parsed at the call, nothing is kept.</summary>
+    public float FadeOutAlpha => (float)Number("TransparencyFadeOutAlpha", 0.3);
+
     public bool Bool(string key, bool def = false)
     {
         var v = Get(key);

@@ -120,6 +120,21 @@ public class PropFadeTimingTests
         Assert.That(PropFadeTiming.UpperRay(true, 450), Is.EqualTo(337.5f));
     }
 
+    [TestCase(0f)]
+    [TestCase(0.0001f)]
+    [TestCase(0.3f)]
+    [TestCase(0.7f)]
+    public void AFadeOutEndsAtItsObjectsOwnFloor(float floor)
+    {
+        // between two frames the time runs over: the value drawn last was above the floor, the end sets the floor itself
+        float last = PropFadeTiming.OutAlpha(PropFadeTiming.Ratio(0.2 * PropFadeTiming.OutMs(true), PropFadeTiming.OutMs(true)), floor);
+        Assert.That(last, Is.GreaterThan(floor));
+        Assert.That(PropFadeTiming.EndOut(last, floor), Is.True);
+        Assert.That(PropFadeTiming.EndOut(floor, floor), Is.False);   // and once there it is not set again
+        // nothing is left to draw of an object at 0 or 0.0001; every other strength of the maps is seen
+        Assert.That(PropFadeTiming.Drawn(floor), Is.EqualTo(floor > 0.001f));
+    }
+
     [Test]
     public void ATickAllocatesNothing()
     {
