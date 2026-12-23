@@ -5807,16 +5807,37 @@ public partial class LiveSession : Node
         if (TestHooks.Env(Hook.LIVE_DELETE) == "1")   // delete the last character through the dialog's OnDeletePC, then stop
         {
             int n0 = Session.List().Count;
-            // MS2_LIVE_DELETE_NAME: that character instead of the last
-            int at = Session.List().FindIndex(c => c.User.Name == TestHooks.Env(Hook.LIVE_DELETE_NAME));
-            Session.SelectedIndex = at >= 0 ? at : n0 - 1;
+            // MS2_LIVE_DELETE_NAME: that character instead of the last; a name that is not on the list deletes nobody
+            string wanted = TestHooks.Env(Hook.LIVE_DELETE_NAME);
+            int at = string.IsNullOrEmpty(wanted) ? n0 - 1 : Session.List().FindIndex(c => c.User.Name == wanted);
+            if (at < 0) { GD.Print("live: delete run failed: the character is not on the list"); tree.Quit(1); return; }
+            string victim = Session.List()[at].User.Name;
+            // the row is selected as a click selects it: the box's answer compares the typed name with the previewed character's
+            // (UICharacterListDialog::OnMessage), which follows the list's own selection and not Session.SelectedIndex
+            bool ListTakesInput() => tree.CurrentScene is Ui.CharacterListScene { ListReady: true } && Ms2.Ui.Hud.MessageBoxQueue.IsIdle;
+            await Until(ListTakesInput, 1800);
+            if (tree.CurrentScene is not Ui.CharacterListScene chars) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            {
+                if (chars.ListIndex == at) { chars.SelectRow(-1); await Frames(5); }
+                chars.SelectRow(at);
+                await Frames(10);
+                await Until(ListTakesInput, 1800);
+            }
+            if (chars.ListIndex != at || Session.SelectedIndex != at)
+            {
+                GD.Print($"live: delete run failed: row {at} was not selected (movie row {chars.ListIndex}, dialog row {Session.SelectedIndex})");
+                tree.Quit(1); return;
+            }
             UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnDeletePC);
+            await Until(() => MessageBoxLayer.Instance is { Shown: true }, 600);
             await Frames(30);   // the confirmation box: the checkbox, the character's name, OK
             MessageBoxLayer.Instance?.Tick(0);
-            MessageBoxLayer.Instance?.Type(Session.List()[Session.SelectedIndex].User.Name);
+            MessageBoxLayer.Instance?.Type(victim);
             await Frames(30);
             MessageBoxLayer.Instance?.Click(0);
-            await Until(() => Session.List().Count < n0, 600); await Frames(60);
+            await Until(() => Session.List().Count < n0 || !Ms2.Ui.Hud.MessageBoxQueue.IsIdle, 600); await Frames(60);
+            if (Ms2.Ui.Hud.MessageBoxQueue.Current() is { } refusal) GD.Print($"live: delete run: the client says '{refusal.Msg}'");
             bool gone = Session.List().Count == n0 - 1 && flow.Current == GameFlow.State.Lobby;
             GD.Print(gone ? $"live: delete run done, {n0} -> {Session.List().Count}" : "live: delete run failed");
             tree.Quit(gone ? 0 : 1); return;
