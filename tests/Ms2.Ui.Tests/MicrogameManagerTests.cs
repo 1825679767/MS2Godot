@@ -125,6 +125,59 @@ public class MicrogameManagerTests
         Assert.That(e.Sent.Last(), Is.EqualTo(new RpsRefuse(9)), "no banner is open");
     }
 
+    [TestCase(false)] [TestCase(true)]
+    public void AServerThatNeverAnswersDoesNotHoldTheRequester(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceRequestSentMessage(77, 9) : new RpsRequestSentMessage(9));
+        int state = e.M.State;
+        now += 20_000;
+        e.M.WaitingBoxResult(MicrogameBox.TimedOut);
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((state, 0)), "the box's time alone sends nothing");
+        now += MicrogameManager.NoAnswerMs;
+        e.M.Tick();
+        e.M.Tick();
+        Assert.That(e.M.State, Is.EqualTo(MicrogameManager.StateIdle));
+        Assert.That(e.Sent, Is.EqualTo(new MicrogameSend[] { dance ? new DanceCancelWaiting(77, 9) : new RpsCancelWaiting(9) }));
+    }
+
+    [TestCase(false)] [TestCase(true)]
+    public void AStartThatNeverComesFreesThePlayerWhoAccepted(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceBannerMessage(77) : new RpsBannerMessage());
+        e.M.OnPacket(dance ? new DanceRequestReceived(77, 9) : new RpsRequestReceived(9));
+        e.M.RequestBoxResult(0);
+        e.Sent.Clear();
+        now += 20_000 + MicrogameManager.NoAnswerMs;
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((MicrogameManager.StateIdle, 0)), "no request of ours to cancel");
+    }
+
+    [TestCase(false)] [TestCase(true)]
+    public void AStartedGameIsNotEndedByTheWait(bool dance)
+    {
+        var e = new Env();
+        long now = 1000;
+        e.M.Clock = () => now;
+        e.M.OnPacket(dance ? new DanceRequestSentMessage(77, 9) : new RpsRequestSentMessage(9));
+        now += 19_000;
+        e.M.OnPacket(dance ? new DanceAcceptedMessage(77, 9) : new RpsAcceptedMessage(9));
+        now += 10_000;
+        e.M.Tick();
+        int state = dance ? MicrogameManager.StateDance : MicrogameManager.StateRps;
+        Assert.That(e.M.State, Is.EqualTo(state), "the accepted wait starts over");
+        e.M.OnPacket(dance ? new DanceStartMessage(77, new ushort[] { 0 }) : new RpsResetMessage());
+        now += 600_000;
+        e.M.Tick();
+        Assert.That((e.M.State, e.Sent.Count), Is.EqualTo((state, 0)));
+    }
+
     [Test]
     public void ARequestOutsideTheBannerStateIsRefused()
     {

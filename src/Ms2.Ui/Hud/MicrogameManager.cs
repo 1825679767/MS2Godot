@@ -38,7 +38,8 @@ public sealed record MicrogameBox(string Tag, string Text, string Name, int Valu
         return box;
     }
 
-    /// <summary>The answer of a waiting box whose time ran out: no cancel goes out, the server ends the request.</summary>
+    /// <summary>The answer of a waiting box whose time ran out: no cancel goes out, the server ends the request (else
+    /// <see cref="MicrogameManager.Tick"/>).</summary>
     public const int TimedOut = -1;
 }
 
@@ -93,6 +94,10 @@ public sealed class MicrogameManager
     public Func<bool> DanceEventRunning = () => true;
     /// <summary>The couple dance context's event id, 0 with none.</summary>
     public Func<int> DanceEventId = () => 0;
+    /// <summary>The clock of <see cref="Tick"/>, in ms.</summary>
+    public Func<long> Clock = () => Environment.TickCount64;
+    /// <summary>How long after the box's time a server that never answers holds the player in the waiting sub state.</summary>
+    public const int NoAnswerMs = 5000;
     /// <summary>The box's timer (m_boxSeconds, the constant MicroGameRequestDuration); 0 sends none.</summary>
     public int BoxSeconds;
     /// <summary>Shows a box; closes the open box with the tag.</summary>
@@ -123,6 +128,9 @@ public sealed class MicrogameManager
     /// <summary>The couple dance stage fallback when no own PC state machine is attached (see <see cref="MicroGameCoupleDanceState.Stage"/>).</summary>
     public int DanceRound { get; private set; }
 
+    long waitEnds;     // 0 = nothing awaited
+    bool waitIsOurs;   // the own request (its end sends the cancel), not an accepted one
+
     MicrogameBox request, waiting;
     /// <summary>The request box is open.</summary>
     public bool RequestBoxOpen => request != null;
@@ -133,6 +141,7 @@ public sealed class MicrogameManager
     /// and the buttons answer whatever the state is, so a hit or an event end leaves an open request box answerable.</summary>
     public void ToIdle()
     {
+        waitEnds = 0;
         State = StateIdle;
         Partner = 0;
         SubState = 0;
@@ -162,6 +171,8 @@ public sealed class MicrogameManager
         Partner = partner;
         SubState = sub;
         BannerId = 0;
+        waitIsOurs = false;
+        AwaitAnswer();
         StateChanged?.Invoke();
         LeaveRefused(state);
     }
@@ -172,8 +183,27 @@ public sealed class MicrogameManager
         BannerId = id;
         SubState = SubBanner;
         Partner = 0;
+        waitEnds = 0;
         StateChanged?.Invoke();
         LeaveRefused(StateBanner);
+    }
+
+    void AwaitAnswer() => waitEnds = BoxSeconds > 0 ? Clock() + BoxSeconds * 1000L + NoAnswerMs : 0;
+
+    /// <summary>
+    /// Ours: the end of a wait nobody answers. The waiting box's time out sends nothing (@0x140bac700, @0x140bacda0) and the waiting sub
+    /// state takes no move (vfunc_8), so the original stands until the server ends the request; without that packet the player could only be
+    /// freed by a hit or the partner's leave. <see cref="NoAnswerMs"/> after the box's time the player goes back to idle, the own request with
+    /// the cancel the box's button sends. The partner's client ends its side by its own check (the partner is in no micro game state).
+    /// </summary>
+    public void Tick()
+    {
+        if (waitEnds == 0 || Clock() < waitEnds) return;
+        waitEnds = 0;
+        if (State is not (StateRps or StateDance)) return;
+        CloseWaiting();
+        if (waitIsOurs) Send(State == StateRps ? new RpsCancelWaiting(Partner) : new DanceCancelWaiting(DanceEventId(), Partner));
+        ToIdle();
     }
 
     void LeaveRefused(int state)
@@ -207,13 +237,18 @@ public sealed class MicrogameManager
             case RpsRequestSentMessage s:
                 if (!InField(s.Target)) break;
                 Enter(StateRps, s.Target, SubRpsWaiting);
+                waitIsOurs = true;
                 waiting = new MicrogameBox(RpsWaitingTag, StringId(0xd0d), "", 0, s.Target, BoxSeconds, WaitingLabelId);
                 ShowBox(waiting);
                 break;
             case RpsAcceptedMessage a:
                 if (!InField(a.Target)) break;
                 CloseWaiting();
-                if (State == StateRps && Partner == a.Target && SubState == SubRpsWaiting) Notice(StringId(0xd10));
+                if (State == StateRps && Partner == a.Target && SubState == SubRpsWaiting)
+                {
+                    AwaitAnswer();
+                    Notice(StringId(0xd10));
+                }
                 break;
             case RpsDeclinedMessage d:
                 if (!InField(d.Target)) break;
@@ -225,6 +260,7 @@ public sealed class MicrogameManager
             case RpsResetMessage:
                 if (State != StateRps) break;
                 SubState = SubRpsReset;
+                waitEnds = 0;
                 StateChanged?.Invoke();
                 RpsRoundReset?.Invoke();
                 break;
@@ -253,6 +289,7 @@ public sealed class MicrogameManager
             case DanceRequestSentMessage s:
                 if (!InField(s.Target)) break;
                 Enter(StateDance, s.Target, SubDanceWaiting);
+                waitIsOurs = true;
                 waiting = new MicrogameBox(DanceWaitingTag, StringKey("s_microgame_couple_dance_waiting"), "", s.Value, s.Target, BoxSeconds, WaitingLabelId);
                 ShowBox(waiting);
                 break;
@@ -262,7 +299,10 @@ public sealed class MicrogameManager
                 CloseWaiting();
                 if (!InField(a.Target)) break;
                 if (State == StateDance && Partner == a.Target && SubState == SubDanceWaiting)
+                {
+                    AwaitAnswer();
                     Notice(StringKey("s_microgame_couple_dance_response_accept"));
+                }
                 break;
             case DanceDeclinedMessage d:
                 if (!InField(d.Target)) break;
@@ -283,6 +323,7 @@ public sealed class MicrogameManager
                 CloseEventDialog();
                 if (!DanceEventRunning()) break;
                 CloseWaiting();
+                waitEnds = 0;
                 DanceRound = 0;
                 DanceStarted?.Invoke(st);
                 break;

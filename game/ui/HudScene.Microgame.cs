@@ -199,6 +199,7 @@ public partial class HudScene
     void MicrogameTick()
     {
         if (microgame == null) return;
+        microgame.Tick();
         if (microRps != null && microgame.State != MicrogameManager.StateRps) microRps.Hide();
         else microRps?.Process();
         if (microDance != null && microDance.Mode == 0 && microgame.State != MicrogameManager.StateDance) microDance.Hide();
