@@ -54,6 +54,40 @@ public class FishingTests
     }
 
     [Test]
+    public void TheAutoFishingEffectSendsTheLineOutWhileNoBiteRuns()
+    {
+        var s = new FishingState();
+        Assert.That(s.CastsOnBuff(1), Is.False, "not fishing");
+        s.Apply(new FishingMessage.Prepare(77));
+        Assert.That(s.CastsOnBuff(1), Is.True);
+        Assert.That(s.CastsOnBuff(0) || s.CastsOnBuff(3), Is.False, "another effect");
+        s.Apply(new FishingMessage.Bite(false, 500));
+        Assert.That(s.CastsOnBuff(1), Is.False, "a bite runs");
+    }
+
+    [Test]
+    [GameData]
+    public void TheDataHasEffectsThatSendTheLineOut()
+    {
+        // eventBuffType 1 of an additional effect's BasicProperty: the auto fishing effects
+        var t = Tables();
+        var ids = new SortedSet<uint>();
+        foreach (var n in packs.List("Xml"))
+        {
+            bool gms2 = n.StartsWith(Skills.AdditionalTable.Gms2Folder, StringComparison.OrdinalIgnoreCase);
+            if (!gms2 && !n.StartsWith("additional/", StringComparison.OrdinalIgnoreCase)) continue;
+            string text = System.Text.Encoding.UTF8.GetString(packs.Read("Xml", n));
+            if (!text.Contains("eventBuffType=\"1\"", StringComparison.OrdinalIgnoreCase)) continue;
+            if (gms2) { if (uint.TryParse(Path.GetFileNameWithoutExtension(n), out uint id)) ids.Add(id); }
+            else foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "<additional\\b[^>]*?\\bid=\"(\\d+)\""))
+                    ids.Add(uint.Parse(m.Groups[1].Value));
+        }
+        var rows = ids.Where(i => t.Additional.GetAdditional(i)?.Levels.Any(l => l.EventBuffType == 1) == true).ToList();
+        TestContext.Progress.WriteLine($"auto fishing effects in {DataSets.Name}: {string.Join(", ", rows)}");
+        Assert.That(rows, Is.Not.Empty);
+    }
+
+    [Test]
     public void PrepareStartsAndStopEndsTheFishing()
     {
         var s = new FishingState();

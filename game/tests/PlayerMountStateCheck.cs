@@ -391,6 +391,31 @@ public partial class PlayerMountStateCheck : Node3D
         pc.Input2 = Vector2.Zero;
         pc.ResetMotion();
 
-        GD.Print("player mount auto-dismount climb: walk->ladder, idle->rope, jump->wall, online send/cooldown/follow-up, fall-skill guard, jump-rope held-Up guard checked");
+        // 7. A refused ride off (a battle mount: the notice, nothing sent) starts the cooldown too: a held Up key at the
+        // ladder asks twice in half a second and a bit, not on every frame
+        var m7 = FindMount();
+        int refusals = 0;
+        pc.RequestRideOffTakeLR = (_, _) => { refusals++; return false; };
+        try
+        {
+            pc.Climbs = new Climbables();
+            pc.GlobalPosition = new Vector3(0, 5, 0);
+            pc.ResetMotion();
+            pc.RideOn(m7);
+            pc.Input2 = new Vector2(0, 1);
+            Steps(3);
+            pc.Climbs.All.Add(new Climbables.Climb { Name = "refused_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+            for (int i = 0; i < 36; i++) { pc.Climbs.All[0].Position = pc.GlobalPosition; Steps(1); }
+            Expect(pc.Mount == m7 && refusals == 2, $"refused at a ladder for 0.6 s: mounted={pc.Mount == m7} asked {refusals} times, want 2");
+        }
+        finally
+        {
+            pc.RequestRideOffTakeLR = null;
+            pc.Input2 = Vector2.Zero;
+            pc.RideOff();
+            pc.ResetMotion();
+        }
+
+        GD.Print("player mount auto-dismount climb: walk->ladder, idle->rope, jump->wall, online send/cooldown/follow-up, fall-skill guard, jump-rope held-Up guard, refusal cooldown checked");
     }
 }

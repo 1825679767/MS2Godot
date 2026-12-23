@@ -179,6 +179,15 @@ public static class FieldShadows
         RtAmbientOcclusion.AddBody(model);   // its capsule in the ray traced ambient occlusion (nothing with the option off)
     }
 
+    /// <summary>The casters of a dropped item's model for the current level (its CObjectShadow is of kind 4, dropitem.cpp:1107-1123):
+    /// out of the sun's shadow below <see cref="RealShadow"/>. The drops keep their own list and call this again when
+    /// <see cref="Level"/> changes; they are not in the list of characters, and no body of the ambient occlusion.</summary>
+    public static void DropCasters(Node3D model)
+    {
+        if (!RealShadow(GraphicOptionTable.DropItem)) Off(model);
+        else if (model.HasMeta(CastersOffMeta)) On(model);
+    }
+
     /// <summary>SetShadowCaster(model, false) (CNpc::FUN_1410932c0(false), unit_14108e1e0_npcactorandvibrate.cpp:1141-1146):
     /// the model's meshes out of the sun's shadow.</summary>
     public static void CastersOff(Node3D model)

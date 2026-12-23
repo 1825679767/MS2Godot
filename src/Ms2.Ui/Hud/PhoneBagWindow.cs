@@ -478,7 +478,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     Ms2.Avm2.AsObject IBagWindow.Open(UiHost host) => Opening?.Invoke(host);
     void IBagWindow.SetCanDrag(bool on) { }
     (double Width, double Height) IBagWindow.CentredSize => default;
-    bool IBagWindow.FillsStage => true;
+    bool IBagWindow.CoversStage => true;
     void IBagWindow.SetTabs(IReadOnlyList<BagTab> list)
     {
         tabs = list.ToArray();
@@ -556,12 +556,12 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         ListMoved?.Invoke(Grid);
         ChooseSlot(i);
     }
-    string IBagWindow.SearchText => searchText;
-    bool IBagWindow.SearchFocused => SearchFocused;
-    void IBagWindow.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IBagWindow.ClearSearch() => SearchCleared();
-    void IBagWindow.SetCandidates(IReadOnlyList<string> names) => Found(names);
-    void IBagWindow.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    string IItemSearchField.SearchText => searchText;
+    bool IItemSearchField.SearchFocused => SearchFocused;
+    void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
+    void IItemSearchField.ClearSearch() => SearchCleared();
+    void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => Found(names);
+    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
 
     // ---- cooldowns
 

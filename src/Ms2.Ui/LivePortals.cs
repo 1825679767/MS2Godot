@@ -652,11 +652,12 @@ public sealed class PortalAction
     /// <summary>
     /// MyPC::SendRequestMoveFieldMode0(t, d, a, b, strA, strPwd): the lock of (field, a, b, 0), then u8 0, the current map,
     /// d, a, b, wstr strPwd, wstr strA. The target <paramref name="target"/> itself is not sent.
-    /// STILL-OPEN: the guide trigger AddTrigger(0x19, d) (the guide manager is not ported).
+    /// After the lock the guide trigger 0x19 (MovePortal) with the portal id (mypc.cpp:3147) closes the guide that points at it.
     /// </summary>
     public void SendMode0(int target, int d, int a, int b, string strA, string strPwd)
     {
         if (!CheckLock(host.FieldId, a, b, 0)) return;
+        Guide.GuideManager.Current?.AddTrigger(Guide.GuideTrigger.MovePortal, d, 0);
         host.Send(new RequestMoveFieldPortal(host.FieldId, d, a, b, strPwd ?? "", strA ?? ""));
     }
 
