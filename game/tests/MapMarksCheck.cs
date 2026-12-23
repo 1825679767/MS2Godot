@@ -119,7 +119,7 @@ public partial class MapMarksDriver : Node
         {
             var s = scopes[0];
             GD.Print("map marks: telescope tooltip " + Tooltip(c, s.UserFunction));
-            Hover(view, s.Clip);
+            await Hover(view, s.Clip);
             await Shot("telescope_before");
             session.Me.UsedInteractIds.Add(s.TelescopeId);
             ((Action<int>)Get(session, "TelescopeFound"))?.Invoke(s.TelescopeId);
@@ -133,33 +133,60 @@ public partial class MapMarksDriver : Node
         session.PetProxies.Apply(9, WildPet, 1, npc, new Vec3(me.X + 900, me.Y + 300, me.Z));
         Check(c.PetMarkShown(WildPet) == true, "the wild pet has no mark");
         await Frames(30);
-        if (c.Pets.Count > 0) { GD.Print("map marks: pet tooltip " + c.Pets[0].Name); Hover(view, c.Pets[0].Clip); }
+        await Away();
         await Shot("pet");
+        if (c.Pets.Count > 0)
+        {
+            var clip = (AsDisplayObject)c.Pets[0].Clip;
+            GD.Print($"map marks: pet tooltip {c.Pets[0].Name}, clip at {clip.LocalToGlobal(0, 0)} visible {clip.visible} size {clip.width}x{clip.height}");
+            Check(clip.visible && clip.width > 0, "the pet's clip draws nothing");
+            await Hover(view, clip);
+            await Shot("pet_tooltip");
+        }
         Cost(c, "a pet more");
         session.PetProxies.Clear();
         Check(c.PetMarkShown(WildPet) == null, "the pet's mark stays after its proxy went");
 
         session.Me.Dead = true;
-        await Frames(10);
-        Check((string)Get(c, "playerState") == "die", "the own marker is not dead");
+        await Away();
+        await Frames(60);
+        Check(OwnMark(c) == ("die", false), $"the dead character's own mark is {OwnMark(c)}");
         await Shot("dead");
         session.Me.Dead = false;
-        await Frames(10);
-        Check((string)Get(c, "playerState") == "idle", "the own marker stays dead after the revival");
+        await Frames(60);
+        Check(OwnMark(c) == ("idle", true), $"the own mark after the revival is {OwnMark(c)}");
+
+        // the field's own portals, as the server lists them
+        if (GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents field)
+            foreach (var p in field.Portals.All)
+                if (MinimapController.PortalMark(c.Icons, CameFrom, new LivePortal
+                    {
+                        Id = p.Id, Type = (byte)p.Entity.Number("PortalType"), TargetMap = p.TargetField, Position = p.Position, Entity = p.Entity,
+                        Minimap = p.Entity.Bool("MinimapIconVisible", true), Shown = p.Visible,
+                    }) is { } mark)
+                    c.AddPortal(mark);
+        await Frames(30);
+        Cost(c, "all portals");
+        await Shot("portals");
 
         int texts = 0;
         MinimapController.Mark longest = null;
         int most = 0;
+        var own = (AsDisplayObject)Get(c, "playerClip");
+        var (ox, oy) = own.LocalToGlobal(0, 0);
         foreach (var m in c.Marks.Where(m => m.HasPortal && m.Clip != null))
         {
             string text = Tooltip(c, m.UserFunction);
             if (string.IsNullOrEmpty(text)) continue;
             texts++;
             GD.Print($"map marks: portal {m.PortalId} {m.Entity.Icon} -> {text.ReplaceLineEndings(" | ")}");
-            if (text.Length > most) { most = text.Length; longest = m; }
+            if (m.Clip is not AsDisplayObject { visible: true } d) continue;
+            var (x, y) = d.LocalToGlobal(0, 0);
+            bool inCorner = Math.Abs(x - ox) < 70 && Math.Abs(y - oy) < 60;      // the corner map cuts the rest off
+            if (inCorner && text.Length > most) { most = text.Length; longest = m; }
         }
         Check(texts > 0, "no portal has a tooltip");
-        if (longest != null) { Hover(view, longest.Clip); await Shot("portal_tooltip"); }
+        if (longest != null) { await Hover(view, longest.Clip); await Shot("portal_tooltip"); }
 
         var rooms = c.Icons.DungeonRooms?.Invoke();
         var boss = rooms?.RoomList.FirstOrDefault(r => r.IsUseBossIcon && r.Id >= 100000);
@@ -171,8 +198,10 @@ public partial class MapMarksDriver : Node
             Check(portal?.Entity.Icon == "boss_portal", $"the boss dungeon's icon is {portal?.Entity.Icon}");
             c.AddPortal(portal);
             await Frames(30);
-            if (portal?.Clip != null) Hover(view, portal.Clip);
+            await Away();
             await Shot("boss_dungeon");
+            if (portal?.Clip != null) await Hover(view, portal.Clip);
+            await Shot("boss_dungeon_tooltip");
         }
     }
 
@@ -190,18 +219,42 @@ public partial class MapMarksDriver : Node
         int shown = (int)typeof(WorldMapController).GetMethod("GetFieldToShow", Private)!.Invoke(map, null)!;
         GD.Print($"map marks: world map opened in {here} shows {shown}");
         Check(shown == from, $"the world map shows {shown}, not {from}");
+        // the server's answer to the icon request, without icons: the map queues its tiles on it
+        ((Action<Worldmap>)Get(session, "WorldmapReceived"))?.Invoke(new Worldmap(0, Array.Empty<SpecialNpcInfo>(), Array.Empty<SpecialNpcInfo>(), null));
+        int tiles = map.QueuedTiles;
+        GD.Print($"map marks: {tiles} tiles queued");
+        Check(tiles > 0, "the world map has no tiles");
+        await Until(() => map.QueuedTiles == 0, 1200);
+        await Frames(240);
         await Shot("worldmap");
     }
 
     static string Tooltip(MinimapController c, Func<object[], object> f) =>
         f?.Invoke(new object[] { "tooltip" }) is AsObject tip ? Rt.ToString(c.Host.Get(tip, "text")) : null;
 
-    static void Hover(As3View view, AsObject clip)
+    static (string Label, bool Arrow) OwnMark(MinimapController c)
+    {
+        var clip = (AsObject)Get(c, "playerClip");
+        return (Rt.ToString(c.Host.Get(clip, "currentLabel")), Rt.ToBoolean(c.Host.Get(c.Host.Get(clip, "m_arrow"), "visible")));
+    }
+
+    static void Move(Vector2 pos) => Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
+
+    async Task Away()
+    {
+        Move(new Vector2(640, 500));
+        await Frames(30);
+    }
+
+    /// <summary>The cursor comes from beside the clip and rests on it for longer than a tooltip's delay (300 ms).</summary>
+    async Task Hover(As3View view, AsObject clip)
     {
         if (clip is not AsDisplayObject d) return;
+        await Away();
         var (x, y) = d.LocalToGlobal(0, 0);
         var pos = view.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y);
-        Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
+        foreach (float off in new[] { 30f, 2f, 1f }) { Move(pos + new Vector2(off, 0)); await Frames(3); }
+        await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
     }
 
     static void Cost(MinimapController c, string when)
