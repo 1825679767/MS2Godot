@@ -116,6 +116,21 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// <summary>m_display.m_18[3] / [4]: the setting block's displayProperQuest / displayProperDungeon.</summary>
     public bool DisplayProperQuest, DisplayProperDungeon;
 
+    /// <summary>vfunc_53 (@0x141b55120, :446-452): the two level filters; the three quest filters are the game option's.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        s.Set("setting", "displayProperQuest", DisplayProperQuest);
+        s.Set("setting", "displayProperDungeon", DisplayProperDungeon);
+    }
+
+    /// <summary>vfunc_54 (@0x141b551c0, :464-477): both off, then what the file has.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        DisplayProperQuest = DisplayProperDungeon = false;
+        s.Get("setting", "displayProperQuest", ref DisplayProperQuest);
+        s.Get("setting", "displayProperDungeon", ref DisplayProperDungeon);
+    }
+
     /// <summary>The quest lines (AddQuestIcons, FUN_141b58f80); null offline, where the character has no quests.</summary>
     public WorldMapQuests Quests;
 
