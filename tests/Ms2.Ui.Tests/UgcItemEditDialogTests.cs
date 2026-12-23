@@ -36,7 +36,8 @@ public class UgcItemEditDialogTests
         }
         static string N(string p) => p.Replace('/', '\\');
         public bool Exists(string path) => OnDisk.Contains(N(path)) || path.Contains("Thumbnail") || path.Contains("Equip");
-        public long? WriteTime(string path) => null;
+        public long? Written;
+        public long? WriteTime(string path) => Written;
         public (int Width, int Height)? ImageSize(string path) => (64, 64);
         public int MakeThumbnail(string src, string dst, int size) { OnDisk.Add(N(dst)); return 0; }
         public void DeleteFiles(string folder) { }
@@ -620,6 +621,32 @@ public class UgcItemEditDialogTests
         Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid));
         r.Ready();
         Assert.That(r.M.Current.ItemUid, Is.EqualTo(uid), "after the picks");
+    }
+
+    /// <summary>RefreshPreview (@0x1418a38a0) -> vfunc_ugc_4 (@0x141b3d770): the picked picture saved again in the paint program
+    /// gives a new capture; the same write time or another dialog's file does nothing.</summary>
+    [GameData]
+    [Test] public void APictureSavedAgainIsCapturedAgain() {
+        var r = new Rig();
+        r.C.CaptureRenderTarget = (_, _, _, _, _) => true;
+        r.Ready();
+        r.M.DialogOpen = id => id == r.C.DialogId;
+        r.M.ItemEditDialog = () => r.C;
+        r.Tick(5);
+        for (int i = 0; i < 3; i++) r.C.Tick();
+        Assert.That(r.C.Capturing, Is.False);
+        Assert.That(r.M.Current.File, Is.Not.Null);
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.False, "nothing changed");
+        r.Fs.Written = 5;
+        r.C.ThumbnailChanged(1);
+        Assert.That(r.C.Capturing, Is.False, "another dialog");
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.True, "the new picture");
+        for (int i = 0; i < 3; i++) r.C.Tick();
+        r.M.Update();
+        Assert.That(r.C.Capturing, Is.False, "once");
+        Assert.That(r.Errs, Is.Empty);
     }
 
     /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,

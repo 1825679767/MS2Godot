@@ -1572,6 +1572,7 @@ public sealed class UgcManager
                 ctrl.Viewer.Preview(ctrl.File);
                 UploadDialog()?.ThumbnailChanged(ctrl.Dialog);
                 BannerDialog()?.ThumbnailChanged(ctrl.Dialog);
+                ItemEditDialog()?.ThumbnailChanged(ctrl.Dialog);
             }
         }
         if (initialized && DialogOpen(ctrl.Dialog)) CloseDialog?.Invoke(ctrl.Dialog);

@@ -767,6 +767,17 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "requestCapture");
     }
 
+    /// <summary>
+    /// vfunc_ugc_4 (@0x141b3d770), the upload's picked file changed on the disk (<see cref="UgcManager.Update"/>): for this dialog a new
+    /// capture and the picked row's thumbnail again (UpdateSelectedImage @0x141b419c0: the movie's updateSelectedImage).
+    /// </summary>
+    public void ThumbnailChanged(int dialog)
+    {
+        if (dialog != DialogId) return;
+        RequestCapture();
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "updateSelectedImage");
+    }
+
     /// <summary>OnDoubleClickImage (@0x141b43be0): -1 gives box 0x2e0; else the image opens in the editor, false when it did not
     /// (OpenFileInPaint(n, 1)'s answer, uiugcitemeditdialog.cpp:1737).</summary>
     public bool OnDoubleClickImage(int image)
