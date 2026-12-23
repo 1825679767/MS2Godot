@@ -169,7 +169,7 @@ public partial class LiveSession
         r.Register(nameof(DungeonRecords), () => DungeonRecords.Clear());
         r.Register(nameof(DungeonEnterTable), () => DungeonEnterTable.Clear());
         r.Register(nameof(Stage), () => SetStage(null));
-        r.Register(nameof(Factors), () => Factors.Reset());
+        r.Register(nameof(Factors), () => { Factors.Reset(); DataCache.SetQuestRates(null); });
         r.Register(nameof(OwnMoveSpeed), () => OwnMoveSpeed.Reset());
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });

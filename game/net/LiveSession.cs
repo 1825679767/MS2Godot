@@ -5241,7 +5241,8 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.GlobalFactor))
             {
-                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once; the quest reward rescale (QuestRates) reads it
+                bool first = Factors.Apply(p.Reader());   // CSceneStateGame::OnGlobalFactor (scenestategame.cpp:4851): taken once
+                if (first) DataCache.SetQuestRates(Factors.QuestRates);   // QuestDataTable::FUN_14074ee30: the quests' exp and meso
                 GD.Print($"live: global factor {(first ? "applied" : "ignored (already taken)")}");
             }
             else if (p.Opcode == Ms2.Net.Packets.DialectExtension.RechargeRefundOp && game.Profile.ExtendedValues)
