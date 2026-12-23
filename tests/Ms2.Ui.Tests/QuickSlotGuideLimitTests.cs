@@ -130,7 +130,9 @@ public class QuickSlotGuideLimitDataTests
         public uint Time = 1000;
         public readonly QuickSlotEntry[] Bar = new QuickSlotEntry[QuickSlotEdit.ShownSlotCount];
         public override uint Now => Time;
-        public override IGuideEventPane Pane => pane.Pane;
+        public bool NoPane, CutScene;
+        public override bool CutScenePlaying => CutScene;
+        public override IGuideEventPane Pane => NoPane ? null : pane.Pane;
         public override int GuideMode => 1;
         public override int SceneId => 0x620000c;
         public override bool HasPlayer => true;
@@ -182,6 +184,38 @@ public class QuickSlotGuideLimitDataTests
         }
         TestContext.Out.WriteLine($"{events} events with a quick slot limit");
         Assert.That(events, Is.GreaterThan(100));
+    }
+
+    /// <summary>
+    /// A tutorial left before its step ends: a field change, a portal, a warp, a death's return and a channel change stop every event
+    /// (StopAndUpdate @0x14138b140, also with the pane gone or a cut scene running, when no event is updated), a new login clears them with
+    /// its saved steps (ReceiveStates @0x14138b280), and without a session's guide nothing is limited.
+    /// </summary>
+    [Test, GameData]
+    public void NoLimitOutlivesALeftTutorial()
+    {
+        var w = new FieldWorld(0);
+        var g = Manager(w);
+        var holders = g.Entities.Where(e => Held(e).Any()).ToList();
+        var ways = new (string Name, Action Leave)[]
+        {
+            ("field change", g.StopAndUpdate),
+            ("field change, no pane", () => { w.NoPane = true; g.StopAndUpdate(); w.NoPane = false; }),
+            ("field change, cut scene", () => { w.CutScene = true; g.StopAndUpdate(); w.CutScene = false; }),
+            ("login", () => g.ReceiveStates(new GuideRecordIn(Array.Empty<(int, int)>(), 0))),
+        };
+        foreach (var (name, leave) in ways)
+        {
+            foreach (var e in holders) g.ChangeEntityState(e.Id);
+            Assert.That(Limits.Any(l => GuideManager.IsLimitActive((int)l)), Is.True, name + ": held");
+            leave();
+            foreach (var l in Limits) Assert.That(GuideManager.IsLimitActive((int)l), Is.False, $"{name}: {l}");
+        }
+        foreach (var e in holders) g.ChangeEntityState(e.Id);
+        GuideManager.Current = null;
+        foreach (var l in Limits) Assert.That(GuideManager.IsLimitActive((int)l), Is.False, "no session");
+        TestContext.Out.WriteLine("closes by: " + string.Join("; ", holders.GroupBy(e => string.Join("+", Flat(e.CloseConditions).Select(c => c.GetType().Name).Distinct().OrderBy(n => n)))
+            .OrderByDescending(x => x.Count()).Select(x => $"{(x.Key == "" ? "none" : x.Key)} x{x.Count()} ({string.Join(",", x.Take(4).Select(e => e.Id))})")));
     }
 
     [Test, GameData]
