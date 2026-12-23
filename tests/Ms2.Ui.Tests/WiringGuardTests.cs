@@ -37,6 +37,12 @@ public class WiringGuardTests
         Assert.That(Source("game/scripts/world/NpcTalk.cs"), Does.Match(@"static int PlayVoiceAt\(string voice, Vector3 at\) => [^;]*PlayEventVoice\(voice, at, 0, 1, null\)"));
     }
 
+    /// <summary>The pet extraction window's result texts are ShowSystemNotice(text, 1, 0) (uipetextractionscrolldialog.cpp:256-266): the
+    /// screen's text with no chat line.</summary>
+    [Test]
+    public void ThePetExtractionsNoticeWritesNoChatLine() =>
+        Assert.That(Source("game/ui/HudScene.PetExtraction.cs"), Does.Contain("SystemNoticeText(t, SystemTextController.Warning, false)"));
+
     [Test]
     public void As3ViewSkipsAnUnchangedChildOrderAndRemembersAChangedOne()
     {
