@@ -117,8 +117,9 @@ public partial class StoreWindowDriver : Node
         }
     }
 
-    /// <summary>A store of <paramref name="count"/> items, opened as the bank or as a bank cube's window.</summary>
-    async Task Open(bool cube, int count, int extended)
+    /// <summary>A store of <paramref name="count"/> items, opened as the bank or as a bank cube's window. <paramref name="longest"/> takes the
+    /// cube with the longest "name" or "description" of the language.</summary>
+    async Task Open(bool cube, int count, int extended, string longest = null)
     {
         if (Store is { IsClosed: false }) { Store.Close(); await Seconds(0.6); }
         var tables = Field<Ms2.Ui.UiModel>("hudModel").Tables;
@@ -127,14 +128,16 @@ public partial class StoreWindowDriver : Node
         if (cube)
         {
             // the first cube with that many slots; without a number the first one of the data
-            var cubes = Enumerable.Range(50000000, 1000000).Where(id => tables.BankSlotCount(id) > 0).GroupBy(id => tables.BankSlotCount(id)).ToDictionary(g => g.Key, g => g.First());
+            var all = Enumerable.Range(50000000, 1000000).Where(id => tables.BankSlotCount(id) > 0).ToList();
+            var cubes = all.GroupBy(id => tables.BankSlotCount(id)).ToDictionary(g => g.Key, g => g.First());
             Check(cubes.Count > 0, "the data has no bank cube");
             GD.Print("   bank cubes by slots: " + string.Join(", ", cubes.OrderBy(c => c.Key).Select(c => $"{c.Key} ({c.Value})")));
             int item = extended > 0 && cubes.TryGetValue(extended, out int sized) ? sized : cubes.Values.Min();
+            if (longest != null) item = all.MaxBy(id => ((longest == "name" ? tables.ItemName(id) : tables.ItemDescription(id, "functionDescription")) ?? "").Length);
             book.ResetId(1, tables.BankSlotCount(item));
             var o = new ObjectStoreDialogController { Book = book, SendClose = _ => asked.Add("sent close") };
             o.SetStore("1_1", item);
-            GD.Print($"   bank cube {item}: {tables.BankSlotCount(item)} slots");
+            GD.Print($"   bank cube {item}: {tables.BankSlotCount(item)} slots, \"{tables.ItemName(item)}\", \"{tables.ItemDescription(item, "functionDescription")}\"");
             c = o;
         }
         else c = new StoreDialogController { Book = book };
@@ -280,62 +283,6 @@ public partial class StoreWindowDriver : Node
         return m.View.GetGlobalTransformWithCanvas() * new Vector2((float)(e.x + BagWindow.SlotX + slot * BagWindow.SlotStep + 30), (float)(e.y + BagWindow.SlotY + 30));
     }
 
-    /// <summary>
-    /// Measures the drawn pixels of the window: every button's icon and label stand in the middle of the button, icons and labels each keep
-    /// one line, the two texts under the slots share theirs, and nothing touches the edge of its field (which would be a cut-off).
-    /// </summary>
-    async Task Align()
-    {
-        await Frames(3);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using var image = GetViewport().GetTexture().GetImage();
-        var ink = new DrawnInk(image);
-        float pixel = At(1, 0).X - At(0, 0).X, near = MathF.Max(1, pixel);
-        Rect2 Ink(string what, double x, double y, double w, double h)
-        {
-            var part = new Rect2(At(x, y), At(x + w, y + h) - At(x, y));
-            var box = ink.Box(part);
-            Check(box != null, $"{what}: nothing is drawn");
-            var b = box ?? part;
-            GD.Print($"   ink {what}: {b.Position.X - part.Position.X:0.#} left, {b.Position.Y - part.Position.Y:0.#} top, {part.End.X - b.End.X:0.#} right, {part.End.Y - b.End.Y:0.#} bottom");
-            return b;
-        }
-        void Same(string what, float a, float b) => Check(MathF.Abs(a - b) <= near + 0.01f, $"{what}: {a:0.#} and {b:0.#} are more than a pixel apart");
-        void Inside(string what, Rect2 box, double x, double w)
-            => Check(box.Position.X > At(x, 0).X + 0.5f && box.End.X < At(x + w, 0).X - 0.5f, $"{what} touches the edge of its field");
-
-        var close = Ink("close", StoreWindow.CloseX, StoreWindow.CloseY, StoreWindow.CloseWidth, StoreWindow.CloseHeight);
-        Same("close, middle", close.GetCenter().X, At(StoreWindow.CloseX + StoreWindow.CloseWidth / 2.0, 0).X);
-        if (Store is ObjectStoreDialogController cube)
-        {
-            if (cube.Native == null) return;    // the original cuts a long line at the window's edge
-            var about = Ink("description", 14, 97, 402, 66);
-            Inside("description", about, 14, 402);
-            Check(about.End.Y < At(0, 163).Y - 0.5f, "the description touches the line under it");
-            return;
-        }
-
-        Rect2? firstIcon = null, firstLabel = null;
-        foreach (var b in new StoreWindow().Buttons)
-        {
-            float middle = At(b.X + StoreWindow.IconSize / 2, 0).X;
-            // with enough of the panel around it that the panel, not the button's shaded face, is the ground
-            var icon = Ink(b.Label + " icon", b.X - 11, StoreWindow.ButtonY - 3, StoreWindow.IconSize + 22, StoreWindow.IconSize + 6);
-            var label = Ink(b.Label, b.X + StoreWindow.LabelX, StoreWindow.ButtonY + StoreWindow.LabelY, StoreWindow.LabelWidth, StoreWindow.LabelHeight);
-            Same(b.Label + " icon, middle", icon.GetCenter().X, middle);
-            Same(b.Label + ", middle", label.GetCenter().X, middle);
-            Same(b.Label + " icon, top", icon.Position.Y, (firstIcon ??= icon).Position.Y);
-            Same(b.Label + " icon, height", icon.Size.Y, firstIcon.Value.Size.Y);
-            Same(b.Label + ", top", label.Position.Y, (firstLabel ??= label).Position.Y);
-            Inside(b.Label, label, b.X + StoreWindow.LabelX, StoreWindow.LabelWidth);
-        }
-        var count = Ink("count", StoreWindow.CountX, 493, 92, 23);
-        var meso = Ink("money", 240, 493, 178, 24);
-        Same("count and money, top", count.Position.Y, meso.Position.Y);
-        Inside("count", count, 24, 92);
-        Inside("money", meso, 240, 178);
-    }
-
     async Task RunSteps(string[] lines)
     {
         string[] before = Array.Empty<string>();
@@ -348,7 +295,7 @@ public partial class StoreWindowDriver : Node
             asked.Clear();
             switch (a[0])
             {
-                case "open": await Open(a[1] == "cube", (int)Num(2), a.Length > 3 ? (int)Num(3) : 0); await Seconds(0.8); break;
+                case "open": await Open(a[1] == "cube", (int)Num(2), a.Length > 3 ? (int)Num(3) : 0, a.ElementAtOrDefault(4)); await Seconds(0.8); break;
                 case "add": book.Apply(new StorageMessage.Add(0, new EquipItem { Id = (int)Num(1), Uid = 9000 + (int)Num(2), InventorySlot = (short)Num(2), Amount = (int)Num(3), Rarity = 3 })); break;
                 case "clear": if (book.Slot((int)Num(1)) is { } there) book.Apply(new StorageMessage.Remove(0, there.Uid)); break;
                 case "remove": book.Apply(new StorageMessage.Remove(0, book.Slot((int)Num(1)).Uid)); break;
