@@ -149,6 +149,9 @@ public class LoadingImageTableTests
         Assert.That(t.PickForMove(300, 100, new Random(1), at: new DateTime(2026, 12, 8, 5, 4, 5)), Is.EqualTo("loadingimage/event_01.dds"));
         Assert.That(t.PickForMove(300, 100, new Random(1), at: new DateTime(2026, 12, 7, 14, 4, 5)), Is.Null);
         Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 8, 23, 0, 0)), Is.EqualTo("loadingimage/event_01.dds"));
-        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 9, 0, 0, 0)), Is.Null);
+        // IsInPeriod: now > end ends it, in whole seconds, so the end second still shows it
+        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 9, 0, 0, 0)), Is.EqualTo("loadingimage/event_01.dds"));
+        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 9, 0, 0, 0, 900)), Is.EqualTo("loadingimage/event_01.dds"));
+        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 9, 0, 0, 1)), Is.Null);
     }
 }

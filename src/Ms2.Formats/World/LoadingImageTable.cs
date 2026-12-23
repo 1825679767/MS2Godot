@@ -76,7 +76,9 @@ public sealed class LoadingImageTable
         try { return new DateTime(n[0], Math.Max(n[1], 1), Math.Max(n[2], 1), n[3], n[4], n[5]); } catch { return null; }
     }
 
-    static bool InPeriod(Row r, DateTime now) => (r.Start == null || now >= r.Start) && (r.End == null || now < r.End);
+    /// <summary>LoadingImage::IsInPeriod (@0x140d442c0, loadingimagetable.cpp:115-131): whole seconds, and only now &gt; end ends it, so the
+    /// row holds through its end second.</summary>
+    static bool InPeriod(Row r, DateTime now) => (r.Start == null || now >= r.Start) && (r.End == null || now < r.End.Value.AddSeconds(1));
 
     /// <summary>CLoadingImageTable::CollectImages: the map's own rows in their period and, with <paramref name="common"/>, the
     /// common rows (code 0) in their period that do not skip the map.</summary>
