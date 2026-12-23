@@ -45,6 +45,17 @@ public class BalanceSetTests
         Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "D" }));
     }
 
+    // the meso market offers the amounts up to the first missing key, so a server with fewer has to say how many
+    [Test]
+    public void AServerCanHaveFewerOfANumberedList()
+    {
+        var set = new BalanceBytes().Text("List0", "5").Text("count/List", "2").Text("count/Other", "-1").Text("count/", "0").Set();
+        Assert.That(new[] { "List0", "list1", "List2", "list10", "List", "ListName", "Other0", "0" }.Where(set.IsPastCount), Is.EqualTo(new[] { "List2", "list10" }));
+        Assert.That(set.Constants.Keys, Is.EqualTo(new[] { "List0" }), "a count is no constant");
+        Assert.That(new BalanceBytes().Text("count/List", "0").Set().IsPastCount("List0"));
+        Assert.That(BalanceSet.Empty.IsPastCount("List0"), Is.False);
+    }
+
     [Test]
     public void AnythingThatIsNotTheNamedSetIsRefused()
     {

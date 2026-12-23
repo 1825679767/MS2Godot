@@ -13,12 +13,17 @@ public sealed class ClientConstants
     readonly Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
     readonly BalanceOverlay overlay;
 
-    /// <summary>A constant's text: the connected server's number (<see cref="BalanceOverlay"/>), else the tables'.</summary>
-    bool TryGet(string key, out string text) =>
-        overlay != null && overlay.Current.Constants.TryGetValue(key, out text) || values.TryGetValue(key, out text);
+    /// <summary>A constant's text: the connected server's number (<see cref="BalanceOverlay"/>), else the tables'; none for one past
+    /// the server's count of its list.</summary>
+    bool TryGet(string key, out string text)
+    {
+        text = null;
+        var server = overlay?.Current ?? BalanceSet.Empty;
+        return !server.IsPastCount(key) && (server.Constants.TryGetValue(key, out text) || values.TryGetValue(key, out text));
+    }
 
     /// <summary>The constants whose number the connected server has otherwise than the tables: key, the tables' text (null without a
-    /// row) and the server's.</summary>
+    /// row) and the server's (null for one past its count of the list).</summary>
     public IEnumerable<(string Key, string Own, string Server)> ServerChanges()
     {
         if (overlay == null) yield break;
@@ -27,6 +32,8 @@ public sealed class ClientConstants
             var own = values.GetValueOrDefault(key);
             if (Ms2.Formats.Text.ArgumentFormat.Atof(own ?? "0") != Ms2.Formats.Text.ArgumentFormat.Atof(text)) yield return (key, own, text);
         }
+        foreach (var (key, own) in values)
+            if (overlay.Current.IsPastCount(key)) yield return (key, own, null);
     }
 
     /// <summary>Constants from key/value pairs (tests, tools).</summary>

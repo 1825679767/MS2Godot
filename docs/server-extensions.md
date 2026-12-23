@@ -192,6 +192,9 @@ lays them over its own. Nothing changes in what the server accepts or does.
   count and UTF-8. Rows are sorted by key, so the same numbers always have the same hash.
 - The texts are constants by their key in `table/constants.xml`, and the auto action prices: key `autoaction/<content>/<id>`,
   value `minutes,merets,mesos`.
+- A constant that is one of a numbered list (`MesoMarketProductUnit0`, `1`, ...) can have a text `count/<list>` beside it, key
+  `count/MesoMarketProductUnit`: how many the server has. The client then leaves out its own ones from that number on, so a
+  server can have fewer than the data files. Without the text the client keeps them.
 - A client skips sections it does not know and fields after the ones it reads. A new field goes to the end of a row; anything
   else needs a new version, which an older client refuses as a whole.
 

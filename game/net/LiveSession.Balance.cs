@@ -74,7 +74,7 @@ public partial class LiveSession
             {
                 var other = constants?.ServerChanges().ToList() ?? new();
                 EngineCalls.Print($"live: balance constants: {other.Count} differ" +
-                    string.Concat(other.Take(40).Select(c => $"; {c.Key} {c.Own ?? "none"} -> {c.Server}")));
+                    string.Concat(other.Take(40).Select(c => $"; {c.Key} {c.Own ?? "none"} -> {c.Server ?? "none"}")));
                 var guild = Ms2Godot.Ui.WindowTables.GuildTables(packs, language);
                 _ = (guild.Skills.Get(0, 0), guild.Houses.Get(0, 0), guild.Npcs.Get(0, 0));
                 EngineCalls.Print("live: balance tables, rows differ/sent: " + string.Join(", ", GameTables.Shared(packs, language).CompareBalance()

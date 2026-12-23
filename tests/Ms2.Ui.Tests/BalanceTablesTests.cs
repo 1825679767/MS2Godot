@@ -185,6 +185,7 @@ public class BalanceTablesTests
         int gem = tables.GemstoneUpgrades.ItemIds.First();
         var goods = tables.Vip.Goods.FirstOrDefault();
         int fee = tables.MaidNameLengthMax;
+        var units = tables.MesoMarketProductUnit;
         var bytes = new BalanceBytes().Text("MaidNameLengthMax", (fee + 1).ToString()).Row(BalanceSection.NextExp, 1, exp + 1).Row(BalanceSection.NextExp, 2, tables.NextExp(2))
             .Row(BalanceSection.Gemstone, gem, 1);
         if (goods != null) bytes.Row(BalanceSection.VipGoods, goods.Id, 48, 990, 890, 1, -1);
@@ -200,8 +201,17 @@ public class BalanceTablesTests
         Assert.That(compared["NextExp"], Is.EqualTo((2, 1)));
         Assert.That(compared["Gemstone"], Is.EqualTo((1, 1)));
 
+        // the meso amounts: another first one, and none after it
+        BalanceOverlay.Of(packs).Set(new BalanceBytes().Text("MesoMarketProductUnit0", "7000000").Text("count/MesoMarketProductUnit", "1").Set());
+        GameTables.RefreshBalance(packs);
+        Assert.That(tables.MesoMarketProductUnit, Is.EqualTo(new[] { 7000000L }));
+        BalanceOverlay.Of(packs).Set(new BalanceBytes().Text("count/MesoMarketProductUnit", "0").Set());
+        GameTables.RefreshBalance(packs);
+        Assert.That(tables.MesoMarketProductUnit, Is.Empty);
+
         BalanceOverlay.Of(packs).Clear();
         GameTables.RefreshBalance(packs);
         Assert.That((tables.NextExp(1), tables.MaidNameLengthMax), Is.EqualTo((exp, fee)));
+        Assert.That(tables.MesoMarketProductUnit, Is.EqualTo(units));
     }
 }

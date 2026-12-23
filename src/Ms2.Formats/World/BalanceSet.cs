@@ -52,21 +52,23 @@ public sealed class BalanceSet
     /// <summary>The largest set taken, as sent and unpacked.</summary>
     public const int MaxDeflated = 256 * 1024, MaxRaw = 1024 * 1024;
     const int MaxRows = 10000, MaxFields = 64, MaxTexts = 2000, MaxText = 200, MaxSections = 64;
-    const string AutoActionPrefix = "autoaction/";
+    const string AutoActionPrefix = "autoaction/", CountPrefix = "count/";
 
     static readonly IReadOnlyDictionary<long, long[]> NoRows = new Dictionary<long, long[]>();
 
     /// <summary>No server numbers: every table shows its own.</summary>
-    public static readonly BalanceSet Empty = new(new(StringComparer.OrdinalIgnoreCase), new(), new());
+    public static readonly BalanceSet Empty = new(new(StringComparer.OrdinalIgnoreCase), new(), new(), new());
 
     readonly Dictionary<string, string> constants;
+    readonly List<(string List, int Count)> counts;
     readonly Dictionary<(string, int), long[]> autoActions;
     readonly Dictionary<BalanceSection, IReadOnlyDictionary<long, long[]>> sections;
 
-    BalanceSet(Dictionary<string, string> constants, Dictionary<(string, int), long[]> autoActions,
+    BalanceSet(Dictionary<string, string> constants, List<(string List, int Count)> counts, Dictionary<(string, int), long[]> autoActions,
         Dictionary<BalanceSection, IReadOnlyDictionary<long, long[]>> sections)
     {
         this.constants = constants;
+        this.counts = counts;
         this.autoActions = autoActions;
         this.sections = sections;
     }
@@ -91,10 +93,20 @@ public sealed class BalanceSet
         compared[table] = (sent, differ);
     }
 
-    public bool IsEmpty => constants.Count == 0 && autoActions.Count == 0 && sections.Count == 0;
+    public bool IsEmpty => constants.Count == 0 && counts.Count == 0 && autoActions.Count == 0 && sections.Count == 0;
 
     /// <summary>The server's constants by key (any case), each a number.</summary>
     public IReadOnlyDictionary<string, string> Constants => constants;
+
+    /// <summary>True for a constant the server says it has none of: one of a numbered list (MesoMarketProductUnit0, 1, ...) at or past
+    /// the server's count of that list.</summary>
+    public bool IsPastCount(string key)
+    {
+        foreach (var (list, count) in counts)
+            if (key.StartsWith(list, StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(key.AsSpan(list.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int i) && i >= count) return true;
+        return false;
+    }
 
     /// <summary>The rows of a section by key; empty when the server sent none.</summary>
     public IReadOnlyDictionary<long, long[]> Section(BalanceSection id) => sections.GetValueOrDefault(id, NoRows);
@@ -160,6 +172,7 @@ public sealed class BalanceSet
         if (version != Version) throw new InvalidDataException($"balance set version {version}");
 
         var constants = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var counts = new List<(string, int)>();
         var autoActions = new Dictionary<(string, int), long[]>();
         for (int n = r.Count(MaxTexts); n > 0; n--)
         {
@@ -171,6 +184,11 @@ public sealed class BalanceSet
                 if (name.Length == 3 && int.TryParse(name[2], NumberStyles.None, CultureInfo.InvariantCulture, out int id) && prices.Length >= 3 &&
                     Number(prices[0], out long minutes) && Number(prices[1], out long merets) && Number(prices[2], out long mesos))
                     autoActions[(name[1], id)] = new[] { minutes, merets, mesos };
+            }
+            else if (key.StartsWith(CountPrefix, StringComparison.Ordinal))
+            {
+                if (key.Length > CountPrefix.Length && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int count))
+                    counts.Add((key[CountPrefix.Length..], count));
             }
             // numbers only: a server gives no paths, colours or addresses this way
             else if (decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
@@ -192,7 +210,7 @@ public sealed class BalanceSet
             sections[id] = rows;
         }
         if (!r.AtEnd) throw new InvalidDataException("bytes after a balance set");
-        return new BalanceSet(constants, autoActions, sections);
+        return new BalanceSet(constants, counts, autoActions, sections);
     }
 
     static bool Number(string text, out long value) => long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
