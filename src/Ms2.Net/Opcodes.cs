@@ -229,6 +229,7 @@ public enum Inbound : ushort {
     UserEnv = 0xA8,
     Mastery = 0xCD,             // RecvOp Mastery (commonfiles/opcodes.h): CSceneStateGame::OnMastery
     HomeCommand = 0xB7,
+    DynamicBanword = 0x124, // RecvOp DynamicBanword: CDynamicBanWordManager::Read @0x14034a2c0 (commonfiles/dynamicbanwordmanager.cpp)
     ChatStamp = 0x126,      // RecvOp ChatStamp (commonfiles/opcodes.h:293): CSceneStateGame::OnChatStamp -> CChatEmoticonCli::DispatchPacket
     MessengerBrowserStamp = 0x12C, // RecvOp MessengerBrowserStamp (commonfiles/opcodes.h:297): CSceneStateGame::OnMessengerBrowserStamp (scenestategame.cpp:6842)
     GmCommand = 0x106,          // RecvOp GmCommand (commonfiles/opcodes.h:263): CSceneStateGame::OnGmCommand (@0x14173c090, scenestategame.cpp:5159)
@@ -348,6 +349,7 @@ public enum Outbound : ushort {
     RecallUser = 0x5D,      // SendOp::RecallUser (commonfiles/opcodes.h:398): CNetworkService::SendRecallUserReply @0x141538b10 and SendRecallUserText @0x141538bb0 (networkservice.cpp:522)
     MesoMarket = 0x81,      // SendOp MesoMarket (commonfiles/opcodes.h:434): CMesoMarketMan::SendMesoMarket, the meso pages' sends
     GlobalFactor = 0x82,
+    DynamicBanword = 0x0E,      // SendOp DynamicBanword: CSceneStateGame::OnServerEnter (scenestategame.cpp:2147-2153)
     ServerEnter = 0xB0,
     Mentor = 0xA1,          // SendOp::Mentor (commonfiles/opcodes.h:464): the mentoring dialogs' and the game menu's sends (mentor.cpp)
     RequestSkillBookTree = 0xA2,

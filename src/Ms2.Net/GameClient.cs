@@ -224,9 +224,9 @@ public sealed class GameClient {
     /// The key is account id, then the token as the two i32 the client writes (WriteLoginEnter, classobject.cpp:260-266: token1 is the low half), the same 8 bytes as a little-endian u64.
     /// The connect waits <paramref name="connectWaitMs"/>: CSceneStateMulti starts the same 10 s timer before its ConnectTo
     /// (vfunc_4 @0x14174e980, scenestatemulti.cpp:496-505); one not made by then throws a SocketException (TimedOut).</summary>
-    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(LoginToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs) {
+    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(LoginToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs, long? banWordVersion = null) {
         if (!go.Ok) throw new InvalidOperationException("LoginToGame error " + go.Error + " " + go.Message);
-        return EnterAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs);
+        return EnterAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs, banWordVersion);
     }
 
     /// <summary>CSceneStateMove's and CSceneStateMulti's connect wait: ConnectTo is non-blocking and m_timer.Start(10000) bounds it; when the timer runs out
@@ -237,16 +237,16 @@ public sealed class GameClient {
     /// answers with the stored tokens, OnMoveResult 0 goes to the game state, networkservice.cpp:899-902). The connect is bounded by
     /// <paramref name="connectWaitMs"/> (the move's 10 s timer); one not made by then throws a SocketException (TimedOut), a failed
     /// attempt. The connect goes to the packet's address (<see cref="HostOf"/>; <paramref name="host"/> only for 0.0.0.0).</summary>
-    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(GameToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs) {
+    public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(GameToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs, long? banWordVersion = null) {
         if (!go.Ok) throw new InvalidOperationException("GameToGame error " + go.Error);
-        return EnterEndpointAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs);
+        return EnterEndpointAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs, banWordVersion);
     }
 
     /// <summary>Connects to an explicit game server endpoint (either GameToGame's or RestoreServerAddress's fallback, networkservice.cpp:582) with the migration tokens.</summary>
-    public static Task<(GameEntry entry, TcpTransport game)> EnterEndpointAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs) =>
-        EnterAsync(address, port, token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs);
+    public static Task<(GameEntry entry, TcpTransport game)> EnterEndpointAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs, long? banWordVersion = null) =>
+        EnterAsync(address, port, token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs, banWordVersion);
 
-    static async Task<(GameEntry entry, TcpTransport game)> EnterAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs, CancellationToken ct, bool requestGlobalFactor, int connectWaitMs) {
+    static async Task<(GameEntry entry, TcpTransport game)> EnterAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs, CancellationToken ct, bool requestGlobalFactor, int connectWaitMs, long? banWordVersion) {
         var game = new TcpTransport();
         try {
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
@@ -276,6 +276,7 @@ public sealed class GameClient {
                         enter = se;
                         if (beforeEnter < 0) beforeEnter = early.Count;
                         if (requestGlobalFactor) await game.SendAsync(new GlobalFactorRequest(), ct);   // OnServerEnter sends it before SendServerEnter
+                        if (banWordVersion is { } words) await game.SendAsync(new Ms2.Net.Packets.DynamicBanwordRequest(words), ct);   // and this after it (scenestategame.cpp:2147-2153)
                         break;
                     case Inbound.SyncNumber: sync = Read(p, SyncNumber.Read) ?? sync; early.Add(p); break;
                     case Inbound.RequestFieldEnter:

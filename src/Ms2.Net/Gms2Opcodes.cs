@@ -98,6 +98,7 @@ static class Gms2Opcodes {
         [Inbound.ItemDismantle] = 0x98,
         [Inbound.SystemShop] = 0xA3,
         [Inbound.GlobalFactor] = 0xD8,
+        [Inbound.DynamicBanword] = 0x126,
         [Inbound.DungeonReward] = 0x1B,
         [Inbound.UserSync] = 0x1C,
         [Inbound.UserChat] = 0x1D,
@@ -362,6 +363,7 @@ static class Gms2Opcodes {
         [Outbound.RecallUser] = 0x5E,
         [Outbound.MesoMarket] = 0x82,
         [Outbound.GlobalFactor] = 0x83,
+        [Outbound.DynamicBanword] = 0x0E,
         [Outbound.ServerEnter] = 0xB2,
         [Outbound.Mentor] = 0xA2,             // upstream RecvOp Mentor
         [Outbound.RequestSkillBookTree] = 0xA3,

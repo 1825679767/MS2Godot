@@ -823,6 +823,8 @@ public partial class LiveSession : Node
     /// <summary>The field properties 0xCA sets (FieldProperties); a new field clears them.</summary>
     public readonly Ms2.Ui.Hud.FieldProperties FieldProperties = new();
     public readonly GlobalFactor Factors = new();   // CGloabalFactor: exp/meso rates of OnGlobalFactor
+    /// <summary>CDynamicBanWordManager: the server's own ban words, for the chat lines it sends.</summary>
+    public readonly Ms2.Ui.Hud.DynamicBanWords BanWords = new();
     /// <summary>CKeyTable's server side: the key bindings and quick slot pages (current page included) of OnKeyTable; live only.</summary>
     public readonly ServerKeyTable KeyTable = new();
     /// <summary>Raised after a KeyTable packet was applied (its mode: 0 load, 7 pages).</summary>
@@ -2694,7 +2696,7 @@ public partial class LiveSession : Node
             leavingLogin = true;   // the login server ends this session now
             NoteServer(GameClient.HostOf(go.Address, host));
             GD.Print($"live: game entry connects to {GameClient.EndpointText(GameClient.HostOf(go.Address, host), go.Port)}");
-            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied); }
+            try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version); }
             catch (System.Net.Sockets.SocketException e)
             {
                 GD.PushWarning($"live: game connect failed, socket error {(int)e.SocketErrorCode}: {e.Message}");
@@ -4570,6 +4572,11 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.DynamicBanword))
+            {
+                BanWords.Apply(DynamicBanwordMessage.Read(p.Reader()));   // CDynamicBanWordManager::Read (@0x14034a2c0)
+                if (LiveCheck) GD.Print($"live: ban word list version {BanWords.Version}, {BanWords.Count} word(s)");
+            }
             else if (game.Is(p, Inbound.TermTag))
             {
                 var t = Ms2.Net.Packets.TermTagMessage.Read(p.Reader());   // TermTagManagerCli::OnPacket (@0x140ad5f00)

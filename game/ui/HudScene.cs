@@ -3095,6 +3095,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             ChatLog.Model = hudModel;
             ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
+            ChatLog.ServerBanWords = () => Ms2Godot.Net.LiveSession.Instance?.BanWords;
             ChatLog.WorldChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.WorldChatRate ?? 0;       // GetWorldChatMeratCost's rate
             ChatLog.ChannelChatRate = () => Ms2Godot.Net.LiveSession.Instance?.GameRuleSales.ChannelChatRate ?? 0;   // GetChannelChatMeratCost's rate
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = OfflineChat;

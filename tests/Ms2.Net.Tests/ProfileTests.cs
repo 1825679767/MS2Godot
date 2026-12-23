@@ -77,6 +77,9 @@ public class ProfileTests {
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.MassiveEvent), Is.EqualTo((ushort) 0x60));
         Assert.That(p.Number(Inbound.RoomTimer), Is.EqualTo((ushort) 0x51));      // upstream SendOp RoomTimer; KMS2 0x50
         Assert.That(ProtocolProfile.Kms2525.Number(Inbound.RoomTimer), Is.EqualTo((ushort) 0x50));
+        // the server's ban words: KMS 0x124, +2 on GMS2; the version the client sends has one number on both
+        Assert.That((p.Number(Inbound.DynamicBanword), p.Number(Outbound.DynamicBanword)), Is.EqualTo(((ushort) 0x126, (ushort) 0x0E)));
+        Assert.That(((ushort) Inbound.DynamicBanword, (ushort) Outbound.DynamicBanword), Is.EqualTo(((ushort) 0x124, (ushort) 0x0E)));
         // opcodes-kms2.tsv rows upstream lacks: Payback and WaterGunSkill (both confirmed, +2)
         Assert.That(p.Number(Inbound.Payback), Is.EqualTo((ushort) 0x12F));
         Assert.That(p.Number(Inbound.WaterGunSkill), Is.EqualTo((ushort) 0x131));
