@@ -111,8 +111,9 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     /// <summary>FUN_140d2cfc0: the item linked into the chat input.</summary>
     public Action<Item> LinkItem;
 
-    /// <summary>m_1f8: the bundle type; m_1fc: the bundle rank (selected index = rank - 1).</summary>
-    public int BundleType, BundleRank = 2;
+    /// <summary>m_1f8: the bundle type; m_1fc: the bundle rank (selected index = rank - 1). They start at equipment and rank 1
+    /// (UIItemBreakDialog's ctor, uiinventorydialog.cpp:2535-2536).</summary>
+    public int BundleType, BundleRank = 1;
     /// <summary>m_188: the break is in progress.</summary>
     public bool InProgress { get; private set; }
 

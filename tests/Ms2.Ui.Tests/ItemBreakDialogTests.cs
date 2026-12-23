@@ -337,6 +337,21 @@ public class ItemBreakDialogTests
         Assert.That(r.Sent, Is.Empty);
     }
 
+    /// <summary>UIItemBreakDialog's ctor (uiinventorydialog.cpp:2535-2536): type 0, rank 1. Registering without touching the
+    /// dropdowns sends the row they show, not one rank higher.</summary>
+    [GameData]
+    [Test]
+    public void AnUntouchedBundleSendsTheRowsItShows()
+    {
+        var r = new Rig();
+        int type = Rt.ToInt32(r.Host.Get(r.Host.Child("m_bundleTypeDropdown"), "selectedIndex"));
+        int rank = Rt.ToInt32(r.Host.Get(r.Host.Child("m_bundleRankDropdown"), "selectedIndex"));
+        Assert.That((type, rank), Is.EqualTo((0, 0)), "equipment, the first rank row");
+        r.Sent.Clear();
+        r.C.OnCallback("OnBundleRegister", Array.Empty<object>());
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemDismantleRequest.Options(0, 1)) }));
+    }
+
     [GameData]
     [Test]
     public void DonationDoesNotTakeTheBundleCallbacks()
