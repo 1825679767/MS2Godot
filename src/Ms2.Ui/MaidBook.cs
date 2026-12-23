@@ -112,6 +112,9 @@ public sealed class MaidBook
         return function ?? "";
     }
 
+    /// <summary>CUserMaidManager::GetMaid: the own maid of the uid, else null.</summary>
+    public MaidRecord FindUser(long uid) => user.TryGetValue(uid, out var m) ? m : null;
+
     /// <summary>CNpc::GetMaid (@0x141093800): the field maid of the uid, else the user maid, else null.</summary>
     public MaidRecord Find(long uid)
     {

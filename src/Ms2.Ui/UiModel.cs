@@ -376,7 +376,10 @@ public sealed class UiModel
     public Func<int, bool> ItemIdInQuests;
     public bool MayBeUsedByQuest(int itemId) => ItemIdInQuests?.Invoke(itemId) ?? true;
     /// <summary>The quest table an item tooltip's quest line names its quests from (GetQuestName, GetQuestData).</summary>
-    public Ms2.Quest.QuestTable Quests;
+    public Ms2.Quest.QuestTable Quests { get => quests ??= QuestSource?.Invoke(); set => quests = value; }
+    Ms2.Quest.QuestTable quests;
+    /// <summary>Gives <see cref="Quests"/> at its first use when nothing has set it: a quest book's tooltip can be the first reader.</summary>
+    public Func<Ms2.Quest.QuestTable> QuestSource;
     /// <summary>DAT_143ab291c, the own housing grade (<see cref="HousingState.Grade"/>) an install item's guide lines read;
     /// null reads 0.</summary>
     public Func<int> HousingGrade;
@@ -386,6 +389,27 @@ public sealed class UiModel
     /// <summary>FUN_141901d20 (<see cref="Hud.CubePaletteContext.OwnedCount"/>): a maid's owned count (item id, uid, UGC uid)
     /// an install item's tooltip price reads; null reads 0.</summary>
     public Func<int, long, long, int> CubeOwnedCount;
+    /// <summary>FUN_141901f70 (<see cref="Hud.CubePaletteContext.StockAndPlacedCount"/>): the stock's count (item id, uid, UGC
+    /// uid), with the placed ones while building, of a bag item's guide text; null reads 0.</summary>
+    public Func<int, long, long, int> CubeStockCount;
+    /// <summary>The housing state for a bag item's guide text: in an owner's house (<see cref="HousingState.InOwnersHouse"/>) the
+    /// owner's grade and missing trophies count. Null: never in one.</summary>
+    public Func<HousingState> Housing;
+    /// <summary>DAT_143ab2964 and DAT_143ab2970: the level and adventure level a billboard needs (0: none), for its guide text.</summary>
+    public Func<(int Level, int AdventureLevel)> SpammerMinLevels;
+    /// <summary>PC::IsVip of the local player, for the color of an item's VIP limit row; null: not one.</summary>
+    public Func<bool> IsVip;
+    /// <summary>WeddingManager::IsInProgress, for the color of an item's wedding limit row; null: no wedding.</summary>
+    public Func<bool> IsWeddingInProgress;
+    /// <summary>The own account id a designed item or a written score is checked against (FUN_1406a5a50); null reads 0.</summary>
+    public Func<long> OwnAccountId;
+    /// <summary>CUserMaidManager and CManufactureManager: the own maids and what they make, for a maid item's tooltip.</summary>
+    public Func<MaidBook> Maids;
+    /// <summary>CUgcManager::FUN_1418859f0: the local file of a blueprint design's image by its url, null or "" while it is being
+    /// downloaded (the call asks for it). Null hook: never there.</summary>
+    public Func<string, string> UgcBlueprintImage;
+    /// <summary>CUIService: an item break dialog (0x4e8d, 0x4e8e) is open, for the hints of an equipment item; null: none.</summary>
+    public Func<int, bool> IsItemBreakDialogOpen;
     /// <summary>CAchieveManager::IsGradeCleared (<see cref="AchieveBook.IsGradeCleared"/>) for an install item's trophy
     /// line; null clears nothing.</summary>
     public Func<int, int, bool> IsAchieveGradeCleared;
