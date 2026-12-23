@@ -45,6 +45,22 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>ItemPreviewMgr::OpenPreview(item, 0) (itempreview.cpp:849), the HUD's item preview window.</summary>
     public Action<Item> PreviewItem = _ => { };
 
+    /// <summary>What draws the chat when it is not the movie; set before the window loads.</summary>
+    public IGroupChatView Native { get; set; }
+    MovieGroupChatView movieView;
+    /// <summary>The movie's or <see cref="Native"/>, null until the window is loaded.</summary>
+    IGroupChatView View
+    {
+        get
+        {
+            if (Host?.Entity == null) return null;
+            if (Native != null) return Native;                // opened by FindEntity
+            if (movieView == null) (movieView = new MovieGroupChatView()).Open(Host);
+            return movieView;
+        }
+    }
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
     /// <summary>m_strName: the window's name (the window list's label, Unk_MdNames' key).</summary>
     public string Name { get; private set; }
     float offsetX, offsetY;
@@ -95,14 +111,16 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>vfunc_4 / vfunc_53 (@0x1419482c0, @0x1419487c0, uigroupmessenger.cpp:377-444): writes GroupMessenger&lt;index&gt;.xml.</summary>
     public override void SaveTransform()
     {
-        if (!saves || Host?.Entity == null) return;
+        if (!saves || View is not { } view) return;
         string dir = browser?.SettingsDir?.Invoke();
         if (string.IsNullOrEmpty(dir)) return;
-        (alignType, offsetX, offsetY) = GroupMessengerBrowserController.AlignFromPlace(Host, alignType, offsetX, offsetY);
-        int w = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
-        int h = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
-        if (w > 0) savedWidth = w;
-        if (h > 0) savedHeight = h;
+        if (view.Placed)
+        {
+            (alignType, offsetX, offsetY) = GroupMessengerBrowserController.AlignFromPlace(Host, alignType, offsetX, offsetY);
+            var (w, h) = view.Size;
+            if (w > 0) savedWidth = w;
+            if (h > 0) savedHeight = h;
+        }
         var root = new XElement(TypeName,
             new XAttribute("offsetX", offsetX.ToString("R", CultureInfo.InvariantCulture)),
             new XAttribute("offsetY", offsetY.ToString("R", CultureInfo.InvariantCulture)),
@@ -157,8 +175,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             if (int.TryParse((string)root.Attribute("alpha"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int a)) alpha = a;
             userList = ParseXmlBool((string)root.Attribute("userlist"), userList);
             minimized = ParseXmlBool((string)root.Attribute("minimize"), minimized);
-            if (Host?.Entity != null && savedWidth > 0 && savedHeight > 0)
-                Host.Invoke(Host.Entity, "setSize", savedWidth, savedHeight);
+            if (savedWidth > 0 && savedHeight > 0) View?.SetSize(savedWidth, savedHeight);
         }
         catch (Exception ex) when (ex is IOException or System.Xml.XmlException) { }
     }
@@ -200,14 +217,14 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (profileUpdateAt == 0 || profileUpdateAt + ProfileUpdateDelayMs > nowMs) return false;
         profileUpdateAt = 0;
         if (pendingProfiles == null || pendingProfiles.Count == 0) return false;
-        if (Host?.Entity != null)
+        if (View is { } view)
         {
             var chat = browser.Book.FindChat(GroupId);
             foreach (var (charId, pic) in pendingProfiles)
             {
                 string memberName = ShownMember(FindMemberNameById(chat, charId));
                 string img = browser.ProfileImagePath(charId, pic);
-                Host.Invoke(Host.Entity, "updateProfile", memberName, img);
+                view.SetProfile(memberName, img);
             }
         }
         pendingProfiles.Clear();
@@ -231,13 +248,10 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// (UIDialog::FUN_141926620). m_60 does not occur without the file.</summary>
     public override void Layout(double stageW, double stageH)
     {
+        if (View is not { Placed: true }) return;
         Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
         (alignType, offsetX, offsetY) = GroupMessengerBrowserController.AlignFromPlace(Host, alignType, offsetX, offsetY);
     }
-
-    AsObject Child(string name) => Host?.Entity == null ? null : Host.Child(name) as AsObject;
-    AsObject Input => Child("m_textInput");
-    AsObject Output => Child("m_textOutput");
 
     /// <summary>
     /// OnLoadComplete (@0x141948c20, :479): UIDialog's, then the header; the browser's lines of the chat (a copy) added
@@ -250,12 +264,9 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         RefreshWindow();
         int saved = scrollPosition;
         foreach (var log in browser.LogsOf(GroupId).ToArray()) AddMessageLine(log.Name, log.Text, log.System);
-        if (Output is { } output)
-        {
-            scrollPosition = saved;
-            Host.Set(output, "scrollPosition", scrollPosition);     // ASScrollingList::SetScrollPosition
-        }
-        if (Input is { } input) Host.Set(input, "maxChars", (double)(float)Model.Tables.MaxChatLength);
+        if (View is not { } view) return;
+        if (view.HasLog) view.ScrollPosition = scrollPosition = saved;
+        if (view.HasInput) view.MaxInput = Model.Tables.MaxChatLength;
     }
 
     /// <summary>
@@ -291,24 +302,18 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         SaveTransform();
         if (n)
         {
-            if (Input is { } input && InputFocused(input))
+            if (View is { InputFocused: true } view)
             {
-                SetFocused(input, 0);
-                Host.Set(input, "htmlText", "");
-                Validate(input);
+                view.FocusInput(false);
+                view.InputHtml = "";
+                view.InputChanged();
             }
             browser.Names.RemoveName(Name);
         }
         else
         {
-            if (Output is { } output)
-            {
-                uint count = (uint)browser.GetUnreadLineCount(GroupId);
-                uint items = (uint)ItemCount(output);
-                uint rows = items < count + 5 ? items : count + 5;
-                Host.Invoke(output, "scrollToIndex", rows);
-                Validate(output);
-            }
+            if (View is { HasLog: true } view)
+                view.ScrollTo(Math.Min(view.LineCount, browser.GetUnreadLineCount(GroupId) + 5));
             browser.Names.MakeCurrent(Name);
         }
         browser.MarkChatRead(GroupId);
@@ -327,7 +332,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     }
 
     /// <summary>The input has the focus (typing goes to this window).</summary>
-    public bool InputActive => Input is { } input && InputFocused(input);
+    public bool InputActive => View?.InputFocused == true;
 
     /// <summary>
     /// FUN_14194c6d0 (@0x14194c6d0, :1189): not minimized, the current name of Unk_MdNames (GetCurrentName) and either the input
@@ -344,14 +349,14 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// caret after its text. 1 either way.</summary>
     bool ReturnKey()
     {
-        if (Input is not { } input) return true;
-        if (InputFocused(input)) SendInput();
+        if (View is not { HasInput: true } view) return true;
+        if (view.InputFocused) SendInput();
         else
         {
-            int length = Rt.ToString(Host.Get(input, "text")).Length;
-            SetFocused(input, 1);
-            FocusAndSetSelection(input, length, length);
-            Validate(input);
+            int length = view.InputText.Length;
+            view.FocusInput(true);
+            FocusAndSetSelection(view, length, length);
+            view.InputChanged();
         }
         return true;
     }
@@ -365,10 +370,10 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// </summary>
     public bool SendInput()
     {
-        if (Input is not { } input) return false;
-        string text = UserCommands.Trim(Rt.ToString(Host.Get(input, "text")));
+        if (View is not { HasInput: true } view) return false;
+        string text = UserCommands.Trim(view.InputText);
         if (text.Length == 0) { ClearInput(); return false; }
-        string html = Rt.ToString(Host.Get(input, "htmlText"));
+        string html = view.InputHtml;
         if (MessengerController.HasChatLink(html)) browser.Book.SendTalk(GroupId, MessengerBrowser.RemoveChatTags(browser.Names.FilterChatText(html)));
         else browser.Book.SendTalk(GroupId, MessengerController.Escape(browser.Names.FilterChatText(text)));
         ClearInput();
@@ -379,11 +384,11 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// html "&lt;FONT&gt;&lt;/FONT&gt;"; 1 then, else 0.</summary>
     public bool ClearInput()
     {
-        if (Input is not { } input || !InputFocused(input)) return false;
+        if (View is not { InputFocused: true } view) return false;
         InputHistory.Clear();
-        SetFocused(input, 0);
-        Host.Set(input, "htmlText", "<FONT></FONT>");
-        Validate(input);
+        view.FocusInput(false);
+        view.InputHtml = "<FONT></FONT>";
+        view.InputChanged();
         return true;
     }
 
@@ -393,22 +398,22 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// </summary>
     public void SetInputText(string text)
     {
-        if (Input is { } input) AppendInputText(input, text ?? "", true);
+        if (View is { HasInput: true } view) AppendInputText(view, text ?? "", true);
         InputHistory.Add(text ?? "");
     }
 
     /// <summary>AppendInputText (@0x14194d100, :1314): nothing at maxChars or when the html, a space and the text reach
     /// 0x800; else the html + text + " " is set, and with <paramref name="selectEnd"/> the caret goes after the text.</summary>
-    void AppendInputText(AsObject input, string text, bool selectEnd)
+    static void AppendInputText(IGroupChatView view, string text, bool selectEnd)
     {
-        if (Rt.ToString(Host.Get(input, "text")).Length >= (int)Rt.ToNumber(Host.Get(input, "maxChars"))) return;
-        string html = Rt.ToString(Host.Get(input, "htmlText"));
+        if (view.InputText.Length >= view.MaxInput) return;
+        string html = view.InputHtml;
         if ((uint)(html.Length + 1 + text.Length) >= 0x800) return;
-        Host.Set(input, "htmlText", html + text + " ");
-        Validate(input);
-        int length = Rt.ToString(Host.Get(input, "text")).Length;
-        if (selectEnd && length > 0) FocusAndSetSelection(input, length, length);
-        Validate(input);
+        view.InputHtml = html + text + " ";
+        view.InputChanged();
+        int length = view.InputText.Length;
+        if (selectEnd && length > 0) FocusAndSetSelection(view, length, length);
+        view.InputChanged();
     }
 
     // ---- the lines -------------------------------------------------------------------------------------------------
@@ -452,7 +457,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// </summary>
     void AddMessageLine(string name, string msg, bool system)
     {
-        if (Output is not { } output) return;
+        if (View is not { HasLog: true } view) return;
         bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
         bool isMe = browser.LocalName() == name;
         string frame = system ? "notify" : isMe ? "me" : "other";
@@ -461,11 +466,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         string iconPath = "";
         if (!system && browser.Book.FindChat(GroupId)?.FindMemberByName(name) is { } sender)
             iconPath = browser.ProfileImagePath(sender.User.CharacterId, sender.User.Picture);
-        var item = Host.Obj(("frame", frame), ("text", shownMsg), ("iconPath", iconPath), ("characterName", shownName),
-            ("visibleBg", ShowsLineBackground(shownMsg)));
-        PushItem(output, item);
-        Validate(output);
-        Host.Invoke(output, "scrollToIndex", (uint)ItemCount(output));      // ScrollToEnd
+        view.AddLine(new GroupChatLine(frame, shownMsg, iconPath, shownName, ShowsLineBackground(shownMsg)));
     }
 
     /// <summary>ShowsLineBackground (@0x14194da30, :1384): an empty line, or one not starting with "&lt;", has the background; else not when
@@ -486,22 +487,17 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     {
         var chat = browser.Book.FindChat(GroupId);
         if (chat == null) return;
-        if (Host?.Entity != null)
-        {
-            Host.Invoke("setData", Host.Obj(("alpha", alpha), ("minimize", minimized ? 1 : 0), ("userlist", userList ? 1 : 0),
-                ("groupName", ShownGroup(Name)),
-                ("userCount", $"{chat.MemberCount}/{GroupChat.MaxMembers}")));
-        }
+        View?.ShowHeader(new GroupChatHeader(alpha, minimized, userList, ShownGroup(Name), $"{chat.MemberCount}/{GroupChat.MaxMembers}"));
         browser.RefreshWindowList();
     }
 
     public override void OnStreamerModeChanged()
     {
-        if (Host?.Entity == null) return;
+        if (View is not { } view) return;
         RefreshWindow();
-        if (Output is { } output)
+        if (view.HasLog)
         {
-            if (Host.Get(output, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
+            view.ClearLines();
             foreach (var log in browser.LogsOf(GroupId).ToArray()) AddMessageLine(log.Name, log.Text, log.System);
         }
         BuildUserList();
@@ -516,17 +512,12 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     {
         if (minimized || !userList) return;
         var chat = browser.Book.FindChat(GroupId);
-        if (chat == null || Child("m_userList") is not { } list) return;
-        if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
-        Validate(list);
+        if (chat == null || View is not { HasMembers: true } view) return;
+        var rows = new List<GroupMemberRow>();
         foreach (var m in chat.JoinedMembers.Concat(chat.OtherMembers))
-            PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0),
-                ("iconPath", browser.ProfileImagePath(m.User.CharacterId, m.User.Picture)),
-                ("characterName", ShownMember(m.Name)),
-                ("levelAndJobName", ClientFormat.Format(browser.Common(0x20), m.User.Level, Model.Tables.JobName(m.User.Job)))));
-        int count = ItemCount(list);
-        Host.Set(list, "rowCount", (uint)(count > 8 ? 8 : count));
-        Validate(list);
+            rows.Add(new GroupMemberRow(m.Joined, browser.ProfileImagePath(m.User.CharacterId, m.User.Picture), ShownMember(m.Name),
+                ClientFormat.Format(browser.Common(0x20), m.User.Level, Model.Tables.JobName(m.User.Job))));
+        view.ShowMembers(rows);
     }
 
     /// <summary>IsGroupMember (@0x14194b9d0, :1061): the chat has a member of the character id.</summary>
@@ -639,12 +630,9 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (target != Name) { CloseEmoticonPreview(); return; }
         var emo = Host?.Model?.Tables.ChatEmoticonData.GetEmoticon(id);
         var cli = browser.ChatEmoticons;
-        if (emo == null || cli == null || !cli.IsEmoticonUsable(emo.Id) || Host?.Entity == null) return;
-        Host.Invoke("openChatEmoticonPreview", new Dictionary<string, object> { ["emoticonDatas"] = new List<object>
-        {
-            new Dictionary<string, object> { ["id"] = emo.Id, ["imgPath"] = emo.ImagePath, ["width"] = emo.Width, ["height"] = emo.Height, ["favorite"] = cli.IsEmoticonFavorite(emo.Id) },
-        } });
-        Host.Invoke("setTopMostLayer");       // UIDialog::SetTopMostLayer (@0x1419235d0)
+        if (emo == null || cli == null || !cli.IsEmoticonUsable(emo.Id) || View is not { } view) return;
+        view.OpenEmoticonPreview([new ChatEmoticonPicture(emo.Id, emo.ImagePath, emo.Width, emo.Height, cli.IsEmoticonFavorite(emo.Id))]);
+        view.ToFront();
     }
 
     /// <summary>
@@ -662,10 +650,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     }
 
     /// <summary>CloseEmoticonPreview (@0x14194ad60).</summary>
-    public void CloseEmoticonPreview()
-    {
-        if (Host?.Entity != null) Host.Invoke("closeChatEmoticonPreview");
-    }
+    public void CloseEmoticonPreview() => View?.CloseEmoticonPreview();
 
     /// <summary>
     /// OnMessage (@0x141949130, :555), the edit and leave boxes. groupEdit with button 0: the box's m_textInput through
@@ -760,39 +745,12 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         return tip.Data;
     }
 
-    // ---- ASUIComponent helpers -------------------------------------------------------------------------------------
-
-    bool InputFocused(AsObject input) => Rt.ToNumber(Host.Get(input, "focused")) != 0;
-
-    /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): losing it clears the stage focus.</summary>
-    void SetFocused(AsObject c, int n)
-    {
-        Host.Set(c, "focused", n);
-        if (n == 0) Host.Set(Host.Player.Stage, "focus", null);
-    }
-
-    /// <summary>ASUIComponent::vfunc_24(true): invalidate, then validateNow.</summary>
-    void Validate(AsObject c)
-    {
-        Host.Invoke(c, "invalidate");
-        Host.Invoke(c, "validateNow");
-    }
-
     /// <summary>ASTextInput::FocusAndSetSelection (astextinput.cpp:264).</summary>
-    void FocusAndSetSelection(AsObject input, int begin, int end)
+    static void FocusAndSetSelection(IGroupChatView view, int begin, int end)
     {
-        if (!InputFocused(input)) SetFocused(input, 1);
-        Validate(input);
-        if (Host.Get(input, "textField") is AsObject tf) Host.Invoke(tf, "setSelection", begin, end);
-    }
-
-    /// <summary>ASCoreList::GetItemCount: the data provider's length, 0 without one.</summary>
-    int ItemCount(AsObject list) => Host.Get(list, "dataProvider") is AsObject dp ? (int)Rt.ToNumber(Host.Get(dp, "length")) : 0;
-
-    /// <summary>ASCoreList::AddItem: pushed on the data provider.</summary>
-    void PushItem(AsObject list, AsObject item)
-    {
-        if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "push", item);
+        if (!view.InputFocused) view.FocusInput(true);
+        view.InputChanged();
+        view.SelectInput(begin, end);
     }
 
     /// <summary>
@@ -802,8 +760,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// </summary>
     void RemoveUnlistedLinks()
     {
-        if (Input is not { } input || !InputFocused(input) || InputHistory.Count == 0) return;
-        string html = Rt.ToString(Host.Get(input, "htmlText"));
+        if (View is not { InputFocused: true } view || InputHistory.Count == 0) return;
+        string html = view.InputHtml;
         if (string.IsNullOrEmpty(html)) return;
         bool changed = false;
         foreach (var link in MessengerBrowser.FindLinks(html, "<A HREF=", "/A>"))
@@ -813,12 +771,12 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             changed = true;
         }
         if (!changed) return;
-        Host.Set(input, "htmlText", html);
-        Validate(input);
-        if (Rt.ToString(Host.Get(input, "text")).Length == 0)
+        view.InputHtml = html;
+        view.InputChanged();
+        if (view.InputText.Length == 0)
         {
-            Host.Set(input, "htmlText", "<Font></Font>");
-            Validate(input);
+            view.InputHtml = "<Font></Font>";
+            view.InputChanged();
         }
     }
 }

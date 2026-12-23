@@ -261,13 +261,12 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>Formats one logged line for display at <paramref name="fontSize"/>, prepending the local timestamp when enabled.</summary>
-    public string FormatDisplayLine(TalkLog log, uint fontSize)
-    {
-        string html = ReplaceFontSize(fontSize, log.Msg);
-        if (TimestampMode != ChatTimestampMode.Off && html.Length > 0)
-            html = ChatHtml.WithTimestamp(html, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
-        return html;
-    }
+    public string FormatDisplayLine(TalkLog log, uint fontSize) => ReplaceFontSize(fontSize, StampedLine(log, fontSize));
+
+    /// <summary>A logged line as it is kept, with the local timestamp before it when enabled.</summary>
+    public string StampedLine(in TalkLog log, uint fontSize) =>
+        TimestampMode == ChatTimestampMode.Off || log.Msg.Length == 0 ? log.Msg
+            : ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
     readonly LinkedList<Func<bool, string>> lineRenderers = new();

@@ -97,7 +97,13 @@ public sealed class MessengerController : UiController
 
     readonly List<int> subjects = new();                      // m_subjects
     readonly SortedDictionary<int, int> subjectIndex = new(); // m_subjectIndex: list row -> type
-    AsObject textInput, textOutput, buttonBar, subject, emoticonPreview;
+    /// <summary>What draws the window when it is not the movie; set before the window loads.</summary>
+    public IChatView Native { get; set; }
+    IChatView view;                                           // the movie's or Native, null until the window is loaded
+    bool HasTabBar => view?.HasTabs == true;
+    bool HasInput => view?.HasInput == true;
+    bool HasTargets => view?.HasTargets == true;
+    int fileWidth, fileHeight;                                // of the window's file, for a view with a place of its own
     bool scrollEnd;                                           // m_bScrollEnd
     bool saved = true;                                        // m_80: vfunc_84 clears it, then the window never saves
 
@@ -141,17 +147,17 @@ public sealed class MessengerController : UiController
         ReselectCurrentTab();
     }
 
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
     /// <summary>
     /// vfunc_5 (:657), where UIDialog reads its settings file: the window's own document (m_doc). UIMessenger's
     /// OnLoadComplete (:763) takes its children before UIDialog::OnLoadComplete gets here.
     /// </summary>
     public override void LoadTransform()
     {
-        textInput = Host.Child("m_textInput") as AsObject;
-        textOutput = Host.Child("m_textOutput") as AsObject;
-        buttonBar = Host.Child("m_buttonBar") as AsObject;
-        subject = Host.Child("m_subject") as AsObject;
-        emoticonPreview = Host.Child("m_chatEmoticonPreview") as AsObject;
+        if (Native != null) view = Native;                    // opened by FindEntity
+        else (view = new MovieChatView()).Open(Host);
+        view.LogRightClicked = CopyMenuAt;
         Browser.Model ??= Model;
         // vfunc_5 (:663): a document that loads no tab (vfunc_54 gives 0) runs vfunc_84, which deletes the window's file
         if (doc?.Root is { } root && root.Name.LocalName == "MessengerDialog" && LoadConfig(root) == 0) DeleteFile();
@@ -187,9 +193,14 @@ public sealed class MessengerController : UiController
     bool WriteConfig(XElement cfg)
     {
         if (Tabs.Count == 0) return false;
-        UpdateAlignAndOffset();
-        cfg.SetAttributeValue("width", ((int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")))).ToString(CultureInfo.InvariantCulture));
-        cfg.SetAttributeValue("height", ((int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")))).ToString(CultureInfo.InvariantCulture));
+        if (view.Placed)
+        {
+            UpdateAlignAndOffset();
+            fileWidth = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
+            fileHeight = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
+        }
+        cfg.SetAttributeValue("width", fileWidth.ToString(CultureInfo.InvariantCulture));
+        cfg.SetAttributeValue("height", fileHeight.ToString(CultureInfo.InvariantCulture));
         cfg.SetAttributeValue("offsetX", DialogSettings.FormatG(offsetX));
         cfg.SetAttributeValue("offsetY", DialogSettings.FormatG(offsetY));
         cfg.SetAttributeValue("alignType", alignType.ToString(CultureInfo.InvariantCulture));
@@ -208,13 +219,12 @@ public sealed class MessengerController : UiController
     /// with no tab leaves the order as it is.</summary>
     void SyncTabOrder()
     {
-        if (buttonBar == null || Host.Get(buttonBar, "dataProvider") is not AsObject dp) return;
-        int n = (int)Rt.ToNumber(Host.Get(dp, "length"));
+        if (!HasTabBar) return;
+        int n = view.TabCount;
         var order = new List<TalkTab>(n);
         for (int i = 0; i < n; i++)
         {
-            string label = Host.Get(dp, i.ToString(CultureInfo.InvariantCulture)) is AsObject row && Host.Get(row, "label") is string l ? l : "";
-            var tab = FindTab(label);
+            var tab = FindTab(view.TabLabel(i));
             if (tab == null) return;
             order.Add(tab);
         }
@@ -229,12 +239,11 @@ public sealed class MessengerController : UiController
         if (oldName == newName) return;
         var tab = FindTab(oldName);
         if (tab == null) return;
-        if (buttonBar != null)
+        if (HasTabBar)
         {
             int i = BarIndexOf(oldName);
-            if (i >= 0 && Host.Get(buttonBar, "dataProvider") is AsObject dp && Host.Get(dp, i.ToString(CultureInfo.InvariantCulture)) is AsObject row)
-                Host.Set(row, "label", newName);
-            Validate(buttonBar);
+            if (i >= 0) view.RenameTab(i, newName);
+            view.TabsChanged();
         }
         tab.Name = newName;
     }
@@ -242,9 +251,7 @@ public sealed class MessengerController : UiController
     /// <summary>vfunc_85 (@0x141a0efa0, :1189): the window takes the mouse or not (mouseEnabled and mouseChildren).</summary>
     public void SetMouseActive(bool active)
     {
-        if (Host?.Entity == null) return;
-        Host.Set(Host.Entity, "mouseEnabled", active);
-        Host.Set(Host.Entity, "mouseChildren", active);
+        if (Host?.Entity != null) view?.SetMouseActive(active);
     }
 
     static void Attr(XElement e, string name, ref int v)
@@ -281,7 +288,9 @@ public sealed class MessengerController : UiController
             if (!AddTab(tab)) return 0;
         }
         UpdateAdditiveButton();
-        Host.Invoke("setSize", width, height);                // ASUIComponent::SetSizeInt (asuicomponent.cpp:188)
+        fileWidth = width;
+        fileHeight = height;
+        view.SetSize(width, height);
         return Tabs.Count;
     }
 
@@ -311,11 +320,9 @@ public sealed class MessengerController : UiController
     {
         get
         {
-            if (buttonBar == null) return "";
-            int index = (int)Rt.ToNumber(Host.Get(buttonBar, "selectedIndex"));
-            if (index < 0 || Host.Get(buttonBar, "dataProvider") is not AsObject dp) return "";
-            if (index >= (int)Rt.ToNumber(Host.Get(dp, "length"))) return "";
-            return Host.Get(dp, index.ToString(CultureInfo.InvariantCulture)) is AsObject row && Host.Get(row, "label") is string label ? label : "";
+            if (!HasTabBar) return "";
+            int index = view.SelectedTab;
+            return index >= 0 && index < view.TabCount ? view.TabLabel(index) : "";
         }
     }
 
@@ -330,8 +337,7 @@ public sealed class MessengerController : UiController
     {
         if (FindTab(tab.Name) != null) return false;
         Tabs.Add(tab);
-        if (buttonBar != null && Host.Get(buttonBar, "dataProvider") is AsObject dp)       // ASButtonBar::AddItem (asbuttonbar.cpp:171)
-            Host.Invoke(dp, "push", Host.Obj(("label", tab.Name), ("close", tab.Close), ("detach", tab.Detach)));
+        if (HasTabBar) view.AddTab(tab.Name, tab.Close != 0, tab.Detach != 0);
         return true;
     }
 
@@ -342,11 +348,9 @@ public sealed class MessengerController : UiController
     /// RemoveItemByLabel, asbuttonbar.cpp:192, :255), -1 for none.</summary>
     int BarIndexOf(string label)
     {
-        if (Host.Get(buttonBar, "dataProvider") is not AsObject dp) return -1;
-        int n = (int)Rt.ToNumber(Host.Get(dp, "length"));
+        int n = view.TabCount;
         for (int i = 0; i < n; i++)
-            if (Host.Get(dp, i.ToString(CultureInfo.InvariantCulture)) is AsObject row && Host.Get(row, "label") is string l && l == label)
-                return i;
+            if (view.TabLabel(i) == label) return i;
         return -1;
     }
 
@@ -354,11 +358,11 @@ public sealed class MessengerController : UiController
     /// (FUN_1422e3590: SetSelectedIndex) and validates.</summary>
     public void SelectTabByName(string name)
     {
-        if (buttonBar == null) return;
-        SetFocused(buttonBar, 1);
+        if (!HasTabBar) return;
+        view.FocusTabs();
         int i = BarIndexOf(name);
-        if (i >= 0) Host.Set(buttonBar, "selectedIndex", i);
-        Validate(buttonBar);
+        if (i >= 0) view.SelectedTab = i;
+        view.TabsChanged();
     }
 
     /// <summary>RemoveTabByName (@0x141a0e350, :1028): the tab leaves m_tabs and the bar (RemoveItemByLabel: the data
@@ -368,11 +372,11 @@ public sealed class MessengerController : UiController
         var tab = FindTab(name);
         if (tab == null) return false;
         Tabs.Remove(tab);
-        if (buttonBar != null)
+        if (HasTabBar)
         {
             int i = BarIndexOf(name);
-            if (i >= 0 && Host.Get(buttonBar, "dataProvider") is AsObject dp) Host.Invoke(dp, "splice", i, 1);
-            Validate(buttonBar);
+            if (i >= 0) view.RemoveTab(i);
+            view.TabsChanged();
             UpdateAdditiveButton();
         }
         return true;
@@ -382,7 +386,7 @@ public sealed class MessengerController : UiController
     public bool InsertTab(TalkTab tab)
     {
         if (tab == null || !AddTab(tab)) return false;
-        if (buttonBar != null) { Validate(buttonBar); UpdateAdditiveButton(); }
+        if (HasTabBar) { view.TabsChanged(); UpdateAdditiveButton(); }
         return true;
     }
 
@@ -482,19 +486,19 @@ public sealed class MessengerController : UiController
     }
 
     /// <summary>UpdateAdditiveButton (:1754).</summary>
-    void UpdateAdditiveButton()
-    {
-        Host.Set(Host.Entity, "m_additiveTab", Tabs.Any(t => t.Additive != 0) ? 1 : 0);
-        Host.Invoke("updateAdditiveButton");
-    }
+    void UpdateAdditiveButton() => view.SetAdditive(Tabs.Any(t => t.Additive != 0));
 
     /// <summary>vfunc_43 (:799): with m_60 clear the window is placed by its align type and offsets (ASDisplayObject::vfunc_2).</summary>
-    public override void Layout(double stageW, double stageH) => Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
+    public override void Layout(double stageW, double stageH)
+    {
+        if (view?.Placed != false) Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
+    }
 
     /// <summary>One window of <see cref="MessengerBrowser.RestackWindows"/>: put at (x, y) from the bottom left corner
     /// (ASDisplayObject::vfunc_2 with align type 7), its align type and offsets taken from there; gives its height, rounded up.</summary>
     internal int PlaceAtBottomLeft(int x, int y)
     {
+        if (view?.Placed == false) return 0;
         Host.Align(Host.Entity, 7, x, y);
         UpdateAlignAndOffset();
         return (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
@@ -504,60 +508,44 @@ public sealed class MessengerController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        Host.Invoke("setTopMostEnable", 1);                  // FUN_141923680(1) -> ASWindow::SetTopMostEnable (aswindow.cpp:31)
+        view.EnableTopMost();                                // FUN_141923680(1)
         RebuildSubjectList();
         // vfunc_46 (@0x141a0c9f0, :4081): the target button's tooltip lists the chat commands
-        if (subject != null) Host.SetTooltipText(subject, Commands.Tooltip());
-        if (textInput != null) Host.Set(textInput, "maxChars", (double)(float)Model.Tables.MaxChatLength);    // SetMaxChars
-        if (buttonBar != null)
+        if (HasTargets) view.SetTargetTooltip(Commands.Tooltip());
+        if (HasInput) view.MaxInput = Model.Tables.MaxChatLength;
+        if (HasTabBar)
         {
-            Host.Set(buttonBar, "focused", 1);
-            Host.Set(buttonBar, "selectedIndex", tabSelectedIndex);
+            view.FocusTabs();
+            view.SelectedTab = tabSelectedIndex;
         }
         UpdateAdditiveButton();
         SaveTransform();                                      // vfunc_4 (:785)
         scrollEnd = true;
         ReselectCurrentTab();
-        WireOutputCopyMenu();
     }
 
     /// <summary>
-    /// Attaches a rightClick listener to m_textOutput's TextField so right-clicking any chat line body (or the local
-    /// player's own name, which GetUserData("menu") ignores) opens the Copy popup menu when
-    /// <see cref="MessengerBrowser.CopyEnabled"/> is on. Left clicks and right-clicks on other links (other players'
-    /// names, item previews) are left untouched for TooltipManager.showTooltipTextLinkEvent.
+    /// A right click on any chat line body (or the local player's own name, which GetUserData("menu") ignores) opens the Copy
+    /// popup menu when <see cref="MessengerBrowser.CopyEnabled"/> is on. Left clicks and right clicks on other links (other
+    /// players' names, item previews) are left to the link's own action.
     /// </summary>
-    void WireOutputCopyMenu()
+    void CopyMenuAt(double stageX, double stageY, string link)
     {
-        if (textOutput == null || Host.Get(textOutput, "textField") is not Ms2.Avm2.Flash.AsTextField tf) return;
-        var fn = new AsPlainFunction(Host.RT, new NativeMethod("Messenger.CopyRightClick", (_, _) =>
+        if (!Browser.CopyEnabled) return;
+        // a web link (ChatWebLinks, ours) is the line's text to the menu, so its address can be copied
+        if (link != null && !link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal))
         {
-            if (!Browser.CopyEnabled) return Rt.Undef;
-            double sx = Host.Player.MouseX, sy = Host.Player.MouseY;
-            var (lx, ly) = tf.GlobalToLocal(sx, sy);
-            string link = tf.EventLinkAt(lx, ly);
-            // a web link (ChatWebLinks, ours) is the line's text to the menu, so its address can be copied
-            if (link != null && !link.StartsWith(ChatWebLinks.Prefix, StringComparison.Ordinal))
-            {
-                if (!link.StartsWith("userSelect,", StringComparison.OrdinalIgnoreCase)) return Rt.Undef;
-                var parts = link.Split(',');
-                string who = parts.Length > 1 ? parts[1] : "";
-                if (Model?.HasLocalPlayer != true || Model.Player.Name != who) return Rt.Undef;
-            }
-            if (tf.ParagraphTextAt(lx, ly) is { Length: > 0 } line)
-                Browser.OpenCopyMenu?.Invoke((float)sx, (float)sy, line);
-            return Rt.Undef;
-        }));
-        tf.addEventListener("rightClick", fn, false, 0, true);
+            if (!link.StartsWith("userSelect,", StringComparison.OrdinalIgnoreCase)) return;
+            var parts = link.Split(',');
+            string who = parts.Length > 1 ? parts[1] : "";
+            if (Model?.HasLocalPlayer != true || Model.Player.Name != who) return;
+        }
+        if (view.LineAt(stageX, stageY) is { Length: > 0 } line)
+            Browser.OpenCopyMenu?.Invoke((float)stageX, (float)stageY, line);
     }
 
     /// <summary>Plain text of the chat paragraph at stage point (<paramref name="stageX"/>, <paramref name="stageY"/>), or null.</summary>
-    public string ChatLineAtStage(double stageX, double stageY)
-    {
-        if (textOutput == null || Host?.Get(textOutput, "textField") is not Ms2.Avm2.Flash.AsTextField tf) return null;
-        var (lx, ly) = tf.GlobalToLocal(stageX, stageY);
-        return tf.ParagraphTextAt(lx, ly);
-    }
+    public string ChatLineAtStage(double stageX, double stageY) => view?.LineAt(stageX, stageY);
 
     /// <summary>BuildSubjectList (:1807): the types in list order (hidden ones left out) and the preferred order.</summary>
     void BuildSubjectList()
@@ -605,31 +593,27 @@ public sealed class MessengerController : UiController
 
     static uint Price(uint value, uint rate) => (uint)(value * (1.0 - rate / 10000.0) + 1e-06);    // FUN_140482050 (gamerule.cpp:360)
 
-    /// <summary>The target list's rows ({frame, price, originPrice, label, color}) for the types not hidden; the world and channel rows show
-    /// the price the held SaleChat rates give, the constant as originPrice.</summary>
-    public List<(string Key, object Value)[]> SubjectRows()
+    /// <summary>The target list's rows for the types not hidden; the world and channel rows show the price the held SaleChat rates
+    /// give, the constant as the full price.</summary>
+    public List<ChatTargetRow> SubjectRows()
     {
         var t = Model.Tables;
         var c = t.ChatTextColors;
-        var rows = new List<(string Key, object Value)[]>();
-        void Row(params (string, object)[] m) => rows.Add(m);
-        string L(string key) => Host.Player.Translate?.Invoke(key) ?? key;                      // GFxManager::Localize
+        var rows = new List<ChatTargetRow>();
+        void Row(int type, string label, string color, string frame = null, string icon = null, bool priced = false, uint price = 0, uint full = 0) =>
+            rows.Add(new(type, frame, icon, priced, price, full, Host.Player.Translate?.Invoke(label) ?? label, c[color]));      // GFxManager::Localize
         // the super chat row (feature 0x19): the icon of the selected super chat item (MyPC FUN_1416639e0) when the
         // inventory holds it (FUN_140a5e2e0), else of item 0 (FUN_14183ea40)
         if (!IsTypeHidden(Super))
-            Row(("frame", "super"), ("iconPath", SuperChatIcon(t.Items.Get(Browser.HasSuperChatItem() ? Browser.SuperChatItemId() : 0))),
-                ("label", L("$s_talkpanelsetting_super")), ("color", c["chatTextSuper"]));
+            Row(Super, "$s_talkpanelsetting_super", "chatTextSuper", "super", SuperChatIcon(t.Items.Get(Browser.HasSuperChatItem() ? Browser.SuperChatItemId() : 0)));
         if (!IsTypeHidden(World))
-            Row(("frame", "world"), ("price", WorldChatCost), ("originPrice", t.MeratConsumeWorldChat),
-                ("label", L("$s_talkpanelsetting_world")), ("color", c["chatTextWorld"]));
+            Row(World, "$s_talkpanelsetting_world", "chatTextWorld", "world", null, true, WorldChatCost, t.MeratConsumeWorldChat);
         if (!IsTypeHidden(Channel))
-            Row(("frame", "channel"), ("price", ChannelChatCost), ("originPrice", t.MeratConsumeChannelChat),
-                ("label", L("$s_talkpanelsetting_channel")), ("color", c["chatTextChannel"]));
-        if (!IsTypeHidden(Social)) Row(("label", L("$s_talkpanelsetting_social")), ("color", c["chatTextNormal"]));
-        if (!IsTypeHidden(Party)) Row(("label", L("$s_talkpanelsetting_party")), ("color", c["chatTextParty"]));
-        if (!IsTypeHidden(Guild)) Row(("label", L("$s_talkpanelsetting_guild")), ("color", c["chatTextGuild"]));
-        if (!IsTypeHidden(GuildMegaphone))
-            Row(("frame", "guildMegaphone"), ("label", L("$s_talkpanelsetting_guild_megaphone")), ("color", c["chatTextGuild"]));
+            Row(Channel, "$s_talkpanelsetting_channel", "chatTextChannel", "channel", null, true, ChannelChatCost, t.MeratConsumeChannelChat);
+        if (!IsTypeHidden(Social)) Row(Social, "$s_talkpanelsetting_social", "chatTextNormal");
+        if (!IsTypeHidden(Party)) Row(Party, "$s_talkpanelsetting_party", "chatTextParty");
+        if (!IsTypeHidden(Guild)) Row(Guild, "$s_talkpanelsetting_guild", "chatTextGuild");
+        if (!IsTypeHidden(GuildMegaphone)) Row(GuildMegaphone, "$s_talkpanelsetting_guild_megaphone", "chatTextGuild", "guildMegaphone");
         return rows;
     }
 
@@ -639,7 +623,7 @@ public sealed class MessengerController : UiController
     /// <summary>The target list again when the connected server's chat prices came or went; it stays as it is with the same prices.</summary>
     public void RefreshPrices()
     {
-        if (subject != null && shownPrices != Prices) RebuildSubjectList();
+        if (HasTargets && shownPrices != Prices) RebuildSubjectList();
     }
 
     /// <summary>
@@ -649,18 +633,13 @@ public sealed class MessengerController : UiController
     internal void RebuildSubjectList()
     {
         BuildSubjectList();
-        if (subject == null) return;
-        var dp = Host.Get(subject, "dataProvider") as AsObject;
-        if (dp != null) Host.Invoke(dp, "cleanUp");          // ClearItems -> ASDataProvider::CleanUp (asdataprovider.cpp:61)
-        Host.Set(subject, "enabled", 1);
+        if (!HasTargets) return;
         shownPrices = Prices;
-        if (dp != null)
-            foreach (var m in SubjectRows()) Host.Invoke(dp, "push", Host.Obj(m));
-        if (!subjectIndex.ContainsKey(targetSelectedIndex)) targetSelectedIndex = FirstSubjectIndex();
-        int count = dp != null ? (int)Rt.ToNumber(Host.Get(dp, "length")) : 0;
-        Host.Set(subject, "menuRowCount", (uint)Math.Min(count, 8));
-        Host.Set(subject, "selectedIndex", targetSelectedIndex);
-        Validate(subject);
+        view.SetTargets(SubjectRows(), () =>
+        {
+            if (!subjectIndex.ContainsKey(targetSelectedIndex)) targetSelectedIndex = FirstSubjectIndex();
+            return targetSelectedIndex;
+        });
         UpdateSuperWorldChatEffect();
     }
 
@@ -668,20 +647,13 @@ public sealed class MessengerController : UiController
     void UpdateSuperWorldChatEffect()
     {
         int type = TypeAt(targetSelectedIndex);
-        Host.Invoke("updateSuperWorldChatEffect", type == Super && !IsTypeHidden(type));
-    }
-
-    /// <summary>ASUIComponent::vfunc_24(true) (asuicomponent.cpp:323): invalidate, then validateNow.</summary>
-    void Validate(AsObject c)
-    {
-        Host.Invoke(c, "invalidate");
-        Host.Invoke(c, "validateNow");
+        view.SetSuperEffect(type == Super && !IsTypeHidden(type));
     }
 
     /// <summary>SetBackgroundAlpha (@0x141a0ebb0, :1156): the dialog's backgroundAlpha.</summary>
     public void SetBackgroundAlpha(uint alpha)
     {
-        if (Host?.Entity != null) Host.Invoke("backgroundAlpha", alpha);
+        if (Host?.Entity != null) view?.SetBackgroundAlpha(alpha);
     }
 
     /// <summary>ReselectCurrentTab (:1121): vfunc_97 with the bar's selected label.</summary>
@@ -697,18 +669,11 @@ public sealed class MessengerController : UiController
         var tab = FindTab(name);
         if (tab == null) return;
         var screen = ScreenOf(tab);
-        uint size = (uint)screen.FontSize;
-        var mode = Browser.TimestampMode;
-        var html = new System.Text.StringBuilder();
-        foreach (var log in Browser.Logs)
-        {
-            if (Hidden(tab, log.Kind)) continue;
-            if (mode == Ms2.Formats.Options.ChatTimestampMode.Off) html.Append(log.Msg);
-            else html.Append(ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? Browser.LocalNow() : log.LocalTime, mode, size));
-        }
-        Host.Invoke("backgroundAlpha", (uint)screen.BackgroundAlpha);
-        SetOutput(MessengerBrowser.ReplaceFontSize(size, html.ToString()), true);
-        if (buttonBar != null) tabSelectedIndex = (int)Rt.ToNumber(Host.Get(buttonBar, "selectedIndex"));
+        shown.Clear();
+        foreach (var log in Browser.Logs) Show(tab, log, (uint)screen.FontSize);
+        view.SetBackgroundAlpha((uint)screen.BackgroundAlpha);
+        view.ShowLines(shown, (uint)screen.FontSize, true);
+        if (HasTabBar) tabSelectedIndex = view.SelectedTab;
         Browser.Drawn();
     }
 
@@ -717,8 +682,9 @@ public sealed class MessengerController : UiController
     {
         var tab = CurrentTab;
         if (tab == null) return false;
-        if (Hidden(tab, kind)) return true;
-        SetOutput(Browser.FormatDisplayLine(new MessengerBrowser.TalkLog(msg, kind, Browser.LocalNow()), (uint)ScreenOf(tab).FontSize), false);
+        shown.Clear();
+        Show(tab, new MessengerBrowser.TalkLog(msg, kind, Browser.LocalNow()), (uint)ScreenOf(tab).FontSize);
+        if (shown.Count > 0) view?.ShowLines(shown, (uint)ScreenOf(tab).FontSize, false);
         return true;
     }
 
@@ -734,19 +700,17 @@ public sealed class MessengerController : UiController
         var tab = CurrentTab;
         if (tab == null) return;
         uint size = (uint)ScreenOf(tab).FontSize;
-        var mode = Browser.TimestampMode;
-        appended.Clear();
-        for (int i = 0; i < lines.Count; i++)
-        {
-            var log = lines[i];
-            if (Hidden(tab, log.Kind)) continue;
-            if (mode == Ms2.Formats.Options.ChatTimestampMode.Off) appended.Append(log.Msg);
-            else appended.Append(ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? Browser.LocalNow() : log.LocalTime, mode, size));
-        }
-        if (appended.Length == 0) return;
-        SetOutput(MessengerBrowser.ReplaceFontSize(size, appended.ToString()), false);
+        shown.Clear();
+        for (int i = 0; i < lines.Count; i++) Show(tab, lines[i], size);
+        if (shown.Count > 0) view?.ShowLines(shown, size, false);
     }
-    readonly System.Text.StringBuilder appended = new();
+    readonly List<ChatViewLine> shown = new();
+
+    /// <summary>A line the tab lets through joins <see cref="shown"/>, with its time where the player wants it.</summary>
+    void Show(TalkTab tab, in MessengerBrowser.TalkLog log, uint size)
+    {
+        if (!Hidden(tab, log.Kind)) shown.Add(new(Browser.StampedLine(log, size), log.Kind));
+    }
 
     /// <summary>
     /// vfunc_87 (@0x141a15ae0, :2094), a whisper came in (UIMessengerBrowser::vfunc_84): nothing without tabs or a movie;
@@ -757,43 +721,23 @@ public sealed class MessengerController : UiController
     {
         if (Tabs.Count == 0 || Host?.Entity == null) return;
         var current = CurrentTab;
-        var names = new List<object>();
+        var names = new List<string>();
         foreach (var tab in Tabs)
             if (tab.Panel["Subject", "whisper"] != 0 && tab != current) names.Add(tab.Name);
-        if (names.Count > 0) Host.Invoke("whisperFrom", names);
-    }
-
-    int MaxScrollV() => textOutput != null && Host.Get(textOutput, "textField") is AsObject tf ? (int)Rt.ToNumber(Host.Get(tf, "maxScrollV")) : 0;
-    int OutputPosition() => (int)Rt.ToNumber(Host.Get(textOutput, "position"));
-
-    /// <summary>FUN_141a139c0 (:1739): clear and/or append the output's html, staying at the end if it was there.</summary>
-    void SetOutput(string html, bool clear)
-    {
-        if (textOutput == null) return;
-        bool atEnd = OutputPosition() == MaxScrollV();      // ASTextArea::IsScrolledToEnd (astextarea.cpp:44)
-        if (clear) Host.Set(textOutput, "htmlText", "");
-        if (html.Length > 0) Host.Invoke(textOutput, "appendHtml", html);
-        if (atEnd) Host.Set(textOutput, "position", MaxScrollV());
+        if (names.Count > 0) view?.MarkWhisper(names);
     }
 
     /// <summary>vfunc_15 (:874), each frame: a pending scroll to the end.</summary>
     public void Process()
     {
         if (!scrollEnd) return;
-        if (textOutput != null && OutputPosition() != MaxScrollV()) Host.Set(textOutput, "position", MaxScrollV());
+        if (view?.HasLog == true) view.ScrollToEnd();
         scrollEnd = false;
     }
 
-    bool InputFocused => textInput != null && Rt.ToNumber(Host.Get(textInput, "focused")) != 0;      // GetFocused (asuicomponent.cpp)
+    bool InputFocused => view?.InputFocused == true;
     /// <summary>The input has the focus (typing goes to this window).</summary>
     public bool InputActive => InputFocused;
-
-    /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): losing it clears the stage focus.</summary>
-    void SetFocused(AsObject c, int n)
-    {
-        Host.Set(c, "focused", n);
-        if (n == 0) Host.Set(Host.Player.Stage, "focus", null);
-    }
 
     /// <summary>
     /// vfunc_13 (:810), a key pressed while the window is shown: Return (FUN_141a17700) and Escape (FUN_141a12260); true =
@@ -823,8 +767,8 @@ public sealed class MessengerController : UiController
     /// </summary>
     bool WhisperKey()
     {
-        if (textInput == null || InputFocused) return false;
-        SetFocused(textInput, 1);
+        if (!HasInput || InputFocused) return false;
+        view.FocusInput(true);
         BeginWhisper(Browser.WhisperTarget);
         return true;
     }
@@ -841,7 +785,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     bool SpaceKey()
     {
-        if (textInput == null || !InputFocused) return false;
+        if (!HasInput || !InputFocused) return false;
         switch (InputChatType())
         {
             case Social: case Party: case Guild: case World: case Channel: case Super: case GuildMegaphone:
@@ -861,7 +805,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     int InputChatType()
     {
-        string text = UserCommands.Trim(Rt.ToString(Host.Get(textInput, "text")));
+        string text = UserCommands.Trim(view.InputText);
         if (text.Length < 2 || text[0] != '/') return UserCommands.NoChatType;
         int type = Commands.ChatType(text);
         return IsTypeHidden(type) ? TypeAt(FirstSubjectIndex()) : type;
@@ -877,7 +821,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     bool TabKey()
     {
-        if (textInput == null || !InputFocused) return false;
+        if (!HasInput || !InputFocused) return false;
         NextTarget();
         return true;
     }
@@ -889,9 +833,9 @@ public sealed class MessengerController : UiController
     /// </summary>
     void NextTarget()
     {
-        if (subject == null) return;
-        uint count = (uint)Rt.ToNumber(Host.Get(subject, "menuRowCount"));
-        uint next = (uint)Rt.ToNumber(Host.Get(subject, "selectedIndex")) + 1;
+        if (!HasTargets) return;
+        uint count = view.TargetMenuRows;
+        uint next = (uint)view.SelectedTarget + 1;
         if (next >= count) next = 0;
         int type = TypeAt((int)next);
         if (type == Super && !Browser.HasSuperChatItem())
@@ -906,7 +850,7 @@ public sealed class MessengerController : UiController
     /// </summary>
     void HistoryKey(bool up)
     {
-        if (textInput == null || !InputFocused) return;
+        if (!HasInput || !InputFocused) return;
         if (!Browser.GetHistoryEntry(up, out var entry)) return;
         inputLinks.Clear();
         inputLinks.AddRange(entry.Links);
@@ -916,10 +860,10 @@ public sealed class MessengerController : UiController
     /// <summary>FUN_141a17700 (:2446): an open emoticon preview takes Return while typing; else FUN_141a11e30.</summary>
     void ReturnKey()
     {
-        if (textInput == null) return;
-        if (emoticonPreview != null && InputFocused && Rt.ToBoolean(Host.Get(emoticonPreview, "visible")))
+        if (!HasInput) return;
+        if (InputFocused && view.EmoticonPreviewOpen)
         {
-            Host.Invoke("pushChatEmoticon");
+            view.PushEmoticon();
             return;
         }
         Submit();
@@ -939,20 +883,20 @@ public sealed class MessengerController : UiController
         if (InputFocused)
         {
             RemoveUnlistedLinks();
-            string text = Escape(Rt.ToString(Host.Get(textInput, "text")));
-            string html = MessengerBrowser.RemoveChatTags(Rt.ToString(Host.Get(textInput, "htmlText")));
+            string text = Escape(view.InputText);
+            string html = MessengerBrowser.RemoveChatTags(view.InputHtml);
             text = UserCommands.Trim(text);
             if (text.Length > 0) SubmitLine(text, html, true);
             Release();
             return;
         }
         BringToFront();
-        if (Browser.LastChannel == 4) { SetFocused(textInput, 1); BeginWhisper(Browser.WhisperTarget); return; }
-        if (Browser.LastChannel == 0x1a) { SetFocused(textInput, 1); BeginTalk(Browser.TalkTarget); return; }
-        int length = Rt.ToString(Host.Get(textInput, "text")).Length;
-        SetFocused(textInput, 1);
+        if (Browser.LastChannel == 4) { view.FocusInput(true); BeginWhisper(Browser.WhisperTarget); return; }
+        if (Browser.LastChannel == 0x1a) { view.FocusInput(true); BeginTalk(Browser.TalkTarget); return; }
+        int length = view.InputText.Length;
+        view.FocusInput(true);
         FocusAndSetSelection(length, length);
-        Validate(textInput);
+        view.InputChanged();
     }
 
     /// <summary>m_inputHistory (+0x1f8): the links <see cref="AppendToInput"/> put in the input; cleared when the input is
@@ -968,16 +912,16 @@ public sealed class MessengerController : UiController
     /// </summary>
     public void AppendToInput(string link)
     {
-        if (textInput == null) return;
-        int max = (int)Rt.ToNumber(Host.Get(textInput, "maxChars"));
-        if (Rt.ToString(Host.Get(textInput, "text")).Length >= max) return;
-        string html = Rt.ToString(Host.Get(textInput, "htmlText")) + link + " ";
+        if (!HasInput) return;
+        int max = view.MaxInput;
+        if (view.InputText.Length >= max) return;
+        string html = view.InputHtml + link + " ";
         if (!FitsWithoutTags(html, max)) return;
-        Host.Set(textInput, "htmlText", html);
-        Validate(textInput);
-        int length = Rt.ToString(Host.Get(textInput, "text")).Length;
+        view.InputHtml = html;
+        view.InputChanged();
+        int length = view.InputText.Length;
         if (length > 0) { BringToFront(); FocusAndSetSelection(length, length); }
-        Validate(textInput);
+        view.InputChanged();
         inputLinks.Add(link);
     }
 
@@ -1003,8 +947,8 @@ public sealed class MessengerController : UiController
     /// </summary>
     void RemoveUnlistedLinks()
     {
-        if (textInput == null || !InputFocused || inputLinks.Count == 0) return;
-        string html = Rt.ToString(Host.Get(textInput, "htmlText"));
+        if (!HasInput || !InputFocused || inputLinks.Count == 0) return;
+        string html = view.InputHtml;
         if (string.IsNullOrEmpty(html)) return;
         bool changed = false;
         foreach (var link in MessengerBrowser.FindLinks(html, "<A HREF=", "/A>"))
@@ -1014,12 +958,12 @@ public sealed class MessengerController : UiController
             changed = true;
         }
         if (!changed) return;
-        Host.Set(textInput, "htmlText", html);
-        Validate(textInput);
-        if (Rt.ToString(Host.Get(textInput, "text")).Length == 0)
+        view.InputHtml = html;
+        view.InputChanged();
+        if (view.InputText.Length == 0)
         {
-            Host.Set(textInput, "htmlText", "<Font></Font>");
-            Validate(textInput);
+            view.InputHtml = "<Font></Font>";
+            view.InputChanged();
         }
     }
 
@@ -1027,9 +971,9 @@ public sealed class MessengerController : UiController
     /// selection.</summary>
     void FocusAndSetSelection(int begin, int end)
     {
-        if (!InputFocused) SetFocused(textInput, 1);
-        Validate(textInput);
-        if (Host.Get(textInput, "textField") is AsObject tf) Host.Invoke(tf, "setSelection", begin, end);
+        if (!InputFocused) view.FocusInput(true);
+        view.InputChanged();
+        view.SelectInput(begin, end);
     }
 
     /// <summary>FUN_141842320 (texttohtml.cpp:708): "&lt;" and "&gt;" as their entities.</summary>
@@ -1139,16 +1083,16 @@ public sealed class MessengerController : UiController
         string line = box.ArgString(0, "");
         SendChat(type, line, "", 0);
         Browser.RecordHistory(line, inputLinks);
-        if (textInput != null)
+        if (HasInput)
         {
-            Host.Set(textInput, "htmlText", "");
-            Validate(textInput);
+            view.InputHtml = "";
+            view.InputChanged();
         }
         return true;
     }
 
     /// <summary>FUN_141a144a0 (:1896): the type of the target list's selected row, else the first type.</summary>
-    int SelectedType() => subject != null ? TypeAt((int)Rt.ToNumber(Host.Get(subject, "selectedIndex"))) : TypeAt(FirstSubjectIndex());
+    int SelectedType() => HasTargets ? TypeAt(view.SelectedTarget) : TypeAt(FirstSubjectIndex());
 
     UserCommands Commands => Model?.Tables.UserCommands ?? UserCommands.Empty;
 
@@ -1306,8 +1250,8 @@ public sealed class MessengerController : UiController
     {
         if (Browser.GetCurrentName() != Name) return;
         if (!InputFocused && InputBlocked()) return;
-        if (subject == null) return;
-        Host.Set(subject, "selectedIndex", IndexOfType(type));
+        if (!HasTargets) return;
+        view.SelectedTarget = IndexOfType(type);
         SubjectChanged();
     }
 
@@ -1321,9 +1265,9 @@ public sealed class MessengerController : UiController
     /// </summary>
     void SubjectChanged()
     {
-        if (textInput == null) return;                       // FUN_1422dc2d0: the movie is loaded
-        string html = Rt.ToString(Host.Get(textInput, "htmlText"));
-        string text = Rt.ToString(Host.Get(textInput, "text"));
+        if (!HasInput) return;                       // FUN_1422dc2d0: the movie is loaded
+        string html = view.InputHtml;
+        string text = view.InputText;
         if (text.Length > 0 && text[0] == '/')
         {
             int space = text.IndexOf(' ');
@@ -1331,9 +1275,9 @@ public sealed class MessengerController : UiController
             else html = "";
         }
         SetInputText(html, true);
-        if (subject != null)
+        if (HasTargets)
         {
-            targetSelectedIndex = (int)Rt.ToNumber(Host.Get(subject, "selectedIndex"));
+            targetSelectedIndex = view.SelectedTarget;
             UpdateSuperWorldChatEffect();
         }
     }
@@ -1341,10 +1285,10 @@ public sealed class MessengerController : UiController
     /// <summary>SetInputText (:2470): the input's html text; with bSelectEnd the caret after it; then validated.</summary>
     void SetInputText(string html, bool selectEnd)
     {
-        if (textInput == null) return;
-        Host.Set(textInput, "htmlText", html);
+        if (!HasInput) return;
+        view.InputHtml = html;
         if (selectEnd && html.Length > 0) FocusAndSetSelection(html.Length, html.Length);
-        Validate(textInput);
+        view.InputChanged();
     }
 
     /// <summary>BeginWhisper (@0x141a17900, :2482): "{whisper command} " or "{whisper command} {target} " (common 0xaa5).</summary>
@@ -1417,8 +1361,8 @@ public sealed class MessengerController : UiController
     /// <summary>The mode was turned on or off: a whisper or club line being typed shows its target the new way.</summary>
     public override void OnStreamerModeChanged()
     {
-        if (textInput == null || Host?.Entity == null || Model == null) return;
-        string text = Rt.ToString(Host.Get(textInput, "text")), html = Rt.ToString(Host.Get(textInput, "htmlText"));
+        if (!HasInput || Host?.Entity == null || Model == null) return;
+        string text = view.InputText, html = view.InputHtml;
         int at = TargetStart(text, out _);
         if (at < 0) { placedLabel = ""; return; }
         string shown = text;
@@ -1452,9 +1396,9 @@ public sealed class MessengerController : UiController
     {
         if (!InputFocused) return false;
         inputLinks.Clear();
-        SetFocused(textInput, 0);
-        Host.Set(textInput, "htmlText", "<FONT></FONT>");
-        Validate(textInput);
+        view.FocusInput(false);
+        view.InputHtml = "<FONT></FONT>";
+        view.InputChanged();
         return true;
     }
 
@@ -1729,7 +1673,7 @@ public sealed class MessengerController : UiController
         var cli = Browser.ChatEmoticons;
         if (cli == null || !cli.IsEmoticonUsable(emo.Id)) return;
         ShowEmoticonPreview(new[] { emo });
-        Host.Invoke("setTopMostLayer");       // UIDialog::SetTopMostLayer (@0x1419235d0)
+        view.ToFront();                       // UIDialog::SetTopMostLayer (@0x1419235d0)
     }
 
     /// <summary>
@@ -1745,9 +1689,9 @@ public sealed class MessengerController : UiController
         string size = emo.Width != 0 || emo.Height != 0 ? $"width='{emo.Width}' height='{emo.Height}'" : "";
         string line = $"<img src='img://emoticon:{emo.Id}' vspace='{emo.VSpace}' {size} />";
         string prefix = "";
-        if (textInput != null)
+        if (HasInput)
         {
-            string input = UserCommands.Trim(Rt.ToString(Host.Get(textInput, "text")));
+            string input = UserCommands.Trim(view.InputText);
             if (input.Length > 0 && input[0] == '/')
             {
                 int pos = 0;
@@ -1769,20 +1713,15 @@ public sealed class MessengerController : UiController
         if (emoticons.Count == 0) return;
         var cli = Browser.ChatEmoticons;
         if (cli == null || Host?.Entity == null) return;
-        var arr = new List<object>();
-        foreach (var e in emoticons)
-            arr.Add(new Dictionary<string, object>
-            {
-                ["id"] = e.Id, ["imgPath"] = e.ImagePath, ["width"] = e.Width, ["height"] = e.Height,
-                ["favorite"] = cli.IsEmoticonFavorite(e.Id),
-            });
-        Host.Invoke("openChatEmoticonPreview", new Dictionary<string, object> { ["emoticonDatas"] = arr });
+        var pictures = new List<ChatEmoticonPicture>(emoticons.Count);
+        foreach (var e in emoticons) pictures.Add(new(e.Id, e.ImagePath, e.Width, e.Height, cli.IsEmoticonFavorite(e.Id)));
+        view.OpenEmoticonPreview(pictures);
     }
 
     /// <summary>CloseEmoticonPreview (@0x141a13940).</summary>
     public void CloseEmoticonPreview()
     {
-        if (Host?.Entity != null) Host.Invoke("closeChatEmoticonPreview");
+        if (Host?.Entity != null) view?.CloseEmoticonPreview();
     }
 
     /// <summary>FUN_141a0f180 (:1217) -> UIDialog::FUN_141926620 (uidialog.cpp:1056): the align type and offsets from the
