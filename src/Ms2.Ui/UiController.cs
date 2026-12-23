@@ -197,13 +197,19 @@ public abstract class UiController
     protected bool BindWebGuideButton(string name, int n = 0, object root = null)
     {
         if (Host.Child(name, root) is not { } button) return false;
-        string url = Model.IsFeatureEnabled(WebGuideFeature) ? Model.Tables.WebGuides.Find(TypeNameWithIndex(n)) : null;
-        if (url == null) { Host.SetVisible(button, false); return false; }
+        if (!HasWebGuide(n)) { Host.SetVisible(button, false); return false; }
         Host.SetVisible(button, true);
         Func<object[], object> click = _ => { NavigateToGuide(TypeNameWithIndex(n)); return null; };
         Host.Invoke(button, "addEventListener", "buttonClick", click, false, 0, false);   // ASButton::AddClickHandler
         return true;
     }
+
+    /// <summary>Whether <see cref="BindWebGuideButton"/> shows its button; for windows that are not their movie.</summary>
+    protected bool HasWebGuide(int n = 0) =>
+        Model.IsFeatureEnabled(WebGuideFeature) && Model.Tables.WebGuides.Find(TypeNameWithIndex(n)) != null;
+
+    /// <summary>A click on that button.</summary>
+    protected void OpenWebGuide(int n = 0) => NavigateToGuide(TypeNameWithIndex(n));
 
     /// <summary>FUN_140d01960 (@0x140d01960) and UIWebBrowser::NavigateToGuide (@0x141b50490): the page of the guide row
     /// <paramref name="key"/> in the web browser (0x4e6a, Navigate(url, true)); nothing without a row or a browser.</summary>
@@ -393,6 +399,23 @@ public abstract class UiController
 
     /// <summary><see cref="MovieGroup"/>'s main.gfx and CommonPostDisplay.</summary>
     public const int MainGroup = 2, PostDisplayGroup = 3;
+
+    /// <summary>
+    /// The frame rate of the root movies the entities' movies are loaded into (main.gfx, CommonHeadUpDisplay, CommonDamageText,
+    /// CommonPostDisplay and Background: every <see cref="MovieGroup"/> used has 60 in its header). A loaded movie plays at its
+    /// root's rate, whatever its own header says: MovieImpl has one FrameTime, set from the level-0 movie only
+    /// (sfr_gfx_01i.cpp:3177), and Advance runs every timeline on it (:4061-4104).
+    /// </summary>
+    public const double RootFrameRate = 60;
+
+    /// <summary>The rate this controller's movie plays at: its root's, or its own header's for a movie that is a root itself
+    /// (<see cref="LoadLayer"/> -1: the tooltip and mouse cursor movies, 24).</summary>
+    public double MovieFrameRate(double headerRate) => LoadLayer < 0 ? headerRate : RootFrameRate;
+
+    /// <summary><see cref="MovieFrameRate(double)"/> by the movie's name, for the windows drawn without a movie.</summary>
+    public static double MovieFrameRate(string movie, double headerRate) =>
+        string.Equals(movie, "commontooltip", StringComparison.OrdinalIgnoreCase) || string.Equals(movie, "commonmousecursor", StringComparison.OrdinalIgnoreCase)
+            ? headerRate : RootFrameRate;
 
     static long layerClock;
 

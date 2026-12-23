@@ -138,6 +138,21 @@ public class VipDialogTests
 
             Assert.That(c.GetTooltip(new object[] { "benefitItem", firstBenefit.Id }), Is.Not.Null);
             Assert.That(c.GetTooltip(new object[] { "effectIcon" }), Is.Not.Null);
+
+            // uivipdialog.cpp:182-192: the item beside the worn one, with the benefit's own period
+            var asked = new List<Ms2.Ui.Items.Item>();
+            c.WornFor = i => { asked.Add(i); return Ms2.Ui.Items.Item.Create(tables.Items, firstBenefit.ItemId, 1); };
+            var both = c.GetTooltip(new object[] { "benefitItem", firstBenefit.Id });
+            Assert.That(both["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+            Assert.That(asked.Select(i => (i.ItemId, (int)i.Count)), Is.EqualTo(new[]
+                { (firstBenefit.ItemId, Math.Min(firstBenefit.ItemCount, (int)tables.Items.Get(firstBenefit.ItemId).SlotMax)) }));
+            c.WornFor = _ => null;
+            foreach (var b in tables.Vip.BenefitItems.Where(b => b.ItemPeriod > 0))
+            {
+                var want = new Ms2.Ui.Items.ItemTooltip(model, 4);
+                want.SetUsePeriodMinutes(b.ItemId, b.ItemPeriod);
+                Assert.That(c.GetTooltip(new object[] { "benefitItem", b.Id })["itemUsePeriod"], Is.EqualTo(want.Data["itemUsePeriod"]), "benefit " + b.Id);
+            }
             Assert.That(rt.Errors, Is.Empty);
         }
         finally

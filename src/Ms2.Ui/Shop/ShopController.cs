@@ -664,6 +664,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             {
                 item.Count = (uint)Math.Max(r.Bundle, 0);         // SetCount(m_b8)
                 item.Slot = i;                                    // FUN_140db6db0
+                item.ShopLife = r.Life;                           // CNpcShopProductCli::ReadPacket mode 1 (FUN_14052b870)
                 item.Record = r.Item;
                 if (r.Item != null) { item.EnchantLevel = r.Item.Enchant.Level; item.UnlimitedEnchantLevel = r.Item.LimitBreak.Level; }
             }
@@ -1391,6 +1392,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var param = new MarketBillParam { Type = 3, DialogId = 0x4e3b, Currency = currency, ShopId = info.ShopId, SourceKind = 4 };
         param.Rows.Add(row);
         param.Buy = (pa, _) => QueueMeratBuys(pa, false, "", "");
+        param.Tooltip = (args, _) => BillTooltip(args);
         param.GiftBuy = (pa, _, name, msg) => QueueMeratBuys(pa, true, name, msg);
         OpenMarketBill?.Invoke(param);
         return true;
@@ -2654,7 +2656,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         if (p.Item.Data.Type == 1 && (info.ComparesItems || type == 2)) rhsFlags |= 0x4800;
         var record = Wearer?.Invoke();
         var equipment = WornEquipment.Of(record, Model.Tables.Items);
-        var worn = (rhsFlags & 0x4800) != 0 ? equipment?.ForCompare(p.Item, Model.Tables.ItemModels, ShiftHeld()) : null;
+        var worn = equipment?.ForCompare(p.Item, Model.Tables.ItemModels, ShiftHeld());
         var t = new ItemTooltip(Model, rhsFlags)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
@@ -2668,15 +2670,13 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             if (!string.IsNullOrEmpty(req))
                 t.ShopGuideText = Common("s_shop_tooltip_require_achieve", req);   // FUN_1409dbc30 (astooltip.cpp:506)
         }
-        if (!t.FillCompare(worn, p.Item)) return null;
-        t.SetEnablePreviewBoth(null, p.Item);
-        return t.Data;
+        return MeratProductTooltip.FillCompared(t, Model.Tables, worn, p.Item, 4, rhsFlags, caption: true, preview: true) ? t.Data : null;
     }
 
     /// <summary>vfunc_49's star item row (productType 1, uishopdialog.cpp:1311-1327): FindMeratItem by the serial, both tooltips
-    /// with flags 4 (no compare), the s_shop_tooltip_require_achieve line while the premium product's achievement is not reached
+    /// with flags 4, the s_shop_tooltip_require_achieve line while the premium product's achievement is not reached
     /// (FUN_140ebfb90), then the item tooltip (FUN_141349210) of the row's preview item (FUN_141b05180) and SetEnablePreview.</summary>
-    IDictionary<string, object> MeratTooltip(int serial)
+    IDictionary<string, object> MeratTooltip(int serial, bool hover = true)
     {
         var m = FindMeratItem(serial);
         var prem = m?.Product;
@@ -2684,19 +2684,29 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         var item = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);   // FUN_141b05180
         if (item == null) return null;
         var record = Wearer?.Invoke();
+        var equipment = WornEquipment.Of(record, Model.Tables.Items);
         var t = new ItemTooltip(Model, 4)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
+            OwnerWearsUid = uid => equipment?.Wears(uid) == true,
+            OwnerEquipment = equipment,
             ShiftHeld = ShiftHeld,
         };
-        if (prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
+        if (hover && prem.AchieveId != 0 && !HasAchieve(prem.AchieveId, prem.AchieveGrade))
         {
             string req = RequireAchieveTooltipText(prem.AchieveId, prem.AchieveGrade);
             if (!string.IsNullOrEmpty(req)) t.ShopGuideText = Common("s_shop_tooltip_require_achieve", req);   // FUN_1409dbc30
         }
-        if (!t.FillCompare(null, item)) return null;
-        t.SetEnablePreviewBoth(null, item);
-        return t.Data;
+        var worn = equipment?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
+        return MeratProductTooltip.FillCompared(t, Model.Tables, worn, item, 4, 4, caption: true, preview: hover) ? t.Data : null;
+    }
+
+    /// <summary>BillTooltip (@0x141af8440, uishopdialog.cpp:1483): a bill row's star item by the row object's serialID, as in the
+    /// list without the trophy and preview lines; nothing once the shop is closed.</summary>
+    IDictionary<string, object> BillTooltip(object[] args)
+    {
+        var row = Arg(args, 0);
+        return IsClosed || Host == null || Rt.IsNullish(row) ? null : MeratTooltip(ToInt(Host.Get(row, "serialID")), hover: false);
     }
 
     /// <summary>The common string keys of the reset countdown ids.</summary>
