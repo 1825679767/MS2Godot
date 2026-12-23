@@ -446,12 +446,16 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     public string TooltipText(QuestHit h) => h.Part switch
     {
         QuestSpot.SettingBox => SettingTooltip(h.Index),
+        QuestSpot.Action => Actions[h.Index].Tooltip,
         QuestSpot.Row or QuestSpot.Check when Row(h.Index) is var n && n.Renderer == QuestRow && NameWidth?.Invoke(n.Label) > NameRoom => n.Label,
         _ => null,
     };
 
     /// <summary>The part a text tooltip stands at, on which side of it, and how long it stays when that is not left to the layer.</summary>
-    public (double X, double Y, double Width, double Height, int Align, int? StayMs) TooltipPlace(QuestHit h) =>
-        h.Part == QuestSpot.SettingBox ? (BoxX, BoxY + BoxInset + h.Index * BoxStep, BoxWidth, BoxHeight, TooltipAlign, TooltipMs)
-            : (ListX, ListY + (h.Index - List.First) * RowHeight, RowWidth, RowHeight, RowTooltipAlign, null);
+    public (double X, double Y, double Width, double Height, int Align, int? StayMs) TooltipPlace(QuestHit h) => h.Part switch
+    {
+        QuestSpot.SettingBox => (BoxX, BoxY + BoxInset + h.Index * BoxStep, BoxWidth, BoxHeight, TooltipAlign, TooltipMs),
+        QuestSpot.Action => (ActionX(h.Index), ActionY, ActionWidth, ActionHeight, TooltipAlign, TooltipMs),
+        _ => (ListX, ListY + (h.Index - List.First) * RowHeight, RowWidth, RowHeight, RowTooltipAlign, null),
+    };
 }

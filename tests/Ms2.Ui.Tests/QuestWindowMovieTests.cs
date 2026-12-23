@@ -348,6 +348,35 @@ public class QuestWindowMovieTests
         Assert.That(told, Is.GreaterThan(0));
     }
 
+    /// <summary>The mouse over every part of the window, and over every button a quest can have: both explain the same things.</summary>
+    [Test, GameData]
+    public void EveryPartExplainsItselfAsInTheMovie()
+    {
+        var p = new Pair();
+        var w = p.Window.Native.Window;
+        Dictionary<QuestHit, (double X, double Y)> Parts()
+        {
+            var found = new Dictionary<QuestHit, (double X, double Y)>();
+            for (double y = 3; y < QuestWindow.Height; y += 6)
+                for (double x = 3; x < QuestWindow.Width; x += 6)
+                {
+                    var hit = w.HitTest(x, y);
+                    // the parts' middles, and all over what is between them
+                    if (hit.Part is QuestSpot.Body or QuestSpot.Detail or QuestSpot.DragBar) { if (((int)x / 6) % 12 == 5 && ((int)y / 6) % 6 == 3) found[new QuestHit(hit.Part, (int)(1000 * y + x))] = (x, y); }
+                    else if (!found.ContainsKey(hit) && w.HitTest(x + 6, y + 6) == hit) found[hit] = (x + 6, y + 6);
+                }
+            return found;
+        }
+        foreach (var (hit, (x, y)) in Parts()) p.Do($"over {hit}", j => j.Hover(x, y));
+        var state = p.Movie.State;
+        foreach (var q in state.Records.Where(r => r.IsActive && r.Id % 4 != 0).GroupBy(r => r.Id % 28).Select(g => g.First()).ToList())
+        {
+            p.Do("quest " + q.Id, j => { j.Hover(2, 700); j.C.SetSubTab(1); j.C.SelectQuest(q.Id); j.Pass(4); }, picked: true);
+            foreach (var (hit, (x, y)) in Parts()) if (hit.Part == QuestSpot.Action) p.Do($"over {w.Actions[hit.Index].Name}", j => j.Hover(x, y), picked: true);
+        }
+        p.Done();
+    }
+
     [Test, GameData]
     public void TrackingAsksFirstAndTellsWhenNoMoreFit()
     {

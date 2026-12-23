@@ -13,8 +13,8 @@ public enum QuestDirty
 /// <summary>One goal of the shown quest: its text (html), and the binding of its item's slot or an empty text.</summary>
 public readonly record struct QuestGoal(string Text, string Binding);
 
-/// <summary>One of the shown quest's buttons: its label's key and the callback it reports.</summary>
-public readonly record struct QuestAction(string Name, string Label, string Callback);
+/// <summary>One of the shown quest's buttons: its label's key and the callback it reports. Tooltip: what it explains itself with, null for nothing.</summary>
+public readonly record struct QuestAction(string Name, string Label, string Callback, string Tooltip = null);
 
 /// <summary>
 /// The quest journal without its places: what it shows, what a click does to it and what it reports, the same for every layout
@@ -282,10 +282,10 @@ public abstract class QuestWindowState : IQuestWindow
     {
         new("giveup", "$s_quest_giveup", "onGiveUpQuest"),
         new("gotoNpc", "$s_quest_guide_move_field", "onGotoNpc"),
-        new("gotoDungeon", "$s_quest_guide_move_dungeon", "onGotoDungeon"),
+        new("gotoDungeon", "$s_quest_guide_move_dungeon", "onGotoDungeon", "$s_quest_guide_tooltip_goto_dungeon"),
         new("gotoReEntry", "$s_quest_guide_move_reentry", "onGotoReEntry"),
         new("gotoDispatch", "$s_quest_guide_dispatch", "onGotoDispatch"),
-        new("partyFind", "$s_quest_guide_party_find", "onGotoFindParty"),
+        new("partyFind", "$s_quest_guide_party_find", "onGotoFindParty", "$s_quest_guide_tooltip_party_search"),
         new("partyFindCancel", "$s_quest_guide_party_find_cancel", "onGotoFindPartyCancel"),
     };
     /// <summary>The labels of all buttons a quest can have.</summary>
