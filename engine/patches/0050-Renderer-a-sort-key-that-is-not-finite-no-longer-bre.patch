@@ -9,22 +9,26 @@ its sorting offset. One NaN in any of them makes the distance NaN. A NaN compare
 SortArray::unguarded_linear_insert() finds no end and reads and writes in front of the list. Only an editor build has a
 test there; an export template ends with SIGSEGV.
 
-A distance that is not finite is now 0 where the lists are filled, in Forward+ and in Mobile. The other sorts of the
-renderer whose key comes from a transform have the same repair: omni, spot and area lights, reflection probes, decals,
-the path tracer's lights and decals, and the y sort of canvas items.
+A distance that is not finite is now 0 where the lists are filled, in Forward+, in Mobile and in Compatibility (the
+fallback on a system without Vulkan). The other sorts of the renderer whose key comes from a transform have the same
+repair: omni, spot and area lights, reflection probes, decals, the path tracer's lights and decals, the particles
+Compatibility sorts by view depth, and the y sort of canvas items.
 
 The feature tag finite_sort_keys says that a build has it.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- core/os/os.cpp                                            | 5 +++++
- servers/rendering/renderer_canvas_cull.cpp                | 3 +++
- .../forward_clustered/render_forward_clustered.cpp        | 4 ++++
- .../renderer_rd/forward_clustered/render_raytracing.cpp   | 5 ++++-
- .../renderer_rd/forward_mobile/render_forward_mobile.cpp  | 4 ++++
- .../rendering/renderer_rd/storage_rd/light_storage.cpp    | 8 ++++----
- .../rendering/renderer_rd/storage_rd/texture_storage.cpp  | 3 ++-
- 7 files changed, 26 insertions(+), 6 deletions(-)
+ core/os/os.cpp                                                               |  5 +++++
+ drivers/gles3/rasterizer_scene_gles3.cpp                                     | 10 +++++++---
+ drivers/gles3/storage/particles_storage.h                                    |  4 +++-
+ drivers/gles3/storage/texture_storage.cpp                                    |  3 ++-
+ servers/rendering/renderer_canvas_cull.cpp                                   |  3 +++
+ servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp |  4 ++++
+ servers/rendering/renderer_rd/forward_clustered/render_raytracing.cpp        |  5 ++++-
+ servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp       |  4 ++++
+ servers/rendering/renderer_rd/storage_rd/light_storage.cpp                   |  8 ++++----
+ servers/rendering/renderer_rd/storage_rd/texture_storage.cpp                 |  3 ++-
+ 10 files changed, 38 insertions(+), 11 deletions(-)
 
 diff --git a/core/os/os.cpp b/core/os/os.cpp
 index 795f40d..e962986 100644
@@ -42,6 +46,77 @@ index 795f40d..e962986 100644
  	// Marker of the path tracer world unit scale (rendering/pathtracing/world_unit_scale): a project that sets its light
  	// energies for the scale can check that the tracer applies it.
  	if (p_feature == "pt_world_unit_scale") {
+diff --git a/drivers/gles3/rasterizer_scene_gles3.cpp b/drivers/gles3/rasterizer_scene_gles3.cpp
+index 68ee565..5bb63e2 100644
+--- a/drivers/gles3/rasterizer_scene_gles3.cpp
++++ b/drivers/gles3/rasterizer_scene_gles3.cpp
+@@ -1356,6 +1356,10 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
+ 			}
+ 			inst->depth = p_render_data->cam_transform.origin.distance_to(center) - inst->sorting_offset;
+ 		}
++		if (unlikely(!Math::is_finite(inst->depth))) {
++			// The sorts below read past the start of the list when a depth is NaN, as NaN compares false with everything.
++			inst->depth = 0;
++		}
+ 		uint32_t depth_layer = CLAMP(int(inst->depth * 16 / z_max), 0, 15);
+ 
+ 		uint32_t flags = inst->base_flags; //fill flags if appropriate
+@@ -1898,7 +1902,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
+ 				}
+ 
+ 				scene_state.omni_light_sort[r_omni_light_count].instance = li;
+-				scene_state.omni_light_sort[r_omni_light_count].depth = distance;
++				scene_state.omni_light_sort[r_omni_light_count].depth = likely(Math::is_finite(distance)) ? distance : 0; // A NaN breaks the sort.
+ 				r_omni_light_count++;
+ 			} break;
+ 			case RSE::LIGHT_SPOT: {
+@@ -1921,7 +1925,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
+ 				}
+ 
+ 				scene_state.spot_light_sort[r_spot_light_count].instance = li;
+-				scene_state.spot_light_sort[r_spot_light_count].depth = distance;
++				scene_state.spot_light_sort[r_spot_light_count].depth = likely(Math::is_finite(distance)) ? distance : 0; // A NaN breaks the sort.
+ 				r_spot_light_count++;
+ 			} break;
+ 			case RSE::LIGHT_AREA: {
+@@ -1944,7 +1948,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
+ 				}
+ 
+ 				scene_state.area_light_sort[r_area_light_count].instance = li;
+-				scene_state.area_light_sort[r_area_light_count].depth = distance;
++				scene_state.area_light_sort[r_area_light_count].depth = likely(Math::is_finite(distance)) ? distance : 0; // A NaN breaks the sort.
+ 				r_area_light_count++;
+ 			} break;
+ 		}
+diff --git a/drivers/gles3/storage/particles_storage.h b/drivers/gles3/storage/particles_storage.h
+index d17791b..7e5aa8e 100644
+--- a/drivers/gles3/storage/particles_storage.h
++++ b/drivers/gles3/storage/particles_storage.h
+@@ -68,7 +68,9 @@ private:
+ 	struct ParticlesViewSort {
+ 		Vector3 z_dir;
+ 		bool operator()(const ParticleInstanceData3D &p_a, const ParticleInstanceData3D &p_b) const {
+-			return z_dir.dot(Vector3(p_a.xform[3], p_a.xform[7], p_a.xform[11])) < z_dir.dot(Vector3(p_b.xform[3], p_b.xform[7], p_b.xform[11]));
++			const real_t a = z_dir.dot(Vector3(p_a.xform[3], p_a.xform[7], p_a.xform[11]));
++			const real_t b = z_dir.dot(Vector3(p_b.xform[3], p_b.xform[7], p_b.xform[11]));
++			return (likely(Math::is_finite(a)) ? a : 0) < (likely(Math::is_finite(b)) ? b : 0); // A NaN breaks the sort.
+ 		}
+ 	};
+ 
+diff --git a/drivers/gles3/storage/texture_storage.cpp b/drivers/gles3/storage/texture_storage.cpp
+index 3cda29d..4614630 100644
+--- a/drivers/gles3/storage/texture_storage.cpp
++++ b/drivers/gles3/storage/texture_storage.cpp
+@@ -3121,7 +3121,8 @@ void TextureStorage::update_decal_buffer(const PagedArray<RID> &p_decals, const
+ 
+ 		decal_sort[decal_count].decal_instance = decal_instance;
+ 		decal_sort[decal_count].decal = decal;
+-		decal_sort[decal_count].depth = distance - decal_instance->sorting_offset;
++		const real_t depth = distance - decal_instance->sorting_offset;
++		decal_sort[decal_count].depth = likely(Math::is_finite(depth)) ? depth : 0; // A NaN breaks the sort.
+ 		decal_count++;
+ 	}
+ 
 diff --git a/servers/rendering/renderer_canvas_cull.cpp b/servers/rendering/renderer_canvas_cull.cpp
 index 9a0c442..5aac506 100644
 --- a/servers/rendering/renderer_canvas_cull.cpp

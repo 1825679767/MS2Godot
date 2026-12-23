@@ -404,11 +404,12 @@ list. An editor build has a test there, prints "bad comparison function; sorting
 template has none and ends with SIGSEGV (GitHub issue #249). Whether it happens depends on the place the draw has in the
 list, so a NaN can go unnoticed for minutes. It happens on `safe` and on `separate`.
 
-The fix: a distance that is not finite becomes 0 where the lists are filled, in Forward+ and in Mobile, for both sort
-kinds. The other sorts of the renderer whose key comes from a transform have the same repair: omni, spot and area lights,
-reflection probes, decals, the path tracer's lights and decals, and the y sort of canvas items. The cost in the fill is
-one compare per instance: 2.15 ns before and 2.50 ns with it in a loop of the same shape, 1.8 us for 5000 instances. The
-engine reports the feature tag `finite_sort_keys`.
+The fix: a distance that is not finite becomes 0 where the lists are filled, in Forward+, in Mobile and in Compatibility
+(the fallback on a system without Vulkan), for both sort kinds. The other sorts of the renderer whose key comes from a
+transform have the same repair: omni, spot and area lights, reflection probes, decals, the path tracer's lights and
+decals, the particles Compatibility sorts by view depth, and the y sort of canvas items. A finite distance keeps every
+bit. The cost in the fill is one compare per instance: 2.1 ns before and 2.5 to 2.75 ns with it in a loop of the same
+shape, at most 3 us for 5000 instances. The engine reports the feature tag `finite_sort_keys`.
 
 The game does not depend on the patch: `AlphaSortGuard` puts one draw in each world that the sort always finds first, and
 the loaders take values that are not finite out of the models. Both stay for the engines without the patch.
@@ -421,6 +422,7 @@ template takes no `--path`. The export below is a small C# project with one such
 |---|---|---|
 | Repro in the editor, separate, 3 runs | 5, 5, 5 sort errors | none |
 | Repro in the editor, safe, 3 runs | 5, 5, 5 sort errors | none |
+| Repro in the editor, Compatibility, seeds 249, 1 and 2 | 5, 3, 1 sort errors | none |
 | `game/tests/alpha_sort_guard.tscn`, the world without the guard | 24 sort errors | none |
 | Export: NaN sorting offset, box, transform, or all three | 4 of 4 end with SIGSEGV | 4 of 4 run to the end |
 
