@@ -579,7 +579,10 @@ public partial class Player
         bool mountOnGround = Grounded && !jumping;
         if (Mount.Data.HideRider) SetHideReason(HideReasonRide, false);   // PCBase::vfunc_121 (pcbase.cpp:3402-3404)
         FieldShadows.SetShadowVisible(this, true);                       // StateRide::vfunc_5 (statemanager.cpp:1103)
-        Mount.LoopFx.Stop(RideEffectScope?.Invoke(), StopRideEffect);   // ~Ridee (ridee.cpp:402-406)
+        var rideFx = RideEffectScope?.Invoke();
+        idleRunFx.Stop(rideFx, StopRideEffect);       // ~Ridee (ridee.cpp:392-400)
+        moveRunFx.Stop(rideFx, StopRideEffect);
+        Mount.LoopFx.Stop(rideFx, StopRideEffect);   // ~Ridee (ridee.cpp:402-406)
         MountEffectKeys.Clear();     // the ridee's ~PCBase: FUN_141679e90, its kept ani_eff_ effects (pcbase.cpp:831)
         mountKeyAnim = null;         // the next mount's sequence is a new activation
         RemoveChild(Mount.Visual);
@@ -693,13 +696,15 @@ public partial class Player
     public Func<long> CurrentEp;
     /// <summary>The field's useEPSkill (CFieldData m_nA4); null reads the default 1.</summary>
     public Func<bool> FieldUsesEp;
-    /// <summary>CEffectService::InsertEffect of a ride effect at the mount; returns how long it plays (0 when not played).</summary>
-    public Func<string, float> PlayRideEffect;
+    /// <summary>CEffectService::InsertEffect of a ride effect at the mount, for its own life.</summary>
+    public Action<string> PlayRideEffect;
     /// <summary>CEffectService::FUN_1411a49c0 of the row's loopEffect with the mount as the actor (Ridee::vfunc_12): the kept
     /// effect's handle, 0 when it did not spawn; null keeps none.</summary>
     public Func<string, Node3D, int> KeepRideEffect;
     /// <summary>FUN_1411a6060 of a kept ride effect (~Ridee).</summary>
     public Action<int> StopRideEffect;
+    /// <summary>GetGroupEffects of a kept ride effect: whether it still has a live part (<see cref="Ms2.Ui.RideeRunEffect"/>).</summary>
+    public Func<int, bool> RideEffectLive;
     /// <summary>The effect layer the kept ride effects belong to (<see cref="Ms2.Ui.RideeLoopEffect"/>); null keeps none.</summary>
     public Func<object> RideEffectScope;
     /// <summary>The RunX sprint without the EP: notice 0x48 (FUN_141275260(0x48, 1, 0)) and the sound
@@ -710,7 +715,8 @@ public partial class Player
     float mountAnimSpeed = 1f, riderMountSpeed = 1f;
     bool mountWalkMode;
     double runXEpAt = double.NegativeInfinity, runXNoticeAt = double.NegativeInfinity;
-    double runFxUntil = double.NegativeInfinity, runFx2Until = double.NegativeInfinity;
+    readonly Ms2.Ui.RideeRunEffect idleRunFx = new(), moveRunFx = new();   // m_nRunFx, m_nRunFx2
+    Func<string, int> spawnRunFx;                                          // made once: asked each frame of a sprint
 
     /// <summary>MyPC::SendRequestRideMode1(RideOffActionTakeLR(1)) (stateidle.cpp:251, statewalk.cpp:299, statejump.cpp:234/:388,
     /// statefall.cpp:209): wired by LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
@@ -762,7 +768,7 @@ public partial class Player
         mountAnimSpeed = riderMountSpeed = 1f;
         mountWalkMode = false;
         rideOffClimbSentAt = double.NegativeInfinity;
-        runXEpAt = runXNoticeAt = runFxUntil = runFx2Until = double.NegativeInfinity;
+        runXEpAt = runXNoticeAt = double.NegativeInfinity;
     }
 
     /// <summary>StateSwim's RunX sub 0x85: the flag and <see cref="WaterRunner"/> (FUN_1417fb370).</summary>
@@ -795,7 +801,7 @@ public partial class Player
         {
             if (!RunX) PlayRunEffect(d.PressXEffectIdle);
             RunX = true;
-            KeepRunEffect(d.PressXEffectIdleNonstop, ref runFxUntil);
+            KeepRunEffect(idleRunFx, d.PressXEffectIdleNonstop);
             return;
         }
         bool needEp = FieldUsesEp?.Invoke() ?? true, free = d.RunXConsumeEp == 0;
@@ -808,7 +814,7 @@ public partial class Player
         {
             if (!RunX) PlayRunEffect(d.PressXEffectRun);
             RunX = true;
-            KeepRunEffect(d.PressXEffectRunNonstop, ref runFx2Until);
+            KeepRunEffect(moveRunFx, d.PressXEffectRunNonstop);
         }
     }
 
@@ -829,14 +835,12 @@ public partial class Player
     }
 
     /// <summary>m_nRunFx / m_nRunFx2: a new effect group once the last one has no live effect.</summary>
-    void KeepRunEffect(string xml, ref double until)
+    void KeepRunEffect(Ms2.Ui.RideeRunEffect fx, string xml)
     {
-        if (gameTime < until || string.IsNullOrEmpty(xml) || PlayRideEffect == null) return;
-        float len = PlayRideEffect(xml);
-        until = gameTime + (len > 0 ? len : MinRunFxSeconds);
+        if (string.IsNullOrEmpty(xml)) return;
+        spawnRunFx ??= path => Mount?.Visual is { } visual ? KeepRideEffect?.Invoke(path, visual) ?? 0 : 0;
+        fx.Keep(xml, RideEffectScope?.Invoke(), gameTime, RideEffectLive, spawnRunFx, StopRideEffect);
     }
-
-    const float MinRunFxSeconds = 0.6f;
 
     /// <summary>The mount's sub ids with the RunX flag (FUN_141676b70): StateIdle 0xc while it is set (back to 1 once it
     /// clears), StateWalk 0x17 from the frame it is set to the walk's end, StateJump 0x27 the same, StateLand 0x87 when set
