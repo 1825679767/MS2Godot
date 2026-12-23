@@ -361,6 +361,77 @@ public partial class HudTests
         Assert.That(n.LayerShown(layer), Is.EqualTo(on));
     }
 
+    /// <summary>The arrows to marks beside the map, on all sides and from three places of the own player: where the movie has them, their
+    /// turn and their words.</summary>
+    [Test, GameData]
+    public void TheArrowsStandAndPointAsInTheMovie()
+    {
+        var (right, _, up) = NpcView.Axes();
+        Vec3 Ground(double x, double y) => new Vec3((float)(right.X * x + up.X * y), (float)(right.Y * x + up.Y * y), (float)(right.Z * x + up.Z * y));
+        var spots = new List<Vec3>();
+        foreach (double far in new[] { 430.0, 700 }) for (int a = 0; a < 360; a += 15) spots.Add(Ground(far * Math.Cos(a * Math.PI / 180), far * Math.Sin(a * Math.PI / 180)));
+        void Marks(MinimapController c, UiModel m)
+        {
+            c.Marks.Clear();
+            foreach (var at in spots) c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "A place", true, false), Position = () => at, HasPortal = true, ShowGuide = true });
+        }
+        MapRig movie = new(false, Marks), native = new(true, Marks);
+        static AsDisplayObject In(AsDisplayObject c, string name) => ((AsContainer)c).Children.First(o => o.name == name);
+        var n = native.C.Native;
+        int seen = 0;
+        Assert.Multiple(() =>
+        {
+            foreach (var place in new[] { (0.0, 0.0), (150, 100), (-200, -60) })
+            {
+                foreach (var r in new[] { movie, native }) { r.At = Ground(place.Item1, place.Item2); r.Run(30); }
+                var guides = ((AsContainer)In(In(movie.E, "m_maxpanel"), "m_guide")).Children;
+                Assert.That(guides, Has.Count.EqualTo(spots.Count));
+                for (int i = 0; i < spots.Count; i++)
+                {
+                    var theirs = guides[spots.Count - 1 - i];        // the newest is the first
+                    var words = In(theirs, "m_text");
+                    var ours = n.GuideOf((MinimapMarker)native.C.Marks[i].Clip, words.width - 5);
+                    string what = $"from {place} to {i}";
+                    Assert.That(ours.HasValue, Is.EqualTo(theirs.visible), what);
+                    if (ours is not { } g || !theirs.visible) continue;
+                    seen++;
+                    double turn = Math.Abs(g.Turn - In(theirs, "m_arrow").rotation) % 360;
+                    Assert.That(new[] { g.X, g.Y, g.TextX, g.TextY }, Is.EqualTo(new[] { theirs.x, theirs.y, theirs.x + words.x, theirs.y + words.y }).Within(.6), what);
+                    Assert.That(Math.Min(turn, 360 - turn), Is.LessThan(.1), what);
+                }
+            }
+        });
+        Assert.That(seen, Is.GreaterThan(100));
+    }
+
+    /// <summary>The list of marks is as wide as its widest row in both forms, and each row as its own words.</summary>
+    [Test, GameData]
+    public void TheIconListIsAsWideAsItsWordsInTheMovieAndNatively()
+    {
+        var movie = new MapRig(false);
+        movie.Click(261, 15);
+        movie.Run(30);
+        static AsDisplayObject In(AsContainer c, string name) => c.Children.First(o => o.name == name);
+        var list = ((AsContainer)movie.E).Children.OfType<AsContainer>().First(o => o.Children.Any(i => i.name == "bg"));
+        var native = new MapRig(true);
+        var n = native.C.Native;
+        var fields = n.IconRows.ToDictionary(r => r.Text, r => In((AsContainer)In(list, r.Layer), "textField").GetBounds(movie.E).W);
+        n.RowWordsWide = s => fields[s] - 4;       // a field has 2 units more on each side
+        n.Press(NativeMinimap.Search);
+        native.Run(5);
+        static string Text(RectD r) => $"{r.X:0.#} {r.Y:0.#} {r.W:0.#} {r.H:0.#}";
+        Assert.Multiple(() =>
+        {
+            Assert.That(Text(n.ListPlace), Is.EqualTo(Text(In(list, "bg").GetBounds(movie.E) with { X = Math.Round(list.x) })));
+            foreach (var row in n.IconRows)
+            {
+                var hit = In((AsContainer)In(list, row.Layer), "hitarea").GetBounds(movie.E);
+                var place = n.PlaceOf(row);
+                Assert.That((place.Y, place.W), Is.EqualTo((hit.Y, Math.Min(Math.Round(hit.W), n.ListPlace.W - 6))), row.Layer);
+            }
+        });
+    }
+
     /// <summary>What a touch layout uses: each button's place, tooltip and press, and a smaller map from outside.</summary>
     [Test, GameData]
     public void TheNativeMinimapsPartsHavePlacesPressesAndTooltips()

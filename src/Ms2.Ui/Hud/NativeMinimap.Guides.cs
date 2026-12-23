@@ -26,14 +26,15 @@ public sealed partial class NativeMinimap
         return GuideAt(x - MapX, y - MapY, w, h, textWidth);
     }
 
-    /// <summary>The arrow for a place beside a <paramref name="w"/> by <paramref name="h"/> map: on the way from the map's middle to
-    /// the place, its picture inside the map.</summary>
+    /// <summary>The arrow for a place beside a <paramref name="w"/> by <paramref name="h"/> map: where the way from the map's middle to
+    /// the place leaves the map, and from there half an arrow back towards the middle on each axis (an axis with no way counts as one
+    /// to the right or down).</summary>
     public static GuidePlace GuideAt(double x, double y, double w, double h, double textWidth)
     {
         double dx = x - w / 2, dy = y - h / 2;
         double k = Math.Min(dx == 0 ? double.PositiveInfinity : w / 2 / Math.Abs(dx), dy == 0 ? double.PositiveInfinity : h / 2 / Math.Abs(dy));
         if (double.IsInfinity(k)) k = 0;
-        double ax = Math.Clamp(w / 2 + dx * k, GuideHalf, w - GuideHalf), ay = Math.Clamp(h / 2 + dy * k, GuideHalf, h - GuideHalf);
+        double ax = w / 2 + dx * k + (dx < 0 ? GuideHalf : -GuideHalf), ay = h / 2 + dy * k + (dy < 0 ? GuideHalf : -GuideHalf);
         double wide = GuideTextWidth(textWidth);
         return new(ax, ay, Math.Atan2(dy, dx) * 180 / Math.PI, Math.Max(0, Math.Min(ax - wide / 2, w - wide)), ay < GuideTextOver ? ay + GuideTextUnder : ay - GuideTextOver);
     }

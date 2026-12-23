@@ -83,10 +83,22 @@ public sealed partial class NativeMinimap
     /// <summary>A row of the channel list alone, and beside the scroll bar.</summary>
     public const double RowWidth = 150, RowBesideScroll = 126;
     const double ChannelListX = -1, ChannelListY = 28, ChannelListWidth = 160, ChannelRowInset = 5, ScrollX = 131,
-        IconListWidth = 247, IconListLeft = 253.05, IconListY = 26, IconRowInset = 6;
+        IconListRight = 6, IconListY = 26, IconRowInset = 6, IconRowLess = 67;
 
     static readonly MinimapRow[] ScrollRows = Enum.GetValues<ScrollPart>().Select(p => new MinimapRow { Scroll = p }).ToArray();
     static readonly MinimapRow Between = new() { Index = -1 };
+
+    /// <summary>How wide the words of a row of the icon list are drawn: each row is as wide as its words, the list as its widest row.</summary>
+    public Func<string, double> RowWordsWide { get; set; } = static _ => 116;
+
+    double IconRowWidth(MinimapRow r) => Math.Ceiling(RowWordsWide(r.Text) + IconRowLess);
+
+    double IconListWidth()
+    {
+        double w = 0;
+        foreach (var r in IconRows) w = Math.Max(w, IconRowWidth(r));
+        return w;
+    }
 
     /// <summary>The button whose list is to be seen: a closed channel list is on its way up for a few frames.</summary>
     public Part Shown => Open ?? (listGoes ? Channel : null);
@@ -94,13 +106,13 @@ public sealed partial class NativeMinimap
 
     public RectD ListPlace => Shown == Channel
         ? new RectD(ChannelListX, ChannelListY, ChannelListWidth, Math.Min(ChannelRows.Count, MostChannels) * RowHeight + 12)
-        : Open == Search ? new RectD(Width - IconListLeft, IconListY, IconListWidth, IconRows.Count * IconRowStep + 14) : Nowhere;
+        : Open == Search && IconListWidth() is var wide ? new RectD(Width - IconListRight - wide, IconListY, wide, IconRows.Count * IconRowStep + 14) : Nowhere;
 
     public RectD PlaceOf(MinimapRow r)
     {
         var list = ListPlace;
         if (r.Scroll != ScrollPart.None || r.Index < 0) return Nowhere;
-        if (Open == Search) return new RectD(list.X + IconRowInset, list.Y + IconRowInset + r.Index * IconRowStep, IconListWidth - 2 * IconRowInset, RowHeight);
+        if (Open == Search) return new RectD(list.X + IconRowInset, list.Y + IconRowInset + r.Index * IconRowStep, Math.Min(IconRowWidth(r), list.W - IconRowInset), RowHeight);
         int shown = r.Index - Channels.First;
         return shown < 0 || shown >= MostChannels ? Nowhere : new RectD(list.X + ChannelRowInset, list.Y + ChannelRowInset + shown * RowHeight, Channels.Last > 0 ? RowBesideScroll : RowWidth, RowHeight);
     }
