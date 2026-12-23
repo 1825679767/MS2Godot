@@ -4578,6 +4578,89 @@ public partial class LiveSession
                 await frames(30);
                 continue;
             }
+            // ridereturn:<item id>:<ladder|rope|wall|water>[:x y z[/x y z]]: rides the item (as rideitem does), then goes at the
+            // field's nearest ladder or rope, at a wall toward the first point (the jump key pressed until the climb starts), or
+            // into water at the first point; then off it again (up to the top, or toward the second point). With a second point the
+            // run starts there. One ride off and one ride on are sent, and the same mount is back.
+            if (step.StartsWith("ridereturn:"))
+            {
+                var a = step.Split(':');
+                int itemId = int.Parse(a[1]); string kind = a[2];
+                var pts = a.Length > 3 ? a[3].Split('/').Select(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(float.Parse).ToArray())
+                    .Select(c => new Vector3(c[0], c[2], -c[1])).ToList() : new List<Vector3>();
+                var pc = live.OwnPlayer;
+                string At() => $"{FieldPortals.ToMs2(pc.GlobalPosition)}, state 0x{live.OwnCurStateIdNow:x}/{live.OwnCurSubStateNow}, move {pc.State}";
+                bool OnIt() => pc.State is Player.MoveState.Ladder or Player.MoveState.Rope or Player.MoveState.Climb;
+                long Uid() { foreach (var e in live.Items.All) if (e.Id == itemId) return e.Uid; return 0; }
+                async Task Goto(Vector3 at)
+                {
+                    var m = FieldPortals.ToMs2(at);
+                    hud.SubmitChatLine($"/coord {m.X:0} {m.Y:0} {m.Z + 30:0} -f");
+                    await until(() => new Vector2(pc.GlobalPosition.X - at.X, pc.GlobalPosition.Z - at.Z).Length() < 40, 60 * 4);
+                    await frames(60);
+                }
+                async Task<bool> Ride()
+                {
+                    if (live.OwnRidee != null) return true;
+                    live.UseRideeItem(Uid());
+                    await until(() => live.OwnRidee != null, 60 * 12);
+                    await frames(60);
+                    return live.OwnRidee != null;
+                }
+                if (Uid() == 0) { hud.SubmitChatLine($"/item {itemId}"); await until(() => Uid() != 0, 60 * 5); }
+                if (pts.Count > 1) await Goto(pts[1]);
+                bool rode = await Ride();
+                int ridee = live.OwnRidee?.Id ?? 0;
+                Check($"ridereturn {kind}: riding {ridee}, at {At()}", rode);
+                if (!rode) continue;
+                int offs = live.ForcedRideOffsSent, backs = live.RideReturnsSent;
+                bool reached = false;
+                if (kind is "ladder" or "rope")
+                {
+                    bool rope = kind == "rope";
+                    var here = pc.GlobalPosition;
+                    var all = pc.Climbs.All.Where(c => c.Usable && c.IsRope == rope).ToList();
+                    bool Bottom(Movement.Climbables.Climb c) => !all.Any(d => d != c && d.Base.Y < c.Base.Y - 1 &&
+                        d.Base.Y > c.Base.Y - Movement.MoveConfig.LadderSpan - 10 && new Vector2(d.Base.X - c.Base.X, d.Base.Z - c.Base.Z).Length() < 10);
+                    foreach (var c in all.Where(Bottom).OrderBy(c => (c.Base - here).Length()).Take(8).ToList())
+                    {
+                        await Goto(c.Base);
+                        if (!await Ride()) break;
+                        offs = live.ForcedRideOffsSent; backs = live.RideReturnsSent;
+                        hud.DriveScripted(new Vector2(0, 1), false);
+                        await until(OnIt, 120);
+                        if (reached = OnIt()) break;
+                        hud.DriveScripted(Vector2.Zero, false);
+                    }
+                    if (reached) { Shot($"ridereturn_{kind}_on.png"); await until(() => !OnIt(), 60 * 20); }
+                }
+                else if (kind == "wall")
+                {
+                    for (int n = 0; n < 60 * 8 && !OnIt(); n++) { hud.DriveTowardScripted(pts[0], false); pc.JumpHeld = n % 45 < 6; await frames(1); }
+                    pc.JumpHeld = false;
+                    if (reached = OnIt()) { hud.DriveScripted(new Vector2(0, 1), false); await frames(20); Shot($"ridereturn_{kind}_on.png"); await until(() => !OnIt(), 60 * 20); }
+                }
+                else
+                {
+                    for (int n = 0; n < 60 * 20 && live.OwnRidee != null && hud.DriveTowardScripted(pts[0], false) > 40; n++) await frames(1);
+                    await until(() => live.OwnRidee == null, 60 * 3);
+                    hud.DriveScripted(Vector2.Zero, false);
+                    await frames(60);
+                    reached = live.OwnRidee == null;
+                    Shot($"ridereturn_{kind}_on.png");
+                    Check($"ridereturn {kind}: off on the water, no ride on asked for there, at {At()}", reached && live.RideReturnsSent == backs);
+                    for (int n = 0; n < 60 * 20 && live.OwnRidee == null && hud.DriveTowardScripted(pts[1], false) > 40; n++) await frames(1);
+                }
+                hud.DriveScripted(Vector2.Zero, false);
+                string left = At();
+                await until(() => live.OwnRidee != null, 60 * 5);
+                await frames(60);
+                hud.DriveEnd();
+                Shot($"ridereturn_{kind}_back.png");
+                Check($"ridereturn {kind}: reached {reached}, left it at {left}; ride offs sent {live.ForcedRideOffsSent - offs}, ride ons {live.RideReturnsSent - backs}, riding {live.OwnRidee?.Id ?? 0}, at {At()}",
+                    reached && live.ForcedRideOffsSent == offs + 1 && live.RideReturnsSent == backs + 1 && live.OwnRidee?.Id == ridee && !live.RideReturnPending);
+                continue;
+            }
             if (step.StartsWith("rideitem:"))      // rideitem:<item id>[:stay]: the item into the bag (the server's GM item command), used as from a quickslot (the summon cast, then RequestRide), then used again to ride off; with stay the pc stays on the mount for the next steps
             {
                 var ra = step[9..].Split(':');

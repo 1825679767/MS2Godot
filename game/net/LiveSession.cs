@@ -3369,6 +3369,7 @@ public partial class LiveSession : Node
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
         ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
+        rideReturn.Clear();     // and the new MyPC with m_sp1608 null
         pendingOwnRide = null;
         OwnNoBoarding = false;  // ~PC: a new PC starts with m_b1224 false (pc.cpp:646)
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)

@@ -635,6 +635,7 @@ public partial class Player : CharacterBody3D
         ProbeGround();
         stateTime += dt;
         // Ridee::FUN_141705ac0: UpdateMoveDirection, then UpdateRunEffects, then the state's vfunc_8 (the subs it sets)
+        if (waterRideOffDue) RideOffOnWater();
         if (Mount != null) { UpdateRunEffects(hasInput); UpdateRunXSubs(); }
 
         switch (State)
@@ -1068,6 +1069,8 @@ public partial class Player : CharacterBody3D
         if (s == MoveState.Ladder) HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.Ladder);
         else if (s == MoveState.Rope) HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.Rope);
         else if (s == MoveState.Climb) HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.Climb);
+        // the mount's StateIdle::vfunc_4 on water and StateSwim::vfunc_4 (stateidle.cpp:174-179, stateswim.cpp:96-98)
+        if (old != s && Mount != null && (s == MoveState.Swim || (s == MoveState.Idle && OnWater))) waterRideOffDue = true;
         if (s == MoveState.Swim)
         {
             swimRideTick = syncClock;                   // StateSwim::vfunc_4: m_nMode = the server tick

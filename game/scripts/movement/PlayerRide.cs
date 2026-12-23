@@ -559,6 +559,7 @@ public partial class Player
         // the rider leaves StateIdle for StateRide (statemanager.cpp:1088-1097), also from a standing idle: no bore or pose
         // sub of the last StateIdle is left on the mount
         IdleEntered();
+        CheckRideOffOnWater();   // Ridee::vfunc_10's StateIdle, entered on water
         FaceEmotion?.ToRest(false, FaceMs);   // StateRide::vfunc_4: FUN_14166f8f0(0, 0), not forced (statemanager.cpp:1097)
         if (m.Data.HideRider) SetHideReason(HideReasonRide, true);   // PCBase::vfunc_120 (pcbase.cpp:3331-3333)
         if (HasHideReason(HideReasonField)) m.SetHidden(true);       // :3334-3335: a hidden rider's ridee is hidden too
@@ -716,6 +717,26 @@ public partial class Player
     /// <summary>MyPC::SendRequestRideMode1(RideOffActionAutoClimb(1)) (statejump.cpp:260, statefall.cpp:183): wired by
     /// LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
     public Func<bool> RequestRideOffAutoClimb;
+    /// <summary>MyPC::SendRequestRideMode1(RideOffAction(1)) of <see cref="RideOffOnWater"/>: wired by LiveSession; null offline
+    /// (dismounts directly).</summary>
+    public Func<bool> RequestRideOffWater;
+    /// <summary>The mount entered StateIdle on water or StateSwim, or lost what kept it on the water: the ride off is tested
+    /// once, on the next step (not inside the state change, as the offline ride off changes the state again).</summary>
+    bool waterRideOffDue;
+
+    /// <summary>The own pc's mount on water after its water buff went (FUN_140974130, additionalcli_2.cpp:1326-1330).</summary>
+    public void CheckRideOffOnWater() { if (Mount != null && OnWater) waterRideOffDue = true; }
+
+    /// <summary>PCBase::FUN_141677f40 (@0x141677f40, pcbase.cpp:4037-4056): a mount that neither swims (enableSwim) nor runs on
+    /// water (<see cref="WaterRunner"/>) sends its rider off, with the argument that brings the ride item back on land.</summary>
+    void RideOffOnWater()
+    {
+        waterRideOffDue = false;
+        if (Mount == null || Mount.Data.EnableSwim || WaterRunner) return;
+        if (RequestRideOffWater != null) RequestRideOffWater();
+        else RideOff();
+    }
+
     const double RideOffClimbCooldownSeconds = 0.5;
     double rideOffClimbSentAt = double.NegativeInfinity;
     bool RideOffClimbCooling => gameTime - rideOffClimbSentAt < RideOffClimbCooldownSeconds;
@@ -757,6 +778,7 @@ public partial class Player
     void ResetRunX()
     {
         RunX = walkRunX = landRunX = false;
+        waterRideOffDue = false;
         mountAnimSpeed = riderMountSpeed = 1f;
         mountWalkMode = false;
         rideOffClimbSentAt = double.NegativeInfinity;

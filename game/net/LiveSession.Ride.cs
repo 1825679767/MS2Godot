@@ -114,23 +114,72 @@ public partial class LiveSession
         // Mounted ladder/rope/wall-climb auto-dismount (stateidle.cpp:249-262, statewalk.cpp:295-303, statejump.cpp:229-261, statefall.cpp:180-215)
         p.RequestRideOffTakeLR = SendRideOffTakeLR;
         p.RequestRideOffAutoClimb = SendRideOffAutoClimb;
+        p.RequestRideOffWater = SendRideOffWater;
     }
 
-    bool SendRideOffTakeLR(byte side, int type)
+    /// <summary>The ride item that comes back after a ladder, a rope, a climb or water (MyPC m_sp1608).</summary>
+    readonly RideReturn rideReturn = new();
+    public bool RideReturnPending => rideReturn.Pending;
+    /// <summary>The forced ride offs and the ride items asked for again so far (for the checks).</summary>
+    public int ForcedRideOffsSent { get; private set; }
+    public int RideReturnsSent { get; private set; }
+
+    // RideOffActionTakeLR(1) (stateidle.cpp:251)
+    bool SendRideOffTakeLR(byte side, int type) => SendForcedRideOff(new RideOffTakeLR(1, side, type));
+
+    // RideOffActionAutoClimb(1): type 18 (statejump.cpp:260)
+    bool SendRideOffAutoClimb() => SendForcedRideOff(new RideOffAction(RideOff.AutoClimbActionType, 1));
+
+    // PCBase::FUN_141677f40 (@0x141677f40, pcbase.cpp:4037-4056): RideOffAction(1), type 0
+    bool SendRideOffWater() => SendForcedRideOff(new RideOffAction(0, 1));
+
+    /// <summary>A ride off the player did not ask for: its argument 1 (m_n20, mypc.cpp:3575) lets a battle or object mount go
+    /// too, and brings the ride item back later. One at a time (<see cref="RideReturn.MaySend"/>).</summary>
+    bool SendForcedRideOff(RideOffAction action)
     {
+        long now = (long)Time.GetTicksMsec();
+        if (!rideReturn.MaySend(now)) return false;
         var ride = player?.Mount?.Data;
-        // RideOffActionTakeLR(1): arg 1 sets m_n20 = 1 (allowsBattleMount: true, mypc.cpp:3575)
-        return RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
-            6, allowsBattleMount: true, new RideOffSkillRequest(new RideOffTakeLR(1, side, type)), Send) == RideOff.Outcome.Sent;
+        bool sent = RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
+            action.Type, allowsBattleMount: true, new RideOffSkillRequest(action), Send) == RideOff.Outcome.Sent;
+        if (sent) { rideReturn.Sent(action, now); ForcedRideOffsSent++; }
+        return sent;
     }
 
-    bool SendRideOffAutoClimb()
+    /// <summary>
+    /// MyPC::FUN_14152dbc0 (@0x14152dbc0, mypc.cpp:4576-4608), each frame: the kept ride item is asked for once the pc stands or
+    /// walks on land. The client sends without a look at the map or the item's time, and an item gone from the bag keeps the
+    /// lifts blocked until the field changes; ours drops the kept item where the server must refuse it (the item is gone or
+    /// expired, no mount is allowed here), so no refusal box shows for a request the player did not make. 0 B per frame.
+    /// </summary>
+    void TickRideReturn()
     {
-        var ride = player?.Mount?.Data;
-        // RideOffActionAutoClimb(1): type 18, arg 1 sets m_n20 = 1 (allowsBattleMount: true, mypc.cpp:3575)
-        return RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
-            RideOff.AutoClimbActionType, allowsBattleMount: true,
-            new RideOffSkillRequest(new RideOffAction(RideOff.AutoClimbActionType, 1)), Send) == RideOff.Outcome.Sent;
+        if (!rideReturn.Pending || player == null || !IsInstanceValid(player) || player.Mount != null) return;
+        if (summonCast is { IsCasting: true }) return;   // StateSummon 0x26, which OwnCurStateId does not name
+        if (!RideReturn.StateAllows(OwnCurStateIdNow, OwnCurSubStateNow)) return;
+        var item = Items.Get(rideReturn.Take());
+        if (item == null || (item.ExpiryTime > 0 && item.ExpiryTime <= ServerTime)) return;
+        int rideeId = ItemDataOf(item.Id)?.RideeId ?? 0;
+        var row = rideeId != 0 ? RideeRow(rideeId) : null;
+        if (row == null || !RideeMapAllows()) return;
+        if (!RideItemUse.SkillUsable(player.OnWater, row.EnableSwim, row.Type, OwnEventBuff(3))) return;
+        GD.Print($"live: ride {rideeId} comes back");
+        RideReturnsSent++;
+        Send(new RideOnItemRequest(rideeId, item.Uid, GameOptions.Current.CommunityOption.DisableSingleRiding));
+    }
+
+    /// <summary>A change of the own buff list, after the list took it. <paramref name="before"/> and <paramref name="after"/> are its
+    /// entry of the key; <paramref name="eventBuffTypeOf"/> reads level 1 of an effect.</summary>
+    public void OwnBuffChanged(int mode, Ms2.Ui.Skills.AdditionalBuff before, Ms2.Ui.Skills.AdditionalBuff after, Func<uint, uint> eventBuffTypeOf)
+    {
+        if (mode == BuffPacket.Remove && before != null && after == null) OwnBuffRemoved((int)(before.LevelData?.EventBuffType ?? 0));
+    }
+
+    /// <summary>AdditionalCliList::Remove's own-pc part (FUN_140974130 @0x140974130, additionalcli_2.cpp:1319-1332) after the
+    /// buff left the list: without its eventBuffType 3 the mount may not stay on the water.</summary>
+    public void OwnBuffRemoved(int eventBuffType)
+    {
+        if (eventBuffType == 3 && player != null && IsInstanceValid(player)) player.CheckRideOffOnWater();
     }
 
     /// <summary>MyPC::vfunc_121 case 1 (mypc.cpp:3374-3390): RideOffActionUseSkill follow-up cast on the HUD.</summary>
@@ -178,6 +227,7 @@ public partial class LiveSession
     /// </summary>
     void ReapplyOwnRideOnAddedAgain()
     {
+        rideReturn.Clear();   // m_sp1608 goes with the old MyPC
         if (player != null && IsInstanceValid(player) && (player.Mount != null || OwnRideAction != null))
         {
             bool wasRiding = player.Mount != null;
@@ -236,6 +286,8 @@ public partial class LiveSession
                 // 3 (Taxi), 4 (CashCall), 6 (TakeLR), 7 (Hold), 8 (Recall), 9/10 (Pet), 0xb (HomeCall), 0x13 (CoupleEmotion).
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
                 pendingOwnRide = null;
+                var rodeOn = OwnRideAction;   // the cast before PC::vfunc_121 clears it (mypc.cpp:3352)
+                var offAction = rideReturn.Answered(r.RideOff);
                 OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
                 ClearOwnRideLook();
                 if (!own) { OwnPassengers.Clear(); break; }
@@ -247,12 +299,13 @@ public partial class LiveSession
                 player.RideOff();
                 if (remote != null) remote.OwnRideeObjectId = 0;
                 OwnRideChanged?.Invoke(null);           // NotifyStatusChanged(0xc, 0) after PC::vfunc_121 (mypc.cpp:3365)
+                rideReturn.Keep(offAction, rodeOn);     // m_sp1608 (mypc.cpp:3366-3369)
                 // PCBase::vfunc_121: the ride-off effect only when a ridee was released (the body returns before it
                 // otherwise), then an UnRideSkill's rideOffBySkillEffect (pcbase.cpp:3397-3401, :3423-3429). The ride-off
                 // effect's vfunc_25 test (:3416, GameObject m_unk_40) always passes for the own pc: MyPC's vfunc_24 clears
                 // it, the hide option being another player's (mypc.h:152 against PC::vfunc_24, pc.cpp:2735).
                 if (wasRiding) { PlayOwnCommonEffect(RideOffEffectKey); PlayOwnEffect(skillEffect); OwnPassengers.Clear(); }   // and ClearPassengers
-                RideOff.DispatchFollowUp(r.RideOff, UseSkillAfterRideOff, UseGlideAfterRideOff,
+                RideOff.DispatchFollowUp(offAction, UseSkillAfterRideOff, UseGlideAfterRideOff,
                     takeLrAfterRideOff ??= lr => { if (player != null && IsInstanceValid(player)) player.TryTakeLadderOrRope(lr.Value28, lr.Value2C); },
                     autoClimbAfterRideOff ??= () => { if (player != null && IsInstanceValid(player)) player.TryAutoClimbAfterRideOff(); });
                 if (r.RideOff?.Type == RideOffHoldRequest.ActionType) HoldAfterRideOff();
@@ -341,6 +394,7 @@ public partial class LiveSession
         InteractObjects?.CancelCast();
         player.LeaveHomemade();
         DropOwnRideeBuffs();   // a swap: the old ridee's list goes with it; the new ridee starts with an empty one
+        rideReturn.RodeOn();   // before RideOn, which may send a new mount off the water
         player.RideOn(m);
         OwnRideAction = a;
         ApplyOwnRideLook(a);
