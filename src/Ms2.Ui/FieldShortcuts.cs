@@ -156,10 +156,12 @@ public static class FieldShortcuts
         OpenLearningQuest,
         /// <summary>400038 with content 0x5b shut down: FUN_141275260(0x2f7, 1, 1) instead of the lapenshard dialog (keytable.cpp:831-840).</summary>
         ShutdownNotice,
+        /// <summary>300014 (0x493ee): the Trigger packet with the single byte 4 (keytable.cpp:776-782).</summary>
+        NextTrigger,
     }
 
     public const long BeautyDevAction = 400010, BeautySceneAction = 400011, UgcDesignAction = 400028, LearningQuestAction = 400030,
-        LapenshardAction = 400038;
+        LapenshardAction = 400038, NextTriggerAction = 300014;
 
     /// <summary>UISceneGame::vfunc_13 (uiscenegame.cpp:1421-1428) runs 400010 / 400011 only from GM level 0x32 (DAT_143ab2914).</summary>
     public const int GmKeyLevel = 0x32;
@@ -175,7 +177,7 @@ public static class FieldShortcuts
     /// is not dead (WorldService::GetLocalPlayer, IsDead). <paramref name="learningQuestOpen"/>: IsDialogOpen(0x4f18).
     /// 400010 sets the scene's dialog mode 1 (keytable.cpp:753-768), which opens the developer beauty dialog 0x4e79
     /// (UIBeautyShopDevDialog, uiscenegame.cpp:684); STILL-OPEN: that dialog is not ported, so the key is only taken.
-    /// 300014 (the Trigger packet with byte 4, keytable.cpp:776-781) has no dispatch: no key walk asks action 0x493ce.
+    /// 300014 (0x493ee) sends the Trigger packet with byte 4 (keytable.cpp:776-782); the key walk asks it at uiscenegame.cpp:1408.
     /// </summary>
     public static SpecialKey SpecialOfAction(long action, Func<int, bool> featureEnabled, Func<int, bool> shutdown, int gmLevel,
         bool localAlive, bool learningQuestOpen)
@@ -184,6 +186,7 @@ public static class FieldShortcuts
         {
             case BeautyDevAction: return SpecialKey.Taken;
             case BeautySceneAction: return gmLevel >= GmKeyLevel && localAlive ? SpecialKey.BeautyScene : SpecialKey.Taken;
+            case NextTriggerAction: return SpecialKey.NextTrigger;
             case UgcDesignAction: return SpecialKey.UgcDesign;
             case LearningQuestAction: return learningQuestOpen ? SpecialKey.CloseLearningQuest : SpecialKey.OpenLearningQuest;
             case LapenshardAction:

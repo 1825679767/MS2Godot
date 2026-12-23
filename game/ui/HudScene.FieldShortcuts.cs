@@ -96,6 +96,7 @@ public partial class HudScene
         if (special == FieldShortcuts.SpecialKey.Taken || RideRefusesKey((int)action)) return true;
         switch (special)
         {
+            case FieldShortcuts.SpecialKey.NextTrigger: live?.SendTrigger(new Ms2.Net.Packets.NextTriggerRequest()); break;
             case FieldShortcuts.SpecialKey.BeautyScene: EnterBeautySceneAlone(""); break;
             case FieldShortcuts.SpecialKey.UgcDesign: ToggleUgcDesign(); break;
             case FieldShortcuts.SpecialKey.CloseLearningQuest: learningQuest.Close(); break;

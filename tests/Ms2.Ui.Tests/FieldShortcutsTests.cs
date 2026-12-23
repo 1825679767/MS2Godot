@@ -207,12 +207,26 @@ public class FieldShortcutsTests
         Assert.That(FieldShortcuts.LapenshardShutdownNotice, Is.EqualTo(0x2f7));
     }
 
-    /// <summary>Plain dialog rows and unbound actions stay with <see cref="FieldShortcuts.DialogOfAction"/>; 300014 has no dispatch.</summary>
+    /// <summary>Plain dialog rows and unbound actions stay with <see cref="FieldShortcuts.DialogOfAction"/>.</summary>
     [Test]
     public void OtherActionsAreNotSpecial()
     {
         foreach (long a in FieldShortcuts.DialogActions)
             if (a != 400038) Assert.That(Special(a, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None), $"{a}");
-        Assert.That(Special(300014, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None));
+        Assert.That(Special(300013, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None));
+    }
+
+    /// <summary>300014 (0x493ee), asked by the key walk (uiscenegame.cpp:1408): ExecuteActionKey sends Trigger with byte 4
+    /// (keytable.cpp:776-782), at any GM level.</summary>
+    [Test]
+    public void TheNextTriggerKeySendsTriggerModeFour()
+    {
+        Assert.That(FieldShortcuts.NextTriggerAction, Is.EqualTo(0x493ee));
+        Assert.That(Special(0x493ee), Is.EqualTo(FieldShortcuts.SpecialKey.NextTrigger));
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        var packet = new Ms2.Net.Packets.NextTriggerRequest();
+        packet.Write(w);
+        Assert.That(packet.Op, Is.EqualTo(Ms2.Net.Outbound.Trigger));
+        Assert.That(w.ToArray(), Is.EqualTo(new byte[] { 4 }));
     }
 }
