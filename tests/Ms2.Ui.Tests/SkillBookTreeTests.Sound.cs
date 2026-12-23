@@ -1,0 +1,89 @@
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The sounds of the skill window's own parts: the native window asks for what the movie asks for, at the same mouse step.</summary>
+public partial class SkillBookTreeTests
+{
+    /// <summary>The presses on one skill whose level goes up and on one whose does not, in the first rank's tree (both windows' places are the same).</summary>
+    static List<(string What, double X, double Y, int Button)> SkillPresses()
+    {
+        var s = Open(true, 10, 2, 60);
+        s.Move(SkillWindow.RankX + 30, SkillWindow.RankTop(0) + 50);
+        s.P.MouseButton(true); s.P.MouseButton(false); s.Settle(10);
+        var w = s.N.Window;
+        var list = new List<(string, double, double, int)>();
+        foreach (bool can in new[] { true, false })
+        {
+            uint id = Enumerable.Range(0, w.SkillCount).Select(n => w.Skill(n)).First(k => k.CanNext == can).Id;
+            string what = can ? "open skill" : "closed skill";
+            foreach (var part in new[] { SkillPart.Skill, SkillPart.Prev, SkillPart.Next, SkillPart.Prev })
+            {
+                var (x, y) = On(s.N, id, part);
+                list.Add(($"{what} {part}", x, y, 0));
+            }
+            var (sx, sy) = On(s.N, id);
+            list.Add((what + " with the right button", sx, sy, Player.RightButton));
+        }
+        return list;
+    }
+
+    static List<string> WindowSounds(bool native, List<(string What, double X, double Y, int Button)> skills)
+    {
+        var got = new List<string>();
+        var lines = new List<string>();
+        UiSound.Requested = (n, a) => { if (n != "button_over") got.Add(n + (a.Length > 0 ? "|" + a : "")); };
+        try
+        {
+            var s = Open(native, 10, 2, 60);
+            // a skill's slot asks four times in one step (the movie's nested buttons): heard as one click, so one request here
+            string Take(int ticks = 2) { s.Settle(ticks); string t = string.Join(",", got.Distinct()); got.Clear(); return t; }
+            Take(10);
+            void Click(string name, double x, double y, int button = 0)
+            {
+                s.Move(700, 80); Take(45);   // the bottom row's buttons rest after a click
+                s.Move(x, y);
+                string over = Take();
+                if (button == 0) s.P.MouseButton(true); else s.P.MouseButton(true, button);
+                string down = Take();
+                if (button == 0) s.P.MouseButton(false); else s.P.MouseButton(false, button);
+                lines.Add($"{name}: over [{over}] down [{down}] up [{Take()}]");
+            }
+            void Rank(int r) => Click("rank " + r, SkillWindow.RankX + 30, SkillWindow.RankTop(r) + 50);
+            Click("panel", 700, 80);
+            Click("title bar", 300, 20);
+            Click("points", SkillWindow.PointX + 40, SkillWindow.PointY + 15);
+            Rank(1); Rank(0); Rank(0);
+            Click("lapenshard", 80, 420);
+            foreach (var (what, x, y, button) in skills) Click(what, x, y, button);
+            Click("apply", 580, 903);
+            Click("reset", 450, 903);
+            Click("distribute", 340, 903);
+            Click("use tab", 880, 903);
+            Click("tab 0", SkillWindow.TabX + 30, SkillWindow.TabY + 16);
+            Click("add tab", SkillWindow.TabX + SkillWindow.TabStep * s.C.Tabs.Count + 30, SkillWindow.TabY + 16);
+            Click("tab 1", SkillWindow.TabX + SkillWindow.TabStep + 30, SkillWindow.TabY + 16);
+            Click("tab 0 again", SkillWindow.TabX + 30, SkillWindow.TabY + 16);
+            Click("close", SkillWindow.CloseX + 8, SkillWindow.CloseY + 8);
+            return lines;
+        }
+        finally { UiSound.Requested = null; }
+    }
+
+    [Test, GameData, NonParallelizable]   // sets UiSound.Requested
+    public void TheNativeWindowSoundsLikeTheMovie()
+    {
+        Packs();
+        var skills = SkillPresses();
+        var movie = WindowSounds(false, skills);
+        var own = WindowSounds(true, skills);
+        foreach (var (m, n) in movie.Zip(own)) TestContext.Out.WriteLine(m == n ? m : $"MOVIE {m} OWN {n}");
+        Assert.That(own, Is.EqualTo(movie));
+        foreach (var name in new[] { "rank 1", "open skill Skill", "closed skill Skill", "tab 0", "add tab", "close" })
+            Assert.That(own.Single(l => l.StartsWith(name + ":")), Does.Contain($"down [{UiSound.ButtonClick}]"), name);
+        foreach (var name in new[] { "open skill Next", "open skill Prev" })
+            Assert.That(own.Last(l => l.StartsWith(name + ":")), Does.Contain("down [System_Skillbook_Point_Use_01]"), name);
+    }
+}

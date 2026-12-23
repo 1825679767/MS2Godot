@@ -70,6 +70,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
     const int TabLayers = 20;
     readonly DrawLayer[] tabLayers = new DrawLayer[TabLayers];
 
+    string StateOf(BagHit hit) => StateOf(hit, win.Enabled(hit));
     string StateOf(BagHit hit, bool enabled) =>
         !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
     string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
@@ -287,8 +288,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
 
     void DrawScroll()
     {
-        Show(scrollUp, StateOf(new BagHit(BagPart.ScrollUp), win.LastRow > 0 && win.FirstRow > 0));
-        Show(scrollDown, StateOf(new BagHit(BagPart.ScrollDown), win.LastRow > 0 && win.FirstRow < win.LastRow));
+        Show(scrollUp, StateOf(new BagHit(BagPart.ScrollUp)));
+        Show(scrollDown, StateOf(new BagHit(BagPart.ScrollDown)));
         if (win.ThumbHeight > 0) Show(thumb, ThumbState(BagPart.Thumb)); else Hide(thumb);
     }
 
@@ -350,8 +351,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
         float h = (float)BagWindow.CandidateHeight * n;
         DrawPicture(candidates, pics.Get("export_scrollinglist_black", 0, new Transform2D(new Vector2((float)BagWindow.CandidateWidth / 20, 0), new Vector2(0, h / 20), Vector2.Zero)),
             new Vector2((float)BagWindow.CandidateX, (float)BagWindow.CandidateY));
-        Show(candidateUp, StateOf(new BagHit(BagPart.CandidateUp), win.LastCandidate > 0 && win.FirstCandidate > 0));
-        Show(candidateDown, StateOf(new BagHit(BagPart.CandidateDown), win.LastCandidate > 0 && win.FirstCandidate < win.LastCandidate));
+        Show(candidateUp, StateOf(new BagHit(BagPart.CandidateUp)));
+        Show(candidateDown, StateOf(new BagHit(BagPart.CandidateDown)));
         if (win.CandidateThumbHeight > 0) Show(candidateThumb, ThumbState(BagPart.CandidateThumb)); else Hide(candidateThumb);
     }
 

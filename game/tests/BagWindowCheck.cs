@@ -334,6 +334,49 @@ public partial class BagWindowDriver : Node
         Forget(null);
     }
 
+    /// <summary>The window's own clicks are heard: what the UI's sound player really started while the bag opens, its tabs, an arrow
+    /// and the wheel are used and it closes. Nothing else was opened or used before.</summary>
+    async Task CheckSounds()
+    {
+        var started = new List<string>();
+        var audio = new FieldAudio();   // no field here: its open gives the UI's players the sound bank
+        AddChild(audio);
+        Check(audio.Open(Settings.DataDir, Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)), "the sound bank opens");
+        await Seconds(0.5);
+        var player = UiSound.Player;
+        Check(player != null, "the HUD has a system sound player");
+        UiSound.Player = (name, arg) => { bool plays = player != null && player(name, arg); if (plays) started.Add(name); return plays; };
+        async Task Expect(string step, string want)
+        {
+            await Seconds(0.4);
+            string got = string.Join(",", started);
+            GD.Print($"bag window: sounds of {step}: [{got}]");
+            Check(got == want, $"sounds of {step}: [{got}], not [{want}]");
+            started.Clear();
+        }
+        try
+        {
+            Field<InventoryController>("inventory").CloseAtOnce(); await Seconds(0.4);
+            started.Clear();
+            typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+            await Expect("the open", UiController.OpenSound);
+            foreach (int t in new[] { 1, 2, 3, 4, 0, 1 })
+            {
+                await Click(At(BagWindow.TabX + 40, BagWindow.TabY + t * BagWindow.TabStep + 14));
+                await Expect("tab " + t, UiSound.ButtonClick);
+            }
+            await Click(At(BagWindow.ScrollX + 12, BagWindow.ScrollY + BagWindow.ScrollHeight - 12));
+            await Expect("the down arrow", UiSound.ButtonClick);
+            Button(MouseButton.WheelDown, true); Button(MouseButton.WheelDown, false);
+            await Expect("the wheel", "");
+            await Click(At(BagWindow.TabX + 40, BagWindow.TabY + 14));      // the next open shows the tab this one leaves
+            await Expect("the first tab again", UiSound.ButtonClick);
+            await Click(At(BagWindow.CloseX + 8, BagWindow.CloseY + 8));
+            await Expect("the close button", UiSound.ButtonClick + "," + UiController.CloseSound);
+        }
+        finally { UiSound.Player = player; audio.QueueFree(); }
+    }
+
     async Task Run()
     {
         await Frames(3);
@@ -374,6 +417,8 @@ public partial class BagWindowDriver : Node
         var movie = Field<MovieDialog>("inventoryMovie");
         Check(movie != null, "the window is open");
         if (!Settings.OriginalInventory) CheckPreparedArt();
+        await CheckSounds();
+        open.Invoke(hud, null); await Seconds(0.6);
         GD.Print($"bag window: entity at {Entity.x:F4},{Entity.y:F4}");
         Move(new Vector2(5, 5));
         await Seconds(0.3);
