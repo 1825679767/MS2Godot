@@ -78,6 +78,7 @@ public sealed partial class EffectInstance
         Bird = null;
         SetOnGround(false, default);
         SetOpacityGroup(opacityGroup);
+        OwnCasts();
         Restart(0);
         return true;
     }

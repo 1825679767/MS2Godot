@@ -208,6 +208,7 @@ public static class EffectNif
         var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry, MeshesFor(model, builder));
         AddLodCull(root, model, part);
         if (!part.UseShadow) NoShadows(root);
+        root.SetMeta(FieldShadows.EffectRootMeta, true);
         if (ClipOf(model, part.LoopPeriod, Nif) is { } clip)
         {
             var player = root.GetNode<AnimationPlayer>("Model/AnimationPlayer");

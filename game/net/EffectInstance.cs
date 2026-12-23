@@ -36,6 +36,7 @@ public sealed partial class EffectInstance : Node3D
         public EffectMesh Def; public MeshInstance3D Node; public ShaderMaterial Mat;
         public ShaderMaterial Glow;                              // its glow-mask twin's material (GlowTwin), or null; per-frame parameters go to both
         public ShaderMaterial Caster;                            // its shadow twin's own material (CasterOf), or null
+        public MeshInstance3D Shadow;                            // its shadow twin (CastShadows), or null
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
         public bool Shown;                                       // Node.Visible as last set (Show)
@@ -245,6 +246,7 @@ public sealed partial class EffectInstance : Node3D
             float a = Math.Clamp(value, 0f, 1f);
             if (a == externalAlpha) return;
             externalAlpha = a;
+            FadeCasters(a < 1f);
             foreach (var ms in meshes) if (ms.Def.Alpha == null) PartAlpha(ms);
         }
     }
@@ -1439,6 +1441,7 @@ void fragment() {
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
         externalAlpha = 1f;
+        FadeCasters(false);
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -1876,6 +1879,7 @@ void fragment() {
             {
                 ms.Mat.Shader = ShaderOf(ms.Def, ms.Add, mirrored, ms.MorphTargets);
                 if (ms.Glow != null) ms.Glow.Shader = MaskShader(ms.Def.Mesh, mirrored, ms.MorphTargets);
+                if (ms.Shadow != null) SetCaster(ms);
             }
         // and the clones made so far (a later one takes mirrored as it is made, BuildMeshState); a shared material is set
         // once per clone, to the same shader

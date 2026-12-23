@@ -31,7 +31,51 @@ public sealed partial class EffectInstance
             var twin = Own(new MeshInstance3D { Mesh = ms.Node.Mesh, MaterialOverride = CasterOf(ms), Name = NodeName(ms.Def.Mesh.Name ?? "mesh", ModelBuilder.ShadowSuffix), CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly });
             if (ms.Node.Skin != null) { twin.Skin = ms.Node.Skin; twin.Skeleton = TwinBones; }
             ms.Node.AddChild(twin);
+            ms.Shadow = twin;
         }
+    }
+
+    bool castersFaded;
+
+    /// <summary>A node factor below 1 (<see cref="ExternalAlpha"/>) takes the cast away and 1 gives it back: SetNodeAlpha turns
+    /// blending on, and the shadow culling leaves out what blends with a material alpha off 1 and everything under it
+    /// (ShadowCullingProcess::Process @0x141753590, unit_141753550.cpp:92-118), as NodeFade does for the model it hangs on.
+    /// The fade-out of vfunc_6 turns no blending on (<see cref="StartFadeOut"/>), so its shadow stays until the effect ends.</summary>
+    void FadeCasters(bool faded)
+    {
+        if (!casts || faded == castersFaded) return;
+        castersFaded = faded;
+        foreach (var ms in meshes)
+        {
+            if (ms.Shadow == null) continue;
+            if (faded) FieldShadows.Take(ms.Shadow, FieldShadows.CastHold.Fade);
+            else FieldShadows.Give(ms.Shadow, FieldShadows.CastHold.Fade);
+        }
+    }
+
+    /// <summary>The casts cleared on the model this effect hung on (FieldShadows.CastersOff) are its own again: a copy taken over
+    /// is a new effect.</summary>
+    void OwnCasts()
+    {
+        if (!casts) return;
+        foreach (var ms in meshes)
+            if (ms.Shadow != null) FieldShadows.Give(ms.Shadow, FieldShadows.CastHold.Level);
+    }
+
+    /// <summary>The shadow twin's culled side for the world the effect is in now (<see cref="mirrored"/>).</summary>
+    void SetCaster(MeshState ms)
+    {
+        var shader = CasterShader(CullMode(ms.Def.Mesh.Cull.UnderWorld(mirrored)), Tested(ms), ms.MorphTargets);
+        if (ms.Caster != null) ms.Caster.Shader = shader;
+        else ms.Shadow.MaterialOverride = PlainCaster(shader);
+    }
+
+    static bool Tested(MeshState ms) => AlphaTest(ms.Def.Mesh.AlphaFlags) >= 0 && ms.Base != null;
+
+    static ShaderMaterial PlainCaster(Shader shader)
+    {
+        if (!plainCasters.TryGetValue(shader, out var shared)) plainCasters[shader] = shared = new ShaderMaterial { Shader = shader };
+        return shared;
     }
 
     static readonly string CasterCode = @"shader_type spatial;
@@ -64,14 +108,9 @@ void fragment() {
     /// alpha test, which follows the colour material's (SetMorphWeights, SetRows).</summary>
     ShaderMaterial CasterOf(MeshState ms)
     {
-        var m = ms.Def.Mesh;
-        bool test = AlphaTest(m.AlphaFlags) >= 0 && ms.Base != null;
-        var shader = CasterShader(CullMode(m.Cull.UnderWorld(mirrored)), test, ms.MorphTargets);
-        if (!test && ms.MorphTargets == 0)
-        {
-            if (!plainCasters.TryGetValue(shader, out var shared)) plainCasters[shader] = shared = new ShaderMaterial { Shader = shader };
-            return shared;
-        }
+        bool test = Tested(ms);
+        var shader = CasterShader(CullMode(ms.Def.Mesh.Cull.UnderWorld(mirrored)), test, ms.MorphTargets);
+        if (!test && ms.MorphTargets == 0) return PlainCaster(shader);
         var own = Own(new ShaderMaterial { Shader = shader });
         foreach (var name in MaterialCopy.UniformNames(shader))
         {
