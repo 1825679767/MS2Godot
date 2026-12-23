@@ -574,9 +574,9 @@ public partial class As3View
                 SendTexture(e.R, t, s, new Rect2(Vector2.Zero, s), e.ContentKey);
                 return;
             }
-            case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
+            case AsBitmap ib when ib.bitmapData?.ImageScope != null:
             {
-                if (Scope(isc).Bitmap(ib.bitmapData.ImageId) is not { } r) return;
+                if (LibraryImage(ib.bitmapData) is not { } r) return;
                 e.RContent = e.R;
                 e.RTex = r.Tex;
                 RsFilterOf(e);

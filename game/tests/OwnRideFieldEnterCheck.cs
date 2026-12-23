@@ -23,6 +23,8 @@ namespace Ms2Godot.Tests;
 /// - deferred Player bind and pre-bind ResponseRide mode 1 (cancel) and mode 6 (flag update);
 /// - unmounted field enter (portal to no-ride field) and repeat own FieldAddUser on the same field;
 /// - dead own FieldAddUser while riding (Health == 0 -> DeadFlag + EnterLoadFall + mount preserved);
+/// - the ride item that comes back: a ride off at a ladder on a battle mount shows the refusal and sends nothing, on a ride item
+///   it sends one and keeps the item, which another mount or a summon's request drops; a mount that arrives ends a running summon;
 /// - reset paths: DropOwnPc (portal / teleport / channel change) and ResetSessionCaches (relog).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -487,6 +489,69 @@ public partial class OwnRideFieldEnterCheck : Node3D
             body.Free();
         }
 
+        RideReturns(live, normalId, battleId, prep, tryBind, drop, onRide);
         GD.Print($"own_ride_field_enter: verified normal={normalId}, battle={battleId}, object={objectId}; state records: {recordsSeen}");
+    }
+
+    /// <summary>MyPC::SendRequestRideMode1 (mypc.cpp:3566-3590) for the ladder's RideOffActionTakeLR(1), whose m_n20 is 0, and what
+    /// becomes of the kept ride item (m_sp1608).</summary>
+    void RideReturns(LiveSession live, int normalId, int battleId, MethodInfo prep, MethodInfo tryBind, MethodInfo drop, MethodInfo onRide)
+    {
+        var t = typeof(LiveSession);
+        drop.Invoke(live, null);
+        var body = SpawnBody();
+        var add = MakeAdd(900, null);
+        t.GetField("selfObject", Any).SetValue(live, add.ObjectId);
+        live.Me.Apply(add);
+        prep.Invoke(live, new object[] { add });
+        t.GetField("bindPending", Any).SetValue(live, true);
+        tryBind.Invoke(live, null);
+        int notices = 0;
+        var sink = live.SystemNoticeSink;
+        live.SystemNoticeSink = _ => notices++;
+        void On(byte type, int ride, long uid) => onRide.Invoke(live, new object[] { new ResponseRide(0, add.ObjectId, new RideOnAction(type, ride, 5900, false, 50600001, uid, 0, 0), null, 0, 0, 0, 0, false) });
+        void Off(RideOffAction a) => onRide.Invoke(live, new object[] { new ResponseRide(1, add.ObjectId, null, a, 0, 0, 0, 0, false) });
+        var takeLr = new RideOffTakeLR(1, 1, RideOff.LadderType);
+
+        On(2, battleId, 0);
+        Check(live.OwnRidee?.Id == battleId, $"return setup: riding {live.OwnRidee?.Id}, want {battleId}");
+        int offs = live.ForcedRideOffsSent;
+        bool sent = body.RequestRideOffTakeLR(1, RideOff.LadderType);
+        Check(!sent && live.ForcedRideOffsSent == offs && notices == 1, $"battle mount at a ladder: sent {sent}, {live.ForcedRideOffsSent - offs} ride offs, {notices} notices; want none sent and 1 notice");
+        sent = body.RequestRideOffAutoClimb();
+        Check(!sent && live.ForcedRideOffsSent == offs && notices == 2, $"battle mount at a wall: sent {sent}, {notices} notices; want none sent and 2 notices");
+        bool wait = body.RequestRideOffWater();
+        Check(!wait && live.ForcedRideOffsSent == offs && notices == 3, $"battle mount on water: asks again {wait}, {notices} notices; want no and 3 notices");
+        Off(new RideOffAction(0, 0));
+
+        On(1, normalId, 9001);
+        sent = body.RequestRideOffTakeLR(1, RideOff.LadderType);
+        bool again = body.RequestRideOffTakeLR(1, RideOff.LadderType);
+        Check(sent && !again && live.ForcedRideOffsSent == offs + 1 && notices == 3, $"ride item at a ladder: sent {sent}, again {again}, {live.ForcedRideOffsSent - offs} ride offs, {notices} notices");
+        wait = body.RequestRideOffWater();
+        Check(wait && live.ForcedRideOffsSent == offs + 1, $"on water while the ladder's ride off waits: asks again {wait}, {live.ForcedRideOffsSent - offs} ride offs; want yes and 1");
+        Off(takeLr);
+        Check(body.Mount == null && live.RideReturnPending, $"ride item off at a ladder: mounted {body.Mount != null}, kept {live.RideReturnPending}");
+        On(1, normalId, 9002);
+        Check(!live.RideReturnPending, "another mount keeps the item of the one before");
+        Off(new RideOffAction(0, 0));
+        Check(!live.RideReturnPending, "off by choice and a mount waits to come back");
+
+        On(1, normalId, 9001);
+        Off(takeLr);
+        var summons = (ISummonHost)Activator.CreateInstance(t.GetNestedType("SummonHost", Any), Any, null, new object[] { live }, null);
+        summons.Send(new PetSummonRequest(1));
+        Check(live.RideReturnPending, "a pet summon drops the kept ride item");
+        summons.Send(new RideOnItemRequest(normalId, 9002, false));
+        Check(!live.RideReturnPending, "a summon asked for another mount and the kept one still comes");
+
+        live.SummonState.Start(9002, false, null);
+        Check(live.SummonState.IsCasting, "return setup: no summon casts");
+        On(1, normalId, 9001);
+        Check(live.OwnRidee?.Id == normalId && !live.SummonState.IsCasting, $"a mount came (riding {live.OwnRidee?.Id}) and the summon still casts {live.SummonState.IsCasting}");
+        live.SystemNoticeSink = sink;
+        drop.Invoke(live, null);
+        RemoveChild(body);
+        body.Free();
     }
 }

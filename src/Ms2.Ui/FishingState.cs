@@ -436,6 +436,10 @@ public sealed class FishingState
     public bool CanCast(long nowMs, long waitStart, long resultStart) =>
         CanCast(nowMs, waitStart, resultStart, PcSub == 0 ? SubIdle : PcSub, GuideSub == 0 ? FloatIdle : GuideSub);
 
+    /// <summary>CFishingManager::OnNotifyChangeBuff (@0x140cdacb0, fishingmanager.cpp:764-779): the auto fishing effect (level 1 of its
+    /// data has eventBuffType 1) came while the player fishes and no bite runs (FUN_140cdbb90, :1025): the line goes out.</summary>
+    public bool CastsOnBuff(uint eventBuffType) => eventBuffType == 1 && Fishing && BiteEnd == 0;
+
     /// <summary>FUN_140cdb250 (@0x140cdb250, :867-889) with explicit PC and guide sub-states (requires pcSub 0x76/0x77 and guideSub 0x7a).</summary>
     public bool CanCast(long nowMs, long waitStart, long resultStart, int pcSub, int guideSub) =>
         Fishing && FloatPosition != null && waitStart != 0 && cubes.TryGetValue(FloatCell, out var c) && c.FishId != 0

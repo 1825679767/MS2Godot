@@ -36,6 +36,9 @@ public sealed partial class DropLayer : Node3D
         public List<GeometryInstance3D> Meshes;   // the drop's meshes the fade sets
         public bool Requested;       // m_n294 (FUN_141192840): set by each pickup request, cleared by a mode 1 refusal
         public int Type;             // the item's property type (CItemData::GetType), for the auto loot options and the pet's loot flags (a meso id is type 4: the pet's meso flag)
+        public DropShadow Shadow;    // its CObjectShadow (kind 4) while the level shows the simple one
+        public (Vector3 Point, Vector3 Normal)? Ground;   // what the throw landed on (engine space); null without any
+        public Node3D Visual;        // the model
         public DropConstants Set;    // m_f218..m_f230: the item constants, or the SP and EP orbs' (LoadSpepBallConstants)
     }
 
@@ -49,10 +52,15 @@ public sealed partial class DropLayer : Node3D
     readonly Dictionary<int, Drop> drops = new();
     readonly Dictionary<string, ModelData> models = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Texture2D> icons = new();
-    readonly Func<System.Numerics.Vector3, float?> ground;
+    readonly DropRay ray;
+    RayQuery query;
+    RayQuery.Hit? landing;             // the last hit of the throw's rays: the ground it lands on
+    int shadowLevel = FieldShadows.Level;
+    DropShadows shadows;               // made with the first shadow
+    /// <summary>The drops that have a simple shadow now.</summary>
+    internal int ShadowCount => shadows?.Count ?? 0;
     readonly List<Drop> gone = new();
     readonly List<Drop> fading = new();
-    PhysicsRayQueryParameters3D ray;
     readonly PickupPlanner planner = new();
     readonly List<Drop> planned = new();
     readonly List<int> mesoIds = new();
@@ -142,22 +150,38 @@ public sealed partial class DropLayer : Node3D
         this.builder = builder; this.ownCharacterId = ownCharacterId; this.known = known; this.isPet = isPet; this.iconPath = iconPath;
         table = new ItemDropTable(packs);
         constants = DropConstants.From(Ms2.Ui.FeatureElements.Constants(packs));
-        ground = GroundAt;
+        ray = Cast;
+        if (FieldShadows.SimpleShadow(GraphicOptionTable.DropItem)) BlobShadow.Load(packs);
         field.AddChild(this);
     }
 
     static Vector3 G(System.Numerics.Vector3 p) => new(p.X, p.Z, -p.Y);
 
-    /// <summary>The downward ray cast of the drop's throw (CPhysXHelper::CastRay): the ground height (client z) under a client-space point, or null.
-    /// The ray's groups are 0x389 (dropitem.cpp:540-564, FUN_14147a500 m_groups), so npc controllers (4, 5) and PCs (2) are not ground.</summary>
-    float? GroundAt(System.Numerics.Vector3 p)
+    /// <summary>One ray of a throw (CPhysXHelper::CastRay): the groups are 0x389 (dropitem.cpp:540-564, FUN_14147a500 m_groups), so npc
+    /// controllers (4, 5) and PCs (2) stop nothing. Called only while a drop is thrown.</summary>
+    System.Numerics.Vector3? Cast(System.Numerics.Vector3 from, System.Numerics.Vector3 dir, float length)
     {
-        var from = G(p);
-        ray ??= PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 4000f, Movement.MoveConfig.DownRayGroups);
-        ray.From = from; ray.To = from + Vector3.Down * 4000f;
-        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        return hit.Count == 0 ? null : ((Vector3)hit[PhysicsKeys.Position]).Y;
+        query ??= RayQuery.CastRay(Movement.MoveConfig.DownRayGroups);
+        var space = GetWorld3D().DirectSpaceState;
+        var o = G(from);
+        var hit = dir == -System.Numerics.Vector3.UnitZ
+            ? query.NearestDown(space, o, length, default, Movement.MoveConfig.DownRayGroups)
+            : query.Nearest(space, o, o + G(dir) * (length > 0f ? length : Movement.MoveConfig.UnlimitedRay), default, Movement.MoveConfig.DownRayGroups);
+        if (hit is not { } h) return null;
+        landing = hit;
+        return new System.Numerics.Vector3(h.Position.X, -h.Position.Z, h.Position.Y);
     }
+
+    /// <summary>The field's id: two fields throw from the money tree constants.</summary>
+    public Func<int> FieldId = () => 0;
+    /// <summary>WorldService::FUN_141bc6090(pos, 0): the row of the interact object nearest to a client position, in reach; null without one.</summary>
+    public Func<System.Numerics.Vector3, InteractObjectRow> InteractAt = _ => null;
+    /// <summary>The facing (vfunc_21's forward) of a player by its object id; null when the id is no player's.</summary>
+    public Func<int, System.Numerics.Vector3?> PcForward = _ => null;
+    /// <summary>The position of a player by its character id (the drop's first owner); null when it is not in the field.</summary>
+    public Func<long, System.Numerics.Vector3?> CharacterPosition = _ => null;
+    /// <summary>The centre of an npc's body box by its object id; null for an npc without a box, or none.</summary>
+    public Func<int, System.Numerics.Vector3?> NpcBoxCentre = _ => null;
 
     /// <summary>FindNpcById(owner)->GetNpcData: the row of the npc with the object id, null when the field has no such npc.</summary>
     public Func<int, NpcRow> OwnerNpc = _ => null;
@@ -185,10 +209,15 @@ public sealed partial class DropLayer : Node3D
         uint fade = DropPickup.FadeUntil(Clock(), d.DropKind, pet, d.PetTrap, constants.PetTrapVisibleDelayMs);
         var drop = new Drop { Root = root, Motion = motion, Packet = d, FadeUntil = fade, Held = fade != 0 && !pet, Hidden = fade != 0,
             Style = look.Style, Effects = new DropEffects(Effects(), PlaySound), Meso = d.Amount,
-            Type = ItemType(d.ItemId), Set = k, Owner = OwnerNpc(d.SourceObjectId) };
+            Type = ItemType(d.ItemId), Visual = visual, Set = k, Owner = OwnerNpc(d.SourceObjectId) };
         root.Visible = !drop.Hidden;
+        FieldShadows.DropCasters(visual);
         if (drop.Held) root.Position = G(DropMotion.Created70(d.Position));
-        else LaunchDrop(drop);
+        else
+        {
+            LaunchDrop(drop);
+            if (fade != 0) drop.Effects.Trapped(constants.PetTrapEffect, motion.Origin);   // a pet item: the only one hidden and thrown at once
+        }
         drops[d.ObjectId] = drop;
     }
 
@@ -196,9 +225,49 @@ public sealed partial class DropLayer : Node3D
     void LaunchDrop(Drop drop)
     {
         var from = DropMotion.Created70(drop.Packet.Position);
-        drop.Motion.Launch(from, DropLaunch.Of(drop.Owner), drop.Packet.FixedThrow, drop.Packet.IsMeso, ground);
+        landing = null;
+        drop.Motion.Launch(from, Source(drop, from), drop.Packet.FixedThrow, drop.Packet.IsMeso, ray);
+        var target = G(drop.Motion.Target);
+        // a landing far above the throw is moved back over it (dropitem.cpp:621-625): the ground is there then
+        if (landing is { } l && new Vector2(target.X - l.Position.X, target.Z - l.Position.Z).LengthSquared() > 1f)
+            landing = query.NearestDown(GetWorld3D().DirectSpaceState, target, 0f, default, Movement.MoveConfig.DownRayGroups);
+        drop.Ground = landing is { } g ? (g.Position, g.Normal) : null;
+        ShowShadow(drop);
         drop.Root.Position = G(drop.Motion.Position);
+        drop.Shadow?.Follow(drop.Root.Position, !drop.Hidden);
         if (drop.Motion.State == DropMotion.FlyOut) drop.Effects.Thrown(drop.Style, ObjectKind(drop.Packet.SourceObjectId), from);
+    }
+
+    /// <summary>What the drop's source, its kind and its field say about its throw (<see cref="DropLaunch"/>).</summary>
+    DropLaunch Source(Drop drop, System.Numerics.Vector3 from)
+    {
+        var p = drop.Packet;
+        var launch = DropLaunch.Of(drop.Owner, drop.Owner == null && p.DropKind == DropLaunch.InteractDropKind ? InteractAt(from) : null,
+            DropLaunch.IsMoneyTreeField(FieldId()) ? constants : null);
+        if (p.IsMeso) launch.SourceForward = PcForward(p.SourceObjectId);
+        if (p.ItemId == DropLaunch.OwnerMesoId && drop.Owner != null && NpcBoxCentre(p.SourceObjectId) is { } centre && CharacterPosition(p.OwnerUid) is { } owner)
+        {
+            launch.BoxCentre = centre;
+            launch.OwnerPosition = owner;
+        }
+        return launch;
+    }
+
+    /// <summary>The drop's simple shadow made or freed, as the field's shadow level has it.</summary>
+    void ShowShadow(Drop d)
+    {
+        bool want = d.Ground != null && FieldShadows.SimpleShadow(GraphicOptionTable.DropItem) && d.Style.ShadowScale > 0f && BlobShadow.Ready;
+        if (want == (d.Shadow != null)) return;
+        if (want) d.Shadow = (shadows ??= new DropShadows(this)).Add(d.Ground.Value.Point, d.Ground.Value.Normal, d.Style.ShadowScale, d.Style.ShadowBias);
+        else { d.Shadow.Free(); d.Shadow = null; }
+    }
+
+    /// <summary>The shadow option changed while the field runs: the simple shadows and the casters of every drop.</summary>
+    void ApplyShadowLevel()
+    {
+        shadowLevel = FieldShadows.Level;
+        if (FieldShadows.SimpleShadow(GraphicOptionTable.DropItem)) BlobShadow.Load(packs);
+        foreach (var d in drops.Values) { ShowShadow(d); FieldShadows.DropCasters(d.Visual); }
     }
 
     void PlaySound(string group, string name, int kind, System.Numerics.Vector3 at) => Sound?.Invoke(group + "/" + name, kind, at);
@@ -302,6 +371,7 @@ public sealed partial class DropLayer : Node3D
     static void Free(Drop drop)
     {
         drop.Effects.Stop();   // the dtor
+        drop.Shadow?.Free();
         drop.Root.QueueFree();
     }
 
@@ -384,6 +454,7 @@ public sealed partial class DropLayer : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        if (shadowLevel != FieldShadows.Level) ApplyShadowLevel();
         foreach (var d in drops.Values)
         {
             if (d.Hidden || d.Held)
@@ -403,7 +474,9 @@ public sealed partial class DropLayer : Node3D
             if (was == DropMotion.FlyOut && d.Motion.State == DropMotion.Rest)
                 d.Effects.Rested(table.GradeEffect(d.Packet.Rarity), d.Style, d.Motion.Position);
             if (d.Motion.Done) { gone.Add(d); continue; }
-            d.Root.Position = G(d.Motion.Position);
+            var at = G(d.Motion.Position);
+            d.Root.Position = at;
+            d.Shadow?.Follow(at, !d.Hidden);
             var s = d.Motion.Spin;
             d.Root.Rotation = new Vector3(Mathf.DegToRad(s.X), Mathf.DegToRad(s.Z), Mathf.DegToRad(-s.Y));
         }

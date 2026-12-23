@@ -7242,7 +7242,9 @@ public partial class HudScene : Node, IUiStageHost
             {
                 var before = ownBuffs.Find(b.Key);
                 ownBuffs.Apply(b);
-                OwnBuffToMyInfo(b, before, ownBuffs.Find(b.Key));
+                var after = ownBuffs.Find(b.Key);
+                OwnBuffToMyInfo(b, before, after);
+                live.OwnBuffChanged(b.Mode, before, after, id => hudModel.Tables.Additional?.GetLevel(id, 1)?.EventBuffType ?? 0);
             }
             // AdditionalCliList::FUN_140972a00 refreshes the equipment after each sum (CEquipment::FUN_1411e7660,
             // additionalcli_2.cpp:1111-1112): of the buffs' terms only the disabled item slot is in the kept worn sums
