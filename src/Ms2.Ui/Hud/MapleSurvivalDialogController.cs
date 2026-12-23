@@ -113,6 +113,12 @@ public sealed class MapleSurvivalDialogController : UiController
     /// <summary>OnRegister (GMS 0x79c4f0): while queued the "cant now" notice, else the manager's match request.</summary>
     public void OnRegister()
     {
+        // the global client's lobby: the manager's refusal is a message box
+        if (Survival.Gms2())
+        {
+            if (!Survival.RequestMatch()) Survival.ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_cant_now"), null, ""));
+            return;
+        }
         if (Survival.State == 1) { SystemNotice(CommonByKey("s_maple_survival_ui_cant_now")); return; }
         Survival.RequestMatch();
     }

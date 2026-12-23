@@ -35,7 +35,7 @@ public class MapleSurvivalPassDialogTests
     static byte[] GlobalBytes(IOutPacket p)
     {
         var w = new Maple2.PacketLib.Tools.ByteWriter();
-        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.Wire.ProtocolProfile.Gms2); else p.Write(w);
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.ProtocolProfile.Gms2); else p.Write(w);
         return w.Buffer.AsSpan(0, w.Length).ToArray();
     }
 
@@ -382,5 +382,44 @@ public class MapleSurvivalPassDialogTests
         Assert.That(free.Values.All(f => f.Entries.Count == 2), Is.True);
         Assert.That(free.Values.Any(f => !string.IsNullOrEmpty(f.Entries[0].Type)), Is.True);
         Assert.That(t.PassRewards(false, -1), Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OnTheGlobalClientOnlyTheChiefQueuesAPartyAndARefusalIsABox()
+    {
+        var r = Open(party: new MapleSurvivalManager.SquadParty(true, false, 2, false));
+        r.M.Gms2 = () => true;
+        r.C.RefreshMode();
+        r.C.RefreshState();
+        var register = r.Find("m_registerButton", r.Main);
+        Assert.That(r.C.Squad, Is.True, "a party plays as a squad");
+        Assert.That(Rt.ToBoolean(r.Host.Get(register, "enabled")), Is.False, "a member");
+        r.Party = new MapleSurvivalManager.SquadParty(true, true, 2, false);
+        r.C.RefreshState();
+        Assert.That(Rt.ToBoolean(r.Host.Get(register, "enabled")), Is.True, "the chief");
+
+        var solo = Open(party: default(MapleSurvivalManager.SquadParty));
+        solo.M.Gms2 = () => true;
+        solo.M.OnSurvivalField = () => true;
+        solo.C.OnRegister();
+        Assert.That((solo.Sent.Count, solo.Notices.Count, solo.Boxes.Count), Is.EqualTo((0, 0, 1)));
+        Assert.That(solo.Boxes[0].Msg, Is.EqualTo(solo.Model.Tables.Common("s_maple_survival_ui_cant_now") ?? ""));
+    }
+
+    [Test]
+    [GameData]
+    public void TheRewardInfoTooltipNamesTheClaimedEffects()
+    {
+        var r = Open();
+        Assert.That(r.C.GetTooltip(new object[] { "m_passRewardInfo" }), Is.Null, "nothing claimed");
+        Assert.That(r.C.GetTooltip(new object[] { "other" }), Is.Null);
+        Record(r, gold: true, level: 100, exp: 0, silver: 100, goldClaimed: 100);
+        var names = r.Model.Tables.MapleSurvival.PassEffects(r.M.SeasonId, 100, 100)
+            .Select(e => r.Model.Tables.AdditionalDescription((uint)e.Id, (ushort)e.Level, "name") ?? "").Where(n => n.Length != 0).ToList();
+        if (names.Count == 0) Assert.Ignore("the data's pass gives no named effect");
+        var tip = r.C.GetTooltip(new object[] { "m_passRewardInfo" });
+        Assert.That(tip, Is.Not.Null);
+        foreach (var n in names) Assert.That((string)tip["text"], Does.Contain(n));
     }
 }

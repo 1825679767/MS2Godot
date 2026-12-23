@@ -209,9 +209,17 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void RefreshState()
     {
         if (!Loaded) return;
-        bool queued = squad ? Survival.Party().Registered : Survival.State == 1;
+        var party = Survival.Party();
+        bool queued = squad ? party.Registered : Survival.State == 1;
         if (register != null) Host.SetVisible(register, !queued);
         if (unregister != null) Host.SetVisible(unregister, queued);
+        // global OnState (@0x1406962c0): only the chief queues a party
+        if (Survival.Gms2())
+        {
+            bool may = !squad || !party.InParty || party.IsLeader;
+            foreach (var b in new[] { register, unregister })
+                if (b != null) Host.Set(b, "enabled", may);
+        }
         if (Child("m_progressIcon", mainInfo) is { } icon) Host.SetVisible(icon, queued);
     }
 
@@ -220,6 +228,12 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void OnRegister()
     {
         if (squad) { Survival.RequestSquadMatch(); return; }
+        // global OnRegister (@0x140697ee0): the manager's refusal is a message box
+        if (Survival.Gms2())
+        {
+            if (!Survival.RequestMatch()) Survival.ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_cant_now"), null, ""));
+            return;
+        }
         if (Survival.State == 1) { SystemNotice(CommonByKey("s_maple_survival_ui_cant_now"), 2); return; }
         Survival.RequestMatch();
     }
@@ -286,6 +300,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void RefreshMode()
     {
         if (mainInfo == null) return;
+        if (Survival.Gms2() && Survival.Party().InParty) squad = true;      // global OnMode (@0x1406960a0): a party always plays as a squad
         GotoFrame(Child("m_mainInfoBG", mainInfo), squad ? "squad" : "solo");
         string text = squad
             ? ClientFormat.Format(CommonByKey("s_maple_survival_ui_info_mode_squad"), Math.Max(Survival.Party().Members, 1), SquadSize)
@@ -476,6 +491,20 @@ public sealed class MapleSurvivalPassDialogController : UiController
         var host = Host;
         var tip = new ItemTooltip(Model, 0x20) { Localize = k => host?.Player.Translate?.Invoke(k) ?? k };
         return tip.Fill(item) ? tip.Data : null;
+    }
+
+    /// <summary>Global vfunc_45 (@0x140695070), the movie's "m_passRewardInfo": the names of the effects the claimed levels give, one
+    /// per line, in s_maple_survival_ui_reward_complete_tooltip; nothing without one.</summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args is not { Length: > 0 } || Rt.ToString(args[0]) != "m_passRewardInfo" || Table() is not { } t) return null;
+        var names = t.PassEffects(Survival.SeasonId, Survival.SilverClaimed, Survival.GoldClaimed)
+            .Select(e => Model?.Tables?.AdditionalDescription((uint)e.Id, (ushort)e.Level, "name") ?? "").ToList();
+        string joined = string.Join("\r\n", names.Where(n => n.Length != 0));
+        if (joined.Length == 0) return null;
+        var tip = AsTooltip.Text(Fmt("s_maple_survival_ui_reward_complete_tooltip", joined));
+        tip?.SetTooltipAlign(5);
+        return tip;
     }
 
     // ---- claim and buy ----

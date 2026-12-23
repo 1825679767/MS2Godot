@@ -202,11 +202,18 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         PreviewSkin?.Invoke(cat, info.Value1);
     }
 
+    /// <summary>Global OnOk and OnCancel: on a survival field medals stay as they are.</summary>
+    bool NotHere()
+    {
+        if (!Survival.Gms2() || !Survival.OnSurvivalField()) return false;
+        Notice("s_maple_survival_ui_skin_err_not_here");
+        return true;
+    }
+
     void Notice(string key) => SystemNotice(CommonByKey(key));
 
     /// <summary>OnOk (GMS 0x7a5680): no row picked, the skin already on, or an expired (or no longer owned) skin each give their
-    /// line; else EquipSkin(category, skin). GMS's place check (s_maple_survival_ui_skin_err_not_here, 0x4ab510) is not
-    /// identified, so the server decides there.</summary>
+    /// line, on the global client a survival field too; else EquipSkin(category, skin).</summary>
     public void OnOk()
     {
         if (items == null) return;
@@ -219,6 +226,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         long? expiry = null;
         foreach (var owned in s.Skins) if (owned.Id == id) { expiry = owned.Expiry; break; }
         if (expiry is not { } e || e < NowUnix()) { Notice("s_item_err_puton_expired"); return; }
+        if (NotHere()) return;
         Survival.EquipSkin(cat, id);
     }
 
@@ -228,6 +236,7 @@ public sealed class MapleSurvivalSkinDialogController : UiController
         int cat = SelectedCategory();
         if (!Loaded || cat < 0) return;
         if (Survival.SkinSlots[cat].Equipped == 0) { Notice("s_maple_survival_ui_skin_err_not_puton"); return; }
+        if (NotHere()) return;
         Survival.EquipSkin(cat, 0);
     }
 

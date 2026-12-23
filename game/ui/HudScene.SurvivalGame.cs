@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -141,6 +142,7 @@ public partial class HudScene
         c.FieldId = SurvivalFieldId ?? 0;
         OpenSurvivalKillLog(c);
         c.OnGameStart();
+        survivalResult?.OnGameStart();
         if (StormBar == null) OpenStormBar(EnsureStormBar());
     }
 
@@ -181,6 +183,7 @@ public partial class HudScene
     {
         CloseSurvivalGameHud();
         survivalObserver?.OnGameFinish(localIn);
+        EnsureSurvivalResult(Survival).OnGameFinish(localIn);   // the global client's finish line
     }
 
     /// <summary>UISurvivalKillLogDialog::CloseGameHud (survivalkilllogdialog.cpp:68-78): the game is off, the kill log and the storm
@@ -294,6 +297,13 @@ public partial class HudScene
             Table = () => hudModel?.Tables?.MapleSurvival,
             FeatureEnabled = id => hudModel?.IsFeatureEnabled(id) == true,
             ObserverShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownSurvivalObserver") == true,
+            Gms2 = m.Gms2,
+            ShutdownNotice = () => SystemNoticeText(hudModel?.Tables?.Common(0x30a), 1, true),
+            SquadField = () => CurrentFieldMapType() == 16,
+            // CPartyManager::FUN_141631dd0: the members with a proxy on this field that is not dead
+            PartyMemberAlive = () => partyBook is { } book && Net.LiveSession.Instance is { } live
+                && book.Members.Any(p => live.PlayerProxy(p.CharacterId) is { IsDead: false }),
+            WinnerNames = () => string.Join(", ", m.FinishList.Select(SurvivalNameOfCharacter).Where(n => n.Length != 0)),
             HasLocalPlayer = () => hudModel?.HasLocalPlayer == true,
             FieldId = () => SurvivalFieldId ?? 0,
             KillerId = () => survivalKillLog?.KillerId ?? 0,

@@ -79,6 +79,50 @@ public sealed class SurvivalGameResultDialogController : UiController
     /// of <see cref="ShowHud"/>); the result window hides an open countdown and shows it again on close.</summary>
     public Action<bool> ShowCountdown = _ => { };
 
+    /// <summary>The session speaks the global client's protocol: its result window's own rules hold.</summary>
+    public Func<bool> Gms2 = () => false;
+    /// <summary>The observer content's shutdown notice (global common 0x30a).</summary>
+    public Action ShutdownNotice = () => { };
+    /// <summary>The own field is the squad field (map type 16).</summary>
+    public Func<bool> SquadField = () => false;
+    /// <summary>A party member is still in the game on this field (CPartyManager::FUN_141631dd0).</summary>
+    public Func<bool> PartyMemberAlive = () => true;
+    /// <summary>The winners' names joined by ", " (global GetWinnerNames @0x1405824a0).</summary>
+    public Func<string> WinnerNames = () => "";
+    string finishMessage = "";      // the squad's own win, in place of the headline
+
+    /// <summary>Global OnGameStart (@0x1407d0d50): the kept headline is dropped.</summary>
+    public void OnGameStart() => finishMessage = "";
+
+    /// <summary>Global OnGameFinish (@0x1407d0d70): on the squad field an own win makes "{names} wins!" the headline, of the open window
+    /// at once; on any other survival field a notice names the last player.</summary>
+    public void OnGameFinish(bool win)
+    {
+        if (!Gms2()) return;
+        if (!SquadField()) { Notice(ClientFormat.Format(CommonByKey("s_maple_survival_finish") ?? "", WinnerNames())); return; }
+        if (!win) return;
+        finishMessage = ClientFormat.Format(CommonByKey("s_maple_survival_squad_finish") ?? "", WinnerNames());
+        if (Loaded) Host.Invoke(Host.Entity, "setGameMessage", finishMessage);
+    }
+
+    /// <summary>The buff icon's tooltip (global vfunc_45 @0x1407d00a0): the result's four exp bonuses that are not 0 (the pass's for
+    /// kills and for time, an event's for kills and for time), one per line; nothing without one.</summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args is not { Length: > 0 } || Rt.ToString(args[0]) != "buffIcon" || Survival.Result is not { } res) return null;
+        var lines = new List<string>();
+        for (int i = 0; i < BuffKeys.Length && i < res.ResultFloats.Count; i++)
+            if (res.ResultFloats[i] > 0f) lines.Add(ClientFormat.Format(CommonByKey(BuffKeys[i]) ?? "", res.ResultFloats[i]));
+        var tip = AsTooltip.Text(string.Join("\n", lines));
+        tip?.SetTooltipAlign(5);
+        return tip;
+    }
+    static readonly string[] BuffKeys =
+    {
+        "s_maple_survival_pass_buff_improve_kill_exp", "s_maple_survival_pass_buff_improve_time_exp",
+        "s_maple_survival_event_buff_improve_kill_exp", "s_maple_survival_event_buff_improve_time_exp",
+    };
+
     readonly object[] slots = new object[SlotCount];
     readonly int[] itemIds = new int[SlotCount], ranks = new int[SlotCount];
     bool watching, pending;
@@ -153,13 +197,18 @@ public sealed class SurvivalGameResultDialogController : UiController
     /// </summary>
     public bool OnWatch()
     {
-        if (!CanWatch()) return false;
+        if (!CanWatch()) { if (Gms2()) ShutdownNotice(); return false; }
         if (Survival.FinishList.Count > 0)
         {
             Notice(CommonByKey(GameFinishKey));
             return false;
         }
         if (!HasLocalPlayer()) return false;
+        if (Gms2() && SquadField() && !PartyMemberAlive())
+        {
+            Notice(CommonByKey("s_maple_survival_ui_observer_not_exist_alive_party_member"));
+            return false;
+        }
         HidePlayInfo();
         Watch(KillerId());
         watching = true;
@@ -225,7 +274,7 @@ public sealed class SurvivalGameResultDialogController : UiController
         int nextReq = table != null && table.Levels.TryGetValue(r[LevelNow] + 1, out var next) ? (int)next.ReqExp : -1;
 
         var e = Host.Entity;
-        Host.Invoke(e, "setGameMessage", CommonByKey(MessageKey(r[Rank])));
+        Host.Invoke(e, "setGameMessage", finishMessage.Length != 0 ? finishMessage : CommonByKey(MessageKey(r[Rank])));
         Host.Invoke(e, "setGameRecord", r[Record4], r[Rank], Time(r[Seconds]), r[Record15]);
         Host.Invoke(e, "setResult", r[RatingBefore], r[RatingAfter], delta, r[Result11], r[Result0]);
         Host.Invoke(e, "setHeroLevelResult", r[HeroLevel], 0, 0);

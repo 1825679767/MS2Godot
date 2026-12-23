@@ -5758,8 +5758,8 @@ public partial class HudScene : Node, IUiStageHost
         else if (id == ManufactureStatusController.UiId) ToggleManufactureStatus();   // key row 400019
         else if (id == VipDialogController.UiId) ToggleVip();   // entry 23 "vip", key row 400026
         else if (id == CashShopDialogController.UiId) ToggleCashShop();   // entry 16 "cashshop", key row 400017
-        else if (id == MapleSurvivalDialogController.UiId) ToggleMapleSurvival();   // entry 50 "survival"
-        else if (id == MapleSurvivalPassDialogController.UiId) ToggleMapleSurvivalPass();   // entry 50 with the pass mode feature 160
+        else if (id == MapleSurvivalDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalLobby != null)) ToggleMapleSurvival(); }   // entry 50 "survival"
+        else if (id == MapleSurvivalPassDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalPass != null)) ToggleMapleSurvivalPass(); }   // entry 50 with the pass mode feature 160
         else if (unhandledMenuIds.Add(id))   // a dialog this HUD does not have: said once, no fallback
             GD.Print($"game menu: 0x{id:x} not handled ({(GameMenuBindings.KeyOnlyNotPorted.TryGetValue(id, out var why) ? why : "not listed")})");
     }

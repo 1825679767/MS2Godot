@@ -526,4 +526,49 @@ public class SurvivalGameDialogTests
         Assert.That(p.Op, Is.EqualTo(Outbound.SpectateMushtopia));
         Assert.That(Bytes(p), Is.EqualTo(new byte[] { 3 }));
     }
+
+    [Test]
+    [GameData]
+    public void TheGlobalResultNamesTheWinnersAndHasRulesForWatching()
+    {
+        var r = OpenResult();
+        string finish = ClientText(r, "s_maple_survival_finish", "Ann, Bob"), squadWin = ClientText(r, "s_maple_survival_squad_finish", "Ann, Bob");
+        r.C.WinnerNames = () => "Ann, Bob";
+        r.C.OnGameFinish(true);
+        Assert.That(r.Notices, Is.Empty, "the Korean version says nothing here");
+        r.C.Gms2 = () => true;
+        r.C.OnGameFinish(false);
+        Assert.That(r.Notices, Is.EqualTo(new[] { finish }));
+        r.Notices.Clear();
+
+        r.C.SquadField = () => true;
+        r.C.PartyMemberAlive = () => false;
+        Assert.That(r.C.OnWatch(), Is.False, "no party member left to watch");
+        Assert.That(r.Notices, Is.EqualTo(new[] { r.C.CommonByKey("s_maple_survival_ui_observer_not_exist_alive_party_member") }));
+        Assert.That(r.Sent, Is.Empty);
+        int shut = 0;
+        r.C.ShutdownNotice = () => shut++;
+        r.C.ObserverShutdown = () => true;
+        Assert.That((r.C.OnWatch(), shut), Is.EqualTo((false, 1)));
+
+        r.C.OnGameFinish(true);
+        if (squadWin.Length != 0) Assert.That(squadWin, Does.Contain("Ann, Bob"));       // the Korean data has no such text
+        Assert.That(r.Notices, Has.Count.EqualTo(1), "a squad's win is the headline, not a notice");
+    }
+
+    static string ClientText(ResultRig r, string key, string names) => Ms2.Quest.ClientFormat.Format(r.C.CommonByKey(key) ?? "", names);
+
+    [Test]
+    [GameData]
+    public void TheResultsBonusIconTellsItsExpBonuses()
+    {
+        var r = OpenResult();
+        if (string.IsNullOrEmpty(r.C.CommonByKey("s_maple_survival_pass_buff_improve_kill_exp"))) Assert.Ignore("the data has no bonus texts");
+        Assert.That(r.C.GetTooltip(new object[] { "buffIcon" })?["text"] as string ?? "", Is.Empty, "no bonus");
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.ResultMode) { ResultValues = r.M.Result.ResultValues, ResultFloats = new[] { 10f, 0f, 0f, 25f } });
+        string text = (string)r.C.GetTooltip(new object[] { "buffIcon" })?["text"];
+        Assert.That(text, Does.Contain("10").And.Contain("25"));
+        Assert.That(text.Split('\n'), Has.Length.EqualTo(2));
+        Assert.That(r.C.GetTooltip(new object[] { "other" }), Is.Null);
+    }
 }

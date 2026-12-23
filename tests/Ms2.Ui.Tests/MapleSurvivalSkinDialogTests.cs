@@ -271,4 +271,22 @@ public class MapleSurvivalSkinDialogTests
         Assert.That(Bytes(new MapleSurvivalEquipSkin(2, 20920001)), Is.EqualTo(new byte[] { 0x08, 0x02, 0xC1, 0x36, 0x3F, 0x01 }));
         Assert.That(new MapleSurvivalEquipSkin(0, 0).Op, Is.EqualTo(Outbound.MapleSurvival));
     }
+
+    [Test]
+    [GameData]
+    public void MedalsStayAsTheyAreOnAGlobalSurvivalField()
+    {
+        var (packs, _) = Data();
+        var skins = SkinsOf(GameTables.Shared(packs, "en").MapleSurvival, 1);
+        if (skins.Length == 0) Assert.Ignore("the data has no mount medals");
+        var r = Open(1, Medals(1, skins[0], (skins[0], long.MaxValue)));
+        r.M.OnSurvivalField = () => true;
+        r.C.OnCancel();
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the Korean version leaves it to the server");
+        r.Sent.Clear();
+        r.M.Gms2 = () => true;
+        r.C.OnCancel();
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Notices.Last(), Is.EqualTo(r.Common("s_maple_survival_ui_skin_err_not_here")));
+    }
 }

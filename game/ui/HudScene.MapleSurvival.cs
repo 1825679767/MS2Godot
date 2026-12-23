@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -58,7 +59,24 @@ public partial class HudScene
         // the squad register reads the party (CPartyManager) at the click: in a party, the chief, the member count, the squad flag
         m.Party = () => partyBook is not { } book ? default
             : new MapleSurvivalManager.SquadParty(book.IsInParty, book.IsLeader(Net.LiveSession.Instance?.CharacterId ?? 0), book.Members.Count, book.SurvivalSquadRegistered);
+        // the global client's own rules
+        m.OnSurvivalField = OnGlobalSurvivalField;
+        m.SoloShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownMapleSurvival") == true;
+        m.SquadShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownMapleSurvivalSquad") == true;
+        m.TableOpen = () => hudModel is not { Tables.MapleSurvival: { } table } || table.IsOpen(hudModel.Now);
+        m.SkinName = id => hudModel?.Tables?.MapleSurvivalSkinName(id) ?? "";
+        m.MedalNotice = (id, text) => EnsureRewardNotify().ShowIconNotice(hudModel?.Tables?.MapleSurvival?.Skins.GetValueOrDefault(id)?.MainImagePath ?? "", text, 1);
         return m;
+    }
+
+    /// <summary>The game menu's entry 50 on the global client (@0x140d4d8a0): while the mode is not open a closed window stays closed and
+    /// a notice names its next open time, or says that there is none.</summary>
+    bool MapleSurvivalMenuClosed(bool shown)
+    {
+        if (shown || !Survival.Gms2() || Survival.IsOpen) return false;
+        SystemNoticeText(MapleSurvivalManager.ClosedText(hudModel?.Tables?.MapleSurvival?.NextOpen(hudModel.Now),
+            key => hudModel?.Tables?.Common(key) ?? ""), 1, true);
+        return true;
     }
 
     /// <summary>The pass window's refresh on the party book's messages; once per scene, after <see cref="WatchParty"/> (which is what

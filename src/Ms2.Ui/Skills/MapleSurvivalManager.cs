@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 
 namespace Ms2.Ui.Skills;
@@ -85,6 +87,29 @@ public sealed class MapleSurvivalManager
     public Action<IOutPacket> Send = _ => { };
     /// <summary>The session speaks the global client's protocol: the global version's own rules hold (its maplesurvival.cpp).</summary>
     public Func<bool> Gms2 = () => false;
+    /// <summary>The own field is a Mushking Royale field (map types 15 and 16).</summary>
+    public Func<bool> OnSurvivalField = () => false;
+    /// <summary>The events ShutdownMapleSurvival and ShutdownMapleSurvivalSquad run.</summary>
+    public Func<bool> SoloShutdown = () => false, SquadShutdown = () => false;
+    /// <summary>The table has a period running now (<see cref="MapleSurvivalTable.IsOpen"/>).</summary>
+    public Func<bool> TableOpen = () => true;
+    /// <summary>A medal's name.</summary>
+    public Func<int, string> SkinName = _ => "";
+    /// <summary>UIRewardNotify's icon notice (FUN_141ac1580) with the medal's main image and a text.</summary>
+    public Action<int, string> MedalNotice = (_, _) => { };
+    bool seasonSeen, seasonActive;
+    /// <summary>
+    /// The mode is open. The global client asks its table alone (CSurvivalTable::IsOpen), whose only period ended in 2018, so every
+    /// server that runs the mode would be refused. Chosen here: a season the server has sent as running also opens it, and without any
+    /// season message (a server without the mode) nothing is refused, as before.
+    /// </summary>
+    public bool IsOpen => !seasonSeen || seasonActive || TableOpen();
+    /// <summary>The menu's line while the mode is not open: its next open time, the start's and the end's date and time, or that none
+    /// is known.</summary>
+    public static string ClosedText(MapleSurvivalTable.OpenTime? next, Func<string, string> common) =>
+        next is not { Start: var s, End: var e } ? common("s_maple_survival_game_menu_no_next_period") ?? ""
+        : ClientFormat.Format(common("s_maple_survival_game_menu_next_period") ?? "",
+            s.Year, s.Month, s.Day, s.Hour, s.Minute, s.Second, e.Year, e.Month, e.Day, e.Hour, e.Minute, e.Second);
     public Func<long> NowMsec = () => Environment.TickCount64;
     public PacketThrottle Throttle = PacketThrottle.Global;
     /// <summary>IsPassMode: feature <see cref="PassModeFeature"/>.</summary>
@@ -122,6 +147,8 @@ public sealed class MapleSurvivalManager
 
     /// <summary>The sounds (maplesurvival.cpp:472, :492, :601).</summary>
     public const string MatchingSound = "guildBattle_Apply", MatchedSound = "guildBattle_MatchingSuccess", StormSound = "System_LazySpore_01";
+    /// <summary>The label of the global client's new season record box (common 0x488).</summary>
+    public const int RefreshLabelCommon = 0x488;
     /// <summary>The matched box's countdown text (common 0x2b8) and seconds (short timer 5, else 15).</summary>
     public const int CountdownCommon = 0x2b8, ShortSeconds = 5, LongSeconds = 0xf;
     /// <summary>The PC states mode 0x1d says nothing in (GMS 0x6e4469).</summary>
@@ -131,16 +158,55 @@ public sealed class MapleSurvivalManager
     public MessageBoxData LastBox { get; private set; }
 
     // ---- requests (op MapleSurvival, u8 mode first) ----
-    /// <summary>RequestMatch (maplesurvival.cpp:382-390): while matched the rejoin line, else mode 0.</summary>
-    public void RequestMatch()
+    /// <summary>
+    /// RequestMatch, false when refused (the window then says so). Korean version (maplesurvival.cpp:382-390): while matched the rejoin
+    /// line, else mode 0. Global (@0x140581b60): refused while an event shuts the mode down, while it is not open, on a survival field
+    /// and in a party; while matched the match box again, with the rejoin text and the short timer; nothing while queued; else mode 0
+    /// throttled 1000 ms.
+    /// </summary>
+    public bool RequestMatch()
     {
-        if (State == 2) { SystemLine(CommonByKey("s_maple_survival_matching_rejoin")); return; }
-        Send(new MapleSurvivalRequest(MapleSurvivalRequest.Match));
+        if (!Gms2())
+        {
+            if (State == 2) { SystemLine(CommonByKey("s_maple_survival_matching_rejoin")); return true; }
+            Send(new MapleSurvivalRequest(MapleSurvivalRequest.Match));
+            return true;
+        }
+        if (SoloShutdown() || !IsOpen || OnSurvivalField() || Party().InParty) return false;
+        if (State == 2) { ShowMatchBox(CommonByKey("s_maple_survival_matching_rejoin"), true, false); return true; }
+        if (State != 0) return false;
+        Throttled(MapleSurvivalRequest.Match, 1000);
+        return true;
     }
-    public void AcceptMatch() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Accept));
-    public void CancelMatch() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Cancel));
-    public void RefuseMatch(byte reason) => Send(new MapleSurvivalRefuse(reason));
-    public void AcceptRejoin() => Send(new MapleSurvivalRequest(MapleSurvivalRequest.Rejoin));
+    /// <summary>AcceptMatch. Global (@0x140581db0): a party member is told the solo queue takes none, and only a matched player accepts.</summary>
+    public bool AcceptMatch()
+    {
+        if (Gms2())
+        {
+            if (Party().InParty) { SystemNotice(CommonByKey("s_maple_survival_error_solo_join_have_no_party"), 1); return false; }
+            if (State != 2) return false;
+        }
+        Send(new MapleSurvivalRequest(MapleSurvivalRequest.Accept));
+        return true;
+    }
+    /// <summary>CancelMatch. Global (@0x140581d40): only while queued.</summary>
+    public void CancelMatch()
+    {
+        if (Gms2() && State != 1) return;
+        Send(new MapleSurvivalRequest(MapleSurvivalRequest.Cancel));
+    }
+    /// <summary>RefuseMatch. Global (@0x140581ee0): only while matched.</summary>
+    public void RefuseMatch(byte reason)
+    {
+        if (Gms2() && State != 2) return;
+        Send(new MapleSurvivalRefuse(reason));
+    }
+    /// <summary>The second box's answer, 6. Global AcceptSquadMatch (@0x140582380): only in a party.</summary>
+    public void AcceptRejoin()
+    {
+        if (Gms2() && !Party().InParty) return;
+        Send(new MapleSurvivalRequest(MapleSurvivalRequest.Rejoin));
+    }
     /// <summary>The party as the squad register sees it (CPartyManager: IsInParty, IsLocalPlayerLeader, GetMemberCount,
     /// IsSurvivalSquadRegistered).</summary>
     public readonly record struct SquadParty(bool InParty, bool IsLeader, int Members, bool Registered);
@@ -152,10 +218,17 @@ public sealed class MapleSurvivalManager
         p.InParty && !p.IsLeader ? "s_maple_survival_error_squad_register_only_party_chief"
         : p.Members >= SquadOverCount ? "s_maple_survival_error_squad_register_over_count"
         : p.Registered ? "s_maple_survival_ui_cant_now" : null;
+    /// <summary>The global client's refusal (RequestSquadMatch @0x140581fb0), in its order: not the chief, too many members, an event shuts the squads
+    /// down or the mode is not open, a survival field. It does not refuse a registered squad.</summary>
+    string GlobalSquadRefusal(SquadParty p) =>
+        p.InParty && !p.IsLeader ? "s_maple_survival_error_squad_register_only_party_chief"
+        : p.Members >= SquadOverCount ? "s_maple_survival_error_squad_register_over_count"
+        : SquadShutdown() || !IsOpen ? "s_maple_survival_ui_cant_now"
+        : OnSurvivalField() ? "s_maple_survival_error_not_here" : null;
     /// <summary>RequestSquadMatch (:405-424): a refusal line, else mode 4 throttled 1000 ms under key 4. False when refused.</summary>
     public bool RequestSquadMatch()
     {
-        string error = SquadRefusal(Party());
+        string error = Gms2() ? GlobalSquadRefusal(Party()) : SquadRefusal(Party());
         if (error != null) { SystemNotice(CommonByKey(error), 1); return false; }
         Throttled(MapleSurvivalRequest.SquadMatch, 1000);
         return true;
@@ -177,10 +250,15 @@ public sealed class MapleSurvivalManager
     /// <summary>BuyPass (:447-453): mode 0x22, throttled 1000 ms under key 0x22.</summary>
     public void BuyPass(bool paid, long price) =>
         Throttle.Send(new MapleSurvivalBuyPass(paid, price), MapleSurvivalBuyPass.Mode, 1000, NowMsec(), Send);
-    /// <summary>EquipSkin (:432-439): mode 8 with the slot and the skin (0 = take off), not throttled.</summary>
-    public void EquipSkin(int slot, int skin) => Send(new MapleSurvivalEquipSkin((byte)slot, skin));
-    /// <summary>ClaimRewards (:454-460): mode 0x23, not throttled.</summary>
-    public void ClaimRewards(int free, int paid) => Send(new MapleSurvivalClaimRewards(free, paid));
+    /// <summary>EquipSkin (:432-439): mode 8 with the slot and the skin (0 = take off); the global client throttles it 500 ms.</summary>
+    public void EquipSkin(int slot, int skin) => GlobalThrottled(new MapleSurvivalEquipSkin((byte)slot, skin), 8, 500);
+    /// <summary>ClaimRewards (:454-460): mode 0x23; the global client throttles it 1000 ms.</summary>
+    public void ClaimRewards(int free, int paid) => GlobalThrottled(new MapleSurvivalClaimRewards(free, paid), 0x23, 1000);
+    void GlobalThrottled(IOutPacket p, byte mode, int delayMsec)
+    {
+        if (Gms2()) Throttle.Send(p, mode, delayMsec, NowMsec(), Send);
+        else Send(p);
+    }
     /// <summary>RequestSeasonRecord (:425-430): mode 5, throttled 1000 ms under key 5.</summary>
     public bool RequestSeasonRecord() => Throttled(MapleSurvivalRequest.SeasonRecord, 1000);
     /// <summary>RequestRefresh (:440-445): mode 0x12, throttled 500 ms under key 0x12.</summary>
@@ -195,6 +273,11 @@ public sealed class MapleSurvivalManager
     {
         string text = CommonByKey("s_maple_survival_matching_complete");
         if (charId == 0) text += "\n" + CommonByKey("s_maple_survival_ui_notice_firstmatch_char_bind");
+        ShowMatchBox(text, shortTimer, rejoin);
+    }
+
+    void ShowMatchBox(string text, bool shortTimer, bool rejoin)
+    {
         var box = MessageBoxQueue.CreateWithCallback(text, 1, rejoin ? OnRejoinBox : OnMatchBox);
         box.SetTimer(shortTimer ? ShortSeconds : LongSeconds, 1, Common(CountdownCommon));
         box.NoInputBlock = true;       // FUN_141a02460(1)
@@ -215,10 +298,12 @@ public sealed class MapleSurvivalManager
         return true;
     }
 
-    /// <summary>OnRejoinBox (:370-375; GMS 0x6e2140): join pressed (not the countdown) rejoins.</summary>
+    /// <summary>OnRejoinBox (:370-375; GMS 0x6e2140): join pressed (not the countdown) rejoins. In the global client this is the
+    /// squad's match box, and its countdown's end joins too (@0x140582a40).</summary>
     public bool OnRejoinBox(int result, MessageBoxData box)
     {
-        if (result == 0 && (box?.Timer.Button ?? 0) == 0) AcceptRejoin();
+        bool countdown = (box?.Timer.Button ?? 0) != 0;
+        if (countdown ? Gms2() : result == 0) AcceptRejoin();
         return true;
     }
 
@@ -234,6 +319,12 @@ public sealed class MapleSurvivalManager
     {
         if (PassMode()) PassSeasonChanged?.Invoke();
         else LobbySeasonChanged?.Invoke();
+    }
+
+    void PassGainLine(string key, int from, int to)
+    {
+        string text = ClientFormat.Format(CommonByKey(key) ?? "", from, to);
+        if (Gms2()) SystemNotice(text, 3); else SystemLine(text);
     }
 
     /// <summary>OnPacket (:465-720): every mode the client handles; any other is ignored.</summary>
@@ -272,8 +363,9 @@ public sealed class MapleSurvivalManager
                 break;
             case SurvivalPacket.GameFinishMode:
             {
-                finishList.AddRange(p.Finished);
                 if (p.End) SetState(0);
+                if (Gms2()) finishList.Clear();      // the global client keeps the last list only
+                finishList.AddRange(p.Finished);
                 GameFinished?.Invoke(finishList.Contains(LocalCharacterId()));
                 break;
             }
@@ -284,6 +376,8 @@ public sealed class MapleSurvivalManager
                 LobbySeasonChanged?.Invoke();
                 break;
             case SurvivalPacket.SeasonMode:
+                seasonSeen = true;
+                seasonActive = p.Season is { Active: 1 };
                 if (p.Season is { Active: 1 } s)
                 {
                     SeasonId = s.Id;
@@ -304,7 +398,17 @@ public sealed class MapleSurvivalManager
                 RecordChanged?.Invoke();
                 break;
             case SurvivalPacket.SeasonRecordMode:
-                SystemLine(CommonByKey("s_maple_survival_ui_refresh_season_record"));
+                if (Gms2())
+                {
+                    var box = MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_refresh_season_record"), null, "");
+                    box.SetButtonPreset(3);
+                    box.EnterAllowed = true;
+                    box.NoEscape = true;
+                    box.SetButtonLabels(Common(RefreshLabelCommon), "", "");
+                    LastBox = box;
+                    ShowBox(box);
+                }
+                else SystemLine(CommonByKey("s_maple_survival_ui_refresh_season_record"));
                 RefreshSeasonUI();
                 break;
             case SurvivalPacket.KillFeedMode:
@@ -350,14 +454,17 @@ public sealed class MapleSurvivalManager
                 break;
             case SurvivalPacket.MedalLearnedMode:
                 if (p.Slot > SurvivalPacket.MaxMedalSlot) break;
-                SystemLine(CommonByKey("s_maple_survival_learn_skin"));
+                // the global client shows the reward notice with the medal's image; the Korean version's line keeps its {0}, filled here
+                string learned = ClientFormat.Format(CommonByKey("s_maple_survival_learn_skin") ?? "", SkinName(p.MedalId));
+                if (Gms2()) MedalNotice(p.MedalId, learned); else SystemLine(learned);
                 break;
             case SurvivalPacket.PassGainMode:
             {
                 PassGain = p.PassGain;
                 if (p.PassGain.Count < 4) break;
-                if (p.PassGain[0] <= p.PassGain[1]) SystemLine(CommonByKey("s_maple_survival_pass_gain_normal"));
-                if (p.PassGain[3] >= p.PassGain[2]) SystemLine(CommonByKey("s_maple_survival_pass_gain_paid"));
+                // the lines name the levels ({0} - {1}): the Korean version's code leaves the marks in, the global one fills them, kind 3
+                if (p.PassGain[0] <= p.PassGain[1]) PassGainLine("s_maple_survival_pass_gain_normal", p.PassGain[0], p.PassGain[1]);
+                if (p.PassGain[3] >= p.PassGain[2]) PassGainLine("s_maple_survival_pass_gain_paid", p.PassGain[2], p.PassGain[3]);
                 break;
             }
             case SurvivalPacket.NameSymbolMode:
