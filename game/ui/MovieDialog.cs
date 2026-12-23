@@ -234,14 +234,14 @@ public partial class MovieDialog : Node2D
     (Vector2 Window, float OffsetX) LayoutWindow(Vector2 w) =>
         OwnMovie || stageController.FullViewportOverlay ? (w, 0f) : UiScale.SafeHudWindow(w);
 
-    /// <summary>The UI scale option this movie is drawn with (<see cref="UiController.StageOption"/>): the player's
-    /// <see cref="UiScale.OptionScale"/> for most movies.</summary>
-    float Option(Vector2 window) => stageController.StageOption(window.X, UiScale.ViewportFactor(window.X), UiScale.EffectiveOption(window));
+    /// <summary>The scale this movie is drawn at (<see cref="UiController.StageScale"/>): the one of the player's UI scale for most
+    /// movies.</summary>
+    float Scale(Vector2 window) => stageController.StageScale(window.X, window.Y, UiScale.For(window));
 
     void Resize(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var stage = UiScale.MovieStage(lw, Option(lw));
+        var stage = UiScale.MovieStageAt(lw, Scale(lw));
         Player.StageW = stage.X;
         Player.StageH = stage.Y;
     }
@@ -251,9 +251,9 @@ public partial class MovieDialog : Node2D
     public bool Fits(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        float option = Option(lw);
-        var stage = UiScale.MovieStage(lw, option);
-        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == UiScale.For(lw, option);
+        float scale = Scale(lw);
+        var stage = UiScale.MovieStageAt(lw, scale);
+        return Player.StageW == stage.X && Player.StageH == stage.Y && view.StageScale == scale;
     }
 
     Vector2 window;
@@ -270,7 +270,7 @@ public partial class MovieDialog : Node2D
     {
         this.window = window;
         var (lw, ox) = LayoutWindow(window);
-        view.StageScale = UiScale.For(lw, Option(lw));
+        view.StageScale = Scale(lw);
         if (ox > 0f)
         {
             if (clip == null)
@@ -512,7 +512,7 @@ public partial class MovieDialog : Node2D
     void SetClientStage(Vector2 window)
     {
         var (lw, _) = LayoutWindow(window);
-        var s = UiScale.Stage(lw, Option(lw));
+        var s = lw / Scale(lw);
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }

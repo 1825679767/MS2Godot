@@ -8766,6 +8766,23 @@ public partial class LiveSession
                         GD.Print($"live: minigames marble: {hud.MinigameState}; sent {live.MinigamePacketsSent - sent0} last {live.LastMinigameOut} in {live.LastMinigameIn}");
                         Shot("minigames_marble.png");
                         break;
+                    case "roll":      // the open board's dice button, then a picture every 20 frames until the piece stands
+                    case "rollclose":      // the same, but the board is closed while the piece moves (the question answered with OK) and opened again
+                        Check($"minigames: {w} pressed", hud.BlueMarbleRollScripted());
+                        for (int i = 0; i < (w == "roll" ? 30 : 6); i++)
+                        {
+                            await frames(20);
+                            GD.Print($"live: minigames {w} {i}: notice {hud.BlueMarbleNoticeScripted()}; {hud.MinigameState}; in {live.LastMinigameIn}");
+                            Shot($"minigames_{w}_{i:00}.png");
+                        }
+                        if (w == "roll") break;
+                        hud.MinigameCloseAllScripted(); await frames(30);
+                        GD.Print($"live: minigames rollclose: box {hud.ConfirmBoxOkScripted()}");
+                        await frames(60);
+                        Check("minigames: the board opens again", hud.BlueMarbleOpenScripted()); await frames(150);
+                        GD.Print($"live: minigames rollclose: {hud.MinigameState}; in {live.LastMinigameIn}");
+                        Shot("minigames_rollclose_again.png");
+                        break;
                     case "cards":
                         Check("minigames: card reverse opened", hud.CardReverseOpenScripted()); await frames(150);
                         GD.Print($"live: minigames cards: {hud.MinigameState}; sent {live.MinigamePacketsSent - sent0} last {live.LastMinigameOut} in {live.LastMinigameIn}");
