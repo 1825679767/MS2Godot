@@ -133,9 +133,10 @@ public sealed partial class NpcTalk : Node
     public NpcScriptTable ScriptTable => Scripts(packs);
     /// <summary>A content's text with its object and value words replaced, for this character.</summary>
     public string ResolveText(string text) => Scripts(packs).Resolve(text, ShownPlayerName, player?.Gender);
-    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place, and its id for CEffectService's stop (0 when nothing plays).</summary>
+    /// <summary>CEffectService::PlayVoiceAt: the voice event at a place, and its id for CEffectService's stop (0 when nothing plays).
+    /// With "mute all" on nothing plays (CSoundEventEffect::vfunc_3 @0x141776760, soundeventmgr.cpp:460): a voice does not come in when the option goes off.</summary>
     public static int PlayVoiceAt(string voice, Vector3 at) =>
-        string.IsNullOrEmpty(voice) ? 0 : FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null) ?? 0;
+        string.IsNullOrEmpty(voice) || GameOptions.Current.SoundOption.MuteAll ? 0 : FieldAudio.Instance?.PlayEventVoice(voice, at, 0, 1, null) ?? 0;
     /// <summary>The page shown sends a quest packet on next: button set 6 accept (Quest 2), 7 complete (Quest 4), 8 progress (Quest 0x12).</summary>
     public bool OnQuestPage => side != null && side.ButtonSet is 6 or 7 or 8;
     public int Talks;
@@ -1311,8 +1312,8 @@ public sealed partial class NpcTalk : Node
     int StartTalkVoice(string voice)
     {
         if (string.IsNullOrEmpty(voice)) return 0;
-        if (TalkNpcNow() is { } npc) return FieldAudio.Instance?.PlayEventVoice(voice, npc.Position, 0, 1, null) ?? 0;
-        if (withoutNpc && player != null && IsInstanceValid(player)) return FieldAudio.Instance?.PlayEventVoice(voice, player.GlobalPosition, 0, 1, null) ?? 0;
+        if (TalkNpcNow() is { } npc) return PlayVoiceAt(voice, npc.Position);
+        if (withoutNpc && player != null && IsInstanceValid(player)) return PlayVoiceAt(voice, player.GlobalPosition);
         return 0;
     }
 
