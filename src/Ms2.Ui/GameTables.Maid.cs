@@ -123,6 +123,9 @@ public sealed partial class GameTables
     public bool MaidAffinityAtMax(int level) => Math.Min(MaidAffinityMax, MaidMaxLevel) <= level;
 
     Dictionary<int, MaidRecipeData> maidRecipes;
+    /// <summary>The ids of the recipes <see cref="MaidRecipe"/> finds.</summary>
+    public IReadOnlyCollection<int> MaidRecipeIds { get { MaidRecipe(0); return maidRecipes.Keys; } }
+
     /// <summary>CMaidRecipeTable::Find (@0x1406855c0): a recipe by id, null for none. Load reads the rows that are available
     /// (IsElementAvailable) and in the locale list. Read on first use.</summary>
     public MaidRecipeData MaidRecipe(int id)

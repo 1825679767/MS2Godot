@@ -5112,10 +5112,35 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;
         hudModel.IsAchieveGradeCleared = (id, grade) => Ms2Godot.Net.LiveSession.Instance?.Achieves.IsGradeCleared(id, grade) == true;
         hudModel.RequireAchieveText = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? AchieveTextsFor(s.Achieves).RequireText(id, grade) : "";
+        hudModel.AchieveTime = (id, grade) => Ms2Godot.Net.LiveSession.Instance is { } s ? (s.Achieves.Find(id)?.GetValue(grade) ?? 0, s.ServerTime) : default;
+        hudModel.CompareOtherHand = static () => Input.IsKeyPressed(Key.Shift);
+        int scoreItem = 0;
+        hudModel.MusicScoreItem = () => scoreItem != 0 ? scoreItem
+            : scoreItem = (int)FeatureElements.Constants(assets.Packs).UInt("UgcMarketNewMusicScoreItemID", 35100001u);
         // an install item's tooltip price: the SaleHousing events (CGameRule::FUN_14047bc50) and a maid's owned count (FUN_141901d20)
         hudModel.HousingSalePrice = (filter, type, price) => Ms2Godot.Net.LiveSession.Instance is { } sale ? sale.SaleHousings.SalePrice(filter, type, price) : price;
         hudModel.CubeOwnedCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } owned
             ? new Ms2.Ui.Hud.CubePaletteContext { Tables = hudModel.Tables, Stock = owned.Furnishing }.OwnedCount(id, uid, ugc) : 0;
+        // a bag item's guide text: the stock (with the placed cubes while building), the visited house and a billboard's levels
+        hudModel.CubeStockCount = (id, uid, ugc) => Ms2Godot.Net.LiveSession.Instance is { } stock
+            ? new Ms2.Ui.Hud.CubePaletteContext
+            {
+                Tables = hudModel.Tables, Stock = stock.Furnishing, PlotMode = () => stock.CubeMap?.PlotMode ?? 0,
+                PlacedById = i => player?.Cubes?.Cells?.CountCubesByItemId(i) ?? 0,
+                PlacedByIdAndOwner = (i, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(i, look) ?? 0,
+                PlacedByUid = i => player?.Cubes?.Cells?.HasInstance(i) ?? 0,
+            }.StockAndPlacedCount(id, uid, ugc) : 0;
+        hudModel.Housing = () => Ms2Godot.Net.LiveSession.Instance?.Housing;
+        hudModel.SpammerMinLevels = () => Ms2Godot.Net.LiveSession.Instance is { } spam ? (spam.SpammerMinLevel, spam.SpammerMinAdventureLevel) : default;
+        // the VIP and wedding limit rows, the UGC market line, a maid item's lines, a blueprint's picture and the break dialogs
+        hudModel.IsVip = () => Ms2Godot.Net.LiveSession.Instance is { } vip && vip.Me.PremiumTime > vip.ServerTime;
+        hudModel.IsWeddingInProgress = () => Ms2Godot.Net.LiveSession.Instance?.Wedding.IsInProgress == true;
+        hudModel.OwnAccountId = () => Ms2Godot.Net.LiveSession.Instance?.OwnAccountId ?? 0;
+        hudModel.Maids = () => Ms2Godot.Net.LiveSession.Instance?.Maids;
+        hudModel.UgcBlueprintImage = url =>
+            Ms2Godot.Net.ProfileImageService.ProductIcons.Request(Ms2.Ui.UgcProductIcons.BlueprintImageKind, url, out string picture, out _) ? null : picture;
+        hudModel.IsItemBreakDialogOpen = id => ItemBreakOpen && itemBreak.Id == id;
+        hudModel.QuestSource = SessionQuestTable;
         hudModel.LocalPlayer = () =>
         {
             var live = Ms2Godot.Net.LiveSession.Instance;

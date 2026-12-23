@@ -26,6 +26,7 @@ public class NativeItemTooltipTests
         public int Frame(string symbol, string label) => 0;
         public bool Has(string symbol) => true;
         public string Class(string symbol, string child) => symbol + "/" + child;
+        public string Label(string symbol, string child) => "label " + child;
         public (double W, double H) Measure(string symbol, string child, string html, double width, bool wrap = false)
             => (100, System.Text.RegularExpressions.Regex.Replace(html, "<[^>]*>", "").Length == 0 ? 5 : Line * html.Split('\n').Length * (wrap ? 2 : 1));
     }
@@ -100,8 +101,68 @@ public class NativeItemTooltipTests
 
     // ---- the texts ----
 
+    [Test]
+    public void AMaidsWorkStandsUnderTheUsePeriod()
+    {
+        var work = Texts("m_itemManufacture", ("itemUsePeriod", "until"), ("itemManufacture", "makes a ring"));
+        var period = Texts("m_itemUsePeriod", ("itemUsePeriod", "until"), ("itemManufacture", "makes a ring"));
+        Assert.That(work, Has.Count.EqualTo(1));
+        Assert.That(work[0].Text, Is.EqualTo("makes a ring"));
+        Assert.That(work[0].Y, Is.EqualTo(period[0].Y + period[0].H + 9).Within(0.01));
+    }
+
+    [TestCase("Movie/item/a.usm", TipKind.Movie)]
+    [TestCase("Image/blueprint/a.png", TipKind.Image)]
+    public void ABlueprintsPictureIsDrawnWhereAFilmWouldPlay(string path, TipKind kind)
+    {
+        var shown = ItemTooltipLayout.Make(Item(("itemMovie", path)), new Parts(), StageH).Pieces.Single(p => p.Text == path);
+        Assert.That((shown.Kind, shown.W, shown.H), Is.EqualTo((kind, 384.0, 240.0)));
+    }
+
+    /// <summary>VideoTooltip.onImageLoadComplete: a picture keeps its size, is made smaller to 384 x 240 at most and is centred.</summary>
+    [TestCase(384, 240, 0, 0, 384, 240)]
+    [TestCase(256, 200, 64, 20, 256, 200)]
+    [TestCase(256, 256, 64, 0, 256, 240)]
+    [TestCase(1024, 768, 0, 0, 384, 240)]
+    public void ABlueprintsPictureKeepsItsSize(double w, double h, double x, double y, double shownW, double shownH)
+    {
+        var p = ItemTooltipLayout.Make(Item(("itemMovie", "blueprint.png")), new Parts(), StageH).Pieces.Single(q => q.Text == "blueprint.png");
+        Assert.That(p.PictureRect(w, h), Is.EqualTo((p.X + x, p.Y + y, shownW, shownH)));
+        var icon = p with { OwnSize = false };
+        Assert.That(icon.PictureRect(w, h), Is.EqualTo((p.X, p.Y, 384.0, 240.0)), "an icon fills its place");
+    }
+
     static List<TipPiece> Texts(string child, params (string Key, object Value)[] more)
         => ItemTooltipLayout.Make(Item(more), new Parts(), StageH).Pieces.Where(p => p.Kind == TipKind.Text && p.Child == child).ToList();
+
+    [Test]
+    public void APlayersProductHasItsSellersLinesUnderTheirLabels()
+    {
+        var market = new Dictionary<string, object> { ["seller"] = "maker", ["desc"] = "a <b> & c", ["tag"] = "", ["sellcount"] = "3", ["selldate"] = "-", ["sellprice"] = "100" };
+        TipPiece One(string child) => Texts(child, ("marketDesc", market)).Single();
+        Assert.That(One("seller").Text, Is.EqualTo("maker"));
+        Assert.That(One("title_seller").Text, Is.EqualTo("label title_seller"));
+        Assert.That(One("title_seller").Y, Is.EqualTo(One("seller").Y));
+        Assert.That(One("desc").Text, Is.EqualTo("a &lt;b&gt; &amp; c"), "the seller's own text is no markup");
+        Assert.That(Texts("tag", ("marketDesc", market)), Is.Empty);
+        Assert.That(Texts("title_tag", ("marketDesc", market)), Is.Empty, "no label without its text");
+        // the movie: desc at its own place, then each line under the one before (its height and 5), 5 more after desc and date
+        Assert.That(One("sellcount").Y, Is.EqualTo(One("desc").Y + 20 + 5 + 5));
+        Assert.That(One("selldate").Y, Is.EqualTo(One("sellcount").Y + 25));
+        Assert.That(One("sellprice").Y, Is.EqualTo(One("selldate").Y + 30));
+        var box = ItemTooltipLayout.Make(Item(("marketDesc", market)), new Parts(), StageH).Pieces.Single(p => p.Kind == TipKind.Box && p.Symbol == ItemTooltipLayout.Market);
+        Assert.That(box.Y + box.H, Is.EqualTo(One("sellprice").Y + 25 + 20), "the box ends 20 under its last line");
+    }
+
+    [Test]
+    public void EachExtraTextHasABoxOfItsOwn()
+    {
+        double without = ItemTooltipLayout.Make(Item(), new Parts(), StageH).Height;
+        var one = ItemTooltipLayout.Make(Item(("extraComment", "One")), new Parts(), StageH);
+        var two = ItemTooltipLayout.Make(Item(("textBgArr", new List<object> { "One", "Two" })), new Parts(), StageH);
+        Assert.That(two.Pieces.Where(p => p.Kind == TipKind.Text).Select(p => p.Text), Does.Contain("One").And.Contain("Two"));
+        Assert.That(two.Height - without, Is.EqualTo(2 * (one.Height - without) - 6).Within(0.01), "one part, its boxes 6 over each other");
+    }
 
     [TestCase(440, 440, "440")]
     [TestCase(12, 56, "12~56")]

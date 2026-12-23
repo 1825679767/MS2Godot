@@ -213,10 +213,10 @@ public sealed class GalleryEventDialogController : UiController
             if (!Model.HasLocalPlayer) return null;
             int id = (int)Rt.ToUint32(args[0]);
             int rank = (int)Rt.ToUint32(args[1]);
-            var item = Item.Create(Model.Tables.Items, id, rank);
-            if (item == null) return null;
-            var tip = new ItemTooltip(Model, 32);
-            return tip.Fill(item) ? tip.Data : null;
+            var tip = new ItemTooltip(Model, 0x20);
+            if (!tip.FillById(id, rank)) return null;
+            tip.SetEnablePreview(Model.Tables.Items.Get(id));   // FUN_1409db870 (uigalleryeventdialog.cpp:191)
+            return tip.Data;
         }
         return base.GetUserData(name, args);
     }
