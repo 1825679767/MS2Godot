@@ -128,6 +128,29 @@ public class PacketCompressionTests {
         Assert.That(p.Body.AsSpan().SequenceEqual(body), Is.True);
     }
 
+    /// <summary>A packet out of a frame costs no more than a plain one (its body, and its share of the decrypted frame).</summary>
+    [Test] public void APacketOfAFrameAllocatesNoMoreThanAPlainOne() {
+        long Bytes(bool compressed) {
+            var (ch, srv) = Channel(true);
+            var packer = new Packer();
+            var packets = Enumerable.Range(0, 4).Select(i => (Inbound.UserSync, Body(60, i))).ToArray();
+            void Round() {
+                if (compressed) ch.Feed(Compressed(srv, packer.Pack(packets)));
+                else foreach (var (op, body) in packets) ch.Feed(srv.Frame(op, w => w.WriteBytes(body)));
+            }
+            for (int i = 0; i < 200; i++) { Round(); while (ch.TryRead(out _)) { } }
+            for (int i = 0; i < 20; i++) Round();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            int read = 0;
+            while (ch.TryRead(out _)) read++;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(read, Is.EqualTo(80));
+            TestContext.Out.WriteLine($"{(compressed ? "compressed" : "plain")}: {bytes / 80} bytes a packet");
+            return bytes;
+        }
+        Assert.That(Bytes(true), Is.LessThanOrEqualTo(Bytes(false)));
+    }
+
     // Over a socket: the client asks only when offered, and each packet of a frame counts, so its answer to a Ping is the count of a
     // server that sent them one by one (the resume needs both to agree).
     [TestCase(true)]

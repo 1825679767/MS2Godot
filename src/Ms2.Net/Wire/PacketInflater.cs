@@ -20,12 +20,12 @@ public sealed class PacketInflater : IDisposable {
     public PacketInflater() => inflate = new DeflateStream(input, CompressionMode.Decompress);
 
     /// <summary>Unpacks one frame (<paramref name="data"/> is what follows the command byte) and adds its packets in order.</summary>
-    public void Unpack(ReadOnlyMemory<byte> data, Queue<RawPacket> to) {
+    public void Unpack(ReadOnlySpan<byte> data, Queue<RawPacket> to) {
         int at = 0;
-        int size = ReadVarint(data.Span, ref at);
+        int size = ReadVarint(data, ref at);
         if (size is < 1 or > MaxPlain) throw new InvalidDataException($"a compressed frame of {size} bytes");
         if (plain.Length < size) plain = new byte[Math.Max(size, plain.Length * 2)];
-        input.Add(data.Span[at..]);
+        input.Add(data[at..]);
         // never read past the size: the stream would take the end of this frame for its own end
         for (int have = 0; have < size;) {
             int n = inflate.Read(plain, have, size - have);

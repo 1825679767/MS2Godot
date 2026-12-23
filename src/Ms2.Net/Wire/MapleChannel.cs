@@ -121,22 +121,24 @@ public sealed class MapleChannel {
     public bool TryRead(out RawPacket pkt) {
         while (true) {
             if (unpacked.TryDequeue(out pkt)) return true;
-            if (!TryReadFrame(out pkt)) return false;
-            if (inflater == null || pkt.Body.Length == 0 || pkt.Body[0] != (byte) ExtensionCommand.Compressed
-                || pkt.Opcode != Profile.Number(Inbound.Extension)) return true;
-            inflater.Unpack(pkt.Body.AsMemory(1), unpacked);
+            if (!TryReadFrame(out pkt, out bool compressed)) return false;
+            if (!compressed) return true;
         }
     }
 
-    bool TryReadFrame(out RawPacket pkt) {
-        pkt = default;
+    // compressed: the frame's packets are in unpacked. They are read out of the decrypted frame itself, so a packet costs its own body alone.
+    bool TryReadFrame(out RawPacket pkt, out bool compressed) {
+        pkt = default; compressed = false;
         if (dec == null) throw new InvalidOperationException("handshake not read");
         int n = dec.TryDecrypt(new ReadOnlySequence<byte>(buf, 0, have), out var reader);
         if (n == 0) return false;
         using (reader) {
             if (reader.Length < 2) throw new InvalidDataException("frame without opcode");
             ushort op = (ushort) reader.ReadShort();
-            pkt = new RawPacket(op, reader.ReadBytes(reader.Length - 2));
+            if (inflater != null && reader.Available > 0 && reader.Peek<byte>() == (byte) ExtensionCommand.Compressed && op == Profile.Number(Inbound.Extension)) {
+                compressed = true;
+                inflater.Unpack(reader.Buffer.AsSpan(reader.Position + 1, reader.Available - 1), unpacked);
+            } else pkt = new RawPacket(op, reader.ReadBytes(reader.Length - 2));
         }
         Consume(n);
         return true;
