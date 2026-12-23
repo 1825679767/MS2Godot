@@ -72,10 +72,13 @@ public partial class HudScene
         CloseDungeonLobby();
         CloseBossBar();
         CloseArcadeOnSceneLeft();
-        ClosingPhotoWindow().OnSceneLeft();
-        RewardWindow().OnSceneLeft();
+        closingPhotoWindow?.OnSceneLeft();   // one that was never opened is not made for this
+        dungeonRewardWindow?.OnSceneLeft();
         CloseGuildTeamDialogs();
         CloseMarketAndClearAds();
+        ownTagMagics.Clear();   // as without an own PC (TickOwnTagMagics): their hits would name the old channel's objects to the new server
+        if (minimap?.Host.Controller is MinimapController c) c.ChannelLeft();
+        minimapInteracts.Clear();   // the list itself is read from the session at each refresh
     }
 
     void SeamlessChannelEntered()
@@ -96,6 +99,9 @@ public partial class HudScene
         UpdateDiscordPresence();
         var live = LiveSession.Instance;
         SwapMinimapPortals(live);
+        // the new server's entry emptied the list of loaded fields; this one counts as loaded there (SwapField)
+        StubHudData.Instance.LoadedFields.Add(xblockFieldId);
+        if (worldMapSide != null) worldMapSide.VisitedFields = VisitedFieldIds();
         if (itemBillboardWatched && live?.InteractObjects is { } objects)
             objects.OpenBillboardOwner = () => ItemBillboardOpen ? itemBillboard.ActiveBillboardOwner : 0;
     }

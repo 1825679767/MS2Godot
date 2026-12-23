@@ -994,6 +994,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Vibrates.ResetToLoad();
         LiftMarkers.ResetToLoad();
         effectService.ResetForChannel();
+        // the camera's shakes and a trigger's camera effects end with the field in _ExitTree
+        Net.CameraShakes.Effects.Clear();
+        TriggerCamera?.StopEffects();
+        // the old channel's weather: the session forgot the property without a field to take it off (LeaveField)
+        if (weatherProperty != 0) ApplyWeatherProperty(0);
+        // what the own body stands on may have been the old channel's (an npc's box, a lift, a broken prop): it falls by itself
+        // instead of holding where it stood
+        Movement.SceneChange.Report();
     }
 
     /// <summary>The new channel's registries on this field's draws, once the session attached the field's entities to them: the
