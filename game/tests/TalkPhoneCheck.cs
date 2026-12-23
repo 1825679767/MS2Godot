@@ -38,6 +38,7 @@ public partial class TalkPhoneCheck : Node
     PhoneInk ink;
     PhoneArt art;
     NativeWindowArt stage;
+    TalkPortraits portraits;
     PackSet packs;
     UiAssets assets;
     GameTables tables;
@@ -103,7 +104,7 @@ public partial class TalkPhoneCheck : Node
     {
         int[] items = SomeItems.Where(id => tables.Items.Get(id) is { } d && d.IsJobRecommended(new UiModel(tables).Player.JobGroup)).Take(5).ToArray();
         Check(items.Length == 5, $"only {items.Length} of 5 items in this data");
-        TalkCinematicController.TalkContent Faces(TalkCinematicController.TalkContent p) { (p.LeftIllust, p.RightIllust, p.SpeakerIllust) = (left ?? "", right ?? "", "left"); return p; }
+        TalkCinematicController.TalkContent Faces(TalkCinematicController.TalkContent p) { (p.LeftIllust, p.RightIllust, p.SpeakerIllust) = (left ?? "", right ?? "", left ?? ""); return p; }
 
         yield return new("plain", 4, Faces(Page(Words)), Tap: "next", Sends: "next");
         yield return new("plain-end", 4, Page(Words), Tap: "end", Sends: "end");
@@ -220,6 +221,34 @@ public partial class TalkPhoneCheck : Node
         var faults = c.Faults.Where(f => !(f.Contains(": margins of ") && (plain && f.StartsWith("words / ") || f.StartsWith("item / "))) && !AtTheEdge(f)).ToList();
         GD.Print($"talk phone {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {faults.Count} faults");
         foreach (var f in faults) Check(false, $"{name}: {f}");
+        if (talk.Content is { LeftIllust.Length: > 0, RightIllust.Length: > 0 } two)
+        {
+            Portrait(name, "the one who speaks", image, two.LeftIllust, 100 + window.Stage.Left.Shift, speaks: true);
+            Portrait(name, "the one who listens", image, two.RightIllust, 1060 + window.Stage.Right.Shift, speaks: false);
+        }
+    }
+
+    /// <summary>One who speaks is drawn in the portrait's own colours, one who listens in greys. Compared where the portrait hides the
+    /// map and no part of the window lies over it.</summary>
+    void Portrait(string name, string who, Image screen, string illust, double left, bool speaks)
+    {
+        const int rows = 200;
+        using var picture = portraits.Picture(illust);
+        double k = screen.GetWidth() / window.Stage.ScreenWidth, own = 0, drawn = 0;
+        int seen = 0;
+        foreach (var (x, y) in TalkPortraits.Solid(picture, rows))
+        {
+            int px = (int)((left + x + 0.5 - window.Stage.ScreenX) * k), py = (int)((121 + y + 0.5 - window.Stage.ScreenY) * k);
+            if (px < 0 || py < 0 || px >= screen.GetWidth() || py >= screen.GetHeight()) continue;
+            own += TalkPortraits.Colour(picture.GetPixel(x, y));
+            drawn += TalkPortraits.Colour(screen.GetPixel(px, py));
+            seen++;
+        }
+        Check(seen > 500, $"{name}: only {seen} pixels of {who}");
+        if (seen == 0) return;
+        (own, drawn) = (own / seen, drawn / seen);
+        GD.Print($"talk phone {name}: {who} has the colour {drawn:0.000}, its picture {own:0.000}");
+        Check(speaks ? Math.Abs(drawn - own) < 0.02 : drawn < 0.02, $"{name}: {who} is drawn with the colour {drawn:0.000}, the picture has {own:0.000}");
     }
 
     /// <summary>A line of an item's details that begins at the very edge of its list, where the measure takes the ground from: its first
@@ -268,8 +297,9 @@ public partial class TalkPhoneCheck : Node
 
         var scripts = NpcScriptTable.Load(packs, GameOptions.StringLanguage);
         if (OS.GetCmdlineUserArgs().Contains("--sweep")) { await Sweep(scripts); return; }
-        var illusts = scripts.AllNpcs().OrderBy(n => n.Id).SelectMany(n => n.Scripts).SelectMany(s => s.Contents).SelectMany(c => new[] { c.LeftIllust, c.RightIllust, c.Illust })
-            .Where(n => !string.IsNullOrEmpty(n)).Distinct().Where(n => ImageExists(tables.CommonResource("ILLUST_PATH") + n + ".dds")).Take(2).ToList();
+        portraits = new TalkPortraits(packs, assets, tables.CommonResource("ILLUST_PATH"));
+        var illusts = portraits.Two(scripts);
+        Check(illusts.Count == 2, $"only {illusts.Count} of 2 portraits with colour in this data");
         string[] only = Arg("--only", null)?.Split(',');
         foreach (var of in Cases(illusts.FirstOrDefault(), illusts.LastOrDefault()).ToList())
         {

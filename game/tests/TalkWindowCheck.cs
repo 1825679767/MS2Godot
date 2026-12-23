@@ -74,8 +74,6 @@ public partial class TalkWindowCheck : Node
         return at >= 0 && packs.Exists("Resource/Image", path[(at + "resource/image/".Length)..].ToLowerInvariant());
     }
 
-    bool HasIllust(string name) => !string.IsNullOrEmpty(name) && ImageExists(tables.CommonResource("ILLUST_PATH") + name + ".dds");
-
     const string Words = "You have come at the right time. The road to the harbour is closed,\nand nobody has heard from the lighthouse since the storm.";
     static readonly string Long = string.Join("\n", Enumerable.Range(1, 9).Select(i => $"Line {i} of a letter that is longer than the window is high."));
 
@@ -165,13 +163,13 @@ public partial class TalkWindowCheck : Node
             foreach (int at in new[] { 3, 12, 24, 40, 50, 60, 100 }) { await Until(t, at, true); await Shot(t, "frame" + at); }
         });
         if (left != null)
-            yield return new("faces", 4, new() { Script = Words, LeftIllust = left, RightIllust = right, SpeakerIllust = "right" }, async t =>
+            yield return new("faces", 4, new() { Script = Words, LeftIllust = left, RightIllust = right, SpeakerIllust = right }, async t =>
             {
                 foreach (int at in new[] { 2, 8, 16, 40 }) { await Until(t, at, true); await Shot(t, "frame" + at); }
-                t.C.OnServerPage(new() { Script = "Two", LeftIllust = left, RightIllust = right, SpeakerIllust = "left" }, 4);
+                t.C.OnServerPage(new() { Script = "Two", LeftIllust = left, RightIllust = right, SpeakerIllust = left }, 4);
                 t.LoadedAt = now;
                 foreach (int at in new[] { 4, 34 }) { await Until(t, at, true); await Shot(t, "other speaker " + at); }
-                t.C.OnServerPage(new() { Script = "Three", LeftIllust = right, SpeakerIllust = "left" }, 4);
+                t.C.OnServerPage(new() { Script = "Three", LeftIllust = right, SpeakerIllust = right }, 4);
                 t.LoadedAt = now;
                 foreach (int at in new[] { 6, 36 }) { await Until(t, at, true); await Shot(t, "one leaves " + at); }
             });
@@ -209,7 +207,7 @@ public partial class TalkWindowCheck : Node
         var c = new TalkCinematicController
         {
             Talking = true, TalkNpcId = 1, Content = of.Page, ButtonSet = of.Set, NpcName = _ => "Harbour Master", NpcIllust = _ => "", FileExists = ImageExists,
-            ClientWidth = width, ClientHeight = height, MovieScale = scale,
+            ClientWidth = width, ClientHeight = height, MovieScale = scale, TextPercent = () => Settings.TextSize,
         };
         of.Setup?.Invoke(c);
         c.SendNext += _ => { };
@@ -294,8 +292,8 @@ public partial class TalkWindowCheck : Node
         AddChild(new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.35f, 0.45f, 0.4f), Size = size });
         art = NativeWindowArt.Finish(NativeWindowArt.Start(assets, TalkCanvas.Movie, TalkCanvas.Ask), assets, TalkCanvas.Movie, TalkCanvas.Ask);
         if (art.Pictures.Broken is { } broken) { fails.Add("the UI packs lack " + broken); return; }
-        var illusts = scripts.AllNpcs().OrderBy(n => n.Id).SelectMany(n => n.Scripts).SelectMany(s => s.Contents).SelectMany(c => new[] { c.LeftIllust, c.RightIllust, c.Illust })
-            .Where(n => !string.IsNullOrEmpty(n)).Distinct().Where(HasIllust).Take(2).ToList();
+        var illusts = new TalkPortraits(packs, assets, tables.CommonResource("ILLUST_PATH")).Two(scripts);
+        if (illusts.Count < 2) fails.Add($"only {illusts.Count} of 2 portraits with colour in this data");
         string[] only = Arg("--only")?.Split(',');
         await Frames(5);
         // else part of the window lies beside the picture, and what is not in it is not compared
