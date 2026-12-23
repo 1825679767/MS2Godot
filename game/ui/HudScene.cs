@@ -3788,6 +3788,11 @@ public partial class HudScene : Node, IUiStageHost
             questLog.Step(10);
             return;
         }
+        if (questLogSide?.Native is QuestWindowState journal)
+        {
+            if (journal.RowOf(id) is >= 0 and var row) journal.PickRow(row); else GD.PushWarning($"quest {id} is not in the list");
+            return;
+        }
         var h = questLog.Host;
         int index = Ms2.Avm2.Rt.ToInt32(h.Invoke("getIndex", (uint)id));
         var list = h.Child("m_questList");

@@ -42,6 +42,8 @@ public partial class HudScene
     /// native one turns out to lack a part.</summary>
     MovieDialog OpenQuestMovie(QuestDialogController c)
     {
+        if (OpenQuestPhone(c) is { } phone) return phone;
+        questPhone = null;
         var art = QuestArt();
         var native = art == null ? null : new QuestWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
@@ -51,6 +53,28 @@ public partial class HudScene
                 RefuseQuestArt(what);
                 if (questLog == m && IsInsideTree()) OpenQuestLog();
             }));
+        return m;
+    }
+
+    PhoneQuestHost questPhone;     // of the journal for fingers, while that is the one open
+    PhoneSet questSet;                   // what it is made of
+    bool questPhoneBroken;               // it lacked a picture: the desktop's window opens instead
+
+    /// <summary>The journal laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
+    MovieDialog OpenQuestPhone(QuestDialogController c)
+    {
+        if (Settings.OriginalInventory || questPhoneBroken || !PhoneUi.Chosen(GetWindow())) return null;
+        if (PhoneUi.For(assets, GetWindow(), PhoneQuestWindow.LayoutWidth) is not { } set) return null;
+        var host = new PhoneQuestHost(c, new PhoneQuestWindow(set.Kit()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        if (m.View == null) return m;
+        (questPhone, questSet) = (host, set);
+        m.View.ShowNative(new Native.PhoneQuestCanvas(host, assets, set, m.View.ResolveImage, what =>
+        {
+            GD.PushWarning($"quest journal: the desktop's window opens, the phone's lacks a picture ({what})");
+            questPhoneBroken = true;
+            if (questLog == m) OpenQuestLog();
+        }));
         return m;
     }
 
