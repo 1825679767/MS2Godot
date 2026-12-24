@@ -314,7 +314,8 @@ public partial class PhoneChatDriver : Node
         var item = Enumerable.Range(0, 48).Select(bag.SlotItem).FirstOrDefault(i => i != null);
         Check(item != null, "the bag is empty");
         bag.LinkItem(item);
-        await Seconds(0.5);
+        // its closing motion goes by the frames, of which a busy machine draws few
+        for (int i = 0; i < 60 && Get<PhoneBagWindow>("phoneBag") != null; i++) await Frames(1);
         Check(Chat.IsOpen && Chat.Shown.Field.Text.Length > 0, $"a linked item is not in the open chat's line: \"{Chat.Shown.Field.Text}\"");
         Check(bag.IsClosed && Get<PhoneBagWindow>("phoneBag") == null, "the bag stays behind the chat that an item is linked into");
         await Look("linked");
