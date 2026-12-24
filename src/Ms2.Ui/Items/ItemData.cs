@@ -786,6 +786,9 @@ public sealed class ItemData
     /// the quiz, used from the quick slot without being in the bag. The GMS2 client asks for the function "Client" instead (keytable.cpp
     /// @0x140ad5c60, SkillSlot::IsDisabled skillslot.cpp:1426): its quiz items have no string tag.</summary>
     public bool IsUgcMapOX => Gms2 != null ? FunctionName == "Client" : string.Equals(StringTag, "UGCMapOX", StringComparison.OrdinalIgnoreCase);
+    /// <summary>An item that gives a pet experience: the stringTag "PetEXP" (0xd8, tabcontentspetcompose.cpp:FUN_140cb5600). The GMS2
+    /// client asks for the function "AddPetEXP" instead.</summary>
+    public bool IsPetExp => Gms2 != null ? FunctionName == "AddPetEXP" : string.Equals(StringTag, "PetEXP", StringComparison.OrdinalIgnoreCase);
     /// <summary>IsLevelAllowed @0x14053c9a0 (:618): levelLimit &lt;= level.</summary>
     public bool IsLevelAllowed(int level) => LevelLimit <= (ushort)level;
     /// <summary>FUN_14053e460 (:1358): a consumable, skill, pet or ride item, an item with a function other than TreasureMap, or type 4.</summary>

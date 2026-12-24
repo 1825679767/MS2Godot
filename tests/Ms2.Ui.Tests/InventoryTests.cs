@@ -2203,7 +2203,7 @@ public partial class InventoryTests
 
     /// <summary>A stackable item of the data that no rule of vfunc_26 other than the transfer refuses, in tab 2.</summary>
     static int Droppable(UiModel model) => Enumerable.Range(20000000, 1000000).FirstOrDefault(i => model.Tables.Items.Get(i) is { } d
-        && d.SlotMax > 1 && !d.IsPetItem && !d.IsScoreItem && d.Gms2 is not { DisableDrop: true } && !string.Equals(d.StringTag, InventoryController.PetExpTag, StringComparison.OrdinalIgnoreCase)
+        && d.SlotMax > 1 && !d.IsPetItem && !d.IsScoreItem && d.Gms2 is not { DisableDrop: true } && !d.IsPetExp
         && !string.IsNullOrEmpty(model.Tables.ItemName(i)));
 
     static (UiHost, InventoryController) DragBag(UiModel model, params EquipItem[] items) => DragBag(model, 48, items);
@@ -2488,6 +2488,40 @@ public partial class InventoryTests
         Assert.That(boxes.Single().Msg, Is.EqualTo(model.Tables.Common("s_item_err_drop")).And.Not.Empty);
         Assert.That(Drag("disableDrop=\"0\""), Is.Zero);
         Assert.That(boxes[1].Msg, Is.EqualTo(model.Tables.Common(0x42)), "the next refusal, the dead player's");
+    }
+
+    /// <summary>An item that gives a pet experience stays in the bag while the pet window is open, where it may be laid in: the KMS client
+    /// knows it by its tag, the GMS2 client by its function (@0x140abacc0).</summary>
+    [Test]
+    [GameData]
+    public void APetExperienceItemIsNotThrownAwayWhileThePetWindowIsOpen()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = DragBag(model);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        c.LocalPlayerDead = () => false;
+        c.FloorBelow = () => true;
+        bool open = true;
+        c.IsDialogOpen = id => open && id == InventoryController.PetDialogId;
+        string refusal = model.Tables.Common("s_err_cannot_destroy_petsystem_opendialog");
+        int Drag(bool gms2, string property, string function)
+        {
+            var env = System.Xml.Linq.XElement.Parse($"<environment><limit transferType=\"0\"/><property {property}/><function name=\"{function}\" parameter=\"100\"/></environment>");
+            var d = ItemData.Load(1, env, false);
+            if (gms2) d.LoadGms2Rules(env, false, false);
+            var it = Item.Create(d, 1);
+            it.Record = Bag(1, 54, 0, 1);
+            boxes.Clear();
+            return c.CanDragOut(it);
+        }
+        Assert.That(Drag(true, "", "AddPetEXP"), Is.Zero);
+        Assert.That(boxes.Single().Msg, Is.EqualTo(refusal).And.Not.Empty);
+        Assert.That(Drag(true, "", "Other"), Is.EqualTo(1), "another item of the GMS2 data");
+        Assert.That(Drag(false, "", "AddPetEXP"), Is.EqualTo(1), "the KMS client does not look at the function");
+        open = false;
+        Assert.That(Drag(true, "", "AddPetEXP"), Is.EqualTo(1), "the pet window is closed");
     }
 
     /// <summary>A GMS2 item that cannot go on the ground asks to be destroyed, but one of the survival mode is refused silently

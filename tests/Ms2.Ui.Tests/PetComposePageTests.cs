@@ -34,15 +34,29 @@ public class PetComposePageTests
         src = TestData.Movies(packs);
     }
 
-    /// <summary>The first misc item tagged "PetEXP" (0xd8) with an exp argument, in the misc file 300.</summary>
+    /// <summary>The first misc item that gives a pet experience and names how much, in the misc file 300.</summary>
     static ItemData PetExpItem(ItemDataTable items)
     {
         if (petExpItem != null) return petExpItem;
         for (int id = 30000000; id < 30100000; id++)
-            if (items.Get(id) is { } d && ItemTags.ByName(d.StringTag) == PetComposePage.PetExpTag && d.FunctionArgs.Count > 0
+            if (items.Get(id) is { } d && d.IsPetExp && d.FunctionArgs.Count > 0
                 && d.FunctionArgInt(0, 0) > 0)
                 return petExpItem = d;
         return null;
+    }
+
+    /// <summary>The KMS items are known by their tag "PetEXP", the GMS2 ones by their function "AddPetEXP" (GMS2 FUN_140cb5600): the page
+    /// offers both.</summary>
+    [Test]
+    [GameData]
+    public void TheDataHasItemsThatGiveAPetExperience()
+    {
+        Packs();
+        var items = GameTables.Shared(packs, "en").Items;
+        var found = Enumerable.Range(30000000, 1100000).Select(items.Get).Where(d => d is { IsPetExp: true }).ToList();
+        TestContext.Out.WriteLine($"{found.Count}: {string.Join(" ", found.Take(20).Select(d => $"{d.Id} '{d.StringTag}' {d.FunctionName}({string.Join(",", d.FunctionArgs)})"))}");
+        Assert.That(found, Is.Not.Empty);
+        Assert.That(PetExpItem(items), Is.Not.Null, "one names its experience");
     }
 
     static PetData BattlePet(GameTables t) =>

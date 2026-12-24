@@ -885,8 +885,6 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The drop and destroy boxes' tags (s_strDrop "drop", s_strDestroyItem "destroy_item", uimessagebox.cpp:57-58),
     /// answered by UIMessageBox::HandleDropButton / HandleDestroyItemButton.</summary>
     public const string DropBox = "drop", DestroyBox = "destroy_item";
-    /// <summary>ItemTagKey 0xd8 (CItemDataTable::AddItemTag, itemdatatable.cpp:1459): the stringTag vfunc_26 refuses while the pet dialog is open.</summary>
-    public const string PetExpTag = "PetEXP";
     /// <summary>The pet dialog (0x4f38) and the VIP dialog vfunc_26 opens for a VIP item (0x4f1b).</summary>
     public const int PetDialogId = 0x4f38, MyInfoDialogId = 0x2711, VipDialogId = 0x4f1b;
     /// <summary>FUN_141275260(0x88a, 1, 1): common 2186 (commonstringtable.cpp:3799), the guide's item drop limit.</summary>
@@ -956,7 +954,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// s_play_instrument_cant_destroy_score. An item that cannot go on the ground (CanDestroyItem) shows the destroy box
     /// (<see cref="ShowDestroyBox"/>) and gives 0 when it has a reason. No floor under the player: 0. Else 1.
     /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop, and
-    /// a survival mode item that cannot go on the ground is refused without the destroy box.
+    /// a survival mode item that cannot go on the ground is refused without the destroy box. For a pet experience item it asks whether the
+    /// taming gauge (0x4f3b) is up, not the pet dialog: a slip the KMS client no longer has, so the pet dialog is asked on both.
     /// </summary>
     public int CanDragOut(Item item)
     {
@@ -972,7 +971,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if ((ride != 0 && ride == item.Uid) || IsSummoned(item.Uid)) { ShowBox(MessageBoxQueue.Create(0, Model.Tables.Common(0x71), null, "")); return 0; }
         if (!LockAllows(item)) return 0;
         if (!ItemTradeRules.NoSetGem(item.Record?.Socket, GemData)) { ShowCommonBox("s_itembreak_usedgemstone_item"); return 0; }
-        if ((item.Data.IsPetItem || string.Equals(item.Data.StringTag, PetExpTag, StringComparison.OrdinalIgnoreCase)) && IsDialogOpen(PetDialogId))
+        if ((item.Data.IsPetItem || item.Data.IsPetExp) && IsDialogOpen(PetDialogId))
         {
             ShowCommonBox("s_err_cannot_destroy_petsystem_opendialog");
             return 0;
