@@ -153,8 +153,11 @@ public sealed record MeretMarketUgcIdsRequest(long[] Ids) : IProfileOutPacket {
 /// <summary>Outbound modes 0x6f (UIMeratMarketDialog::SendRandomSaleRequest for a type 6 product, uimeratmarketdialog.cpp:2801) and 0x70
 /// (uimeratmarketcommon.cpp:561, the same layout): i32 m_n2c, u8 m_n16c, u8 m_n170, i32 the remaining count (GetRemainCount), i64 the seconds
 /// left to m_time188 (never below 0), i64 the sale price. Every value comes from the server's product row: build it with <see cref="From"/>.</summary>
-public sealed record MeretMarketRandomSaleRequest(byte Mode, int ParentId, byte Arg1, byte Arg2, int RemainCount, long RemainSeconds, long SalePrice) : IOutPacket {
+public sealed record MeretMarketRandomSaleRequest(byte Mode, int ParentId, byte Arg1, byte Arg2, int RemainCount, long RemainSeconds, long SalePrice) : IProfileOutPacket {
     public Outbound Op => Outbound.MeretMarket;
+    /// <summary>The global client has no sale of random items: nothing is sent there.</summary>
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2;
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w);
     /// <param name="now">The server time (the client's serverNow), in the unit of the row's times.</param>
     public static MeretMarketRandomSaleRequest From(byte mode, MeratPremiumProduct p, long now) =>
         new(mode, p.ParentId, p.RandomArg1, p.RandomArg2, p.RemainCount, Math.Max(0, p.RandomSaleEnd - now), p.SalePrice);
@@ -164,16 +167,22 @@ public sealed record MeretMarketRandomSaleRequest(byte Mode, int ParentId, byte 
 }
 
 /// <summary>Outbound mode 0x72 (uimeratmarketdialog.cpp:3891): pick a random coupon, i32 the product id, u8 its type.</summary>
-public sealed record MeretMarketRandomCouponPickRequest(int ProductId, byte Type) : IOutPacket {
+public sealed record MeretMarketRandomCouponPickRequest(int ProductId, byte Type) : IProfileOutPacket {
     public Outbound Op => Outbound.MeretMarket;
+    /// <summary>The global client has no sale of random items: nothing is sent there.</summary>
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2;
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w);
     public void Write(ByteWriter w) { w.WriteByte(0x72); w.WriteInt(ProductId); w.WriteByte(Type); }
 }
 
 /// <summary>Outbound modes 0x73 (SendRandomSaleRequest for a type 7 / 8 product, uimeratmarketdialog.cpp:2801) and 0x74
 /// (uimeratmarketcommon.cpp:584): i32 the product id, i32 m_n1b0, i32 the notice string id: 0x73 sends 0xd67 for type 7 and 0xd71 for type 8,
 /// 0x74 sends 0xd68 for type 7 and 0xd72 otherwise.</summary>
-public sealed record MeretMarketRandomCouponRequest(byte Mode, int ProductId, int Rate, int Notice) : IOutPacket {
+public sealed record MeretMarketRandomCouponRequest(byte Mode, int ProductId, int Rate, int Notice) : IProfileOutPacket {
     public Outbound Op => Outbound.MeretMarket;
+    /// <summary>The global client has no sale of random items: nothing is sent there.</summary>
+    public bool SentOn(ProtocolProfile profile) => !profile.IsGms2;
+    public void Write(ByteWriter w, ProtocolProfile profile) => Write(w);
     /// <summary>0x73 is built only for a type 7 or 8 row (SendRandomSaleRequest sends 0x6f for type 6 and 0x76 for the rest), 0x74 only
     /// for a type 7 or 8 row too (the bill dialog's random coupon row, uimeratmarketcommon.cpp:569); any other mode or type throws.
     /// The client also refuses 0x74 when IsRandomSaleExpired (meratmarketbasketinfo.cpp:830); that check is the caller's.</summary>
