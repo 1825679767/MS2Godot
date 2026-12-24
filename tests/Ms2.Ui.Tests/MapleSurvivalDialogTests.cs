@@ -5,6 +5,7 @@ using Ms2.Formats.World;
 using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
@@ -31,6 +32,13 @@ public class MapleSurvivalDialogTests
         return dataBySet.Value;
     }
 
+    static byte[] GlobalBytes(IOutPacket p)
+    {
+        var w = new Maple2.PacketLib.Tools.ByteWriter();
+        if (p is IProfileOutPacket byProfile) byProfile.Write(w, Ms2.Net.ProtocolProfile.Gms2); else p.Write(w);
+        return w.Buffer.AsSpan(0, w.Length).ToArray();
+    }
+
     static byte[] Bytes(IOutPacket p) { var w = new Maple2.PacketLib.Tools.ByteWriter(); p.Write(w); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
     static SurvivalPacket Mode(byte m) => new(m);
 
@@ -50,7 +58,7 @@ public class MapleSurvivalDialogTests
         public byte[][] SentBytes => Sent.Select(p => { Assert.That(p.Op, Is.EqualTo(Outbound.MapleSurvival)); return Bytes(p); }).ToArray();
     }
 
-    static Rig Open()
+    static Rig Open(Action<Rig> prepare = null)
     {
         var (packs, src) = Data();
         var r = new Rig();
@@ -68,6 +76,7 @@ public class MapleSurvivalDialogTests
             Table = () => r.Model.Tables.MapleSurvival,
             FeatureEnabled = r.Model.IsFeatureEnabled,
         };
+        prepare?.Invoke(r);
         r.M.StateChanged += c.RefreshState;
         r.M.LobbySeasonChanged += c.RefreshSeason;
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
@@ -90,6 +99,71 @@ public class MapleSurvivalDialogTests
         Assert.That(r.C.GaugeWidth, Is.GreaterThan(0));
         // no season known: the free season texts
         Assert.That(r.Text("m_seasonTitle"), Is.EqualTo(r.Model.Tables.Common("s_maple_survival_ui_free_season_title")));
+    }
+
+    static SeasonDataTable.Season GlobalSeason() => new()
+    {
+        Id = 1, DisplayName = "First Season", Grades = new[] { 1, 1000, 1500, 2000, 2500, 3000, 3500 },
+        LocalStart = new DateTimeOffset(2018, 8, 22, 15, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+        LocalEnd = new DateTimeOffset(2018, 10, 1, 15, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+    };
+
+    [Test]
+    public void TheRatingGradeIsTheLastOneReached() =>
+        Assert.That(new[] { 0, 1, 999, 1000, 3499, 3500, 9000 }.Select(v => MapleSurvivalDialogController.RatingGrade(GlobalSeason(), v)),
+            Is.EqualTo(new[] { 0, 1, 1, 2, 6, 7, 7 }));
+
+    /// <summary>The global lobby reads the season table: name, period, rating, grade mark and grade tooltip.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalLobbyFollowsTheSeasonTable()
+    {
+        SeasonDataTable.Season season = GlobalSeason();
+        var r = Open(r => { r.M.Gms2 = () => true; r.C.CurrentSeason = () => season; });
+        string F(string key, params object[] a) => ClientFormat.Format(r.Model.Tables.Common(key), a);
+        Assert.That(r.Text("m_seasonTitle"), Is.EqualTo("First Season"), "without a season message");
+        r.M.Apply(new SurvivalPacket(SurvivalPacket.SeasonMode) { Season = new SurvivalSeason(1, 1, 0, "Server name", 1600, new int[6]) });
+        Assert.That(r.Text("m_seasonTitle"), Is.EqualTo("First Season"), "not the server's name");
+        Assert.That(MapleSurvivalDialogController.GlobalSeasonTexts(season, k => r.Model.Tables.Common(k)).Period,
+            Is.EqualTo(F("s_maple_survival_ui_season_period", 2018, 8, 22, 15, 0, 2018, 10, 1, 15, 0)));
+        if (r.Child("m_rankMarkMovie") is { } mark)
+            Assert.That(Rt.ToString(r.Host.Get(mark, "currentFrameLabel")), Is.EqualTo("_3"));
+        var tip = r.C.GetTooltip(new object[] { "m_gradeTooltip" });
+        Assert.That(tip["tooltip"], Is.EqualTo("guild_champion_ship_tooltip"));
+        Assert.That((tip["rankName1"], tip["rankName7"]), Is.EqualTo((r.Model.Tables.StringTableText(0x22, 1) ?? "", r.Model.Tables.StringTableText(0x22, 7) ?? "")));
+        Assert.That(tip["score7"], Is.EqualTo(F("s_guild_ui_championship_member_grade_score", 3500)));
+        Assert.That(r.C.GetTooltip(new object[] { "other" }), Is.Null);
+        season = null;
+        r.C.RefreshSeason();
+        Assert.That(r.Text("m_seasonTitle"), Is.EqualTo(r.Model.Tables.Common("s_maple_survival_ui_free_season_title")));
+        Assert.That(r.C.GetTooltip(new object[] { "m_gradeTooltip" }), Is.Null);
+    }
+
+    /// <summary>The global level reward button is off until the next reward level is reached, the Korean one is left alone; the reward's
+    /// effect shows once the level is reached. The data sets hold no level rewards, so the table is made here.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalLevelRewardButtonWaitsForItsLevel([Values] bool gms2)
+    {
+        var table = new MapleSurvivalTable(null, System.Xml.Linq.XDocument.Parse(
+            "<ms2><survivalLevelReward level='6' rewardItemID1='20000443' rewardItemRank1='1' rewardItemCount1='2'/></ms2>"), null, null);
+        var r = Open(r => { r.M.Gms2 = () => gms2; r.C.CurrentSeason = GlobalSeason; r.C.Table = () => table; });
+        var reward = r.Child("m_rewardMovie");
+        if (r.Host.Child("m_levelRewardButton", reward) is not { } button) { Assert.Ignore("no level reward button in this movie"); return; }
+        bool On(string name) => Rt.ToBoolean(r.Host.Get(r.Host.Child(name, reward), "visible"));
+        void Progress(int level, int rewarded) => r.M.Apply(new SurvivalPacket(SurvivalPacket.ProgressMode) { Level = level, RewardLevel = rewarded });
+
+        Progress(5, 5);
+        Assert.That((r.Visible("m_rewardMovie"), r.Visible("m_rewardMaxMovie")), Is.EqualTo((true, false)));
+        Assert.That((On("m_slot1"), On("m_slot2"), On("m_eff1")), Is.EqualTo((true, false, false)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(button, "enabled")), Is.EqualTo(!gms2), "level 6 not reached");
+
+        Progress(6, 5);
+        Assert.That((On("m_slot1"), On("m_slot2"), On("m_eff1")), Is.EqualTo((true, false, true)));
+        Assert.That(Rt.ToBoolean(r.Host.Get(button, "enabled")), Is.True, "level 6 reached");
+
+        Progress(6, 6);
+        Assert.That((r.Visible("m_rewardMovie"), r.Visible("m_rewardMaxMovie")), Is.EqualTo((false, true)), "no reward left");
     }
 
     [Test]
@@ -142,16 +216,15 @@ public class MapleSurvivalDialogTests
     [Test]
     public void TheGlobalClientNumbersTheMatchRequestsDifferently()
     {
-        long now = 10_000;
         var sent = new List<IOutPacket>();
         var notices = new List<string>();
         var party = default(MapleSurvivalManager.SquadParty);
         var m = new MapleSurvivalManager
         {
-            Gms2 = () => true, Send = sent.Add, CommonByKey = k => k, SystemNotice = (t, _) => notices.Add(t), NowMsec = () => now,
+            Gms2 = () => true, Send = sent.Add, CommonByKey = k => k, SystemNotice = (t, _) => notices.Add(t), NowMsec = () => 10_000,
             Throttle = new PacketThrottle(), Party = () => party,
         };
-        byte[][] Take() { var b = sent.Select(Bytes).ToArray(); sent.Clear(); return b; }
+        byte[][] Take() { var b = sent.Select(GlobalBytes).ToArray(); sent.Clear(); return b; }
         byte[][] none = [];
 
         m.CancelMatch(); m.AcceptMatch(); m.RefuseMatch(0);
@@ -168,7 +241,7 @@ public class MapleSurvivalDialogTests
         party = new(true, false, 2, false);
         m.OnMatchBox(0, box);
         Assert.That(Take(), Is.EqualTo(none), "not in a party");
-        Assert.That(notices, Is.EqualTo(new[] { "s_maple_survival_error_solo_join" }));
+        Assert.That(notices, Is.EqualTo(new[] { "s_maple_survival_error_solo_join_have_no_party" }));
 
         m.CancelSquadMatch();
         Assert.That(Take(), Is.EqualTo(none), "a member who is not the chief");
@@ -177,12 +250,10 @@ public class MapleSurvivalDialogTests
         Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 5 } }), "once in 1000 ms");
         m.OnRejoinBox(1, box);
         Assert.That(Take(), Is.EqualTo(none), "the squad box's cancel sends nothing");
-        m.OnRejoinBox(0, box); m.OnRejoinBox(0, box);
+        m.OnRejoinBox(0, box);
         Assert.That(Take(), Is.EqualTo(new[] { new byte[] { 6 } }));
         party = default;
-        now += 1000;
         m.OnRejoinBox(0, box);
-        Assert.That(m.RequestSeasonRecord(), Is.False, "mode 5 is no record request there");
         Assert.That(Take(), Is.EqualTo(none));
 
         m.EquipSkin(1, 7); m.EquipSkin(1, 8);

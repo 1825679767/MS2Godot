@@ -49,6 +49,9 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public StorageBook Book;
     /// <summary>CStore's requests with the client's checks (see <see cref="StorageSender"/>); null sends nothing.</summary>
     public StorageSender Sender;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="Ms2.Ui.Items.SurvivalItemRule"/>): refused, its notice shown. The count boxes'
+    /// answers are asked by <see cref="StorageSender.SurvivalRefused"/>.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>The expand price item's number as FUN_14028dee0(0x2a8, DAT_143ab2d80.Value4500(), 6) formats it.</summary>
     public Func<long> ExpandPrice = () => 0;
     /// <summary>FUN_141275260(id, 1, 1): a system notice of a resolved text.</summary>
@@ -111,6 +114,24 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     protected static string Group(long n) => NumberText.Group(n.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>The own pc's keys the window holds while it is up. The bank: UIObject::vfunc_47 (@0x14131edb0), move and skill
+    /// (which holds the mouse wheel), taken in OnLoadInit (@0x141b0f430, uistatuseventlistener.cpp:598) and given back in the
+    /// close (vfunc_67 @0x141b0f0c0, :549).</summary>
+    readonly KeyLayerHold keys;
+    protected override KeyLayerHold KeyHold => keys;
+
+    /// <summary>The window holds its keys.</summary>
+    public bool KeysHeld => keys.Held;
+
+    public StoreDialogController() : this(new KeyLayerHold(KeyLayerHold.MoveAndSkill, UiId)) { }
+
+    /// <summary>A window of the same kind with its own hold.</summary>
+    protected StoreDialogController(KeyLayerHold keys)
+    {
+        this.keys = keys;
+        Unloaded += keys.Give;
+    }
+
     // ---- load / events -----------------------------------------------------------------------------------------------
 
     /// <summary>The bank's initData(m_188, the bank's meso).</summary>
@@ -127,6 +148,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        keys.Take();
         if (Book == null) return;
         pending = PendingText | PendingBag;
         SeedShown();
@@ -267,6 +289,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (closing) return;
         closing = true;
+        keys.Give();
         Unsubscribe();
         OnClosing();
         base.Close();
@@ -523,6 +546,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         var rec = Book?.Slot(bankSlot);
         if (rec == null || Sender == null || Model == null) return false;
         if (CheckTransferBinding(rec)) return true;
+        if (SurvivalRefused(rec.Id)) return false;
         if (!StorageSender.BindingAllows(rec, SelfId()))
         {
             ShowBox(Model.Tables.Common(0xff) ?? "", 0);
@@ -608,6 +632,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
             RefreshSlot(source);
             return false;
         }
+        if (SurvivalRefused(rec.Id)) return false;
         if (!StorageSender.BindingAllows(rec, SelfId()))                             // :1187
         {
             ShowBox(Model.Tables.Common(0xff) ?? "", 0);
@@ -922,6 +947,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
                         NoticeText?.Invoke(Model.Tables.Common(0xf1));
                         refused = true;
                     }
+                    if (!refused && SurvivalRefused(item.Record.Id)) refused = true;   // storeslot.cpp:348
                     if (!refused && !ItemTradeRules.AsksCount(item, Now())) Sender.Deposit(item.Uid, slot, (int)item.Count);
                     else if (!refused) ShowSwapStoreInCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax, to);
                 }
@@ -944,6 +970,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         int slot = Book.AvailableSlot(item.Record, all ? (int)item.Count : 1);
         if (slot == -1) { NoticeText?.Invoke(Model.Tables.Common(0xf2)); return; }
         if (!Book.IsStorable(item.Record.Id)) { NoticeText?.Invoke(Model.Tables.Common(0xf1)); return; }
+        if (SurvivalRefused(item.Record.Id)) return;
         if (!ItemTradeRules.AsksCount(item, Now()) || all)
         {
             if (Sender.Deposit(item.Uid, slot, (int)item.Count)) ItemSound?.Invoke(item);   // FUN_140de2dc0 with the item's data (invenslot.cpp:945)

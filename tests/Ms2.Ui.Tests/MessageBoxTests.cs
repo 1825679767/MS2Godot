@@ -626,6 +626,43 @@ public class MessageBoxTests
         Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true)), "the returning blocking box holds the keys");
     }
 
+    [Test]
+    [GameData]
+    public void ABoxGivesItsKeysBackWhenTheBoxItWaitedOnWasTakenOutOfTheQueue()
+    {
+        var (h, c) = Load();
+        MessageBoxData Free(string tag)
+        {
+            var b = MessageBoxQueue.Create(1, tag, null, tag);
+            b.NoInputBlock = true; b.Modaless = true;
+            return b;
+        }
+        var blocking = MessageBoxQueue.Create(0x17, "one", null, "one");
+        MessageBoxQueue.Show(blocking);
+        h.Player.Tick();
+        MessageBoxQueue.Show(Free("two"));
+        h.Player.Tick();
+        MessageBoxQueue.Show(Free("three"));             // judged with "one" in the queue: the keys are held
+        h.Player.Tick();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true)));
+        MessageBoxQueue.Remove(blocking);                 // its owner takes it back (a request withdrawn, a field left)
+        for (int i = 0; i < 4 && !c.IsIdle; i++) { MessageBoxQueue.Next(); h.Player.Tick(); }
+        Assert.That(c.IsIdle, Is.True);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((false, false)), "no box shows: no key is held");
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxWhoseMovieGoesGivesItsKeysBack()
+    {
+        var (h, _) = Load();
+        MessageBoxQueue.ShowMessageBox("one", 0x17, null, "one");
+        h.Player.Tick();
+        Assert.That(KeyInput.Shared.MoveHeld, Is.True);
+        h.Unload();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((false, false)));
+    }
+
     /// <summary>The key pass over the panes (UISwfEntityManager::FUN_1422d1c20): the movie pane (layer 2) before the cinematic pane (layer 4).
     /// An opening has the cinematic's key mode on while its usm plays; Esc has to reach the movie's exit box and not only the cinematic's skip.</summary>
     [Test]
@@ -2409,5 +2446,25 @@ public class MessageBoxTests
         string desc = (string)new MessageBoxData(0x21).FillObj(false, false, model, k => flash.TryGetValue(k, out var v) ? v : k)["itemLockConfirmDesc"];
         TestContext.Out.WriteLine("  itemLockConfirmDesc: " + desc.Replace("\n", " / "));
         Assert.That(desc, Does.Not.Contain("$s_itemlock"), "every text the data set's features use resolves");
+    }
+
+    /// <summary>A question that names an item in a FONT tag (its rarity's colour) shows the name in that colour, without the tag.</summary>
+    [Test]
+    [GameData]
+    public void AQuestionShowsTheColourOfAnItemNameInIt()
+    {
+        var (h, _) = Load();
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "Keep <FONT color='#ff8000'>Sword</FONT>?", null, ""));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        static IEnumerable<AsTextField> Fields(AsDisplayObject o)
+        {
+            if (o is AsTextField t) yield return t;
+            if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Fields(k)) yield return f;
+        }
+        var field = Fields((AsDisplayObject)Box(h)).First(f => f.Text.Contains("Sword"));
+        Assert.That(field.Text, Does.StartWith("Keep Sword?"));
+        int at = field.Text.IndexOf("Sword");
+        Assert.That(Rt.ToNumber(field.getTextFormat(at, at + 5).color), Is.EqualTo(0xff8000));
+        Assert.That(Rt.ToNumber(field.getTextFormat(0, 4).color), Is.Not.EqualTo(0xff8000));
     }
 }

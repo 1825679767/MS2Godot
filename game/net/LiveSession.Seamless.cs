@@ -155,9 +155,7 @@ public partial class LiveSession
         PortalAction.Current = null;
         OwnBuffList?.ClearAll();
         OnFieldTreeExiting(remote);
-        foreach (var layer in channelLayers)
-            if (IsInstanceValid(layer) && layer.GetParent() == field) { field.RemoveChild(layer); oldLayers.Enqueue(layer); }
-        channelLayers.Clear();
+        TakeOffChannelLayers(field);
         PickupKeyHeld = false;   // the old channel's drops; its key up may come while the input is held
         field.ResetForChannel();
         double left = clock.Elapsed.TotalMilliseconds;
@@ -175,6 +173,21 @@ public partial class LiveSession
         Migrating = false;
         FieldLoaded();
         LimitKeptEntry(moveTicket);
+    }
+
+    /// <summary>The old channel's layers leave the field, whose effect service stays: the effects they keep there, on their characters
+    /// and npcs too, end first.</summary>
+    void TakeOffChannelLayers(Node field)
+    {
+        foreach (var layer in channelLayers)
+        {
+            if (!IsInstanceValid(layer) || layer.GetParent() != field) continue;
+            (layer as IKeepsFieldEffects)?.EndFieldEffects();
+            FieldEffects?.EndEffectsOn(layer);
+            field.RemoveChild(layer);
+            oldLayers.Enqueue(layer);
+        }
+        channelLayers.Clear();
     }
 
     /// <summary>The old channel's layers, out of the tree and freed over the next frames.</summary>
@@ -278,6 +291,7 @@ public partial class LiveSession
         if (FieldProperties.HidesMyPC) OnHideMyPC(true);
         if (FieldProperties.LocksMyPC) OnLockMyPC(true);
         InitOwnSkillSets();
+        ownBuffSkillSets?.Flush();   // the list decoded while the body was not bound yet, as at the first bind
         OwnLookChanged?.Invoke();
         if (HeldItem.Held || ownCostume.Items.Count > 0) RedressOwn();
         body.WalkRecordByAge = game?.Profile.IsGms2 ?? false;

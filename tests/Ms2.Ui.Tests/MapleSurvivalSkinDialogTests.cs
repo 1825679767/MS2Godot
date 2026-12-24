@@ -236,6 +236,32 @@ public class MapleSurvivalSkinDialogTests
         Assert.That(r.C.GetTooltip(new object[] { null }), Is.Null);
     }
 
+    [Test]
+    [GameData]
+    public void TheLastSecondIsNotYetExpiredOnTheGlobalClient()
+    {
+        var r = Open(0);
+        int id = r.Model.Tables.MapleSurvival.Skins.Keys.DefaultIfEmpty(20900001).Min();
+        string expired = "\n" + FillAt(r, NowUnix);
+        if (r.Common("s_item_end_time") == r.Common("s_item_end_time_expired")) Assert.Ignore("one text for both");
+        Assert.That(r.C.TooltipText(id, NowUnix), Does.EndWith(expired));
+        r.M.Gms2 = () => true;
+        Assert.That(r.C.TooltipText(id, NowUnix), Does.Not.EndWith(expired));
+        Assert.That(r.C.TooltipText(id, NowUnix - 1), Does.EndWith("\n" + FillAt(r, NowUnix - 1)));
+    }
+
+    [Test]
+    [GameData]
+    public void TheGlobalWindowForgetsItsCategoryAndClosesWithoutItsParts([Values] bool gms2)
+    {
+        var r = Open(2);
+        r.M.Gms2 = () => gms2;
+        r.Host.Set(r.Host.Entity, "m_okButton", null);
+        Assert.That(r.Find("m_okButton"), Is.Null);
+        r.C.OnLoadComplete();
+        Assert.That((r.C.IsClosed, r.C.Slot), Is.EqualTo((gms2, gms2 ? 0 : 2)));
+    }
+
     static string FillAt(Rig r, long unix)
     {
         var d = UgcReserveDate.FromUnixSeconds(unix, 0);
@@ -270,5 +296,23 @@ public class MapleSurvivalSkinDialogTests
     {
         Assert.That(Bytes(new MapleSurvivalEquipSkin(2, 20920001)), Is.EqualTo(new byte[] { 0x08, 0x02, 0xC1, 0x36, 0x3F, 0x01 }));
         Assert.That(new MapleSurvivalEquipSkin(0, 0).Op, Is.EqualTo(Outbound.MapleSurvival));
+    }
+
+    [Test]
+    [GameData]
+    public void MedalsStayAsTheyAreOnAGlobalSurvivalField()
+    {
+        var (packs, _) = Data();
+        var skins = SkinsOf(GameTables.Shared(packs, "en").MapleSurvival, 1);
+        if (skins.Length == 0) Assert.Ignore("the data has no mount medals");
+        var r = Open(1, Medals(1, skins[0], (skins[0], long.MaxValue)));
+        r.M.OnSurvivalField = () => true;
+        r.C.OnCancel();
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the Korean version leaves it to the server");
+        r.Sent.Clear();
+        r.M.Gms2 = () => true;
+        r.C.OnCancel();
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Notices.Last(), Is.EqualTo(r.Common("s_maple_survival_ui_skin_err_not_here")));
     }
 }

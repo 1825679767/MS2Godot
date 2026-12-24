@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Formats.World;
 using Ms2.Quest;
+using Ms2.Ui.Accessibility;
 using Ms2.Ui.Items;
 using Ms2.Ui.Skills;
 
@@ -16,7 +17,7 @@ namespace Ms2.Ui.Hud;
 /// equipped skin slots. Solo mode queues through the manager's match request, squad mode through the squad register of the party
 /// (<see cref="MapleSurvivalManager.RequestSquadMatch"/>).
 /// </summary>
-public sealed class MapleSurvivalPassDialogController : UiController
+public sealed class MapleSurvivalPassDialogController : UiController, IDragSlotOwner
 {
     public MapleSurvivalPassDialogController(MapleSurvivalManager survival) => Survival = survival ?? new MapleSurvivalManager();
 
@@ -54,6 +55,15 @@ public sealed class MapleSurvivalPassDialogController : UiController
     /// opens the buy bundle window (<see cref="OpenBuyBundle"/>, <see cref="MapleSurvivalBuyBundleDialogController"/>) instead of the box.</summary>
     public Func<bool> PassBundleActive = () => false;
     public Action OpenBuyBundle;
+    /// <summary>The running season of the season table (the global client's season texts).</summary>
+    public Func<SeasonDataTable.Season> CurrentSeason = () => null;
+    /// <summary>The server's time, for the period whose pass the global client sells.</summary>
+    public Func<DateTime> Now = () => DateTime.UnixEpoch;
+    /// <summary>The global client's wallet check before a buy (vfunc_40 of its platform).</summary>
+    public Func<long, bool> HasMerets = _ => true;
+
+    /// <summary>Unk_Inventory::FindItemByUid, for the item slot.</summary>
+    public Func<long, Item> BagItem = _ => null;
 
     object mainInfo, skinInfo, itemInfo, levelInfo, rewardInfo, modeSelector;
     object register, unregister, seasonRewardButton, rankButton, settingButton, soloButton, squadButton, selectorClose;
@@ -136,6 +146,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
         PlaceIconAfterText(skinInfo, "m_skinInfoTitle", "m_skinInfoButton");
         PlaceIconAfterText(itemInfo, "m_itemInfoTitle", "m_itemInfoButton");
         Click(rankButton, "pass rank", OnRank);
+        if (Survival.Gms2() && Child("m_slot", Child("m_killUseItem", itemInfo)) is { } itemSlot) Host.Set(itemSlot, "binding", ItemSlotName);
 
         if (modeSelector != null) Host.SetVisible(modeSelector, false);
         var bar = Child("m_survivalLevelGauge", Child("m_expGauge", levelInfo));
@@ -185,13 +196,14 @@ public sealed class MapleSurvivalPassDialogController : UiController
 
     // ---- the info icons (GMS 0x7a0510) ----
 
-    /// <summary>The icon right of a text centered in its field: x = textWidth / 2 + width / 2 + 5.</summary>
+    /// <summary>The icon right of a text centered in its field: x = textWidth / 2 + width / 2 + 5, with the text's width as drawn (the
+    /// UI text size makes it wider).</summary>
     void PlaceIconAfterCenteredText(object panel, string text, string icon)
     {
         var t = Child(text, panel);
         var i = Child(icon, panel);
         if (t == null || i == null) return;
-        Host.Set(i, "x", (double)((int)Num(t, "textWidth") / 2 + (int)Num(t, "width") / 2 + 5));
+        Host.Set(i, "x", (double)((int)DrawnText.Width(Host, t) / 2 + (int)Num(t, "width") / 2 + 5));
     }
 
     /// <summary>The icon right of a left-aligned title: x = title.x + textWidth + 5.</summary>
@@ -200,7 +212,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
         var i = Child(icon, panel);
         var t = Child(text, panel);
         if (t == null || i == null) return;
-        Host.Set(i, "x", (double)(int)((int)Num(t, "x") + Num(t, "textWidth") + 5.0));
+        Host.Set(i, "x", (double)(int)((int)Num(t, "x") + DrawnText.Width(Host, t) + 5.0));
     }
 
     // ---- mode and queue (GMS 0x79f8e0 - 0x7a0070) ----
@@ -209,9 +221,17 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void RefreshState()
     {
         if (!Loaded) return;
-        bool queued = squad ? Survival.Party().Registered : Survival.State == 1;
+        var party = Survival.Party();
+        bool queued = squad ? party.Registered : Survival.State == 1;
         if (register != null) Host.SetVisible(register, !queued);
         if (unregister != null) Host.SetVisible(unregister, queued);
+        // global OnState (@0x1406962c0): only the chief queues a party
+        if (Survival.Gms2())
+        {
+            bool may = !squad || !party.InParty || party.IsLeader;
+            foreach (var b in new[] { register, unregister })
+                if (b != null) Host.Set(b, "enabled", may);
+        }
         if (Child("m_progressIcon", mainInfo) is { } icon) Host.SetVisible(icon, queued);
     }
 
@@ -220,11 +240,17 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void OnRegister()
     {
         if (squad) { Survival.RequestSquadMatch(); return; }
+        // global OnRegister (@0x140697ee0): the manager's refusal is a message box
+        if (Survival.Gms2())
+        {
+            if (!Survival.RequestMatch()) Survival.ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_maple_survival_ui_cant_now"), null, ""));
+            return;
+        }
         if (Survival.State == 1) { SystemNotice(CommonByKey("s_maple_survival_ui_cant_now"), 2); return; }
         Survival.RequestMatch();
     }
 
-    /// <summary>OnUnregister (GMS 0x79fb20; the global client's 0x140697fa0 leaves the squad match in squad mode).</summary>
+    /// <summary>OnUnregister (GMS 0x79fb20; x64 @0x140697fa0: the squad's own cancel in squad mode).</summary>
     public void OnUnregister()
     {
         if (squad) Survival.CancelSquadMatch();
@@ -286,6 +312,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void RefreshMode()
     {
         if (mainInfo == null) return;
+        if (Survival.Gms2() && Survival.Party().InParty) squad = true;      // global OnMode (@0x1406960a0): a party always plays as a squad
         GotoFrame(Child("m_mainInfoBG", mainInfo), squad ? "squad" : "solo");
         string text = squad
             ? ClientFormat.Format(CommonByKey("s_maple_survival_ui_info_mode_squad"), Math.Max(Survival.Party().Members, 1), SquadSize)
@@ -300,7 +327,8 @@ public sealed class MapleSurvivalPassDialogController : UiController
     {
         if (!Loaded) return;
         string title, period;
-        if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
+        if (Survival.Gms2()) (title, period) = MapleSurvivalDialogController.GlobalSeasonTexts(CurrentSeason(), CommonByKey);
+        else if (Survival.SeasonId == 0 || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var p))
         {
             title = CommonByKey("s_maple_survival_ui_free_season_title");
             period = CommonByKey("s_maple_survival_ui_free_season_period");
@@ -478,6 +506,80 @@ public sealed class MapleSurvivalPassDialogController : UiController
         return tip.Fill(item) ? tip.Data : null;
     }
 
+    /// <summary>Global vfunc_45 (@0x140695070), the movie's "m_passRewardInfo": the names of the effects the claimed levels give, one
+    /// per line, in s_maple_survival_ui_reward_complete_tooltip; nothing without one.</summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args is not { Length: > 0 } || Rt.ToString(args[0]) != "m_passRewardInfo" || Table() is not { } t) return null;
+        var names = t.PassEffects(Survival.SeasonId, Survival.SilverClaimed, Survival.GoldClaimed)
+            .Select(e => Model?.Tables?.AdditionalDescription((uint)e.Id, (ushort)e.Level, "name") ?? "").ToList();
+        string joined = string.Join("\r\n", names.Where(n => n.Length != 0));
+        if (joined.Length == 0) return null;
+        var tip = AsTooltip.Text(Fmt("s_maple_survival_ui_reward_complete_tooltip", joined));
+        tip?.SetTooltipAlign(5);
+        return tip;
+    }
+
+    // ---- the item slot of the global client: a firework that is used after a kill ----
+
+    /// <summary>The binding of m_itemInfo.m_killUseItem.m_slot.</summary>
+    public const string ItemSlotName = "UIMapleSurvivalPassDialog_Firework";
+    /// <summary>The slot's ASSlot flags and its tooltip's align.</summary>
+    const int ItemSlotFlags = 0x415, ItemTooltipAlign = 2;
+
+    /// <summary>The slot shows the bag's item of the kept uid; an item that is gone empties it.</summary>
+    public override object GetBinding(string name)
+    {
+        if (!IsDragSlot(name)) return base.GetBinding(name);
+        if (Model is not { HasLocalPlayer: true } || Survival.PassItemUid == 0) return null;
+        if (BagItem(Survival.PassItemUid) is not { } item) { Survival.PassItemUid = 0; return null; }
+        var slot = new List<(string, object)>();
+        if (!ItemSlot.Build(slot, item, true, ItemSlotFlags, Model, Model.ItemSlotSources)) return null;
+        slot.Add(("useRightClick", true));
+        return Host.Obj(slot.ToArray());
+    }
+
+    public override IDictionary<string, object> GetSlotTooltip(string name)
+    {
+        if (!IsDragSlot(name)) return base.GetSlotTooltip(name);
+        if (Model is not { HasLocalPlayer: true } || BagItem(Survival.PassItemUid) is not { } item) return new AsTooltip();
+        var tip = new ItemTooltip(Model, 0x20) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
+        if (!tip.Fill(item)) return new AsTooltip();
+        tip.Data.SetTooltipAlign(ItemTooltipAlign);
+        return tip.Data;
+    }
+
+    /// <summary>NotifyDragSlot::SlotUse: button 0 pushes the slot again, button 1 empties it. Own choice: the emptied slot forgets its
+    /// item at once, the original goes on using it until the bag changes.</summary>
+    public override bool OnCallback(string name, object[] args)
+    {
+        if (!name.Equals("notifySlotUse", StringComparison.OrdinalIgnoreCase) || args.Length == 0 || !IsDragSlot(args[0] as string)) return false;
+        if (args.Length > 1 && InventoryController.ArgInt(args[1]) == 1) Survival.PassItemUid = 0;
+        RefreshPassItem();
+        return true;
+    }
+
+    /// <summary>The bag changed: the slot is pushed again while the window is loaded.</summary>
+    public void RefreshPassItem() { if (Loaded && Survival.Gms2()) Host.Push(ItemSlotName); }
+
+    public bool IsDragSlot(string name) => name == ItemSlotName && Survival.Gms2();
+    public void RefreshSlot(string name) { if (IsDragSlot(name)) RefreshPassItem(); }
+    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+
+    /// <summary>A bag slot dropped on the slot: a firework goes in, anything else is refused with a notice. The source is pushed again.</summary>
+    public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
+    {
+        if (IsDragSlot(name) && sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid and not 0 && bag.FindItem(uid) is { } item)
+        {
+            if (SurvivalItemRule.IsFirework(item.Data)) { Survival.PassItemUid = uid; RefreshPassItem(); }
+            else SystemNotice(CommonByKey("s_item_err_not_match_slot_item"), 1);
+        }
+        sourceOwner?.RefreshSlot(source);
+    }
+
+    protected override void LoadSettings(DialogSettings s) { if (Survival.Gms2()) s.Get("Items", "firework", ref Survival.PassItemUid); }
+    protected override void SaveSettings(DialogSettings s) { if (Survival.Gms2()) s.Set("Items", "firework", Survival.PassItemUid); }
+
     // ---- claim and buy ----
 
     /// <summary>The levels one claim asks for (OnReceive, GMS 0x7a0150): up to a page of each track below the level reached; with the
@@ -504,7 +606,7 @@ public sealed class MapleSurvivalPassDialogController : UiController
     public void OnBuyPaidPass()
     {
         if (Survival.GoldPass) return;
-        if (Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var period)) return;
+        if (BuyPeriod() is not { } period) return;
         if (PassBundleActive()) { OpenBuyBundle?.Invoke(); return; }
         string text = Fmt("s_maple_survival_ui_buy_paid_pass", period.PassPrice);
         MessageBoxQueue.CreateWithCallback(text, 1, OnBuyBox);
@@ -516,12 +618,16 @@ public sealed class MapleSurvivalPassDialogController : UiController
         return true;
     }
 
-    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed). In the global
-    /// client the flag is set for the bundle's price only.</summary>
+    MapleSurvivalTable.Period BuyPeriod() => Survival.Gms2()
+        ? Table()?.OnSale(Now(), Survival.SeasonId) : Table()?.Periods.GetValueOrDefault(Survival.SeasonId);
+
+    /// <summary>OnBuyBox (GMS 0x7a03d0): OK buys at the season's price, looked up again (the season may have changed). The global
+    /// client checks the merets first and says when they do not reach.</summary>
     public void ConfirmBuy()
     {
-        if (Survival.GoldPass || Table() is not { } t || !t.Periods.TryGetValue(Survival.SeasonId, out var period)) return;
-        Survival.BuyPass(!Survival.Gms2(), period.PassPrice);
+        if (Survival.GoldPass || BuyPeriod() is not { } period) return;
+        if (Survival.Gms2() && !HasMerets(period.PassPrice)) { SystemNotice(CommonByKey("s_err_lack_merat"), 1); return; }
+        Survival.BuySeasonPass(period.PassPrice);
     }
 
     // ---- party ----

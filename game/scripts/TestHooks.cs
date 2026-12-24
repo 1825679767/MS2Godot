@@ -106,6 +106,7 @@ public static class Hook
     public const string LIVE_HOLD = "MS2_LIVE_HOLD";
     public const string LIVE_WEB_MEASURE = "MS2_LIVE_WEB_MEASURE";
     public const string LIVE_KILL_SECS = "MS2_LIVE_KILL_SECS";
+    public const string LIVE_LANGUAGE = "MS2_LIVE_LANGUAGE";
     public const string LIVE_LIFT_AT = "MS2_LIVE_LIFT_AT";
     public const string LIVE_LOCK_ITEM = "MS2_LIVE_LOCK_ITEM";
     public const string LIVE_LOOT_FINISH = "MS2_LIVE_LOOT_FINISH";
@@ -179,6 +180,7 @@ public static class Hook
     public const string PERF_GATE_REMOTE_JOBS = "MS2_PERF_GATE_REMOTE_JOBS";
     public const string PERF_GATE_REMOTE_WEAPON = "MS2_PERF_GATE_REMOTE_WEAPON";
     public const string PERF_GATE_TOUCH = "MS2_PERF_GATE_TOUCH";
+    public const string PERF_GATE_TURN = "MS2_PERF_GATE_TURN";
     public const string PERF_INTERP = "MS2_PERF_INTERP";
     public const string PERF_MAXFPS = "MS2_PERF_MAXFPS";
     public const string PERF_MEM = "MS2_PERF_MEM";
@@ -269,6 +271,7 @@ public static class Hook
     public const string LIVE_HOLD = null;
     public const string LIVE_WEB_MEASURE = null;
     public const string LIVE_KILL_SECS = null;
+    public const string LIVE_LANGUAGE = null;
     public const string LIVE_LIFT_AT = null;
     public const string LIVE_LOCK_ITEM = null;
     public const string LIVE_LOOT_FINISH = null;
@@ -340,6 +343,7 @@ public static class Hook
     public const string PERF_GATE_REMOTE_JOBS = null;
     public const string PERF_GATE_REMOTE_WEAPON = null;
     public const string PERF_GATE_TOUCH = null;
+    public const string PERF_GATE_TURN = null;
     public const string PERF_INTERP = null;
     public const string PERF_MAXFPS = null;
     public const string PERF_MEM = null;

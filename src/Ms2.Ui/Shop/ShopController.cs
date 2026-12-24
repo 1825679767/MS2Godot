@@ -66,6 +66,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     public Func<int, long> ItemTagCount = _ => 0;
     /// <summary>Unk_Inventory::GetEmptySlotCount(tab): empty inventory slots for cube-mesh max buy count.</summary>
     public Func<int, int> EmptySlotCount = _ => 1;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="SurvivalItemRule"/>): refused, its notice shown.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
 
     /// <summary>The inventory tab of an item id (FUN_140ec2ac0 over the inventory) and the tab's name (GetInventoryTabName); -1 without an inventory.</summary>
     public Func<int, int> ItemTab = _ => -1;
@@ -2110,48 +2112,30 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         return true;
     }
 
-    /// <summary>CNpcShopProductCli::CheckBuyPeriod (npcshopproductbase.cpp:295-415): checks period window and life expiry.</summary>
+    /// <summary>CNpcShopProductCli::CheckBuyPeriod (@0x140db70a0, npcshopproductbase.cpp:307-415): the sale period
+    /// (<see cref="ShopPeriodText"/> names it when closed), then the item's life: NpcShopItemLife::IsNotExpired
+    /// (commonstruct_wa.cpp:529-549) keeps a type 2 item up to and with its last second.</summary>
     public bool CheckBuyPeriod(Product p, out string error)
     {
         error = "";
         if (p == null) return false;
         long now = ServerTime();
-        if (p.Record.Period is { } per && now > 0)
+        if (now <= 0) return true;   // not synchronised yet: the server decides
+        if (p.Record.Period is { } period && !ShopPeriodText.Allows(period, now))
         {
-            if (per.HasTime && ((per.Start > 0 && now < per.Start) || (per.End > 0 && now > per.End)))
-            {
-                error = Common("s_err_invalid_item_cannot_buy_by_period");
-                return false;
-            }
-            if (per.HasPart)
-            {
-                var local = Ms2.Net.MsTime.LocalTm(now);   // CMsTime: the server's zone (npcshopdata.cpp:531-595)
-                if (per.Days.Count > 0 && !per.Days.Contains((int)local.DayOfWeek))
-                {
-                    error = Common("s_err_invalid_item_cannot_buy_by_period");
-                    return false;
-                }
-                if (per.PartTimes.Count > 0)
-                {
-                    int sec = local.Hour * 3600 + local.Minute * 60 + local.Second;
-                    bool inPart = false;
-                    foreach (var (s, e) in per.PartTimes)
-                        if (sec >= s && sec <= e) { inPart = true; break; }
-                    if (!inPart)
-                    {
-                        error = Common("s_err_invalid_item_cannot_buy_by_period");
-                        return false;
-                    }
-                }
-            }
+            error = ShopPeriodText.Refusal(period, now, Common, DayOfWeekName, Model.Tables.LanguageId);
+            return false;
         }
-        if (p.Record.Life is { Type: 2, Time: > 0 } life && now > 0 && now >= life.Time)
+        if (p.Record.Life is { Type: 2, Time: > 0 } life && now > life.Time)
         {
             error = Common("s_blackmarket_error_buy_expired");
             return false;
         }
         return true;
     }
+
+    /// <summary>GetDayOfWeekName (@0x140b8f230, clientdatetimehelpers.cpp:169): common strings 0x55c..0x562 for days 1 (Sunday) .. 7, else "".</summary>
+    string DayOfWeekName(int day) => day is >= 1 and <= 7 ? Model.Tables.Common(0x55c + day - 1) ?? "" : "";
 
     /// <summary>CNpcShopProductCli::FUN_140db8210 (npcshopproductbase.cpp:438): max purchases allowed in one bill.</summary>
     public int MaxBuyCount(Product p)
@@ -2350,7 +2334,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// </summary>
     void ShowPurchaseBill(Product p, int rowIndex)
     {
-        if (p?.Item == null || Model == null) return;
+        if (p?.Item == null || Model == null || SurvivalRefused(p.Item.ItemId)) return;
         int serial = p.Record.Serial;
         int max = MaxBuyCount(p);
         if (max > 1)

@@ -48,6 +48,18 @@ public sealed class SurvivalObserverDialogController : UiController
     /// IsSurvivalSquadRegistered); GMS's own read of 0x4ab450 is the inference.</summary>
     public Func<bool> SquadGame = () => false;
 
+    /// <summary>The session speaks the global client's protocol: its observer window's own rules hold.</summary>
+    public Func<bool> Gms2 = () => false;
+    /// <summary>The own field is the squad field (map type 16), which is the global window's squad test.</summary>
+    public Func<bool> SquadField = () => false;
+    /// <summary>A party member is still in the game on this field (CPartyManager::FUN_141631dd0).</summary>
+    public Func<bool> PartyMemberAlive = () => true;
+    /// <summary>The winners' names joined by ", " (global GetWinnerNames @0x1405824a0).</summary>
+    public Func<string> WinnerNames = () => "";
+    /// <summary>SurvivalLeaveFieldWaitingTime (ms), the global window's wait before the leave, and its default.</summary>
+    public Func<int> LeaveWaitMs = () => DefaultLeaveWaitMs;
+    public const int DefaultLeaveWaitMs = 5000;
+
     string name = "", message = "";        // m_strName, m_strMessage
     long leaveAt;                          // m_dwLeaveAt (0: off)
     int fieldId;                           // m_nFieldId
@@ -118,6 +130,8 @@ public sealed class SurvivalObserverDialogController : UiController
             leaveAt = 0;
             Leave();
         }
+        // global StartSquadLeaveTimer: nobody of the squad is left to watch
+        if (leaveAt == 0 && Loaded && Gms2() && SquadField() && !PartyMemberAlive()) leaveAt = Math.Max(1, NowMs() + LeaveWaitMs());
         if (FieldId() != fieldId || !Observing()) Close();
     }
 
@@ -152,6 +166,14 @@ public sealed class SurvivalObserverDialogController : UiController
     public void OnGameFinish(bool localIn)
     {
         if (!open) return;
+        if (Gms2())
+        {
+            // global: the winners are named; a squad reads only its own win
+            leaveAt = Math.Max(1, NowMs() + LeaveWaitMs());
+            if (!SquadField()) Notice(ClientFormat.Format(CommonByKey(FinishKey) ?? "", WinnerNames()));
+            else if (localIn) SetGameMessage(ClientFormat.Format(CommonByKey(SquadFinishKey) ?? "", WinnerNames()));
+            return;
+        }
         leaveAt = NowMs() + LeaveDelayMs;
         if (leaveAt == 0) leaveAt = 1;
         var squad = localIn && SquadGame() ? CommonByKey(SquadFinishKey) ?? "" : "";

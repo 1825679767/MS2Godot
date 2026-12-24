@@ -786,16 +786,20 @@ public class ScreenReaderTests
         for (int i = 0; i < 60; i++) { tick(); f.Tick(); }
         int items = f.ItemsVersion;
         said.Clear();
-        long movie = 0;
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++)
+        // the movie's own bytes are left out; the window runs again, since a compile inside one reads as the reader's bytes
+        long reader = Ms2Godot.Tests.Alloc.Least(() =>
         {
-            long m0 = GC.GetAllocatedBytesForCurrentThread();
-            tick();
-            movie += GC.GetAllocatedBytesForCurrentThread() - m0;
-            f.Tick();
-        }
-        long reader = GC.GetAllocatedBytesForCurrentThread() - b0 - movie;
+            long movie = 0;
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++)
+            {
+                long m0 = GC.GetAllocatedBytesForCurrentThread();
+                tick();
+                movie += GC.GetAllocatedBytesForCurrentThread() - m0;
+                f.Tick();
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - b0 - movie;
+        });
         Assert.That(reader, Is.Zero, "the reader's bytes over an idle window");
         Assert.That(f.ItemsVersion, Is.EqualTo(items), "the window is not read again");
         Assert.That(said, Is.Empty);

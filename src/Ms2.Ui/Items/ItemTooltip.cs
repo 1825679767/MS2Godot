@@ -358,6 +358,7 @@ public sealed partial class ItemTooltip
         void Row(string title, string min, string max) => Data["statDescription"] = new Dictionary<string, object>
             { ["type"] = 2, ["title"] = title, ["extraup"] = 0, ["min"] = min, ["max"] = max };
         string Value(bool rate, long v) => rate ? RatePercent(v / 1000.0f) : IntText((int)v);
+        string Option(bool rate, OptionValue v) => v.Global ? v.HasRate ? RatePercent(v.Rate) : IntText(v.Value) : Value(rate, v.Value);
         if (d.Type == 1 && d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)
         {
             if (d.ConstantId == 0) return true;
@@ -368,14 +369,14 @@ public sealed partial class ItemTooltip
         {
             if (d.ConstantId == 0) return true;
             var group = RecordOf(item).Options;
-            if (group != null && FirstOption(group.Special[0]) is (int sp, int spv) && sp != 0)
+            if (group != null && FirstOption(group.Special[0]) is (int sp, _) && sp != 0)
             {
-                string v = Value(o.IsSpecialRate(sp), spv);
+                string v = Option(o.IsSpecialRate(sp), ItemOptionReader.Special(group, 0, sp).Value);
                 Row(Tables.SpecialAbilityName(sp), v, v);
             }
-            if (group != null && FirstOption(group.Stat[0]) is (int st, int stv) && st != -1)
+            if (group != null && FirstOption(group.Stat[0]) is (int st, _) && st != -1)
             {
-                string v = Value(o.IsStatRate(st), stv);
+                string v = Option(o.IsStatRate(st), ItemOptionReader.Stat(group, 0, st).Value);
                 Row(Tables.StatName(st), v, v);
             }
         }
@@ -995,15 +996,13 @@ public sealed partial class ItemTooltip
             made.Transfer.HasBinding = true; made.Transfer.BindingId = bind.Id; made.Transfer.BindingName = bind.Name ?? "";
         }
         // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
-        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2.
-        if (Tables.ItemOptions.ConstantOptions(d, item.Rarity) is var (stat, special))
-        {
-            foreach (var (k, v) in stat) made.Options.Stat[0][k] = v;
-            foreach (var (k, v) in special) made.Options.Special[0][k] = v;
-        }
-        var (rStat, rSpecial) = Tables.ItemOptions.RollRandomOptions(d, item.Rarity, item.MadeSeed);
-        foreach (var (k, v) in rStat) made.Options.Stat[2][k] = v;
-        foreach (var (k, v) in rSpecial) made.Options.Special[2][k] = v;
+        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2. A GMS2 item's record has the GMS2 shape.
+        var o = Tables.ItemOptions;
+        if (d.IsGms2File) made.Options = Ms2.Net.Packets.ItemOptions.ForGms2();
+        foreach (var (stat, special, v) in o.ConstantOptionValues(d, item.Rarity)) ItemOptionReader.Put(made.Options, ItemOptionReader.Constant, stat, special, v);
+        var (rStat, rSpecial) = o.RollRandomOptions(d, item.Rarity, item.MadeSeed);
+        foreach (var (k, v) in rStat) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, k, 0, v, o.IsStatRate(k));
+        foreach (var (k, v) in rSpecial) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, -1, k, v, o.IsSpecialRate(k));
         return made;
     }
 

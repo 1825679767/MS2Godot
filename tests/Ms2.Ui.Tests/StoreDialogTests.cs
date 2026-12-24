@@ -459,6 +459,20 @@ public class StoreDialogTests
         Assert.That(w.Sent.Single(), Is.InstanceOf<StorageSortRequest>(), "closing the dialog asks the server to sort the bank");
     }
 
+    /// <summary>UIObject::vfunc_47 (uistatuseventlistener.cpp:598 and :549): the bank holds the own pc's move and skill
+    /// channels from its load to its close, and with the skill channel the mouse wheel.</summary>
+    [Test]
+    [GameData]
+    public void TheBankHoldsTheMoveKeyAndTheWheelUntilItCloses()
+    {
+        var w = Rig();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+        Load(w.C, w.Model);
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((true, true, false)));
+        w.C.Close();
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.WheelHeld), Is.EqualTo((false, false)));
+    }
+
     [Test]
     [GameData]
     public void ClosingAnNpcOpenedBankEndsTheTalkBeforeTheSort()
@@ -867,6 +881,26 @@ public class StoreDialogTests
         var w = BankedRig(banked, bag);
         w.C.OnCallback("notifySlotUse", new object[] { StoreDialogController.SlotName(2), 1 });
         Assert.That(((StorageWithdrawRequest)w.Sent.Single()).Slot, Is.EqualTo((short)0), "FUN_140a612b0: room in a stack");
+    }
+
+    [Test]
+    [GameData]
+    public void AClosedSurvivalTabRefusesTheBankMovesBeforeTheirBoxes()
+    {
+        var bound = Item(20000001, 50, 2, 1); bound.BindingId = 99;
+        var (bag, _) = BagWith(Item(20000002, 60, 0, 1));
+        var w = BankedRig(bound, bag);
+        int boxes = 0;
+        w.C.ShowBox = (_, _) => boxes++;
+        var asked = new List<int>();
+        w.C.SurvivalRefused = id => { asked.Add(id); return true; };
+        w.C.OnCallback("notifySlotUse", new object[] { StoreDialogController.SlotName(2), 1 });
+        w.C.DropToInventory(StoreDialogController.SlotName(2), 1, bag, null);
+        var inBag = Bagged(w.Model, 60, 1, null);
+        inBag.Record = new EquipItem { Id = inBag.Data.Id, Uid = 60, Amount = 1 };
+        w.C.DepositFromInventory(inBag);
+        Assert.That(asked, Is.EqualTo(new[] { 20000001, 20000001, inBag.Data.Id }), "the use, the drop and the deposit ask");
+        Assert.That((w.Sent.Count, boxes, w.Boxes.Count), Is.EqualTo((0, 0, 0)), "nothing sent, and not the other character's box");
     }
 
     [Test]

@@ -151,9 +151,9 @@ public class QuestPostBoxTests
         c.OnDailyReset();
         Assert.That(QuestButton(h).Button, Is.False, "the 0x10b handler");
         quests.Add(2);
-        Assert.That(c.OnGameEventChanged("BlueMarble"), Is.False);
+        Assert.That(c.OnGameEventChanged(0, "BlueMarble"), Is.False);
         Assert.That(QuestButton(h).Button, Is.False, "another game event leaves the button");
-        Assert.That(c.OnGameEventChanged("QuestTag"), Is.True);
+        Assert.That(c.OnGameEventChanged(0, "QuestTag"), Is.True);
         Assert.That(QuestButton(h), Is.EqualTo((true, true)), "a QuestTag event updates it");
     }
 

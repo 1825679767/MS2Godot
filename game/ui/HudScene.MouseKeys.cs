@@ -89,8 +89,8 @@ public partial class HudScene
     /// A wheel notch under Ctrl, Shift or Alt is the press of its wheel key when that key is bound, or when a key edit is reading a
     /// key (the options' key list, the skill window's hot key field): the scene's key reads run on its pseudo key's event, and it reads
     /// held (<see cref="KeyIdDown"/>) until <see cref="TickWheelKey"/> lets it go. A bound key acts only where the wheel would reach
-    /// the field: not over a window (which scrolls), not while a text field has the focus, not while the build palette holds the
-    /// wheel. Any other notch goes on
+    /// the field: not over a window (which scrolls), not while a text field has the focus, not while a window or the build
+    /// palette holds the wheel (<see cref="Ms2.Ui.InputBlock.WheelHeld"/>). Any other notch goes on
     /// unchanged, so an unbound modifier + wheel zooms and scrolls as before. One press per key and frame; a bound key's notch is
     /// marked handled, so the field does not zoom on it.
     /// </summary>
@@ -105,7 +105,7 @@ public partial class HudScene
             if (!WheelKeyBound(id)) return false;
             var vp0 = GetViewport();
             if (As3View.AnyMouseOverUi(vp0) || Ms2.Ui.InputBlock.TextFieldFocused()) return false;
-            if (Ms2Godot.Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return false;
+            if (Ms2.Ui.InputBlock.WheelHeld(Ms2Godot.Net.LiveSession.Instance?.CubeKeys)) return false;
         }
         // a second notch before a frame has run with the key down: it is already down; a notch after that is a new press
         if (wheelKeyDown != id || wheelKeyFrameSeen)

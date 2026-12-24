@@ -57,6 +57,7 @@ public partial class HudScene
             Field.Active?.BannerPictures?.Detach();
             if (Ms2Godot.Net.LiveSession.Instance is { } ls && ReferenceEquals(ls.BannerPictures, ugc.BannerPictures)) ls.BannerPictures = null;
             ugc.BannerPictures.Clear();
+            ugc.Samples.Delete();        // ~CUgcManager: DeleteMappedFiles
         }
         meratMarket?.CloseAtOnce();
         meratRegister?.CloseAtOnce();

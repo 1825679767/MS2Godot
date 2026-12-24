@@ -17,7 +17,8 @@ namespace Ms2Godot.Tests;
 /// <see cref="FieldContents.SettleDone"/>. A second portal (<see cref="FieldContents.ServerMove"/>) and a logout
 /// (<see cref="FieldContents.LeaveForLogin"/>) arriving mid-PrepareAsync must not latch onto the unfinished contents,
 /// and cancellation during <see cref="FieldContents.PrepareAsync"/> must propagate <see cref="OperationCanceledException"/>.
-/// Also verifies <see cref="LoadingMovie.Stop"/> with <c>fade: false</c> cancels an in-flight <c>Stop(true)</c>.
+/// A field that is built while the session goes back to the login server is not entered: its screen becomes the return's and holds the
+/// input until the return ends. Also verifies <see cref="LoadingMovie.Stop"/> with <c>fade: false</c> cancels an in-flight <c>Stop(true)</c>.
 /// Quits with 0 when every check passes, else 1.
 /// </summary>
 public partial class MidLoadMoveCheck : Node
@@ -151,14 +152,24 @@ public partial class MidLoadMoveCheck : Node
         Check(propagatedCancel,
             "OperationCanceledException inside PrepareAsync npc/mob/presence try blocks propagates");
 
-        // 3. FinishStart publishes Group, Current, and SettleDone cleanly.
+        // 3. FinishStart publishes Group, Current, and SettleDone cleanly. The logout of step 1 still runs.
+        Travel.Pending = new Travel.Move(2000001, map.XBlockName, 0, 0);
         contents.FinishStart(map, map.XBlockName, player, offline: true);
         Check(GetTree().GetFirstNodeInGroup(FieldContents.Group) == contents,
             "FinishStart adds FieldContents to FieldContents.Group");
         Check(FieldContents.Current == contents,
             "FinishStart sets FieldContents.Current");
         Check(contents.SettleDone,
-            "FinishStart with no pending move reports SettleDone");
+            "a field built during the return to the login server does not settle");
+        var loading = (LoadingMovie)typeof(FieldContents).GetField("loading", Private).GetValue(contents);
+        Check((bool)movingField.GetValue(contents) && loading is { Active: true, ShowsMove: true } && Ms2.Ui.FieldMoveCover.Up,
+            "its screen is the return's");
+        ulong until = Time.GetTicksMsec() + 3000;       // longer than the settle, its frame and the 500 ms fade
+        while (Time.GetTicksMsec() < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check(loading is { Active: true, Stopping: false } && Ms2.Ui.FieldMoveCover.Up,
+            "the screen and the input lock stay while the return connects");
+        FieldContents.LeaveEnded();
+        Ms2.Ui.FieldMoveCover.Lower();
 
         // 4. LoadingMovie.Stop(false) cancels an in-flight Stop(true) and clears MaxAdvanceDelta.
         var movie = new LoadingMovie(FieldContents.Ui(packs), new Vector2I(1280, 720));

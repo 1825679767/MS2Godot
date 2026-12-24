@@ -110,6 +110,24 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.Host.Child("m_merge"), Is.Not.Null);
     }
 
+    /// <summary>An item given from outside is picked when the window can take one; one that cannot be merged is not.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig();
+        r.Add(1); r.Add(2); r.Add(3, fusionable: false);
+        r.C.ResetMergeItems();
+        r.C.Pick(1);
+        Assert.That(r.C.ItemUid, Is.Zero, "before the answer to the opening");
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        Assert.That(r.C.ItemUid, Is.EqualTo(1));
+        r.C.Pick(2);
+        Assert.That(r.C.ItemUid, Is.EqualTo(2));
+        r.C.Pick(3);
+        Assert.That(r.C.ItemUid, Is.EqualTo(2));
+    }
+
     [GameData]
     [Test]
     public void TheBagIdGoesOnTheInnerTileList()
@@ -631,7 +649,7 @@ public class ItemMergeOptionDialogTests
         {
             string format = o.StatValueText(stat);
             if (format.Length == 0) continue;
-            string want = o.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            string want = o.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format(o.StatRateText(stat), 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
             Assert.That(r.C.StatOptionText(stat, 125), Is.EqualTo(want), $"stat {stat}");
             checkedOptions++;
         }
@@ -639,7 +657,7 @@ public class ItemMergeOptionDialogTests
         {
             string format = o.SpecialValueText(sp);
             if (format.Length == 0 || Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp)) continue;
-            string want = o.IsSpecialRate(sp) ? Ms2.Quest.ClientFormat.Format(format, 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
+            string want = o.IsSpecialRate(sp) ? Ms2.Quest.ClientFormat.Format(o.SpecialRateText(sp), 12.5f) : Ms2.Quest.ClientFormat.Format(format, 125);
             Assert.That(r.C.SpecialOptionText(sp, 125), Is.EqualTo(want), $"special {sp}");
             checkedOptions++;
         }

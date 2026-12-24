@@ -172,6 +172,32 @@ public sealed class ItemSocketSystemDialogController : ModalDialogController
         if (next == null) return;
         page = next;
         if (Host?.Entity is { } root) page.Show(root);
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid)
+    {
+        FirstItem = uid;
+        if (TabFor(uid) is var tab && page != PageOf(tab)) SelectTab(tab);
+        PickFirst();
+    }
+
+    /// <summary>The tab where an item's sockets are: its gemstones, or the unlocking while none is open.</summary>
+    int TabFor(long uid) => FindItem(uid)?.Record?.Socket is { } s && s.Gems.Count == 0 ? 2 : 1;
+
+    void PickFirst()
+    {
+        if (FirstItem == 0 || Host?.Entity == null || IsClosed || page == null || page != PageOf(TabFor(FirstItem))) return;
+        var item = FindItem(FirstItem);
+        FirstItem = 0;
+        if (item == null) return;
+        if (page is GemStoneManagePage manage) manage.SelectEquipment(item);
+        else if (page is SocketUnlockPage unlock) unlock.SelectSourceItem(item);
     }
 
     /// <summary>SelectTab(n): an open window changes its tab (root.changeTab(n), which raises onChangeTab); a closed one keeps

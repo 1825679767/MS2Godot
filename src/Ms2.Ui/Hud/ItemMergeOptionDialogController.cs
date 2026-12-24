@@ -118,8 +118,7 @@ public sealed class ItemMergeOptionDialogController : UiController
     string Loc(string key) => Host.Player.Translate?.Invoke("$" + key) ?? key;
 
     /// <summary>HasGroup4Options (CItemStatus): the item holds options in the merge group (4).</summary>
-    public static bool HasMergedOptions(Item item) =>
-        item?.Record?.Options is { } o && (o.Stat[4].Count > 0 || o.Special[4].Count > 0);
+    public static bool HasMergedOptions(Item item) => ItemOptionReader.Any(item?.Record?.Options, ItemOptionReader.Merge);
 
     static bool Fusionable(Item item) => item?.Data != null && item.Data.Fusionable != 0;
 
@@ -169,6 +168,23 @@ public sealed class ItemMergeOptionDialogController : UiController
         ResetMergeItems();
         ShowMergePrice();
         if (!IsGms2) Send(ItemMergeRequest.Info());
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        // before the open answer, and while it waits for one or merges, the window takes none
+        if (FirstItem == 0 || Phase == 0 || !CanClose || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        if (mergeItems.Exists(i => i.Uid == uid)) SelectItem(uid);
     }
 
     /// <summary>vfunc_13: Escape or the action key may close the dialog except while waiting for the answer (4) or merging (5).</summary>
@@ -228,13 +244,15 @@ public sealed class ItemMergeOptionDialogController : UiController
     /// notice and phase 1; found is the picked item with the previous option (setPrevMergeOption).</summary>
     void OnInfo(ItemMergePacket p)
     {
-        if (p.Sub == 0) { SetPhase(1); return; }
+        if (p.Sub == 0) { SetPhase(1); PickFirst(); return; }
         if (p.Sub == 2 || Find(p.Uid) == null)
         {
             ShowMissingItem(p.ItemId);
             SetPhase(1);
+            PickFirst();
             return;
         }
+        FirstItem = 0;      // the old result is to be answered first
         ItemUid = p.Uid;
         Special = true;
         if (Host?.Entity != null)
@@ -678,21 +696,9 @@ public sealed class ItemMergeOptionDialogController : UiController
     {
         var o = item?.Record?.Options;
         if (o == null || Model == null || group >= o.Stat.Length) return "";
-        foreach (var (stat, v) in o.Stat[group])
-        {
-            if (IsGms2 && group < o.StatRate.Length && o.StatRate[group].TryGetValue(stat, out float rate) && rate != 0f)
-                return Model.Tables.ItemOptions.IsStatRate(stat) ? ClientFormat.Format(Model.Tables.ItemOptions.StatValueText(stat), rate * 100.0f)
-                    : (Model.Tables.StatName(stat) + " " + RatePercent(rate)).Trim();
-            return StatOptionText(stat, v);
-        }
-        foreach (var (sp, v) in o.Special[group])
-        {
-            if (IsGms2 && group < o.SpecialRate.Length && o.SpecialRate[group].TryGetValue(sp, out float rate) && rate != 0f)
-                return Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(sp) ? Model.Tables.SpecialAbilityName(sp)
-                    : Model.Tables.ItemOptions.IsSpecialRate(sp) ? ClientFormat.Format(Model.Tables.ItemOptions.SpecialValueText(sp), rate * 100.0f)
-                    : (Model.Tables.SpecialAbilityName(sp) + " " + RatePercent(rate)).Trim();
-            return SpecialOptionText(sp, v);
-        }
+        foreach (var (stat, special, v) in ItemOptionReader.Group(o, group))
+            return stat == -1 && Ms2.Ui.Skills.SkillTierOptionTable.IsTierAbility(special) ? Model.Tables.SpecialAbilityName(special)
+                : Tip.OptionText(stat, special, v, null);
         return "";
     }
 

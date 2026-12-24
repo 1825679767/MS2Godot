@@ -44,6 +44,7 @@ public partial class HudScene
     /// way our talk ends: the player's Esc or end button, the server's NpcTalk 0, the npc gone or out of reach, the field left.</summary>
     void CloseTalkDialogs()
     {
+        itemToChange = 0;
         int n = DialogGates.CloseTalkDialogs(MovieDialog.Live);
         if (n > 0) GD.Print($"talk over: closed {n} talk dialog(s)");
     }

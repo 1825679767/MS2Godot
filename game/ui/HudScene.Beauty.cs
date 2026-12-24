@@ -47,6 +47,13 @@ public partial class HudScene
         RefreshHomeMenuOnBeautyScene();
     }
 
+    /// <summary>The field goes under a cube's beauty scene (<see cref="EnterBeautySceneAlone"/>): the scene leaves as its exit button
+    /// would, or its hold on the move keys (0x3eb) stays for the next field.</summary>
+    void LeaveCubeBeautyScene()
+    {
+        if (beautySceneMovie != null) beautyScene.LeaveToField?.Invoke();
+    }
+
     /// <summary>Subscribes once per scene and unsubscribes with it (the LiveSession outlives a field reload's HUD).</summary>
     void WatchBeauty()
     {

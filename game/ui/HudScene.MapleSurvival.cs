@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -54,12 +55,30 @@ public partial class HudScene
         m.SystemLine = text => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, 2, true); };
         m.SystemNotice = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, kind, true); };
         m.Sound = key => FieldAudio.Instance?.PlayUi(key);
-        m.Gms2 = () => Net.LiveSession.Instance?.GameProfile?.IsGms2 == true;
         m.PassMode = () => hudModel?.IsFeatureEnabled(MapleSurvivalManager.PassModeFeature) == true;
         // the squad register reads the party (CPartyManager) at the click: in a party, the chief, the member count, the squad flag
         m.Party = () => partyBook is not { } book ? default
             : new MapleSurvivalManager.SquadParty(book.IsInParty, book.IsLeader(Net.LiveSession.Instance?.CharacterId ?? 0), book.Members.Count, book.SurvivalSquadRegistered);
+        // the global client's own rules
+        m.OnSurvivalField = OnGlobalSurvivalField;
+        m.SoloShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownMapleSurvival") == true;
+        m.SquadShutdown = () => Net.LiveSession.Instance?.EventStates.IsEnabled("ShutdownMapleSurvivalSquad") == true;
+        m.TableOpen = () => hudModel is not { Tables.MapleSurvival: { } table } || table.IsOpen(hudModel.Now);
+        m.SkinName = id => hudModel?.Tables?.MapleSurvivalSkinName(id) ?? "";
+        m.SkinKnown = (slot, id) => hudModel?.Tables?.MapleSurvival is not { } skins || skins.Skins.GetValueOrDefault(id)?.Slot == slot;
+        m.ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind);
+        m.MedalNotice = (id, text) => EnsureRewardNotify().ShowIconNotice(hudModel?.Tables?.MapleSurvival?.Skins.GetValueOrDefault(id)?.MainImagePath ?? "", text, 1);
         return m;
+    }
+
+    /// <summary>The game menu's entry 50 on the global client (@0x140d4d8a0): while the mode is not open a closed window stays closed and
+    /// a notice names its next open time, or says that there is none.</summary>
+    bool MapleSurvivalMenuClosed(bool shown)
+    {
+        if (shown || !Survival.Gms2() || Survival.IsOpen) return false;
+        SystemNoticeText(MapleSurvivalManager.ClosedText(hudModel?.Tables?.MapleSurvival?.NextOpen(hudModel.Now),
+            key => hudModel?.Tables?.Common(key) ?? ""), 1, true);
+        return true;
     }
 
     /// <summary>The pass window's refresh on the party book's messages; once per scene, after <see cref="WatchParty"/> (which is what
@@ -89,9 +108,17 @@ public partial class HudScene
         m.SkinsChanged += passSkins;
         Action menuState = () => gameMenu?.OnSurvivalState();       // UIGameMenuDialog::OnNotifySurvivalState
         m.StateChanged += menuState;
+        Action passItem = () => CastItemSkill(BagItem(m.PassItemUid));
+        m.PassItemDue += passItem;
+        var items = Net.LiveSession.Instance?.Items;
+        Action<long> passItemChanged = _ => MapleSurvivalPass?.RefreshPassItem();
+        Action<Ms2.Net.Packets.EquipItem, bool> passItemRemoved = (_, _) => MapleSurvivalPass?.RefreshPassItem();
+        if (items != null) { items.Changed += passItemChanged; items.Removed += passItemRemoved; }
         WatchSurvivalGame(m);
         unwatchMapleSurvival = () =>
         {
+            m.PassItemDue -= passItem;
+            if (items != null) { items.Changed -= passItemChanged; items.Removed -= passItemRemoved; }
             UnwatchSurvivalGame();
             m.StateChanged -= onState;
             m.LobbySeasonChanged -= onSeason;
@@ -119,6 +146,9 @@ public partial class HudScene
         UnwatchSurvivalGame();           // already run by the lobby's unwatch above; named here so the teardown reaches it plainly
     }
 
+    /// <summary>The menu entry, for the live check.</summary>
+    internal void MapleSurvivalMenuScripted() => GameMenuToggle(MapleSurvivalDialogController.UiId);
+
     void ToggleMapleSurvival()
     {
         if (MapleSurvivalLobby is { } open) { open.Close(); return; }
@@ -142,6 +172,7 @@ public partial class HudScene
                 SeasonRewardUrl = () => hudModel?.Tables?.MapleSurvivalSeasonRewardUrl ?? "",
                 // OpenMapleSurvivalRanking: UIGameRankingDialog::SelectCategory(type, sub), then OpenDialog(0x4f24).
                 OpenRanking = (type, sub) => { EnsureGameRanking().SelectCategory(type, sub); OpenGameRanking(null); },
+                CurrentSeason = SurvivalSeason,
             };
             c.Unloaded += () =>
             {
@@ -153,6 +184,18 @@ public partial class HudScene
         }
         mapleSurvivalMovie = new MovieDialog(assets, mapleSurvivalLobby, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(mapleSurvivalMovie);
+    }
+
+    /// <summary>The running season of SeasonData_MapleSurvival.</summary>
+    Ms2.Formats.World.SeasonDataTable.Season SurvivalSeason() =>
+        hudModel?.Tables?.SeasonTable("MapleSurvival")?.Current(GuildServerTime(), Ms2.Net.MsTime.CalcZoneOffset);
+
+    bool HasMerets(long price) => hudModel is { HasLocalPlayer: true } && Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= price;
+
+    /// <summary>The global pass window's OnFadeInComplete (<see cref="MapleSurvivalManager.OpensPassAt"/>).</summary>
+    public void SurvivalPassOnFadeIn()
+    {
+        if (Survival.OpensPassAt(Net.LiveSession.Instance?.FieldId)) OpenMapleSurvivalPass();
     }
 
     void ToggleMapleSurvivalPass()
@@ -180,6 +223,10 @@ public partial class HudScene
                 OpenSkinWindow = OpenMapleSurvivalSkin,
                 PassBundleActive = () => Net.LiveSession.Instance?.MapleSurvivalPassBundle.On == true,
                 OpenBuyBundle = OpenMapleSurvivalBuyBundle,
+                CurrentSeason = SurvivalSeason,
+                Now = () => hudModel?.Now ?? DateTime.UnixEpoch,
+                HasMerets = HasMerets,
+                BagItem = BagItem,
             };
             c.Unloaded += () =>
             {
@@ -204,7 +251,14 @@ public partial class HudScene
         if (GuideRefusesOpen(MapleSurvivalBuyBundleDialogController.Name)) return;
         unwatchMapleSurvivalBuyBundle?.Invoke();
         if (mapleSurvivalBuyBundleMovie != null) { mapleSurvivalBuyBundleMovie.Host.Unload(); mapleSurvivalBuyBundleMovie.QueueFree(); mapleSurvivalBuyBundleMovie = null; }
-        var c = mapleSurvivalBuyBundle = new MapleSurvivalBuyBundleDialogController(Survival) { Bundle = live.MapleSurvivalPassBundle };
+        var c = mapleSurvivalBuyBundle = new MapleSurvivalBuyBundleDialogController(Survival)
+        {
+            Bundle = live.MapleSurvivalPassBundle,
+            CommonByKey = key => hudModel?.Tables?.Common(key) ?? "",
+            SystemNotice = (text, kind) => { if (!string.IsNullOrEmpty(text)) ChatLog.ShowSystemNotice?.Invoke(text, kind, true); },
+            SeasonPrice = () => hudModel?.Tables?.MapleSurvival?.OnSale(hudModel.Now, Survival.SeasonId)?.PassPrice ?? 0,
+            HasMerets = HasMerets,
+        };
         Action changed = () => { if (!c.IsClosed) c.Refresh(); };
         live.MapleSurvivalPassBundle.Changed += changed;
         unwatchMapleSurvivalBuyBundle = () =>
