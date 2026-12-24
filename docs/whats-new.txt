@@ -4,6 +4,10 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
+[2026-12-24.3]
+en: On phones the skill window fills the screen. Choose a skill, tap "Put in a slot" and then one of the round buttons.
+ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uC2A4\uD0AC \uCC3D\uC774 \uD654\uBA74\uC744 \uCC44\uC6C1\uB2C8\uB2E4. \uC2A4\uD0AC\uC744 \uACE0\uB974\uACE0 "\uC2AC\uB86F\uC5D0 \uB123\uAE30"\uB97C \uB204\uB978 \uB2E4\uC74C \uB465\uADFC \uBC84\uD2BC \uD558\uB098\uB97C \uB204\uB974\uC138\uC694.
+
 [2026-12-24.2]
 en: On phones the quests and the party fold to small strips. Tap them for the quest list or a member's menu. Options, Touch brings the full view back.
 ko: \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uD018\uC2A4\uD2B8\uC640 \uD30C\uD2F0\uAC00 \uC791\uAC8C \uC811\uD799\uB2C8\uB2E4. \uB204\uB974\uBA74 \uD018\uC2A4\uD2B8 \uBAA9\uB85D\uC774\uB098 \uD30C\uD2F0\uC6D0 \uBA54\uB274\uAC00 \uC5F4\uB9BD\uB2C8\uB2E4. \uC635\uC158 > \uD130\uCE58\uC5D0\uC11C \uC804\uCCB4 \uD45C\uC2DC\uB85C \uB418\uB3CC\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.
