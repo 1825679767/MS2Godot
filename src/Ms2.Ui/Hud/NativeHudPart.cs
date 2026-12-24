@@ -41,6 +41,7 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>A click on the part; it goes to what is under the mouse.</summary>
     protected virtual void Click() { if (UnderMouse() is { } hit) Clicked(hit); }
 
+    /// <summary>Calls <paramref name="then"/> with each of the sprite's events of that name.</summary>
     protected void Listen(string type, Action then) =>
         Host.Invoke(Root, "addEventListener", type, new AsPlainFunction(Host.RT, new NativeMethod(type, (_, _) => { then(); return Rt.Undef; })));
 
@@ -150,10 +151,13 @@ public abstract class NativeHudPart : IDrawn
             Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
     }
 
-    /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves).</summary>
+    /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves), and nothing counts as under the mouse until
+    /// it is looked for again.</summary>
     protected void HideTip(object of)
     {
-        if (tipOf != null && ReferenceEquals(of, TipOwnerOf(tipOf))) HideTip();
+        if (tipOf == null || !ReferenceEquals(of, TipOwnerOf(tipOf))) return;
+        HideTip();
+        HoverChanged(null);
     }
 
     /// <summary>The tooltip of <paramref name="of"/> goes, and comes back only when the mouse was elsewhere (it was pressed).</summary>
