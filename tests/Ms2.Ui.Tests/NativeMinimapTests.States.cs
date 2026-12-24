@@ -121,6 +121,67 @@ public partial class HudTests
         Assert.That(Height(true), Is.EqualTo(Height(false)).Within(.01));
     }
 
+    /// <summary>The window's data comes again (the report button comes, an import) while the key holds the large map.</summary>
+    [Test, GameData]
+    public void NewDataUnderTheLargeMapLeavesTheMinimapAsTheMovie([Values] bool held)
+    {
+        var both = new[] { new MapRig(false), new MapRig(true) };
+        foreach (var r in both)
+        {
+            r.Move(100, 200);
+            r.H.Player.Wheel(3);
+            r.Run(30);
+            r.C.OnTabKeyDown();
+            r.Run(30);
+            r.C.SetReportVisible(true);
+            r.Run(30);
+            if (!held) { r.C.OnTabKeyUp(); r.Run(30); }
+            r.Away();
+            r.Run(30);
+        }
+        SameMinimap(both[0], both[1], held ? "with the key held" : "after the key");
+    }
+
+    /// <summary>Another form while the key holds the large map: the small one stands where it stood.</summary>
+    [Test, GameData]
+    public void AnotherFormUnderTheLargeMapPutsTheSmallOneBack([Values] bool native, [Values] bool dragged)
+    {
+        var r = new MapRig(native);
+        if (dragged) r.Drag(100, 31, -300, 200);
+        r.Away();
+        r.Run(30);
+        var (saved, parts) = (r.Saved(), r.Parts().ToArray());
+        r.C.OnTabKeyDown();
+        r.Run(10);
+        r.Switch();
+        Assert.That(r.Saved(), Is.EqualTo(saved));
+        foreach (var ((what, a), (_, b)) in parts.Zip(r.Parts())) Assert.That((b.X, b.Y), Is.EqualTo((a.X, a.Y)).Within(1.1), what);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A ping and the whole map are there in the other form too, whichever it is.</summary>
+    [Test, GameData]
+    public void PingsAndTheWholeMapStayInTheOtherForm([Values] bool native, [Values] bool whole)
+    {
+        var r = new MapRig(native);
+        if (whole)
+        {
+            r.Move(r.Wide - 20, 200);
+            r.Run(30);
+            for (int i = 0; i < 2; i++) { r.ClickFromRight(20, RowBottom + 208); r.Run(30); }
+            Assert.That(r.C.FullMap, Is.True);
+        }
+        r.C.AddPing(77, 1, new Vec3(120, 60, 0));
+        r.Run(10);
+        Assert.That(r.C.TryGetPing(77, out var first, out _) && first != null, Is.True, "the ping");
+        for (int turn = 0; turn < 2; turn++)
+        {
+            r.Switch();
+            Assert.That(r.C.TryGetPing(77, out var clip, out _) && clip != null, Is.True, $"switch {turn}");
+            Assert.That(r.C.FullMap, Is.EqualTo(whole), $"switch {turn}: the whole map");
+        }
+    }
+
     /// <summary>The words of the icon list are measured when it is built, not with every move over it.</summary>
     [Test, GameData]
     public void TheIconListIsMeasuredOnce()
