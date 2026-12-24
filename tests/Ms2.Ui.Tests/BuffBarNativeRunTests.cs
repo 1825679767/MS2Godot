@@ -21,7 +21,7 @@ public partial class BuffBarGuardTests
         }
 
         readonly List<Copy>[] rows = { new(), new() };
-        readonly (int X, int Y)[] at = new (int, int)[2];
+        readonly (double X, double Y)[] at = new (double, double)[2];
 
         public void Fill(BuffStrip strip)
         {
