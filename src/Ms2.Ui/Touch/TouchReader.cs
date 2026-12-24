@@ -11,6 +11,9 @@ public enum TouchAct : byte
 {
     /// <summary>A short tap on the free field: a click at (X, Y).</summary>
     FieldTap,
+    /// <summary>A finger that stayed where it landed on the free field, still down: the right mouse button at (X, Y). Not where
+    /// the stick rests, a thumb waits there, and not beside another finger on the controls: the menu it opens takes their keys.</summary>
+    FieldHold,
     /// <summary>Use quick slot <see cref="TouchEvent.Slot"/> once, in the direction (X, Y) unless both are 0.</summary>
     SlotUse,
     /// <summary>The slot's key goes down and stays down until <see cref="SlotUp"/>.</summary>
@@ -27,7 +30,7 @@ public enum TouchAct : byte
     SlotOff,
 }
 
-/// <summary>What the reader made of the fingers. X and Y: pixels for a field tap, else a unit direction (x right, y up the screen).</summary>
+/// <summary>What the reader made of the fingers. X and Y: pixels for a tap or hold on the field, else a unit direction (x right, y up the screen).</summary>
 public readonly record struct TouchEvent(TouchAct Act, TouchButton Button, int Slot, float X, float Y);
 
 /// <summary>
@@ -47,7 +50,7 @@ public sealed class TouchReader
     /// <summary>A still finger holds the slot's key after this long, on a slot that aims after <see cref="AimHoldMs"/> (time to
     /// start the drag); a drag still down after <see cref="FlickMs"/> aims.</summary>
     public const double HoldMs = 150, AimHoldMs = 250, FlickMs = 220, FieldTapMs = 300, PageMs = 3000, CompactPageMs = 5000,
-        LongMs = 350;
+        LongMs = 350, FieldHoldMs = 500;
     /// <summary>None of these times is over before the finger has been down for this many frames: when the game runs slowly or stalls,
     /// a finger's whole flick arrives within a few frames, and the clock alone would read it as a hold.</summary>
     public const int DecideFrames = 4;
@@ -133,6 +136,13 @@ public sealed class TouchReader
     public bool AnyFinger
     {
         get { for (int i = 0; i < MaxFingers; i++) if (fingers[i].Role > Role.Dead) return true; return false; }
+    }
+
+    /// <summary>No other finger steers, aims, presses a button or turns the camera.</summary>
+    bool OnlyFinger(int finger)
+    {
+        for (int i = 0; i < MaxFingers; i++) if (i != finger && fingers[i].Role > Role.Dead) return false;
+        return true;
     }
 
     public bool Pressed(TouchButton b)
@@ -502,6 +512,12 @@ public sealed class TouchReader
             if (f.Role != Role.Free && f.Frames < DecideFrames) f.Frames++;
             if (f.Role is Role.Slot or Role.Arc) onArc = true;
             if (f.Role == Role.Slot) Decide(ref f, now);
+            if (f.Role is Role.Look or Role.Stick && !f.Long && !f.Moved && Over(f, now, FieldHoldMs)
+                && !(f.Role == Role.Stick && Layout.OnStick(f.X0, f.Y0)))
+            {
+                f.Long = true;
+                if (OnlyFinger(i)) Send(TouchAct.FieldHold, TouchButton.None, -1, f.X, f.Y);
+            }
             if (f.Role == Role.Button && !f.Long && f.Button == TouchButton.Item1 && Layout.IsCompact && Over(f, now, LongMs) && Layout.Over(f.Button, f.X, f.Y, 1.3f))
             {
                 f.Long = true;

@@ -1415,6 +1415,9 @@ public partial class As3View : Node2D
 
     static readonly HashSet<As3View> inTree = new();
 
+    /// <summary>A movie or a window drawn as one is there; the setup and the server list have none, only the engine's controls.</summary>
+    public static bool AnyInTree => inTree.Count > 0;
+
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
     // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
     static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));

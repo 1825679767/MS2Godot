@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Godot;
+using Ms2.Formats.Options;
+using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
 
@@ -175,6 +177,24 @@ public partial class LanguagePickCheck : Node
         focused?.EmitSignal(Control.SignalName.GuiInput, padA);
         Expect(padGot == GameOptions.PreselectedLanguage && padCalls == 1, $"pad A confirms the focused language once: got {padGot}, calls {padCalls}");
         padPick.QueueFree();
+
+        // 4e. a finger on a phone: this page comes before the first movie, where the large windows are on already
+        var touch = (Settings.TouchMode, Settings.TouchWindows);
+        (Settings.TouchMode, Settings.TouchWindows) = (TouchOptions.Mode.On, TouchOptions.Mode.On);
+        int tapGot = -1, tapCalls = 0;
+        var tapPick = LanguagePick.Build(GameOptions.OfferedLanguages, GameOptions.PreselectedLanguage, l => { tapGot = l; tapCalls++; });
+        AddChild(tapPick);
+        for (int i = 0; i < 20; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Expect(PhoneWindows.Active, "the large windows are on");
+        var under = GetViewport().GetFinalTransform() * ((Button)tapPick.FindChild("Lang_DE", true, false)).GetGlobalRect().GetCenter();
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventScreenTouch { Index = 0, Position = under, Pressed = down });
+            for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        Expect(tapGot == 5 && tapCalls == 1, $"a tap on German picks it once: got {tapGot}, calls {tapCalls}");
+        tapPick.QueueFree();
+        (Settings.TouchMode, Settings.TouchWindows) = touch;
 
         // 4c. the pick does not write the options file: the display setup of a first run keys on its absence (FromDefault)
         File.Delete(GameOptions.FilePath);

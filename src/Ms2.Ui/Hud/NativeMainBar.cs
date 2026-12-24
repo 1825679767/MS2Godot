@@ -21,6 +21,7 @@ public sealed class NativeMainBar : IMainBarView
     bool IMainBarView.HasSlots => true;
 
     void IMainBarView.AppendMessage(string message, string type) => Info.AppendMessage(message, type);
+    void IMainBarView.LiftMessage(double by) => Info.MessageLift = by;
     void IMainBarView.EnableRowToggles(bool on) => Controls.EnableRows(on);
     void IMainBarView.FoldRows(bool skills, bool common) => Controls.Fold(skills, common);
     void IMainBarView.EnablePages(bool on) => Controls.EnablePages(on);

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ms2.Ui.Touch;
 
@@ -8,13 +10,15 @@ namespace Ms2Godot.Ui;
 public partial class FingerMenu : CanvasLayer
 {
     public const int DoubleClick = 1, RightClick = 2;
-    const float RowMm = 9f, WideMm = 34f, TextMm = 2.8f, GapMm = 2f;
+    const float RowMm = 9f, WideMm = 34f, TextMm = 2.8f, GapMm = 2f, SideMm = 3f;
     static readonly Color Back = new(0.09f, 0.1f, 0.13f, 0.96f), Lit = new(0.25f, 0.33f, 0.47f), Line = new(1f, 1f, 1f, 0.16f);
 
     readonly Node2D face = new();
     readonly int[] rows = new int[2];
+    readonly string[] words = new string[2];
     int count, lit = -1, finger = -1;
     float mm = 1f;
+    int px;
     Rect2 box;
     Font font;
 
@@ -35,19 +39,45 @@ public partial class FingerMenu : CanvasLayer
         AddChild(face);
     }
 
+    /// <summary>What a row says. It names no button of a mouse, and no second tap: two taps are never a double click here.</summary>
+    static string Words(int row) =>
+        UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)).Str(row == DoubleClick ? "$s_ms2godot_touch_main" : "$s_ms2godot_touch_other");
+
+    /// <summary>Where a row's words come from; the check gives longer ones, as another language may have.</summary>
+    internal System.Func<int, string> Say = Words;
+
+    /// <summary>The words of the rows, from the top.</summary>
+    public IEnumerable<string> Shown => words.Take(count);
+
+    /// <summary>Where the menu is, and how wide its longest row is written, for the check.</summary>
+    internal Rect2 Box => box;
+    internal float Written => Shown.Max(Wide);
+
+    float Wide(string text) => font.GetStringSize(text, HorizontalAlignment.Left, -1f, px).X;
+
     public void Open(Vector2 at, bool twice, bool right, float pxPerMm, FitBox area)
     {
         (At, mm, lit, finger, count) = (at, pxPerMm, -1, -1, 0);
         if (twice) rows[count++] = DoubleClick;
         if (right) rows[count++] = RightClick;
-        var size = new Vector2(WideMm, RowMm * count) * mm;
+        for (int i = 0; i < count; i++) words[i] = Say(rows[i]);
+        Lay(at, area);
+        Visible = true;
+        face.QueueRedraw();
+    }
+
+    /// <summary>The menu's place: as wide as its words need in the player's text size.</summary>
+    void Lay(Vector2 at, FitBox area)
+    {
+        px = Mathf.RoundToInt(TextMm * mm * Settings.TextSize / 100f);
+        float wide = WideMm * mm;
+        for (int i = 0; i < count; i++) wide = Mathf.Max(wide, Wide(words[i]) + 2f * SideMm * mm);
+        var size = new Vector2(Mathf.Min(wide, area.Right - area.X), RowMm * count * mm);
         var most = new Vector2(area.Right, area.Bottom) - size;
         // under the finger, or over it where the screen ends
         float y = at.Y + GapMm * mm;
         if (y > most.Y) y = at.Y - GapMm * mm - size.Y;
         box = new Rect2(new Vector2(Mathf.Clamp(at.X - size.X / 2f, area.X, Mathf.Max(area.X, most.X)), Mathf.Max(area.Y, y)).Round(), size.Round());
-        Visible = true;
-        face.QueueRedraw();
     }
 
     public void Close()
@@ -80,14 +110,13 @@ public partial class FingerMenu : CanvasLayer
     {
         face.DrawRect(box, Back);
         float high = box.Size.Y / count;
-        int px = Mathf.RoundToInt(TextMm * mm);
         float down = (high - font.GetHeight(px)) / 2f + font.GetAscent(px);
         for (int i = 0; i < count; i++)
         {
             var row = new Rect2(box.Position + new Vector2(0f, high * i), new Vector2(box.Size.X, high));
             if (i == lit) face.DrawRect(row, Lit);
             if (i > 0) face.DrawLine(row.Position, row.Position + new Vector2(row.Size.X, 0f), Line);
-            face.DrawString(font, row.Position + new Vector2(0f, down), rows[i] == DoubleClick ? "Double click" : "Right click",
+            face.DrawString(font, row.Position + new Vector2(0f, down), words[i],
                 HorizontalAlignment.Center, row.Size.X, px);
         }
         face.DrawRect(box, Line, false);
