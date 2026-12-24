@@ -38,7 +38,11 @@ public sealed record SettingsExportOptions(
     string ConfigRootPath,
     ulong? AccountId = null,
     ulong? CharacterId = null,
-    IReadOnlyList<KeyBindEntry> Keybinds = null);
+    IReadOnlyList<KeyBindEntry> Keybinds = null)
+{
+    /// <summary>What a settings profile leaves out (<see cref="SettingsProfiles"/>); null for a backup, which holds everything.</summary>
+    public ProfileParts Profile { get; init; }
+}
 
 /// <summary>Outcome of <see cref="SettingsArchive.Export"/>.</summary>
 public sealed record SettingsExportResult(
@@ -66,6 +70,8 @@ public sealed record SettingsImportOptions(
     /// <summary>The character <see cref="CurrentKeybinds"/> belong to: the backup of another character's files holds that
     /// character's stored keys instead. Null when nobody is in the game.</summary>
     public (ulong AccountId, ulong CharacterId)? KeybindsOwner { get; init; }
+    /// <summary>The archive is a settings profile: what it leaves out stays as the player has it now. Null for a backup.</summary>
+    public ProfileParts Profile { get; init; }
 }
 
 /// <summary>Outcome of <see cref="SettingsArchive.Import"/>.</summary>
@@ -272,11 +278,13 @@ public static class SettingsArchive
         var characterFiles = new List<string>();
         var skipped = new List<string>();
 
-        if (!string.IsNullOrWhiteSpace(options.SettingsCfgPath) && File.Exists(options.SettingsCfgPath))
+        // a profile of an install without a file of its own yet holds that nothing is set
+        bool cfgThere = !string.IsNullOrWhiteSpace(options.SettingsCfgPath) && File.Exists(options.SettingsCfgPath);
+        if (cfgThere || options.Profile != null)
         {
-            string rawCfg = File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8);
-            string sanitizedCfg = StripPathsSection(rawCfg);
-            if (!string.IsNullOrWhiteSpace(sanitizedCfg))
+            string rawCfg = cfgThere ? File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8) : "";
+            string sanitizedCfg = StripPathsSection(rawCfg, options.Profile);
+            if (options.Profile != null || !string.IsNullOrWhiteSpace(sanitizedCfg))
             {
                 entries.Add((SettingsCfgEntry, StrictUtf8.GetBytes(sanitizedCfg)));
                 hasSettingsCfg = true;
@@ -295,7 +303,8 @@ public static class SettingsArchive
         }
 
         // Keybinds: prefer live KeyTable snapshot; otherwise fall back to any stored keybinds.xml for this character or config root.
-        if (options.Keybinds != null && options.Keybinds.Count > 0)
+        if (options.Profile is { Keys: false }) { }
+        else if (options.Keybinds != null && options.Keybinds.Count > 0)
         {
             string xml = SerializeKeybindsXml(options.Keybinds);
             entries.Add((KeybindsXmlEntry, StrictUtf8.GetBytes(xml)));
@@ -477,7 +486,7 @@ public static class SettingsArchive
         {
             string existingCfg = File.Exists(options.SettingsCfgPath) ? File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8) : "";
             string importedCfg = DecodeText(cfgBytes);
-            string mergedCfg = MergeSettingsCfgPreservingPaths(existingCfg, importedCfg);
+            string mergedCfg = MergeSettingsCfgPreservingPaths(existingCfg, importedCfg, options.Profile);
             plannedWrites.Add((Path.GetFullPath(options.SettingsCfgPath), StrictUtf8.GetBytes(mergedCfg)));
             restoredCfg = true;
         }
@@ -699,10 +708,15 @@ public static class SettingsArchive
         return list;
     }
 
-    static string StripPathsSection(string rawCfg)
+    static string StripPathsSection(string rawCfg, ProfileParts profile)
     {
-        return FormatIniSections(PlainSections(ReadableSections(rawCfg, out _)), includePaths: false);
+        var sections = PlainSections(ReadableSections(rawCfg, out _));
+        if (profile != null)
+            foreach (var (section, lines) in sections) lines.RemoveAll(line => profile.LeavesOut(section, KeyOf(line)));
+        return FormatIniSections(sections, includePaths: false);
     }
+
+    static string KeyOf(string line) => line[..line.IndexOf('=')].TrimEnd();
 
     /// <summary>The sections of the install's own settings.cfg: all of them, or (<paramref name="damaged"/>) the entries that
     /// can still be read when the file does not parse whole.</summary>
@@ -724,7 +738,7 @@ public static class SettingsArchive
         return kept;
     }
 
-    static string MergeSettingsCfgPreservingPaths(string existingTargetCfg, string importedCfg)
+    static string MergeSettingsCfgPreservingPaths(string existingTargetCfg, string importedCfg, ProfileParts profile)
     {
         var merged = new List<(string Section, List<string> Lines)>();
         foreach (var (sec, lines) in ReadableSections(existingTargetCfg, out _))
@@ -735,6 +749,13 @@ public static class SettingsArchive
             foreach (var (sec, lines) in PlainSections(importedSections))
                 if (!string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
                     merged.Add((sec, new List<string>(lines)));
+        }
+        if (profile != null)
+        {
+            foreach (var (sec, lines) in merged) lines.RemoveAll(line => profile.LeavesOut(sec, KeyOf(line)));
+            foreach (var (sec, lines) in PlainSections(ReadableSections(existingTargetCfg, out _)))
+                foreach (var line in lines)
+                    if (profile.LeavesOut(sec, KeyOf(line))) FindOrCreateSection(merged, sec).Add(line);
         }
         return FormatIniSections(merged, includePaths: true);
     }

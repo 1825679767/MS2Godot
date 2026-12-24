@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Ui.Phone;
+using Ms2Godot.Ui;
+using Ms2Godot.Ui.Native;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Display check (res://tests/own_window.tscn; args after `--`: --window profiles, --size WxH, --touch (the phone's size, with --dpi N
+/// and --side N), --text N (text size in percent), --shot-dir DIR) of the small windows of ours, opened as the options open them.
+/// Every state is measured by its drawn pixels (<see cref="PhoneMeasure"/>), and mouse, keys and pad are the engine's own input, of
+/// which nothing behind the window may see a press. Quits with 0 when every step holds, else 1.
+/// </summary>
+public partial class OwnWindowCheck : Node
+{
+    readonly List<string> fails = new();
+    string shotDir;
+    int shot, behind;
+    Vector2I size;
+    OwnWindow open;
+
+    static string Arg(string name, string none) => OS.GetCmdlineUserArgs().SkipWhile(a => a != name).Skip(1).FirstOrDefault() ?? none;
+
+    void Check(bool ok, string what)
+    {
+        if (ok) return;
+        fails.Add(what);
+        GD.Print("own window FAIL: " + what);
+    }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    /// <summary>What the game behind the window would get.</summary>
+    public override void _UnhandledInput(InputEvent e) { if (e.IsPressed()) behind++; }
+
+    public override void _Ready() => _ = RunAll();
+
+    async Task RunAll()
+    {
+        try { await Run(); }
+        catch (Exception e) { fails.Add(e.ToString()); GD.Print("own window FAIL: " + e); }
+        GD.Print(fails.Count == 0 ? "own window OK" : $"own window: {fails.Count} failures");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    async Task Run()
+    {
+        var wh = Arg("--size", "1280x720").Split('x').Select(int.Parse).ToArray();
+        size = new Vector2I(wh[0], wh[1]);
+        shotDir = Arg("--shot-dir", null);
+        if (shotDir != null) Directory.CreateDirectory(shotDir);
+        ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
+        ScreenMode.UseWindowPixels(GetWindow());
+        await Frames(5);
+        var have = ScreenMode.PixelSize(GetWindow());
+        Check((int)have.X == size.X && (int)have.Y == size.Y, $"the window is {have}, not {size}");
+        bool touch = OS.GetCmdlineUserArgs().Contains("--touch");
+        if (touch)
+        {
+            string side = Arg("--side", "145");
+            System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", Arg("--dpi", "512"));
+            System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", $"{side},0,{side},0");
+        }
+        Store(touch ? "on" : "off", Arg("--text", "100"));
+        Check(PhoneUi.Chosen(GetWindow()) == touch, "the wrong kind of windows is chosen");
+        AddChild(new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.35f, 0.5f, 0.4f), Size = GetViewport().GetVisibleRect().Size });
+        switch (Arg("--window", "profiles"))
+        {
+            case "profiles": await Profiles(); break;
+            default: Check(false, "no such window"); break;
+        }
+        Check(behind == 0, $"{behind} presses reached what is behind the window");
+    }
+
+    /// <summary>The kind of windows and the text size as the player's own settings, so a profile holds them.</summary>
+    static void Store(string touchWindows, string textSize)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        cfg.SetValue("touch", "touch_windows", touchWindows);
+        cfg.SetValue("accessibility", "text_size", textSize);
+        cfg.Save(Settings.UserConfig);
+        Settings.ReloadFromDisk();
+    }
+
+    // ---- input and measuring
+
+    async Task Opened(OwnWindow window)
+    {
+        open = window;
+        Check(open != null, "no window opened");
+        for (int i = 0; i < 600 && !open.Shown; i++) await Frames(1);
+        Check(open.Shown, "the window does not show");
+        Check(open.Pictures != null, "the window is drawn without the client's pictures");
+        await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+    }
+
+    async Task Click(string part)
+    {
+        if (open.View.Find(part) is not { } p) { Check(false, "no " + part); return; }
+        var at = open.PanelBox.Position + new Vector2(p.Box.X + p.Box.W / 2f, p.Box.Y + p.Box.H / 2f);
+        at /= (float)(ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+        foreach (bool down in new[] { true, false })
+        {
+            await Frames(2);
+            Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = down, ButtonMask = down ? MouseButtonMask.Left : 0 });
+        }
+        await Frames(2);
+    }
+
+    async Task Press(Key key, char letter = '\0')
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = letter, Pressed = down });
+            await Frames(2);
+        }
+    }
+
+    async Task Press(JoyButton button)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventJoypadButton { ButtonIndex = button, Pressed = down });
+            await Frames(2);
+        }
+    }
+
+    async Task<Image> Picture(string name)
+    {
+        // the pointer's light is no part of the measure
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = Vector2.One, GlobalPosition = Vector2.One });
+        await Frames(4);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var image = GetViewport().GetTexture().GetImage();
+        if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
+        return image;
+    }
+
+    async Task Measure(string name)
+    {
+        using var image = await Picture(name);
+        var box = open.PanelBox;
+        var corner = (Vector2I)box.Position;
+        Check(box.Position == corner, $"{name}: the window stands at {box.Position}, not on whole pixels");
+        Check(Math.Abs(2 * box.Position.X + box.Size.X - size.X) <= 1 && Math.Abs(2 * box.Position.Y + box.Size.Y - size.Y) <= 1, $"{name}: {box} is not in the middle of {size}");
+        if (corner.X < 0 || corner.Y < 0 || box.End.X > size.X || box.End.Y > size.Y) { Check(false, $"{name}: {box} leaves the screen"); return; }
+        var c = PhoneMeasure.Of(open.View, corner, PhoneUi.Chosen(GetWindow()), open.Ink, open.Pictures, image);
+        GD.Print($"own window {name}: {box.Size}, {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
+        foreach (string f in c.Faults) Check(false, $"{name}: {f}");
+        if (!open.View.Field.Empty) MeasureField(name, image, corner);
+    }
+
+    /// <summary>The text field's capitals stand in the middle of its frame, as a button's label does.</summary>
+    void MeasureField(string name, Image image, Vector2I corner)
+    {
+        var f = open.View.Field;
+        int top = int.MaxValue, bottom = -1, left = int.MaxValue;
+        int side = open.View.Kit.M.S(12);
+        for (int y = f.Y + side; y < f.Bottom - side; y++)
+            for (int x = f.X + side; x < f.Right - side; x++)
+                if (image.GetPixel(corner.X + x, corner.Y + y).Luminance > 0.55f) { top = Math.Min(top, y); bottom = Math.Max(bottom, y + 1); left = Math.Min(left, x); }
+        if (bottom < 0) { Check(false, $"{name}: the field's text is not drawn"); return; }
+        double off = (top + bottom) / 2.0 - f.Y - f.H / 2.0;
+        // only capitals and figures: P and the figures reach from the line to the capitals' height
+        if (open.View.FieldText.All(ch => ch < 'a')) Check(Math.Abs(off) <= 1.01, $"{name}: the field's text is {off:+0.0;-0.0} from the middle down");
+        int margin = 2 * open.View.Kit.M.TextMargin;
+        Check(left - f.X >= margin - 1 && left - f.X <= margin + 4, $"{name}: the field's text begins {left - f.X} from its edge, not {margin}");
+    }
+
+    // ---- the settings profiles
+
+    async Task Profiles()
+    {
+        var kept = SettingsBackupHost.Profiles;
+        foreach (var p in kept.List()) kept.Remove(p.Name);
+        int text = Settings.TextSize, limit = Settings.FrameLimit;
+        await Opened(SettingsProfilesWindow.Open());
+        await Measure("empty");
+
+        // typed with the keys, saved with Enter
+        await Click("name");
+        Check(open.Field.HasFocus(), "a click on the name does not go into it");
+        await Press(Key.A, 'A');
+        await Press(Key.B, 'B');
+        open.Field.Text = "";
+        foreach (char c in "RAID 1") await Press((Key)c, c);
+        Check(open.View.FieldText == "RAID 1", $"typed 'RAID 1', the window has '{open.View.FieldText}'");
+        await Press(Key.Enter);
+        Check(kept.List().Select(p => p.Name).SequenceEqual(new[] { "RAID 1" }), "Enter in the name does not save");
+        await Measure("saved");
+        await Click("keys");
+        Check(((ProfilesView)open.View).Note == ProfilesView.NoKeys, "the keys' box does not say why it is off");
+
+        // what a profile holds comes back
+        Settings.FrameLimit = 45;
+        await Click("load");
+        Check(Settings.FrameLimit == limit, $"the frame limit is {Settings.FrameLimit} after loading, not {limit}");
+        Check(!((ProfilesView)open.View).Asking, "a load that changes no display asks");
+
+        for (int i = 2; i <= SettingsProfiles.MaxProfiles; i++) SettingsBackupHost.SaveProfile(i % 3 == 0 ? $"Wide name no. {i:00}" : $"Set {i}", false);
+        await Opened(SettingsProfilesWindow.Open());
+        await Frames(10);
+        Check(GetTree().Root.GetChildren().OfType<OwnWindow>().Count() == 1, "the window opened twice");
+        await Measure("full");
+        await Click("profile 2");
+        await Measure("chosen");
+        await Click("remove");
+        await Measure("question");
+        await Press(Key.Escape);
+        Check(kept.List().Count == 8 && open.Shown && !((ProfilesView)open.View).Asking, "Esc is not a no to the question");
+
+        // the pad's way: first press shows where it stands
+        await Press(JoyButton.DpadDown);
+        Check(open.View.Focus?.Name == "profile 0", $"the pad begins at {open.View.Focus?.Name}");
+        await Press(JoyButton.DpadRight);
+        await Press(JoyButton.DpadDown);
+        await Press(JoyButton.A);
+        Check(open.View.FieldText == kept.List()[3].Name, $"the pad chose {open.View.FieldText}");
+        await Measure("pad");
+        await Press(JoyButton.B);
+        await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+        Check(!GetTree().Root.GetChildren().OfType<OwnWindow>().Any(), "the pad's B does not close the window");
+        Check(Settings.TextSize == text, "the text size changed");
+    }
+}

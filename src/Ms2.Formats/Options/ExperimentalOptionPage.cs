@@ -957,6 +957,8 @@ public static class ExperimentalOptionPage
                 "Save keybinds, UI layout, options and settings.cfg."),
             new ActionItem("import_settings", "m_importSettings", "Import settings...",
                 "Restore backup after saving a copy of current files."),
+            new ActionItem("settings_profiles", "m_settingsProfiles", "Settings profiles...",
+                "Save, load and remove named sets of settings."),
             new ActionItem("bug_report_copy", "m_bugReportCopy", "Copy info for a bug report",
                 "Version, system and display; no names or paths."),
             new ActionItem("open_log_folder", "m_openLogFolder", "Open log folder",
@@ -995,7 +997,7 @@ public static class ExperimentalOptionPage
         for (int i = 0; i < ActionSections.Length; i++) if (IsBackupSection(i)) n += ActionSections[i].Items.Length;
         var all = new ActionItem[n];
         // in the order they had in the one Client section: export, import, bug report, screenshot folder, log folder, setup
-        string[] order = { "export_settings", "import_settings", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup" };
+        string[] order = { "export_settings", "import_settings", "settings_profiles", "bug_report_copy", "open_screenshot_folder", "open_log_folder", "quick_setup" };
         n = 0;
         for (int k = 0; k < order.Length; k++)
             for (int i = 0; i < ActionSections.Length; i++)
@@ -1007,7 +1009,7 @@ public static class ExperimentalOptionPage
 
     /// <summary>The settings backup buttons; in lobby Simple Mode they come first on Graphics, then the support buttons,
     /// quick setup last.</summary>
-    public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings";
+    public static bool IsBackupAction(string key) => key is "export_settings" or "import_settings" or "settings_profiles";
 
     /// <summary>The lobby Graphics place of lobby button <paramref name="key"/>: 0 settings backup, 1 bug report, 2 setup.</summary>
     public static int LobbyPass(string key) => IsBackupAction(key) ? 0 : key == "quick_setup" ? 2 : 1;

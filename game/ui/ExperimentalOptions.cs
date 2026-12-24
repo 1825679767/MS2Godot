@@ -874,6 +874,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             case "export_settings": SettingsBackupDialog.OpenExport(); break;
             case "import_settings": SettingsBackupDialog.OpenImport(); break;
+            case "settings_profiles": Callable.From(() => { CloseOptions?.Invoke(); SettingsProfilesWindow.Open(); }).CallDeferred(); break;
             case "bug_report_copy": BugReportInfo.Copy(); break;
             case "open_screenshot_folder": WebBrowser.OpenFolder(BugReportInfo.ScreenshotFolderPath()); break;
             case "open_log_folder": WebBrowser.OpenFolder(BugReportInfo.LogFolder()); break;
