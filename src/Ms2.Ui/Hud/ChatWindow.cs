@@ -304,7 +304,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     public bool InputFocused => Field?.Focused == true;
     public void FocusInput(bool on) => Field?.Focus(on);
     public string InputText => Field?.Text ?? "";
-    public string InputHtml { get => Field?.Field.htmlText ?? ""; set { if (Field != null) Field.Field.htmlText = value; } }
+    public string InputHtml { get => Field?.Field.htmlText ?? ""; set => Field?.SetHtml(value); }
     public int MaxInput { get => Field?.Field.maxChars ?? 0; set { if (Field != null) Field.Field.maxChars = value; } }
     public void InputChanged() { }
     public void SelectInput(int begin, int end) => Field?.Select(begin, end);

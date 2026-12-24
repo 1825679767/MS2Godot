@@ -290,4 +290,23 @@ public class NativeTextFieldTests
         Assert.That(f.Update(null), Is.True);
         Assert.That(f.CaretX, Is.EqualTo(60));
     }
+
+    /// <summary>The player can close the system's keyboard while the field keeps the focus; a tap on the field, empty or not, brings
+    /// it back. A text put in by the window (a sent line, an older one, a removed link) is told too.</summary>
+    [Test]
+    public void ATapAsksForAClosedOnScreenKeyboardAgain()
+    {
+        var (p, f) = Make(room: 301);
+        f.Focus(true);
+        f.Update(null);
+        int v = f.KeyboardVersion;
+        f.Press(5, false, 1000); f.Release();
+        Assert.That(f.KeyboardVersion, Is.EqualTo(v + 1), "an empty field: the caret goes nowhere");
+        f.Press(5, false, 9000); f.Release();
+        Assert.That(f.KeyboardVersion, Is.EqualTo(v + 2));
+        Type(p, "ab");
+        v = f.KeyboardVersion;
+        f.SetHtml("");
+        Assert.That((f.Text, f.KeyboardVersion), Is.EqualTo(("", v + 1)));
+    }
 }

@@ -91,6 +91,13 @@ public sealed class NativeTextField
         keyboard++;
     }
 
+    /// <summary>Replaces the text with <paramref name="html"/>, a linked item's name in its colour. The caret is the caller's.</summary>
+    public void SetHtml(string html)
+    {
+        Field.htmlText = html;
+        keyboard++;
+    }
+
     /// <summary>Selects from <paramref name="anchor"/> to <paramref name="caret"/>, which may stand before it.</summary>
     public void Select(int anchor, int caret)
     {
@@ -126,7 +133,8 @@ public sealed class NativeTextField
     /// <summary>
     /// Goes up when the text or the caret changed by anything but the keys, or a key was refused. An on-screen keyboard that
     /// edits a copy of its own (Android's does) has to be given the text again then, or its next correction deletes the
-    /// wrong characters.
+    /// wrong characters. It goes up at each press on the field as well: the player can close such a keyboard without the field
+    /// losing the focus, and asks for it again with a tap.
     /// </summary>
     public int KeyboardVersion { get { if (typed) { typed = false; keyboard++; } return keyboard; } }
     int keyboard;
@@ -146,15 +154,19 @@ public sealed class NativeTextField
     public void Press(double x, bool shift, uint timeMs)
     {
         // asked before the focus moves the text: the player aimed at what was drawn
-        int at = IndexAt(x);
+        int at = IndexAt(x), told = keyboard;
         Focus(true);
         bool again = Math.Abs(x - pressX) < 1 && unchecked(timeMs - pressTime) <= AsTextField.DoubleClickMs;
         (pressX, pressTime) = (x, timeMs);
-        if (again && twice) { twice = false; Select(0, Field.Text.Length); return; }
-        twice = again;
-        dragging = true;
-        if (again) { var (from, to) = WordAt(at); Select(from, to); dragging = false; }
-        else Select(shift ? Anchor : at, at);
+        if (again && twice) { twice = false; Select(0, Field.Text.Length); }
+        else
+        {
+            twice = again;
+            dragging = !again;
+            if (again) { var (from, to) = WordAt(at); Select(from, to); }
+            else Select(shift ? Anchor : at, at);
+        }
+        if (keyboard == told) keyboard++;
     }
 
     /// <summary>The mouse moved with the button held since <see cref="Press"/>; it may be outside of the room, and the text
