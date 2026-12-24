@@ -75,6 +75,64 @@ public class RealEstateDialogTests
         return (c, sent, msgs);
     }
 
+    /// <summary>An apartment house of two rooms.</summary>
+    static UgcMapTable ApartmentMaps() => new(new Dictionary<int, XDocument>
+    {
+        [Map] = XDocument.Parse($"<ugcmap><group no=\"{Group}\" contractPrice=\"5000\" contractPriceItemCode=\"{Meso}\" extensionPrice=\"700\" " +
+                                $"extensionPriceItemCode=\"{Meso}\" ugcHomeContractDate=\"30\" ugcHomeExtensionDate=\"15\" sellType=\"2\" indoorCount=\"2\"/></ugcmap>"),
+    });
+
+    [Test]
+    public void AGlobalApartmentHouseWithoutAFreeRoomIsSoldOut()
+    {
+        var row = ApartmentMaps().GroupOf(Map, Group);
+        var plots = new CubePlots();
+        bool Sold(bool global = true, bool onField = true) => RealEstateDialogController.IsSoldOut(global, row, plots, Group, onField);
+        Assert.That(Sold(), Is.False, "two free rooms");
+        plots.SetOwner(Group, 1, "Ann", 1);
+        Assert.That(Sold(), Is.False, "one free room");
+        plots.SetOwner(Group, 2, "Ben", 2);
+        Assert.That(Sold(), Is.True, "no free room");
+        Assert.That(Sold(onField: false), Is.False, "another field's plots are not known");
+        Assert.That(Sold(global: false), Is.False, "the Korean client has no sold out state");
+        Assert.That(RealEstateDialogController.IsSoldOut(true, Maps().GroupOf(Map, Group), plots, Group, true), Is.False, "not an apartment house");
+    }
+
+    [Test]
+    [GameData]
+    public void ASoldOutApartmentHouseShowsItsTwoTextsOnGlobalDataOnly()
+    {
+        var plots = new CubePlots();
+        plots.SetOwner(Group, 1, "Ann", 1);
+        plots.SetOwner(Group, 2, "Ben", 2);
+        List<string> Shown(bool global)
+        {
+            var (c, _, _) = OpenPlot(null, ApartmentMaps(), load: false);
+            c.Plots = () => plots;
+            c.CubeMapId = () => Map;
+            c.Global = global;
+            Load(c);
+            return StreamerRig.Texts(c.Host.Entity).ToList();
+        }
+        Assert.That(Shown(true), Has.Some.Contains("c7f8").And.Some.Contains("c7f9"));
+        Assert.That(Shown(false), Has.None.Contains("c7f8").And.None.Contains("c7f9"));
+    }
+
+    [Test]
+    [GameData]
+    public void AnApartmentHomesNameHasItsBuildingAndRoomOnGlobalDataOnly()
+    {
+        List<string> Shown(Func<string, string> apartment)
+        {
+            var (c, _, _) = OpenPlot(Home(Now + 40L * 86400) with { House = 1002 }, ApartmentMaps(), load: false);
+            c.Apartment = apartment;
+            Load(c);
+            return StreamerRig.Texts(c.Host.Entity).ToList();
+        }
+        Assert.That(Shown(key => key == AddressTable.ApartmentNameKey ? "B{0} R{1} {2}" : ""), Has.Some.Contains("B2 R2 Nest"));
+        Assert.That(Shown(null), Has.Some.Contains("Nest").And.None.Contains("B2 R2"));
+    }
+
     [Test]
     [GameData]
     public void TheOwnPlotFillsAndItsCallbacksAreAnswered()

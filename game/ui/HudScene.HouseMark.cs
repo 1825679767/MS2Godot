@@ -133,8 +133,11 @@ public partial class HudScene
         else if (DropPickup.IsMeratId(item)) priceText = ClientFormat.Format(tables.Common(0x7ed), number);
         else { priceText = number; itemText = tables.ItemName(item); }
         int? sale = plots?.SaleState(group, block) is { } s ? s.State : null;
-        bool salable = plots?.FindOwner(group, 0) == null;      // IsGroupSalableAndUnowned: the row exists (checked above)
-        string address = HouseMarkController.AddressText(owner != null, sale, salable, tables.Common);
+        bool global = ApartmentTexts != null;
+        // IsGroupSalableAndUnowned: the row exists (checked above); the global client counts an apartment house's free rooms
+        bool salable = global ? ApartmentDialogController.FreeRooms(row, plots, group) != 0 : plots?.FindOwner(group, 0) == null;
+        bool ownApartment = global && row.SellType == 2 && !live.Home.HasNoHome && live.Home.Info is { } home && home.Field24 == group && home.Field20 == field;
+        string address = HouseMarkController.AddressText(owner != null, sale, salable, tables.Common, ownApartment);
         return new HouseMarkController.AddressArgs(state, tables.MapName(field) ?? "", owner?.Name ?? "", priceText, itemText, address);
     }
 }

@@ -57,6 +57,10 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
     public Func<CubePlots> Plots = () => null;
     /// <summary>CubeMapInformationService f1b0 (FUN_1410c3000): the field's map id.</summary>
     public Func<int> CubeMapId = () => 0;
+    /// <summary>Global data's common strings by key, for the building and room of an apartment home's name; null on Korean data.</summary>
+    public Func<string, string> Apartment;
+    /// <summary>The global client: an apartment house on the player's field without a free room is sold out.</summary>
+    public bool Global;
     /// <summary>CAddressTable::GetText(map id) (@0x140979570, addresstable.cpp:192-196): CStringTable FUN_141811980(3, id), the map's name.</summary>
     public Func<int, string> MapText = _ => "";
     /// <summary>CStringTable FUN_141811980(1, id): the item's name.</summary>
@@ -278,7 +282,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
             Send(new HomeNameRequest(name));
             return true;
         }
-        if (!HasNoHome) SetHomeName(OwnInfo().Field28);
+        if (!HasNoHome) SetHomeName(AddressTable.HomeName(OwnInfo(), Maps(), Apartment));
         UpdateBoxError(error ?? "");
         return false;
     }
@@ -300,6 +304,10 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         Host.Invoke(Host.Entity, "setContractEffect", 1);
     }
 
+    /// <summary>The global client's sold out plot: an apartment house (sellType 2) of the player's field with no free room.</summary>
+    public static bool IsSoldOut(bool global, UgcMapTable.UgcGroup row, CubePlots plots, int group, bool onField) =>
+        global && onField && row is { SellType: 2 } && ApartmentDialogController.FreeRooms(row, plots, group) == 0;
+
     /// <summary>
     /// vfunc_ugc_7 (@0x141ab3400), ResponseCube 0x14 (the own home info): with a home, setHomeName; on a change with a plotted
     /// home the expiry and setContractEffect(1), with an unplotted one the plot's sale wait (state and time of the group,
@@ -310,7 +318,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         if (IsClosed || Host?.Entity == null) return;
         if (!HasPlayer() || HasNoHome) return;
         var info = OwnInfo();
-        SetHomeName(info.Field28);
+        SetHomeName(AddressTable.HomeName(info, Maps(), Apartment));
         if (!changed) return;
         if (HasPlottedHome)
         {
@@ -389,7 +397,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         if (!HasPlayer() || Host?.Entity == null) return;
         var maps = Maps();
         if (maps?.GroupOf(MapId, Group) is not { } group) return;
-        bool own = false, contractable = false;
+        bool own = false, contractable = false, soldOut = false;
         if (!HasNoHome && OwnInfo() is { } info && MapId == info.Field20 && Group == info.Field24) own = true;
         OwnerName = "";
         OwnerId = 0;
@@ -399,7 +407,7 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
             Host.Invoke(Host.Entity, "initMyHouse", 0);
             SetExpireDate(mine.HomeExpiry);
             Host.Invoke(Host.Entity, "setContractEffect", 0);
-            SetHomeName(mine.Field28);
+            SetHomeName(AddressTable.HomeName(mine, maps, Apartment));
         }
         else if (SaleState() is { } s)
         {
@@ -423,7 +431,8 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         }
         else
         {
-            contractable = true;
+            soldOut = IsSoldOut(Global, group, Plots(), Group, MapId == CubeMapId());
+            contractable = !soldOut;
             Host.Invoke(Host.Entity, "initMyHouse", 2);
         }
 
@@ -461,10 +470,11 @@ public sealed class RealEstateDialogController : UiController, IMessageBoxListen
         string trophy = "";
         if (group.TrophyId > 0 && AchieveMaxGrade((int)group.TrophyId) is int grade)
             trophy = F(0x7f6, TaggedTitle((int)group.TrophyId, grade, ""));
+        // bBlocked: the Korean client never sets it (:393), the global one for a sold out apartment house
+        if (soldOut) trophy = Common(0x7f9) ?? "";
         members.Add(("trophy", trophy));
-        // bBlocked is never set (:393), so the 0x7f8 / 0x7f9 branch is not taken
         members.Add(("contractable", contractable ? 1 : 0));
-        members.Add(("contractableText", Common(0x7fa) ?? ""));
+        members.Add(("contractableText", Common(soldOut ? 0x7f8 : 0x7fa) ?? ""));
         Host.Invoke(Host.Entity, "initData", Host.Obj(members.ToArray()));
     }
 }

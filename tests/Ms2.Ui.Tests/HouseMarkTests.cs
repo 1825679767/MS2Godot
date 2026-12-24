@@ -69,6 +69,9 @@ public class HouseMarkTests
         Assert.That(HouseMarkController.AddressText(false, null, true, C), Is.EqualTo("c7e7"));
         Assert.That(HouseMarkController.AddressText(false, 4, true, C), Is.EqualTo("c7e8"));
         Assert.That(HouseMarkController.AddressText(false, 4, false, C), Is.EqualTo("c7e9"));
+        // global data: the own room is in this apartment house, sold out or not
+        Assert.That(HouseMarkController.AddressText(false, null, false, C, ownApartment: true), Is.EqualTo("c7ea"));
+        Assert.That(HouseMarkController.AddressText(true, null, true, C, ownApartment: true), Is.EqualTo(""));
     }
 
     [Test]
