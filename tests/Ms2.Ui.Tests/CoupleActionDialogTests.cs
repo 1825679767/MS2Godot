@@ -49,7 +49,7 @@ public class CoupleActionDialogTests
         tables ??= GameTables.Shared(packs, "en");
     }
 
-    static Rig Load(Action<Rig> setup)
+    static Rig Load(Action<Rig> setup, Action<CoupleActionDialogController> more = null)
     {
         Data();
         var r = new Rig();
@@ -63,6 +63,7 @@ public class CoupleActionDialogTests
             Now = () => 1000,
             Send = r.Sent.Add,
         };
+        more?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, new UiModel(tables));
@@ -99,6 +100,22 @@ public class CoupleActionDialogTests
         Assert.That(row.Keys, Is.EquivalentTo(new[] { "id", "isNew", "iconPath", "isFavorite" }));
         Assert.That(row["iconPath"], Is.EqualTo("icon1.png"));
         Assert.That(ListLength(r.C), Is.EqualTo(CoupleActionDialogController.GridMinimum));   // the movie got the padded array
+    }
+
+    /// <summary>The GMS2 client's list (@0x140647880): the order the emotions were learnt in, rows of 5 with at least 20 cells.</summary>
+    [Test]
+    [GameData]
+    public void TheGms2ListKeepsTheOrderLearnt()
+    {
+        var r = Load(r =>
+        {
+            foreach (uint id in new uint[] { 10, 11, 12, 13 }) r.Skill(id);
+            r.List.Apply(new EmoteMessage.List(new[] { E(12, sort: 5), E(11, perm: true), E(13, sort: 3), E(10, perm: true) }), 0);
+        }, c => c.IsGms2 = true);
+        Assert.That(Ids(r.C), Is.EqualTo(new uint[] { 12, 11, 13, 10 }));
+        Assert.That(r.C.Actions, Has.Count.EqualTo(20));
+        List<object> Padded(int n) { var l = new List<object>(new object[n]); CoupleActionDialogController.PadEntriesToGrid(l, true); return l; }
+        Assert.That(new[] { 0, 20, 21 }.Select(n => Padded(n).Count), Is.EqualTo(new[] { 20, 20, 25 }));
     }
 
     [Test]

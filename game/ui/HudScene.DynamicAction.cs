@@ -25,6 +25,8 @@ public partial class HudScene
         var t = hudModel.Tables;
         var c = dynamicAction = new DynamicActionDialogController(live?.Emotions ?? offlineEmotions)
         {
+            IsGms2 = t.Locale == "NA",
+            LockedNow = () => { var w = QuickSlotWorld(); return id => !MoveSkillCheck.OwnUse(w, id); },
             Skill = id => t.Skills.GetSkillData(id),
             ActionName = t.SkillName,
             Reserved = t.DynamicActionReserved,
