@@ -982,6 +982,11 @@ public static class ExperimentalOptionPage
             new ActionItem("clear_house_layout", "m_clearHouseLayout", "Clear house layout plan",
                 "Remove the plan's guide cubes."),
         }),
+        (OwnOptionTab.Windows, "Windows", new[]
+        {
+            new ActionItem("map_pins", "m_mapPins", "Map pins...",
+                "Your own marks on the minimap of this map."),
+        }),
         (OwnOptionTab.GamePad, "Gamepad", new[]
         {
             new ActionItem(PadKeysAction, PadKeysControl, "Pad buttons...",

@@ -3479,6 +3479,8 @@ public class GameOptionDialogTests
             ["open_log_folder"] = OwnOptionTab.Backup,
             ["quick_setup"] = OwnOptionTab.Backup,
             ["whats_new"] = OwnOptionTab.Backup,
+            // Game > Windows
+            ["map_pins"] = OwnOptionTab.Windows,
             // Game > Housing
             ["export_house_layout"] = OwnOptionTab.Housing,
             ["import_house_layout"] = OwnOptionTab.Housing,

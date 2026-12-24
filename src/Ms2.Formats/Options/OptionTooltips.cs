@@ -75,6 +75,7 @@ public static class OptionTooltips
         ["export_settings"] = "Saves your key binds, window layout and options to one backup file.",
         ["import_settings"] = "Loads a backup file. Your current files are copied aside first.",
         ["settings_profiles"] = "Saves, loads and removes named sets of settings.\n\n<FONT color='#FFD200' >Keys are part of a set only if you tick them.</FONT>",
+        ["map_pins"] = "Sets, names and removes your own marks on this map's minimap.\n\n<FONT color='#FFD200' >Shift+click on the minimap sets one there.</FONT>",
         ["bug_report_copy"] = "Copies the client version, system and display details for a bug report.\n\n<FONT color='#FFD200' >Holds no names or folder paths.</FONT>",
         ["open_screenshot_folder"] = "Opens the folder your screenshots are saved to.",
         ["open_log_folder"] = "Opens the folder with the game's log files.",

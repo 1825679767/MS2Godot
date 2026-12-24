@@ -16,7 +16,7 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Movement, "ground_snap ceiling_bump stair_smooth opposite_keys_last_wins crisp_diagonal_release responsive_rope"),
         (OwnOptionTab.GamePad, "camera_pad_sensitivity camera_pad_invert_y pad_dead_zone original_stick_deadzone pad_rumble_strength pad_radial pad_prompt_style pad_keys"),
         (OwnOptionTab.Interface, "ui_scale hud_max_aspect ui_native_res classic_system_banners menu_button_labels original_reward_toasts original_inventory system_cursor cursor_size"),
-        (OwnOptionTab.Windows, "remember_utility_panels minimap_tab_toggle minimap_wheel_zoom window_edge_snap world_map_zoom_glide msgbox_close_fade msgbox_key_hints tooltip_delay window_animation ui_scroll_speed talk_single_click talk_fast"),
+        (OwnOptionTab.Windows, "remember_utility_panels minimap_tab_toggle minimap_wheel_zoom window_edge_snap world_map_zoom_glide msgbox_close_fade msgbox_key_hints tooltip_delay window_animation ui_scroll_speed map_pins talk_single_click talk_fast"),
         (OwnOptionTab.Screenshots, "screenshot_png screenshot_details screenshot_map_name screenshot_shift_no_ui open_screenshot_folder"),
         (OwnOptionTab.Backup, "update_check export_settings import_settings settings_profiles bug_report_copy open_log_folder quick_setup whats_new"),
         (OwnOptionTab.Housing, "export_house_layout import_house_layout clear_house_layout"),
@@ -51,6 +51,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(154));
+        Assert.That(n, Is.EqualTo(155));
     }
 }

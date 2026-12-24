@@ -356,6 +356,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _ExitTree()
     {
         MouseCursorLayer.ClearPlaying(playGate);
+        EndMinimapPins();
         Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
@@ -2338,6 +2339,7 @@ public partial class HudScene : Node, IUiStageHost
         Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
         Ms2.Ui.FieldMoveCover.Raised += OnFieldMoveCoverRaised;
         WireMinimapDungeons(c);
+        WireMinimapPins(c, model.Field.MapId);
         c.DepthLayerSwapped += MinimapDepthLayer;
         c.WorldMap += ToggleWorldMap;       // OnWorldMap (uiminimapentity.cpp:1253): ToggleDialog(0x4e42)
         c.MorePlayers += ToggleCommunityFromMinimap;    // OnMorePlayers (uiminimapentity.cpp:1256-1263): SetTab(0) if closed, ToggleDialog(0x4e4d)
@@ -2819,6 +2821,7 @@ public partial class HudScene : Node, IUiStageHost
         MinimapDepthLayer(minimap?.Host.Controller.LoadLayer ?? 0);   // a held large map is let go with its field
         if (minimap != null) { minimap.Host.Unload(); minimap.GetParent()?.RemoveChild(minimap); minimap.QueueFree(); }
         minimap = null; minimapSide = null;
+        EndMinimapPins();
         minimapOpened = false;
         unwatchMinimapTriggers?.Invoke();           // the trigger marks go with the minimap
         unwatchMinimapTriggers = null;

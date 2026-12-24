@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Launch;
 using Ms2.Ui.Phone;
 using Ms2Godot.Ui;
@@ -14,7 +15,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/own_window.tscn; args after `--`: --window profiles or news, --size WxH, --touch (the phone's size, with --dpi N
+/// Display check (res://tests/own_window.tscn; args after `--`: --window profiles, news or pins, --size WxH, --touch (the phone's size, with --dpi N
 /// and --side N), --text N (text size in percent), --shot-dir DIR) of the small windows of ours, opened as the options open them.
 /// Every state is measured by its drawn pixels (<see cref="PhoneMeasure"/>), and mouse, keys and pad are the engine's own input, of
 /// which nothing behind the window may see a press. Quits with 0 when every step holds, else 1.
@@ -76,6 +77,7 @@ public partial class OwnWindowCheck : Node
         {
             case "profiles": await Profiles(); break;
             case "news": await News(); break;
+            case "pins": await Pins(); break;
             default: Check(false, "no such window"); break;
         }
         Check(behind == 0, $"{behind} presses reached what is behind the window");
@@ -158,7 +160,26 @@ public partial class OwnWindowCheck : Node
         var c = PhoneMeasure.Of(open.View, corner, PhoneUi.Chosen(GetWindow()), open.Ink, open.Pictures, image);
         GD.Print($"own window {name}: {box.Size}, {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
         foreach (string f in c.Faults) Check(false, $"{name}: {f}");
+        MeasureLabels(name, image, corner);
         if (!open.View.Field.Empty) MeasureField(name, image, corner);
+    }
+
+    /// <summary>The capital a button's label begins with is drawn in the middle of the button: read from the picture, as the font's
+    /// own numbers put it too low once.</summary>
+    void MeasureLabels(string name, Image image, Vector2I corner)
+    {
+        foreach (var p in open.View.Parts)
+        {
+            if (p.Kind != PhoneKind.Button || p.Look is not (PhoneLook.Grey or PhoneLook.Yellow) || p.Texts.Count != 1 || p.Icons.Count > 0 || p.Texts[0].Text[0] is < 'A' or > 'Z') continue;
+            var t = p.Texts[0];
+            int from = (int)open.Ink.Where(t).Box.Position.X, wide = Math.Max(2, (int)(open.Ink.Cap(t.Size) / 3)), side = p.Box.H / 6, top = int.MaxValue, bottom = -1;
+            for (int y = p.Box.Y + side; y < p.Box.Bottom - side; y++)
+                for (int x = from; x < from + wide; x++)
+                    if (image.GetPixel(corner.X + x, corner.Y + y).Luminance < 0.4f) { top = Math.Min(top, y); bottom = Math.Max(bottom, y + 1); }
+            if (bottom < 0) { Check(false, $"{name}: the label of {p.Name} is not drawn"); continue; }
+            double off = (top + bottom) / 2.0 - p.Box.Y - p.Box.H / 2.0;
+            Check(Math.Abs(off) <= 1.01, $"{name}: the label of {p.Name} is drawn {off:+0.0;-0.0} from the middle down");
+        }
     }
 
     /// <summary>The text field's capitals stand in the middle of its frame, as a button's label does.</summary>
@@ -287,5 +308,60 @@ public partial class OwnWindowCheck : Node
         await Measure("korean");
         await Press(JoyButton.A);
         await Closed("the pad's A");
+    }
+
+    // ---- the player's own pins
+
+    /// <summary>Pins as the map keeps them, without a map.</summary>
+    sealed class PinsHost : IPinsHost, Ms2.Ui.ICharacterFolder
+    {
+        readonly Dictionary<string, string> files = new();
+        public readonly MapPins Pins;
+        public PinsHost() => Pins = new MapPins(this);
+        public string Read(string file) => files.GetValueOrDefault(file);
+        public void Write(string file, string text) => files[file] = text;
+        public string Refusal => null;
+        public bool HasMouse => !PhoneUi.Chosen(((SceneTree)Engine.GetMainLoop()).Root);
+        public IReadOnlyList<MapPin> List() => Pins.Of(1);
+        public string AddHere(string name) => Pins.Add(1, name, default);
+        public string Rename(MapPin pin, string name) => Pins.Rename(1, pin, name);
+        public void Remove(MapPin pin) => Pins.Remove(1, pin);
+    }
+
+    async Task Pins()
+    {
+        // the options' button where there is no minimap says so
+        await Opened(MapPinsWindow.Open());
+        await Measure("no minimap");
+        await Click("add");
+        Check(open.View is PinsView { Note: MapPinsWindow.NoMinimap }, "the button does not say why it is off");
+        await Press(Key.Escape);
+        await Closed("Escape");
+
+        var host = new PinsHost();
+        await Opened(OwnWindow.Open(MapPinsWindow.NodeName, new PinsView(host)));
+        await Measure("empty");
+        await Click("name");
+        Check(open.Field.HasFocus(), "a click on the name does not go into it");
+        open.Field.Text = "";
+        foreach (char c in "BOSS 1") await Press((Key)c, c);
+        await Press(Key.Enter);
+        Check(host.List().Select(p => p.Name).SequenceEqual(new[] { "BOSS 1" }), "Enter in the name does not set the pin");
+        await Measure("set");
+        for (int i = 2; i <= MapPins.MaxPerMap; i++) host.AddHere(i % 4 == 0 ? $"Wide name no. {i:00}" : $"Pin {i}");
+        await Opened(OwnWindow.Open(MapPinsWindow.NodeName, new PinsView(host, host.List()[4])));
+        await Frames(10);
+        Check(GetTree().Root.GetChildren().OfType<OwnWindow>().Count() == 1, "the window opened twice");
+        Check(open.View.FieldText == "Pin 5", $"the clicked pin's name is not in the field but '{open.View.FieldText}'");
+        await Measure("full");
+        await Click("add");
+        Check(((PinsView)open.View).Note == MapPins.Full, "a full map does not say so");
+        await Measure("no more");
+        await Click("remove");
+        await Measure("question");
+        await Click("yes");
+        Check(host.List().Count == MapPins.MaxPerMap - 1 && host.List().All(p => p.Name != "Pin 5"), "the pin is not removed");
+        await Press(JoyButton.B);
+        await Closed("the pad's B");
     }
 }

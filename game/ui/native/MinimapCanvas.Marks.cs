@@ -160,14 +160,14 @@ public sealed partial class MinimapCanvas
     MarkPicture PictureOf(string icon, string frame)
     {
         if (!made.TryGetValue(icon, out var frames)) made[icon] = frames = new();
-        if (!frames.TryGetValue(frame, out var p)) frames[frame] = p = PictureOf(pics, icon, frame);
+        if (!frames.TryGetValue(frame, out var p)) frames[frame] = p = icon == Pin ? new MarkPicture { Box = PinBox } : PictureOf(pics, icon, frame);
         return p;
     }
 
     /// <summary>The place a mark's picture takes about its point (<see cref="MinimapController.NativeMarkBox"/>).</summary>
     public RectD BoxOf(string icon, string frame) => PictureOf(icon, frame).Box;
 
-    public static bool HasMark(NativePictures pics, string icon) => pics.Has(Entity + icon);
+    public static bool HasMark(NativePictures pics, string icon) => icon == Pin || pics.Has(Entity + icon);
 
     // ---- filling
 
@@ -302,8 +302,19 @@ public sealed partial class MinimapCanvas
         look.Light.Clear();
         look.Over.Clear();
         look.Arrow.Clear();
-        var p = PictureOf(m.Icon, m.Frame);
         bool greyUnder = false, greyLight = false, greyOver = false;
+        if (m.Icon == Pin) DrawPin(look.Under); else DrawRuns(look, PictureOf(m.Icon, m.Frame), ref greyUnder, ref greyLight, ref greyOver);
+        TakeColour(look.Under, ref look.GreyUnder, greyUnder, shapeOfGrey);
+        TakeColour(look.Over, ref look.GreyOver, greyOver, shapeOfGrey);
+        TakeColour(look.Light, ref look.GreyLight, greyLight, shapeOfGreyLight, shapeOfLight);
+        if (m.Icon == Boss && m.Frame != "die") DrawPicture(look.Over, pics.Get(BossIcon, 0), pics.PlaceOf(Entity + Boss, "icon") ?? Vector2.Zero);
+        if (m.Icon == Player && m.Frame != "die") DrawPicture(look.Arrow, pics.Get(PlayerArrow, 0), Vector2.Zero);
+    }
+
+    /// <summary>The runs of a mark's picture, and which of its layers want no colours.</summary>
+    void DrawRuns(Look look, MarkPicture p, ref bool greyUnder, ref bool greyLight, ref bool greyOver)
+    {
+        var m = look.Mark;
         double fps = pics.Fps(Entity + m.Icon), length = p.Frames / fps;
         foreach (var (picture, first, end) in p.Runs)
         {
@@ -322,11 +333,6 @@ public sealed partial class MinimapCanvas
             }
             if (picture.Texts.Count > 0 && m.Rank != null) DrawText(look.Over, picture.Texts[0], m.Rank, Vector2.Zero, whole: true);
         }
-        TakeColour(look.Under, ref look.GreyUnder, greyUnder, shapeOfGrey);
-        TakeColour(look.Over, ref look.GreyOver, greyOver, shapeOfGrey);
-        TakeColour(look.Light, ref look.GreyLight, greyLight, shapeOfGreyLight, shapeOfLight);
-        if (m.Icon == Boss && m.Frame != "die") DrawPicture(look.Over, pics.Get(BossIcon, 0), pics.PlaceOf(Entity + Boss, "icon") ?? Vector2.Zero);
-        if (m.Icon == Player && m.Frame != "die") DrawPicture(look.Arrow, pics.Get(PlayerArrow, 0), Vector2.Zero);
     }
 
     /// <summary>Gives a layer of a mark the material without colours, or its own again: <paramref name="plain"/>, or its parent's.</summary>
