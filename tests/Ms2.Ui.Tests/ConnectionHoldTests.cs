@@ -58,6 +58,23 @@ public sealed class ConnectionHoldTests
         KeyInput.ReleaseAll();
     }
 
+    /// <summary>Ours: a scene that is about to be replaced (<see cref="InputBlock.SceneLeaving"/>, a scene change that waits for a
+    /// language's tables) takes no input; the game's own keys are not its business.</summary>
+    [Test]
+    public void ASceneThatIsLeavingTakesNoInput()
+    {
+        var prev = InputBlock.SceneLeaving;
+        try
+        {
+            Assert.That(InputBlock.SceneHeld, Is.False);
+            InputBlock.SceneLeaving = () => true;
+            Assert.That(InputBlock.SceneHeld, Is.True);
+            Assert.That(InputBlock.OwnKeysBlocked, Is.False);
+        }
+        finally { InputBlock.SceneLeaving = prev; }
+        Assert.That(InputBlock.SceneHeld, Is.False);
+    }
+
     [Test]
     public void EveryInputGateShutsWhileTheConnectionIsHeldAndOpensAfter()
     {

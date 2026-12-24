@@ -28,9 +28,15 @@ public static class InputBlock
     /// without the session resume extension.</summary>
     public static Func<bool> ConnectionHeld = () => false;
 
+    /// <summary>The scene on screen is already left and only stays up until the next one can be built (a chosen language's tables are
+    /// written first); the game sets it. Not the client's, whose scene change shows at once: a click on the old scene would act on
+    /// a state it no longer belongs to (a second login, a character of the list just left). Boxes over the scene stay live.</summary>
+    public static Func<bool> SceneLeaving = () => false;
+
     /// <summary>No key or click reaches the field and its windows: a field move's loading screen is up
-    /// (<see cref="FieldMoveCover.Up"/>) or the connection is being taken up again (<see cref="ConnectionHeld"/>).</summary>
-    public static bool SceneHeld => FieldMoveCover.Up || ConnectionHeld();
+    /// (<see cref="FieldMoveCover.Up"/>), the connection is being taken up again (<see cref="ConnectionHeld"/>) or the scene is
+    /// being left (<see cref="SceneLeaving"/>).</summary>
+    public static bool SceneHeld => FieldMoveCover.Up || ConnectionHeld() || SceneLeaving();
 
     /// <summary>FUN_14116d7a0(0xf): the loading screen is up, a text field has the focus, instrument keyboard play is active, or the typing game is on.</summary>
     public static bool Active => SceneHeld || TextFieldFocused() || InstrumentEnsemble() || TypingGame;

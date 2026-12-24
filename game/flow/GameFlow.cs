@@ -70,6 +70,7 @@ public partial class GameFlow : Node
     {
         if (instance != null) return;
         instance = new GameFlow { Name = "GameFlow", ProcessMode = ProcessModeEnum.Always };
+        Ms2.Ui.InputBlock.SceneLeaving = static () => SceneLeaving;
         tree.Root.CallDeferred(Node.MethodName.AddChild, instance);
     }
 
@@ -311,6 +312,15 @@ public partial class GameFlow : Node
     int transitionGen;
     /// <summary>Counts the state changes (0 without the flow): work that waits sees by it that the player went on.</summary>
     public static int Transition => instance?.transitionGen ?? 0;
+
+    int leavingGen = -1;
+    /// <summary>The state change now under way still waits with the old scene on screen: that scene takes no more input
+    /// (<see cref="Ms2.Ui.InputBlock.SceneLeaving"/>). It ends with the next state change by itself.</summary>
+    public static bool SceneLeaving
+    {
+        get => instance is { } f && f.leavingGen == f.transitionGen;
+        set { if (instance is { } f) f.leavingGen = value ? f.transitionGen : -1; }
+    }
 
     public void Go(State next)
     {
@@ -554,8 +564,10 @@ public partial class GameFlow : Node
                 break;
             }
             Ui.LanguageTablesLine.ShowWhile(tables);
+            leavingGen = gen;   // the old scene is still up: no second login or start from it
             await tables;
             if (gen != transitionGen || !IsInstanceValid(this) || !IsInsideTree()) return false;
+            leavingGen = -1;
         }
         return true;
     }
@@ -827,6 +839,7 @@ public partial class GameFlow : Node
         switch (end)
         {
             case ServerListConnectEnd.Entered:
+                transitionGen++;      // the scene is entered again: what still waits for the list just left (a language's reload) ends
                 Change(LobbyScene);   // CSceneStateMulti back to its select scene with the new list
                 break;
             case ServerListConnectEnd.AlreadyLogin:

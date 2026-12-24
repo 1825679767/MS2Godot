@@ -1578,8 +1578,8 @@ public partial class As3View : Node2D
     bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
     /// <summary>Whether this view sits under the current scene while a field-move loading screen (not for a view
-    /// <see cref="OverLoadingCover"/>), Photo Mode or a lost connection (<see cref="LiveWhileHeld"/> decides there when set)
-    /// suppresses scene input. No scene lookup in normal play.</summary>
+    /// <see cref="OverLoadingCover"/>), Photo Mode, a scene already left (<see cref="Ms2.Ui.InputBlock.SceneLeaving"/>) or a lost
+    /// connection (<see cref="LiveWhileHeld"/> decides there when set) suppresses scene input. No scene lookup in normal play.</summary>
     bool SceneInputSuppressed()
     {
         bool held = Ms2.Ui.InputBlock.ConnectionHeld();
@@ -1588,7 +1588,7 @@ public partial class As3View : Node2D
             if (!live()) return true;
             held = false;
         }
-        return (held || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
+        return (held || Ms2.Ui.InputBlock.SceneLeaving() || (Ms2.Ui.FieldMoveCover.Up && !OverLoadingCover) || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && UnderCurrentScene();
     }
 
     bool UnderCurrentScene() =>

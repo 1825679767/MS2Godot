@@ -60,7 +60,7 @@ public class LanguageWaitSiteTests
     public void TheWaitShowsTheLineAndEndsWhenAnotherSceneIsAskedFor()
     {
         var wait = Block(Source("flow", "GameFlow.cs"), "async Task<bool> LanguageReady(");
-        InOrder("LanguageReady", wait, "PendingLanguageTables()", "ApplyPendingLanguage()", "LanguageTablesLine.ShowWhile(", "await tables;", "gen != transitionGen");
+        InOrder("LanguageReady", wait, "PendingLanguageTables()", "ApplyPendingLanguage()", "LanguageTablesLine.ShowWhile(", "leavingGen = gen;", "await tables;", "gen != transitionGen");
     }
 
     [Test]
@@ -86,6 +86,16 @@ public class LanguageWaitSiteTests
         InOrder("_Ready", Block(login, "public override void _Ready()"), "(kept, typed) = (typed, null);");
         Assert.That(Block(login, "static void DropCarried()"), Does.Contain("(typed, ticketTried) = (null, false);"));
         Assert.That(Block(login, "public override void _ExitTree()"), Does.Contain("kept = Controller.Kept = null;"));
+    }
+
+    /// <summary>The old screen takes no input while the change waits: a second start, a deletion or a character picked there would go to
+    /// a screen that is about to be replaced.</summary>
+    [Test]
+    public void AScreenThatIsLeftTakesNoInput()
+    {
+        Assert.That(Source("flow", "GameFlow.cs"), Does.Contain("InputBlock.SceneLeaving = "));
+        Assert.That(Block(Source("ui", "As3View.cs"), "bool SceneInputSuppressed()"), Does.Contain("InputBlock.SceneLeaving()"));
+        InOrder("the list's rebuild", Block(Source("ui", "CharacterListScene.cs"), "void CrossfadeReload(bool hold)"), "GameFlow.Transition", "GameFlow.Transition", "Reload()");
     }
 
     }

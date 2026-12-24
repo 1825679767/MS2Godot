@@ -256,7 +256,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
     void OnLobbyMapChanged()
     {
         if (tables == null || !IsInsideTree()) return;
-        if (LobbyMapOr(uiPacks, tables, tables.SelectMap(SelectedJobGroup())) != mapId) Callable.From(CrossfadeReload).CallDeferred();
+        if (LobbyMapOr(uiPacks, tables, tables.SelectMap(SelectedJobGroup())) != mapId) Callable.From(() => CrossfadeReload(hold: true)).CallDeferred();
     }
 
     protected override void OnFieldBuilt(ModelBuilder builder, FieldMap map, string fieldName)
@@ -545,7 +545,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
         // back through the world-loaded callback (CSceneStateMulti::vfunc_1 -> PreviewSelectedCharacter). The restored
         // client's captures agree: on the same job the old character crossfades into the new one over about 0.4 s,
         // starting about 0.6 s after the click, as on a job change (front-end clips 1_b, eagle e2/e3).
-        CrossfadeReload();
+        CrossfadeReload(hold: false);
     }
 
     /// <summary>The frame on screen when the map changes; the next scene fades it out over its own first frames.</summary>
@@ -558,12 +558,23 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
 
     /// <summary>
     /// Another map: the frame with the new highlight is kept (rendered once more, so the moved highlight is in it), the scene
-    /// is loaded again on the new map, and the kept frame fades out over it.
+    /// is loaded again on the new map, and the kept frame fades out over it. With <paramref name="hold"/> (no row was selected, so the
+    /// dialog's own input is still on) the scene takes no input until then: a start pressed in between would lose its scene.
     /// </summary>
-    async void CrossfadeReload()
+    async void CrossfadeReload(bool hold)
     {
-        var image = await CaptureField(this);
-        if (!IsInstanceValid(this) || !IsInsideTree()) return;   // freed or left during the wait (DrawnFrame.Next)
+        int transition = Flow.GameFlow.Transition;
+        if (hold) Flow.GameFlow.SceneLeaving = true;
+        Image image = null;
+        bool here;
+        try { image = await CaptureField(this); }
+        finally
+        {
+            here = Flow.GameFlow.Transition == transition;
+            if (hold && here) Flow.GameFlow.SceneLeaving = false;
+        }
+        // freed or left during the wait (DrawnFrame.Next), or on the way into another scene, which a reload would replace
+        if (!here || !IsInstanceValid(this) || !IsInsideTree()) return;
         fadeFrom = image != null ? ImageTexture.CreateFromImage(image) : null;
         reselecting = true;
         Reload();
@@ -615,7 +626,7 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
     /// faded over as on a map change.</summary>
     public void ReloadForLanguage()
     {
-        if (IsInstanceValid(this) && IsInsideTree()) CrossfadeReload();
+        if (IsInstanceValid(this) && IsInsideTree()) CrossfadeReload(hold: true);
     }
 
     public bool LanguageReloadHeld => controller?.Occupied == true || ILanguageScene.Held(options);
