@@ -58,7 +58,7 @@ public partial class HudScene
 
     bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
 
-    bool QuestPhoneChosen => !Settings.OriginalInventory && !questPhoneBroken && PhoneUi.Chosen(GetWindow());
+    bool QuestPhoneChosen => !questPhoneBroken && PhoneUi.Chosen(GetWindow());
 
     /// <summary>The journal laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
     MovieDialog OpenQuestPhone(QuestDialogController c)
@@ -75,6 +75,25 @@ public partial class HudScene
             if (questLog == m && IsInsideTree()) OpenQuestLog();
         }));
         return m;
+    }
+
+    /// <summary>The journal for fingers while it is open.</summary>
+    PhoneQuestWindow PhoneQuests =>
+        questLog != null && questLogSide is { IsClosed: false } && questLog.View?.Native is Native.PhoneQuestCanvas c ? c.Window : null;
+
+    /// <summary>Lays the open journal for fingers out for the screen as it is now, on the lists and the quest that it shows.</summary>
+    void RelayoutPhoneQuests()
+    {
+        if (PhoneQuests is not { } open) return;
+        var quests = open.Quests;
+        (questLogSide.OpenTab, questLogSide.OpenSubTab) = (quests.Tab, quests.SubTab);
+        int row = quests.SelectedId, shown = (int)quests.Id;
+        DropQuestLog();
+        PrepareQuestArt();
+        ShowQuestLog();
+        // not as the quest to open on: that one chooses its own lists
+        if (row != 0) questLogSide.ScrollToQuest(row);
+        if (shown != 0 && shown != row) questLogSide.SelectQuest(shown);      // its chapter is closed
     }
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>
