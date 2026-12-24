@@ -3160,7 +3160,7 @@ public partial class LiveSession : Node
                 }
                 case TriggerObjects.Dialog:
                 {
-                    var d = TriggerObjects.ReadDialog(r);
+                    var d = TriggerObjects.ReadDialog(r, GameProfile);
                     if (d.Kind is >= TriggerDialogCommand.Timer and <= TriggerDialogCommand.PvpDuel) FieldTimer.Set(d.Start, d.Duration, d.AutoRemove);   // WorldService::FUN_141bc6f60, every kind 1-5
                     if (d.Kind == TriggerDialogCommand.Timer) TriggerTimerReceived?.Invoke(d);
                     else if (d.Kind is TriggerDialogCommand.PvpObserver or TriggerDialogCommand.PvpDuel && PvpObserverReceived != null) PvpObserverReceived(d);
