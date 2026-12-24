@@ -99,6 +99,69 @@ public class ItemTooltipLinesTests
         Assert.That(boxes, Is.GreaterThan(0));
     }
 
+    /// <summary>The expiry notice of a gacha box's contents: with the GMS2 client (@0x1405451a0) it follows the periods of the items inside, not the
+    /// box's own, which counts in the KMS client (FUN_1409dfba0, :4508).</summary>
+    [Test]
+    [GameData]
+    public void AGachaBoxWithAPeriodMarksWhatItsClientMarks()
+    {
+        var m = NewModel();
+        string notice = m.Tables.Common("s_item_end_time_tooltip_expiration_notice");
+        int boxOnly = 0, marked = 0;
+        foreach (var d in AllItems().Where(d => d.Type == 0x1a))
+        {
+            var drops = new List<ItemDropEntry>();
+            int box = ItemTooltip.BoxId(d, m.Tables);
+            if (box <= 0 || !m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, box, m.Player.JobGroup, m.Player.Gender, true, drops) || drops.Count == 0) continue;
+            bool inside = drops.OrderByDescending(x => x.Tooltip == 1).ThenBy(x => x.Rank).DistinctBy(x => m.Tables.ItemName(x.ItemId)).Any(x => m.Tables.Items.Get(x.ItemId).HasPeriod);
+            bool shown = Guide(Tip(m, Item.Create(d, 1))).Contains(notice, StringComparison.Ordinal);
+            if (d.Gms2 != null) Assert.That(shown, Is.EqualTo(inside), d.Id.ToString());
+            else if (d.HasPeriod) Assert.That(shown, Is.True, d.Id.ToString());
+            if (d.HasPeriod && !inside) boxOnly++;
+            if (shown) marked++;
+        }
+        TestContext.Out.WriteLine($"{marked} with the notice, {boxOnly} with a period of the box alone");
+        Assert.That(boxOnly, Is.Positive);
+    }
+
+    /// <summary>
+    /// Every box item of the GMS2 data against the list its client shows (@0x14053b480: the function's last number, else the xml
+    /// individualDropBoxId), for each gender and job: the same rows, and none that throws. A box the client looks up by the wrong word (a fifth
+    /// number, a box of another function) shows nothing there; ours lists what it holds.
+    /// </summary>
+    [Test]
+    [GameData("gms2")]
+    public void EveryBoxListsWhatTheClientLists()
+    {
+        var m = NewModel();
+        int same = 0, more = 0, without = 0;
+        var lost = new List<string>();
+        var seen = new HashSet<(string, int, int)>();
+        foreach (var d in AllItems().Where(d => d.Type == 0x19 && d.FunctionName.Contains("Box")).ToList())
+        {
+            int client = d.FunctionArgs.Count > 0 ? d.FunctionArgInt(d.FunctionArgs.Count - 1, 0) : d.FunctionXmlInt("individualDropBoxId");
+            if (!seen.Add((d.FunctionName, client, ItemTooltip.BoxId(d, m.Tables)))) continue;
+            bool any = false;
+            foreach (int job in new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 })
+                foreach (int gender in new[] { 0, 1 })
+                {
+                    m.Player.JobGroup = job; m.Player.Gender = (byte)gender;
+                    var drops = new List<ItemDropEntry>();
+                    if (client != 0) m.Tables.IndividualDrops.GetBoxItems(m.Tables.Items, client, job, gender, true, drops);
+                    var data = Tip(m, Item.Create(d, 1));
+                    int rows = data.TryGetValue("itemPackageList", out var list) ? ((List<object>)list).Count : 0;
+                    any |= rows > 0;
+                    if (drops.Count > 0 && rows != drops.Count) lost.Add($"{d.Id} {d.FunctionName} job {job} gender {gender}: {rows} of {drops.Count}");
+                    else if (drops.Count > 0) same++;
+                    else if (rows > 0) more++;
+                }
+            if (!any) without++;
+        }
+        TestContext.Out.WriteLine($"{seen.Count} boxes: {same} lists as the client's, {more} the client leaves empty, {without} boxes without a list");
+        Assert.That(lost, Is.Empty);
+        Assert.That(same, Is.Positive);
+    }
+
     /// <summary>Every set's items: by id with the GMS2 data (@0x140452610, a std::set), in the file's order with the KMS one.</summary>
     [Test]
     [GameData]
