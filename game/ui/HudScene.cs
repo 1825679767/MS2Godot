@@ -702,6 +702,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();                      // vfunc_1: each layout
         if (ShopOpen) shop.ArrangeInventory();                                                    // UIShopDialog::vfunc_18 (uishopdialog.cpp:1356)
         resizing.Clear();
+        MeasureTouchPlacesAgain();
     }
 
     readonly List<MovieDialog> resizing = new();
