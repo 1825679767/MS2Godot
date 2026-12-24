@@ -227,6 +227,7 @@ public partial class MinimapAlignDriver : Node
     /// <summary>The window made anew: it takes the field's name and channels when it is made.</summary>
     async Task Fresh()
     {
+        As3View.FingerMouse = new(-9999, 9999);
         map.Host.Player.MouseMove(-9999, 9999);
         map.FullMap = map.Minimize = false;
         Mode(true);
@@ -237,8 +238,11 @@ public partial class MinimapAlignDriver : Node
         FindLayers();
     }
 
+    /// <summary>The mouse on a point of the window. The view asks for the pointer again when the window is drawn anew, and the
+    /// screen's own pointer stands elsewhere: the point is told to the view too, or the parts under the mouse go away.</summary>
     async Task Mouse(double x, double y, int ms = 600)
     {
+        As3View.FingerMouse = OnScreen(x, y);
         var (sx, sy) = Clip.LocalToGlobal(x, y);
         map.Host.Player.MouseMove(sx, sy);
         await Pass(ms);
