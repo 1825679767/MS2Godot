@@ -97,6 +97,16 @@ public class InputHoldWatchTests
         Assert.That(log, Is.EqualTo(new[] { "input held for 20 s by a window (move 0x4e48, attack 0x4e48)" }));
     }
 
+    /// <summary>A channel change that keeps the field holds the input the same way as a lost connection: the line names both.</summary>
+    [Test]
+    public void AConnectionHoldDoesNotCallAChannelChangeLost()
+    {
+        InputBlock.ConnectionHeld = () => true;
+        watch.Tick(0, false);
+        watch.Tick(20_000, false);
+        Assert.That(log, Is.EqualTo(new[] { "input held for 20 s by the game connection: lost, or a channel change that keeps the field" }));
+    }
+
     [Test]
     public void ShortHoldsOneAfterTheOtherSayNothing()
     {

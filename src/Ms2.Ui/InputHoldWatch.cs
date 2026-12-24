@@ -7,7 +7,7 @@ public enum InputHold
     None = 0,
     /// <summary>A field move's loading screen (<see cref="FieldMoveCover"/>).</summary>
     LoadingScreen = 1,
-    /// <summary>The game connection is being taken up again.</summary>
+    /// <summary>The game connection is being taken up again, or changes the channel with the field kept.</summary>
     Connection = 2,
     TypingGame = 4,
     /// <summary>A window's layer on the move or the action keys (<see cref="KeyInputLayers"/>).</summary>
@@ -96,7 +96,7 @@ public sealed class InputHoldWatch
     static string Name(InputHold hold, bool coverDue) => hold switch
     {
         InputHold.LoadingScreen => coverDue ? "the loading screen: the map or the server's field entry is still on its way" : "a loading screen that is gone",
-        InputHold.Connection => "the lost game connection",
+        InputHold.Connection => "the game connection: lost, or a channel change that keeps the field",
         InputHold.TypingGame => "the typing game",
         InputHold.KeyLayers => $"a window ({KeyInput.Shared.Describe()})",
         InputHold.StateFlags => $"the own character's state flags 0x{InputBlock.OwnStateFlags():x}",
