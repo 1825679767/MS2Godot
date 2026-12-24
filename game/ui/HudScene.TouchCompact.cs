@@ -45,6 +45,7 @@ public partial class HudScene
     Vector2 touchMenuAt;                    // the outermost entry's button in it, as the movie has it
     string touchMenuLayer, touchMenuWords, touchCloseWords;
     bool touchFolding;                      // some movies may be folded
+    bool windowOver;                        // a window has a phone's screen
     uint touchAway;                         // a bit for each of MayGoAway that no place is free for: at home it would be under the skills
     MinimapView touchMapSmall, touchMapTitled, touchMapLarge;
     double touchMapStage;
@@ -111,16 +112,16 @@ public partial class HudScene
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
         if (playerInfo != null) playerInfo.MessageLift = compact ? bottomAlign.Height : 0;     // a quest's progress over the icons at the health globe
-        if (!compact && !phoneChatOpen && !touchFolding) return;
+        if (!compact && !phoneChatOpen && !windowOver && !touchFolding) return;
         if (!compact) touchAway = 0;
-        touchFolding = compact || phoneChatOpen;
+        touchFolding = compact || phoneChatOpen || windowOver;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        bool popupAway = map || phoneChatOpen || windowOver || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
         FoldTouchMovie(sidePopupMovie, popupAway);
         if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
@@ -128,16 +129,21 @@ public partial class HudScene
         FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
-        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen || windowOver);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
 
     /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: with the phone's chat or a window over a
-    /// phone's screen they wait until it is closed.</summary>
+    /// phone's screen they wait until it is closed. So do the talking guide at the side and an event's entrance.</summary>
     void FoldGuide()
     {
-        bool away = phoneChatOpen || PhoneWindows.HasScreen;
+        if (windowOver != PhoneWindows.HasScreen)
+        {
+            windowOver = !windowOver;
+            FoldTouchMovies();
+        }
+        bool away = phoneChatOpen || windowOver;
         if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
     }
 

@@ -45,6 +45,23 @@ public partial class TouchHudDriver
     /// <summary>The bar itself is on, whether the scene it stands in shows now or not.</summary>
     bool SlotBarShows() => ((MainPlayerInfoController)Get("playerInfo")).SkillBar is Ms2.Avm2.Flash.AsDisplayObject { IsVisible: true };
 
+    static readonly string[] Aside = { "sidePopupMovie", "globalPortalMovie" };
+
+    /// <summary>What comes at the screen's side by itself: a guide with a word, and a field event's entrance.</summary>
+    void AsideCome()
+    {
+        ((SidePopupTalkController)Get("sidePopup")).ShowPopup(new SidePopupTalkParam(0, "", SidePopupTalkController.FieldWarIcon, 60000, "", "", "A guide's word."));
+        var portal = (GlobalPortalController)typeof(HudScene).GetMethod("GlobalPortal", Private)!.Invoke(hud, null);
+        portal.RetryDelay = () => 0;
+        portal.OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.Notice(77, 1, "s_massive_event_message", "", "s_massive_event_portal_name", "", ""));
+    }
+
+    void AsideGo()
+    {
+        ((SidePopupTalkController)Get("sidePopup")).Unload();
+        ((GlobalPortalController)Get("globalPortal")).OnPacket(new Ms2.Net.Packets.GlobalPortalPacket.End());
+    }
+
     IEnumerator<int> PanelBehindWindow()
     {
         if (Get("phoneChat") is not PhoneChat chat) { Check(false, "the chat has no phone form"); yield break; }
@@ -60,6 +77,14 @@ public partial class TouchHudDriver
         {
             Settings.TouchLeftHanded = left;
             yield return Settle(500);
+            // the desktop's skill window, enlarged: a phone has it when the player's UI files lack a part of the phone's own
+            Set("skillPhoneBroken", true);
+            Call("ToggleSkillBook");
+            yield return Settle(1500);
+            foreach (int f in CarrySkill($"window-{(left ? "left" : "right")}-desktop-skills")) yield return f;
+            Call("ToggleSkillBook");
+            yield return Settle(900);
+            Set("skillPhoneBroken", false);
             foreach (var (name, toggle, movie) in new[] { ("skills", "ToggleSkillBook", "skillBookMovie"), ("bag", "ToggleInventory", "inventoryMovie") })
                 foreach (string behind in new[] { "strip", "list", "chat" })
                 {
@@ -69,15 +94,22 @@ public partial class TouchHudDriver
                     yield return Settle(600);
                     string State() => $"list {Panel.Open}, chat {chat.IsOpen}, {Get("compactAt")} {Panel.Now}";
                     string before = State();
+                    bool aside = name == "skills" && behind == "strip";
+                    if (aside)
+                    {
+                        AsideCome();
+                        yield return Settle(1000);
+                        foreach (string m in Aside) Check(Shows(m) != null, $"{when}: {m} is not there before the window opens");
+                    }
                     Call(toggle);
                     yield return Settle(1500);
+                    if (aside) foreach (string m in Aside) Check(Get(m) is MovieDialog { Folded: true }, $"{when}: {m} lies over the window");
                     Check(PhoneWindows.Covers, $"{when}: the window does not take the screen");
                     Check(!SlotBarShows(), $"{when}: the original bar of slots shows behind the window");
                     Check(State() == before, $"{when}: the window changes what is behind it: {State()}, before {before}");
                     Check(Get("guideEvent") is MovieDialog { Folded: true }, $"{when}: a guide's tip and arrows lie over the window");
                     Shot(when);
                     yield return 1;
-                    if (name == "skills" && behind == "strip") foreach (int f in CarrySkill(when)) yield return f;
                     if (name == "bag" && behind == "strip" && !left)
                     {
                         // laid out again, as with another size of the window
@@ -110,6 +142,12 @@ public partial class TouchHudDriver
                     Check(Get("guideEvent") is MovieDialog { Folded: var folded } && folded == (behind == "chat"),
                         $"{when}: the window closed, a guide's tip and arrows {(behind == "chat" ? "lie over the open chat" : "stay away")}");
                     Check(!PhoneWindows.Covers && Get(movie) is not MovieDialog { Released: false }, $"{when}: the back key leaves the window");
+                    if (aside)
+                    {
+                        foreach (string m in Aside) Check(Shows(m) != null, $"{when}: {m} is not back with the window closed");
+                        AsideGo();
+                        yield return Settle(800);
+                    }
                     Check(State() == before, $"{when}: the back key closes more than the window: {State()}, before {before}");
                     Check((bool)Get("touchUp") && (bool)Get("compactOn"), $"{when}: the back key puts the controls away");
                     if (!(bool)Get("touchUp")) { foreach (int f in Tap(layout.Width * new Vector2(.5f, .22f))) yield return f; Panel.OpenList(behind == "list"); yield return Settle(300); }
