@@ -188,6 +188,10 @@ public class OptionDividerTests
                 {
                     inputs++;
                     Assert.That(Num(h, ti, "x"), Is.GreaterThan(x + w).And.LessThan(x + w + 20), $"{r.SecondaryName}: right of its dropdown");
+                    double lineEnd = VisibleChildren(h, tab, [], null).Where(i => i.Line).Max(i => Num(h, i.Obj, "x") + Num(h, i.Obj, "width"));
+                    double fieldEnd = Num(h, ti, "x") + Num(h, ti, "width");
+                    TestContext.WriteLine($"{r.SecondaryName}: ends at {fieldEnd}, the section lines at {lineEnd}");
+                    Assert.That(fieldEnd, Is.LessThanOrEqualTo(lineEnd), $"{r.SecondaryName}: inside the page, where its section lines end");
                 }
                 seen++;
                 if (h.Invoke(tab, "getChildByName", ExperimentalOptionPage.LabelName(r.Name)) is not AsTextField label
@@ -204,6 +208,102 @@ public class OptionDividerTests
         Assert.That(seen, Is.GreaterThan(15));
         Assert.That(inputs, Is.EqualTo(1), "the frame limit's custom value");
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>At every text size our dropdowns and the custom value's field end inside the page (where its section lines end) and
+    /// a dropdown starts right of its label as drawn. Before, the dropdowns were placed by the 100 % label.</summary>
+    [TestCase(100)]
+    [TestCase(125)]
+    [TestCase(150)]
+    [GameData]
+    [NonParallelizable]   // sets DrawnText.Percent, which every controller reads
+    public void DropdownsClearTheirLabelsAtEveryTextSize(int percent)
+    {
+        var was = Accessibility.DrawnText.Percent;
+        Accessibility.DrawnText.Percent = () => percent;
+        try
+        {
+            var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(new GameOptionTests.Store()));
+            int seen = 0;
+            foreach (var (index, at) in GameOptionTests.MapTabs(h, host))
+            {
+                GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+                if (host.Dialog.GetPageByIndex(index)?.Extras?.Rows is not { Count: > 0 } rows) continue;
+                var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+                var lines = VisibleChildren(h, tab, [], null).Where(i => i.Line).ToList();
+                double end = lines.Count == 0 ? double.NaN : lines.Max(i => Num(h, i.Obj, "x") + Num(h, i.Obj, "width"));
+                foreach (var r in rows)
+                {
+                    if (r.Kind != OwnRowKind.Choice || h.Invoke(tab, "getChildByName", r.Name) is not AsDisplayObject dd
+                        || h.Invoke(tab, "getChildByName", ExperimentalOptionPage.LabelName(r.Name)) is not AsTextField label) continue;
+                    double right = Num(h, dd, "x") + Num(h, dd, "width");
+                    if (!string.IsNullOrEmpty(r.SecondaryName) && h.Invoke(tab, "getChildByName", r.SecondaryName) is AsDisplayObject ti)
+                        right = Num(h, ti, "x") + Num(h, ti, "width");
+                    double text = Num(h, label, "x") + Accessibility.DrawnText.Width(h, label);
+                    TestContext.WriteLine($"{percent} %, {r.Name}: text to {text:0.#}, box {Num(h, dd, "x"):0.#}, ends {right:0.#} of {end:0.#}");
+                    Assert.That(Num(h, dd, "x"), Is.GreaterThanOrEqualTo(text), $"{r.Name}: right of its label");
+                    if (!double.IsNaN(end)) Assert.That(right, Is.LessThanOrEqualTo(end + 0.01), $"{r.Name}: inside the page");
+                    seen++;
+                }
+            }
+            Assert.That(seen, Is.GreaterThan(15));
+            Assert.That(h.RT.Errors, Is.Empty);
+        }
+        finally { Accessibility.DrawnText.Percent = was; }
+    }
+
+    /// <summary>The frame limit's number field shows only while the dropdown stands on Custom, and is never empty then. Before, it
+    /// stood empty beside "Off".</summary>
+    [Test]
+    [GameData]
+    public void CustomValueFieldShowsOnlyForCustom()
+    {
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(new GameOptionTests.Store()));
+        int index = host.Dialog.MovieIndexOf(host.Dialog.PageOf(OwnOptionTab.Performance));
+        var at = GameOptionTests.MapTabs(h, host)[index];
+        GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+        var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+        var dd = h.Invoke(tab, "getChildByName", "m_frameLimit") as AsDisplayObject;
+        var field = h.Invoke(tab, "getChildByName", "m_frameLimitCustom") as AsDisplayObject;
+        bool Shown() => Rt.ToBoolean(h.Get(field, "visible"));
+        void Pick(int i)
+        {
+            h.Set(dd, "selectedIndex", i);
+            h.Invoke(dd, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+            host.Dialog.Update();
+        }
+        Assert.That(Shown(), Is.False, "off: no field");
+        Pick(FrameLimiter.CustomPresetIndex);
+        Assert.That(Shown(), Is.True, "custom: its field");
+        Assert.That(Rt.ToString(h.Get(field, "text")), Is.EqualTo("60"));
+        Pick(2);
+        Assert.That(Shown(), Is.False, "a preset: no field");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>The Backup and Support buttons stand in three groups (settings, support, setup and news) with one line between two
+    /// groups and none inside one, and the buttons of a group do not touch. Before, a line stood under every button.</summary>
+    [Test]
+    [GameData]
+    public void SupportButtonsStandInGroups()
+    {
+        var (h, host) = GameOptionTests.Load(0, setup: x => x.Dialog.AddOwnPages(new GameOptionTests.Store()));
+        int index = host.Dialog.MovieIndexOf(host.Dialog.PageOf(OwnOptionTab.Backup));
+        var rows = host.Dialog.GetPageByIndex(index).Extras.Rows;
+        Assert.That(string.Join(' ', rows.Select(r => r.Kind == OwnRowKind.Line ? "|" : r.Name)), Is.EqualTo(
+            "m_updateCheck | m_exportSettings m_importSettings m_settingsProfiles | m_bugReportCopy m_openLogFolder | m_quickSetup m_whatsNew"));
+        var at = GameOptionTests.MapTabs(h, host)[index];
+        GameOptionTests.SelectAt(h, at.Opt, at.Cat);
+        var tab = h.Invoke(h.Get(h.Entity, "m_container"), "getChildAt", 0.0) as AsDisplayObject;
+        double bottom = double.NaN;
+        foreach (var r in rows)
+        {
+            if (r.Kind != OwnRowKind.Button) continue;
+            var b = h.Invoke(tab, "getChildByName", r.Name) as AsDisplayObject;
+            TestContext.WriteLine($"{r.Name}: y {Num(h, b, "y")}, {Num(h, b, "height")} high");
+            if (!double.IsNaN(bottom)) Assert.That(Num(h, b, "y") - bottom, Is.GreaterThan(0), $"{r.Name}: clear of the one above");
+            bottom = Num(h, b, "y") + Num(h, b, "height");
+        }
     }
 
     /// <summary>The reason line under a locked row starts below the row's control, a dropdown's too (its text touched the

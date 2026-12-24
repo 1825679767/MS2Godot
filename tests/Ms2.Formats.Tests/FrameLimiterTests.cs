@@ -220,7 +220,7 @@ public class FrameLimiterTests
         public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values) { foreach (var (k, v) in values) Ints[k] = v; }
     }
 
-    sealed class MiniTab : IOptionTab
+    internal sealed class MiniTab : IOptionTab
     {
         public readonly Dictionary<string, bool> Selected = new();
         public readonly Dictionary<string, bool> Enabled = new();

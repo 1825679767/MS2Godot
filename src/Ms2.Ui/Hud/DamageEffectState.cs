@@ -43,6 +43,8 @@ public sealed class DamageEffectState
     bool audioPending;
     double audioCooldownMs;
 
+    /// <summary>The local player's health is at or under the threshold.</summary>
+    public bool Low => lowSent;
     /// <summary>The AS3 m_maxAlpha: 1 from the ctor, then setAlpha's argument x 0.01.</summary>
     public double MaxAlpha { get; private set; } = 1;
     /// <summary>The entity's visible flag.</summary>

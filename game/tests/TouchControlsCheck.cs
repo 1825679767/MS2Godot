@@ -26,7 +26,7 @@ namespace Ms2Godot.Tests;
 /// - the stick walks, a finger on free space turns the camera, and a third casts at the same time;
 /// - the bag opened in the middle lets go of everything, and takes the finger that lands on it; a key hides the controls and a
 ///   finger brings them back;
-/// - the guide's arrow at a quick slot is at its round button, or at the page button;
+/// - the guide's arrow at a quick slot is at its round button, or at the page button (compact: the page's dot);
 /// - the idle controls' tick allocates 0 B.
 /// <c>--compact 1</c> does the same with the compact layout and its four pages. <c>--shot-dir DIR</c> (on a display) saves pictures, <c>--size WxH</c> sizes the window, <c>--safe L,T,R,B</c> gives a safe area's insets. Needs <c>--options-file</c> after
 /// "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
