@@ -379,6 +379,8 @@ public partial class FrontEndPadLayer : Node
         else
         {
             object focused = ReadFocusOwner();
+            // before the focus is looked at: Enter may have moved it already, and the next field's entry is a new one
+            if (osk.Shown && !shownLines && Input.IsActionJustPressed(Submit)) ask.Enter();
             bool opens = ask.IsNew(focused) && (padInUse || oskView?.GetParent() is MovieDialog { Host.Controller.OpensKeyboard: true });
             var owner = ask.Tick(focused, focused == null ? FieldPress.None : PressOn(focused), opens);
             if (owner != null && !osk.Shown && SystemKeyboard.HardwareKeyboard)
@@ -388,7 +390,6 @@ public partial class FrontEndPadLayer : Node
             }
             if (owner != null || osk.Shown) osk.Sync(true, owner, readOskTarget);
             osk.Follow(owner, KeyboardVersion(owner), readOskTarget);
-            if (osk.Shown && !shownLines && Input.IsActionJustPressed(Submit)) ask.Enter();
             TickLift();
         }
         oskView = null;
@@ -469,7 +470,7 @@ public partial class FrontEndPadLayer : Node
             bool number = le.VirtualKeyboardType == LineEdit.VirtualKeyboardTypeEnum.Number || le.GetParent() is SpinBox { MinValue: >= 0, Step: >= 1 };
             return new PadVirtualKeyboard.Target(le, le.Text ?? "", le.Secret, false, le.MaxLength > 0 ? le.MaxLength : -1,
                 le.HasSelection() ? le.GetSelectionFromColumn() : le.CaretColumn,
-                le.HasSelection() ? le.GetSelectionToColumn() : -1, number);
+                le.HasSelection() ? le.GetSelectionToColumn() : -1, number, Url: le.VirtualKeyboardType == LineEdit.VirtualKeyboardTypeEnum.Url);
         }
         if (oskControl is TextEdit te)
             return new PadVirtualKeyboard.Target(te, te.Text ?? "", false, true, -1, -1, -1);

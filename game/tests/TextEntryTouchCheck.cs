@@ -8,6 +8,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
+using Ms2Godot.Ui.Launch;
 using Kind = Godot.DisplayServer.VirtualKeyboardType;
 
 namespace Ms2Godot.Tests;
@@ -22,7 +23,8 @@ namespace Ms2Godot.Tests;
 /// password sends one login. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
 /// Tab and Enter take the keyboard from field to field, Enter in a line that stays puts it away, a real keyboard at the device leaves
 /// everything as it is, and no Godot control opens the keyboard itself. A steady frame with the keyboard up allocates nothing in the layer.
-/// <c>--part login|field</c> runs one half, <c>--part off</c> the field's half and the chat's line with the touch controls and the large
+/// The dialog for a new server: quiet when it opens, the address has the keyboard for addresses, back takes one step at a time.
+/// <c>--part login|field|server</c> runs one of them, <c>--part off</c> the field's half and the chat's line with the touch controls and the large
 /// windows both turned off, which leaves a phone its keyboard; <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--".
 /// Quits 0 when all hold, 1 on a failure.
 /// </summary>
@@ -49,7 +51,7 @@ public partial class TextEntryTouchCheck : Node
         var driver = new TextEntryTouchDriver { Part = Arg("--part"), ShotDir = Arg("--shot-dir") };
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
         if (driver.Part == "off") Settings.TouchMode = Settings.TouchWindows = Ms2.Formats.Options.TouchOptions.Mode.Off;
-        if (driver.Part is not ("field" or "off")) GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, Flow.GameFlow.LoginScene);
+        if (driver.Part is not ("field" or "off" or "server")) GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, Flow.GameFlow.LoginScene);
     }
 }
 
@@ -170,8 +172,9 @@ public partial class TextEntryTouchDriver : Node
     {
         try
         {
-            if (Part is not ("field" or "off")) await Login();
-            if (Part != "login") await InField();
+            if (Part is not ("field" or "off" or "server")) await Login();
+            if (Part is null or "server") await Servers();
+            if (Part is not ("login" or "server")) await InField();
         }
         catch (Exception e) { Check(false, e.ToString()); }
         Check(fields > 0, "no field was tapped");
@@ -193,10 +196,29 @@ public partial class TextEntryTouchDriver : Node
         int Max(AsTextField f) => f.maxChars > 0 ? f.maxChars : -1;
         Quiet("the login page", 0);
         Check(ReferenceEquals(id.stage?.focus, id) || ReferenceEquals(password.stage?.focus, password), "the login page gave no field the focus");
+        // the field with the focus and no keyboard, tapped: by the page, and by Tab. The keyboard moves the picture, and may not before the
+        // movie has the press
+        var first = ReferenceEquals(id.stage?.focus, id) ? id : password;
+        for (int i = 0; i < 2; i++)
+        {
+            await Tap(Place(first)().GetCenter());
+            await Seconds(0.3);
+            Check(KeyboardUp && ReferenceEquals(first.stage?.focus, first), $"a tap on the field that had the focus {(i == 0 ? "from the page" : "from Tab")}: the keyboard is {(KeyboardUp ? "up" : "down")}, the focus {(ReferenceEquals(first.stage?.focus, first) ? "there" : "gone")}");
+            await Tap(corner + new Vector2(0, Lifted));
+            await Seconds(0.3);
+            if (i > 0) break;
+            first = null;
+            Press(Key.Tab, '\t');
+            await Until(() => (first = ReferenceEquals(id.stage?.focus, id) ? id : ReferenceEquals(password.stage?.focus, password) ? password : null) != null, "Tab: a field with the focus", 3);
+            if (first == null) return;
+            await Seconds(0.3);
+            Check(!KeyboardUp, "Tab without a keyboard before opened one");
+        }
+        int before = SystemKeyboard.Calls.Count;
         SystemKeyboard.TestHardwareKeyboard = true;
         await Tap(Place(password)().GetCenter());
         await TypeText("ab");
-        Quiet("a tap with a real keyboard", 0);
+        Quiet("a tap with a real keyboard", before);
         Check(password.text.Length == 2, $"2 keys of a real keyboard made {password.text.Length} characters");
         for (int i = 0; i < 2; i++) { Press(Key.Backspace, '\0'); await Frames(3); }
         await Tap(corner);
@@ -243,7 +265,7 @@ public partial class TextEntryTouchDriver : Node
         Check(!line.VirtualKeyboardEnabled && !hidden.VirtualKeyboardEnabled && !amount.GetLineEdit().VirtualKeyboardEnabled, "a Godot line opens the keyboard itself");
         await Tap(line.GetGlobalRect().GetCenter());
         Check(KeyboardUp, "a tap on the quiet line opened no keyboard");
-        await Frames(20);       // the tap is long over
+        await Seconds(0.3);     // the tap is long over
         hidden.GrabFocus();
         await Frames(4);
         Check(KeyboardUp && SystemKeyboard.Calls[^1].Kind == Kind.Password, "the keyboard did not go along to the next line");
@@ -265,6 +287,54 @@ public partial class TextEntryTouchDriver : Node
     sealed class BoxListener : IMessageBoxListener
     {
         public bool OnMessageBox(MessageBoxController sender, int button, string tag) { MessageBoxQueue.Next(); return true; }
+    }
+
+    /// <summary>The page before the login on a phone. No server is saved, so none is asked.</summary>
+    async Task Servers()
+    {
+        GetTree().ChangeSceneToFile("res://ui/launcher.tscn");
+        LauncherScene page = null;
+        if (!await Until(() => (page = GetTree().CurrentScene as LauncherScene) is { Page: ServerPhonePage, BackdropDone: true }, "the page before the login", 60)) return;
+        await Seconds(0.5);
+        var servers = page.Servers;
+        Check(servers.Count == 0, "servers are saved: the check needs a data folder of its own");
+        LineEdit Line(int n) => ((ServerPhonePage)page.Page).Fields.Edits[n];
+        void Back() => GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
+        int n = SystemKeyboard.Calls.Count;
+        servers.AskAdd();
+        await Seconds(0.5);
+        Check(Line(0).HasFocus(), "the dialog gave its first field no focus");
+        Quiet("the dialog for a new server", n);
+        await Field("server name", () => Line(0).GetGlobalRect(), () => Line(0).Text, Kind.Default, Line(0).MaxLength, "abc", null);
+        await Seconds(0.3);     // the tap is long over
+        Press(Key.Enter, '\r');
+        await Until(() => Line(1).HasFocus() && KeyboardUp && SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Url }, "Enter in the name: the address with its keyboard", 3);
+        await Frames(KeyboardAsk.EnterFrames + 6);
+        Check(KeyboardUp && Line(1).HasFocus(), "the address lost the keyboard that came with Enter");
+        await Field("server address", () => Line(1).GetGlobalRect(), () => Line(1).Text, Kind.Url, Line(1).MaxLength, "192.0", null);
+        // a long press on the frame beside the line
+        Line(1).ReleaseFocus();
+        await Seconds(0.3);
+        Check(!KeyboardUp && servers.Question == Ms2.Ui.Launch.ServerAsk.Add, "the keyboard of a left field stays");
+        var r = Line(1).GetGlobalRect();
+        var at = GetViewport().GetFinalTransform() * new Vector2(r.Position.X - 4, r.GetCenter().Y);
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = true });
+        await Seconds(0.4);
+        Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = false });
+        await Seconds(0.3);
+        Check(Line(1).HasFocus() && KeyboardUp, $"a long press on the frame of the address: focus {Line(1).HasFocus()}, the keyboard is {(KeyboardUp ? "up" : "down")}");
+        Back();
+        await Seconds(0.3);
+        Check(!KeyboardUp && servers.Question == Ms2.Ui.Launch.ServerAsk.Add, $"back with the keyboard up: the keyboard is {(KeyboardUp ? "up" : "down")}, the dialog {servers.Question}");
+        Back();
+        await Seconds(0.3);
+        Check(servers.Question == Ms2.Ui.Launch.ServerAsk.None, $"the second back left the dialog {servers.Question}");
+        Back();
+        await Seconds(0.3);
+        Check(servers.Question == Ms2.Ui.Launch.ServerAsk.Quit, $"the third back asks nothing: {servers.Question}");
+        Back();
+        await Seconds(0.3);
+        Check(servers.Question == Ms2.Ui.Launch.ServerAsk.None && IsInstanceValid(page) && page.IsInsideTree(), "the fourth back did not close the question");
     }
 
     async Task InField()

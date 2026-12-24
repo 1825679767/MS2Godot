@@ -48,6 +48,7 @@ internal static class SystemKeyboard
         var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
             : target.Numeric || target.Amount ? DisplayServer.VirtualKeyboardType.Number
             : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
+            : target.Url ? DisplayServer.VirtualKeyboardType.Url
             : DisplayServer.VirtualKeyboardType.Default;
         if (Calls != null)
         {

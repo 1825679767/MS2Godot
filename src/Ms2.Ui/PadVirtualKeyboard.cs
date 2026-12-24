@@ -25,7 +25,8 @@ public sealed class PadVirtualKeyboard
         int SelectionStart,
         int SelectionEnd,
         bool Numeric = false,
-        bool Amount = false);
+        bool Amount = false,
+        bool Url = false);
 
     readonly Action<Target> show;
     readonly Action hide;

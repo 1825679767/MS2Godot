@@ -336,7 +336,7 @@ same line takes a desktop keyboard, a desktop input method and the phone's keybo
   A tap on a field that has the focus already counts 80 ms later: a movie reads the mouse every 50 ms, and the keyboard moves the picture
   away from under the press.
 - **One place asks for all of them**, `FrontEndPadLayer`, through `SystemKeyboard`: a movie's field, a native window's line and a
-  Godot text control, with the text, the length limit and the kind (password, number, several lines). A new window needs nothing of
+  Godot text control, with the text, the length limit and the kind (password, number, several lines, a server's address). A new window needs nothing of
   its own. Godot's `LineEdit` and `TextEdit` would open the keyboard themselves at each focus and give it their text again after each key;
   the layer turns that off as they get the focus.
 - **A real keyboard at the phone.** Nothing is opened and nothing moves; the keys go to the field.
