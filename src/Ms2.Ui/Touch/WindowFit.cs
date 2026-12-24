@@ -113,9 +113,21 @@ public static class WindowFit
 
     /// <summary>The part of a window the eye takes for its edges: its own size (<paramref name="own"/>) where the movie tells it well,
     /// what it shows (<paramref name="shown"/>) otherwise. Ornaments that hang over the edge do not count, nor does a side of its
-    /// size where nothing is drawn (the trade window's right one).</summary>
-    public static FitBox Frame(FitBox own, FitBox shown) =>
-        own.Common(shown) >= FramePart * MathF.Max(own.W * own.H, shown.W * shown.H) ? own.Within(shown) : shown;
+    /// size where nothing is drawn (the trade window's right one). A size told right but beside what is drawn (the treasure map's)
+    /// is where it is drawn.</summary>
+    public static FitBox Frame(FitBox own, FitBox shown)
+    {
+        if (own.Common(shown) < FramePart * MathF.Max(own.W * own.H, shown.W * shown.H)) return shown;
+        var frame = own.Within(shown);
+        if (Beside(own.X, own.Right, shown.X, shown.Right)) frame = frame with { X = shown.X, W = shown.W };
+        if (Beside(own.Y, own.Bottom, shown.Y, shown.Bottom)) frame = frame with { Y = shown.Y, H = shown.H };
+        return frame;
+    }
+
+    // both ends lie off to the same side, and the length is the same
+    static bool Beside(float from, float to, float shownFrom, float shownTo) =>
+        (from - shownFrom) * (to - shownTo) > 0f && MathF.Abs(to - from - (shownTo - shownFrom)) <= SameLength * (shownTo - shownFrom);
+    const float SameLength = 0.02f;
     const float FramePart = 0.7f;
 
     /// <summary>A window alone, with its frame in the middle of the area and all it shows inside it: an ornament over one edge
