@@ -51,11 +51,12 @@ public partial class HudTests
     }
 
     /// <summary>Loads <paramref name="c"/>'s movie on a 1920x1080 stage and runs <paramref name="ticks"/> movie frames after the load.</summary>
-    internal static UiHost Load(UiController c, UiModel m, int ticks = 30)
+    internal static UiHost Load(UiController c, UiModel m, int ticks = 30, ICharacterFolder folder = null)
     {
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, m);
+        if (folder != null) (h.Folder, h.ClientStageW, h.ClientStageH) = (folder, 1920, 1080);
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < ticks; i++) p.Tick();
         TestContext.WriteLine($"{c.Movie}: calls [{string.Join(", ", h.Calls)}] unhandled [{string.Join(", ", h.Unhandled)}]");

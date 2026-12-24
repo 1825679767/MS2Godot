@@ -14,6 +14,7 @@ public partial class HudTests
         public bool Native { get; private set; }
         public readonly QuestGuideController C;
         public UiHost H { get; private set; }
+        readonly Folder folder = new();
         long now = 1000;
 
         public TrackerRig(bool native)
@@ -35,10 +36,10 @@ public partial class HudTests
             Frames(30);
         }
 
-        void Open() => H = Native ? InForm(C, NativeQuestGuide.NewHost(C), Model()) : Load(C, Model(), 0);
+        void Open() => H = Native ? InForm(C, NativeQuestGuide.NewHost(C), Model(), folder) : Load(C, Model(), 0, folder);
 
         /// <summary>The tracker of the other form takes the place of this one.</summary>
-        public void Switch() { LeaveForm(C, H); Native = !Native; Open(); Frames(30); }
+        public void Switch() { C.SavePageIndex(persist: false); LeaveForm(C, H); Native = !Native; Open(); Frames(30); }
 
         public void Frames(int n)
         {

@@ -17,6 +17,7 @@ public partial class HudTests
         public readonly PartyController C;
         public UiHost H { get; private set; }
         readonly UiModel m;
+        readonly Folder folder = new();
         public readonly PartyBook Book;
         public readonly List<string> Asked = new();
         long now = 1000;
@@ -37,12 +38,20 @@ public partial class HudTests
             Frames(30);
         }
 
-        void Open() => H = Native ? InForm(C, NativeParty.NewHost(C), m) : Load(C, m, 0);
+        void Open() => H = Native ? InForm(C, NativeParty.NewHost(C), m, folder) : Load(C, m, 0, folder);
 
         /// <summary>The frames of the other form take the place of these.</summary>
-        public void Switch() { LeaveForm(C, H); Native = !Native; Open(); Frames(30); }
+        public void Switch() { LeaveForm(C, H); Native = !Native; Open(); Frames(60); }
 
         public static PartyMember Other(long id) => new() { User = new PartyUser { CharacterId = id, AccountId = id + 100, Name = "Member" + id, Level = 50, Job = 100, Hp = 50, MaxHp = 100, MapId = 2000062, Channel = 1 } };
+
+        /// <summary>One frame that took this long.</summary>
+        public void Stall(int ms)
+        {
+            now += ms;
+            C.Process();
+            H.Player.Tick();
+        }
 
         public void Frames(int n)
         {
@@ -64,6 +73,8 @@ public partial class HudTests
         public void Let(int button = 0) { H.Player.MouseButton(false, button); Frames(3); }
 
         public string Place => $"{X:0.#},{Y:0.#}";
+        /// <summary>The settings file the frames keep their place in.</summary>
+        public string Kept => folder.Read("PartyDialog.xml");
 
         public object Movie(string call, params object[] args) => H.Invoke(H.Entity, call, args);
 
@@ -252,6 +263,7 @@ public partial class HudTests
         p.Press();
         foreach (var (x, y) in new[] { (3.0, 0.0), (40.0, 25.0), (-10.0, 5.0), (0.0, 900.0), (0.0, -100.0), (0.0, -1000.0) }) { p.By(x, y); say($"by {x},{y}", p.Place); }
         p.Let(); say("let go", p.Told() + p.Place);
+        say("kept", p.Kept);
         p.By(0, 60); say("after", p.Place);
     });
 }

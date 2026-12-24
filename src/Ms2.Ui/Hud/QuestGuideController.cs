@@ -107,6 +107,9 @@ public sealed class QuestGuideController : UiController
     /// <summary>The engine draws the tracker: there is no movie (ours).</summary>
     bool Drawn => PartHost != null;
 
+    /// <summary>The movie has a m_dragBar; the drawn tracker is dragged by its list and writes the same file.</summary>
+    protected override bool HasDragBar => Drawn || base.HasDragBar;
+
     /// <summary>What the tracker shows, and the tracker itself, when the engine draws it; null with the movie.</summary>
     public QuestFrames Frames { get; private set; }
     public NativeQuestGuide Part { get; private set; }
