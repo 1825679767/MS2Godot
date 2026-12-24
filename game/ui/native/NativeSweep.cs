@@ -1,5 +1,5 @@
 using Godot;
-using System.Text.Json.Nodes;
+using Ms2.Swf;
 
 namespace Ms2Godot.Ui.Native;
 
@@ -96,43 +96,40 @@ public sealed partial class NativePictures
     NativeSweep ReadSweep(string symbol)
     {
         var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
-        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
-        s.Frames = Math.Max(1, (int?)sym["timeline"]?["frames"] ?? 1);
+        if (Found(symbol) is not { } f || f.Scope.Read(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
+        s.Frames = Math.Max(1, sym.Frames);
         Vector2[] mask = null;
         int until = -1;
-        foreach (var c in Kids(sym))
+        foreach (var c in sym.Children)
         {
-            if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
+            if (c.Clip >= 0) { mask = Outline(f.Scope.Read(c.Id), NativeArt.Matrix(c.Place)); until = c.Clip; continue; }
             if (c.Id < 0) { Fail(symbol + ": a part of another movie"); continue; }
             var picture = new NativePicture();
-            new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
+            Walk(new Walker { Owner = this, To = picture }, f.Scope, c.Id, 0, Transform2D.Identity);
             if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
-            var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
+            var (xf, col, shown) = (NativeArt.Matrix(c.Place), NativeArt.Mul(c.Color), c.Visible);
             int next = 0;
             for (int i = 0; i < frames.Length; i++)
             {
                 for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
                 {
-                    if (c.Moves[next].Xf is { } mx) xf = mx;
-                    if (c.Moves[next].Color is { } mc) col = mc.Mul;
+                    if (c.Moves[next].Place is { } mx) xf = NativeArt.Matrix(mx);
+                    if (c.Moves[next].Color is { } mc) col = NativeArt.Mul(mc);
                     if (c.Moves[next].Visible is { } v) shown = v;
                 }
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames });
+            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Blend == 8, Frames = frames });
         }
         return s;
     }
 
-    static Vector2[] Outline(JsonObject shape, Transform2D xf)
+    static Vector2[] Outline(LayoutSymbol shape, Transform2D xf)
     {
         var all = new List<Vector2>();
-        foreach (var p in shape?["paths"] as JsonArray ?? new JsonArray())
-        {
-            var a = (JsonArray)p["pts"];
-            for (int i = 0; i + 1 < a.Count; i += 2) all.Add(xf * new Vector2(NativeArt.Num(a[i], 0), NativeArt.Num(a[i + 1], 0)));
-        }
+        foreach (var p in shape?.Paths ?? [])
+            foreach (var at in Points(p)) all.Add(xf * at);
         var hull = Geometry2D.ConvexHull(all.ToArray());        // closed: its first point is its last again
         return hull.Length > 1 && hull[0] == hull[^1] ? hull[..^1] : hull;
     }

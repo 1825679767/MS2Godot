@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -28,6 +29,10 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
     readonly int[] starts;
     readonly Dictionary<string, int> index;
     readonly JsonObject[] decoded;
+    // the symbols read as plain values so far (Read), null for an id the set does not have
+    readonly ConcurrentDictionary<int, LayoutSymbol> read = new();
+    // a built layout's symbols as bytes, once one was read so
+    LayoutSymbols stored;
     // where the last symbol's bytes end (each symbol's bytes run to the next one's start); and whether a symbol decoded
     // here counts in the reader's DecodedBytes (a copy's do not: they are the copy's, not the read layout's)
     readonly int end;
@@ -78,6 +83,25 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
         if (won != null) return won;
         if (counts) Interlocked.Add(ref reader.DecodedBytes, (i + 1 < starts.Length ? starts[i + 1] : end) - starts[i]);
         return fresh;
+    }
+
+    /// <summary>
+    /// The symbol as plain values, null when there is none: decoded once, for everyone who asks this set, on any thread. It is for a
+    /// caller that keeps the set itself (a copy, <see cref="Clone"/>): <see cref="LayoutCodec.Held"/> does not count it.
+    /// </summary>
+    public LayoutSymbol Read(int id)
+    {
+        if (obj == null) return read.GetOrAdd(id, static (id, s) => s.index.TryGetValue(id.ToString(), out var i) ? s.reader.Plain(s.starts[i]) : null, this);
+        if (Volatile.Read(ref stored) == null) Interlocked.CompareExchange(ref stored, LayoutCodec.Stored(this), null);
+        return stored.Read(id);
+    }
+
+    /// <summary>The id of the first symbol (in id order) whose class is <paramref name="className"/>, -1 for none. Decodes nothing.</summary>
+    public int IdOf(string className)
+    {
+        foreach (var n in Named)
+            if (n.Class == className) return n.Id;
+        return -1;
     }
 
     /// <summary>The symbols with a class or an export name, in id order.</summary>
@@ -146,7 +170,7 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
 /// out on read (a movie used as an import is laid out without its own library). A body that does not decode throws
 /// InvalidDataException.
 /// </summary>
-public static class LayoutCodec
+public static partial class LayoutCodec
 {
     const uint Magic = 0x314C534D;   // "MSL1"
 
@@ -336,6 +360,10 @@ public static class LayoutCodec
         return top;
     }
 
+    /// <summary>A built layout's symbols as a stored layout has them.</summary>
+    internal static LayoutSymbols Stored(LayoutSymbols built) =>
+        LayoutSymbols.Of(Read(Write(new JsonObject { ["symbols"] = JsonValue.Create(built) }))["symbols"]);
+
     /// <summary>
     /// About the bytes a read layout (<see cref="Read"/>) holds: its file (the reader keeps it, the symbols not yet asked
     /// for decode from it) and the nodes decoded from it so far, ~16 bytes of nodes per byte of file decoded (the 493 KMS
@@ -359,7 +387,7 @@ public static class LayoutCodec
         return null;
     }
 
-    internal sealed class Reader
+    internal sealed partial class Reader
     {
         readonly byte[] b;
         readonly int[] strStart, strLen;
