@@ -175,9 +175,10 @@ A tap on a monster marks it with a ring, and the next-target button goes to the 
 takes the mark away and is a left click of the mouse. With mouse control that talks to an NPC, uses an object or walks
 there; with keyboard control use the interact button.
 
-Hold a finger still on another player for half a second to open the menu with invite, trade, whisper and so on. The same
-works on a pet and on your own character: it is the right click of the mouse. A thumb that waits where the stick rests
-opens nothing.
+Hold a finger still on another player for half a second to open the menu with invite, trade, whisper and so on, also in a
+fight. The same works on a pet and on your own character: it is the right click of the mouse. A thumb that waits where the
+stick rests opens nothing, and neither does a finger beside another one. On a phone a short tap on another player opens the
+same menu, but not in a fight; tap and hold mean the same player, the one whose figure is nearest to the finger.
 
 In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 
@@ -269,6 +270,22 @@ With phone windows the quest journal has a layout of its own too: the quest on t
 The desktop's journal has the same search over its list: Esc empties the field, then leaves it. With "Original windows" on, the
 original's journal opens, which has no search.
 
+## The menu of a player on a phone
+
+A tap on a member of the party, a friend, a guild or club member, a name in the chat or a player in the world opens the menu of a
+right click. On a phone it is drawn for fingers, with the pictures of the other phone windows; tablets and computers keep the
+original's.
+
+- The player's name is on top. Each line is a button at least 7 mm high, and all lines have letters of one size. The lines are the
+  original's, in its order, by its conditions, and a tap sends what the original's line sends, once.
+- It opens beside the finger, inside the safe area, and gets a second and a third column when the lines do not fit in one. Where a
+  long menu has no room beside the finger, it lies so that no line that removes, blocks, leaves or hands over is near the finger.
+- A tap beside it or the back key closes it and does nothing else. The second tap of a double tap does not reach it.
+- It is closed before a line acts, so a question ("remove this member?") never opens under it.
+- A line that is switched off is drawn flat and dark and takes no tap. The original has no such line today: it leaves a line out.
+
+`game/tests/phone_menu.tscn` opens it from places all over the screen and measures it, with the words of every language of the data.
+
 ## Trying it at a desktop
 
 Set "On-screen controls" to On. The mouse then is one finger. A key press or a game pad hides the controls, and the
@@ -303,7 +320,7 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 
 ## Not covered yet
 
-- Layouts made for a phone, but for the bag, the character window and the quest journal. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
+- Layouts made for a phone, but for the bag, the character window, the quest journal and the menu of a player. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is

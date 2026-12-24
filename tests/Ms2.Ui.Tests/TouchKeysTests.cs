@@ -77,6 +77,53 @@ public class TouchKeysTests
     }
 
     [Test]
+    public void ATapOnAPlayerIsOnItsWholeFigure()
+    {
+        System.Numerics.Vector2 foot = new(500, 400), head = new(500, 300);
+        Assert.That(TouchRoute.Beside(new(500, 350), foot, head), Is.EqualTo(-30f).Within(0.01), "the middle");
+        Assert.That(TouchRoute.Beside(new(520, 300), foot, head), Is.Negative, "the side of the head");
+        Assert.That(TouchRoute.Beside(new(540, 350), foot, head), Is.EqualTo(10f).Within(0.01), "beside it");
+        Assert.That(TouchRoute.Beside(new(500, 240), foot, head), Is.EqualTo(30f).Within(0.01), "above its head");
+        Assert.That(TouchRoute.Beside(new(503, 404), foot, foot), Is.EqualTo(5f).Within(0.01), "a figure without height");
+    }
+
+    [Test]
+    public void ATapInTheWorldMeansTheNearestPlayerItCanSee()
+    {
+        static int Of(System.Numerics.Vector2 at, params (int Id, float X, float Y, bool Unseen)[] figures)
+        {
+            var tap = new PlayerTap(at, 20f);
+            foreach (var f in figures) tap.Add(f.Id, new(f.X, f.Y), new(f.X, f.Y - 100), f.Unseen);
+            return tap.Id;
+        }
+        Assert.That(Of(new(500, 350), (7, 500, 400, false)), Is.EqualTo(7));
+        Assert.That(Of(new(500, 350), (7, 500, 400, true)), Is.Zero, "a hidden player is not given away");
+        Assert.That(Of(new(500, 350), (7, 500, 400, true), (8, 510, 400, false)), Is.EqualTo(8), "nor does it take the tap of another");
+        Assert.That(Of(new(500, 350), (7, 510, 400, false), (0, 500, 400, false)), Is.Zero, "the own figure in front");
+        Assert.That(Of(new(530, 350), (7, 540, 400, false), (0, 500, 400, false)), Is.EqualTo(7), "beside the own figure");
+        Assert.That(Of(new(700, 350), (7, 500, 400, false)), Is.Zero, "far from all");
+        var crowd = Enumerable.Range(1, 10).Select(i => (i, 400f + 20 * i, 400f, false)).ToArray();
+        for (int i = 1; i <= 10; i++) Assert.That(Of(new(400 + 20 * i, 350), crowd), Is.EqualTo(i), "in a crowd the one under the finger");
+    }
+
+    [Test]
+    public void NoMenuOfAPlayerOpensInAFightOrBesideAnotherFinger()
+    {
+        Assert.That(TouchRoute.TapMayOpenMenu(fight: false, otherFinger: false), Is.True);
+        Assert.That(TouchRoute.TapMayOpenMenu(fight: true, otherFinger: false), Is.False);
+        Assert.That(TouchRoute.TapMayOpenMenu(fight: false, otherFinger: true), Is.False);
+    }
+
+    [Test]
+    public void AHeldFingerMeansThePlayerATapMeans()
+    {
+        Assert.That(TouchRoute.Held(met: 7, tapped: 9), Is.EqualTo(9), "the ray meets the player behind the one that a tap means");
+        Assert.That(TouchRoute.Held(met: 0, tapped: 9), Is.EqualTo(9), "the ray meets one's own figure");
+        Assert.That(TouchRoute.Held(met: 7, tapped: 0), Is.EqualTo(7), "a tablet, where a tap means nobody");
+        Assert.That(TouchRoute.Held(met: 0, tapped: 0), Is.Zero);
+    }
+
+    [Test]
     public void WindowsGetAFingerBeforeTheControls()
     {
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, true, true), Is.EqualTo(TouchOwner.Ui));

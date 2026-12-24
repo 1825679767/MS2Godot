@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
 
@@ -34,18 +35,11 @@ public partial class HudScene
         GetViewport().SetInputAsHandled();
     }
 
-    /// <summary>OnRightMouseDown at a window position; true when a menu was opened.</summary>
-    bool OnFieldRightMouseDown(Vector2 at)
+    /// <summary>OnRightMouseDown at a window position; true when a menu was opened. <paramref name="tapped"/> is given for a finger that
+    /// was held there: the player a tap there means, 0 for none (<see cref="TouchRoute.Held"/>).</summary>
+    bool OnFieldRightMouseDown(Vector2 at, int? tapped = null)
     {
-        if (hudModel == null || Ms2.Ui.InputBlock.SceneHeld || Ms2.Ui.InputBlock.PhotoModeActive) return false;
-        if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
-        // FUN_141a8b910 (:3923): not in states 0x3f and 0xe
-        if (me.ClientStateId is 0x3f or 0xe) return false;
-        var camera = GetViewport().GetCamera3D();
-        if (camera == null) return false;
-        var live = Ms2Godot.Net.LiveSession.Instance;
-        // the sub-scene 0x620001f opens nothing (:3633)
-        if (live?.Guide?.World.SubSceneId == 0x620001f) return false;
+        if (!FieldPopupAllowed(out var me, out var camera)) return false;
         var space = me.GetWorld3D().DirectSpaceState;
         var from = camera.ProjectRayOrigin(at);
         var to = from + camera.ProjectRayNormal(at) * 20000f;
@@ -56,12 +50,40 @@ public partial class HudScene
             PlaceFieldPopup(made, camera);
             return made;
         }
+        bool Pc(ulong id) => tapped is { } t ? OpenHeldPopup(Menu, me, id, t) : OpenFieldPcPopup(Menu, me, id);
         var dir = camera.ProjectRayNormal(at);
         if (popupPick.Run(space, from, to, id => camera.UnprojectPosition(InstancePosition(id)).DistanceTo(at),
-                id => OpenFieldPcPopup(Menu, me, id) || OpenFieldPetPopup(Menu, id), () => OpenFieldBannerPopup(Menu, from, dir, at),
-                id => OpenFieldPcPopup(Menu, me, id))) return true;
+                id => Pc(id) || OpenFieldPetPopup(Menu, id),
+                () => tapped is > 0 and var beside && OpenPlayerPopup(Menu, beside) || OpenFieldBannerPopup(Menu, from, dir, at), Pc)) return true;
         popupMenu?.ClosePopup();                                    // ClosePopupMenu (:3690)
         return false;
+    }
+
+    /// <summary>A held finger's ray met a body: the menu of the player a tap there means, else the body's own. False for no player's body
+    /// and for a player the screen does not show.</summary>
+    bool OpenHeldPopup(Func<PopupMenuController> menu, Player me, ulong id, int tapped)
+    {
+        int met = 0;
+        if (me.GetInstanceId() != id)
+        {
+            if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.PopupTargetOf(id, (_, _) => "") is not { } t) return false;
+            met = live.PcUnseen(t.ObjectId) ? 0 : t.ObjectId;
+            if (met == 0 && tapped == 0) return false;
+        }
+        int player = TouchRoute.Held(met, tapped);
+        return player == 0 ? OpenFieldPcPopup(menu, me, id) : OpenPlayerPopup(menu, player);
+    }
+
+    bool FieldPopupAllowed(out Player me, out Camera3D camera)
+    {
+        (me, camera) = (null, null);
+        if (hudModel == null || Ms2.Ui.InputBlock.SceneHeld || Ms2.Ui.InputBlock.PhotoModeActive) return false;
+        me = GetTree().GetFirstNodeInGroup(Player.Group) as Player;
+        // FUN_141a8b910 (:3923): not in states 0x3f and 0xe
+        if (me == null || me.ClientStateId is 0x3f or 0xe) return false;
+        camera = GetViewport().GetCamera3D();
+        // the sub-scene 0x620001f opens nothing (:3633)
+        return camera != null && Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId != 0x620001f;
     }
 
     static Vector3 InstancePosition(ulong id) => GodotObject.InstanceFromId(id) is Node3D n ? n.GlobalPosition : default;
@@ -86,9 +108,23 @@ public partial class HudScene
         }
         if (live?.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } t)
             return false;
-        t.Target.AccountId = live.OtherUserInField(t.Target.CharacterId)?.AccountId ?? 0;
-        menu().OpenOnFieldPc(t.ObjectId, 2, t.Target);
+        OpenOtherPlayerPopup(menu(), t.ObjectId, t.Target);
         return true;
+    }
+
+    /// <summary>The menu of another player by its object id; false when it is not in the field.</summary>
+    bool OpenPlayerPopup(Func<PopupMenuController> menu, int objectId)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.PopupTargetOf(objectId, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } target)
+            return false;
+        OpenOtherPlayerPopup(menu(), objectId, target);
+        return true;
+    }
+
+    static void OpenOtherPlayerPopup(PopupMenuController menu, int objectId, PopupMenuTarget target)
+    {
+        target.AccountId = Ms2Godot.Net.LiveSession.Instance?.OtherUserInField(target.CharacterId)?.AccountId ?? 0;
+        menu.OpenOnFieldPc(objectId, 2, target);
     }
 
     /// <summary>FUN_141a8ab90 for a pet (GetTargetKind 5): false when the collider is no pet's or another pet's owner is not

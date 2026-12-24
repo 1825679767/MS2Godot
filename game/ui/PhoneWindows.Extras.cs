@@ -50,7 +50,7 @@ public partial class PhoneWindows
             if (i is not { Shown: true }) return;
             i.Shown = false;
             menuList = null;
-            d.FitTo(null);
+            if (!d.PlacesItself) d.FitTo(null);
             return;
         }
         i ??= d.Phone = new Info();
@@ -59,6 +59,7 @@ public partial class PhoneWindows
             (menuDialog, menuList, menuAt) = (d, list, Pointer);
             (i.Shown, i.Form, i.Age) = (true, form, 0);
         }
+        if (d.PlacesItself) return;
         i.Age += GetProcessDeltaTime();
         if (i.Age > SettleSeconds && !look) return;
         var b = list.GetBounds(null);

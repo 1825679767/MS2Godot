@@ -95,7 +95,7 @@ public partial class TouchHudDriver
             ulong until = Time.GetTicksMsec() + (ulong)TouchReader.FieldHoldMs + 300;
             while (Time.GetTicksMsec() < until) yield return 1;
             yield return 5;
-            Check(!Open(), $"a hold {fight} opens a menu that takes the move and skill keys");
+            Check(Open(), $"a hold {fight} opens no menu, and a tap does not either");
             Finger(0, at, false);
             (Get("popupMenu") as PopupMenuController)?.ClosePopup();
             yield return 10;

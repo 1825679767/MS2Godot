@@ -144,6 +144,7 @@ public partial class HudScene
         // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
+        WatchPhoneMenu();
         var quests = PhoneQuests;
         if (phoneBag == null && quests == null) return;
         var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
