@@ -200,4 +200,25 @@ public class ChatWindowHostTests
         for (int i = 0; i < 5; i++) p.Tick();
         Assert.That(new[] { entity.x, entity.height, entity.y + entity.height }, Is.EqualTo(new[] { 300, ChatWindow.MinHeight, bottom }).Within(2), "no lower than it may be");
     }
+
+    /// <summary>The window drawn by us shows the link cursor over a link of the log, as the movie's text field does, and the
+    /// hand over the plain words beside it.</summary>
+    [Test]
+    [GameData]
+    public void OursShowsTheLinkCursorOverALinkOfTheLog()
+    {
+        Open(true);
+        Assert.That(chat.AppendLine("<font size='13'>Plain text <a href='event:itemTooltip,100'>[Link]</a> end</font>", MessengerController.Social), Is.True);
+        chat.Process();
+        var w = drawn.Window;
+        var cursorAt = typeof(ChatWindowHost).GetMethod("CursorAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        uint CursorAt(double x, double y) => (uint)cursorAt.Invoke(drawn, [x, y]);
+        var log = w.LogRect;
+        double x = log.X + 10;
+        var seen = new HashSet<uint>();
+        for (double y = log.Y + 2; y < log.Y + log.H; y += 5) seen.Add(CursorAt(x, y));
+        Assert.That(seen, Does.Contain(CursorDelegate.Interact), "over the line with the link");
+        Assert.That(w.LinkAt(x, log.Y + log.H + 10), Is.Null, "below the log");
+        Assert.That(CursorAt(log.X + 10, log.Y + log.H + 10), Is.Not.EqualTo(CursorDelegate.Interact), "beside the log");
+    }
 }

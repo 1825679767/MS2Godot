@@ -55,6 +55,9 @@ public partial class FrontEndPadLayer : Node
     /// <summary>Whether the OS virtual keyboard is currently requested shown for a focused text field in pad mode.</summary>
     public static bool VirtualKeyboardShown => instance is { osk.Shown: true };
 
+    /// <summary>The display server has a keyboard of its own (a phone's): it opens for a field without a pad too.</summary>
+    internal static bool NativeKeyboard => Osk == OskPath.Native;
+
     /// <summary>Count of VirtualKeyboardShow / VirtualKeyboardHide calls made by this host (for scene checks).</summary>
     public int VirtualKeyboardShowCount { get; private set; }
     public int VirtualKeyboardHideCount { get; private set; }
@@ -216,8 +219,8 @@ public partial class FrontEndPadLayer : Node
             if (padInUse && !shared.CursorMode && !hud.PadKeysTakenBeforeTyping
                 && shared.WasKeyPressed(GamePadKeys.KeyOfButton(0, PadPoll.Kind)))
                 ReopenSteamKeyboard();
-            // a finger that plays has no keys either; once its keyboard is up it stays with the field
-            SyncVirtualKeyboard(padInUse || Osk == OskPath.Native && (hud.TouchPlays || osk.Shown));
+            // a finger has no keys either, on the controls or in a large window; once its keyboard is up it stays with the field
+            SyncVirtualKeyboard(padInUse || NativeKeyboard && (hud.TouchPlays || PhoneWindows.Active || osk.Shown));
             return;
         }
         bool isFrontEnd = IsFrontEndScene(scene);
@@ -242,9 +245,10 @@ public partial class FrontEndPadLayer : Node
             return;
         }
 
-        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown)
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && (NativeKeyboard || !osk.Shown))
         {
             pendingFirstButtons = 0;
+            if (NativeKeyboard) SyncVirtualKeyboard(true);
             return;
         }
 
@@ -268,7 +272,7 @@ public partial class FrontEndPadLayer : Node
         // close button or B) and is not also Enter; Start and the keyboard's own Enter still submit
         if (step.South && ReopenSteamKeyboard()) step.Confirm = false;
         ApplyNavigation(scene, step);
-        SyncVirtualKeyboard(pad.Present);
+        SyncVirtualKeyboard(pad.Present || NativeKeyboard);
     }
 
     void SyncVirtualKeyboard(bool padInUse)
@@ -433,8 +437,8 @@ public partial class FrontEndPadLayer : Node
             return;
         }
 
-        // 2. Front-end options dialog (Login / Character Select).
-        if ((scene is LoginScene { Options.IsViewShown: true }) || (scene is CharacterListScene { Options.IsViewShown: true }))
+        // 2. Front-end options dialog (launcher / login / character select).
+        if ((scene is LauncherScene { Options.IsViewShown: true }) || (scene is LoginScene { Options.IsViewShown: true }) || (scene is CharacterListScene { Options.IsViewShown: true }))
         {
             if (s.Cancel) SendKey(Key.Escape);
             return;

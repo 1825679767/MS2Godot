@@ -224,6 +224,7 @@ public enum Inbound : ushort {
     MassiveEvent = 0x60,    // RecvOp MassiveEvent (commonfiles/opcodes.h:104): CSceneStateGame::OnMassiveEvent (@0x141722f70)
     Liftable = 0x73,        // RecvOp Liftable (commonfiles/opcodes.h:123): CSceneStateGame::OnLiftable
     Reactor = 0x115,        // RecvOp::Reactor (commonfiles/opcodes.h:276): CSceneStateGame::OnReactor @0x14173c870
+    SyncValue = 0x120,      // RecvOp SyncValue: the Korean handler is empty (@0x14173ddf0); GMS2 0x122, the survival skins (Packets/SyncValue.cs)
     MinimapPing = 0x121,    // RecvOp MinimapPing (commonfiles/opcodes.h:288): CSceneStateGame::OnMinimapPing
     NpcSkillSpread = 0x130, // no RecvOp name (commonfiles/opcodes.h): CSceneStateGame::FUN_141720c60 (scenestategame.cpp:1533, :7677), a debug range shape
     CharacterAbility = 0xDF,    // RecvOp CharacterAbility (commonfiles/opcodes.h): CCharacterAbilityManager::OnCharacterAbility

@@ -107,6 +107,7 @@ public sealed class WorldMapTable
     /// <summary>CFieldData::vfunc_1 (fielddata.cpp:640-750) over the environment FUN_14028f8d0 picks.</summary>
     void LoadFields(PackSet packs)
     {
+        int noLevel = LobbyFeatures.RegionOf(packs) == 2 ? 1 : 0;   // m_nMapLevel's ctor default: 1 in the global client
         foreach (var fd in FieldTable(packs)?.Root?.Elements("fieldData") ?? Enumerable.Empty<XElement>())
         {
             var env = FeatureElements.SelectEnvironment(packs, fd);
@@ -117,7 +118,7 @@ public sealed class WorldMapTable
             f.MapType = Int(prop, "mapType");
             f.PkMode = Int(prop, "pkMode");
             f.MapSearch = Bool(prop, "mapSearch", true);
-            f.MapLevel = Int(env.Element("drop"), "maplevel");
+            f.MapLevel = Int(env.Element("drop"), "maplevel", noLevel);
             f.CashTaxiNotDestination = Int(env.Element("cashCall"), "cashTaxiNotDestination");
             f.CashTaxiNotDeparture = Int(env.Element("cashCall"), "cashTaxiNotDeparture");
             f.EnterAdminLevel = Int(prop, "enterAdminLevel");

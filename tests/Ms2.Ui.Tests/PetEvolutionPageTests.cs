@@ -156,6 +156,7 @@ public class PetEvolutionPageTests
     {
         var r = new Rig();
         r.Summon = ThirdUid;
+        ItemOptionReader.Set(r.Items[PetUid].Record.Options, ItemOptionReader.Random, 0, 0, 77, false);
         var page = r.Open();
         r.Sounds.Clear();
         Assert.That(r.C.OnCallback("OnSelectPetCard", new object[] { page.Cards.ToList().IndexOf(PetUid) }), Is.True);
@@ -181,6 +182,13 @@ public class PetEvolutionPageTests
             Assert.That(slot.Item.Rarity, Is.EqualTo(pet.Rarity + 1), "the next rarity");
             Assert.That(slot.Item.Record.PetLevel, Is.EqualTo(PetFormulas.EvolutionResultLevel(pet.Rarity + 1, (ushort)pet.Data.LevelLimit)));
             Assert.That(slot.Item.Record.PetName, Is.EqualTo("pet"));
+            // the constant options of the next rarity, and just the pet's own random ones
+            var constant = r.Model.Tables.ItemOptions.ConstantOptionValues(slot.Item.Data, slot.Item.Rarity);
+            Assert.That(constant, Is.Not.Empty, "the pet has no constant option to show");
+            Assert.That(ItemOptionReader.Group(slot.Item.Record.Options, ItemOptionReader.Constant).Select(o => (o.Stat, o.Special, o.Value.Units)),
+                Is.EqualTo(constant.Select(o => (o.Stat, o.Special, o.Value.Units))));
+            Assert.That(ItemOptionReader.Group(slot.Item.Record.Options, ItemOptionReader.Random).Select(o => (o.Stat, o.Special, o.Value.Units)),
+                Is.EqualTo(new[] { (0, 0, 77) }));
         }
 
         Assert.That(r.C.OnCallback("OnSelectPetCard", new object[] { 9 }), Is.True);

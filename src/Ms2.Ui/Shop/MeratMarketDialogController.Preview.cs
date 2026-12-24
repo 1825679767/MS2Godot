@@ -66,7 +66,7 @@ public sealed partial class MeratMarketDialogController
         if (!previewable) return null;
         // The client's lapenshard, furniture, blueprint and equip paths need the local avatar; without a player ours keeps
         // index 0, and ChangeModel then does nothing without the movie.
-        int index = !Model.HasLocalPlayer || d.IsJobRecommended(Model.Player.JobGroup) && d.IsGenderAllowed(Model.Player.Gender) ? 0 : 1;
+        int index = !Model.HasLocalPlayer || WeaponFilter.Passes(Model.Player.Gender, Model.Player.JobGroup, d) ? 0 : 1;
         return (index, SlotKindOf(index, d));
     }
 

@@ -188,8 +188,9 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
-    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window, the skill book, the shop, the storage,
+    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs and
+    /// the target bar change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -1642,6 +1643,26 @@ public static class Settings
     }
     static bool? nightMode;
 
+    /// <summary>Port extension, the Sound tab's loud sound limiter: a hard limiter last on the Master bus
+    /// (<see cref="Ms2Godot.MasterLimiter"/>) that turns down only the peaks that would clip when many sounds add up. On by default;
+    /// [render] master_limiter=false or MS2_MASTER_LIMITER=0 turns it off (the raw mix of the original).</summary>
+    public static bool MasterLimiter
+    {
+        get => masterLimiter ??= RenderFlag(Ms2.Formats.Options.MasterLimiterOptions.Key, true);
+        set => masterLimiter = value;
+    }
+    static bool? masterLimiter;
+
+    /// <summary>Port extension, the Sound tab's softer low volume steps (<see cref="Ms2.Formats.Options.SoundCurve"/>): the volume
+    /// steps 0 to 10 play on a curve whose low steps are quieter. Off by default (the original's straight line);
+    /// [render] soft_volume_steps=true or MS2_SOFT_VOLUME_STEPS=1 turns it on.</summary>
+    public static bool SoftVolumeSteps
+    {
+        get => softVolumeSteps ??= RenderFlag(Ms2.Formats.Options.SoundCurve.Key, false);
+        set => softVolumeSteps = value;
+    }
+    static bool? softVolumeSteps;
+
     /// <summary>Port extension, the Sound tab's shorter pause between songs: a field cue's long silent segment
     /// (<see cref="Ms2.Audio.MusicLongPause"/>) is passed over, so the song starts again after its own end
     /// (<see cref="FieldAudio"/> reads it every frame). Off by default (the client's 33 to 40 s of silence);
@@ -1939,6 +1960,8 @@ public static class Settings
         "bg_volume" => "MS2_BG_VOLUME",
         "combat_volume" => "MS2_COMBAT_VOLUME",
         "night_mode" => "MS2_NIGHT_MODE",
+        "master_limiter" => "MS2_MASTER_LIMITER",
+        "soft_volume_steps" => "MS2_SOFT_VOLUME_STEPS",
         "music_short_pause" => "MS2_MUSIC_SHORT_PAUSE",
         "other_volume" => "MS2_OTHER_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
@@ -2144,6 +2167,8 @@ public static class Settings
         bgVolume = null;
         combatVolume = null;
         nightMode = null;
+        masterLimiter = null;
+        softVolumeSteps = null;
         musicShortPause = null;
         headphoneSpatialAudio = null;
         otherVolume = null;
@@ -2246,6 +2271,8 @@ public static class Settings
         global::Ms2Godot.HdrOutput.Apply();
         SoundBuses.ApplyCombatVolume();
         global::Ms2Godot.NightMode.Apply();
+        global::Ms2Godot.MasterLimiter.Apply();
+        SoundBuses.ApplySoftVolumeSteps();
         ScreenMode.ApplyUiNativeRes();
         GameTts.ApplySettings();
         SoundBuses.ApplyBackgroundAudio();
@@ -2862,7 +2889,8 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.Mode? touchMode;
 
-    /// <summary>When windows open in their layout for a phone ([touch] touch_windows): auto (a phone), on or off (PhoneUi.Chosen).</summary>
+    /// <summary>The windows' form for fingers ([touch] touch_windows): auto (by the device and its screen), on (as on a phone) or
+    /// off (as on a PC). A window reads it when it opens.</summary>
     public static Ms2.Formats.Options.TouchOptions.Mode TouchWindows
     {
         get => touchWindows ??= Ms2.Formats.Options.TouchOptions.ParseMode(CfgText("touch", "touch_windows"));

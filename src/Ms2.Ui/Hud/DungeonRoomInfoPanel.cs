@@ -444,6 +444,8 @@ public sealed class DungeonRoomInfoPanel
     /// RefreshFindHelper (@0x1412b0110, :799): hides the helper widgets, shows the clear count of a single-round room, then, with
     /// feature 0x93: the find helper button and status for a beginner, the change-to-expert button, the helper coin info, and the find
     /// member button of the helper room (1004) with the helper reward count, both only when the helper reward is claimable (:838-860); m_dungeonHelpEvent shows while <see cref="DungeonRoomHooks.HelperBonus"/> is not 0 (:841, an unsigned test).
+    /// <para>In a room of the global data (GMS2 @0x1409f8480) the find helper button has no tooltip, the change-to-expert button is there only
+    /// with dungeonHelperManualChange, and the find member button (with the look for room 1004) only with isUseFindMember.</para>
     /// </summary>
     void RefreshFindHelper()
     {
@@ -461,19 +463,23 @@ public sealed class DungeonRoomInfoPanel
         else if (!canClaim)
         {
             Show(findHelper, true);
-            Host.SetTooltipText(findHelper, F("s_dungeonRoom_findHelper_button_tooltip", need));   // :832
+            // :832; the global client sets none, and the movie's own text there is a key that no string table has: shown empty, not as the key
+            Host.SetTooltipText(findHelper, room.IsGlobal ? "" : F("s_dungeonRoom_findHelper_button_tooltip", need));
             SetHtml(findHelperStatus, F("s_dungeonRoom_findHelper_status_beginner"));
-            Show(changeExpert, clears >= need);
+            Show(changeExpert, clears >= need && (!room.IsGlobal || room.DungeonHelperManualChange));
         }
         else
         {
             Show(helpCoinInfo, true);
             Show(helpEvent, Hooks.HelperBonus?.Invoke() is int bonus && bonus != 0);   // (unsigned)GetBonus() > 0: any bonus but 0
             // the find member button and the helper reward count belong to the claimable branch only (:843-860)
-            var helperRoom = owner.Table.GetRoom1004();
-            if (helperRoom == null) return;
-            Show(findMember, true);
-            Host.SetTooltipText(findMember, F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount));   // :848
+            if (!room.IsGlobal || room.IsUseFindMember)
+            {
+                var helperRoom = owner.Table.GetRoom1004();
+                if (helperRoom == null) return;
+                Show(findMember, true);
+                Host.SetTooltipText(findMember, F("s_dungeonRoom_findMember_button_tooltip", (int) helperRoom.RewardCount));   // :848
+            }
             var rewardCount = Host.Child("rewardCount", helpCoinInfo);
             SetHtml(rewardCount, F("s_dungeonRoom_helper_reward_count", WeeklyRewardCountText(0x3eb)));
             var icon = Host.Child("m_dungeonHelperIcon", helpCoinInfo);
@@ -1107,7 +1113,7 @@ public sealed class DungeonRoomInfoPanel
                 p.Frame(icon, DungeonRewardDialogController.RankName(r));   // GetRankName (@0x14031c9d0, dungeonroom.cpp:272)
                 p.SetText(Host.Child("highScore", summary), ScoreText(best));
             }
-            short seasonScore = (short)p.Records.GetRoomScore68(room.Id);
+            short seasonScore = p.Records.GetRoomScore68(room.Id);
             if (seasonScore >= 0) p.SetText(Host.Child("seasonScore", summary), ScoreText(seasonScore));
         }
 

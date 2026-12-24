@@ -166,9 +166,17 @@ public partial class HudScene
     internal static long GateWrapTotal() => GateWrap(0) + GateWrap(1);
     static long GateWrap(int slot) => gateTrackers[slot]?.Count ?? 0;
 
+    // what each native art took on its worker so far, in the session's log
+    static void GateArts(string when)
+    {
+        foreach (var (movie, pictures, bytes, ms) in Native.NativeWindowArt.Work)
+            GD.Print($"perf gate: {when}: native art {movie}: {pictures} pictures, {bytes / 1024} KB, {ms:0.0} ms on a worker");
+    }
+
     void GateStep()
     {
         gateFrame++;
+        if (gateFrame == GateSettle / 2) GateArts("settled");
         gateClockMs = GateLoadSkipMs + gateFrame * 1000L / 60;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         if (gateIdleName != null && gateLastTick != 0) gateFrameMs.Add(GateMark.Ms(gateLastTick, now));
@@ -195,7 +203,9 @@ public partial class HudScene
                 ["jit_methods"] = m.Jit,
                 ["jit_all_methods"] = m.JitAll,
                 ["jit_ms"] = Math.Round(TimeSpan.FromTicks(m.JitTicks).TotalMilliseconds, 3),
+                ["window_arts"] = Native.NativeWindowArt.WindowsStarted,
             };
+            GateArts("field load");
             // the inputs' fingerprint (run.sh's MS2_PERF_GATE_INPUTS): compare refuses a run whose inputs are not the baseline's
             gateOut["inputs"] = TestHooks.Env(Hook.PERF_GATE_INPUTS) is { Length: > 0 } inputs ? JsonNode.Parse(inputs) : null;
             if (TestHooks.Env(Hook.PERF_GATE_GPU) == "1")
@@ -318,8 +328,10 @@ public partial class HudScene
         if (gateBuffsAt == null && gateCharAt is { } charAt && t >= charAt && GateCharacterStep(t - charAt)) gateBuffsAt = t + GateQuiet;
         // the own buffs of a fight (HudScene.PerfGateBuffs.cs)
         if (gateTargetAt == null && gateBuffsAt is { } buffsAt && t >= buffsAt && GateBuffStep(t - buffsAt)) gateTargetAt = t + GateQuiet;
-        // the target bar of a fight (HudScene.PerfGateTarget.cs), the last window: those before it keep their numbers
-        if (gateTargetAt is { } targetAt && t >= targetAt && GateTargetStep(t - targetAt))
+        // the target bar of a fight (HudScene.PerfGateTarget.cs)
+        if (gateKillCastAt == null && gateTargetAt is { } targetAt && t >= targetAt && GateTargetStep(t - targetAt)) gateKillCastAt = t + GateQuiet;
+        // the kill counter and the cast bar of a fight (HudScene.PerfGateKillCast.cs), the last window: those before it keep their numbers
+        if (gateKillCastAt is { } killCastAt && t >= killCastAt && GateKillCastStep(t - killCastAt))
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;

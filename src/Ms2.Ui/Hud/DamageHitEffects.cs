@@ -16,7 +16,7 @@ public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vect
 /// <summary>
 /// The switches the hit effects read besides the record (CMagicService::FUN_14146b440, FUN_14146bc80, FUN_14146c990):
 /// <paramref name="Shutdown"/> is CContentShutdown content 0x73 (the server's shut-down flags), which takes the branch without
-/// the hit effect throttle; <paramref name="UpdateOff"/> is COptimizer::IsUpdateEnabled 0 (optimizer.cpp:639-650), with which
+/// the hit effect throttle, and is always on under the global client's data (<see cref="DamageHitEffects.WithoutThrottle"/>); <paramref name="UpdateOff"/> is COptimizer::IsUpdateEnabled 0 (optimizer.cpp:639-650), with which
 /// the effectHit plays only for an owner or a hit object of kind 1 (the own PC); <paramref name="OwnerHidden"/> is
 /// COptimizer::FUN_14161ce60 (optimizer.cpp:559-573: the owner PC's vfunc_25 while the optimizer has flags), with which a cast
 /// record plays neither effect (null: no owner is hidden); the hit PC of an effectRemain is asked with it too. The default is the client's with no shut-down, the update on and
@@ -78,6 +78,13 @@ public static class DamageHitEffects
 {
     /// <summary>The CContentShutdown content b440 and bc80 test (0x73): on, the hit effects take the branch without the throttle.</summary>
     public const int ShutdownContent = 0x73;
+
+    /// <summary>
+    /// Which of the two hit effect branches runs: the one without the throttle with content 0x73 shut down
+    /// (<paramref name="shutdown"/>), and always under the global client's data (<paramref name="gms2Data"/>), whose
+    /// CMagicService (@gms 0x140af54c0, 0x140af5a00) holds that branch only: no object or key gap, every hit's effect plays.
+    /// </summary>
+    public static bool WithoutThrottle(bool shutdown, bool gms2Data) => shutdown || gms2Data;
 
     /// <summary>
     /// The effects of <paramref name="d"/> into <paramref name="into"/> (in the client's order), at <paramref name="nowMs"/>.

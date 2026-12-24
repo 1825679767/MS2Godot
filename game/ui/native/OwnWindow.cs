@@ -43,6 +43,7 @@ public sealed partial class OwnWindow : CanvasLayer
     internal Rect2 PanelBox => new(panel.Position, panel.Size);
     internal LineEdit Field => this.field;
     internal bool Shown => shown;
+    internal bool IsOpen => !leaving;
 
     OwnWindow(string name, SmallWindow view)
     {
@@ -124,7 +125,6 @@ public sealed partial class OwnWindow : CanvasLayer
     public override void _Notification(int what)
     {
         if (what == NotificationWMCloseRequest && !leaving) view.Leaving();
-        else if (what == NotificationWMGoBackRequest && !leaving) view.Back();
         if (what != NotificationPredelete || layers == null) return;
         foreach (var l in layers) l.Free();
         layers.Clear();
@@ -134,6 +134,20 @@ public sealed partial class OwnWindow : CanvasLayer
     }
 
     internal void Close() => Leave(true);
+
+    /// <summary>The phone's back key is the front window's while one is open, as Escape is: true when it took it. With the screen's keyboard
+    /// up it only takes the keyboard.</summary>
+    public static bool GoBack(Node root)
+    {
+        for (int i = root.GetChildCount() - 1; i >= 0; i--)
+        {
+            if (root.GetChild(i) is not OwnWindow { leaving: false } w) continue;
+            if (w.field is { } f && f.HasFocus() && TouchDisplay.Keyboard(w.GetViewport()) > 0f) f.ReleaseFocus();
+            else w.view.Back();
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>The window goes. It takes no input from now on, and another of its name can open.</summary>
     void Leave(bool moves)

@@ -68,9 +68,8 @@ public partial class HudScene
             SoldForMerets = region != 2 ? null : group => Net.LiveSession.Instance is { FieldId: int f } ls
                 && ls.UgcMaps()?.GroupOf(f, group) is { } row ? DropPickup.IsMeratId(row.ContractPriceItemCode) : null,
             IconState = HouseMarkIconState,
-            SaleState = group => Net.LiveSession.Instance is { } ls && ls.FieldId is int f
-                && ls.FieldPlots?.SaleState(group, ls.UgcMaps()?.SellTypeOf(f, group) == 1 ? 1 : 0) is { } s && s.State is 4 or 1
-                ? (s.State, s.Value) : null,
+            SaleState = group => Net.LiveSession.Instance is { FieldId: int f } ls
+                ? RealEstateDialogController.SaleStateOf(region == 2, ls.UgcMaps(), ls.FieldPlots, f, group) : null,
             Address = HouseMarkAddress,
             ContractOpen = () => RealEstateOpen,
             ToggleContract = group => { if (Net.LiveSession.Instance?.FieldId is int f) ToggleRealEstate(group, f); },
@@ -133,8 +132,11 @@ public partial class HudScene
         else if (DropPickup.IsMeratId(item)) priceText = ClientFormat.Format(tables.Common(0x7ed), number);
         else { priceText = number; itemText = tables.ItemName(item); }
         int? sale = plots?.SaleState(group, block) is { } s ? s.State : null;
-        bool salable = plots?.FindOwner(group, 0) == null;      // IsGroupSalableAndUnowned: the row exists (checked above)
-        string address = HouseMarkController.AddressText(owner != null, sale, salable, tables.Common);
+        bool global = ApartmentTexts != null;
+        // IsGroupSalableAndUnowned: the row exists (checked above); the global client counts an apartment house's free rooms
+        bool salable = global ? ApartmentDialogController.FreeRooms(row, plots, group) != 0 : plots?.FindOwner(group, 0) == null;
+        bool ownApartment = global && row.SellType == 2 && !live.Home.HasNoHome && live.Home.Info is { } home && home.Field24 == group && home.Field20 == field;
+        string address = HouseMarkController.AddressText(owner != null, sale, salable, tables.Common, ownApartment);
         return new HouseMarkController.AddressArgs(state, tables.MapName(field) ?? "", owner?.Name ?? "", priceText, itemText, address);
     }
 }

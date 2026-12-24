@@ -10,11 +10,18 @@ public partial class ObjectStoreDialogTests
 {
     static PressGestures.Side SoundSide(bool native, out StoreWindow window)
     {
+        var side = HostSide(native, out var n);
+        window = n?.Window;
+        return side;
+    }
+
+    static PressGestures.Side HostSide(bool native, out StoreWindowHost host)
+    {
         var r = Open(DataSets.Var, native: native);
         r.Book.Apply(new StorageMessage.Begin(0, 0));
         int id = new[] { 20000001, 20000002, 30000001 }.First(i => !string.IsNullOrEmpty(r.Tables.ItemName(i)));
         r.Book.Apply(new StorageMessage.Add(0, new EquipItem { Id = id, Uid = 5, InventorySlot = 0, Amount = 1 }));
-        window = r.Window?.Window;
+        host = r.Window;
         var p = r.H.Player;
         double now = 60000;
         p.Clock = () => now;

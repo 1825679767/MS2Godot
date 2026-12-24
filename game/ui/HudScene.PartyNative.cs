@@ -12,8 +12,16 @@ public partial class HudScene
     bool partyArtBroken;
     bool partySwitching;                // the window goes from one form to the other: its unload does not end the party's window
 
-    /// <summary>The frames' pictures are flattened on a worker, long before the first party.</summary>
+    /// <summary>The frames' pictures are flattened on a worker while the HUD is made when the player is in a party already: the first
+    /// frame shows them. Else they come after that frame (<see cref="PreparePartyWindowArt"/>).</summary>
     void PreparePartyArt()
+    {
+        if (!Settings.OriginalInventory && !partyArtBroken && partyArt == null && assets != null && (partyFixture || Ms2Godot.Net.LiveSession.Instance?.Party?.IsInParty == true))
+            partyArtStarted ??= Native.NativeWindowArt.StartPart(assets, Native.PartyCanvas.Movie, Native.PartyCanvas.Ask);
+    }
+
+    /// <summary>The frames' pictures, on a worker before the first party.</summary>
+    void PreparePartyWindowArt()
     {
         if (!Settings.OriginalInventory && !partyArtBroken && partyArt == null && assets != null)
             partyArtStarted ??= Native.NativeWindowArt.Start(assets, Native.PartyCanvas.Movie, Native.PartyCanvas.Ask);

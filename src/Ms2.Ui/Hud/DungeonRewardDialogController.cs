@@ -144,7 +144,7 @@ public sealed class DungeonRewardDialogController : UiController
                 Seconds = p.Seconds; BestScore = p.BestScore; RunScore = p.RunScore;
                 Main = p.Main; Bonus = p.Bonus;
                 BuildTip(p);
-                if (Win) SystemSound(WinSound);      // :577, before the window opens
+                if (Win && !IsGms2) SystemSound(WinSound);      // :577, before the window opens; the global client (@0x14077f200) has no sound here
                 return true;
             case 1:         // OnRoundPacket (:393)
                 Type = 2; Round = p.Round; Stage = p.Stage; Main = p.Main;

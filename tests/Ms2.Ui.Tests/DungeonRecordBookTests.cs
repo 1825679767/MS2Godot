@@ -149,6 +149,30 @@ public class DungeonRecordBookTests
     }
 
     [Test]
+    public void OnTheGlobalClientAnUnsetSeasonScoreIsMinusOneAndAScoreOfZeroCounts()
+    {
+        static DungeonRoomRecord Timed(uint room, ushort value, long expire) =>
+            Rec(room, cooldown: value | (expire << 16), current: (short)(expire >> 48));
+        var b = Book(x => x.Apply(Wire(ProtocolProfile.Gms2, w =>
+        {
+            w.Write((byte) 6);
+            WriteRecord(w, Rec(1, cooldown: 0, current: -1));
+        })));
+        b.Global = () => true;
+        Assert.That(b.GetRoomScore68(1), Is.EqualTo(-1), "unset");
+        Assert.That(b.GetRoomScore68(999), Is.EqualTo(-1), "no record");
+        Assert.That(b.GetScoredRecords(), Is.Empty);
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, Now + 100), Now), Is.EqualTo(1234));
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 0, Now + 100), Now), Is.EqualTo(0), "a score of 0 is one");
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, Now), Now), Is.EqualTo(-1), "run out");
+        Assert.That(DungeonRecordBook.Global68(Timed(1, 1234, 0), Now), Is.EqualTo(-1), "no expiry");
+        var zero = Book(x => x.Apply(Wire(ProtocolProfile.Gms2, w => { w.Write((byte) 6); WriteRecord(w, Timed(1, 0, Now + 100)); })));
+        Assert.That(zero.GetScoredRecords(), Is.Empty, "the Korean client");
+        zero.Global = () => true;
+        Assert.That(zero.GetScoredRecords(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void AnUnsetTimedValueFromTheRecordedPacketIsZero()
     {
         // gms2 recording: the ten bytes are 00.. FFFF as written for an unset record (cooldown 0, current record -1).
@@ -244,8 +268,9 @@ public class DungeonRecordBookTests
         int need = (int) room.DungeonHelperRequireClearCount;
         var b = Book(x => x.Rooms = t.DungeonRooms);
         Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "no record");
+        Assert.That(b.CanClaimHelperReward(uint.MaxValue - 5), Is.False, "no room row");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 0)); }));
-        Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "no flag");
+        Assert.That(b.CanClaimHelperReward(room.Id), Is.EqualTo(room.IsGlobal), "no flag: only the Korean client asks for it");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need - 1, flags: 1)); }));
         Assert.That(b.CanClaimHelperReward(room.Id), Is.False, "too few clears");
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 1)); }));
@@ -268,8 +293,26 @@ public class DungeonRecordBookTests
         b.Rooms = t.DungeonRooms;
         Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(1));
         b.Apply(Wire(ProtocolProfile.Kms2525, w => { w.Write((byte) 6); WriteRecord(w, Rec(room.Id, total: need, flags: 0)); }));
-        Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(0), "the claim flag is off");
+        Assert.That(b.HelperRewardFlag(room.Id), Is.EqualTo(room.IsGlobal ? 1 : 0), "the claim flag is off");
         Assert.That(b.HelperRewardFlag(uint.MaxValue - 5), Is.EqualTo(0), "no room row");
+    }
+
+    /// <summary>The global rule answers some rooms without a record: a room that asks for no clears, and an easy match room from the
+    /// constant's level on. The quest rule then need not wait for the record list.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AGlobalRoomThatNeedsNoRecordIsAnsweredBeforeTheListArrives()
+    {
+        var rooms = Tables().DungeonRooms;
+        var none = rooms.RoomList.First(r => r.DungeonHelperRequireClearCount == 0);
+        var easy = rooms.RoomList.FirstOrDefault(r => r.GroupType == 1 && r.LimitPlayerLevel < 50 && r.DungeonHelperRequireClearCount > 0);
+        int level = 49;
+        var b = Book(x => { x.Rooms = rooms; x.PlayerLevel = () => level; });
+        Assert.That(b.HelperRewardFlag(none.Id), Is.EqualTo(1));
+        if (easy == null) return;
+        Assert.That(b.HelperRewardFlag(easy.Id), Is.Null, "the record would decide");
+        level = 50;
+        Assert.That(b.HelperRewardFlag(easy.Id), Is.EqualTo(1));
     }
 
     /// <summary>The quest rules' unrequireDungeon and dungeonBeginner pass on a 0, so a 0 is only given once the record list came.</summary>

@@ -75,7 +75,7 @@ public sealed partial class EffectInstance : Node3D
     {
         public ParticleSystemDef Def; public MultiMeshInstance3D Node; public MultiMesh MM; public ShaderMaterial Mat;
         public Vector3[] Pos, Vel; public float[] Age, Life, Size, Rot, RotSpeed, Variance; public int Count; public AlignedQuad.TexAnim Tex;
-        public double[] Accum; public float[] Buf;
+        public double[] Accum;
         public int Cap, LastCount;                                // the MultiMesh's instance count (live particles fit) and last frame's live count
         public ShimmerWatch Watch;                                // a shimmer system's (ShimmerPass.Watch), on the culling box
         public float OutsideShown;                                // a shimmer system's shimmer_outside (WithShimmer)
@@ -1310,7 +1310,10 @@ void fragment() {
             if (em.Master) continue;
             // a skin with a moving bone, or a bone posed away from the held place, is drawn on a skeleton of its bones
             // (FollowBones); a skin whose bones all keep the file's pose and give the held place stays a mesh there
-            bool moving = em.SkinNodes != null && (Dyn(em.SkinRoot) || Array.Exists(em.SkinNodes, Dyn));
+            bool moving = em.SkinNodes != null && Dyn(em.SkinRoot);
+            if (em.SkinNodes != null)
+                foreach (int n in em.SkinNodes)
+                    if (moving |= Dyn(n)) break;
             bool follow = moving || (em.SkinNodes != null && em.SkinPosed);
             var ms = BuildMeshState(em, null, follow);
             KeyOf(ms, false);
@@ -2974,8 +2977,8 @@ void fragment() {
         if (ps.Count > cap) cap = Math.Min(ps.Pos.Length, Math.Max(16, Math.Max(ps.Count, cap * 2)));
         else if (cap > 16 && ps.Count * 4 < cap) cap = Math.Max(16, cap / 2);
         bool resized = cap != ps.Cap;
-        if (resized) { ps.Cap = cap; if (copies == null) ps.MM.InstanceCount = cap; ps.Buf = new float[cap * 20]; }
-        var buf = ps.Buf;
+        if (resized) { ps.Cap = cap; if (copies == null) ps.MM.InstanceCount = cap; }
+        var buf = QuadBuffer(cap);
         // The system's constants are read once and the per-particle math is written out in floats: the game assembly is built
         // without the optimizer, so each Vector3/Basis operator would be a call. The operations and their order are Godot's
         // (Cross, Normalized, Length, vector * scalar), so the buffer holds the same floats as with the Godot types.
@@ -3137,9 +3140,19 @@ void fragment() {
             if (ps.Watch != null) ps.Watch.Aabb = ps.Box;
         }
         if (ProbeOn) { seg[3] += System.Diagnostics.Stopwatch.GetTimestamp() - qb; seg[5] += ps.Count; }
-        if (copies != null) DrawCopies(ps);
+        if (copies != null) DrawCopies(ps, buf);
         else if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
     }
+
+    /// <summary>The buffer a system of <paramref name="cap"/> instances writes its quads to; the engine copies it at once, so one
+    /// per size and thread serves every system. A buffer per system was made anew each time a burst's count grew and fell.</summary>
+    static float[] QuadBuffer(int cap)
+    {
+        var all = quadBuffers ??= new Dictionary<int, float[]>();
+        if (!all.TryGetValue(cap, out var buf)) all[cap] = buf = new float[cap * 20];
+        return buf;
+    }
+    [ThreadStatic] static Dictionary<int, float[]> quadBuffers;
 
     // the copies this effect is drawn at (SetCopies), each in z's space; null when it draws once, at its own place
     Transform3D[] copies; int copyCount;
@@ -3215,11 +3228,11 @@ void fragment() {
     public static long CopyBoxWrites;
 
     /// <summary>
-    /// The quads of the last step (ps.Buf, ps.Count) written once per copy, each composed with the copy's transform, with a
+    /// The quads of the last step (<paramref name="src"/>, ps.Count) written once per copy, each composed with the copy's transform, with a
     /// culling box over every copy's: the copies' origins grown by the system's box reach, scaled by the largest copy
     /// scale (a bound for any rotation, without a box per copy). Runs on a step, never per frame by itself.
     /// </summary>
-    void DrawCopies(PSys ps)
+    void DrawCopies(PSys ps, float[] src)
     {
         if (ps.MM == null) return;
         int n = ps.Count, total = n * copyCount;
@@ -3243,7 +3256,7 @@ void fragment() {
             ps.CopyBuf = new float[cap * 20];
             ps.MM.InstanceCount = cap;
         }
-        float[] src = ps.Buf, dst = ps.CopyBuf;
+        float[] dst = ps.CopyBuf;
         for (int c = 0; c < copyCount; c++)
         {
             var dx = copies[c];

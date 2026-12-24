@@ -53,12 +53,14 @@ public static class SoundBuses
     public static void ApplyAtStartup()
     {
         var mix = SoundMix.Shared;
+        SoundCurve.Soft = Settings.SoftVolumeSteps;   // before the volumes are made from the steps
         mix.SetBackgroundVolume(Settings.BgVolume);
         mix.SetCombatVolume(Settings.CombatVolume);
         mix.SetOtherPlayersVolume(Settings.OtherVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
         NightMode.Apply();
+        MasterLimiter.Apply();
         AudioOutput.Apply();   // the Output rows: the saved device and the mono downmix
         ApplySpatialAudio();
     }
@@ -119,6 +121,16 @@ public static class SoundBuses
     {
         SoundMix.Shared.SetBackgroundVolume(Settings.BgVolume);
         Sync();
+    }
+
+    /// <summary>The "softer low volume steps" row (<see cref="SoundCurve"/>) changed: the saved steps become volumes again on the
+    /// new curve and reach the buses at once. Nothing happens when the curve is already the one chosen.</summary>
+    public static void ApplySoftVolumeSteps()
+    {
+        bool soft = Settings.SoftVolumeSteps;
+        if (SoundCurve.Soft == soft) return;
+        SoundCurve.Soft = soft;
+        FieldAudio.ApplyVolumes(SoundVolumes.From(GameOptions.Current.SoundOption, FieldAudio.InstrumentPlaying(), SoundMix.Shared.AppActive));
     }
 
     /// <summary>Applies a changed <see cref="Settings.CombatVolume"/> immediately (the sounds already playing follow).</summary>

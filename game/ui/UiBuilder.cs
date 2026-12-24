@@ -88,6 +88,13 @@ public sealed class NineCtx
         ? c.AffineInverse() * new Vector2((p.X + Bounds.Position.X * (Sx - 1)) / Sx, (p.Y + Bounds.Position.Y * (Sy - 1)) / Sy)
         : p - Offset;
 
+    public Vector2[] MapPoints(Vector2[] pts)
+    {
+        var mapped = new Vector2[pts.Length];
+        for (int i = 0; i < pts.Length; i++) mapped[i] = MapPoint(pts[i]);
+        return mapped;
+    }
+
     public Vector2 MapPoint(Vector2 q)
     {
         var p = ToGrid(q);
@@ -210,7 +217,7 @@ public sealed class ShapeDraw
                 if (clearFills < 0) clearFills = (ask != null ? ask() : known) ? 1 : 0;
                 if (clearFills == 0) continue;
             }
-            var poly = nine == null ? pts : pts.Select(nine.MapPoint).ToArray();
+            var poly = nine == null ? pts : nine.MapPoints(pts);
             if (FillRect(poly) is { } r) RenderingServer.CanvasItemAddRect(ci, r.Abs(), color, false);
             else if (Geometry2D.TriangulatePolygon(poly).Length > 0) { polyColor[0] = color; RenderingServer.CanvasItemAddPolygon(ci, poly, polyColor); }
         }
@@ -1000,6 +1007,18 @@ public partial class TextNode : Node2D
     /// <summary>Screen pixels per label pixel: the glyphs are rasterized at the ramp size and drawn scaled by this.</summary>
     public float RasterScale = 1;
 
+    /// <summary>The ascent and descent the engine's label gives a line of the shaped text: it measures the part of the text that is on
+    /// the line, which counts only the faces its glyphs are from. The whole shaped text also counts faces that were tried for a glyph and
+    /// did not have it, which puts Thai text lower.</summary>
+    internal static (double Ascent, double Descent) LineHeights(TextServer ts, Rid shaped)
+    {
+        var range = ts.ShapedTextGetRange(shaped);
+        var part = ts.ShapedTextSubstr(shaped, range.X, range.Y - range.X);
+        var res = (ts.ShapedTextGetAscent(part), ts.ShapedTextGetDescent(part));
+        ts.FreeRid(part);
+        return res;
+    }
+
     /// <summary>Distance from a Godot label's top to its first baseline, for text in the font's primary face.</summary>
     internal static float GodotBaseline(Font font, int fontSize)
     {
@@ -1009,18 +1028,6 @@ public partial class TextNode : Node2D
         var ts = TextServerManager.GetPrimaryInterface();
         float asc = (float)ts.FontGetAscent(rids[0], fontSize), desc = (float)ts.FontGetDescent(rids[0], fontSize);
         return asc + MathF.Floor((font.GetHeight(fontSize) - asc - desc) / 2);
-    }
-
-    /// <summary>The part of a pixel <see cref="GodotBaseline"/> leaves out. A label's glyphs go down to whole pixels after the
-    /// shadow's offset is added, so with half a pixel here a shadow half a pixel lower stands on the next row.</summary>
-    internal static float GodotBaselineRest(Font font, int fontSize)
-    {
-        var rids = font.GetRids();
-        using var ridsOwner = (Godot.Collections.Array)rids;
-        if (rids.Count == 0) return 0;
-        var ts = TextServerManager.GetPrimaryInterface();
-        float half = (font.GetHeight(fontSize) - (float)ts.FontGetAscent(rids[0], fontSize) - (float)ts.FontGetDescent(rids[0], fontSize)) / 2;
-        return half - MathF.Floor(half);
     }
 
     /// <summary>Label top relative to the field top, in field units, that puts Godot's first baseline on Scaleform's.</summary>

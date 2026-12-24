@@ -29,7 +29,6 @@ public sealed class PetComposePage : PetSystemTab
     public const string ClickSound = "pet_Button_Click";
     public const int MaxSelected = 12;
     public const int PetTab = 9, MiscTab = 3;
-    public const int PetExpTag = 0xd8;
     public const int MesoFormat = 0x986;
 
     /// <summary>Pet window events past the pet manager's: 10 a card picked, 11 the selection changed.</summary>
@@ -62,7 +61,7 @@ public sealed class PetComposePage : PetSystemTab
     uint MaxLevel => Tables?.PetMaxLevel ?? 50;
     uint BonusLimit => (uint)(Tables?.DailyPetEnchantMaxCount ?? 0);
     Item PetItem => c.FindItem(uidPet);
-    static ushort Level(Item i) => (ushort)(i.Record?.PetLevel ?? 1);
+    static ushort Level(Item i) => i.PetLevel;
     static long Exp(Item i) => i.Record?.PetExp ?? 0;
 
     // ---- the tab (vfunc_1..vfunc_6) ---------------------------------------------------------------------------------------
@@ -174,7 +173,7 @@ public sealed class PetComposePage : PetSystemTab
         foreach (var item in c.TabItems(PetTab))
             if (item?.Data != null && Tables.Pets.Find((uint)item.Data.PetId) is { Type: not 0 }) cards.Add(item.Uid);
         foreach (var item in c.TabItems(MiscTab))
-            if (item?.Data != null && ItemTags.ByName(item.Data.StringTag) == PetExpTag) candidates.Add(item.Uid);
+            if (item?.Data != null && item.Data.IsPetExp) candidates.Add(item.Uid);
     }
 
     /// <summary>RebuildPool (@0x140cb5970): pool and selection emptied; with the pet each card but the summoned one and the pet
@@ -319,7 +318,7 @@ public sealed class PetComposePage : PetSystemTab
                 (eb, ex) = PetFormulas.EnchantExp(pet.Rarity, item.Rarity, Level(item), Exp(item), (uint)counter, limit, (ushort)data.LevelLimit);
                 counter++;
             }
-            else if (ItemTags.ByName(data.StringTag) == PetExpTag && data.FunctionArgs.Count > 0)
+            else if (data.IsPetExp && data.FunctionArgs.Count > 0)
                 eb = (uint)data.FunctionArgInt(0, 0);
             b += eb * (uint)n;
             bonus += ex * (uint)n;

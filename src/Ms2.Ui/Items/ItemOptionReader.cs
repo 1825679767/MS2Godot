@@ -8,9 +8,10 @@ namespace Ms2.Ui.Items;
 /// </summary>
 public readonly record struct OptionValue(int Value, float Rate, bool Global)
 {
-    /// <summary>BaseOption::HasRate: the rate is not 0.</summary>
-    public bool HasRate => MathF.Abs(Rate) >= 1e-6f;
-    public bool IsSet => Value != 0 || HasRate;
+    /// <summary>BaseOption::HasRate: the rate is not 0. On the GMS2 client (StatOption::HasRate, GMS2_64 @0x1402391d0) it is above 0.</summary>
+    public bool HasRate => Global ? Rate > 1.1920929e-7f : MathF.Abs(Rate) >= 1e-6f;
+    /// <summary>The option counts. On the GMS2 client a value below 0 does not (StatOption::HasValue, GMS2_64 @0x1402391c0).</summary>
+    public bool IsSet => (Global ? Value > 0 : Value != 0) || HasRate;
     /// <summary>GetTextValue: what the option's text shows, the rate in percent, else the value.</summary>
     public float TextValue => HasRate ? Rate * 100.0f : Value;
     /// <summary>GetAmount: the rate, else the value.</summary>
@@ -86,10 +87,12 @@ public static class ItemOptionReader
         if (IsGlobal(o)) (stat != -1 ? o.StatRate : o.SpecialRate)[group][stat != -1 ? stat : special] = asRate ? units / 1000.0f : 0f;
     }
 
-    /// <summary>CItemStatus::CopyGroup2From and its like: every option of the group, with its rate.</summary>
+    /// <summary>CItemOption::CopyGroup2From (@0x1405cc480) and its like: the group becomes the other's, every option with its rate.</summary>
     public static void CopyGroup(ItemOptions from, ItemOptions to, int group)
     {
         if (from == null || to == null || group >= from.Stat.Length || group >= to.Stat.Length) return;
+        to.Stat[group].Clear(); to.Special[group].Clear();
+        if (IsGlobal(to)) { to.StatRate[group].Clear(); to.SpecialRate[group].Clear(); }
         foreach (var (stat, special, v) in Group(from, group)) Put(to, group, stat, special, v);
     }
 

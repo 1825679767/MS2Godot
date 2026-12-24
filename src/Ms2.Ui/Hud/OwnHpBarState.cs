@@ -62,6 +62,8 @@ public sealed class OwnHpBarState
     public bool Dead => dead;
     /// <summary>PCBase::vfunc_65 (m_unk_160 != 0): battle stance.</summary>
     public bool InBattle => battle;
+    /// <summary>The own PC's hp and max hp as last told, whether or not the bar exists.</summary>
+    public (long Cur, long Max) ActorHp => (actorCur, actorMax);
     /// <summary>UIHpBar::Entity m_a0: entity's current HP (0 before creation/first update).</summary>
     public long Cur => cur;
     /// <summary>UIHpBar::Entity m_a8: entity's max HP (0 before creation/first update).</summary>
@@ -84,14 +86,16 @@ public sealed class OwnHpBarState
 
     /// <summary>CSceneStateGame::OnAddUser (scenestategame.cpp:11184-11214) -&gt; MyPC::vfunc_10 -&gt; PC::vfunc_10
     /// (@0x141651370, pc.cpp:807-809): records spawn HP, battle stance and dead flag on the actor; activates via
-    /// UpdateHpBar(false) only when spawned hurt (<c>hpCur != hpMax</c>).</summary>
-    public void Spawn(long hpCur, long hpMax, bool inBattle, bool isDead, bool displayMyHpGauge)
+    /// UpdateHpBar(false) only when spawned hurt (<c>hpCur != hpMax</c>). On a global session's Mushking Royale field
+    /// (<paramref name="survival"/>) PC::vfunc_12 (@gms 0x140b988a0) runs UpdateHpBar(true): active and shown at full HP too.</summary>
+    public void Spawn(long hpCur, long hpMax, bool inBattle, bool isDead, bool displayMyHpGauge, bool survival = false)
     {
         actorCur = hpCur;
         actorMax = hpMax;
         battle = inBattle;
         dead = isDead;
-        if (hpCur != hpMax) UpdateHpBar(displayMyHpGauge);
+        if (hpCur != hpMax || survival) UpdateHpBar(displayMyHpGauge);
+        if (survival && active) shown = true;
     }
 
     /// <summary>PCBase::SetEmotion (@0x14166ce70, pcbase.cpp:1268-1274) -&gt; MyPC::vfunc_66 -&gt; PC::vfunc_66
@@ -166,14 +170,17 @@ public sealed class OwnHpBarState
     /// One frame check (<c>UIHudEntity::vfunc_15</c> @0x140f49950 + <c>UIHpBar::Entity::vfunc_8</c> @0x141991da0 +
     /// <c>FUN_1419923f0</c> @0x1419923f0 + <c>TimerEntity::vfunc_8</c> @0x140f49540 + <c>Entity::vfunc_8</c> @0x140f490b0):
     /// returns true when the own PC's head HP bar should be drawn this frame, false when it should be hidden.
+    /// <paramref name="survivalHidden"/> is set on a global session's Mushking Royale field only: whether the PC has a hide reason,
+    /// which alone decides there (<see cref="PcHpBarRules.SurvivalHidden"/>).
     /// </summary>
     public bool ShouldDraw(double deltaSec, bool displayMyHpGauge, bool rideHidesTag = false, bool hasPvpPoint = false,
-        bool buffHidden = false, bool culled = false, bool observer = false, bool far = false)
+        bool buffHidden = false, bool culled = false, bool observer = false, bool far = false, bool? survivalHidden = null)
     {
         if (timerLeft > 0) timerLeft = Math.Max(0, timerLeft - deltaSec * 1000.0);
         if (!created || !active) return false;
         if (!displayMyHpGauge) return false;              // FUN_1419923f0 (uihpbar.cpp:326-329)
         if (!shown || dead) return false;                 // vfunc_8 (uihpbar.cpp:191-195)
+        if (survivalHidden is { } gone) return !gone;
         if (rideHidesTag) return false;                   // vfunc_8 (uihpbar.cpp:205-212)
         if (hasPvpPoint) return !buffHidden;              // vfunc_8 (uihpbar.cpp:213-219)
         if (battle || actorCur != actorMax) return true;  // vfunc_8 (uihpbar.cpp:220-223)

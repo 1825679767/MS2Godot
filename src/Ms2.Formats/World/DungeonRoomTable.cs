@@ -55,10 +55,14 @@ public sealed class DungeonRoomTable
     {
         inUse = new(balance, set =>
         {
-            var rows = ownRooms.Values.Select(r => (Own: r, Server: set.Row(BalanceSection.Dungeon, r.Id, DungeonRoomData.ServerNumbers)))
-                .Select(r => (Sent: r.Server != null, r.Own, InUse: r.Own.With(r.Server, this.constants))).ToList();
-            set.Compare(nameof(BalanceSection.Dungeon), rows);
-            return new Rooms(rows.Select(r => r.InUse));
+            var inUse = new List<DungeonRoomData>(ownRooms.Count);
+            foreach (var own in ownRooms.Values)
+                inUse.Add(own.With(set.Row(BalanceSection.Dungeon, own.Id, DungeonRoomData.ServerNumbers), this.constants));
+            // only for a server's set: the rows of three would be compiled in every field load for a comparison with nothing
+            if (!set.IsEmpty)
+                set.Compare(nameof(BalanceSection.Dungeon), ownRooms.Values.Select((own, i) =>
+                    (set.Row(BalanceSection.Dungeon, own.Id, DungeonRoomData.ServerNumbers) != null, own, inUse[i])));
+            return new Rooms(inUse);
         });
         this.constants = constants ?? new ClientConstants(Array.Empty<KeyValuePair<string, string>>());
         collect ??= LastOfKey;
@@ -455,6 +459,9 @@ public sealed class DungeonRoomData
     public int CustomMonsterLevel;
     public bool ChaosDamageMeter, IsMoveOutToBackupField;
     public int DungeonHelperRequireClearCount;
+    /// <summary>dungeonHelperManualChange and isUseFindMember, two columns only the global client reads (GMS2 DungeonRoom::Load
+    /// @0x140280ce0): the player becomes a helper of the room by the change button, and the room's helpers may look for members.</summary>
+    public bool DungeonHelperManualChange, IsUseFindMember;
     public List<uint> FindHelperRewardDropBoxIds = new();
     public bool IsUseRandomMatch, IsDisableRandomMatch, IsLeaveAfterCloseReward;
     public List<uint> PartyMissions = new(), UserMissions = new();
@@ -499,12 +506,17 @@ public sealed class DungeonRoomData
     void ReadGms2(XElement e)
     {
         playType = XmlAttr.Str(e, "playType")?.ToLowerInvariant() switch { "limitreward" => 1, "limitenter" => 2, _ => 0 };
+        XmlAttr.Bool(e, "dungeonHelperManualChange", ref DungeonHelperManualChange);
+        XmlAttr.Bool(e, "isUseFindMember", ref IsUseFindMember);
         cooldownType = XmlAttr.Str(e, "cooldownType")?.ToLowerInvariant() switch { "dayofweeks" => 1, "nextday" => 2, _ => 0 };
         XmlAttr.UIntList(e, "rewardUnlimitedDropBoxIds", RewardUnlimitedDropBoxIds);
         RewardDropBoxIds.AddRange(RewardUnlimitedDropBoxIds);
     }
 
     int? playType, cooldownType;                                        // only a room of the global data has them
+
+    /// <summary>The room comes from the global client's data, whose rules differ from the Korean client's.</summary>
+    public bool IsGlobal => playType != null;
 
     public static DungeonRoomData Load(XElement e, ClientConstants constants, bool gms2 = false)
     {
@@ -583,6 +595,7 @@ public sealed class DungeonRoomData
         XmlAttr.UInt(e, "dungeonScaleStatID", ref r.DungeonScaleStatId);
         r.rowPartyOnly = r.IsPartyOnly;
         r.IsPartyOnly = r.PartyOnly(constants);
+        r.easyHelpLevel = EasyHelpLevel(constants);
         if (r.BossRankingType == 0 && r.BossRanking != 0) r.BossRankingType = 1;   // "use kill type as default"
         return r;
     }
@@ -592,6 +605,26 @@ public sealed class DungeonRoomData
     /// <summary>ApplyConstants (@0x14031e840): the constant DisableSoloPlayHighLevelDungeon makes a group 1 room from level 50 one for parties.</summary>
     bool PartyOnly(ClientConstants constants) =>
         rowPartyOnly || constants.Int("DisableSoloPlayHighLevelDungeon", 0) != 0 && GroupType == 1 && LimitPlayerLevel >= 50;
+
+    int easyHelpLevel = EasyHelpLevelDefault;
+    const int EasyHelpLevelDefault = 50;                                // unit_1402ab440_constantsblocks.cpp:1198
+    static int EasyHelpLevel(ClientConstants constants) => constants.Int("FindDungeonHelpEasyDungeonLevel", EasyHelpLevelDefault);
+
+    /// <summary>DungeonRecordManagerCli::CanClaimHelperReward (@0x140b223d0, dungeonrecordcli.cpp:553) for a room with a row: who counts as
+    /// the room's expert, may join a party as its helper and gets the helper's reward.
+    /// <para>Korean client: the room has a helper clear count, the player has that many clears and flag bit 0 of the record.</para>
+    /// <para>Global client (GMS2 @0x1405d56a0): a match room (group 1) under the constant FindDungeonHelpEasyDungeonLevel takes every player
+    /// from that level on; else the clears must reach the count (which may be 0), and the flag is asked only for a room with
+    /// dungeonHelperManualChange.</para></summary>
+    /// <param name="clears">The record's total clears (Get5c), 0 without a record.</param>
+    /// <param name="flags">The record's flag byte, 0 without a record.</param>
+    public bool CanClaimHelperReward(int clears, byte flags, int playerLevel)
+    {
+        bool flag = (flags & 1) != 0;                                   // TestFlag(0) @0x14031b940
+        if (!IsGlobal) return DungeonHelperRequireClearCount != 0 && clears >= DungeonHelperRequireClearCount && flag;
+        if (GroupType == 1 && LimitPlayerLevel < easyHelpLevel && playerLevel >= easyHelpLevel) return true;
+        return clears >= DungeonHelperRequireClearCount && (!DungeonHelperManualChange || flag);
+    }
 
     /// <summary>How many numbers a server sends of a room (<see cref="BalanceSection.Dungeon"/>).</summary>
     internal const int ServerNumbers = 12;
@@ -616,6 +649,7 @@ public sealed class DungeonRoomData
             r.CooldownValue = (int)n[11];
         }
         r.IsPartyOnly = r.PartyOnly(constants);
+        r.easyHelpLevel = EasyHelpLevel(constants);
         return SameNumbers(r) ? this : r;
     }
 
@@ -623,7 +657,7 @@ public sealed class DungeonRoomData
         RewardCount == r.RewardCount && SubRewardCount == r.SubRewardCount && RewardExp == r.RewardExp && RewardExpRate.Equals(r.RewardExpRate)
         && RewardMeso == r.RewardMeso && DurationSeconds == r.DurationSeconds && MinUserCount == r.MinUserCount && MaxUserCount == r.MaxUserCount
         && GearScore == r.GearScore && LimitPlayerLevel == r.LimitPlayerLevel && DefaultRevivalLimitCount == r.DefaultRevivalLimitCount
-        && CooldownValue == r.CooldownValue && IsPartyOnly == r.IsPartyOnly;
+        && CooldownValue == r.CooldownValue && IsPartyOnly == r.IsPartyOnly && easyHelpLevel == r.easyHelpLevel;
 
     /// <summary>ParseBossRankingType (dungeonroom.cpp, case-insensitive).</summary>
     public static int ParseBossRankingType(string s) => s.ToLowerInvariant() switch

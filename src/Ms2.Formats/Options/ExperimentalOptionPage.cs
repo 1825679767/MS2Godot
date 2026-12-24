@@ -1192,6 +1192,10 @@ public static class ExperimentalOptionPage
                 SoundMix.DefaultOtherPlayersVolume, SoundMix.MinOtherPlayersVolume, SoundMix.MaxOtherPlayersVolume, 5, "%"),
             B(NightModeOptions.Key, "m_nightMode", "Night mode",
                 "Softens loud hits so speech stays clear. Applies at once."),
+            B(MasterLimiterOptions.Key, "m_masterLimiter", "Loud sound limiter",
+                "Catches peaks before they crackle. Applies at once.", def: true),
+            B(SoundCurve.Key, "m_softVolumeSteps", "Softer low volume steps",
+                "Low steps play quieter, step 10 is unchanged. Applies at once."),
         }),
         (OwnOptionTab.Sound, "Music", new[]
         {
@@ -1252,7 +1256,7 @@ public static class ExperimentalOptionPage
             B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
                 "Full-length toasts, no repeat count. Applies at once."),
             B("original_inventory", "m_originalInventory", "Original windows",
-                "Bag, character, npc talk, item tooltips. Applies at next open."),
+                "Bag, shop, skills, chat, npc talk, tooltips, minimap and more."),
             B("system_cursor", "m_systemCursor", "System cursor",
                 "OS draws the game cursor (no lag). Applies at once."),
             Drop("cursor_size", "m_cursorSize", "Cursor size",
@@ -1423,7 +1427,7 @@ public static class ExperimentalOptionPage
                 "Auto shows them on a touch device. Applies at once.",
                 (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             Drop(TouchOptions.WindowsKey, "m_touchWindows", "Phone windows",
-                "Large windows for fingers. From the next one opened.",
+                "Large windows for fingers. Used from the next window on.",
                 (int)TouchOptions.Mode.Auto, TouchOptions.ModeLabels, TouchOptions.ModeValues),
             Slide(TouchOptions.SizeKey, "m_touchSize", "Button size",
                 "Size of the stick and the buttons. Applies at once.",

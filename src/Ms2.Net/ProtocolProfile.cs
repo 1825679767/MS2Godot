@@ -10,14 +10,14 @@ public sealed class ProtocolProfile {
     public string Name { get; }
     /// <summary>The client version the server hello must carry (CNetworkService::OnRequestVersion checks it) and the cipher is keyed with.</summary>
     public uint Version { get; }
-    readonly Dictionary<Inbound, ushort> inbound;
-    readonly Dictionary<Outbound, ushort> outbound;
-    readonly Dictionary<ushort, Inbound> inboundByNumber;
+    readonly InboundNumbers inbound;
+    readonly OutboundNumbers outbound;
+    readonly InboundOps inboundByNumber;
 
-    public ProtocolProfile(string name, uint version, IReadOnlyDictionary<Inbound, ushort> inbound, IReadOnlyDictionary<Outbound, ushort> outbound) {
+    public ProtocolProfile(string name, uint version, InboundNumbers inbound, OutboundNumbers outbound) {
         Name = name; Version = version;
-        this.inbound = new(inbound); this.outbound = new(outbound);
-        inboundByNumber = this.inbound.ToDictionary(kv => kv.Value, kv => kv.Key);
+        this.inbound = inbound; this.outbound = outbound;
+        inboundByNumber = inbound.ByNumber();
     }
 
     /// <summary>The same opcode tables under another name, one dialect of the profile's servers.</summary>
@@ -36,9 +36,7 @@ public sealed class ProtocolProfile {
     public bool ExtendedValues { get; }
 
     /// <summary>The numbers the enums carry.</summary>
-    public static readonly ProtocolProfile Kms2525 = new("KMS2 2525", 2525,
-        Enum.GetValues<Inbound>().ToDictionary(o => o, o => (ushort) o),
-        Enum.GetValues<Outbound>().ToDictionary(o => o, o => (ushort) o));
+    public static readonly ProtocolProfile Kms2525 = new("KMS2 2525", 2525, InboundNumbers.OfEnum(), OutboundNumbers.OfEnum());
 
     /// <summary>GMS2 (the server hello carries version 12): the numbers of the Maple2 upstream server's SendOp / RecvOp tables, see <see cref="Gms2Opcodes"/>.</summary>
     public static readonly ProtocolProfile Gms2 = new("GMS2 12", 12, Gms2Opcodes.InboundNumbers, Gms2Opcodes.OutboundNumbers);
@@ -67,10 +65,10 @@ public sealed class ProtocolProfile {
     /// <summary>The profile new channels use until the hello is read.</summary>
     public static ProtocolProfile Default => Kms2525;
 
-    public ushort Number(Inbound op) => inbound.TryGetValue(op, out var n) ? n : throw new KeyNotFoundException($"{Name}: no inbound number for {op}");
-    public ushort Number(Outbound op) => outbound.TryGetValue(op, out var n) ? n : throw new KeyNotFoundException($"{Name}: no outbound number for {op}");
+    public ushort Number(Inbound op) => inbound.TryGet(op, out var n) ? n : throw new KeyNotFoundException($"{Name}: no inbound number for {op}");
+    public ushort Number(Outbound op) => outbound.TryGet(op, out var n) ? n : throw new KeyNotFoundException($"{Name}: no outbound number for {op}");
     /// <summary>True when the profile has a number for the outbound op (Number throws otherwise).</summary>
-    public bool Has(Outbound op) => outbound.ContainsKey(op);
-    public bool TryInbound(ushort number, out Inbound op) => inboundByNumber.TryGetValue(number, out op);
-    public bool Is(ushort number, Inbound op) => inbound.TryGetValue(op, out var n) && n == number;
+    public bool Has(Outbound op) => outbound.TryGet(op, out _);
+    public bool TryInbound(ushort number, out Inbound op) => inboundByNumber.TryGet(number, out op);
+    public bool Is(ushort number, Inbound op) => inbound.TryGet(op, out var n) && n == number;
 }

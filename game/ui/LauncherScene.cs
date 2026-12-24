@@ -1,443 +1,373 @@
-using System.Diagnostics;
 using Godot;
+using Ms2.Formats.Pack;
 using Ms2.Ui.Launch;
+using Ms2.Ui.Phone;
+using Ms2Godot.Ui.Launch;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// MS2Godot's own pre-login page: single player (the offline flow, unchanged) or a saved login server. The client has no
-/// such page, so there is nothing to cite; this screen is native Godot Controls, not a client movie.
-/// The list is user://servers.json, edited in the Add/Edit dialog and checked on open and on Refresh by a TCP connect
-/// off the main thread with a short timeout. Enter activates the focused control; Esc closes the dialog, or quits here.
+/// MS2Godot's own page before the login: the saved login servers, or single player (the offline flow). The client has no such page;
+/// this one is drawn with its art over the backdrop the login screen shows next. The list is user://servers.json. What the page does
+/// is in <see cref="ServerBrowser"/>, how it looks in a <see cref="ServerPage"/>: a window on a desktop, a full page on a phone, and
+/// plain controls when the packs lack the art or cannot be read.
 /// Args after `--`: --launcher-shots DIR saves the empty list, a two-entry list and the add dialog, then quits.
 /// </summary>
-public partial class LauncherScene : Control
+public partial class LauncherScene : Control, ILanguageScene
 {
     /// <summary>Single player was pressed: the flow starts the offline client.</summary>
     public static event Action SinglePlayer;
-    /// <summary>A saved entry's Connect was pressed: the flow starts the live mode against its address.</summary>
+    /// <summary>A saved server is to be connected to: the flow starts the live mode against its address.</summary>
     public static event Action<string, int> Connect;
 
-    /// <summary>A connect attempt gives up after this long; the check is a reachability probe, not a login.</summary>
-    const int ProbeMilliseconds = 800;
+    static readonly Color Ground = new("14181f");
 
-    // The game's UI fallback font list (UiAssets.Fallback); the launcher drew no client movie, so it borrows neither
-    // the movie font nor its art.
-    static readonly string[] FontNames = { "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans", "DejaVu Sans", "sans-serif" };
+    ServerBrowser servers;
+    UiAssets assets;
+    Prepared art;
+    ServerPage page;
+    Control behind;
+    MovieClipNode background;
+    ServerLogo logo;
+    LoginBackground.Measure backgroundSize;
+    FrontEndOptions options;
+    bool plain;             // the art cannot be used
+    bool made;              // a page was made with it
 
-    static readonly Color Background = new("14181f");
-    static readonly Color PanelColor = new("1e242e");
-    static readonly Color MutedColor = new("98a4b5");
-    static readonly Color ErrorColor = new("ff7a7a");
-    static readonly Color ReachableColor = new("7fd8a2");
-    static readonly Color UnreachableColor = new("f0a35e");
+    internal ServerBrowser Servers => servers;
+    internal ServerPage Page => page;
+    /// <summary>The options dialog of this page, null until it was opened.</summary>
+    public FrontEndOptions Options => options;
 
-    sealed class Row
+    /// <summary>Asks a server whether it answers; a check puts its own answers here before the scene enters the tree.</summary>
+    internal Func<string, int, CancellationToken, Task<ServerAnswer>> Probe = ServerProbe.Ask;
+
+    // ---- what is read before the page comes
+
+    /// <summary>What the page needs of the client's data, being read on workers. The window's art is null on a phone, whose page has its own.</summary>
+    sealed record Prepared(UiAssets Assets, bool Phone, Task<Backdrop> Backdrop, Task<NativeWindowArt> Window, Task<NativeWindowArt> Boxes, Task<NativeWindowArt> Logo);
+    /// <summary>The backdrop's movie, and its atlases on their way.</summary>
+    sealed record Backdrop(UiMovie Movie, UiAssets.AtlasReads Reads);
+    static Prepared ahead;
+
+    /// <summary>Starts reading what the page draws, for a start that goes to it: the screen's other layers load meanwhile.</summary>
+    internal static void Prepare()
     {
-        public Label Status;
-        public Button Connect;
-        public Button Edit;
-        public Button Remove;
+        if (ahead != null || string.IsNullOrEmpty(Settings.DataDir)) return;
+        try
+        {
+            var assets = new UiAssets(PackSet.Shared(Settings.DataDir));
+            AtlasCache.ReadsCache(assets.Packs);        // opens the cache here, before the workers read in it
+            string movie = Flow.GameFlow.SelectedLoginBgDay is { Length: > 0 } url ? LoginBackground.MovieName(url) : null;
+            var backdrop = movie == null ? null : Task.Run(() => { var m = new UiMovie(assets, movie); return new Backdrop(m, assets.ReadAtlases(m.AtlasFiles(), movie)); });
+            var window = ((SceneTree)Engine.GetMainLoop()).Root;
+            bool phone = PhoneUi.Chosen(window);
+            assets.ReadTextFonts();
+            Task.Run(CompileBackdrop);
+            Task.Run(phone ? CompilePhone : CompileDesktop);
+            if (phone) PhoneUi.Start(assets, window, ServerPhoneWindow.Width);
+            ahead = new Prepared(assets, phone, backdrop, phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.Movie, ServerCanvas.Ask),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes),
+                phone ? null : NativeWindowArt.StartPage(assets, ServerLogo.Movie, ServerLogo.Ask));
+        }
+        catch (Exception e) { GD.PushWarning("launcher: the client's data cannot be opened: " + e.Message); }
     }
 
-    ServerList store;
-    string storePath;
-    VBoxContainer rowsBox;
-    Label empty, summary;
-    Button single, add, refresh;
-    readonly List<Row> rows = new();
+    // the first of the client's movies and of the native windows is drawn here, so their code is compiled here first
+    static void CompileBackdrop() => CodeAhead.Compile(typeof(UiMovie), typeof(UiScope), typeof(UiBuilder), typeof(MovieClipNode), typeof(ShapeDraw), typeof(ShapeNode), typeof(LoginBackground));
+    static void CompileDesktop() => CodeAhead.Compile(typeof(ServerCanvas), typeof(NativeWindowCanvas), typeof(TextPainter), typeof(TextNode), typeof(GlyphShadow), typeof(ShapedGlyphs), typeof(FauxStyle), typeof(DrawLayer), typeof(NativePictures), typeof(NativePicture), typeof(PaintStyle),
+        typeof(ServerWindow), typeof(ServerBrowser), typeof(LauncherScene), typeof(ServerDesktopPage), typeof(ServerFields), typeof(ServerLogo));
+    static void CompilePhone() => CodeAhead.Compile(typeof(ServerPhonePage), typeof(ServerPhoneWindow), typeof(PhonePainter), typeof(PhoneInk), typeof(PhoneArt), typeof(PhoneKit), typeof(PhoneWindow), typeof(NativeWindowCanvas), typeof(TextPainter), typeof(TextNode), typeof(GlyphShadow), typeof(ShapedGlyphs), typeof(FauxStyle), typeof(DrawLayer), typeof(NativePictures),
+        typeof(NativePicture), typeof(PaintStyle), typeof(ServerBrowser), typeof(LauncherScene), typeof(ServerFields));
 
-    Control overlay;
-    Label dialogTitle, dialogError;
-    LineEdit nameEdit, addressEdit;
-    Button dialogOk;
-    int editingIndex = -1;
+    static Prepared Take()
+    {
+        Prepare();
+        var a = ahead;
+        ahead = null;
+        return a;
+    }
 
-    string shotDir;
-    int generation;
-    // owned by the scene: cancelled when it leaves the tree, so a pending probe stops and writes nothing to freed controls
-    readonly CancellationTokenSource life = new();
+    /// <summary>What the page read stays until the login screen has it: that one shows the same backdrop.</summary>
+    static UiAssets left;
+    internal static UiAssets TakeAssets(PackSet packs)
+    {
+        var a = left;
+        left = null;
+        return a != null && a.Packs == packs && a.Language == GameOptions.StringLanguage ? a : null;
+    }
+
+    // ---- the scene
+
+    public override void _EnterTree()
+    {
+        LobbyLayout.UseWindowPixels(this);
+        UiScale.SetOptionScale(1f);     // as the login screen
+    }
 
     public override void _Ready()
     {
-        var args = TestHooks.Args();
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.LAUNCHER_SHOTS) shotDir = args[i + 1];
-
-        storePath = ProjectSettings.GlobalizePath("user://" + ServerList.DefaultFileName);
-        store = ServerList.Load(storePath);
-
         SetAnchorsPreset(LayoutPreset.FullRect);
-        Theme = MakeTheme();
-        Build();
-        RebuildRows();
+        MouseFilter = MouseFilterEnum.Ignore;
+        RenderingServer.SetDefaultClearColor(Ground);
+        SetProcess(false);
+        behind = new Control { Name = "Behind", MouseFilter = MouseFilterEnum.Ignore };
+        behind.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(behind);
+
+        string path = ProjectSettings.GlobalizePath("user://" + ServerList.DefaultFileName);
+        servers = new ServerBrowser(ServerList.Load(path), path)
+        {
+            Streaming = () => Settings.StreamerMode, Probe = Probe,
+            Connecting = (host, port) => Connect?.Invoke(host, port),
+            SinglePlayer = () => SinglePlayer?.Invoke(),
+            Quitting = () => GetTree().Quit(0),
+            NotSaved = why => GD.PushWarning("launcher: the server list is not saved: " + why),
+        };
+        art = Take();
+        assets = art?.Assets;
+        plain = art == null;
+        if (!plain)
+        {
+            servers.Text = key => LaunchText.Of(key, assets.Str);
+            servers.Options = OpenOptions;
+        }
+        BuildPage();
+        _ = AddBackdrop();
+        servers.Refresh();
+
         StreamerModeBadge.Ensure(this);
         if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
         Settings.StreamerModeChanged += OnStreamerModeChanged;
-        single.GrabFocus();
-        FrontEndPadWatch.Attach(this);
+        GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
+        // whether a pad is on stands in the options, whose defaults are in the packs: the page works without them
+        try { FrontEndPadWatch.Attach(this); }
+        catch (Exception e) { GD.PushWarning("launcher: no pad: " + e.Message); }
+        var args = TestHooks.Args();
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.LAUNCHER_SHOTS) shotDir = args[i + 1];
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
-    }
-
-    public override void _Input(InputEvent e) => FrontEndPadWatch.OnInput(this, e);
-
-    void OnStreamerModeChanged(bool on)
-    {
-        if (on && overlay != null && overlay.Visible && editingIndex >= 0) CloseDialog();
-        RebuildRows();
-    }
-
-    // ---- layout ------------------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// The game's UI loads its font from the client's Gfx font library into the AS3 movies; there is no native-UI font
-    /// theme, so the launcher uses the system font list that backs those movies and sizes its own Controls in a theme.
-    /// </summary>
-    static Theme MakeTheme()
-    {
-        var theme = new Theme
-        {
-            DefaultFont = UiAssets.ControlFont(new SystemFont
-            {
-                FontNames = FontNames,
-                Antialiasing = TextServer.FontAntialiasing.Gray,
-            }),
-            DefaultFontSize = UiAssets.ScaledControlSize(17),
-        };
-        var panel = new StyleBoxFlat { BgColor = PanelColor, CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8 };
-        panel.SetContentMarginAll(28);
-        theme.SetStylebox("panel", "PanelContainer", panel);
-        return theme;
-    }
-
-    void Build()
-    {
-        var backdrop = new ColorRect { Color = Background, MouseFilter = MouseFilterEnum.Ignore };
-        backdrop.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(backdrop);
-
-        var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(center);
-
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(940, 0) };
-        center.AddChild(panel);
-
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 12);
-        panel.AddChild(box);
-
-        var title = new Label { Text = "MS2Godot" };
-        title.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(30));
-        box.AddChild(title);
-
-        var subtitle = Muted("Choose a login server, or play offline. The server list is kept in your user data folder.");
-        box.AddChild(subtitle);
-
-        single = new Button { Text = "Single player" };
-        single.CustomMinimumSize = new Vector2(0, 42);
-        single.Pressed += () => SinglePlayer?.Invoke();
-        box.AddChild(single);
-
-        box.AddChild(new HSeparator());
-
-        var header = new HBoxContainer();
-        header.AddThemeConstantOverride("separation", 8);
-        var headerLabel = new Label { Text = "Servers", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        headerLabel.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(20));
-        header.AddChild(headerLabel);
-        add = new Button { Text = "Add server" };
-        add.Pressed += OpenAddDialog;
-        header.AddChild(add);
-        refresh = new Button { Text = "Refresh" };
-        refresh.Pressed += RefreshStatuses;
-        header.AddChild(refresh);
-        box.AddChild(header);
-
-        empty = Muted("No servers saved yet. Add one with Add server.");
-        box.AddChild(empty);
-
-        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 286), SizeFlagsVertical = SizeFlags.ExpandFill };
-        scroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled;
-        box.AddChild(scroll);
-        rowsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        rowsBox.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(rowsBox);
-
-        summary = Muted("");
-        box.AddChild(summary);
-
-        var hint = Muted("Tab: move between controls  ·  Enter: connect or start  ·  Esc: quit");
-        hint.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(14));
-        box.AddChild(hint);
-
-        BuildDialog();
-    }
-
-    void BuildDialog()
-    {
-        overlay = new Control { Visible = false, MouseFilter = MouseFilterEnum.Stop };
-        overlay.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(overlay);
-
-        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.62f), MouseFilter = MouseFilterEnum.Stop };
-        dim.SetAnchorsPreset(LayoutPreset.FullRect);
-        overlay.AddChild(dim);
-
-        var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
-        overlay.AddChild(center);
-
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(520, 0) };
-        center.AddChild(panel);
-
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 10);
-        panel.AddChild(box);
-
-        dialogTitle = new Label { Text = "Add server" };
-        dialogTitle.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(22));
-        box.AddChild(dialogTitle);
-        box.AddChild(Muted("The address is the login server, as host:port."));
-
-        box.AddChild(new Label { Text = "Name" });
-        nameEdit = new LineEdit { PlaceholderText = "Name" };
-        nameEdit.CustomMinimumSize = new Vector2(0, 38);
-        box.AddChild(nameEdit);
-
-        box.AddChild(new Label { Text = "Address" });
-        addressEdit = new LineEdit { PlaceholderText = "host:port" };
-        addressEdit.CustomMinimumSize = new Vector2(0, 38);
-        addressEdit.TextSubmitted += _ => OnDialogOk();
-        box.AddChild(addressEdit);
-
-        dialogError = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        dialogError.AddThemeColorOverride("font_color", ErrorColor);
-        box.AddChild(dialogError);
-
-        var buttons = new HBoxContainer();
-        buttons.Alignment = BoxContainer.AlignmentMode.End;
-        buttons.AddThemeConstantOverride("separation", 8);
-        var cancel = new Button { Text = "Cancel" };
-        cancel.Pressed += CloseDialog;
-        dialogOk = new Button { Text = "Add" };
-        dialogOk.Pressed += OnDialogOk;
-        buttons.AddChild(cancel);
-        buttons.AddChild(dialogOk);
-        box.AddChild(buttons);
-
-        nameEdit.TextSubmitted += _ => addressEdit.GrabFocus();
-    }
-
-    static Label Muted(string text)
-    {
-        var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        l.AddThemeColorOverride("font_color", MutedColor);
-        return l;
-    }
-
-    // ---- the list ----------------------------------------------------------------------------------------------------
-
-    void RebuildRows()
-    {
-        generation++;                          // results from an older check belong to rows that are gone
-        for (int i = 0; i < rowsBox.GetChildCount(); i++) rowsBox.GetChild(i).QueueFree();
-        rows.Clear();
-        for (int i = 0; i < store.Count; i++) rows.Add(AddRow(i, store.Entries[i]));
-        empty.Visible = store.Count == 0;
-        summary.Text = store.Count == 0 ? "" : $"{store.Count} server{(store.Count == 1 ? "" : "s")} saved.";
-        RefreshStatuses();
-    }
-
-    Row AddRow(int index, ServerEntry entry)
-    {
-        var row = new Row();
-        var box = new HBoxContainer();
-        box.AddThemeConstantOverride("separation", 8);
-        rowsBox.AddChild(box);
-
-        bool sm = Settings.StreamerMode;
-        string shownName = Ms2.Formats.Options.StreamerMode.WorldName(entry.Name, sm);
-        string shownAddress = Ms2.Formats.Options.StreamerMode.ServerAddress(entry.Address, sm);
-        var name = new Label { Text = shownName, ClipText = true, CustomMinimumSize = new Vector2(200, 0), TooltipText = shownName, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        box.AddChild(name);
-
-        var address = new Label { Text = shownAddress, ClipText = true, CustomMinimumSize = new Vector2(170, 0) };
-        address.AddThemeColorOverride("font_color", MutedColor);
-        box.AddChild(address);
-
-        row.Status = new Label { Text = "", CustomMinimumSize = new Vector2(180, 0) };
-        row.Status.AddThemeColorOverride("font_color", MutedColor);
-        box.AddChild(row.Status);
-
-        row.Connect = new Button { Text = "Connect" };
-        row.Connect.CustomMinimumSize = new Vector2(92, 34);
-        row.Connect.Pressed += () => ConnectPressed(index);
-        box.AddChild(row.Connect);
-
-        row.Edit = new Button { Text = "Edit" };
-        row.Edit.CustomMinimumSize = new Vector2(70, 34);
-        row.Edit.Pressed += () => OpenEditDialog(index);
-        box.AddChild(row.Edit);
-
-        row.Remove = new Button { Text = "Remove" };
-        row.Remove.CustomMinimumSize = new Vector2(96, 34);
-        row.Remove.Pressed += () => RemovePressed(index);
-        box.AddChild(row.Remove);
-        return row;
-    }
-
-    void ConnectPressed(int index)
-    {
-        if (index < 0 || index >= store.Count) return;
-        var entry = store.Entries[index];
-        Connect?.Invoke(entry.Host, entry.Port);
-    }
-
-    void RemovePressed(int index)
-    {
-        if (!store.RemoveAt(index)) return;
-        bool saved = store.Save(storePath, out string problem);
-        RebuildRows();
-        if (!saved) summary.Text = problem;
-    }
-
-    // ---- reachability ------------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// One TCP connect per entry, all at once, off the main thread with <see cref="ProbeMilliseconds"/>. Only a saved
-    /// entry is ever contacted, and only the connect: no login and no packet. Runs on open and on Refresh, never per frame.
-    /// </summary>
-    async void RefreshStatuses()
-    {
-        int gen = ++generation;
-        refresh.Disabled = true;
-        foreach (var row in rows) { row.Status.Text = "checking"; row.Status.AddThemeColorOverride("font_color", MutedColor); }
-        var tasks = new List<Task>(rows.Count);
-        for (int i = 0; i < rows.Count; i++) tasks.Add(Probe(i, gen));
-        await Task.WhenAll(tasks);
-        if (gen != generation || !IsInstanceValid(refresh) || !IsInstanceValid(summary)) return;
-        refresh.Disabled = false;
-        summary.Text = rows.Count == 0 ? "" : $"{rows.Count} server{(rows.Count == 1 ? "" : "s")} saved.";
     }
 
     public override void _ExitTree()
     {
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
-        generation++;
-        life.Cancel();
+        GetViewport().SizeChanged -= QueueRelayout;
+        UiScale.Changed -= QueueRelayout;
+        servers.Close();
+        if (logo == null && art?.Logo is { IsCompletedSuccessfully: true } unused) unused.Result.EndReads();     // no room for it
+        left = assets;
     }
 
-    async Task Probe(int index, int gen)
+    // ---- the looks
+
+    /// <summary>The page in the look for this screen; the plain one when the art of the others is not whole.</summary>
+    void BuildPage()
     {
-        if (index < 0 || index >= store.Count) return;
-        var entry = store.Entries[index];
-        var watch = Stopwatch.StartNew();
-        bool reachable = false;
+        if (page != null) { RemoveChild(page); page.QueueFree(); page = null; }
+        if (!plain)
+        {
+            try { page = MakePage(); }
+            catch (Exception e) { GD.PushWarning($"launcher: drawn without the client's art ({e.Message})"); }
+        }
+        if (page == null)
+        {
+            plain = true;
+            behind.Visible = false;
+            page = new ServerPlainPage(servers);
+        }
+        AddChild(page);
+        MoveChild(page, 1);
+        PlaceLogo();
+    }
+
+    ServerPage MakePage()
+    {
+        var window = GetWindow();
+        // the first page takes the answer it was prepared for: asking the display again waits for the picture being shown (25 ms)
+        bool phone = made ? PhoneUi.Chosen(window) : art.Phone;
+        made = true;
+        if (phone && PhoneUi.For(assets, window, ServerPhoneWindow.Width) is { } set) return new ServerPhonePage(servers, assets, set, Missing);
+        var main = NativeWindowArt.Finish(art.Window, assets, ServerCanvas.Movie, ServerCanvas.Ask);
+        var boxes = NativeWindowArt.Finish(art.Boxes, assets, ServerCanvas.BoxMovie, ServerCanvas.AskBoxes);
+        if ((main.Pictures.Broken ?? boxes.Pictures.Broken) is { } what) throw new System.IO.FileNotFoundException(what);
+        return new ServerDesktopPage(servers, assets, main, boxes, Missing);
+    }
+
+    /// <summary>A picture turned out to be missing when it was drawn.</summary>
+    internal void Missing(string what)
+    {
+        if (plain || !IsInstanceValid(this) || !IsInsideTree()) return;
+        GD.PushWarning($"launcher: drawn without the client's art ({what})");
+        plain = true;
+        BuildPage();
+    }
+
+    /// <summary>
+    /// The backdrop the login screen shows next, without its opening clouds: that one still brings them. Its nodes and textures take
+    /// the main thread 50 to 100 ms, so the page is drawn first and the backdrop comes up behind it.
+    /// </summary>
+    async Task AddBackdrop()
+    {
+        if (art?.Backdrop is not { } reading) { BackdropDone = true; return; }
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         try
         {
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
-            cancel.CancelAfter(ProbeMilliseconds);
-            using var client = new System.Net.Sockets.TcpClient();
-            await client.ConnectAsync(entry.Host, entry.Port, cancel.Token).ConfigureAwait(true);
-            reachable = client.Connected;
+            var backdrop = await reading;
+            if (IsInstanceValid(this) && IsInsideTree() && !plain) ShowBackdrop(backdrop.Movie);
+            UiAssets.DropAtlasReads(backdrop.Reads);
         }
-        catch (Exception)
-        {
-            reachable = false;
-        }
-        watch.Stop();
-        if (gen != generation || index >= rows.Count) return;
-        var row = rows[index];
-        if (!IsInstanceValid(row.Status)) return;
-        // the time of a failed attempt is only how long the timeout ran, so it is shown for a reachable entry alone
-        row.Status.Text = reachable ? "reachable · " + watch.ElapsedMilliseconds + " ms" : "unreachable";
-        row.Status.AddThemeColorOverride("font_color", reachable ? ReachableColor : UnreachableColor);
+        catch (Exception e) { GD.PushWarning("launcher backdrop: " + e.Message); }
+        BackdropDone = true;
     }
 
-    // ---- the add/edit dialog -----------------------------------------------------------------------------------------
+    /// <summary>The backdrop stands, or there is none; for the checks.</summary>
+    internal bool BackdropDone { get; private set; }
 
-    void OpenAddDialog()
+    void ShowBackdrop(UiMovie movie)
     {
-        editingIndex = -1;
-        dialogTitle.Text = "Add server";
-        dialogOk.Text = "Add";
-        nameEdit.Text = "";
-        addressEdit.Text = "";
-        dialogError.Text = "";
-        overlay.Visible = true;
-        nameEdit.GrabFocus();
+        background = movie.BuildRoot();
+        backgroundSize = LoginBackground.Measured(background);
+        LoginBackground.Fit(background, ScreenMode.PixelSize(GetWindow()), backgroundSize);
+        behind.AddChild(background);
+        behind.MoveChild(background, 0);        // the logo stands on it
+        LoginBackground.Rest(background, !Settings.ReduceUiMotion);
+        if (Settings.ReduceUiMotion) return;
+        var cover = new ColorRect { Color = Ground, MouseFilter = MouseFilterEnum.Ignore };
+        cover.SetAnchorsPreset(LayoutPreset.FullRect);
+        behind.AddChild(cover);
+        behind.MoveChild(cover, 1);
+        var fade = cover.CreateTween();
+        fade.TweenProperty(cover, "color:a", 0f, FadeSeconds);
+        fade.TweenCallback(Callable.From(cover.QueueFree));
     }
 
-    void OpenEditDialog(int index)
+    const float FadeSeconds = 0.25f;
+
+    void PlaceLogo()
     {
-        if (index < 0 || index >= store.Count) return;
-        if (Settings.StreamerMode)
+        var room = page.LogoRoom;
+        if (plain || room.Size == Vector2.Zero) { if (logo != null) logo.Visible = false; return; }
+        if (logo == null)
         {
-            summary.Text = "Disable Streamer Mode in Options to view or edit saved server addresses.";
+            try
+            {
+                logo = new ServerLogo(NativeWindowArt.Finish(art.Logo, assets, ServerLogo.Movie, ServerLogo.Ask));
+                behind.AddChild(logo);
+            }
+            catch (Exception e) { GD.PushWarning("launcher logo: " + e.Message); logo = null; return; }
+        }
+        logo.Visible = !logo.Empty;
+        if (logo.Visible) logo.Place(room);
+    }
+
+    bool relayoutQueued;
+    void QueueRelayout()
+    {
+        if (relayoutQueued) return;
+        relayoutQueued = true;
+        CallDeferred(MethodName.Relayout);
+    }
+
+    void Relayout()
+    {
+        relayoutQueued = false;
+        if (!IsInsideTree()) return;
+        if (background != null) LoginBackground.Fit(background, ScreenMode.PixelSize(GetWindow()), backgroundSize);
+        // a page for fingers is made for one size of the screen
+        if (!plain && (page is ServerPhonePage || PhoneUi.Chosen(GetWindow()))) { BuildPage(); return; }
+        page.Relayout();
+        PlaceLogo();
+    }
+
+    void OnStreamerModeChanged(bool on)
+    {
+        servers.StreamingChanged();
+        page.StreamingChanged();
+    }
+
+    // ---- options, language
+
+    int textSize;
+
+    void OpenOptions()
+    {
+        if (options == null) AddChild(options = new FrontEndOptions(assets, Flow.GameFlow.SceneIdFor(Flow.GameFlow.State.Login)));
+        try { options.Open(); }
+        catch (Exception e)     // the art is damaged: a dialog open by half would keep the page's keys
+        {
+            GD.PushWarning("launcher: the options cannot be drawn: " + e.Message);
+            options.QueueFree();
+            options = null;
             return;
         }
-        var entry = store.Entries[index];
-        editingIndex = index;
-        dialogTitle.Text = "Edit server";
-        dialogOk.Text = "Save";
-        nameEdit.Text = entry.Name;
-        addressEdit.Text = entry.Address;
-        dialogError.Text = "";
-        overlay.Visible = true;
-        nameEdit.GrabFocus();
+        textSize = Settings.TextSize;
+        SetProcess(true);
     }
 
-    void CloseDialog()
+    /// <summary>Runs while the options are open: a text size or an interface option saved there shows at once.</summary>
+    public override void _Process(double delta)
     {
-        overlay.Visible = false;
-        if (IsInstanceValid(add)) add.GrabFocus();
+        bool phone = !plain && PhoneUi.Chosen(GetWindow());
+        if (textSize != Settings.TextSize || !plain && phone != page is ServerPhonePage) { textSize = Settings.TextSize; if (phone == page is ServerPhonePage) Relayout(); else BuildPage(); }
+        if (!options.IsOpen) SetProcess(false);
     }
 
-    void OnDialogOk()
+    public void ReloadForLanguage()
     {
-        bool ok = editingIndex < 0
-            ? store.Add(nameEdit.Text, addressEdit.Text, out string problem)
-            : store.Edit(editingIndex, nameEdit.Text, addressEdit.Text, out problem);
-        if (!ok)
-        {
-            dialogError.Text = problem;             // the dialog stays open with the message
-            return;
-        }
-        if (!store.Save(storePath, out string saveProblem)) summary.Text = saveProblem;
-        CloseDialog();
-        RebuildRows();
-        add.GrabFocus();
+        if (IsInstanceValid(this) && IsInsideTree()) GetTree().ReloadCurrentScene();
     }
 
-    /// <summary>Esc backs out: it closes the dialog, and on the screen itself it quits (there is no page before this one).</summary>
-    public override void _UnhandledInput(InputEvent e)
+    public bool LanguageReloadHeld => servers.Question != ServerAsk.None || ILanguageScene.Held(options);
+
+    // ---- keys
+
+    /// <summary>Something else over the page has the keys: the options, a message box.</summary>
+    bool Covered => options is { IsOpen: true } || Ms2.Ui.Hud.MessageBoxQueue.Current() != null;
+
+    public override void _Input(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
-        var viewport = GetViewport();
-        if (overlay.Visible) CloseDialog();
-        else GetTree().Quit(0);
-        if (IsInstanceValid(viewport)) viewport.SetInputAsHandled();
+        FrontEndPadWatch.OnInput(this, e);
+        if (e is not InputEventKey { Pressed: true } key || Covered || !page.Pressed(key)) return;
+        if (IsInsideTree()) GetViewport().SetInputAsHandled();
     }
 
-    // ---- scripted shots ----------------------------------------------------------------------------------------------
+    /// <summary>A device's back button (<see cref="PhoneWindows"/>): one step, and on the page itself the question whether to quit. False
+    /// when something over the page is to take it.</summary>
+    internal bool GoBack()
+    {
+        if (servers == null || !IsInsideTree() || Covered) return false;
+        servers.Back();
+        return true;
+    }
+
+    // ---- scripted shots
+
+    string shotDir;
 
     async Task ShotScript()
     {
-        await Frames(15);
+        await Until(() => BackdropDone, 600);
+        await Frames(30);
         Shot("01_launcher_empty.png");
         // both addresses are reserved for documentation and tests, so no run ever reaches a real server
-        store.Add("Test range A", "192.0.2.1:6553", out _);
-        store.Add("Test range B", "198.51.100.7:6553", out _);
-        RebuildRows();
-        await Until(() => !refresh.Disabled, 900);
+        AddServer("Test range A", "192.0.2.1:6553");
+        AddServer("Test range B", "198.51.100.7:6553");
+        await Until(() => servers.Pending == 0, 900);
         await Frames(5);
         Shot("02_launcher_two_servers.png");
-        OpenAddDialog();
-        nameEdit.Text = "Test range C";
-        addressEdit.Text = "192.0.2.9:6553";
+        servers.AskAdd();
         await Frames(5);
         Shot("03_launcher_add.png");
         GetTree().Quit(0);
+    }
+
+    void AddServer(string name, string address)
+    {
+        servers.AskAdd();
+        (servers.NameText, servers.AddressText) = (name, address);
+        servers.Yes();
     }
 
     // wall-clock waits (LiveWait): the counts are frames at 60 a second, whatever the frame rate is

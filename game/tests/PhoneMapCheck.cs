@@ -337,13 +337,13 @@ public partial class PhoneMapDriver : Node
     async Task Edges()
     {
         await Pick("the edges", f => f.Quests.Length > 0);
-        var (open, edges, was) = (Win, TouchScreen.TestSafe, Win.Shown);
-        TouchScreen.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        var (open, edges, was) = (Win, TouchDisplay.TestSafe, Win.Shown);
+        TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
         await Seconds(1.2);
         Check(Win != null && Win != open && Win.M.SafeLeft > open.M.SafeLeft, "other safe edges lay the open page out again");
         var now = Win.Shown;
         Check((now.Field, now.Open) == (was.Field, was.Open) && Math.Abs(now.MapX - was.MapX) < 30 && Math.Abs(now.MapY - was.MapY) < 30 && Math.Abs(now.Share - was.Share) < 0.01, $"it keeps its field and its place: {was} before, {now} after");
-        TouchScreen.TestSafe = edges;
+        TouchDisplay.TestSafe = edges;
         await Seconds(1.2);
         await Tap(Win.Details, "close details");
     }

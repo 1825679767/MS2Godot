@@ -99,6 +99,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         HandheldPreset.Key => Settings.HandheldPresetOn,
         "night_mode" => Settings.NightMode,
+        "master_limiter" => Settings.MasterLimiter,
+        "soft_volume_steps" => Settings.SoftVolumeSteps,
         "music_short_pause" => Settings.MusicShortPause,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
@@ -250,6 +252,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "night_mode":
                 Settings.NightMode = on;
                 NightMode.Apply();
+                break;
+            case "master_limiter":
+                Settings.MasterLimiter = on;
+                MasterLimiter.Apply();
+                break;
+            case "soft_volume_steps":
+                Settings.SoftVolumeSteps = on;
+                SoundBuses.ApplySoftVolumeSteps();
                 break;
             case "music_short_pause": Settings.MusicShortPause = on; break;
             case "day_night": Settings.DayNight = on; break;
@@ -438,7 +448,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
             case TouchOptions.CompactChatKey: Settings.TouchCompactChat = (TouchOptions.Mode)value; break;
-            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
+            case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // a window reads it when it opens
             case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
             case TouchOptions.CompactKey: Settings.TouchCompact = (TouchOptions.Mode)value; break;
             case TouchOptions.CompactControlsKey: Settings.TouchCompactControls = (TouchOptions.Mode)value; break;

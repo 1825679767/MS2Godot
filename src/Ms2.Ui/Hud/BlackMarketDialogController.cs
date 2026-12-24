@@ -349,6 +349,13 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         bool onSearch = curPage == 0;
         var record = Wearer?.Invoke();
         var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
+        if (item.Data.IsGms2SkillBook)
+        {
+            var book = NewTooltip(0x400, record, equipment);
+            book.FillSkillBook(item, onSearch ? Common(0x758) ?? "" : null);
+            book.SetEnablePreviewBoth(null, item);
+            return book.Data;
+        }
         if (string.Equals(item.Data.FunctionName, "ItemExchangeScroll", StringComparison.Ordinal))
         {
             var info = Model.Tables.ExchangeScroll(item.ItemId);

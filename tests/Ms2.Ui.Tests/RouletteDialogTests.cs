@@ -105,14 +105,14 @@ public class RouletteDialogTests
         public List<IOutPacket> Sent = new(); public int TalkEnds;
     }
 
-    static Opened OpenDialog(string set)
+    static Opened OpenDialog(string set, int first = 11300001)
     {
         var (packs, src) = SetData();
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
         var o = new Opened();
         o.Board = new RouletteBoard { Send = o.Sent.Add };
-        var ids = new[] { 11300001, 12000001, 20000001, 30000001, 20300001 }.Where(i => !string.IsNullOrEmpty(tables.ItemName(i))).ToArray();
+        var ids = new[] { first, 12000001, 20000001, 30000001, 20300001 }.Where(i => !string.IsNullOrEmpty(tables.ItemName(i))).ToArray();
         Assume.That(ids, Is.Not.Empty, "no known item to put on the roulette");
         var items = Enumerable.Range(0, 12).Select(i => new RouletteItem(ids[i % ids.Length], 1, i + 1)).ToList();
         Assert.That(o.Board.Apply(new RouletteMessage(RouletteMessage.Open, 1, items, 0, Array.Empty<RouletteSpin>())), Is.True);
@@ -143,6 +143,18 @@ public class RouletteDialogTests
         Assert.That(c.GetTooltip(new object[] { "resultItem", 13u }), Is.Null, "past the twelve slots");
         Assert.That(c.GetTooltip(new object[] { "other" }), Is.Null);
         Assert.That(o.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>uirewardnotify.cpp:1058 and :1079: a skill book of the global data shows the skill it teaches beside it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData("gms2")]
+    public void ASkillBookOnTheRouletteShowsItsSkill(string set)
+    {
+        var o = OpenDialog(set, Gms2SkillBookTooltipTests.Book);
+        Gms2SkillBookTooltipTests.SetPlayer(o.C.Model);
+        Gms2SkillBookTooltipTests.IsBook(o.C.GetTooltip(new object[] { "slot_1" }), o.C.Model, Gms2SkillBookTooltipTests.Book);
+        Gms2SkillBookTooltipTests.IsBook(o.C.GetTooltip(new object[] { "resultItem", 1u }), o.C.Model, Gms2SkillBookTooltipTests.Book);
+        Assert.That(o.C.GetTooltip(new object[] { "slot_2" })["tooltip"], Is.Not.EqualTo(ItemTooltip.CompareSkill));
     }
 
     [TestCaseSource(nameof(Sets))]

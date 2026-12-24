@@ -604,7 +604,7 @@ public sealed class AdditionalBuffList
     /// as CEquipment::FUN_1411e1250 / FUN_1411e13e0 (equipment.cpp:751, :770) read it from the stats
     /// AdditionalCliList::CollectInvokeEffectStats @0x140971720 (additionalcli_2.cpp:851) builds: each enabled effect with a
     /// level (FUN_14096d050) and an invoke effect (FUN_140192ac0) adds, for each listed type that is a skill option
-    /// (FUN_14081d8a0: 0x3e9-0x3ec), its value and rate times the overlap count, when its skillID is the skill or, without one
+    /// (FUN_14081d8a0: 0x3e9-0x3ec, and <see cref="AdditionalTable.TargetCountOption"/> of the GMS2 rows), its value and rate times the overlap count, when its skillID is the skill or, without one
     /// and without an effectID, its skillGroupID is the skill's group. The first adds set the option; later ones add only
     /// when their count is over 0 or their rate over epsilon (InvokeEffectOption::Accumulate @0x140267220). Returns the count
     /// (GetCount) and the rate (GetAmount) in <paramref name="amount"/>.
@@ -618,7 +618,7 @@ public sealed class AdditionalBuffList
     public int SkillInvokeOption(int type, uint skillId, uint skillGroupId, out float amount)
     {
         amount = 0f;
-        if (type < 0x3e9 || type > 0x3ec) return 0;
+        if (type < 0x3e9 || type > AdditionalTable.TargetCountOption) return 0;
         int count = 0;
         bool set = false;
         foreach (var b in map.Values)

@@ -24,6 +24,7 @@ public partial class HudScene
             Sound = key => FieldAudio.Instance?.PlayUi(key),
             SubSceneId = () => Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId ?? 0,
             UnloadMovie = UnloadRewardNotify,
+            SurvivalField = () => (Ms2Godot.Net.LiveSession.Instance?.GlobalSurvivalKind ?? 0) != 0,
             OriginalToasts = Settings.OriginalRewardToasts,
             ReduceMotion = () => Settings.ReduceUiMotion,   // read per toast: the option applies at once
         };

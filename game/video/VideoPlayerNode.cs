@@ -20,6 +20,7 @@ namespace Ms2Godot;
 /// uses streams the file from its own reader thread rather than load it in the frame that starts it; the picture and sound start
 /// from the beginning in the frame after the read is done (a movie of the learning quest dialog, opened by the quest reload of a job
 /// change, took 150-200 ms of that frame on the main thread when it was read there).
+/// An item tooltip's film, read in turn, is streamed from the pack as it plays, as the CRI player does; the others are read whole.
 /// STILL-OPEN: the movie's second audio track (VideoPlayer::SubAudio); pause and seek (the sound does not follow them).
 /// <see cref="SoundBus"/> routes <see cref="AudioStreamPlayer.Bus"/> when set (e.g. <see cref="SoundBuses.Movie"/> for
 /// HUD <c>UIVideoContents</c> players; unset/Master for <c>UICutSceneMovie</c>, whose volume is set once at Play and not
@@ -122,6 +123,13 @@ public partial class VideoPlayerNode : Node2D
         {
             if (read.Dropped) return null;
             Interlocked.Increment(ref FileReads);
+            // a film that comes and goes under the mouse is read a picture at a time as its decoder goes on: the many that are
+            // only passed cost their first few pictures. Any other movie is read whole, so no busy disk holds up its picture
+            if (inTurn && packs.OpenRead(archive, entry) is var stream)
+            {
+                if (stream.CanSeek) return UsmVideo.Open(stream);
+                stream.Dispose();
+            }
             var file = packs.Read(archive, entry);
             return read.Dropped ? null : UsmVideo.Open(file);
         }
@@ -182,15 +190,17 @@ public partial class VideoPlayerNode : Node2D
             finishedRaised = true; Finished?.Invoke();
             return;
         }
-        Play(v, loadingLoop);
-        ownMovie = true;
+        Start(v, loadingLoop, own: true);
     }
 
     /// <summary>Starts an opened movie.</summary>
-    public void Play(UsmVideo video, bool loop)
+    public void Play(UsmVideo video, bool loop) => Start(video, loop, own: false);
+
+    void Start(UsmVideo video, bool loop, bool own)
     {
         Stop();
-        playback = new VideoPlayback(video, loop);
+        playback = new VideoPlayback(video, loop, owns: own);
+        ownMovie = own;
         clock = 0;
         finishedRaised = false;
         Visible = true;
@@ -277,10 +287,10 @@ public partial class VideoPlayerNode : Node2D
     /// <summary>VideoPlayer.stop: ends playback and clears the picture.</summary>
     public void Stop()
     {
-        // a read still running is let go: its movie is not started, and a failure it ends with is read (not left to
+        // a read still running is let go: its movie is not started but closed, and a failure it ends with is read (not left to
         // TaskScheduler.UnobservedTaskException when the task is collected)
-        loading?.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        loading?.ContinueWith(static t => { if (t.IsCompletedSuccessfully) t.Result?.Dispose(); else _ = t.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         loading = null;
         if (reading != null) reading.Dropped = true;
         reading = null;

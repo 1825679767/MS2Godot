@@ -131,7 +131,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else Host.Invoke("setCanDrag", false);
     }
 
-    protected override bool CoversStage => Native is { CoversStage: true };
+    public override bool CoversStage => Native is { CoversStage: true };
 
     protected override bool AlignEntity(double stageW, double stageH)
     {
@@ -885,8 +885,6 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The drop and destroy boxes' tags (s_strDrop "drop", s_strDestroyItem "destroy_item", uimessagebox.cpp:57-58),
     /// answered by UIMessageBox::HandleDropButton / HandleDestroyItemButton.</summary>
     public const string DropBox = "drop", DestroyBox = "destroy_item";
-    /// <summary>ItemTagKey 0xd8 (CItemDataTable::AddItemTag, itemdatatable.cpp:1459): the stringTag vfunc_26 refuses while the pet dialog is open.</summary>
-    public const string PetExpTag = "PetEXP";
     /// <summary>The pet dialog (0x4f38) and the VIP dialog vfunc_26 opens for a VIP item (0x4f1b).</summary>
     public const int PetDialogId = 0x4f38, MyInfoDialogId = 0x2711, VipDialogId = 0x4f1b;
     /// <summary>FUN_141275260(0x88a, 1, 1): common 2186 (commonstringtable.cpp:3799), the guide's item drop limit.</summary>
@@ -955,7 +953,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// pet dialog is open: box s_err_cannot_destroy_petsystem_opendialog. The score being played: box
     /// s_play_instrument_cant_destroy_score. An item that cannot go on the ground (CanDestroyItem) shows the destroy box
     /// (<see cref="ShowDestroyBox"/>) and gives 0 when it has a reason. No floor under the player: 0. Else 1.
-    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop.
+    /// The GMS2 client (@0x140abacc0) asks before all of them whether the item's file forbids the drop: box s_item_err_drop, and
+    /// a survival mode item that cannot go on the ground is refused without the destroy box. For a pet experience item it asks whether the
+    /// taming gauge (0x4f3b) is up, not the pet dialog: a slip the KMS client no longer has, so the pet dialog is asked on both.
     /// </summary>
     public int CanDragOut(Item item)
     {
@@ -971,13 +971,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if ((ride != 0 && ride == item.Uid) || IsSummoned(item.Uid)) { ShowBox(MessageBoxQueue.Create(0, Model.Tables.Common(0x71), null, "")); return 0; }
         if (!LockAllows(item)) return 0;
         if (!ItemTradeRules.NoSetGem(item.Record?.Socket, GemData)) { ShowCommonBox("s_itembreak_usedgemstone_item"); return 0; }
-        if ((item.Data.IsPetItem || string.Equals(item.Data.StringTag, PetExpTag, StringComparison.OrdinalIgnoreCase)) && IsDialogOpen(PetDialogId))
+        if ((item.Data.IsPetItem || item.Data.IsPetExp) && IsDialogOpen(PetDialogId))
         {
             ShowCommonBox("s_err_cannot_destroy_petsystem_opendialog");
             return 0;
         }
         if (item.Data.IsScoreItem && PlayingScoreUid() == item.Uid) { ShowCommonBox("s_play_instrument_cant_destory_score"); return 0; }
-        if (!ItemTradeRules.CanDrop(item, GemData, Now) && ShowDestroyBox(item)) return 0;
+        if (!ItemTradeRules.CanDrop(item, GemData, Now) && (item.Data is { Gms2: not null, Survival: not 0 } || ShowDestroyBox(item))) return 0;
         return FloorBelow() ? 1 : 0;
     }
 
@@ -1402,7 +1402,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// check (a job system method) does not run and nothing is sent.</summary>
     public Func<int> JobGroup;
     /// <summary>The local player's job system's learned test (the GMS2 JobSystemCli::vfunc_2,
-    /// <see cref="Skills.JobSystem.IsLearnedGms2"/>); null counts none learned.</summary>
+    /// <see cref="Skills.JobSystem.IsLearned"/>); null counts none learned.</summary>
     public Func<uint, bool> SkillLearned;
     /// <summary>The local player's PC bang, VIP and wedding states (<see cref="ItemUse"/>); null counts them all false.</summary>
     public Func<ItemUse> PlayerItemUse;
@@ -2346,7 +2346,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     }
 
     /// <summary>
-    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. An
+    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. A
+    /// GMS2 skill book shows the skill it teaches beside it (invenslot.cpp:1752, <see cref="ItemTooltip.FillSkillBook"/>). An
     /// ItemExchangeScroll item shows its exchange result instead (<see cref="ExchangeScrollTooltip"/>). Else the
     /// worn item it is compared with (FUN_14140c030: MyPC::FUN_14152e2f0); none when that is the item itself. ASTooltip(the
     /// player, 0x80, 2).FUN_1409e13a0(worn, item), then SetEnablePutonBoth("", vfunc_22) and, the slot being enabled (the
@@ -2360,6 +2361,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         if (UseMode(item, true) == 2) SetCursor?.Invoke(SellCursor);     // an item the open shop buys: the sell cursor
+        if (item.Data.IsGms2SkillBook)
+        {
+            var wearer = Wearer?.Invoke();
+            var book = NewTooltip(0x80, wearer, WornEquipment.Of(wearer, Model.Tables.Items));
+            return book.FillSkillBook(item) ? book.Data : null;
+        }
         if (item.Data.FunctionName == "ItemExchangeScroll") return ExchangeScrollTooltip(item);
         var record = Wearer?.Invoke();
         var equipment = WornEquipment.Of(record, Model.Tables.Items);

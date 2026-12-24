@@ -162,7 +162,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
                 // user's own CalcPcAsiR of its current attack speed (the ridee's, which takes the rider's stats), not the
                 // packet's speed
                 float play = Ms2.Net.Replay.AttackSpeedRate.Motion(r.Pc.Stat(2, Ms2.Net.Replay.AttackSpeedRate.AttackSpeedStat),
-                    motion.SequenceSpeed, motion.MoveType);
+                    motion.SequenceSpeed, motion.MoveType, Ms2.Net.Replay.AttackSpeedRate.PcCap(r.Pc.Gms2Data, HitMapType()));
                 body.PlaySkill(seqKey, play, skillId, skillMotions.ChargingSkill(skillId, level), pos, rotZ, holdId, holdNode,
                     motionIndex, skillMotions.MotionCount(skillId, level), motion.LoopCount, motion.AttackPoints, move, motion.TagEffects,
                     skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.WeaponSequenceName, motion,
@@ -174,7 +174,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
                 // PlayCastStartEffect for a level without a sequence (stateskill.cpp:1829-1838): InsertEffect on the caster,
                 // which nothing keeps, past the sight test (:1837). One insert per cast on a server that sends each SkillUse twice
                 // (Ms2.Ui.Skills.CastStartEchoGate states the deviation from the client)
-                if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId);
+                if (r.CastStartEcho.Take(castUid, motionIndex, sync)) InsertOnRemote(r, motion.MotionEffect, skillId, motion.IgnoreOptimalHideCastEffect);
             }
             return;   // a sequence the body lacks never activates, so AnimActivated plays no motion effect
         }
@@ -215,7 +215,8 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
 
     /// <summary>The effect files StateSkill plays for a motion (<see cref="SkillTagEffects.MotionEffects"/>).</summary>
     public static SkillTagEffects.MotionEffects EffectsOf(Ms2.Formats.World.SkillMotion m) =>
-        new(m.MotionEffect, m.LoopEffect, m.EndEffect, m.LoopKeepEffect, m.LoopEndEffect);
+        new(m.MotionEffect, m.LoopEffect, m.EndEffect, m.LoopKeepEffect, m.LoopEndEffect,
+            m.IgnoreOptimalHideCastEffect, m.IgnoreOptimalHideEndEffect);
 
     /// <summary>
     /// StateSkill::FUN_1417f4bc0 (@0x1417f4bc0, stateskill.cpp:2790-2807), the test before each of the state's effects on
@@ -235,15 +236,18 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
 
     /// <summary>An effect of another PC's skill state kept on it (FUN_1411a49c0, SetActor, object kind 3) past the sight test;
     /// its id, 0 for none.</summary>
-    int KeepOnRemote(Remote r, string fx, int skillId = 0) => KeepOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId);
+    int KeepOnRemote(Remote r, string fx, int skillId = 0) => KeepOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId, false);
 
     /// <summary><see cref="KeepOnRemote(Remote, string, int)"/> on the skill state's owner <paramref name="owner"/> and its node
-    /// <paramref name="actor"/> (a riding PC's casts: its ridee, the mount's visual).</summary>
-    int KeepOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId = 0)
+    /// <paramref name="actor"/> (a riding PC's casts: its ridee, the mount's visual). While the optimizer hides
+    /// the PC, the effect's parts without their own ignoreOptimize are refused unless <paramref name="ignoreHide"/> (the
+    /// request's m_b31, NoticeMessage::CanShow, effectservice.cpp:249).</summary>
+    int KeepOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId, bool ignoreHide)
     {
         bool support = IsSupportSkill(skillId);
         var og = OpacityGroupOf(ownerId, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, support);
-        int h = OutOfSight(owner) ? 0 : SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, opacityGroup: og);
+        int h = OutOfSight(owner) ? 0 : SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc,
+            ownerHidden: !ignoreHide && OptimalHidden(ownerId), opacityGroup: og);
         RegionFx?.TagOpacityOwner(h, ownerId, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, support);
         if (FxTrace) { GD.Print($"fx: remote keep {fx} -> {h} at {Time.GetTicksMsec()}, {RegionFx?.PartsOutOfView ?? 0} part(s) out of view so far"); RemoteEffectKept?.Invoke(fx); }
         return h;
@@ -256,14 +260,15 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     internal static event Action<string> RemoteEffectKept;
 
     /// <summary>An effect of another PC's skill state inserted on it and kept by nothing (InsertEffect, SetActor) past the
-    /// sight test.</summary>
-    void InsertOnRemote(Remote r, string fx, int skillId = 0) => InsertOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId);
+    /// sight test; <paramref name="ignoreHide"/> as <see cref="KeepOnRemote(int, RemotePc, Node3D, string, int, bool)"/>.</summary>
+    void InsertOnRemote(Remote r, string fx, int skillId, bool ignoreHide) => InsertOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId, ignoreHide);
 
-    void InsertOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId = 0)
+    void InsertOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId, bool ignoreHide)
     {
         bool far = OutOfSight(owner);
         var og = OpacityGroupOf(ownerId, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, IsSupportSkill(skillId));
-        if (!far) ReleaseKeptEffect(SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, opacityGroup: og));
+        if (!far) ReleaseKeptEffect(SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc,
+            ownerHidden: !ignoreHide && OptimalHidden(ownerId), opacityGroup: og));
         if (FxTrace) GD.Print($"fx: remote insert {fx}{(far ? " (out of sight)" : "")} at {Time.GetTicksMsec()}, {RegionFx?.PartsOutOfView ?? 0} part(s) out of view so far");
     }
 

@@ -1,4 +1,5 @@
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -62,6 +63,27 @@ public sealed class WorldMapWindowHost : NativeWindowHost
         (WorldMapWindow.Width, WorldMapWindow.Height, WorldMapWindow.CloseX, WorldMapWindow.BarHeight);
 
     protected override bool BarAt(double x, double y) => Window.HitTest(x, y).Part == WorldMapSpot.DragBar;
+
+    /// <summary>A drag on the map is the mouse's, which moves it; the list goes by its rows.</summary>
+    protected override WindowLook? Finds(double x, double y)
+    {
+        var h = Window.HitTest(x, y);
+        switch (h.Part)
+        {
+            case WorldMapSpot.None or WorldMapSpot.Panel or WorldMapSpot.MissionPanel or WorldMapSpot.DragBar or WorldMapSpot.Body:
+                return new(FingerHit.None, FingerSpot.Plain);
+            case WorldMapSpot.Map:
+                return new(h.Index >= 0 ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
+            case WorldMapSpot.ListThumb or WorldMapSpot.ListTrack:
+                return new(FingerHit.Target, FingerSpot.Handle);
+            case WorldMapSpot.Row or WorldMapSpot.RowButton:
+                return new(FingerHit.Target, FingerSpot.Plain, WorldMapWindow.RowHeight);
+            case WorldMapSpot.RewardSlot:
+                return new(FingerHit.Target, FingerSpot.Slot);
+            default:
+                return new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
+        }
+    }
 
     readonly BagSlotLook slot = new();
     readonly List<(string, object)> members = new();

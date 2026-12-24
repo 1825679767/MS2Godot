@@ -248,7 +248,7 @@ public sealed class PcInfo {
     public string HomeAddress = "";             // m_3f0: the proxy's FUN_1416c2600 (MyPC::GetHomeAddress for the local player)
     /// <summary>Another character's CPCData home fields that FUN_14132c330 passes to CAddressTable::FormatBuddy for
     /// <see cref="HomeAddress"/> (uipcinfodialog.cpp:313): m_n3c8 the map, m_n3cc the group, m_str3c0 the home name.</summary>
-    public int HomeMapId, HomeGroup;
+    public int HomeMapId, HomeGroup, HomeHouse;
     public string HomeName = "";
     public string GuildName = "";               // m_3f8
     public string GuildGrade = "";              // m_400: CGuildManager::GetGradeName of the member's grade

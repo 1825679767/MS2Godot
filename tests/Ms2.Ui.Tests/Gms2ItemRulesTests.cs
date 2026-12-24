@@ -129,7 +129,7 @@ public class Gms2ItemRulesTests
     static string NotExchange(UiModel m, ItemData d, int rarity)
     {
         var tip = new ItemTooltip(m, 0);
-        var it = Item.Create(d, rarity);
+        var it = Item.CreatePlain(d, rarity);
         it.Rarity = rarity;                     // also below the rank of the item's own option table
         tip.SetNotExchange(it);
         return (string) tip.Data["notExchange"];
@@ -186,52 +186,82 @@ public class Gms2ItemRulesTests
         Assert.That((Bind(7, 2), Bind(7, 3), Bind(7, 4)), Is.EqualTo((t.Common("s_word_item_limit_bind"), t.Common("s_word_item_limit_bind_pet"), t.Common("s_word_item_limit_bind"))));
     }
 
-    /// <summary>A locked item's trades-left line goes away while the item is worn, when wearing it takes a trade.</summary>
+    /// <summary>The trade line of an item that loses a trade when worn (CanTradeItem @0x1403ae220): the preview of an item id
+    /// (<see cref="Item.Create(ItemData, int)"/>) says it cannot be traded, the server's item and a plain one say how many trades are left,
+    /// worn or not. The same split holds for a pet type that is not traded, and for the line of a locked item.</summary>
     [Test]
     [GameData("gms2")]
-    public void AWornItemThatLosesATradeHasNoTradesLeftLine()
+    public void OnlyAPreviewThatLosesATradeCannotBeTraded()
     {
         var (packs, t) = Set();
         var m = Model(packs, t);
-        string Text(int deduction, bool worn)
+        string Line(Item it, int lockState, bool worn)
         {
-            var it = Item.Create(Gms2Item($"<limit transferType=\"3\"/><property type=\"1\" tradableCount=\"1\" tradableCountDeduction=\"{deduction}\"/>"), 4);
-            it.LockState = 1;
-            it.IsEquipped = worn;
-            var tip = new ItemTooltip(m, 0);
-            tip.SetNotExchange(it);
-            return (string) tip.Data["notExchange"];
-        }
-        string left = Ms2.Quest.ClientFormat.Format(t.Common("s_word_item_limit_trade_count_without_sell_for_itemlock"), 1);
-        Assert.That(left, Is.Not.Empty);
-        Assert.That(Text(1, false), Does.StartWith(left));
-        Assert.That(Text(0, true), Does.StartWith(left));
-        Assert.That(Text(1, true), Does.Not.Contain(left));
-    }
-
-    /// <summary>A worn item that loses a trade by it cannot be traded (CanTradeItem @0x1403ae220), and neither can a worn pet type that is not
-    /// traded: the line says so in place of the trades left. In the bag, and on an item that keeps its trades, the count stays.</summary>
-    [Test]
-    [GameData("gms2")]
-    public void AWornItemThatLosesATradeCannotBeTraded()
-    {
-        var (packs, t) = Set();
-        var m = Model(packs, t);
-        string Text(string limit, string property, bool worn)
-        {
-            var it = Item.Create(Gms2Item($"<limit {limit}/><property type=\"1\" {property}/>"), 4);
+            it.LockState = lockState;
             var tip = new ItemTooltip(m, 0) { OwnerWearsUid = _ => worn };
             tip.SetNotExchange(it);
             return ((string) tip.Data["notExchange"]).Split('\n')[0];
         }
+        Item Server(ItemData d)
+        {
+            var it = Item.Create(d, 4);
+            it.Record = new ItemTooltip(m, 0).MadeRecord(it);
+            it.Uid = it.Record.Uid = 7;
+            return it;
+        }
         string left = Ms2.Quest.ClientFormat.Format(t.Common("s_word_item_limit_trade_count_without_sell"), 1), none = t.Common("s_word_item_limit_sell_trade");
+        string lockedLeft = Ms2.Quest.ClientFormat.Format(t.Common("s_word_item_limit_trade_count_without_sell_for_itemlock"), 1);
         Assert.That(left, Is.Not.Empty.And.Not.EqualTo(none));
+        void Case(string limit, string property, bool previewLoses)
+        {
+            var d = Gms2Item($"<limit {limit}/><property type=\"1\" {property}/>");
+            string what = limit + " " + property;
+            Assert.That(Line(Item.Create(d, 4), 0, false), Is.EqualTo(previewLoses ? none : left), what);
+            if (previewLoses) Assert.That(Line(Item.Create(d, 4), 1, false), Does.Not.StartWith(lockedLeft), what);
+            else Assert.That(Line(Item.Create(d, 4), 1, false), Does.StartWith(lockedLeft), what);
+            foreach (bool worn in new[] { false, true })
+            {
+                Assert.That(Line(Item.CreatePlain(d, 4), 0, worn), Is.EqualTo(left), what);
+                Assert.That(Line(Server(d), 0, worn), Is.EqualTo(left), what);
+                Assert.That(Line(Server(d), 1, worn), Does.StartWith(lockedLeft), what);
+            }
+        }
         const string loses = "tradableCount=\"1\" tradableCountDeduction=\"1\"", keeps = "tradableCount=\"1\"";
-        Assert.That(Text("transferType=\"3\"", loses, false), Is.EqualTo(left));
-        Assert.That(Text("transferType=\"3\"", keeps, true), Is.EqualTo(left));
-        Assert.That(Text("transferType=\"3\"", loses, true), Is.EqualTo(none));
+        Case("transferType=\"3\"", loses, true);
+        Case("transferType=\"3\"", keeps, false);
         m.FeatureEnabledByName = f => f == "PetTradeKR01";
-        Assert.That((Text("transferType=\"7\"", keeps, false), Text("transferType=\"7\"", keeps, true)), Is.EqualTo((left, none)));
+        Case("transferType=\"7\"", keeps, true);
+    }
+
+    /// <summary>Every item of the global data that loses a trade when worn: the tooltip of the player's own one, worn, names the trades it
+    /// has left, as it does in the bag.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void EveryWornItemWithCountedTradesShowsThem()
+    {
+        var (packs, t) = Set();
+        var m = Model(packs, t);
+        int items = 0;
+        var wrong = new List<int>();
+        foreach (var (id, _) in ItemDataTable.PerItemIndex(packs.List("Xml")))
+        {
+            var d = t.Items.Get(id);
+            if (d is not { IsEquipItem: true, Gms2: { TradableCount: > 0, TradableCountDeduction: > 0 } }) continue;
+            items++;
+            string Text(bool worn)
+            {
+                var it = Item.Create(d, 4);
+                it.Record = new ItemTooltip(m, 0).MadeRecord(it);
+                it.Uid = it.Record.Uid = 7;
+                var tip = new ItemTooltip(m, 0) { OwnerWearsUid = _ => worn };
+                tip.SetNotExchange(it);
+                return tip.Data.TryGetValue("notExchange", out var v) ? (string) v : null;
+            }
+            if (Text(true) != Text(false)) wrong.Add(id);
+        }
+        TestContext.Out.WriteLine($"{items} items lose a trade when worn, {wrong.Count} change their line");
+        Assert.That(items, Is.GreaterThan(1000));
+        Assert.That(wrong, Is.Empty);
     }
 
     static Dictionary<string, object> MainStat(UiModel m, Item item, int flags)
@@ -267,7 +297,7 @@ public class Gms2ItemRulesTests
                 r.Enchant.Options[0x1b] = 5; r.Enchant.OptionRates[0x1b] = 0.25f; r.Enchant.OptionRates[0x1c] = 0.25f;
                 r.LimitBreak.StatRate[0x1c] = 0.25f;
             });
-            Assert.That(Shown(weapon, 0), Is.EqualTo(((object) t.StatName(named), (object) "139", (object) "333")));
+            Assert.That(Shown(weapon, 0), Is.EqualTo(((object) t.StatName(named), (object) "138", (object) "333")));
             Assert.That(Shown(weapon, 0x800), Is.EqualTo(((object) t.StatName(named), (object) "125", (object) "300")));
             Assert.That((weapon.Data.HasStat(0x1b), weapon.Data.HasStat(0x1c), weapon.Data.HasStat(4)), Is.EqualTo((true, true, false)));
         }
@@ -280,6 +310,11 @@ public class Gms2ItemRulesTests
         Assert.That(Shown(rated, 0), Is.EqualTo(((object) t.StatName(4), (object) "25.0%", (object) "25.0%")));
         Assert.That(MainStat(m, With(4, _ => { }), 0), Is.Null, "a stat without a value has no row");
         Assert.That(MainStat(m, With(-1, r => r.Options.Stat[0][0x14] = 9), 0), Is.Null, "no stat named");
+        var pet = Item.Create(Gms2Item("<property type=\"11\" representOption=\"4\"/>"), 3);
+        Assert.That(pet.Data.IsPetItem);
+        pet.Record = new EquipItem { Id = 1, Rarity = 3, Options = ItemOptions.ForGms2() };
+        pet.Record.Options.Stat[0][4] = 300;
+        Assert.That((MainStat(m, pet, 0), MainStat(m, pet, 0x800)), Is.EqualTo(((object) null, (object) null)), "a pet has no main stat");
     }
 
     /// <summary>The KMS client's stat by equip subtype (FUN_14053f7c0 and FUN_14053d760, itemdata.cpp), 0x1b for a weapon.</summary>
@@ -344,10 +379,12 @@ public class Gms2ItemRulesTests
             if ((made.Transfer.Rule, made.Transfer.Count) != (TableRule(type, count, rank, limitRank), count)) bad.Add($"{id}: new item rule {made.Transfer.Rule:x} count {made.Transfer.Count}");
             if (t.ItemDescription(id, "mainDescription").Length != 0 || d.IsPetItem || d.IsScoreItem || d.FunctionName == "ChatEmoticonAdd") continue;
             var row = MainStat(m, item, 0);
-            var options = made.Options.Stat[0];
+            // the full layout counts the constant and the static group; both keep a rate beside the value
+            int Made(int s) => Units(made.Options, 0, s) + Units(made.Options, 1, s);
+            static int Units(ItemOptions o, int group, int s) => ItemOptionReader.Stat(o, group, s)?.Units ?? 0;
             int min = 0, max = 0;
-            if (stat is 0x1b or 0x1c) (min, max) = (options.GetValueOrDefault(0x1b), options.GetValueOrDefault(0x1c));
-            else if (stat != -1) min = max = options.GetValueOrDefault(stat);
+            if (stat is 0x1b or 0x1c) (min, max) = (Made(0x1b), Made(0x1c));
+            else if (stat != -1) min = max = Made(stat);
             string Text(int v) => t.ItemOptions.IsStatRate(stat) ? Ms2.Quest.ClientFormat.Format("{0:0.1f}", v / 1000.0f * 100.0f) + "%" : v.ToString();
             string want = min == 0 && max == 0 ? "" : $"{t.StatName(stat)} {Text(min)} {Text(max)}";
             string got = row == null ? "" : $"{row["title"]} {row["min"]} {row["max"]}";
@@ -355,7 +392,7 @@ public class Gms2ItemRulesTests
             int kms = KmsMainStat(d);
             if (want.Length == 0)
             {
-                if (options.GetValueOrDefault(kms) != 0) noRow++;
+                if (Made(kms) != 0) noRow++;
                 continue;
             }
             rows++;

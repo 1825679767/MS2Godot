@@ -288,7 +288,8 @@ public sealed partial class TextPainter
             TextLine plain = null;
             if (sized) (plain = new TextLine()).AddString(text.Substring(from, Math.Max(0, to - from)), font, ramp);
             var rid = plain?.GetRid() ?? line;
-            float asc = (float)ts.ShapedTextGetAscent(rid), desc = (float)ts.ShapedTextGetDescent(rid);
+            var (tall, deep) = TextNode.LineHeights(ts, rid);
+            float asc = (float)tall, desc = (float)deep;
             plain?.Dispose();
             return (asc + Math.Max(0, fontHeight - asc - desc) / 2 - engineBaseline) * k;
         }

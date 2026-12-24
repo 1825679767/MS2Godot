@@ -112,7 +112,7 @@ public partial class LiveSession
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                GD.Print($"live: GameToGame connects to {GameClient.EndpointText(targetHost, targetPort)} (attempt {attempt + 1})");
+                GD.Print($"live: GameToGame connects to {ShownEndpoint(targetHost, targetPort)} (attempt {attempt + 1})");
                 var (e, t) = await GameClient.EnterEndpointAsync(targetHost, targetPort, m.Token, accountId, machine, ct: ct, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version);
                 // the move was given up while the entry ran: nothing is taken, the connection goes
                 if (Stale()) { t.Dispose(); return; }
@@ -163,7 +163,7 @@ public partial class LiveSession
                 if (savedAddress.TryRestore(m.Kind, ref restored, out targetHost, out targetPort))
                 {
                     NoteServer(targetHost);
-                    GD.Print($"live: GameToGame restores saved server address {GameClient.EndpointText(targetHost, targetPort)}");
+                    GD.Print($"live: GameToGame restores saved server address {ShownEndpoint(targetHost, targetPort)}");
                     attempt = -1;
                     continue;
                 }

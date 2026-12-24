@@ -34,6 +34,10 @@ public partial class LiveSession : Node
     /// </summary>
     public static Ms2.Net.LauncherArgs LaunchArgs() => Ms2.Net.LauncherArgs.Parse(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()).ToArray());
 
+    /// <summary>A server's address for a log line: not told while streaming, a console window can be in the picture too.</summary>
+    static string ShownAddress(string address) => Ms2.Formats.Options.StreamerMode.ServerAddress(address, Settings.StreamerMode);
+    static string ShownEndpoint(string host, int port) => ShownAddress(GameClient.EndpointText(host, port));
+
     /// <summary>Drops the launcher's server, so a later start does not inherit it.</summary>
     public static void ClearServer() { launchHost = null; launchPort = 0; }
 
@@ -734,8 +738,8 @@ public partial class LiveSession : Node
         var list = OwnBuffList;
         list?.SumIfDirty();
         list?.UpdateBody((float)GetProcessDeltaTime());   // FUN_140972770 (additionalcli_2.cpp:453): the body alpha, hide reason 3 and the name tag
-        if (ownTailsAgain && remote != null && player != null && IsInstanceValid(player)) { ownTailsAgain = false; list?.AddHeldTails(); }
-        if (ownTails != null && player != null && IsInstanceValid(player)) ownTails.Tick(player.Visual, SelfObjectId);   // PC::Update's tail loop (pc.cpp:4478-4484)
+        if (ownTailsAgain && remote != null && player != null && IsInstanceValid(player)) { ownTailsAgain = false; list?.AddHeldTails(); ApplyOwnTail(); }
+        if (ownTails != null && player != null && IsInstanceValid(player)) ownTails.Tick(player.Visual, SelfObjectId, player.DeadFlag || player.State == Player.MoveState.Dead);   // PC::Update's tail loop (pc.cpp:4478-4484)
         if (player == null || !IsInstanceValid(player) || Me.DeathOnlyStates || OwnBuffStun() is not { } s || !OwnStunMayEnter()) return;
         list?.LatchStun(s.Stun);   // :829
         // :831 vfunc_59(0x12): riding, it goes to the ridee, which has no StateStun (pcbase.cpp:1107-1110,
@@ -996,6 +1000,8 @@ public partial class LiveSession : Node
     public event Action<long, int> MesoChanged;
     /// <summary>The Meret packet (0x3A, OnMeret :7025) after <see cref="Me"/>'s balances were left to the HUD: the wallet and delta.</summary>
     public event Action<MeretUpdate> MeretReceived;
+    /// <summary>The global client's merat balance and its change (<see cref="NexonCashMessage"/> kind 0).</summary>
+    public event Action<long, long> CashBalanceReceived;
     /// <summary>The MeretUse packet (0x117, OnMeretUse :7053): the red balance and its delta.</summary>
     public event Action<MeretUseUpdate> MeretUseReceived;
     /// <summary>The CurrencyToken packet (0x3B, OnCurrencyToken :7094).</summary>
@@ -1576,6 +1582,7 @@ public partial class LiveSession : Node
     public Ms2.Ui.GameRankingClient GameRanking => gameRanking ??= new Ms2.Ui.GameRankingClient
     {
         FeatureEnabled = id => id == Ms2.Ui.GameRankingClient.Feature && GameRankingFeature(),
+        IsGms2 = () => GameProfile?.IsGms2 == true,
         ContentShutdown = () => this.ContentShutdown.IsShutdown(Ms2.Ui.Hud.GameRankingDialogController.ShutdownContent),   // content 0x32 (gamerankingcli.cpp:704)
         Now = () => GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         ZoneOffset = () => Ms2.Net.MsTime.CalcZoneOffset,
@@ -2342,7 +2349,7 @@ public partial class LiveSession : Node
             // the single-server auto pick skips the dialog, but the client's list always goes through UIServerListDialog::ReceiveServerList,
             // which writes the list's type as the live type name (uiserverlistdialog.cpp:314); the feature levels stay the start type's
             if (list != null) LobbyFeatures.SetServerTypeName(list.EnvName);
-            if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {GameClient.EndpointText(serverHost, serverPort)}");
+            if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {ShownEndpoint(serverHost, serverPort)}");
             if (LiveCheck) GD.Print($"live: server list type {LobbyFeatures.ServerType} (live name, id {LobbyFeatures.ServerTypeId}); feature levels stay the start type's: {LobbyFeatures.StartServerType}; DirectQuestFindParty {(LobbyFeatures.IsEnabled(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), FeatureTable.Names[0xdc - 1]) ? "on" : "off")}");
             // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear on server selection/connect
             ProfileImageService.CancelRankings();
@@ -2376,7 +2383,7 @@ public partial class LiveSession : Node
                 ProfileImageService.Looks.Host = ugc.Host;
                 NoteServer(ugc.Host);
                 ProfileImageService.Images.UploadBase = ugc.UploadBase;
-                GD.Print($"live: web host {ugc.Host}, uploads {(ugc.UploadBase.Length > 0 ? "on" : "off")}");
+                GD.Print($"live: web host {ShownAddress(ugc.Host)}, uploads {(ugc.UploadBase.Length > 0 ? "on" : "off")}");
             }
             Session.AccountId = user;
             Session.Characters = o.Characters.ToList();
@@ -2732,7 +2739,7 @@ public partial class LiveSession : Node
             }
             leavingLogin = true;   // the login server ends this session now
             NoteServer(GameClient.HostOf(go.Address, host));
-            GD.Print($"live: game entry connects to {GameClient.EndpointText(GameClient.HostOf(go.Address, host), go.Port)}");
+            GD.Print($"live: game entry connects to {ShownEndpoint(GameClient.HostOf(go.Address, host), go.Port)}");
             try { (entry, game) = await GameClient.EnterAsync(go, accountId, machine, host, requestGlobalFactor: !Factors.Applied, banWordVersion: BanWords.Version); }
             catch (System.Net.Sockets.SocketException e)
             {
@@ -3296,7 +3303,7 @@ public partial class LiveSession : Node
         field.CameraNpcs = remote.CameraNpcs;   // the npcs that pull the camera back
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
-        remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
+        remote.BounceEffectShutdown = () => Ms2.Ui.Hud.DamageHitEffects.WithoutThrottle(ContentShutdown.IsShutdown(0x73), layer.Gms2Data);
         remote.Optimizer.FieldShowHitEffect = CurrentFieldData()?.ShowHitEffect ?? true;   // COptimizer::FUN_141c1ca80 at the load
         // WorldService::FUN_141bd1200 finds MyPC too: other players' StateHold on the own mount reads its seats
         remote.SelfPc = id => id == selfObject && player != null && IsInstanceValid(player) ? player : null;
@@ -3533,6 +3540,7 @@ public partial class LiveSession : Node
         hideAndSeekRecords.Clear();
         mentoring?.ClearRoles();   // WorldService::FUN_141bbc580 destroys every PC with its role (worldservice_1.cpp:10072) and the MyPC (:10104)
         WaterGunInfos.Clear();   // the record is the PC's (PC::GetWaterGunInfo)
+        OwnSkins.Clear();        // and so are the skins (PC m_kSkinValues, m_spTailCount)
         ResetBannerAction();
         Home.Clear();   // ~MyPC: m_sp1618 = 0 (mypc.cpp:897)
         HomeReturnMap = 0;   // a new MyPC starts with m_n1640 0 (mypc.cpp:880)
@@ -3638,6 +3646,8 @@ public partial class LiveSession : Node
         TriggerEditor.Reset();  // the editor's dialog goes with the field's UI; the server's field leave releases the cube
     }
 
+    /// <summary>A FieldRemoveUser took the own player out of the field it is in (WorldService::FUN_141bbb7f0; not a field's teardown).</summary>
+    public event Action OwnPcRemoved;
     /// <summary>Raised when an in-game RequestFieldEnter starts a field move (the field scene is about to change).</summary>
     public event Action<RequestFieldEnter> FieldMoveStarted;
     /// <summary>Raised when the entry's answer went out: the field is loaded (the time since the move's RequestFieldEnter, ms; 0 at login).</summary>
@@ -3964,6 +3974,8 @@ public partial class LiveSession : Node
         player.FurnitureExited += key => { if (game != null && !string.IsNullOrEmpty(key)) Send(new FunctionCubeUseRequest(key)); };
         player.MoveStateEntered += id => { if (player == found) BodyStateEntered(id); };   // ChangeState: the body's own state replaces the server's (a dropped body's does not)
         player.HoldLookup = (id, node) => remote?.FindHoldTarget(selfObject, id, node) ?? default;
+        player.HoldItemUse = UseHeldGlider;
+        player.SurvivalGround = () => GlobalSurvivalKind != 0;
         player.GrabLookup = (id, node) => remote?.FindGrabTarget(id, node) ?? default;
         player.HoldRideeCarry = id => remote?.RideeOf(id)?.Carry;
         player.HoldCameraOnRidee += HoldCameraOnRidee;
@@ -4116,6 +4128,7 @@ public partial class LiveSession : Node
                     OwnBuff(null);
                     foreach (var b in u.Buffs) OwnBuff(BuffPacket.FromAdd(b) with { FromList = true });
                 }
+                if (self) AddOwnSkins(u);
                 if (self && u.Book != null) { SkillBook = u.Book; ListOwnBook(); SkillBookChanged?.Invoke(-1); }
                 Mentoring.AddUser(u.ObjectId, u.User.MentorRole);   // PC::FUN_14165ffc0(proxy.m_180), scenestategame.cpp:11155, before OnObjectCreated (:11214)
                 if (self) OwnPcCreated?.Invoke();
@@ -4126,6 +4139,7 @@ public partial class LiveSession : Node
                 var removed = FieldRemoveUser.Read(p.Reader());
                 WaterGunInfos.Remove(removed.ObjectId);
                 Cinematic.RemoveGameObject(removed.ObjectId);
+                if (removed.ObjectId == selfObject && selfObject > 0) OwnPcRemoved?.Invoke();
                 Mentoring.OnFieldRemoveUser(removed);   // CSceneStateGame::OnFieldRemoveUser (scenestategame.cpp:2387-2398): the PC and its role go together
             }
             else if (game.Is(p, Inbound.FieldAddItem))
@@ -4666,6 +4680,10 @@ public partial class LiveSession : Node
                 OnPayback(PaybackMessage.Read(p.Reader()));   // PaybackManagerClient::OnPaybackPacket (networkservice.cpp:717)
             else if (game.Is(p, Inbound.WaterGunSkill))
                 OnWaterGunSkill(WaterGunSkillMessage.Read(p.Reader()));   // CSceneStateGame::OnWaterGunSkill (scenestategame.cpp:1967)
+            else if (game.Is(p, Inbound.SyncValue))
+            {
+                if (game.Profile.IsGms2) OnSyncValue(SyncValueMessage.Read(p.Reader()));   // the Korean handler is empty (@0x14173ddf0)
+            }
             else if (game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator))
             {
                 // the client reads both for its debug tools only and shows the player nothing: FUN_141720c60 (scenestategame.cpp:7677,
@@ -5200,7 +5218,11 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SmartRecommendBilling))
                 OnSmartRecommendBilling(Ms2.Net.Packets.SmartRecommendBillingReply.Read(p.Reader()));   // UISmartRecommendBillingDialog::vfunc_79 (uismartrecommendbillingdialog.cpp:145)
             else if (game.Is(p, Inbound.SteamCashShop))
-                OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));   // SteamCashShop (networkservice.cpp:703)
+            {
+                // SteamCashShop (networkservice.cpp:703): the platform's own layout
+                if (game.Profile.IsGms2) OnNexonCash(Ms2.Net.Packets.NexonCashMessage.Read(p.Reader()));
+                else OnSteamCashShop(Ms2.Net.Packets.SteamCashShop.Read(p.Reader()));
+            }
             else if (game.Is(p, Inbound.ResponsePet))
                 OnResponsePet(p);   // CPetManager::OnResponsePet (petmanager.cpp:722): the summon modes; the pet window's modes are read and left
             else if (game.Is(p, Inbound.FunctionCube))
@@ -5937,6 +5959,16 @@ public partial class LiveSession : Node
             int MovieRow() => (tree.CurrentScene as Ui.CharacterListScene)?.ListIndex ?? -1;
             void ClickRow(int row) => (tree.CurrentScene as Ui.CharacterListScene)?.SelectRow(row);
             if (tree.CurrentScene is not Ui.CharacterListScene) { GD.Print("live: delete run failed: no character list"); tree.Quit(1); return; }
+            // the list builds renderers only for the server's row count: a far row of an account with more characters has none,
+            // and a click there moves the list's mark without selecting anybody (movie row 57, dialog row 0), so the rows grow first
+            if (tree.CurrentScene is Ui.CharacterListScene { Controller: { } shown }
+                && Ms2.Ui.ScriptedDelete.RowsToShow(at, shown.CharacterRows, shown.Characters.Count) is var rowsWanted && rowsWanted != shown.CharacterRows)
+            {
+                shown.CharacterRows = rowsWanted;
+                shown.RefreshLobby();
+                await Frames(10);
+                await Until(ListTakesInput, 1800);
+            }
             if (MovieRow() != at || Session.SelectedIndex != at)
             {
                 if (MovieRow() == at) { ClickRow(-1); await Frames(5); }

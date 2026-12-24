@@ -701,6 +701,11 @@ public partial class LiveSession
                 if (player != null && IsInstanceValid(player))
                 {
                     HomeForfeited?.Invoke();
+                    if (game.Profile.IsGms2)
+                    {
+                        var (constant, own) = given.ReturnHomeSkill;
+                        Cooltimes.ClearSkill((uint)(Constants()?.Int(constant, own) ?? own));
+                    }
                     FieldAudio.Instance?.PlayUi(ResponseCubeForfeit.Sound);
                 }
                 if (LiveCheck) GD.Print($"live: ResponseCube 7 home given up reason 0x{given.Reason:x} map {given.Map} plot {given.Plot}");

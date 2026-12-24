@@ -101,6 +101,14 @@ public static class LoginBackground
         }
     }
 
+    /// <summary>Ours, for the page before the login: the title and the intro at their ends, and the other clips running or still.</summary>
+    public static void Rest(MovieClipNode content, bool runs)
+    {
+        Play(content, true);
+        if (!runs) return;
+        foreach (var c in content.AllClips().Skip(1)) if (c.FrameCount > 1 && !c.FrameScripts) c.Loop();
+    }
+
     /// <summary>
     /// GFxMovieBackground::GotoAndPlay (gfxmoviebackground.cpp, @0x14127ab60): on a loaded background the movie's
     /// bgGotoAndPlay(label) is invoked and the call answers 1. Background.bgGotoAndPlay is getContent().gotoAndPlay(label),

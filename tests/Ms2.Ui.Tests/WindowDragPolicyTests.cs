@@ -409,4 +409,27 @@ public class WindowDragPolicyTests
         Assert.That(bundle.MaximizeX, Is.EqualTo((float)clamped.X).Within(0.01f), "Owner.MaximizeX saved post-clamp position");
         Assert.That(bundle.MaximizeY, Is.EqualTo((float)clamped.Y).Within(0.01f), "Owner.MaximizeY saved post-clamp position");
     }
+
+    /// <summary>A window a touch screen draws at a place of its own: its bar moves nothing in the movie and saves no place, and the
+    /// bar works again when that ends.</summary>
+    [Test]
+    [GameData]
+    public void ATakenDragLeavesTheMovieWhereItIs()
+    {
+        var folder = new MemoryFolder();
+        var h = OpenInventory(folder);
+        var at = Pos(h);
+        int asked = 0;
+        bool taken = true;
+        h.Controller.DragTaken = () => { asked++; return taken; };
+        var saved = new Dictionary<string, string>(folder.Files);
+        DragBarTo(h, -100, 50);
+        Assert.That(asked, Is.EqualTo(1));
+        Assert.That(Pos(h), Is.EqualTo(at));
+        Assert.That(h.Player.DraggedSprite, Is.Null);
+        Assert.That(folder.Files, Is.EquivalentTo(saved));
+        taken = false;
+        DragBarTo(h, -100, 50);
+        Assert.That(Pos(h), Is.Not.EqualTo(at), "the bar moves the window again");
+    }
 }

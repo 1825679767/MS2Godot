@@ -40,7 +40,9 @@ public class UiAssetsSharingTests
         string src = Source("game", "ui", "UiAssets.cs");
         Assert.That(src, Does.Contain("PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases"));
         Assert.That(src, Does.Not.Contain("PackCache<Dictionary<string, Texture2D>>"), "no strong pack-set texture cache beside it");
-        Assert.That(src, Does.Contain("Dictionary<(string, string, string), (string File, Rect2 Region)?> exportedImages"),
+        Assert.That(src, Does.Contain("ConcurrentDictionary<string, ImagePlace> exportedImages"));
+        string place = System.Text.RegularExpressions.Regex.Match(src, @"sealed class ImagePlace\s*\{[^}]*\}").Value;
+        Assert.That(place, Does.Contain("(string File, Rect2 Region)? Found").And.Not.Contain("Texture"),
             "an exported image keeps its atlas's file name, not the texture");
     }
 

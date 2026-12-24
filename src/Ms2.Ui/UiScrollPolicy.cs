@@ -107,7 +107,7 @@ public static class UiScrollPolicy
         node.Parent is { } parent && node.name == "m_scrollBar" && IsScrollBar(node) && HasClass(parent, "GameOptionDialog")
         && node.Class?.Runtime?.GetProperty(node, FocusTargetName) is AsDisplayObject owner && HasClass(owner, "GameOptionTab");
 
-    static bool HasClass(AsDisplayObject node, string shortClassName)
+    internal static bool HasClass(AsDisplayObject node, string shortClassName)
     {
         for (var k = node.Class; k != null; k = k.Super)
             if (ShortClassName(k.Name).SequenceEqual(shortClassName)) return true;
@@ -165,7 +165,7 @@ public static class UiScrollPolicy
         return false;
     }
 
-    static ReadOnlySpan<char> ShortClassName(string fullName)
+    internal static ReadOnlySpan<char> ShortClassName(string fullName)
     {
         if (string.IsNullOrEmpty(fullName)) return ReadOnlySpan<char>.Empty;
         int dot = fullName.LastIndexOf('.');
@@ -225,7 +225,7 @@ public static class UiScrollPolicy
         return false;
     }
 
-    static bool IsScrollableControl(AsDisplayObject node)
+    internal static bool IsScrollableControl(AsDisplayObject node)
     {
         if (node is AsTextField { mouseWheelEnabled: true }) return true;
         for (var k = node.Class; k != null; k = k.Super)
@@ -279,7 +279,7 @@ public static class UiScrollPolicy
         }
     }
 
-    static bool IsScrollBar(AsDisplayObject node)
+    public static bool IsScrollBar(AsDisplayObject node)
     {
         for (var k = node.Class; k != null; k = k.Super)
             if (ShortClassName(k.Name).SequenceEqual("ScrollBar")) return true;

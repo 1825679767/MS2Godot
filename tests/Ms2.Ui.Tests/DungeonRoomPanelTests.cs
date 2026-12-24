@@ -884,7 +884,8 @@ public class DungeonRoomPanelTests
     public void TheFindMemberButtonShowsOnlyWithTheHelperRewardClaimable()
     {
         // RefreshFindHelper (uidungeonroomdialog.cpp:838-860): the find member button and the helper reward count sit in the claimable
-        // branch; a beginner (not claimable) gets the find helper button and no find member button
+        // branch; a beginner (not claimable) gets the find helper button and no find member button. The global client asks for
+        // isUseFindMember too (GMS2 @0x1409f8480), which none of its rooms has
         var room = Room(r => r.GroupType > 0 && r.DungeonHelperRequireClearCount > 0 && r.DungeonHelperRequireClearCount < 200, "a helper reward room");
         int need = room.DungeonHelperRequireClearCount;
         var beginner = Make(room, before: x => x.Model.Features.Add(0x93));
@@ -896,7 +897,73 @@ public class DungeonRoomPanelTests
             AddRecord(x, Rec(room.Id) with { TotalClears = need, Flags = 1 });
         });
         Assert.That(Visible(claimable, Child(claimable, "m_helpCoinInfo")), Is.True, "the reward is claimable");
-        Assert.That(Visible(claimable, Child(claimable, "m_findMemberButton")), Is.True, "find member in the claimable branch");
+        Assert.That(Visible(claimable, Child(claimable, "m_findMemberButton")), Is.EqualTo(!room.IsGlobal), "find member in the claimable branch");
+    }
+
+    /// <summary>RefreshFindHelper (@0x1412b0110, GMS2 @0x1409f8480) over every room of the data, for a beginner, a player with the clears
+    /// and one with the clears and the flag: which of the helper widgets show, and the find helper button's tooltip.</summary>
+    [Test]
+    [GameData]
+    public void TheHelperWidgetsOfEveryRoomFollowTheRoomsClient()
+    {
+        var first = Any();
+        var e = Make(first, level: 49, before: x => { x.Model.Features.Add(0x93); x.C.Records.PlayerLevel = () => 49; });
+        string Shown() => string.Concat(new[] { ("h", "m_findHelperButton"), ("m", "m_findMemberButton"), ("c", "m_helpCoinInfo"), ("x", "m_changeExpertButton") }
+            .Where(w => Visible(e, Child(e, w.Item2))).Select(w => w.Item1));
+        int seen = 0;
+        Assert.Multiple(() =>
+        {
+            foreach (var room in Rooms().RoomList.Where(r => r.GroupType > 0))
+            {
+                int need = room.DungeonHelperRequireClearCount;
+                string Look(int clears, byte flags)
+                {
+                    AddRecord(e, Rec(room.Id) with { TotalClears = clears, Flags = flags });
+                    e.Panel.SetRoom(room);
+                    e.Panel.Refresh();
+                    return Shown();
+                }
+                string id = "room " + room.Id;
+                if (need == 0) { Assert.That(Look(5, 1), Is.Empty, id + " has no helpers"); continue; }
+                seen++;
+                Assert.That(Look(0, 0), Is.EqualTo("h"), id + ": a beginner");
+                Assert.That(Look(need, 0), Is.EqualTo(room.IsGlobal ? "c" : "hx"), id + ": the clears");
+                Assert.That(Look(need, 1), Is.EqualTo(room.IsGlobal ? "c" : "mc"), id + ": the clears and the flag");
+            }
+        });
+        Assert.That(seen, Is.GreaterThan(0));
+        TestContext.Out.WriteLine(seen + " rooms with helpers");
+        var asks = Room(r => r.GroupType > 0 && r.DungeonHelperRequireClearCount > 0, "a helper reward room");
+        var one = Make(asks, before: x => x.Model.Features.Add(0x93));
+        string tip = TooltipText(one, Child(one, "m_findHelperButton"));
+        Assert.That(tip is null or "" or "null", Is.EqualTo(asks.IsGlobal), "only the Korean button has a tooltip: " + tip);
+    }
+
+    /// <summary>The two columns of the global rooms, set by hand as no row has them: the change button of a player with the clears, and the
+    /// find member button with its look for room 1004.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AGlobalRoomWithTheColumnsShowsTheChangeAndTheFindMemberButton()
+    {
+        var room = Room(r => r.GroupType > 0 && r.DungeonHelperRequireClearCount > 0, "a helper reward room");
+        int need = room.DungeonHelperRequireClearCount;
+        try
+        {
+            room.DungeonHelperManualChange = room.IsUseFindMember = true;
+            Env With(int clears, byte flags) => Make(room, level: 49, before: x =>
+            {
+                x.Model.Features.Add(0x93);
+                AddRecord(x, Rec(room.Id) with { TotalClears = clears, Flags = flags });
+            });
+            var few = With(need - 1, 0);
+            var ready = With(need, 0);
+            var expert = With(need, 1);
+            Assert.That(Visible(few, Child(few, "m_changeExpertButton")), Is.False);
+            Assert.That(Visible(ready, Child(ready, "m_changeExpertButton")), Is.True);
+            Assert.That(Visible(expert, Child(expert, "m_changeExpertButton")), Is.False);
+            Assert.That(Visible(expert, Child(expert, "m_findMemberButton")), Is.EqualTo(Rooms().GetRoom1004() != null));
+        }
+        finally { room.DungeonHelperManualChange = room.IsUseFindMember = false; }
     }
 
     [Test]

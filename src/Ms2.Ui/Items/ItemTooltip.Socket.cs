@@ -59,6 +59,9 @@ public sealed partial class ItemTooltip
             string option = GemOptionText(gd);
             foreach (var effect in VisibleAdditionalEffectNames(gd))
                 option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
+            if (pet && d.Gms2 != null && model.IsFeatureEnabled(PetSkillStudyFeature))
+                foreach (var effect in PetStudyOptions(gd, item.PetLevel))
+                    option = option.Length == 0 ? effect : option + "\n" + CommonF("s_tooltip_itemoption_socket_additional", effect);
             bool personal = !ItemTradeRules.GemLocked(gem, now) && gd.ShopSell;                         // IsGemShopSellable
             bool tradeable = !ItemTradeRules.GemBound(gem) && !ItemTradeRules.GemLocked(gem, now)
                 && ItemTradeRules.GemRuleTrades(gd);                                                   // IsGemTradeable
@@ -80,6 +83,37 @@ public sealed partial class ItemTooltip
         }
         for (int i = 0; i < locked; i++) rows.Append(rowLock);
         Data["itemSocket"] = CommonF("s_tooltip_itemoption_socket", rows.ToString());
+    }
+
+    /// <summary>"PetSkillStudy" (0xa4 in the GMS2 client's own numbering).</summary>
+    const int PetSkillStudyFeature = 0x94;
+
+    /// <summary>
+    /// GetPetStudyOptions of the GMS2 client (@0x140548bf0): the effects of a pet study book, the function PetStudy, whose xml lists the
+    /// effects, their levels and the pet level from which each one counts. Lists of another length: none. Without the pet levels each
+    /// line is the effect's name; with them the lines of the last step <paramref name="petLevel"/> has reached are written as active and
+    /// the others as disabled, all as active for level 0 or before the first step.
+    /// </summary>
+    internal List<string> PetStudyOptions(ItemData book, ushort petLevel)
+    {
+        var lines = new List<string>();
+        if (book.FunctionName != "PetStudy") return lines;
+        var steps = book.FunctionXmlInts("enableLevels");
+        var ids = book.FunctionXmlInts("effectIDs");
+        var levels = book.FunctionXmlInts("effectLevels");
+        if (ids.Count != levels.Count || steps.Count != 0 && steps.Count != ids.Count) return lines;
+        int reached = 0;
+        if (petLevel != 0)
+            foreach (int step in steps)
+                if (step <= petLevel) reached = step;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            string name = Tables.AdditionalDescription((uint)ids[i], (ushort)levels[i], "name") ?? "";
+            if (steps.Count != 0)
+                name = CommonF("s_tooltip_itemoption_pet_studybook_additional_with_level" + (reached == 0 || steps[i] == reached ? "" : "_disabled"), name, steps[i]);
+            lines.Add(name);
+        }
+        return lines;
     }
 
     /// <summary>GetGemstoneOptionText (itemsocketsystemutil.cpp:1284): FUN_14062aeb0 makes the gem's option at its rank

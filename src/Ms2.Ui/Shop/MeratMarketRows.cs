@@ -107,7 +107,7 @@ public static class MeratMarketRows
         };
         if (u.SellKind == 3) row["resaleTooltip"] = "$s_meratmarketreg_tooltip_btn_free_resale";
         if (data != null && model.HasLocalPlayer)
-            row["disable"] = !(data.IsJobRecommended(model.Player.JobGroup) && data.IsGenderAllowed(model.Player.Gender));
+            row["disable"] = !env.WeaponFilter.Passes(model.Player.Gender, model.Player.JobGroup, data);
         if (myShop)
         {
             row["sellCount"] = Ms2.Quest.ClientFormat.Format(model.Tables.Common(0xa27) ?? "", u.SalesCount);
@@ -151,7 +151,7 @@ public static class MeratMarketRows
             row["iconPath"] = data.IconPath ?? "";
             row["itemName"] = model.Tables.ItemName(m.ItemId) ?? (m.Name ?? "");
             if (model.HasLocalPlayer)
-                row["disable"] = !(data.IsJobRecommended(model.Player.JobGroup) && data.IsGenderAllowed(model.Player.Gender));
+                row["disable"] = !env.WeaponFilter.Passes(model.Player.Gender, model.Player.JobGroup, data);
             row["showRecipe"] = data.MaidId > 0;
             row["showPreview"] = string.Equals(data.FunctionName, "UGCMapPackage", StringComparison.Ordinal);
             if (data.SlotMax > 1) row["itemCount"] = m.Quantity;
@@ -540,6 +540,8 @@ public sealed class MeratRowEnv
     public UiModel Model;
     /// <summary>The rows of the global client.</summary>
     public bool Gms2;
+    /// <summary>What greys a row out as not for the player.</summary>
+    public MeratWeaponFilter WeaponFilter;
     /// <summary>GetServerTime, unix seconds.</summary>
     public long Now;
     public Func<MeratPremiumProduct, long> SalePrice = MeratProductRules.DefaultSalePrice;

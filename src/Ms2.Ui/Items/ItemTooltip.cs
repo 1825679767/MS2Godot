@@ -273,15 +273,15 @@ public sealed partial class ItemTooltip
         if (main.Length > 0) { Data["statDescription"] = new Dictionary<string, object> { ["type"] = 0, ["text"] = main }; return; }
         if (d.IsPetItem)
         {
-            // CPetData m_nType 1: the size-up row (CItem::GetPetLevel, item.cpp:455, returns 0 when unset); any pet stops here in the full layout (the compact one stops after the row too)
+            // CPetData m_nType 1: the size-up row (<see cref="Item.PetLevel"/>); any pet stops here in the full layout (the compact one stops after the row too)
             bool sizeUp = Tables.Pets.Find((uint)d.PetId) is { Type: 1 };
             if (sizeUp)
                 Data["statDescription"] = new Dictionary<string, object>
                 {
                     ["type"] = 0,
-                    ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), (ushort)(item.Record?.PetLevel ?? 0)),
+                    ["text"] = Ms2.Quest.ClientFormat.Format(Common("s_word_petlevel_sizeup"), item.PetLevel),
                 };
-            // the GMS2 client's compact layout goes on for a pet of another type (@0x140538fa0)
+            // the GMS2 client's compact layout goes on for a pet of another type, past the main stat (@0x140539262)
             if (sizeUp || d.Gms2 == null || (Flags & 0x800) == 0) return;
         }
         if ((Flags & 0x800) == 0)
@@ -297,7 +297,7 @@ public sealed partial class ItemTooltip
                 return;
             }
         }
-        if (d.Gms2 != null ? SetGms2MainStat(item) : SetConstantStat(item)) return;
+        if (d.Gms2 != null ? !d.IsPetItem && SetGms2MainStat(item) : SetConstantStat(item)) return;
         if (d.IsScoreItem)
         {
             string scoreText = ScoreStatText(item);
@@ -707,16 +707,16 @@ public sealed partial class ItemTooltip
             var t = r.Transfer;
             bool locked = IsLocked(item);
             bool gems = ItemTradeRules.GemsTradeable(r.Socket, id => Tables.Items.Get(id), new DateTimeOffset(model.Now).ToUnixTimeSeconds());
-            bool wornTakesTrade = Gms2WornTakesTrade(item);
-            // CanTradeItem (FUN_140633e40): the GMS2 client's worn item test, the transfer's FUN_140635590, the gems, the enchant's IsEnabled
-            bool tradeable = !wornTakesTrade && ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
+            bool previewTakesTrade = Gms2PreviewTakesTrade(item);
+            // CanTradeItem (FUN_140633e40): the GMS2 client's preview test, the transfer's FUN_140635590, the gems, the enchant's IsEnabled
+            bool tradeable = !previewTakesTrade && ItemTradeRules.TransferTradeRule(t, locked) != 0 && gems && r.Enchant.HistoryEnabled;
             // CItemTransfer::IsSellable: shopSell (InitFromItem's m_b39) and not locked (FUN_140635870)
             bool personal = d.ShopSell && !locked;
             // FUN_1409dfa50: the bind rule, the binding and its owner's name
             bool bindable = (t.Rule & 8) != 0, bindOnGet = bindable && t.HasBinding;
             string bindName = bindOnGet ? (Owner is { } o && o.Id == t.BindingId ? model.ShownName(o.Name) : model.ShownName(t.BindingName)) : "";
             // FUN_1409dfae0: locked, the gems pass, a pet or rarity 4+, a count
-            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !wornTakesTrade;
+            bool remainOnly = locked && gems && (d.IsPetItem || item.Rarity >= 4) && t.Count > 0 && !previewTakesTrade;
             text = TradeText(item, d, tradeable, personal, bindable, bindOnGet, "\n", ItemTradeRules.HasTradeCountLeft(t) ? t.Count : 0, bindName, remainOnly);
             if (model.IsFeatureEnabled(0x3a) && d.HasSkinType && model.CanBreakItem?.Invoke(item) != true)
                 text = Join(text, Common("s_invalid_break_skinitem"));                // 0xc44
@@ -995,14 +995,9 @@ public sealed partial class ItemTooltip
         {
             made.Transfer.HasBinding = true; made.Transfer.BindingId = bind.Id; made.Transfer.BindingName = bind.Name ?? "";
         }
-        // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
-        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2. A GMS2 item's record has the GMS2 shape.
-        var o = Tables.ItemOptions;
-        if (d.IsGms2File) made.Options = Ms2.Net.Packets.ItemOptions.ForGms2();
-        foreach (var (stat, special, v) in o.ConstantOptionValues(d, item.Rarity)) ItemOptionReader.Put(made.Options, ItemOptionReader.Constant, stat, special, v);
-        var (rStat, rSpecial) = o.RollRandomOptions(d, item.Rarity, item.MadeSeed);
-        foreach (var (k, v) in rStat) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, k, 0, v, o.IsStatRate(k));
-        foreach (var (k, v) in rSpecial) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, -1, k, v, o.IsSpecialRate(k));
+        // A plain item (Item.CreatePlain) has no options in the client, which leaves its tooltip without its attack or armor; here it has those of
+        // a preview, as every other item of the same id.
+        made.Options = Tables.ItemOptions.MadeOptions(item);
         return made;
     }
 

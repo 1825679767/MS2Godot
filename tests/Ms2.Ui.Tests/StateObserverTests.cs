@@ -225,6 +225,44 @@ public class StateObserverTests
         Assert.That(c.GetTargetName(), Is.EqualTo("Cara"));
     }
 
+    /// <summary>@gms 0x14059d8a0: a new target that is one of the round's winners gets the final scene's camera, once it is on the field;
+    /// another target does not, and a session without winners (the Korean client) has none.</summary>
+    [Test]
+    public void TheCameraGoesToAWatchedWinner()
+    {
+        uint now = 1000;
+        var triggered = new List<(int, int)>();
+        long[] winners = [20];
+        var c = new StateObserverController
+        {
+            NowMs = () => now, IsWinner = id => winners.Contains(id),
+            FillProxies = dst => { foreach (int id in new[] { 10, 20 }) dst.Add(new ObservableProxy(id, id, "p" + id, 0, Vector3.Zero)); },
+            FindLivePcObjectId = id => 900 + (int)id,
+            GetOwnerPosition = () => Vector3.Zero, SetOwnerPosition = _ => { },
+            TriggerCamera = (camera, target) => triggered.Add((camera, target)),
+        };
+        c.Enter(20);
+        Assert.That(c.SwitchTo(10), Is.True);
+        c.Tick(ownerBodyVisible: false);
+        Assert.That(triggered, Is.Empty, "no winner");
+        Assert.That(c.SwitchTo(20), Is.False, "within 300 ms");
+        c.Tick(ownerBodyVisible: false);
+        Assert.That(triggered, Is.Empty, "a refused switch");
+        now += 300;
+        Assert.That(c.SwitchTo(20), Is.True);
+        c.Tick(ownerBodyVisible: false);
+        c.Tick(ownerBodyVisible: false);
+        Assert.That(triggered, Is.EqualTo(new[] { (StateObserverController.PendingCameraId, 920) }), "once");
+
+        c.IsWinner = null;
+        now += 300;
+        c.SwitchTo(10);
+        now += 300;
+        c.SwitchTo(20);
+        c.Tick(ownerBodyVisible: false);
+        Assert.That(triggered, Has.Count.EqualTo(1), "the Korean client");
+    }
+
     [Test]
     public void FollowTargetSnapsBeyond1000AndStepsSmoothlyWithin1000()
     {
@@ -324,6 +362,31 @@ public class StateObserverTests
         proxies.RemoveAt(0); // Victim gone, leaving Killer(20) and Near(30)
         c.OnKillPlayer("Killer", "Killer");
         Assert.That(c.TargetId, Is.EqualTo(30));
+    }
+
+    [Test]
+    public void OnASquadFieldOnlySquadMatesAreFoundAndTheKillerIsNotWatched()
+    {
+        var proxies = new List<ObservableProxy>
+        {
+            new(10, 1, "Victim", 1, new Vector3(0, 0, 0), PartyMember: true),
+            new(20, 2, "Killer", 1, new Vector3(20, 0, 0)),
+            new(30, 3, "Mate", 1, new Vector3(500, 0, 0), PartyMember: true),
+        };
+        var pos = Vector3.Zero;
+        uint now = 1000;
+        long After(bool squad, string killer)
+        {
+            var c = Make(proxies, new List<IOutPacket>(), new List<string>(), () => now += 1000, ref pos);
+            c.SquadField = () => squad;
+            c.Enter(10);
+            c.OnKillPlayer(killer, "Victim");
+            return c.TargetId;
+        }
+        Assert.That(After(squad: false, "Killer"), Is.EqualTo(20), "another field: the killer");
+        Assert.That(After(squad: true, "Killer"), Is.EqualTo(30), "a squad field: the other squad mate, not the nearer enemy");
+        Assert.That(After(squad: false, "Victim"), Is.EqualTo(20), "another field: the nearest one");
+        Assert.That(After(squad: true, "Victim"), Is.EqualTo(30));
     }
 
     [Test]

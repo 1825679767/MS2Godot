@@ -11,7 +11,15 @@ public sealed class QuestInfoObject
 {
     public readonly List<(string Name, object Value)> Members = new();
     public QuestInfoObject Set(string name, object value) { Members.Add((name, value)); return this; }
-    public object this[string name] => Members.LastOrDefault(m => m.Name == name).Value;
+    public object this[string name]
+    {
+        get
+        {
+            for (int i = Members.Count - 1; i >= 0; i--)
+                if (Members[i].Name == name) return Members[i].Value;
+            return null;
+        }
+    }
 }
 
 /// <summary>

@@ -80,10 +80,10 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
     public bool ShowsQuest => true;
 
     double unit = 1;
-    public void SetStage(double clientWidth, double clientHeight, double scale)
+    public void SetStage(double clientWidth, double clientHeight, double scale, double left = 0)
     {
         unit = clientHeight * scale / M.Screen.Height;
-        Stage.SetStage(clientWidth, clientHeight, scale);
+        Stage.SetStage(clientWidth, clientHeight, scale, left);
     }
     /// <summary>What the dialogs beside the talk are placed by, in stage units: this window's upper edge.</summary>
     public double LowerCutY => Math.Floor(Window.Y * unit);

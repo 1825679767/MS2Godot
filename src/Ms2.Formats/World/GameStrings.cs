@@ -43,13 +43,16 @@ public sealed class GameStrings
     public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
-            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith($"string/{lang}/{prefix}", StringComparison.OrdinalIgnoreCase)
+        {
+            string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
+            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                                  && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n))
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
                 yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
+        }
     }
 
     /// <summary>
@@ -69,17 +72,19 @@ public sealed class GameStrings
     /// data no table read here has such parts (only the kor*description tables, which are not), so its tables read as before.
     /// STILL-OPEN: the GMS2 exe is packed, so how its string table load orders the parts is not read; the order here
     /// (main file, then _1, _2, ...) only matters for an id in two files, which the data does not have.
+    /// With <paramref name="only"/> the table holds just the rows of these ids, each with the text the whole table gives it.
     /// </summary>
-    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id")
+    public Dictionary<string, string> Table(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
-        var d = MergedRows(name, valueAttr, idAttr);
+        var d = MergedRows(name, valueAttr, idAttr, only);
         FixPlurals(name, valueAttr, d);
         return ExpandObjectWords(name, valueAttr, d);
     }
 
     /// <summary>The rows of <see cref="Table"/> as the languages and parts merge, before the plural names are built and the object
-    /// words replaced (the raw winning text of every id).</summary>
-    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id")
+    /// words replaced (the raw winning text of every id, or of the ids in <paramref name="only"/>: a row wins or loses against
+    /// the other rows of its own id alone).</summary>
+    public Dictionary<string, string> MergedRows(string name, string valueAttr, string idAttr = "id", IReadOnlySet<string> only = null)
     {
         var set = sets.GetValue(packs, _ => new SetTables());
         lock (set.Reads) set.Reads[name] = set.Reads.GetValueOrDefault(name) + 1;   // its own lock: a shared table's read holds the gate of that table only
@@ -92,8 +97,8 @@ public sealed class GameStrings
             var own = new Dictionary<string, string>(StringComparer.Ordinal);
             HashSet<string> empty = skipEmpty ? new(StringComparer.Ordinal) : null;
             string entry = $"string/{lang}/{name}.xml";
-            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty);
-            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty);
+            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty, only);
+            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty, only);
             foreach (var (id, value) in own)
             {
                 if (!d.TryGetValue(id, out string had))
@@ -346,12 +351,13 @@ public sealed class GameStrings
         return clientTables.Contains(name);
     }
 
-    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty)
+    void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
+        IReadOnlySet<string> only)
     {
         foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
         {
             var id = r.GetAttribute(idAttr);
-            if (id == null) continue;
+            if (id == null || only?.Contains(id) == false) continue;
             if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
             string value = r.GetAttribute(valueAttr);
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }
@@ -617,6 +623,39 @@ public sealed class GameStrings
         ["$s_ms2godot_bag_news"] = "News",
         ["$s_ms2godot_bag_wedding"] = "Wedding",
         ["$s_ms2godot_bag_guide"] = "Guide",
+        // the page before the login: the saved servers
+        ["$s_ms2godot_server_connect"] = "Connect",
+        ["$s_ms2godot_server_single"] = "Single Player",
+        ["$s_ms2godot_server_add"] = "Add",
+        ["$s_ms2godot_server_add_title"] = "Add Server",
+        ["$s_ms2godot_server_edit_title"] = "Edit Server",
+        ["$s_ms2godot_server_address"] = "Address",
+        ["$s_ms2godot_server_address_hint"] = "host:port",
+        ["$s_ms2godot_server_game"] = "Version",
+        ["$s_ms2godot_server_signal"] = "Signal",
+        ["$s_ms2godot_server_korean"] = "Korean",
+        ["$s_ms2godot_server_global"] = "Global",
+        ["$s_ms2godot_server_checking"] = "Checking",
+        ["$s_ms2godot_server_up"] = "Online",
+        ["$s_ms2godot_server_down"] = "No answer",
+        ["$s_ms2godot_server_ms"] = "{0} ms",
+        ["$s_ms2godot_server_last"] = "Last played",
+        ["$s_ms2godot_server_empty"] = "No servers yet",
+        ["$s_ms2godot_server_empty_hint"] = "Add a server with its name and address, or play alone.",
+        ["$s_ms2godot_server_ask_remove"] = "Remove \"{0}\" from the list?",
+        ["$s_ms2godot_server_ask_quit"] = "Do you want to quit?",
+        ["$s_ms2godot_server_ask_down"] = "\"{0}\" does not answer.\nTry to connect all the same?",
+        ["$s_ms2godot_server_streamer"] = "Turn off Streamer Mode in Options to edit a server.",
+        ["$s_ms2godot_server_no_name"] = "Enter a name.",
+        ["$s_ms2godot_server_no_address"] = "Enter the address as host:port.",
+        ["$s_ms2godot_server_one_colon"] = "Write the address as host:port, with one colon.",
+        ["$s_ms2godot_server_no_host"] = "There is no host before the colon.",
+        ["$s_ms2godot_server_host_spaces"] = "The host cannot contain spaces.",
+        ["$s_ms2godot_server_bad_port"] = "The port must be a number from 1 to 65535.",
+        ["$s_ms2godot_server_gone"] = "That server is no longer in the list.",
+        ["$s_ms2godot_server_not_saved"] = "The server list could not be saved.",
+        ["$s_ms2godot_server_not_read"] = "Not saved: the saved list could not be read, and saving would replace it.",
+        ["$s_ms2godot_server_choose"] = "Choose a server first.",
     };
 
     /// <summary>
