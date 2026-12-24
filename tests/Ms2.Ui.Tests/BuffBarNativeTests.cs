@@ -78,7 +78,7 @@ public partial class BuffBarGuardTests
             var clips = movie.Children.ToList();
             var icons = Enumerable.Range(0, row.Count).Select(i => row[i]).Where(i => i != null).OrderBy(i => i.Order).ToList();
             Assert.That(icons, Has.Count.EqualTo(movie.Children.Count), when);
-            Assert.That((row.X, row.Y), Is.EqualTo(((int)movie.x, (int)movie.y)), when);
+            Assert.That((row.X, row.Y), Is.EqualTo((movie.x, movie.y)), when);
             if (shown)
             {
                 icons = icons.Where(i => i.Visible).OrderBy(i => i.Y).ThenBy(i => i.X).ToList();
@@ -104,6 +104,36 @@ public partial class BuffBarGuardTests
 
     static AdditionalLevelData NoRing() =>
         Levels().First(l => l.ShowIcon(true) && l.IsBuff && l.DurationTick > 0 && l.IsHideBuffIcon);
+
+    /// <summary>A row in another place and shape: the icons run from the first corner to the left and up, larger, the mouse finds them
+    /// there and nowhere else, the "+N" takes the last place, and without the place all is as in the movie again.</summary>
+    [Test]
+    [GameData]
+    public void ARowOfNativeIconsTakesAnotherPlaceAndShape()
+    {
+        var p = new Pair();
+        var buff = Ring();
+        p.Do(b => { for (int k = 1; k <= 5; k++) b.Add(k, buff, 1000, 61000); b.Run(3); });
+        var e = p.Native.C.Effects;
+        BuffIcon[] Shown() => Enumerable.Range(0, p.Strip.Buffs.Count).Select(i => p.Strip.Buffs[i]).Where(i => i is { Visible: true }).OrderByDescending(i => i.Y).ThenByDescending(i => i.X).ToArray();
+        e.PlaceStrip(debuffs: false, new BuffRowPlace(-100, 20, 1.5, 0, 3, 2, Leftward: true));
+        p.Do(b => b.Run(1));
+        Assert.That(Shown().Select(i => (i.X, i.Y)), Is.EqualTo(new[] { (0, 0), (-42, 0), (-84, 0), (0, -42), (-42, -42) }));
+        Assert.That(p.Strip.PlaceOf(Shown()[1]), Is.EqualTo(new RectD(-163, 20, 60, 60)));
+        Assert.That(p.Strip.At(-162, 21), Is.SameAs(Shown()[1]));
+        Assert.That(p.Strip.At(-101.5, 21), Is.Null, "between two icons");
+        Assert.That(e.BuffOverflow, Is.Zero);
+
+        e.PlaceStrip(debuffs: false, new BuffRowPlace(-100, 20, 1.5, 0, 2, 2, Leftward: true));
+        p.Do(b => b.Run(1));
+        Assert.That((Shown().Length, e.BuffOverflow), Is.EqualTo((3, 2)), "one place is the count's");
+        var badge = (AsDisplayObject)e.BuffOverflowBadge.Parent;
+        Assert.That((badge.x, badge.y, badge.Parent.x, badge.Parent.scaleX), Is.EqualTo((-40.0, -33.0, -100.0, 1.5)));
+
+        e.PlaceStrip(debuffs: false, null);
+        p.Do(b => b.Run(1));
+        p.Same("back in the movie's place");
+    }
 
     [Test]
     [GameData]

@@ -253,6 +253,7 @@ public sealed class ActionAnims
     sealed class PackData
     {
         public readonly Dictionary<string, BodyData> Bodies = new(StringComparer.Ordinal);
+        public readonly HashSet<string> Warmed = new(StringComparer.Ordinal);   // asked for by WarmBody
         public Dictionary<string, string[]> Table;
         public readonly KfShare Kfs = new();
     }
@@ -410,6 +411,28 @@ public sealed class ActionAnims
     {
         if (kfm == null || from == null || to == null || !seqIds.TryGetValue(from, out int a) || !seqIds.TryGetValue(to, out int b)) return null;
         return kfm.GetTransition(a, b);
+    }
+
+    /// <summary>The transition of a body that has no <see cref="ActionAnims"/> (character creation's preview), the KFM's
+    /// DEFAULT_NONSYNC for a sequence it does not list; null without a KFM.</summary>
+    public static KfmFile.Transition TransitionOf(PackSet packs, string bodyDir, string from, string to)
+    {
+        var body = ReadBody(packs, bodyDir);
+        if (body.Kfm == null) return null;
+        return from != null && to != null && body.SeqIds.TryGetValue(from, out int a) && body.SeqIds.TryGetValue(to, out int b)
+            ? body.Kfm.GetTransition(a, b) : body.Kfm.DefaultNonSync;
+    }
+
+    /// <summary>Reads a body's KFM on a pool thread, once per data set; a <see cref="TransitionOf"/> before its end waits for it.</summary>
+    public static void WarmBody(PackSet packs, string bodyDir)
+    {
+        var pd = perPacks.GetValue(packs, _ => new PackData());
+        lock (pd.Warmed) if (!pd.Warmed.Add(bodyDir)) return;
+        Task.Run(() =>
+        {
+            try { ReadBody(packs, bodyDir); }
+            catch (Exception) { }   // the use reads it again and gets the exception
+        });
     }
 
     /// <summary>The KFM's DEFAULT_NONSYNC transition (the one a row without its own transition uses).</summary>

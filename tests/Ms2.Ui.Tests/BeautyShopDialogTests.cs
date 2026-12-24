@@ -204,6 +204,29 @@ public class BeautyShopDialogTests
         Assert.That(r.NoticeLogs, Is.EqualTo(new[] { true, true, true }), "modes 0x10, 0x11, 0xc log to chat (bLog = 1)");
     }
 
+    /// <summary>The global client (0x140d03560) has no result 7: its colour, silent, slot and unavailable results are one lower, and the
+    /// Korean numbers it does not know show the error box with the number.</summary>
+    [GameData("gms2")]
+    [Test]
+    public void TheGlobalBuyResultsAreOneLower()
+    {
+        var r = new Rig();
+        r.C.IsGms2 = true;
+        r.C.OnPacket(Rig.Open());
+        void Result(int result) => r.C.OnPacket(new BeautyShopPacket(8) { Result = result });
+        Result(0x11);
+        Assert.That(r.Boxes, Is.Empty);
+        Result(BeautyResult.NotEnough);
+        Result(0x13);
+        Assert.That((r.NotEnoughCalls, r.UnavailableCalls, r.Boxes.Count), Is.EqualTo((1, 1, 0)));
+        Result(0xb);
+        Result(0x12);
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[] { r.Model.Tables.Common("s_beauty_msg_error_color"), r.Model.Tables.Common("s_beauty_msg_error_style_slot_max") }));
+        r.Boxes.Clear();
+        foreach (int code in new[] { 7, 0xc, 0x14 }) Result(code);
+        Assert.That(r.Boxes.Select(b => b.Msg), Is.EqualTo(new[] { 7, 0xc, 0x14 }.Select(code => Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common(0x272), code))));
+    }
+
     [GameData]
     [Test]
     public void ModeEightBoxesAndNotEnough()
@@ -1770,6 +1793,67 @@ public class BeautyShopDialogTests
             IsAvatarColorId = id => id == WornEquipment.AvatarColorItemId,
         };
         Assert.That(ItemColoringPayload.BuildBeautySkinColor(cust, WornEquipment.AvatarColorItemId, tables), Is.Null);
+    }
+
+    /// <summary>The global skin shop takes its colours from the gender's base skin item (defaultitems slot SK), not from the
+    /// avatar colour item, which its older data lacks.</summary>
+    [GameData("gms2")]
+    [TestCase(0, 1)]
+    [TestCase(1, 2)]
+    public void TheGlobalSkinColoursAreTheGendersSkinItems(int gender, int item)
+    {
+        var r = new Rig();
+        var tables = r.Model.Tables;
+        Packs();
+        int skin = WornEquipment.SkinColorItem(packs, gender);
+        Assert.That(skin, Is.EqualTo(item));
+        var me = new MyCharacter
+        {
+            User = new UserBlock { Level = 10, Gender = (byte)gender },
+            Equips = new List<EquipItem> { new() { Uid = 10, Id = FindColorableHairIds(tables, 1)[0], Slot = EquipSlot.HR } },
+            Outfit2 = new List<EquipItem>(),
+        };
+        var cust = new BeautyCustomize(new BeautyOwnAvatar(me, _ => 0)) { IsAvatarColorId = id => id == skin };
+        r.C.Customize = cust;
+        r.C.IsItemShown = _ => false;
+        r.C.SelectId = cust.SelectId;
+        r.C.SkinColorItem = () => skin;
+        r.C.SkinColorData = id => ItemColoringPayload.BuildBeautySkinColor(cust, id, tables);
+        r.C.OnPacket(new BeautyShopPacket(0)
+        {
+            Kind = BeautyShopDialogController.PageColors,
+            Shop = new BeautyShopData(7, 4, 0, false, 0, 0, false, Pay, Recolor),
+        });
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        Assert.That(r.Host.Player.RT.Errors, Is.Empty);
+        var colours = r.Host.Get(r.Host.Get(r.Host.Child("m_customColor"), "m_colorList"), "dataProvider");
+        Assert.That(Rt.ToInt32(r.Host.Get(colours, "length")), Is.GreaterThan(0));
+        Assert.That(cust.EditItemId, Is.EqualTo(item));
+        // its second colour is the palette's channel 1 as the skin's always is, so a character's own colours are found in the list
+        var row = tables.ColorPalettes.Rows(tables.ItemModels.ForItem(tables.Items.Get(item)).Palette).Last(x => x.Ch1 != x.Ch2);
+        cust.SetSkinColor(0, unchecked((int)row.Ch0));
+        cust.SetSkinColor(1, unchecked((int)row.Ch1));
+        foreach (var (list, at) in new[]
+        {
+            (ItemColoringPayload.BuildBeautySkinColor(cust, item, tables), ("skincolor", "skinSelectedIndex")),
+            (ItemColoringPayload.BuildBeautyItem(cust, item, 1, 1, tables), ("color", "colorSelectedIndex")),
+        })
+        {
+            var shown = (List<Dictionary<string, object>>)list[at.Item1];
+            Assert.That((int)list[at.Item2], Is.GreaterThanOrEqualTo(0), at.Item1);
+            Assert.That(shown[(int)list[at.Item2]]["ch2Color"], Is.EqualTo(row.Ch1), at.Item1);
+        }
+    }
+
+    /// <summary>The Korean client always uses the avatar colour item.</summary>
+    [GameData("kms")]
+    [Test]
+    public void TheKoreanSkinColoursAreTheAvatarColourItems()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has the global rule");
+        Packs();
+        Assert.That(WornEquipment.SkinColorItem(packs, 0), Is.EqualTo(WornEquipment.AvatarColorItemId));
+        Assert.That(WornEquipment.SkinColorItem(packs, 1), Is.EqualTo(WornEquipment.AvatarColorItemId));
     }
 
     [Test, GameData]

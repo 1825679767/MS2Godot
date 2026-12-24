@@ -188,6 +188,9 @@ public sealed class LivePortals
 
     public int FieldId => fieldId;
     public IReadOnlyList<LivePortal> All => order;
+    /// <summary>The registered portals that carry an owner name (CPortal +0x178): the ones OpenMassive and its message box count,
+    /// ten of them refuse another (unit_140d1ae30_itemfunctiondispatch.cpp:1804, uimessagebox.cpp:2242).</summary>
+    public int OwnedCount => order.Count(p => p.OwnerName.Length > 0);
     /// <summary>CPortal set a registered portal's entity IsVisible (0xa0b6b179; SetShown, SetShownAndGlow, FUN_14169ce50,
     /// portal.cpp:420-464): raised on every register, and on a quest mask run (FUN_14169d0e0), a FieldPortal mode 2 or the
     /// start tick that changes the shown flag. The field's draw of the entity follows it (<see cref="PortalDraws"/>).</summary>

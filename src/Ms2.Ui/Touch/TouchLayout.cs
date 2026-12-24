@@ -14,6 +14,13 @@ public enum TouchButton : sbyte
 /// and its diameter in millimetres, at the size setting 100 %.</summary>
 public readonly record struct TouchPlace(TouchButton Button, float X, float Y, float Size);
 
+/// <summary>What of the interface lies in the corners: it grows with the interface and not with the screen.</summary>
+/// <param name="Unit">Window pixels per stage unit, 0 with no interface.</param>
+/// <param name="ByStick">The menu's icons stand in the stick's corner; else its bottom row is under the large button.</param>
+/// <param name="Side">What the interface leaves free at either side (the option "HUD aspect limit"): the layout is
+/// that of a screen without these sides.</param>
+public readonly record struct TouchFloor(float Unit, bool ByStick = false, float Side = 0f);
+
 /// <summary>
 /// Port extension, not in the client: where the touch controls sit. The places are data in millimetres (<see cref="Default"/>),
 /// anchored to the screen's bottom corner inside the safe area; <see cref="Resolve"/> gives the pixels for a window, a pixel
@@ -31,7 +38,13 @@ public sealed class TouchLayout
     public const int SizeMin = 90, SizeMax = 150, SizeDefault = 100, SizeStep = 10;
 
     const float PivotX = 16.5f, PivotY = 15.5f;   // the large button's centre from the corner, mm: clear of the menu's icons
+    /// <summary>The same in a corner without the menu's icons: as far from the side as from the experience bars.</summary>
+    const float CornerX = 11f, CornerY = 11f;
     const float StickMm = 11f;                    // the stick's radius
+    /// <summary>Stage units: how far the experience bars reach up, and the minimap down and to the side.</summary>
+    public const float BarsTop = 31f, MapBottom = 311f, MapWidth = 298f;
+    /// <summary>One line of chat with its button, millimetres: it stands under the minimap.</summary>
+    public const float ChatLineW = 30f, ChatLineH = 7f;
 
     /// <summary>The standard layout: three rings and a pair, each of one size and with <see cref="GapMm"/> between neighbours, along
     /// the ring and to the ring outside it; the large button has <see cref="InnerGapMm"/> all round. Every ring starts on the same
@@ -47,6 +60,22 @@ public sealed class TouchLayout
         At(TouchButton.Item1, 132f, 45.8f, 8.4f), At(TouchButton.Item2, 144f, 45.8f, 8.4f),
         new(TouchButton.Page, -10.88f, 14.59f, 8.4f), At(TouchButton.Cancel, 120f, 47f, 10f),
     };
+    /// <summary>The layout for a corner without the menu's icons, nearer to the edge: the page button goes from there to the outer
+    /// ring's end, a neighbour's distance after slot 8, and the target button beside the items, off the line of chat under the
+    /// minimap.</summary>
+    public static readonly TouchPlace[] Corner = InCorner();
+
+    static TouchPlace[] InCorner()
+    {
+        var a = (TouchPlace[])Default.Clone();
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (a[i].Button == TouchButton.Page) a[i] = At(TouchButton.Page, 79.7f, 25.8f, 8.4f);
+            if (a[i].Button == TouchButton.NextTarget) a[i] = At(TouchButton.NextTarget, 156f, 45.8f, 8.4f);
+        }
+        return a;
+    }
+
     /// <summary>The space between two neighbours of the standard layout, mm.</summary>
     public const float GapMm = 1.2f;
     /// <summary>The space between the large button and the ring round it, mm.</summary>
@@ -68,12 +97,19 @@ public sealed class TouchLayout
     public float Width { get; private set; }
     public float Height { get; private set; }
     public float StickRadius { get; private set; }
+    /// <summary>The centre of the stick at rest.</summary>
+    public float StickX { get; private set; }
+    public float StickY { get; private set; }
+    /// <summary>The menu's icons stand in the stick's corner.</summary>
+    public bool MenuByStick { get; private set; }
     public bool Mirrored { get; private set; }
-    /// <summary>The safe area's insets as given; the buttons and the stick count the wider side on both.</summary>
+    /// <summary>The safe area's insets; the buttons and the stick count the wider side on both.</summary>
     public float InsetLeft { get; private set; }
     public float InsetTop { get; private set; }
     public float InsetRight { get; private set; }
     public float InsetBottom { get; private set; }
+    /// <summary>What the interface leaves free at either side (<see cref="TouchFloor.Side"/>); the side insets are never less.</summary>
+    public float HudSide { get; private set; }
     /// <summary>The arc's pivot (the large button's centre) and the radius the arc's own area reaches to.</summary>
     public float PivotPxX { get; private set; }
     public float PivotPxY { get; private set; }
@@ -102,37 +138,33 @@ public sealed class TouchLayout
     /// <summary>Places every button for a window of <paramref name="width"/> x <paramref name="height"/> pixels with the safe area's
     /// insets. A size that does not fit the window's height is lowered, never below the smallest sizes. The wider side inset
     /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.
-    /// <paramref name="menuRow"/> is how far the menu's bottom icons reach up from the window's edge, in pixels: they grow with the
-    /// interface and not with the screen, so the buttons go up as far as the large one needs to stay above them (with either hand: the mirrored layout has the same heights).</summary>
+    /// <paramref name="floor"/> is what the interface has in the corners: the buttons go up as far as the large one needs to stay
+    /// above the menu's row or the experience bars, and are a little smaller where they would meet the minimap (at 100 % and less the
+    /// line of chat under it too); the stick rests over the icons in its corner.</summary>
     public void Resolve(float width, float height, float dpi, int sizePercent, bool mirrored,
-        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, float menuRow = 0f, TouchPlace[] places = null)
+        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchFloor floor = default, TouchPlace[] places = null)
     {
-        places ??= Default;
-        PxPerMm = MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / ShortSideMm);
-        float top = 0f, side = 0f, under = 0f;
-        foreach (var p in places)
+        (MenuByStick, HudSide) = (floor.ByStick, floor.Side);
+        PxPerMm = Density(width, height, dpi);
+        (Width, Height, Mirrored) = (width, height, mirrored);
+        (InsetLeft, InsetTop, InsetRight, InsetBottom) = (MathF.Max(insetLeft, HudSide), insetTop, MathF.Max(insetRight, HudSide), insetBottom);
+        int percent = Math.Clamp(sizePercent, SizeMin, SizeMax);
+        float unit = floor.Unit, gap = TouchHudPlaces.Gap * unit;
+        float map = unit > 0f ? insetTop + MapBottom * unit + gap : 0f, line = map + ChatLineH * PxPerMm + gap;
+        PlaceStick(Fit(places ?? Default, PivotX, PivotY, 0f, percent), unit, map, line);
+        places ??= floor.ByStick ? Corner : Default;
+        if (floor.ByStick)
         {
-            if (p.Button == TouchButton.Cancel) continue;   // placed in the window by itself below
-            top = MathF.Max(top, PivotY + p.Y + p.Size * 0.5f);
-            side = MathF.Max(side, PivotX + p.X + p.Size * 0.5f);
-            under = MathF.Max(under, p.Size * 0.5f - p.Y);
+            float bars = BarsTop * unit, room = Under(places, CornerX, CornerY, bars, line, ChatLineW);
+            float most = room >= SizeMin / 100f && percent <= 100 ? room : Under(places, CornerX, CornerY, bars, map, MapWidth * unit / PxPerMm);
+            (Scale, PivotPxX, PivotPxY) = Fit(places, CornerX, CornerY, bars, percent, most);
         }
-        float insetSide = MathF.Max(insetLeft, insetRight);
-        float want = Math.Clamp(sizePercent, SizeMin, SizeMax) / 100f;
-        float fit = MathF.Min((height - insetTop - insetBottom) / (top * PxPerMm), (width - 2f * insetSide) * 0.5f / (side * PxPerMm));
-        under += GapMm;
-        if (menuRow > 0f) fit = MathF.Min(fit, (height - insetTop - menuRow) / ((top - PivotY + under) * PxPerMm));
-        Scale = MathF.Max(SizeMin / 100f, MathF.Min(want, fit));
+        else
+        {
+            float row = TouchMenu.Top(unit, PxPerMm, row: true, above: false);
+            (Scale, PivotPxX, PivotPxY) = Fit(places, PivotX, PivotY, row, percent, Under(places, PivotX, PivotY, row, map, MapWidth * unit / PxPerMm));
+        }
         float mm = PxPerMm * Scale;
-        Width = width;
-        Height = height;
-        (InsetLeft, InsetTop, InsetRight, InsetBottom) = (insetLeft, insetTop, insetRight, insetBottom);
-        Mirrored = mirrored;
-        StickRadius = StickMm * mm;
-        // whole pixels: a button's rim and what it shows are then the same on both sides of its centre
-        PivotPxX = MathF.Round(mirrored ? insetSide + PivotX * mm : width - insetSide - PivotX * mm);
-        PivotPxY = MathF.Round(height - insetBottom - PivotY * mm);
-        if (menuRow > 0f) PivotPxY = MathF.Min(PivotPxY, MathF.Floor(height - menuRow - under * mm));
         ArcReach = 0f;
         foreach (var p in places)
         {
@@ -146,6 +178,57 @@ public sealed class TouchLayout
         }
         Version++;
         Resolved++;
+    }
+
+    /// <summary>Pixels per millimetre for a window.</summary>
+    public static float Density(float width, float height, float dpi) => MathF.Max(MathF.Max(1f, dpi / 25.4f), MathF.Min(width, height) / ShortSideMm);
+
+    /// <summary>The stick at rest: a thumb's reach from the corner, over the menu's icons there. Under a minimap that is too large
+    /// for that it lies on them.</summary>
+    void PlaceStick((float Scale, float X, float Y) corner, float unit, float map, float line)
+    {
+        StickRadius = StickMm * PxPerMm * corner.Scale;
+        StickX = Width - corner.X;
+        float over = MathF.Floor(Height - TouchMenu.Top(unit, PxPerMm, row: MenuByStick, above: true) - StickRadius);
+        float under = MathF.Ceiling((over - StickRadius >= line - .5f || !MenuByStick ? line : map) + StickRadius);
+        StickY = unit > 0f ? MathF.Min(corner.Y, MathF.Max(over, under)) : corner.Y;
+    }
+
+    /// <summary>The largest size with which the buttons in the outer <paramref name="reach"/> millimetres of the screen stay under
+    /// <paramref name="roof"/> pixels.</summary>
+    float Under(TouchPlace[] places, float pivotX, float pivotY, float under, float roof, float reach)
+    {
+        float top = 0f, low = 0f;
+        foreach (var p in places)
+        {
+            if (p.Button == TouchButton.Cancel) continue;
+            low = MathF.Max(low, p.Size * 0.5f - p.Y + GapMm);
+            if (pivotX + p.X - p.Size * 0.5f < reach) top = MathF.Max(top, p.Y + p.Size * 0.5f);
+        }
+        if (roof <= 0f || top <= 0f) return float.MaxValue;
+        return MathF.Min((Height - InsetBottom - roof - 1f) / ((top + pivotY) * PxPerMm), (Height - under - roof - 1f) / ((top + low) * PxPerMm));
+    }
+
+    /// <summary>The size and the large button's centre for a set of places whose pivot is that far from the corner, with
+    /// <paramref name="under"/> pixels of the bottom edge taken and no larger than <paramref name="most"/>.</summary>
+    (float Scale, float X, float Y) Fit(TouchPlace[] places, float pivotX, float pivotY, float under, int percent, float most = float.MaxValue)
+    {
+        float top = 0f, side = 0f, low = 0f;
+        foreach (var p in places)
+        {
+            if (p.Button == TouchButton.Cancel) continue;   // placed in the window by itself
+            top = MathF.Max(top, p.Y + p.Size * 0.5f);
+            side = MathF.Max(side, pivotX + p.X + p.Size * 0.5f);
+            low = MathF.Max(low, p.Size * 0.5f - p.Y);
+        }
+        low += GapMm;
+        float insetSide = MathF.Max(InsetLeft, InsetRight);
+        float fit = MathF.Min((Height - InsetTop - InsetBottom) / ((top + pivotY) * PxPerMm), (Width - 2f * insetSide) * 0.5f / (side * PxPerMm));
+        if (under > 0f) fit = MathF.Min(fit, (Height - InsetTop - under) / ((top + low) * PxPerMm));
+        float scale = MathF.Max(SizeMin / 100f, MathF.Min(MathF.Min(percent / 100f, most), fit)), mm = PxPerMm * scale;
+        // whole pixels: a button's rim and what it shows are then the same on both sides of its centre
+        float x = MathF.Round(Mirrored ? insetSide + pivotX * mm : Width - insetSide - pivotX * mm), y = MathF.Round(Height - InsetBottom - pivotY * mm);
+        return (scale, x, under > 0f ? MathF.Min(y, MathF.Floor(Height - under - low * mm)) : y);
     }
 
     /// <summary>The shown button under a point: the one whose centre is nearest for its size, with a tenth of its radius to spare.</summary>

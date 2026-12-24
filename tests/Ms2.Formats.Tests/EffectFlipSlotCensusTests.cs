@@ -93,7 +93,7 @@ public class EffectFlipSlotCensusTests
         Assert.That(count.Keys.Where(k => k.StartsWith("all uv system ", StringComparison.Ordinal)), Is.Not.Empty, "the particle systems' uv controllers");
     }
 
-    /// <summary>Every flip's controller state and static map over all effect files: the inactive ones by map key (they keep the
+    /// <summary>Every flip's controller state and static map over all effect files, loaded as they are: the inactive ones by map key (played as an effect they start, TimeCtl.Runs; else they keep the
     /// static texture: FlipAnim.Frame is -1 at every time), and the ones whose static map file is not in the data while a frame is
     /// (the map still draws: UpdateValue sets the frame on any map the property has, NiFlipController.cpp:181-204).</summary>
     [Test, GameData]
@@ -110,7 +110,7 @@ public class EffectFlipSlotCensusTests
         foreach (var entry in packs.List(Archive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
         {
             EffectScene sc;
-            try { sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry))); }
+            try { sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry)), started: false); }
             catch (Exception) { continue; }
             foreach (var sys in sc.Systems.Where(s => s.Material?.Mesh != null && new AlignedQuad.TexAnim(s).On))
             {

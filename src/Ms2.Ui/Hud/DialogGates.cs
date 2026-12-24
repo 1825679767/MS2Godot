@@ -190,10 +190,40 @@ public static class DialogGates
     /// this HUD has not registered is skipped (the lookup fails).
     /// Only runs at a talk end: two short loops, no allocation. Returns how many it closed.
     /// </summary>
-    public static int CloseTalkDialogs(IReadOnlyList<UiController> dialogs)
+    public static int CloseTalkDialogs(IReadOnlyList<UiController> dialogs) => CloseEach(TalkDialogs, dialogs);
+
+    /// <summary>
+    /// The dialogs CUIService::FUN_141adc190 (@0x141adc190, uiservice.cpp:1521-1541) closes, in its order: skill preview 0x4ec3,
+    /// character 0x2711, closet 0x4f76, inventory 0x4e2d, skill book 0x4f2d, quests 0x4e3e, trophies 0x4e73, world map 0x4e42, mail
+    /// 0x4e49, mail send 0x4e4a, community 0x4e4d, merat market 0x4ec1, options 0x4ef3, fitting doll 0x4e77, furnishing storage
+    /// 0x4e78, item exchange scroll 0x4f14, camera mode help 0x4f3e, lapenshard 0x4f6d.
+    /// </summary>
+    internal static readonly Type[] CubeModeDialogs =
+    {
+        typeof(SkillPreviewController), typeof(MyInfoController), typeof(ClosetDialogController), typeof(InventoryController),
+        typeof(SkillBookTreeController), typeof(QuestDialogController), typeof(AchieveController), typeof(WorldMapController),
+        typeof(MailListController), typeof(MailSendDialogController), typeof(CommunityController),
+        typeof(Shop.MeratMarketDialogController), typeof(GameOptionController), typeof(FittingDollDialogController),
+        typeof(ObjectStoreDialogController), typeof(ItemExchangeScrollDialogController), typeof(CameraModeHelpDialogController),
+        typeof(LapenshardSystemController),
+    };
+
+    /// <summary>
+    /// CUIService::FUN_141adc190 (@0x141adc190, uiservice.cpp:1521-1541), run by MyPC::vfunc_135 when the own pc enters the cube mode
+    /// (mypc.cpp:1386, <see cref="CubeCraftState.Entered"/>): every message box closes with result 1 (FUN_14151f460), then each open
+    /// dialog of the list. Every other window stays open. Returns how many dialogs it closed.
+    /// </summary>
+    public static int CloseCubeModeDialogs(IReadOnlyList<UiController> dialogs)
+    {
+        MessageBoxQueue.Clear(1);
+        return CloseEach(CubeModeDialogs, dialogs);
+    }
+
+    /// <summary>CloseDialog (@0x141adc5d0, uiservice.cpp:1604-1612) for each type in order.</summary>
+    static int CloseEach(Type[] types, IReadOnlyList<UiController> dialogs)
     {
         int n = 0;
-        foreach (var type in TalkDialogs)
+        foreach (var type in types)
         {
             for (int i = dialogs.Count - 1; i >= 0; i--)
             {

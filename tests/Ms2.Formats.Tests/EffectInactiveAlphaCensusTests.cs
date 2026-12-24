@@ -8,9 +8,9 @@ namespace Ms2.Formats.Tests;
 /// <summary>
 /// An NiAlphaController or NiMaterialColorController that is not active does not update (NiAlphaController::Update
 /// returns on DontDoUpdate, NiAlphaController.cpp:42-56; NiMaterialColorController.cpp:71-85; NiTimeController.inl:152-168),
-/// and an effect loaded as a skill or field effect never starts its animations, so the material keeps its static alpha and
-/// colours. A clone of a master particle starts its controllers (NiPSMeshParticleSystem.cpp:268). The census reads every effect
-/// file and pins which drawn meshes and particle systems carry such a controller.
+/// so in a nif that is attached as it is the material keeps its static alpha and colours. An effect starts every controller
+/// (<see cref="TimeCtl.Runs"/>), as a clone of a master particle does (NiPSMeshParticleSystem.cpp:268). The census reads every
+/// effect file both ways and pins which drawn meshes and particle systems carry such a controller.
 /// </summary>
 [DataFixture]
 public class EffectInactiveAlphaCensusTests
@@ -27,10 +27,11 @@ public class EffectInactiveAlphaCensusTests
         var effects = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var entry in packs.List(Archive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
         {
-            EffectScene sc;
-            try { sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry))); }
+            EffectScene sc, effect;
+            try { var nif = NifFile.Load(spec, packs.Read(Archive, entry)); sc = EffectScene.Load(nif, started: false); effect = EffectScene.Load(nif); }
             catch (Exception) { continue; }
-            foreach (var em in sc.Meshes.Where(m => !m.Master).Concat(sc.Systems.Where(s => s.Material?.Mesh != null).Select(s => s.Material)))
+            static List<EffectMesh> Drawn(EffectScene s) => s.Meshes.Where(m => !m.Master).Concat(s.Systems.Where(d => d.Material?.Mesh != null).Select(d => d.Material)).ToList();
+            foreach (var (em, played) in Drawn(sc).Zip(Drawn(effect)))
             {
                 if (em.Alpha != null && !em.AlphaCtl.Active)
                 {
@@ -39,6 +40,7 @@ public class EffectInactiveAlphaCensusTests
                     for (double t = 0; t <= Math.Max(sc.Duration, 1); t += 0.1)
                     {
                         Assert.That(em.Opacity(t, false), Is.EqualTo(em.Mesh.MaterialAlpha), $"{entry} {em.Mesh.Name}: an inactive alpha controller leaves the static alpha");
+                        Assert.That(played.Opacity(t, false), Is.EqualTo(em.Opacity(t, true)), $"{entry} {em.Mesh.Name}: the effect starts it");
                         differs |= Math.Abs(em.Opacity(t, true) - em.Mesh.MaterialAlpha) > 0.02;
                     }
                     if (differs) { moving++; effects.Add(entry); }
@@ -58,8 +60,7 @@ public class EffectInactiveAlphaCensusTests
         }
         TestContext.Out.WriteLine($"{DataSets.Var}: inactive alpha controllers {alpha}, moving {moving}, colour {color}");
         foreach (var e in effects) TestContext.Out.WriteLine($"{DataSets.Var}: {e}");
-        // pinned, the same in the restore and the GMS2 data: a change that adds or drops an inactive controller, or one that
-        // starts them, changes these. 162 of the 230 move the alpha more than 0.02 from the static one; no colour controller is inactive.
+        // pinned, the same in the restore and the GMS2 data: a change that adds or drops an inactive controller changes these. 162 of the 230 move the alpha more than 0.02 from the static one; no colour controller is inactive.
         Assert.That(alpha, Is.EqualTo(230), "inactive alpha controllers on drawn meshes and systems");
         Assert.That(moving, Is.EqualTo(162), "of them, those whose curve differs from the static alpha");
         Assert.That(color, Is.EqualTo(0), "inactive colour controllers");

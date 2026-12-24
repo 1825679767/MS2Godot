@@ -8,15 +8,20 @@ using Ms2Godot.Net;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The effects of a window avatar (the Mushking skin preview's tail links, glide effect and mount loop effect) in the
+/// The effects of a window avatar (the Mushking skin preview's tail links, glide effect and mount loop effect, a mount
+/// portrait's loop effect, a pet window's keep effect) in the
 /// window's own scene: the client plays them through the same CEffectService as the field's (FUN_1411a49c0 with the
 /// avatar's object as the actor, InsertEffect at a place), here a node in the view's own world so they draw with the
 /// avatar and not in the field.
-/// Only nif parts are made, the field's way (<see cref="World.RegionSkills"/>' nif branch: the owner's filters, the effect
-/// step's lodSkipLevel, types 1-4 hung on the actor's node, type 0 at the actor's node in the world). Every effect the
-/// preview can play (the tails' links and end effects, the glide rows' idle effects) is nif parts only; the other part
-/// kinds (sound, light, swoosh and the rest) are not made in a window. Nothing is out of view: the window has no field
-/// camera actor. A looping part stays until <see cref="FadeOut"/>.
+/// Nif parts are made, the field's way (<see cref="World.RegionSkills"/>' nif branch: the owner's filters, the effect
+/// step's lodSkipLevel, types 1-4 hung on the actor's node, type 0 at the actor's node in the world), and chaoslight
+/// parts (<see cref="ChaosLightEffect"/>, a rim light on the actor's own meshes: three pets' keep effects), and swoosh parts
+/// (<see cref="SwooshEffect"/>, the strips of two mounts). The tails' links
+/// and end effects and the glide rows' idle effects are nif parts only. Nothing is out of view: the window has no field
+/// camera actor, and CreateEffect tests a sound's distance for kinds 5 and 6 only (effectservice.cpp:286-350), so a mount's
+/// or pet's soundEvent part plays (two mounts), at the model's own place in the window's world. A looping part stays until
+/// <see cref="FadeOut"/>. STILL-OPEN: the soundEvent parts of the avatar's own effects (its buffs, gems, chair) are not
+/// played by the window, so a buff heard in the field is not heard twice.
 /// A part's onGround is set on its root as on the field's (CNifEffect::vfunc_3, nifeffectparam.cpp:715; the snap on each
 /// frame, EffectNode::UpdateWorldData, effectservice.cpp:971-983): the cast runs in the view's own world, which has no
 /// colliders, so such a root stays where it was placed.
@@ -29,10 +34,11 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     readonly Dictionary<string, EffectScene> scenes = new(StringComparer.OrdinalIgnoreCase);
     readonly NifCache.Lease lease = new();
     readonly Dictionary<int, List<Node3D>> kept = new();
+    readonly Dictionary<int, List<(int Voice, bool DoNotStop)>> keptSounds = new();
     readonly List<EffectPart> playParts = new();
     int nextHandle = 1, seed;
 
-    /// <summary>The nif parts made so far (for the checks).</summary>
+    /// <summary>The parts made so far (for the checks).</summary>
     public int Spawned { get; private set; }
 
 #if MS2_TESTHOOKS
@@ -53,14 +59,27 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
 
     Node3D ITailEffects.LinkRoot => this;
 
+#if MS2_TESTHOOKS
+    /// <summary>The parts and the sound voices of a kept effect (for the checks).</summary>
+    internal IReadOnlyList<Node3D> KeptNodes(int handle) => kept.TryGetValue(handle, out var n) ? n : Array.Empty<Node3D>();
+    internal int KeptSounds(int handle) => keptSounds.TryGetValue(handle, out var s) ? s.Count : 0;
+#endif
+
     /// <summary>A kept effect on <paramref name="actor"/>: its handle, 0 when no part was made.</summary>
-    public int SpawnOn(string effect, Node3D actor, int casterKind)
+    public int SpawnOn(string effect, Node3D actor, int casterKind) => Keep(effect, actor, casterKind, false);
+
+    /// <summary>The same; with <paramref name="sound"/> its soundEvent parts play too, stopped with it.</summary>
+    public int SpawnOn(string effect, Node3D actor, int casterKind, bool sound) => Keep(effect, actor, casterKind, sound);
+
+    int Keep(string effect, Node3D actor, int casterKind, bool sound)
     {
         if (string.IsNullOrEmpty(effect) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
-        var nodes = Play(effect, Xform.Identity, actor, casterKind);
-        if (nodes == null) return 0;
+        List<(int Voice, bool DoNotStop)> sounds = sound ? new() : null;
+        var nodes = Play(effect, Xform.Identity, actor, casterKind, sounds);
+        if (nodes == null && sounds is not { Count: > 0 }) return 0;
         int h = nextHandle++;
-        kept[h] = nodes;
+        kept[h] = nodes ?? new();
+        if (sounds is { Count: > 0 }) keptSounds[h] = sounds;
         return h;
     }
 
@@ -75,7 +94,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     /// <paramref name="actor"/>'s own root, kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the
     /// instrument row's asset of StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild
     /// under the owner entity's scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no
-    /// effect xml, no lod tags; its controllers loop while it hangs.</summary>
+    /// effect xml, no lod tags; its active controllers loop while it hangs (<see cref="TimeCtl.Runs"/>).</summary>
     public int HangModel(string entry, Node3D actor) => HangModel(CombatLayer.EffectArchive, entry, actor);
 
     /// <summary>A model nif of any archive (<paramref name="archive"/>, its lower case <paramref name="entry"/>) hung on
@@ -85,7 +104,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     public int HangModel(string archive, string entry, Node3D actor)
     {
         if (string.IsNullOrEmpty(entry) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
-        var sc = string.Equals(archive, CombatLayer.EffectArchive, StringComparison.OrdinalIgnoreCase) ? Scene(entry) : ModelScene(archive, entry);
+        var sc = ModelScene(archive, entry);
         if (sc == null) return 0;
         var fx = new EffectInstance(sc, builder, 1e7f, seed++) { Name = "WindowModel_" + seed };
         actor.AddChild(fx);
@@ -113,6 +132,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     public void FadeOut(int handle, float seconds)
     {
         if (!kept.Remove(handle, out var nodes)) return;
+        StopSounds(handle);
         foreach (var n in nodes)
         {
             if (!IsInstanceValid(n)) continue;
@@ -125,14 +145,25 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     /// <summary>Whether a kept effect's handle still names parts (for the checks).</summary>
     public bool IsKept(int handle) => kept.ContainsKey(handle);
 
+    /// <summary>CSoundEventEffect::vfunc_5 (soundeventmgr.cpp:612-626): a stopped effect's sounds stop at once, a doNotStop one
+    /// 10 s later.</summary>
+    void StopSounds(int handle)
+    {
+        if (!keptSounds.Remove(handle, out var sounds)) return;
+        foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
+    }
+
     public override void _ExitTree()
     {
+        foreach (var sounds in keptSounds.Values)
+            foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
+        keptSounds.Clear();
         kept.Clear();
         lease.Dispose();
         scenes.Clear();
     }
 
-    List<Node3D> Play(string xml, Xform at, Node3D actor, int casterKind)
+    List<Node3D> Play(string xml, Xform at, Node3D actor, int casterKind, List<(int Voice, bool DoNotStop)> sounds = null)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -142,6 +173,31 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         foreach (var part in parts)
         {
             if (part.SkippedFor(owner)) continue;   // CEffectParam::vfunc_7 (effectservice.cpp:245-259)
+            if (part.TypeId == EffectSkipTable.TypeChaosLight)
+            {
+                // ChaosLightEffect::vfunc_3: none without an owner; the layers leave the meshes with the node
+                if (ChaosLightEffect.Make(part, actor) is not { } light) continue;
+                actor.AddChild(light);
+                (nodes ??= new()).Add(light);
+                Spawned++;
+                continue;
+            }
+            if (part.TypeId == EffectSkipTable.TypeSwoosh)
+            {
+                // CSwooshEffect on the actor (none on a place, swoosheffectparam.cpp:293-295)
+                if (actor == null || SwooshEffect.Make(all, part, actor, casterKind, builder, Scene) is not { } sw) continue;
+                actor.AddChild(sw);
+                (nodes ??= new()).Add(sw);
+                Spawned++;
+                continue;
+            }
+            if (part.Type == "soundEvent" && part.SoundEvent != null)
+            {
+                if (sounds == null || actor == null) continue;
+                int voice = FieldAudio.Instance?.PlayEffectSound(part, owner, actor.GlobalPosition, actor) ?? 0;
+                if (voice != 0) sounds.Add((voice, part.DoNotStop));
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
             // lodSkipLevel above the effect step: the part is not made (CNifEffect::vfunc_3, nifeffectparam.cpp:768-771)
             if (EffectLod.PartSkipped(part.LodSkipLevel, EffectLod.Step)) continue;
@@ -187,14 +243,16 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         return nodes;
     }
 
+    // a nif attached as it is, not as an effect: its own cache key, as the effect of the same file starts every controller
     EffectScene ModelScene(string archive, string entry)
     {
+        entry = entry.Replace('\\', '/').ToLowerInvariant();
         string key = archive.ToLowerInvariant() + "/" + entry;
         if (scenes.TryGetValue(key, out var sc)) return sc;
-        return scenes[key] = NifCache.Model(packs, "scene:" + key, NifCache.CacheClass.DependTime, lease, () =>
+        return scenes[key] = NifCache.Model(packs, "plainscene:" + key, NifCache.CacheClass.DependTime, lease, () =>
         {
             if (!packs.Exists(archive, entry)) return null;
-            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry)); }
+            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: false); }
             catch (Exception ex) { GD.PushWarning($"window model {archive}/{entry}: {ex.Message}"); return null; }
         });
     }

@@ -27,6 +27,7 @@
     <Compile Include="../../game/scripts/character/ItemLook.cs" Link="game/ItemLook.cs" />
     <Compile Include="../../game/ui/create/CreateLook.cs" Link="game/CreateLook.cs" />
     <Compile Include="../../game/ui/create/ItemCustomize.cs" Link="game/ItemCustomize.cs" />
+    <Compile Include="../../game/ui/create/CharacterCreateController.cs" Link="game/CharacterCreateController.cs" />
     <Compile Include="../../src/Ms2.Devtools/Request.cs" Link="devtools/Request.cs" />
     <Compile Include="../../src/Ms2.Devtools/InteractCommand.cs" Link="devtools/InteractCommand.cs" />
     <Compile Include="../../game/devtools/DevModifierState.cs" Link="game/DevModifierState.cs" />

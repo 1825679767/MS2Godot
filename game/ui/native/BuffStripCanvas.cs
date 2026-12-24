@@ -28,6 +28,9 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
         public BuffIconRow Icons;
         public DrawLayer Layer;
         public readonly List<Look> Looks = new();
+        /// <summary>The texts' fields at the row's size.</summary>
+        public PictureText Time, Count;
+        public Transform2D TextSpace = Transform2D.Identity;
     }
 
     readonly BuffStrip strip;
@@ -95,14 +98,21 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
     void Fill(Row row)
     {
         var icons = row.Icons;
-        if (icons.TakeMoved()) RenderingServer.CanvasItemSetTransform(row.Layer.Id, new Transform2D(0, new Vector2(icons.X, icons.Y)));
+        if (icons.TakeMoved())
+        {
+            float s = (float)icons.Scale;
+            RenderingServer.CanvasItemSetTransform(row.Layer.Id, new Transform2D(new Vector2(s, 0), new Vector2(0, s), new Vector2((float)icons.X, (float)icons.Y)));
+            (row.Time, row.Count) = (At(time, s, icons.LeastText), At(count, s, icons.LeastText));
+            row.TextSpace = new Transform2D(new Vector2(1 / s, 0), new Vector2(0, 1 / s), Vector2.Zero);
+            foreach (var look in row.Looks) RenderingServer.CanvasItemSetTransform(look.Texts.Id, row.TextSpace);
+        }
         for (int i = 0; i < icons.Count; i++)
         {
             var mark = icons.Take(i);
             if (mark == BuffIconMark.None) continue;
             if (i == row.Looks.Count) row.Looks.Add(NewLook(row));
             var look = row.Looks[i];
-            if (icons[i] is { } icon) Draw(look, icon, mark);
+            if (icons[i] is { } icon) Draw(row, look, icon, mark);
             else if (look.Shown) Hide(look);
         }
     }
@@ -112,7 +122,26 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
         var root = NewLayer(row.Layer);
         var look = new Look { Root = root, Picture = NewLayer(root), Front = NewLayer(root), Texts = NewLayer(root), Shown = true };
         RenderingServer.CanvasItemSetTransform(look.Front.Id, cooldown);
+        RenderingServer.CanvasItemSetTransform(look.Texts.Id, row.TextSpace);
         return look;
+    }
+
+    /// <summary>Where the time stands from an icon's corner, for the checks: the units of the row's movie.</summary>
+    public Rect2 TimePlace(bool ofDebuffs) => (ofDebuffs ? debuffs : buffs).Time?.Rect ?? default;
+
+    /// <summary>A text's field in a row drawn <paramref name="scale"/> times as large: the letters are laid out at the size they are
+    /// seen in, not stretched. Letters under <paramref name="least"/> units are made that large; the field then is as wide as the icon and
+    /// keeps the edge, upper or lower, that it is nearer to.</summary>
+    static PictureText At(PictureText t, float scale, float least)
+    {
+        if (t == null || scale == 1 && least <= t.Style.Size) return t;
+        var r = new Rect2(t.Rect.Position * scale, t.Rect.Size * scale);
+        float size = t.Style.Size * t.Scale.Y * scale, grow = least / size;
+        if (grow <= 1) return t with { Rect = r, Scale = t.Scale * scale };
+        float icon = BuffIcon.Size * scale, high = r.Size.Y * grow, y = r.GetCenter().Y > icon / 2 ? r.End.Y - high : r.Position.Y;
+        float wide = Math.Max(r.Size.X, icon);
+        float x = t.Style.Align switch { HorizontalAlignment.Right => r.End.X - wide, HorizontalAlignment.Center => r.GetCenter().X - wide / 2, _ => r.Position.X };
+        return t with { Rect = new Rect2(x, y, wide, high), Scale = t.Scale * scale, Style = t.Style.Sized(grow) };
     }
 
     /// <summary>A free slot keeps its items for the next icon, without the textures of the last one.</summary>
@@ -125,7 +154,7 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
         look.Texts.Clear();
     }
 
-    void Draw(Look look, BuffIcon icon, BuffIconMark mark)
+    void Draw(Row row, Look look, BuffIcon icon, BuffIconMark mark)
     {
         if ((mark & BuffIconMark.Place) != 0)
         {
@@ -143,8 +172,8 @@ public sealed partial class BuffStripCanvas : NativeWindowCanvas
         if ((mark & BuffIconMark.Texts) != 0)
         {
             look.Texts.Clear();
-            if (time != null) DrawText(look.Texts, time, icon.Text, Vector2.Zero);
-            if (count != null) DrawText(look.Texts, count, icon.Count, Vector2.Zero);
+            if (row.Time != null) DrawText(look.Texts, row.Time, icon.Text, Vector2.Zero);
+            if (row.Count != null) DrawText(look.Texts, row.Count, icon.Count, Vector2.Zero);
         }
     }
 

@@ -1234,11 +1234,14 @@ public partial class As3View : Node2D
         foreach (var v in inTree)
         {
             if (!v.TakesMouse || !Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode) || v.GetViewport() != vp) continue;
-            int layer = v.GetParent() is MovieDialog d ? d.TouchLayer : int.MaxValue;
+            int layer = DialogOf(v) is { } d ? d.TouchLayer : int.MaxValue;
             if (layer > top && v.HitsShapesAt(at)) top = layer;
         }
         return top;
     }
+
+    /// <summary>The dialog a movie belongs to: its parent, or above the control that cuts the movie off (<see cref="ClipRect"/>).</summary>
+    static MovieDialog DialogOf(As3View v) => (v.ClipRect == null ? v.GetParent() : v.GetParent()?.GetParent()) as MovieDialog;
 
     /// <summary>How many windows are up in <paramref name="vp"/> (<see cref="Ms2.Ui.Touch.TouchRoute.IsWindow"/>): the touch
     /// controls let go of every finger when one opens. 0 B.</summary>
@@ -1246,9 +1249,13 @@ public partial class As3View : Node2D
     {
         int n = 0;
         foreach (var v in inTree)
-            if (v.TakesMouse && v.GetParent() is MovieDialog d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
+            if (v.TakesMouse && DialogOf(v) is { } d && Ms2.Ui.Touch.TouchRoute.IsWindow(d.TouchLayer) && v.GetViewport() == vp) n++;
         return n;
     }
+
+    /// <summary>Where the last finger left the mouse, in the viewport's points; null while the pointer itself is the mouse. A
+    /// monitor's pointer does not follow a finger, and the movies ask again what lies under the mouse.</summary>
+    internal static Vector2? FingerMouse;
 
     static ulong mouseFrame = ulong.MaxValue;
     static Viewport mouseViewport;
@@ -1259,6 +1266,7 @@ public partial class As3View : Node2D
     /// every view's 50 ms sample made again in the same frame.</summary>
     static Vector2 MousePosition(Viewport vp)
     {
+        if (FingerMouse is { } finger) return finger;
         ulong frame = Engine.GetProcessFrames();
         if (frame != mouseFrame || vp != mouseViewport) { mousePosition = vp.GetMousePosition(); mouseFrame = frame; mouseViewport = vp; }
         return mousePosition;
@@ -1742,7 +1750,7 @@ public partial class As3View : Node2D
     public (double X, double Y) StageMouse()
     {
         if (!IsInsideTree() || GetViewport() is not { } vp) return (double.NaN, double.NaN);
-        var p = StagePoint(vp.GetMousePosition());
+        var p = StagePoint(FingerMouse ?? vp.GetMousePosition());
         return (p.X, p.Y);
     }
 
