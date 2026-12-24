@@ -111,9 +111,10 @@ public sealed class NativeSlot : IQuickSlotView
         SetGray(BagSlotLook.On(members, "grayColor"));
         int recharge = BagSlotLook.Find(members, "rechargeRemainCount", out _) ? BagSlotLook.Int(members, "rechargeRemainCount") : -1;
         SetRecharge(recharge);
-        // measured on the running movie: data without any cooldown lights a slot that holds something, unless its light still runs
-        if (Look.Total <= 0 && Look.Remain <= 0 && !string.IsNullOrEmpty(Look.Icon) && ReadyMs < 0) Light();
-        SetClock(Look.Remain, Look.Total);
+        // as the movie: data without a cooldown's length lights a slot that holds something, and one that holds nothing shows no cooldown
+        bool holds = !string.IsNullOrEmpty(Look.Icon);
+        if (holds && Look.Total <= 0) Light();
+        SetClock(holds ? Look.Remain : 0, Look.Total);
     }
 
     /// <summary>Another icon shrinks and grows as it is put in, also into an empty slot (measured).</summary>
@@ -122,11 +123,15 @@ public sealed class NativeSlot : IQuickSlotView
         if (!string.IsNullOrEmpty(Look.Icon) && Look.Icon != was) TweenIcon();
     }
 
+    // the number the slot showed last, also while it shows none: only another one flashes
+    int lastUses;
+
     void SetRecharge(int left)
     {
+        if (left >= 0 && left != lastUses) FlashMs = 0;
+        if (left >= 0) lastUses = left;
         if (left == Recharge) return;
         Recharge = left;
-        FlashMs = left < 0 ? -1 : 0;
         Mark(Marks.Recharge | Marks.Flash | Marks.Clock);                       // the disc shows only while no use is left
     }
 
@@ -178,7 +183,8 @@ public sealed class NativeSlot : IQuickSlotView
     /// <summary>The frame of the light now.</summary>
     public int ReadyFrame => Math.Min(ReadyLast, ReadyFirst + (int)(ReadyMs * 60 / 1000 + 1e-6));
 
-    /// <summary>The time since the number of uses changed, in milliseconds; below 0 without a light for it.</summary>
+    /// <summary>The time since the number of uses changed, in milliseconds; below 0 without a light for it. It goes on while the slot
+    /// shows no number.</summary>
     public double FlashMs { get; private set; } = -1;
     /// <summary>The frames of that light: the first one seen, and the last, which is empty again.</summary>
     public const int FlashFirst = 1, FlashLast = 39;
@@ -186,25 +192,35 @@ public sealed class NativeSlot : IQuickSlotView
 
     public void StartCooldown(float remain, float total)
     {
-        if (remain <= 0) return;
-        if (ReadyMs >= 0) { ReadyMs = -1; Mark(Marks.Ready); }
+        if (total <= 0) Light();
         SetClock(remain, total);
     }
 
+    /// <summary>The movie's slot looks at its clock this often: a cooldown it counted to its end by itself is over for it only then.</summary>
+    const double ClockMs = 100;
+    // the time since the clock ran out by itself, below 0 once nothing waits for the word of its end
+    double overMs = -1;
+
+    /// <summary>As the movie: only a cooldown that was running lights the slot, so the word of an end that comes again, or for a slot
+    /// without one, shows nothing.</summary>
     public void EndCooldown()
     {
+        bool ran = Remain > 0 || overMs >= 0;
         SetClock(0, 0);
-        Light();
+        if (ran) Light();
     }
 
+    /// <summary>A light on its way goes on.</summary>
     void Light()
     {
+        if (ReadyMs >= 0) return;
         ReadyMs = 0;
         Mark(Marks.Ready);
     }
 
     void SetClock(float remain, float total)
     {
+        overMs = -1;
         if (remain <= 0 || total <= 0) remain = total = 0;
         if (remain == Remain && total == Total) return;
         (Remain, Total) = (remain, total);
@@ -226,17 +242,19 @@ public sealed class NativeSlot : IQuickSlotView
     public double IconScale => tween < 0 ? 1 : 1 - (1 - TweenLeast) * (1 - Math.Abs(tween / TweenMs - 1));
 
     /// <summary>Something of the slot moves by itself.</summary>
-    public bool Moves => Remain > 0 || ReadyMs >= 0 || FlashMs >= 0 || tween >= 0;
+    public bool Moves => Remain > 0 || overMs >= 0 || ReadyMs >= 0 || FlashMs >= 0 || tween >= 0;
 
     /// <summary>Lets <paramref name="ms"/> pass: the clock is drawn again only when its disc or its text moves a step.</summary>
     public void Step(double ms)
     {
+        if (overMs >= 0 && (overMs += ms) >= ClockMs) overMs = -1;
         if (Remain > 0)
         {
             float before = Remain;
             Remain = Math.Max(0, before - (float)(ms / 1000));
             if (Remain <= 0 || BagWindow.CooldownStep(Remain, Total) != BagWindow.CooldownStep(before, Total)
                 || BagWindow.TextStep(Remain) != BagWindow.TextStep(before)) MarkClock();
+            if (Remain <= 0) overMs = 0;
         }
         if (ReadyMs >= 0)
         {

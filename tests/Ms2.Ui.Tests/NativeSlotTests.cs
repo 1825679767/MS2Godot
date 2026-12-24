@@ -162,10 +162,20 @@ public class NativeSlotTests
         Assert.That(s.FlashMs, Is.EqualTo(200).Within(1e-9), "the same number goes on");
         s.Step(1000);
         Assert.That((s.FlashMs, s.Moves), Is.EqualTo((-1.0, false)));
+        s.Show(Members());
+        Assert.That(s.Recharge, Is.EqualTo(-1));
+        s.Show(Members(recharge: 1));
+        Assert.That(s.Moves, Is.False, "the number it showed last, though it showed none in between");
         s.Show(Members(recharge: 2));
         Assert.That(s.Moves, Is.True);
-        s.Show(Members());
-        Assert.That((s.Recharge, s.Moves), Is.EqualTo((-1, false)));
+    }
+
+    [Test]
+    public void TheFirstNumberOfUsesFlashesOnlyWhenItIsNotZero()
+    {
+        var s = Shown(Members());
+        s.Show(Members(recharge: 0));
+        Assert.That((s.Recharge, s.Moves), Is.EqualTo((0, false)), "the clip's own text is 0");
     }
 
     [Test]
@@ -177,16 +187,54 @@ public class NativeSlotTests
         s.Step(500);
         Assert.That(s.Remain, Is.EqualTo(1.5f).Within(1e-4));
         s.TakeMarks();
-        s.StartCooldown(0, 4);
-        Assert.That(s.Marked, Is.EqualTo(NativeSlot.Marks.None), "nothing left: no cooldown starts");
         s.EndCooldown();
         Assert.That((s.Remain, s.ReadyMs), Is.EqualTo((0f, 0.0)));
         Assert.That(s.TakeMarks(), Is.EqualTo(NativeSlot.Marks.Clock | NativeSlot.Marks.Ready));
         s.Step(NativeSlot.ReadyLength);
         Assert.That((s.ReadyMs, s.Moves), Is.EqualTo((-1.0, false)));
         s.EndCooldown();
+        Assert.That(s.ReadyMs, Is.EqualTo(-1), "it is said again: the cooldown is long over");
         s.StartCooldown(1, 1);
-        Assert.That(s.ReadyMs, Is.EqualTo(-1), "a new cooldown puts the light out");
+        s.EndCooldown();
+        s.Step(100);
+        s.StartCooldown(1, 1);
+        Assert.That((s.ReadyMs, s.Remain), Is.EqualTo((100.0, 1f)), "a new cooldown leaves the light on its way");
+        s.StartCooldown(0, 4);
+        Assert.That(s.Remain, Is.Zero, "one with nothing left takes the clock away");
+    }
+
+    [Test]
+    public void ACooldownThatRanOutByItselfStillLightsOnTheWordOfItsEnd()
+    {
+        var s = Shown(Members());
+        s.StartCooldown(1, 1);
+        s.Step(1010);
+        Assert.That((s.Remain, s.ReadyMs), Is.EqualTo((0f, -1.0)));
+        s.EndCooldown();
+        Assert.That(s.ReadyMs, Is.Zero, "the word comes a frame later");
+        s.Step(1000);
+        s.StartCooldown(1, 1);
+        s.Step(1010);
+        s.Step(200);
+        s.EndCooldown();
+        Assert.That((s.ReadyMs, s.Moves), Is.EqualTo((-1.0, false)));
+    }
+
+    /// <summary>A replaced skill's slot is told of its element, and that it does not cool down, with every refresh.</summary>
+    [Test]
+    public void AnEndWithoutACooldownLightsNothing()
+    {
+        var s = Shown(Members());
+        s.SetElement(1, "a.png", false);
+        s.EndCooldown();
+        Assert.That((s.ReadyMs, s.Moves), Is.EqualTo((-1.0, false)));
+    }
+
+    [Test]
+    public void AnEmptySlotShowsNoCooldownOfItsData()
+    {
+        var s = Shown(Members("", remain: 3));
+        Assert.That(s.Remain, Is.Zero);
     }
 
     [Test]

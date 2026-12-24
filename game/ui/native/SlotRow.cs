@@ -211,7 +211,7 @@ public sealed partial class SlotRow : NativeWindowCanvas
     /// <summary>The light over the number of uses each time it changes.</summary>
     void DrawFlash(int i, NativeSlot s)
     {
-        if (Again(i, Band.Flash, s.FlashMs >= 0) is { } l) pics.Get(Flash, s.FlashFrame).Draw(l.Id, flashAt, Colors.White, true);
+        if (Again(i, Band.Flash, s.FlashMs >= 0 && s.Recharge >= 0) is { } l) pics.Get(Flash, s.FlashFrame).Draw(l.Id, flashAt, Colors.White, true);
     }
 
     /// <summary>The element's clip turns by itself: its pictures are slices of one item that the renderer plays.</summary>
