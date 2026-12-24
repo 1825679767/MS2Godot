@@ -384,12 +384,12 @@ public partial class ShopTests
     [Test, GameData]
     public void ThePhonesShopAsksBeforeItSellsSomethingRare()
     {
-        var s = new Stall();
+        var s = new Stall(words: k => k == "$s_meratmarket_text_register_sellprice" ? "Sale Price :" : k.TrimStart('$'));
         s.Tap(s.W.Goods, "tab sell");
         s.Tap(s.W.Goods, "slot 5");
         s.Tap(s.W.Details, "main", 2);
         Assert.That(s.Question, Is.Not.Null.And.Not.Contain("<"));
-        Assert.That(s.Question, Does.Contain("You get: ").And.Not.Contain("Price"));
+        Assert.That(s.Question, Does.Contain("Sale Price: ").And.Not.Contain("Sale Price :"), "the client's own word, whose text ends in a colon in some languages");
         s.Tap(s.W.Popup, "no");
         s.Tap(s.W.Details, "main");
         Assert.That(s.C.EscapeKey(), Is.True);

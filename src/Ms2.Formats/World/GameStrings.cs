@@ -652,8 +652,6 @@ public sealed class GameStrings
         ["$s_ms2godot_shop_locked"] = "This item is locked.",
         ["$s_ms2godot_shop_wait"] = "One moment, please.",
         ["$s_ms2godot_shop_price_changed"] = "The price has changed. Please look again.",
-        ["$s_ms2godot_shop_price_is"] = "Price: {0} {1}",
-        ["$s_ms2godot_shop_get_is"] = "You get: {0} {1}",
         ["$s_ms2godot_shop_price"] = "Price",
         ["$s_ms2godot_shop_total"] = "Total",
         ["$s_ms2godot_shop_you_get"] = "You get",

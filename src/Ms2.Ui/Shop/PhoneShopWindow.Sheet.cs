@@ -131,7 +131,7 @@ public sealed partial class PhoneShopWindow
         if (kind == 1) { controller.BuyMeratItem(serial); return; }      // it has a bill of its own
         if (Group == 1 || !controller.AsksBeforeBuying(serial, count)) { controller.BuyCount(serial, count, at); return; }
         string thing = Named(controller.ListedItem(kind, serial), (long)count * offer.Bundle);
-        AskQuestion(new PhoneQuestion(Common(0x45f), Common(0x28d) + "\n" + thing + "\n" + With("price_is", Shown(offer.Price * count), PurseFor(offer).Name), Common(0x47d), No, () =>
+        AskQuestion(new PhoneQuestion(Common(0x45f), Common(0x28d) + "\n" + thing + "\n" + Amount("price", offer.Price * count, PurseFor(offer)), Common(0x47d), No, () =>
         {
             if (!Shop.Enabled) { Say(Wait); return; }
             if (ChosenRow is not (>= 0 and var now) || controller.OfferOf(kind, serial, count) is not { } again) { Say(Own("not_now")); return; }
@@ -180,7 +180,7 @@ public sealed partial class PhoneShopWindow
             Mark(Details);
         }
         if (bag.SellQuestion(item, n) is not { } ask) { Send(); return; }
-        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + With("get_is", Shown(bag.SellPrice(item) * n), controller.PurseOf(1, 0).Name);
+        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + Amount("you_get", bag.SellPrice(item) * n, controller.PurseOf(1, 0));
         AskQuestion(new PhoneQuestion(Common(0x460), text, Common(0x47e), No, Send, Danger: true));
     }
 

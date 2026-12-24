@@ -50,16 +50,19 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public Action SearchMoved;
 
     string T(string key) => string.IsNullOrEmpty(key) ? "" : Translate?.Invoke(key) ?? key;
-    string Own(string name) => Games.TryGetValue(name, out var key) && T(key) is { Length: > 0 } s && s != key ? s : T(OwnKey + name);
+    string Own(string name) => Games.TryGetValue(name, out var key) && T(key) is { Length: > 0 } s && s != key ? s.TrimEnd(' ', ':') : T(OwnKey + name);
     /// <summary>The texts that the client has itself, in every language of the data; ours stand in where it lacks one.</summary>
     static readonly Dictionary<string, string> Games = new()
     {
         ["price"] = "$s_blackmarket_list_column_price", ["your_money"] = "$s_cashshop_user_balance_title", ["none_found"] = "$s_meratmarket_text_empty_search",
+        ["total"] = "$s_bill_total", ["you_get"] = "$s_meratmarket_text_register_sellprice",
     };
     string Wait => Word("s_guild_search_last_request", Own("wait"));
     string Bags(string name) => T(InventoryController.OfferKey + name);
     string Word(string key, string own) => controller.Model?.Tables.Common(key) is { Length: > 0 } s ? s : own;
     string With(string own, params object[] args) => Ms2.Quest.ClientFormat.Format(Own(own), args);
+    /// <summary>The line of a question that names an amount: what it is, how much, of which money.</summary>
+    string Amount(string what, long n, ShopPurse purse) => $"{Own(what)}: {Shown(n)} {purse.Name}";
     static string Shown(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
     public PhoneShopWindow(PhoneKit kit, ShopController controller) : base(kit)

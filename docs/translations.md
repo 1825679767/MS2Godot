@@ -271,8 +271,6 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_shop_locked` | Shop on a phone: "This item is locked.", why a locked item cannot be sold |
 | `$s_ms2godot_shop_wait` | Shop on a phone: "One moment, please.", why the buttons are grey while the server's answer is awaited |
 | `$s_ms2godot_shop_price_changed` | Shop on a phone: "The price has changed. Please look again.", said instead of buying when the price is another one than the one shown |
-| `$s_ms2godot_shop_price_is` | Shop on a phone: "Price: {0} {1}", line of a question before buying or a restock; {0} is the amount, {1} the currency |
-| `$s_ms2godot_shop_get_is` | Shop on a phone: "You get: {0} {1}", line of the question before selling; {0} is the amount, {1} the currency |
 | `$s_ms2godot_shop_price` | Shop on a phone: "Price", word left of the price of a chosen product |
 | `$s_ms2godot_shop_total` | Shop on a phone: "Total", the same, when more than one can be bought at once |
 | `$s_ms2godot_shop_you_get` | Shop on a phone: "You get", word left of what the shop pays for the chosen item |

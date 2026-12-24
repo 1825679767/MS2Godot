@@ -256,7 +256,7 @@ public sealed partial class PhoneShopWindow
         long price = controller.RestockPrice;
         var purse = controller.RestockPurse;
         string text = controller.GetTooltip(new object[] { "m_resetListButton" }) is { } tip && tip.TryGetValue("text", out object said) ? PhoneMarkup.Text(said as string) : "";
-        text = (text.Length > 0 ? text + "\n" : "") + With("price_is", Shown(price), purse.Name);
+        text = (text.Length > 0 ? text + "\n" : "") + Amount("price", price, purse);
         AskQuestion(new PhoneQuestion(T("$s_shop_reset"), text, T("$s_shop_reset"), No, () =>
         {
             if (!Shop.Enabled) return;
