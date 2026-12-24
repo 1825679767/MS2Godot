@@ -427,7 +427,7 @@ public partial class ServerListCheck : Node
         {
             using var picture = await Picture("measured-" + name);
             var p = (ServerPhonePage)page.Page;
-            var c = PhoneMeasure.Of(p.Window, p.Set.Ink, p.Set.Art, picture);
+            var c = PhoneMeasure.Of(p.Window, p.Look.Ink, p.Look.Art, picture);
             GD.Print($"server list {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
             foreach (var f in c.Faults) Check(false, $"{name}: {f}");
         }

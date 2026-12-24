@@ -19,7 +19,7 @@ sealed partial class ServerPhonePage : ServerPage
     readonly UiAssets assets;
     readonly PhoneSet set;
     internal ServerPhoneWindow Window { get; }
-    internal PhoneSet Set => set;
+    internal PhoneSet Look => set;
     internal ServerFields Fields { get; }
     readonly Drawing canvas;
 

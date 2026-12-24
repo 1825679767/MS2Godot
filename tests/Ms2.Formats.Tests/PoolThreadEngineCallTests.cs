@@ -328,7 +328,7 @@ public class PoolThreadEngineCallTests
             "ReadTextFonts, the system font every text falls back to: made and measured once under EngineCalls.Gate while EngineCalls.Closed " +
             "is unset, for its file is found and opened by that; the main thread has the font only through the task's result (Fallback), " +
             "and makes its own when the quit came first"),
-        new("ui/UiAssets.cs", "PrefetchFont(f)", null,
+        new("ui/UiAssets.cs", "Task.Run(() => { foreach (var f in FontCache.TextFonts)", null,
             "ReadTextFonts, the bytes of the text fonts: the install's TTF file or its build from the font library (FontCache, TtfWriter, " +
             "SwfMovie; no engine), published through Lazy entries; the engine's fonts are made of them on the main thread"),
         new("ui/LauncherScene.cs", "new UiMovie(assets, movie)", null,
