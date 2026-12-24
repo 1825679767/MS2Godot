@@ -10,7 +10,10 @@ public class ChatPlainTextTests
     [TestCase("a < b", "a < b", 0xFFFFFFu)]
     [TestCase("<font color='#50F225'>[Ann]: hi</font>", "[Ann]: hi", 0x50F225u)]
     [TestCase("<FONT COLOR=\"#FFF799\">You got <font color=\"#ff0000\">it</font> twice.</FONT><br/>", "You got it twice.", 0xFFF799u)]
-    [TestCase("<img src='x'/> a&amp;b &#44;", "a&b &#44;", 0xFFFFFFu)]
+    [TestCase("<img src='x'/> a&amp;b &#44;", "a&b ,", 0xFFFFFFu)]
+    [TestCase("Warping to &#39;Tria&#x27; &#128512;", "Warping to 'Tria' \U0001F600", 0xFFFFFFu)]
+    [TestCase("a&nbsp;&#160;b", "a b", 0xFFFFFFu)]
+    [TestCase("R&D &; &#; &#x; &#0; &#xD800; &#99999999; &who;", "R&D &; &#; &#x; &#0; &#xD800; &#99999999; &who;", 0xFFFFFFu)]
     [TestCase("a<br>b\n  c", "a b c", 0xFFFFFFu)]
     public void ALineLosesItsMarkup(string html, string text, uint color) =>
         Assert.That(ChatPlainText.Read(html), Is.EqualTo((text, color)));

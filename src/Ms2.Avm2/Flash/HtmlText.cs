@@ -514,7 +514,8 @@ public static class HtmlText
         return v & 0xFFFFFF;
     }
 
-    static bool Entity(string s, int at, out string decoded, out int length)
+    /// <summary>The character an entity at a place stands for (by name, number or hex number) and the length of its text.</summary>
+    public static bool Entity(string s, int at, out string decoded, out int length)
     {
         decoded = null; length = 0;
         int semi = s.IndexOf(';', at + 1);

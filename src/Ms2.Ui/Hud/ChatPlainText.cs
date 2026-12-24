@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui.Hud;
 
@@ -26,10 +27,10 @@ public static class ChatPlainText
                 i = end + 1;
                 continue;
             }
-            if (c == '&' && Entity(html, i, out char meant, out int length)) (c, i) = (meant, i + length);
-            else i++;
-            if (char.IsWhiteSpace(c)) { Space(text); continue; }
-            text.Append(c);
+            if (c == '&' && HtmlText.Entity(html, i, out string meant, out int length)) i += length;
+            else { meant = null; i++; }
+            if (char.IsWhiteSpace(meant is null ? c : meant[0])) { Space(text); continue; }
+            if (meant is null) text.Append(c); else text.Append(meant);
             letters[now] = letters.GetValueOrDefault(now) + 1;
         }
         (uint color, int most) = (0xFFFFFFu, 0);
@@ -58,14 +59,4 @@ public static class ChatPlainText
         return sharp > 0 && rest.Length >= sharp + 7
             && uint.TryParse(rest.Slice(sharp + 1, 6), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgb) ? rgb : null;
     }
-
-    static bool Entity(string html, int at, out char meant, out int length)
-    {
-        foreach (var (name, c) in Entities)
-            if (string.CompareOrdinal(html, at, name, 0, name.Length) == 0) { (meant, length) = (c, name.Length); return true; }
-        (meant, length) = ('&', 1);
-        return false;
-    }
-
-    static readonly (string, char)[] Entities = [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&'), ("&quot;", '"'), ("&apos;", '\''), ("&nbsp;", ' ')];
 }
