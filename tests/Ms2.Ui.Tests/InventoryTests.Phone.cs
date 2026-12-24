@@ -562,9 +562,9 @@ public partial class InventoryTests
         var p = LoadPhone(text: 1.5);
         p.N.Place(30, 0, scale);
         var (f, box) = (p.N.Search, p.W.SearchTextBox);
-        Assert.That((f.x + 2 / scale) * scale + 30, Is.EqualTo(box.X).Within(0.1), "where the text begins");
+        Assert.That((f.x + 2 / scale) * scale + 30, Is.EqualTo(box.X).Within(3), "where the text begins");
         Assert.That(f.width * scale, Is.EqualTo(box.W).Within(0.1), "as wide as its place");
-        Assert.That((f.y + f.height / 2) * scale, Is.EqualTo(box.Y + box.H / 2.0).Within(0.1), "halfway down");
+        Assert.That((f.y + f.height / 2) * scale, Is.EqualTo(box.Y + box.H / 2.0).Within(p.W.SearchTextSize * 0.2), "about halfway down");
         Assert.That(f.height * scale, Is.GreaterThan(p.W.SearchTextSize * 1.2), "as high as a line");
         Assert.That(f.HasChosenSize, Is.True);
     }

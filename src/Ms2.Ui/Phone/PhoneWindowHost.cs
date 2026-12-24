@@ -68,14 +68,18 @@ public abstract class PhoneWindowHost : NativeWindowHost
     /// <summary>The window's pixels lie elsewhere on the stage: what the host has on the stage itself (a text field) follows.</summary>
     protected virtual void Placed(double x, double y, double scale) { }
 
-    /// <summary>Puts a text field where the window has its text, with the text's size in the window's pixels whatever the stage's scale is.</summary>
-    protected void PlaceField(AsTextField f, PhoneRect box, double size)
+    /// <summary>Puts a text field where the window writes the same text, its capitals halfway down the box, with the text's size in the
+    /// window's pixels whatever the stage's scale is.</summary>
+    protected void PlaceField(AsTextField f, PhoneRect box, int size)
     {
         const double Margin = 2;   // of a text field around its text
-        double line = size * 1.25;
+        var ink = Shown.Kit.Font;
+        string font = f.FontClass;
+        double ascent = TextMeasure.AscentRatio?.Invoke(font) is { } a and > 0 ? a : 0.9;
+        double x = box.X - ink.Ink("H", size).Left, y = box.Y + (box.H + ink.Cap(size)) / 2 - ascent * size;
         f.scaleX = f.scaleY = 1 / finger.Scale;
-        (f.x, f.y) = ((box.X - Margin - finger.X) / finger.Scale, (box.Y + (box.H - line) / 2 - Margin - finger.Y) / finger.Scale);
+        (f.x, f.y) = ((x - Margin - finger.X) / finger.Scale, (y - Margin - finger.Y) / finger.Scale);
         // a field's width and height are those of the box inside it, which its scale makes smaller
-        (f.width, f.height) = (box.W, line + 2 * Margin);
+        (f.width, f.height) = (box.W, Math.Max(TextMeasure.LineHeight(font, size, 0), size * 1.25) + 2 * Margin);
     }
 }
