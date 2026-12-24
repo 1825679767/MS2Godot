@@ -56,6 +56,23 @@ public sealed class MailSendDialogController : UiController
     /// <summary>The dialog closed.</summary>
     public event Action Closed;
 
+    /// <summary>The window drawn by the engine; null: the movie's.</summary>
+    public IMailSendWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     MailInfo reply;
     /// <summary>A reply mail is held (kept until the dialog closes).</summary>
     public bool HasReply => reply != null;
@@ -81,7 +98,7 @@ public sealed class MailSendDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        closing = false;
+        closing = waiting = false;
         SetReplyData();
     }
 
@@ -90,21 +107,36 @@ public sealed class MailSendDialogController : UiController
     {
         if (Host?.Entity == null) return;
         quotedName = quotedText = quotedLead = null;
-        if (reply is not { } m) { Host.Invoke("setData", Host.Obj()); return; }
+        if (reply is not { } m)
+        {
+            if (Native != null) Native.SetTexts("", "", ""); else Host.Invoke("setData", Host.Obj());
+            return;
+        }
         // the title and content fields take html: a player's quoted text is shown as typed, so its markup draws no link
         // (the receiver field takes plain text)
         Func<string, string> quote = MailListController.IsPlayerText(m.Kind) ? MessengerController.Escape : s => s;
         string shown = MailListController.IsPlayerText(m.Kind) ? ShownName(m.Sender) : m.Sender;
         string sender = quote(shown), title = quote(m.Title), content = quote(m.Content);
         if (MailListController.IsPlayerText(m.Kind) && !string.IsNullOrEmpty(m.Sender)) (quotedName, quotedText, quotedLead) = (m.Sender, shown, QuoteLead());
-        Host.Invoke("setData", Host.Obj(
-            ("receiver", shown),
-            ("title", FormatId(0x805, new object[] { title })),
-            ("content", FormatId(0x806, new object[] { sender, DateText(m.SentTime), title, content }))));
+        string newTitle = FormatId(0x805, new object[] { title }), newContent = FormatId(0x806, new object[] { sender, DateText(m.SentTime), title, content });
+        if (Native != null) { Native.SetTexts(shown, newTitle, newContent); return; }
+        Host.Invoke("setData", Host.Obj(("receiver", shown), ("title", newTitle), ("content", newContent)));
+    }
+
+    /// <summary>The three texts as they stand in the open window.</summary>
+    public (string Receiver, string Title, string Content) Typed => (ReceiverText(), RawTitle(), Content());
+
+    /// <summary>Writes them into a window that took the place of another one.</summary>
+    public void TypeAgain(string receiver, string title, string content)
+    {
+        if (Host?.Entity == null) return;
+        if (Native != null) { (Native.Receiver, Native.Title, Native.Content) = (receiver, title, content); return; }
+        foreach (var (name, text) in new[] { ("m_receiver", receiver), ("m_title", title), ("m_content", content) })
+            if (Host.Child(name) is { } field) Host.Set(field, "text", text);
     }
 
     /// <summary>vfunc_65 on a dialog that is already up: the movie's setTopMostLayer.</summary>
-    public void BringToFront() => Host.Invoke("setTopMostLayer");
+    public void BringToFront() { if (Native != null) Native.ToFront(); else Host.Invoke("setTopMostLayer"); }
 
     /// <summary>vfunc_67: the dialog closes and the reply mail is dropped.</summary>
     public override void Close()
@@ -126,8 +158,8 @@ public sealed class MailSendDialogController : UiController
         if (Host?.Entity == null) return false;
         switch (code)
         {
-            case EnterKey: Host.Invoke("onEnterKey"); return true;
-            case TabKey: Host.Invoke("onTabKey"); return true;
+            case EnterKey: if (Native != null) Native.EnterKey(); else Host.Invoke("onEnterKey"); return true;
+            case TabKey: if (Native != null) Native.TabKey(); else Host.Invoke("onTabKey"); return true;
         }
         return false;
     }
@@ -135,7 +167,9 @@ public sealed class MailSendDialogController : UiController
     /// <summary>vfunc_79: Mail (0x54) mode 0x14 with the error code 1 (no such receiver) or 0x19 (to oneself): the receiver is selected.</summary>
     public void OnMailError(int code)
     {
-        if (code is 1 or 0x19 && Host?.Entity != null) Host.Invoke("selectRecvName");
+        Answered();
+        if (code is not (1 or 0x19) || Host?.Entity == null) return;
+        if (Native != null) Native.SelectReceiver(); else Host.Invoke("selectRecvName");
     }
 
     public override bool OnCallback(string name, object[] args)
@@ -154,16 +188,46 @@ public sealed class MailSendDialogController : UiController
         if (!string.IsNullOrEmpty(t)) NoticeText?.Invoke(t);
     }
 
-    string ReceiverText() => Host.Child("m_receiver") is { } r ? Convert.ToString(Host.Get(r, "text")) ?? "" : "";
+    // ---- one letter at a time
 
-    string TitleText()
+    /// <summary>How long a letter that was sent waits for its answer.</summary>
+    public const int AnswerMs = 5000;
+    /// <summary>The clock.</summary>
+    public Func<long> Milliseconds = () => Environment.TickCount64;
+    bool waiting;
+    long sentAt;
+
+    /// <summary>A letter is on its way and not answered: a second press sends no second one. The window closes when it was taken, a
+    /// refusal ends the wait.</summary>
+    public bool Waits
     {
-        string s = "";
-        if (Host.Child("m_title") is { } t && Host.Get(t, "textField") is { } f) s = Convert.ToString(Host.Get(f, "text")) ?? "";
-        return FilterText(s);
+        get
+        {
+            if (waiting && Milliseconds() - sentAt >= AnswerMs) Answered();
+            return waiting;
+        }
     }
 
-    string ContentText() => FilterText(RealQuote(Convert.ToString(Host.Invoke("getContent")) ?? ""));
+    void Answered()
+    {
+        if (!waiting) return;
+        waiting = false;
+        Native?.SetWaiting(false);
+    }
+
+    string Content() => (Native != null ? Native.Content : Convert.ToString(Host.Invoke("getContent"))) ?? "";
+
+    string ReceiverText() => Native != null ? Native.Receiver ?? "" : Host.Child("m_receiver") is { } r ? Convert.ToString(Host.Get(r, "text")) ?? "" : "";
+
+    string RawTitle()
+    {
+        if (Native != null) return Native.Title ?? "";
+        return Host.Child("m_title") is { } t && Host.Get(t, "textField") is { } f ? Convert.ToString(Host.Get(f, "text")) ?? "" : "";
+    }
+
+    string TitleText() => FilterText(RawTitle());
+
+    string ContentText() => FilterText(RealQuote(Content()));
 
     /// <summary>The quoted sender of a reply as the receiver gets it: where the quote on screen names a label, the mail sent names the
     /// player, whatever the mode is by now.</summary>
@@ -204,17 +268,21 @@ public sealed class MailSendDialogController : UiController
         if (Host?.Entity == null) return;
         string drawn = ReceiverText(), receiver = Host.Model.StreamerNames.RealTyped(drawn);
         if (receiver != drawn || receiver == quotedName || Names().Contains(receiver, StringComparer.Ordinal))
-            if (ShownName(receiver) is { Length: > 0 } text && text != drawn) Host.Set(Host.Child("m_receiver"), "text", text);
+            if (ShownName(receiver) is { Length: > 0 } text && text != drawn)
+            {
+                if (Native != null) Native.Receiver = text; else Host.Set(Host.Child("m_receiver"), "text", text);
+            }
         if (quotedName == null) return;
-        string content = Convert.ToString(Host.Invoke("getContent")) ?? "", shown = ShownName(quotedName), again = Requote(content, shown);
+        string content = Content(), shown = ShownName(quotedName), again = Requote(content, shown);
         quotedText = shown;
-        if (again != content) Host.Set(Host.Child("m_content"), "text", again);
+        if (again == content) return;
+        if (Native != null) Native.Content = again; else Host.Set(Host.Child("m_content"), "text", again);
     }
 
     /// <summary>OnSend (@0x1419ed1c0, uimaillistdialog.cpp:1583): the checks in the client's order, then the send. Returns the packet sent (null when refused).</summary>
     public MailSendRequest OnSend()
     {
-        if (Host?.Entity == null) return null;
+        if (Host?.Entity == null || Waits) return null;
         string receiver = Host.Model.StreamerNames.RealTyped(ReceiverText()), title = TitleText(), content = ContentText();
         if (title.Length == 0) { Notice(EmptyTitleNotice); return null; }
         if (content.Length == 0) { Notice(EmptyContentNotice); return null; }
@@ -222,6 +290,8 @@ public sealed class MailSendDialogController : UiController
         string refused = CheckTitle(title) ?? CheckContent(content);
         if (refused != null) { NoticeText?.Invoke(refused); return null; }
         var p = new MailSendRequest(receiver, title, content);
+        (waiting, sentAt) = (true, Milliseconds());
+        Native?.SetWaiting(true);
         Send(p);
         return p;
     }
@@ -232,18 +302,23 @@ public sealed class MailSendDialogController : UiController
     /// candidates ({label: name} in an ASDataProvider); an empty text gives an empty list.</summary>
     public void UpdateCandidates()
     {
-        if (Host?.Entity == null || Host.Child("m_receiver") is not { } input) return;
-        if (!ReceiverFocused(input)) return;
+        if (Host?.Entity == null) return;
+        object input = null;
+        if (Native != null) { if (!Native.ReceiverFocused) return; }
+        else if ((input = Host.Child("m_receiver")) == null || !ReceiverFocused(input)) return;
         string typed = ReceiverText().TrimEnd().ToLowerInvariant();
-        var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
+        var found = new List<string>();
         if (typed.Length > 0)
             foreach (var n in Names())
             {
                 string shown = ShownName(n);   // a label in streamer mode: found by the name or by the label, sent as the name
                 if (n.ToLowerInvariant().Contains(typed, StringComparison.Ordinal)
                     || !ReferenceEquals(shown, n) && shown.ToLowerInvariant().Contains(typed, StringComparison.Ordinal))
-                    Host.Invoke(dp, "push", Host.Obj(("label", shown)));
+                    found.Add(shown);
             }
+        if (Native != null) { Native.SetCandidates(found); return; }
+        var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());
+        foreach (string name in found) Host.Invoke(dp, "push", Host.Obj(("label", name)));
         Host.Invoke(input, "setCandidates", dp);
     }
 }
