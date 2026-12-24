@@ -87,10 +87,12 @@ public static class ItemOptionReader
         if (IsGlobal(o)) (stat != -1 ? o.StatRate : o.SpecialRate)[group][stat != -1 ? stat : special] = asRate ? units / 1000.0f : 0f;
     }
 
-    /// <summary>CItemStatus::CopyGroup2From and its like: every option of the group, with its rate.</summary>
+    /// <summary>CItemOption::CopyGroup2From (@0x1405cc480) and its like: the group becomes the other's, every option with its rate.</summary>
     public static void CopyGroup(ItemOptions from, ItemOptions to, int group)
     {
         if (from == null || to == null || group >= from.Stat.Length || group >= to.Stat.Length) return;
+        to.Stat[group].Clear(); to.Special[group].Clear();
+        if (IsGlobal(to)) { to.StatRate[group].Clear(); to.SpecialRate[group].Clear(); }
         foreach (var (stat, special, v) in Group(from, group)) Put(to, group, stat, special, v);
     }
 

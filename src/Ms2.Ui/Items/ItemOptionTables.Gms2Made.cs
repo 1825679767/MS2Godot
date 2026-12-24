@@ -19,6 +19,28 @@ public sealed partial class ItemOptionTables
     readonly Dictionary<(int Id, int Rank, int Seed), List<(int Group, int Stat, int Special, OptionValue Value)>> gms2Made = new();
     const int MadeKept = 256;
 
+    /// <summary>
+    /// The options of an item the client makes by its id (CItem::FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption,
+    /// itemoptiondata_3.cpp:342): the constant options in group 0 and the roll of <see cref="Item.MadeSeed"/> in group 2. A GMS2 item's have the
+    /// GMS2 shape and the static group (1) too (GMS2_64 @0x1403a1220). A new record each time.
+    /// </summary>
+    public Ms2.Net.Packets.ItemOptions MadeOptions(Item item)
+    {
+        var d = item.Data;
+        if (d.IsGms2File)
+        {
+            var global = Ms2.Net.Packets.ItemOptions.ForGms2();
+            foreach (var (group, stat, special, v) in Gms2AllOptions(d, item.Rarity, item.MadeSeed)) ItemOptionReader.Put(global, group, stat, special, v);
+            return global;
+        }
+        var made = new Ms2.Net.Packets.ItemOptions();
+        foreach (var (stat, special, v) in ConstantOptionValues(d, item.Rarity)) ItemOptionReader.Put(made, ItemOptionReader.Constant, stat, special, v);
+        var (rStat, rSpecial) = RollRandomOptions(d, item.Rarity, item.MadeSeed);
+        foreach (var (k, v) in rStat) ItemOptionReader.Set(made, ItemOptionReader.Random, k, 0, v, IsStatRate(k));
+        foreach (var (k, v) in rSpecial) ItemOptionReader.Set(made, ItemOptionReader.Random, -1, k, v, IsSpecialRate(k));
+        return made;
+    }
+
     /// <summary>All the options of a made GMS2 item, group by group (CItemOptionTable::CreateOption): <see cref="ConstantOptionValues"/>, then
     /// <see cref="Gms2MadeOptions"/>. The list is kept: do not change it.</summary>
     internal List<(int Group, int Stat, int Special, OptionValue Value)> Gms2AllOptions(ItemData d, int rank, int seed)

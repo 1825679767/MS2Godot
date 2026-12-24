@@ -995,20 +995,9 @@ public sealed partial class ItemTooltip
         {
             made.Transfer.HasBinding = true; made.Transfer.BindingId = bind.Id; made.Transfer.BindingName = bind.Name ?? "";
         }
-        // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
-        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2. A GMS2 item's record has the GMS2 shape.
-        var o = Tables.ItemOptions;
-        if (d.IsGms2File)
-        {
-            // GMS2_64 CItemStatus::GenerateOptions @0x1403a1220: the static group (1) is made too
-            made.Options = Ms2.Net.Packets.ItemOptions.ForGms2();
-            foreach (var (group, stat, special, v) in o.Gms2AllOptions(d, item.Rarity, item.MadeSeed)) ItemOptionReader.Put(made.Options, group, stat, special, v);
-            return made;
-        }
-        foreach (var (stat, special, v) in o.ConstantOptionValues(d, item.Rarity)) ItemOptionReader.Put(made.Options, ItemOptionReader.Constant, stat, special, v);
-        var (rStat, rSpecial) = o.RollRandomOptions(d, item.Rarity, item.MadeSeed);
-        foreach (var (k, v) in rStat) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, k, 0, v, o.IsStatRate(k));
-        foreach (var (k, v) in rSpecial) ItemOptionReader.Set(made.Options, ItemOptionReader.Random, -1, k, v, o.IsSpecialRate(k));
+        // A plain item (Item.CreatePlain) has no options in the client, which leaves its tooltip without its attack or armor; here it has those of
+        // a preview, as every other item of the same id.
+        made.Options = Tables.ItemOptions.MadeOptions(item);
         return made;
     }
 
