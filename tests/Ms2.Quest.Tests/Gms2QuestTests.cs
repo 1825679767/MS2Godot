@@ -45,6 +45,30 @@ public class Gms2QuestTests
         Assert.That(onlyEmpty.Complete.ChoiceRewards, Is.Empty, "a global row of zeros empties the list");
     }
 
+    /// <summary>Only the rows of the job list ask for the job; a Korean row always does.</summary>
+    [Test]
+    public void OnlyTheJobListAsksForTheJob()
+    {
+        const string rows = @"<essentialItem code=""13000013"" rank=""1"" count=""1""/><essentialJobItem code=""15000001"" rank=""1"" count=""1""/><essentialJobItem code=""15000002"" rank=""1"" count=""1""/>";
+        var q = One("", $"<acceptReward>{rows}</acceptReward><completeReward>{rows}</completeReward>");
+        Assert.That((q.Complete.ForEveryone, q.AcceptForEveryone), Is.EqualTo(((int?)1, (int?)1)));
+        Assert.That(q.Complete.Given(id => id == 15000002).Select(r => r.ItemId), Is.EqualTo(new[] { 13000013, 15000002 }));
+        var kms = One("", @"<acceptReward><v code=""13000013"" rank=""1"" count=""1""/></acceptReward><completeReward><v code=""13000013"" rank=""1"" count=""1""/><v code=""15000002"" rank=""1"" count=""1""/></completeReward>");
+        Assert.That((kms.Complete.ForEveryone, kms.AcceptForEveryone), Is.EqualTo(((int?)null, (int?)null)));
+        Assert.That(kms.Complete.Given(id => id == 15000002).Select(r => r.ItemId), Is.EqualTo(new[] { 15000002 }));
+    }
+
+    /// <summary>The list the player picks one row of (the global client sends its item with the completion) has no row in the global data.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void NoGms2QuestHasRowsToPickFrom()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var files = packs.List("Xml").Where(n => n.StartsWith("quest/") && n.EndsWith(".xml")).ToList();
+        Assert.That(files, Has.Count.GreaterThan(7000));
+        Assert.That(files.Where(n => System.Text.Encoding.UTF8.GetString(packs.Read("Xml", n)).Contains("<selectedItem")), Is.Empty);
+    }
+
     [Test]
     public void EachRewardListTakesItsOwnGlobalRows()
     {
