@@ -6,12 +6,12 @@ using Ms2.Avm2.Flash;
 namespace Ms2.Ui.Touch;
 
 /// <summary>What is at a point of a window, in its movie's units. <see cref="Row"/>: how far one wheel step moves what scrolls there,
-/// 0 when nothing does.</summary>
-public readonly record struct WindowLook(FingerHit Hit, FingerSpot Spot, double Row = 0, bool Double = false, bool Right = false);
+/// 0 when nothing does. <see cref="Off"/>: a disabled button is there.</summary>
+public readonly record struct WindowLook(FingerHit Hit, FingerSpot Spot, double Row = 0, bool Double = false, bool Right = false, bool Off = false);
 
 /// <summary>
 /// Port extension, not in the client: what a finger finds in a movie's window. The movies say it themselves: a button, slot or row
-/// listens for the mouse, a list has a row height, a slot is an IDragSlot. A disabled button has its mouse off and is nothing.
+/// listens for the mouse, a list has a row height, a slot is an IDragSlot. A disabled button has its mouse off: it is found by itself (<see cref="OffButtonAt"/>).
 /// </summary>
 public static class WindowTargets
 {
@@ -25,7 +25,7 @@ public static class WindowTargets
     static readonly string[] RightClasses =
         { "RClickDropdown", "ButtonBar", "SkillRenderer", "ComponentRenderer", "GroupMessengerUserRenderer", "CubeRenderer" };
     static readonly Name RowHeight = Name.Public("rowHeight"), Container = Name.Public("container"),
-        WheelMoveSize = Name.Public("wheelMoveSize");
+        WheelMoveSize = Name.Public("wheelMoveSize"), Enabled = Name.Public("enabled");
 
     /// <summary>The object takes a press.</summary>
     public static bool IsTarget(AsDisplayObject o)
@@ -143,7 +143,23 @@ public static class WindowTargets
         var risk = target == null ? FingerHit.None : IsRiskyMovie(movie) || IsRiskyName(target.name)
             ? FingerHit.Risky : FingerHit.Target;
         return new WindowLook(risk, handle ? FingerSpot.Handle : slot ? FingerSpot.Slot : FingerSpot.Plain, row,
-            target != null && (slot || (twice || own) && hit is AsInteractiveObject { doubleClickEnabled: true }), target != null && (slot || right));
+            target != null && (slot || (twice || own) && hit is AsInteractiveObject { doubleClickEnabled: true }), target != null && (slot || right),
+            target == null && OffButtonAt(p, window, hit, x, y));
+    }
+
+    /// <summary>A disabled button is shown at the point. The mouse goes through it to <paramref name="hit"/>, so what is drawn above that
+    /// is searched, topmost first.</summary>
+    static bool OffButtonAt(Player p, AsDisplayObject window, AsDisplayObject hit, double x, double y) => OffButton(p, window, hit, x, y) == true;
+
+    /// <summary>True at a disabled button, false at what the mouse hits, null when neither is in <paramref name="o"/>.</summary>
+    static bool? OffButton(Player p, AsDisplayObject o, AsDisplayObject hit, double x, double y)
+    {
+        if (!o.IsVisible || !o.CoversPoint(x, y)) return null;
+        if (o is AsInteractiveObject { mouseEnabled: false } && UiScrollPolicy.HasClass(o, "Button") && !Rt.ToBoolean(p.RT.GetProperty(o, Enabled))) return true;
+        if (o is AsContainer c)
+            for (int i = c.numChildren - 1; i >= 0; i--)
+                if (OffButton(p, c.getChildAt(i), hit, x, y) is { } found) return found;
+        return o == hit ? false : null;
     }
 
     /// <summary>How far one wheel step moves what is under <paramref name="hit"/>, in units of the stage.</summary>

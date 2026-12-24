@@ -65,15 +65,15 @@ public sealed class CharacterWindowHost : NativeWindowHost
             case CharacterSpot.Slot:
                 return new(FingerHit.Target, FingerSpot.Slot, Right: !controller.PcInfoDialog && Window.Binding(h.Index) is { } slot && ItemIn(slot) != 0);
             case >= CharacterSpot.Close and <= CharacterSpot.Reset:
-                return new(!Window.Enabled(h.Part) ? FingerHit.None : h.Part == CharacterSpot.Reset ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain);
+                return new(!Window.Enabled(h.Part) ? FingerHit.None : h.Part == CharacterSpot.Reset ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain, Off: !Window.Enabled(h.Part));
             case CharacterSpot.Title:
-                return new(Window.TitlesEnabled ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
+                return new(Window.TitlesEnabled ? FingerHit.Target : FingerHit.None, FingerSpot.Plain, Off: !Window.TitlesEnabled);
             case CharacterSpot.TitleRow:
                 return new(FingerHit.Target, FingerSpot.Plain, Window.TitleBar.Last > 0 ? CharacterWindow.ListRow : 0);
             case CharacterSpot.Tab or CharacterSpot.Config:
                 return new(FingerHit.Target, FingerSpot.Plain);
             case CharacterSpot.StatPlus:
-                return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain);
+                return new(Window.Point(h.Index).CanAdd ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain, Off: !Window.Point(h.Index).CanAdd);
             case CharacterSpot.TitleUp or CharacterSpot.TitleDown or CharacterSpot.TitleThumb or CharacterSpot.TitleTrack or CharacterSpot.StatThumb or CharacterSpot.StatTrack:
                 return new(FingerHit.Target, FingerSpot.Handle);
             case CharacterSpot.Avatar when Window.AvatarShown:

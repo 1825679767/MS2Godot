@@ -171,7 +171,7 @@ public partial class PhoneWindows
         var p = top.ToStage(at);
         float unit = top.PixelsPerUnit;
         var look = d.LookAt(p.X, p.Y);
-        return new(look.Hit, look.Spot, (float)look.Row * unit, unit, look.Double, look.Right);
+        return new(look.Hit, look.Spot, (float)look.Row * unit, unit, look.Double, look.Right, look.Off);
     }
 
     void Deliver(Viewport vp, FingerEvent e)

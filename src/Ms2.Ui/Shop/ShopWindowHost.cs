@@ -84,7 +84,7 @@ public sealed class ShopWindowHost : NativeWindowHost
                 or ShopPart.Pose or ShopPart.UnequipAll or ShopPart.MyEquip or ShopPart.MainItems or ShopPart.WornDelete:
                 return new(FingerHit.Target, FingerSpot.Plain);
             case ShopPart.ScrollUp or ShopPart.ScrollDown or ShopPart.Thumb or ShopPart.Track:
-                return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                return new(Window.Answers(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !Window.Answers(h));
             case ShopPart.Figure:
                 return new(FingerHit.None, FingerSpot.Turn);
             default:

@@ -185,7 +185,7 @@ screen with its text and buttons clear of the rounded corners.
 
 | finger | what it does |
 |---|---|
-| tap | presses the nearest button, slot or row within 3 mm |
+| tap | presses the nearest button, slot or row within 3 mm; on a greyed-out button it presses nothing |
 | tap on something that buys, sells, deletes or confirms | only when the finger is on it |
 | drag on a list | scrolls it, a flick runs on, a tap stops it |
 | drag on a figure (character, shop, previews) | turns it; two fingers zoom it. In the design window a long press first moves it |

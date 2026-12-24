@@ -112,18 +112,20 @@ public class WindowTargetsTests
         }
     }
 
-    /// <summary>A button of the bag is found in its middle; with its mouse off, as a disabled one has it, nothing is pressed there.</summary>
+    /// <summary>A button of the bag is found in its middle. Disabled, nothing is pressed there, and the finger is still that button's.</summary>
     [Test, GameData]
-    public void ADisabledButtonIsNothing()
+    public void ADisabledButtonPressesNothingAndIsStillFound()
     {
         var h = Open(new InventoryController());
         var button = (AsInteractiveObject)All((AsDisplayObject)h.Entity).First(o => o is AsSprite { mouseEnabled: true } && UiScrollPolicy.HasClass(o, "Button") && At(h, o).Hit != FingerHit.None
             && WindowTargets.TargetAt(h.Player, (AsDisplayObject)h.Entity, o.GetBounds(null).X + o.GetBounds(null).W / 2, o.GetBounds(null).Y + o.GetBounds(null).H / 2) == o);
         Assert.That(WindowTargets.IsTarget(button), Is.True);
-        button.mouseEnabled = false;
+        Assert.That(At(h, button).Off, Is.False);
+        h.Set(button, "enabled", false);
         Assert.That(WindowTargets.IsTarget(button), Is.False);
-        if (button is AsContainer c) c.mouseChildren = false;
-        Assert.That(At(h, button).Hit, Is.EqualTo(FingerHit.None));
+        Assert.That(At(h, button), Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain, At(h, button).Row, Off: true)));
+        button.visible = false;
+        Assert.That(At(h, button).Off, Is.False, "a hidden one is not there");
     }
 
     /// <summary>Every CLIK button listens for a double click, only to take a fast second click. It gets no menu for that.</summary>
