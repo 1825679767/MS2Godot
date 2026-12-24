@@ -288,10 +288,12 @@ public partial class PhoneWindowsDriver : Node
         Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
         Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
         // a move's field name comes over every window: it waits until the screen is the field's again
+        bool NameSeen() => hud.SystemText.Host.Child("m_fieldMessage") is { } banner && hud.SystemText.Host.Get(banner, "visible") is true;
         var namePending = typeof(HudScene).GetField("fieldNamePending", Private)!;
         namePending.SetValue(hud, true);
         yield return 5;
         Check((bool)namePending.GetValue(hud), "the field's name is shown over the phone's bag");
+        Check(!NameSeen(), "a field name already playing lies over the phone's bag");
         if (BagNow() is { Native: PhoneBagWindow } alone)
         {
             alone.ShowTab(2);
@@ -327,6 +329,7 @@ public partial class PhoneWindowsDriver : Node
             yield return Settle;
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
             Check(!(bool)namePending.GetValue(hud), "the field's name does not come after the phone's bag");
+            Check(NameSeen(), "the field's name stays hidden after the phone's bag");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
 

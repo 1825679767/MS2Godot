@@ -8325,6 +8325,7 @@ public partial class HudScene : Node, IUiStageHost
             OpenBlueprintMarketOnEntry();
         }
         ActionTooltip?.Process();            // UIActionTooltip::vfunc_15: hidden while busy, else placed
+        SystemText?.HideFieldName(PhoneWindows.Covers);
         SystemText?.Process();               // UISystemText::vfunc_15: the timed lines' expiry
         mastery?.Process(Godot.Time.GetTicksMsec());
         CastingBar?.Process();               // UICastingBar::vfunc_15: an expired cast finishes

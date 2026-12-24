@@ -76,6 +76,29 @@ public class SystemTextBannerTests
 
     [Test]
     [GameData]
+    public void AWindowOverTheWholeScreenHidesThePlayingFieldNameAndNoOtherNotice()
+    {
+        var (h, c, advance, _) = LoadMovie();
+        var name = (AsMovieClip)h.Child("m_fieldMessage");
+        var warn = (AsMovieClip)h.Child("m_gameWarnMessage");
+        c.ShowMessage("Tria", SystemTextController.FieldName, 0);
+        advance(20);
+        Assert.That(name.Frame, Is.GreaterThan(0), "the field name plays");
+        Assert.That(h.Get(name, "visible"), Is.EqualTo(true));
+
+        c.HideFieldName(true);
+        c.ShowMessage("Skill is on cooldown.", SystemTextController.Warning, 0);
+        advance(2);
+        Assert.That(h.Get(name, "visible"), Is.EqualTo(false), "the field name lies over the window");
+        Assert.That(h.Get(warn, "visible"), Is.EqualTo(true), "a warning is still shown");
+
+        c.HideFieldName(false);
+        Assert.That(h.Get(name, "visible"), Is.EqualTo(true), "the field name is gone for good");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void RapidIdenticalWarningsPulseInPlaceWithCountAndNeverRespam()
     {
         var (h, c, advance, stepMs) = LoadMovie();
