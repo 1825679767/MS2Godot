@@ -105,9 +105,10 @@ public partial class HudScene
         OpenDungeonRoom(null);
     }
 
-    /// <summary>The party link "dungeonRoom,&lt;room&gt;" and the level-up guide's rows: the window on that room (OpenRoom, then the open).</summary>
+    /// <summary>The party link "dungeonRoom,&lt;room&gt;" (uimessenger.cpp:2350) and the level-up guide's rows (uilevelupguidedialog.cpp:346): OpenRoom,
+    /// then the open whatever it found, so a room that is not available shows its box over the window on its first group.</summary>
     void OpenDungeonRoomOf(int room) =>
-        OpenDungeonRoom(c => { c.ResetGroup(); return c.OpenDungeonOrRoom((uint)room); });
+        OpenDungeonRoom(c => { c.ResetGroup(); c.OpenRoom((uint)room); return true; });
 
     /// <summary>
     /// OpenDialog(0x4ebd) after the opener's calls. <paramref name="prime"/> runs on the new controller before the movie loads and
@@ -118,6 +119,7 @@ public partial class HudScene
         if (GuideRefusesOpen("DungeonRoomDialog")) return;
         if (DungeonRoomOpen) dungeonRoom.Close();               // the openers close the open dialog first (:1085, :1176, :1190)
         if (dungeonRoomMovie != null) { dungeonRoomMovie.Host.Unload(); dungeonRoomMovie.QueueFree(); dungeonRoomMovie = null; }
+        dungeonRoom = null;                                     // its movie is gone, so its close tween never ends: a refused open must not leave it open
         WatchDungeonRoom();
         dungeonModel ??= NewModel(hudModel);
         var tables = dungeonModel.Tables;

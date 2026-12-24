@@ -5201,8 +5201,8 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>UIObject::vfunc_45 "dungeon" (uiobject.cpp:175-183): the dungeon room window on the room (OpenRoom, the id
-    /// of the link), closed and reopened when open. The party and level-up guide links use OpenDungeonOrRoom instead.</summary>
-    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => c.OpenRoom(unchecked((uint)room)));
+    /// of the link), closed and reopened when open; an id without a room opens it on its first group.</summary>
+    void LinkOpenDungeonRoom(int room) => OpenDungeonRoom(c => { c.OpenRoom(unchecked((uint)room)); return true; });
 
 
     /// <summary>The inputs of the reserved words that read the game state (reservedwordtable.cpp: Rw_Quest, Rw_Key, Rw_MyPCHp,

@@ -18,7 +18,7 @@ namespace Ms2Godot.Tests;
 /// Check (res://tests/global_server_answers.tscn, on the global data set) of answers an ordinary test server never sends, as packet bytes
 /// through the live session of a global connection into the HUD: the platform's merat balance reaches the wallet, a forfeited home ends
 /// the cooldown of the return skill its flag names, and the dungeon records decide who is a room's helper, in the dungeon window and in
-/// the chat's helper link. Quits with 0 when all hold, else 1. MS2_SHOT_DIR=&lt;dir&gt; saves the dungeon window's two states.
+/// the chat's helper link. A room that is not available leaves the dungeon window usable. Quits with 0 when all hold, else 1. MS2_SHOT_DIR=&lt;dir&gt; saves the dungeon window's two states.
 /// </summary>
 public partial class GlobalServerAnswersCheck : Node
 {
@@ -77,6 +77,7 @@ public partial class GlobalServerAnswersDriver : Node
             Forfeit();
             await Helper(hud);
             await PartyOfTwo(hud);
+            await RefusedRoom(hud);
         }
         catch (Exception e) { fails.Add("threw " + e); }
         Finish();
@@ -165,6 +166,37 @@ public partial class GlobalServerAnswersDriver : Node
             if (asked != (want == "c")) fails.Add($"{what}: the helper link {(asked ? "asked" : "did not ask")} to join");
             MessageBoxQueue.Clear(0);
         }
+    }
+
+    /// <summary>A room the tables do not have, asked for while the window is open: a link's box comes over the window on its first group, a
+    /// portal closes the window, and the window's key opens it again.</summary>
+    async System.Threading.Tasks.Task RefusedRoom(HudScene hud)
+    {
+        const int NoRoom = 99999999;
+        async System.Threading.Tasks.Task Loaded()
+        {
+            for (int i = 0; i < 600 && !hud.DungeonRoomText().Contains("load=True"); i++) await Frames(1);
+        }
+        void Refused(string what)
+        {
+            if (MessageBoxQueue.Current() == null) fails.Add($"{what}: no box says that the room is not available");
+            MessageBoxQueue.Clear(0);
+        }
+        hud.PartyLinkClick("dungeonRoom,20002001");
+        await Loaded();
+        hud.PartyLinkClick("dungeonRoom," + NoRoom);
+        Refused("a link");
+        await Loaded();
+        if (!hud.DungeonRoomText().Contains("load=True") || hud.DungeonRoomText().Contains("room=20002001")) fails.Add($"a link to no room: the window is {hud.DungeonRoomText()}, want it open on its first group");
+        session.OpenDungeonRoomDialog(NoRoom);
+        Refused("a portal");
+        await Frames(2);
+        if (hud.DungeonRoomText() != "closed") fails.Add($"a portal to no room: the window is {hud.DungeonRoomText()}, want it closed");
+        hud.DungeonRoomKey();
+        await Loaded();
+        if (!hud.DungeonRoomText().Contains("load=True")) fails.Add($"the key after a refused room: the window is {hud.DungeonRoomText()}, want it open");
+        hud.DungeonRoomKey();
+        await Frames(60);
     }
 
     /// <summary>The dungeon window of a party's leader: the same helper rule beside the party's own buttons.</summary>
