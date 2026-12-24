@@ -236,6 +236,62 @@ public partial class TouchHudDriver
         }
     }
 
+    /// <summary>An NPC's side talk covers the strip while it speaks. Afterwards the panel stands as before, to the pixel, and takes a tap.</summary>
+    IEnumerator<int> SideTalkLeavesTheStrip(string hand)
+    {
+        string when = hand + "-sidetalk";
+        GiveMembers(4);
+        GiveList(mission: false);
+        Panel.OpenList(false);
+        yield return Settle(6000);      // no news is left on the strip
+        if (Guide.Part.Strip == null) yield break;
+        string Now() => $"{Get("compactAt")} {Panel.Now} {string.Join("; ", PanelBoxes().Select(b => b.Name + " " + Text(b.Box)))}";
+        var area = PanelBoxes().Select(b => b.Box).Aggregate((a, b) => a.Merge(b));
+        Image Picture() => DisplayServer.GetName() == "headless" ? null : GetViewport().GetTexture().GetImage().GetRegion((Rect2I)area);
+        MovieDialog Movie() => Get("sidePopupMovie") is MovieDialog m && IsInstanceValid(m) && !m.Released && m.Host?.Entity != null ? m : null;
+        bool Covers() => Movie() is { } m && MovieDialog.IsViewShown(m) && MeetsShapes(m, area) != null;
+        string before = Now();
+        // what moves by itself is not the talk's doing: a pixel that changes in two seconds without one does not count
+        var first = Picture();
+        yield return Settle(2000);
+        var second = Picture();
+        ((SidePopupTalkController)Get("sidePopup")).ShowPopup(new SidePopupTalkParam(4, "", "Neirin_normal", 3000, "", "", "A long line of the side popup that an NPC speaks."));
+        for (ulong end = Time.GetTicksMsec() + 8000; Time.GetTicksMsec() < end && !Covers();) yield return 5;
+        bool covered = Covers();
+        Say($"{when}: the side talk {(covered ? "covers a part of" : "stands clear of")} the panel");
+        if (covered) Check(Now() == before, $"{when}: under the talk the panel is {Now()}, before {before}");
+        yield return Settle(1000);
+        Shot(when);
+        for (ulong end = Time.GetTicksMsec() + 15000; Time.GetTicksMsec() < end && Covers();) yield return 5;
+        yield return Settle(1000);
+        Check(!Covers(), $"{when}: the side talk stays");
+        Check(Now() == before, $"{when}: after the talk the panel is {Now()}, before {before}");
+        if (first != null)
+        {
+            var last = Picture();
+            int other = 0, alone = 0;
+            float most = 0f;
+            var where = new Rect2I();
+            for (int y = 0; y < first.GetHeight(); y++)
+                for (int x = 0; x < first.GetWidth(); x++)
+                {
+                    Color was = second.GetPixel(x, y), now = last.GetPixel(x, y);
+                    if (first.GetPixel(x, y) != was) { alone++; continue; }
+                    if (was == now) continue;
+                    var at = new Rect2I(x, y, 1, 1);
+                    where = other++ == 0 ? at : where.Merge(at);
+                    most = Math.Max(most, Math.Max(Math.Abs(was.R - now.R), Math.Max(Math.Abs(was.G - now.G), Math.Abs(was.B - now.B))));
+                }
+            Say($"{when}: {alone} of the panel's pixels change without a talk");
+            Check(other == 0, $"{when}: {other} of the panel's pixels are not as before the talk, by up to {most * 255f:0} of 255, in {where} of {area}");
+        }
+        foreach (int f in Tap(QuestTouch(Guide.Part.Strip).GetCenter())) yield return f;
+        yield return Settle(400);
+        Check(Panel.Open, $"{when}: a tap on the strip after the talk does not open the list");
+        Panel.OpenList(false);
+        yield return Settle(300);
+    }
+
     /// <summary>The skill buttons come so far up beside the panel that four members and the lowest strip do not fit above them.</summary>
     bool TightCorner => Settings.TouchLeftHanded && Panel.Room < CompactPanel.HeightOf(4, CompactMembers.Bars, CompactPanel.MostColumns) + CompactPanel.Gap + CompactPanel.StripLow
         && layout.Width < 2000f;
@@ -312,6 +368,7 @@ public partial class TouchHudDriver
                 }
 
                 for (var each = OneAtATime(hand); each.MoveNext();) yield return each.Current;
+                for (var each = SideTalkLeavesTheStrip(hand); each.MoveNext();) yield return each.Current;
 
                 // a mission: whole for a while, then its head
                 string mission = hand + "-mission";
