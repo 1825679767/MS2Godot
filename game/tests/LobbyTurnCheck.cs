@@ -17,7 +17,7 @@ namespace Ms2Godot.Tests;
 ///   does not turn; a held drag goes on when the flag comes up mid-drag; a right release over the UI keeps the drag (vfunc_35
 ///   returns before it ends it) and a release off the UI ends it; a left press over the UI ends a held drag (vfunc_33);
 /// - a quick second right press (WM_RBUTTONDBLCLK under the window class's CS_DBLCLKS) starts no drag;
-/// - a new preview faces the spawn point's way again;
+/// - a new preview faces the spawn point's way again, and one asked to (a category of the create page opened);
 /// - the window losing its focus ends a held drag, and the flow keeps the focus for the lobby.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -31,6 +31,7 @@ public partial class LobbyTurnCheck : Node
         protected override bool TurnPressBlocked() => Blocked;
         public void Show() => ShowPreview(new Node3D(), null);
         public void Feed(InputEvent e) => TurnPreviewInput(e);
+        public void FaceSpawn() => FacePreview();
         public float YawDeg => preview == null ? float.NaN : Mathf.RadToDeg(preview.Rotation.Y);
     }
 
@@ -141,6 +142,15 @@ public partial class LobbyTurnCheck : Node
         p.Notification((int)NotificationWMWindowFocusOut);
         MoveTo(700);
         Expect(70.3125f, "a move after the window lost its focus");
+        // the way the spawn point faces again (a category opened), then a held drag goes on from its press
+        p.FaceSpawn();
+        Expect(0, "facing the spawn point's way");
+        Press(MouseButton.Right, true, 500);
+        MoveTo(600);
+        p.FaceSpawn();
+        MoveTo(601);
+        Expect(101 * 180f / 256f, "a held drag after it");
+        Press(MouseButton.Right, false, 601);
         CheckFocusMirror(fails);
 
         foreach (var f in fails) GD.PrintErr("lobby turn: " + f);

@@ -136,6 +136,13 @@ public partial class LobbyFieldScene : Field
         previewAnim = null;
     }
 
+    /// <summary>The preview faces the spawn point's way again (<see cref="PreviewTurn.Face"/>).</summary>
+    protected void FacePreview()
+    {
+        turn.Face();
+        if (preview != null) preview.Rotation = Vector3.Zero;
+    }
+
     public override void _Notification(int what)
     {
         base._Notification(what);

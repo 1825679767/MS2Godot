@@ -88,6 +88,10 @@ public sealed class PreviewTurn
         SetCursor?.Invoke(CursorNormal);
     }
 
+    /// <summary>The target faces the spawn point's way again (UICameraEditDialog::FUN_1418de980, uicameraeditdialog.cpp:529: its
+    /// rotation z is the spawn point's); a held drag goes on from the angle at its press.</summary>
+    public void Face() => Yaw = 0f;
+
     /// <summary>A new preview was built: facing as it spawns, no drag held.</summary>
     public void Reset()
     {

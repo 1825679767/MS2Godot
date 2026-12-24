@@ -35,7 +35,7 @@ public class CreatePartDragTests
         public readonly List<(string Method, object[] Args)> Calls = new();
         public readonly List<int> Poses = new();
         public readonly List<CreateCharacter> Sent = new();
-        public int Reshaped, Looks;
+        public int Reshaped, Looks, Faced;
         public readonly List<int> LoadPoses;
         public CreateLook Look => C.Look;
 
@@ -49,6 +49,7 @@ public class CreatePartDragTests
             C.Reshaped += () => Reshaped++;
             C.LookChanged += () => Looks++;
             C.PoseAsked += Poses.Add;
+            C.FaceAsked += () => Faced++;
             C.CreateRequested += Sent.Add;
             var (rt, p) = srcBySet.Value.Open(C.Movie, r => r.Budget = 20_000_000);
             p.StageW = 1280; p.StageH = 720;
@@ -318,6 +319,19 @@ public class CreatePartDragTests
         p.C.OnCallback("onChangeItem", new object[] { CreateLook.SkinItem.ToString() });
         p.C.OnCallback("onChangeItem", new object[] { CreateLook.SkinItem.ToString() });
         Assert.That((p.C.EditItem, p.Poses.Count), Is.EqualTo((CreateLook.SkinItem, 0)));
+    }
+
+    /// <summary>OnChangeCategory's UICameraEditDialog::FUN_1418de980.</summary>
+    [Test, GameData]
+    public void EachCategoryTurnsTheCharacterBack()
+    {
+        var p = new Page();
+        int at = p.Faced;
+        p.Open(Makeup).Open(Hair).Open(Hair);
+        Assert.That(p.Faced - at, Is.EqualTo(3));
+        p.Open(-1);
+        p.Wear(p.Look.SlotRows(EquipSlot.HR)[0].Id);
+        Assert.That(p.Faced - at, Is.EqualTo(3), "no category, and an item, leave it as it is");
     }
 
     /// <summary>CPonyTailController::vfunc_14 (ponytailphysxhelper.cpp:423): the one slider of a hair with tails sizes both.</summary>

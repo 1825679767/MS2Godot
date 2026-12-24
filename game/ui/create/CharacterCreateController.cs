@@ -65,6 +65,8 @@ public sealed class CharacterCreateController : UiController, IItemDragEdit, IIt
     /// 0: only to be in the state, whose entry starts 0x4d.
     /// </summary>
     public event Action<int> PoseAsked;
+    /// <summary>The character is to face the spawn point's way again (UICameraEditDialog::FUN_1418de980, uicameraeditdialog.cpp:529).</summary>
+    public event Action FaceAsked;
     /// <summary>The drawn character and the mouse for the drags of a part; null: nothing is dragged.</summary>
     public IItemDragHost DragHost;
     /// <summary>OnCreate: the name box (FUN_140d73e40(10, 1), input up to 12 characters); its OK goes to <see cref="SubmitName"/>.</summary>
@@ -265,6 +267,7 @@ public sealed class CharacterCreateController : UiController, IItemDragEdit, IIt
     {
         if (Host.Entity == null || !customize || t == -1 || c == -1) return;
         PoseAsked?.Invoke(tabChanged ? 0 : WaitingSelectState.SubIdle);
+        FaceAsked?.Invoke();
         if (c >= 0 && c < Categories && !loaded[c])
         {
             CollectRows(t, c);

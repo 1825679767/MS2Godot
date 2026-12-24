@@ -49,6 +49,7 @@ public partial class CharacterCreateScene
         create.DragSpeeds = AvatarDragHost.Speeds(assets.Packs);
         create.Reshaped += RedrawPart;
         create.PoseAsked += AskPose;
+        create.FaceAsked += FacePreview;
         if (Interacts != null) Interacts.Player = () => PreviewVisual;   // the part's mark is an outline on this body
     }
 

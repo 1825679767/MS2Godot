@@ -35,6 +35,18 @@ public class PreviewTurnTests
         Assert.That(cursors, Is.EqualTo(new[] { PreviewTurn.CursorRotate, PreviewTurn.CursorNormal }));
     }
 
+    /// <summary>UICameraEditDialog::FUN_1418de980 sets the target's rotation, not the drag's.</summary>
+    [Test]
+    public void FacingTheSpawnWayLeavesAHeldDragItsPress()
+    {
+        var t = new PreviewTurn();
+        t.Button(PreviewTurn.RightButton, true, 500);
+        t.Move(600);
+        t.Face();
+        Assert.That((t.Yaw, t.Dragging), Is.EqualTo((0f, true)));
+        Assert.That(t.Move(601), Is.EqualTo(101 * Rate).Within(1e-3));
+    }
+
     [Test]
     public void ARightDragOf100PixelsTurnsTheFaceTowardTheDragByTheClientRate()
     {
