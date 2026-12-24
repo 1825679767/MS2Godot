@@ -5,6 +5,8 @@
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
 [2026-12-24]
+en: Chat: your name shows in orange when another player writes it, and the taskbar flashes if the game is behind.
+ko: \uCC44\uD305: \uB2E4\uB978 \uD50C\uB808\uC774\uC5B4\uAC00 \uB0B4 \uC774\uB984\uC744 \uC4F0\uBA74 \uC8FC\uD669\uC0C9\uC73C\uB85C \uD45C\uC2DC\uB418\uACE0, \uAC8C\uC784\uC774 \uB4A4\uC5D0 \uC788\uC73C\uBA74 \uC791\uC5C5 \uD45C\uC2DC\uC904\uC774 \uAE5C\uBC15\uC785\uB2C8\uB2E4.
 en: Options, Performance: a preset for handhelds, and a lower frame rate while you are away.
 ko: \uC635\uC158 > \uC131\uB2A5: \uD734\uB300\uC6A9 \uAE30\uAE30 \uC124\uC815\uACFC \uC790\uB9AC\uB97C \uBE44\uC6B4 \uB3D9\uC548 \uD504\uB808\uC784\uC744 \uB0AE\uCD94\uB294 \uAE30\uB2A5\uC774 \uC0DD\uACBC\uC2B5\uB2C8\uB2E4.
 en: Options, Backup & Support: save your settings as profiles and change between them.

@@ -83,6 +83,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
         ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
+        ("chat_name_mark", Ms2.Ui.Hud.ChatNameMark.Line, Ms2.Ui.Hud.ChatNameMark.Name),
         ("cursor_size", 200, CursorSizeOptions.DefaultPercent),
     };
     string shotDir;
@@ -193,6 +194,7 @@ public partial class ExperimentalOptionsDriver : Node
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
+        "chat_name_mark" => Settings.ChatNameMark,
         "cursor_size" => MouseCursorLayer.Cursor is not { } mc || mc.Scale == CursorSizeOptions.Factor(Settings.CursorSize) ? Settings.CursorSize : -1,
         _ => 0,
     };
@@ -627,6 +629,8 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelectedIndex(Control("cursor_size"), 2);
         await To(o, "tooltip_delay");   // Game / Windows
         c.SetSelectedIndex(Control("tooltip_delay"), 2);
+        await To(o, "chat_name_mark");   // Game / Chat
+        c.SetSelectedIndex(Control("chat_name_mark"), Ms2.Ui.Hud.ChatNameMark.Line);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -663,6 +667,8 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("cursor_size", c.GetSelectedIndex(Control("cursor_size")), changed ? 2 : 0);
         await To(o, "tooltip_delay");   // Game / Windows
         Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
+        await To(o, "chat_name_mark");   // Game / Chat
+        Eq("chat_name_mark", c.GetSelectedIndex(Control("chat_name_mark")), changed ? Ms2.Ui.Hud.ChatNameMark.Line : Ms2.Ui.Hud.ChatNameMark.Name);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)

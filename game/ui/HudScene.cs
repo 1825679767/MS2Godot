@@ -134,6 +134,7 @@ public partial class HudScene : Node, IUiStageHost
         SettingsBackupHost.OptionHost = ImportOptionHost;
         StreamerModeBadge.Ensure(this);
         ChatLog.UserChatReceived += GameTts.SpeakChat;
+        ChatLog.NameCalled += OnNameCalled;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
@@ -619,6 +620,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchTaxiFound = null;
         foreach (var (_, c) in messengers) ChatLog.Windows.Remove(c);
         ChatLog.UserChatReceived -= GameTts.SpeakChat;
+        ChatLog.NameCalled -= OnNameCalled;
         if (SystemText != null) SystemText.MessageShown -= GameTts.SpeakNotice;
         GameTts.Stop();
         ChatLog.WindowCreated -= OnMessengerCreated;
@@ -3096,11 +3098,14 @@ public partial class HudScene : Node, IUiStageHost
         EnsureQuickSlotFeedback();
     }
 
+    static void OnNameCalled(int type, string sender) => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.ChatName, sender);
+
     void ApplyChatOptions()
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
         ChatLog.CopyEnabled = Settings.ChatCopy;
         ChatLog.SetWebLinks(Settings.ChatWebLinks);
+        ChatLog.SetNameMark(Settings.ChatNameMark);
         EnsureChatFileLogger();
     }
 
@@ -3118,6 +3123,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.TimestampMode = Settings.ChatTimestamps;
         ChatLog.CopyEnabled = Settings.ChatCopy;
         ChatLog.SetWebLinks(Settings.ChatWebLinks);
+        ChatLog.SetNameMark(Settings.ChatNameMark);
         EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;

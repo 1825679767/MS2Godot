@@ -3512,6 +3512,7 @@ public class GameOptionDialogTests
             ["chat_copy"] = OwnOptionTab.Chat,
             ["chat_log_file"] = OwnOptionTab.Chat,
             ["chat_web_links"] = OwnOptionTab.Chat,
+            ["chat_name_mark"] = OwnOptionTab.Chat,
             // Game > Notifications
             ["alert_flash"] = OwnOptionTab.Notifications,
             ["alert_desktop"] = OwnOptionTab.Notifications,
@@ -3521,6 +3522,7 @@ public class GameOptionDialogTests
             ["alert_ready_check"] = OwnOptionTab.Notifications,
             ["alert_guild_invite"] = OwnOptionTab.Notifications,
             ["alert_own_death"] = OwnOptionTab.Notifications,
+            ["alert_chat_name"] = OwnOptionTab.Notifications,
             // Game > Community
             ["trade_summary"] = OwnOptionTab.Community,
             // Game > Privacy

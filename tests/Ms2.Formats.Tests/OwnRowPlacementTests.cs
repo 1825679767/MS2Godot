@@ -23,8 +23,8 @@ public class OwnRowPlacementTests
         (OwnOptionTab.Touch, "touch_mode touch_windows touch_size touch_opacity touch_left_handed touch_keep_page touch_camera_drag touch_item1 touch_item2 touch_chain_place touch_chain1 touch_chain2 touch_chain3 touch_chain4"),
         (OwnOptionTab.Combat, "original_hit_shake instant_hit_feedback buff_expiring_pulse aoe_telegraph_projection quickslot_unusable_cues inactive_bar_cooldowns low_hp_urgency boss_debuff_filter boss_hp_format cooldown_ready_alert party_effect_opacity other_effect_opacity party_support_zones"),
         (OwnOptionTab.Battle, "damage_number_spread meso_pickup_sum damage_number_format damage_text_scale"),
-        (OwnOptionTab.Chat, "chat_timestamps chat_timestamp_seconds chat_copy chat_log_file chat_web_links"),
-        (OwnOptionTab.Notifications, "alert_flash alert_desktop alert_whisper alert_party_invite alert_trade_request alert_ready_check alert_guild_invite alert_own_death"),
+        (OwnOptionTab.Chat, "chat_timestamps chat_timestamp_seconds chat_copy chat_log_file chat_web_links chat_name_mark"),
+        (OwnOptionTab.Notifications, "alert_flash alert_desktop alert_whisper alert_party_invite alert_trade_request alert_ready_check alert_guild_invite alert_own_death alert_chat_name"),
         (OwnOptionTab.Community, "trade_summary"),
         (OwnOptionTab.Privacy, "streamer_mode discord_presence discord_hide_map"),
         (OwnOptionTab.Graphics, "frame_rate_loss monitor"),
@@ -51,6 +51,6 @@ public class OwnRowPlacementTests
                 if (at != tab) wrong.Add($"{key}: {at}, wants {tab}");
             }
         Assert.That(wrong, Is.Empty);
-        Assert.That(n, Is.EqualTo(152));
+        Assert.That(n, Is.EqualTo(154));
     }
 }

@@ -1321,6 +1321,9 @@ public static class ExperimentalOptionPage
                 "Write chat to disk (user://chatlogs). Applies at once."),
             B("chat_web_links", "m_chatWebLinks", "Clickable web links",
                 "Chat URLs ask before opening. Applies at once.", def: true),
+            Drop("chat_name_mark", "m_chatNameMark", "Own name in chat",
+                "Marks your name in others' lines. Applies at once.",
+                1, new[] { "Off", "Name", "Whole line" }, new[] { 0, 1, 2 }),
         }),
         (OwnOptionTab.Notifications, "Notifications", new[]
         {
@@ -1343,6 +1346,8 @@ public static class ExperimentalOptionPage
                 "Alerts on guild invitations. Applies at once.", def: true),
             B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
                 "Alerts when your character dies. Applies at once.", def: true),
+            B("alert_chat_name", "m_alertChatName", "Alert on own name in chat",
+                "Flashes the taskbar for your name. Applies at once.", def: true),
         }),
         (OwnOptionTab.Privacy, "Privacy", new[]
         {

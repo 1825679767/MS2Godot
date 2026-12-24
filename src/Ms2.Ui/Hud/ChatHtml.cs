@@ -37,6 +37,8 @@ public static class ChatHtml
         /// <summary>Web addresses in a player's chat text become links that ask before they open (<see cref="ChatWebLinks"/>;
         /// our own addition, on by default in the settings; off draws the line as the client does).</summary>
         public bool WebLinks;
+        /// <summary>How the local player's name is marked in what others write (<see cref="ChatNameMark"/>; our own addition).</summary>
+        public int NameMark;
         /// <summary>Optional local-time prefix on formatted chat lines (off by default, matching texttohtml.cpp).</summary>
         public ChatTimestampMode TimestampMode;
         /// <summary>Local time used when <see cref="TimestampMode"/> is enabled (defaults to <see cref="DateTime.Now"/>).</summary>
@@ -64,6 +66,8 @@ public static class ChatHtml
         string name = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(rawName, me, c.StreamerMode));
         text = Ms2.Formats.Options.StreamerMode.ChatText(m.Type, text, c.StreamerMode);
         if (c.WebLinks && !m.Common && PlayerText.IsPlayerChatType(m.Type)) text = ChatWebLinks.Linkify(text);
+        if (c.NameMark != ChatNameMark.Off && !me && !c.StreamerMode && !m.Common && ChatNameMark.Applies(m.Type))
+            text = ChatNameMark.Mark(text, c.LocalName, c.NameMark);
         string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string img = HasImage(t, m) ? ClientFormat.Format(t.Common("s_html_chat_img"), IconReturn) : "";

@@ -1971,6 +1971,7 @@ public static class Settings
             or "pad_dead_zone" or "pad_rumble_strength" => "game",
         "tooltip_delay" or "cursor_size" => "ui",
         "audio_device" or "audio_mono" => "sound",
+        "chat_name_mark" => "chat",
         var k when Ms2.Formats.Options.TouchOptions.IsKey(k) => Ms2.Formats.Options.TouchOptions.Section,
         _ => "render",
     };
@@ -2065,6 +2066,13 @@ public static class Settings
     }
     static bool? alertOwnDeath;
 
+    public static bool AlertChatName
+    {
+        get => alertChatName ??= CfgFlag("alerts", "alert_chat_name", true);
+        set => alertChatName = value;
+    }
+    static bool? alertChatName;
+
     // ---- [privacy]: streamer mode (Experimental options page) ------------------------------------------------------
 
     /// <summary>Raised when <see cref="StreamerMode"/> changes value so open UI and name tags update at once.</summary>
@@ -2102,7 +2110,8 @@ public static class Settings
         TradeRequest: AlertTradeRequest,
         ReadyCheck: AlertReadyCheck,
         GuildInvite: AlertGuildInvite,
-        OwnDeath: AlertOwnDeath);
+        OwnDeath: AlertOwnDeath,
+        ChatName: AlertChatName);
 
     /// <summary>
     /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
@@ -2218,6 +2227,7 @@ public static class Settings
         alertReadyCheck = null;
         alertGuildInvite = null;
         alertOwnDeath = null;
+        alertChatName = null;
         streamerMode = null;
         updateCheck = null;
         ReloadChatOptions();
@@ -2416,6 +2426,15 @@ public static class Settings
         set => chatWebLinks = value;
     }
 
+    /// <summary>How the player's own name is marked in other players' chat lines (Ms2.Ui.Hud.ChatNameMark: off, name, line;
+    /// [chat] chat_name_mark; the name by default, off draws the lines as the client does).</summary>
+    public static int ChatNameMark
+    {
+        get => chatNameMark ??= Ms2.Ui.Hud.ChatNameMark.Parse(CfgText("chat", "chat_name_mark"));
+        set => chatNameMark = value;
+    }
+    static int? chatNameMark;
+
     /// <summary>Whether shown chat lines are logged as plain text under user://chatlogs/ ([chat] log_to_file; off by default).</summary>
     public static bool ChatLogFile
     {
@@ -2453,6 +2472,7 @@ public static class Settings
         chatCopy = null;
         chatLogFile = null;
         chatWebLinks = null;
+        chatNameMark = null;
     }
 
     /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -2468,6 +2488,7 @@ public static class Settings
             "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
             "chat_web_links" => local.HasSectionKey("chat", "web_links") ? Source.LocalCfg : Source.Player,
+            "chat_name_mark" => local.HasSectionKey("chat", "chat_name_mark") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }

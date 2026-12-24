@@ -123,6 +123,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_ready_check" => Settings.AlertReadyCheck,
         "alert_guild_invite" => Settings.AlertGuildInvite,
         "alert_own_death" => Settings.AlertOwnDeath,
+        "alert_chat_name" => Settings.AlertChatName,
         "streamer_mode" => Settings.StreamerMode,
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
@@ -216,6 +217,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay,
+        "chat_name_mark" => Settings.ChatNameMark,
         TouchOptions.ModeKey => (int)Settings.TouchMode,
         TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.SizeKey => Settings.TouchSize,
@@ -273,6 +275,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_ready_check": Settings.AlertReadyCheck = on; break;
             case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
             case "alert_own_death": Settings.AlertOwnDeath = on; break;
+            case "alert_chat_name": Settings.AlertChatName = on; break;
             case "streamer_mode": Settings.StreamerMode = on; break;
             case "update_check": Settings.UpdateCheck = on; break;
             case "msgbox_close_fade":
@@ -457,6 +460,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tooltip_delay":
                 Settings.TooltipDelay = value;
                 Ms2.Ui.TooltipDelay.Mode = Settings.TooltipDelay;
+                break;
+            case "chat_name_mark":
+                Settings.ChatNameMark = value;
+                Settings.NotifyChatOptionsChanged();
                 break;
         }
     }
@@ -653,6 +660,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             };
         }
         if (IsChatKey(key))
+            return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key == "chat_name_mark")
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsMovementOption(key))
             return Settings.SourceOfMovementOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
