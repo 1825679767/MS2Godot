@@ -187,8 +187,8 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         }
         switch (method)
         {
-            // without the keys in its line the first Enter only gives them back, as in the movie, where only the box with a check to set answers at once
-            case "onEnterKey" when box.Type != MessageBoxContent.InputChecked && box.Entries.Count > 0 && typing.Length > 0 && !typing[0].Focused && !(typing.Length > 1 && typing[1].Focused):
+            // without the keys in its line the first Enter only gives them back, as in the movie, where only the box with a check to set and the one with two amounts answer at once
+            case "onEnterKey" when box.Type != MessageBoxContent.InputChecked && box.Entries.Count == 1 && typing.Length > 0 && !typing[0].Focused:
                 typing[0].Focus(true);
                 break;
             case "onEnterKey": box.Enter(); break;
@@ -237,7 +237,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public const double FieldX = 5, FieldY = 4, FieldHeight = 22, TextInset = 2;
     /// <summary>The coin at the end of a line for mesos, which its number leaves free.</summary>
     const double Coin = 20;
-    public static double FieldWidth(BoxPlace p) => p.Width - 2 * FieldX - (p.Of.Symbol == MessageBoxLayout.MoneyInput ? Coin : 0);
+    public static double FieldWidth(BoxPlace p) => p.Width - 2 * FieldX - (p.Of.Symbol is MessageBoxLayout.MoneyInput or MessageBoxLayout.MeretInput ? Coin : 0);
 
     public void Give(params NativeTextField[] fields)
     {

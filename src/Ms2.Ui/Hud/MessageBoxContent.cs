@@ -50,7 +50,7 @@ public sealed partial class MessageBoxContent
     }
 
     public const int ExitPicture = 0x17, Vertical = 0x18, CheckBoxes = 0x19, CheckedSlot = 0x1a, Terms = 0x1b, CouponTerms = 0x1c, MarketRetract = 0x1d, UgcTerms = 0x1e, SimpleTerms = 0x1f,
-        ItemLockConfirm = 0x21, ItemLockNotify = 0x22, ClubBuff = 0x25, GroupList = 0x16, TwoSlots = 0x2a, ShopTrade = 0x12, Craft = 0x23, OpenMany = 0x29,
+        ItemLockConfirm = 0x21, ItemLockNotify = 0x22, ClubBuff = 0x25, GroupList = 0x16, TwoSlots = 0x2a, ShopTrade = 0x12, Craft = 0x23, OpenMany = 0x29, BuffItem = 0x26,
         Packages = 0x24, Monologue = 0x28;
 
     // ---- texts
@@ -212,7 +212,7 @@ public sealed partial class MessageBoxContent
 
     /// <summary>The box asks how many of its item.</summary>
     public bool Counts => CountsIn(Type) && fields.ContainsKey("itemCount");
-    public static bool CountsIn(int type) => type is ShopTrade or Craft or OpenMany;
+    public static bool CountsIn(int type) => type is ShopTrade or Craft or OpenMany or BuffItem;
     public int Amount { get; private set; }
     /// <summary>The items the chosen count comes to: a pack holds several.</summary>
     long Pieces => Amount * Math.Max(1L, (long)Number("itemUnitCount"));
@@ -291,6 +291,8 @@ public sealed partial class MessageBoxContent
                     return own;
                 case Packages: return $"{Said(Checks[0]?.On == true)},{(Chosen + 1).ToString(CultureInfo.InvariantCulture)}";
                 case InputReset: return Said((long)Chosen);
+                // both amounts as they are written, without the box's own tag
+                case InputFund: return string.Join(":", Entries.ConvertAll(static e => e.Text));
                 case ClubBuff: return (Chosen + 1).ToString(CultureInfo.InvariantCulture);
                 default: return Entries.Count > 0 ? $"{own},{EntriesSaid}" : own;
             }

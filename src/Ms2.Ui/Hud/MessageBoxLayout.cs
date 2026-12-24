@@ -110,7 +110,7 @@ public sealed class MessageBoxLayout
     static BoxElement Check(int index, double x, double y, double width, string symbol = "export_checkbox_white") => new(BoxItem.Check, "m_checkbox" + index, x, y, width, 31, index, symbol);
     static BoxElement List(double y) => new(BoxItem.DropDown, "m_dropdown", 77, y, 204, 30);
     /// <summary>The pictures of a line of text entry, and of one for money.</summary>
-    public const string TextInput = "export_input_text_common", MoneyInput = "export_input_meso";
+    public const string TextInput = "export_input_text_common", MoneyInput = "export_input_meso", MeretInput = "export_input_merat";
     static BoxElement Input(double y, string symbol = TextInput) => new(BoxItem.Input, "m_textInput", 77, y, 204, 30, 0, symbol);
     static BoxElement RoomInput(int at, double x) => new(BoxItem.Input, "m_textInput" + (at + 1), x, 72, 90, 30, at, TextInput);
 
@@ -157,8 +157,12 @@ public sealed class MessageBoxLayout
         [5] = Box("msgbox_input", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 10, 310, 45), Input(58)),
         [6] = Box("msgbox_input_reset", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 19, 310, 34), List(58)),
         [7] = Box("msgbox_input_meso", 358, 159, Buttons(109, 358), Dark(7, 96), Message(24, 10, 310, 45), Input(58, MoneyInput)),
+        // the house's fund: mesos over merets
+        [8] = Box("msgbox_input_meso_merat", 358, 250, Buttons(200, 358), Dark(7, 186), Message(24, 10, 310, 83.2),
+            new BoxElement(BoxItem.Input, "m_textInput1", 77, 108, 204, 30, 0, MoneyInput), new BoxElement(BoxItem.Input, "m_textInput2", 77, 150, 204, 30, 1, MeretInput)),
         [0xa] = Box("msgbox_input_showerror", 358, 199, Buttons(149, 358), Dark(7, 136), Message(24, 13, 310, 45), Input(64), Text("m_errorMsg", 24, 92, 310, 48)),
         [0xc] = Box("msgbox_input_apartment", 358, 199, Buttons(149, 358), Dark(7, 136), Message(24, 13, 310, 45), RoomInput(0, 45), Text("m_subText1", 139, 76.8, 41, 30) with { Symbol = RoomLabel }, RoomInput(1, 179), Text("m_subText2", 271, 76.8, 41, 30) with { Symbol = RoomLabel }),
+        [0xd] = Box("msgbox_input_item", 358, 265, Buttons(215, 358), Dark(7, 202), Slot(149, 26), Text("m_name", 11, 88, 337, 26), Message(24, 120, 310, 46), Input(164)),
         [0xe] = Box("msgbox_input_checkbox", 358, 209, Buttons(159, 358), Dark(8.3, 146), Message(24, 10, 310, 48), Check(0, 29.7, 61, 306, "export_checkbox"), Input(92)),
         [0x10] = new()
         {
@@ -195,6 +199,8 @@ public sealed class MessageBoxLayout
             .. Needed(168), .. Quantity(233, 293, 80, 39, 40), new BoxElement(BoxItem.Price, "m_price", 85, 265, 170, 26), new BoxElement(BoxItem.Payment, "m_paymentIcon", 257, 267, 20, 21, 0, "export_icon_payment")]),
         [0x24] = Packages(false, 3),
         [0x25] = Box("msgbox_clubbuff", 358, 269, Buttons(219, 358), Dark(7, 206), Message(17, 22, 324, 70), Icon(93), List(161)),
+        [0x26] = Box("msgbox_buffNotify_inputBox", 358, 407, Buttons(357, 358), [Dark(7, 345), Icon(25), Text("m_buffDesc", 19, 92, 320, 42), Slot(148, 140), Text("m_name", 10, 204, 337, 28),
+            .. Quantity(235.8, 274.8, 79, 39, 40), Message(10, 312, 338, 26)]),
         [0x27] = Paper("msgbox_ugcevent", 448, 250, Buttons(198, 448), Dark(8, 115, 434), Message(16, 12, 392, 108), Text("m_title", 16, 140, 410, 48), Line(3, 191, 442)).WithBar(1, 3, 1, 1),
         // its picture is a painted one that keeps its size; a longer message scrolls in it
         [0x28] = Paper("msgbox_monologue", 588, 401, [Fixed(0, 194, 255, 100, "export_btn_type_d_b") with { Height = 31 }, Fixed(1, 294, 255, 100, "export_btn_type_d_a") with { Height = 31 }],
@@ -433,9 +439,9 @@ public sealed class MessageBoxLayout
             Grow(laid, p, lacks);
             (p.Y, p.Height) = (p.Y + lacks / 2, p.Height - lacks);
         }
-        // a line of text entry keeps clear of what is pressed over and under it
-        foreach (var p in laid.Places.FindAll(p => p.Of.Item == BoxItem.Amount || p.Of.Item == BoxItem.Input && p.Of.Index == 0))
-            foreach (var q in laid.Places.FindAll(q => q.Of.Item is BoxItem.Check or BoxItem.Step or BoxItem.Button))
+        // a line of text entry keeps clear of what is pressed over and under it, another line too
+        foreach (var p in laid.Places.FindAll(p => p.Of.Item is BoxItem.Amount or BoxItem.Input))
+            foreach (var q in laid.Places.FindAll(q => q.Of.Item is BoxItem.Check or BoxItem.Step or BoxItem.Button || q.Of.Item == BoxItem.Input && q.Y > p.Y + p.Height))
             {
                 var (upper, lower) = q.Y < p.Y ? (q, p) : (p, q);
                 double lacks = Math.Max(0, finger - p.Height) / 2 + Math.Max(0, finger - q.Height) / 2 - (lower.Y - upper.Y - upper.Height);

@@ -48,14 +48,18 @@ public partial class MessageBoxTests
         yield return Case("house name", 5, b => b.SetInput(3, "", 16, 0, 0), "+ab cd_-!1", "ok");
         yield return Case("digits that are a text", 5, b => b.SetInput(5, "", 6, 0, 0), "+0012a3", "ok");
         yield return Case("with an error", 0xa, b => b.SetInput(2, "", 12, 0, 0), "err Please use another name.", "+a", "err That one is taken.", "bs", "+b", "err ", "ok");
-        yield return Case("money", 7, b => b.SetInput(1, "", 9, 0, 0), "+1", "+234567", "+89", "+000000", "bs", "ok");
+        yield return Case("money", 7, b => b.SetInput(1, "", 9, 0, 0), "+1", "+234567", "+89", "+000000", "bs", "ok", "enter", "enter");
         yield return Case("no money", 7, b => b.SetInput(1, "", 9, 0, 0), "ok");
-        yield return Case("two rooms", 0xc, b => b.SetInput(1, "", 3, 0, 0), "+12", "tab", "+34a", "tab", "ok");
+        yield return Case("mesos and merets", 8, b => b.SetInput(1, "", 13, 0, 0), "+1200", "tab", "+30", "tab", "+7", "ok", "enter");
+        yield return Case("no mesos and no merets", 8, b => b.SetInput(1, "", 13, 0, 0), "ok", "bs", "ok", "+12345678901", "+a", "bs", "ok");
+        yield return Case("how many are dropped", 0xd, b => { b.SetItem(Potion()); b.SetInput(1, "71", 2, 0, 0); }, "+3", "ok", "+9", "+5", "+a", "ok", "bs", "bs", "ok", "enter");
+        yield return Case("two rooms", 0xc, b => b.SetInput(1, "", 3, 0, 0), "+12", "tab", "+34a", "tab", "ok", "enter", "enter");
         yield return Case("with a check", 0xe, b => { b.SetInput(2, "", 0, 0, 0); b.SetCheckbox0("Delete it", false); }, "+Solo", "enter", "ok", "check", "enter");
         yield return Case("quantity", 0x12, b => b.SetItem(Potion()), "+5", "bs", "bs", "bs", "ok", "+0", "+7", "+9", "+9", "+9", "+a", "ok");
         yield return Case("quantity of a pack", 0x12, b => { var item = Potion(); item.UnitCount = 5; b.SetItem(item); }, "+400", "ok");
         yield return Case("quantity 29 of a pack", 0x29, b => { var item = Potion(); item.UnitCount = 5; b.SetItem(item); }, "+1200", "ok");
         yield return Case("quantity 29", 0x29, b => b.SetItem(Potion()), "bs", "bs", "ok", "+99", "enter");
+        yield return Case("quantity 26", 0x26, b => b.SetItem(Potion()), "bs", "bs", "ok", "+99", "enter");
         yield return Case("quantity 23", 0x23, b => b.SetItem(Potion()), "bs", "bs", "ok", "+99", "enter");
     }
 
@@ -277,12 +281,13 @@ public partial class MessageBoxTests
     /// <summary>The window of a phone ends above its keyboard: a box is laid out again in what is left, with its line in sight.</summary>
     [Test]
     [GameData]
-    public void ABoxStaysInTheRoomAboveTheKeyboard([Values(5, 7, 0xa, 0xc, 0xe, 0x12)] int type)
+    public void ABoxStaysInTheRoomAboveTheKeyboard([Values(5, 7, 8, 0xa, 0xc, 0xd, 0xe, 0x12, 0x26)] int type)
     {
         var s = Drawn(Pixel);
         Ask(type, Middle, b =>
         {
-            if (type == 0x12) b.SetItem(Potion()); else b.SetInput(0, "", 12, 0, 0);
+            if (type is 0xd or 0x12 or 0x26) b.SetItem(Potion());
+            if (type is not (0x12 or 0x26)) b.SetInput(0, "", 12, 0, 0);
             if (type == 0xe) b.SetCheckbox0("Delete it", false);
         });
         s.Run(0.6);

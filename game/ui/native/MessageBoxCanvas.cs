@@ -88,7 +88,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
         foreach (string s in new[] { Painted, Portrait, MessageBoxLayout.Of(0x18).Symbol }) OwnOf(p, s);
         foreach (string s in Natural.Keys) Frames(p, s);
         foreach (string s in CheckSymbols) Frames(p, s);
-        foreach (string s in new[] { RadioButton, DropDown, ListRow, Up, Down, Thumb, SlotOver, Number, MessageBoxLayout.TextInput, MessageBoxLayout.MoneyInput, MessageBoxLayout.RoomLabel }) Frames(p, s);
+        foreach (string s in new[] { RadioButton, DropDown, ListRow, Up, Down, Thumb, SlotOver, Number, MessageBoxLayout.TextInput, MessageBoxLayout.MoneyInput, MessageBoxLayout.MeretInput, MessageBoxLayout.RoomLabel }) Frames(p, s);
         foreach (string s in new[] { Sheet, DarkField, ListGround, Payment }) p.Get(s);
         SlotGroundOf(p, 1);
         foreach (string s in BagSlotLook.Symbols) p.Get(s);

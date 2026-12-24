@@ -30,14 +30,16 @@ public partial class MessageBoxTests
         var b = MessageBoxQueue.Create(type, msg, new Listener(), "tag");
         b.Title = "Title";
         if (type is 3 or 4 or 0x18) b.SetButtonLabels("One", "Two", "Three");
-        if (type is 0x11 or 0x12 or 0x1a or 0x1d or 0x23 or 0x29 or 0x2a) b.SetItem(Potion());
+        if (type is 0xd or 0x11 or 0x12 or 0x1a or 0x1d or 0x23 or 0x26 or 0x29 or 0x2a) b.SetItem(Potion());
         if (type is 0x2a) b.SetSecondItem(Potion());
         if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("First check", false); b.SetCheckbox1("Second check", true); }
-        if (type is 0x20 or 0x24 or 0x25) b.SetBuff(90000001, 1, "Buff desc", "Buff extra");
+        if (type is 0x20 or 0x24 or 0x25 or 0x26) b.SetBuff(90000001, 1, "Buff desc", "Buff extra");
         if (type is 5 or 0xa) b.SetInput(0, "abc", 20, 0, 0);
         if (type == 6) b.Args.Add("0");
         if (type == 7) b.SetInput(1, "1200", 9, 0, 0);
+        if (type == 8) b.SetInput(1, "", 13, 0, 0);
         if (type == 0xc) b.SetInput(1, "", 3, 0, 0);
+        if (type == 0xd) b.SetInput(1, "71", 2, 0, 0);
         if (type == 0xe) { b.SetInput(2, "Solo", 0, 0, 0); b.SetCheckbox0("First check", false); }
         if (type == 0x14) b.SetCharacterInfo("Name", "Lv. 50 Knight", "");
         if (type == 0x16) b.SetChoices("Bob", new[] { "New chat", "Chat 1" });

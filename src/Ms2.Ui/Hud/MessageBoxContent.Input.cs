@@ -5,13 +5,13 @@ namespace Ms2.Ui.Hud;
 // What the player types into a box: names and numbers, the money of a trade, how many of an item.
 public sealed partial class MessageBoxContent
 {
-    public const int Input = 5, InputReset = 6, InputMoney = 7, InputError = 0xa, InputRoom = 0xc, InputChecked = 0xe;
+    public const int Input = 5, InputReset = 6, InputMoney = 7, InputFund = 8, InputError = 0xa, InputRoom = 0xc, InputItem = 0xd, InputChecked = 0xe;
     /// <summary>The most characters of a box that names no limit (measured on the movie).</summary>
     const int UsualMost = 15;
     const string Digits = "0-9", DigitGroups = "0-9,";
 
     /// <summary>A type with a line of text entry that this content knows.</summary>
-    public static bool Asks(int type) => type is Input or InputMoney or InputError or InputRoom or InputChecked;
+    public static bool Asks(int type) => type is Input or InputMoney or InputFund or InputError or InputRoom or InputItem or InputChecked;
 
     public enum EntryKind { Text, Number, Money, Amount }
 
@@ -52,6 +52,11 @@ public sealed partial class MessageBoxContent
         int max = (int)Number("inputMaxChars");
         if (max <= 0) max = UsualMost;
         string start = fields.GetValueOrDefault("inputDefault") as string ?? "", kind = fields.GetValueOrDefault("textType") as string;
+        if (Type == InputFund)
+        {
+            for (int i = 0; i < 2; i++) Entries.Add(new() { Kind = EntryKind.Money, MaxChars = max, Restrict = DigitGroups, Align = 1, Text = "0" });
+            return;
+        }
         if (Type == InputMoney) Entries.Add(new() { Kind = EntryKind.Money, MaxChars = max, Restrict = DigitGroups, Align = 1, Text = Grouped(start) is { Length: > 0 } g ? g : "0" });
         else Entries.Add(new() { Kind = kind == "number" ? EntryKind.Number : EntryKind.Text, MaxChars = max, Restrict = kind is "number" or "numberText" ? Digits : null, Text = start });
     }
