@@ -28,6 +28,7 @@ public class MadeItemTooltipTests
             foreach (bool boxes in new[] { false, true })
                 foreach (var entry in DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60, null, boxes))
                 {
+                    if (boxes && entry.Rank == 0) continue;               // a global drop row without PackageUIShowGrade: only the debug keys list the boxes of a room with a preview row
                     if (!seen.Add(entry.ItemId)) continue;
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
@@ -164,6 +165,7 @@ public class MadeItemTooltipTests
             foreach (bool boxes in new[] { false, true })
                 foreach (var entry in DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60, null, boxes))
                 {
+                    if (boxes && entry.Rank == 0) continue;               // a global drop row without PackageUIShowGrade: only the debug keys list the boxes of a room with a preview row
                     if (!seen.Add(entry.ItemId)) continue;
                     var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
                     var d = item?.Data;
