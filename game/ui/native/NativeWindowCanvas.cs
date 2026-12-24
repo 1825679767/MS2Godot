@@ -33,7 +33,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly IDrawn drawn;
     readonly string movie;
     readonly NativeWindowArt art;
-    readonly TextPainter text;
+    protected readonly TextPainter text;
     readonly List<DrawLayer> layers = new();
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option

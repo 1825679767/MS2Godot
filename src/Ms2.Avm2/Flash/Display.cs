@@ -239,14 +239,18 @@ public class AsDisplayObject : AsEventDispatcher
             for (int i = 0; i < c.Children.Count; i++) ClearUnloaded(c.Children[i]);
     }
 
+    // What the setters do with a value that is no finite number is the client's (DisplayObjectBase, sfr_gfx_06.cpp): x, y, z
+    // ignore NaN and take an infinity as 0 (:1186, :1203, :1220); the scales ignore all three (:1238, :1272, :1306); width and
+    // height ignore NaN and -infinity and take +infinity as 0 (:1142, :1099); alpha ignores NaN (:1020). The rotations ignore
+    // NaN (:1334, :1366, :1382), and an infinite one gives a matrix that is not valid, which is not set.
     [As] public double x { get => GetX(); set { if (double.IsNaN(value)) return; SetX(value); } }
     [As] public double y { get => GetY(); set { if (double.IsNaN(value)) return; SetY(value); } }
     // DisplayObject::xGet / xSet go through the virtual GetX / SetX (sfr_as3_07.cpp:963); a text field overrides them
     // (TextField::GetX, sfr_gfx_03e.cpp:760; TextField::SetX, sfr_gfx_03f.cpp:861).
     protected virtual double GetX() => Matrix.Tx;
     protected virtual double GetY() => Matrix.Ty;
-    protected virtual void SetX(double v) { var m = Matrix; m.Tx = v; Matrix = m; ScriptMoved(); }
-    protected virtual void SetY(double v) { var m = Matrix; m.Ty = v; Matrix = m; ScriptMoved(); }
+    protected virtual void SetX(double v) { if (double.IsNaN(v)) return; if (double.IsInfinity(v)) v = 0; var m = Matrix; m.Tx = v; Matrix = m; ScriptMoved(); }
+    protected virtual void SetY(double v) { if (double.IsNaN(v)) return; if (double.IsInfinity(v)) v = 0; var m = Matrix; m.Ty = v; Matrix = m; ScriptMoved(); }
     /// <summary>Runs after the scaleX, scaleY or rotation setter: a text field marks its position for recomputing
     /// (TextField::SetXScale / SetYScale / SetRotation set Flags_NeedUpdateGeomData, sfr_gfx_03f.cpp:882 / :911 / :422).</summary>
     protected virtual void ScaledOrRotated() { }
@@ -256,16 +260,16 @@ public class AsDisplayObject : AsEventDispatcher
     internal double[,] Held3x3 { get => rare?.Held3x3; set { if (value != null || rare != null) Rare.Held3x3 = value; } }
     internal bool Is3D { get => rare?.Is3D ?? false; set { if (value || rare != null) Rare.Is3D = value; } }
     // The four setters below make the node 3D even at the default value: UpdateTransform3D runs unconditionally (sfr_gfx_06.cpp:1220-1233).
-    [As] public double z { get => rare?.Z ?? 0; set { var r = Rare; r.Z = value; r.Held3x3 = null; r.Is3D = true; } }
+    [As] public double z { get => rare?.Z ?? 0; set { if (double.IsNaN(value)) return; var r = Rare; r.Z = double.IsInfinity(value) ? 0 : value; r.Held3x3 = null; r.Is3D = true; } }
     [As] public double scaleX
     {
         get { var s = Math.Sqrt(Matrix.A * Matrix.A + Matrix.B * Matrix.B); return Matrix.A * Matrix.D - Matrix.B * Matrix.C < 0 && Matrix.A < 0 ? -s : s; }
-        set { if (double.IsNaN(value)) return; var m = Matrix; (m.A, m.B) = ScaleColumn(m.A, m.B, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
+        set { if (!double.IsFinite(value)) return; var m = Matrix; (m.A, m.B) = ScaleColumn(m.A, m.B, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
     }
     [As] public double scaleY
     {
         get => Math.Sqrt(Matrix.C * Matrix.C + Matrix.D * Matrix.D);
-        set { if (double.IsNaN(value)) return; var m = Matrix; (m.D, m.C) = ScaleColumn(m.D, m.C, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
+        set { if (!double.IsFinite(value)) return; var m = Matrix; (m.D, m.C) = ScaleColumn(m.D, m.C, value); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated(); }
     }
     /// <summary>
     /// A column of the 2x2 (<paramref name="along"/> on the diagonal, <paramref name="across"/> off it) set to length
@@ -283,21 +287,21 @@ public class AsDisplayObject : AsEventDispatcher
         if (!double.IsFinite(cur)) { double rot = Math.Atan2(across, along); return (value * Math.Cos(rot), value * Math.Sin(rot)); }
         return (value * (along / cur), value * (across / cur));
     }
-    [As] public double scaleZ { get => rare?.ScaleZ ?? 1; set { var r = Rare; r.ScaleZ = value; r.Held3x3 = null; r.Is3D = true; } }
+    [As] public double scaleZ { get => rare?.ScaleZ ?? 1; set { if (!double.IsFinite(value)) return; var r = Rare; r.ScaleZ = value; r.Held3x3 = null; r.Is3D = true; } }
     [As] public double rotation
     {
         get => Math.Atan2(Matrix.B, Matrix.A) * 180 / Math.PI;
         set
         {
-            if (double.IsNaN(value)) return;
+            if (!double.IsFinite(value)) return;
             double sx = scaleX, sy = scaleY, r = value * Math.PI / 180;
             var m = Matrix; m.A = sx * Math.Cos(r); m.B = sx * Math.Sin(r); m.C = -sy * Math.Sin(r); m.D = sy * Math.Cos(r); Matrix = m; Held3x3 = null; ScriptMoved(); ScaledOrRotated();
         }
     }
-    [As] public double rotationX { get => rare?.RotX ?? 0; set { var r = Rare; r.RotX = value; r.Held3x3 = null; r.Is3D = true; } }
-    [As] public double rotationY { get => rare?.RotY ?? 0; set { var r = Rare; r.RotY = value; r.Held3x3 = null; r.Is3D = true; } }
-    [As] public double rotationZ { get => rare?.RotZ ?? 0; set { if (value != 0 || rare != null) Rare.RotZ = value; } }
-    [As] public double alpha { get => Color.Am; set { Color = Color with { Am = double.IsNaN(value) ? 0 : value }; ScriptColored(); } }
+    [As] public double rotationX { get => rare?.RotX ?? 0; set { if (!double.IsFinite(value)) return; var r = Rare; r.RotX = value; r.Held3x3 = null; r.Is3D = true; } }
+    [As] public double rotationY { get => rare?.RotY ?? 0; set { if (!double.IsFinite(value)) return; var r = Rare; r.RotY = value; r.Held3x3 = null; r.Is3D = true; } }
+    [As] public double rotationZ { get => rare?.RotZ ?? 0; set { if (double.IsFinite(value) && (value != 0 || rare != null)) Rare.RotZ = value; } }
+    [As] public double alpha { get => Color.Am; set { if (double.IsNaN(value)) return; Color = Color with { Am = value }; ScriptColored(); } }
     /// <summary>
     /// DisplayObject::visibleSet -> Sprite::SetVisible -> SetVisibleFlag (sfr_as3_07.cpp:5333, sfr_gfx_05b.cpp:1065): unlike
     /// alpha, x, y, the scales and rotation (SetAcceptAnimMoves(false), sfr_gfx_06.cpp), it does not stop the timeline's moves.
@@ -504,7 +508,8 @@ public class AsDisplayObject : AsEventDispatcher
         get { var r = BoundsInParent(); return r.IsEmpty ? 0 : WholeTwips(r.W); }
         set
         {
-            var lb = LocalBounds(); if (lb.IsEmpty || lb.W == 0 || double.IsNaN(value)) return;
+            var lb = LocalBounds(); if (lb.IsEmpty || lb.W == 0 || double.IsNaN(value) || double.IsNegativeInfinity(value)) return;
+            if (double.IsPositiveInfinity(value)) value = 0;
             double rot = rotation; double sy = scaleY;
             scaleX = value / lb.W;
             if (rot != 0) { rotation = rot; }
@@ -514,7 +519,7 @@ public class AsDisplayObject : AsEventDispatcher
     [As] public double height
     {
         get { var r = BoundsInParent(); return r.IsEmpty ? 0 : WholeTwips(r.H); }
-        set { var lb = LocalBounds(); if (lb.IsEmpty || lb.H == 0 || double.IsNaN(value)) return; scaleY = value / lb.H; }
+        set { var lb = LocalBounds(); if (lb.IsEmpty || lb.H == 0 || double.IsNaN(value) || double.IsNegativeInfinity(value)) return; scaleY = double.IsPositiveInfinity(value) ? 0 : value / lb.H; }
     }
 
     [As] public AsPoint localToGlobal(AsPoint p) { var (x, y) = LocalToGlobal(p.x, p.y); return AsPoint.New(RT, x, y); }

@@ -5,22 +5,21 @@ using Ms2.Ui;
 namespace Ms2Godot.Ui.Native;
 
 /// <summary>An html text laid out in a field of one width: its lines, and its size in the field's units.</summary>
-public sealed class RichText
+public sealed class RichText : Ms2.Ui.Hud.ILaidText
 {
     internal struct Glyph
     {
         public Rid Font;
         public long Index;
-        public int At;                     // the char it stands for
         public int Raster;                 // the size it is rasterized at
         public float Size, K;              // its text size, and field units per raster pixel
         public float X, OffsetX, OffsetY;  // from the line's start and baseline
         public Color? Color;               // null: the field's
         public bool Underline;
-        public string Url;                 // the address of the link it is in
         public float Advance;
         public Vector2 Faux;
         public TextNode.ImageBox? Image;
+        public int At;                     // its char in the block's text
     }
 
     internal sealed class Line
@@ -30,10 +29,14 @@ public sealed class RichText
         public float Bottom;               // where it ends under the first line's top, without its leading
         public float Drop;                 // how much lower a field that draws its lines itself puts the baseline
         public float Shown;                // the width a centred or right-aligned line is placed by: no spaces at its end
+        public float Top, Height;          // its place in the block, without the room under it
+        public int From, To;               // its chars in the block's text
     }
 
+    /// <summary>The part of a link that stands on one line.</summary>
+    internal readonly record struct Link(int Line, float From, float To, string Url);
+
     internal Line[] Lines;
-    internal string Text = "";                // what is read of the markup, a line break one char
     internal TextPainter.BlockKey For;         // what it was laid out for, and the next block of the same text
     internal RichText Next;
     internal bool Shadowed;
@@ -43,17 +46,21 @@ public sealed class RichText
     /// Whether the movie's field draws this text's glyphs itself (LineFace) and leaves none to its label: runs of their own
     /// look, lines a part of a pixel apart, or several lines placed to the twip. Its baseline is then not on a whole pixel.
     /// </summary>
-    internal bool ByLine(bool hardShadow, bool leftAligned)
+    internal bool ByLine(bool hardShadow, bool leftAligned, bool partOfMore)
     {
-        bool uneven = Uneven && Lines.Length > 1;
+        bool uneven = Uneven && (partOfMore || Lines.Length > 1);
         return uneven || Formatted && (!hardShadow || Sized) || !leftAligned && Lines.Length > 1 && !hardShadow;
     }
 
     /// <summary>How much lower than its field's font alone the first line is drawn: letters of another font (accents the first one lacks) push it down.</summary>
     internal float Lower(PaintStyle style) =>
-        Lines.Length > 0 && ByLine(style.Shadow && style.ShadowColor.A > 0 && style.Blur <= 0, style.Align == HorizontalAlignment.Left) ? Lines[0].Drop : 0;
+        Lines.Length > 0 && ByLine(style.Shadow && style.ShadowColor.A > 0 && style.Blur <= 0, style.Align == HorizontalAlignment.Left, false) ? Lines[0].Drop : 0;
 
     public int Count => Lines.Length;
+    int Ms2.Ui.Hud.ILaidText.LineCount => Lines.Length;
+    float Ms2.Ui.Hud.ILaidText.TopOf(int line) => Lines[line].Top;
+    float Ms2.Ui.Hud.ILaidText.HeightOf(int line) => Lines[line].Height;
+    int Ms2.Ui.Hud.ILaidText.FirstChar(int line) => Lines[line].From;
     /// <summary>What a text field reports for the text: its widest line, and its lines without the gutters.</summary>
     public float Width { get; internal set; }
     public float Height { get; internal set; }
@@ -61,6 +68,11 @@ public sealed class RichText
     public float LineHeight { get; internal set; }
     /// <summary>From one line to the next, with the gap between them; of a single line its height.</summary>
     public float Pitch => Lines.Length > 1 ? Lines[1].Baseline - Lines[0].Baseline : LineHeight;
+    /// <summary>How far under this block's top the next one starts when both stand in one field.</summary>
+    public float Advance { get; internal set; }
+    /// <summary>Its text without the markup.</summary>
+    public string Text { get; internal set; } = "";
+    internal Link[] Links = System.Array.Empty<Link>();
 
     /// <summary>Where its last line with room in <paramref name="height"/> ends. A text field draws a line only whole, half a
     /// gutter over its room at most; its first line always shows.</summary>
@@ -71,33 +83,71 @@ public sealed class RichText
         return Lines[n - 1].Bottom;
     }
 
-    /// <summary>The address of the link at a place of a left-aligned field, from the field's corner; null for none.</summary>
-    public string LinkAt(double x, double y)
+    /// <summary>The line at <paramref name="y"/> under the block's top, the nearest one beside it; -1 without lines.</summary>
+    public int LineAt(float y)
     {
-        x -= TextPainter.Gutter;
-        y -= TextPainter.Gutter;
-        foreach (var line in Lines)
+        for (int i = 1; i < Lines.Length; i++) if (y < Lines[i].Top) return i - 1;
+        return Lines.Length - 1;
+    }
+
+    /// <summary>The link under a point of a left-aligned block, from the corner of its text; null beside every link.</summary>
+    public string LinkAt(float x, float y)
+    {
+        foreach (var link in Links)
         {
-            if (y < line.Baseline || y >= line.Baseline + LineHeight) continue;
-            foreach (ref readonly var g in line.Glyphs.AsSpan())
-                if (g.Url != null && x >= g.X && x < g.X + g.Advance) return g.Url;
+            var line = Lines[link.Line];
+            if (x >= link.From && x < link.To && y >= line.Top && y < line.Top + line.Height) return link.Url;
         }
         return null;
     }
 
+    /// <summary>The address of the link at a place of a left-aligned field, from the field's corner; null for none.</summary>
+    public string FieldLinkAt(double x, double y) => LinkAt((float)x - TextPainter.Gutter, (float)y - TextPainter.Gutter);
+
     /// <summary>The links of a left-aligned field in reading order, each with the middle of its first char from the field's corner.
     /// A link that goes on in the next line is one.</summary>
-    public List<(string Url, Vector2 At)> Links()
+    public List<(string Url, Vector2 At)> LinkPoints()
     {
         var found = new List<(string, Vector2)>();
         string last = null;
-        foreach (var line in Lines)
-            foreach (var g in line.Glyphs)
+        int line = 0;
+        foreach (var link in Links)
+        {
+            bool goesOn = link.Url == last && link.Line == line + 1 && link.From <= 0;
+            (last, line) = (link.Url, link.Line);
+            if (goesOn) continue;
+            foreach (ref readonly var g in Lines[line].Glyphs.AsSpan())
             {
-                if (g.Url != null && g.Url != last) found.Add((g.Url, new Vector2(TextPainter.Gutter + g.X + g.Advance / 2, TextPainter.Gutter + line.Baseline + LineHeight / 2)));
-                last = g.Url;
+                if (g.X < link.From) continue;
+                found.Add((link.Url, new Vector2(TextPainter.Gutter + g.X + g.Advance / 2, TextPainter.Gutter + Lines[line].Baseline + LineHeight / 2)));
+                break;
             }
+        }
         return found;
+    }
+
+    /// <summary>From where to where a link goes, from its line's left end; null without that link.</summary>
+    public Vector2? SpanOf(string url)
+    {
+        foreach (var link in Links) if (link.Url == url) return new(link.From, link.To);
+        return null;
+    }
+
+    /// <summary>The char edge nearest to a point of a left-aligned block.</summary>
+    public int CharAt(float x, float y)
+    {
+        int at = LineAt(y);
+        if (at < 0) return 0;
+        var line = Lines[at];
+        foreach (ref readonly var g in line.Glyphs.AsSpan()) if (x < g.X + g.Advance / 2) return g.At;
+        return line.To;
+    }
+
+    /// <summary>Where the char <paramref name="index"/> starts on <paramref name="line"/>, the line's end behind its last one.</summary>
+    internal float PenOf(int line, int index)
+    {
+        foreach (ref readonly var g in Lines[line].Glyphs.AsSpan()) if (g.At >= index) return g.X;
+        return Lines[line].Width;
     }
 }
 
@@ -207,6 +257,20 @@ public sealed partial class TextPainter
         }
 
         var lines = new List<RichText.Line>();
+        var links = System.Array.Empty<RichText.Link>();
+        int linkCount = 0;
+        // a link's chars that stand side by side on the line being laid out are one part
+        void Linked(string url, float from, float to)
+        {
+            if (string.IsNullOrEmpty(url) || to <= from) return;
+            if (linkCount > 0 && links[linkCount - 1] is var last && last.Line == lines.Count && last.Url == url && last.To >= from - 0.01f)
+            {
+                links[linkCount - 1] = last with { To = to };
+                return;
+            }
+            if (linkCount == links.Length) System.Array.Resize(ref links, Math.Max(4, linkCount * 2));
+            links[linkCount++] = new RichText.Link(lines.Count, from, to, url);
+        }
         var ranges = new List<(int First, int Last)>();
         var units = new List<int>();
         int[] chars = System.Array.Empty<int>();
@@ -327,7 +391,8 @@ public sealed partial class TextPainter
                     var f = at < formats.Length ? formats[at] : default;
                     if (g.Index == 0 && g.Count > 0 && ImageAt(at) is { } box)
                     {
-                        Put(new RichText.Glyph { At = at, X = pen, Image = box, Advance = box.Advance, Url = f.Url });
+                        Put(new RichText.Glyph { X = pen, Image = box, Advance = box.Advance, At = at });
+                        Linked(f.Url, pen, pen + box.Advance);
                         shown = pen + box.W;
                         pen += box.Advance;
                         continue;
@@ -335,19 +400,21 @@ public sealed partial class TextPainter
                     float size = SizeAt(at), shaped = size / ShapeSize(size);
                     int raster = size == style.Size ? ramp : (int)MathF.Max(1, MathF.Round(TextNode.CachedSize(size * Scale, false)));
                     var (face, shift) = FauxStyle.Font(font, g.FontRid, f.Bold, f.Italic, raster, (ratios.Height - ascRatio) * raster);
+                    Linked(f.Url, pen, pen + g.Advance * g.Repeat * shaped);
                     for (int r = 0; r < g.Repeat; r++, pen += g.Advance * shaped)
-                        if (g.Index != 0 || f.Underline || f.Url != null)
+                        if (g.Index != 0 || f.Underline)
                             Put(new RichText.Glyph
                             {
-                                Font = face, Index = g.Index, At = at, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
-                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline, Url = f.Url,
+                                Font = face, Index = g.Index, Raster = raster, Size = size, K = size / raster, X = pen, OffsetX = g.Offset.X * shaped,
+                                OffsetY = g.Offset.Y * shaped, Advance = g.Advance * shaped, Faux = shift, Underline = f.Underline, At = at,
                                 Color = f.Color is uint c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : null,
                             });
                     if (text[at] != ' ') shown = pen;
                 }
                 float drop = Drop(line, from, to);
                 ts.FreeRid(line);
-                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent, Bottom = top + height / 20 });
+                lines.Add(new RichText.Line { Glyphs = TakeGlyphs(), Width = pen, Shown = shown, Drop = drop, Baseline = top + asc / 20 - fieldAscent,
+                    Top = top, Height = height / 20, Bottom = top + height / 20, From = from, To = to });
                 widest = Math.Max(widest, pen);
                 bottom = top + height / 20;
                 if (firstHeight == 0) firstHeight = height / 20;
@@ -357,10 +424,11 @@ public sealed partial class TextPainter
             start = end + 1;
         }
         float fieldAdvance = Whole(Whole(style.Size * ratios.Height * 20) + Whole((style.Leading ?? style.Size * ratios.Leading) * 20)) / 20;
+        System.Array.Resize(ref links, linkCount);
         float spacing = LabelLines.Spacing(fieldAdvance, k, fontHeight);
         return new RichText
         {
-            Lines = lines.ToArray(), Text = text, Width = widest, Height = bottom, LineHeight = firstHeight,
+            Lines = lines.ToArray(), Width = widest, Height = bottom, LineHeight = firstHeight, Advance = top, Text = text, Links = links,
             Formatted = formatted, Sized = sized, Uneven = spacing != MathF.Truncate(spacing),
         };
     }
@@ -369,9 +437,10 @@ public sealed partial class TextPainter
     /// the field's own alignment when not given. <paramref name="shrink"/> makes the laid out lines smaller towards the corner of
     /// the text's room, <paramref name="lower"/> moves them down; <paramref name="stretch"/> is the field's own scale, which
     /// stretches the block as a whole. <paramref name="top"/> is where the item's own top is on the screen, in its pixels, when that is
-    /// not a whole one: an underline is one row of the screen.</summary>
+    /// not a whole one: an underline is one row of the screen. <paramref name="partOfMore"/>: the
+    /// block is one of several the movie has in one field, which places one line as it places many.</summary>
     public void Draw(Rid ci, PaintStyle style, RichText block, Rect2 field, Vector2 start, Color color, List<Texture2D> pages,
-        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, Vector2? stretch = null, float top = 0)
+        HorizontalAlignment? align = null, float shrink = 1, float lower = 0, Vector2? stretch = null, float top = 0, bool partOfMore = false)
     {
         if (block.Lines.Length == 0) return;
         int ramp = (int)TextNode.CachedSize(style.Size * Scale, false);
@@ -385,7 +454,7 @@ public sealed partial class TextPainter
             MathF.Floor(start.Y + Gutter + assets.AscentRatio(style.FontClass) * style.Size - engine + 0.5f) - start.Y);
         var to = align ?? style.Align;
         bool shadow = style.Shadow && style.ShadowColor.A > 0, exact = block.Lines.Length == 1 || !shadow;
-        bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left);
+        bool byLine = block.ByLine(shadow && style.Blur <= 0, to == HorizontalAlignment.Left, partOfMore);
         var own = stretch ?? Vector2.One;
         var at = new Placed(ci, field.Position + (room + (label - room) * shrink + new Vector2(0, lower)) * own, shrink * own, engine, byLine, top, pages);
         float inner = (field.Size.X / own.X - 2 * Gutter) / shrink;

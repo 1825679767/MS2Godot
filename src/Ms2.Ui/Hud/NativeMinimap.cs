@@ -4,8 +4,9 @@ using Ms2.Avm2.Flash;
 namespace Ms2.Ui.Hud;
 
 /// <summary>A place and a size for the minimap from outside (a screen without a mouse shows a smaller one). <paramref name="Bare"/>:
-/// the map alone in its frame, without the title bar and the row of players.</summary>
-public sealed record MinimapView(double X, double Y, double Width, double Height, bool Bare = false);
+/// the map alone in its frame, without the title bar and the row of players. Without <paramref name="Names"/> the places have none and
+/// the row of players is gone too. <paramref name="Whole"/>: the whole picture, as the held key shows it.</summary>
+public sealed record MinimapView(double X, double Y, double Width, double Height, bool Bare = false, bool Names = true, bool Whole = false);
 
 /// <summary>
 /// The minimap drawn by the engine in place of its whole movie (ours). <see cref="MinimapController"/> stays the only source of what
@@ -106,7 +107,7 @@ public sealed partial class NativeMinimap : NativeHudPart
         ListenToMouse();
         Channels.ScrollSpeed = () => Host.Model.EffectiveUiScrollSpeed;
         Channels.Moved = () => Mark(Marks.List);
-        host.Cursor?.Watch(() => Hovered == FieldName, () => false);
+        host.Cursor?.Watch(() => Hovered == FieldName ? CursorDelegate.Move : CursorDelegate.Hand, () => false);
     }
 
     // ---- state
@@ -133,7 +134,7 @@ public sealed partial class NativeMinimap : NativeHudPart
 
     public Marks Marked { get; private set; } = Marks.All;
 
-    bool HasPlayerRow => PlayersShown && !Minimized && View is not { Bare: true };
+    bool HasPlayerRow => PlayersShown && !Minimized && View is not ({ Bare: true } or { Names: false });
     public bool HasTitle => View is not { Bare: true };
     public bool RowShown => HasPlayerRow;
     public double PanelTop => View is { Bare: true } ? 0 : HasPlayerRow ? PanelBelowPlayersY : PanelY;
@@ -359,6 +360,7 @@ public sealed partial class NativeMinimap : NativeHudPart
         CloseList();
         WindowChanged();
         Refit();
+        if (view is { Whole: true }) ShowLarge();
     }
 
     double ownHeight, ownWidth;

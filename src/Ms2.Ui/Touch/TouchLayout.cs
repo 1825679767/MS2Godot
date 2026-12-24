@@ -19,7 +19,9 @@ public readonly record struct TouchPlace(TouchButton Button, float X, float Y, f
 /// <param name="ByStick">The menu's icons stand in the stick's corner; else its bottom row is under the large button.</param>
 /// <param name="Side">What the interface leaves free at either side (the option "HUD aspect limit"): the layout is
 /// that of a screen without these sides.</param>
-public readonly record struct TouchFloor(float Unit, bool ByStick = false, float Side = 0f);
+/// <param name="MapWidth">How far the minimap reaches from the upper right corner, in stage units.</param>
+public readonly record struct TouchFloor(float Unit, bool ByStick = false, float Side = 0f,
+    float MapWidth = TouchLayout.MapWidth, float MapBottom = TouchLayout.MapBottom);
 
 /// <summary>
 /// Port extension, not in the client: where the touch controls sit. The places are data in millimetres (<see cref="Default"/>),
@@ -29,8 +31,8 @@ public readonly record struct TouchFloor(float Unit, bool ByStick = false, float
 /// </summary>
 public sealed class TouchLayout
 {
-    /// <summary>The arc's places (quick slots per page) and the pages of the 22 quick slots.</summary>
-    public const int Places = 8, Pages = 3, Slots = 22;
+    /// <summary>The arc's places (quick slots per page) and the pages of the 22 quick slots, in the full layout and in the compact one.</summary>
+    public const int Places = 8, Pages = 3, CompactPlaces = 6, CompactPages = 4, Slots = 22;
     public const int Buttons = (int)TouchButton.Cancel + 1;
     /// <summary>The smallest arc button and the smallest other button, in millimetres.</summary>
     public const float MinArcMm = 9f, MinOtherMm = 7f;
@@ -76,6 +78,19 @@ public sealed class TouchLayout
         return a;
     }
 
+    /// <summary>A phone's own layout: the attack is the large button, round it the jump and two skills, then the dodge and four; one
+    /// button for both items over the outer ring, the use button beside it and no other. A dot for each page stands outside
+    /// the ring's upper end, in the order the finger turns them.</summary>
+    public static readonly TouchPlace[] Compact =
+    {
+        new(TouchButton.Attack, 0f, 0f, 15f),
+        At(TouchButton.Jump, 178f, 14.6f, 10f), At(TouchButton.Slot1, 133f, 14.6f, 10f), At(TouchButton.Slot2, 88f, 14.6f, 10f),
+        At(TouchButton.Dash, 178f, 25.8f, 10f), At(TouchButton.Slot3, 153f, 25.8f, 10f), At(TouchButton.Slot4, 128f, 25.8f, 10f),
+        At(TouchButton.Slot5, 103f, 25.8f, 10f), At(TouchButton.Slot6, 78f, 25.8f, 10f),
+        At(TouchButton.Interact, 178f, 37f, 10f), At(TouchButton.Item1, 145f, 36.2f, 8.4f), At(TouchButton.Cancel, 120f, 47f, 10f),
+    };
+    const float DotAngle = 72f, DotStep = 4.2f, DotRadius = 32.6f, DotMm = .55f;
+
     /// <summary>The space between two neighbours of the standard layout, mm.</summary>
     public const float GapMm = 1.2f;
     /// <summary>The space between the large button and the ring round it, mm.</summary>
@@ -103,6 +118,21 @@ public sealed class TouchLayout
     /// <summary>The menu's icons stand in the stick's corner.</summary>
     public bool MenuByStick { get; private set; }
     public bool Mirrored { get; private set; }
+    /// <summary>The layout is <see cref="Compact"/>.</summary>
+    public bool IsCompact { get; private set; }
+    /// <summary>The slots a page shows, and how many pages there are.</summary>
+    public int PagePlaces => IsCompact ? CompactPlaces : Places;
+    public int PageCount => IsCompact ? CompactPages : Pages;
+    /// <summary>The large button, in the arc's pivot.</summary>
+    public TouchButton Pivot => IsCompact ? TouchButton.Attack : TouchButton.Slot1;
+
+    /// <summary>The quick slot a place shows on a page, -1 past the last.</summary>
+    public int SlotOf(int place, int page)
+    {
+        int s = page * PagePlaces + place;
+        return place >= 0 && place < PagePlaces && s < Slots ? s : -1;
+    }
+
     /// <summary>The safe area's insets; the buttons and the stick count the wider side on both.</summary>
     public float InsetLeft { get; private set; }
     public float InsetTop { get; private set; }
@@ -122,7 +152,7 @@ public sealed class TouchLayout
     public float X(TouchButton b) => x[(int)b];
     public float Y(TouchButton b) => y[(int)b];
     public float Radius(TouchButton b) => r[(int)b];
-    public bool Shown(TouchButton b) => b != TouchButton.None && shown[(int)b];
+    public bool Shown(TouchButton b) => b != TouchButton.None && shown[(int)b] && r[(int)b] > 0f;
 
     public void Show(TouchButton b, bool on)
     {
@@ -140,32 +170,34 @@ public sealed class TouchLayout
     /// counts on both sides: a phone turned round keeps every button in its place, and the menu's icons in the corner stay clear.
     /// <paramref name="floor"/> is what the interface has in the corners: the buttons go up as far as the large one needs to stay
     /// above the menu's row or the experience bars, and are a little smaller where they would meet the minimap (at 100 % and less the
-    /// line of chat under it too); the stick rests over the icons in its corner.</summary>
+    /// line of chat under it too); the stick rests over the icons in its corner. <paramref name="compact"/>: the buttons of
+    /// <see cref="Compact"/>; one that is not in it has no radius.</summary>
     public void Resolve(float width, float height, float dpi, int sizePercent, bool mirrored,
-        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchFloor floor = default, TouchPlace[] places = null)
+        float insetLeft = 0f, float insetTop = 0f, float insetRight = 0f, float insetBottom = 0f, TouchFloor floor = default, bool compact = false)
     {
-        (MenuByStick, HudSide) = (floor.ByStick, floor.Side);
+        (MenuByStick, HudSide, IsCompact) = (floor.ByStick, floor.Side, compact);
         PxPerMm = Density(width, height, dpi);
         (Width, Height, Mirrored) = (width, height, mirrored);
         (InsetLeft, InsetTop, InsetRight, InsetBottom) = (MathF.Max(insetLeft, HudSide), insetTop, MathF.Max(insetRight, HudSide), insetBottom);
         int percent = Math.Clamp(sizePercent, SizeMin, SizeMax);
         float unit = floor.Unit, gap = TouchHudPlaces.Gap * unit;
-        float map = unit > 0f ? insetTop + MapBottom * unit + gap : 0f, line = map + ChatLineH * PxPerMm + gap;
-        PlaceStick(Fit(places ?? Default, PivotX, PivotY, 0f, percent), unit, map, line);
-        places ??= floor.ByStick ? Corner : Default;
+        float map = unit > 0f ? insetTop + floor.MapBottom * unit + gap : 0f, line = map + ChatLineH * PxPerMm + gap;
+        var places = compact ? Compact : floor.ByStick ? Corner : Default;
+        PlaceStick(Fit(compact ? Compact : Default, PivotX, PivotY, 0f, percent), unit, map, line);
         if (floor.ByStick)
         {
             float bars = BarsTop * unit, room = Under(places, CornerX, CornerY, bars, line, ChatLineW);
-            float most = room >= SizeMin / 100f && percent <= 100 ? room : Under(places, CornerX, CornerY, bars, map, MapWidth * unit / PxPerMm);
+            float most = room >= SizeMin / 100f && percent <= 100 ? room : Under(places, CornerX, CornerY, bars, map, floor.MapWidth * unit / PxPerMm);
             (Scale, PivotPxX, PivotPxY) = Fit(places, CornerX, CornerY, bars, percent, most);
         }
         else
         {
             float row = TouchMenu.Top(unit, PxPerMm, row: true, above: false);
-            (Scale, PivotPxX, PivotPxY) = Fit(places, PivotX, PivotY, row, percent, Under(places, PivotX, PivotY, row, map, MapWidth * unit / PxPerMm));
+            (Scale, PivotPxX, PivotPxY) = Fit(places, PivotX, PivotY, row, percent, Under(places, PivotX, PivotY, row, map, floor.MapWidth * unit / PxPerMm));
         }
         float mm = PxPerMm * Scale;
-        ArcReach = 0f;
+        ArcReach = compact ? (DotRadius + GapMm) * mm : 0f;     // the dots are part of what a finger turns
+        Array.Clear(r);
         foreach (var p in places)
         {
             int i = (int)p.Button;
@@ -174,10 +206,17 @@ public sealed class TouchLayout
             x[i] = PivotPxX + (mirrored ? dx : -dx);
             y[i] = PivotPxY - MathF.Round(p.Y * mm);
             if (p.Button == TouchButton.Cancel) y[i] = MathF.Max(y[i], MathF.Ceiling(insetTop + r[i]));
-            if (i < Places) ArcReach = MathF.Max(ArcReach, MathF.Sqrt(p.X * p.X + p.Y * p.Y) * mm + r[i]);
+            if (i < PagePlaces) ArcReach = MathF.Max(ArcReach, MathF.Sqrt(p.X * p.X + p.Y * p.Y) * mm + r[i]);
         }
         Version++;
         Resolved++;
+    }
+
+    /// <summary>The dot of a page of the compact layout: its middle and its radius.</summary>
+    public (float X, float Y, float Radius) Dot(int page)
+    {
+        float mm = PxPerMm * Scale, a = (DotAngle - (page - (PageCount - 1) * .5f) * DotStep) * MathF.PI / 180f, dx = MathF.Cos(a) * DotRadius * mm;
+        return (PivotPxX + (Mirrored ? -dx : dx), PivotPxY - MathF.Sin(a) * DotRadius * mm, DotMm * mm);
     }
 
     /// <summary>Pixels per millimetre for a window.</summary>

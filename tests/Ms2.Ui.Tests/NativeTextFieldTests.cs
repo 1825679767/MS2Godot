@@ -154,8 +154,24 @@ public class NativeTextFieldTests
         var (_, f) = Make();
         f.SetText("a\ud83d\ude00b");     // a smiling face between two letters, its halves meet at 30
         f.Update(null);
-        f.Press(28, false, 1);
+        f.Press(28, false, 1);     // nearest to the edge between the halves
         Assert.That(f.Field.caretIndex, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void ALinksNameKeepsItsColour()
+    {
+        var (_, f) = Make();
+        f.Field.htmlText = "ab<font color=\"#50f225\">cde</font> ";
+        f.Update(null);
+        Assert.That((f.Shown, f.ColorCount), Is.EqualTo(("abcde ", 1)));
+        Assert.That(f.ColorAt(0), Is.EqualTo((20.0, 50.0, 0x50f225u)));
+        f.Room = 41;       // cut at the room's edge
+        f.Update(null);
+        Assert.That(f.ColorAt(0), Is.EqualTo((20.0, 41.0, 0x50f225u)));
+        f.SetText("plain");
+        f.Update(null);
+        Assert.That(f.ColorCount, Is.Zero);
     }
 
     [Test]
@@ -272,5 +288,24 @@ public class NativeTextFieldTests
         f.Remeasure();
         Assert.That(f.Update(null), Is.True);
         Assert.That(f.CaretX, Is.EqualTo(60));
+    }
+
+    /// <summary>The player can close the system's keyboard while the field keeps the focus; a tap on the field, empty or not, brings
+    /// it back. A text put in by the window (a sent line, an older one, a removed link) is told too.</summary>
+    [Test]
+    public void ATapAsksForAClosedOnScreenKeyboardAgain()
+    {
+        var (p, f) = Make(room: 301);
+        f.Focus(true);
+        f.Update(null);
+        int v = f.KeyboardVersion;
+        f.Press(5, false, 1000); f.Release();
+        Assert.That(f.KeyboardVersion, Is.EqualTo(v + 1), "an empty field: the caret goes nowhere");
+        f.Press(5, false, 9000); f.Release();
+        Assert.That(f.KeyboardVersion, Is.EqualTo(v + 2));
+        Type(p, "ab");
+        v = f.KeyboardVersion;
+        f.SetHtml("");
+        Assert.That((f.Text, f.KeyboardVersion), Is.EqualTo(("", v + 1)));
     }
 }

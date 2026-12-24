@@ -21,8 +21,8 @@ public sealed class NativeTextField
 
     readonly Player player;
 
-    /// <summary>The field that holds the committed text and the focus. Its place is only read for the on-screen keyboard, which
-    /// keeps the field in sight.</summary>
+    /// <summary>The field that holds the committed text and the focus. Its place is read by what looks for the field from outside:
+    /// the on-screen keyboard, an input method's window, the screen reader.</summary>
     public AsTextField Field { get; }
 
     /// <summary>Where the pen stands before each character of a painted text and after its last (one more than its length),
@@ -31,6 +31,13 @@ public sealed class NativeTextField
 
     /// <summary>The width the text shows in, in window units.</summary>
     public double Room { get; set; }
+
+    /// <summary>Where the window draws the text, in window units: the text's room and the field's place.</summary>
+    public void Place(double x, double y, double w, double h)
+    {
+        Room = w;
+        (Field.x, Field.y, Field.width, Field.height) = (x, y, w, h);
+    }
 
     /// <summary>Where a text narrower than its room stands: 0 left, 0.5 in the middle, 1 right.</summary>
     public double Align { get; set; }
@@ -84,6 +91,13 @@ public sealed class NativeTextField
         keyboard++;
     }
 
+    /// <summary>Replaces the text with <paramref name="html"/>, a linked item's name in its colour. The caret is the caller's.</summary>
+    public void SetHtml(string html)
+    {
+        Field.htmlText = html;
+        keyboard++;
+    }
+
     /// <summary>Selects from <paramref name="anchor"/> to <paramref name="caret"/>, which may stand before it.</summary>
     public void Select(int anchor, int caret)
     {
@@ -119,7 +133,8 @@ public sealed class NativeTextField
     /// <summary>
     /// Goes up when the text or the caret changed by anything but the keys, or a key was refused. An on-screen keyboard that
     /// edits a copy of its own (Android's does) has to be given the text again then, or its next correction deletes the
-    /// wrong characters.
+    /// wrong characters. It goes up at each press on the field as well: the player can close such a keyboard without the field
+    /// losing the focus, and asks for it again with a tap.
     /// </summary>
     public int KeyboardVersion { get { if (typed) { typed = false; keyboard++; } return keyboard; } }
     int keyboard;
@@ -139,15 +154,19 @@ public sealed class NativeTextField
     public void Press(double x, bool shift, uint timeMs)
     {
         // asked before the focus moves the text: the player aimed at what was drawn
-        int at = IndexAt(x);
+        int at = IndexAt(x), told = keyboard;
         Focus(true);
         bool again = Math.Abs(x - pressX) < 1 && unchecked(timeMs - pressTime) <= AsTextField.DoubleClickMs;
         (pressX, pressTime) = (x, timeMs);
-        if (again && twice) { twice = false; Select(0, Field.Text.Length); return; }
-        twice = again;
-        dragging = true;
-        if (again) { var (from, to) = WordAt(at); Select(from, to); dragging = false; }
-        else Select(shift ? Anchor : at, at);
+        if (again && twice) { twice = false; Select(0, Field.Text.Length); }
+        else
+        {
+            twice = again;
+            dragging = !again;
+            if (again) { var (from, to) = WordAt(at); Select(from, to); }
+            else Select(shift ? Anchor : at, at);
+        }
+        if (keyboard == told) keyboard++;
     }
 
     /// <summary>The mouse moved with the button held since <see cref="Press"/>; it may be outside of the room, and the text
@@ -202,6 +221,15 @@ public sealed class NativeTextField
     public (double Left, double Right) Composed { get; private set; }
     public (double Left, double Right) Clause { get; private set; }
     public bool Composing => compEnd > compStart;
+    /// <summary>The parts of the text with a colour of their own (a linked item's or quest's name), in the text's order.</summary>
+    public int ColorCount => colors.Count;
+    public (double Left, double Right, uint Rgb) ColorAt(int index)
+    {
+        var (from, to, rgb) = colors[index];
+        var (left, right) = Cut(from, to);
+        return (left, right, rgb);
+    }
+    readonly List<(int From, int To, uint Rgb)> colors = new();
     /// <summary>Nothing is there: the window shows the field's hint.</summary>
     public bool Empty => Shown.Length == 0;
 
@@ -241,6 +269,7 @@ public sealed class NativeTextField
             else { shown = Field.DrawnText; compStart = compEnd = 0; }
             Shown = shown;
             pens = Pens(shown);
+            FindColors();
         }
         int at = Math.Min(Composing ? compCaret : caret, Shown.Length);
         double whole = pens[^1], pen = pens[at], last = Room - CaretWidth;
@@ -268,6 +297,20 @@ public sealed class NativeTextField
     public const double CaretWidth = 1;
 
     (int From, int To) clause;
+
+    // what is being composed stands in the text's place and has the field's colour
+    void FindColors()
+    {
+        colors.Clear();
+        int own = compEnd - compStart, taken = Composing ? Field.SelEnd - Field.SelBegin : 0;
+        for (int i = 0; i < Shown.Length; i++)
+        {
+            if (i >= compStart && i < compEnd) continue;
+            if (Field.ColorOf(i < compEnd ? i : i - own + taken) is not { } rgb) continue;
+            if (colors.Count > 0 && colors[^1] is var last && last.To == i && last.Rgb == rgb) colors[^1] = (last.From, i + 1, rgb);
+            else colors.Add((i, i + 1, rgb));
+        }
+    }
 
     (double Left, double Right) Cut(int from, int to) =>
         to <= from ? (0, 0) : (Math.Clamp(Start + pens[from], 0, Room), Math.Clamp(Start + pens[to], 0, Room));
