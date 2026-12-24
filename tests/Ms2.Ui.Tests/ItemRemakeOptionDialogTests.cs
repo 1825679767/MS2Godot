@@ -60,8 +60,10 @@ public class ItemRemakeOptionDialogTests
         public RemakeWindowHost N;
         public long Now = 1000;
 
-        public Rig(bool gms2 = false, bool native = false)
+        /// <param name="before">The same player's window that was open in another look: this one goes on with its paid change.</param>
+        public Rig(bool gms2 = false, bool native = false, Rig before = null)
         {
+            if (before != null) (C, Inv, Bag) = (new() { TakeOver = before.C.Unanswered }, before.Inv, before.Bag);
             C.Gms2 = gms2;
             Packs();
             Model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
@@ -858,6 +860,66 @@ public class ItemRemakeOptionDialogTests
         Assert.That(r.Sent, Has.Count.EqualTo(2), "the choice goes once");
         for (int i = 0; i < 3; i++) r.Press();
         Assert.That(r.Sent, Has.Count.EqualTo(3), "the button then asks for the item again, which costs nothing");
+    }
+
+    /// <summary>A window that is shown in the other look while a change is out asks and pays nothing again; the late answer is shown
+    /// and chosen once.</summary>
+    [GameData]
+    [Test]
+    public void APaidChangeIsCarriedIntoTheOtherLook([Values] bool gms2, [Values] bool toNative, [Values] bool answered)
+    {
+        var a = new Rig(gms2, !toNative);
+        a.AddGood(41); a.AddGood(42);
+        Assert.That(a.C.Unanswered, Is.Null);
+        a.Open();
+        a.C.OnCallback("onSelectItem", new object[] { "41" });
+        Select(a, gms2);
+        a.C.OnCallback("onClickRemake", new object[] { "41", -1.0 });
+        Assert.That(a.C.Unanswered, Is.Not.Null);
+        if (answered) a.Rolled(41);
+        Assert.That(a.C.Unanswered.New != null, Is.EqualTo(answered));
+
+        var b = new Rig(gms2, toNative, a);
+        Assert.That(b.Sent, Is.Empty, "nothing is asked or paid again");
+        b.C.OnCallback("onClickRemake", new object[] { "41", -1.0 });
+        Assert.That(b.Sent, Is.Empty);
+        if (!answered) b.Rolled(41);
+        if (toNative)
+        {
+            b.Run(130);
+            Assert.That(b.N.Window.Phase, Is.EqualTo(RemakePhase.Choice));
+            b.Set(1);
+            b.Press();
+        }
+        else b.C.OnCallback("onClickApply", new object[] { 1.0 });
+        Assert.That(b.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ChangeAttributesRequest.Apply(41)) }));
+        Assert.That(b.C.Unanswered, Is.Null, "a choice that is made is not carried on");
+    }
+
+    static void Select(Rig r, bool gms2)
+    {
+        if (!gms2) r.Accept(41);
+        foreach (var tag in new[] { "BlueCrystal", "CrystalPiece", "MetaCell" }) r.ByTag[ItemTags.ByName(tag)] = 1000;
+        r.Sent.Clear();
+    }
+
+    /// <summary>A result can be chosen without a change of this window before it, as the one the server kept is; without a result
+    /// nothing is chosen.</summary>
+    [GameData]
+    [Test]
+    public void AChoiceNeedsAResultAndIsMadeOnce()
+    {
+        var r = new Rig(native: true);
+        r.AddGood(41);
+        r.Open();
+        r.Pick(0);
+        r.Accept(41);
+        r.C.OnCallback("onClickApply", new object[] { 1.0 });
+        Assert.That(r.Sent, Is.Empty);
+        r.Rolled(41);
+        r.C.OnCallback("onClickApply", new object[] { 1.0 });
+        r.C.OnCallback("onClickApply", new object[] { 1.0 });
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
     }
 
     [GameData]

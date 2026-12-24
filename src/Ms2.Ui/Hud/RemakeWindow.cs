@@ -28,16 +28,16 @@ public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
     /// <summary>The boxes of attributes: the item's own, the two to choose from, and the one that was kept.</summary>
     public const double BoxX = PanelX + 5, BoxWidth = 380, BoxHeight = 126, OptionY = ListY + 230, SetY = ListY + 92, SetStep = 124, KeptY = PanelY + 384;
     /// <summary>A lock stands before its attribute; its picture is a pixel larger on the left and at the top.</summary>
-    public const double LockSize = 24, LockX = 25, LockY = 37.6;
+    public const double LockSize = 24, LockX = 19.4, LockY = 32;
     /// <summary>A box has room for its title and this many attributes; with more its lines stand higher.</summary>
     public const int RoomFor = 3;
     public const double Raise = 8, RowStep = 19.5;
     public const int Columns = 4, ShownRows = 9, ShownSlots = Columns * ShownRows, MostIngredients = 3;
-    public const double SlotSize = 60, SlotStep = 63, BagX = 478, ItemsY = 92, IngredientY = ListY + 94, IngredientStep = 100;
+    public const double SlotSize = 60, SlotStep = 63, BagX = 478, ItemsY = 92, IngredientY = ListY + 100, IngredientStep = 100;
     public const double ScrollX = 729, ScrollWidth = 24, ArrowHeight = 25, TrackHeight = 515;
     const double BagsX = 477, BagsWidth = 276, BagHeight = 565;
 
-    public static double IngredientX(int i) => ListX + 46 + IngredientStep * i;
+    public static double IngredientX(int i) => ListX + 54 + IngredientStep * i;
     public static double SetTop(int set) => SetY + SetStep * set;
     /// <summary>How much higher the lines of a box stand.</summary>
     public static double Raised(uint options) => options > RoomFor ? Raise : 0;

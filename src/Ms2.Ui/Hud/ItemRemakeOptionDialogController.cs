@@ -185,9 +185,33 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         State = Gms2 ? 1 : 0;
         FillBag();
         ClosePetWindow();
+        if (TakeOver is { } paid) { FirstItem = 0; Resume(paid); return; }
         if (Gms2) { PickFirst(); return; }
         SetInputEnabled(false);
         Send(ChangeAttributesRequest.Opened());
+    }
+
+    /// <summary>A change that is paid for: its item, the new attributes once they are here, and what it took.</summary>
+    public sealed record Paid(Item Cur, Item New, List<EnchantIngredient> Ingredients);
+
+    /// <summary>The paid change whose attributes are not chosen yet; null for none.</summary>
+    public Paid Unanswered => State == 3 && Cur != null ? new Paid(Cur, New, lastIngredients) : null;
+
+    /// <summary>What the window goes on with when it is opened once more in another look: nothing is asked or paid again.</summary>
+    public Paid TakeOver { get; init; }
+
+    void Resume(Paid paid)
+    {
+        if (paid.New == null)
+        {
+            ShowSelectedItem(paid.Cur, paid.Ingredients);
+            SetInputEnabled(false);
+            State = 3;
+            return;
+        }
+        (State, Cur, New) = (3, paid.Cur, paid.New);
+        if (Native == null) Host.Invoke(Ani, "setLastItemGUID", Host.Obj(("lastItemGUID", Cur.Uid.ToString(CultureInfo.InvariantCulture))));
+        ShowRemakeResult(Cur, New);
     }
 
     /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
@@ -630,7 +654,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// </summary>
     public void OnClickRemake(long uid, int option)
     {
-        if (Confirming || Native != null && Waits != RemakeWait.None) return;
+        if (State == 3 || Confirming || Native != null && Waits != RemakeWait.None) return;      // 3: one is paid and not chosen yet
         if (option < 0) { StartRemake(uid, option, true); return; }
         var item = FindItem(uid);
         if (item?.Data == null) { Notice("s_itemremake_error_server_not_in_inven"); return; }
@@ -726,7 +750,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     /// </summary>
     public void OnClickApply(int select)
     {
-        if (!Shown || Native != null && (State != 3 || New == null)) return;      // a second press keeps nothing twice
+        if (!Shown || Native != null && (State == 4 || New == null)) return;      // a second press keeps nothing twice
         State = 4;
         if (select == -1) { Notice("s_itemremake_error_server_fail_apply_option"); return; }
         var picked = select == 0 ? Cur : New;
