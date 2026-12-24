@@ -16,7 +16,7 @@ public partial class HudScene
     PhoneWorn phoneWorn;                 // for the character controller being opened as the bag's other half
     Func<Texture2D> phoneFigure;         // the figure of that controller, as large as the bag shows it
     bool phoneBagAside;                  // the desktop's bag stands in for it until the windows that take items are closed
-    int phoneRevision = -1;              // of Settings.TouchRevision, when the pictures were asked for
+    (int Revision, Vector2I Screen, int Text) phoneAsked = (-1, default, 0);   // the touch options, screen and text size the pictures were asked for
 
     /// <summary>The character's half has nothing of its own on the screen.</summary>
     sealed class NothingShown : INativeContent
@@ -60,9 +60,11 @@ public partial class HudScene
     /// <summary>The bag's button and each field entry find the pictures ready; asked again when a touch option or the window changed.</summary>
     void PreparePhoneUi()
     {
-        if (phoneRevision == Settings.TouchRevision) return;
-        phoneRevision = Settings.TouchRevision;
-        PhoneUi.Prepare(assets, GetWindow());
+        var window = GetWindow();
+        var asked = (Settings.TouchRevision, window.Size, Settings.TextSize);
+        if (phoneAsked == asked) return;
+        phoneAsked = asked;
+        PhoneUi.Prepare(assets, window);
     }
 
     void ShowPhoneBag(InventoryController c, PhoneSet set)

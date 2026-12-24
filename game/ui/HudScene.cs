@@ -8083,7 +8083,6 @@ public partial class HudScene : Node, IUiStageHost
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         World.NpcTalk.PrepareArt(assets);
-        if (!Settings.OriginalInventory) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
