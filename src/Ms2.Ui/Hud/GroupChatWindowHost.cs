@@ -49,9 +49,7 @@ public sealed class GroupChatWindowHost : NativeWindowHost
     protected override void Built(AsMovieClip entity)
     {
         Window.EmoticonOffered = ChatWindowHost.OffersEmoticons(Host);
-        var field = new NativeTextField(Player, entity, "m_textInput", 0);
-        (field.Field.x, field.Field.y) = (1, 1);        // inside, where the window's measured size does not see it
-        Window.TakeField(field);
+        Window.TakeField(new NativeTextField(Player, entity, "m_textInput", 0));
         Sized();
     }
 

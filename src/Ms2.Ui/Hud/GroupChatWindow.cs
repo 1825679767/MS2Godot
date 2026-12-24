@@ -69,11 +69,13 @@ public sealed class GroupChatWindow : IGroupChatView, IDrawnWindow
     public Func<double, double, (double X, double Y)> ToStage;
     public NativeTextField Field { get; private set; }
 
+    void PlaceField() => Field?.Place(FieldRect.X + 2, FieldRect.Y, FieldRect.W - 4, FieldRect.H);
+
     /// <summary>The window's typed line, once.</summary>
     public void TakeField(NativeTextField field)
     {
         Field = field;
-        field.Room = FieldRect.W - 4;
+        PlaceField();
         field.Changed += () => Send("eventTextInput");
         field.FocusChanged += on => { Mark(GroupDirty.Buttons); if (on) Send("eventFocusIn"); };
     }
@@ -136,7 +138,7 @@ public sealed class GroupChatWindow : IGroupChatView, IDrawnWindow
         Log.Room = LogRect.H;
         MemberScroll.Place(540, 46, 18, 0, Height - 69);
         MemberScroll.SetRows(members.Length, MemberRowsShown);
-        if (Field != null) Field.Room = FieldRect.W - 4;
+        PlaceField();
     }
 
     // ---- drawing again

@@ -40,10 +40,8 @@ public abstract class PhoneChatPage : ITalkView
     /// <summary>The typed line stands where the chat draws it: an input method's window opens beside it.</summary>
     internal void PlaceField()
     {
-        if (Field == null) return;
         var r = Chat.TextRect;
-        Field.Room = r.W;
-        (Field.Field.x, Field.Field.y, Field.Field.width, Field.Field.height) = (r.X, r.Y, r.W, r.H);
+        Field?.Place(r.X, r.Y, r.W, r.H);
     }
 
     // ---- ITalkView

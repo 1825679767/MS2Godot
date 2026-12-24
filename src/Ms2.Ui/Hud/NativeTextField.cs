@@ -21,8 +21,8 @@ public sealed class NativeTextField
 
     readonly Player player;
 
-    /// <summary>The field that holds the committed text and the focus. Its place is only read for the on-screen keyboard, which
-    /// keeps the field in sight.</summary>
+    /// <summary>The field that holds the committed text and the focus. Its place is read by what looks for the field from outside:
+    /// the on-screen keyboard, an input method's window, the screen reader.</summary>
     public AsTextField Field { get; }
 
     /// <summary>Where the pen stands before each character of a painted text and after its last (one more than its length),
@@ -31,6 +31,13 @@ public sealed class NativeTextField
 
     /// <summary>The width the text shows in, in window units.</summary>
     public double Room { get; set; }
+
+    /// <summary>Where the window draws the text, in window units: the text's room and the field's place.</summary>
+    public void Place(double x, double y, double w, double h)
+    {
+        Room = w;
+        (Field.x, Field.y, Field.width, Field.height) = (x, y, w, h);
+    }
 
     /// <summary>Where a text narrower than its room stands: 0 left, 0.5 in the middle, 1 right.</summary>
     public double Align { get; set; }

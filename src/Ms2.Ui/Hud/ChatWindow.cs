@@ -93,11 +93,13 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     /// <summary>The line the player types; made with the window.</summary>
     public NativeTextField Field { get; private set; }
 
+    void PlaceField() => Field?.Place(FieldRect.X + 2, FieldRect.Y, FieldRect.W - 4, FieldRect.H);
+
     /// <summary>The window's typed line, once.</summary>
     public void TakeField(NativeTextField field)
     {
         Field = field;
-        field.Room = FieldRect.W - 4;
+        PlaceField();
         field.Changed += () => Send("eventTextInput");
         field.FocusChanged += on => { Mark(ChatDirty.Buttons); Send(on ? "eventFocusIn" : "eventFocusOut"); };
     }
@@ -176,7 +178,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     {
         Log.Room = LogRect.H - 4;
         Log.Scroll.Place(ScrollRect.X, ScrollRect.Y, ScrollRect.W, ScrollArrow + 1, Math.Max(0, ScrollRect.H - 2 * (ScrollArrow + 1)));    // the slider stops a unit before the arrows
-        if (Field != null) Field.Room = FieldRect.W - 4;
+        PlaceField();
     }
 
     /// <summary>How many tabs the bar has room for.</summary>

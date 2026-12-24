@@ -90,6 +90,21 @@ public class ChatWindowHostTests
         Assert.That(drawn.Window.EmoticonOffered, Is.EqualTo(shown));
     }
 
+    /// <summary>What looks for the typed line from outside (the on-screen keyboard, the screen reader) finds it where it is drawn.</summary>
+    [Test]
+    [GameData]
+    public void TheTypedLinesPlaceFollowsTheWindowsSize()
+    {
+        Open(true);
+        foreach (var (w, h) in new[] { (0, 0), (560, 420), (380, 300) })
+        {
+            if (w > 0) drawn.Window.SetSize(w, h);
+            var b = drawn.Window.Field.Field.GetBounds((AsDisplayObject)chat.FindEntity());
+            var r = drawn.Window.FieldRect;
+            Assert.That(new[] { b.X, b.Y, b.W, b.H }, Is.EqualTo(new[] { r.X + 2, r.Y, r.W - 4, r.H }).Within(0.06), $"{w}x{h}");
+        }
+    }
+
     static string[] Labels(IChatView v) => Enumerable.Range(0, v.TabCount).Select(v.TabLabel).ToArray();
 
     [Test]

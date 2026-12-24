@@ -200,6 +200,24 @@ public class GroupChatWindowHostTests
 
     [Test]
     [GameData]
+    public void TheTypedLinesPlaceFollowsTheWindowsHeight()
+    {
+        OpenBar();
+        browser.Process();
+        var w1 = browser.FindWindowByGroupId(1);
+        w1.SetMinimized(false);
+        var window = drawn[w1].Window;
+        foreach (int h in new[] { 0, 400, 600 })
+        {
+            if (h > 0) window.SetSize(0, h);
+            var b = window.Field.Field.GetBounds((AsDisplayObject)w1.FindEntity());
+            var r = window.FieldRect;
+            Assert.That(new[] { b.X, b.Y, b.W, b.H }, Is.EqualTo(new[] { r.X + 2, r.Y, r.W - 4, r.H }).Within(0.06), $"{h}");
+        }
+    }
+
+    [Test]
+    [GameData]
     public void TheTypedLineIsSentAndTheFieldEmptied()
     {
         OpenBar();

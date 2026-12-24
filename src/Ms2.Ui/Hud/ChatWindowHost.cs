@@ -63,9 +63,7 @@ public sealed class ChatWindowHost : NativeWindowHost
     protected override void Built(AsMovieClip entity)
     {
         Window.EmoticonOffered = OffersEmoticons(Host);
-        var field = new NativeTextField(Player, entity, "m_textInput", 0);
-        (field.Field.x, field.Field.y) = (Corner, Corner);
-        Window.TakeField(field);
+        Window.TakeField(new NativeTextField(Player, entity, "m_textInput", 0));
         popup = Box(entity, "m_popup", 1, 1);
         Sized();
     }
