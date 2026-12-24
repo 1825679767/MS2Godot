@@ -113,7 +113,7 @@ public abstract partial class PhoneWindow
         string row = a.Name + " foot";
         void Add(in PhoneKit.Cell c, PhonePart p)
         {
-            (p.Key, p.Again) = (c.Key, c.Again);
+            (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
             a.Parts.Add(p);
         }
         if (sheet.Main is { } m)
@@ -130,7 +130,6 @@ public abstract partial class PhoneWindow
     }
 
     /// <summary>The list of the lines, in <paramref name="room"/>. For a window that places the lines itself.</summary>
-    /// <param name="limit">The limit the head had no room for; the list begins with it.</param>
     protected void SheetLines(PhoneArea a, PhoneSheet sheet, PhoneRect room)
     {
         int g = M.Gap, pitch = Math.Max(M.S(60), M.Text(60)), head = M.Text(42), main = M.Text(40), small = M.Text(36), socket = M.S(52);
@@ -168,27 +167,7 @@ public abstract partial class PhoneWindow
             }
             foreach (var runs in Kit.Wrap(line.Runs, size, right - x))
             {
-                var p = new PhonePart { Name = a.Name + " line " + n++, Kind = PhoneKind.Text, Look = PhoneLook.None, LabelSize = size };
-                double at = x, first = 0;       // where the pen is, and how far the line's first letter is from it
-                foreach (var run in runs)
-                {
-                    if (run.Icon != null)
-                    {
-                        int high = PhoneKit.SignHeight(size), wide = Kit.SignWidth(run.Icon, size);
-                        p.Icons.Add(new PhoneIcon(run.Icon, new PhoneRect((int)Math.Round(at), y + (pitch - high) / 2, wide, high)));
-                        at += wide + PhoneKit.SignGap(size);
-                        continue;
-                    }
-                    if (run.Text.Length == 0) continue;
-                    double ink = Kit.Font.Ink(run.Text, size).Left;
-                    if (p.Label == null && p.Icons.Count == 0) first = ink;
-                    p.Texts.Add(new PhoneText(run.Text, size, run.Color, (int)Math.Round(at + ink - first), y + pitch / 2));
-                    p.Label += run.Text;
-                    at += Kit.Advance(run.Text, size);
-                }
-                int cap = (int)Math.Ceiling(Kit.Font.Cap(size));
-                p.Box = new PhoneRect(x, y + (pitch - cap) / 2, Math.Max(1, (int)Math.Ceiling(at) - x), cap);
-                list.Parts.Add(p);
+                list.Parts.Add(Kit.Line(a.Name + " line " + n++, runs, size, x, y, pitch));
                 y += pitch;
             }
         }

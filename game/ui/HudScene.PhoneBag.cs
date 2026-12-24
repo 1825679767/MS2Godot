@@ -110,13 +110,17 @@ public partial class HudScene
     double phoneScreenWait;
     const double PhoneScreenSeconds = 0.5;
 
-    void WatchPhoneBag(double delta)
+    /// <summary>The open phone windows are laid out again when the screen they were made for is another one.</summary>
+    void WatchPhoneScreen(double delta)
     {
-        phoneBag.Watch(inventory.Pc);
         // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
-        if (PhoneUi.ScreenOf(GetWindow()).Layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
+        var quests = PhoneQuests;
+        if (phoneBag == null && quests == null) return;
+        var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
+        if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
+        if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>
