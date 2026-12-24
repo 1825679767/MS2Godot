@@ -33,6 +33,7 @@ public sealed class BagWindowHost : NativeWindowHost
         Window.SlotMembers = (slot, list) => controller.BuildSlotMembers(slot, true, list);
         Window.ItemAt = controller.ShownUidAt;
         Window.Hovered = OnHover;
+        Window.Filled = CheckDragged;
         Window.Translate = Localize;
         Window.SlotDrag = slot => StartSlotDrag(InventoryController.SlotName(slot));
         Window.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
@@ -73,7 +74,9 @@ public sealed class BagWindowHost : NativeWindowHost
 
     protected override long ItemIn(string binding) => controller.FindSlotItem(binding)?.Uid ?? 0;
 
-    protected override void Dragged(string binding) => Window.SetDragged(DragSlot);
+    /// <summary>The slot an item is dragged to is lit, as in the movie.</summary>
+    protected override bool HoversInDrag => true;
+    protected override void Dragged(string binding) => Window.SetDragged(binding == null ? -1 : DragSlot);
 
     void OnHover(BagHit from, BagHit to)
     {

@@ -83,7 +83,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Model used by <see cref="Use"/> and box confirmations before the inventory movie has ever been opened.</summary>
     public UiModel BoundModel;
     new UiModel Model => Host != null && !IsClosed ? Host.Model : BoundModel;
-    new PlayerState Pc => Model?.Player;
+    public new PlayerState Pc => Model?.Player;
     /// <summary>True while this dialog controller is open and still bound to <paramref name="view"/> and <paramref name="model"/>.</summary>
     public bool IsOpenFor(InventoryView view, UiModel model) =>
         !IsClosed && ReferenceEquals(View, view) && ReferenceEquals(BoundModel, model);
@@ -131,9 +131,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else Host.Invoke("setCanDrag", false);
     }
 
+    protected override bool CoversStage => Native is { CoversStage: true };
+
     protected override bool AlignEntity(double stageW, double stageH)
     {
         if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
         Host.Set(Host.Entity, "y", (stageH - h) / 2);
@@ -930,13 +933,15 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// result 1 drops the item (FUN_14140c4d0) unless action 0x14 is blocked (CBlockManager::FindBlockedAction, then
     /// ShowBlockNotice: invenslot.cpp:1122).
     /// </summary>
-    public void DragOut(string name)
+    /// <param name="ask">Asks before an item that the client drops without a question; null: as the client does.</param>
+    public void DragOut(string name, Action<Item> ask = null)
     {
         Item item = FindSlotItem(name);
         int result = CanDragOut(item);
         RefreshSlot(name);
         if (result != 1) return;
         if (Model.Blocks?.Blocked(DropAction) == true) return;
+        if (ask != null && item.Count <= 1 && QuestLinks(item).Count == 0) { ask(item); return; }
         DropItem(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
     }
 
@@ -1835,7 +1840,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <see cref="UiModel.OpenDialogHead"/>), the latest opened or raised.</summary>
     public Func<int> DialogHead;
 
-    int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
+    internal int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
     /// <summary>Unk_ImGetDialog&lt;UIPlayInstrumentDialog&gt;(0x4eec) of case 13: the open play instrument dialog, else null.</summary>
     public Func<PlayInstrumentDialogController> InstrumentDialog;
     /// <summary>GetItemUseDialog&lt;UIItemExtractionScrollDialog&gt;(0x4f49)->FUN_140e4a920(uid) of case 18: gives the open extraction
@@ -2443,6 +2448,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (d.IsGemItem) return 12;
         return 0;
     }
+
+    /// <summary>The open window that the bag's items go to (<see cref="UseMode"/>), by its dialog id; 0 while there is none.</summary>
+    public int ItemsGoTo => HeadDialog() is var head && (head == TradeBook.DialogId || head == Ms2.Ui.Shop.ShopController.UiId
+        || head == StoreDialogController.UiId || head == ObjectStoreDialogController.UiId || head == FittingDollDialogController.UiId
+        || head == ItemBreakDialogController.UiId || head == ItemBreakDialogController.DonationUiId || head == ItemLockDialogController.UiId
+        || head == ItemMergeRevertDialogController.UiId || head == ItemExtractionScrollDialogController.UiId || head == BlackMarketDialogController.UiId
+        || head == PlayInstrumentDialogController.UiId || head == PetDialogId) ? head : 0;
 
     /// <summary>
     /// InvenSlot::vfunc_22 (@0x14140b030): the use mode's right-click hint. Mode 6: with feature 0x8e and a skin item

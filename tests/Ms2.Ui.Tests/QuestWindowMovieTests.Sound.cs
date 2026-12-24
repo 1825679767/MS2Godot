@@ -109,13 +109,13 @@ public partial class QuestWindowMovieTests
             QuestSpot.SubTab, QuestSpot.Filter, QuestSpot.Row, QuestSpot.Check, QuestSpot.ListDown, QuestSpot.Action }));
     }
 
-    static int gestureQuest;
+    static readonly PerDataSet<int> gestureQuest = new();
 
     /// <summary>The journal at rest on the quests in progress, with one chosen that has a button.</summary>
     static PressGestures.Side JournalSide(bool native)
     {
         var j = Journal.Open(native, false);
-        j.C.SetSubTab(1); j.C.SelectQuest(gestureQuest); j.Pass(40);
+        j.C.SetSubTab(1); j.C.SelectQuest(gestureQuest.Value); j.Pass(40);
         return new(j.P, native ? j.Native.Entity : (AsDisplayObject)j.H.Entity, () => j.Pass(2), j.H, j.Pass);
     }
 
@@ -124,8 +124,8 @@ public partial class QuestWindowMovieTests
     {
         var j = Journal.Open(true, false);
         var table = j.C.Log.Table;
-        gestureQuest = j.State.Records.First(r => r.IsActive && r.Id % 4 == 1 && table.Quest(r.Id) != null).Id;
-        j.C.SetSubTab(1); j.C.SelectQuest(gestureQuest); j.Pass(40);
+        gestureQuest.Value = j.State.Records.First(r => r.IsActive && r.Id % 4 == 1 && table.Quest(r.Id) != null).Id;
+        j.C.SetSubTab(1); j.C.SelectQuest(gestureQuest.Value); j.Pass(40);
         var places = Places(j.Native.Window);
         PressGestures.Compare(JournalSide, places.Where(p => p.What is "Tab 1" or "SubTab 0" or "Filter" or "Check" or "Action 0" or "Settings" or "Close" || p.What.StartsWith("Row"))
             .ToList(), RestX, RestY, "Check", 2);   // see above

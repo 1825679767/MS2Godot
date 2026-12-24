@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc shop (uishopdialog) run by its own ActionScript with UIShopDialog's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
-public class ShopTests
+public partial class ShopTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -55,7 +55,7 @@ public class ShopTests
     }
 
     static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
-        ShopProduct[] products = null, NpcShopEventValues events = null)
+        ShopProduct[] products = null, NpcShopEventValues events = null, bool newTab = false)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
         if (events != null) c.ShopEvents = events;
@@ -65,6 +65,8 @@ public class ShopTests
         var h = new UiHost(p, c, model) { Folder = folder };
         var header = Header();
         header.ShopType = shopType;
+        header.HasNewTab = newTab;
+        if (products != null) header.ProductCount = (ushort)products.Length;
         c.ReadShopInfo(header);
         beforeLoad?.Invoke(h);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
@@ -1722,6 +1724,44 @@ public class ShopTests
         Assert.That((stack.Type, stack.Extra, stack.ItemUid), Is.EqualTo((0x12, InventoryController.SellBox, 5005L)));
         Assert.That(stack.Msg, Is.EqualTo(Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_msg_quest_item_sell_stack"), names)));
         Assert.That(sent, Is.Empty);
+    }
+
+    /// <summary>The global client (0x140e576b0) has no error 7: its 14 is the full bag, 17 the lacking item; an unknown code is
+    /// shown as it was sent.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalErrorsFromSevenAreOneLower()
+    {
+        Packs();
+        var model = NewModel();
+        var (_, c) = Load(model);
+        var sounds = new List<string>();
+        var notices = new List<string>();
+        c.Sound = sounds.Add;
+        c.SystemNotice = notices.Add;
+        string[] Show(bool gms2, int error)
+        {
+            c.IsGms2 = gms2;
+            notices.Clear(); sounds.Clear();
+            c.OnShopPacket(ShopPacket.Read(new Maple2.PacketLib.Tools.ByteReader(ShopPacket.WriteError(new ShopError(error, 9, 0)))));
+            return notices.Concat(sounds).ToArray();
+        }
+        string bag = "system_notice_error_warningBag";
+        Assert.That(Show(true, 14), Is.EqualTo(Show(false, 15)));
+        Assert.That(Show(true, 14), Does.Contain(bag));
+        Assert.That(Show(true, 15), Does.Not.Contain(bag));
+        string[] Unknown(int code) => new[] { Ms2.Quest.ClientFormat.Format(model.Tables.Common(0xcd), code) };
+        int known = 0;
+        for (int global = 1; global < 33; global++)
+        {
+            int ours = global < 7 ? global : global + 1;
+            var expected = Show(false, ours);
+            if (expected.SequenceEqual(Unknown(ours))) expected = Unknown(global);
+            else known++;
+            Assert.That(Show(true, global), Is.EqualTo(expected), $"error {global}");
+        }
+        Assert.That(known, Is.GreaterThan(20));
+        Assert.That(Show(true, 99), Is.EqualTo(Unknown(99)));
     }
 
     [Test]

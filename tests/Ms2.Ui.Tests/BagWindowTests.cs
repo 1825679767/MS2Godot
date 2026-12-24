@@ -54,6 +54,43 @@ public class BagWindowTests
 
     const double BarX = BagWindow.ScrollX + 12;
 
+    /// <summary>A part looks pressed until the held mouse has left it once; back on it, it is a part under the mouse again, with its tooltip.</summary>
+    [Test]
+    public void AHeldPartLooksPressedOnlyUntilTheMouseLeavesIt()
+    {
+        var b = new Bag();
+        b.W.MouseMove(20, 70);
+        b.W.MouseDown(20, 70);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((b.W.Hover, true)));
+        b.W.MouseMove(300, 20);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((BagHit.None, true)), "away");
+        b.W.MouseMove(20, 70);
+        Assert.That((b.W.Down, b.W.TooltipWaits), Is.EqualTo((BagHit.None, false)), "back");
+        Assert.That(b.W.Pressed, Is.EqualTo(b.W.Hover), "letting go is still its click");
+        b.W.MouseUp(20, 70, false);
+        b.W.MouseDown(20, 70);
+        Assert.That(b.W.Down, Is.EqualTo(b.W.Hover), "a new press");
+    }
+
+    /// <summary>No tooltip comes while a button is held; the part the button is let go on shows its own.</summary>
+    [Test]
+    public void ThePartAPressEndsOnIsHoveredAgain()
+    {
+        var b = new Bag();
+        b.Items.Add(1);
+        var told = new List<string>();
+        b.W.Hovered = (from, to) => told.Add($"{from.Part} {from.Index} > {to.Part} {to.Index} {(b.W.Pressing ? "held" : "free")}");
+        b.W.MouseMove(20, 70);
+        b.W.MouseDown(20, 70);
+        b.W.MouseMove(b.Mid(1).X, b.Mid(1).Y);
+        b.W.MouseUp(b.Mid(1).X, b.Mid(1).Y, false);
+        Assert.That(told, Is.EqualTo(new[] { "None 0 > Tab 0 free", "Tab 0 > Slot 1 held", "Slot 1 > Slot 1 free" }));
+        Assert.That(b.Take(), Is.Empty);
+        told.Clear();
+        b.ClickSlot(1);
+        Assert.That(told, Is.Empty, "a click where the mouse rests");
+    }
+
     [Test]
     public void EveryPartIsFoundAtItsPlace()
     {
@@ -316,10 +353,23 @@ public class BagWindowTests
         Assert.That(b.W.Candidates, Is.Empty, "the focus goes: the list closes");
     }
 
+    [Test]
+    public void TheSearchBoxsEdgeTakesTheCursorToo()
+    {
+        var b = new Bag();
+        b.W.MouseDown(BagWindow.SearchX + 3, BagWindow.SearchY + 3);
+        Assert.That(b.Sent, Does.Contain("focus True"));
+        b.W.MouseUp(BagWindow.SearchX + 3, BagWindow.SearchY + 3, false);
+        b.W.SearchFocusChanged(true);
+        b.Sent.Clear();
+        b.W.MouseDown(BagWindow.SearchX + 3, BagWindow.SearchY + 3);
+        Assert.That(b.Sent, Is.Empty, "it has the cursor already");
+    }
+
     /// <summary>A press on the list's scroll bar takes the focus from the field and leaves the list open: the next press beside it
     /// closes it, on the window or not, and so does a field that is emptied.</summary>
     [Test]
-    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened")] string how)
+    public void ACandidateListNeverStaysOpen([Values("window", "outside", "emptied", "reopened", "searched")] string how)
     {
         var b = new Bag();
         b.W.SearchChanged("a");
@@ -332,6 +382,7 @@ public class BagWindowTests
         Assert.That(b.W.Candidates.Count, Is.EqualTo(7), "its own scroll bar keeps it");
         if (how == "window") b.W.MouseDown(BagWindow.CountX + 5, BagWindow.CountY + 5);
         else if (how == "outside") b.W.PressedOutside();
+        else if (how == "searched") b.I.FocusWindow(true);   // the enter key's search, the mouse still on the list
         else b.I.ClearSearch();
         Assert.That(b.W.Candidates, Is.Empty);
     }

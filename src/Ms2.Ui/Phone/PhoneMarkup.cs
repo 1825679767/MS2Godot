@@ -73,7 +73,7 @@ public static class PhoneMarkup
     /// <summary>A line without its spaces, dot and dash; null when nothing is left.</summary>
     static Raw? Cut(string text, HtmlFormat[] formats, int from, int to, uint color)
     {
-        bool setIn = false, dot = false, goes = false;
+        bool setIn = false, dot = false, goes = false, spaced = false;
         string icon = null;
         var runs = new List<PhoneRun>();
         var piece = new System.Text.StringBuilder();
@@ -83,7 +83,14 @@ public static class PhoneMarkup
         while (to > from && Blank(text[to - 1]) && formats[to - 1].Image == null) to--;
         for (int i = from; i < to; i++)
         {
-            if (formats[i].Image is { } image) { icon ??= image.Src ?? ""; continue; }
+            if (formats[i].Image is { } image)
+            {
+                // a picture before the text is the line's own, any other stands where it is
+                string name = image.Src ?? "";
+                if (runs.Count == 0 && piece.Length == 0) icon ??= name;
+                else if (name.Length > 0) { End(); runs.Add(new PhoneRun("", of, name)); }
+                continue;
+            }
             char c = text[i];
             if (piece.Length == 0 && runs.Count == 0)
             {
@@ -91,8 +98,13 @@ public static class PhoneMarkup
                 if (c == '\u2022' && !dot) { dot = true; continue; }
                 if (c == '-' && setIn && !dot && i + 1 < to && !char.IsDigit(text[i + 1])) { goes = true; continue; }
             }
-            uint now = formats[i].Color is { } own ? Readable(own) : color;
+            // a link is not something that is "not now", whatever its colour is on the original's paper
+            uint now = !string.IsNullOrEmpty(formats[i].Url) ? PhoneKit.Gold : formats[i].Color is { } own ? Readable(own) : color;
             if (now != of) { End(); of = now; }
+            // the texts have a space before a coloured name and one inside it
+            bool space = Blank(c);
+            if (space && spaced) continue;
+            spaced = space;
             piece.Append(c == '\u00a0' ? ' ' : c);
         }
         End();

@@ -210,6 +210,20 @@ public sealed class HomemadeCubeActionTests
         Assert.That((d5.Outcome, d5.SubState), Is.EqualTo((HomemadeCubeActionState.UseOutcome.EnterState, HomemadeState.SubFeed)));
     }
 
+    /// <summary>The global client's vfunc_2 (0x1404fe1f0): with content 0x3b shut down the cubes of somebody else's home are refused, the
+    /// own ones work.</summary>
+    [TestCase(false, false, HomemadeCubeActionState.UseOutcome.EnterState)]
+    [TestCase(true, true, HomemadeCubeActionState.UseOutcome.EnterState)]
+    [TestCase(true, false, HomemadeCubeActionState.UseOutcome.Shutdown)]
+    public void AShutDownHomemadeCubeIsRefusedInSomebodyElsesHome(bool shutdown, bool ownHome, HomemadeCubeActionState.UseOutcome expected)
+    {
+        var cubes = new FunctionCubes();
+        var ready = cubes.Place(1, 5, MakeCubeObject(8, recipeId: 60000011), 50400191, 100L, Vector3.Zero);
+        cubes.Apply(new FunctionCubeState(ready.Id, 2, false));
+        var d = new HomemadeCubeActionState().DecideUse(cubes, ready.Id, false, 0, 0, true, 0, 0, riding: false, curStateId: 1, shutdown, ownHome);
+        Assert.That(d.Outcome, Is.EqualTo(expected));
+    }
+
     [Test]
     public void StateHomemadeAnimationsPacketsAndLifeSkillRepliesMatchClientOnKmsAndGms2()
     {

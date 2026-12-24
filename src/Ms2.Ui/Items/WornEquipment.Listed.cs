@@ -9,6 +9,22 @@ public sealed partial class WornEquipment
     /// <summary>CItemData::IsAvatarColorItem (@0x14053cf00, itemdata.cpp:744): the avatar colour item.</summary>
     public const int AvatarColorItemId = 0x9a1d21;
 
+    static readonly Ms2.Formats.Pack.PackCache<int[]> skinItems = new();
+
+    /// <summary>
+    /// The item whose palette the skin colours come from: the avatar colour item, and in the global client the gender's base item
+    /// of the slot SK (GMS2 UIBeautyShopDialog @0x140d019b0 asks CItemDefaultData @0x14035d1b0; the older global data has no
+    /// item 10100001 at all). gender: 0 male, 1 female.
+    /// </summary>
+    public static int SkinColorItem(Ms2.Formats.Pack.PackSet packs, int gender)
+    {
+        if (packs == null || gender is not (0 or 1)) return AvatarColorItemId;
+        int id = skinItems.GetValue(packs, static p => LobbyFeatures.RegionOf(p) == 2
+            ? new[] { FaceEmotion.DefaultItem(p, 0, "SK"), FaceEmotion.DefaultItem(p, 1, "SK") }
+            : new int[2])[gender];
+        return id != 0 ? id : AvatarColorItemId;
+    }
+
     /// <summary>
     /// CItemData::IsCustomizable (@0x14053e170, itemdata.cpp:1286): a model whose colour is on (ItemModelHead flag10) with a
     /// palette (+0x14, FUN_140547250) and not more than one default colour (flag11, FUN_140547230).

@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -19,12 +20,12 @@ public partial class QuestWindowMovieTests
     const int PlayerLevel = 45, Field = 2000062;
     static readonly string[] EveryButton = { "giveup", "gotoNpc", "gotoDungeon", "gotoReEntry", "gotoDispatch", "partyFind", "partyFindCancel" };
 
-    static (object Packs, QuestTable Table) loaded;
+    static readonly PerDataSet<(object Packs, QuestTable Table)> loaded = new();
     /// <summary>The quest table of the packs, read once: nothing writes in it.</summary>
     static QuestTable Quests(Ms2.Formats.Pack.PackSet packs)
     {
-        if (loaded.Packs != (object)packs) loaded = (packs, QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f)));
-        return loaded.Table;
+        if (loaded.Value.Packs != (object)packs) loaded.Value = (packs, QuestTable.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f)));
+        return loaded.Value.Table;
     }
 
     /// <summary>One of the two journals: its controller, its player and what it told and asked.</summary>
@@ -35,11 +36,12 @@ public partial class QuestWindowMovieTests
         public Player P;
         public UiHost H;
         public QuestWindowHost Native;
+        public PhoneQuestHost Phone;
         public object CanAdd;
         public readonly List<string> Said = new();
-        AsDisplayObject Entity => (AsDisplayObject)H.Entity;
+        public AsDisplayObject Entity => (AsDisplayObject)H.Entity;
 
-        public static Journal Open(bool native, bool factions)
+        public static Journal Open(bool native, bool factions, bool phone = false)
         {
             var packs = TestData.Packs(DataSets.Dir());
             var table = Quests(packs);
@@ -52,7 +54,12 @@ public partial class QuestWindowMovieTests
             // the buttons a quest has go by its number, so that every count and every button comes up
             j.C = new QuestDialogController { Log = log, Detail = new QuestDetailContext { FieldId = Field, Buttons = (d, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray() } };
             j.C.PlaySound = name => j.Said.Add("sound " + name);
-            if (native) { j.Native = new QuestWindowHost(j.C); j.P = j.Native.Player; }
+            if (phone)
+            {
+                j.Phone = new PhoneQuestHost(j.C, new PhoneQuestWindow(new PhoneKit(new PhoneMetrics(PhonePartsTests.Phone, PhoneQuestWindow.LayoutWidth), new PhonePartsTests.Letters())));
+                j.P = j.Phone.Player;
+            }
+            else if (native) { j.Native = new QuestWindowHost(j.C); j.P = j.Native.Player; }
             else (_, j.P) = TestData.Movies(packs).Open(j.C.Movie, r => { r.Budget = 200_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
             (j.P.StageW, j.P.StageH) = (1920, 1080);
             var strings = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
@@ -87,7 +94,7 @@ public partial class QuestWindowMovieTests
 
         public void Pass(int ticks)
         {
-            for (int i = 0; i < ticks; i++) { P.Tick(); if (Native is { Running: true }) Native.Advance(1.0 / 60); }
+            for (int i = 0; i < ticks; i++) { P.Tick(); if (((NativeWindowHost)Native ?? Phone) is { Running: true } host) host.Advance(1.0 / 60); }
         }
 
         (double X, double Y) On(double x, double y) => (Entity.x + x, Entity.y + y);
@@ -371,11 +378,11 @@ public partial class QuestWindowMovieTests
 
     /// <summary>The quest book sent anew closes the journal, in the time the close motion takes.</summary>
     [Test, GameData]
-    public void ANewQuestBookClosesBoth()
+    public void ANewQuestBookClosesEveryJournal()
     {
-        foreach (bool native in new[] { false, true })
+        foreach (string which in new[] { "movie", "window", "phone" })
         {
-            var j = Journal.Open(native, false);
+            var j = Journal.Open(which == "window", false, which == "phone");
             var book = new Ms2.Net.Packets.QuestBook();
             var listeners = new QuestEventListeners { QuestLog = () => j.C };
             book.Reloaded += listeners.Reloaded;
@@ -383,10 +390,130 @@ public partial class QuestWindowMovieTests
             Assert.That(j.C.IsClosed, Is.False);
             book.Apply(new Ms2.Net.Packets.QuestMessage.Load(new List<Ms2.Net.Packets.QuestRecord>()));
             for (int i = 0; i < 120 && !j.C.IsClosed; i++) j.Pass(1);
-            Assert.That(j.C.IsClosed, native ? "the window closes" : "the movie closes");
+            Assert.That(j.C.IsClosed, "the " + which + " closes");
             listeners.Reloaded();        // a closed one stays closed
             listeners.Party(0x1e);
         }
+    }
+
+    /// <summary>The journal for fingers fills the stage: it stays at its corner on every stage, where a dialog would be put in the
+    /// middle and kept off the edge.</summary>
+    [Test, GameData]
+    public void ThePhonesJournalStaysAtTheScreensCorner()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.Pass(120);
+        Assert.That((j.Entity.x, j.Entity.y), Is.EqualTo((0.0, 0.0)));
+        j.C.Layout(1560, 720);
+        Assert.That((j.Entity.x, j.Entity.y), Is.EqualTo((0.0, 0.0)));
+    }
+
+    [Test, GameData]
+    public void APartySearchTurnsTheButtonOverInThePhonesJournal()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        bool searching = false;
+        j.C.Detail.Buttons = (_, _) => new[] { searching ? "partyFindCancel" : "partyFind" };
+        var quests = j.Phone.Window.Quests;
+        quests.PickRow(Enumerable.Range(0, quests.RowCount).First(i => quests.Row(i).Renderer == QuestWindowState.QuestRow));
+        j.Pass(4);
+        Assert.That(j.C.GetSelectedID(), Is.Not.Zero);
+        string Buttons() => string.Join(" ", quests.Actions.Select(a => a.Name));
+        Assert.That(Buttons(), Is.EqualTo("partyFind"));
+        foreach (bool on in new[] { true, false })
+        {
+            searching = on;
+            new QuestEventListeners { QuestLog = () => j.C }.Party(0x1e);
+            j.Pass(4);
+            Assert.That(Buttons(), Is.EqualTo(on ? "partyFindCancel" : "partyFind"));
+        }
+    }
+
+    /// <summary>A player whose one quest can move on.</summary>
+    sealed class Moving(IQuestState all, int id) : IQuestState
+    {
+        public QuestRecord Now = all.Get(id);
+        public IReadOnlyList<QuestRecord> Records => all.Records.Select(q => q.Id == id ? Now : q).ToList();
+        public QuestRecord Get(int questId) => questId == id ? Now : all.Get(questId);
+        public bool CanStart(int questId) => all.CanStart(questId);
+        public int PlayerLevel => all.PlayerLevel;
+        public long CharacterId => all.CharacterId;
+        public bool NpcFieldOpen(int npcId, int fieldId) => all.NpcFieldOpen(npcId, fieldId);
+    }
+
+    /// <summary>A goal's count goes on while the phone's journal shows its quest: the row and the goal say so, the place in the texts
+    /// stays, and with the last one the quest has the sign of a ready one. Nothing is asked of the client for it.</summary>
+    [Test, GameData]
+    public void AGoalsCountGoesOnInThePhonesJournal()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        var table = j.C.Log.Table;
+        var q = j.State.Records.First(q => q.IsActive && !q.Complete && table.Quest(q.Id).Type == 0 && table.Quest(q.Id).Conditions is { Count: > 0 } c && c[0].Goal > 1);
+        var state = new Moving(j.State, q.Id);
+        j.C.Log.State = state;
+        var (goals, w) = (table.Quest(q.Id).Conditions, j.Phone.Window);
+        j.C.SelectQuest(q.Id);
+        j.Pass(30);
+        Assert.That(w.Quests.Id, Is.EqualTo((uint)q.Id));
+        string Row() { w.Settle(); return w.List.Find("quest " + q.Id).Texts[1].Text; }
+        string Count() { w.Settle(); return w.Detail.Find("count 0").Label; }
+        string Sign() { w.Settle(); return string.Join(" ", w.Detail.Parts.Concat(w.Detail.List.Parts).First(p => p.Name == "state picture").Icons.Select(i => i.Name)); }
+        var listeners = new QuestEventListeners { QuestLog = () => j.C, Data = table.Quest };
+        Assert.That(Count(), Is.EqualTo("0/" + goals[0].Goal));
+        string sign = Sign();
+        j.Take();
+
+        var counts = new long[goals.Count];
+        counts[0] = 1;
+        state.Now = q with { Progress = counts };
+        listeners.Progress(q.Id);
+        j.Pass(2);
+        Assert.That(Count(), Is.EqualTo("1/" + goals[0].Goal));
+        Assert.That(Row(), Does.EndWith("1 of " + goals[0].Goal));
+        Assert.That(Sign(), Is.EqualTo(sign));
+
+        state.Now = q with { Progress = goals.Select(g => (long)g.Goal).ToArray(), Complete = true };
+        listeners.Progress(q.Id);
+        j.Pass(2);
+        Assert.That(Sign(), Is.Not.EqualTo(sign));
+        Assert.That(j.Take(), Is.Empty);
+    }
+
+    /// <summary>The number beside the tracked quests, before the tracker is there, is asked for at each layout.</summary>
+    [Test, GameData]
+    public void TheTrackersLimitMakesNothing()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.C.Guide = static () => null;
+        var most = j.Phone.Window.MostTracked;
+        int n = most();
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) n = Math.Max(n, most());
+        Assert.That((GC.GetAllocatedBytesForCurrentThread() - bytes, n), Is.EqualTo((0L, new QuestGuideController().MaxCount)));
+    }
+
+    /// <summary>However long the goal's text is, the row says how far it is.</summary>
+    [Test, GameData]
+    public void ALongGoalKeepsItsCountInTheRow()
+    {
+        var j = Journal.Open(false, false, phone: true);
+        j.Pass(30);
+        var w = j.Phone.Window;
+        int cut = 0, seen = 0;
+        for (int i = 0; i < w.Quests.RowCount; i++)
+        {
+            w.List.List.Scroll.Jump(w.List.List.Content / w.Quests.RowCount * i); w.Mark(w.List); w.Settle();
+            if (w.Quests.Row(i) is not { Id: > 0 } n || w.List.Find("quest " + n.Id) is not { Texts.Count: > 1 } p) continue;
+            var (_, ready, next) = w.Notes.Of((int)n.Id);
+            if (ready || next < 0 || w.Notes.Goal((int)n.Id, next) is not { Counted: true } g) continue;
+            seen++;
+            var note = p.Texts[1];
+            if (note.Text.Contains('\u2026')) cut++;
+            Assert.That(note.Text, Does.EndWith($"{g.Count} of {g.Goal}"));
+            Assert.That(note.X + w.Kit.Width(note.Text, note.Size), Is.LessThanOrEqualTo(p.Box.Right));
+        }
+        TestContext.Out.WriteLine($"rows with a count {seen}, cut {cut}");
+        Assert.That(cut, Is.Positive);
     }
 
     [Test, GameData]

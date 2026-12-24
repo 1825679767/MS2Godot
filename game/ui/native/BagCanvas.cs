@@ -72,8 +72,8 @@ public sealed partial class BagCanvas : NativeWindowCanvas
 
     string StateOf(BagHit hit) => StateOf(hit, win.Enabled(hit));
     string StateOf(BagHit hit, bool enabled) =>
-        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Pressed == hit ? "down" : "over";
-    string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Pressed == hit ? "selected_down" : "selected_over";
+        !enabled ? "disabled" : win.Hover != hit ? "up" : win.Down == hit ? "down" : "over";
+    string SelectedStateOf(BagHit hit) => win.Hover != hit ? "selected_up" : win.Down == hit ? "selected_down" : "selected_over";
 
     protected override bool Moves => expandFrame >= 0;
 
@@ -336,7 +336,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
             {
                 // the hint stands where the field's own text begins, at its own size
                 var t = pics.Get(Field, 0).Texts;
-                if (t.Count > 0) DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)BagWindow.SearchWidth - 20, t[0].Rect.Size.Y)) }, assets.Str("$s_inventory_search"), at, HintColor);
+                if (t.Count > 0) DrawText(search, t[0] with { Rect = new Rect2(t[0].Rect.Position, new Vector2((float)BagWindow.SearchWidth - 20, t[0].Rect.Size.Y)), Style = t[0].Style.AsInput() }, assets.Str("$s_inventory_search"), at, HintColor);
             }
         }
         Show(go, StateOf(new BagHit(BagPart.SearchGo), true));

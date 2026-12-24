@@ -594,6 +594,12 @@ public sealed partial class RemoteLayer
         return HeldOfCharacter(characterId) != null;
     }
 
+    /// <summary>A leaving PC's magic guide goes with it and ends its magics (PC::vfunc_14, <see cref="SkillMagicGuides.OwnerLeft"/>).</summary>
+    void DropMagicGuide(Remote gone)
+    {
+        if (MagicGuides.OwnerLeft(gone.CharacterId) is { } g) RemoveMagicCaster(g.TagId);
+    }
+
     /// <summary>The skill guide remove's RemoveCasterModels(tag, 1, 1) on the other players' magics.</summary>
     public int RemoveMagicCaster(long tagId) => remoteMagics.RemoveCaster(tagId);
 

@@ -12,10 +12,10 @@ public partial class HudScene
     bool questArtBroken;                 // the player's UI packs lack a part of the native window
 
     /// <summary>Starts to lay the pictures out on a worker, at the session's first open: not at the field load, whose memory they would
-    /// add to for players who never open the journal or have the original one.</summary>
+    /// add to for players who never open the journal or have the original one. The journal for fingers has its own pictures.</summary>
     void PrepareQuestArt()
     {
-        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null)
+        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null && !QuestPhoneChosen)
             questArtStarted = Native.NativeWindowArt.Start(assets, Native.QuestCanvas.Movie, Native.QuestCanvas.Ask);
     }
 
@@ -43,6 +43,7 @@ public partial class HudScene
     /// native one turns out to lack a part.</summary>
     MovieDialog OpenQuestMovie(QuestDialogController c)
     {
+        if (OpenQuestPhone(c) is { } phone) return phone;
         var art = QuestArt();
         var native = art == null ? null : new QuestWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
@@ -53,6 +54,46 @@ public partial class HudScene
                 if (questLog == m && IsInsideTree()) OpenQuestLog();
             }));
         return m;
+    }
+
+    bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
+
+    bool QuestPhoneChosen => !questPhoneBroken && PhoneUi.Chosen(GetWindow());
+
+    /// <summary>The journal laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
+    MovieDialog OpenQuestPhone(QuestDialogController c)
+    {
+        if (!QuestPhoneChosen) return null;
+        if (PhoneUi.For(assets, GetWindow(), PhoneQuestWindow.LayoutWidth) is not { } set) return null;
+        var host = new PhoneQuestHost(c, new PhoneQuestWindow(set.Kit()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        if (m.View == null) return m;
+        m.View.ShowNative(new Native.PhoneQuestCanvas(host, assets, set, m.View.ResolveImage, what =>
+        {
+            GD.PushWarning($"quest journal: the desktop's window opens, the phone's lacks a picture ({what})");
+            questPhoneBroken = true;
+            if (questLog == m && IsInsideTree()) OpenQuestLog();
+        }));
+        return m;
+    }
+
+    /// <summary>The journal for fingers while it is open.</summary>
+    PhoneQuestWindow PhoneQuests =>
+        questLog != null && questLogSide is { IsClosed: false } && questLog.View?.Native is Native.PhoneQuestCanvas c ? c.Window : null;
+
+    /// <summary>Lays the open journal for fingers out for the screen as it is now, on the lists and the quest that it shows.</summary>
+    void RelayoutPhoneQuests()
+    {
+        if (PhoneQuests is not { } open) return;
+        var quests = open.Quests;
+        (questLogSide.OpenTab, questLogSide.OpenSubTab) = (quests.Tab, quests.SubTab);
+        int row = quests.SelectedId, shown = (int)quests.Id;
+        DropQuestLog();
+        PrepareQuestArt();
+        ShowQuestLog();
+        // not as the quest to open on: that one chooses its own lists
+        if (row != 0) questLogSide.ScrollToQuest(row);
+        if (shown != 0 && shown != row) questLogSide.SelectQuest(shown);      // its chapter is closed
     }
 
     /// <summary>A point of the native quest journal (its own coordinates) on its stage.</summary>

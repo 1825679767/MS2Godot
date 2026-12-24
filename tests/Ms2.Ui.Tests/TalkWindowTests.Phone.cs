@@ -12,7 +12,7 @@ public partial class TalkWindowTests
 
     static (TalkPhoneWindow Window, PhoneKit Kit) NewPhone(PhoneScreen? screen = null, double text = 1)
     {
-        var kit = new PhoneKit(new PhoneMetrics(screen ?? Phone, 1920, text), new PhonePartsTests.Letters());
+        var kit = new PhoneKit(new PhoneMetrics(screen ?? Phone, TalkPhoneWindow.ReferenceWidth, text), new PhonePartsTests.Letters());
         return (new TalkPhoneWindow(kit), kit);
     }
 
@@ -33,7 +33,9 @@ public partial class TalkWindowTests
         (t.Player.StageW, t.Player.StageH) = (s.Width, s.Height);
         Assert.That(t.Host.Load(), Is.True);
         host.Place(0, 0, 1);
-        t.Tick = () => host.Advance(1 / 60.0);
+        double now = 0;
+        window.Clock = () => now;
+        t.Tick = () => { now += 1 / 60.0; host.Advance(1 / 60.0); };
         for (int i = 0; i < 60 && !t.C.IsLoaded; i++) t.Run(1);
         window.Settle();
         return (t, window);
@@ -61,11 +63,14 @@ public partial class TalkWindowTests
         t.Log.Add("no " + name);
     }
 
+    /// <summary>Frames after which a tap is one of its own. A sooner one belongs to the tap before it, where the original would act twice.</summary>
+    const int Later = 24;
+
     /// <summary>A tap beside what the player does in the original for the same answer.</summary>
     static readonly (string Name, Action<Talk> Original, Action<Talk, TalkPhoneWindow> Phone)[] Taps =
     {
         ("the yellow button", t => t.Click(1380, 1170), (t, w) => Tap(t, w, "next")),
-        ("the yellow button twice", t => { t.Click(1380, 1170); t.Run(2); t.Click(1380, 1170); }, (t, w) => { Tap(t, w, "next"); Tap(t, w, "next"); }),
+        ("the yellow button twice", t => { t.Click(1380, 1170); t.Run(Later); t.Click(1380, 1170); }, (t, w) => { Tap(t, w, "next"); t.Run(Later); Tap(t, w, "next"); }),
         ("the grey button", t => t.Click(1200, 1170), (t, w) => Tap(t, w, "end")),
         ("the next key", t => t.C.Key(TalkCinematicController.TalkKey.Next), (t, _) => t.C.Key(TalkCinematicController.TalkKey.Next)),
         ("the end key", t => t.C.Key(TalkCinematicController.TalkKey.End), (t, _) => t.C.Key(TalkCinematicController.TalkKey.End)),
@@ -73,7 +78,7 @@ public partial class TalkWindowTests
         ("down and next", t => { t.C.Key(TalkCinematicController.TalkKey.Down); t.Run(1); t.C.Key(TalkCinematicController.TalkKey.Next); },
             (t, _) => { t.C.Key(TalkCinematicController.TalkKey.Down); t.Run(1); t.C.Key(TalkCinematicController.TalkKey.Next); }),
         ("the second card", t => t.Click(900, ChoiceY(1)), (t, w) => Tap(t, w, "choice 1")),
-        ("the second card twice", t => { t.Click(900, ChoiceY(1)); t.Click(900, ChoiceY(1)); }, (t, w) => { Tap(t, w, "choice 1"); Tap(t, w, "choice 1"); }),
+        ("the second card twice", t => { t.Click(900, ChoiceY(1)); t.Run(Later); t.Click(900, ChoiceY(1)); }, (t, w) => { Tap(t, w, "choice 1"); t.Run(Later); Tap(t, w, "choice 1"); }),
     };
 
     [Test]
@@ -259,6 +264,67 @@ public partial class TalkWindowTests
         w.MouseDown(2000, 1300);
         w.MouseUp(2000, 1300, false);
         Assert.That(sent, Has.One.EqualTo("onNext"));
+    }
+
+    /// <summary>Quick taps go through the pages as quickly, but one too many does not answer the page that asks.</summary>
+    [Test]
+    public void QuickTapsTurnThePagesAndAnswerNone()
+    {
+        var (w, _) = NewPhone();
+        const int pages = 3;
+        int at = 0, answered = 0;
+        double now = 0;
+        w.Clock = () => now;
+        void Show() => w.SetPage(new() { Script = "Page " + at, Button = at < pages - 1 ? "Next\nSpace|Close\nESC" : "Accept\nSpace|Decline\nESC", At = at, Count = pages, Turns = at < pages - 1 });
+        w.Stage.Report = (what, _) => { if (what != "onNext") return; if (at < pages - 1) { at++; Show(); } else answered++; };
+        Show();
+        void Quick() { w.MouseDown(2000, 1300); w.MouseUp(2000, 1300, false); w.Advance(0.1); now += 0.1; }
+        for (int i = 1; i < pages; i++) { Quick(); Assert.That(at, Is.EqualTo(i), "a quick tap turns the page"); }
+        Quick();
+        Assert.That(answered, Is.Zero, "the tap too many does not answer");
+        now += 1;
+        Quick();
+        Assert.That(answered, Is.EqualTo(1), "a later tap answers");
+    }
+
+    /// <summary>A title without a picture keeps two gaps from the bar's edge on every screen, also where the sizes round down.</summary>
+    [TestCase(3120, 1440, 512), TestCase(2560, 1600, 276), TestCase(1280, 720, 210)]
+    public void TheTitleKeepsItsDistance(int width, int height, int dpi)
+    {
+        var (w, _) = NewPhone(new PhoneScreen(width, height, dpi, Left: 60));
+        w.SetPage(new() { Npc = "Harbour Master", Script = "One", Button = "Next" });
+        w.Settle();
+        var bar = w.Areas.First(a => a.Find("title") != null);
+        Assert.That(bar.Find("title").Texts[0].X - bar.Box.X, Is.GreaterThanOrEqualTo(2 * w.M.Gap));
+    }
+
+    /// <summary>A quest's name is never cut: the longest of the data stand on three lines, clear of the items under them.</summary>
+    [Test]
+    public void TheLongestQuestNamesStandOnThreeLines()
+    {
+        const string name = "Defeat monsters in Phantoma Cyborg Center or elsewhere by slamming down trucks or by picking up and throwing phone booths";
+        var (w, _) = NewPhone();
+        w.SetPage(new() { Script = "One", Button = "Accept\nSpace|Decline\nESC", Quest = new(name, TalkQuestState.Available, ""), Reward = new() { Title = "Reward", Items = { "item" } } });
+        w.Settle();
+        var lines = w.Side.Parts.Where(p => p.Name.StartsWith("quest ")).ToList();
+        Assert.That(string.Join(' ', lines.Select(p => p.Label)), Is.EqualTo(name));
+        Assert.That((lines.Count, lines[0].LabelSize), Is.EqualTo((3, w.M.Least)));
+        Assert.That(lines[0].Box.Y, Is.GreaterThan(w.Side.Box.Y));
+        Assert.That(lines[^1].Box.Bottom, Is.LessThan(w.Side.Parts.First(p => p.Row == "items").Box.Y));
+    }
+
+    /// <summary>Only a page that does nothing but turn takes the second of two quick taps. An accept can stand on any page of a script,
+    /// and what it, a boat ride or the roulette starts is not to be started unread.</summary>
+    [Test]
+    [GameData]
+    public void OnlyAPageThatTurnsTakesQuickTaps([ValueSource(nameof(Kinds))] int kind)
+    {
+        var page = Page(kind);
+        (page.Page, page.Pages) = (1, 3);
+        var (_, w) = OpenPhone(page, kind, c => Setup(c, kind));
+        w.Settle();
+        var next = w.Areas.Select(a => a.Find("next")).FirstOrDefault(p => p != null);
+        Assert.That(next?.Again ?? false, Is.EqualTo(kind == 4));
     }
 
     /// <summary>The time until the controller hears of a reward that stands already draws nothing, and then nobody counts any more.</summary>

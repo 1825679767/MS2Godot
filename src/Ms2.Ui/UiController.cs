@@ -449,12 +449,16 @@ public abstract class UiController
     {
         if (LayerPlace != 0) return;
         LayerPlace = System.Threading.Interlocked.Increment(ref layerClock);
-        if (ListedType != 0) Model.ListOpenDialog(ListedType);   // uidialog.cpp:589: s_openDialogs.AddHead(vfunc_48())
+        if (ListedType != 0 && ListedLast) Model.ListOpenDialogLast(ListedType);
+        else if (ListedType != 0) Model.ListOpenDialog(ListedType);   // uidialog.cpp:589: s_openDialogs.AddHead(vfunc_48())
     }
 
     /// <summary>vfunc_48 of a dialog whose constructor sets m_164 (+0x164, uidialog.h:148): its open puts the type at the head of
     /// s_openDialogs (<see cref="UiModel.OpenDialogHead"/>); 0 = a dialog that does not register.</summary>
     public virtual int ListedType => 0;
+    /// <summary>The dialog is part of another window and never the front one: a shop, a trade or the bank that is open keeps saying
+    /// what the bag's items are for.</summary>
+    protected virtual bool ListedLast => false;
 
     /// <summary>BringToFront (:769), UIDialog::vfunc_78 on the movie's OnTopMostLayer (uidialog.cpp:809, :891): a dialog in
     /// the list moves to its tail, so a clicked dialog is the first its layer asks. The other half of vfunc_78 moves the
@@ -463,7 +467,7 @@ public abstract class UiController
     {
         if (LayerPlace == 0) return;
         LayerPlace = System.Threading.Interlocked.Increment(ref layerClock);
-        if (ListedType != 0) Model.RaiseOpenDialog(ListedType);
+        if (ListedType != 0 && !ListedLast) Model.RaiseOpenDialog(ListedType);
     }
 
     /// <summary>vfunc_9 (uiswfentity.cpp:193): the entity (m_30) is shown. The key walk asks only shown entities.</summary>
@@ -571,8 +575,44 @@ public abstract class UiController
     protected (float X, float Y) Position() =>
         ((float)Rt.ToNumber(Host.Get(Host.Entity, "x")), (float)Rt.ToNumber(Host.Get(Host.Entity, "y")));
 
+    /// <summary>Ours: the dialog's window covers the whole stage. It stays at the corner, and its place is not written over the one
+    /// the player gave the desktop's window.</summary>
+    protected virtual bool CoversStage => false;
+
     /// <summary>ASDisplayObject::SetPositionFloat (asdisplayobject.cpp:195) of m_30.</summary>
-    void SetPosition(float x, float y) { Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
+    void SetPosition(float x, float y) { if (CoversStage) (x, y) = (0, 0); Host.Set(Host.Entity, "x", (double)x); Host.Set(Host.Entity, "y", (double)y); }
+
+    /// <summary>The opening motion runs: the movie keeps its tween in a private slot, a window drawn natively in a public one.</summary>
+    bool Opening => closeState == 0 && (!Rt.IsNullish(GetTweenSlot(Host.Entity, ref mainSlotCache, "m_openTween"))
+                                        || !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween")));
+
+    /// <summary>
+    /// The place beside another window. The client docks in vfunc_66, before startOpen takes the height the opening motion comes
+    /// to rest at (uidialog.cpp:701-704). A window placed here while its motion runs already gave that height, so the motion ends,
+    /// the window is placed, and it opens from there.
+    /// </summary>
+    void Dock(float x, float y)
+    {
+        bool opening = Opening;
+        if (opening) Host.Invoke("stopOpenTweens");
+        SetPosition(x, y);
+        if (opening) StartOpenMotion();
+    }
+
+    /// <summary>Where the window stands, or comes to rest when its opening motion still runs (the motion ends there).</summary>
+    public (float X, float Y) RestPosition()
+    {
+        if (Opening) Host.Invoke("stopOpenTweens");
+        return Position();
+    }
+
+    /// <summary>The window opens where the one it replaces stood, so it keeps its place beside a shop or a storage.</summary>
+    public void TakePlace((float X, float Y) place)
+    {
+        if (Host?.Entity == null) return;
+        Dock(place.X, place.Y);
+        if (hasOpenPos) openPos = place;
+    }
 
     /// <summary>
     /// The width FUN_141275c30 takes for a window: its m_panel member's width rounded up (ASDisplayObject::GetWidthCeil,
@@ -591,6 +631,7 @@ public abstract class UiController
     internal float WindowClampWidth()
     {
         if (Host?.Entity == null) return 0f;
+        if (CoversStage) return (float)Host.Player.StageW;
         float w = WindowWidth();
         if (w <= 0f) w = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
         if (FindCloseButton() is AsObject close)
@@ -607,6 +648,7 @@ public abstract class UiController
     internal float WindowClampHeight()
     {
         if (Host?.Entity == null) return 0f;
+        if (CoversStage) return (float)Host.Player.StageH;
         float h = 0f;
         if (Host.Get(Host.Entity, "m_panel") is AsObject panel)
             h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(panel, "height")));
@@ -693,6 +735,7 @@ public abstract class UiController
         (float X, float Y) leftOffset = default, (float X, float Y) rightOffset = default)
     {
         if (left?.Host?.Entity == null || right?.Host?.Entity == null) return;
+        if (left.CoversStage || right.CoversStage) return;      // nothing is beside a window over the whole stage
         float leftWidth = left.WindowWidth(), rightWidth = right.WindowWidth();
         var (x, y) = leftPlace;
         int stageWidth = Rt.ToInt32(left.Host.Get(left.Host.Player.Stage, "stageWidth"));
@@ -702,9 +745,9 @@ public abstract class UiController
         {
             x += overflow;
             x -= (stageWidth - both) * 0.5f;
-            left.SetPosition(x + leftOffset.X, y + leftOffset.Y);
+            left.Dock(x + leftOffset.X, y + leftOffset.Y);
         }
-        right.SetPosition(x + leftWidth + rightOffset.X, y + rightOffset.Y);
+        right.Dock(x + leftWidth + rightOffset.X, y + rightOffset.Y);
     }
 
     /// <summary>
@@ -713,10 +756,10 @@ public abstract class UiController
     /// </summary>
     protected void PlaceLeftOf(UiController other)
     {
-        if (Host?.Entity == null || other?.Host?.Entity == null) return;
+        if (Host?.Entity == null || other?.Host?.Entity == null || CoversStage || other.CoversStage) return;
         var (x, y) = other.Position();
         float width = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
-        SetPosition(x - width, y);
+        Dock(x - width, y);
     }
 
     /// <summary>m_d8 (UIDialog::vfunc_66 @0x141924cb0, uidialog.cpp:597): the dialog's position as it opens, saved before
@@ -753,7 +796,7 @@ public abstract class UiController
     /// </summary>
     public virtual void SaveTransform()
     {
-        if (!IsDialog || Host.Entity == null || Host.Folder == null) return;
+        if (!IsDialog || Host.Entity == null || Host.Folder == null || CoversStage) return;
         var s = new DialogSettings(TypeName);
         bool bar = HasDragBar;
         if (bar) s.Set("transform", "editAlign", EditAlign);
@@ -826,7 +869,7 @@ public abstract class UiController
     {
         if (IsDialog && HasDragBar && !IsClosed)
         {
-            if (closeState == 0 && !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween"))) Host.Invoke("stopOpenTweens");
+            if (Opening) Host.Invoke("stopOpenTweens");
             var (x, y) = Position();
             var (fx, fy) = DialogTransform.Rescale(x, y, oldW, oldH, newW, newH);
             (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);

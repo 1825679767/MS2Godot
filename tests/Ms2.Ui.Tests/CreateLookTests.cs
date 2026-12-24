@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class CreateLookTests
 {
-    static CreateLook Made(int gender, out int job)
+    internal static CreateLook Made(int gender, out int job)
     {
         var packs = TestData.Packs(DataSets.Dir());
         var look = new CreateLook(packs, ColorPalettes.Of(packs), "en") { Rng = new Random(7) };
@@ -27,6 +27,26 @@ public class CreateLookTests
         Assert.That(job, Is.LessThan(200), "a job with default items");
         look.Create(gender, job, true);
         return look;
+    }
+
+    /// <summary>EquipColorInfo::EquipColorInfo (@0x140598b80): the request of an item without a palette (no makeup is one) names no
+    /// palette row; index 0 would be a palette's first, which a server refuses for it.</summary>
+    [Test, GameData]
+    public void AnItemWithoutAPaletteIsSentWithoutAColour()
+    {
+        int plain = 0;
+        foreach (int gender in new[] { 0, 1 })
+        {
+            var look = Made(gender, out _);
+            foreach (int makeup in look.SlotRows(EquipSlot.FD).Select(r => r.Id).Distinct())
+            {
+                look.Items[EquipSlot.FD] = makeup;
+                foreach (var e in CreateCharacter.DecodeItems(look.PacketItems()))
+                    if (e.Color.PaletteId == 0) { plain++; Assert.That(e.Color, Is.EqualTo(new EquipColor(default, default, default, -1, 0)), $"{e.Slot} {e.Id}"); }
+                    else Assert.That(e.Color.Index, Is.GreaterThanOrEqualTo(0), $"{e.Slot} {e.Id}");
+            }
+        }
+        Assert.That(plain, Is.GreaterThan(0));
     }
 
     [Test, GameData]

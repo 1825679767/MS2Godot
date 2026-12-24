@@ -1,6 +1,7 @@
 using System.Numerics;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
+using Ms2.Net.Replay;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
@@ -185,7 +186,7 @@ public class SkillMagicControlTests
         var r = new RemoteTagMagics { Guides = guides };
         Assert.That(r.OnGuideCreate(77, skill, magic, At, Facing, Tables(env).MagicPaths, T, null, Objects), Is.EqualTo(1),
             "vfunc_127: a CMagicModel per tag of a guide that is not the local player's");
-        Assert.That(g.Step(new Vector3(1, 0, 0), default, 1f), Is.False, "another player's guide moves by its sync only");
+        Assert.That(g.Step(new Vector3(1, 0, 0), default, 1f), Is.False, "the local move input steers no other player's guide");
         g.Position = At + new Vector3(300, 0, 0);
         Assert.That(r.RemoveCaster(Tag), Is.EqualTo(1));
     }
@@ -338,6 +339,90 @@ public class SkillMagicControlTests
 
     static readonly SkillData Steerable = new() { MagicControlEnable = 1, MagicControlMoveSpeed = 450, MagicControlMaxDistance = 1200 };
 
+    static SkillMagicGuide Others(out FakeMover mover, PlayoutClock clock = null, SkillData skill = null)
+    {
+        var g = new SkillMagicGuides().Create(9, 77, false, At, Facing, new GuideMagic(Tag, 1, 1, 0, 0, new List<(long, byte)>()), skill ?? Steerable, out _);
+        g.Mover = mover = new FakeMover { Feet = At };
+        g.Received.Clock = clock;
+        return g;
+    }
+
+    static SyncRecord Rec(Vector3 at, float moveX, float moveY, float rotation = 0f, float seconds = 0.1f) =>
+        new() { State = 0x41, Position = at, Move = new Vector2(moveX, moveY), RotationZ = rotation, Time = seconds };
+
+    /// <summary>StateSkillMagicControl::vfunc_3 (stateskillmagiccontrol.cpp:85-102) over a record's input: another player's guide flies on
+    /// between its records with the axes it copied at its create, and stands at the release's record where that is under
+    /// 100 units off (FUN_1417dbd00, statemanager.cpp:473-497).</summary>
+    [Test]
+    public void AnotherPlayersGuideFliesOnByItsRecords()
+    {
+        var g = Others(out var mover);
+        Assert.That(g.Replay(0.02f), Is.False, "no record yet");
+        g.Received.Push(Rec(At, 0f, 1f, rotation: 90f));
+        float last = 0f;
+        for (int i = 1; i <= 20; i++)
+        {
+            Assert.That(g.Replay(0.02f), Is.True);
+            float gone = Vector3.Distance(g.Position, At);
+            Assert.That(gone - last, Is.EqualTo(9f).Within(0.01f), $"frame {i}: 450 a second");
+            last = gone;
+        }
+        Assert.That(Vector3.Distance(Vector3.Normalize(g.Position - At), RemotePcStates.MoveDirection(new Vector2(0f, 1f), g.CameraEuler)), Is.LessThan(1e-3f));
+        Assert.That(Vector3.Distance(g.Forward, Vector3.UnitX), Is.LessThan(1e-5f), "the record's rotation, not the input's way");
+        var stood = g.Position;
+        g.Received.Push(Rec(stood + new Vector3(30f, 0f, 0f), 0f, 0f));
+        g.Replay(0.02f); g.Replay(0.02f);
+        Assert.That((g.Position, mover.Places), Is.EqualTo((stood, 0)), "30 off: not put there");
+        g.Received.Push(Rec(stood + new Vector3(100f, 0f, 0f), 0f, 0f));
+        for (int i = 0; i < 10; i++) g.Replay(0.02f);
+        Assert.That((g.Position, mover.Feet, mover.Places), Is.EqualTo((stood + new Vector3(100f, 0f, 0f), stood + new Vector3(100f, 0f, 0f), 1)), "100 off: put there with its body");
+    }
+
+    [Test]
+    public void AnotherPlayersGuideKeepsItsRangeAndStandsOnceReleased()
+    {
+        var g = Others(out _);
+        g.Received.Push(Rec(At, 0f, 1f));
+        for (int i = 0; i < 400; i++) g.Replay(0.02f);
+        Assert.That(Vector3.Distance(g.Position, At), Is.InRange(1190f, 1200f), "maxDistance 1200, with no stop record");
+        g.Position = At;
+        g.Released = true;
+        for (int i = 0; i < 5; i++) g.Replay(0.02f);
+        Assert.That(g.Position, Is.EqualTo(At), "GetMoveSpeed 0");
+        var still = Others(out _, skill: new SkillData { MagicControlEnable = 1, MagicControlMoveSpeed = 450 });
+        still.Received.Push(Rec(At, 0f, 1f));
+        for (int i = 0; i < 5; i++) still.Replay(0.02f);
+        Assert.That(still.Position, Is.EqualTo(At), "maxDistance 0: every step goes back");
+    }
+
+    /// <summary>A short steer: its start and stop records come 100 ms apart whatever the steer lasted. By the clock the
+    /// guide flies the steer's own time; no allocation.</summary>
+    [Test]
+    public void AnotherPlayersShortSteerLastsItsOwnTime()
+    {
+        float Flown(PlayoutClock clock)
+        {
+            var g = Others(out _, clock);
+            for (int round = 0; round < 2; round++)
+            {
+                g.Position = At;
+                g.Mover.Place(At);
+                g.MoveInput = Vector3.Zero;
+                var go = Rec(At, 0f, 1f, seconds: 0.04f);    // out with the stop's making, 40 ms old
+                var stop = Rec(At, 0f, 0f, seconds: 0.1f);   // 100 ms after its making
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                g.Received.Push(go);
+                for (int i = 0; i < 10; i++) g.Replay(0.01f);
+                g.Received.Push(stop);
+                for (int i = 0; i < 40; i++) g.Replay(0.01f);
+                if (round == 1) Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            }
+            return Vector3.Distance(g.Position, At);
+        }
+        Assert.That(Flown(new PlayoutClock()), Is.EqualTo(18f).Within(0.1f), "40 ms at 450 a second");
+        Assert.That(Flown(null), Is.GreaterThan(40f), "the client's queue: 100 ms of flight");
+    }
+
     static (SkillMagicGuides Guides, SkillMagicGuide Guide, FakeMover Mover) Moved()
     {
         var guides = new SkillMagicGuides();
@@ -413,6 +498,27 @@ public class SkillMagicControlTests
         var (guides3, _, mover3) = Moved();
         guides3.Clear();
         Assert.That(mover3.Disposes, Is.EqualTo(1), "the field's end");
+    }
+
+    /// <summary>PC::vfunc_14 (pc.cpp:1091-1105): a player who leaves takes the guide in its slot along; a guide it released before
+    /// and another player's stay.</summary>
+    [Test]
+    public void APlayerWhoLeavesTakesItsGuideAlong()
+    {
+        var guides = new SkillMagicGuides();
+        SkillMagicGuide Make(int id, long owner) =>
+            guides.Create(id, owner, false, At, Facing, new GuideMagic(Tag + id, 1, 1, 0, 0, new List<(long, byte)>()), Steerable, out _);
+        var released = Make(1, 77);
+        var current = Make(2, 77);
+        var others = Make(3, 78);
+        FakeMover a = new(), b = new(), c = new();
+        (released.Mover, current.Mover, others.Mover) = (a, b, c);
+        Assert.That(released.Released, Is.True, "the second create released the first");
+        Assert.That(guides.OwnerLeft(77), Is.SameAs(current));
+        Assert.That((a.Disposes, b.Disposes, c.Disposes), Is.EqualTo((0, 1, 0)));
+        Assert.That(guides.Find(Tag + 2, out _, out _), Is.False);
+        Assert.That(guides.Find(Tag + 1, out _, out _) && guides.Find(Tag + 3, out _, out _), Is.True);
+        Assert.That(guides.OwnerLeft(77), Is.Null, "its slot is empty");
     }
 
     [Test]

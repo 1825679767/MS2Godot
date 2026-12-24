@@ -20,13 +20,13 @@ public static class ItemSheet
         var facts = Facts(d, out bool unmet);
         if (unmet) sheet.UnderColor = Unmet;
         var limits = PhoneMarkup.Plain(Str(d, "notExchange"), PhoneKit.White);
-        sheet.Limit = string.Join(" \u00b7 ", limits.Select(Words));
+        sheet.Limit = limits.Count > 0 ? Words(limits[0]) : "";      // the others stand in the list
 
         var lines = sheet.Lines;
         Stat(lines, Map(d, "statDescription"));
         var status = PhoneMarkup.Titled(Str(d, "itemStatus"), PhoneKit.White);
         Gauge(status, Str(d, "itemEnchantExpString"));
-        Changes(status, lines, List(d, "itemCompare"), onlyWorn);
+        Changes(status, lines, facts, List(d, "itemCompare"), onlyWorn);
         lines.AddRange(status);
         lines.AddRange(PhoneMarkup.Titled(Str(d, "itemSocket"), PhoneKit.White));
         lines.AddRange(PhoneMarkup.Titled(Str(d, "itemMerge"), PhoneKit.White));
@@ -45,7 +45,7 @@ public static class ItemSheet
         Rows(lines, List(d, "itemPackageList"));
         Rows(lines, List(d, "itemBreakIngredientList"));
         lines.AddRange(facts);
-        if (limits.Count > 1) lines.AddRange(limits.Select(l => l with { Runs = Dim(l.Runs) }));
+        lines.AddRange(limits.Skip(1).Select(l => l with { Runs = Dim(l.Runs) }));
         lines.AddRange(PhoneMarkup.Plain(Str(d, "itemSellPrice"), PhoneKit.White));
         if (texts > 0 && texts < lines.Count) lines[texts] = lines[texts] with { Parted = true };
     }
@@ -95,11 +95,11 @@ public static class ItemSheet
         }
     }
 
-    /// <summary>Puts each change on the line of its attribute. What no line has, the worn item alone has.</summary>
-    static void Changes(List<PhoneLine> status, List<PhoneLine> before, IReadOnlyList<object> rows, string onlyWorn)
+    /// <summary>Puts each change on the line of its attribute. What gets less without a line, the worn item alone has.</summary>
+    static void Changes(List<PhoneLine> status, List<PhoneLine> before, List<PhoneLine> facts, IReadOnlyList<object> rows, string onlyWorn)
     {
         if (rows == null) return;
-        var lost = new List<PhoneLine>();
+        List<PhoneLine> lost = new(), more = new();
         foreach (object o in rows)
         {
             if (o is not IReadOnlyDictionary<string, object> row) continue;
@@ -107,26 +107,26 @@ public static class ItemSheet
             string name = PhoneMarkup.Text(Str(row, "statName")), number = Str(row, "statValue") is { Length: > 0 } v ? v : Str(row, "statRate");
             number = (up ? "+" : "-") + number;
             uint color = up ? Better : Worse;
-            if (On(status) || On(before)) continue;
-            lost.Add(new PhoneLine(PhoneLineKind.Main, name, Lost, number, color));
+            if (On(status) || On(before) || On(facts)) continue;
+            (up ? more : lost).Add(new PhoneLine(PhoneLineKind.Main, name, Lost, number, color));
 
             bool On(List<PhoneLine> lines)
             {
                 for (int i = 0; i < lines.Count; i++)
                 {
-                    if (lines[i].Kind != PhoneLineKind.Main || lines[i].Right != null || !Names(Words(lines[i]), name)) continue;
+                    if (lines[i].Kind != PhoneLineKind.Main && lines != facts || lines[i].Right != null || !Names(Words(lines[i]), name)) continue;
                     lines[i] = lines[i] with { Right = number, RightColor = color };
                     return true;
                 }
                 return false;
             }
         }
-        if (lost.Count == 0) return;
+        if (lost.Count + more.Count == 0) return;
         // below the attributes, above what enchanting gives
         int at = status.FindIndex(1 < status.Count ? 1 : 0, l => l.Kind == PhoneLineKind.Head && l.Runs[0].Color != PhoneKit.White && !Bonus(l));
         if (at < 0) at = status.Count;
-        lost.Insert(0, new PhoneLine(PhoneLineKind.Small, onlyWorn, PhoneKit.Quiet));
-        status.InsertRange(at, lost);
+        if (lost.Count > 0) lost.Insert(0, new PhoneLine(PhoneLineKind.Small, onlyWorn, PhoneKit.Quiet));
+        status.InsertRange(at, more.Concat(lost));
     }
 
     /// <summary>The bonus attributes' own colour.</summary>

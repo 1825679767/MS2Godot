@@ -12,6 +12,8 @@ public abstract partial class PhoneWindow
 {
     Action popup;
     PhoneRect popupBehind;
+    /// <summary>Counts what opened and closed, so that a tap knows that it is still over the same.</summary>
+    int popups;
     /// <summary>The kind of popup that is open, null for none.</summary>
     public string PopupName { get; private set; }
 
@@ -23,6 +25,7 @@ public abstract partial class PhoneWindow
         StopPlacing();
         Hush();
         (PopupName, popup, popupBehind) = (name, build, behind);
+        popups++;
         Popup.Hidden = false;
         Popup.List.Scroll.Jump(0);
         Mark(Popup);
@@ -33,6 +36,7 @@ public abstract partial class PhoneWindow
     {
         if (Popup.Hidden) return;
         (PopupName, popup, number) = (null, null, null);
+        popups++;
         Popup.Hidden = true;
         Popup.List.Clear();
         Popup.List.View = Popup.List.Bar = default;
@@ -70,13 +74,18 @@ public abstract partial class PhoneWindow
             var inside = PopupPanel(over.Box.Right - M.Gap - w, bottom - h, w, h);
             var to = cells.Count > whole ? Popup.List.Parts : Popup.Parts;
             bool list = cells.Count > whole;
+            var lined = new List<PhonePart>();
             for (int i = 0; i < cells.Count; i++)
             {
                 var c = cells[i];
                 var act = c.Tap;
                 var box = list ? new PhoneRect(0, i * pitch, inside.W, M.Button) : new PhoneRect(inside.X, inside.Y + i * pitch, inside.W, M.Button);
-                to.Add(Kit.Button(c.Name, box, c.Label, () => { ClosePopup(); act?.Invoke(); }, c.Look, c.Why, M.Big, c.Icon, M.S(44), row: null));
+                var p = Kit.Button(c.Name, box, c.Label, () => { ClosePopup(); act?.Invoke(); }, c.Look, c.Why, M.Big, c.Icon, M.S(44), row: null);
+                (p.Key, p.Again, p.Hold) = (c.Key, c.Again, c.Hold);
+                to.Add(p);
+                if (c.Lined) lined.Add(p);
             }
+            PhoneKit.LineUp(lined);
             if (!list) return;
             Popup.List.View = inside;
             Popup.List.Row = pitch;
@@ -155,7 +164,12 @@ public abstract partial class PhoneWindow
         var inside = PopupPanel((M.Screen.Width - w) / 2, TitleBar.Y + (Inside.Bottom - TitleBar.Y - h) / 2, w, h);
         Popup.Parts.Add(Kit.Text("title", n.Ask.Title, M.Big, PhoneKit.White, inside.X + inside.W / 2, inside.Y + head / 2, PhoneAlign.Middle, inside.W - 2 * g));
         int y = inside.Y + head + g, step = M.S(176);
-        PhonePart Step(string name, long by, int x) => Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
+        PhonePart Step(string name, long by, int x)
+        {
+            var p = Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
+            p.Again = true;
+            return p;
+        }
         Popup.Parts.Add(Step("-10", -10, inside.X));
         Popup.Parts.Add(Step("-1", -1, inside.X + step + g));
         var value = new PhonePart { Name = "value", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(inside.X + 2 * (step + g), y, inside.W - 4 * (step + g), b), Row = "steps" };
@@ -179,12 +193,12 @@ public abstract partial class PhoneWindow
         for (int r = 0; r < 3; r++, y += pitch)
         {
             var row = new PhoneKit.Cell[3];
-            for (int c = 0; c < 3; c++) { int d = r * 3 + c + 1; row[c] = new(d.ToString(), d.ToString(), () => Digit(d)); }
+            for (int c = 0; c < 3; c++) { int d = r * 3 + c + 1; row[c] = new(d.ToString(), d.ToString(), () => Digit(d), Again: true); }
             Kit.ButtonRow(Popup.Parts, "digits " + r, new PhoneRect(inside.X, y, inside.W, b), row, M.Big);
         }
         Kit.ButtonRow(Popup.Parts, "digits 3", new PhoneRect(inside.X, y, inside.W, b), new PhoneKit.Cell[]
         {
-            new("back", null, () => SetNumber(n.Value / 10, true), Icon: "back"), new("0", "0", () => Digit(0)), new("max", MostLabel, () => SetNumber(n.Ask.Most)),
+            new("back", null, () => SetNumber(n.Value / 10, true), Icon: "back", Again: true), new("0", "0", () => Digit(0), Again: true), new("max", MostLabel, () => SetNumber(n.Ask.Most)),
         }, M.Big, M.S(56));
         y += pitch;
         bool can = n.Value >= n.Ask.Least;
