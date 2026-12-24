@@ -113,7 +113,9 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     int maxTabs = 1;                    // m_nMaxTabs
     long tabId, shownTabId;             // m_nTabId (the tab in use), m_nShownTabId
     bool ready;                         // m_n290: a tab packet arrived (vfunc_28 takes callbacks only then)
-    readonly List<(long Id, string Name, Dictionary<uint, uint> Slots)> tabs = new();      // m_tabs
+    /// <summary>A saved tab. A class: a list of tuples with an id in them is compiled in the frame that opens the window.</summary>
+    public sealed record SavedTab(long Id, string Name, Dictionary<uint, uint> Slots);
+    readonly List<SavedTab> tabs = new();      // m_tabs
     readonly Dictionary<long, SkillPointSimulator> simulators = new();                       // m_simulators
     SkillPointSimulator sim;            // m_spSimulator
     readonly Dictionary<uint, int> slotOrder = new();       // m_slotOrder
@@ -121,7 +123,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     static long lastId;
 
     public SkillPointSimulator Simulator => sim;
-    public IReadOnlyList<(long Id, string Name, Dictionary<uint, uint> Slots)> Tabs => tabs;
+    public IReadOnlyList<SavedTab> Tabs => tabs;
 
     /// <summary>The window drawn by the engine, null when the dialog is its movie.</summary>
     public ISkillWindow Native { get; set; }
@@ -209,7 +211,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
                 string name = t.Name.Length == 0 ? Common("s_skillbook_tree_config_default_tab_name", tabs.Count + 1) : LeftTen(t.Name);   // CSkillBookTreeTabConfig::Read @0x14026a860
                 var slots = new Dictionary<uint, uint>();
                 foreach (var (s, pts) in t.Slots) slots[(uint)s] = (uint)pts;
-                tabs.Add((t.Id, name, slots));
+                tabs.Add(new SavedTab(t.Id, name, slots));
                 LoadTab(tabs[^1]);
             }
             if (tabs.Count == 0)
@@ -251,7 +253,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         }
     }
 
-    (long Id, string Name, Dictionary<uint, uint> Slots)? FindTab(long id)
+    SavedTab FindTab(long id)
     {
         foreach (var t in tabs) if (t.Id == id) return t;
         return null;
@@ -280,12 +282,12 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         foreach (var (id, pts) in s.GetUsedPoints(0)) slots[id] = (uint)pts;
         long tab = NewTabId();
         simulators[tab] = s;
-        tabs.Add((tab, name, slots));
+        tabs.Add(new SavedTab(tab, name, slots));
         return tab;
     }
 
     /// <summary>LoadTab @0x140ecec20 (:806): the player's book auto-distributed by the tab's slots, then committed.</summary>
-    void LoadTab((long Id, string Name, Dictionary<uint, uint> Slots) tab)
+    void LoadTab(SavedTab tab)
     {
         if (Jobs == null) return;
         var s = NewSimulator();
@@ -317,7 +319,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     {
         if (FindTab(id) == null) return;
         for (int i = 0; i < tabs.Count; i++)
-            if (tabs[i].Id == id) tabs[i] = (id, name, tabs[i].Slots);
+            if (tabs[i].Id == id) tabs[i] = tabs[i] with { Name = name };
         if (Native != null) Native.RenameTab(id, name);
         else Host.Invoke(Host.Entity, "renameTab", ((ulong)id).ToString(System.Globalization.CultureInfo.InvariantCulture), name);
         SaveTree(id, 0, 0);
@@ -1210,7 +1212,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
             }
         }
         for (int i = 0; i < tabs.Count; i++)                      // CSkillBookTreeTabConfig::Write @0x14026a6e0 keeps the left ten characters
-            if (tabs[i].Name.Length > TabNameMax) tabs[i] = (tabs[i].Id, LeftTen(tabs[i].Name), tabs[i].Slots);
+            if (tabs[i].Name.Length > TabNameMax) tabs[i] = tabs[i] with { Name = LeftTen(tabs[i].Name) };
         TrySend(new SkillBookTreeSave(tabId, id, rank, tabs.Select(t =>
             new SkillTreeTab(t.Id, t.Name, t.Slots.Select(kv => ((int)kv.Key, (int)kv.Value)).ToList())).ToList()));
     }
