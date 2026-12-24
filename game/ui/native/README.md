@@ -35,9 +35,9 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 - The phone windows' own pictures (`PhoneUi.Prepare`) start 60 frames later, so they do not run beside the windows' ones. A phone
   window opened before they are done waits for them.
 - The quest journal and the cube storage make theirs when they are opened: few sessions need them.
-- A part of the HUD is on the screen with the first frame, or can be: own buffs, target bar, minimap, chat, the group chats' bar,
-  and the phone's chat with its button in place of these two. The group chats' windows are one only when the player is in a group chat
-  as the HUD is built. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
+- A part of the HUD is on the screen with the first frame, or can be: own buffs, target bar, minimap, quest tracker, chat, the group
+  chats' bar, and the phone's chat with its button in place of these two. The group chats' windows and the party frames are one only
+  when the player is in a group chat or a party as the HUD is built. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
 - A new one is a part of the HUD only if the player can see it in the first frame of a field without doing anything. All else is
   a window: what opens by a key, a click or a message (a message box, a cast bar, a counter that comes with a kill) starts from
   `PrepareWindowArts`. `window_arts` cannot see a `StartPart`, so each one stands with its reason in `NativeArtSiteTests`; the test

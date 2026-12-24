@@ -20,6 +20,8 @@ public class NativeArtSiteTests
         ["ChatCanvas.Ask"] = "always shown",
         ["GroupChatBarCanvas.Ask"] = "always shown beside the chat",
         ["GroupChatCanvas.Ask"] = "a player who is in a group chat already has its window open (else it is started as a window)",
+        ["QuestGuideCanvas.Ask"] = "the tracker is made with the HUD and shows the character's quests",
+        ["PartyCanvas.Ask"] = "a player who is in a party already has its frames open (else it is started as a window)",
         ["PhoneChatCanvas.Ask"] = "the phone's chat, always shown in place of the chat windows",
         ["PhoneChatCanvas.AskButton"] = "its button, always shown",
     };
@@ -67,7 +69,7 @@ public class NativeArtSiteTests
         var asks = Sources().Where(s => s.File.StartsWith("ui/native/", StringComparison.Ordinal))
             .SelectMany(s => Regex.Matches(s.Text, @"public static void (Ask\w*)\(NativePictures ").Select(m => $"{Path.GetFileName(s.File).Split('.')[0]}.{m.Groups[1].Value}"))
             .Except(Shared).ToList();
-        Assert.That(asks, Has.Count.GreaterThanOrEqualTo(17));
+        Assert.That(asks, Has.Count.GreaterThanOrEqualTo(19));
         var text = File.ReadAllText(Path.Combine(GameDir(), "tests", check));
         Assert.That(asks.Where(a => !Regex.IsMatch(text, $@"\b{Regex.Escape(a)}\b")), Is.Empty, $"no row in game/tests/{check}");
     }

@@ -6990,6 +6990,7 @@ public partial class HudScene : Node, IUiStageHost
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
         PrepareGroupWindowArt();
+        PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);
         if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
         if (!tooltipArtAsked) { tooltipArtAsked = true; TooltipLayer.Instance?.PrepareItems(); }
