@@ -23,7 +23,8 @@ namespace Ms2Godot.Tests;
 /// under the cursor (<see cref="UiCanvasOrder"/>);</item>
 /// <item>the top layer notice's canvas is over the tooltip's (TopLayerNotify 38 over Tooltip 37);</item>
 /// <item>a mouse click on the box's first button answers the box, and the talk stays open on the same page; the same for a tall
-/// box whose button lies on the talk window's shapes, so the click lands where both are drawn.</item>
+/// box whose button lies on the talk window's shapes, so the click lands where both are drawn;</item>
+/// <item>with the screen reader on, a talk opens in the movie it can read, without it in the native window.</item>
 /// </list>
 /// <c>--shot &lt;dir&gt;</c> saves the screen with the box over the talk. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -188,7 +189,29 @@ public partial class TalkMessageBoxLayerDriver : Node
             if (boxes.Drawn) { MessageBoxQueue.Next(); await Frames(5); }
         }
         if (talk.Open) talk.End();
+        await Reader(talk, npc);
         Finish();
+    }
+
+    /// <summary>With the screen reader on a talk opens in the movie, whose fields and buttons the reader reads; without it in the native window.</summary>
+    async Task Reader(NpcTalk talk, FieldNpcs.Placed npc)
+    {
+        var (original, reader) = (Settings.OriginalInventory, Settings.ScreenReader);
+        try
+        {
+            Settings.OriginalInventory = false;
+            foreach (bool on in new[] { true, false })
+            {
+                Settings.ScreenReader = on;
+                await Until(() => !talk.Open && talk.TalkIntervalElapsed, 1200);
+                bool open = talk.Start(npc) && await Until(() => Get(talk, "window") is MovieDialog { View: not null }, 600);
+                Check(open, $"a talk opens with the screen reader {(on ? "on" : "off")}");
+                if (!open) continue;
+                Check(((MovieDialog)Get(talk, "window")).View.Native == null == on, $"the talk is {(on ? "the movie, which the screen reader reads" : "the native window")}");
+                talk.End();
+            }
+        }
+        finally { (Settings.OriginalInventory, Settings.ScreenReader) = (original, reader); }
     }
 
     public override void _Process(double delta)
