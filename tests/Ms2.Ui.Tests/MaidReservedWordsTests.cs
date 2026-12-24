@@ -48,6 +48,18 @@ public class MaidReservedWordsTests
         Assert.That(MaidReservedWords.Replace("$MaidName$", Maid(), "<i>", Source(), Now), Does.Not.Contain("<"));
     }
 
+    /// <summary>A name with one of the words, or with an entity, in it is shown as it was written.</summary>
+    [TestCase("$MaidSalary$", "$MaidSalary$")]
+    [TestCase("$MaidName$", "$MaidName$")]
+    [TestCase("&lt;b&gt;", "&amp;lt;b&amp;gt;")]
+    [TestCase("a & b", "a &amp; b")]
+    public void AWordInANameIsLeftAsWritten(string name, string want)
+    {
+        var maid = Maid(profile: new MaidProfile(OwnerName: name));
+        Assert.That(MaidReservedWords.Replace("$OwnerName$, $MaidName$", maid, "Cleo", Source(info: (0, 5)), Now), Is.EqualTo(want + ", Cleo"));
+        Assert.That(MaidReservedWords.Replace("$MaidName$, $MaidSalary$", maid, name, Source(info: (0, 5)), Now), Is.EqualTo(want + ", 5 mesos"));
+    }
+
     [Test]
     public void TheMaidsOwnNameComesBeforeTheNpcs()
     {

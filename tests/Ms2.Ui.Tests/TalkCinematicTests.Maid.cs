@@ -35,6 +35,15 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>A maid's name is free text: the movie's name field shows it as written.</summary>
+    [Test, GameData]
+    public void AMaidsNameWithMarkupIsShownAsWritten()
+    {
+        var (h, _, _, rt) = Load(MaidPage(), 9, x => { x.TalkNpcIsMaid = () => true; x.MaidName = () => "<b>x</b> & y"; x.MaidWords = Word; });
+        Assert.That(Speaker(h), Is.EqualTo("<b>x</b> & y"));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     /// <summary>Another npc's page keeps its text (only a maid's goes through the words, :310); its answers go through them always (:511).</summary>
     [Test, GameData]
     public void AnotherNpcsPageKeepsItsTextAndNameButItsAnswersAreWorded()

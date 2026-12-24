@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ms2.Net.Packets;
 using Ms2.Net;
 using Ms2.Quest;
@@ -19,7 +20,8 @@ namespace Ms2.Ui;
 /// </list>
 /// The client leaves $MaidSalary$ as it is for a maid without a record or a property row, and the singular / plural word for a maid
 /// that has not run out (GetOverDays -1). Here those are the empty text and the plural, so no raw word is shown.
-/// The owner's name and the maid's are texts a player wrote, put into html: <see cref="PlayerText.Escape"/>.
+/// The owner's name and the maid's are texts a player wrote, put into html (<see cref="Written"/>). The client replaces word after
+/// word, so a name with "$MaidSalary$" in it shows the maid's salary; here the text is gone through once and a name stays as written.
 /// </summary>
 public static class MaidReservedWords
 {
@@ -50,24 +52,26 @@ public static class MaidReservedWords
     public static string Replace(string text, MaidRecord maid, string npcName, Source source, long now)
     {
         if (string.IsNullOrEmpty(text) || text.IndexOf('$') < 0) return text;
-        if (text.Contains("$OwnerName$"))
-            text = text.Replace("$OwnerName$", !string.IsNullOrEmpty(maid?.Profile?.OwnerName) ? PlayerText.Escape(maid.Profile.OwnerName)
-                : maid != null && source.DescOwner(maid.MaidId) is { } d ? d : source.Common(0x787) ?? "");
-        if (text.Contains("$MaidSalary$"))
-            text = text.Replace("$MaidSalary$", maid != null && source.Info(maid.MaidId) is { } info
-                ? ClientFormat.Format(source.Common(info.SalaryType == 0 ? 0x7a6 : 0x7a7) ?? "", NumberText.Group(info.Salary.ToString(CultureInfo.InvariantCulture)))
-                : "");
-        if (text.Contains("$MaidName$")) text = text.Replace("$MaidName$", PlayerText.Escape(npcName));
-        if (text.Contains("$MaidEndDate$")) text = text.Replace("$MaidEndDate$", maid == null ? "" : Date(source, 0x798, maid.ExpireTime));
-        if (text.Contains("$MaidExtendDate$"))
-            text = text.Replace("$MaidExtendDate$", maid == null ? "" : Date(source, 0x799, Math.Max(maid.ExpireTime, now) + source.EmploymentDays * 86400L));
-        if (text.Contains("$MaidPassedDay$"))
+        return Words.Replace(text, m => m.ValueSpan switch
         {
-            int passed = maid == null ? 0 : OverDays(maid, now);
-            text = text.Replace("$MaidPassedDay$", CountWord(ClientFormat.Format(source.Common(0x7a5) ?? "", passed), passed));
-        }
-        return text;
+            "$OwnerName$" => !string.IsNullOrEmpty(maid?.Profile?.OwnerName) ? Written(maid.Profile.OwnerName)
+                : maid != null && source.DescOwner(maid.MaidId) is { } d ? d : source.Common(0x787) ?? "",
+            "$MaidSalary$" => maid != null && source.Info(maid.MaidId) is { } info
+                ? ClientFormat.Format(source.Common(info.SalaryType == 0 ? 0x7a6 : 0x7a7) ?? "", NumberText.Group(info.Salary.ToString(CultureInfo.InvariantCulture)))
+                : "",
+            "$MaidName$" => Written(npcName),
+            "$MaidEndDate$" => maid == null ? "" : Date(source, 0x798, maid.ExpireTime),
+            "$MaidExtendDate$" => maid == null ? "" : Date(source, 0x799, Math.Max(maid.ExpireTime, now) + source.EmploymentDays * 86400L),
+            _ => PassedDays(source, maid == null ? 0 : OverDays(maid, now)),
+        });
     }
+
+    static readonly Regex Words = new(@"\$(?:OwnerName|MaidSalary|MaidName|MaidEndDate|MaidExtendDate|MaidPassedDay)\$", RegexOptions.CultureInvariant);
+
+    /// <summary>A name a player wrote, as html that shows it letter for letter ("&amp;lt;" too).</summary>
+    static string Written(string name) => PlayerText.Escape((name ?? "").Replace("&", "&amp;"));
+
+    static string PassedDays(Source source, int days) => CountWord(ClientFormat.Format(source.Common(0x7a5) ?? "", days), days);
 
     static string Date(Source source, int id, long time)
     {
