@@ -298,6 +298,21 @@ public partial class TalkWindowTests
         Assert.That(bar.Find("title").Texts[0].X - bar.Box.X, Is.GreaterThanOrEqualTo(2 * w.M.Gap));
     }
 
+    /// <summary>A quest's name is never cut: the longest of the data stand on three lines, clear of the items under them.</summary>
+    [Test]
+    public void TheLongestQuestNamesStandOnThreeLines()
+    {
+        const string name = "Defeat monsters in Phantoma Cyborg Center or elsewhere by slamming down trucks or by picking up and throwing phone booths";
+        var (w, _) = NewPhone();
+        w.SetPage(new() { Script = "One", Button = "Accept\nSpace|Decline\nESC", Quest = new(name, TalkQuestState.Available, ""), Reward = new() { Title = "Reward", Items = { "item" } } });
+        w.Settle();
+        var lines = w.Side.Parts.Where(p => p.Name.StartsWith("quest ")).ToList();
+        Assert.That(string.Join(' ', lines.Select(p => p.Label)), Is.EqualTo(name));
+        Assert.That((lines.Count, lines[0].LabelSize), Is.EqualTo((3, w.M.Least)));
+        Assert.That(lines[0].Box.Y, Is.GreaterThan(w.Side.Box.Y));
+        Assert.That(lines[^1].Box.Bottom, Is.LessThan(w.Side.Parts.First(p => p.Row == "items").Box.Y));
+    }
+
     /// <summary>Only a page that does nothing but turn takes the second of two quick taps. An accept can stand on any page of a script,
     /// and what it, a boat ride or the roulette starts is not to be started unread.</summary>
     [Test]
