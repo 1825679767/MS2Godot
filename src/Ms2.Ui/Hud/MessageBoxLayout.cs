@@ -70,6 +70,8 @@ public sealed class MessageBoxLayout
     bool BarWhenNeeded { get; init; }
     /// <summary>A text keeps this much more than its lines, a message that grows a little more.</summary>
     const double TextRoom = 4, MessageRoom = 10;
+    /// <summary>The last text of the dark field keeps this much free under its lines, as much as on its left.</summary>
+    public const double UnderLast = 14;
     /// <summary>A line of our font is this much higher than the one the fields were drawn for; it still fits, its letters are lower.</summary>
     const double Slack = 2;
     /// <summary>What starts this little above a text's end still counts as under it.</summary>
@@ -342,7 +344,7 @@ public sealed class MessageBoxLayout
                 FieldUnderCheck(laid, place, height, height > 1.5 * line, needed);
                 continue;
             }
-            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : needed) - place.Height);
+            if (needed > place.Height + (height < 1.5 * line ? Slack : 0)) Grow(laid, place, (message || place.Of is { Name: "m_name", Middle: true } ? height + MessageRoom : height + label.Y + RoomUnder(laid, place)) - place.Height);
         }
         if (finger > 0) Spread(laid, finger);
         if (finger > 0 && laid.Height > room - 2 * Edge) Tighten(laid, laid.Height - (room - 2 * Edge), box, measure);
@@ -455,7 +457,7 @@ public sealed class MessageBoxLayout
             && Math.Min(q.Of.Y + q.Of.Height, p.Of.Y + p.Of.Height) - Math.Max(q.Of.Y, p.Of.Y) > Overlap);
         foreach (var p in laid.Places.FindAll(p => p.Of.Item == BoxItem.Text && Alone(p)))
         {
-            double empty = Math.Min(over, p.Height - p.Content - TextRoom);
+            double empty = Math.Min(over, p.Height - p.Content - RoomUnder(laid, p));
             if (empty <= 0) continue;
             Grow(laid, p, -empty, true);
             over -= empty;
@@ -495,6 +497,15 @@ public sealed class MessageBoxLayout
         }
         (m.Y, m.Height) = (end, m.Height - covered);
         Grow(laid, m, m.Content + TextRoom - m.Height);
+    }
+
+    /// <summary>What a text's field is higher than its lines: more where nothing but the edge of the dark field is under it.</summary>
+    static double RoomUnder(Laid laid, BoxPlace text)
+    {
+        double end = text.Of.Y + text.Of.Height;
+        if (text.Of.Item != BoxItem.Text || laid.Find(BoxItem.Dark) is not { } dark || dark.Of.Y + dark.Of.Height is var edge && edge < end) return TextRoom;
+        foreach (var p in laid.Places) if (p != text && p != dark && p.Of.Y >= end - Overlap && p.Of.Y < edge) return TextRoom;
+        return Math.Max(TextRoom, TextTop + UnderLast - (edge - end));
     }
 
     /// <summary>A part gets <paramref name="more"/> height: what is under it moves, the dark field around it and the box grow.</summary>

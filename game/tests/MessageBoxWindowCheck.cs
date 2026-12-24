@@ -91,7 +91,7 @@ public partial class MessageBoxWindowCheck : Node
         if (type is 0x19 or 0x1a or 0x1b or 0x1c or 0x1f) { b.SetCheckbox0("Do not ask again", false); b.SetCheckbox1("Tell the others", true); }
         if (type is 0x20 or 0x24 or 0x25 && tables.ClubBuffs.Rows.FirstOrDefault() is { } buff) b.SetBuff(buff.EffectId, buff.EffectLevel, "What the effect does", "What it does besides");
         if (type is 5 or 0xa) b.SetInput(0, "abc", 20, 0, 0);
-        if (type == 6) b.Args.Add("1");
+        if (type == 6) b.Args.Add("0");   // "1" only while a pad is connected
         if (type == 7) b.SetInput(1, "1200", 9, 0, 0);
         if (type == 0xc) b.SetInput(1, "", 3, 0, 0);
         if (type == 0xe) { b.SetInput(2, "Solo", 0, 0, 0); b.SetCheckbox0("Delete it with all it has", false); }
@@ -196,6 +196,17 @@ public partial class MessageBoxWindowCheck : Node
             if (gaps.Count > 1 && gaps.Max() - gaps.Min() > k + 0.1) yield return $"the {of}s have the distances {string.Join(" ", gaps)}";
             if (Math.Abs((row[0].At.Position.X + row[^1].At.End.X) / 2 - box.GetCenter().X) > k + 0.1) yield return $"the {of}s are {(row[0].At.Position.X + row[^1].At.End.X) / 2 - box.GetCenter().X:0.0} px beside the middle";
         }
+    }
+
+    /// <summary>The last text over the lower edge of the dark field, when it stands too near to that edge: a text keeps as much free
+    /// under its lines as on its left, a message in the middle of its field about half of that.</summary>
+    static IEnumerable<string> Under(List<Part> parts, double k)
+    {
+        if (parts.Skip(1).FirstOrDefault(p => p.Item == BoxItem.Dark) is not { } dark) yield break;
+        var last = parts.Skip(1).Where(p => !Behind(p.Item) && p.At.Size.Y > 0 && p.At.Position.Y < dark.At.End.Y - k && (!string.IsNullOrEmpty(p.Text) || p.Item is not (BoxItem.Text or BoxItem.Message))).MaxBy(p => p.At.End.Y);
+        if (last is not { Item: BoxItem.Text or BoxItem.Message }) yield break;
+        double free = dark.At.End.Y - last.At.End.Y, least = last.Item == BoxItem.Text ? MessageBoxLayout.TextTop + MessageBoxLayout.UnderLast : 6;
+        if (free < least * k - 1) yield return $"{last.Name} ends {free / k:0.0} over the lower edge of the dark field, at least {least:0.0} is right";
     }
 
     /// <summary>What a finger does not get: a part that is not taken as far from its middle as a finger reaches.</summary>
@@ -351,6 +362,7 @@ public partial class MessageBoxWindowCheck : Node
                 foreach (string f in Places(parts, k).Concat(Captions(image, parts, k, t => GD.Print("    " + t)))) Check(false, $"{name}: {f}");
                 if (parts.FirstOrDefault(p => p.Item == BoxItem.Message) is { } message)
                     foreach (string f in Look(image, w.Box, message.At, k)) Check(false, $"{name}: {f}");
+                if (!w.HasScroll) foreach (string f in Under(parts, k)) Check(false, $"{name}: {f}");
                 if (phone) foreach (string f in Reach(w, finger / k)) Check(false, $"{name}: {f}");
                 foreach (var p in w.Laid.Places.Where(p => p.Of.Item is BoxItem.Title or BoxItem.Text or BoxItem.Message && !(p.Of.Item == BoxItem.Message && w.HasScroll)))
                     if (MessageBoxLayout.TextOf(p.Of, w.Box) is { Length: > 0 } words && w.Measure(p.Of, words, p.Width).Height is var high && high > p.Height + 0.5)
@@ -506,6 +518,7 @@ public partial class MessageBoxWindowCheck : Node
             ("a button lower than its row", Places(Moved(button, new(0, some)), k).Any()),
             ("a button nearer to the edge", Places(Moved(button, new(-some, 0)), k).Any()),
             ("a button higher than its row", Places(Moved(button, default, new(0, some)), k).Any()),
+            ("a message on the lower edge of its dark field", Under(Moved(message, new(0, parts.Skip(1).First(p => p.Item == BoxItem.Dark).At.End.Y - parts[message].At.End.Y)), k).Any()),
             ("a message over the buttons", Places(Moved(message, default, new(0, size.Y / 3f)), k).Any()),
             ("a box off the middle", Places(Moved(0, new(some, 0)), k).Any()),
             ("a caption beside the middle", Captions(image, Moved(button, new(some, 0)), k).Any()),

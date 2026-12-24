@@ -437,6 +437,24 @@ public partial class MessageBoxTests
         if (s.Window.Laid.Find(BoxItem.Check) is { } c) Assert.That(c.Y, Is.GreaterThanOrEqualTo(s.Window.Laid.Message.Y + s.Window.Laid.Message.Height - 6));
     }
 
+    /// <summary>The text under the message keeps as much free over the dark field's lower edge as on its left, on a phone and where it grows.</summary>
+    [Test]
+    [GameData]
+    public void TheLastTextOfABuffBoxDoesNotStandOnTheEdgeOfItsField([Values] bool phone, [Values(1, 12)] int times)
+    {
+        var s = Drawn(phone ? Pixel : null);
+        s.Window.Measure = Large;
+        var b = Sample(0x24, "Do you want to do this?");
+        b.SetBuff(b.BuffId, b.BuffLevel, "What the effect does", string.Join(" ", Enumerable.Repeat("What it does besides.", times)));
+        MessageBoxQueue.Show(b);
+        s.Run(0.6);
+        var dark = s.Window.Laid.Find(BoxItem.Dark);
+        var last = s.Window.Laid.Places.Find(p => p.Of.Name == "m_extraBuffDesc");
+        double lines = s.Window.Measure(last.Of, MessageBoxLayout.TextOf(last.Of, s.Window.Box), last.Width).Height;
+        Assert.That(lines, Is.GreaterThan(0));
+        Assert.That(dark.Y + dark.Height - (last.Y + MessageBoxLayout.TextTop + lines), Is.GreaterThanOrEqualTo(MessageBoxLayout.UnderLast - 0.01));
+    }
+
     /// <summary>Text one and a half times as large: a letter is 11 wide and a line 27 high.</summary>
     static (double Height, double Line) Large(BoxElement e, string text, double width) =>
         string.IsNullOrEmpty(text) ? (0, 0) : (27 * Math.Ceiling(text.Length * 11 / Math.Max(11, width)), 27);
