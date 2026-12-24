@@ -251,6 +251,9 @@ public partial class HudScene
                 HomeBlocks = HomeBlocks(),
             };
             c.QueryRequested += (a, b) => CommunityQuery().OnQuery(a, b);
+            c.NoteRequested += (kind, name, id, character) => CommunityQuery().OnQuery(0, kind, name,
+                id.ToString(System.Globalization.CultureInfo.InvariantCulture), character.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            c.WhisperRequested += name => { ChatLog?.Whisper(name); ClosePhoneCommunity(); };
             c.PopupRequested += (x, y, id, tab) =>                     // OnBuddyPopupMenu (uibuddyeventlistener.cpp:557)
             {
                 var menu = EnsurePopupMenu();
@@ -317,7 +320,7 @@ public partial class HudScene
 
     /// <summary>Enter answers the question for a name, or ends the note that is written; it would open the chat else.</summary>
     bool CommunityEnterKey(InputEvent e) =>
-        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter } k && !UiFocus.IsTyping && !AnyChatInputActive() && CommunityKeys(k);
+        e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter } k && !UiFocus.IsTyping && !AnyChatInputActive() && CommunityKeys(k);
 
     /// <summary>
     /// The friend dialogs' vfunc_13: UIDialog's first (Escape closes), then the query's Enter (onEnterKey) and Tab
@@ -325,7 +328,7 @@ public partial class HudScene
     /// </summary>
     bool CommunityKeys(InputEventKey k)
     {
-        bool enter = k.Keycode == Key.Enter;
+        bool enter = k.Keycode is Key.Enter or Key.KpEnter;
         if (CommunityQueryOpen && ViewShown(communityQueryMovie))
         {
             if (communityQuery.OnKey(enter, k.Keycode == Key.Tab)) return true;

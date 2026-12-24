@@ -47,6 +47,7 @@ public partial class HudScene
     /// <summary>Starts to lay the pictures out on a worker, as the other windows' (<see cref="PrepareWindowArts"/>).</summary>
     void PrepareCommunityArt()
     {
+        if (CommunityPhoneChosen) return;      // the phone windows' pictures are made together
         communityArt.Prepare(assets);
         communityQueryArt.Prepare(assets);
     }
@@ -54,6 +55,7 @@ public partial class HudScene
     /// <summary>The window over the friends window's controller: the one the player chose, read at each open.</summary>
     MovieDialog NewCommunityMovie(CommunityController c)
     {
+        if (OpenCommunityPhone(c) is { } phone) return phone;
         var art = communityArt.Get(assets);
         var native = art == null ? null : new CommunityWindowHost(c, !Gms2Community());
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
@@ -68,6 +70,7 @@ public partial class HudScene
 
     MovieDialog NewCommunityQueryMovie(CommunityQueryController c)
     {
+        if (OpenCommunityQueryPhone(c) is { } phone) return phone;
         var art = communityQueryArt.Get(assets);
         var native = art == null ? null : new CommunityQueryWindowHost(c, !Gms2Community());
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
@@ -78,6 +81,76 @@ public partial class HudScene
                 if (communityQueryMovie == m && IsInsideTree()) communityQueryMovie = m.ReplacedBy(() => NewCommunityQueryMovie(c));
             }));
         return m;
+    }
+
+    // ---- the windows for fingers
+
+    bool communityPhoneBroken;           // they lacked a picture: the desktop's windows open instead
+
+    bool CommunityPhoneChosen => !communityPhoneBroken && PhoneUi.Chosen(GetWindow());
+
+    void RefuseCommunityPhone(string what)
+    {
+        GD.PushWarning($"friends window: the desktop's window opens, the phone's lacks a picture ({what})");
+        communityPhoneBroken = true;
+    }
+
+    /// <summary>The friends window laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
+    MovieDialog OpenCommunityPhone(CommunityController c)
+    {
+        if (!CommunityPhoneChosen || PhoneUi.For(assets, GetWindow(), PhoneCommunityWindow.LayoutWidth) is not { } set) return null;
+        var host = new PhoneCommunityHost(c, new PhoneCommunityWindow(set.Kit(), !Gms2Community()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        m.View?.ShowNative(new Native.PhoneCommunityCanvas(host, assets, set, m.View.ResolveImage, what =>
+        {
+            RefuseCommunityPhone(what);
+            if (communityMovie == m && IsInsideTree()) communityMovie = m.ReplacedBy(() => NewCommunityMovie(c));
+        }));
+        return m;
+    }
+
+    MovieDialog OpenCommunityQueryPhone(CommunityQueryController c)
+    {
+        if (!CommunityPhoneChosen || PhoneUi.For(assets, GetWindow(), PhoneCommunityQueryWindow.LayoutWidth) is not { } set) return null;
+        var host = new PhoneCommunityQueryHost(c, new PhoneCommunityQueryWindow(set.Kit(), !Gms2Community()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        m.View?.ShowNative(new Native.PhoneCommunityQueryCanvas(host, assets, set, m.View.ResolveImage, what =>
+        {
+            RefuseCommunityPhone(what);
+            if (communityQueryMovie == m && IsInsideTree()) communityQueryMovie = m.ReplacedBy(() => NewCommunityQueryMovie(c));
+        }));
+        return m;
+    }
+
+    /// <summary>The windows for fingers while they are open.</summary>
+    PhoneCommunityWindow PhoneCommunity =>
+        CommunityOpen && IsInstanceValid(communityMovie) && communityMovie.View?.Native is Native.PhoneCommunityCanvas c ? c.Window : null;
+    PhoneCommunityQueryWindow PhoneCommunityQuery =>
+        CommunityQueryOpen && IsInstanceValid(communityQueryMovie) && communityQueryMovie.View?.Native is Native.PhoneCommunityQueryCanvas c ? c.Window : null;
+
+    /// <summary>The chat takes the place of the friends window for fingers, which covers it.</summary>
+    void ClosePhoneCommunity()
+    {
+        if (PhoneCommunity != null) ToggleCommunity();
+    }
+
+    /// <summary>Another screen: the window is laid out for it, with the same tab and player.</summary>
+    void RelayoutPhoneCommunity()
+    {
+        if (PhoneCommunity is not { } open) return;
+        string player = open.Chosen < 0 ? null : open.Model.Rows[open.Chosen].Id;
+        communityMovie = communityMovie.ReplacedBy(() => NewCommunityMovie(community));
+        PhoneCommunity?.Choose(player);
+    }
+
+    void RelayoutPhoneCommunityQuery()
+    {
+        if (PhoneCommunityQuery is not { } open) return;
+        var (name, memo) = (open.Model.Name, open.Model.Memo);
+        communityQueryMovie = communityQueryMovie.ReplacedBy(() => NewCommunityQueryMovie(communityQuery));
+        if (PhoneCommunityQuery is not { } again) return;
+        (again.Model.Name, again.Model.Memo) = (name, memo);
+        again.Refresh();
     }
 
     /// <summary>The open friend windows follow the choice of the original windows at once.</summary>

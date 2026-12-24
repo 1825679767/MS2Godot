@@ -180,7 +180,13 @@ public sealed class CommunityModel : ICommunityWindow
     public void EditMemo(string id, bool again)
     {
         int at = IndexOf(id);
-        if (at < 0 || !HasMemos || Field == null || Editing == id) return;
+        if (at < 0 || !HasMemos || Editing == id) return;
+        if (Field == null)      // a window without a field of its own has the note asked for
+        {
+            Reveal?.Invoke(at);
+            Send("OnEditNote", id);
+            return;
+        }
         FinishMemo();
         Reveal?.Invoke(at);
         Editing = id;
@@ -258,6 +264,15 @@ public sealed class CommunityModel : ICommunityWindow
     public void Visit(int row)
     {
         if (CanVisit(row)) Send("onHomeVisit", rows[row].Id);
+    }
+
+    /// <summary>A whisper reaches who is in the game, as the player menu offers it.</summary>
+    public bool CanWhisper(int row) =>
+        row >= 0 && row < rows.Count && Tab is Nearby or Friends && rows[row] is { Vip: false, Offline: false, Waiting: false };
+
+    public void Whisper(int row)
+    {
+        if (CanWhisper(row)) Send("OnWhisper", rows[row].Id);
     }
 
     /// <summary>A request is only answered: its player has no menu.</summary>

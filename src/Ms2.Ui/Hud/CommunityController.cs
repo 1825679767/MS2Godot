@@ -105,6 +105,11 @@ public sealed class CommunityController : UiController, IMessageBoxListener
 
     /// <summary>FUN_1418d6ed0(a, b): the query dialog (0x4e4e) gets a message of the two ints (OnAddBuddy 0, 1; OnAddBan 0, 2).</summary>
     public event Action<int, int> QueryRequested;
+    /// <summary>The window for touch writes a note in the query dialog, as the player menu does while the list is on another tab: its
+    /// question, and the player's name, entry and character.</summary>
+    public event Action<int, string, long, long> NoteRequested;
+    /// <summary>The window for touch begins a whisper to a player, by the name the server knows.</summary>
+    public event Action<string> WhisperRequested;
     /// <summary>OnBuddyPopupMenu: the popup 0x4e39 at (x, y) for the id on the tab (PopUpMenuForBuddy flags 0x63fe; the
     /// proxy popup 0x3f3fe on tab 0; PopUpMenuForHomeBlock 0x20046 on tab 4), which the scene opens on
     /// <see cref="PopupMenuController"/>.</summary>
@@ -310,6 +315,22 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                 }
                 if (tab == 3) Send(BuddyRequest.EditMemo(id, who, memo));
                 else if (tab == 4) HomeBlocks.RequestMemo(id, memo);   // HomeBlockManager FUN_140a47c80
+                return true;
+            }
+            case "oneditnote":
+            {
+                if (!any) return false;
+                long id = U64Arg(0);
+                if (tab == 4) { if (HomeBlocks.FindById(id) is { } home) NoteRequested?.Invoke(5, home.Name, id, home.CharacterId); }
+                else if (tab == 3 && Book.FindById(id) is { } b) NoteRequested?.Invoke(4, b.Name, id, b.CharacterId);
+                return true;
+            }
+            case "onwhisper":
+            {
+                if (!any) return false;
+                long id = U64Arg(0);
+                string who = tab == 0 ? Nearby(id)?.Name : Book.FindById(id) is { Online: true } b ? b.Name : null;
+                if (!string.IsNullOrEmpty(who)) WhisperRequested?.Invoke(who);
                 return true;
             }
             case "oneditbanmemostart":
