@@ -39,8 +39,8 @@ public class KeyTableRecordedTests
         "060000005352A600000000000000000000000000" +
         "0000000000000000");
 
-    // gms2: 0x71 mode 9, 1 byte (ignored mode returns 9 without altering pages)
-    static readonly byte[] Gms2Mode9Ignored = Convert.FromHexString("09");
+    // gms2: 0x71 mode 9, 1 byte (asks for the key setting select window; the pages stay)
+    static readonly byte[] Gms2Mode9 = Convert.FromHexString("09");
 
     [Test]
     public void KmsKeyTableMode0DefaultAndMode7PopulateQuickSlots()
@@ -84,7 +84,7 @@ public class KeyTableRecordedTests
         Assert.That(table.Entry(0, 7), Is.EqualTo(new QuickSlotEntry(11_100_061, 0, 0)));
         Assert.That(table.FindQuickSlotBySkillAndItemUid(11_100_061, 0), Is.EqualTo(7));
 
-        var r9 = new ByteReader(Gms2Mode9Ignored);
+        var r9 = new ByteReader(Gms2Mode9);
         Assert.That(table.Apply(r9), Is.EqualTo(9));
         Assert.That(r9.Available, Is.EqualTo(0));
         Assert.That(table.PageCount, Is.EqualTo(3));
@@ -105,5 +105,16 @@ public class KeyTableRecordedTests
         Assert.That(table.Entry(0, 5), Is.EqualTo(new QuickSlotEntry(10_900_151, 0, 0)));
         Assert.That(table.Entry(0, 6), Is.EqualTo(new QuickSlotEntry(10_900_051, 0, 0)));
         Assert.That(table.Entry(0, 7).IsEmpty, Is.True);
+    }
+
+    /// <summary>The global client's mode 9 asks once for the key setting select window; the Korean client has no such mode.</summary>
+    [Test]
+    public void Mode9AsksForTheKeySettingSelectOnAGlobalServerOnly()
+    {
+        var table = new ServerKeyTable();
+        table.Apply(new ByteReader(Gms2Mode9));
+        Assert.That(table.TakeSelectAsked(), Is.False);
+        table.Apply(new ByteReader(Gms2Mode9), gms2: true);
+        Assert.That((table.TakeSelectAsked(), table.TakeSelectAsked()), Is.EqualTo((true, false)));
     }
 }

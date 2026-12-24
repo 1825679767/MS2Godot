@@ -5556,6 +5556,7 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(playerInfoMovie);
         EnsureQuickSlotFeedback();
         WatchQuickSlotState();
+        Callable.From(OpenAskedKeySettingSelect).CallDeferred();     // a mode 9 from before the HUD
         WireClosetTabs();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         expBarCtrl.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
@@ -7521,6 +7522,7 @@ public partial class HudScene : Node, IUiStageHost
             if (mode == 0 || mode == 7) playerInfo.OnKeyTable();
             playerInfo.RebindSlots();
             cooldownFeedbackTracker?.OnQuickSlotsChanged();
+            if (mode == 9) OpenAskedKeySettingSelect();
         };
         Action<Ms2.Net.Packets.KeyBinding> onBind = live.SendKeyTableBind;
         Action<int> onPageChanged = live.SendKeyTableSetPage;

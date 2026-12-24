@@ -129,10 +129,17 @@ public sealed class ServerKeyTable {
         return found;
     }
 
-    /// <summary>OnKeyTable: applies one packet; returns the mode.</summary>
-    public int Apply(ByteReader r) {
+    /// <summary>A mode 9 of the global client is waiting for the HUD: the key setting select window is to be opened.</summary>
+    public bool SelectAsked { get; private set; }
+    /// <summary>Takes <see cref="SelectAsked"/>.</summary>
+    public bool TakeSelectAsked() { bool asked = SelectAsked; SelectAsked = false; return asked; }
+
+    /// <summary>OnKeyTable: applies one packet; returns the mode. <paramref name="gms2"/>: mode 9 (no body) asks for the key setting select
+    /// window; the Korean client has no mode 9.</summary>
+    public int Apply(ByteReader r, bool gms2 = false) {
         int mode = r.ReadByte();
         PageNotified = false;
+        if (mode == 9 && gms2) SelectAsked = true;
         if (mode == 0) {
             int useDefault = r.ReadByte();
             if (useDefault == 1) {

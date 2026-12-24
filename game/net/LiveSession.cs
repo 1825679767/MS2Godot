@@ -4901,7 +4901,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.KeyTable))
             {
-                int mode = KeyTable.Apply(p.Reader());   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
+                int mode = KeyTable.Apply(p.Reader(), game.Profile.IsGms2);   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
                 // the bindings part names a stored table's size: a short one leaves actions unbound (blank guide key caps)
                 GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage}, "
                     + $"{(KeyTable.UsesDefaultKeys ? "default keys" : KeyTable.Bindings.Count + " bindings")})");
