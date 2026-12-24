@@ -136,6 +136,15 @@ public partial class LobbyFieldScene : Field
         previewAnim = null;
     }
 
+    public override void _Notification(int what)
+    {
+        base._Notification(what);
+        if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut) FocusLost();
+    }
+
+    /// <summary>The window lost its focus: no button is held any more.</summary>
+    protected virtual void FocusLost() => turn.Drop();
+
     /// <summary>
     /// UICameraEditDialog::FUN_1418de260 (@0x1418de260) for the lobby's dialog: CUIService::FUN_141adbd10 is the UI movie's
     /// sampled cursor-over-UI flag (<see cref="As3View.AnyMouseOverUi"/>) or the wheel hold (m_n124, a window's skill

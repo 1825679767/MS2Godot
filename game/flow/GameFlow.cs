@@ -273,6 +273,7 @@ public partial class GameFlow : Node
             bool focused = what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn;
             bool minimized = DisplayServer.GetName() != "headless" && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
             TabOutAlertHost.SetFocused(focused && !minimized);
+            Movement.MoveInput.WindowFocused = focused && !minimized;   // the lobby's too: a field left without the focus would keep it off
             RendererSettings.SetWindowActivity(focused, minimized);
             SoundBuses.AppFocus(focused && !minimized);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
         }

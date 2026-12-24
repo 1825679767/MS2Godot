@@ -12,8 +12,8 @@ namespace Ms2.Ui;
 /// sample or a shown message box) and a double-click press starts no drag; this type only holds the angle.
 /// The same gate decides the other two buttons' cases: a right release over the UI returns early and keeps the drag (vfunc_35
 /// @0x1418de060), and a left press over the UI ends a held drag (vfunc_33 @0x1418de010); a left press elsewhere does nothing.
-/// STILL-OPEN: the client's m_bEnable is not modelled: UICharacterCreateDialog::vfunc_15 (uicameraeditdialog.cpp:1428) clears it
-/// while the customize panel drags an edit item, and the port has no such drag state to read (the preview turns whenever it shows).
+/// The client's m_bEnable, which UICharacterCreateDialog::vfunc_15 (uicameraeditdialog.cpp:1428) clears while the cursor is on the
+/// edit item's part, is a part of the create scene's gate (CharacterCreateScene.TurnPressBlocked).
 /// </summary>
 public sealed class PreviewTurn
 {
@@ -77,6 +77,15 @@ public sealed class PreviewTurn
         if (360f < z) z -= 360f;
         Yaw = z;
         return z;
+    }
+
+    /// <summary>The window lost its focus: the button's release goes to another window, so the drag ends here (the client keeps
+    /// turning the character with no button held).</summary>
+    public void Drop()
+    {
+        if (!Dragging) return;
+        Dragging = false;
+        SetCursor?.Invoke(CursorNormal);
     }
 
     /// <summary>A new preview was built: facing as it spawns, no drag held.</summary>

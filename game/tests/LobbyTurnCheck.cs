@@ -17,7 +17,8 @@ namespace Ms2Godot.Tests;
 ///   does not turn; a held drag goes on when the flag comes up mid-drag; a right release over the UI keeps the drag (vfunc_35
 ///   returns before it ends it) and a release off the UI ends it; a left press over the UI ends a held drag (vfunc_33);
 /// - a quick second right press (WM_RBUTTONDBLCLK under the window class's CS_DBLCLKS) starts no drag;
-/// - a new preview faces the spawn point's way again.
+/// - a new preview faces the spawn point's way again;
+/// - the window losing its focus ends a held drag, and the flow keeps the focus for the lobby.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class LobbyTurnCheck : Node
@@ -31,6 +32,19 @@ public partial class LobbyTurnCheck : Node
         public void Show() => ShowPreview(new Node3D(), null);
         public void Feed(InputEvent e) => TurnPreviewInput(e);
         public float YawDeg => preview == null ? float.NaN : Mathf.RadToDeg(preview.Rotation.Y);
+    }
+
+    /// <summary>The flow keeps the focus the mouse and keys are read by in every scene, the lobby's without a HUD too.</summary>
+    static void CheckFocusMirror(List<string> fails)
+    {
+        bool was = Ms2Godot.Movement.MoveInput.WindowFocused;
+        var flow = new Ms2Godot.Flow.GameFlow();
+        flow.Notification((int)NotificationWMWindowFocusOut);
+        if (Ms2Godot.Movement.MoveInput.WindowFocused) fails.Add("the focus lost is not seen");
+        flow.Notification((int)NotificationWMWindowFocusIn);
+        if (!Ms2Godot.Movement.MoveInput.WindowFocused) fails.Add("the focus back is not seen");
+        flow.Free();
+        Ms2Godot.Movement.MoveInput.WindowFocused = was;
     }
 
     public override void _Ready()
@@ -119,6 +133,15 @@ public partial class LobbyTurnCheck : Node
         MoveTo(600);
         Expect(0, "double-click press");
         Press(MouseButton.Right, false, 600);
+
+        // the window loses its focus under a drag: the button's release never comes, a move after it turns nothing
+        p.Show();
+        Press(MouseButton.Right, true, 500);
+        MoveTo(600);
+        p.Notification((int)NotificationWMWindowFocusOut);
+        MoveTo(700);
+        Expect(70.3125f, "a move after the window lost its focus");
+        CheckFocusMirror(fails);
 
         foreach (var f in fails) GD.PrintErr("lobby turn: " + f);
         GD.Print(fails.Count == 0 ? "lobby turn: all hold" : $"lobby turn: {fails.Count} failed");

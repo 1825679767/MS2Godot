@@ -52,6 +52,12 @@ public partial class CharacterCreateScene
         if (Interacts != null) Interacts.Player = () => PreviewVisual;   // the part's mark is an outline on this body
     }
 
+    protected override void FocusLost()
+    {
+        base.FocusLost();
+        partDragHost?.Input.Release();   // the button's release goes to the other window
+    }
+
     void LeavePartDrag()
     {
         create?.StopDrag();
