@@ -134,10 +134,10 @@ public partial class HudScene
         return true;
     }
 
-    /// <summary>Per frame: the form when an option or the window changed, and the places. Nothing is made when nothing moved.</summary>
     /// <summary>The phone's chat window is open, as the parts under it last saw it.</summary>
     bool phoneChatOpen;
 
+    /// <summary>Per frame: the form when an option or the window changed, and the places. Nothing is made when nothing moved.</summary>
     void TickPhoneChat(double delta)
     {
         if (phoneChatRevision != Settings.TouchRevision) ShowChat();
