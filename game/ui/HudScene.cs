@@ -7517,8 +7517,12 @@ public partial class HudScene : Node, IUiStageHost
             {
                 Id = fd.Id, MapType = fd.MapType, CheckFly = fd.CheckFly, CheckClimb = fd.CheckClimb,
                 UseEPSkill = fd.UseEPSkill, UsePet = fd.UsePet, SkillUseDisableMask = fd.SkillUseDisableMask, PkMode = fd.PkMode,
-                SurvivalRules = fd.MapType is 15 or 16 && Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA",
             };
+        }
+        if (slotField != null)
+        {
+            slotField.GlobalSurvival = OnGlobalSurvivalField();
+            slotField.SurvivalRules = slotField.GlobalSurvival && hudModel.Tables.Skills.Skills.IsGms2;   // only the global rows say which skills may be cast
         }
         var p = hudModel.Player;
         // PC::GetWeaponAction: the action PC::UpdateWeaponAction (pc.cpp:2838) picks for the own hands, offline the fixture

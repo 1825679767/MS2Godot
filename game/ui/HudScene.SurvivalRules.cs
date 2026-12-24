@@ -5,7 +5,7 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The global client's own rules on a Mushking Royale field (map types 15 and 16): the closed bag tabs
 /// (<see cref="SurvivalItemRule"/>), the skills that cannot be cast, the veiled stat points, the skill book that stays shut and the
-/// target bar that stays hidden. The Korean client has none of them, so they go by the data's locale.
+/// target bar that stays hidden. The Korean client has none of them, so they go by the session (offline by the data's locale).
 /// </summary>
 public partial class HudScene
 {
@@ -13,13 +13,15 @@ public partial class HudScene
     string survivalFieldBlock;
     bool survivalField;
 
-    /// <summary>The own field is a Mushking Royale field on the global data; read once per field.</summary>
+    /// <summary>The own field is a Mushking Royale field of a global session; offline, one of the global data, read once per field.</summary>
     bool OnGlobalSurvivalField()
     {
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) return live.GlobalSurvivalKind != Ms2.Ui.Skills.SurvivalFieldRules.None;
         if (xblock != survivalFieldBlock)
         {
+            if (CurrentFieldMapType() is not { } mapType) return false;
             survivalFieldBlock = xblock;
-            survivalField = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA" && CurrentFieldMapType() is 15 or 16;
+            survivalField = Ms2.Ui.Skills.SurvivalFieldRules.Kind(Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA", mapType) != Ms2.Ui.Skills.SurvivalFieldRules.None;
         }
         return survivalField;
     }

@@ -209,6 +209,8 @@ public sealed class SlotField
     public int Id;
     public bool UseEPSkill = true, UsePet = true, CheckFly, CheckClimb = true;
     public int MapType, ShadowContinent;
+    /// <summary>The field is a Mushking Royale field of a global session (<see cref="SurvivalFieldRules.Kind"/>).</summary>
+    public bool GlobalSurvival;
     /// <summary>A Mushking Royale field (map types 15 and 16) of the global client, where only skills with
     /// <see cref="SkillCondition.AllowMapleSurvival"/> can be cast; the Korean client has no such check.</summary>
     public bool SurvivalRules;
