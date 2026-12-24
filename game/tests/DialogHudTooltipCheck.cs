@@ -123,7 +123,33 @@ public partial class DialogHudTooltipDriver : Node
 
         Walk(root);
         // Try smaller leaf controls first so we hit individual buttons/slots before outer wrappers.
-        foreach (var cand in candidates.OrderBy(c => c.Area))
+        return await FirstWithTooltip(candidates.OrderBy(c => c.Area).Select(c => (c.Name, c.Point)));
+    }
+
+    /// <summary>The same for a part the engine draws: it is one sprite, and says itself what is under a point and where that stands.</summary>
+    async Task<(string Name, Vector2 Point)?> FindTooltipTarget(MovieDialog movie, NativeHudPart part)
+    {
+        if (movie?.View == null || part == null) return null;
+        var xf = movie.View.GetGlobalTransformWithCanvas();
+        var win = GetViewport().GetVisibleRect().Size;
+        var box = part.Root.GetBounds(part.Root);
+        var found = new Dictionary<object, (string Name, Vector2 Point)>();
+        for (double y = box.Y + 2; y < box.Y + box.H; y += 4)
+            for (double x = box.X + 2; x < box.X + box.W; x += 4)
+            {
+                if (part.At(x, y) is not { } hit || found.ContainsKey(hit) || part.TooltipOf(hit) == null) continue;
+                var (gx, gy) = part.Root.LocalToGlobal(x, y);
+                var vp = xf * new Vector2((float)gx, (float)gy);
+                if (vp.X >= 4 && vp.Y >= 4 && vp.X < win.X - 4 && vp.Y < win.Y - 4 && movie.View.HitsShapesAt(vp))
+                    found.Add(hit, (hit.ToString(), vp));
+            }
+        return await FirstWithTooltip(found.Values);
+    }
+
+    /// <summary>The first of the places where the mouse opens a tooltip.</summary>
+    async Task<(string Name, Vector2 Point)?> FirstWithTooltip(IEnumerable<(string Name, Vector2 Point)> candidates)
+    {
+        foreach (var cand in candidates)
         {
             await ClearHover();
             SendMove(cand.Point);
@@ -224,11 +250,13 @@ public partial class DialogHudTooltipDriver : Node
         if (buffHit is { } bf) probes.Add(new HudProbe("buff_icon", playerInfoMovie, bf.Name, bf.Point));
         else Fail("baseline: could not find a buff icon that opens a tooltip");
 
-        var expHit = await FindTooltipTarget(expBarMovie, expBarMovie.Host?.Entity as AsDisplayObject);
+        var expHit = expBarMovie.Host?.Controller is ExpBarController { Native: { } bar } ? await FindTooltipTarget(expBarMovie, bar)
+            : await FindTooltipTarget(expBarMovie, expBarMovie.Host?.Entity as AsDisplayObject);
         if (expHit is { } ex) probes.Add(new HudProbe("exp_bar", expBarMovie, ex.Name, ex.Point));
         else Fail("baseline: could not find an exp bar element that opens a tooltip");
 
-        var miniHit = await FindTooltipTarget(minimap, minimap.Host?.Entity as AsDisplayObject);
+        var miniHit = minimap.Host?.Controller is MinimapController { Native: { } map } ? await FindTooltipTarget(minimap, map)
+            : await FindTooltipTarget(minimap, minimap.Host?.Entity as AsDisplayObject);
         if (miniHit is { } mm) probes.Add(new HudProbe("minimap_btn", minimap, mm.Name, mm.Point));
         else Fail("baseline: could not find a minimap button that opens a tooltip");
 
@@ -348,9 +376,15 @@ public partial class DialogHudTooltipDriver : Node
         // 4. Loading (FieldMoveCover.Raise() + LoadingMovie on CanvasLayer 100)
         {
             await ClearHover();
-            FieldMoveCover.Raise();
-            await Frames(5);
-            await SweepWindow("loading");
+            // no loading screen stands behind this cover, and the client gives input back after 3 s of that: raised anew for each click
+            await SweepWindow("loading", async () =>
+            {
+                FieldMoveCover.Lower();
+                await ClearHover();
+                await Frames(1);   // the watch has to see a frame without the cover, else it goes on counting
+                FieldMoveCover.Raise();
+                await Frames(5);
+            });
             FieldMoveCover.Lower();
             await Frames(5);
 
