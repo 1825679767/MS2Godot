@@ -13,9 +13,9 @@ public class TalkTextSizeTests
 {
     const string Words = "You have come at the right time. The road to the harbour is closed,\nand nobody has heard from the lighthouse <font color='#ff0000'>since the storm</font>.";
 
-    static (AsTextField Text, double Lines, double FirstChoice, UiHost Host, TalkCinematicController C, Player Player) Open(int percent)
+    static (AsTextField Text, double Lines, double FirstChoice, UiHost Host, TalkCinematicController C, Player Player) Open(int percent, string words = Words)
     {
-        var page = new TalkCinematicController.TalkContent { Script = Words, QuestId = 5 };
+        var page = new TalkCinematicController.TalkContent { Script = words, QuestId = 5 };
         page.Distractors.Add(("Yes", true));
         var (h, c, p, _) = TalkCinematicTests.Load(page, 9, x => x.TextPercent = () => percent);
         for (int i = 0; i < 300 && !c.IsTalkComplete; i++) p.Tick();
@@ -75,6 +75,21 @@ public class TalkTextSizeTests
         w.Measure = _ => (3, -20);
         w.Remeasure();
         Assert.That(w.TextHeight, Is.EqualTo(3 * TalkWindow.RowHeight), "a text lower than its rows keeps them");
+    }
+
+    /// <summary>The words a text gives a size of their own keep it in the original window, once the page is complete.</summary>
+    [Test]
+    [GameData]
+    public void TheSizesATextNamesCount()
+    {
+        const string words = "aa <font color='#ff0000' size='12'>bb</font> <font size=\"48\">cc</font> dd";
+        double own = SizeAt(Open(100).Text, 0);
+        foreach (int percent in new[] { 100, 150 })
+        {
+            var text = Open(percent, words).Text;
+            Assert.That(new[] { "aa", "bb", "cc", "dd" }.Select(w => SizeAt(text, text.text.IndexOf(w))),
+                Is.EqualTo(new[] { own, 12, 48, own }.Select(x => Math.Round(x * percent / 100))), $"{percent}%");
+        }
     }
 
     [Test]

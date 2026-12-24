@@ -140,6 +140,7 @@ public partial class TalkWindowCheck : Node
             // at this size every third line stands on a whole pixel, and the movie's view puts one of them a pixel up from one scroll place to another
             await Frames(12); await Shot(t, "end", size.Y == 1440 ? 0.15 : Same);
         });
+        yield return new("sizes", 4, Page("One <font size=\"16\">two</font> <font color=\"#C66455\" size=\"22\">three</font>\nFour <font size=\"40\">five</font>"), async t => { await Frames(30); await Shot(t, "rest"); });
         yield return new("another text", 9, Page("One\nTwo", "Yes, tell me more.", "No."), async t =>
         {
             await Frames(30);
@@ -253,6 +254,9 @@ public partial class TalkWindowCheck : Node
             {
                 if (!t.C.IsTalkComplete) await Frames(3);
                 if (!t.C.OnServerPage(Page(texts[i]), 4)) { fails.Add($"text {i} is not shown"); return; }
+                // while it is typed a text has one size in the original
+                if (texts[i].Contains("size=", StringComparison.OrdinalIgnoreCase))
+                    for (double from = now; !t.C.IsTalkComplete && now - from < 600;) await Frames(1);
                 int lines = native ? ((TalkWindow)t.C.Native).Lines : field.numLines;
                 bool near = lines >= TalkWindow.ShownRows - 1;
                 if (near || i % 100 == 0) await Frames(2);
@@ -262,12 +266,17 @@ public partial class TalkWindowCheck : Node
             t.Window.QueueFree();
             await Frames(2);
         }
-        int bad = 0;
+        // the movie's view ends a line at a space that hangs past the edge and at a non-breaking one, the client does not
+        static bool Hangs(string s) => System.Text.RegularExpressions.Regex.IsMatch(System.Text.RegularExpressions.Regex.Replace(s, "<[^>]*>", ""), " (\r|\n|$)|\u00a0|&nbsp;");
+        int bad = 0, known = 0;
         foreach (int i in both)
-            if (seen[0, i] != seen[1, i] && bad++ < 20 && Settings.TextSize == 100) fails.Add($"original {seen[1, i]}, native {seen[0, i]}: {texts[i]}");
+            if (seen[0, i] == seen[1, i]) continue;
+            else if (Hangs(texts[i])) { known++; GD.Print($"talk window: a space at a line's end: original {seen[1, i]}, native {seen[0, i]}: {texts[i]}"); }
+            else if (bad++ < 20 && Settings.TextSize == 100) fails.Add($"original {seen[1, i]}, native {seen[0, i]}: {texts[i]}");
         int Scrolls(int w) => both.Count(i => seen[w, i].Scrolls);
         int most = both.Max(i => seen[1, i].Lines);
-        GD.Print($"talk window: {both.Count} of {all} texts at {Settings.TextSize}%, {most} lines at the most, {Scrolls(1)} scroll in the original, {Scrolls(0)} in the native window, {bad} differ");
+        GD.Print($"talk window: {both.Count} of {all} texts at {Settings.TextSize}%, {most} lines at the most, {Scrolls(1)} scroll in the original, {Scrolls(0)} in the native window, {bad} differ, {known} by a space at a line's end");
+        if (known > both.Count / 200 && Settings.TextSize == 100) fails.Add($"{known} texts differ by a space");
         if (both.Count < 1000 || most < 2) fails.Add($"only {both.Count} texts of {most} lines at the most in this data");
     }
 
