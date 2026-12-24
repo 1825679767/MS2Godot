@@ -1,17 +1,22 @@
 // Inbound 0x12B HideAndSeek (GMS2 0x12D): CSceneStateGame::OnHideAndSeek @0x14173e5b0 (scenestategame.cpp:5208).
 using Maple2.PacketLib.Tools;
+using Ms2.Net.Wire;
 
 namespace Ms2.Net.Packets;
 
-/// <summary>Inbound HideAndSeek: u8 mode, then a mode's body (modes 0-8, scenestategame.cpp:5210-5368).</summary>
+/// <summary>Inbound HideAndSeek: u8 mode, then a mode's body (modes 0-8, scenestategame.cpp:5210-5368). The global client (0x140c2c350)
+/// has no hidden props: its modes 1-7 are our 2-8 with the same bodies, except that the watch dialog has no fold flag. The
+/// messages keep our numbers.</summary>
 public abstract record HideAndSeekMessage(byte Mode)
 {
     public const byte InfoMode = 0, HidePropsMode = 1, LifeBarMode = 2, EndMode = 3, LifeMode = 4,
         AddSkillSetMode = 5, RemoveSkillSetMode = 6, WatchMode = 7, ResultMode = 8;
 
-    public static HideAndSeekMessage Read(ByteReader r)
+    public static HideAndSeekMessage Read(ByteReader r, ProtocolProfile profile)
     {
+        bool gms2 = profile?.IsGms2 == true;
         byte mode = r.ReadByte();
+        if (gms2 && mode is >= 1 and < byte.MaxValue) mode++;
         return mode switch
         {
             InfoMode => HideAndSeekInfo.ReadBody(r),
@@ -21,7 +26,7 @@ public abstract record HideAndSeekMessage(byte Mode)
             LifeMode => new HideAndSeekLife(r.ReadInt(), r.ReadInt(), r.ReadInt()),
             AddSkillSetMode => new HideAndSeekSkillSet(AddSkillSetMode, r.ReadInt(), r.ReadInt(), true),
             RemoveSkillSetMode => new HideAndSeekSkillSet(RemoveSkillSetMode, r.ReadInt(), r.ReadInt(), false),
-            WatchMode => new HideAndSeekWatch(r.ReadInt(), r.ReadInt(), r.ReadBool(), r.ReadBool()),
+            WatchMode => new HideAndSeekWatch(r.ReadInt(), r.ReadInt(), r.ReadBool(), !gms2 && r.ReadBool()),
             ResultMode => new HideAndSeekResult(r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadInt()),
             _ => new HideAndSeekOther(mode),
         };

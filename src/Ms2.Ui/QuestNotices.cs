@@ -262,20 +262,22 @@ public sealed class QuestNotices
             }
             if (reward != 0)
             {
-                foreach (var item in d.Complete.ChoiceRewards)
-                {
-                    if (item.ItemId == 0 || !ItemFitsJob(item.ItemId, JobGroup())) continue;
-                    ShowItemToast(item.ItemId, item.Rank);
-                    if (AdditionalItemRate(type, subtype, item.ItemId) != 0) eventBonus = true;
-                }
+                var rows = d.Complete.ChoiceRewards;
+                for (int i = 0; i < rows.Count; i++) Row(rows[i], i, d.Complete.ForEveryone, 0);
             }
             else
             {
-                foreach (var item in d.AcceptRewards)
-                {
-                    ShowItemToast(item.ItemId, item.Rank);
-                    if (AdditionalItemRate(type, subtype, item.ItemId) != 0) eventBonus = true;
-                }
+                var rows = d.AcceptRewards;
+                for (int i = 0; i < rows.Count; i++) Row(rows[i], i, d.AcceptForEveryone, rows.Count);
+            }
+
+            // one Korean list, whose rows from the index "korean" on ask for the job; the global client's (GMS2 @0x140be1670) two lists: the
+            // first for everybody, the second asks for the job and does not look at the event's item rate
+            void Row(Ms2.Quest.QuestRewardItem item, int at, int? everybody, int korean)
+            {
+                if (at >= (everybody ?? korean) && (item.ItemId == 0 || !ItemFitsJob(item.ItemId, JobGroup()))) return;
+                ShowItemToast(item.ItemId, item.Rank);
+                if ((everybody is not { } first || at < first) && AdditionalItemRate(type, subtype, item.ItemId) != 0) eventBonus = true;
             }
         }
         if (eventBonus && reward != 0 && Common(AdditionalRewardKey) is { Length: > 0 } line) Line(line, SystemLine);

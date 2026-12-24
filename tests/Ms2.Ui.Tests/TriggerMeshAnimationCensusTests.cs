@@ -38,7 +38,7 @@ public class TriggerMeshAnimationCensusTests
     }
 
     // the ids a field's scripts show with set_mesh, and the ids they animate with set_mesh_animation
-    static (HashSet<int> Shown, HashSet<int> Animated) Scripts(PackSet packs, List<string> files)
+    internal static (HashSet<int> Shown, HashSet<int> Animated) Scripts(PackSet packs, List<string> files)
     {
         var shown = new HashSet<int>();
         var animated = new HashSet<int>();
@@ -96,7 +96,7 @@ public class TriggerMeshAnimationCensusTests
                             var nif = NifFile.Load(spec, packs.Read(archive, entry));
                             var md = ModelData.Load(nif);
                             return new Kind(entry, md.Meshes.Any(m => m.AnimatesMaterial), SelfAnimation.MovesModel(KfAnimation.FromControllers(nif, loopWhenAnyLoops: true), md),
-                                            EffectScene.LoadParticlesOnly(nif) != null, md.Meshes.Any(m => m.AlphaHeld || m.UvHolds.Count > 0),
+                                            EffectScene.LoadParticlesOnly(nif, started: false) != null, md.Meshes.Any(m => m.AlphaHeld || m.UvHolds.Count > 0),
                                             md.Meshes.All(m => m.AlphaAnim is { } a && a.At(0) < 0.02f),
                                             md.Meshes.Any(m => m.Shimmer && m.HasOwnControllers), md.Meshes.Any(m => !m.Shimmer && !m.AlphaBlendOn && m.AlphaTests && m.HasOwnControllers));
                         });

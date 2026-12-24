@@ -783,6 +783,21 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>The first rows of a global quest are everybody's: only the job rows after them ask for the job (GMS2 @0x1408fc490).</summary>
+    [Test]
+    [GameData]
+    public void TheCompleteRewardAsksForTheJobOnlyInTheJobRows()
+    {
+        var (h, c, p, rt) = Load(new() { Script = "Well done.", QuestId = Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == Quest ? new() { ForEveryone = 1, ChoiceRewards = { (20000767, 1, 1), (20000767, 1, 2), (20000768, 1, 3) } } : null;
+        }, jobGroup: 20);
+        Assert.That(c.Model.ItemSlots["TalkCinematic_0"].Item.ItemId, Is.EqualTo(20000767), "for job 10, given to everybody");
+        Assert.That(c.Model.ItemSlots["TalkCinematic_1"].Item.ItemId, Is.EqualTo(20000768));
+        Assert.That(c.Model.ItemSlots.ContainsKey("TalkCinematic_2"), Is.False);
+    }
+
     [Test]
     [GameData]
     public void TheCompletePageShowsTheQuestRewardAndCompletes()

@@ -709,6 +709,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();                      // vfunc_1: each layout
         if (ShopOpen) shop.ArrangeInventory();                                                    // UIShopDialog::vfunc_18 (uishopdialog.cpp:1356)
         resizing.Clear();
+        MeasureTouchPlacesAgain();
     }
 
     readonly List<MovieDialog> resizing = new();
@@ -1721,6 +1722,7 @@ public partial class HudScene : Node, IUiStageHost
             GameMenuChildPos = GameMenuChildPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
+            TouchSlotPos = GuideTouchSlotPos,
             // the inventory's own state the kind 2-6 arrows ask
             InventoryOf = GuideInventoryOf,
             InventoryTabOf = GuideInventoryTabOf,
@@ -2303,6 +2305,7 @@ public partial class HudScene : Node, IUiStageHost
             InHomeField = false,
             Viewport = info,
             CharacterId = selfId,
+            Gms2 = LobbyFeatures.RegionOf(assets.Packs) == 2,
             QuestDisplay = static () => GameOptions.Etc,
             // FUN_141028be0(id, picture, 1): the downloaded picture, else (none, or not downloaded yet) the default image
             PlayerImage = Ms2Godot.Net.ProfileImageService.Images.Path(selfId, live?.Me?.User?.Picture ?? "", true),
@@ -2542,6 +2545,9 @@ public partial class HudScene : Node, IUiStageHost
                                     Net.LiveSession.Instance?.HasHomeTaxiPrivilege() == true), taxi.Position, taxi: true, bestTaxi: best, groupType: 2);
         }
         MinimapTelescopes(fc, marks);
+        if (c.Gms2 && Net.LiveSession.Instance?.UgcMaps() is { } ugcMaps)
+            marks.AddRange(Ms2.Ui.Hud.MinimapController.ApartmentMarks(fc.Map?.Entities ?? Enumerable.Empty<FieldEntity>(),
+                g => ugcMaps.GroupOf(fc.FieldId, g), hudModel.Tables.MapName(fc.FieldId)));
         // BuildTriggers (before BuildMapObjects): the trigger meshes and actors with an icon, shown and hidden by their events
         // (an actor's IsVisible as its events left it, read at the build)
         var fieldTriggers = FindField(this)?.Triggers;
@@ -4423,8 +4429,7 @@ public partial class HudScene : Node, IUiStageHost
                 var qi = QuestInputs();
                 bool canLeave = qi.Flag1439f4a7c && qi.ServiceType == 0 && qi.LocalPlayerAlive && qi.HasFieldData;   // FUN_1409312f0
                 bool hasMission = qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
-                // STILL-OPEN: CContentShutdown flag 0x53 is not kept on LiveSession (passed as false)
-                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, false, reqDone, reqName,
+                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, live.ContentShutdown.IsShutdown(0x53), reqDone, reqName,
                     canLeave, hasMission, live.Quests.RefreshCount, attackConstants.Int("FameContentsMissionAttackCount", 5),
                     hudModel.Tables.Common, hudModel.Tables.Common,
                     text => { if (!string.IsNullOrEmpty(text)) SystemNoticeText(text); },

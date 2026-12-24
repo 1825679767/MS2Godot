@@ -2894,6 +2894,14 @@ public static class Settings
     }
     static bool? touchLeftHanded;
 
+    /// <summary>The corner of the game menu's icons ([touch] touch_menu_side): 0 the stick's, 1 the skill buttons'.</summary>
+    public static Ms2.Formats.Options.TouchOptions.MenuSide TouchMenuSide
+    {
+        get => touchMenuSide ??= (Ms2.Formats.Options.TouchOptions.MenuSide)TouchNumber("touch_menu_side", 0, 0, 1);
+        set { touchMenuSide = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.MenuSide? touchMenuSide;
+
     /// <summary>The skill page stays after a cast instead of going back to the first ([touch] touch_keep_page).</summary>
     public static bool TouchKeepPage
     {
@@ -2942,6 +2950,7 @@ public static class Settings
         touchOpacity = null;
         touchChainPlace = null;
         touchLeftHanded = null;
+        touchMenuSide = null;
         touchKeepPage = null;
         touchCameraDrag = null;
         System.Array.Clear(touchItem);

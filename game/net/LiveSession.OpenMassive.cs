@@ -11,7 +11,7 @@ public partial class LiveSession
     /// The world of the OpenMassive checks (unit_140d1ae30_itemfunctiondispatch.cpp:1782, uimessagebox.cpp:2193): the content
     /// shutdown, the portals the local player stands in (WorldService::FUN_141bc2c90 at its position), the field entry's two type
     /// bytes, the massive event flag, the player's state and the scene.
-    /// STILL-OPEN: portals made by the event (CPortal::m_strTip) are not in the field model, so none is counted as tipped.
+    /// The field's portals somebody opened (CPortal +0x178, the owner name of its packet) are counted for the limit of ten.
     /// </summary>
     public OpenMassiveFacts OpenMassiveWorld()
     {
@@ -24,7 +24,7 @@ public partial class LiveSession
             here = Portals.All.Count(p => p.Contains(pt));
         }
         return new OpenMassiveFacts(
-            ContentShutdown.IsShutdown(InventoryController.OpenMassiveShutdownContent), has, here, 0, FieldDataKnown,
+            ContentShutdown.IsShutdown(InventoryController.OpenMassiveShutdownContent), has, here, Portals?.OwnedCount ?? 0, FieldDataKnown,
             CurrentFieldType, CurrentInstanceType, CurrentFieldData()?.MassiveEventField ?? 0,
             has ? InteractPlayerStateId() : 0, Ui.MovieLayerHost.Layers.CurrentSubScene);
     }

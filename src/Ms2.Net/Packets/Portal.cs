@@ -100,7 +100,7 @@ public sealed record RequestMoveFieldHome(int PortalId, int A, int B, long C, st
 public sealed record RoomDungeonPortalRequest : IProfileOutPacket {
     public Outbound Op => Outbound.RoomDungeon;
     public void Write(ByteWriter w) => w.WriteByte(9);
-    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(profile.IsGms2 ? (byte) 10 : (byte) 9);
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(RoomDungeonModes.ToWire(9, profile));
 }
 
 /// <summary>

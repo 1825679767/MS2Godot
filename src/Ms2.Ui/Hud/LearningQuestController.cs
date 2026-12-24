@@ -311,7 +311,7 @@ public sealed class LearningQuestController : UiController
         if (Table?.Quest(questId) is { } quest)
         {
             var accept = new List<(string, object)>();
-            for (int i = 0; i < quest.AcceptRewards.Count; i++)
+            for (int i = 0; i < (quest.AcceptForEveryone ?? quest.AcceptRewards.Count); i++)
             {
                 var r = quest.AcceptRewards[i];
                 accept.Add(("reward" + i, binder.BindNewItem(r.ItemId, r.Rank, r.Count)));
@@ -400,7 +400,8 @@ public sealed class LearningQuestController : UiController
 
     /// <summary>
     /// BuildCompleteReward (@0x140ea3570): exp and meso (s_learning_quest_exp / _meso over the number with the thousands
-    /// separator, FUN_14083cb20 of FUN_140719630) when not 0, then the choice rewards as bound slots.
+    /// separator, FUN_14083cb20 of FUN_140719630) when not 0, then the choice rewards as bound slots; of the global client's two
+    /// lists the one for everybody.
     /// </summary>
     List<(string, object)> CompleteReward(CompleteReward reward)
     {
@@ -411,7 +412,7 @@ public sealed class LearningQuestController : UiController
         if (reward.Money != 0)
             o.Add(("meso", ClientFormat.Format(Model.Tables.Common("s_learning_quest_meso") ?? "",
                                                NumberText.Group(reward.Money.ToString(CultureInfo.InvariantCulture)))));
-        for (int i = 0; i < reward.ChoiceRewards.Count; i++)
+        for (int i = 0; i < (reward.ForEveryone ?? reward.ChoiceRewards.Count); i++)
         {
             var r = reward.ChoiceRewards[i];
             o.Add(("reward" + i, binder.BindNewItem(r.ItemId, r.Rank, r.Count)));

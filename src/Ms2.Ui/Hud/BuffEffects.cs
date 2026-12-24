@@ -387,6 +387,11 @@ public sealed class BuffEffect
     AsTooltip GetTooltip() => BuffTooltip.Build(owner.Model.Tables, Buff.LevelData, TooltipAlign, Buff.RemainTicks);
 }
 
+/// <summary>Where a row of a <see cref="BuffStrip"/> stands instead of the movie's place (ours): the corner of its first icon in the
+/// clip's space, how large it is drawn, the least size of its texts in stage units, and its shape. The first icon is in the bottom
+/// row; the others go to the right or to the left of it.</summary>
+public readonly record struct BuffRowPlace(double X, double Y, double Scale, float LeastText, int Columns, int Rows, bool Leftward);
+
 /// <summary>
 /// ASEffectManager (aseffect.cpp:325-560) over a panel's effect clip: a buff container (A) and a debuff container (B), each
 /// effect attached on the first Update after its add, laid out in rows of <see cref="Columns"/> 42 px apart.
@@ -508,8 +513,8 @@ public sealed class BuffEffectManager
             e.Unload();
         }
         Strip = strip;
-        strip?.MoveBuffs(posAx, posAy);
-        strip?.MoveDebuffs(posBx, posBy);
+        PlaceRow(debuffs: false);
+        PlaceRow(debuffs: true);
         foreach (var e in walk) Attach(e);
         walk.Clear();
         dirty = true;
@@ -519,16 +524,39 @@ public sealed class BuffEffectManager
     public void SetPosA(int x, int y)
     {
         (posAx, posAy) = (x, y);
-        Strip?.MoveBuffs(x, y);
         Host.Set(a, "x", x); Host.Set(a, "y", y);
-        Host.Set(overflowA, "x", x); Host.Set(overflowA, "y", y);
+        PlaceRow(debuffs: false);
     }
     public void SetPosB(int x, int y)
     {
         (posBx, posBy) = (x, y);
-        Strip?.MoveDebuffs(x, y);
         Host.Set(b, "x", x); Host.Set(b, "y", y);
-        Host.Set(overflowB, "x", x); Host.Set(overflowB, "y", y);
+        PlaceRow(debuffs: true);
+    }
+
+    BuffRowPlace? placeA, placeB;
+
+    /// <summary>Another place and shape for a row of the strip's icons (ours), null for the movie's. The movie's own icons never
+    /// take it.</summary>
+    public void PlaceStrip(bool debuffs, BuffRowPlace? place)
+    {
+        ref var at = ref (debuffs ? ref placeB : ref placeA);
+        if (at == place) return;
+        at = place;
+        PlaceRow(debuffs);
+        dirty = true;
+    }
+
+    /// <summary>The place in force: only the strip's icons have one of their own.</summary>
+    BuffRowPlace? PlaceOf(bool debuffs) => Strip == null ? null : debuffs ? placeB : placeA;
+
+    void PlaceRow(bool debuffs)
+    {
+        var at = PlaceOf(debuffs) ?? new BuffRowPlace(debuffs ? posBx : posAx, debuffs ? posBy : posAy, 1, 0, Columns, 0, false);
+        Strip?.MoveRow(debuffs, at.X, at.Y, at.Scale, at.LeastText);
+        var over = debuffs ? overflowB : overflowA;
+        Host.Set(over, "x", at.X); Host.Set(over, "y", at.Y);
+        Host.Set(over, "scaleX", at.Scale); Host.Set(over, "scaleY", at.Scale);
     }
 
     /// <summary>SetFilter @0x1409b58f0.</summary>
@@ -641,7 +669,16 @@ public sealed class BuffEffectManager
     /// overflow badge when eligible effects exceed <see cref="Max"/>.</summary>
     void Layout(List<BuffEffect> list, bool isDebuff)
     {
-        int shown = 0, overflow = 0;
+        int shown = 0, overflow = 0, max = Max, columns = Columns, step = 0x2a;
+        if (PlaceOf(isDebuff) is { } place)
+        {
+            // the "+N" has the last of its places when not all find one: nothing may stand outside them
+            int all = 0;
+            foreach (var e in list) if (e.IsTimed && (!isDebuff || ShowDebuff(e))) all++;
+            max = place.Columns * place.Rows;
+            if (all > max) max--;
+            (columns, step) = (place.Columns, place.Leftward ? -0x2a : 0x2a);
+        }
         for (int i = 0; i < list.Count; i++)
         {
             var e = list[i];
@@ -650,11 +687,11 @@ public sealed class BuffEffectManager
                 e.Show(false);
                 continue;
             }
-            if (shown < Max)
+            if (shown < max)
             {
-                int col = shown % Columns, row = shown / Columns;
+                int col = shown % columns, row = shown / columns;
                 e.Show(true);
-                e.MoveTo(col * 0x2a, Up ? row * -0x2a : row * 0x2a);
+                e.MoveTo(col * step, Up ? row * -0x2a : row * 0x2a);
                 shown++;
             }
             else
@@ -663,10 +700,10 @@ public sealed class BuffEffectManager
                 overflow++;
             }
         }
-        UpdateOverflowBadge(isDebuff, list, shown, overflow);
+        UpdateOverflowBadge(isDebuff, list, shown, overflow, columns, step);
     }
 
-    void UpdateOverflowBadge(bool isDebuff, List<BuffEffect> list, int shown, int overflow)
+    void UpdateOverflowBadge(bool isDebuff, List<BuffEffect> list, int shown, int overflow, int columns, int step)
     {
         ref var pill = ref (isDebuff ? ref pillB : ref pillA);
         ref var badge = ref (isDebuff ? ref badgeB : ref badgeA);
@@ -683,8 +720,8 @@ public sealed class BuffEffectManager
         }
         if (badge == null) (pill, badge) = CreateOverflowBadge(isDebuff ? overflowB : overflowA, list);
         if (badge == null) { last = overflow; return; }
-        int col = shown % Columns, row = shown / Columns;
-        double px = col * 0x2a + 2, py = (Up ? row * -0x2a : row * 0x2a) + 9;
+        int col = shown % columns, row = shown / columns;
+        double px = col * step + 2, py = (Up ? row * -0x2a : row * 0x2a) + 9;
         if (pill != null)
         {
             pill.x = px;

@@ -45,12 +45,13 @@ public sealed class DungeonRoomTable
     /// <summary>The tables of a data set; <paramref name="constants"/> are the client's constants (Common::Constants).</summary>
     public DungeonRoomTable(PackSet packs, ClientConstants constants)
         : this(file => RootFromPacks(packs, file), (root, child, key) => FeatureElements.Collect(packs, root, child, key),
-               e => FeatureElements.IsAvailable(packs, e), constants, BalanceOverlay.Of(packs)) { }
+               e => FeatureElements.IsAvailable(packs, e), constants, BalanceOverlay.Of(packs), Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2) { }
 
     /// <summary>The tables from the xml itself (tests): <paramref name="root"/> gives a file's root, <paramref name="collect"/> and <paramref name="available"/>
     /// the feature and locale pick (every row, a later row of a key replacing the earlier, when null). <paramref name="balance"/>: the
-    /// server's numbers to lay over the rooms.</summary>
-    public DungeonRoomTable(RootOf root, Collector collect, Func<XElement, bool> available, ClientConstants constants, BalanceOverlay balance = null)
+    /// server's numbers to lay over the rooms. <paramref name="gms2"/>: the rooms are read as the global client does.</summary>
+    public DungeonRoomTable(RootOf root, Collector collect, Func<XElement, bool> available, ClientConstants constants, BalanceOverlay balance = null,
+        bool gms2 = false)
     {
         inUse = new(balance, set =>
         {
@@ -67,7 +68,7 @@ public sealed class DungeonRoomTable
         LoadCoupons(Ms2("DungeonRewardCoupon.xml"), available);
         LoadSeasons(Ms2("DungeonSeason.xml"), collect);
         LoadRoundGroups(Ms2("DungeonRoundData.xml"), collect);
-        LoadRooms(Ms2("DungeonRoom.xml"), collect);
+        LoadRooms(Ms2("DungeonRoom.xml"), collect, gms2);
         LoadRankRewards(Ms2("DungeonRankReward.xml"), collect);
     }
 
@@ -179,12 +180,13 @@ public sealed class DungeonRoomTable
 
     /// <summary>LoadRooms (@0x14031f8a0, dungeonroom.cpp:1054): the picked dungeonRoom rows by dungeonRoomID (a later row of an id replaces the earlier),
     /// then every room in id order: LinkRoom (@0x140321dc0) and SetInit.</summary>
-    void LoadRooms(XElement root, Collector collect)
+    void LoadRooms(XElement root, Collector collect, bool gms2)
     {
         if (root == null) return;
         foreach (var e in collect(root, "dungeonRoom", "dungeonRoomID"))
         {
-            var r = DungeonRoomData.Load(e, constants);
+            var r = DungeonRoomData.Load(e, constants, gms2);
+            if (gms2 && r.Id == 0) continue;                            // GMS2 DungeonRoomTable::LoadRooms (@0x140283070)
             ownRooms[r.Id] = r;
         }
         foreach (var r in ownRooms.Values) LinkRoom(r);
@@ -420,7 +422,7 @@ public sealed class DungeonRoomData
     public long RewardExp;
     public float RewardExpRate;
     public long RewardMeso;
-    public List<uint> RewardLimitedDropBoxIds = new(), RewardLimitedDropBoxIds2 = new(), RewardDropBoxIds = new();
+    public List<uint> RewardLimitedDropBoxIds = new(), RewardLimitedDropBoxIds2 = new(), RewardUnlimitedDropBoxIds = new(), RewardDropBoxIds = new();
     public uint SeasonRankRewardId;
     public int ScoreBonusId;
     public uint ExtraRewardTicketTableId, ExtraRewardTicketBaseCount, LobbyFieldId;
@@ -474,7 +476,7 @@ public sealed class DungeonRoomData
     /// The groupType attribute. The KMS build reads it as a number (XmlValue, dungeonroom.cpp:378) and the KMS2 and restore tables hold numbers.
     /// The GMS2 table holds the group's name ("normal", "raid", ...), which XmlValueByName (@0x140179060, additionalactionadditional.cpp:471)
     /// turns into the number with Parse_140218c20 (commonenum.cpp:449, <see cref="DungeonCategoryTable.GroupTypeByName"/>).
-    /// STILL-OPEN: the GMS2 client's own DungeonRoom::Load is not recovered; a name is read by the same name table, a number as the KMS build does.
+    /// The GMS2 client's own load (@0x140280ce0) reads the name with its copy of that table (@0x14020c760); a number is read as the KMS build does.
     /// </summary>
     static int ReadGroupType(XElement e, int current)
     {
@@ -489,7 +491,22 @@ public sealed class DungeonRoomData
         return DungeonCategoryTable.GroupTypeByName(s);
     }
 
-    public static DungeonRoomData Load(XElement e, ClientConstants constants)
+    /// <summary>
+    /// The global client's DungeonRoom::Load (GMS2 @0x140280ce0) has three columns of its own: playType (limitReward 1, limitEnter 2, else 0)
+    /// in the place of limitEnter, cooldownType (dayOfWeeks 1, nextDay 2, else 0; parser @0x14020d400) where the Korean client goes by the
+    /// cooldown value, and rewardUnlimitedDropBoxIds, a third list of drop boxes after the two limited ones.
+    /// </summary>
+    void ReadGms2(XElement e)
+    {
+        playType = XmlAttr.Str(e, "playType")?.ToLowerInvariant() switch { "limitreward" => 1, "limitenter" => 2, _ => 0 };
+        cooldownType = XmlAttr.Str(e, "cooldownType")?.ToLowerInvariant() switch { "dayofweeks" => 1, "nextday" => 2, _ => 0 };
+        XmlAttr.UIntList(e, "rewardUnlimitedDropBoxIds", RewardUnlimitedDropBoxIds);
+        RewardDropBoxIds.AddRange(RewardUnlimitedDropBoxIds);
+    }
+
+    int? playType, cooldownType;                                        // only a room of the global data has them
+
+    public static DungeonRoomData Load(XElement e, ClientConstants constants, bool gms2 = false)
     {
         var r = new DungeonRoomData();
         XmlAttr.UInt(e, "dungeonRoomID", ref r.Id);
@@ -513,6 +530,7 @@ public sealed class DungeonRoomData
         XmlAttr.UInt(e, "seasonRankRewardID", ref r.SeasonRankRewardId);
         r.RewardDropBoxIds = new List<uint>(r.RewardLimitedDropBoxIds);
         r.RewardDropBoxIds.AddRange(r.RewardLimitedDropBoxIds2);
+        if (gms2) r.ReadGms2(e);
         XmlAttr.UInt(e, "extraRewardTicketTableID", ref r.ExtraRewardTicketTableId);
         XmlAttr.UInt(e, "extraRewardTicketBaseCount", ref r.ExtraRewardTicketBaseCount);
         XmlAttr.UInt(e, "lobbyFieldID", ref r.LobbyFieldId);
@@ -624,10 +642,10 @@ public sealed class DungeonRoomData
     public bool HasEnterRequirement => LimitPlayerLevel != 0 || GearScore != 0 || LimitAchieveId != 0 || LimitClearDungeon.Count > 0 || LimitRecommendWeapon;
     /// <summary>GetFirstFieldID (@0x14031df20).</summary>
     public uint FirstFieldId => FieldIds.Count == 0 ? 0 : FieldIds[0];
-    /// <summary>GetLimitType (@0x14031df70): 2 for limitEnter, else 1.</summary>
-    public int LimitType => LimitEnter ? 2 : 1;
-    /// <summary>GetCooldownType (@0x14031dfa0): 2 without a cooldown value, else 1.</summary>
-    public int CooldownType => CooldownValue == 0 ? 2 : 1;
+    /// <summary>GetLimitType (@0x14031df70): 2 for limitEnter, else 1; the global client's (GMS2 @0x140281950) is its playType.</summary>
+    public int LimitType => playType ?? (LimitEnter ? 2 : 1);
+    /// <summary>GetCooldownType (@0x14031dfa0): 2 (daily) without a cooldown value, else 1 (weekly); the global client has it in the table.</summary>
+    public int CooldownType => cooldownType ?? (CooldownValue == 0 ? 2 : 1);
     /// <summary>GetMaxUserCount (@0x14031e030): maxUserCount, or with isChangeMaxUser the count clamped into 2..maxUserCount.</summary>
     public uint GetMaxUserCount(uint users) => !IsChangeMaxUser ? MaxUserCount : Math.Min(Math.Max(users, 2u), MaxUserCount);
     /// <summary>HasExtraRewardTicket (@0x14031e0d0).</summary>

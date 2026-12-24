@@ -350,10 +350,11 @@ public sealed class ModelBuilder
     public static PhysXChain ChainOf(ModelData md) => md != null && chains.TryGetValue(md, out var chain) ? chain : null;
 
     /// <summary>A model read from a loaded nif, its load warnings pushed under <paramref name="name"/>; every model read in
-    /// the game goes through here so none is silent.</summary>
-    public static ModelData Read(NifFile nif, string name)
+    /// the game goes through here so none is silent. <paramref name="started"/>: the nif plays as an effect
+    /// (<see cref="TimeCtl.Runs"/>).</summary>
+    public static ModelData Read(NifFile nif, string name, bool started = false)
     {
-        var md = ModelData.Load(nif);
+        var md = ModelData.Load(nif, started: started);
         foreach (var w in md.Warnings) GD.PushWarning($"model {name}: {w}");
         return md;
     }
