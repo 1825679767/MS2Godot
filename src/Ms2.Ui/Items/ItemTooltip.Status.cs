@@ -162,10 +162,15 @@ public sealed partial class ItemTooltip
     /// </summary>
     internal static List<int> AtlMapOrder(IEnumerable<int> keys)
     {
-        var bins = new List<int>[17];
-        foreach (int k in keys) (bins[(uint)k % 17] ??= new()).Insert(0, k);
+        if (keys is ICollection<int> { Count: 0 }) return new();
         var order = new List<int>();
-        foreach (var b in bins) if (b != null) order.AddRange(b);
+        foreach (int k in keys)
+        {
+            // before the first key of its bin, so the last one added leads the bin
+            int at = 0;
+            while (at < order.Count && (uint)order[at] % 17 < (uint)k % 17) at++;
+            order.Insert(at, k);
+        }
         return order;
     }
 

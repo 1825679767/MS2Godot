@@ -399,6 +399,8 @@ public class Gms2ItemOptionTests
             var rec = Record(id, 3);
             foreach (var (k, v) in stat) ItemOptionReader.Set(rec.Options, 0, k, 0, v, m.Tables.ItemOptions.IsStatRate(k));
             foreach (var (k, v) in special) ItemOptionReader.Set(rec.Options, 0, -1, k, v, m.Tables.ItemOptions.IsSpecialRate(k));
+            foreach (var (group, st, sp, v) in m.Tables.ItemOptions.Gms2MadeOptions(d, 3))
+                if (group == ItemOptionReader.Static) ItemOptionReader.Put(rec.Options, group, st, sp, v);
             var made = new ItemTooltip(m, 0);
             made.Fill(Item.Create(d, 3));
             made.Data.TryGetValue("itemStatus", out var a);

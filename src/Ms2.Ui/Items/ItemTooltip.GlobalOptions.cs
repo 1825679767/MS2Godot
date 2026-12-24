@@ -61,11 +61,11 @@ public sealed partial class ItemTooltip
     /// table (<see cref="ItemOptionTables.Gms2PetOrder"/>). The client keys those by their place and so drops all but one of the options the
     /// table has no row for; here they all follow at the end.
     /// </summary>
-    List<(int Stat, int Special, OptionValue Value)> ShownOptions(Item item, Ms2.Net.Packets.ItemOptions options, int group)
+    IEnumerable<(int Stat, int Special, OptionValue Value)> ShownOptions(Item item, Ms2.Net.Packets.ItemOptions options, int group)
     {
         var rows = ItemOptionReader.Group(options, group);
-        return (item.Data.IsPetItem && group == ItemOptionReader.Random
-            ? rows.OrderBy(r => Tables.ItemOptions.Gms2PetOrder(r.Stat, r.Special, r.Value)) : rows).ToList();
+        return item.Data.IsPetItem && group == ItemOptionReader.Random
+            ? rows.OrderBy(r => Tables.ItemOptions.Gms2PetOrder(r.Stat, r.Special, r.Value)) : rows;
     }
 
     /// <summary>

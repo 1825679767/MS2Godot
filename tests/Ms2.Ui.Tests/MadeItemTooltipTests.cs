@@ -88,8 +88,8 @@ public class MadeItemTooltipTests
     /// rows hold), 13250290 among them. The rest have no attack in the data and none is bad:
     /// "empty rows" are the skins (property skin="1", optionID 0: their code's rows hold no value, so no attack is right: do not
     /// widen the fallback to them); "no source" are weapons whose optionID is 0 or has no pick row, or whose constantMakeType is not 2.
-    /// INFERRED: the GMS2 client reads the pick table (0x14038c7b0) and the item's optionID and constantMakeType (0x140353f10) but the
-    /// consumer is not traced; the makeType gate and the formula are the upstream server's rule.
+    /// The GMS2 rule is the client's: ItemOptionData::FUN_1403540c0 (0x1403540c0) gives the optionID for make type 2, else the constant
+    /// code, and CItemOptionTable::MakeGroup (0x14038d490) takes the row of just the item's grade.
     /// </summary>
     [Test]
     [GameData]
@@ -114,7 +114,7 @@ public class MadeItemTooltipTests
                 if (d.OptionId != 0 && d.ConstantMakeType == 2) noPickRow++;
                 continue;
             }
-            var c = t.ItemOptions.ConstantOptions(d, d.Rank > 0 ? d.Rank : 6);
+            var c = t.ItemOptions.ConstantOptions(d, d.Rank > 0 ? d.Rank : d.IsGms2File ? 4 : 6);     // the GMS2 rows end at grade 5
             if (c.HasValue && c.Value.Stat.GetValueOrDefault(0x1b) > 0 && c.Value.Stat.GetValueOrDefault(0x1c) > 0) ok++;
             else if (c.HasValue && c.Value.Stat.Count == 0 && c.Value.Special.Count == 0)      // the data's rows for its code hold no value
             {
@@ -183,7 +183,7 @@ public class MadeItemTooltipTests
 
     /// <summary>
     /// GMS2 item 13250290 (optionID 132010101, no row for its constant code) takes its attack from the pick table's
-    /// "wapmin,1,wapmax,1" pair (INFERRED, see <see cref="EveryWeaponResolvesConstantAttackOrHasNoSource"/>): its tooltip showed 0 and 0.
+    /// "wapmin,1,wapmax,1" pair (see <see cref="EveryWeaponResolvesConstantAttackOrHasNoSource"/>): its tooltip showed 0 and 0.
     /// </summary>
     [Test]
     [GameData("gms2")]
@@ -206,7 +206,7 @@ public class MadeItemTooltipTests
 
     /// <summary>
     /// GMS2 item 13100000 has a pick row for its optionID but constantMakeType 0, and no row for its constant code: the pick route is
-    /// for constantMakeType 2 only (the upstream server's rule; the client reads the attribute at 0x140353fc6), so it has no source.
+    /// for constantMakeType 2 only (ItemOptionData::FUN_1403540c0, GMS2_64 0x1403540c0), so it has no source.
     /// </summary>
     [Test]
     [GameData("gms2")]
