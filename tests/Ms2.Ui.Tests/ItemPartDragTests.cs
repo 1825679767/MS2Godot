@@ -345,6 +345,38 @@ public partial class ItemPartDragTests
         r.At(0, -14);
     }
 
+    // ---- both buttons and the wheel ------------------------------------------------------------------------------------
+
+    [Test]
+    public void ALeftDragBegunInATurnRunsBesideIt()
+    {
+        var r = new Rig(TurnHat);
+        r.At(0, 0).Down(false, 0, 0).At(-20, 0);
+        r.Down(true, 0, 0);
+        Assert.That((r.C.Drag.Moving, r.C.Drag.Turning), Is.EqualTo((true, true)));
+        r.Up(false);
+        Assert.That((r.C.Drag.Moving, r.C.Drag.Turning), Is.EqualTo((true, false)));
+        r.At(0, -10);
+        Assert.That(Math.Abs(r.App[9]), Is.GreaterThan(1f));
+        r.Down(false, 0, -10);
+        Assert.That(r.C.Drag.Turning, Is.False, "a left drag that runs lets no turn begin");
+        r.Up(true);
+        Assert.That(r.C.IsDragging, Is.True, "the cursor is still on the hat");
+    }
+
+    [Test]
+    public void TheWheelTellsTheWindowAndSizesNoHatThatTurns()
+    {
+        var both = Model("<ItemModel><customize rotation='1' scale='1'/><slots><slot name='CP'><asset name='a.nif'/><scale value='1' min='0.5' max='1.5'/></slot></slots></ItemModel>");
+        var r = new Rig(both);
+        r.At(0, 0);
+        r.In.Scroll(1); r.Frame();
+        r.Down(true, 0, 0);
+        r.In.Scroll(1); r.Frame();
+        Assert.That(r.S.Told, Is.EqualTo(new[] { "wheel", "start " + Hat, "wheel" }));
+        Assert.That(r.App[12], Is.EqualTo(0f));
+    }
+
     [Test]
     public void AButtonLetGoOverAWindowEndsTheDrag()
     {

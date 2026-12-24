@@ -186,7 +186,7 @@ public abstract class ItemPartDrag
     bool Interactive => UsesLeft || UsesRight || UsesWheel;
     protected abstract bool UsesLeft { get; }
     protected abstract bool UsesRight { get; }
-    protected bool UsesWheel => Model.Scale;
+    protected virtual bool UsesWheel => Model.Scale;
     /// <summary>One wheel notch as a share of the size range (vfunc_40).</summary>
     protected virtual float WheelStep => 0.1f;
     /// <summary>The meshes that can be grabbed (m_aPartNames), null for all of the item's.</summary>
@@ -286,19 +286,22 @@ public abstract class ItemPartDrag
             Show(ItemDragMark.None, null);
             return;
         }
+        // vfunc_38 (@0x141411b20): a left drag needs no pick; a turn goes on beside the wheel and a left drag begun after it
         ItemDragHit hit = default;
-        bool press = !moving && !turning && (i.LeftPressed || i.RightPressed);
+        bool press = !moving && (i.LeftPressed || !turning && i.RightPressed);
         float x = press ? i.PressX : i.X, y = press ? i.PressY : i.Y;
-        if (!moving && !turning)
+        bool on = false;
+        if (!moving && (!turning || i.LeftPressed || i.Wheel != 0))
         {
             Picks++;
-            hover = Available && Pick(x, y, out hit);
+            on = Available && Pick(x, y, out hit);
         }
-        if (hover && i.Wheel != 0 && !moving && !turning) Wheel(hit, i.Wheel);
+        if (!moving && !turning) hover = on;
+        if (i.Wheel != 0 && (on || moving)) Wheel(hit, i.Wheel);
         if (moving) Move(i.X, i.Y);
-        else if (turning) { if (moved) DragTurn(i.X); }
-        else if (hover && i.LeftPressed && UsesLeft) BeginMove(hit, i);
-        else if (hover && i.RightPressed && UsesRight)
+        else if (on && i.LeftPressed && UsesLeft) BeginMove(hit, i);
+        if (turning) { if (moved) DragTurn(i.X); }
+        else if (on && !moving && i.RightPressed && UsesRight)
         {
             turning = true;
             BeginTurn(i.PressX);
@@ -386,8 +389,10 @@ public abstract class ItemPartDrag
 
 /// <summary>
 /// CCapRotationController (caprotationcontroller.cpp): the left button turns a hat freely within its model's limits, or moves a
-/// hat that sits on the hair over the hair (with Ctrl it turns instead); the right button turns it by a sideways drag; the wheel
-/// sizes it when its model has a size. The floats are CCapExtraData's: position 6-8, rotation in degrees 9-11, m_f58 12.
+/// hat that sits on the hair over the hair (with Ctrl it turns instead); the right button turns it by a sideways drag. The
+/// wheel sizes no hat that turns. The floats are CCapExtraData's: position 6-8, rotation in degrees 9-11, m_f58 12.
+/// <para>A hat that sits on the hair can be grabbed by each of its named meshes; the client's search keeps the last of them only,
+/// which leaves a part of KMS 11301150 and 11320044 without an answer.</para>
 /// </summary>
 public sealed class CapDrag : ItemPartDrag
 {
@@ -409,6 +414,7 @@ public sealed class CapDrag : ItemPartDrag
 
     protected override bool UsesLeft => true;
     protected override bool UsesRight => Model.Rotation;
+    protected override bool UsesWheel => false;
     protected override IReadOnlyList<string> PartNames => Model.CapAttach ? AttachParts : null;
     protected override IReadOnlyList<string> SurfaceNames => Model.CapAttach ? HairMeshes : null;
 
@@ -518,6 +524,9 @@ public sealed class PonyDrag : ItemPartDrag
         });
     }
 
+    /// <summary>vfunc_14 (@0x1416925e0, :416): no size while a part is dragged.</summary>
+    protected override int WheelSlider(in ItemDragHit hit) => held ? -1 : 0;
+
     /// <summary>vfunc_30 (@0x141692db0, :532-577): the grabbed part leads, the other one follows.</summary>
     protected override bool Begin(in ItemDragHit hit)
     {
@@ -572,6 +581,7 @@ public sealed class PonyDrag : ItemPartDrag
 /// <summary>
 /// CItemMorphController (itemcustomizecontroller_3.cpp:88-520): a hair or a hat whose mesh has a shape of its own to grow into;
 /// nothing is dragged, the wheel sizes the mesh under the cursor, turned the other way round than on every other part.
+/// <para>Of two hair meshes behind each other the nearer one is taken; the client takes them in the order of their names.</para>
 /// </summary>
 public sealed class MorphDrag : ItemPartDrag
 {

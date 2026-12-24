@@ -149,6 +149,19 @@ public partial class ItemPartDragTests
         Assert.That(r.App[0], Is.EqualTo(1f).Within(1e-5f), "the step is the client's constant");
     }
 
+    [Test]
+    public void TheWheelSizesNoPartThatIsDragged()
+    {
+        var r = Pony(PonyHair(2));
+        r.At(0, 0).Down(true, 0, 0);
+        r.In.Scroll(1); r.Frame();
+        Assert.That((r.App[0], r.App[7]), Is.EqualTo((1f, 1f)));
+        Assert.That(r.S.Told[^1], Is.EqualTo("wheel"), "the window hears of the wheel");
+        r.Up(true);
+        r.In.Scroll(1); r.Frame();
+        Assert.That(r.App[0], Is.EqualTo(1.04f).Within(1e-5f), "let go it sizes again");
+    }
+
     [TestCase(0.9f, 1.1f, 0.9f)]
     [TestCase(1.1f, 0.9f, 1.1f)]
     [TestCase(0f, 0f, 0.8f)]
@@ -308,6 +321,19 @@ public partial class ItemPartDragTests
         r.At(0, 0).Down(true, 0, 0).At(20, 0).Up(true).Down(false, 0, 0).At(40, 0);
         Assert.That(r.App, Is.EqualTo(new float[] { 0, 0, 1, 0 }));
         Assert.That(new Rig(Model("<ItemModel><slots><slot name='FD'><decal texture='a.dds'/></slot></slots></ItemModel>"), EquipSlot.FD, 10400001, 4).C.Drag, Is.Null);
+    }
+
+    [Test]
+    public void TheWheelSizesADecalWhileItIsDraggedOrTurned([Values] bool left)
+    {
+        var r = Face(Decal);
+        r.At(0, 0).Down(left, 0, 0);
+        r.In.Scroll(2); r.Frame();
+        Assert.That(r.App[2], Is.EqualTo(1.2f).Within(1e-5f));
+        Assert.That((r.C.Drag.Moving, r.C.Drag.Turning), Is.EqualTo((left, !left)));
+        r.At(300, 0);
+        r.In.Scroll(1); r.Frame();
+        Assert.That(r.App[2], Is.EqualTo(left ? 1.3f : 1.2f).Within(1e-5f), "a turn sizes only over the face");
     }
 
     [Test]
