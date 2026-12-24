@@ -126,4 +126,25 @@ public partial class HudTests
         Tap(t, "strip");
         Assert.That(Shown(t), Does.StartWith("9"), "without news at the first");
     }
+
+    /// <summary>A mission's goals and the strip's news show for a time the player can see them in: neither one long frame nor the time
+    /// behind a loading screen or a scene counts.</summary>
+    [Test, GameData]
+    public void CompactTracker_WhatShowsForAWhileWaitsForThePlayer()
+    {
+        var (t, p) = CompactTracker();
+        t.Build(t.Mission(2), false, t.Quest(1, 10), t.Quest(2, 5));
+        t.Update(t.Quest(2, 5, goals: 2));
+        t.Frames(3);
+        t.Stall(9000);
+        Assert.That((p.Now.Mission, t.C.Part.Strip?.Quest.Id), Is.EqualTo((CompactMission.Open, (uint?)2)), "a long frame");
+        p.Hidden = true;
+        t.Frames(900);
+        p.Hidden = false;
+        Assert.That((p.Now.Mission, t.C.Part.Strip?.Quest.Id), Is.EqualTo((CompactMission.Open, (uint?)2)), "not to be seen");
+        t.Frames(260);
+        Assert.That((p.Now.Mission, t.C.Part.Strip?.Quest.Id), Is.EqualTo((CompactMission.Open, (uint?)1)));
+        t.Frames(260);
+        Assert.That(p.Now.Mission, Is.EqualTo(CompactMission.Folded));
+    }
 }

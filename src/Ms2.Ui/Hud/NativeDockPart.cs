@@ -16,7 +16,7 @@ public abstract class NativeDockPart : NativeHudPart
     /// <summary>A finger that rests this long on something means more than a tap.</summary>
     const double LongMs = 500;
     /// <summary>One slow frame counts for no more than this: its length says nothing about the finger, whose lift waits behind it.</summary>
-    const double LongStepMs = 100;
+    protected const double LongStepMs = 100;
     bool pressed, moved, wasMoved, rested, swiped;
     double heldMs;
     object let;

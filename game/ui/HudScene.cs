@@ -8181,6 +8181,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
         StoryTalkTick();                     // CQuestManager::UpdateQuests: FUN_1416d3430, the remote complete talk, each second
+        compactPanel.Hidden = !touchUp;      // the controls are up while the field is played: not behind a cover or in a scene
         questGuideSide?.Tick();              // UIQuestGuideDialog::vfunc_15: the queued removals and additions, a rebuild
         minimapSide?.Process(Time.GetTicksMsec());
         upperHudSide?.Process(Time.GetTicksMsec());

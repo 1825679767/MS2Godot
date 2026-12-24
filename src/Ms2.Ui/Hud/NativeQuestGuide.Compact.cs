@@ -335,8 +335,9 @@ public sealed partial class NativeQuestGuide
     void StepCompact(double ms)
     {
         Hold(ms);
+        ms = Math.Min(ms, LongStepMs);      // nothing was to be seen in a long frame
         compact.Step(ms);
-        if (newsLeft <= 0 || (newsLeft -= ms) > 0) return;
+        if (newsLeft <= 0 || compact.Hidden || (newsLeft -= ms) > 0) return;
         newsOf = null;
         ArrangeStrip();
         Mark(Marks.Strip);
@@ -463,7 +464,6 @@ public sealed partial class NativeQuestGuide
         return true;
     }
 
-    void TurnCompact(int by)
     /// <summary>The list opens at the quest the strip told of, else at its first page.</summary>
     void OpenAt(QuestFrameItem news)
     {
@@ -473,6 +473,7 @@ public sealed partial class NativeQuestGuide
         TurnCompact(pages.FindLastIndex(first => first <= at));
     }
 
+    void TurnCompact(int by)
     {
         int to = Math.Clamp(compactPage + by, 0, Math.Max(0, pages.Count - 1));
         if (to == compactPage) return;
