@@ -185,11 +185,11 @@ public class ItemOptionCacheTests
             CacheStore.Logged = _ => { };
             Assert.That(ItemOptionTables.BuildCache(cachedPacks, store), Is.True);
             var parsed = new GameTables(parsedPacks, "en");
-            // an equipment item with a constant option row, so the fill reads one row from the cache; picked on tables of
-            // their own, so the parsed side's first fill still pays its table parse
+            // an equipment item with a constant option row (a GMS2 item of make type 2 takes its options from the pick table instead),
+            // so the fill reads one row from the cache; picked on tables of their own, so the parsed side's first fill still pays its table parse
             var pick = new GameTables(new PackSet(dataDir), "en");
             int id = ItemsByKind(parsedPacks, parsed.Items, 40)["equip"]
-                .FirstOrDefault(i => pick.Items.Get(i) is { ConstantId: not 0 } d && pick.ItemOptions.ConstantOptions(d, 5) is { } c && c.Stat.Count + c.Special.Count > 0);
+                .FirstOrDefault(i => pick.Items.Get(i) is { ConstantId: not 0 } d && (!d.IsGms2File || d.ConstantMakeType != 2) && pick.ItemOptions.ConstantOptions(d, 5) is { } c && c.Stat.Count + c.Special.Count > 0);
             Assume.That(id, Is.Not.Zero, "an equipment item with a constant option row in the data set's first rows");
             // the parsed side first: whatever process-wide state the first fill warms is paid there, not on the cached side
             long parse = FirstFillBytes(parsed, id);

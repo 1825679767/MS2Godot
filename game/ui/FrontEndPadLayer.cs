@@ -437,8 +437,8 @@ public partial class FrontEndPadLayer : Node
             return;
         }
 
-        // 2. Front-end options dialog (Login / Character Select).
-        if ((scene is LoginScene { Options.IsViewShown: true }) || (scene is CharacterListScene { Options.IsViewShown: true }))
+        // 2. Front-end options dialog (launcher / login / character select).
+        if ((scene is LauncherScene { Options.IsViewShown: true }) || (scene is LoginScene { Options.IsViewShown: true }) || (scene is CharacterListScene { Options.IsViewShown: true }))
         {
             if (s.Cancel) SendKey(Key.Escape);
             return;

@@ -331,8 +331,8 @@ public sealed partial class WornEquipment
         foreach (int k in item.Options.Special[0].Keys)
         {
             var v = ItemOptionReader.Special(item.Options, 0, k).Value;
-            // a GMS2 rate grows by a whole step of the fraction, which is 0 (ItemTooltip.PetConstantRow)
-            if (v.IsSet) add(k, (int)(v.Amount * (double)pet.Factor + 1e-06) * levels * (v.HasRate ? 1000 : 1));
+            // a GMS2 rate grows by a whole step of the fraction, which is 0 (ItemTooltip.PetStep)
+            if (v.IsSet) add(k, (v.Global ? (int)ItemTooltip.PetStep(v, false, pet.Factor) : (int)(v.Amount * (double)pet.Factor + 1e-06)) * levels * (v.HasRate ? 1000 : 1));
         }
     }
 

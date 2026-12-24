@@ -31,11 +31,15 @@ public partial class Player
     float climbInputT, climbHangT;
     Vector2 climbInput;
 
+    /// <summary>The own climbing is learnt (SkillCast.StateSkillLearnt: the GMS2 client's MyPC::FUN_141527650, mypc.cpp:2488-2491,
+    /// before its wall test, so before the snap); null = always.</summary>
+    public Func<bool> ClimbLearnt;
+
     /// <summary>PCBase::FUN_141678820 and PC::FUN_14165b500(1): a cube wall hit in the air, then the snap onto it.</summary>
     bool TryClimb()
     {
         // dead: StateFall::vfunc_8 runs no climb (FUN_1416788d0 refuses while IsDead, statefall.cpp:188), and the snap must not move the body
-        if (DeadFlag || !CheckClimb || !wallHit || Mount != null || !SnapToWall()) return false;
+        if (DeadFlag || !CheckClimb || !wallHit || Mount != null || ClimbLearnt?.Invoke() == false || !SnapToWall()) return false;
         climbSkill = ClimbSkillId; climbLevel = 1; climbEp = 0;
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
@@ -68,7 +72,7 @@ public partial class Player
     /// </summary>
     public bool TryAutoClimbAfterRideOff()
     {
-        if (DeadFlag || !CheckClimb || Mount != null || !SnapToWall()) return false;
+        if (DeadFlag || !CheckClimb || Mount != null || ClimbLearnt?.Invoke() == false || !SnapToWall()) return false;
         climbSkill = ClimbSkillId; climbLevel = 1; climbEp = 0;
         CancelSkillSequence();   // vfunc_59 leaves a running StateSkill (its vfunc_5, stateskill.cpp:502-571)
         Enter(MoveState.Climb);

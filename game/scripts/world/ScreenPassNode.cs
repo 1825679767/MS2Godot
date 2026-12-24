@@ -122,12 +122,14 @@ void fragment() {
     /// <summary>The four kinds in the client's step order.</summary>
     public static readonly int[] Kinds = { EffectSkipTable.TypeMonochrome, EffectSkipTable.TypeRadialBlur, EffectSkipTable.TypeGaussianBlur, EffectSkipTable.TypePostShimmer };
 
-    static readonly Dictionary<(int Kind, bool Hdr), Shader> shaders = new();
+    // by kind and colour mode in one number: a dictionary by a pair is compiled in every field load
+    static readonly Dictionary<int, Shader> shaders = new();
 
     static Shader ShaderOf(int kind, bool hdr)
     {
-        if (shaders.TryGetValue((kind, hdr), out var s) && IsInstanceValid(s)) return s;
-        return shaders[(kind, hdr)] = new Shader { Code = CodeOf(kind, hdr) };
+        int key = kind * 2 + (hdr ? 1 : 0);
+        if (shaders.TryGetValue(key, out var s) && IsInstanceValid(s)) return s;
+        return shaders[key] = new Shader { Code = CodeOf(kind, hdr) };
     }
 
     /// <summary>Builds the four shaders of the running colour mode, behind the loading screen, so the first form or hit that

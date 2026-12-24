@@ -44,6 +44,15 @@ public sealed class NativeWindowArt
         return StartPart(assets, movie, ask);
     }
 
+    /// <summary>The same for the page before the login, which opens as soon as it can: its atlases are read at once too. It is no
+    /// window of the field, so it is not counted as one.</summary>
+    internal static Task<NativeWindowArt> StartPage(UiAssets assets, string movie, Action<NativePictures> ask) => AheadTask.Run(() =>
+    {
+        var art = new NativeWindowArt(assets, movie, ask);
+        art.reads = assets.ReadAtlases(art.files, movie);
+        return art;
+    });
+
     /// <summary>The same for a part of the HUD: it is on the screen with the first frame, so its art belongs to the field load.
     /// The parts are listed in NativeArtSiteTests.</summary>
     public static Task<NativeWindowArt> StartPart(UiAssets assets, string movie, Action<NativePictures> ask) =>
@@ -69,7 +78,7 @@ public sealed class NativeWindowArt
         var art = AheadTask.Take(started ?? Start(assets, movie, ask));
         foreach (var f in art.files)
             if (assets.Packs.FindByFileName("Resource/Gfx", f) == null) art.Pictures.Fail("no atlas " + f);
-        art.reads = assets.ReadAtlases(art.files, movie);
+        art.reads ??= assets.ReadAtlases(art.files, movie);
         return art;
     }
 

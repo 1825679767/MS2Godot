@@ -129,6 +129,17 @@ public class PetBagTests
         Assert.That(HudSource.File("HudScene.PetSystem.cs"), Does.Contain("PlayDaggerSwap"));
     }
 
+    /// <summary>petslot.cpp:326: a skill book of the global data shows the skill it teaches beside it.</summary>
+    [Test, GameData("gms2")]
+    public void ASkillBookInThePetBagShowsItsSkill()
+    {
+        var r = new Rig();
+        Gms2SkillBookTooltipTests.SetPlayer(r.Model);
+        r.Add(BagUid2, Gms2SkillBookTooltipTests.Book, 1);
+        r.Bag.Apply(new PetInventoryMessage.Add(new EquipItem { Id = Gms2SkillBookTooltipTests.Book, Uid = BagUid2, InventorySlot = 1, Amount = 1 }), () => 4, _ => { });
+        Gms2SkillBookTooltipTests.IsBook(r.C.GetSlotTooltip(Slot(1)), r.Model, Gms2SkillBookTooltipTests.Book);
+    }
+
     /// <summary>PetSlot::vfunc_23 / 24 (petslot.cpp:360-369): a cooldown on the slot item's skill runs the slot's
     /// onCooldownStart(remain, total) and onCooldownEnd; another key runs nothing.</summary>
     [Test, GameData]

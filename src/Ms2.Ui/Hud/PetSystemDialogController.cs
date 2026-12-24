@@ -668,7 +668,7 @@ public sealed class PetInfoPage : PetSystemTab
     {
         if (c.PetItem is not { } pet || c.PetRow is not { } row || Part("m_basic") is not { } basic) return;
         var t = c.Model.Tables;
-        ushort level = (ushort)(pet.Record?.PetLevel ?? 1);
+        ushort level = pet.PetLevel;
         int rank = pet.Rarity;
         if (Host.Child("m_name", basic) is { } name)
         {

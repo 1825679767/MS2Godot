@@ -58,12 +58,12 @@ public class PlayerFileWriteTests
     public void TheServerListIsReplacedWhole()
     {
         var list = With(new ServerList(), "A");
-        ExpectReplacedWhole(Servers, new string('x', 5000), () => Assert.That(list.Save(Servers, out _), Is.True), "server list");
+        // a list that reads: one that does not is kept beside the new one (below)
+        ExpectReplacedWhole(Servers, "{\"servers\":[],\"later\":\"" + new string('x', 5000) + "\"}", () => Assert.That(list.Save(Servers, out _), Is.True), "server list");
     }
 
     [TestCase("{\"servers\":[{\"name\":\"Mine\",\"addr", TestName = "ADamagedServerListIsKeptBesideTheNewOne(cut off)")]
     [TestCase("{\"servers\":null}", TestName = "ADamagedServerListIsKeptBesideTheNewOne(no list)")]
-    [TestCase("{\"servers\":[{\"name\":\"Mine\",\"address\":\"no port at:all\"}]}", TestName = "ADamagedServerListIsKeptBesideTheNewOne(a row that does not read)")]
     public void ADamagedServerListIsKeptBesideTheNewOne(string damaged)
     {
         File.WriteAllText(Servers, damaged);
@@ -73,6 +73,19 @@ public class PlayerFileWriteTests
         Assert.That(ServerList.Load(Servers).Entries.Select(e => e.Name), Is.EqualTo(new[] { "B" }));
         Assert.That(With(list, "C").Save(Servers, out _), Is.True);
         Assert.That(Directory.GetFiles(dir).Length, Is.EqualTo(2), "one copy, not one a save");
+    }
+
+    /// <summary>A row this version cannot use is no damage: it stays in the file, behind the rows it shows.</summary>
+    [Test]
+    public void ARowThatDoesNotReadStaysInTheServerList()
+    {
+        File.WriteAllText(Servers, "{\"servers\":[{\"name\":\"Mine\",\"address\":\"no port at:all\"}]}");
+        var list = With(ServerList.Load(Servers), "B");
+        Assert.That(list.Save(Servers, out string problem), Is.True, problem);
+        Assert.That(With(list, "C").Save(Servers, out _), Is.True);
+        Assert.That(File.ReadAllText(Servers), Does.Contain("no port at:all"));
+        Assert.That(Directory.GetFiles(dir), Is.EqualTo(new[] { Servers }), "no copy");
+        Assert.That(ServerList.Load(Servers).Entries.Select(e => e.Name), Is.EqualTo(new[] { "B", "C" }));
     }
 
     [Test]

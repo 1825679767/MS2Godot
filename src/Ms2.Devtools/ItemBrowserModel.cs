@@ -89,6 +89,9 @@ public static class ItemBrowserModel
         else
         {
             foreach (var (stat, special, v) in model.Tables.ItemOptions.ConstantOptionValues(data, item.Rarity)) ItemOptionReader.Put(rec.Options, 0, stat, special, v);
+            // a GMS2 item has a static group too (none on KMS)
+            foreach (var (group, stat, special, v) in model.Tables.ItemOptions.Gms2MadeOptions(data, item.Rarity))
+                if (group == ItemOptionReader.Static) ItemOptionReader.Put(rec.Options, group, stat, special, v);
         }
         foreach (var b in s.BonusLines)
             Set(2, b.Special ? -1 : b.Id, b.Special ? b.Id : 0, b.Value);

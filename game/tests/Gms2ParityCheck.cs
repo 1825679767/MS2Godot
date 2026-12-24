@@ -234,7 +234,7 @@ public partial class Gms2ParityCheck : Node3D
         if (isGms2)
         {
             var skills = tables.Skills.Skills;
-            var w = new SlotWorld { Field = new SlotField { Id = 2000001 }, IsBattleRiding = true, Hp = 100, Sp = 1000, Ep = 1000 };
+            var w = new SlotWorld { Field = new SlotField { Id = 2000001 }, IsBattleRiding = true, Level = 99, Hp = 100, Sp = 1000, Ep = 1000 };
             var s304 = skills.GetSkillData(50101304);
             var s315 = skills.GetSkillData(50101315);
             Check(s304 != null && CastGate.Why(w, s304.GetLevelData(1), true) == 0x19 && CastGate.Why(w, s304.GetLevelData(3), true) != 0x19 && CastGate.Why(w, s304.GetLevelData(4), true) == 0x19, "1437 skill 50101304 per-level riding gate");

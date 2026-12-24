@@ -29,4 +29,19 @@ public class Gms2ItemOptionShapeTests
         var kms = Load(@"<option constantID=""5"" randomID=""6"" constant=""7"" random=""8"" />");
         Assert.That((kms.ConstantId, kms.RandomId), Is.EqualTo((5, 6)));
     }
+
+    // CItemOption::CopyGroup2From: the target's own options of that group go, those of its other groups stay
+    [Test]
+    public void ACopiedGroupReplacesTheTargets([Values] bool gms2)
+    {
+        Ms2.Net.Packets.ItemOptions Make() => gms2 ? Ms2.Net.Packets.ItemOptions.ForGms2() : new();
+        Ms2.Net.Packets.ItemOptions from = Make(), to = Make();
+        ItemOptionReader.Set(from, ItemOptionReader.Random, 3, 0, 5, false);
+        ItemOptionReader.Set(to, ItemOptionReader.Random, 4, 0, 60, true);
+        ItemOptionReader.Set(to, ItemOptionReader.Random, -1, 7, 8, false);
+        ItemOptionReader.Set(to, ItemOptionReader.Constant, 1, 0, 9, false);
+        ItemOptionReader.CopyGroup(from, to, ItemOptionReader.Random);
+        Assert.That(ItemOptionReader.Group(to, ItemOptionReader.Random).Select(o => (o.Stat, o.Special, o.Value.Units)), Is.EqualTo(new[] { (3, 0, 5) }));
+        Assert.That(ItemOptionReader.Group(to, ItemOptionReader.Constant).Select(o => (o.Stat, o.Special, o.Value.Units)), Is.EqualTo(new[] { (1, 0, 9) }));
+    }
 }

@@ -382,7 +382,8 @@ public static class SkillCast
     }
 
     /// <summary>The result of a request: the record, or the reason (0 with no record: a refusal the client shows no code for).</summary>
-    public readonly record struct Result(CastRecord Record, int Why, string Notice);
+    /// <remarks><paramref name="First"/>: the reason the asked skill was refused for before its default skill was tried (0 = none).</remarks>
+    public readonly record struct Result(CastRecord Record, int Why, string Notice, int First = 0);
 
     /// <summary>
     /// FUN_141769b70's item test (skillslot.cpp:3055-3059): HasItemCount(GetQuickSlotItemIdByKey(key), 1) is not 0. The key's quick
@@ -397,8 +398,13 @@ public static class SkillCast
     public static bool AutoTargetRuns(int cameraMode) => cameraMode is not (9 or 10);
 
     /// <summary>The own player's PCBase::IsDead for FUN_14176a380's 0xc (<see cref="CastGate.Why"/>): the dead flag of DeadUser and
-    /// FieldAddUser, not the body's state. A world taken once per state is brought up to date at each request.</summary>
-    public static void OwnDead(SlotWorld w, MyCharacter me) => w.IsDead = me?.Dead ?? false;
+    /// FieldAddUser, not the body's state, and its gender (a GMS2 skill may be for one
+    /// only). A world taken once per state is brought up to date at each request.</summary>
+    public static void OwnDead(SlotWorld w, MyCharacter me)
+    {
+        w.IsDead = me?.Dead ?? false;
+        w.Gender = me?.User?.Gender ?? -1;
+    }
 
     /// <summary>
     /// PCBase::vfunc_99(0) (pcbase.cpp:2544-2556) for the cast gate: the fall timer is past 100 ms (and the body more than 30
@@ -420,10 +426,10 @@ public static class SkillCast
         Func<long, bool?> itemAtLevel = null)
     {
         var o = Settle(w, c, req, normalAttack, keyItemUid, itemAtLevel);
-        if (o.Level == null) return new(null, o.Why, o.Notice);
+        if (o.Level == null) return new(null, o.Why, o.Notice, o.First);
         var rec = Build(c, req, o.Level);
         rec.Origin = o.Origin;
-        return new(rec, 0, null);
+        return new(rec, 0, null, o.First);
     }
 
     /// <summary>What a request comes to before its record is made: the level row the record would take (null = refused, with the
@@ -435,14 +441,16 @@ public static class SkillCast
         public readonly string Notice;
         public readonly uint Origin;
         public readonly long ItemUid;
+        /// <summary>The refusal of the asked skill whose default skill this is; 0 = none.</summary>
+        public readonly int First;
 
-        public Outcome(SkillLevelData level, int why, string notice, uint origin = 0, long itemUid = 0)
+        public Outcome(SkillLevelData level, int why, string notice, uint origin = 0, long itemUid = 0, int first = 0)
         {
-            Level = level; Why = why; Notice = notice; Origin = origin; ItemUid = itemUid;
+            Level = level; Why = why; Notice = notice; Origin = origin; ItemUid = itemUid; First = first;
         }
 
         public bool Same(in Outcome o) =>
-            (object)Level == o.Level && Why == o.Why && Notice == o.Notice && Origin == o.Origin && ItemUid == o.ItemUid;
+            (object)Level == o.Level && Why == o.Why && Notice == o.Notice && Origin == o.Origin && ItemUid == o.ItemUid && First == o.First;
 
         /// <summary>The record <paramref name="r"/> is what this request would make.</summary>
         public bool Gives(CastRecord r) =>
@@ -486,7 +494,7 @@ public static class SkillCast
         req.Level = defLevel.Level;
         req.HasSequence = defLevel.HasSequenceName;
         var d = SettleRecord(w, c, req);
-        return d.Level != null ? new(d.Level, 0, null, origin, req.ItemUid) : d;
+        return d.Level != null ? new(d.Level, 0, null, origin, req.ItemUid, why) : new(null, d.Why, d.Notice, first: why);
     }
 
     /// <summary>
@@ -502,7 +510,7 @@ public static class SkillCast
         if (data == null) return new(null, 0, null);
         ushort level = 1;
         ChangeSkill(w, ref skillId, ref level);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0; m_b38 stays the item skill's
         req.Level = level;
         req.HasSequence = data.HasSequenceName;
         req.ItemUid = itemUid;
@@ -522,7 +530,7 @@ public static class SkillCast
         uint skillId = (uint)data.SkillId;
         var row = w.Tables.Skills.GetSkillLevelData(skillId, 1);
         if (row == null) return new(null, 0, null);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0; m_b38 stays the item skill's
         req.Level = 1;
         req.HasSequence = row.HasSequenceName;
         req.Flag = true;
@@ -545,7 +553,7 @@ public static class SkillCast
     {
         ushort level = w.Jobs?.SkillLevel(skillId) ?? 1;
         ChangeSkill(w, ref skillId, ref level);
-        req.SkillId = skillId;
+        req.SkillId = w.WeaponSkill(skillId);   // @gms 0x140463cb0
         req.Level = level;
         req.HasSequence = remap;
         return CreateRecord(w, c, req);
@@ -819,7 +827,7 @@ public static class SkillCast
     }
 
     /// <summary>FUN_14176b7c0 (skillslot.cpp:3343): the skill's highest level row at or below <paramref name="level"/>.</summary>
-    static SkillLevelData HighestLevel(SlotWorld w, uint id, ushort level)
+    internal static SkillLevelData HighestLevel(SlotWorld w, uint id, ushort level)
     {
         var s = w.Tables.GetSkillData(id);
         if (s == null) return null;
@@ -855,6 +863,8 @@ public static class SkillCast
     ///   0x20; any other skill: 1 within CastReuse of the last cast (with CastRepeat, only for the same skill);
     /// - main type 5 with cube state 4: 0x12;
     /// - an item kind: 1 when the key's item is gone, then <see cref="RecoveryFull"/> (8 / 9 / 10);
+    /// - a GMS2 row (CSkillSystem::CheckUse @gms 0x140c3eaa0, skillsystem_gms2.cpp:277): the held item's own skill (kinds subType 4)
+    ///   and the cooldown (<see cref="CastGate.Gms2Cooldown"/>) are tested before the item and every condition;
     /// - then FUN_14176a380 (<see cref="CastGate.Why"/> with <see cref="CastWorld.CastAllowed"/> and the request's item).
     /// </summary>
     public static int Check(SlotWorld w, CastWorld c, SkillLevelData level, CastRequest req)
@@ -876,7 +886,13 @@ public static class SkillCast
                 if (c.LastCastSkill == d.Id) return 1;
             }
         }
-        if (d.MainType == 5 && w.CubeState(4)) return 0x12;
+        if (d.IsGms2Row)
+        {
+            if (d.Gms2SubType == 4 && w.HeldItemSkill != (int)d.Id) return 0x21;
+            if (d.Gms2SubType == 5 && w.CubeState(4)) return 0x12;
+            if (CastGate.Gms2Cooldown(w, level, c.CastAllowed) is var cooling && cooling != 0) return cooling;
+        }
+        else if (d.MainType == 5 && w.CubeState(4)) return 0x12;
         if (d.IsItemKind)
         {
             if (req.Key != 0 && !c.KeyItemPresent(req.Key)) return 1;
@@ -912,6 +928,11 @@ public static class SkillCast
         if (res.Notice != null) return CastNotice.OfKey(res.Notice);
         return ShowsRefusal(c, res.Why) ? CastNotice.Of(res.Why) : default;
     }
+
+    /// <summary>The notice of the asked skill when its default skill was tried instead: CreateSkillRecord shows the refusal
+    /// (skillslot.cpp:2166-2169; CSkillSystem::CheckUse in place on GMS2) before FUN_141764e30 asks for the default skill, whose own
+    /// refusal shows its notice after it.</summary>
+    public static CastNotice.Notice FirstNoticeOf(CastWorld c, Result res) => ShowsRefusal(c, res.First) ? CastNotice.Of(res.First) : default;
 
     /// <summary>
     /// MyPC::vfunc_102 @0x141521fc0 (mypc.cpp:1152-1166), the first check of an own cast after FUN_141525580: the seconds left
@@ -1002,6 +1023,8 @@ public static class SkillCast
     /// - 0x1e (glide): the field's checkFly, or an account GM level of 0x32 and up (DAT_143ab2914, :1950-1956);
     /// - 0x20 (hold): a hold target in reach (PC::FindHoldTarget with range 0, the FindHoldTargetRange constant, :1958-1960;
     ///   pc.cpp:2553-2558).
+    /// The GMS2 client asks first whether the climbing or the swimming is learnt (@gms 0x1312d0b, 0x1312d01; mypc.cpp:2488-2513)
+    /// and refuses without a notice (<see cref="StateSkillLearnt"/>).
     /// </summary>
     public static bool StateSkillAllowed(int kind, StateSkillGate g) => kind switch
     {
@@ -1011,6 +1034,17 @@ public static class SkillCast
         HoldState => g.HoldTarget(),
         _ => true,
     };
+
+    /// <summary>The learnt test of the GMS2 client's MyPC::FUN_141527650 (mypc.cpp:2488-2513): climbing needs the skill 20000011
+    /// and the swim dash the skill 20000001, whichever skill was cast; a refusal has no notice. KMS rows always pass, and so does
+    /// a player without a skill book yet. 0 B.</summary>
+    public static bool StateSkillLearnt(int kind, JobSystem jobs)
+    {
+        uint id = kind == ClimbState ? ClimbSkill : kind == SwimDashState ? SwimSkill : 0;
+        return id == 0 || jobs?.Job == null || !jobs.IsGms2Skill(id) || jobs.IsLearned(id);
+    }
+
+    const uint SwimSkill = 0x1312d01, ClimbSkill = 0x1312d0b;
 
     /// <summary>
     /// StateSkill::UseStateSkill @0x1417eb3a0 (stateskill.cpp:1999-2073)'s send, SendOp::StateSkill 0x21 mode 0: the record's

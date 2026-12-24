@@ -29,9 +29,9 @@ public class ProfileTests {
         var io = new MemoryStream(); io.Write(srv.HelloFrame); io.Position = 0;
         var ch = new Wire.MapleChannel(io);
         await ch.ReadHandshakeAsync();
-        var map = Enum.GetValues<Outbound>().ToDictionary(o => o, o => (ushort) o);
+        var map = OutboundNumbers.OfEnum();
         map[Outbound.UserSync] = 0x77;
-        ch.Profile = new ProtocolProfile("test", 2525, Enum.GetValues<Inbound>().ToDictionary(o => o, o => (ushort) o), map);
+        ch.Profile = new ProtocolProfile("test", 2525, InboundNumbers.OfEnum(), map);
         long start = io.Length;
         await ch.SendAsync(Outbound.UserSync, w => w.WriteByte(1));
         var all = io.ToArray().AsSpan((int) start).ToArray();
@@ -130,6 +130,41 @@ public class ProfileTests {
             .Select(g => $"0x{g.Key:X2}: {string.Join(", ", g)}");
         Assert.That(inDup, Is.Empty, "Inbound numbers on two members (check SendOp.cs)");
         Assert.That(outDup, Is.Empty, "Outbound numbers on two members (check RecvOp.cs)");
+    }
+
+    [Test]
+    public void EveryNumberComesBackAsItsOpcode() {
+        foreach (var p in new[] { ProtocolProfile.Kms2525, ProtocolProfile.Gms2, ProtocolProfile.Gms2Extended }) {
+            var mapped = Enum.GetValues<Inbound>().Where(o => TryNumber(p, o)).ToDictionary(o => p.Number(o));
+            var known = Enumerable.Range(0, 0x10000).Where(n => p.TryInbound((ushort) n, out _)).Select(n => (ushort) n).ToArray();
+            Assert.That(known, Is.EquivalentTo(mapped.Keys), p.Name);
+            foreach (ushort n in known) Assert.That(p.TryInbound(n, out var op) && op == mapped[n] && p.Is(n, op), Is.True, $"{p.Name} 0x{n:X}");
+            Assert.That(p.TryInbound(0xFFFF, out var none) || none != default, Is.False);
+        }
+        foreach (var o in Enum.GetValues<Inbound>()) Assert.That(ProtocolProfile.Kms2525.Number(o), Is.EqualTo((ushort) o));
+        foreach (var o in Enum.GetValues<Outbound>()) Assert.That(ProtocolProfile.Kms2525.Number(o), Is.EqualTo((ushort) o));
+        Assert.That(ProtocolProfile.Kms2525.Has((Outbound) 0x3FF) || ProtocolProfile.Kms2525.Has((Outbound) 0xE123), Is.False);
+    }
+
+    [Test]
+    public void TwoOpcodesOfOneNumberAreRefused() {
+        var twice = new InboundNumbers { [Inbound.Ping] = 0x500, [Inbound.Extension] = 0x500 };
+        Assert.Throws<ArgumentException>(() => new ProtocolProfile("test", 1, twice, OutboundNumbers.OfEnum()));
+        var again = new InboundNumbers { [Inbound.Extension] = 1, [Inbound.Ping] = 0x7E01 };
+        again[Inbound.Extension] = 0x500;      // the last number stays
+        var p = new ProtocolProfile("test", 1, again, OutboundNumbers.OfEnum());
+        Assert.That(p.TryInbound(1, out _), Is.False);
+        Assert.That(p.TryInbound(0x500, out var op) && op == Inbound.Extension);
+        Assert.That(p.TryInbound(0x7E01, out op) && op == Inbound.Ping);
+    }
+
+    /// <summary>A generic collection over an opcode enum has no precompiled code: the profiles' tables cost the first window that asked
+    /// for one about 70 methods compiled in its frame.</summary>
+    [Test]
+    public void TheTablesAreNotGenericOverTheOpcodes() {
+        foreach (var t in new[] { typeof(ProtocolProfile), typeof(Gms2Opcodes), typeof(OpNumbers) })
+            foreach (var f in t.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+                Assert.That(f.FieldType.IsGenericType, Is.False, $"{t.Name}.{f.Name}");
     }
 
     static bool TryNumber(ProtocolProfile p, Inbound o) { try { p.Number(o); return true; } catch (KeyNotFoundException) { return false; } }
