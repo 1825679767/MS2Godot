@@ -218,6 +218,9 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         }
     }
 
+    /// <summary>"Dismantle" stands in the bag's "More", not under the slots.</summary>
+    bool breakInMenu;
+
     void BuildGrid(PhoneArea a)
     {
         Kit.Slots(a.List, ContentOf(a), columns, cell, slots, SlotPart, ChooseSlot);
@@ -228,13 +231,17 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
             p.Chosen = slot >= 0 && n == slot;
             p.Hold = () => MoveFrom(n);
         }
-        Kit.ButtonRow(a.Parts, "bag foot", FootOf(a), new PhoneKit.Cell[]
+        var foot = new List<PhoneKit.Cell>
         {
             new("expand", expand, () => Press("m_slotExpand", new object[] { (uint)tab < (uint)tabs.Length ? Tr(tabs[tab].Label) : "" }), Icon: Plus),
             new("sort", Tr("$s_inventory_range"), () => Press("m_range")),
             new("dismantle", Tr("$s_inventory_item_break"), () => Press("m_itemBreak"), Why("m_itemBreak")),
             new("bag more", Own("more"), GridMenu),
-        }, M.Small, column: true);
+        };
+        // under three columns there is no room to read four buttons
+        breakInMenu = !Kit.RowHolds(foot, FootOf(a).W);
+        if (breakInMenu) foot.RemoveAt(2);
+        Kit.ButtonRow(a.Parts, "bag foot", FootOf(a), foot, M.Small, column: true);
     }
 
     static string SlotPart(int i) => "slot " + i;
@@ -317,7 +324,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
         string label = PhoneMarkup.Text(Tr("$s_myInfo_label_item_level"));   // the text has the desktop's colour in it
         int small = M.S(36), big = M.Big, y = ContentTop + M.S(24);
         double number = Kit.Width(Worn.GearScore, big), room = dollWidth - number - M.Gap;
-        while (small > M.S(24) && Kit.Width(label, small) > room) small--;
+        while (small > M.Least && Kit.Width(label, small) > room) small--;
         label = Kit.Cut(label, small, room);
         double at = x + (dollWidth - number - M.Gap - Kit.Width(label, small)) / 2;
         var name = Kit.Text("gear score name", label, small, PhoneKit.Gold, (int)Math.Round(at), y);
@@ -335,12 +342,16 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
             // an empty place has no frame and no tap: the area is laid out again
             case PhoneWorn.Part.Slot: Recheck(); Mark(Middle); break;
             default:
-                if (page) Mark(Details);
+                // a level or a job gained changes what the chosen item's button says
+                if (page || Worn.Level != level || Worn.Job != job) Mark(Details);
+                (level, job) = (Worn.Level, Worn.Job);
                 if (Worn.Has(CharacterPart.Closet) != closetShown) { closetShown = !closetShown; Mark(Middle); }
                 break;
         }
     }
     bool closetShown;
+    int level;
+    string job = "";
 
     // ---- the money
 
@@ -351,8 +362,9 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     public void Watch(PlayerState pc)
     {
         if (pc == null) return;
+        WatchOffer();
         long now = Shop.CurrencyWallet.Merat(pc), red = pc.RedMerat;
-        if (now == merats && red == redMerats) { WatchOffer(); return; }
+        if (now == merats && red == redMerats) return;
         (merats, redMerats) = (now, red);
         Money();
         if (PopupName == "merets") MeratList();
@@ -478,7 +490,7 @@ public sealed partial class PhoneBagWindow : PhoneWindow, IBagWindow
     Ms2.Avm2.AsObject IBagWindow.Open(UiHost host) => Opening?.Invoke(host);
     void IBagWindow.SetCanDrag(bool on) { }
     (double Width, double Height) IBagWindow.CentredSize => default;
-    bool IBagWindow.FillsStage => true;
+    bool IBagWindow.CoversStage => true;
     void IBagWindow.SetTabs(IReadOnlyList<BagTab> list)
     {
         tabs = list.ToArray();

@@ -68,6 +68,8 @@ public class TalkStage
     public int PageCount { get; private set; }
     /// <summary>What <see cref="TalkPage.OnlyNext"/> says.</summary>
     public bool OnlyNext { get; private set; }
+    /// <summary>What <see cref="TalkPage.Turns"/> says.</summary>
+    public bool Turns { get; private set; }
 
     public Ms2.Avm2.AsObject Open(UiHost host) => Opening?.Invoke(host);
 
@@ -283,7 +285,7 @@ public class TalkStage
     {
         if (phase is Phase.Waiting or Phase.Opening) (phase, frame) = (Phase.Open, 0);
         Npc = page.Npc ?? "";
-        (Quest, PageAt, PageCount, OnlyNext) = (page.Quest, page.At, page.Count, page.OnlyNext);
+        (Quest, PageAt, PageCount, OnlyNext, Turns) = (page.Quest, page.At, page.Count, page.OnlyNext, page.Turns);
         SetFaces(page.Left, page.Right);
         if (plate.To(page.ImagePlate)) Mark(TalkDirty.Plate);
         StartFade(page.Fade);

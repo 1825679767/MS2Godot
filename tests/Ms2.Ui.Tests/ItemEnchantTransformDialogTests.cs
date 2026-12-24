@@ -97,6 +97,20 @@ public class ItemEnchantTransformDialogTests
         }
     }
 
+    /// <summary>An item given from outside is picked as a click on it in the list picks it.</summary>
+    [GameData]
+    [Test]
+    public void AnItemItIsOpenedForIsPicked()
+    {
+        var r = new Rig();
+        r.Add(1); var second = r.Add(2);
+        r.C.FirstItem = 2;
+        r.Load();
+        Assert.That(r.C.Selected, Is.SameAs(second));
+        r.C.Pick(1);
+        Assert.That(r.C.Selected?.Uid, Is.EqualTo(1));
+    }
+
     [GameData]
     [Test]
     public void RowsLoadAndTheKeyLeavesTheLimitLevelOut()

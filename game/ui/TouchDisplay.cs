@@ -28,7 +28,7 @@ public static class TouchDisplay
             float.TryParse(TestHooks.Env(Hook.TOUCH_DPI), System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f ? d : 0f;
 
         /// <summary>A safe area's insets for tests at a desktop (MS2_TOUCH_SAFE, "left,top,right,bottom" in window pixels).</summary>
-        internal static readonly Vector4 Safe = Insets(TestHooks.Env(Hook.TOUCH_SAFE));
+        internal static Vector4 Safe = Insets(TestHooks.Env(Hook.TOUCH_SAFE));
 
         static Vector4 Insets(string s)
         {
@@ -39,6 +39,9 @@ public static class TouchDisplay
             return at;
         }
     }
+
+    /// <summary>The safe area's insets that a check changes while a window is open.</summary>
+    internal static Vector4 TestSafe { get => Test.Safe; set => Test.Safe = value; }
 
     /// <summary>The height a check gives the phone's keyboard, in the viewport's units.</summary>
     public static float TestKeyboard;

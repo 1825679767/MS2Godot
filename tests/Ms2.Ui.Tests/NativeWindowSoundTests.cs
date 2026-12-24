@@ -22,8 +22,7 @@ public class NativeWindowSoundTests
     /// So is a stand-in inside a host, which shows nothing.</summary>
     internal static IEnumerable<Type> Windows() =>
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
-            && t.Namespace != typeof(Phone.PhoneWindow).Namespace
-            && !t.IsSubclassOf(typeof(Phone.PhoneWindow)) && !t.IsNested);
+            && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t) && !t.IsNested);
 
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)

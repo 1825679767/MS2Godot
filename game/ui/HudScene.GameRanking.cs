@@ -26,6 +26,7 @@ public partial class HudScene
         cli.RoomLookup = id => hudModel.Tables.DungeonRooms.GetRoom(id) is { } r ? (r.GroupType, (int)r.GearScore) : null;
         cli.FormatTime = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());
         cli.FormatAttackTime = (m, s) => Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(0x97e), m, s);
+        cli.FormatLastPlayed = unix => Ms2.Ui.GameRankingClient.LastPlayedText(cli.Now() - unix, id => hudModel.Tables.Common(id));
         cli.PvpGradeName = grade => hudModel.Tables.StringTableText(0x2d, grade);
         return cli;
     }

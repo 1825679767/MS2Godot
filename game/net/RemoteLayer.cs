@@ -1332,7 +1332,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
                 ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ, mount.BodyScale, r.Ridee.SequenceLift)
                 : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ, r.Pc.BuffRatio, r.Pc.SequenceLift),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
-            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
+            Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId, Survival = live?.GlobalSurvivalKind ?? 0,
             PvpOnOff = r.Buffs.IsPvpOnOff,
             ForceApplyTarget = r.Buffs.ForceApplyTarget,
             Hidden = r.Buffs.IsHidden || r.Pc.HasHideReason(Ms2.Ui.AutoHideZones.HideReason) || r.Pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason),

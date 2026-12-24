@@ -178,6 +178,7 @@ public partial class HudScene : Node, IUiStageHost
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
+        DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareMinimapArt();
@@ -1542,6 +1543,7 @@ public partial class HudScene : Node, IUiStageHost
             HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
             BlockingDialogOpen = () => PvpObserver != null || GuildTeamDialog != null,   // 0x4e96, 0x4ec4 (uiupperhpbar.cpp:293)
+            OnSurvivalField = OnGlobalSurvivalField,
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.CombatOptionsChanged += ApplyCombatOptions;
@@ -2077,6 +2079,8 @@ public partial class HudScene : Node, IUiStageHost
             return tip;
         };
         ChatLog.FieldChatLimited = () => live.FieldHasLimitContent(0x100);     // the field data's HasLimitContent(0x100)
+        ChatLog.SurvivalField = () => live.GlobalSurvivalKind;
+        ChatLog.OutOfGame = () => live.Me.Dead || SurvivalLocalObserving();
         // ShowChatBalloon (:2940): the line over its speaker, through the live field's balloon layer
         ChatLog.ChatBalloon = (name, text, type) => Ms2Godot.World.NpcEmoticons.Live?.Speakers?.Show(name, text, type);
         ChatLog.ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -2211,6 +2215,15 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>Harness: binds a key in the key table (no save, no send).</summary>
     public bool KeyBindScripted(int dik, int type, long code, int slot, int priority) => hudModel?.Keys?.SetBinding(dik, type, code, slot, priority) == true;
+
+    /// <summary>Harness: the quick slot bar as the client has it: page, lock, skill set and the entries the slots show.</summary>
+    public string QuickBarLine()
+    {
+        if (playerInfo == null || hudModel?.ServerKeys is not { } t) return "no bar";
+        var shown = System.Linq.Enumerable.Range(0, Ms2.Ui.Hud.MainPlayerInfoController.SlotCount).Select(i => (i, playerInfo.ShownEntry(i)))
+            .Where(x => x.Item2 != default).Select(x => $"{x.i}:{(x.Item2.SkillId != 0 ? x.Item2.SkillId : x.Item2.ItemId)}");
+        return $"page {t.CurrentPage} of {t.PageCount}, locked {t.Locked}, set {hudModel.SkillSets.Current?.Id ?? 0}, slots [{string.Join(" ", shown)}]";
+    }
 
     /// <summary>
     /// FUN_141275260 (unit_141274d10_uihelpers.cpp:265): the common string of the id through ShowSystemNotice(text, 1, true)
@@ -2435,7 +2448,8 @@ public partial class HudScene : Node, IUiStageHost
         bool isParty = hasLocal && live.Party.PartyId != 0 && live.Party.Find(characterId) != null;
         var ownPvp = hasLocal ? live.OwnPvp : default;
         int hsTeam = hasLocal ? (live.OwnHideAndSeek?.Team ?? 0) : 0;
-        var (found, stateId, otherPvp, buffHidden) = live != null ? live.MinimapPcInfo(objectId) : default;
+        var (found, stateId, otherPvp, buffHidden, dead) = live != null ? live.MinimapPcInfo(objectId) : default;
+        int survival = hasLocal ? live.GlobalSurvivalKind : 0;
         int rank = 0;
         bool hasRank = false;
         if (hasLocal && found && (ownPvp.IsMode2 || ownPvp.IsOnePunchMode))
@@ -2444,7 +2458,8 @@ public partial class HudScene : Node, IUiStageHost
             if (rank > 0) hasRank = live.PvpRanking.At(rank)?.HasRank == true;
         }
         return MinimapController.EvaluateOtherPlayerVisibility(
-            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank);
+            hasLocal, pkMode, isParty, ownPvp, hsTeam, found, stateId, otherPvp, buffHidden, rank, hasRank,
+            survival, survival != 0 && live.SurvivalScan, dead);
     }
 
     /// <summary>
@@ -5497,6 +5512,7 @@ public partial class HudScene : Node, IUiStageHost
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
             TickMs = () => (uint)Time.GetTicksMsec(),
+            RideOffRequested = static () => Ms2Godot.Net.LiveSession.Instance?.SendRideOffFromUi(),
         };
         playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
         playerInfo.SkillSetModeChanged += mode =>
@@ -5829,8 +5845,8 @@ public partial class HudScene : Node, IUiStageHost
         else if (id == ManufactureStatusController.UiId) ToggleManufactureStatus();   // key row 400019
         else if (id == VipDialogController.UiId) ToggleVip();   // entry 23 "vip", key row 400026
         else if (id == CashShopDialogController.UiId) ToggleCashShop();   // entry 16 "cashshop", key row 400017
-        else if (id == MapleSurvivalDialogController.UiId) ToggleMapleSurvival();   // entry 50 "survival"
-        else if (id == MapleSurvivalPassDialogController.UiId) ToggleMapleSurvivalPass();   // entry 50 with the pass mode feature 160
+        else if (id == MapleSurvivalDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalLobby != null)) ToggleMapleSurvival(); }   // entry 50 "survival"
+        else if (id == MapleSurvivalPassDialogController.UiId) { if (!MapleSurvivalMenuClosed(MapleSurvivalPass != null)) ToggleMapleSurvivalPass(); }   // entry 50 with the pass mode feature 160
         else if (unhandledMenuIds.Add(id))   // a dialog this HUD does not have: said once, no fallback
             GD.Print($"game menu: 0x{id:x} not handled ({(GameMenuBindings.KeyOnlyNotPorted.TryGetValue(id, out var why) ? why : "not listed")})");
     }
@@ -5915,6 +5931,7 @@ public partial class HudScene : Node, IUiStageHost
             InBattle = () => live?.SelfInBattle ?? false,
             FieldKnown = () => live?.FieldDataKnown ?? false,
             FieldLimitsStatPoints = () => live?.FieldHasLimitContent(0x10) ?? false,    // uimyinfodialog.cpp:896
+            OnSurvivalField = OnGlobalSurvivalField,
             UseOpenAnim = () => live?.MyInfoUseOpenAnim ?? 0,
         };
         if (live != null) c.Send = live.SendAttributePoint;   // the stat points, the motto and the title (MyInfo)
@@ -6999,6 +7016,7 @@ public partial class HudScene : Node, IUiStageHost
             PreviewItem = item => OpenItemPreview(item, 0),
             SlotWorld = QuickSlotWorld,
             FunctionShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ShutdownItems.IsFunctionShutdown(id) == true,
+            SurvivalRefused = SurvivalItemRefused,
             MergeShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x39) == true,   // uiinventorydialog.cpp:922
             OpenBoxShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(Ms2.Ui.Hud.InventoryController.OpenBoxShutdownContent) == true,   // itemfunctiondispatch.cpp:694
             LinkItem = ChatLog.LinkItem,                  // InvenSlot::vfunc_15: Shift+click links the item into the chat input
@@ -7259,6 +7277,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         ownBuffs.ServerTick = () => live.GameSession is { } gs ? unchecked((uint)gs.ServerTick) : 0;
         ownBuffs.OwnerIsMyPc = true;
+        ownBuffs.SkillSets = live.OwnBuffSkillSets;   // the effects' skillSetID on the quick slots
         ownBuffs.Balloon = () => Ms2Godot.Net.LiveBuffBalloons.Live?.Of(live.SelfObjectId);   // PC::vfunc_84 of the own PC
         ownBuffs.ShieldBar = () => Ms2Godot.Net.LiveShieldBars.Live?.Of(live.SelfObjectId);   // MyPC::vfunc_81
         ownBuffs.Stances = hudModel.Tables.Stances;
@@ -7518,7 +7537,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The player state the HUD quick slots read (SkillSlot): the live session's bag, skill book and own hands, else the offline
     /// inventory and a new character's book of the HUD's job; the field data of the current map id (offline: the field of the
-    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set has no feed yet and keeps its idle value; the buffs only feed the buff strip.
+    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set is <see cref="Ms2.Ui.UiModel.SkillSets"/>, which a mount and the own effects fill.
     /// </summary>
     ClientConstants slotConstants;
     Ms2.Ui.Skills.GlideDataTable slotGlides;      // Table/glideData.xml, read once
@@ -7571,6 +7590,11 @@ public partial class HudScene : Node, IUiStageHost
                 Id = fd.Id, MapType = fd.MapType, CheckFly = fd.CheckFly, CheckClimb = fd.CheckClimb,
                 UseEPSkill = fd.UseEPSkill, UsePet = fd.UsePet, SkillUseDisableMask = fd.SkillUseDisableMask, PkMode = fd.PkMode,
             };
+        }
+        if (slotField != null)
+        {
+            slotField.GlobalSurvival = OnGlobalSurvivalField();
+            slotField.SurvivalRules = slotField.GlobalSurvival && hudModel.Tables.Skills.Skills.IsGms2;   // only the global rows say which skills may be cast
         }
         var p = hudModel.Player;
         // PC::GetWeaponAction: the action PC::UpdateWeaponAction (pc.cpp:2838) picks for the own hands, offline the fixture
@@ -7735,6 +7759,8 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void OpenSkillBook()
     {
+        // vfunc_73 (uiskillbookautodistributedialog.cpp:543-556): with SurvivalContents01 the window does not open on a survival field
+        if (hudModel.IsFeatureEnabled(158) && OnGlobalSurvivalField()) return;
         if (GuideRefusesOpen(hudModel.IsFeatureEnabled(0xca) ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog")) return;
         if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
@@ -7854,8 +7880,25 @@ public partial class HudScene : Node, IUiStageHost
             case "meratmarket": if (open) OpenMeratMarket(); else meratMarket?.Close(); break;
             case "meratregister": if (open) OpenMeratMarketRegister(); else meratRegister?.Close(); break;
             case "blueprintmarket": if (open) OpenBlueprintMarket(); else blueprintMarket?.Close(); break;
+            case "achieve": ToggleAchieve(); break;
+            case "closet": ToggleCloset(); break;
+            // the bank and the black market open only on a live session: here their movie and controller, with empty books
+            case "bank": PerfOwnWindow(open, () => new StoreDialogController { Book = new() }); break;
+            case "blackmarket":
+                PerfOwnWindow(open, () => new BlackMarketDialogController(new()) { Table = hudModel.Tables.BlackMarket, Searchable = hudModel.Tables.BlackMarketSearchable });
+                break;
         }
     }
+
+    MovieDialog perfOwn;
+
+    void PerfOwnWindow(bool open, Func<UiController> make)
+    {
+        if (perfOwn != null) { perfOwn.Host.Unload(); perfOwn.QueueFree(); perfOwn = null; }
+        if (open) uiRoot.AddChild(perfOwn = new MovieDialog(assets, make(), hudModel, ScreenMode.PixelSize(GetWindow())));
+    }
+
+    GateMark perfOpen;
 
     static readonly int PerfRepeat = int.TryParse(TestHooks.Env(Hook.PERF_REPEAT), out var r) && r >= 2 ? r : 2;
     static readonly bool PerfMem = !string.IsNullOrEmpty(TestHooks.Env(Hook.PERF_MEM));
@@ -7928,13 +7971,22 @@ public partial class HudScene : Node, IUiStageHost
         if (PerfMem) { PerfMemScript(); return; }
         int at = perfFrame - 600, per = 200 * PerfRepeat;
         if (at >= PerfDialogs.Length * per) { PerfTail(at - PerfDialogs.Length * per); return; }
-        if (at < 0 || at % 100 != 0) return;
+        if (at < 0 || at % 100 != 0 && at % 200 != GateOpenFrames) return;
         int i = at / per, step = at / 100 % (2 * PerfRepeat);
         string d = PerfDialogs[i];
+        if (at % 200 == GateOpenFrames)
+        {
+            // the open and its next frames, as the perf gate's window: what they allocated and the tables they had to parse
+            var now = GateMark.Now();
+            PerfLog.Print($"opened {d} ({step / 2 + 1}): main {(now.Main - perfOpen.Main) / 1048576.0:0.00} MB, all threads {(now.Total - perfOpen.Total) / 1048576.0:0.00} MB, " +
+                          $"gc {now.Gc0 - perfOpen.Gc0}, tables parsed {now.CacheParses - perfOpen.CacheParses}{FirstUseNames(perfOpen)}");
+            return;
+        }
         long jit0 = System.Runtime.JitInfo.GetCompiledMethodCount();
         var jitTime0 = System.Runtime.JitInfo.GetCompilationTime();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         bool open = step % 2 == 0;
+        if (open) perfOpen = GateMark.Now();
         PerfToggle(d, open);
         PerfLog.Print($"{(open ? (step == 0 ? "cold open" : step == 2 ? "warm open" : $"open {step / 2 + 1}") : "close")} {d}: call {sw.Elapsed.TotalMilliseconds:0.0} ms, " +
                       $"jit {System.Runtime.JitInfo.GetCompiledMethodCount() - jit0} methods {(System.Runtime.JitInfo.GetCompilationTime() - jitTime0).TotalMilliseconds:0.0} ms");
@@ -8067,7 +8119,7 @@ public partial class HudScene : Node, IUiStageHost
         TickClosingPhoto();                                                  // UIDungeonClosingPhotoDialog::vfunc_72 (runs while closed)
         if (guildWatched) Ms2Godot.Net.LiveSession.Instance?.Guilds.Update();   // CGuildManager::FUN_1413b5e80: the guild day change
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
-        WatchPhoneBag();
+        WatchPhoneBag(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15
         (notice?.Host.Controller as NoticeDialogController)?.Update((uint)Time.GetTicksMsec());     // UINoticeDialog::vfunc_72
@@ -8107,7 +8159,6 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
-        PreparePhoneUi();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         World.NpcTalk.PrepareArt(assets);

@@ -108,6 +108,10 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     /// <summary>A game start is under way (m_1d4 = 0x620000c): the list pops down and takes no selection until the scene changes.</summary>
     public bool Starting => popdownScene == GameStartScene;
 
+    /// <summary>Ours: the list is going to another scene (a start, the server list, the login screen) or handles a selection. Building the
+    /// dialog anew now would drop that.</summary>
+    public bool Occupied => popdownScene != 0 || Selecting;
+
     /// <summary>
     /// The client keeps this dialog open while the select map loads again; the host builds it anew, so it carries the
     /// dialog's state over (m_198, m_1a0, m_188, m_1c8, m_220, m_180) with the row the list had selected

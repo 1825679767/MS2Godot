@@ -20,20 +20,20 @@ public sealed class PhoneKit
 
     // ---- labels
 
-    /// <summary>The smallest size a label is made: below it, it is cut.</summary>
-    int Smallest => Math.Max(8, M.S(24));
-
     /// <summary>The lines a label takes in a room of this size, and the text size it needs for that.</summary>
     public (string[] Lines, int Size) Fit(string label, int size, double width, double height, int most = 2)
     {
         string[] given = label.Split('\n');
-        for (int s = size; ; s = Math.Max(Smallest, s - Math.Max(1, s / 16)))
+        int smallest = Math.Min(size, M.Least);
+        for (int s = size; ; s = Math.Max(smallest, s - Math.Max(1, s / 16)))
         {
             if (Holds(given, s, width, height)) return (given, s);
             if (given.Length == 1 && most > 1 && Halves(label, s) is { } two && Holds(two, s, width, height)) return (two, s);
-            if (s > Smallest) continue;
-            string one = Cut(label.Replace('\n', ' '), s, width);
-            return (new[] { one }, s);
+            if (s > smallest) continue;
+            string one = label.Replace('\n', ' ');
+            // two lines keep more of the words than one
+            return (most > 1 && Font.Cap(s) + LinePitch(s) <= height && Halves(one, s) is { } cut
+                ? new[] { Cut(cut[0], s, width), Cut(cut[1], s, width) } : new[] { Cut(one, s, width) }, s);
         }
     }
 
@@ -41,6 +41,14 @@ public sealed class PhoneKit
     {
         if (Font.Cap(size) + (lines.Length - 1) * LinePitch(size) > height) return false;
         foreach (var l in lines) if (Width(l, size) > width) return false;
+        return true;
+    }
+
+    /// <summary>Whether a row of this width has room for the words of all its buttons.</summary>
+    public bool RowHolds(IReadOnlyList<Cell> cells, double width)
+    {
+        double each = (width + M.Gap) / cells.Count - M.Gap - 2 * M.TextMargin;
+        foreach (var c in cells) if (!Holds(new[] { c.Label }, M.Least, each, M.Button) && !(Halves(c.Label, M.Least) is { } two && Holds(two, M.Least, each, M.Button))) return false;
         return true;
     }
 
@@ -146,7 +154,8 @@ public sealed class PhoneKit
     static readonly Action Nothing = () => { };
 
     /// <summary>What a button of a row is made of.</summary>
-    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey);
+    public readonly record struct Cell(string Name, string Label, Action Tap, string Why = null, string Icon = null, PhoneLook Look = PhoneLook.Grey,
+        string Key = null, bool Again = false);
 
     /// <summary>Buttons side by side over a width, with gaps between them; the first and the last touch the ends.</summary>
     public void ButtonRow(List<PhonePart> into, string row, PhoneRect box, IReadOnlyList<Cell> cells, int size, int iconHeight = 0, bool column = false) =>
@@ -169,6 +178,7 @@ public sealed class PhoneKit
                 var c = cells[i];
                 var look = kind == PhoneKind.Tab ? i == active ? PhoneLook.CellOn : PhoneLook.Cell : c.Look;
                 var p = Button(c.Name, new PhoneRect(box.X + a, box.Y, b - a, box.H), c.Label, c.Tap, look, c.Why, least, c.Icon, iconHeight, column, row, kind);
+                (p.Key, p.Again) = (c.Key, c.Again);
                 into.Add(p);
                 if (p.LabelSize > 0) seen = Math.Min(seen, p.LabelSize);
             }

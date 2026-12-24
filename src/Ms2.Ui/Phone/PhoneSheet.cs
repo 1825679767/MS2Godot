@@ -111,15 +111,20 @@ public abstract partial class PhoneWindow
     {
         int g = M.Gap, quarter = (content.W - 3 * g) / 4, small = sheet.Small.Count * (quarter + g), x = content.X;
         string row = a.Name + " foot";
+        void Add(in PhoneKit.Cell c, PhonePart p)
+        {
+            (p.Key, p.Again) = (c.Key, c.Again);
+            a.Parts.Add(p);
+        }
         if (sheet.Main is { } m)
         {
-            a.Parts.Add(Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
+            Add(m, Kit.Button(m.Name, new PhoneRect(x, FootTop, content.W - small, M.Foot), m.Label, m.Tap, PhoneLook.Yellow, m.Why, M.Big, m.Icon, M.S(56), row: row));
             x = content.Right - small + g;
         }
         else if (sheet.Small.Count > 0) quarter = (content.W - (sheet.Small.Count - 1) * g) / sheet.Small.Count;
         foreach (var c in sheet.Small)
         {
-            a.Parts.Add(Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
+            Add(c, Kit.Button(c.Name, new PhoneRect(x, FootTop, quarter, M.Foot), c.Label, c.Tap, c.Look, c.Why, M.Small, c.Icon, M.S(44), row: row));
             x += quarter + g;
         }
     }

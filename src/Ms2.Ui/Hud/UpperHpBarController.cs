@@ -148,6 +148,9 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public int LocalTargetId;
     /// <summary>CUIService IsDialogOpen(0x4e96) || IsDialogOpen(0x4ec4): no target bar while either is open.</summary>
     public Func<bool> BlockingDialogOpen = () => false;
+    /// <summary>IsUpperHpBarHidden (@gms 0x140dff580): the own field is a Mushking Royale field of the global client, which shows no
+    /// target bar (uinametag.cpp:673-680).</summary>
+    public Func<bool> OnSurvivalField = () => false;
     /// <summary>CGameOption status m_hp: the HP number on the bar.</summary>
     public bool DisplayHpValue = true;
     /// <summary>FUN_1401aa6a0(npcId) (uiupperhpbar.cpp:80,85): the text the accumulated-damage tag formats, the npc's
@@ -493,7 +496,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public void Hit(Actor a, int attackerId)
     {
         if (Host?.Entity == null || a == null) return;
-        if (BlockingDialogOpen()) return;
+        if (BlockingDialogOpen() || OnSurvivalField()) return;
         var e = EntityOf(a);
         if (!(attackerId == LocalTargetId || (e.Visible && e.Id == a.ObjectId))) return;     // FUN_141b4d630
         if (!TryShowEntity(e)) return;

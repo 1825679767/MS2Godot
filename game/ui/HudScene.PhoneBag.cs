@@ -16,7 +16,6 @@ public partial class HudScene
     PhoneWorn phoneWorn;                 // for the character controller being opened as the bag's other half
     Func<Texture2D> phoneFigure;         // the figure of that controller, as large as the bag shows it
     bool phoneBagAside;                  // the desktop's bag stands in for it until the windows that take items are closed
-    (int Revision, Vector2I Screen, int Text) phoneAsked = (-1, default, 0);   // the touch options, screen and text size the pictures were asked for
 
     /// <summary>The character's half has nothing of its own on the screen.</summary>
     sealed class NothingShown : INativeContent
@@ -40,14 +39,14 @@ public partial class HudScene
 
     /// <summary>The bag that covers the screen gives way to the desktop's beside a window that takes its items, and comes back
     /// after it, at the same tab.</summary>
-    void WatchPhoneBag()
+    void WatchPhoneBag(double delta)
     {
         if (phoneBag == null && !phoneBagAside) return;
         if (inventory is not { IsClosed: false }) { phoneBagAside = false; return; }
         bool taker = BagTakerOpen();
         if (phoneBag != null)
         {
-            if (!taker) { phoneBag.Watch(inventory.Pc); return; }
+            if (!taker) { WatchOpenPhoneBag(delta); return; }
             phoneBagAside = true;
         }
         else if (taker) return;
@@ -55,16 +54,6 @@ public partial class HudScene
         int tab = inventory.View?.Tab ?? 0;
         ShowInventory();
         if (inventory is { IsClosed: false } c) c.ShowTab(tab);
-    }
-
-    /// <summary>The bag's button and each field entry find the pictures ready; asked again when a touch option or the window changed.</summary>
-    void PreparePhoneUi()
-    {
-        var window = GetWindow();
-        var asked = (Settings.TouchRevision, ScreenMode.PixelSize(window), Settings.TextSize);
-        if (phoneAsked == asked) return;
-        phoneAsked = asked;
-        PhoneUi.Prepare(assets, window);
     }
 
     void ShowPhoneBag(InventoryController c, PhoneSet set)
@@ -105,6 +94,57 @@ public partial class HudScene
         inventory = c; inventoryMovie = m; phoneBag = win;
         uiRoot.AddChild(m);
         gameMenu?.OnDialogOpened(0x4e2d);
+        // it fills the screen: the shop, trade or bank that its items go to stays in front and usable
+        if (c.ItemsGoTo is > 0 and var goal) RaiseWindow(MovieDialog.Live.Find(w => w.ListedType == goal && !w.IsClosed));
+    }
+
+    /// <summary>Brings a dialog to the front of its layer, as a press on it does.</summary>
+    static void RaiseWindow(UiController c)
+    {
+        if (c?.Host is { Player.External: { } call } host) call(host.Id, new object[] { "OnTopMostLayer" });
+    }
+
+    // ---- a change started for an item (enchanting, change attributes ...)
+
+    long itemToChange;                   // for the window that the talk about to be opened leads to
+
+    /// <summary>The item that the phone bag's button is pressed for; 0 for every other way to these windows.</summary>
+    long ChangeItem => inventory?.ChangeItem ?? 0;
+
+    long TakeItemToChange()
+    {
+        long uid = itemToChange;
+        itemToChange = 0;
+        return uid;
+    }
+
+    /// <summary>The window is open already: it comes to the front and takes the item. False = it is to be opened (or closed) as ever.</summary>
+    bool GivesItem(UiController open, Action<long> pick)
+    {
+        long uid = ChangeItem;
+        if (uid == 0 || open is not { IsClosed: false }) return false;
+        RaiseWindow(open);
+        pick(uid);
+        return true;
+    }
+
+    /// <summary>The bag's button went through its talk: the window opens, with the item if the press was for one.</summary>
+    void OpenChange(string dialog, string argument, long uid)
+    {
+        itemToChange = uid;
+        OnTalkDialogOpen(dialog, argument);
+    }
+
+    double phoneScreenWait;
+    const double PhoneScreenSeconds = 0.5;
+
+    void WatchOpenPhoneBag(double delta)
+    {
+        phoneBag.Watch(inventory.Pc);
+        // the edges can change while the size stays: a device turned from one side to the other, a bar that comes or goes
+        if ((phoneScreenWait -= delta) > 0) return;
+        phoneScreenWait = PhoneScreenSeconds;
+        if (PhoneUi.ScreenOf(GetWindow()).Layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>
@@ -139,7 +179,6 @@ public partial class HudScene
     /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
     void RelayoutPhoneBag()
     {
-        phoneAsked = (-1, default, 0);
         if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
     }
 }

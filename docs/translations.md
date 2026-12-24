@@ -62,6 +62,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_unlimited_enchant_dialog_enchant` | Limit Break dialog button |
 | `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
+| `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
 | `$s_ms2godot_bag_trade` | Bag on a phone: "Trade", the main button of a chosen item |
@@ -100,6 +101,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_link` | Bag on a phone: "Link in chat", button or menu row of a chosen item |
 | `$s_ms2godot_bag_move` | Bag on a phone: "Move", button or menu row of a chosen item |
 | `$s_ms2godot_bag_drop` | Bag on a phone: "Drop", button or menu row of a chosen item |
+| `$s_ms2godot_bag_keep` | Bag on a phone: "Keep", the answer that does not drop the item, where the game has no word for "No" |
 | `$s_ms2godot_bag_place` | Bag on a phone: "Tap a place", said while an item waits for the place it goes to |
 | `$s_ms2godot_bag_not_now` | Bag on a phone: "Not possible now", said on a button that cannot be used now |
 | `$s_ms2godot_bag_points` | Bag on a phone: "Attribute points", the character's attribute points |

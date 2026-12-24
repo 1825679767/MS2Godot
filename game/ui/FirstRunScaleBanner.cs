@@ -33,6 +33,9 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
     /// <summary>Whether the banner panel is currently visible.</summary>
     public bool Shown => panel is { Visible: true };
 
+    /// <summary>Where the banner ends below the window's top; 0 while it is not up.</summary>
+    public static float Bottom => Instance is { Shown: true } b ? b.panel.GetGlobalRect().End.Y : 0;
+
     /// <summary>Ensures the one-time banner is shown if a fresh-install UI scale was suggested on this launch; otherwise no-op.</summary>
     public static FirstRunScaleBanner Ensure(Node any)
     {

@@ -129,7 +129,7 @@ public partial class FullScreenLayersDriver : Node
                 // another map loads the field again, the lobby stays entered: the size set in it stays
                 UiScale.SetOptionScale(PlayedAt);
                 var before = GetTree().CurrentScene;
-                Call(before, "CrossfadeReload");
+                Call(before, "CrossfadeReload", false);
                 if (!await Until(() => GetTree().CurrentScene is CharacterListScene { ListReady: true } s && s != before, 300)) { Fail("no character select after a map change", ""); return; }
                 await Frames(40);
                 EnteredAt("select, another map", PlayedAt);

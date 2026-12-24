@@ -18,6 +18,9 @@ public sealed class AdditionalLevelData
     /// <see cref="CostumeSetTable"/> row a PC wears on layer 4 while the effect is on (<see cref="CostumeManager"/>,
     /// AdditionalCliList::Add/Remove, additionalcli_2.cpp:203-204, :253-254).</summary>
     public uint CostumeSetId;
+    /// <summary>&lt;Basic skillSetID&gt; (m_nSkillSetID, additionalactionadditional.cpp:1076; 0 without it): the
+    /// <see cref="SkillSetTable"/> row on the own PC's quick slots while the effect is held (<see cref="BuffSkillSets"/>).</summary>
+    public int SkillSetId;
     /// <summary>&lt;Motion soundPitch&gt; (m_motion.m_nSoundPitch, additionalactionadditional.cpp:1106; 0 without it): see
     /// <see cref="AdditionalBuffList.SoundPitch"/>.</summary>
     public int SoundPitch;
@@ -268,6 +271,7 @@ public sealed class AdditionalLevelData
             lv.DotCondition = Xml.Int(basic, "dotCondition");
             lv.CoolDownTime = Xml.Float(basic, "coolDownTime");
             lv.CostumeSetId = Xml.UInt(basic, "costumeSetID");
+            lv.SkillSetId = Xml.Int(basic, "skillSetID");
             if (basic.Attribute("maxBuffCount") != null) lv.MaxBuffCount = Xml.UInt(basic, "maxBuffCount");
             lv.TailEffect = Xml.Int(basic, "tailEffect");
             lv.EventBuffType = Xml.UInt(basic, "eventBuffType");

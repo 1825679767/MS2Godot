@@ -3,6 +3,7 @@ using Maple2.PacketLib.Tools;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -19,7 +20,7 @@ public class FieldFadeInTests
     sealed class Rig
     {
         public readonly MovieLayers Layers = new();
-        public Action Quests = () => { }, CutScene = () => { }, TalkPopup = () => { }, FameNotify = () => { }, SidePopup = () => { }, PkZone = () => { };
+        public Action Quests = () => { }, CutScene = () => { }, TalkPopup = () => { }, FameNotify = () => { }, SidePopup = () => { }, SurvivalPass = () => { }, PkZone = () => { };
 
         public Rig() => Layers.ResetToField();
 
@@ -27,7 +28,7 @@ public class FieldFadeInTests
         {
             InFieldSubScene = () => Layers.InFieldSubScene,
             Quests = () => Quests(), CutScene = () => CutScene(), TalkPopup = () => TalkPopup(),
-            FameNotify = () => FameNotify(), SidePopup = () => SidePopup(), PkZone = () => PkZone(),
+            FameNotify = () => FameNotify(), SidePopup = () => SidePopup(), SurvivalPass = () => SurvivalPass(), PkZone = () => PkZone(),
         }.Complete();
 
         /// <summary>The fade ends under an entry cut scene, then (the next field) with the field's own sub scene up.</summary>
@@ -125,10 +126,25 @@ public class FieldFadeInTests
         var r = new Rig
         {
             Quests = () => order.Add("quests"), CutScene = () => order.Add("cut scene"), TalkPopup = () => order.Add("popup"),
-            FameNotify = () => order.Add("fame"), SidePopup = () => order.Add("side"), PkZone = () => order.Add("pk"),
+            FameNotify = () => order.Add("fame"), SidePopup = () => order.Add("side"), SurvivalPass = () => order.Add("pass"), PkZone = () => order.Add("pk"),
         };
         Assert.That(r.FadeIn(), Is.True);
-        Assert.That(order, Is.EqualTo(new[] { "quests", "cut scene", "popup", "fame", "side", "pk" }));
+        Assert.That(order, Is.EqualTo(new[] { "quests", "cut scene", "popup", "fame", "side", "pass", "pk" }));
+    }
+
+    /// <summary>The global client's pass window listener: in the mode's lobby field, while the table has a period running.</summary>
+    [Test]
+    public void TheSurvivalPassWindowOpensInTheGlobalLobbyWhileTheTableIsOpen()
+    {
+        bool gms2 = true, table = true;
+        int field = MapleSurvivalManager.LobbyField, opened = 0;
+        var m = new MapleSurvivalManager { Gms2 = () => gms2, TableOpen = () => table };
+        Action pass = () => { if (m.OpensPassAt(field)) opened++; };
+        new Rig { SurvivalPass = pass }.Check(() => opened, 0, 1);
+        field = Field; pass();
+        field = MapleSurvivalManager.LobbyField; table = false; pass();
+        table = true; gms2 = false; pass();
+        Assert.That(opened, Is.EqualTo(1), "another field, no period running, the Korean client");
     }
 
     /// <summary>vfunc_58 is one call on the sub scene that was up when the fade ended: a story talk its quest part opens is a new sub

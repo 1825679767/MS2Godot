@@ -68,6 +68,11 @@ public static class WindowFit
         _ => !touchDevice ? WindowForm.Pc : shortSideMm < PhoneShortSideMm ? WindowForm.Phone : WindowForm.Tablet,
     };
 
+    /// <summary>Whether a window with a layout of its own for a phone opens in it: never while the player asks for the original
+    /// windows, which are then only drawn larger.</summary>
+    public static bool OwnLayout(TouchOptions.Mode mode, bool touchDevice, float shortSideMm, bool original) =>
+        !original && FormOf(mode, touchDevice, shortSideMm) == WindowForm.Phone;
+
     /// <summary>The part of the screen windows may cover: inside the safe area, with the margin. The wider side inset counts on both
     /// sides, so a window is in the screen's middle whichever way the phone is turned.</summary>
     public static FitBox Area(float width, float height, float left, float top, float right, float bottom, float pxPerMm)

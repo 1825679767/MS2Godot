@@ -58,7 +58,7 @@ public class MapleSurvivalBuyBundleDialogTests
     /// <summary>An item every data set has (the bonus slot fills from the item table).</summary>
     static int BonusItem(UiModel m) => new[] { 20000001, 20300001, 11300001, 11400001, 11200001 }.First(i => m.Tables.Items.Get(i) != null);
 
-    static Rig Open(MapleSurvivalPassBundle bundle = null)
+    static Rig Open(MapleSurvivalPassBundle bundle = null, Action<Rig> prepare = null)
     {
         var (packs, src) = Data();
         var r = new Rig();
@@ -68,6 +68,7 @@ public class MapleSurvivalBuyBundleDialogTests
         r.M = new MapleSurvivalManager { Send = r.Sent.Add, CommonByKey = k => r.Model.Tables.Common(k), NowMsec = () => now, Throttle = new PacketThrottle() };
         var c = r.C = new MapleSurvivalBuyBundleDialogController(r.M) { Bundle = r.Bundle };
         c.Unloaded += () => r.Unloaded = true;
+        prepare?.Invoke(r);
         r.Bundle.Changed += c.Refresh;
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
@@ -186,6 +187,65 @@ public class MapleSurvivalBuyBundleDialogTests
             r.Tick(60);
             Assert.That(r.Unloaded, Is.True, "closed after the buy");
         }
+    }
+
+    /// <summary>The global window: the plain price is the running period's, the event holds the bundle's price and the one before the
+    /// discount; prices have thousands separators, the item its own rank.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalWindowTakesThePlainPriceFromThePeriod()
+    {
+        var (packs, _) = Data();
+        var model = new UiModel(GameTables.Shared(packs, "en"));
+        int item = BonusItem(model);
+        var bundle = new MapleSurvivalPassBundle();
+        bundle.Apply(Started(0, new MapleSurvivalPassBundleEvent(5, 1490, 2000, item)));
+        var r = Open(bundle, r => { r.M.Gms2 = () => true; r.C.SeasonPrice = () => 1800; });
+        Assert.That((r.C.Label(false), r.C.Label(true), r.C.OriginPriceText), Is.EqualTo(("1,800", "1,490", "2,000")));
+        bundle.Apply(Removed(5));
+        bundle.Apply(Started(0, new MapleSurvivalPassBundleEvent(6, 1490, 1490, item)));
+        r = Open(bundle, r => { r.M.Gms2 = () => true; r.C.SeasonPrice = () => 800; });
+        Assert.That(r.C.OriginPriceText, Is.EqualTo(""), "nothing off");
+    }
+
+    /// <summary>Each global buy: the merets first, the plain one only at the price still valid, and the window closes in every case.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalButtonsCheckTheMeretsAndThePeriod()
+    {
+        var (packs, _) = Data();
+        int item = BonusItem(new UiModel(GameTables.Shared(packs, "en")));
+        (byte[][] Sent, int Notices) Buy(bool bundled, long merets, long priceNow)
+        {
+            var bundle = new MapleSurvivalPassBundle();
+            bundle.Apply(Started(0, new MapleSurvivalPassBundleEvent(5, 1490, 2000, item)));
+            long price = 800;
+            var notices = new List<(string, int)>();
+            var r = Open(bundle, r =>
+            {
+                r.M.Gms2 = () => true;
+                r.C.SeasonPrice = () => price; r.C.HasMerets = p => merets >= p;
+                r.C.CommonByKey = k => k; r.C.SystemNotice = (t, k) => notices.Add((t, k));
+            });
+            price = priceNow;
+            r.Click(r.Find(bundled ? "m_buyBundle" : "m_buyDefault"));
+            r.Tick(60);
+            Assert.That(r.Unloaded, Is.True);
+            Assert.That(notices, Is.All.EqualTo(("s_err_lack_merat", 1)));
+            return (r.SentBytes, notices.Count);
+        }
+        byte[] Bytes(bool bundled, long price) => new byte[] { 0x22, (byte)(bundled ? 1 : 0) }.Concat(BitConverter.GetBytes(price)).ToArray();
+        void Check((byte[][] Sent, int Notices) got, byte[] sent, int notices, string what)
+        {
+            Assert.That(got.Sent, Is.EqualTo(sent == null ? Array.Empty<byte[]>() : new[] { sent }), what);
+            Assert.That(got.Notices, Is.EqualTo(notices), what);
+        }
+        Check(Buy(false, 800, 800), Bytes(false, 800), 0, "plain");
+        Check(Buy(false, 799, 800), null, 1, "plain, too few merets");
+        Check(Buy(false, 5000, 900), null, 0, "plain, the period's price changed");
+        Check(Buy(true, 1490, 800), Bytes(true, 1490), 0, "bundle");
+        Check(Buy(true, 1489, 800), null, 1, "bundle, too few merets");
+        Check(Buy(true, 5000, 0), null, 0, "bundle, no period on sale");
     }
 
     [Test]

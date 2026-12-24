@@ -128,8 +128,8 @@ public class TouchKeysTests
         }
     }
 
-    static bool OnPhone(TouchOptions.Mode m, bool device, double shortPx, double dpi) =>
-        WindowFit.FormOf(m, device, (float)(shortPx * 25.4 / dpi)) == WindowForm.Phone;
+    static bool OnPhone(TouchOptions.Mode m, bool device, double shortPx, double dpi, bool original = false) =>
+        WindowFit.OwnLayout(m, device, (float)(shortPx * 25.4 / dpi), original);
 
     /// <summary>The fishing float fills the screen in the windows' layer and is played with the action key alone.</summary>
     [Test]
@@ -157,6 +157,8 @@ public class TouchKeysTests
         Assert.That(OnPhone(TouchOptions.Mode.Auto, false, 720, 512), Is.False, "a desktop, whatever its screen");
         Assert.That(OnPhone(TouchOptions.Mode.On, false, 2160, 96), Is.True);
         Assert.That(OnPhone(TouchOptions.Mode.Off, true, 1440, 512), Is.False);
+        foreach (var m in Enum.GetValues<TouchOptions.Mode>())
+            Assert.That(OnPhone(m, true, 1440, 512, original: true), Is.False, "the original windows were asked for");
         Assert.That(TouchOptions.ParseNumber("999", 100, 90, 150), Is.EqualTo(150));
         Assert.That(TouchOptions.ParseNumber("x", 100, 90, 150), Is.EqualTo(100));
         Assert.That(TouchOptions.Snap(104, 90, 150, 10), Is.EqualTo(100));

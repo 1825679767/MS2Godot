@@ -86,6 +86,23 @@ public sealed class UnlimitedEnchantDialogController : UiController
         base.OnLoadComplete();
         binder = new ItemSlotBinder(Model, Name) { IconType = BinderIconType, Flags = Flags };
         FillItemBag();
+        PickFirst();
+    }
+
+    /// <summary>The item the window is opened for from the phone bag: it is picked as soon as the window can take one, as a click on it
+    /// in the window's own list would. 0 for none.</summary>
+    public long FirstItem;
+
+    /// <summary>Picks an item from outside the window, now or when it is ready for one.</summary>
+    public void Pick(long uid) { FirstItem = uid; PickFirst(); }
+
+    void PickFirst()
+    {
+        if (FirstItem == 0 || Host?.Entity == null || closing) return;
+        long uid = FirstItem;
+        FirstItem = 0;
+        // a row that gets selected asks by itself ("OnSelect")
+        if (items.Exists(i => i?.Uid == uid)) Reselect(uid); else SendLimitBreak(0, uid);
     }
 
     /// <summary>vfunc_67 (@0x140fb5e50): the bag destroyed, UIDialog's close, then SendNpcTalkMode0.</summary>

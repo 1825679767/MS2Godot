@@ -79,6 +79,8 @@ public sealed class PhoneWorn : ICharacterWindow
     public void TakeOff(string binding) => Report?.Invoke("notifySlotUse", new object[] { binding, 1 });
     public void AddPoint(int row) { if ((uint)row < (uint)points.Count && points[row].CanAdd) Report?.Invoke("onAddStatPoint", new object[] { row + 1 }); }
     public void ResetPoints() { if (CanReset) Report?.Invoke("onResetStatPoint", NoArguments); }
+    /// <summary>The row of a title now: the list may have changed since it was shown.</summary>
+    public int TitleRow(uint id) { for (int i = 0; i < Titles.Count; i++) if (Titles[i].Id == id) return i; return -1; }
     public void ChooseTitle(int row) { if ((uint)row < (uint)Titles.Count) Report?.Invoke("onTitleChange", new object[] { Titles[row].Id }); }
     public void Tell(string callback) => Report?.Invoke(callback, NoArguments);
 
@@ -108,9 +110,9 @@ public sealed class PhoneWorn : ICharacterWindow
 
     Ms2.Avm2.AsObject ICharacterWindow.Open(UiHost host) => Opening?.Invoke(host);
     void ICharacterWindow.SetCanDrag(bool on) { }
-    void ICharacterWindow.SetDragKind(string kind) { }    // no item is dragged on the phone bag
+    void ICharacterWindow.SetDragKind(string kind) { }       // no item is dragged here
     (double Width, double Height) ICharacterWindow.CentredSize => default;
-    bool ICharacterWindow.FillsStage => true;
+    bool ICharacterWindow.CoversStage => true;
 
     void ICharacterWindow.SetTabs(IReadOnlyList<CharacterTab> tabs)
     {

@@ -49,6 +49,11 @@ public sealed class PhonePart
     public readonly List<PhoneIcon> Icons = new();
     /// <summary>What a tap does; null = the part takes none.</summary>
     public Action Tap;
+    /// <summary>What the tap acts on, where the name alone does not say it (the button of an item): when it changes under the finger,
+    /// the release does nothing.</summary>
+    public string Key;
+    /// <summary>Quick taps on it all count (a digit, a step). Of any other part only the first of two quick taps does.</summary>
+    public bool Again;
     /// <summary>Why the part cannot be used now: it looks switched off, and a tap says this.</summary>
     public string Why;
     /// <summary>A long press.</summary>

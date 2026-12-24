@@ -20,7 +20,7 @@ public interface IBagWindow : IItemSearchField
     /// <summary>The size the window is centred on the stage by.</summary>
     (double Width, double Height) CentredSize { get; }
     /// <summary>The window covers the whole screen and stays at its corner.</summary>
-    bool FillsStage => false;
+    bool CoversStage => false;
 
     void SetTabs(IReadOnlyList<BagTab> tabs);
     /// <summary>The bag opened on the tab button (initData).</summary>

@@ -175,7 +175,8 @@ public sealed class MovieLayers
     }
 
     /// <summary>UISceneGameScreenShot::vfunc_48 (@0x141acd290, uiscenegame.cpp:1689-1723): enters sub scene 0x6200020 and
-    /// calls SetMoviesVisible(0).</summary>
+    /// calls SetMoviesVisible(0). The original also hides every visible Actor of the field there; here the characters stay in the
+    /// picture on purpose, which is better for screenshots.</summary>
     public void EnterUiHidden()
     {
         EnterSubScene(SubSceneId.UiHidden);
@@ -183,7 +184,7 @@ public sealed class MovieLayers
     }
 
     /// <summary>UISceneGameScreenShot::vfunc_49 (@0x141acd5e0, uiscenegame.cpp:1727-1744): leaves sub scene 0x6200020 and
-    /// calls SetMoviesVisible(1).</summary>
+    /// calls SetMoviesVisible(1). The original shows the actors it hid again; none are hidden here.</summary>
     public void LeaveUiHidden()
     {
         if (OtherSubScene != SubSceneId.UiHidden) return;

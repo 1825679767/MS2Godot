@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 ///  4d. A game pad's A on the focused button confirms.
 ///  5. --language wins with no pick (second run of the scene, "--pick-phase arg").
 ///  6. Ours: the Language tab switches without a restart (<see cref="SwitchWithoutRestart"/>).
+///  7. Ours: the new language's tables are built before the switch (<see cref="TablesBeforeTheSwitch"/>; it needs a user folder
+///     that holds no table files of that language).
 /// MS2_LANGPICK_SHOTS=<dir>: also saves the pick panel of each data set as a picture.
 /// </summary>
 public partial class LanguagePickCheck : Node
@@ -148,6 +150,7 @@ public partial class LanguagePickCheck : Node
         Use(kms);
         Expect(GameOptions.Language == 0, "...and KMS stays Korean");
         SwitchWithoutRestart();
+        await TablesBeforeTheSwitch();
 
         // 4. no pick of its own: a file holding Korean on GMS2 asks
         File.Delete(PickFile);
@@ -234,6 +237,102 @@ public partial class LanguagePickCheck : Node
             Expect(bytes == 0, $"the scene change's language hook allocates nothing with no language waiting ({bytes} B)");
         }
         finally { GameOptions.LanguageSwitched -= count; }
+    }
+
+    /// <summary>7. Ours: a language chosen in the session has no table files yet (the setup built those of the language it started
+    /// with). They are built on a worker while the switch waits, so nothing that asks for a table after the switch parses it.</summary>
+    async Task TablesBeforeTheSwitch()
+    {
+        Use(gms2);
+        Expect(GameOptions.PendingLanguageTables() == null, "no language waits: no tables to build");
+        int other = Array.Find(GameOptions.OfferedLanguages, l => l != GameOptions.Language);
+        string lang = Ms2.Formats.Options.GameOptionLocale.StringDirectory(other);
+        Expect(GameOptions.SwitchLanguageLater(other), $"the GMS2 data offers a second language ({lang})");
+        if (GameOptions.PendingLanguage < 0) return;
+        var packs = Ms2.Formats.Pack.PackSet.Shared(gms2);
+        string dir = DataCache.Store(packs.DataDir).Dir;
+        int files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.bin").Length : 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var tables = GameOptions.PendingLanguageTables();
+        double asked = sw.Elapsed.TotalMilliseconds, worst = 0;
+        Expect(ReferenceEquals(tables, GameOptions.PendingLanguageTables()), "the scene change waits for the build the choice started");
+        int frames = 0;
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(tables);
+        await Frames(3);
+        var line = Ms2Godot.Ui.LanguageTablesLine.Instance;
+        string wanted = Ms2Godot.Ui.UiAssets.Shared(packs).Str(Ms2Godot.Ui.LanguageTablesLine.TextKey);
+        Expect(!tables.IsCompleted, "the tables were built before the line could be looked at (this step needs a user folder without them)");
+        Expect(line != null && line.Text == wanted && wanted.Length > 0 && !wanted.StartsWith('$'), $"the line while the tables are built: '{line?.Text}', not '{wanted}'");
+        while (!tables.IsCompleted)
+        {
+            double at = sw.Elapsed.TotalMilliseconds;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            worst = Math.Max(worst, sw.Elapsed.TotalMilliseconds - at);
+            frames++;
+        }
+        await tables;
+        await Frames(3);
+        Expect(Ms2Godot.Ui.LanguageTablesLine.Instance == null, "the line is still up after the build");
+        int written = Directory.GetFiles(dir, "*.bin").Length - files;
+        GD.Print($"language pick: {lang} tables: {written} files in {sw.Elapsed.TotalSeconds:F1} s, the call {asked:F1} ms, {frames} frames meanwhile, longest {worst:F0} ms");
+        Expect(written > 0, $"no {lang} table file was written before the switch (this step needs a user folder without them)");
+        Expect(GameOptions.ApplyPendingLanguage() && GameOptions.StringLanguage == lang, $"{lang} in use: {GameOptions.StringLanguage}");
+
+        int from = Ms2.Formats.Cache.CacheStore.FirstUseBuilds;
+        _ = TextTables.Quests.Get(packs, lang);
+        _ = TextTables.Missions.Get(packs, lang);
+        _ = TextTables.NpcScripts.Get(packs, lang);
+        _ = Ms2.Formats.World.NpcTable.For(packs, lang);
+        _ = Ms2.Ui.Guide.GuideStrings.Shared(packs, lang);
+        var game = Ms2.Ui.GameTables.Shared(packs, lang);
+        _ = game.EnchantTransform; _ = game.Extraction; _ = game.SetItems; _ = game.MergeOptions; _ = game.BeautyCoupons;
+        _ = game.ItemDescriptions; _ = game.Housing;
+        var parsed = Ms2.Formats.Cache.CacheStore.FirstUsePieces(from);
+        // only the pieces a language is in the key of: the others are the setup's, which this scene does not run
+        var late = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(parsed, p => p is "quests" or "missions" or "npcscripts" or "npctable" or "guidestrings"
+            or "gametables" or "itemdescription" or "housing" or "gachaboxes"
+            or "enchanttransform" or "itemextraction" or "setitems" or "mergeoptions" or "beautycoupons"));
+        Expect(late.Length == 0, "parsed on the main thread after the switch: " + string.Join(", ", late));
+        GD.Print("language pick: tables parsed on first use after the switch: " + (parsed.Length == 0 ? "none" : string.Join(", ", parsed)));
+        Use(gms2);
+        await TheLineEnds(other);
+    }
+
+    async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    /// <summary>The line goes when a build fails and when no language waits any more, a second build takes it over, and one that has
+    /// ended shows none.</summary>
+    async Task TheLineEnds(int other)
+    {
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(Task.CompletedTask);
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(null);
+        await Frames(3);
+        Expect(Ms2Godot.Ui.LanguageTablesLine.Instance == null, "a line for a build that has ended");
+
+        if (other == GameOptions.Language) other = Array.Find(GameOptions.OfferedLanguages, l => l != GameOptions.Language);
+        Expect(GameOptions.SwitchLanguageLater(other), $"language {other} can be chosen");
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(first.Task);
+        await Frames(3);
+        var line = Ms2Godot.Ui.LanguageTablesLine.Instance;
+        Expect(line != null, "no line for a build under way");
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(second.Task);
+        first.SetResult();
+        await Frames(3);
+        Expect(line != null && ReferenceEquals(line, Ms2Godot.Ui.LanguageTablesLine.Instance), "the line did not go on with the second build");
+        second.SetException(new InvalidOperationException("a failed build"));
+        await Frames(3);
+        Expect(Ms2Godot.Ui.LanguageTablesLine.Instance == null, "the line is still up after a failed build");
+        _ = second.Task.Exception;
+
+        Ms2Godot.Ui.LanguageTablesLine.ShowWhile(new TaskCompletionSource().Task);
+        await Frames(3);
+        Expect(Ms2Godot.Ui.LanguageTablesLine.Instance != null, "no line for the third build");
+        Use(gms2);   // drops the choice
+        await Frames(3);
+        Expect(GameOptions.PendingLanguage < 0 && Ms2Godot.Ui.LanguageTablesLine.Instance == null, "the line is still up with no language waiting");
+        GD.Print("language pick: the line ends with its build, a failed one and a dropped choice");
     }
 
     async Task Shot(string dir, string name)

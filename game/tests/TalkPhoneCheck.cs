@@ -368,12 +368,26 @@ public partial class TalkPhoneCheck : Node
             }
             if (smallest == int.MaxValue) return;
             least = Math.Min(least, smallest);
-            if (smallest < metrics.S(28)) bad.Add($"{what}: a text of {smallest} pixels: {string.Join(" | ", parts.SelectMany(p => p.Texts).Select(t => t.Text))} with {window.Stage.ItemCount} items");
+            if (smallest < metrics.Least) bad.Add($"{what}: a text of {smallest} pixels: {string.Join(" | ", parts.SelectMany(p => p.Texts).Select(t => t.Text))} with {window.Stage.ItemCount} items");
             most[(window.Stage.ItemCount, window.Stage.Values.Count)] = most.GetValueOrDefault((window.Stage.ItemCount, window.Stage.Values.Count)) + 1;
             small[smallest] = small.GetValueOrDefault(smallest) + 1;
         }
+        // a page is refused while the one before it is still written or its reward still counted
+        int refused = 0;
+        void Turn(TalkCinematicController.TalkContent page, int set)
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                dialog.Player.Tick();
+                window.Advance(1);
+                if (talk.OnServerPage(page, set)) return;
+            }
+            refused++;
+        }
         void Say(string what)
         {
+            Check(refused == 0, $"{what}: {refused} pages were not shown");
+            refused = 0;
             GD.Print($"talk phone sweep: {pages} {what}, the smallest text of each: {string.Join(", ", small.Select(s => $"{s.Key} px {s.Value}x"))}");
             Check(pages > 0, "no " + what);
             Check(bad.Count == 0, $"{what}: {bad.Count} do not fit:\n    " + string.Join("\n    ", bad.Take(40)));
@@ -383,15 +397,10 @@ public partial class TalkPhoneCheck : Node
             small.Clear();
             bad.Clear();
         }
-        bool Turn(TalkCinematicController.TalkContent page, int set)
-        {
-            window.Stage.Skip();   // a reward ends its page later, and the talk takes no other page until then
-            return talk.OnServerPage(page, set);
-        }
         foreach (var q in quests.Quests.OrderBy(q => q.Id))
         {
             now = q;
-            if (!Turn(new() { Script = "One", QuestId = (int)q.Id }, 7)) { Check(false, $"quest {q.Id}: its page is not taken"); return; }
+            Turn(new() { Script = "One", QuestId = (int)q.Id }, 7);
             Look(window.Side, "quest " + q.Id);
         }
         Say("quest rewards");
@@ -404,7 +413,7 @@ public partial class TalkPhoneCheck : Node
                 if (page.Distractors.Count == 0) continue;
                 var of = Page("One", page.Distractors.Select(d => d.Text).ToArray());
                 if (!seen.Add(string.Join("|", page.Distractors.Select(d => d.Text)))) continue;
-                if (!Turn(of, 9)) { Check(false, $"npc {npc.Id}: its choices are not taken"); return; }
+                Turn(of, 9);
                 if (window.ChoiceCount > 0) Look(window.Cards, "npc " + npc.Id);
             }
         Say("lists of choices");

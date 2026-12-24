@@ -28,6 +28,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
 
     /// <summary>CPetManager::GetInventory: the summoned pet's bag; null without the HUD.</summary>
     public Func<PetInventory> PetBag = () => null;
+    /// <summary>FUN_140a661e0 of an item id (<see cref="Ms2.Ui.Items.SurvivalItemRule"/>): refused, its notice shown.</summary>
+    public Func<int, bool> SurvivalRefused = _ => false;
     /// <summary>FUN_140c8dab0(GetInstrumentManager()): the score item being played, 0 when none.</summary>
     public Func<long> PlayingScoreUid = () => 0;
     /// <summary>g_143ab2a90, the inventory (TabOfItem FUN_140a617f0, SlotForIncoming FUN_140a612b0).</summary>
@@ -326,8 +328,8 @@ public partial class PetSystemDialogController : IPetSlotOwner
     /// CPetInventory::MoveItemToPetInventory (@0x140c887b0): with the local player; a pet item is box 0xc16; an expired pet
     /// item of the player (FUN_1416769f0, the summoned uid) is box 0xc15; an item that asks no count (FUN_140526850) sends
     /// its whole count (mode 0); else the count box (type 5, common 0xc0f) with the slot, the uid and an input of the count
-    /// (as many digits as slotMax), answered by <see cref="OnMoveToPetCountResult"/>. Unk_Inventory::FUN_140a661e0 is taken
-    /// as 1 (the store's note).
+    /// (as many digits as slotMax), answered by <see cref="OnMoveToPetCountResult"/>. Unk_Inventory::FUN_140a661e0 is
+    /// <see cref="SurvivalRefused"/>, asked after the pet item box.
     /// </summary>
     public void MoveToPetInventory(Item item, int slot)
     {
@@ -337,6 +339,7 @@ public partial class PetSystemDialogController : IPetSlotOwner
             ShowBox(MessageBoxQueue.Create(0, Id(0xc16), null, ""));
             return;
         }
+        if (SurvivalRefused(item.Data.Id)) return;
         if (FindItem(SummonUid()) is { } pet && Expired(pet))
         {
             ShowBox(MessageBoxQueue.Create(0, Id(0xc15), null, ""));
@@ -352,6 +355,7 @@ public partial class PetSystemDialogController : IPetSlotOwner
     public void MoveFromPetInventory(EquipItem e, int slot)
     {
         if (AsItem(e) is not { } item || !Model.HasLocalPlayer) return;
+        if (SurvivalRefused(item.Data.Id)) return;
         if (!ItemTradeRules.AsksCount(item, ServerTime())) SendPetBagTake(item.Uid, slot, (int)item.Count);
         else ShowBox(CountBox(0xc10, item, slot, OnMoveFromPetCountResult));
     }
