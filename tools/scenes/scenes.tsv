@@ -7,7 +7,8 @@
 #          display: the runner starts an Xvnc of its own for the scene when $DISPLAY is not one),
 #          wm (a window manager on the display: X11 has no full screen without one; else skipped),
 #          headless (runs without the display: the check opens windows of sizes the display cannot hold)
-#   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder; NO_LOAD_ERRORS=1 fails the scene on an engine
+#   env:   KEY=VALUE words; @TMP@ is the scene's own scratch folder, @RUN@ the number of the run of a row with several (;;);
+#          SEED_UIGEN=1 with an XDG_DATA_HOME of its own starts each run from the shared client cache named by $SCENES_UIGEN_SEED; NO_LOAD_ERRORS=1 fails the scene on an engine
 #          "Failed loading resource" line in its log
 #   args:  the user arguments after `--`; @OPTS@ is a fresh option file made for the run (a check that saves the options must
 #          never write the shared user file); ;; separates runs of one scene in order that share @OPTS@ and @TMP@
@@ -104,8 +105,8 @@ phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
 minimap_align	-		--options-file @OPTS@	2400
 skill_window	-		--window-ui=native ;; --window-ui=classic
-phone_chat	-		--options-file @OPTS@
-touch_hud	-		--options-file @OPTS@
+phone_chat	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @OPTS@ --size 3120x1440 --safe 145,0,0,0 --groupchat-fixture		--fixed-fps 60
+touch_hud	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @TMP@/opt-1.xml --size 3120x1440 --part compact ;; --options-file @TMP@/opt-2.xml --size 3120x1440 --part compact-places ;; --options-file @TMP@/opt-3.xml --size 3120x1440 --part state ;; --options-file @TMP@/opt-4.xml --size 3120x1440 --part layouts ;; --options-file @TMP@/opt-5.xml --size 3120x1440 --part quests-right ;; --options-file @TMP@/opt-6.xml --size 3120x1440 --part compact-guests ;; --options-file @TMP@/opt-7.xml --size 3120x1440 --part compact-after ;; --options-file @TMP@/opt-8.xml --size 3120x1440 --safe 145,0,0,0 --part quests-window	1500
 chat_web_link_check	-	MS2_SHELL_OPEN_LOG=@TMP@/shell-open.log	--options-file @OPTS@ --window-ui=classic
 experimental_options	-	XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
 settings_backup_check	-	XDG_DATA_HOME=@TMP@/xdg	
