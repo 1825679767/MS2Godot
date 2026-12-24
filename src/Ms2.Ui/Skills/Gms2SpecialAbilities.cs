@@ -33,23 +33,23 @@ public static class Gms2SpecialAbilities
     /// Rows 1-<see cref="LastId"/> are the global client's numbers, which it has in code (LoadSpecialAbilities @gms 0x140470190):
     /// what an item option, a worn item or a packet means by a number. The client has no kind per ability (an option holds a rate
     /// or a value itself), so the valueType is the one the data uses the name with, or the KMS row's.
-    /// A row without a name is a number whose name no file of the GMS2 data uses (5, 10, 0x32-0x35, 0x77-0x80, 0x98-0x9b) or that
-    /// has no name in the client either (0x3e, 0x3f, 0x4c); an option of such a number still shows its text
-    /// (<see cref="LegacyNameKeys"/>).
+    /// A row without a name is a number whose name no file of either data set uses (5, 6, 10, 0x28-0x2f, 0x32-0x35, 0x77-0x80,
+    /// 0x98-0x9b) or that has no option name in the client either (0x3e, 0x3f, 0x4c); an option of such a number still shows its
+    /// text (<see cref="LegacyNameKeys"/>).
     /// The rows after <see cref="LastId"/> are not numbers of the client: they are the abilities <see cref="FromLevel"/> makes of
     /// the attributes the global client keeps as stats of an effect. No item option may resolve to them.
     /// </summary>
     public static readonly (string Option, int ValueType)[] DefaultRows =
     {
-        ("seg", 2), ("smd", 2), ("sss", 2), ("dashDistance", 1), ("", 0), ("", 2), ("finalAdditionalDamage", 2), ("cri", 2),
+        ("seg", 2), ("smd", 2), ("sss", 2), ("dashDistance", 1), ("", 0), ("", 0), ("finalAdditionalDamage", 2), ("cri", 2),
         ("sgi", 2), ("", 0), ("sgi_elite", 2), ("sgi_boss", 2), ("killHPRestore", 1), ("killSPRestore", 1),
         ("killEPRestore", 1), ("heal", 2), ("receivedhealincrease", 2), ("iceDamage", 2), ("fireDamage", 2), ("darkDamage", 2),
         ("lightDamage", 2), ("poisonDamage", 2), ("thunderDamage", 2), ("nddincrease", 2), ("lddincrease", 2), ("parpen", 2),
         ("marpen", 2), ("icedamagereduce", 2), ("firedamagereduce", 2), ("darkdamagereduce", 2), ("lightdamagereduce", 2),
         ("poisondamagereduce", 2), ("thunderdamagereduce", 2), ("stunReduce", 2), ("skillCooldown", 2), ("conditionReduce", 2),
-        ("nearDistanceDamageReduce", 2), ("longDistanceDamageReduce", 2), ("KnockBackReduce", 1), ("", 2),
-        ("", 2), ("", 2), ("", 2), ("", 2), ("", 2),
-        ("", 2), ("", 2), ("npcKillDropItemIncRate", 2), ("seg_questReward", 2), ("", 0), ("", 0), ("", 0),
+        ("nearDistanceDamageReduce", 2), ("longDistanceDamageReduce", 2), ("KnockBackReduce", 1), ("", 0),
+        ("", 0), ("", 0), ("", 0), ("", 0), ("", 0),
+        ("", 0), ("", 0), ("npcKillDropItemIncRate", 2), ("seg_questReward", 2), ("", 0), ("", 0), ("", 0),
         ("", 0), ("pvpdamageincrease", 1), ("pvpdamagereduce", 1), ("improveguildexp", 2), ("improveguildcoin", 2),
         ("improvemassiveeventbexpball", 2), ("seg_fishingReward", 2), ("seg_arcadeReward", 2), ("seg_playinstrumentReward", 2),
         ("", 0), ("", 0), ("reduce_meso_trade_fee", 2), ("reduce_enchant_matrial_fee", 2), ("reduce_merat_revival_fee", 2),
@@ -123,11 +123,12 @@ public static class Gms2SpecialAbilities
         (49, "improve_acquire_questreward_exp"), (50, "improve_acquire_questreward_meso"), (54, "improve_damage_pvp"),
         (55, "reduce_damage_pvp"), (56, "improve_guild_exp"), (57, "improve_guild_coin"),
         (58, "improve_massive_event_expball"), (59, "improve_acquire_fishing_exp"), (60, "improve_acquire_arcade_exp"),
-        (61, "improve_acquire_playinstrument_exp"), (64, "reduce_meso_trade_fee"), (65, "reduce_enchant_material_fee"),
+        (61, "improve_acquire_playinstrument_exp"), (62, "improve_maid_mood"), (63, "reduce_maid_recipe"), (64, "reduce_meso_trade_fee"), (65, "reduce_enchant_material_fee"),
         (66, "reduce_merat_revival_fee"), (67, "improve_mining_reward_item"), (68, "improve_breeding_reward_item"),
         (69, "improve_blacksmithing_reward_mastery"), (70, "improve_engraving_reward_mastery"),
         (71, "improve_gathering_reward_item"), (72, "improve_farming_reward_item"), (73, "improve_alchemist_reward_mastery"),
-        (74, "improve_cooking_reward_mastery"), (75, "improve_acquire_gathering_exp"), (77, "skill_levelup_tier_1"),
+        (74, "improve_cooking_reward_mastery"), (75, "improve_acquire_gathering_exp"),
+        (76, "improve_acquire_manufacturing_exp"), (77, "skill_levelup_tier_1"),
         (78, "skill_levelup_tier_2"), (79, "skill_levelup_tier_3"), (80, "skill_levelup_tier_4"), (81, "skill_levelup_tier_5"),
         (82, "skill_levelup_tier_6"), (83, "skill_levelup_tier_7"), (84, "skill_levelup_tier_8"), (85, "skill_levelup_tier_9"),
         (86, "skill_levelup_tier_10"), (87, "skill_levelup_tier_11"), (88, "skill_levelup_tier_12"),

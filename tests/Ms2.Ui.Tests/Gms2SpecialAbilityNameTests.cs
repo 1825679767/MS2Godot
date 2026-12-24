@@ -59,8 +59,9 @@ public class Gms2SpecialAbilityNameTests
     public void TheRowsHaveTheGlobalNumbers()
     {
         string Name(int id) => Gms2SpecialAbilities.DefaultRows[id - 1].Option;
-        foreach (var (id, name) in new[] { (6, ""), (40, ""), (41, ""), (42, ""),
-            (43, ""), (44, ""), (45, ""), (46, ""), (47, ""),
+        foreach (int id in new[] { 5, 6, 10, 40, 41, 42, 43, 44, 45, 46, 47, 62, 63, 76 })
+            Assert.That(Name(id), Is.Empty, $"ability {id}: no file of the data uses a name for it");
+        foreach (var (id, name) in new[] { (39, "KnockBackReduce"), (48, "npcKillDropItemIncRate"),
             (111, "improve_darkstream_evp"), (171, "improve_socket_unlock_probability"), (175, "improve_survival_kill_exp"),
             (176, "improve_survival_time_exp"), (179, "reduce_gameitem_socket_unlock_fee") })
             Assert.That(Name(id), Is.EqualTo(name), $"ability {id}");
@@ -69,6 +70,28 @@ public class Gms2SpecialAbilityNameTests
         Assert.That(Gms2SpecialAbilities.DefaultRows.Skip(Gms2SpecialAbilities.LastId).Select(r => r.Option), Has.None.Empty);
         foreach (string moved in new[] { "wapRate", "mspRate", "spInvRate", "atpRate", "marRate", "defensive_damageV" })
             Assert.That(Array.FindIndex(Gms2SpecialAbilities.DefaultRows, r => r.Option == moved) + 1, Is.GreaterThan(Gms2SpecialAbilities.LastId), moved);
+    }
+
+    /// <summary>GetSATypeName and its rate and value texts (@gms 0x140630e10, itemsocketsystemutil.cpp) have a case for every number
+    /// but 0x33-0x35 and 0xaf-0xb2; the maid's mood and recipe and the crafting experience (0x3e, 0x3f,
+    /// 0x4c) have no option name, but a text.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AnAbilityWithoutAnOptionNameKeepsItsText()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        Assume.That(packs.Exists("Xml", "table/specialabilitystringtable.xml"), Is.False, "a pack with the table names them from it");
+        var t = GameTables.Shared(packs, "en");
+        foreach (var (id, stem) in new[] { (0x28, "probability_stun_nearrange"), (0x3e, "improve_maid_mood"), (0x3f, "reduce_maid_recipe"),
+            (0x4c, "improve_acquire_manufacturing_exp") })
+        {
+            Assert.That(t.SpecialAbilityName(id), Is.Not.Empty.And.EqualTo(t.Common("s_item_opt_sa_" + stem)), $"ability {id:x}");
+            Assert.That(t.ItemOptions.SpecialRateText(id), Is.Not.Empty.And.EqualTo(t.Common("s_item_opt_sa_" + stem + "_r")), $"ability {id:x}");
+            Assert.That(t.ItemOptions.SpecialFlatText(id), Is.Not.Empty.And.EqualTo(t.Common("s_item_opt_sa_" + stem + "_v")), $"ability {id:x}");
+        }
+        var known = Gms2SpecialAbilities.LegacyNameKeys.Select(k => k.Id).ToHashSet();
+        Assert.That(Enumerable.Range(1, Gms2SpecialAbilities.LastId).Where(i => !known.Contains(i)),
+            Is.EqualTo(new[] { 0x33, 0x34, 0x35, 0xaf, 0xb0, 0xb1, 0xb2 }));
     }
 
     [Test]
