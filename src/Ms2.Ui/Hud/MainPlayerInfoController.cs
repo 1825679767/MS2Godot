@@ -58,6 +58,24 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "appendMessage", new object[] { message, type });
     }
 
+    /// <summary>
+    /// Stage units the message line stands above its place in the movie. A phone's HUD puts the line over the bottom-centre dialogs
+    /// (<see cref="BottomCenterAlignManager.Height"/>), whose icons it would run through; elsewhere it is 0, as in the original.
+    /// </summary>
+    public double MessageLift
+    {
+        get => messageLift;
+        set { if (value != messageLift) { messageLift = value; PlaceMessage(); } }
+    }
+    double messageLift, messageY = double.NaN;
+
+    void PlaceMessage()
+    {
+        if (Host?.Entity == null || Host.Child("m_message") is not { } line) return;
+        if (double.IsNaN(messageY)) messageY = Ms2.Avm2.Rt.ToNumber(Host.Get(line, "y"));
+        Host.Set(line, "y", messageY - messageLift);
+    }
+
     object PlayerInfo => Host?.Child("m_playerInfo");
     object Slot => Host?.Child("m_slot");
 
@@ -81,6 +99,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
         prevEp = Pc.EpCur;
         prevHpZero = Pc.HpCur <= 0;
+        if (messageLift != 0) PlaceMessage();
     }
 
     /// <summary>SetGamepadEnabled's call (gameoptionstruct.cpp:2594-2595): the slot mode follows the pad switch; nothing before the load (m_30 is null).</summary>
@@ -238,6 +257,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     protected internal override void OnUnload()
     {
         effects = null;
+        messageY = double.NaN;
         Array.Clear(slotObjects);
     }
 
