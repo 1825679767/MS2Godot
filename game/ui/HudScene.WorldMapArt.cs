@@ -69,11 +69,13 @@ public partial class HudScene
     void RelayoutPhoneMap()
     {
         if (PhoneMapPage?.Window is not { } was) return;
-        var (shown, search, island, taxi) = (was.Shown, was.Search, was.Map.ShownIsland, worldMapSide.TaxiMode);
+        var (shown, search, island, taxi, selected) = (was.Shown, was.Search, was.Map.ShownIsland, worldMapSide.TaxiMode, worldMapSide.SelectedField);
         OpenWorldMap(worldMapSide.MissionAttack ? "missionAttack" : null, worldMapSide.FieldMissionMode);
         if (taxi != 0) worldMapSide.SetTaxiMode(taxi);
         if (PhoneMapPage?.Window is not { } now) return;
         if (island >= 0 && island != now.Map.ShownIsland) now.Map.PickIsland(island);
+        if (shown.Open && shown.Field != 0 && !now.Map.MissionMode) worldMapSide.ChooseAgain(shown.Field, true);
+        else if (selected != 0) worldMapSide.ChooseAgain(selected, false);
         now.Shown = shown;
         now.Search = search;
     }

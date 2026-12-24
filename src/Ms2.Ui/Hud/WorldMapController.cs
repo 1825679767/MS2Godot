@@ -1606,6 +1606,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (o != null) SetDetails(o);
     }
 
+    /// <summary>The field chosen before the page was laid out anew is chosen again, with its details when they stood open. The player pressed
+    /// nothing: the mission attack's question and a tile's dungeon room, which "OnMouseClickTile" opens, stay out.</summary>
+    public void ChooseAgain(uint id, bool details)
+    {
+        if (details && Table.FindField(id) != null) SetFieldSearchInfo(id, false);
+        Select(id);
+    }
+
     /// <summary>What the list beside the map shows.</summary>
     void SetDetails(Dictionary<string, object> o)
     {

@@ -417,7 +417,8 @@ public sealed class PhoneMapWindow : PhoneWindow
         Mark(details);
     }
 
-    /// <summary>What the page shows, for the same page laid out again: the field its panel tells of, and where the map stands.</summary>
+    /// <summary>What the page shows, for the same page laid out again: the field its panel tells of, and where the map stands. The field's
+    /// details are the controller's to give again (<see cref="WorldMapController.ChooseAgain"/>).</summary>
     public (uint Field, bool Flies, bool Open, double MapX, double MapY, double Share) Shown
     {
         get
@@ -430,7 +431,6 @@ public sealed class PhoneMapWindow : PhoneWindow
             if (value.Open && !Map.MissionMode && value.Field != 0)
             {
                 Choose(value.Field, value.Flies);
-                if (Chosen is { } f) Map.PickField(f, MapMark.None);
                 OpenDetails();
             }
             view.Share = value.Share;

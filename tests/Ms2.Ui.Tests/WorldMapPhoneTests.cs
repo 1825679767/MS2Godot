@@ -134,6 +134,45 @@ public partial class WorldMapTests
         Assert.That(rig.Started, Is.EqualTo(new[] { (int)station.Field }), "one ride for a yes, also for two");
     }
 
+    /// <summary>The same page laid out again (other safe edges, the screen keyboard, another size) shows the field its panel told of. The
+    /// player pressed nothing, so it neither opens the field's dungeon room nor asks the mission attack's question again.</summary>
+    [Test]
+    [GameData]
+    public void ThePageLaidOutAgainRepeatsNoTap()
+    {
+        var rooms = new List<uint>();
+        var boxes = new List<MessageBoxData>();
+        uint target = 0;
+        void Setup(WorldMapController c)
+        {
+            Travelled(c);
+            c.OpenRoomDialog = rooms.Add;
+            c.ShowBox = boxes.Add;
+            c.OpenValue = "missionAttack";
+            c.IsMissionAttackField = id => id == target;
+            c.RemainingMissionAttackCount = () => 3;
+        }
+        var first = new Page(Setup);
+        var room = first.W.Map.Fields.FirstOrDefault(f => !f.Scenery && table.FindTile(f.Field) is { Dungeon: not 0 });
+        var plain = first.W.Map.Fields.First(f => !f.Scenery && f.Field != Tria && table.FindTile(f.Field) is { Dungeon: 0 });
+        foreach (var field in new[] { room, plain }.Where(f => f != null))
+        {
+            target = field == plain ? field.Field : 0;
+            var p = new Page(Setup);
+            p.W.Map.PickField(p.W.Map.Fields.First(f => f.Field == field.Field), MapMark.None);
+            Assert.That((rooms.Count, boxes.Count, p.PanelOpen), Is.EqualTo((field == room ? 1 : 0, field == plain ? 1 : 0, true)), "the tap itself");
+            rooms.Clear(); boxes.Clear();
+            p.W.Settle();
+            var again = new Page(Setup);
+            again.C.ChooseAgain(p.W.Shown.Field, true);
+            again.W.Shown = p.W.Shown;
+            again.W.Settle();
+            Assert.That((rooms.Count, boxes.Count), Is.EqualTo((0, 0)), "nothing is asked or opened again");
+            Assert.That((again.PanelOpen, again.W.Shown.Field, again.C.SelectedField), Is.EqualTo((true, field.Field, field.Field)), "the panel tells of the same field, a question's yes goes there");
+            Assert.That(again.W.Details.Parts.Concat(again.W.Details.List?.Parts ?? new()).Select(q => q.Label), Is.EqualTo(p.W.Details.Parts.Concat(p.W.Details.List?.Parts ?? new()).Select(q => q.Label)), "with the same lines");
+        }
+    }
+
     [Test]
     [GameData]
     public void TheWayBackLeavesTheMenuTheSearchAndThePanelBeforeTheMap()
