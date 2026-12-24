@@ -487,7 +487,7 @@ public partial class TouchHudDriver : Node, ICastingEventListener
         layout = (TouchLayout)Get("touchLayout");
         bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after";
         TouchControlsDriver.Seed(hud, dash: compact, compact ? TouchLayout.CompactPlaces : TouchLayout.Places);
-        Settings.TouchCompactChat = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat window has a place among the others
+        Settings.TouchCompactChat = compact && Part != "compact-after" ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
         Settings.TouchCompactControls = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
         GiveParty();
         if (compact)
