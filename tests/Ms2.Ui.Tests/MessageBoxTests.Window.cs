@@ -436,6 +436,30 @@ public partial class MessageBoxTests
         if (s.Window.Laid.Find(BoxItem.Check) is { } c) Assert.That(c.Y, Is.GreaterThanOrEqualTo(s.Window.Laid.Message.Y + s.Window.Laid.Message.Height - 6));
     }
 
+    /// <summary>Text one and a half times as large: a letter is 11 wide and a line 27 high.</summary>
+    static (double Height, double Line) Large(BoxElement e, string text, double width) =>
+        string.IsNullOrEmpty(text) ? (0, 0) : (27 * Math.Ceiling(text.Length * 11 / Math.Max(11, width)), 27);
+
+    [Test]
+    [GameData]
+    public void OnAPhoneABoxWithTooMuchTextIsSmallerAndItsRowsStayAFingerApart([Values(0x23, 0x24)] int type)
+    {
+        var s = Drawn(Pixel);
+        var size = MessageBoxWindow.PhoneSize.For(Pixel, PixelUnit);
+        s.Window.Measure = Large;
+        MessageBoxQueue.Show(Sample(type, string.Concat(Enumerable.Repeat("Some more words to read. ", 14))));
+        s.Run(0.6);
+        var w = s.Window;
+        double finger = size.Finger * size.Fit;
+        Assert.That(w.Laid.Height * w.Scale, Is.LessThanOrEqualTo(Pixel.Height / PixelUnit + 0.01), "the whole box is on the screen");
+        Assert.That(w.Laid.Width * w.Scale, Is.LessThanOrEqualTo((Pixel.Width - 2 * 145) / PixelUnit + 0.01));
+        Assert.That(w.Scale, Is.GreaterThan(size.Fit * 0.6));
+        var pressed = w.Laid.Places.FindAll(p => p.Of.Item is BoxItem.Step or BoxItem.Radio);
+        Assert.That(pressed, Has.Count.GreaterThanOrEqualTo(3));
+        foreach (var (p, q) in pressed.Zip(pressed.Skip(1)))
+            Assert.That(Math.Max(Math.Abs(q.X + q.Width / 2 - p.X - p.Width / 2), Math.Abs(q.Y - p.Y)) * w.Scale, Is.GreaterThanOrEqualTo(finger - 0.5));
+    }
+
     [Test]
     [GameData]
     public void TheButtonsAreAsWideAsTheLongestLabelAsksFor()

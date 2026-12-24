@@ -341,6 +341,11 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     /// <summary>How large the box is drawn: smaller than <see cref="Fit"/> only when the stage is too small for it.</summary>
     public double Scale { get; private set; } = 1;
 
+    /// <summary>Under this part of its size on a phone a box only becomes smaller, with its rows as they are.</summary>
+    const double SmallestFit = 0.6;
+    /// <summary>What a finger needs in the box's own units, as large as the box is drawn now; 0 with a mouse.</summary>
+    double Finger => Phone is { } p ? p.Finger * p.Fit / Scale : 0;
+
     void Remeasure(bool first)
     {
         if (Box is not { } box) return;
@@ -348,8 +353,17 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         var (width, height, scale) = Laid is { } old ? (old.Width, old.Height, Scale) : (0, 0, 0);
         var (roomX, roomY) = Room;
         double fit = Fit;
-        Laid = Layout.Lay(box, Measure ?? Unmeasured, roomY / fit, Math.Min(Widest, roomX / fit), Phone?.Finger ?? 0, LabelWidth);
-        Scale = Math.Min(fit, Math.Min(roomX / Laid.Width, roomY / Laid.Height));
+        Scale = fit;
+        for (int tries = 0; ; tries++)
+        {
+            Laid = Layout.Lay(box, Measure ?? Unmeasured, roomY / Scale, Math.Min(Widest, roomX / Scale), Finger, LabelWidth);
+            // drawn smaller, the box needs more of its own units for a finger: it is laid out again for that size
+            double free = Phone != null && !Layout.Painted ? 2 * MessageBoxLayout.Edge : 0;
+            double fits = Math.Min(Scale, Math.Min(roomX / Laid.Width, roomY / (Laid.Height + free)));
+            bool done = Phone == null || fits > Scale * 0.999 || fits < fit * SmallestFit || tries == 8;
+            Scale = fits;
+            if (done) break;
+        }
         PlaceScroll();
         PlaceFields();
         Mark(BoxDirty.All);
@@ -385,7 +399,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
     public bool ListOpen { get; private set; }
     const double ListRowHeight = 26;
     /// <summary>The height of a row of the open list.</summary>
-    public double RowHeight => Math.Max(ListRowHeight, Phone?.Finger ?? 0);
+    public double RowHeight => Math.Max(ListRowHeight, Finger);
     BoxPlace List => Laid?.Find(BoxItem.DropDown);
     /// <summary>Where a row of the open list stands.</summary>
     public (double X, double Y, double Width) RowPlace(int at) => List is { } l ? (l.X, l.Y + l.Height + at * RowHeight, l.Width) : default;
@@ -451,7 +465,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         foreach (var p in laid.Places)
             if (SpotOf(p.Of.Item) is var spot and not BoxSpot.None && p.Holds(x, y)) return new(spot, p.Of.Index);
         if (!(x >= 0 && x < laid.Width && y >= 0 && y < laid.Height)) return default;
-        return Phone is { Finger: > 0 } phone ? Nearest(x, y, phone.Finger * phone.Fit / Scale) : new(BoxSpot.Panel);
+        return Finger > 0 ? Nearest(x, y, Finger) : new(BoxSpot.Panel);
     }
 
     BoxSpot SpotOf(BoxItem item) => item switch
