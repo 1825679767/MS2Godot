@@ -36,6 +36,9 @@ public partial class MovieDialog
     /// <summary>The window is made for a phone and finds its own place, or shows nothing: it is not drawn larger.</summary>
     internal bool PlacesItself => native is PhoneWindowHost or PhoneWornHost;
 
+    /// <summary>The phone window it shows, null for any other form.</summary>
+    internal PhoneWindow PhonePage => (native as PhoneWindowHost)?.Shown;
+
     /// <summary>One of them that darkens the whole screen behind it.</summary>
     internal bool TakesScreen => native is PhoneWindowHost { Shown.Dims: true };
 

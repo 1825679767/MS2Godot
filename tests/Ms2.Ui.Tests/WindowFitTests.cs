@@ -156,6 +156,18 @@ public class WindowFitTests
         Inside(r.Of(other), Phone);
     }
 
+    /// <summary>A size that counts an empty strip beside the window does not move what is seen out of the middle.</summary>
+    [Test]
+    public void AnEmptySideOfTheToldSizeIsNoPartOfTheFrame()
+    {
+        FitBox told = new(100f, 100f, 604f, 780f), shown = new(100f, 80f, 561f, 790f);
+        var frame = WindowFit.Frame(told, shown);
+        Assert.That(frame, Is.EqualTo(new FitBox(100f, 100f, 561f, 770f)));
+        var at = WindowFit.One(shown, frame, Phone, 2f).Of(shown);
+        Inside(at, Phone);
+        Assert.That(at.X + at.Right, Is.EqualTo(Phone.X + Phone.Right).Within(1.01f));
+    }
+
     /// <summary>A size the movie tells wrongly (a screen's width for a box in its middle, or an origin in the middle) is not the frame.</summary>
     [Test]
     public void AFrameThatIsNotShownIsNone()

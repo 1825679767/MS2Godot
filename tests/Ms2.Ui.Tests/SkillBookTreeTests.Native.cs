@@ -97,6 +97,19 @@ public partial class SkillBookTreeTests
         Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
     }
 
+    /// <summary>A touch screen puts the window in its middle by the frame it draws; the size the PC holds it on the stage by stays
+    /// the panel's and its X's.</summary>
+    [Test, GameData]
+    public void ATouchScreenIsToldTheWholeFrame()
+    {
+        var (_, c, _, _, _) = LoadNativeBook();
+        var (pc, touch) = (c.DialogBounds(), c.ShownBounds());
+        Assert.That((touch.X, touch.Y), Is.EqualTo((pc.X, pc.Y)));
+        Assert.That((touch.Width, touch.Height), Is.EqualTo(((float)SkillWindow.FrameWidth, (float)SkillWindow.FrameHeight)));
+        Assert.That(pc.Width, Is.LessThan(touch.Width));
+        Assert.That(pc.Height, Is.LessThan(touch.Height));
+    }
+
     /// <summary>The tree a new tab shows is the one its button is lit for, as in the movie.</summary>
     [Test, GameData]
     public void AnAddedTabIsTheSelectedOne()
