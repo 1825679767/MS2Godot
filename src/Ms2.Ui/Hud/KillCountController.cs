@@ -57,10 +57,36 @@ public sealed class KillCountController : UiController
 
     public KillCountController(int minShow = DefaultMinShow) => MinShow = minShow;
 
+    /// <summary>Where the counter's plate stands, measured on the running movie.</summary>
+    const double FromRight = 681, Down = .525;
+
     /// <summary>vfunc_43 (@0x1419df3a0): the entity's vfunc_25, Invoke("alignment").</summary>
     public override void Layout(double stageW, double stageH)
     {
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "alignment");
+        if (PartHost != null)
+        {
+            Host.Set(PartHost.Entity, "x", Math.Floor(stageW - FromRight));
+            Host.Set(PartHost.Entity, "y", Math.Floor(stageH * Down));
+        }
+        else if (Host?.Entity != null) Host.Invoke(Host.Entity, "alignment");
+    }
+
+    /// <summary>The counter the engine draws in place of the movie (<see cref="UiController.PartHost"/>), null with the movie.</summary>
+    public NativeKillCount Counter { get; private set; }
+
+    /// <summary>The client's counter has nothing to do here. Ours: loaded again in the other form while a combo is shown, that combo
+    /// is shown again, without its balloon.</summary>
+    public override void OnLoadComplete()
+    {
+        base.OnLoadComplete();
+        Counter = PartHost == null ? null : new NativeKillCount(Host, PartHost.Entity, () => TickMs());
+        if (Shown > 0 && Host.Entity != null && Kill.IsComboAlive(TickMs())) Draw(true);
+    }
+
+    void Draw(bool arrived)
+    {
+        if (Counter != null) Counter.Show(Kill.CurrentGrade, Shown, Kill.CurrentBonusExpRate, arrived);
+        else Host.Invoke(Host.Entity, "show", Kill.CurrentGrade, Shown, Kill.CurrentBonusExpRate);
     }
 
     /// <summary>
@@ -96,7 +122,7 @@ public sealed class KillCountController : UiController
         if (Shown > 0 && Shown > count) { Hide(); return; }
         if (count < MinShow) return;
         Shown = count;
-        Host.Invoke(Host.Entity, "show", Kill.CurrentGrade, count, Kill.CurrentBonusExpRate);
+        Draw(false);
         ShowKillCountBalloon();
     }
 
@@ -111,7 +137,8 @@ public sealed class KillCountController : UiController
     public void Hide()
     {
         if (Shown == 0) return;
-        if (Host?.Entity != null) Host.Invoke(Host.Entity, "hide");
+        if (Counter != null) Counter.Hide();
+        else if (Host?.Entity != null) Host.Invoke(Host.Entity, "hide");
         Shown = 0;
         HiddenAt = TickMs();
     }
@@ -123,8 +150,8 @@ public sealed class KillCountController : UiController
     /// <summary>vfunc_15 (@0x1419df490), every frame: a shown counter whose combo window passed hides.</summary>
     public void Process()
     {
-        if (Shown <= 0 || Host?.Entity == null) return;
-        if (!Kill.IsComboAlive(TickMs())) Hide();
+        if (Shown > 0 && Host?.Entity != null && !Kill.IsComboAlive(TickMs())) Hide();
+        Counter?.Step();
     }
 
     /// <summary>vfunc_3 (@0x1419df1f0): nothing shown. The combo itself (m_kill) is kept.</summary>

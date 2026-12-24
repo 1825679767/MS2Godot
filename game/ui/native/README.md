@@ -25,6 +25,20 @@ Screens:
 
 These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
 
+## Parts of the main display
+
+These are in the game itself and take the place of a whole movie: the own buffs (`BuffIconCanvas`), the target bar (`TargetBarCanvas`),
+the cast bar (`CastBarCanvas`) and the kill counter (`KillCountCanvas`). The option "Original windows" shows the movies again, also
+while playing. A part whose pictures are not in the player's files falls back to its movie by itself.
+
+- What is shown is worked out without Godot in `src/Ms2.Ui/Hud` (`NativeTargetBar`, `NativeCastBar`, `NativeKillCount`), by the
+  client's own controller, whose calls do not change. A part steps by the 60 frames a second the movie runs at.
+- `NativePartHost` stands in for the movie's player: one empty clip the controller places and shows. A part takes the mouse only
+  where it says so; the cast bar and the kill counter take none.
+- Pictures, their places, moves and text formats are read from the player's own movie when the display is made (`NativeArt`), on a
+  worker. Loops that never change are played by the renderer (`NativeSweep`) and cost no frame time here.
+- `tests/kill_cast_look.tscn` and `tests/target_bar_look.tscn` step a movie and its canvas by one clock and compare the pixels.
+
 ## The pictures of a window
 
 The windows and HUD parts that replace a movie in the game (`*Canvas`) draw flattened pictures (`NativePictures`): rectangles of
@@ -38,8 +52,9 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 - A part of the HUD is on the screen with the first frame, or can be: own buffs, target bar, minimap, quest tracker, chat, the group
   chats' bar, and the phone's chat with its button in place of these two. The group chats' windows and the party frames are one only
   when the player is in a group chat or a party as the HUD is built. It starts its art with `NativeWindowArt.StartPart` when the HUD is built.
+- The kill counter and the cast bar are such parts too: their dialogs are made with the HUD, and the first kill or cast shows them at once.
 - A new one is a part of the HUD only if the player can see it in the first frame of a field without doing anything. All else is
-  a window: what opens by a key, a click or a message (a message box, a cast bar, a counter that comes with a kill) starts from
+  a window: what opens by a key, a click or a message (a message box) starts from
   `PrepareWindowArts`. `window_arts` cannot see a `StartPart`, so each one stands with its reason in `NativeArtSiteTests`; the test
   fails for a part that is not there, for pictures flattened outside `NativeWindowArt`, and for an `Ask` without the two rows below.
 - Work that nobody has begun when it is needed is done on the spot (`AheadTask`): a wait would sit behind the whole queue.

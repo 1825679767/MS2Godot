@@ -244,8 +244,9 @@ public partial class HudScene
         }
         var r = TouchRect(m, e);
         if (part == TouchHudPart.CastBar) r = TouchRect(m, e, TouchCalm(ref touchCastBar, m, e.VisibleBounds()));
-        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes
-        if (r.Size == Vector2.Zero && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
+        // drawn without a movie: a part that has nothing on its clip yet says itself what room it takes; the boss bar's is only the
+        // line it is centred by, and without a target it takes none
+        if (r.Size == Vector2.Zero && part != TouchHudPart.BossBar && m.Host.Controller?.PartHost is { } own) r = TouchRect(m, e, own.Area);
         if (r.Size.X <= 0f || r.Size.Y <= 0f) return;
         r.Position -= shift;
         float minH = 0f;

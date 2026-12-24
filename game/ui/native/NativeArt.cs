@@ -130,6 +130,10 @@ public sealed class NativeArt
         if (cls.StartsWith("nametag_", StringComparison.Ordinal))
             foreach (var sc in ScopesOf("commonNameTag"))
                 if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
+        // so are the clips of the kill counter's grades
+        if (cls.StartsWith("killcount_", StringComparison.Ordinal))
+            foreach (var sc in ScopesOf("commonimage"))
+                if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
         return null;
     }
 
