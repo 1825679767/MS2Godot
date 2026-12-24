@@ -36,7 +36,7 @@ public class CreatePartDragTests
         public readonly List<int> Poses = new();
         public readonly List<CreateCharacter> Sent = new();
         public int Reshaped, Looks, Faced;
-        public readonly List<int> LoadPoses;
+        public readonly List<(int Category, int Pose)> LoadPoses = new();
         public CreateLook Look => C.Look;
 
         public Page(int gender = 1)
@@ -48,7 +48,7 @@ public class CreatePartDragTests
             C.DragHost = S;
             C.Reshaped += () => Reshaped++;
             C.LookChanged += () => Looks++;
-            C.PoseAsked += Poses.Add;
+            C.PoseAsked += n => { if (C.State == 0) LoadPoses.Add((C.Category, n)); Poses.Add(n); };
             C.FaceAsked += () => Faced++;
             C.CreateRequested += Sent.Add;
             var (rt, p) = srcBySet.Value.Open(C.Movie, r => r.Budget = 20_000_000);
@@ -60,7 +60,6 @@ public class CreatePartDragTests
             Assert.That(C.State, Is.EqualTo(1), "the page takes input");
             S.Part = (_, _, _) => null;
             host.Invoked = (_, method, args) => Calls.Add((method, args));
-            LoadPoses = new(Poses);
             Poses.Clear();
         }
 
@@ -306,9 +305,10 @@ public class CreatePartDragTests
         Assert.That(p.Poses, Is.EqualTo(new[] { WaitingSelectState.SubIdle, WaitingSelectState.SubIdle }), "the category, then the item its list picks");
     }
 
-    /// <summary>OnLoadComplete (uicameraeditdialog.cpp:1277): the character stands in the fitting state before any category.</summary>
+    /// <summary>OnLoadComplete (uicameraeditdialog.cpp:1277): the character stands in the fitting state before the movie opens its
+    /// first category.</summary>
     [Test, GameData]
-    public void ThePageAsksForTheFittingStateAsItOpens() => Assert.That(new Page().LoadPoses, Is.Not.Empty.And.ItemAt(0).EqualTo(0));
+    public void ThePageAsksForTheFittingStateAsItOpens() => Assert.That(new Page().LoadPoses, Is.Not.Empty.And.ItemAt(0).EqualTo((-1, 0)));
 
     /// <summary>The skin colour item is not put on (EquipItemId returns before Equip), so it has no equip event and no pose.</summary>
     [Test, GameData]
