@@ -76,6 +76,7 @@ public sealed class PartyController : UiController
     /// <summary>m_deadline (SetDeadline @0x141a75a00): the tick after which the ready marks are cleared (0 none).</summary>
     public long Deadline { get; private set; }
     public void SetDeadline(long tick) => Deadline = tick;
+    long stepped;                                       // the last frame the drawn rows moved in
     long lastTick;                                      // m_timer: Unk_IntervalTimer's last firing (0 never)
 
     bool open;
@@ -94,11 +95,48 @@ public sealed class PartyController : UiController
     {
         base.OnLoadComplete();
         open = true;
+        membersInitialized = false;
+        (Part, Frames) = (null, null);
+        if (Drawn)
+        {
+            Frames = new PartyFrames();
+            RefreshAll();
+            Part = new NativeParty(Host, this, Frames);
+            return;
+        }
         VotePageInit();
         Click("m_createClub", OnCreateClubClick);
         Click("m_enterDungeon", OnEnterDungeonClick);
         Click("m_giveUpDungeon", OnGiveUpDungeonClick);
         RefreshAll();
+    }
+
+    /// <summary>The engine draws the frames: there is no movie (ours).</summary>
+    bool Drawn => PartHost != null;
+
+    /// <summary>The movie has a m_dragBar; the drawn frames are dragged by their rows and keep their place in the same file.</summary>
+    protected override bool HasDragBar => Drawn || base.HasDragBar;
+
+    /// <summary>What the frames show, and the frames themselves, when the engine draws them; null with the movie.</summary>
+    public PartyFrames Frames { get; private set; }
+    public NativeParty Part { get; private set; }
+
+    /// <summary>A click on a button below the frames.</summary>
+    public void PressButton(PartyButtons which)
+    {
+        switch (which)
+        {
+            case PartyButtons.Recall: Recall?.Invoke(); break;
+            case PartyButtons.EnterDungeon: OnEnterDungeonClick(); break;
+            case PartyButtons.CreateClub: OnCreateClubClick(); break;
+            case PartyButtons.GiveUpDungeon: OnGiveUpDungeonClick(); break;
+        }
+    }
+
+    /// <summary>A member's row or panel was pressed for its menu, at the stage's (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public void OpenMemberMenu(float x, float y, string id)
+    {
+        if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long member)) MemberMenu?.Invoke(x, y, member);
     }
 
     void Click(string name, Action a)
@@ -112,6 +150,8 @@ public sealed class PartyController : UiController
     {
         open = false;
         membersInitialized = false;
+        Part?.Remove();
+        (Part, Frames) = (null, null);
         base.Close();
     }
 
@@ -198,7 +238,11 @@ public sealed class PartyController : UiController
         UpdateGiveUpDungeonButton();
         UpdateVotePage();
         ArrangeBottomButton();
-        if (!membersInitialized)
+        if (Drawn)
+        {
+            foreach (var m in Party.Members) Frames?.Update(MemberObject(m, 0x1ff), add: true);
+        }
+        else if (!membersInitialized)
         {
             membersInitialized = true;
             var list = new List<object>();
@@ -215,6 +259,7 @@ public sealed class PartyController : UiController
     public void UpdateMember(PartyMember m, int flags)
     {
         if (Host?.Entity == null || m == null) return;
+        if (Drawn) { Frames?.Update(MemberObject(m, flags)); return; }
         Host.Invoke(Host.Entity, "updateMember", Id(m.CharacterId), MemberObject(m, flags));
     }
 
@@ -236,6 +281,7 @@ public sealed class PartyController : UiController
     public void AddMember(PartyMember m)
     {
         if (Host?.Entity == null) return;
+        if (Drawn) { Frames?.Update(MemberObject(m, 0x1ff), add: true); return; }
         Host.Invoke(Host.Entity, "addMember", MemberObject(m, 0x1ff));
     }
 
@@ -243,6 +289,7 @@ public sealed class PartyController : UiController
     public void RemoveMember(PartyMember m)
     {
         if (Host?.Entity == null || m == null) return;
+        if (Drawn) { Frames?.Remove(Id(m.CharacterId)); return; }
         Host.Invoke(Host.Entity, "removeMember", Id(m.CharacterId));
     }
 
@@ -251,7 +298,8 @@ public sealed class PartyController : UiController
     public void ChangeChief(PartyMember old, PartyMember now)
     {
         if (Host?.Entity == null) return;
-        Host.Invoke(Host.Entity, "changeChief", old != null ? Id(old.CharacterId) : "", now != null ? Id(now.CharacterId) : "");
+        if (Drawn) Frames?.ChangeChief(old != null ? Id(old.CharacterId) : "", now != null ? Id(now.CharacterId) : "");
+        else Host.Invoke(Host.Entity, "changeChief", old != null ? Id(old.CharacterId) : "", now != null ? Id(now.CharacterId) : "");
         if (Model.IsFeatureEnabled(0x56))
         {
             UpdateCreateClubButton();
@@ -344,6 +392,11 @@ public sealed class PartyController : UiController
         {
             var m = members[i];
             if (m.CharacterId == SelfCharacterId) continue;
+            if (Drawn)
+            {
+                if (Part?.CameraPlace(Id(m.CharacterId)) is { } at) return (rx + at.X, ry + at.Y);
+                continue;
+            }
             var ret = Host.Invoke(Host.Entity, "getCameraButtonPos", Id(m.CharacterId));
             if (Ms2.Avm2.Rt.IsNullish(ret)) continue;
             double x = Ms2.Avm2.Rt.ToNumber(Host.Get(ret, "x"));
@@ -361,6 +414,7 @@ public sealed class PartyController : UiController
         if (Host?.Entity == null) return false;
         if (!LocalPlayerDead()) return false;
         if (Field == null || !Field.GlobalSplit) return false;
+        if (Drawn) return Part?.CanObserve == true;
         var ret = Host.Invoke(Host.Entity, "isCanObserveMode");
         return ret is bool b && b;
     }
@@ -398,8 +452,15 @@ public sealed class PartyController : UiController
     /// </summary>
     void UpdateVotePage()
     {
-        if (Host.Child("m_partyVote") is not { } page) return;
         var v = Party.Vote;
+        if (Drawn)
+        {
+            if (v == null || !v.ShowsPage) Frames?.HideVote();
+            else Frames?.ShowVote(VoteTitle(Model.Tables, v, ServerNow(), ShownName(v.Name, v.Target == SelfCharacterId)), v.Yes.Count, v.No.Count,
+                v.HasVoted(SelfCharacterId));
+            return;
+        }
+        if (Host.Child("m_partyVote") is not { } page) return;
         if (v == null || !v.ShowsPage)
         {
             Host.SetVisible(page, false);
@@ -457,6 +518,11 @@ public sealed class PartyController : UiController
     {
         if (Host?.Entity == null) return;
         long now = NowMs();
+        if (Part != null)
+        {
+            if (stepped != 0 && now > stepped) Part.Step(now - stepped);
+            stepped = now;
+        }
         if (lastTick != 0 && now - lastTick < 1000) return;
         lastTick = now;
         if (Party.Vote != null) UpdateVotePage();
@@ -474,6 +540,7 @@ public sealed class PartyController : UiController
     void UpdateDungeonName()
     {
         bool shown = !SessionHidesDungeon() && Party.DungeonId != 0;
+        if (Drawn) { Frames?.SetDungeonName(shown ? DungeonName(Party.DungeonId) ?? "" : null); return; }
         Show("m_dungeonName", shown);
         if (shown) Host.Invoke(Host.Entity, "setDungeonName", DungeonName(Party.DungeonId) ?? "");
     }
@@ -504,14 +571,23 @@ public sealed class PartyController : UiController
     void UpdateGiveUpDungeonButton() => Show("m_giveUpDungeon", GetStage() is { IsStageFlagSet: true } && Party.IsLeader(SelfCharacterId));
 
     /// <summary>Scripted live runs: the give-up dungeon button is visible in the movie.</summary>
-    public bool GiveUpDungeonShown => Host?.Child("m_giveUpDungeon") is { } c && Avm2.Rt.ToBoolean(Host.Get(c, "visible"));
+    public bool GiveUpDungeonShown => Drawn ? Frames != null && (Frames.Buttons & PartyButtons.GiveUpDungeon) != 0 : Host?.Child("m_giveUpDungeon") is { } c && Avm2.Rt.ToBoolean(Host.Get(c, "visible"));
 
     /// <summary>ArrangeBottomButton @0x141a75a20 (:552).</summary>
-    public void ArrangeBottomButton() { if (Host?.Entity != null) Host.Invoke(Host.Entity, "arrangeBottomButton"); }
+    public void ArrangeBottomButton() { if (Host?.Entity != null && !Drawn) Host.Invoke(Host.Entity, "arrangeBottomButton"); }
 
     /// <summary>ASDisplayObject vfunc_3 / vfunc_4: SetVisible.</summary>
     void Show(string name, bool visible)
     {
+        if (Drawn)
+        {
+            Frames?.Show(name switch
+            {
+                "m_recall" => PartyButtons.Recall, "m_enterDungeon" => PartyButtons.EnterDungeon, "m_createClub" => PartyButtons.CreateClub,
+                "m_giveUpDungeon" => PartyButtons.GiveUpDungeon, _ => PartyButtons.None,
+            }, visible);
+            return;
+        }
         if (Host.Child(name) is { } c) Host.SetVisible(c, visible);
     }
 

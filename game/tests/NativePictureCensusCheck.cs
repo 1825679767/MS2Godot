@@ -22,7 +22,8 @@ namespace Ms2Godot.Tests;
 /// part asked of a symbol is one it has;</item>
 /// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. A
 /// picture cannot hold the turned mask of a slot's cooldown clock (the windows draw its disc themselves) nor a polygon; the only
-/// polygons are areas nobody sees and masks (m_mask), whose cutting the windows do themselves.</item>
+/// polygons are areas nobody sees and masks (m_mask), whose cutting the windows do themselves. Two boxes of the quest tracker's rows
+/// that never show are left out.</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -54,9 +55,15 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, ShopCanvas.Movie, ShopCanvas.Ask, typeof(ShopCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, TargetBarCanvas.Movie, TargetBarCanvas.Ask, typeof(TargetBarCanvas));
+        Walk(set, assets, PartyCanvas.Movie, PartyCanvas.Ask, typeof(PartyCanvas));
+        Walk(set, assets, QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, typeof(QuestGuideCanvas));
         Walk(set, assets, "CommonTooltip", ItemTooltipCanvas.Ask, typeof(ItemTooltipCanvas), typeof(ItemTooltipLayout));
         Walk(set, assets, MinimapCanvas.Movie, MinimapCanvas.Ask, typeof(MinimapCanvas));
     }
+
+    /// <summary>The two white boxes over a row of the quest tracker: the movie keeps them hidden through everything that happens to a row
+    /// (tracker_party_look, its case "covers"), and the native tracker does not ask for them.</summary>
+    static bool NeverShown(string movie, string what) => movie == QuestGuideCanvas.Movie && what is "colour offset on m_bgBlur" or "colour offset on m_chapterBlur";
 
     /// <summary>Whether the symbol is a slot's cooldown clock, or has one somewhere inside.</summary>
     static bool HoldsClock(NativeArt layouts, string movie, string symbol)
@@ -107,7 +114,7 @@ public partial class NativePictureCensusCheck : Node
                     var pic = p.Get(symbol, f, Transform2D.Identity, f);
                     frames++; quads += pic.Quads.Count;
                     foreach (string what in pic.Left)
-                        if (what == "polygon" ? !OnlyAnArea(p, symbol, f) : what != "mask" || !HoldsClock(layouts, movie, symbol))
+                        if (!NeverShown(movie, what) && (what == "polygon" ? !OnlyAnArea(p, symbol, f) : what != "mask" || !HoldsClock(layouts, movie, symbol)))
                             left_.TryAdd($"{symbol}: {what}", $"frame {f}, children {string.Join(" ", (found.Scope.Symbol(found.Id)?["timeline"]?["children"] as JsonArray)?.Select(c => (string)c["name"] ?? "-").Distinct() ?? [])}");
                 }
                 if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
