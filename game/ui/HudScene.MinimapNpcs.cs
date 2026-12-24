@@ -33,6 +33,7 @@ public partial class HudScene
         c.QuestTargetNpc = id => questNavigator?.Context.NpcIds.Contains(id) == true;
         c.QuestTargetObject = id => questNavigator?.Context.InteractIds.Contains(id) == true;
         c.ColorConstant = key => HexConstant(consts, key);
+        c.IsGms2 = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile?.IsGms2 == true;
         c.OverlapCell = consts.Int("MinimapScaleSkipSplitPixel", 50);
         c.HouseField = HomeOptionHost.FieldIsHome(assets.Packs, fc.FieldId);
 
