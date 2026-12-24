@@ -179,6 +179,7 @@ public partial class PhoneQuestDriver : Node
         Log.Detail.Buttons = (_, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray();
         (Log.OpenTab, Log.OpenSubTab) = (0, 1);
         await Open();
+        Check(Field<object>("questArt") == null && Field<object>("questArtStarted") == null, "the desktop's journal pictures are made only for its own window");
         foreach (var name in Canvas.Set.Art.Missing) Check(false, "no picture for " + name);
         var categories = Win.Areas.First(a => a.Name == "categories");
         for (int t = 0; t < Quests.Tabs; t++)

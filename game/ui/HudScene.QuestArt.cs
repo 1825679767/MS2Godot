@@ -12,10 +12,10 @@ public partial class HudScene
     bool questArtBroken;                 // the player's UI packs lack a part of the native window
 
     /// <summary>Starts to lay the pictures out on a worker, at the session's first open: not at the field load, whose memory they would
-    /// add to for players who never open the journal or have the original one.</summary>
+    /// add to for players who never open the journal or have the original one. The journal for fingers has its own pictures.</summary>
     void PrepareQuestArt()
     {
-        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null)
+        if (questArt == null && questArtStarted == null && !Settings.OriginalInventory && !questArtBroken && assets != null && !QuestPhoneChosen)
             questArtStarted = Native.NativeWindowArt.Start(assets, Native.QuestCanvas.Movie, Native.QuestCanvas.Ask);
     }
 
@@ -58,10 +58,12 @@ public partial class HudScene
 
     bool questPhoneBroken;               // the journal for fingers lacked a picture: the desktop's window opens instead
 
+    bool QuestPhoneChosen => !Settings.OriginalInventory && !questPhoneBroken && PhoneUi.Chosen(GetWindow());
+
     /// <summary>The journal laid out for fingers; null when it is not chosen or the player's UI packs lack a part of it.</summary>
     MovieDialog OpenQuestPhone(QuestDialogController c)
     {
-        if (Settings.OriginalInventory || questPhoneBroken || !PhoneUi.Chosen(GetWindow())) return null;
+        if (!QuestPhoneChosen) return null;
         if (PhoneUi.For(assets, GetWindow(), PhoneQuestWindow.LayoutWidth) is not { } set) return null;
         var host = new PhoneQuestHost(c, new PhoneQuestWindow(set.Kit()));
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
