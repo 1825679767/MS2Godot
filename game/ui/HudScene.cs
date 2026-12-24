@@ -2702,6 +2702,16 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(smartPushMovie);
     }
 
+    bool fieldSwapQueued;
+    /// <summary><see cref="SwapField"/> at the end of this frame, once however many moves ask for it: a second swap would take the field the
+    /// first one just made out again, and with it the move it was made for.</summary>
+    internal void QueueFieldSwap()
+    {
+        if (fieldSwapQueued) return;
+        fieldSwapQueued = true;
+        CallDeferred(MethodName.SwapField);
+    }
+
     /// <summary>The xblock of the field this scene runs: the first field's, then each move's target (<see cref="SwapField"/>), else --field.</summary>
     string xblock;
     /// <summary>That field's id (0 when the xblock has no field row): the offline field id of the quest and map windows.</summary>
@@ -2750,6 +2760,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public void SwapField()
     {
+        fieldSwapQueued = false;
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
@@ -2855,6 +2866,7 @@ public partial class HudScene : Node, IUiStageHost
         massiveEvent?.ClearStage();         // UISceneGamePlay::vfunc_56 (@0x141aca500): FindMassiveEvent(0x4e4c)->ClearStage
         gameMenu?.OnFieldUnloaded();        // UIGameMenuDialog::vfunc_67 (uigamemenudialog.cpp:831-832): clear m_order and m_enabled
         CloseClosableDialogs();
+        LeaveCubeBeautyScene();             // UISceneGameBeautyShop::vfunc_56 -> vfunc_49 (uiscenegame.cpp:481-485): a cube's scene has no dialog to close it
         UnloadFieldHudOverlays();
         massiveEvent?.FieldReloaded();      // FUN_141adad20 / FUN_141ada6f0: the pane's unload and reload, its root shown again
         if (MovieLayerHost.Layers.ResetToField())
@@ -4093,7 +4105,7 @@ public partial class HudScene : Node, IUiStageHost
     void TaxiKey()
     {
         if (!WorldMapOpen) OpenWorldMap();
-        if (worldMap != null && worldMapSide != null) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42)
+        if (WorldMapOpen) worldMapSide.SetTaxiMode(1);   // Unk_GetUI(0x4e42); a map that did not open holds no keys
         Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.TaxiAction, 0, 0);
     }
 
@@ -7949,10 +7961,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     ulong slotRefreshTick;
+    readonly Ms2.Ui.InputHoldWatch inputHolds = new() { Log = m => GD.PushWarning(m) };
 
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
+        if (Ms2.Ui.FieldMoveCover.Up || inputHolds.Any || Ms2.Ui.InputHoldWatch.Held() != 0)
+            inputHolds.Tick(Time.GetTicksMsec(), World.FieldContents.CoverDue);
         TickCutSceneMovie(Ms2Godot.GameClock.Real(delta));   // UICutSceneMovie's pane
         WeddingTick();                                        // WeddingManager::RefreshTicketsIfDirty, the hall list's vfunc_72
         CinematicTick();                                      // UICutSceneCinematic's pane (0x4e52)

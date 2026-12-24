@@ -79,6 +79,7 @@ public sealed class ApartmentDialogController : UiController, IMessageBoxListene
     /// <summary>The own pc's keys, UIObject::vfunc_47 (@0x14131edb0): move and skill (which holds the mouse wheel), taken in the
     /// load (uiapartmentdialog.cpp:126) and given back in the unload (vfunc_26 @0x1418b62f0, :141).</summary>
     readonly KeyLayerHold keys = new(KeyLayerHold.MoveAndSkill, UiId);
+    protected override KeyLayerHold KeyHold => keys;
 
     /// <summary>The window holds its keys.</summary>
     public bool KeysHeld => keys.Held;
