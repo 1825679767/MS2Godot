@@ -12,6 +12,9 @@ public sealed class NativeSweep
 {
     public sealed class Part
     {
+        /// <summary>The child's instance name, null when it has none, and its depth.</summary>
+        public string Name;
+        public int Depth;
         /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
         public Vector2[] Mask;
         public NativePicture Picture;
@@ -107,20 +110,61 @@ public sealed partial class NativePictures
             var picture = new NativePicture();
             new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
             if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
-            var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
-            var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
-            int next = 0;
-            for (int i = 0; i < frames.Length; i++)
+            s.Parts.Add(new NativeSweep.Part { Name = c.Name, Depth = c.Depth, Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = FramesOf(c, s.Frames) });
+        }
+        return s;
+    }
+
+    /// <summary>The place and the colour a child has in each frame, up to its last.</summary>
+    static (Transform2D, Color)[] FramesOf(Kid c, int count)
+    {
+        var frames = new (Transform2D, Color)[Math.Min(count - 1, c.Last) + 1];
+        var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
+        int next = 0;
+        for (int i = 0; i < frames.Length; i++)
+        {
+            for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
             {
-                for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
-                {
-                    if (c.Moves[next].Xf is { } mx) xf = mx;
-                    if (c.Moves[next].Color is { } mc) col = mc.Mul;
-                    if (c.Moves[next].Visible is { } v) shown = v;
-                }
-                frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
+                if (c.Moves[next].Xf is { } mx) xf = mx;
+                if (c.Moves[next].Color is { } mc) col = mc.Mul;
+                if (c.Moves[next].Visible is { } v) shown = v;
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames });
+            frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
+        }
+        return frames;
+    }
+
+    readonly Dictionary<string, NativeSweep> tracks = new();
+
+    /// <summary>How each child of the symbol moves and fades, for a canvas that steps through the frames itself. A child without a
+    /// name that is one still picture comes with it; the others (<see cref="NativeSweep.Part.Picture"/> null) the canvas draws.</summary>
+    public NativeSweep Tracks(string symbol)
+    {
+        if (!tracks.TryGetValue(symbol, out var s)) tracks[symbol] = s = ReadTracks(symbol);
+        if (!preparing) foreach (var p in s.Parts)
+        {
+            if (p.Picture == null) continue;
+            if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
+            if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
+        }
+        return s;
+    }
+
+    NativeSweep ReadTracks(string symbol)
+    {
+        var s = new NativeSweep { Fps = art.Fps(movie, symbol) };
+        if (Found(symbol) is not { } f || f.Scope.Symbol(f.Id) is not { } sym) { Fail("no symbol " + symbol); return s; }
+        s.Frames = Math.Max(1, (int?)sym["timeline"]?["frames"] ?? 1);
+        foreach (var c in Kids(sym))
+        {
+            NativePicture picture = null;
+            if (string.IsNullOrEmpty(c.Name) && c.Id >= 0 && ((int?)f.Scope.Symbol(c.Id)?["timeline"]?["frames"] ?? 1) == 1)
+            {
+                picture = new NativePicture();
+                new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
+                if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+            }
+            s.Parts.Add(new NativeSweep.Part { Name = string.IsNullOrEmpty(c.Name) ? null : c.Name, Depth = c.Depth, Picture = picture, Add = c.Add, Frames = FramesOf(c, s.Frames) });
         }
         return s;
     }

@@ -24,3 +24,17 @@ Screens:
 | `native_widgets.tscn` | a test bench for the widgets | `--native-shots DIR` |
 
 These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
+
+## Parts of the main display
+
+These are in the game itself and take the place of a whole movie: the own buffs (`BuffIconCanvas`), the target bar (`TargetBarCanvas`),
+the cast bar (`CastBarCanvas`) and the kill counter (`KillCountCanvas`). The option "Original windows" shows the movies again, also
+while playing. A part whose pictures are not in the player's files falls back to its movie by itself.
+
+- What is shown is worked out without Godot in `src/Ms2.Ui/Hud` (`NativeTargetBar`, `NativeCastBar`, `NativeKillCount`), by the
+  client's own controller, whose calls do not change. A part steps by the 60 frames a second the movie runs at.
+- `NativePartHost` stands in for the movie's player: one empty clip the controller places and shows. A part takes the mouse only
+  where it says so; the cast bar and the kill counter take none.
+- Pictures, their places, moves and text formats are read from the player's own movie when the display is made (`NativeArt`), on a
+  worker. Loops that never change are played by the renderer (`NativeSweep`) and cost no frame time here.
+- `tests/kill_cast_look.tscn` and `tests/target_bar_look.tscn` step a movie and its canvas by one clock and compare the pixels.

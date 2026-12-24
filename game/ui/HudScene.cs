@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareKillCastArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -1565,7 +1566,7 @@ public partial class HudScene : Node, IUiStageHost
             },
         };
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.KillCount = KillCount;
-        killCount = new MovieDialog(assets, KillCount, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        killCount = NewKillCount();
         ui.AddChild(killCount);
     }
 
@@ -1667,7 +1668,7 @@ public partial class HudScene : Node, IUiStageHost
     void CastingGauge(Control ui)
     {
         CastingBar = new Ms2.Ui.Hud.CastingBarController { UnloadMovie = UnloadCastingBar };
-        castingBar = new MovieDialog(assets, CastingBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
+        castingBar = NewCastBar();
         ui.AddChild(castingBar);
     }
 

@@ -200,9 +200,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under)
+    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
-        var l = new DrawLayer(under.Id, layers.Count);
+        var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
