@@ -1000,6 +1000,18 @@ public partial class TextNode : Node2D
     /// <summary>Screen pixels per label pixel: the glyphs are rasterized at the ramp size and drawn scaled by this.</summary>
     public float RasterScale = 1;
 
+    /// <summary>The ascent and descent the engine's label gives a line of the shaped text: it measures the part of the text that is on
+    /// the line, which counts only the faces its glyphs are from. The whole shaped text also counts faces that were tried for a glyph and
+    /// did not have it, which puts Thai text lower.</summary>
+    internal static (double Ascent, double Descent) LineHeights(TextServer ts, Rid shaped)
+    {
+        var range = ts.ShapedTextGetRange(shaped);
+        var part = ts.ShapedTextSubstr(shaped, range.X, range.Y - range.X);
+        var res = (ts.ShapedTextGetAscent(part), ts.ShapedTextGetDescent(part));
+        ts.FreeRid(part);
+        return res;
+    }
+
     /// <summary>Distance from a Godot label's top to its first baseline, for text in the font's primary face.</summary>
     internal static float GodotBaseline(Font font, int fontSize)
     {
