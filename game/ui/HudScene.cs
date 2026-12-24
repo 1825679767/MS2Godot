@@ -2961,6 +2961,8 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
+        OpenDtEventOnEntry();       // the open list's 0x4f01 at every field entry (uiservice.cpp:755)
+        OpenSnowman();              // the open list's 0x4f5d while the event is held (uiservice.cpp:775)
         OpenEventWidgets();         // UIEventWidgetDialog::FUN_140c59350 at every field entry (uiservice.cpp:777)
         AdPushOnFieldEntry();       // UIAdPushDialog (0x4f34) opens and asks for the offers at every field entry (uiservice.cpp:776)
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
