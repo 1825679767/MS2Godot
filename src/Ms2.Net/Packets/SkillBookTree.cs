@@ -150,10 +150,15 @@ public sealed record SkillBookTreeRename(long Tab, string Name) : IOutPacket {
     public void Write(ByteWriter w) { w.WriteByte(2); w.WriteLong(Tab); w.WriteUnicodeString(Name); }
 }
 
-/// <summary>Outbound 0xA2 (SendOp::RequestSkillBookTree) mode 4: UISkillBookTreeDialog::OnAddTabPayConfirm @0x140ec8f60: u8 4, i32 0x4f2d, bool coupon.</summary>
-public sealed record SkillBookTreeAddPaid(bool Coupon) : IOutPacket {
+/// <summary>Outbound 0xA2 (SendOp::RequestSkillBookTree) mode 4: UISkillBookTreeDialog::OnAddTabPayConfirm @0x140ec8f60: u8 4, i32 the
+/// skill window's own UI id, bool coupon. The id is 0x4f2d, in the global client 0x4f30 (@gms 0x1407fb370); a global server ignores a
+/// request with another id.</summary>
+public sealed record SkillBookTreeAddPaid(bool Coupon) : IProfileOutPacket {
     public Outbound Op => Outbound.RequestSkillBookTree;
-    public void Write(ByteWriter w) { w.WriteByte(4); w.WriteInt(0x4f2d); w.WriteBool(Coupon); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
+        w.WriteByte(4); w.WriteInt(profile == ProtocolProfile.Gms2 ? 0x4f30 : 0x4f2d); w.WriteBool(Coupon);
+    }
 }
 
 /// <summary>Outbound 0x25 (SendOp::Job) mode 9 (apply) or 0xb (apply, confirmed): UISkillBookTreeDialog::RequestJob @0x140ec9200
