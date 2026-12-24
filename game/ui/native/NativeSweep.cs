@@ -17,6 +17,9 @@ public sealed class NativeSweep
         public NativePicture Picture;
         public bool Add;
         public (Transform2D Xf, Color Mul)[] Frames;
+        /// <summary>What each frame adds to the picture's colours, null when none does. <see cref="Draw"/> has no use for it: a canvas
+        /// item's colour only multiplies.</summary>
+        public Color[] Adds;
     }
 
     public readonly List<Part> Parts = new();
@@ -105,22 +108,26 @@ public sealed partial class NativePictures
             if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
             if (c.Id < 0) { Fail(symbol + ": a part of another movie"); continue; }
             var picture = new NativePicture();
-            new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, Transform2D.Identity, Colors.White, false, null, null, 0);
+            // its own scale goes along for a picture with a grid, whose corners that scale leaves as they are
+            new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, c.Xf, Colors.White, false, null, null, 0);
             if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
             var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
-            var (xf, col, shown) = (c.Xf, c.Color.Mul, c.Visible);
+            Color[] adds = null;
+            var none = new Color(0, 0, 0, 0);
+            var (xf, col, plus, shown) = (c.Xf, c.Color.Mul, c.Color.Add, c.Visible);
             int next = 0;
             for (int i = 0; i < frames.Length; i++)
             {
                 for (; next < c.Moves.Length && c.Moves[next].Frame <= i; next++)
                 {
                     if (c.Moves[next].Xf is { } mx) xf = mx;
-                    if (c.Moves[next].Color is { } mc) col = mc.Mul;
+                    if (c.Moves[next].Color is { } mc) (col, plus) = (mc.Mul, mc.Add);
                     if (c.Moves[next].Visible is { } v) shown = v;
                 }
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
+                if (plus != none) (adds ??= new Color[frames.Length])[i] = plus;
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames });
+            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames, Adds = adds });
         }
         return s;
     }
