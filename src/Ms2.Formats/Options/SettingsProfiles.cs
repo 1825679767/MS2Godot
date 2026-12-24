@@ -8,6 +8,8 @@ public sealed record ProfileParts(bool Keys)
 {
     /// <summary>The section of settings.cfg with the client's own state.</summary>
     public const string StateSection = "client";
+    /// <summary>In it: the newest version of the update notes the player has seen.</summary>
+    public const string NewsSeenKey = "news_seen";
 
     /// <summary>Whether an entry of settings.cfg is not part of the profile: saving leaves it out, loading leaves it alone.</summary>
     public bool LeavesOut(string section, string key) =>

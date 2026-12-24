@@ -757,7 +757,24 @@ public static class SettingsArchive
                 foreach (var line in lines)
                     if (profile.LeavesOut(sec, KeyOf(line))) FindOrCreateSection(merged, sec).Add(line);
         }
+        KeepNewsSeen(merged, existingTargetCfg);
         return FormatIniSections(merged, includePaths: true);
+    }
+
+    /// <summary>An older backup does not show the update notes again that this install's player has read.</summary>
+    static void KeepNewsSeen(List<(string Section, List<string> Lines)> merged, string existingTargetCfg)
+    {
+        static bool IsNews(string line) => KeyOf(line) == ProfileParts.NewsSeenKey;
+        static string ValueOf(string line) => line[(line.IndexOf('=') + 1)..].Trim();
+        string own = null;
+        foreach (var (sec, lines) in PlainSections(ReadableSections(existingTargetCfg, out _)))
+            if (sec == ProfileParts.StateSection) own = lines.Find(IsNews) ?? own;
+        if (own == null) return;
+        var into = FindOrCreateSection(merged, ProfileParts.StateSection);
+        string other = into.Find(IsNews);
+        if (other != null && string.CompareOrdinal(ValueOf(other), ValueOf(own)) >= 0) return;
+        into.RemoveAll(IsNews);
+        into.Add(own);
     }
 
     static string FormatIniSections(List<(string Section, List<string> Lines)> sections, bool includePaths)

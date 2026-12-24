@@ -8,7 +8,7 @@ namespace Ms2.Ui.Launch;
 /// </summary>
 public static class WhatsNew
 {
-    public const string Section = QuickSetupPlan.Section, Key = "news_seen";
+    public const string Section = QuickSetupPlan.Section, Key = Ms2.Formats.Options.ProfileParts.NewsSeenKey;
     /// <summary>The options' button that opens the window again.</summary>
     public const string ActionKey = "whats_new";
     const string File = "whats-new.txt";
