@@ -77,6 +77,20 @@ public partial class TouchHudDriver
                     Check(Get("guideEvent") is MovieDialog { Folded: true }, $"{when}: a guide's tip and arrows lie over the window");
                     Shot(when);
                     yield return 1;
+                    if (name == "skills" && behind == "strip") foreach (int f in CarrySkill(when)) yield return f;
+                    if (name == "bag" && behind == "strip" && !left)
+                    {
+                        // laid out again, as with another size of the window
+                        var bag = (PhoneBagWindow)Get("phoneBag");
+                        bag.State = bag.State with { Search = "a", Typing = true };
+                        yield return Settle(300);
+                        Call("RelayoutPhoneBag");
+                        yield return Settle(1500);
+                        var again = Get("phoneBag") as PhoneBagWindow;
+                        Check(again != null && again != bag && again.State.Search == "a", $"{when}: laid out again the bag looks for \"{again?.State.Search}\", before \"a\"");
+                        if (again != null) { again.SearchTextSet?.Invoke(""); again.SearchChanged(""); }
+                        yield return Settle(300);
+                    }
                     var own = behind == "chat" ? ChatWindow(chat) : PanelBoxes().Where(b => b.Name == "quests").Select(b => b.Box).FirstOrDefault();
                     var spots = new List<(string, Vector2?)> { ("over it", DarkPoint(own)), ("on the bare ground", DarkPoint(screen, own)) };
                     foreach (var (where, spot) in spots)
@@ -92,6 +106,9 @@ public partial class TouchHudDriver
                     }
                     Back();
                     for (int i = 0; i < 300 && (PhoneWindows.Covers || Get(movie) is MovieDialog { Released: false }); i++) yield return 1;
+                    yield return 2;
+                    Check(Get("guideEvent") is MovieDialog { Folded: var folded } && folded == (behind == "chat"),
+                        $"{when}: the window closed, a guide's tip and arrows {(behind == "chat" ? "lie over the open chat" : "stay away")}");
                     Check(!PhoneWindows.Covers && Get(movie) is not MovieDialog { Released: false }, $"{when}: the back key leaves the window");
                     Check(State() == before, $"{when}: the back key closes more than the window: {State()}, before {before}");
                     Check((bool)Get("touchUp") && (bool)Get("compactOn"), $"{when}: the back key puts the controls away");
@@ -106,9 +123,6 @@ public partial class TouchHudDriver
                         Check(!Panel.Open, $"{when}: a tap beside the list leaves it open once the window is gone");
                     }
                     else if (Guide.Part.Strip is { } strip)
-                    yield return 2;
-                    Check(Get("guideEvent") is MovieDialog { Folded: var folded } && folded == (behind == "chat"),
-                        $"{when}: the window closed, a guide's tip and arrows {(behind == "chat" ? "lie over the open chat" : "stay away")}");
                     {
                         var at = QuestTouch(strip).GetCenter();
                         // at once, and down for longer than the windows are left unlooked at (12 frames): the finger stays the strip's
@@ -137,10 +151,6 @@ public partial class TouchHudDriver
             Check(Panel.Open, "a tap beside the menu closes the list too");
         }
         Panel.OpenList(false);
-        Settings.TouchWindows = TouchOptions.Mode.Auto;
-        yield return Settle(300);
-    }
-}
         // a talk and a message box: the controls pause, and nothing comes up in their place
         var layers = MovieLayerHost.Layers;
         foreach (var (what, into, back) in new (string, System.Action, System.Action)[] { ("a talk", layers.EnterTalk, layers.LeaveTalk),
@@ -155,3 +165,38 @@ public partial class TouchHudDriver
             yield return Settle(500);
             Check((bool)Get("touchUp"), $"{what}: the controls are not up again");
         }
+        Settings.TouchWindows = TouchOptions.Mode.Auto;
+        yield return Settle(300);
+    }
+
+    /// <summary>A skill held in the window, carried onto a round button beside it and let go there is meant for that button's place.</summary>
+    IEnumerable<int> CarrySkill(string when)
+    {
+        string Dragged() => (string)typeof(UiStage).GetField("dragBindId", Private)!.GetValue(hud.UiStage);
+        var book = (MovieDialog)Get("skillBookMovie");
+        if (book.Host.Controller is not SkillBookTreeController { Native: SkillWindow window }) { Check(false, $"{when}: the skill window is not the native one"); yield break; }
+        var free = Skills().Where(b => layout.X(b) > 0f && !book.View.HitsShapesAt(Middle(b))).ToList();
+        Check(free.Count > 0, $"{when}: the window leaves no round button free");
+        if (free.Count == 0) yield break;
+        var b = free[0];
+        string from = null, onto = null;
+        var drop = hud.UiStage.OutsideSlot;
+        for (int i = 0; i < window.SkillCount && string.IsNullOrEmpty(from); i++)
+        {
+            if (!window.CanPutOnBar(i)) continue;
+            var (x, y) = SkillWindow.SkillPlace(window.Skill(i));
+            var (sx, sy) = ((AsDisplayObject)book.Host.Entity).LocalToGlobal(x + 37, y + 40);
+            var at = book.View.GetGlobalTransformWithCanvas() * new Vector2((float)sx, (float)sy);
+            Finger(0, at, true);
+            yield return Settle(700);
+            for (int k = 1; k <= 4; k++) { Drag(0, at.Lerp(Middle(b), k / 4f)); yield return 2; }
+            from = Dragged();
+            if (!string.IsNullOrEmpty(from)) hud.UiStage.OutsideSlot = () => onto = drop();
+            Finger(0, Middle(b), false);
+            yield return 4;
+            hud.UiStage.OutsideSlot = drop;
+        }
+        Say($"{when}: {from} carried onto {b} ends on {onto}");
+        Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf((int)b, Reader.Page)), $"{when}: a skill carried onto {b} goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
+    }
+}

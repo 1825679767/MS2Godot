@@ -132,7 +132,6 @@ public partial class HudScene
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
     }
 
-    /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
     /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: with the phone's chat or a window over a
     /// phone's screen they wait until it is closed.</summary>
     void FoldGuide()
@@ -141,6 +140,7 @@ public partial class HudScene
         if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
     }
 
+    /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
     const float BossAndMapW = 740f;
 
     bool TouchAway(TouchHudPart part) => (touchAway & 1u << (int)part) != 0;
@@ -310,15 +310,6 @@ public partial class HudScene
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
 
-    /// <summary>The touch controls are up in a layout that puts parts of the HUD away.</summary>
-    bool TouchHudFolds() => touchUp && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
-
-    /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
-    /// icon instead), or the help for a keyboard.</summary>
-    bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
-    {
-        if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
-        if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
     /// <summary>What the arrow at the folded menu says to a finger. The client has it in no language: its text is about a mouse. Ours
     /// stands in where it is translated, and in English.</summary>
     string TouchMenuWords()
@@ -328,6 +319,15 @@ public partial class HudScene
         return own != Key && (own != english || assets.Language == "en") ? own : "";
     }
 
+    /// <summary>The touch controls are up in a layout that puts parts of the HUD away.</summary>
+    bool TouchHudFolds() => touchUp && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
+
+    /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
+    /// icon instead), or the help for a keyboard.</summary>
+    bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
+    {
+        if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
         if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
         foreach (var m in touchFolded)
             if (IsInstanceValid(m) && m.Folded && m.Host?.Controller == dialog) return true;

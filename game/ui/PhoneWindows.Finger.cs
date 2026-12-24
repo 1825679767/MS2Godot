@@ -28,11 +28,11 @@ public partial class PhoneWindows
     /// <summary>A phone's window is up: all of the screen is its own, and nothing behind it takes the mouse.</summary>
     public static bool Covers => instance?.Lit != null;
 
-    /// <summary>The lowest lit window's view, null when none is up.</summary>
-    As3View Lit => under != null && IsInstanceValid(under) && !under.Released && under.Phone is { Shown: true } ? under.View : null;
     /// <summary>A window has a phone's screen for itself (<see cref="Covers"/>; a tablet's leaves the rest as it is).</summary>
     public static bool HasScreen => form == WindowForm.Phone && Covers;
 
+    /// <summary>The lowest lit window's view, null when none is up.</summary>
+    As3View Lit => under != null && IsInstanceValid(under) && !under.Released && under.Phone is { Shown: true } ? under.View : null;
 
     void StartFingers()
     {
@@ -57,6 +57,7 @@ public partial class PhoneWindows
         {
             if (!fingersOn) return;
             fingersOn = byFinger = false;
+            As3View.FingerMouse = null;
             LetGo();
             SetProcessInput(false);
             // the touch controls that turned it off themselves still want it off
@@ -139,9 +140,11 @@ public partial class PhoneWindows
                 break;
             case InputEventMouse { Device: not (int)InputEvent.DeviceIdEmulation } m when byFinger && m is not InputEventMouseButton:
                 byFinger = false;
+                As3View.FingerMouse = null;
                 return;
             case InputEventMouseButton { Device: not (int)InputEvent.DeviceIdEmulation } b:
                 byFinger = false;
+                As3View.FingerMouse = null;
                 if (b.Pressed ? Lit == null || MouseMove.ControlTakesMouse(GetViewport(), b.Position) || !Beside(b.Position) : !outsideDown) return;
                 if (b.Pressed && b.ButtonIndex == MouseButton.Left) As3View.PressBeside(GetViewport(), b.Position, Lit);
                 outsideDown = b.Pressed;
@@ -224,6 +227,7 @@ public partial class PhoneWindows
     void SendMouse(Viewport vp, Vector2 at)
     {
         if (at != Nowhere) (fingerAt, byFinger) = (at, true);
+        As3View.FingerMouse = at;           // what is let go lands where the finger is, not where a pointer was left
         var p = vp.GetFinalTransform() * at;
         using var m = new InputEventMouseMotion { Device = (int)InputEvent.DeviceIdEmulation, Position = p, GlobalPosition = p, ButtonMask = held };
         Input.ParseInputEvent(m);

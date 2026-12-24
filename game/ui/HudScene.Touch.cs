@@ -347,6 +347,7 @@ public partial class HudScene
     void TickTouch(double delta)
     {
         if (touchRevision != Settings.TouchRevision) ReadTouchOptions();
+        FoldGuide();
         if ((touchPlaced || compactOn) && (!touchOn || touchHidden)) HomeTouchPlaces();
         if (!touchUp) HideBarForTouch(BarStaysAway);
         if (!touchOn && !touchUp && !touchMouseOff && touchView == null) return;
@@ -354,7 +355,6 @@ public partial class HudScene
         EndTouchClick(vp);
         if (!MoveInput.IsAppActive) ForgetTouchFingers(vp);
         bool allowed = touchOn && !touchHidden && TouchAllowed();
-        FoldGuide();
         if (touchUp && !allowed) StopTouch();
         if (!touchUp)
         {
