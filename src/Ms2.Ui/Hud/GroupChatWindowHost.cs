@@ -1,5 +1,6 @@
 using System;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -45,6 +46,9 @@ public sealed class GroupChatWindowHost : NativeWindowHost
         (Window.Width, Window.Height, Window.BarRect.W, Window.BarRect.H);
 
     protected override (double X, double Y, double BarX, double BarY) Places => (0, 0, 0, 0);
+
+    /// <summary>A phone has a page of its own instead; elsewhere a finger is its mouse.</summary>
+    protected override WindowLook? Finds(double x, double y) => null;
 
     protected override void Built(AsMovieClip entity)
     {

@@ -1,5 +1,6 @@
 using System;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -55,6 +56,9 @@ public sealed class ChatWindowHost : NativeWindowHost
     /// <summary>The movie's window starts this far inside its own corner; nothing of ours may stand outside it, or the window's
     /// measured size and with it its saved place would move.</summary>
     const double Corner = 1;
+
+    /// <summary>It is part of the game's own picture and no large window: a finger is its mouse.</summary>
+    protected override WindowLook? Finds(double x, double y) => null;
 
     protected override (double X, double Y, double BarX, double BarY) Places => (Corner, Corner, Window.BarRect.X, Window.BarRect.Y);
 

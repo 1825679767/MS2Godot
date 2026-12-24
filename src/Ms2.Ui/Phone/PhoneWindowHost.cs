@@ -1,4 +1,5 @@
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Phone;
 
@@ -52,6 +53,8 @@ public abstract class PhoneWindowHost : NativeWindowHost
         Shown.Dims ? (Player.StageW, Player.StageH, 0, 0) : (Shown.Touched.W / finger.Scale, Shown.Touched.H / finger.Scale, 0, 0);
     protected override (double X, double Y, double BarX, double BarY) Places =>
         Shown.Dims ? default : ((Shown.Touched.X - finger.X) / finger.Scale, (Shown.Touched.Y - finger.Y) / finger.Scale, 0, 0);
+
+    protected override WindowLook? Finds(double x, double y) => null;
 
     /// <summary>Where the stage's corner lies on the screen, and the pixels of a stage unit.</summary>
     public void Place(double x, double y, double scale)

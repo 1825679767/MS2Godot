@@ -475,13 +475,21 @@ public sealed class QuestWindow : QuestWindowState, IDrawnWindow
     public void RightDown(double x, double y) { }
     public void RightUp(double x, double y) { }
 
-    /// <summary>The wheel moves the list a row for each notch, times the scroll speed option, or the detail pane a step.</summary>
-    public bool Wheel(double x, double y, int notches)
+    /// <summary>What the wheel moves at a place, null for nothing: the list or the detail pane, each with its bar. The indicator
+    /// options lie over them.</summary>
+    ListScroll Under(double x, double y) =>
+        SettingsOpen && In(x, y, PanelX, PanelY, PanelWidth, PanelHeight) ? null
+        : In(x, y, ListX, ListY, ListBarX + ListBarWidth - ListX, ShownRows * RowHeight) ? List
+        : Id != 0 && In(x, y, ViewX, ViewY, DetailBarX + DetailBarWidth - ViewX, View) ? Content : null;
+
+    /// <summary>How far one step of the wheel moves what lies at a place, 0 where nothing is to scroll.</summary>
+    public double WheelRow(double x, double y) => Under(x, y) is not { Last: > 0 } bar ? 0 : bar == List ? RowHeight : DetailStep;
+
+    /// <summary>The wheel moves the list a row for each step, or the detail pane its own step.</summary>
+    public bool Wheel(double x, double y, int steps)
     {
-        if (SettingsOpen && In(x, y, PanelX, PanelY, PanelWidth, PanelHeight)) return false;
-        if (In(x, y, ListX, ListY, ListBarX + ListBarWidth - ListX, ShownRows * RowHeight)) List.Wheel(notches);
-        else if (Id != 0 && In(x, y, ViewX, ViewY, DetailBarX + DetailBarWidth - ViewX, View)) Content.Wheel(notches);
-        else return false;
+        if (Under(x, y) is not { } bar) return false;
+        bar.Wheel(steps);
         MouseMove(x, y);
         return true;
     }

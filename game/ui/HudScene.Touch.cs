@@ -132,6 +132,11 @@ public partial class HudScene
             touchOwner[f] = TouchOwner.Ui;
         }
         else touchOwner[f] = f == TouchMouse ? MouseOwner(vp, at) : TouchOwnerAt(vp, at);
+        if (touchOwner[f] == TouchOwner.Ui && f != TouchMouse && PhoneWindows.Active)
+        {
+            touchOwner[f] = TouchOwner.None;        // the windows read their own fingers
+            return false;
+        }
         switch (touchOwner[f])
         {
             case TouchOwner.Controls:
@@ -252,7 +257,7 @@ public partial class HudScene
         return at.DistanceSquaredTo(touchFrom[f]) > slip * slip;
     }
 
-    TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) =>
+    TouchOwner TouchOwnerAt(Viewport vp, Vector2 at) => PhoneWindows.TakesFingers ? TouchOwner.Ui :
         TouchRoute.Of(TouchLayerAt(vp, at), MouseMove.ControlTakesMouse(vp, at), touchLayout.Hit(at.X, at.Y) != TouchButton.None,
             touchLayout.InStickZone(at.X) && at.Y > touchLayout.Height * 0.45f && !touchReader.StickHeld, TouchPieceAt(at), FishingFloatShown,
             TouchSpotAt(at) != CompactSpot.None);
@@ -351,6 +356,8 @@ public partial class HudScene
         }
         int windows = As3View.WindowsIn(vp);
         if (windows > touchWindows) SetTouchOpen(TouchOpen.None);
+        // the large windows give the engine's mouse from touch back when they go
+        if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; touchMouseOff = true; }
         RefreshTouchLayout(vp, delta);
         SyncTouchCompact();
         RefreshTouchPlaces(delta);
@@ -379,7 +386,7 @@ public partial class HudScene
     {
         touchRevision = Settings.TouchRevision;
         bool was = touchOn;
-        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
+        touchOn = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         touchMouseMode = Settings.TouchMode == TouchOptions.Mode.On;
         bool turned = touchTurns;
         touchTurns = touchOn && Settings.TouchCameraDrag;
@@ -511,9 +518,7 @@ public partial class HudScene
         touchAreaWait -= delta;
         if (size == touchSize && touchAreaWait > 0) return;
         touchAreaWait = TouchAreaSeconds;
-        float scale = Mathf.Max(0.01f, vp.GetFinalTransform().Scale.X);
-        float dpi = TouchScreen.Dpi / scale;
-        Vector4 insets = TouchScreen.Insets / scale;
+        var (_, dpi, insets) = TouchDisplay.Read(vp);
         // a place of its own and not the measured one: the buttons must not move when an icon comes or goes
         float unit = gameMenuMovie is { Released: false, View: { } menu } ? Mathf.Abs(menu.GetGlobalTransformWithCanvas().Scale.X) : 0f;
         bool compact = TouchCompactWanted(size, dpi);

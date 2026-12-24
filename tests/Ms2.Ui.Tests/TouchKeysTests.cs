@@ -128,6 +128,9 @@ public class TouchKeysTests
         }
     }
 
+    static bool OnPhone(TouchOptions.Mode m, bool device, double shortPx, double dpi, bool original = false) =>
+        WindowFit.OwnLayout(m, device, (float)(shortPx * 25.4 / dpi), original);
+
     /// <summary>The fishing float fills the screen in the popups' layer and is played with the action key alone.</summary>
     [Test]
     public void AFingerAnywhereIsTheActionKeyOfAGameThatNeedsOnlyThat()
@@ -149,13 +152,13 @@ public class TouchKeysTests
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Auto, true), Is.True);
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.On, false), Is.True);
         Assert.That(TouchOptions.Wanted(TouchOptions.Mode.Off, true), Is.False);
-        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, true, 1440, 512), Is.True, "a phone: 71 mm");
-        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, true, 1600, 299), Is.False, "a tablet: 136 mm");
-        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Auto, false, 720, 512), Is.False, "a desktop, whatever its screen");
-        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.On, false, 2160, 96), Is.True);
-        Assert.That(TouchOptions.PhoneWindows(TouchOptions.Mode.Off, true, 1440, 512), Is.False);
+        Assert.That(OnPhone(TouchOptions.Mode.Auto, true, 1440, 512), Is.True, "a phone: 71 mm");
+        Assert.That(OnPhone(TouchOptions.Mode.Auto, true, 1600, 299), Is.False, "a tablet: 136 mm");
+        Assert.That(OnPhone(TouchOptions.Mode.Auto, false, 720, 512), Is.False, "a desktop, whatever its screen");
+        Assert.That(OnPhone(TouchOptions.Mode.On, false, 2160, 96), Is.True);
+        Assert.That(OnPhone(TouchOptions.Mode.Off, true, 1440, 512), Is.False);
         foreach (var m in Enum.GetValues<TouchOptions.Mode>())
-            Assert.That(TouchOptions.PhoneWindows(m, true, 1440, 512, original: true), Is.False, "the original windows were asked for");
+            Assert.That(OnPhone(m, true, 1440, 512, original: true), Is.False, "the original windows were asked for");
         Assert.That(TouchOptions.ParseNumber("999", 100, 90, 150), Is.EqualTo(150));
         Assert.That(TouchOptions.ParseNumber("x", 100, 90, 150), Is.EqualTo(100));
         Assert.That(TouchOptions.Snap(104, 90, 150, 10), Is.EqualTo(100));

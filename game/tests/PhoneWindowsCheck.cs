@@ -1,0 +1,646 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Godot;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
+using Ms2.Ui.Shop;
+using Ms2.Ui.Touch;
+using Ms2Godot.Ui;
+using Ms2Godot.World;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Check (res://tests/phone_windows.tscn, game data) of the large windows (<see cref="PhoneWindows"/>) in the offline field, with
+/// scripted fingers through Godot's own touch events and the on-screen controls up:
+/// - off, a window is drawn as at a desktop, and it stays so when the option is turned on while it is open;
+/// - on, the options are drawn in the middle of the safe area, larger, over a dark screen; a drag scrolls them, a drag of the bar
+///   moves nothing, a tap on the dark closes nothing, and a tap beside the X closes them;
+/// - a long press on a ware of the shop shows its tooltip and one with a double click its small menu, and buys nothing;
+/// - two windows that belong together stand side by side;
+/// - a tapped text field stands over the keyboard, and loses the focus with it;
+/// - the back key closes the windows one by one, then opens the game menu and closes that;
+/// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
+///   original's window and in the one made for a phone, which the back key ends too;
+/// - on a tablet the two stand side by side too, and one is moved without the other;
+/// - an open window's idle frame allocates nothing here; turned off again, the engine's mouse from touch is back.
+/// <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2
+/// without --options-file.
+/// </summary>
+public partial class PhoneWindowsCheck : Node
+{
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        if (Array.IndexOf(args, "--options-file") < 0)
+        {
+            GD.Print("phone windows: FAIL no --options-file after \"--\": the check would write the shared user option files");
+            GetTree().Quit(2);
+            return;
+        }
+        int shot = Array.IndexOf(args, "--shot-dir");
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_SAFE", "60,0,60,0");
+        System.Environment.SetEnvironmentVariable("MS2_TOUCH_DPI", "226");       // 1280x720 on 6.5 inches
+        GetTree().Root.Size = new Vector2I(1280, 720);
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PhoneWindowsDriver { ShotDir = shot >= 0 && shot + 1 < args.Length ? args[shot + 1] : null });
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
+    }
+}
+
+public partial class PhoneWindowsDriver : Node
+{
+    const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+    const int Settle = 50;
+    public string ShotDir;
+    int fails, ticks, wait;
+    HudScene hud;
+    IEnumerator<int> run;
+    TouchDisplay.Measure screen;
+
+    void Check(bool ok, string what) { if (ok) return; fails++; GD.PrintErr("phone windows: FAIL " + what); }
+    static void Note(string what) => GD.Print("phone windows: " + what);
+    object Call(string method, params object[] a) => typeof(HudScene).GetMethod(method, Private, a.Select(x => x.GetType()).ToArray())!.Invoke(hud, a);
+
+    void Finger(int id, Vector2 at, bool down)
+    {
+        var p = GetViewport().GetFinalTransform() * at;
+        Input.ParseInputEvent(new InputEventScreenTouch { Index = id, Position = p, Pressed = down });
+    }
+
+    void Slide(int id, Vector2 at)
+    {
+        var p = GetViewport().GetFinalTransform() * at;
+        Input.ParseInputEvent(new InputEventScreenDrag { Index = id, Position = p });
+    }
+
+    /// <summary>GameFlow._Input's part for the field: an Escape no window took goes to the field.</summary>
+    sealed partial class FieldEscape : Node
+    {
+        public override void _Input(InputEvent e)
+        {
+            if (e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+            (GetTree().CurrentScene as HudScene)?.Escape();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    void Back() => GetTree().Root.PropagateNotification((int)NotificationWMGoBackRequest);
+
+    void Shot(string name)
+    {
+        if (ShotDir == null || DisplayServer.GetName() == "headless") return;
+        GetViewport().GetTexture().GetImage().SavePng($"{ShotDir}/phone-{name}.png");
+    }
+
+    static MovieDialog Of<T>() where T : UiController => MovieDialog.Open.LastOrDefault(d => d.Host?.Controller is T { IsClosed: false } && !d.Released);
+
+    static IEnumerable<AsDisplayObject> All(AsDisplayObject o)
+    {
+        if (!o.IsVisible) yield break;
+        yield return o;
+        if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var d in All(k)) yield return d;
+    }
+
+    static Rect2 Px(MovieDialog d, double x, double y, double w, double h)
+    {
+        var xf = d.View.GetGlobalTransformWithCanvas();
+        var a = xf * new Vector2((float)x, (float)y);
+        return new Rect2(a, xf * new Vector2((float)(x + w), (float)(y + h)) - a);
+    }
+
+    static Rect2 Px(MovieDialog d, AsDisplayObject o) { var b = o.GetBounds(null); return Px(d, b.X, b.Y, b.W, b.H); }
+    static Rect2 Box(MovieDialog d) { var b = d.Host.Controller.ShownBounds(); return Px(d, b.X, b.Y, b.Width, b.Height); }
+
+    static AsDisplayObject X(MovieDialog d) =>
+        new[] { "m_close", "m_btnClose", "m_closeBtn" }.Select(n => d.Host.Child(n) as AsDisplayObject).FirstOrDefault(o => o is { IsVisible: true });
+
+    void InArea(MovieDialog d, string what, bool middle)
+    {
+        var r = Box(d);
+        var a = screen.Area;
+        Note($"{what}: {r.Position.X:F0},{r.Position.Y:F0} {r.Size.X:F0}x{r.Size.Y:F0} at {d.View.PixelsPerUnit:F2}");
+        Check(r.Position.X >= a.X - 1 && r.Position.Y >= a.Y - 1 && r.End.X <= a.Right + 1 && r.End.Y <= a.Bottom + 1, $"{what} leaves the safe area");
+        if (!middle) return;
+        var c = r.GetCenter();
+        Check(Mathf.Abs(c.X - (a.X + a.Right) / 2) <= 1f && Mathf.Abs(c.Y - (a.Y + a.Bottom) / 2) <= 1f, $"{what} is not in the middle: {c}");
+    }
+
+    /// <param name="rim">Part of a button's height that is its unseen lower rim, which the talk hangs below the screen at every size.</param>
+    void Between(MovieDialog d, AsDisplayObject o, string what, double rim = 0)
+    {
+        var r = Px(d, o);
+        var a = screen.Area;
+        float low = 2 + (float)rim * r.Size.Y;
+        Check(r.Position.X >= a.X - 2 && r.End.X <= a.Right + 2 && r.Position.Y >= -2 && r.End.Y <= screen.Size.Y + low, $"{what} is not between the safe edges: {r}");
+    }
+
+    public override void _Process(double delta)
+    {
+        if (hud == null)
+        {
+            if (GetTree().CurrentScene is HudScene h && h.IsInsideTree() && Field.LoadComplete) { hud = h; wait = 30; run = Run(); }
+            else if (++ticks > 1800) { Check(false, "timed out waiting for HudScene"); Done(); }
+            return;
+        }
+        if (wait-- > 0) return;
+        try
+        {
+            if (run.MoveNext()) { wait = run.Current; return; }
+        }
+        catch (Exception e) { Check(false, e.ToString()); }
+        Done();
+    }
+
+    void Done()
+    {
+        GD.Print(fails == 0 ? "phone windows: all hold" : $"phone windows: {fails} FAILED");
+        GetTree().Quit(fails == 0 ? 0 : 1);
+        SetProcess(false);
+    }
+
+    IEnumerator<int> Run()
+    {
+        screen = TouchDisplay.Read(GetViewport());
+        float mm = screen.PxPerMm;
+        // the game's flow gives the field its Escape after the scene had it (GameFlow._Input); this scene starts without a login
+        GetTree().Root.AddChild(new FieldEscape());
+        GetTree().Root.MoveChild(GetTree().Root.GetChild(-1), 0);
+        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "the large windows are on at a desktop");
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        var options = Of<GameOptionController>();
+        Check(options is { Fitted: null, Dimmed: false }, "off, the options are not drawn as at a desktop");
+        var pc = Box(options);
+        Settings.TouchMode = TouchOptions.Mode.On;
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        yield return Settle;
+        Check(PhoneWindows.Active && options.Fitted == null && Box(options) == pc, "an open window changed with the option");
+        Back();
+        yield return Settle;
+        Check(Of<GameOptionController>() == null, "the back key left the options open");
+
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        InArea(options, "the options", true);
+        Check(Box(options).Size.Y > pc.Size.Y && options.Dimmed && PhoneWindows.Covers, "the options are not larger over a dark screen");
+        Shot("options");
+        yield return 1;
+        yield return 0;
+        // the idle frame
+        var windows = GetTree().Root.GetChildren().OfType<PhoneWindows>().First();
+        for (int i = 0; i < 60; i++) windows._Process(1.0 / 60);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 600; i++) windows._Process(1.0 / 60);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Note($"600 idle frames with a window open: {bytes} B");
+        Check(bytes <= 600 * 48, $"600 idle frames with a window open allocate {bytes} B");
+
+        // a drag up in the page scrolls it
+        var bar = All((AsDisplayObject)options.Host.Entity).FirstOrDefault(o => UiScrollPolicy.IsScrollBar(o) && Px(options, o).Size.Y > 5 * mm);
+        double Position() => Ms2.Avm2.Rt.ToNumber(options.Host.Get(bar, "position"));
+        Check(bar != null, "the options have no scroll bar");
+        if (bar != null)
+        {
+            double from = Position();
+            var at = Px(options, bar).GetCenter() - new Vector2(20 * mm, 0);
+            Finger(0, at, true);
+            yield return 1;
+            for (int i = 1; i <= 10; i++) { Slide(0, at - new Vector2(0, i * 1.5f * mm)); yield return 1; }
+            Finger(0, at - new Vector2(0, 15 * mm), false);
+            yield return Settle;
+            Note($"a drag of 15 mm scrolled the options from {from} to {Position()}");
+            Check(Position() > from, "a drag did not scroll the options");
+        }
+        // a drag of the title bar moves nothing, a tap on the dark closes nothing
+        var box = Box(options);
+        var title = box.Position + new Vector2(box.Size.X / 2, 2 * mm);
+        Finger(0, title, true);
+        yield return 1;
+        for (int i = 1; i <= 5; i++) { Slide(0, title + new Vector2(i * 3 * mm, i * mm)); yield return 1; }
+        Finger(0, title + new Vector2(15 * mm, 5 * mm), false);
+        yield return 10;
+        Check(Box(options) == box, "the options were dragged");
+        var dark = new Vector2(box.Position.X / 2, screen.Size.Y / 2);
+        Finger(0, dark, true);
+        yield return 2;
+        Finger(0, dark, false);
+        yield return Settle;
+        Check(Of<GameOptionController>() == options, "a tap on the dark closed the options");
+        // a tap 2 mm left of the X takes it
+        if (X(options) is { } x)
+        {
+            Check(!options.LookAt(Mid(x).X, Mid(x).Y).Double, "the X has a menu for a double click");
+            var r = Px(options, x);
+            var at = new Vector2(r.Position.X - 2 * mm, r.GetCenter().Y);
+            Finger(0, at, true);
+            yield return 2;
+            Finger(0, at, false);
+            yield return Settle;
+            Check(Of<GameOptionController>() == null, "a tap beside the X did not close the options");
+        }
+        else Check(false, "the options have no X");
+
+        // the bag alone is the window made for a phone: it covers the screen itself, nothing here enlarges, places or darkens it. While
+        // a shop is open the desktop's bag stands beside the shop; after it the phone's comes back at the same tab. Back closes it whole
+        InventoryController BagNow() => Of<InventoryController>()?.Host.Controller as InventoryController;
+        Call("OpenInventory");
+        yield return Settle;
+        Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
+        Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
+        if (BagNow() is { Native: PhoneBagWindow } alone)
+        {
+            alone.ShowTab(2);
+            yield return Settle;
+            Shot("phone-bag");
+            yield return 1;
+            Call("OpenShop");
+            yield return Settle;
+            var (left, right) = (Of<ShopController>(), Of<InventoryController>());
+            Check(left != null && BagNow() is { Native: not PhoneBagWindow }, "beside the shop the bag still covers the screen");
+            Check(Of<MyInfoController>() == null, "the phone bag's character half stayed open");
+            if (left != null && right != null)
+            {
+                InArea(left, "the shop opened over the phone's bag", false);
+                InArea(right, "the bag that gave way to the shop", false);
+                Check(Box(left).End.X <= Box(right).Position.X + 1, "the bag that gave way lies over the shop");
+                Check(BagNow().View.Tab == 2, $"the bag beside the shop is at another tab: {BagNow().View.Tab}");
+                left.Host.Controller.Close();
+                yield return Settle;
+                yield return Settle;
+            }
+            // the shop takes its bag with it or leaves it open; one that is left is the phone's again
+            Note($"after the shop: {(BagNow() == null ? "no bag" : BagNow().Native?.GetType().Name ?? "the movie's bag")}");
+            Check(BagNow() is null or { Native: PhoneBagWindow, View.Tab: 2 }, "after the shop the bag is not the phone's at its tab");
+            if (BagNow() == null) { Call("OpenInventory"); yield return Settle; }
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (_, _) => true);
+            yield return Settle;
+            var asking = MessageBoxLayer.LayerMovie;
+            Check(!MessageBoxQueue.IsIdle && asking is { Fitted: not null, Dimmed: true }, "a message box over the phone's bag is not over the dark");
+            Back();
+            yield return Settle;
+            Check(MessageBoxQueue.IsIdle && BagNow() is { Native: PhoneBagWindow }, "the back key does not close the message box alone");
+            Back();
+            yield return Settle;
+            Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
+            Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
+        }
+
+        // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
+        Call("OpenShop");
+        yield return Settle;
+        var shop = Of<ShopController>();
+        var bag = Of<InventoryController>();
+        Check(bag != null, "the shop opened no bag");
+        if (bag != null)
+        {
+            Check(Box(shop).End.X <= Box(bag).Position.X + 1, "the shop's own bag lies over it");
+            Check(!(shop.Dimmed && bag.Dimmed), "both windows of a pair darken");
+            bag.Host.Controller.Close();
+            yield return Settle;
+        }
+        InArea(shop, "the shop", true);
+        var ware = All((AsDisplayObject)shop.Host.Entity).FirstOrDefault(o => shop.LookAt(Mid(o).X, Mid(o).Y) is { Hit: FingerHit.Target, Right: true });
+        Check(ware != null, "the shop shows no ware");
+        if (ware != null)
+        {
+            var at = Px(shop, ware).GetCenter();
+            Finger(0, at, true);
+            // a long press is told by the clock, and with no display the frames run ahead of it
+            for (ulong until = Time.GetTicksMsec() + 1200; Time.GetTicksMsec() < until;) yield return 1;
+            yield return 5;
+            Check(TooltipLayer.Instance is { } tips && (tips.Controller.Open.Count > 0 || tips.Items.Tips.Shown.Count > 0), "a long press shows no tooltip");
+            Shot("tooltip");
+            yield return 1;
+            Finger(0, at, false);
+            yield return 5;
+            bool menu = windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible);
+            Note($"a long press on a ware: {(menu ? "a menu" : "no menu")}");
+            Check(menu, "a long press on a ware opens no menu");
+            Shot("menu");
+            yield return 1;
+            Back();
+            yield return Settle;
+            Check(!windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible) && Of<ShopController>() == shop, "the back key does not close the menu alone");
+            Check(!MovieDialog.Open.Any(d => d.Host?.Controller is MessageBoxController && As3View.Shows(d.Host.Entity) && d.Dimmed), "a long press asked to buy");
+        }
+        Call("OpenInventory");
+        yield return Settle;
+        bag = Of<InventoryController>();
+        InArea(shop, "the shop beside the bag", false);
+        InArea(bag, "the bag beside the shop", false);
+        Check(Box(shop).End.X <= Box(bag).Position.X + 1, "the bag lies over the shop");
+        Shot("pair");
+        yield return 1;
+
+        // the bag's search field and the keyboard
+        var field = All((AsDisplayObject)bag.Host.Entity).OfType<AsTextField>().FirstOrDefault(f => f.type == "input");
+        Check(field != null, "the bag has no text field");
+        if (field != null)
+        {
+            var at = Px(bag, field).GetCenter();
+            Finger(0, at, true);
+            yield return 2;
+            Finger(0, at, false);
+            yield return 5;
+            Check(As3View.FocusedInputField(out _) == field, "a tap does not take the text field");
+            float keyboard = screen.Size.Y - at.Y;      // it covers the field's lower half
+            float y = Px(bag, field).Position.Y;
+            TouchDisplay.TestKeyboard = keyboard;
+            yield return 5;
+            Check(Px(bag, field).End.Y <= screen.Size.Y - keyboard + 1 && Px(bag, field).Position.Y >= 0, "the keyboard covers the text field");
+            Shot("keyboard");
+            yield return 1;
+            TouchDisplay.TestKeyboard = 0f;
+            yield return 40;
+            Check(As3View.FocusedInputField(out _) == null, "the closed keyboard left the field its focus");
+            Check(Mathf.Abs(Px(bag, field).Position.Y - y) <= 1f, "the bag did not come back down");
+        }
+
+        // a tap beside the bag's X closes the bag alone; opened again it stands beside the shop as before
+        if (bag.Host.Controller is InventoryController { Native: BagWindow })
+        {
+            var was = Box(bag);
+            var (cx, cy) = ((AsDisplayObject)bag.Host.Entity).LocalToGlobal(BagWindow.CloseX, BagWindow.CloseY + BagWindow.CloseHeight / 2.0);
+            var beside = Px(bag, cx, cy, 0, 0).Position - new Vector2(2 * mm, 0);
+            Finger(0, beside, true);
+            yield return 2;
+            Finger(0, beside, false);
+            yield return Settle;
+            Check(Of<InventoryController>() == null && Of<ShopController>() == shop, "a tap beside the bag's X did not close the bag alone");
+            if (Of<InventoryController>() == null) Call("OpenInventory");
+            yield return Settle;
+            bag = Of<InventoryController>();
+            Check(bag != null && Box(bag).Position.DistanceTo(was.Position) <= 1f, "the bag opened again stands somewhere else");
+        }
+
+        // the skill window: alone in the middle over the two, a tap on a skill does nothing to the points, a tap beside its X closes it
+        Call("OpenSkillBook");
+        yield return Settle;
+        var book = Of<SkillBookTreeController>();
+        Check(book?.Host.Controller is SkillBookTreeController { Native: SkillWindow }, "the skill window is not the one the engine draws");
+        if (book?.Host.Controller is SkillBookTreeController { Native: SkillWindow skills })
+        {
+            InArea(book, "the skill window", true);
+            Vector2 On(double px, double py) { var (sx, sy) = ((AsDisplayObject)book.Host.Entity).LocalToGlobal(px, py); return Px(book, sx, sy, 0, 0).Position; }
+            var last = On(SkillWindow.CloseX + SkillWindow.CloseWidth, SkillWindow.Height);
+            Check(last.X <= screen.Area.Right + 1 && last.Y <= screen.Area.Bottom + 1, "the skill window's X leaves the safe area");
+            Shot("skills");
+            yield return 1;
+            int points = skills.Remain;
+            var (kx, ky) = SkillWindow.SkillPlace(skills.Skill(0));
+            var skill = On(kx + 37, ky + 40);
+            Finger(0, skill, true);
+            yield return 2;
+            Finger(0, skill, false);
+            yield return Settle;
+            Check(skills.Remain == points && Of<SkillBookTreeController>() == book, "a tap on a skill spent points or closed the window");
+            var beside = On(SkillWindow.CloseX, SkillWindow.CloseY + SkillWindow.CloseHeight / 2.0) - new Vector2(2 * mm, 0);
+            Finger(0, beside, true);
+            yield return 2;
+            Finger(0, beside, false);
+            yield return Settle;
+            Check(Of<SkillBookTreeController>() == null, "a tap beside the skill window's X did not close it");
+        }
+
+        // back: the windows, then the game menu
+        for (int i = 0; i < 4 && (Of<InventoryController>() ?? Of<ShopController>()) != null; i++)
+        {
+            int open = (Of<InventoryController>() == null ? 0 : 1) + (Of<ShopController>() == null ? 0 : 1);
+            Back();
+            yield return Settle;
+            int left = (Of<InventoryController>() == null ? 0 : 1) + (Of<ShopController>() == null ? 0 : 1);
+            Check(left < open, "the back key closed no window");
+        }
+        Check(Of<SystemMenuController>() == null, "the game menu came with a window's close");
+        Back();
+        yield return Settle;
+        Check(Of<SystemMenuController>() != null, "the back key does not open the game menu");
+        if (Of<SystemMenuController>() is { } sys) InArea(sys, "the game menu", true);
+        Shot("menu-game");
+        yield return 1;
+        Back();
+        yield return Settle;
+        Check(Of<SystemMenuController>() == null, "the back key does not close the game menu");
+        Check(!PhoneWindows.Covers && MovieDialog.Open.All(d => !d.Dimmed), "the screen stays dark");
+
+        // a message box over an open window: in the middle over the dark, a finger on its button answers it, the back key closes it alone
+        Call("OpenGameOption", 0);
+        yield return Settle;
+        options = Of<GameOptionController>();
+        int answer = -1;
+        MovieDialog Asked() => MessageBoxLayer.LayerMovie is { } m && !MessageBoxQueue.IsIdle && As3View.Shows(m.Host?.Controller?.ShownPart) ? m : null;
+        MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
+        yield return Settle;
+        Check(Asked() is { Fitted: not null, Dimmed: true }, "the message box is not drawn for a finger over the dark");
+        if (Asked() is { } asked)
+        {
+            InArea(asked, "the message box", true);
+            Shot("message");
+            yield return 1;
+            var yes = (AsDisplayObject)All(asked.Host.Controller.ShownPart).OfType<AsContainer>()
+                .FirstOrDefault(o => Px(asked, o).Size is { X: > 0 } s && s.X < Box(asked).Size.X / 2 && IsButton(asked, o));
+            Check(yes != null, "the message box shows no button");
+            // beside the box and on the dark nothing of the options answers
+            var under = Px(options, X(options)).GetCenter();
+            Finger(0, under, true);
+            yield return 2;
+            Finger(0, under, false);
+            yield return Settle;
+            Check(Of<GameOptionController>() == options && Asked() != null, "a tap beside the message box reached the window under it");
+            if (yes != null)
+            {
+                Note($"the message box's button: {Px(asked, yes)}");
+                var at = Px(asked, yes).GetCenter();
+                Finger(0, at, true);
+                yield return 2;
+                Finger(0, at, false);
+                yield return Settle;
+                Check(answer >= 0 && Asked() == null, "a tap on the message box's button does not answer it");
+            }
+            MessageBoxQueue.ShowWithCallback("Phone windows?", 1, (button, _) => { answer = button; return true; });
+            yield return Settle;
+            Back();
+            yield return Settle;
+            Check(Asked() == null && Of<GameOptionController>() == options, "the back key does not close the message box alone");
+        }
+        Back();
+        yield return Settle;
+        Check(Of<GameOptionController>() == null && !PhoneWindows.Covers, "the back key left the options open after the message box");
+
+        // an npc's talk covers the screen, its text and buttons between the safe edges, nothing dark over the npc, and its buttons take a finger:
+        // the original's window for a player who chose it, then the one made for a phone
+        var npc = (NpcTalk.Current?.GetType().GetField("npcs", Private)?.GetValue(NpcTalk.Current) as List<FieldNpcs.Placed>)?.FirstOrDefault(n => n.Row != null && !n.Mob);
+        Settings.OriginalInventory = true;
+        Check(npc != null && NpcTalk.Current.Start(npc), "no npc to talk to");
+        Settings.OriginalInventory = false;
+        MovieDialog Talk() => MovieDialog.Open.LastOrDefault(d => d.Host?.Controller is TalkCinematicController && !d.Released);
+        AsDisplayObject Answer(MovieDialog d) => All((AsDisplayObject)d.Host.Entity).OfType<AsContainer>()
+            .LastOrDefault(o => Px(d, o).Size is { X: > 0 } s && s.X < screen.Size.X / 2 && IsButton(d, o));
+        for (int i = 0; i < 40 && (Talk() is not { } t || !As3View.Shows(t.Host.Entity) || Answer(t) == null); i++) yield return 10;
+        yield return Settle;
+        Check(Talk() is { IsNative: false }, "the talk has no window of the original's");
+        if (Talk() is { IsNative: false } talk)
+        {
+            var stage = Px(talk, 0, 0, talk.Player.StageW, talk.Player.StageH);
+            Note($"the talk: a stage of {talk.Player.StageW}x{talk.Player.StageH} at {talk.View.PixelsPerUnit:F2}, on a desktop {UiScale.For(screen.Size):F2}");
+            Check(stage.Position.X <= 0 && stage.Position.Y <= 0 && stage.End.X >= screen.Size.X && stage.End.Y >= screen.Size.Y, $"the talk does not cover the screen: {stage}");
+            // what it shows lies between the safe edges; only its bars and its fade cover the whole screen
+            int texts = 0;
+            foreach (var f in All((AsDisplayObject)talk.Host.Entity).OfType<AsTextField>().Where(f => As3View.Shows(f) && !string.IsNullOrWhiteSpace(f.text)))
+            {
+                texts++;
+                Between(talk, f, $"the text \"{f.text}\"");
+            }
+            Check(texts > 0, "the talk shows no text");
+            foreach (var name in new[] { "m_upperCut", "m_lowerCut" })
+            {
+                var cut = Px(talk, (AsDisplayObject)talk.Host.Get(talk.Host.Get(talk.Host.Child("m_container"), name), "instance"));
+                Check(Mathf.Abs(cut.Position.X) <= 1.5f && Mathf.Abs(cut.End.X - screen.Size.X) <= 1.5f, $"the talk's bar {name} does not span the screen: {cut}");
+            }
+            Check(!talk.Dimmed, "the talk darkens the npc");
+            Shot("talk");
+            yield return 1;
+            for (int i = 0; i < 30 && Talk() is { } t; i++)
+            {
+                if (Answer(t) is { } button)
+                {
+                    var at = Px(t, button).GetCenter();
+                    if (i == 0) Note($"the talk's button: {Px(t, button)}");
+                    Between(t, button, "a button of the talk", 0.15);
+                    Finger(0, at, true);
+                    yield return 2;
+                    Finger(0, at, false);
+                }
+                yield return Settle;
+            }
+            Check(Talk() == null, "taps on the talk's buttons do not end it");
+        }
+        TalkPhoneWindow OwnTalk() => Talk()?.Host.Controller is TalkCinematicController { Native: TalkPhoneWindow w } ? w : null;
+        // a part's box in the units a finger is given in: the window counts the screen's own pixels
+        float unit = (float)(ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        Rect2 PartPx(PhoneArea a, PhonePart p)
+        {
+            bool listed = a.List != null && a.List.Parts.Contains(p);
+            var at = new Vector2(p.Box.X + (listed ? a.List.View.X : 0), p.Box.Y + (listed ? a.List.View.Y - (float)a.List.Scroll.Offset : 0));
+            return new Rect2(at / unit, new Vector2(p.Box.W, p.Box.H) / unit);
+        }
+        (PhoneArea Area, PhonePart Part)? Forward(TalkPhoneWindow w)
+        {
+            w.Settle();
+            var shown = w.Areas.Where(a => !a.Hidden).ToList();
+            foreach (var name in new[] { "end", "next" })
+                foreach (var a in shown)
+                    if (a.Find(name) is { Tap: not null } p) return (a, p);
+            return w.Cards is { Hidden: false, List.Parts.Count: > 0 } cards ? (cards, cards.List.Parts[0]) : null;
+        }
+        foreach (bool byBack in new[] { false, true })
+        {
+            string how = byBack ? "the back key" : "taps on its buttons";
+            for (int i = 0; i < 60 && NpcTalk.Current is { TalkIntervalElapsed: false }; i++) yield return 10;   // no talk right after another
+            Check(npc != null && NpcTalk.Current.Start(npc), $"the talk does not start for {how}");
+            for (int i = 0; i < 40 && (OwnTalk() is not { } o || Forward(o) == null); i++) yield return 10;
+            yield return Settle;
+            Check(OwnTalk() != null, "the talk is not in the window made for a phone");
+            if (OwnTalk() is not { } own) continue;
+            Check(Talk() is { Dimmed: false, Fitted: null }, "the phone's talk is enlarged or darkens the npc");
+            if (byBack)
+            {
+                for (int i = 0; i < 30 && Talk() != null; i++) { Back(); yield return Settle; }
+                Check(Of<SystemMenuController>() == null, "the game menu came with the talk's end");
+            }
+            else
+            {
+                // the window reaches to the safe edges themselves. Its sizes are made for a phone twice as wide as high: on a less wide one all
+                // of them are smaller alike, the buttons too
+                float edge = Mathf.Max(screen.Insets.X, screen.Insets.Z), low = screen.Size.Y - screen.Insets.W;
+                float least = Mathf.Min(7 * mm, own.Kit.M.Button / unit), smallest = float.MaxValue;
+                Check(own.Kit.M.Button / unit >= 6.5f * mm, $"the phone's buttons are {own.Kit.M.Button / unit / mm:F1} mm high");
+                int words = 0;
+                own.Settle();
+                foreach (var a in own.Areas.Where(a => !a.Hidden))
+                    foreach (var p in a.Parts.Concat(a.List?.Parts ?? Enumerable.Empty<PhonePart>()))
+                    {
+                        words += p.Texts.Count(t => !string.IsNullOrWhiteSpace(t.Text));
+                        if (p.Tap == null && p.Texts.Count == 0) continue;
+                        var r = PartPx(a, p);
+                        Check(r.Position.X >= edge - 1 && r.End.X <= screen.Size.X - edge + 1 && (a.List?.Parts.Contains(p) == true || r.End.Y <= low + 1), $"the talk's part {p.Name} is not between the safe edges: {r}");
+                        if (p.Tap == null) continue;
+                        smallest = Mathf.Min(smallest, Mathf.Min(r.Size.X, r.Size.Y));
+                        Check(Mathf.Min(r.Size.X, r.Size.Y) >= least - 1, $"the talk's part {p.Name} is smaller than a finger: {r}");
+                    }
+                Note($"the phone talk's smallest button: {smallest / mm:F1} mm");
+                Check(words > 0, "the phone's talk shows no text");
+                Shot("phone-talk");
+                yield return 1;
+                for (int i = 0; i < 30 && OwnTalk() is { } w; i++)
+                {
+                    if (Forward(w) is { } go)
+                    {
+                        var r = PartPx(go.Area, go.Part);
+                        if (i == 0) Note($"the phone talk's button {go.Part.Name}: {r}, {Mathf.Min(r.Size.X, r.Size.Y) / mm:F1} mm");
+                        Finger(0, r.GetCenter(), true);
+                        yield return 2;
+                        Finger(0, r.GetCenter(), false);
+                    }
+                    yield return Settle;
+                }
+            }
+            Check(Talk() == null, $"{how} do not end the phone's talk");
+        }
+
+        // a tablet, told by its size: the two stand beside each other and can be moved
+        TouchDisplay.TestDevice = true;
+        GetTree().Root.Size = new Vector2I(1600, 1000);
+        Settings.TouchWindows = TouchOptions.Mode.Auto;
+        yield return Settle;
+        screen = TouchDisplay.Read(GetViewport());
+        Call("OpenShop");
+        yield return Settle;
+        (shop, bag) = (Of<ShopController>(), Of<InventoryController>());
+        Check(shop?.Phone?.Form == WindowForm.Tablet && bag != null, $"the shop on a tablet is {shop?.Phone?.Form}, its bag {(bag == null ? "not open" : "open")}");
+        if (shop != null && bag != null)
+        {
+            InArea(shop, "a tablet's shop", false);
+            InArea(bag, "a tablet's bag", false);
+            Check(Box(shop).End.X <= Box(bag).Position.X + 1, "a tablet's shop lies over its bag");
+            Check(!shop.Dimmed && !bag.Dimmed, "a tablet's window darkens the screen");
+            Shot("tablet");
+            yield return 1;
+            var (shopAt, bagAt) = (Box(shop), Box(bag));
+            var bar2 = shopAt.Position + new Vector2(shopAt.Size.X / 2, 2 * mm);
+            Finger(0, bar2, true);
+            yield return 1;
+            for (int i = 1; i <= 6; i++) { Slide(0, bar2 + new Vector2(0, i * mm)); yield return 1; }
+            Finger(0, bar2 + new Vector2(0, 6 * mm), false);
+            yield return 10;
+            Note($"a tablet's shop dragged from {shopAt.Position} to {Box(shop).Position}");
+            Check(Box(shop).Position.Y > shopAt.Position.Y + mm, "a tablet's shop cannot be moved");
+            Check(Box(bag) == bagAt, "the bag moved with the shop");
+            bag.Host.Controller.Close();
+            shop.Host.Controller.Close();
+            yield return Settle;
+        }
+        TouchDisplay.TestDevice = false;
+        Settings.TouchWindows = TouchOptions.Mode.Off;
+        Settings.TouchMode = TouchOptions.Mode.Off;
+        yield return Settle;
+        Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch, "turned off, the engine's mouse from touch is not back");
+    }
+
+    /// <summary>The object is a button of the movies' own kind, and a press on its middle reaches it.</summary>
+    static bool IsButton(MovieDialog d, AsDisplayObject o)
+    {
+        for (var k = o.Class; k != null; k = k.Super)
+            if (k.Name.EndsWith("Button", StringComparison.Ordinal))
+                return WindowTargets.TargetAt(d.Player, d.Host.Controller.ShownPart, Mid(o).X, Mid(o).Y) == o;
+        return false;
+    }
+
+    static Vector2 Mid(AsDisplayObject o) { var b = o.GetBounds(null); return new((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2)); }
+}

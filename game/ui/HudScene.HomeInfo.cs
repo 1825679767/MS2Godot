@@ -179,7 +179,7 @@ public partial class HudScene
             CubeMap = () => live.CubeMap,
             ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix,
             Service = WebBrowser.Service,
-            UiScale = () => u > 0 ? 1f / u : 1f,
+            UiScale = () => MovieDialog.UnitsPerPixel(visitorsBook, u),
         };
         // CWebBrowserService::SendNewsNotification(true, browser id)
         c.NewsRequested += (flag, id) => live.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));

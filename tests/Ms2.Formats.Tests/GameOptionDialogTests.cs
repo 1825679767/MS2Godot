@@ -2674,7 +2674,11 @@ public class GameOptionDialogTests
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
         // UiScale.ClientSize asks for the window's size and its MovieScale at each use, so that both follow a change
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size)").Or.Contain("UiScale.ClientSize(GetWindow())"));
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)").Or.Contain("UiScale.ClientSize(GetWindow())")
+            .Or.Contain("ClientSize = () => MovieDialog.ClientSize(GetWindow(), "));
+        // which starts from the same size and scale, and changes them only for a window with a stage scale of its own
+        string fit = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, "ui", "MovieDialog.Fit.cs"));
+        Assert.That(fit, Does.Contain("var client = UiScale.ClientSize(window);").And.Contain("of.stageScale > 0f ? 1.0 / of.stageScale : client.MovieScale"));
         Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }

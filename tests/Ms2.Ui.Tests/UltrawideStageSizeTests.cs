@@ -122,6 +122,51 @@ public class UltrawideStageSizeTests
         Assert.That(Parts(ours), Is.EqualTo(Parts(movie)), $"{w}x{h}");
     }
 
+    static IEnumerable<AsTextField> Fields(AsDisplayObject o) => o switch
+    {
+        { IsVisible: false } => [],
+        AsTextField t => [t],
+        AsContainer c => c.Children.ToList().SelectMany(Fields),
+        _ => [],
+    };
+
+    /// <summary>A talk told of a part of the screen (a touch screen's safe area) keeps its text and buttons inside it, its bars
+    /// over the whole stage, and stays there at the next layout.</summary>
+    [Test]
+    [GameData]
+    public void TalkKeepsToItsPartOfTheScreen([Values(3120, 1280)] int w)
+    {
+        var (h, left) = w == 3120 ? (1440, 145) : (720, 60);
+        var (f, sw, sh) = Window(w, h);
+        var t = Talk(w - 2 * left, h, f);
+        t.ClientLeft = () => left;
+        var (host, _) = Open(t, sw, sh);
+        RectD last = default;
+        for (int k = 0; k < 2; k++)
+        {
+            t.Layout(sw, sh);
+            var script = host.Invoke(host.Get(host.Entity, "m_container"), "getChildByName", "m_script");
+            var texts = Fields((AsDisplayObject)host.Entity).Where(o => !string.IsNullOrWhiteSpace(o.text)).ToList();
+            Assert.That(texts, Is.Not.Empty, "the talk shows no text");
+            foreach (var o in texts)
+            {
+                var b = Bounds(o);
+                Assert.That(b.X, Is.GreaterThanOrEqualTo(left * f - 1), $"\"{o.text}\" left, layout {k}: {b}");
+                Assert.That(b.X + b.W, Is.LessThanOrEqualTo((w - left) * f + 1), $"\"{o.text}\" right, layout {k}: {b}");
+            }
+            foreach (var bar in new[] { "m_upperCut", "m_lowerCut" })
+            {
+                var b = Bounds(Bar(host, bar));
+                Assert.That(b.X, Is.EqualTo(0).Within(1), $"{bar} left, layout {k}");
+                Assert.That(b.X + b.W, Is.EqualTo(sw).Within(1), $"{bar} right, layout {k}");
+            }
+            var now = Bounds(script);
+            Assert.That(now.X + now.W / 2, Is.EqualTo(sw / 2.0).Within(60 * f), $"the text panel is not in the middle: {now}");
+            if (k > 0) Assert.That(now, Is.EqualTo(last));
+            last = now;
+        }
+    }
+
     /// <summary>A page's screen fade (setData "mask_black" fadeout) covers the whole stage at every window shape, also after
     /// a second layout (a resize).</summary>
     [Test]

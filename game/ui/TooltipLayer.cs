@@ -224,6 +224,14 @@ public partial class TooltipLayer : CanvasLayer
         if (items?.Tips.Shown.Count > 0) Callable.From(items.Relay).CallDeferred();
     }
 
+    /// <summary>Port extension, not in the client: the tooltips' own scale on a touch screen, 0 for the client's.</summary>
+    internal static void SetScale(float scale)
+    {
+        if (LayerMovie is not { } m || m.StageScale == scale) return;
+        m.SetStageScale(scale);
+        if (instance.items?.Tips.Shown.Count > 0) Callable.From(instance.items.Relay).CallDeferred();
+    }
+
     /// <summary>The viewport point at the middle of a shown tooltip's enabled close button (the one setTooltipClose enables
     /// for a pinned tooltip), or null. For the live checks.</summary>
     public Vector2? CloseButtonPoint()

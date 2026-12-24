@@ -29,10 +29,8 @@ public partial class HudScene
     bool WantsPhoneChat()
     {
         if (Settings.OriginalInventory || phoneArtBroken) return false;
-        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchScreen.Device);
-        if (!touch) return false;
-        var size = DisplayServer.WindowGetSize();
-        return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, Mathf.Min(size.X, size.Y) / TouchScreen.Dpi * 25.4f);
+        bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
+        return touch && TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetViewport()).ShortSideMm);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>

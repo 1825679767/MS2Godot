@@ -218,7 +218,7 @@ public class TalkWindow : TalkStage, ITalkWindow, IDrawnWindow
     public PressSounds Sounds => PartSounds;
     public string PressSound(double x, double y) => HitTest(x, y) is var h && Enabled(h.Part) ? PartSounds[(int)h.Part] : null;
     /// <summary>An arrow at its end of the list is off.</summary>
-    bool Enabled(TalkSpot part) => part switch { TalkSpot.ScrollUp => FirstRow > 0, TalkSpot.ScrollDown => FirstRow < scroll.Last, _ => true };
+    public bool Enabled(TalkSpot part) => part switch { TalkSpot.ScrollUp => FirstRow > 0, TalkSpot.ScrollDown => FirstRow < scroll.Last, _ => true };
 
     public void MouseDown(double x, double y)
     {

@@ -141,6 +141,33 @@ there; with keyboard control use the interact button.
 
 In the fishing float game the whole screen is the action key: hold a finger anywhere, and let go.
 
+## Windows
+
+On a phone a window is drawn as large as the screen allows between the camera hole and the rounded corners, in the middle
+and dimmed all round, and it does not move. A small box stops growing at a comfortable size. Two windows that belong
+together, like the bag and a shop, stand side by side at the size that fits both. A panel about what is beside it, like the
+beauty shop, dyeing or the house palettes, grows at its own edge of the screen, with nothing dimmed, and can be moved by its
+bar; so does an event's notice, which comes by itself during a fight. The bars and marks that are always there, such as the
+menu icons, are no windows and keep their size. On a tablet a window keeps its place and grows until an item slot is at least 7 mm wide, as far as it fits.
+The talk with an NPC has a layout of its own on a phone, with nothing dimmed. On a tablet it is the desktop's, over the whole
+screen with its text and buttons clear of the rounded corners.
+
+| finger | what it does |
+|---|---|
+| tap | presses the nearest button, slot or row within 3 mm |
+| tap on something that buys, sells, deletes or confirms | only when the finger is on it |
+| drag on a list | scrolls it, a flick runs on, a tap stops it |
+| two fingers | scroll, also where one finger would drag something |
+| hold | shows the tooltip; let go for the menu with what the double click and the right button do |
+| hold, then drag | carries an item |
+| back key or back gesture | closes the menu, then the keyboard, then the top window; with no window open it opens the game menu |
+
+Two quick taps are two taps, never a double click, so nothing is worn or used by accident. A tap on the dark beside a
+window does nothing to it. A text field opens the phone's keyboard, and its window moves up until the field is above it.
+
+"Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
+a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
+
 ## Options (Controls > Touch)
 
 | option | settings key in `[touch]` | default |
@@ -171,10 +198,12 @@ With phone windows the bag and the character window are one window over the whol
 the worn equipment round the figure, the bag's slots, and its categories at the right edge. The bag key and the
 character key both open it. With "Original windows" on, the original's own bag, character window and dialog open instead.
 
+Beside a shop, a trade, a storage or another window that takes items from the bag, the desktop's bag stands next to that
+window instead. When the window closes, a bag that was open before it covers the screen again, at the same category.
+
 - **Tap an item:** chooses it and shows its lines. Nothing else happens, however often it is tapped. A button acts when the
   finger leaves it, once for two quick taps, and not at all when it changed under the finger.
-- **The panel's buttons:** the yellow one equips, takes off, uses, opens, sells or stores, as the open windows and the item
-  allow. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
+- **The panel's buttons:** the yellow one equips, takes off, uses or opens, as the item allows. The lock and "More" are beside it; the buttons that change an item stand above, only where the item allows them.
 - **Hold an item, then tap a place:** moves it. "Quick slot" works the same way: choose it, then tap a slot.
 - **A grey button** says why it cannot be used when it is tapped.
 - **Under the slots:** expand, sort, dismantle, and "More" for the rest. On a screen with room for three columns only, dismantle is in "More".
@@ -201,12 +230,15 @@ equal gaps, equal margins.
 announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
 
+`res://tests/dialog_close_all.tscn` with `MS2_DIALOG_TOUCH` (`off`, `phone` or `tablet`) opens every window once and writes its place,
+its size in mm and its smallest button to `MS2_DIALOG_TOUCH_OUT`; one that needs the server's data is measured by its movie alone.
+
 `res://tests/phone_bag.tscn` opens the phone's bag in every state and measures each picture: contents in the middle, rows
 and edges in line, margins kept, nothing cut or too small for a finger.
 
 ## Not covered yet
 
-- Touch inside the windows other than the bag and the character window. There a finger works as a mouse.
+- Layouts made for a phone, but for the bag and the character window. The other windows are the original's, only larger, so in the tallest ones some buttons stay smaller than a fingertip.
 - The damage meters open where the chat now is. They stay there because the player can drag them, and their place is saved.
 - An NPC's side talk at the bottom of the screen can lie over the jump and attack buttons for its few seconds. The buttons
   still take the finger. Where such a notice covers the stick's part of the screen, a drag there is still the stick and a tap is
@@ -223,6 +255,11 @@ and edges in line, margins kept, nothing cut or too small for a finger.
 - `game/ui/HudScene.TouchPlaces.cs`: measures the parts, moves them there and back, and scrolls the chat.
 - `game/ui/HudScene.Touch.cs`: joins them to the HUD, the quick slots and the cast.
 - `game/ui/HudScene.TouchCompact.cs`: what the compact controls fold away and open; `game/ui/TouchCorner.cs` draws their menu icon and help.
+- `game/ui/PhoneWindows*.cs`: the large windows: their place, the dark behind them, the fingers on them, the back key and the keyboard.
+  `game/ui/MovieDialog.Fit.cs` puts one window in its place, `game/ui/FingerMenu.cs` is the menu after a hold,
+  `game/ui/TouchDisplay.cs` the screen in mm.
+- `src/Ms2.Ui/Touch/Window*.cs`: the sizes (`WindowFit`), what one finger means (`WindowFinger`), what is under it (`WindowTargets`)
+  and which movies are windows (`WindowMovies`). No Godot here either.
 - `game/ui/TouchView.cs`: draws the controls.
 - `game/scripts/movement/TouchInput.cs`: what the stick gives the movement.
 - `game/scripts/Field.cs` (`TouchLook`): the camera drag.

@@ -131,7 +131,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         else Host.Invoke("setCanDrag", false);
     }
 
-    protected override bool CoversStage => Native is { CoversStage: true };
+    public override bool CoversStage => Native is { CoversStage: true };
 
     protected override bool AlignEntity(double stageW, double stageH)
     {

@@ -1,6 +1,7 @@
 using System;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.Touch;
 
 namespace Ms2.Ui.Hud;
 
@@ -43,6 +44,9 @@ public sealed class PhoneChatHost : NativeWindowHost
         browser.Names.UserChatReceived += OnUserChat;
         ReadLatest();
     }
+
+    /// <summary>It is made for fingers.</summary>
+    protected override WindowLook? Finds(double x, double y) => null;
 
     // ---- the closed chat: its line, the lines that fade, the whispers
 

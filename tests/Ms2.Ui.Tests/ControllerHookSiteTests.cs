@@ -97,7 +97,6 @@ public class ControllerHookSiteTests
 
     /// <summary>In work elsewhere; may be set already: take the hook out of the list then.</summary>
     const string InWork = "In work: the character screen's job music.";
-    const string InWorkPhone = "In work: the phone windows with an owner that closes them and with parts to hold; the talk closes itself.";
 
     const string Generic = @"(?:<(?:[^<>;={}]|<(?:[^<>;={}]|<[^<>;={}]*>)*>)*>)?";
 
@@ -334,7 +333,7 @@ public class ControllerHookSiteTests
         Assert.That(listed, Is.Unique);
         var found = unset.Except(listed).ToList();
         Assert.That(found, Is.Empty, "nothing sets these hooks: wire them in the host, give them a default, or list them with the reason:\n" + string.Join("\n", found));
-        var stale = Unset.Where(u => u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(Others.Where(u => u.Reason != InWorkPhone).SelectMany(u => Words(u.Hooks))).Except(unset).ToList();
+        var stale = Unset.Where(u => u.Reason != InWork).SelectMany(u => Listed(u.Hooks)).Concat(others).Except(unset).ToList();
         Assert.That(stale, Is.Empty, "these hooks are set or gone, take them out of the list:\n" + string.Join("\n", stale));
     }
 
