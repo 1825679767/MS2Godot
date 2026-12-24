@@ -57,8 +57,12 @@ public sealed class ChatWindowHost : NativeWindowHost
 
     protected override (double X, double Y, double BarX, double BarY) Places => (Corner, Corner, Window.BarRect.X, Window.BarRect.Y);
 
+    /// <summary>The emoticon button follows the data's feature list; the movies keep it hidden without a list as well.</summary>
+    internal static bool OffersEmoticons(UiHost host) => host.Model.FeatureEnabledByName?.Invoke("ChatEmoticon") ?? false;
+
     protected override void Built(AsMovieClip entity)
     {
+        Window.EmoticonOffered = OffersEmoticons(Host);
         var field = new NativeTextField(Player, entity, "m_textInput", 0);
         (field.Field.x, field.Field.y) = (Corner, Corner);
         Window.TakeField(field);

@@ -262,7 +262,7 @@ public sealed partial class ChatCanvas : NativeWindowCanvas
     {
         buttons.Clear();
         DrawPicture(buttons, pics.Get(Emotion, Frame(ChatPart.Emotion)), At(win.EmotionRect));
-        Ground(buttons, Emoticon, win.EmoticonRect, Frame(ChatPart.Emoticon));
+        if (win.EmoticonOffered) Ground(buttons, Emoticon, win.EmoticonRect, Frame(ChatPart.Emoticon));
     }
 
     void DrawSubject()

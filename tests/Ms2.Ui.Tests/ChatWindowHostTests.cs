@@ -75,6 +75,21 @@ public class ChatWindowHostTests
         drawn = null;
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    [TestCase(null)]
+    [GameData]
+    public void TheEmoticonButtonIsThereWhenTheMovieHasIt(bool? feature)
+    {
+        model.FeatureEnabledByName = feature is { } on ? name => name == "ChatEmoticon" && on : null;
+        var movie = Open(false);
+        bool shown = ((AsDisplayObject)((AsMovieClip)chat.FindEntity()).getChildByName("m_chatEmoticonOpen")).visible;
+        Assert.That(shown, Is.EqualTo(feature == true));
+        Shut(movie);
+        Open(true);
+        Assert.That(drawn.Window.EmoticonOffered, Is.EqualTo(shown));
+    }
+
     static string[] Labels(IChatView v) => Enumerable.Range(0, v.TabCount).Select(v.TabLabel).ToArray();
 
     [Test]

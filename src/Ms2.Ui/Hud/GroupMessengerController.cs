@@ -59,7 +59,11 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
             return movieView;
         }
     }
-    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override AsObject FindEntity()
+    {
+        movieView = null;       // it belongs to the movie loaded before, when the drawing was changed
+        return Native != null ? Native.Open(Host) : base.FindEntity();
+    }
 
     /// <summary>m_strName: the window's name (the window list's label, Unk_MdNames' key).</summary>
     public string Name { get; private set; }

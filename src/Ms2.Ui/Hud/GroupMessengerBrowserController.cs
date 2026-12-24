@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Quest;
 using System.Globalization;
 using Ms2.Net;
@@ -102,6 +103,10 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
     /// <summary>GetTickCountMs2() in ms for UIGroupMessenger::vfunc_15 profile update debounce (10 s).</summary>
     public Func<long> TickMs = () => Environment.TickCount64;
+    public override AsObject FindEntity() => Native?.Open(Host) ?? base.FindEntity();
+
+    /// <summary>The bar drawn by the engine (<see cref="GroupChatBarHost"/>) in its movie's place; null with the movie.</summary>
+    public IGroupBarView Native { get; internal set; }
 
     /// <summary>The open windows by slot.</summary>
     public IReadOnlyCollection<GroupMessengerController> Windows => windows.Values;
@@ -124,6 +129,14 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     {
         Host.Align(Host.Entity, alignType, (int)offsetX, (int)offsetY);
         (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
+    }
+
+    /// <summary>The bar's place is kept for the one that is drawn after it (the movie or <see cref="GroupChatBarHost"/>).</summary>
+    protected internal override void OnUnload()
+    {
+        if (Host is { Player: not null, Entity: not null })
+            (alignType, offsetX, offsetY) = AlignFromPlace(Host, alignType, offsetX, offsetY);
+        base.OnUnload();
     }
 
     /// <summary>UIDialog::FUN_141926620 (uidialog.cpp:1056).</summary>
@@ -297,6 +310,12 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public void RefreshWindowList()
     {
         if (!Loaded) return;
+        if (Native != null)
+        {
+            Native.ShowWindows(windows.Values.Select(w => new GroupBarWindow((uint)GetReadLineCount(w.GroupId), ShownGroup(w.Name), w.Minimized)).ToArray());
+            ListedWindowCount = windows.Count;
+            return;
+        }
         var list = windows.Values.Select(w => (object)Host.Obj(("number", (uint)GetReadLineCount(w.GroupId)),
             ("name", ShownGroup(w.Name)), ("minimize", w.Minimized ? 1 : 0))).ToArray();
         Host.Invoke("setData", (object)list);
@@ -347,7 +366,8 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         foreach (int gid in Book.FindChatsWithMember(LocalCharacterId()))
         {
             if (!logs.ContainsKey(gid)) logs[gid] = new TalkLogList();
-            OpenChatWindow(gid, false, false);
+            // a window that is there was opened before the browser's drawing was changed: it keeps its lines and typed text
+            if (FindWindowByGroupId(gid) == null) OpenChatWindow(gid, false, false);
         }
     }
 

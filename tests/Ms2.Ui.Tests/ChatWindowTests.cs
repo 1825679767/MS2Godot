@@ -86,6 +86,9 @@ public class ChatWindowTests
         Click(w.EmotionRect);
         Click(w.EmoticonRect);
         Assert.That(sent, Is.EqualTo(new[] {"eventAdditiveTab", "eventEmotion", "eventChatEmoticonOpen"}));
+        w.EmoticonOffered = false;
+        Click(w.EmoticonRect);
+        Assert.That(sent, Has.Count.EqualTo(3), "a button that is not there reports nothing");
     }
 
     [Test]

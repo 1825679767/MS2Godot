@@ -123,6 +123,8 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
     /// <summary>The emoticon the preview shows.</summary>
     public ChatEmoticonPicture Emoticon => emoticons.Length > 0 ? emoticons[0] : default;
     public bool EmoticonPreviewOpen { get; private set; }
+    /// <summary>The button that opens the emoticons, which the client shows with the feature ChatEmoticon on.</summary>
+    public bool EmoticonOffered { get; set; } = true;
     public bool Blinks(int tab) => blinks[tab];
     public int TargetCount => targets.Length;
     public ref readonly ChatTargetRow Target(int i) => ref targets[i];
@@ -380,7 +382,7 @@ public sealed class ChatWindow : IChatView, IDrawnWindow
             return new(scroll switch { ScrollPart.Up => ChatPart.ScrollUp, ScrollPart.Down => ChatPart.ScrollDown, ScrollPart.Thumb => ChatPart.ScrollThumb, _ => ChatPart.ScrollTrack });
         if (SubjectRect.Has(x, y)) return new(ChatPart.Subject);
         if (EmotionRect.Has(x, y)) return new(ChatPart.Emotion);
-        if (EmoticonRect.Has(x, y)) return new(ChatPart.Emoticon);
+        if (EmoticonOffered && EmoticonRect.Has(x, y)) return new(ChatPart.Emoticon);
         if (InputRect.Has(x, y)) return new(ChatPart.Input);
         if (LogRect.Has(x, y)) return new(ChatPart.Log);
         return Panel.Has(x, y) ? new(ChatPart.Panel) : default;

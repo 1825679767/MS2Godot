@@ -62,5 +62,6 @@ public partial class HudScene
             if (native == (side.Native != null) || !IsInstanceValid(movie)) continue;
             messengers[i] = (movie.ReplacedBy(() => NewChatView(side)), side);
         }
+        ShowGroupChats();
     }
 }

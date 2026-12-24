@@ -181,6 +181,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareChatArt();
+        PrepareGroupChatArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -3140,7 +3141,7 @@ public partial class HudScene : Node, IUiStageHost
             ChatLog.WindowClosed += OnMessengerClosed;
             WireTalkPanelSetting();
             groupBrowser = NewGroupBrowser();
-            groupMessenger = new MovieDialog(assets, groupBrowser, hudModel, ScreenMode.PixelSize(GetWindow()));   // its load opens the joined chats' windows
+            groupMessenger = NewGroupBrowserView();   // its load opens the joined chats' windows
             if (!welcomeShown)
             {
                 ChatLog.AddSystemLine(hudModel.Tables.Common("s_msg_chatting_welcome"), Ms2.Ui.Hud.TalkKind.SystemNotice);
@@ -3303,15 +3304,10 @@ public partial class HudScene : Node, IUiStageHost
         b.OpenWindow = w =>
         {
             WireGroupItemPreview(w);
-            var m = new MovieDialog(assets, w, hudModel, ScreenMode.PixelSize(GetWindow()));
+            var m = NewGroupView(w);
             if (!m.Loaded) { m.QueueFree(); return false; }
             groupWindows.Add((m, w));
-            w.Unloaded += () =>
-            {
-                groupWindows.RemoveAll(x => x.Side == w);
-                m.Host.Unload();
-                m.QueueFree();
-            };
+            w.Unloaded += () => DropGroupView(w);
             groupMessenger?.GetParent()?.AddChild(m);   // during the browser's own load it is added after it (Chat)
             return true;
         };
