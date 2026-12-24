@@ -455,6 +455,9 @@ public sealed class ModelBuilder
         finally { buildMeshes = was; buildGlowMats = wasGlow; }
     }
 
+    /// <summary>The builder keeps its models, meshes and materials itself (<see cref="Ui"/>).</summary>
+    public bool Keeps => keep != null;
+
     /// <summary>The mesh table of the <see cref="Build"/> running (null: none).</summary>
     Dictionary<ModelMesh, ArrayMesh> buildMeshes;
     /// <summary>The glow twin material table of the <see cref="Build"/> running (null: none).</summary>

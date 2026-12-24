@@ -133,6 +133,43 @@ public sealed class Mount
     PackSet packs;
     ModelBuilder mb;
     ModelData md;
+    Model shared;
+
+    /// <summary>
+    /// What every mount of one model shares and nothing writes after it is made: its kfm, its parsed nif, its built meshes and
+    /// the clips of the sequences played so far. Kept in the process's model cache (<see cref="NifCache"/>, class 5: gone once
+    /// unused for the lifetime, or since the field before), so a second rider, or one who comes back, reads no file.
+    /// </summary>
+    sealed class Model
+    {
+        public NifSpec Spec;
+        public KfmFile Kfm;
+        public ModelData Md;
+        public readonly BuilderMeshes Meshes = new();
+        /// <summary>The clips by "kfm entry/key", as <see cref="KeyCache"/>.</summary>
+        public readonly Dictionary<string, Animation> Clips = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>Mount models read (a miss of the cache); read by the checks.</summary>
+    public static int ModelsRead;
+
+    /// <summary>The model's shared parts, read on a miss: by its kfm, or by its nif for a mount with none. A builder that keeps its
+    /// own models (a dialog's) reads through its own cache.</summary>
+    static Model ModelOf(PackSet packs, ModelBuilder mb, string archive, string kfmEntry, string nifEntry)
+    {
+        Model Read()
+        {
+            ModelsRead++;
+            var kfm = kfmEntry == null ? null : KfmFile.Load(packs, archive, kfmEntry);
+            return new Model { Spec = mb.Spec, Kfm = kfm, Md = mb.LoadModel(archive, kfm == null ? nifEntry : KfmNif(kfmEntry, kfm)) };
+        }
+        if (mb.Keeps) return Read();
+        var m = NifCache.Model(packs, "mount:" + archive.ToLowerInvariant() + "/" + (kfmEntry ?? nifEntry), NifCache.CacheClass.DependTime, null, Read);
+        return m.Spec == mb.Spec ? m : Read();
+    }
+
+    /// <summary>The built model of <paramref name="s"/> for a mount: its nodes its own, its meshes the shared ones.</summary>
+    static Node3D BuildVisual(ModelBuilder mb, Model s) => mb.Keeps ? mb.Build(s.Md, "Mount") : mb.Build(s.Md, "Mount", s.Meshes.For(mb));
 
     /// <summary>The loaded NIF model data, for resolving the mount's UGC look mesh (CUgcManager::FUN_141887810).</summary>
     public ModelData ModelData => md;
@@ -168,9 +205,8 @@ public sealed class Mount
             (m.archive, m.kfmEntry) = FindModel(packs, kfmName.ToLowerInvariant() + ".kfm");
             if (m.kfmEntry == null) throw new FileNotFoundException($"riding {rideId}: kfm {kfmName} not in the model packs");
             m.folder = m.kfmEntry[..m.kfmEntry.LastIndexOf('/')];
-            m.kfm = KfmFile.Load(packs, m.archive, m.kfmEntry);
             nifArchive = m.archive;
-            nifEntry = KfmNif(m.kfmEntry, m.kfm);
+            nifEntry = null;
         }
         else if (!string.IsNullOrEmpty(d.Nif))
         {
@@ -179,8 +215,11 @@ public sealed class Mount
         }
         else throw new InvalidDataException($"riding {rideId}: no kfm and no nif");
         if (!mb.TextureArchives.Contains(nifArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(nifArchive).ToArray();
-        m.md = mb.LoadModel(nifArchive, nifEntry);
-        m.Visual = mb.Build(m.md, "Mount");
+        m.shared = ModelOf(packs, mb, nifArchive, m.kfmEntry, nifEntry);
+        m.kfm = m.shared.Kfm;
+        m.md = m.shared.Md;
+        if (m.kfm != null) nifEntry = KfmNif(m.kfmEntry, m.kfm);
+        m.Visual = BuildVisual(mb, m.shared);
         m.BaseScale = d.Scale;
         m.Visual.Scale = Vector3.One * d.Scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
@@ -206,11 +245,12 @@ public sealed class Mount
         (m.archive, m.kfmEntry) = FindModel(packs, kfmName.ToLowerInvariant() + ".kfm");
         if (m.kfmEntry == null) throw new FileNotFoundException($"kfm {kfmName} not in the model packs");
         m.folder = m.kfmEntry[..m.kfmEntry.LastIndexOf('/')];
-        m.kfm = KfmFile.Load(packs, m.archive, m.kfmEntry);
-        string nifEntry = KfmNif(m.kfmEntry, m.kfm);
         if (!mb.TextureArchives.Contains(m.archive)) mb.TextureArchives = mb.TextureArchives.Prepend(m.archive).ToArray();
-        m.md = mb.LoadModel(m.archive, nifEntry);
-        m.Visual = mb.Build(m.md, "Mount");
+        m.shared = ModelOf(packs, mb, m.archive, m.kfmEntry, null);
+        m.kfm = m.shared.Kfm;
+        m.md = m.shared.Md;
+        string nifEntry = KfmNif(m.kfmEntry, m.kfm);
+        m.Visual = BuildVisual(mb, m.shared);
         m.BaseScale = scale;
         m.Visual.Scale = Vector3.One * scale;
         m.Anim = m.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");   // perf-ok: once per model load
@@ -371,6 +411,8 @@ public sealed class Mount
         string key = seq.ToLowerInvariant();
         var lib = Anim.GetAnimationLibrary("");
         if (lib.HasAnimation(key)) return key;
+        string clipKey = kfmEntry + "/" + key;
+        if (shared.Clips.TryGetValue(clipKey, out var made)) { lib.AddAnimation(key, made); return key; }
         var s = kfm.ByName(seq);
         if (s == null) return null;
         string kfName = Path.GetFileName(s.KfPath.Replace('\\', '/'));
@@ -380,8 +422,8 @@ public sealed class Mount
         var keys = new List<(double time, string text)>(kf.TextKeys);
         // the kf's keys, then the xml's, unsorted (NiTextKeyExtraData.cpp:69-72); the xml element is named like the kf file
         if (XmlKeys().TryGetValue(Path.GetFileNameWithoutExtension(kfName), out var extra)) keys.AddRange(extra);
-        if (keys.Count > 0) KeyCache[kfmEntry + "/" + key] = keys;
-        lib.AddAnimation(key, ClipCache.Build(kf, md));
+        if (keys.Count > 0) KeyCache[clipKey] = keys;
+        lib.AddAnimation(key, shared.Clips[clipKey] = ClipCache.Build(kf, md));
         return key;
     }
 

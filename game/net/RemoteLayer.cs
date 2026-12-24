@@ -192,6 +192,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
     /// <summary>Per gender: the body model, its action sequences and the animation library they are in, shared by the PCs
     /// of that gender (the first one's player loads them).</summary>
     readonly Dictionary<byte, (ModelData md, ActionAnims anims, AnimationLibrary lib)> bodies = new();
+    /// <summary>The bodies' meshes, one set per gender whatever the number of players.</summary>
+    readonly Dictionary<byte, BuilderMeshes> bodyMeshes = new();
     /// <summary>The other players' baked pose route (null with it off).</summary>
     readonly RemoteBakes bakes;
     public RemoteBakes Bakes => bakes;
@@ -1568,7 +1570,8 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         string dir = BodyDir(gender);
         bodies.TryGetValue(gender, out var body);
         var md = body.md ??= builder.LoadModel($"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}");
-        var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
+        if (!bodyMeshes.TryGetValue(gender, out var meshes)) bodyMeshes[gender] = meshes = new BuilderMeshes();
+        var visual = builder.Build(md, gender == 0 ? "Male" : "Female", meshes.For(builder));
         var rule = RuleOf(u, out var itemUse);
         Func<Ms2.Net.Packets.EquipItem, bool> canUse = rule.Covers;
         SpawnCost.Enter(SpawnCost.Part.Dress);

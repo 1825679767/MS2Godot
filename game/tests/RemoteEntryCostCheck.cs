@@ -78,6 +78,9 @@ public partial class RemoteEntryCostCheck : Node3D
         layer.Tracker.Entered(Self);
         layer.Numbered = (_, _, _) => { };
         layer.OwnPosition = () => V3.Zero;
+        // as in a live session: an npc's model is read on the workers
+        var npcLayer = (NpcLayer)typeof(RemoteLayer).GetField("npcs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(layer);
+        npcLayer.BodiesOnWorkers = () => true;
         foreach (int id in Enumerable.Range(0, 400).Select(i => 50600001 + i).Concat(Enumerable.Range(0, 200).Select(i => 50500001 + i)))
         {
             try { if (Movement.RideData.Load(packs, id) != null) rides.Add(id); } catch (Exception) { }
