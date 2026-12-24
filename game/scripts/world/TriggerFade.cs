@@ -80,6 +80,7 @@ public sealed partial class TriggerFade : Node
             else if (GodotObject.IsInstanceValid(Prop))
             {
                 Prop.CastShadow = WasShadow;
+                CastChanged?.Invoke(Prop);
                 if (Prop.MaterialOverride == Mat)
                     Prop.MaterialOverride = WasShell && !ModelBuilder.IsFadeShell(Was) ? null : Was;
             }
@@ -141,6 +142,12 @@ public sealed partial class TriggerFade : Node
     /// draws (else a hidden prop kept its faded copy, and a shown one drew in both).
     /// </summary>
     public static event Action<MultiMesh, int> Switched;
+
+    /// <summary>
+    /// Raised for a prop mesh whose cast a fade took, or gave back at its end: the shadow-only copy a camera fade
+    /// (world/FieldFade) holds of it follows, else a prop a trigger hides kept its shadow through the whole fade.
+    /// </summary>
+    public static event Action<MeshInstance3D> CastChanged;
 
     // the instances a switch left hidden, by MultiMesh: what the slot holds without reading it back from the renderer (the
     // headless one keeps no instance transforms)
@@ -267,6 +274,7 @@ public sealed partial class TriggerFade : Node
             run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = was, WasShadow = pm.Node.CastShadow, WasShell = ModelBuilder.IsFadeShell(was) });
             pm.Node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             pm.Node.MaterialOverride = mat;
+            CastChanged?.Invoke(pm.Node);
         }
     }
 

@@ -155,6 +155,8 @@ public partial class FieldFade : Node
         public MeshInstance3D prop;
         /// <summary>The shadow-only copy of a mesh whose own node casts (<see cref="Cast"/>), null for none.</summary>
         public GeometryInstance3D shadow;
+        /// <summary>The copy's one instance, which <see cref="node"/> and <see cref="shadow"/> draw.</summary>
+        public MultiMesh one;
         public ModelMesh model;
         public int TestRef;
         /// <summary>The draw's world bound centre (its box's, at its held transform), or the prop mesh's pick, whose bound
@@ -182,7 +184,7 @@ public partial class FieldFade : Node
             bool casts = GodotObject.IsInstanceValid(own) && own.CastShadow is GeometryInstance3D.ShadowCastingSetting.On or GeometryInstance3D.ShadowCastingSetting.DoubleSided;
             if (casts == (shadow != null)) return;
             if (!casts) { shadow.QueueFree(); shadow = null; return; }
-            shadow = draw != null ? new MultiMeshInstance3D { Multimesh = node.Multimesh } : new MeshInstance3D { Mesh = prop.Mesh };
+            shadow = draw != null ? new MultiMeshInstance3D { Multimesh = one } : new MeshInstance3D { Mesh = prop.Mesh };
             shadow.Name = "held_shadow";
             shadow.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
             shadow.Layers = own.Layers;
@@ -195,7 +197,8 @@ public partial class FieldFade : Node
         }
 
         /// <summary>The faded draw goes: the copy is freed, or the prop mesh's override is taken off. Its shell is let go
-        /// first, also when another fade has replaced it (TriggerFade then does not put it back).</summary>
+        /// first, also when another fade has replaced it (TriggerFade then does not put it back). Its materials and MultiMesh
+        /// are its own: let go here, they go with the node, not at some later collection.</summary>
         public void Free()
         {
             ModelBuilder.ReleaseFadeShell(shell);
@@ -203,6 +206,9 @@ public partial class FieldFade : Node
             shadow = null;
             if (draw != null) node.QueueFree();
             else if (GodotObject.IsInstanceValid(prop) && prop.MaterialOverride == shell) prop.MaterialOverride = null;
+            one?.Dispose();
+            shell.Dispose();
+            mat.Dispose();
         }
     }
 
@@ -607,8 +613,8 @@ public partial class FieldFade : Node
         return false;
     }
 
-    public override void _EnterTree() => TriggerFade.Switched += OnSwitched;
-    public override void _ExitTree() => TriggerFade.Switched -= OnSwitched;
+    public override void _EnterTree() { TriggerFade.Switched += OnSwitched; TriggerFade.CastChanged += OnCastChanged; }
+    public override void _ExitTree() { TriggerFade.Switched -= OnSwitched; TriggerFade.CastChanged -= OnCastChanged; }
 
     /// <summary>
     /// A trigger, breakable, vibrate, liftable or interact switch set one of the draws a fade holds (TriggerFade.Switched): its
@@ -620,6 +626,14 @@ public partial class FieldFade : Node
         if (!byDraw.TryGetValue((mm, index), out var t)) return;
         Drop(fadeOut, t, mm, index);
         Drop(fadeIn, t, mm, index);
+    }
+
+    /// <summary>A trigger's fade took a prop mesh's cast or gave it back (TriggerFade.CastChanged): the shadow held for it goes
+    /// or comes with it.</summary>
+    void OnCastChanged(MeshInstance3D prop)
+    {
+        foreach (var el in fadeOut.Values) foreach (var p in el.Parts) if (p.prop == prop) p.UpdateShadow();
+        foreach (var el in fadeIn.Values) foreach (var p in el.Parts) if (p.prop == prop) p.UpdateShadow();
     }
 
     static void Drop(Dictionary<Target, Element> map, Target t, MultiMesh mm, int index)
@@ -1081,7 +1095,7 @@ public partial class FieldFade : Node
                 if (d.LightOff != 0) node.SetInstanceShaderParameter(LightOffParam, (float)d.LightOff);   // nor the lights its draw does not take
                 d.Parent.AddChild(node);
                 InstanceRows.SetTransform(d.Mm, d.Index, new Transform3D(new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero), xf.Origin));
-                var part = new Part { draw = d, xf = xf, node = node, mat = mat, shell = shell, model = d.Mesh, TestRef = d.Mesh.AlphaThreshold,
+                var part = new Part { draw = d, xf = xf, node = node, one = one, mat = mat, shell = shell, model = d.Mesh, TestRef = d.Mesh.AlphaThreshold,
                                       centre = (d.Parent.GlobalTransform * xf * mesh.GetAabb()).GetCenter() };
                 part.SetFade(1f);
                 part.UpdateShadow();
