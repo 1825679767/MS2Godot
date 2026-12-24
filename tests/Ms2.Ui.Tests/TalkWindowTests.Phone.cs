@@ -266,16 +266,16 @@ public partial class TalkWindowTests
         Assert.That(sent, Has.One.EqualTo("onNext"));
     }
 
-    /// <summary>Quick taps go through the pages as quickly, but one too many does not answer the last page, which can accept a quest.</summary>
+    /// <summary>Quick taps go through the pages as quickly, but one too many does not answer the page that asks.</summary>
     [Test]
-    public void QuickTapsTurnEveryPageButTheLast()
+    public void QuickTapsTurnThePagesAndAnswerNone()
     {
         var (w, _) = NewPhone();
         const int pages = 3;
         int at = 0, answered = 0;
         double now = 0;
         w.Clock = () => now;
-        void Show() => w.SetPage(new() { Script = "Page " + at, Button = at < pages - 1 ? "Next\nSpace|Close\nESC" : "Accept\nSpace|Decline\nESC", At = at, Count = pages });
+        void Show() => w.SetPage(new() { Script = "Page " + at, Button = at < pages - 1 ? "Next\nSpace|Close\nESC" : "Accept\nSpace|Decline\nESC", At = at, Count = pages, Turns = at < pages - 1 });
         w.Stage.Report = (what, _) => { if (what != "onNext") return; if (at < pages - 1) { at++; Show(); } else answered++; };
         Show();
         void Quick() { w.MouseDown(2000, 1300); w.MouseUp(2000, 1300, false); w.Advance(0.1); now += 0.1; }
@@ -285,6 +285,20 @@ public partial class TalkWindowTests
         now += 1;
         Quick();
         Assert.That(answered, Is.EqualTo(1), "a later tap answers");
+    }
+
+    /// <summary>Only a page that does nothing but turn takes the second of two quick taps. An accept can stand on any page of a script,
+    /// and what it, a boat ride or the roulette starts is not to be started unread.</summary>
+    [Test]
+    [GameData]
+    public void OnlyAPageThatTurnsTakesQuickTaps([ValueSource(nameof(Kinds))] int kind)
+    {
+        var page = Page(kind);
+        (page.Page, page.Pages) = (1, 3);
+        var (_, w) = OpenPhone(page, kind, c => Setup(c, kind));
+        w.Settle();
+        var next = w.Areas.Select(a => a.Find("next")).FirstOrDefault(p => p != null);
+        Assert.That(next?.Again ?? false, Is.EqualTo(kind == 4));
     }
 
     /// <summary>The time until the controller hears of a reward that stands already draws nothing, and then nobody counts any more.</summary>
