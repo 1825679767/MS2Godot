@@ -5701,6 +5701,7 @@ public partial class HudScene : Node, IUiStageHost
         c.OwnPetInfo = () => Ms2Godot.Net.LiveSession.Instance?.OwnPetMenuInfo();   // uigamemenudialog.cpp:1513-1518
         c.TogglePetAuto = () => Ms2Godot.Net.LiveSession.Instance?.TogglePetAuto() ?? 0;   // OnPetAttack: SendRequestPet
         c.MenuAction += GameMenuAction;
+        c.SelectTrigger = id => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(Ms2.Ui.Guide.GuideTrigger.SelectGameMenu, id, 0);
         c.Button += GameMenuButton;   // OnContract (uigamemenudialog.cpp:2170-2183)
         Settings.MenuButtonLabelsChanged -= ApplyMenuButtonLabels;
         Settings.MenuButtonLabelsChanged += ApplyMenuButtonLabels;
@@ -7008,8 +7009,9 @@ public partial class HudScene : Node, IUiStageHost
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);
         c.FittingDollCanEquip = item => fittingDoll?.CanEquipFromInventory(item) ?? false;   // FUN_14140d350
-        c.ItemDragStarted += item => fittingDoll?.OnInventoryDragStart(item);
-        c.ItemDragEnded += () => fittingDoll?.OnInventoryDragEnd();
+        // UIDialogEventDispatcher's listeners: the fitting doll and the character window light the slots the item fits
+        c.ItemDragStarted += item => { fittingDoll?.OnInventoryDragStart(item); myInfo?.OnInventoryDragStart(item); };
+        c.ItemDragEnded += () => { fittingDoll?.OnInventoryDragEnd(); myInfo?.OnInventoryDragEnd(); };
         c.LockSelect = item => itemLock?.SelectFromInventory(item);
         c.RevertCheck = item => itemRevert?.CheckItem(item) ?? 0;
         c.RevertSelect = item => itemRevert?.UseFromInventory(item);

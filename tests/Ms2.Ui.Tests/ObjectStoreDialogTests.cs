@@ -90,7 +90,7 @@ public class ObjectStoreDialogTests
         var h = new UiHost(p, bank, new UiModel(r.Tables) { HasLocalPlayer = true });
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         Assert.That(StoreDialogController.IsBankOpen(bank), Is.True);
-        bank.Close();
+        bank.CloseAtOnce();   // Close alone starts the close tween, and the window counts as open until it ends (uidialog.cpp:487)
         h.Unload();
         Assert.That(StoreDialogController.IsBankOpen(bank), Is.False, "closed");
     }

@@ -121,6 +121,27 @@ public class MassiveEventTests
         Assert.That(g.Sounds, Is.Empty);
     }
 
+    /// <summary>GetString replaces the value words of the text it finds (@0x14087ede0): the own name and gender.</summary>
+    [Test]
+    [GameData]
+    public void AServerStringShowsTheOwnNameAndGenderForm()
+    {
+        var g = Load();
+        var model = g.H.Model;
+        model.HasLocalPlayer = true;
+        model.Player.Name = "Fixture";
+        var words = model.Tables.ReservedWords;
+        var before = words.LocalPlayerGender;
+        try
+        {
+            words.LocalPlayerGender = () => 1;
+            model.Tables.TriggerStrings.SetString("words", "$MyPCName$: $male:his,female:her$ turn");
+            g.C.Apply(new MassiveEventMessage(MassiveEventMessage.TypedKey) { MessageType = 6, Key = "$words$", Duration = 3000 });
+            Assert.That(g.Chat, Is.EqualTo(new[] { ("Fixture: her turn", TalkKind.SystemEvent) }));
+        }
+        finally { words.LocalPlayerGender = before; model.Tables.TriggerStrings.RemoveString("words"); }
+    }
+
     [Test]
     [GameData]
     public void AStepMessageCountsDownItsDigitsAndEnds()

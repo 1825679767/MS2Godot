@@ -362,6 +362,9 @@ public sealed partial class EquipApplier
         // the owner's scene graph (SlotOrOwnerEffectOf)
         public Node3D FxParent; public Transform3D FxAttach;
         public ModelData FxModel; public string FxSelf; public Skeleton3D FxBones; public string FxBone; public bool FxOwnerGraph;
+        public KfmBuilt LastKfm;                            // the kfm model AttachKfm built last
+        public readonly List<PonyPart> Ponies = new();      // a hair's pony parts (HidePony)
+        public readonly List<CapFile> CapFiles = new();     // a cap's models, which HidePony tests the pony parts against
     }
 
     /// <summary>
@@ -510,6 +513,7 @@ public sealed partial class EquipApplier
         Hide(look);
         WeightHair(look);   // before the cap pick: the hair model morphed when it loaded (CNifModel::vfunc_6)
         PlaceCap(look);
+        HidePony(look);     // behind the cap placement, as FUN_1411e6ab0 runs it (equipment.cpp:1725)
         look.Keys = WornEquips.Shown(list);
         look.Worn = items as List<EquipItem> ?? items.ToList();
         SaveRig(visual, look);
@@ -557,6 +561,7 @@ public sealed partial class EquipApplier
             // (equipitem.cpp:455-460), the cap placement CEquipment::FUN_1411e5c10 again, so an m_f58 or pos/rot edit
             // redraws the "Editable Mesh" morph (equipment.cpp:2829-2834) and moves the cap
             PlaceCap(look);
+            HidePony(look);
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)
@@ -576,6 +581,7 @@ public sealed partial class EquipApplier
         Hide(look);
         WeightHair(look);   // before the cap pick: the hair model morphed when it loaded (CNifModel::vfunc_6)
         PlaceCap(look);
+        HidePony(look);
         // the effects after every changed slot is built, against this character's nodes only (as a fresh Apply)
         if (model != null)
         {
@@ -1049,7 +1055,11 @@ public sealed partial class EquipApplier
             // equipmodel.cpp:1084-1101, ModelPart +0x10). Such a model loads, but nothing of it is hung on the character.
             // The 10 CP assets with no targetnode and no selfnode (11301083 penguin, 11300895 Angel Pinkbean, ...) show
             // their creature through the item's characterIdle effect instead (itemdata <effect characterIdle>).
-            if (string.IsNullOrEmpty((string)asset.Attribute("targetnode")) && (string)asset.Attribute("replace") != "1") NotAttached++;
+            if (string.IsNullOrEmpty((string)asset.Attribute("targetnode")) && (string)asset.Attribute("replace") != "1")
+            {
+                NotAttached++;
+                if (item.Slot == EquipSlot.CP) part.CapFiles.Add(new CapFile(null, !isNif, -1));
+            }
             else
             {
                 List<WeaponHook> hooks = null;
@@ -1065,6 +1075,7 @@ public sealed partial class EquipApplier
                     part.Roots[ri].ModelIndex = modelIndex;
                     part.Roots[ri].IsKfm = !isNif;
                 }
+                if (item.Slot == EquipSlot.CP) part.CapFiles.Add(new CapFile(isNif ? md : part.LastKfm?.Model, !isNif, modelIndex));
                 modelIndex++;
                 part.CapScale ??= CapScaleOf(asset);
                 if (hooks != null) AddWeaponBindings(part.Bindings, skel, body, asset, slotName, item, gender, subtype, hooks);
@@ -1106,6 +1117,8 @@ public sealed partial class EquipApplier
                     foreach (var n in p) SetColors(n, false, pd.Primary, pd.Secondary, pd.Tertiary);
                 Skin(look, p);
                 part.Meshes.AddRange(p);
+                if (part.LastKfm is { } tail && item.Slot == EquipSlot.HR)
+                    part.Ponies.Add(new PonyPart { Asset = (string)pony.Attribute("name"), Built = tail, Meshes = p });
             }
         }
         CollectUgcMeshes(part, ucc);
@@ -1439,8 +1452,7 @@ public sealed partial class EquipApplier
     /// takes the place of and what an item cuts by name.</summary>
     static void Hide(BuiltLook look)
     {
-        var cut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var part in look.Parts.Values) foreach (var c in part.Cuts) cut.Add(c);
+        var cut = CutNames(look);
         foreach (var n in look.BodyNodes)
         {
             bool shown = look.BodyShown[n];
@@ -3125,18 +3137,19 @@ public sealed partial class EquipApplier
         out List<WeaponHook> hooks)
     {
         hooks = null;
+        part.LastKfm = null;
         var (kfmArchive, kfmEntry) = KfmOf((string)asset.Attribute("name") ?? "");
         if (kfmEntry == null) { NoAsset++; return null; }
         ModelData md;
         KfmFile kfmSeqs;
-        string nifEntry;
+        string nifEntry, nifPath;
         try
         {
             // the worker prep reads item-archive kfms only; other archives load here
             var kfm = kfmSeqs = (kfmArchive == ItemArchive ? preppedKfms.GetValueOrDefault(kfmEntry) : null) ?? KfmFile.Load(packs, kfmArchive, kfmEntry);
             string nif = System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
             nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
-            md = Nif(kfmArchive == ItemArchive ? nifEntry : "Data/" + kfmArchive + "/" + nifEntry);
+            md = Nif(nifPath = kfmArchive == ItemArchive ? nifEntry : "Data/" + kfmArchive + "/" + nifEntry);
         }
         catch (Exception ex) { Failed++; GD.PushWarning($"item {item.Id} kfm: {ex.Message}"); return null; }
         if (md == null) { NoAsset++; return null; }
@@ -3192,6 +3205,7 @@ public sealed partial class EquipApplier
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
         bool Under(int b) { for (int u = md.Bones[b].Parent; u >= 0; u = md.Bones[u].Parent) if (Self(u)) return true; return false; }
         int selfBones = 0;
+        SelfRoot first = null;
         for (int b = 0; b < md.Bones.Count; b++)
         {
             if (!Self(b) || Under(b)) continue;
@@ -3205,6 +3219,7 @@ public sealed partial class EquipApplier
             // the self node is one of the model's roots (GetRoots, equipmodel.cpp:906), which the cap placement moves
             // (FUN_1411e5c10, equipment.cpp:2794-2917); a pony part's node takes the hair data's transform instead
             if (!pony) part.Roots.Add(sr);
+            first ??= sr;
         }
         // a self node that is a skinned mesh (CP of most kfm caps: FUN_141422110 collects any node named like selfnode,
         // itemugcmesh.cpp:295-320, meshes included) hangs under the attach node keeping its local transform as well
@@ -3231,7 +3246,9 @@ public sealed partial class EquipApplier
             SetLocal(sr, sr.Prefix * (xf ?? sr.Local) * sr.Rel);
             // one of the model's roots (GetRoots, equipmodel.cpp:906), as a self bone is; a pony part's takes the hair data's
             if (!pony) part.Roots.Add(sr);
+            first = sr;
         }
+        part.LastKfm = new KfmBuilt(md, nifPath, first);
         // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
         // field's PhysX scene); other PCs use MS2EquipItemNoPhysX (no PhysXProp) unless OptimizerOption.ShowPhysx is on
         // (CEquipModel::FUN_141201780 @0x141201780, equipmodel.cpp:852-872; attach-time check per FUN_14125ef90,
