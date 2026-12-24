@@ -25,14 +25,16 @@ sealed record PhoneSet(PhoneMetrics Metrics, PhoneArt Art, PhoneInk Ink)
 /// </summary>
 static class PhoneUi
 {
-    /// <summary>The client's pictures that the windows with a phone layout show, a row for each window.</summary>
-    static readonly string[][] Windows = { PhoneBagWindow.Pictures, PhoneQuestWindow.Pictures, TalkPhoneWindow.Icons.ToArray() };
+    /// <summary>The windows with a phone layout, a row for each: the width it needs at the reference height and the client's pictures
+    /// it shows.</summary>
+    static readonly (int Width, string[] Pictures)[] Windows =
+    {
+        (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
+        (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+    };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
     static readonly Dictionary<double, (PhoneArt Art, PhoneInk Ink)> ready = new();
-    /// <summary>The widths those windows need at the reference height.</summary>
-    static readonly int[] Widths = { PhoneBagWindow.LayoutWidth, TalkPhoneWindow.ReferenceWidth };
-
     /// <summary>Whether the pictures of any size are made or being made, and whether a worker still makes some. For the check.</summary>
     internal static bool Made => started.Count > 0 || ready.Count > 0;
     internal static bool Working => started.Values.Any(t => !t.IsCompleted);
@@ -70,7 +72,7 @@ static class PhoneUi
     public static void Prepare(UiAssets assets, Window window)
     {
         if (assets == null || !Chosen(window)) return;
-        foreach (int width in Widths) Begin(assets, MetricsFor(window, width));
+        foreach (var (width, _) in Windows) Begin(assets, MetricsFor(window, width));
     }
 
     static void Begin(UiAssets assets, PhoneMetrics m)
@@ -83,7 +85,7 @@ static class PhoneUi
             (source, screen) = (assets, m.Screen);
         }
         if (!ready.ContainsKey(m.K) && !started.ContainsKey(m.K))
-            started[m.K] = PhoneArt.Start(assets, m, Windows.SelectMany(w => w).Distinct());
+            started[m.K] = PhoneArt.Start(assets, m, Windows.SelectMany(w => w.Pictures).Distinct());
     }
 
     /// <summary>What a window that opens now is made of; null when the player's UI packs lack a part, then the desktop's window opens.</summary>
