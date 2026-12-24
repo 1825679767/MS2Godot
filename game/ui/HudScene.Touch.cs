@@ -348,7 +348,8 @@ public partial class HudScene
             StartTouch();
         }
         int windows = As3View.WindowsIn(vp);
-        if (windows > touchWindows) SetTouchOpen(TouchOpen.None);
+        // with the last buff gone nothing is open any more: the next tap is the world's
+        if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
         RefreshTouchLayout(vp, delta);
         SyncTouchCompact();
         RefreshTouchPlaces(delta);

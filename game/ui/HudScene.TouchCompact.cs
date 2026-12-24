@@ -83,13 +83,16 @@ public partial class HudScene
         return TouchPlaceBox(TouchHudPart.StatBar).HasPoint(at) ? CompactSpot.Buffs : CompactSpot.None;
     }
 
+    /// <summary>There are buffs to open, and they are drawn in a shape of ours: the movie's own icons always show all.</summary>
+    bool TouchHasBuffs => playerInfo is { BuffStrip: not null, Effects.Active: > 0 };
+
     void TapTouchSpot(CompactSpot spot)
     {
         if (spot == CompactSpot.Help) Settings.SaveTouchHelpRead();
         else
         {
             var open = spot switch { CompactSpot.Menu => TouchOpen.Menu, CompactSpot.Map => TouchOpen.Map, _ => TouchOpen.Buffs };
-            if (open == TouchOpen.Buffs && touchOpen != open && playerInfo?.Effects is not { Active: > 0 }) return;
+            if (open == TouchOpen.Buffs && !TouchHasBuffs) return;
             SetTouchOpen(touchOpen == open ? TouchOpen.None : open);
         }
         UiSound.Play(UiSound.ButtonClick);
