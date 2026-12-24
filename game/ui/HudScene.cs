@@ -6983,7 +6983,10 @@ public partial class HudScene : Node, IUiStageHost
             m.View.ShowNative(new Native.BagCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseBagArt(what);
-                if (inventoryMovie == m && IsInsideTree()) ShowInventory();
+                if (inventoryMovie != m || !IsInsideTree()) return;
+                var place = c.RestPosition();
+                ShowInventory();
+                inventory.TakePlace(place);
             }));
         }
         c.Unloaded += () =>
@@ -8161,6 +8164,8 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (bagArt == null && bagArtStarted == null) PrepareBagArt();
+        if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        PrepareStoreArt();
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         World.NpcTalk.PrepareArt(assets);

@@ -102,7 +102,8 @@ public partial class InventoryTests
     }
 
     /// <summary>A bag of 96 slots with 24 items, opened and at rest.</summary>
-    static PressGestures.Side BagSide(bool native)
+    static PressGestures.Side BagSide(bool native) => BagSide(native, out _);
+    static PressGestures.Side BagSide(bool native, out BagWindow window)
     {
         EquipItem[] Items(UiModel m) => Named(m, 24).Select((id, i) => Bag(id, 100 + i, (short)i, 1)).ToArray();
         UiHost h; InventoryController c; BagWindowHost n = null;
@@ -113,12 +114,24 @@ public partial class InventoryTests
             model.HasLocalPlayer = true;
             (h, c) = DragBag(model, 96, Items(model));
         }
+        window = n?.Window;
         var p = h.Player;
         double now = 60000;
         p.Clock = () => now;
         void Wait(int ticks) { for (int i = 0; i < ticks; i++) { now += 1000.0 / 60; p.Tick(); c.Process(); if (n?.Running == true) n.Advance(1 / 60.0); } }
         Wait(40);
         return new(p, (AsDisplayObject)h.Entity, () => Wait(2), h, Wait);
+    }
+
+    [Test, GameData, NonParallelizable]
+    public void EveryPlaceOfTheNativeBagSoundsLikeTheMovie()
+    {
+        Packs();
+        BagSide(true, out var w);
+        PressGestures.ComparePresses(() => BagSide(false), w, PressGestures.Grid(1, 1, BagWindow.Width, BagWindow.Height, 3),
+            (x, y) => w.HitTest(x, y).ToString(), (x, y) => PressGestures.AtAnEdge(w.HitTest, x, y),
+            // the pictures of the movie's buttons end a few pixels inside the button
+            (part, on) => part.Contains("Part = Button") && on.StartsWith("m_funcBg"));
     }
 
     [Test, GameData]
