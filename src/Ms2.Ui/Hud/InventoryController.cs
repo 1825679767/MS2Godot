@@ -98,6 +98,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<bool> ShiftHeld = () => false;
     /// <summary>The local player state the tooltip's owned counts read (g_143ab2a90 and PC::CanUseItem); null counts none.</summary>
     public Func<Skills.SlotWorld> SlotWorld;
+    /// <summary>300045, held at a put-on: a skin item goes on with layer 1 instead of 2 (<see cref="PutOnLayer"/>).</summary>
+    public const int SkinPutOnAction = 0x4940d;
     /// <summary>CInputKeyHandler::IsActionKeyDown(action, 0, 0) (FUN_14025e7c0): the keys of the action are held. Actions read
     /// here: 0x49406 (MS2DragSlot::vfunc_19, the right-click preview) and 0x4940d (FUN_1414056b0, the skin tab put-on).</summary>
     public Func<int, bool> ActionKeyDown = _ => false;
@@ -1273,7 +1275,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>FUN_1414056b0 (invenslot.cpp:601), the right click's layer for putting <paramref name="item"/> on: 0 for a non-skin
     /// item; a skin item 1, or with feature 0x8e 2 unless action 0x4940d is held.</summary>
-    public int PutOnLayer(Item item) => !item.Data.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(0x4940d) ? 1 : 2;
+    public int PutOnLayer(Item item) => !item.Data.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(SkinPutOnAction) ? 1 : 2;
 
     /// <summary>The right click's put on (InvenSlot::vfunc_14 mode 6): RequestEquipItem(item, 0, <see cref="PutOnLayer"/>, 0).</summary>
     public void PutOn(Item item) => RequestEquipItem(item, 0, PutOnLayer(item));
@@ -1359,7 +1361,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             // :886-893 (FUN_14053cbc0, type 1): only while the shop dialog (0x4e3b) is open, the item is put on as by the right click
             if (d.Type == 1)
             {
-                if (Shop() != null) RequestEquip(item, 0, !d.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(0x4940d) ? 1 : 2);
+                if (Shop() != null) RequestEquip(item, 0, !d.HasSkinType ? 0 : !Feature(0x8e) ? 1 : ActionKeyDown(SkinPutOnAction) ? 1 : 2);
                 return;
             }
             if (d.Type == 0x13) return;
@@ -2456,7 +2458,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
                 {
                     string text = Common("s_msg_rclick_puton_equip_to_coditab");
                     var keys = Model.Keys;
-                    string key = keys.GetKeyName(keys.FindKeyByActionAndPriority(0x4940d, 0));
+                    string key = keys.GetKeyName(keys.FindKeyByActionAndPriority(SkinPutOnAction, 0));
                     if (key.Length != 0) text += "\n" + Ms2.Quest.ClientFormat.Format(Common("s_msg_rclick_puton_equip_to_skintab_with_key"), key);
                     return text;
                 }

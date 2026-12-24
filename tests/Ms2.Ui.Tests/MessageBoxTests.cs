@@ -2447,4 +2447,24 @@ public class MessageBoxTests
         TestContext.Out.WriteLine("  itemLockConfirmDesc: " + desc.Replace("\n", " / "));
         Assert.That(desc, Does.Not.Contain("$s_itemlock"), "every text the data set's features use resolves");
     }
+
+    /// <summary>A question that names an item in a FONT tag (its rarity's colour) shows the name in that colour, without the tag.</summary>
+    [Test]
+    [GameData]
+    public void AQuestionShowsTheColourOfAnItemNameInIt()
+    {
+        var (h, _) = Load();
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "Keep <FONT color='#ff8000'>Sword</FONT>?", null, ""));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        static IEnumerable<AsTextField> Fields(AsDisplayObject o)
+        {
+            if (o is AsTextField t) yield return t;
+            if (o is AsContainer c) foreach (var k in c.Children.ToList()) foreach (var f in Fields(k)) yield return f;
+        }
+        var field = Fields((AsDisplayObject)Box(h)).First(f => f.Text.Contains("Sword"));
+        Assert.That(field.Text, Does.StartWith("Keep Sword?"));
+        int at = field.Text.IndexOf("Sword");
+        Assert.That(Rt.ToNumber(field.getTextFormat(at, at + 5).color), Is.EqualTo(0xff8000));
+        Assert.That(Rt.ToNumber(field.getTextFormat(0, 4).color), Is.Not.EqualTo(0xff8000));
+    }
 }

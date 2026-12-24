@@ -2211,6 +2211,15 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>Harness: binds a key in the key table (no save, no send).</summary>
     public bool KeyBindScripted(int dik, int type, long code, int slot, int priority) => hudModel?.Keys?.SetBinding(dik, type, code, slot, priority) == true;
 
+    /// <summary>Harness: the quick slot bar as the client has it: page, lock, skill set and the entries the slots show.</summary>
+    public string QuickBarLine()
+    {
+        if (playerInfo == null || hudModel?.ServerKeys is not { } t) return "no bar";
+        var shown = System.Linq.Enumerable.Range(0, Ms2.Ui.Hud.MainPlayerInfoController.SlotCount).Select(i => (i, playerInfo.ShownEntry(i)))
+            .Where(x => x.Item2 != default).Select(x => $"{x.i}:{(x.Item2.SkillId != 0 ? x.Item2.SkillId : x.Item2.ItemId)}");
+        return $"page {t.CurrentPage} of {t.PageCount}, locked {t.Locked}, set {hudModel.SkillSets.Current?.Id ?? 0}, slots [{string.Join(" ", shown)}]";
+    }
+
     /// <summary>
     /// FUN_141275260 (unit_141274d10_uihelpers.cpp:265): the common string of the id through ShowSystemNotice(text, 1, true)
     /// (@0x1412751f0), which is UISystemText::ShowMessage(text, 1, 0), the red warning line, and with bLog the same text as
@@ -5496,6 +5505,7 @@ public partial class HudScene : Node, IUiStageHost
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
             TickMs = () => (uint)Time.GetTicksMsec(),
+            RideOffRequested = static () => Ms2Godot.Net.LiveSession.Instance?.SendRideOffFromUi(),
         };
         playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
         playerInfo.SkillSetModeChanged += mode =>
@@ -7244,6 +7254,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         ownBuffs.ServerTick = () => live.GameSession is { } gs ? unchecked((uint)gs.ServerTick) : 0;
         ownBuffs.OwnerIsMyPc = true;
+        ownBuffs.SkillSets = live.OwnBuffSkillSets;   // the effects' skillSetID on the quick slots
         ownBuffs.Balloon = () => Ms2Godot.Net.LiveBuffBalloons.Live?.Of(live.SelfObjectId);   // PC::vfunc_84 of the own PC
         ownBuffs.ShieldBar = () => Ms2Godot.Net.LiveShieldBars.Live?.Of(live.SelfObjectId);   // MyPC::vfunc_81
         ownBuffs.Stances = hudModel.Tables.Stances;
@@ -7503,7 +7514,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The player state the HUD quick slots read (SkillSlot): the live session's bag, skill book and own hands, else the offline
     /// inventory and a new character's book of the HUD's job; the field data of the current map id (offline: the field of the
-    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set has no feed yet and keeps its idle value; the buffs only feed the buff strip.
+    /// HUD's xblock); the cooldowns the live session's (idle offline). The skill set is <see cref="Ms2.Ui.UiModel.SkillSets"/>, which a mount and the own effects fill.
     /// </summary>
     ClientConstants slotConstants;
     Ms2.Ui.Skills.GlideDataTable slotGlides;      // Table/glideData.xml, read once

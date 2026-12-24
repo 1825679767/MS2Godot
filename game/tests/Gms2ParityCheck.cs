@@ -309,7 +309,7 @@ public partial class Gms2ParityCheck : Node3D
                 && Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.SH) == 11700860,
                 $"1410 BindPlayer did not redress early ownCostume (CL={Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.CL)})");
 
-            typeof(LiveSession).GetMethod("DropOwnPc", Priv)?.Invoke(ls, null);
+            typeof(LiveSession).GetMethod("DropOwnPc", Priv)?.Invoke(ls, new object[] { false });
             Check(ownCostume != null && ownCostume.ActiveSetId == 0u && ownCostume.Items.Count == 0,
                 $"1410 DropOwnPc left ownCostume active={ownCostume?.ActiveSetId} items={ownCostume?.Items.Count}");
 

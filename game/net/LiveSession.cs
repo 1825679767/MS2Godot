@@ -3839,6 +3839,7 @@ public partial class LiveSession : Node
             ReapplyOwnRideOnAddedAgain();
             if (triggerField != null && IsInstanceValid(triggerField)) triggerField.ApplyFieldFog();   // WorldService::OnObjectCreated (worldservice_1.cpp:3135): a fog effect's end values go
             player.EnterAddedAgain();
+            ownBuffSkillSets?.Flush();   // above the mount's set (ReapplyOwnRideOnAddedAgain)
             return;
         }
         BindPlayer(found);
@@ -3982,6 +3983,7 @@ public partial class LiveSession : Node
         // dead (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
         MountPendingOwnRide();
+        ownBuffSkillSets?.Flush();   // the buff list comes after the mount (OnAddUser): its skill sets lie above the mount's
         if (LiveCheck)
         {
             int left = 3;
