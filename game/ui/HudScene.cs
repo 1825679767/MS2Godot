@@ -5246,6 +5246,7 @@ public partial class HudScene : Node, IUiStageHost
         hudModel.ContentShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true;
         hudModel.CanBreakItem = it => Ms2Godot.Net.LiveSession.Instance is { } l && WireBreakManager(l).CanBreakItem(it);   // CItemBreakManager::CanBreakItem
         hudModel.ItemIdInQuests = id => questTable == null || questTable.QuestIdsByKey((uint)id, 0).Count != 0 || questTable.QuestIdsByKey((uint)id, 1).Count != 0;
+        hudModel.SkillTooltipPlayer = () => { QuickSlotWorld(); return SkillTooltipPlayer(slotJobs); };   // a skill book's skill side
         hudModel.QuestItemLinks = ItemQuestLinks;    // CQuestManager::GetQuestItemLinks, an item tooltip's quest line
         // an install item's guide lines: the own housing grade, CAchieveManager::IsGradeCleared, GetRequireAchieveText
         hudModel.HousingGrade = () => Ms2Godot.Net.LiveSession.Instance?.Housing.Grade ?? 0;

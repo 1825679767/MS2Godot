@@ -213,6 +213,8 @@ public sealed class RouletteDialogController : UiController
         if ((uint)index >= (uint)board.Items.Count) return null;
         var item = MakeItem(board.Items[index]);
         if (item == null) return null;
+        var book = new ItemTooltip(Model, 0x80) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
+        if (book.FillSkillBook(item)) return book.Data;    // GMS2: a skill book beside the skill it teaches (uirewardnotify.cpp:1058, :1079)
         var tip = new ItemTooltip(Model, 0x800) { Localize = k => Host.Player.Translate?.Invoke(k) ?? k };
         return tip.Fill(item) ? tip.Data : null;
     }

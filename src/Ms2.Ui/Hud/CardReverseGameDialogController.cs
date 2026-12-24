@@ -292,6 +292,8 @@ public sealed class CardReverseGameDialogController : UiController
         if (!Model.HasLocalPlayer || args is not { Length: > 2 }) return null;
         if (Item.Create(Model.Tables.Items, (int)Rt.ToUint32(args[0]), (byte)Rt.ToUint32(args[1])) is not { } item) return null;
         item.SetCountClamped((int)Rt.ToUint32(args[2]));
+        var book = new ItemTooltip(Model, 0x80);
+        if (book.FillSkillBook(item)) return book.Data;    // GMS2: a skill book beside the skill it teaches (uicardreversegamedialog.cpp:401)
         var tip = new ItemTooltip(Model, 0x20);
         return tip.Fill(item) ? tip.Data : null;
     }

@@ -2346,7 +2346,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     }
 
     /// <summary>
-    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. An
+    /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. A
+    /// GMS2 skill book shows the skill it teaches beside it (invenslot.cpp:1752, <see cref="ItemTooltip.FillSkillBook"/>). An
     /// ItemExchangeScroll item shows its exchange result instead (<see cref="ExchangeScrollTooltip"/>). Else the
     /// worn item it is compared with (FUN_14140c030: MyPC::FUN_14152e2f0); none when that is the item itself. ASTooltip(the
     /// player, 0x80, 2).FUN_1409e13a0(worn, item), then SetEnablePutonBoth("", vfunc_22) and, the slot being enabled (the
@@ -2360,6 +2361,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         if (UseMode(item, true) == 2) SetCursor?.Invoke(SellCursor);     // an item the open shop buys: the sell cursor
+        if (item.Data.IsGms2SkillBook)
+        {
+            var wearer = Wearer?.Invoke();
+            var book = NewTooltip(0x80, wearer, WornEquipment.Of(wearer, Model.Tables.Items));
+            return book.FillSkillBook(item) ? book.Data : null;
+        }
         if (item.Data.FunctionName == "ItemExchangeScroll") return ExchangeScrollTooltip(item);
         var record = Wearer?.Invoke();
         var equipment = WornEquipment.Of(record, Model.Tables.Items);
