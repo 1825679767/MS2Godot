@@ -335,14 +335,52 @@ public sealed class MapPainter
         return t;
     }
 
+    /// <summary>A name that would be written smaller than this share of the original's size takes two lines.</summary>
+    const float OneLineShare = 0.75f;
+    const float LineStep = 1.15f;
+
+    /// <summary>The share of the original's letter size a name is written in, and where it goes on in a second line (-1: one line).</summary>
+    internal (int Space, float Share) NameLines(PictureText t, string name)
+    {
+        float room = t.Rect.Size.X - 4, grown = canvas.Grown(t), share = Math.Min(grown, room / Math.Max(1, canvas.TextWidth(t, name)) * grown);
+        if (share >= OneLineShare) return (-1, share);
+        int at = -1;
+        for (int i = 1; i < name.Length; i++)
+        {
+            if (name[i] != ' ' && !BreaksBefore(name, i)) continue;
+            float longer = Math.Max(canvas.TextWidth(t, name[..i]), canvas.TextWidth(t, name[i..].TrimStart(' ')));
+            float two = Math.Min(1, room / Math.Max(1, longer) * grown);
+            if (two > share) (at, share) = (i, two);
+        }
+        return (at, share);
+    }
+
+    /// <summary>Whether a line may end between two letters without a space: Japanese and Chinese ones, but not before a small letter or a
+    /// lengthening mark, which stay with the letter before them.</summary>
+    static bool BreaksBefore(string s, int i)
+    {
+        static bool Letter(char c) => c is >= '\u3040' and <= '\u9fff';
+        return Letter(s[i - 1]) && Letter(s[i]) && !"\u30fc\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087".Contains(s[i]);
+    }
+
     void DrawName(DrawLayer l, MapField f)
     {
         var t = NameField(f);
         var at = At(f.X, f.Y);
-        // the original writes the first letters of a name that has no room; here all of it, smaller
-        canvas.DrawTextWithin(l, t, f.Name, at, t.Rect.Size.X - 4);
+        // the original writes the first letters of a name that has no room; here all of it, smaller, and a very long one on two lines
+        float room = t.Rect.Size.X - 4, width = Math.Min(room, canvas.TextWidth(t, f.Name));
+        var (space, share) = NameLines(t, f.Name);
+        if (space < 0) canvas.DrawTextWithin(l, t, f.Name, at, room);
+        else
+        {
+            string first = f.Name[..space], second = f.Name[space..].TrimStart(' ');
+            float most = share / canvas.Grown(t);
+            var half = new Vector2(0, t.Style.Size * share * LineStep / 2);
+            canvas.DrawTextWithin(l, t, first, at - half, room, null, true, most);
+            canvas.DrawTextWithin(l, t, second, at + half, room, null, true, most);
+            width = most * Math.Max(canvas.TextWidth(t, first), canvas.TextWidth(t, second));
+        }
         if (!f.Pvp) return;
-        float width = Math.Min(t.Rect.Size.X - 4, canvas.TextWidth(t, f.Name));
         NativeWindowCanvas.DrawPicture(l, pics.Get(Icon + "pvp"), at + new Vector2(t.Rect.GetCenter().X - width / 2 - (float)WorldMapMarks.PvpGap, (float)WorldMapMarks.PvpY[f.Look]));
     }
 

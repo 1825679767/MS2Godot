@@ -311,11 +311,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
-    /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field.</summary>
-    protected internal void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field;
+    /// <paramref name="most"/>: the largest share of its size.</summary>
+    protected internal void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false, float most = 1)
     {
         var style = StyleOf(t);
-        float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Smaller(style, width, room, t.Scale.Y);
+        float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Math.Min(most, Smaller(style, width, room, t.Scale.Y));
         if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var item = width * size <= room + .1f ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
@@ -501,6 +502,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         float fits = (float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight);
         return shrinks ? fits : Math.Clamp(fits, 1 / style.Grown, 1);
     }
+
+    /// <summary>How much larger the text size of now makes a text.</summary>
+    protected internal float Grown(PictureText t) => StyleOf(t).Grown;
 
     /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>
     protected internal float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
