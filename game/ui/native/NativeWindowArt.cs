@@ -31,9 +31,15 @@ public sealed class NativeWindowArt
         files = Pictures.AtlasFiles();      // the pictures of the shared symbols lie in other movies' atlases
     }
 
-    /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker.</summary>
-    public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask) =>
-        Task.Run(() => new NativeWindowArt(assets, movie, ask));
+    /// <summary>Makes the art of <paramref name="movie"/>'s window on a worker. <paramref name="soon"/>: the window opens as soon as
+    /// it can, so its atlases are read at once too.</summary>
+    public static Task<NativeWindowArt> Start(UiAssets assets, string movie, Action<NativePictures> ask, bool soon = false) =>
+        Task.Run(() =>
+        {
+            var art = new NativeWindowArt(assets, movie, ask);
+            if (soon) art.reads = assets.ReadAtlases(art.files, movie);
+            return art;
+        });
 
     /// <summary>The art for the window that opens now: the worker's (waited for, or run here when none took it yet). What kept it
     /// from being made is thrown; what it lacks is <see cref="NativePictures.Broken"/>.</summary>
@@ -42,7 +48,7 @@ public sealed class NativeWindowArt
         var art = (started ?? Start(assets, movie, ask)).GetAwaiter().GetResult();
         foreach (var f in art.files)
             if (assets.Packs.FindByFileName("Resource/Gfx", f) == null) art.Pictures.Fail("no atlas " + f);
-        art.reads = assets.ReadAtlases(art.files, movie);
+        art.reads ??= assets.ReadAtlases(art.files, movie);
         return art;
     }
 
