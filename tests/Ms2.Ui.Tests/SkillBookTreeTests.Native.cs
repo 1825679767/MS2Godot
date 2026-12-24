@@ -110,6 +110,43 @@ public partial class SkillBookTreeTests
         Assert.That((n.Window.TabCount, n.Window.SelectedTab), Is.EqualTo((3, 2)));
     }
 
+    /// <summary>A part looks pressed until the held mouse has left it once; back on it, it is a part under the mouse again, with its tooltip.</summary>
+    [Test, GameData]
+    public void AHeldPartLooksPressedOnlyUntilTheMouseLeavesIt()
+    {
+        var (n, _, _, _, _) = LoadNativeBook();
+        var w = n.Window;
+        var (x, y) = (SkillWindow.RankX + 20, SkillWindow.LapenshardY + 10);
+        w.MouseMove(x, y);
+        w.MouseDown(x, y);
+        Assert.That((w.Down, w.TooltipWaits), Is.EqualTo((new SkillWindowHit(SkillPart.Lapenshard), true)));
+        w.MouseMove(470, 12);
+        Assert.That((w.Down, w.TooltipWaits), Is.EqualTo((default(SkillWindowHit), true)), "away");
+        w.MouseMove(x, y);
+        Assert.That((w.Down, w.TooltipWaits), Is.EqualTo((default(SkillWindowHit), false)), "back");
+        Assert.That(w.Pressed, Is.EqualTo(w.Hover), "letting go is still its click");
+        w.PressedOutside();
+        w.MouseDown(x, y);
+        Assert.That(w.Down, Is.EqualTo(w.Hover), "a new press");
+    }
+
+    /// <summary>The close button reaches past the panel's right edge, and the whole of it answers the mouse.</summary>
+    [Test, GameData]
+    public void TheWholeCloseButtonAnswersTheMouse()
+    {
+        var (n, _, _, _, _) = LoadNativeBook();
+        Assert.That(SkillWindow.CloseX + SkillWindow.CloseWidth, Is.GreaterThan(SkillWindow.Width));
+        double y = SkillWindow.CloseY + SkillWindow.CloseHeight / 2;
+        foreach (double x in new[] { SkillWindow.CloseX + 1, SkillWindow.Width + 1, SkillWindow.CloseX + SkillWindow.CloseWidth - 1 })
+        {
+            MoveOn(n, 470, 12);
+            MoveOn(n, x, y);
+            Assert.That(n.Window.Hover.Part, Is.EqualTo(SkillPart.Close), $"at {x}");
+        }
+        MoveOn(n, SkillWindow.CloseX + SkillWindow.CloseWidth + 1, y);
+        Assert.That(n.Window.Hover.Part, Is.EqualTo(SkillPart.None), "beside it");
+    }
+
     /// <summary>A right press whose release the window never heard (let go outside the game) is over with the next press, wherever
     /// that is: it puts no skill on the bar.</summary>
     [Test, GameData]

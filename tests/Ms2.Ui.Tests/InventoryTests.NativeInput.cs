@@ -257,6 +257,38 @@ public partial class InventoryTests
         Assert.That((n.Running, c.IsClosed), Is.EqualTo((false, true)));
     }
 
+    /// <summary>The picked up item left its slot, or another one took its place: no picture, nothing dimmed, nothing moved.
+    /// A changed count alone leaves the drag as it is.</summary>
+    [Test, GameData]
+    public void ADragInTheNativeBagFollowsItsItem([Values("removed", "replaced", "count")] string what)
+    {
+        Packs();
+        int id = 0;
+        var book = new ItemBook();
+        var (n, c, _, _) = NativeDragBag(48, m => Named(m, 1).Select(i => Bag(id = i, 60, 0, 5)).ToArray(), book);
+        if (id == 0) Assert.Ignore("no named item in this data");
+        var stage = new UiStage();
+        stage.Add(c.Host, () => (n.Player.MouseX, n.Player.MouseY), () => 0);
+        n.Join(stage);
+        var sent = new List<string>();
+        c.View.RequestMove = (uid, slot) => sent.Add($"{uid} to {slot}");
+        MoveToSlot(n, 0);
+        n.Player.MouseButton(true);
+        MoveToSlot(n, 1);
+        MoveToSlot(n, 9);
+        Assert.That((n.DragSprite?.visible, n.Window.Dragged), Is.EqualTo((true, 0)));
+        Assert.That(n.Window.Hover, Is.EqualTo(new BagHit(BagPart.Slot, 9)), "the slot under the dragged item is lit");
+        if (what == "count") book.Apply(new ItemMessage.Amount(60, 3));
+        else book.Apply(new ItemMessage.Remove(60));
+        if (what == "replaced") book.Apply(new ItemMessage.Add(Bag(id, 61, 0, 1)));
+        c.Process();
+        bool kept = what == "count";
+        Assert.That((n.DragSprite?.visible, n.Window.Dragged), Is.EqualTo((kept, kept ? 0 : -1)));
+        n.Player.MouseButton(false);
+        Assert.That(sent, Is.EqualTo(kept ? new[] { "60 to 9" } : Array.Empty<string>()));
+        Assert.That((n.DragSprite, n.Window.Dragged), Is.EqualTo(((AsSprite)null, -1)));
+    }
+
     /// <summary>The window's view is hidden by its layer (a field change, a cut scene, the interface switched off), it is closed or
     /// it leaves the screen: each ends in <see cref="BagWindowHost.Reset"/>.</summary>
     [Test, GameData]

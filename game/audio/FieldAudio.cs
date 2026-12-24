@@ -1224,11 +1224,26 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// <summary>Starts a field's BGM spec and initializes its boss combat BGM tracker.</summary>
     public bool PlayFieldBgm(FieldBgmSpec spec, bool force = false)
     {
+        fieldBgm = spec;
         if (MusicState != null)
             BossBgm = new BossBgmTracker(MusicState, spec);
         if (!string.IsNullOrEmpty(spec.EnterSystemSound))
             PlayUi(spec.EnterSystemSound);
         return PlayBgm(spec.BgmId, spec.BgmParam, spec.BgmValue, MusicController.DefaultPriority, force);
+    }
+
+    FieldBgmSpec fieldBgm;
+
+    /// <summary>The field stays for another channel: the old channel's bosses leave the boss music, and its music or a trigger's
+    /// gives way to the field's own, as a load starts it. The field's own music goes on where it is.</summary>
+    internal void ResetForChannel()
+    {
+        if (BossBgm != null)
+        {
+            BossBgm = new BossBgmTracker(MusicState, fieldBgm);
+            PlayMapBgm(fieldBgm);
+        }
+        Ambient?.ResetForChannel();
     }
 
     /// <summary>The field's own music after another cue: WorldService::FUN_141bc7b80(0) (worldservice_1.cpp:4866-4872). A field without

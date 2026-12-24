@@ -95,6 +95,8 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public Action<int> TabSelected;
     /// <summary>The part under the mouse changed: from, to. The host shows and takes down the tooltip.</summary>
     public Action<BagHit, BagHit> Hovered;
+    /// <summary>The controller filled a slot, or all of them, again.</summary>
+    public Action Filled;
     /// <summary>A slot's item is picked up / the title bar is taken / it is let go.</summary>
     public Action<int> SlotDrag;
     public Action WindowDrag, WindowDrop, CloseAsked;
@@ -151,6 +153,9 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public int LastRow => Math.Max(0, Rows - ShownRows);
     public BagHit Hover => hover;
     public BagHit Pressed => pressed;
+    bool strayed;
+    /// <summary>The part that looks pressed: until the held mouse has left it once; back on it, it looks as any part under the mouse.</summary>
+    public BagHit Down => strayed ? default : pressed;
     public bool CanDrag { get; private set; } = true;
     /// <summary>The slot whose item is being dragged (its icon is dimmed), -1 for none.</summary>
     public int Dragged { get; private set; } = -1;
@@ -241,6 +246,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         var was = hover;
         Rehover();
         if (hover == was) HoverAgain(was.Index);
+        Filled?.Invoke();
     }
 
     void IBagWindow.SlotChanged(int slot)
@@ -248,6 +254,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         cooldowns.Remove(slot);
         MarkShown(ShownOf(slot));
         HoverAgain(slot);
+        Filled?.Invoke();
     }
 
     // the tooltip of a slot that is filled again under the mouse follows what is in it now
@@ -322,6 +329,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     /// <summary>The cooldown a slot shows, (0, 0) when none runs.</summary>
     public (float Remain, float Total) Cooldown(int slot) => cooldowns.TryGetValue(slot, out var c) ? (c.Remain, c.Total) : default;
     public bool Pressing => Pressed.Part != BagPart.None;
+    public bool TooltipWaits => Pressing && !(strayed && hover == pressed);
     /// <summary>Time has to pass for what the window shows.</summary>
     public bool Counting => cooldowns.Count > 0 || repeatIn < double.PositiveInfinity;
 
@@ -442,7 +450,11 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public string SearchText { get; private set; } = "";
     public bool SearchFocused { get; private set; }
     void IItemSearchField.FocusSearch(bool on) => SearchFocus?.Invoke(on);
-    void IItemSearchField.FocusWindow(bool on) => WindowFocus?.Invoke(on);
+    void IItemSearchField.FocusWindow(bool on)
+    {
+        WindowFocus?.Invoke(on);
+        if (on) SetCandidateList(Array.Empty<string>());   // the search is made: also with the mouse on the list
+    }
     void IItemSearchField.ClearSearch() { SearchTextSet?.Invoke(""); SearchChanged(""); }
     void IItemSearchField.SetCandidates(IReadOnlyList<string> names) => SetCandidateList(names);
 
@@ -541,6 +553,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         if (to == hover) return;
         var from = hover;
         hover = to;
+        if (from == pressed) strayed = true;
         Mark(PartDirty(from) | PartDirty(to));
         Hovered?.Invoke(from, to);
     }
@@ -561,7 +574,7 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     {
         if (to == pressed) return;
         Mark(PartDirty(pressed) | PartDirty(to));
-        pressed = to;
+        (pressed, strayed) = (to, false);
     }
 
     public void MouseMove(double x, double y)
@@ -628,6 +641,8 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         switch (hover.Part)
         {
             case BagPart.DragBar when CanDrag: barTaken = true; WindowDrag?.Invoke(); break;
+            // the whole box takes the cursor, also its edge around the text field
+            case BagPart.Search: if (!SearchFocused) SearchFocus?.Invoke(true); break;
             case BagPart.ScrollUp or BagPart.ScrollDown or BagPart.CandidateUp or BagPart.CandidateDown: StepArrow(hover.Part); HoldArrow(); Wake(); break;
             case BagPart.Thumb: thumbGrab = y - ThumbY; break;
             case BagPart.Track: SetFirstRow(FirstRow + (y < ThumbY ? -1 : 1)); Rehover(); break;
@@ -639,9 +654,12 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
     public void MouseUp(double x, double y, bool shift)
     {
         var from = pressed;
+        var held = hover;
         SetPressed(BagHit.None);
         DropBar();
         MouseMove(x, y);
+        // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
+        if (from.Part != BagPart.None && hover == held && hover != from && hover.Part != BagPart.None) Hovered?.Invoke(hover, hover);
         if (from.Part == BagPart.None || hover != from) return;
         switch (from.Part)
         {

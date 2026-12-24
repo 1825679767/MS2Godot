@@ -385,6 +385,7 @@ public class ItemLockDialogTests
         r.C.Layout(1280, 720);
         double lockWidth = Math.Ceiling(Rt.ToNumber(r.Host.Get(r.Host.Entity, "width")));
         Assert.That(lockWidth, Is.GreaterThan(0d));
+        for (int i = 0; i < 60; i++) r.Host.Player.Tick();   // the opening comes to rest where the dialog was docked
         Assert.That((Rt.ToNumber(r.Host.Get(r.Host.Entity, "x")), Rt.ToNumber(r.Host.Get(r.Host.Entity, "y"))),
             Is.EqualTo((700d - lockWidth, 120d)), "vfunc_43 docks left of open inventory");
         r.C.OpenInventory = () => null;
