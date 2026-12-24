@@ -15,7 +15,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/phone_quests.tscn; args after `--`: --size WxH, --shot-dir DIR; the density and the safe edges come
+/// Display check (res://tests/phone_quests.tscn; args after `--`: --size WxH, --text PERCENT, --shot-dir DIR; the density and the safe edges come
 /// from MS2_TOUCH_DPI and MS2_TOUCH_SAFE): the quest journal of a HudScene without a session in its layout for a phone, taken
 /// through its states with real presses. Each picture is measured (<see cref="PhoneMeasure"/>): what is not in the middle, not in
 /// line, cut, too near or too small fails the check by its name. Quits with 0 when every state holds.
@@ -27,6 +27,7 @@ public partial class PhoneQuestCheck : Node
         var size = new Vector2I(3120, 1440);
         foreach (var a in OS.GetCmdlineUserArgs().SkipWhile(a => a != "--size").Skip(1).Take(1))
             if (a.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
+        Settings.TextSize = int.Parse(OS.GetCmdlineUserArgs().SkipWhile(a => a != "--text").Skip(1).FirstOrDefault() ?? "100");
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new PhoneQuestDriver { Name = "PhoneQuestDriver", Wanted = size });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");

@@ -313,6 +313,23 @@ public class PhoneQuestWindowTests
         Assert.That(c.Drawn(), Is.EqualTo("title bar list"), "the row's frame");
     }
 
+    /// <summary>With large texts the lines of a story and the goals move apart with them.</summary>
+    [Test]
+    public void LargeTextsDoNotRunIntoEachOther()
+    {
+        int Pitch(double text)
+        {
+            var c = new Win(text: text);
+            c.W.Quests.SetDetail(Detail(7, goals: 3, story: "one<br>two<br>three"));
+            c.W.Settle();
+            var ys = c.W.Detail.List.Parts.SelectMany(p => p.Texts).Where(t => t.Text is "one" or "two" or "three").Select(t => t.Y).ToList();
+            Assert.That(ys, Has.Count.EqualTo(3));
+            Assert.That(ys[2] - ys[1], Is.EqualTo(ys[1] - ys[0]));
+            return ys[1] - ys[0];
+        }
+        Assert.That(Pitch(1.5) / (double)Pitch(1), Is.EqualTo(1.5).Within(0.03));
+    }
+
     /// <summary>The server's answer turns "track" into "tracked" while a finger is down on it: letting go does not take it back.</summary>
     [Test]
     public void AFingerOnTrackMeansWhatTheButtonSaid()

@@ -410,7 +410,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
     /// <summary>The story with its links as buttons, the goals, the rewards; all of it swipes when it is more than fits.</summary>
     void BuildText(PhoneList l)
     {
-        int g = M.Gap, line = M.S(58), head = M.S(62), size = M.Text(40), width = l.View.W, y = 0, n = 0;
+        int g = M.Gap, line = M.Text(58), head = M.S(62), size = M.Text(40), width = l.View.W, y = 0, n = 0;
         l.Row = 0;
         void Lines(string html, uint color, int x, int w)
         {
@@ -457,7 +457,7 @@ public sealed class PhoneQuestWindow : PhoneWindow
                     }
                 }
                 Lines(html, color, x, end - x);
-                if (!slot) { y = Math.Max(y, from + M.S(62)); continue; }
+                if (!slot) { y = Math.Max(y, from + M.Text(62)); continue; }
                 int tall = y - from;
                 if (tall < M.Foot)
                 {
