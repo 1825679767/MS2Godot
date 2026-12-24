@@ -127,6 +127,36 @@ public sealed class HomemadeCubeActionTests
         Assert.That(collected.Select(c => c.Id), Does.Not.Contain(visitorOk.Id));
     }
 
+    /// <summary>A crop placed again in its cell is a new cube, and the outline is kept by the cell: out of reach, or the last cube
+    /// taken away, by the next poll, it goes off all the same.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ACropPlacedAgainOrTakenAwayLeavesNoOutline(bool again)
+    {
+        var cubes = new FunctionCubes();
+        FunctionCubes.Cube Place()
+        {
+            var c = cubes.Place(10, 5, MakeCubeObject(8, recipeId: 60000011), itemId: 50400191, owner: 100L, new Vector3(80, 0, 0));
+            cubes.Apply(new FunctionCubeState(c.Id, 2, true));
+            return c;
+        }
+        var first = Place();
+        var log = new List<(int Key, bool On)>();
+        var action = new HomemadeCubeActionState();
+        bool Poll(Vector3 at) => action.Poll(cubes, at, 300f, 100L, designMode: false, _ => 100u, _ => 0u, (k, on) => log.Add((k, on)));
+        Assert.That(Poll(Vector3.Zero), Is.True);
+        Assert.That(log, Is.EqualTo(new[] { (10, true) }));
+
+        if (again) Place();
+        else Assert.That(cubes.Remove(first.Id), Is.True);
+        log.Clear();
+        Assert.That(Poll(new Vector3(5000, 0, 0)), Is.False);
+        Assert.That(log, Is.EqualTo(new[] { (10, false) }));
+        log.Clear();
+        action.Clear((k, on) => log.Add((k, on)));
+        Assert.That(log, Is.Empty);
+    }
+
     [Test]
     public void NearerHomemadeCubeHandsOffFromFunctionCubeActionKey1ToKey2()
     {

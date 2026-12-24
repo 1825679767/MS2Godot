@@ -9,14 +9,20 @@ namespace Ms2.Ui.Hud;
 /// (@0x140cd2360), which go to EditItems::ApplyPalette (customize.cpp:441) and EditItems::SetColors (customize.cpp:460, @0x140ccbc00),
 /// plus avatar colour item preview (FUN_141423760 / FUN_141423650, itemugcmesh.cpp:560,587). Palette lock checks and AS3 colour
 /// payloads live in <see cref="ItemColoringPayload"/>.
-/// <para>STILL-OPEN: multi-slot colour of an item with m_bMulti (only slot 0 is kept), the owner palette override of
-/// Customize::GetPalette, the colour delay (m_n2c) and the hair-apply effect.</para>
+/// <para>STILL-OPEN: multi-slot colour of an item with m_bMulti (only slot 0 is kept), the colour delay (m_n2c) and the hair-apply effect.</para>
 /// </summary>
 public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
 {
     readonly BeautyCustomize cust;
     /// <summary>The palette of the hair colours: FUN_140f02bc0 (uibeautyshopstyledialog.cpp:768).</summary>
     public const int HairPalette = 100000000;
+
+    /// <summary>
+    /// Customize::GetPalette (customize.cpp:2122) as the beauty shop sets it (uibeautyshopdialog.cpp:1655): the talking npc's palette,
+    /// 0 without one. The client also stores the palette of the item worn at the open there, which would put that palette's colours on
+    /// another item picked later; here the palette the colour was picked from stays.
+    /// </summary>
+    public int OwnerPalette;
 
     readonly ColorPaletteTable palettes;
     readonly Func<int, bool> isEyeItem;
@@ -61,11 +67,13 @@ public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
     /// EditItems::ApplyPalette (customize.cpp:441): needs the edit item and a palette; for an avatar colour item applies
     /// both skin channels (FUN_141423760, itemugcmesh.cpp:587); otherwise puts the row of the palette and colour serial
     /// number (GetPaletteColorBySN) on the worn item as FUN_141423cf0 does, with the eye values for slots 0 and 2 when
-    /// the palette is the hair palette and the item is an eye item.
+    /// the palette is the hair palette and the item is an eye item. <see cref="OwnerPalette"/> replaces any palette but the
+    /// hair palette (:448-450).
     /// </summary>
     public void ApplyPalette(uint palette, uint color)
     {
         if (palette == 0) return;
+        if (OwnerPalette > 0 && palette != HairPalette) palette = (uint)OwnerPalette;
         var row = palettes.BySN((int)palette, (int)color);
         if (row == null) return;
         if (IsEditAvatarColor)
