@@ -195,14 +195,23 @@ public partial class MainBarLookDriver : Node
         if (!Asked("switch")) return;
         Set(new Values(400, 30));
         await Mode(true);
-        int slot = Dialog.GetIndex();
+        // the other parts change their form too and may bring nodes of their own: what counts is which parts lie under and over the
+        // bar. The controller of a part stays the same one
         var parent = Dialog.GetParent();
+        List<UiController> Beside(bool over)
+        {
+            var parts = Dialog.GetParent().GetChildren().OfType<MovieDialog>().ToList();
+            int at = parts.IndexOf(Dialog);
+            return (over ? parts.Skip(at + 1) : parts.Take(at)).Select(m => m.Host?.Controller).Where(c => c != null).ToList();
+        }
+        var (under, above) = (Beside(false), Beside(true));
+        if (under.Count == 0 || above.Count == 0) Fail($"switch: {under.Count} parts under the bar and {above.Count} over it to compare the order with");
         for (int turn = 0; turn < 3; turn++)
         {
             bool classic = turn % 2 == 0;
             if (turn > 0) await Mode(classic);
             await Frames(90);
-            if (Dialog.GetParent() != parent || Dialog.GetIndex() != slot) Fail($"switch {turn}: the bar stands at {Dialog.GetIndex()}, not {slot}");
+            if (Dialog.GetParent() != parent || Beside(false).Intersect(above).Any() || Beside(true).Intersect(under).Any()) Fail($"switch {turn}: the bar stands at another place among the parts");
             var place = (AsDisplayObject)Dialog.Host.Entity;
             GD.Print($"main bar look: switch {turn} (original {classic}): at {place.x:0.##}, {place.y:0.##}, slots {bar.VisibleSlotMask()}");
             var canvases = new[] { "MainInfoCanvas", "SlotRow" }.Select(n => Dialog.View.FindChild(n, true, false)).ToArray();
