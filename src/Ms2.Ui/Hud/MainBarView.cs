@@ -25,6 +25,8 @@ interface IMainBarView
     void EnableRowToggles(bool on);
     void FoldRows(bool skills, bool common);
     void EnablePages(bool on);
+    /// <summary>The number between the page buttons, from 1.</summary>
+    void SetPage(int page);
     void SetModifierCaptions(string first, string second, string third);
     /// <summary>The chooser of the eight slots of a held shoulder button.</summary>
     void ShowModifierSlots(int index, bool press, bool showNames, List<string> names);
@@ -65,6 +67,7 @@ sealed class MovieMainBar(UiHost host) : IMainBarView
     public void EnableRowToggles(bool on) => host.Invoke("enabledExpansionSlotToggle", on);
     public void FoldRows(bool skills, bool common) => host.Invoke("expansionSlotActive", skills, common);
     public void EnablePages(bool on) => host.Invoke("enablePageButton", on);
+    public void SetPage(int page) => host.Invoke("setShortkeyPageNumber", page);
     public void SetModifierCaptions(string first, string second, string third) => host.Invoke("setModifiedKey",
         new Dictionary<string, object> { ["modifiedKey1"] = first, ["modifiedKey2"] = second, ["modifiedKey3"] = third });
     public void ShowModifierSlots(int index, bool press, bool showNames, List<string> names) => host.Invoke("showModifiedKeySelect",

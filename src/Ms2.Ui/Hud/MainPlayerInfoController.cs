@@ -82,7 +82,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         Bar.EnableRowToggles(true);
         Bar.FoldRows(SkillMinimize, CommonMinimize);
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
-        Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
+        Bar.SetPage(ShortkeyPage);
         prevEp = Pc.EpCur;
         prevHpZero = Pc.HpCur <= 0;
     }
@@ -1183,7 +1183,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void OnShortkeyPageNotify(int prev, int cur)
     {
         ShortkeyPage = cur + 1;
-        Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
+        Bar.SetPage(ShortkeyPage);
         if (Model.ServerKeys is not { } t) return;
         bool force = prev != cur || SlotFieldsPage < 0;
         SlotFieldsPage = t.CurrentPage;
@@ -1749,7 +1749,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public override void ReloadAfterImport()
     {
         base.ReloadAfterImport();
-        Host.Invoke("expansionSlotActive", SkillMinimize, CommonMinimize);
+        Bar.FoldRows(SkillMinimize, CommonMinimize);
     }
 
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;
@@ -1808,7 +1808,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         {
             if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + 1) % t.PageCount);
         }
-        else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+        else { ShortkeyPage++; Bar.SetPage(ShortkeyPage); }
     }
 
     /// <summary>UIMainPlayerInfo::OnPrevPage (@0x1419f3630, uimainplayerinfo.cpp:1486-1499).</summary>
@@ -1819,14 +1819,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         {
             if (t.PageCount > 0) SetQuickSlotPage(t, (t.CurrentPage + t.PageCount - 1) % t.PageCount);
         }
-        else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
+        else if (ShortkeyPage > 1) { ShortkeyPage--; Bar.SetPage(ShortkeyPage); }
     }
 
     /// <summary>Syncs the displayed 1-based page number from <see cref="UiModel.ServerKeys"/> (SetShortkeyPageNumber, uimainplayerinfo.cpp:1202).</summary>
     public void SyncQuickSlotPage()
     {
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;
-        if (Host?.Entity != null) Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
+        if (Host?.Entity != null) Bar.SetPage(ShortkeyPage);
     }
 
     public override bool OnCallback(string name, object[] args)
