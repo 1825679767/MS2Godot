@@ -303,6 +303,9 @@ public partial class PhoneChatDriver : Node
 
     int events;
 
+    bool TipAway(string[] path, string dialog = "GameMenuDialog") => (bool)typeof(HudScene).GetMethod("TouchGuideTargetAway", Private)!.Invoke(hud,
+        new object[] { new Ms2.Ui.Guide.GuideDialogArrow(0, default, 0, 0, 0, 0, dialog, 0, path, System.Array.Empty<string>(), "", 0) });
+
     void BarAway(string when) => Check(Get<MainPlayerInfoController>("playerInfo").SkillBar is Ms2.Avm2.Flash.AsDisplayObject { EffectivelyVisible: false }
         || !Get<TouchLayout>("touchLayout").IsCompact, $"{when}: the bar of slots stands under the round buttons' place");
 
@@ -383,6 +386,7 @@ public partial class PhoneChatDriver : Node
         await Look("targets");
         chat.CloseList();
         chat.Shown.InputHtml = "";
+        Check(!TipAway(new[] { "m_menu" }), "a guide's tip at the menu is away with the controls up");
         await Tap(chat.FieldRect);
         foreach (char c in "hello all")
         {
@@ -392,6 +396,7 @@ public partial class PhoneChatDriver : Node
         await Frames(3);
         Check(chat.Shown.Field.Text == "hello all", $"the typed line is \"{chat.Shown.Field.Text}\"");
         BarAway("a line is typed");
+        Check(TipAway(new[] { "m_menu" }) && TipAway(new[] { "m_keyboardGuideButton" }, "UpperHudDialog"), "a guide's tip points at a part that went with the controls while a line is typed");
         await Look("typed");
         float keys = PhoneChatCheck.KeyboardHeight;
         var above = OnScreen(chat.WindowRect);

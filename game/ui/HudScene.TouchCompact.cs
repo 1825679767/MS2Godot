@@ -302,14 +302,15 @@ public partial class HudScene
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
 
-    /// <summary>The touch controls are up in a layout that puts parts of the HUD away.</summary>
-    bool TouchHudFolds() => touchUp && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
+    /// <summary>The touch controls are up, or pause while a text is typed, in a layout that puts parts of the HUD away.</summary>
+    bool TouchHudFolds() => (touchUp || TouchPlays && InputBlock.TextFieldFocused()) && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
 
     /// <summary>A guide's arrow points at nothing the player can see: a movie that is put away (the menu's own arrows go to its
-    /// icon instead), or the help for a keyboard.</summary>
+    /// icon instead, which goes with the controls while a text is typed), or the help for a keyboard.</summary>
     bool TouchGuideTargetAway(Ms2.Ui.Guide.GuideDialogArrow arrow)
     {
-        if (!TouchHudFolds() || string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!TouchHudFolds()) return false;
+        if (string.Equals(arrow.DialogName, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)) return !touchUp;
         if (arrow.ChildPath is { Count: > 0 } path && path[path.Count - 1] == "m_keyboardGuideButton") return true;
         if (touchFolded.Count == 0 || Ms2.Ui.Hud.DialogGates.FindOpen(MovieDialog.Live, arrow.DialogName) is not { } dialog) return false;
         foreach (var m in touchFolded)
