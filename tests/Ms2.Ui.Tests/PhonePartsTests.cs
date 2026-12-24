@@ -563,6 +563,33 @@ public class PhonePartsTests
         Assert.That(closed, Is.EqualTo(1));
     }
 
+    /// <summary>A round part takes the finger only inside its circle.</summary>
+    [Test]
+    public void ARoundPartHasNoCorners()
+    {
+        var p = new PhonePart { Box = new PhoneRect(100, 100, 200, 200), Round = true };
+        Assert.That((p.Takes(200, 200), p.Takes(105, 200), p.Takes(110, 110), p.Takes(290, 290)), Is.EqualTo((true, true, false, false)));
+        p.Round = false;
+        Assert.That(p.Takes(110, 110), Is.True);
+    }
+
+    /// <summary>A part that leads to more places works while a place is waited for, and the wait goes on.</summary>
+    [Test]
+    public void ATapOnAPartThatKeepsDoesNotEndThePlacing()
+    {
+        var w = new Window(Kit(Phone));
+        w.Settle();
+        int put = 0;
+        w.Place((a, p) => a == w.Grid && p.Slot == 4, (_, p) => put = p.Slot);
+        w.Slot(3).Keeps = true;
+        var view = w.Grid.List.View;
+        void Tap(int slot) { var b = w.Slot(slot).Box; w.MouseDown(view.X + b.X + 5, view.Y + b.Y + 5); w.MouseUp(view.X + b.X + 5, view.Y + b.Y + 5, false); }
+        Tap(3);
+        Assert.That((w.IsPlacing, w.Taps, put), Is.EqualTo((true, 1, 0)));
+        Tap(4);
+        Assert.That((w.IsPlacing, w.Taps, put), Is.EqualTo((false, 1, 4)));
+    }
+
     [Test]
     public void ABoxThatOpensEndsThePlacingAndItsNote()
     {

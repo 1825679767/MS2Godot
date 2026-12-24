@@ -411,7 +411,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         }
         var p = name == null ? null : area.At(downX, downY);
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
-        if (placing != null && !area.Popup) { Placed(area, p); return; }
+        if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
         if (p == null || p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
@@ -487,8 +487,12 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = new Placing(can, put);
         Settle();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
         if (!string.IsNullOrEmpty(say)) Say(say);
     }
+
+    /// <summary>The wait for a place began or ended.</summary>
+    protected virtual void PlacingChanged() { }
 
     protected void StopPlacing()
     {
@@ -496,6 +500,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         placing = null;
         Hush();
         foreach (var a in areas) Light(a);
+        PlacingChanged();
     }
 
     void Light(PhoneArea a)
