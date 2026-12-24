@@ -12,6 +12,7 @@ public class ChatNameMarkTests
     const string Open = "<font color='" + ChatNameMark.Color + "'>", Close = "</font>";
     // a Korean name (nabi) and words around it
     const string Nabi = "\uB098\uBE44", Nim = "\uB2D8", Ga = "\uAC00", Hyogwa = "\uD6A8\uACFC", Beom = "\uBC94";
+    const string I = "\uC774", Hante = "\uD55C\uD14C", Kkeseo = "\uAED8\uC11C", Cheoreom = "\uCC98\uB7FC";
 
     [TestCase("hi Alice!", true)]
     [TestCase("ALICE come here", true)]
@@ -29,6 +30,11 @@ public class ChatNameMarkTests
     [TestCase(Nabi + Nim, true)]
     [TestCase(Nabi + Ga, true)]
     [TestCase(Nabi + Nim + Ga + " ?", true)]
+    [TestCase(Nabi + I + Ga, true)]
+    [TestCase(Nabi + I + Hante, true)]
+    [TestCase(Nabi + Nim + Kkeseo, true)]
+    [TestCase(Nabi + Cheoreom, true)]
+    [TestCase(Nabi + I + Beom, false)]
     [TestCase(Nabi + Hyogwa, false)]
     [TestCase(Beom + Nabi, false)]
     [TestCase("x" + Nabi, false)]

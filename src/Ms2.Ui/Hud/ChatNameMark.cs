@@ -24,13 +24,15 @@ public static class ChatNameMark
 
     const string Open = "<font color='" + Color + "'>", Close = "</font>";
 
-    // What may follow a Korean name within its word: nim or ssi, then a particle: a ya i ga eun neun eul reul ui do man
-    // rang irang wa gwa hante ege kke hago. Other letters make it another word.
-    static readonly string[] Honorifics = { "\uB2D8", "\uC528" };
+    // What may follow a Korean name within its word: nim or ssi, or the i of a name that ends in a consonant, then a particle:
+    // a ya i ga eun neun eul reul ui do man rang irang wa gwa hante ege kke hago kkeseo hanteseo egeseo buteo kkaji cheoreom
+    // boda yo. Other letters make it another word.
+    static readonly string[] Honorifics = { "\uB2D8", "\uC528", "\uC774" };
     static readonly string[] Particles =
     {
         "\uC544", "\uC57C", "\uC774", "\uAC00", "\uC740", "\uB294", "\uC744", "\uB97C", "\uC758", "\uB3C4", "\uB9CC",
         "\uB791", "\uC774\uB791", "\uC640", "\uACFC", "\uD55C\uD14C", "\uC5D0\uAC8C", "\uAED8", "\uD558\uACE0",
+        "\uAED8\uC11C", "\uD55C\uD14C\uC11C", "\uC5D0\uAC8C\uC11C", "\uBD80\uD130", "\uAE4C\uC9C0", "\uCC98\uB7FC", "\uBCF4\uB2E4", "\uC694",
     };
 
     /// <summary>A stored mode: 0..2 or off, name, line; anything else is the default.</summary>
