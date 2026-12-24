@@ -30,6 +30,9 @@ public sealed class SurvivalSkins
         values.Clear();
         foreach (var (kind, value) in u.SurvivalSkins) values[kind] = value;
         TailCount = u.TailParts;
+        TailId = DefaultTail;
+        TailSkin++;
+        ApplyTail();
     }
 
     /// <summary>SyncValue: mode 0 sets one value, mode 1 replaces them all. Whether a mount or glider value came, which fills the own
@@ -39,7 +42,16 @@ public sealed class SurvivalSkins
         if (m.Mode > 1) return false;
         if (m.Mode == 1) values.Clear();
         foreach (var (kind, value) in m.Values) values[kind] = value;
+        if (m.Mode == 1 || m.Values[0].Kind == Tail) ApplyTail();
         return m.Mode == 1 || m.Values[0].Kind is Ride or Glider;
+    }
+
+    /// <summary>PC::ApplySkin of the tail: a value is given to the tail, without one the tail keeps the row it has.</summary>
+    void ApplyTail()
+    {
+        if (!Get(Tail, out int id)) return;
+        TailId = id;
+        TailSkin++;
     }
 
     /// <summary>Whether letting go of the held npc uses the glider item first, the jump only when it is not used: the action key's
@@ -48,7 +60,7 @@ public sealed class SurvivalSkins
     public static bool LetGoGlides(bool global, int npcId, bool ownExit, int survivalKind) =>
         global && npcId == GliderNpc && (!ownExit || survivalKind != SurvivalFieldRules.None);
 
-    public void Clear() { values.Clear(); TailCount = 0; }
+    public void Clear() { values.Clear(); TailCount = 0; TailId = DefaultTail; TailSkin++; }
 
     /// <summary>A kind's number; false without the value.</summary>
     bool Get(int kind, out int id)
@@ -57,8 +69,10 @@ public sealed class SurvivalSkins
         return values.TryGetValue(kind, out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out id);
     }
 
-    /// <summary>The row of the player's tail.</summary>
-    public int TailId => Get(Tail, out int id) ? id : DefaultTail;
+    /// <summary>The row the player's tail was given last.</summary>
+    public int TailId { get; private set; } = DefaultTail;
+    /// <summary>Goes up each time the tail is given a row, the same one too: its links are made again then.</summary>
+    public int TailSkin { get; private set; }
 
     /// <summary>CKeyTable @0x14142f870: the item a quick slot shows for a set's or a saved item.</summary>
     public int Shown(int item) => item == GliderItem && Get(Glider, out int g) ? g : item == RideItem && Get(Ride, out int r) ? r : item;

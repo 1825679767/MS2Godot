@@ -46,7 +46,7 @@ public sealed partial class RemoteLayer
         }
         public void AddTail(uint additionalId, int tailId, int overlapCount) => MakeTails().Set.Add(additionalId, tailId, overlapCount);
         /// <summary>The PC's own tail of the survival fields (<see cref="Ms2.Ui.Skills.BuffTailSet.SetOwn"/>).</summary>
-        public void SetOwnTail(int count, int tailId) { if (Tails != null || count > 0) MakeTails().Set.SetOwn(count, tailId); }
+        public void SetOwnTail(Ms2.Ui.Skills.SurvivalSkins skins) { if (Tails != null || skins.TailCount > 0) MakeTails().Set.SetOwn(skins); }
         PcTails MakeTails()
         {
             if (Tails != null) return Tails;

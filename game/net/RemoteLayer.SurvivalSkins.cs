@@ -23,5 +23,5 @@ public sealed partial class RemoteLayer
     }
 
     /// <summary>The player's tail as its skins say (PC::ReadTailCount and PC::ApplySkin, @gms 0x140ba8020 and 0x140ba8f50).</summary>
-    static void ApplyTail(Remote r) => r.Body?.SetOwnTail(r.Skins.TailCount, r.Skins.TailId);
+    static void ApplyTail(Remote r) => r.Body?.SetOwnTail(r.Skins);
 }

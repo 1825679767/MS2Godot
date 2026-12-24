@@ -34,19 +34,38 @@ public class SurvivalSkinsTests
         Assert.That(s.Apply(new SyncValueMessage(0, 9, [(SurvivalSkins.Tail, "105")])), Is.False, "a tail is in no slot");
         Assert.That((s.Shown(SurvivalSkins.RideItem), s.TailId), Is.EqualTo((501, 105)));
         Assert.That(s.Apply(new SyncValueMessage(1, 9, [])), Is.True);
-        Assert.That((s.Shown(SurvivalSkins.RideItem), s.TailId), Is.EqualTo((SurvivalSkins.RideItem, SurvivalSkins.DefaultTail)));
+        Assert.That((s.Shown(SurvivalSkins.RideItem), s.TailId), Is.EqualTo((SurvivalSkins.RideItem, 105)), "the tail keeps the row it was given");
         Assert.That(s.Apply(new SyncValueMessage(2, 0, [])), Is.False);
+    }
+
+    [Test]
+    public void OnlyATailValueGivesTheTailARow()
+    {
+        var s = new SurvivalSkins();
+        int Given(byte mode, params (int, string)[] values)
+        {
+            int before = s.TailSkin;
+            s.Apply(new SyncValueMessage(mode, 9, values));
+            return s.TailSkin - before;
+        }
+        Assert.That(Given(0, (SurvivalSkins.Tail, "105")), Is.EqualTo(1));
+        Assert.That(Given(0, (SurvivalSkins.Tail, "105")), Is.EqualTo(1), "the same row again");
+        Assert.That(Given(0, (SurvivalSkins.Ride, "501")), Is.EqualTo(0), "a mount");
+        Assert.That(Given(1, (SurvivalSkins.Ride, "501"), (SurvivalSkins.Tail, "105")), Is.EqualTo(1), "a table with a tail");
+        Assert.That(Given(1, (SurvivalSkins.Ride, "501")), Is.EqualTo(0), "a table without one");
+        Assert.That(s.TailId, Is.EqualTo(105));
     }
 
     [Test]
     public void APlayerAddedAgainHasOnlyWhatItCameWith()
     {
         var s = new SurvivalSkins();
-        s.Apply(new SyncValueMessage(0, 9, [(SurvivalSkins.Ride, "501")]));
+        s.Apply(new SyncValueMessage(1, 9, [(SurvivalSkins.Ride, "501"), (SurvivalSkins.Tail, "105")]));
         var u = new FieldAddUser { TailParts = 4 };
         u.SurvivalSkins[SurvivalSkins.Glider] = "402";
         s.Apply(u);
         Assert.That((s.Shown(SurvivalSkins.RideItem), s.Shown(SurvivalSkins.GliderItem), s.TailCount), Is.EqualTo((SurvivalSkins.RideItem, 402, 4)));
+        Assert.That(s.TailId, Is.EqualTo(SurvivalSkins.DefaultTail));
         s.Clear();
         Assert.That((s.Shown(SurvivalSkins.GliderItem), s.TailCount), Is.EqualTo((SurvivalSkins.GliderItem, 0)));
     }

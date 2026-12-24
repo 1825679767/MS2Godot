@@ -83,14 +83,14 @@ public sealed class PcTails : ITailLinks
     ITailEffects Fx => directFx is GodotObject d && GodotObject.IsInstanceValid(d) ? directFx
         : layer != null && GodotObject.IsInstanceValid(layer) ? layer.EffectService : null;
 
-    /// <summary>PC::Update's loop (pc.cpp:4480-4484) with the owner at <paramref name="visual"/>.</summary>
-    public void Tick(Node3D visual, int objectId)
+    /// <summary>PC::Update's loop (pc.cpp:4480-4484) with the owner at <paramref name="visual"/>; <paramref name="dead"/> is its IsDead.</summary>
+    public void Tick(Node3D visual, int objectId, bool dead = false)
     {
         if (!Set.Any || visual == null || !GodotObject.IsInstanceValid(visual) || !visual.IsInsideTree()) return;
         ownerVisual = visual;
         var g = visual.GlobalPosition;
         // Godot (x, y, z) is the client's (x, -z, y) (FieldBuilder.ToGodotPoint); a turn about Godot +y is the client's about +z
-        var owner = new TailOwner(objectId, new System.Numerics.Vector3(g.X, -g.Z, g.Y), visual.GlobalRotation.Y, visual.Scale.X);
+        var owner = new TailOwner(objectId, new System.Numerics.Vector3(g.X, -g.Z, g.Y), visual.GlobalRotation.Y, visual.Scale.X, dead);
         Set.Update(owner);
     }
 

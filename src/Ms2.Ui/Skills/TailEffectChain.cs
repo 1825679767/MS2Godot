@@ -29,8 +29,9 @@ public interface ITailLinks
     (Vector3 At, float Turn, float Scale) Current(int link, Vector3 at, float turn, float scale) => (at, turn, scale);
 }
 
-/// <summary>The owner's root (FUN_141b6ef70 of its entity) as the tail reads it each frame, in client space.</summary>
-public readonly record struct TailOwner(int ObjectId, Vector3 Position, float Turn, float Scale);
+/// <summary>The owner's root (FUN_141b6ef70 of its entity) as the tail reads it each frame, in client space;
+/// <paramref name="Dead"/> is its IsDead, which only the PC's own tail asks for.</summary>
+public readonly record struct TailOwner(int ObjectId, Vector3 Position, float Turn, float Scale, bool Dead = false);
 
 /// <summary>
 /// CTailEffectObject (taileffectobject.cpp) as CTailEffectObjectFromAdditional makes it (taileffectobjectfromadditional.cpp):
@@ -38,8 +39,8 @@ public readonly record struct TailOwner(int ObjectId, Vector3 Position, float Tu
 /// before it, pulled after it when it falls more than one unit further back.
 /// - <see cref="SetCount"/> (@0x140ad00e0) clamps the wanted count to 0..30; <see cref="Update"/> (@0x140ad0200) adds or
 ///   removes links to match it (FUN_140acf820 @0x140acf820), then moves them (FUN_140acf8f0 @0x140acf8f0). An additional
-///   tail's vfunc_1 (@0x140ad5eb0) is false, so a dead owner keeps its links (the default tail's vfunc_1 @0x140ad0250 would
-///   drop them).
+///   tail's vfunc_1 (@0x140ad5eb0) is false, so a dead owner keeps its links; the PC's own tail's (@0x140ad0250) is its
+///   owner's IsDead, which removes them (<see cref="RemoveLinks"/>) until it lives again.
 /// - A new link (FUN_140acee90 @0x140acee90) stands spacing behind the last link (or the owner's root when there is none),
 ///   along that node's forward axis (ToEulerAnglesXYZ times -57.2957764 into FUN_140a01250: (sin z, -cos z, 0)), with its
 ///   rotation and the owner's scale, at the tail's alpha and shown as the tail is.
@@ -51,7 +52,7 @@ public readonly record struct TailOwner(int ObjectId, Vector3 Position, float Tu
 ///   is per frame, not per second, as the client's is.
 /// - The PC's default tail (PC ctor's TailEffectDefaultID 101, pc.cpp:734-737) gets a count and a row only on the window
 ///   avatar (AvatarPC::FUN_1409f4cf0's SetTailEffect, avatarpc.cpp:603-608, the Mushking skin preview; <see cref="SetData"/>);
-///   a field PC's keeps count 0, so no field PC has links of it.
+///   a field PC's keeps count 0 on the Korean client and gets both from the server on the global one (<see cref="BuffTailSet.SetOwn"/>).
 /// - An owner of class 0x6200044 (AvatarPC, the window avatar; <see cref="OwnerRooted"/>) has its link nodes attached under its
 ///   entity's root (FUN_141b6efc0, taileffectobject.cpp:166-169) instead of the effect root, still placed from the world
 ///   transform, and the move returns at once for it (taileffectobject.cpp:295): its links ride with the avatar and never follow.
@@ -103,7 +104,7 @@ public sealed class TailEffectChain
     public bool SetData(TailEffectData row, in TailOwner owner)
     {
         if (row == null) return false;
-        RemoveAll();
+        RemoveLinks();
         data = row;
         for (int i = 0; i < count; i++) Append(owner);
         return true;
@@ -113,7 +114,7 @@ public sealed class TailEffectChain
     public void Clear()
     {
         count = 0;
-        RemoveAll();
+        RemoveLinks();
     }
 
     /// <summary>~CTailEffectObject @0x140acee20: m_bDestroyed set, then FUN_140ad01d0 (the links go without their end effects).</summary>
@@ -185,8 +186,8 @@ public sealed class TailEffectChain
         list.RemoveAt(list.Count - 1);
     }
 
-    /// <summary>FUN_140acf7b0 @0x140acf7b0.</summary>
-    void RemoveAll()
+    /// <summary>FUN_140acf7b0 @0x140acf7b0: every link removed, the wanted count kept.</summary>
+    public void RemoveLinks()
     {
         for (int i = list.Count; i > 0; i--) RemoveLast();
     }
@@ -241,25 +242,27 @@ public sealed class BuffTailSet
     }
 
     TailEffectChain own;
-    TailEffectData ownRow;     // the row the next Update gives the own tail
+    int ownSkin;                 // the skin (SurvivalSkins.TailSkin) the own tail was given last
+    TailEffectData nextRow;      // the row the next Update builds the own tail's links again from; null for none
 
     /// <summary>The PC's own tail (m_spTailEffect1270), which only the global client gives a length (PC::ReadTailCount
     /// @gms 0x140ba8020) and a skin's row (PC::ApplySkin); null until it has had a length.</summary>
     public TailEffectChain Own => own;
 
-    /// <summary>SetCount, then the row change (FUN_140ad0120): an id without a row keeps the one before.</summary>
-    public void SetOwn(int count, int tailId)
+    /// <summary>The length and the row of <paramref name="skins"/>: SetCount, and for a skin given since the last call the row change
+    /// (FUN_140ad0120), which makes every link again, of the same row too; an id without a row keeps the one before.</summary>
+    public void SetOwn(SurvivalSkins skins)
     {
-        if (own == null && count <= 0) return;
-        if ((rowOf(tailId) ?? (own == null ? rowOf(SurvivalSkins.DefaultTail) : null)) is { } row) ownRow = row;
         if (own == null)
         {
-            if (ownRow == null) return;
-            own = new TailEffectChain(links, ownRow);
+            if (skins.TailCount <= 0 || (rowOf(skins.TailId) ?? rowOf(SurvivalSkins.DefaultTail)) is not { } first) return;
+            own = new TailEffectChain(links, first);
             own.SetAlpha(alpha);
             own.SetVisible(visible);
         }
-        own.SetCount(count);
+        else if (ownSkin != skins.TailSkin && rowOf(skins.TailId) is { } row) nextRow = row;
+        ownSkin = skins.TailSkin;
+        own.SetCount(skins.TailCount);
     }
 
     /// <summary>The buffs' tails.</summary>
@@ -295,8 +298,9 @@ public sealed class BuffTailSet
     {
         if (own != null)
         {
-            if (own.Data != ownRow) own.SetData(ownRow, owner);
-            own.Update(owner);
+            if (nextRow != null) { own.SetData(nextRow, owner); nextRow = null; }
+            if (owner.Dead) own.RemoveLinks();     // CTailEffectObject::vfunc_1 @0x140ad0250
+            else own.Update(owner);
         }
         foreach (var t in tails.Values) t.Update(owner);
     }
@@ -319,6 +323,7 @@ public sealed class BuffTailSet
     {
         own?.Clear();
         own = null;
+        nextRow = null;
         foreach (var t in tails.Values) t.Clear();
         tails.Clear();
     }

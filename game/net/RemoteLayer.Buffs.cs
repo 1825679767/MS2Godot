@@ -195,7 +195,7 @@ public partial class RemoteLayer
         {
             if (a.Buffs == null)
             {
-                a.Body?.Tails?.Tick(a.Visual, a.ObjectId);   // its own tail (a global survival field's) needs no buff
+                a.Body?.Tails?.Tick(a.Visual, a.ObjectId, a.Pc?.States.Dead ?? false);   // its own tail (a global survival field's) needs no buff
                 continue;
             }
             a.Buffs.UpdateEffects();
@@ -203,7 +203,7 @@ public partial class RemoteLayer
                 && st.BuffStun(s.Stun, s.Sub, s.Animation, a.HpCur, a.HpMax) && LiveSession.LiveCheck)
                 GD.Print($"remote stun: {a.Name} enters StateStun, stun {s.Stun}, sub 0x{s.Sub:x}, plays {st.Stun.Played ?? "nothing"}");
             a.Buffs.UpdateBody(dt);   // FUN_140972770, after the stun steps (:453)
-            a.Body?.Tails?.Tick(a.Visual, a.ObjectId);   // PC::Update's tail loop (pc.cpp:4478-4484)
+            a.Body?.Tails?.Tick(a.Visual, a.ObjectId, a.Pc?.States.Dead ?? false);   // PC::Update's tail loop (pc.cpp:4478-4484)
         }
     }
 

@@ -51,6 +51,6 @@ public partial class LiveSession
             ownTails = remote.NewTails();
             ownTails.Set.SetVisible(player.Visual?.Visible ?? true);
         }
-        ownTails.Set.SetOwn(OwnSkins.TailCount, OwnSkins.TailId);
+        ownTails.Set.SetOwn(OwnSkins);
     }
 }
