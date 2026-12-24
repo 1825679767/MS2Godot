@@ -25,6 +25,7 @@ public partial class PhoneWindows
     bool crossDown;                 // it was on the cross of the talk behind the window
     bool outsideDown;               // a press beside the windows was taken: its release is too
     bool onControl;                 // the finger landed on one of the engine's own controls
+    bool onList;                    // and that one opens a list, on the touch alone
     MouseButtonMask held;
 
     /// <summary>A phone's window is up: all of the screen is its own, and nothing behind it takes the mouse.</summary>
@@ -155,7 +156,12 @@ public partial class PhoneWindows
                 {
                     finger.PxPerMm = screen.PxPerMm;
                     // once a finger and not for each point tried: it can walk the whole scene
-                    if (!finger.AnyFinger) onControl = MouseMove.ControlTakesMouse(GetViewport(), t.Position);
+                    if (!finger.AnyFinger)
+                    {
+                        var c = MouseMove.ControlAt(GetViewport(), t.Position);
+                        onControl = c != null;
+                        onList = MouseMove.FingerOpensList(GetViewport(), c);
+                    }
                     finger.Down(t.Index, t.Position.X, t.Position.Y, now);
                 }
                 else finger.Up(t.Index, t.Position.X, t.Position.Y, now, t.Canceled);
@@ -225,6 +231,7 @@ public partial class PhoneWindows
                     break;
                 }
                 SendMouse(vp, at);
+                if (onControl && onList) break;
                 SendButton(vp, at, MouseButton.Left, true, false);
                 break;
             case FingerAct.Release or FingerAct.Cancel:
@@ -235,6 +242,7 @@ public partial class PhoneWindows
                     if (leaves) GoBack();
                     break;
                 }
+                if (onControl && onList) break;
                 SendButton(vp, at, MouseButton.Left, false, e.Act == FingerAct.Cancel);
                 break;
             case FingerAct.RightPress:

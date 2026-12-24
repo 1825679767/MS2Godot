@@ -798,6 +798,36 @@ public partial class PhoneWindowsDriver : Node
             Finger(0, entry.GetGlobalRect().GetCenter(), false);
             yield return Settle;
             Check(GetViewport().GuiGetFocusOwner() == entry, $"{with}: a tap on a text field did not focus it");
+            // a phone has no second window: the engine's lists are drawn in the first, which closes them at any press beside them
+            bool embeds = GetTree().Root.GuiEmbedSubwindows;
+            GetTree().Root.GuiEmbedSubwindows = true;
+            var list = new OptionButton { Position = button.Position - new Vector2(0, 14 * mm), Size = button.Size };
+            for (int i = 0; i < 3; i++) list.AddItem($"{i}");
+            over.AddChild(list);
+            yield return Settle;
+            var open = list.GetPopup();
+            foreach (var (at, shown, what) in new[] {
+                (list.GetGlobalRect().GetCenter(), true, "a tap on a list's button left it shut"),
+                (new Vector2(2, 2) * mm, false, "a tap beside the open list left it open"),
+                (list.GetGlobalRect().GetCenter(), true, "a tap on the button of a list closed before left it shut") })
+            {
+                Finger(0, at, true);
+                yield return 3;
+                Finger(0, at, false);
+                yield return Settle;
+                Check(open.Visible == shown, $"{with}: {what}");
+            }
+            if (open.Visible)
+            {
+                var item = open.Position + new Vector2(open.Size.X / 2f, open.Size.Y / 2f);
+                Finger(0, item, true);
+                yield return 3;
+                Finger(0, item, false);
+                yield return Settle;
+                Check(!open.Visible && list.Selected == 1, $"{with}: a tap on the second entry chose {list.Selected}");
+            }
+            open.Hide();
+            GetTree().Root.GuiEmbedSubwindows = embeds;
             over.QueueFree();
             yield return Settle;
         }

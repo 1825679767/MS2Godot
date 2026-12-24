@@ -51,6 +51,7 @@ public partial class HudScene
     uint touchDown;                         // the fingers on the screen
     int touchUiFinger = -1;                 // the finger that is the mouse now
     bool touchUiControl;                    // it landed on one of the engine's controls, whose buttons take the touch itself and not that mouse
+    bool touchUiList;                       // and that one opens a list, which the mouse would close again
     Vector2 touchClickAt;
     bool touchRests;                        // the mouse rests on an icon with no finger on it
     bool touchListTap;                      // the finger that is the mouse went down on an icon with a list: a tap, no press
@@ -153,13 +154,15 @@ public partial class HudScene
                 {
                     EndTouchClick(vp);
                     touchUiFinger = f;
-                    touchUiControl = MouseMove.ControlTakesMouse(vp, at);
+                    var control = MouseMove.ControlAt(vp, at);
+                    touchUiControl = control != null;
+                    touchUiList = MouseMove.FingerOpensList(vp, control);
                     touchListTap = touchUp && TouchListIcon(vp, at) >= 0;
                     if (touchListTap) break;
                     if (!TouchListAt(at)) TouchMouseAway(vp);
                     at = TouchClickSpot(vp, at);
                     SendTouchMouse(vp, at, MouseButtonMask.Left);
-                    SendTouchButton(vp, at, true);
+                    if (!touchUiList) SendTouchButton(vp, at, true);
                     if (touchUiControl) return true;
                 }
                 break;
@@ -243,7 +246,7 @@ public partial class HudScene
                     touchListTap = false;
                     break;
                 }
-                SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
+                if (!touchUiList) SendTouchButton(vp, TouchClickSpot(vp, lost ? touchFrom[f] : at), false, lost);
                 if (touchUiControl) return true;
                 if (!TouchBuffAt(touchFrom[f])) break;
                 touchRests = true;      // a buff's tooltip goes with the finger
@@ -531,7 +534,7 @@ public partial class HudScene
     void ForgetTouchFingers(Viewport vp)
     {
         if (touchDown == 0) return;
-        if (touchUiFinger >= 0 && !touchListTap) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
+        if (touchUiFinger >= 0 && !touchListTap && !touchUiList) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
         (touchUiFinger, touchListTap) = (-1, false);
         touchScrollFinger = -1;
         if (touchActionFinger >= 0) HoldFishing(false);
