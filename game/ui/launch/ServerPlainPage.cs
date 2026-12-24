@@ -17,7 +17,7 @@ sealed partial class ServerPlainPage : ServerPage
     readonly List<Row> rows = new();
     VBoxContainer rowsBox;
     Label empty, note, askTitle, askText, askError;
-    Button single, add, edit, remove, refresh, connect, yes, no;
+    Button single, add, edit, remove, refresh, connect, files, filesSet, also, yes, no;
     Control overlay, fieldsBox;
     LineEdit nameEdit, addressEdit;
     float unit;
@@ -184,10 +184,17 @@ sealed partial class ServerPlainPage : ServerPage
         addressEdit.TextChanged += t => Servers.AddressText = t;
         nameEdit.TextSubmitted += _ => addressEdit.GrabFocus();
         addressEdit.TextSubmitted += _ => Servers.Yes();
+        fields.AddChild(new Label { Text = T(LaunchText.Files) });
+        var folder = Box<HBoxContainer>(fields, 8);
+        files = Press(folder, LaunchText.FilesDefault, Servers.ChooseFiles);
+        files.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        (files.Alignment, files.ClipText) = (HorizontalAlignment.Left, true);
+        filesSet = Press(folder, LaunchText.FilesPick, Servers.PressFiles, 120);
         askError = Quiet("", Error);
         box.AddChild(askError);
         var buttons = Box<HBoxContainer>(box, 8);
         buttons.Alignment = BoxContainer.AlignmentMode.End;
+        also = Press(buttons, LaunchText.Connect, Servers.Also, 120);
         yes = Press(buttons, LaunchText.Yes, Servers.Yes, 120);
         no = Press(buttons, LaunchText.Cancel, Servers.No, 120);
     }
@@ -202,8 +209,8 @@ sealed partial class ServerPlainPage : ServerPage
             name.Text = Servers.NameOf(i) + (Servers.IsLast(i) ? "  (" + T(LaunchText.LastPlayed) + ")" : "");
             name.SetPressedNoSignal(i == Servers.Chosen);
             address.Text = Servers.AddressOf(i);
-            string kind = Servers.KindText(i), ms = Servers.MsText(i);
-            status.Text = Servers.StateText(i) + (ms.Length > 0 ? "  " + ms : "") + (kind.Length > 0 ? "  " + kind : "");
+            string kind = Servers.KindText(i), ms = Servers.MsText(i), own = Servers.FilesOf(i);
+            status.Text = Servers.StateText(i) + (ms.Length > 0 ? "  " + ms : "") + (kind.Length > 0 ? "  " + kind : "") + (own.Length > 0 ? "  " + own : "");
             status.AddThemeColorOverride("font_color", Servers.StateOf(i) switch { ServerState.Up => Good, ServerState.Down => Bad, _ => Muted });
         }
         empty.Visible = Servers.Count == 0;
@@ -211,8 +218,11 @@ sealed partial class ServerPlainPage : ServerPage
         note.Visible = Servers.Note.Length > 0;
         connect.Disabled = edit.Disabled = remove.Disabled = Servers.Chosen < 0;
         refresh.Disabled = Servers.Count == 0 || Servers.Pending > 0;
-        askError.Text = Servers.Error;
-        askError.Visible = Servers.Error.Length > 0;
+        bool wrong = Servers.Error.Length > 0;
+        askError.Text = wrong ? Servers.Error : Servers.Hint;
+        askError.AddThemeColorOverride("font_color", wrong ? Error : Muted);
+        askError.Visible = askError.Text.Length > 0;
+        (files.Text, filesSet.Text) = (Servers.FilesText, Servers.FilesButton);
     }
 
     Row AddRow(int row)
@@ -251,12 +261,13 @@ sealed partial class ServerPlainPage : ServerPage
         askText.Text = Servers.QuestionText;
         askTitle.Visible = Servers.HasFields;
         askText.Visible = !Servers.HasFields;
-        (yes.Text, no.Text) = (Servers.YesText, Servers.NoText);
+        (yes.Text, no.Text, also.Text) = (Servers.YesText, Servers.NoText, Servers.AlsoText);
+        also.Visible = also.Text.Length > 0;
         if (!Servers.HasFields) { no.GrabFocus(); return; }
         nameEdit.MaxLength = Servers.NameRoom;
         (nameEdit.Text, addressEdit.Text) = (Servers.NameText, Servers.AddressText);
         StreamingChanged();
-        nameEdit.GrabFocus();
+        if (Servers.AtFiles) filesSet.GrabFocus(); else nameEdit.GrabFocus();
     }
 
     internal override void StreamingChanged() => nameEdit.Secret = addressEdit.Secret = Servers.Streaming();

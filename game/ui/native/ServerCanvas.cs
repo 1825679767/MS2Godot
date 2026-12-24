@@ -22,9 +22,9 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
 
     readonly ServerWindow win;
     readonly NativeWindowArt boxArt;
-    readonly Part[] rows = new Part[ServerWindow.MostRows], buttons = new Part[Buttons.Length], fields = new Part[2], answers = new Part[2];
+    readonly Part[] rows = new Part[ServerWindow.MostRows], buttons = new Part[Buttons.Length], fields = new Part[2], answers = new Part[3];
     DrawLayer back, light, sweep, front, note, track, ring, shade, ask, askRing;
-    Part up, down, thumb;
+    Part up, down, thumb, files, filesSet;
     bool boxClosed;
 
     public ServerCanvas(ServerWindow win, UiAssets assets, NativeWindowArt art, NativeWindowArt boxArt, Action<string> missing)
@@ -115,11 +115,23 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         shade = NewLayer();
         ask = NewLayer();
         for (int i = 0; i < fields.Length; i++) fields[i] = NewPart(Input, (int)ServerSpot.Name + i, p => DrawPicture(p.Layer, InputOf(p.Frame), At(win.BoxOf((ServerSpot)p.Index).X, win.BoxOf((ServerSpot)p.Index).Y)));
-        for (int i = 0; i < answers.Length; i++) answers[i] = NewPart(Small, (int)ServerSpot.Yes + i, DrawButton);
+        files = NewPart(Input, (int)ServerSpot.Files, DrawFiles);
+        filesSet = NewPart(Small, (int)ServerSpot.FilesSet, DrawButton);
+        for (int i = 0; i < answers.Length; i++) answers[i] = NewPart(Small, (int)ServerSpot.Also + i, DrawButton);
         askRing = NewLayer();
     }
 
     NativePicture InputOf(int frame) => pics.Stretch(Input, (float)win.BoxOf(ServerSpot.Name).W, (float)ServerWindow.FieldHeight, "face", static (n, _) => n == null, frame);
+
+    static NativePicture FilesBox(NativePictures p, int frame) =>
+        p.Stretch(Input, (float)(ServerWindow.AskWidth - ServerWindow.FieldX - 26 - ServerWindow.FilesSetWidth - ServerWindow.FilesGap), (float)ServerWindow.FieldHeight, "face", static (n, _) => n == null, frame);
+
+    void DrawFiles(Part p)
+    {
+        var box = win.BoxOf(ServerSpot.Files);
+        DrawPicture(p.Layer, FilesBox(pics, p.Frame), At(box.X, box.Y));
+        Put(p.Layer, Plain, win.List.FilesText, box.X + 10, box.Y, box.W - 20, box.H);
+    }
 
     string StateOf(ServerSpot part, int row = 0) => !win.Enabled(part) ? "disabled" : win.Hover != (part, row) ? "up" : win.Pressed == (part, row) ? "down" : "over";
 
@@ -231,7 +243,14 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         Put(l, Large, list.NameOf(row), name.X, top, room, high, main);
         Put(l, Fine, list.AddressOf(row), name.X, top + high - 1, address, low, sub);
         if (markWidth > 0) Put(l, Fine, mark, name.X + (lower ? address : whole) + 12, lower ? top + high - 1 : top + 2, markWidth, lower ? low : high, on ? Hex(0x5c4a10) : Gold);
-        Put(l, Fine, list.KindText(row), game.X, box.Y, game.W, box.H, main);
+        // the server's own game files stand under its version, on the line of the address
+        string files = list.FilesOf(row);
+        if (files.Length == 0) Put(l, Fine, list.KindText(row), game.X, box.Y, game.W, box.H, main);
+        else
+        {
+            Put(l, Fine, list.KindText(row), game.X, top, game.W, high, main);
+            Put(l, Fine, files, game.X, top + high - 1, game.W, low, sub);
+        }
         // the bars stand at the end, the words before them
         double bars = signal.X + signal.W - (3 * Pitch + 5), words = bars - 10 - signal.X, y = box.Y + (box.H - 20) / 2;
         DrawPicture(l, Unlit(pics), At(bars, y));
@@ -264,7 +283,7 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         var t = First(whole);
         string label = part switch
         {
-            ServerSpot.Yes => win.List.YesText, ServerSpot.No => win.List.NoText,
+            ServerSpot.FilesSet => win.List.FilesButton, ServerSpot.Also => win.List.AlsoText, ServerSpot.Yes => win.List.YesText, ServerSpot.No => win.List.NoText,
             _ => win.List.Text(part switch
             {
                 ServerSpot.Add => LaunchText.Add, ServerSpot.Edit => LaunchText.Edit, ServerSpot.Remove => LaunchText.Remove, ServerSpot.Refresh => LaunchText.Refresh,
@@ -309,6 +328,7 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         {
             foreach (var p in fields) Hide(p);
             foreach (var p in answers) Hide(p);
+            Hide(files); Hide(filesSet);
             return;
         }
         RenderingServer.CanvasItemAddRect(shade.Id, R(win.Screen), Shade, false);
@@ -326,15 +346,20 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
                 Put(ask, Plain, list.Text(part == ServerSpot.Name ? LaunchText.Name : LaunchText.Address), box.X + 24, f.Y, f.X - box.X - 36, f.H);
                 Show(fields[part - ServerSpot.Name], win.Focus == part ? "focused" : win.Hover.Part == part ? "over" : "default");
             }
-            var last = win.BoxOf(ServerSpot.Address);
-            if (list.Error.Length > 0) Paragraph(ask, Over(OfBox("m_errorMsg"), box.X + 24, last.Bottom + 6, box.W - 48, ServerWindow.ErrorHeight), list.Error, Hex(0xff5f5f));
+            var own = win.BoxOf(ServerSpot.Files);
+            Put(ask, Plain, list.Text(LaunchText.Files), box.X + 24, own.Y, own.X - box.X - 36, own.H);
+            Show(files, win.Hover.Part == ServerSpot.Files ? "over" : "default");
+            Show(filesSet, StateOf(ServerSpot.FilesSet));
+            string said = list.Error.Length > 0 ? list.Error : list.Hint;
+            if (said.Length > 0) Paragraph(ask, Over(OfBox("m_errorMsg"), box.X + 24, own.Bottom + 6, box.W - 48, ServerWindow.ErrorHeight), said, list.Error.Length > 0 ? Hex(0xff5f5f) : Hex(0xc8ccd2));
         }
         else
         {
             foreach (var p in fields) Hide(p);
+            Hide(files); Hide(filesSet);
             Paragraph(ask, Over(OfBox("m_msg"), box.X + 24, box.Y + top + 6, box.W - 48, box.H - top - ServerWindow.AskFoot - 12), list.QuestionText, Colors.White);
         }
-        foreach (var p in answers) Show(p, StateOf((ServerSpot)p.Index));
+        foreach (var p in answers) if ((ServerSpot)p.Index != ServerSpot.Also || win.HasAlso) Show(p, StateOf((ServerSpot)p.Index)); else Hide(p);
     }
 
     /// <summary>How the letters in the dialog's fields are drawn, for the text fields over them.</summary>

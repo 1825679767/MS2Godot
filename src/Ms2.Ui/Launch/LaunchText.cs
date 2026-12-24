@@ -26,7 +26,11 @@ public static class LaunchText
         Checking = P + "checking", Up = P + "up", Down = P + "down", Ms = P + "ms", LastPlayed = P + "last", Empty = P + "empty", EmptyHint = P + "empty_hint",
         AskRemove = P + "ask_remove", AskQuit = P + "ask_quit", AskDown = P + "ask_down", Streamer = P + "streamer", NoName = P + "no_name", NoAddress = P + "no_address",
         OneColon = P + "one_colon", NoHost = P + "no_host", HostSpaces = P + "host_spaces", BadPort = P + "bad_port", Gone = P + "gone",
-        NotSaved = P + "not_saved", NotRead = P + "not_read", Choose = P + "choose";
+        NotSaved = P + "not_saved", NotRead = P + "not_read", Choose = P + "choose",
+        Files = P + "files", FilesDefault = P + "files_default", FilesPick = P + "files_pick", FilesOwn = P + "files_own", FilesHint = P + "files_hint",
+        FilesChecking = P + "files_checking", FilesOf = P + "files_of", FilesNone = P + "files_none", FilesGone = P + "files_gone", FilesNoXml = P + "files_no_xml",
+        FilesNoModel = P + "files_no_model", FilesUnread = P + "files_unread", AskGlobal = P + "ask_global", AskKorean = P + "ask_korean",
+        Restarting = P + "restarting", AskClose = P + "ask_close", Close = P + "close", NotStarted = P + "not_started";
 
     /// <summary>The text of a key as the tables of the page have it; the English when they do not.</summary>
     public static string Of(string key, Func<string, string> tables = null)
