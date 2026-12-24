@@ -904,6 +904,32 @@ public partial class MovementSyncCheck : Node3D
         return StandCell("a fall-return cube", 150, 7, null, out _) == ShapeTag.CellOf(1000, 0, 0) && survival;
     }
 
+    /// <summary>StateClimb::FUN_1417bc010: the climb's rays meet groups 0 and 9, on a survival field of the global client group 9 alone.</summary>
+    bool ClimbGroups()
+    {
+        var probe = typeof(Player).GetProperty("Probe", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        bool ok = true;
+        foreach (int group in new[] { 0, 9 })
+        {
+            var bodies = new FieldBodies();
+            AddChild(bodies);
+            var wall = bodies.Create(1u, 0, group);
+            var at = new Vector3(1000, 0, 3000);
+            bodies.Add(wall, new BoxShape3D { Size = new Vector3(150, 300, 150) }, new Transform3D(Basis.Identity, at + new Vector3(0, 150, 100)), new ShapeTag(""));
+            runner.TestMove(new Transform3D(Basis.Identity, at), Vector3.Back * 50f);   // the new body enters the space with a motion test
+            foreach (bool? survival in new bool?[] { null, false, true })
+            {
+                runner.SurvivalGround = survival is { } s ? () => s : null;
+                bool met = ((Ms2Godot.Movement.ClimbProbe)probe.GetValue(runner)).WallNormal(at, Vector3.Back) != null, want = group == 9 || survival != true;
+                if (met != want) { ok = false; GD.Print($"movement sync check: climb ray, wall of group {group}, survival field {survival}: met {met}, want {want}: FAIL"); }
+            }
+            RemoveChild(bodies);
+            bodies.QueueFree();
+        }
+        runner.SurvivalGround = null;
+        return ok;
+    }
+
     int StandCell(string what, float height, int fallReturn, System.Func<bool> survival, out float y)
     {
         runner.SurvivalGround = survival;
@@ -932,7 +958,7 @@ public partial class MovementSyncCheck : Node3D
 
     void Run()
     {
-        bool fallCell = FallReturnCell();
+        bool fallCell = FallReturnCell() & ClimbGroups();
         runner.CameraYaw = Mathf.Pi / 2;
         int right = Walk(new Vector2(1, 0)), forward = Walk(new Vector2(0, 1));
         bool dir = right == 8 && forward == 13;
