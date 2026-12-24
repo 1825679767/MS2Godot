@@ -83,5 +83,7 @@ public partial class HudScene
         ShowChat();
         ShowMinimap();
         ShowExpBars();
+        ShowParty();
+        ShowQuestGuide();
     }
 }

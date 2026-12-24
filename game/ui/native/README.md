@@ -27,8 +27,9 @@ These scenes do not touch the Flash UI path (`LoginScene`, `HudScene`).
 
 ## Parts of the live HUD
 
-The own buffs, the target bar, the minimap, the exp bars and the main bar are drawn natively in the game itself. They follow the
-option "Original windows" while the game runs, and the original's part is shown when the player's files lack a piece.
+The own buffs, the target bar, the minimap, the exp bars, the main bar, the quest tracker and the party frames are drawn natively in
+the game itself. They follow the option "Original windows" while the game runs, and the original's part is shown when the player's
+files lack a piece.
 
 - State: `src/Ms2.Ui/Hud/Native*.cs`, without Godot. A `Reel` holds the frame a clip of the movie would show; the places, sizes and
   alphas of that frame are read from the player's movie file (`PartTrack`). The controller is the same for both forms.

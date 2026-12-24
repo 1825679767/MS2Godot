@@ -370,7 +370,7 @@ public sealed class NativeMainInfo : NativeHudPart
 
     public override RectD PlaceOf(object hit) => hit == LeaveButton ? LeaveBox : HexBox;
 
-    protected override void Pointed(object hit)
+    protected override void HoverChanged(object hit)
     {
         pointed = hit;
         if (LeaveInUse) RunLeave(hit == LeaveButton ? LeaveOver : LeaveUp);

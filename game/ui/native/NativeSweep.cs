@@ -14,7 +14,10 @@ public sealed class NativeSweep
     {
         /// <summary>The shape it shows through, null for a picture no mask covers.</summary>
         public Vector2[] Mask;
-        public NativePicture Picture;
+        /// <summary>What it shows: one picture, or those of a clip with frames of its own, which plays from the frame it comes in on.</summary>
+        public NativePicture[] Pictures;
+        public int First;
+        public NativePicture At(int frame) => Pictures[Pictures.Length == 1 ? 0 : Math.Max(0, frame - First) % Pictures.Length];
         public bool Add;
         public (Transform2D Xf, Color Mul)[] Frames;
         /// <summary>What each frame adds to the picture's colours, null when none does. <see cref="Draw"/> has no use for it: a canvas
@@ -25,6 +28,27 @@ public sealed class NativeSweep
     public readonly List<Part> Parts = new();
     public int Frames;
     public double Fps;
+
+    /// <summary>One frame alone, for a clip that plays once: the pictures no mask covers.</summary>
+    public void DrawFrame(DrawLayer layer, int frame, Vector2 at = default)
+    {
+        foreach (var part in Parts)
+        {
+            if (part.Mask != null || frame >= part.Frames.Length) continue;
+            var (xf, mul) = part.Frames[frame];
+            if (mul.A <= 0) continue;
+            foreach (var q in part.At(frame).Quads)
+                if (q.Tex != null) Whole(layer, q, q.Turned ? xf * q.Xf : xf, mul, at);
+        }
+    }
+
+    static void Whole(DrawLayer layer, in PictureQuad q, Transform2D to, Color mul, Vector2 at)
+    {
+        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
+        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
+        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
+        layer.Pages.Add(q.Tex);
+    }
 
     /// <summary>Issues every frame into <paramref name="layer"/>, moved by <paramref name="at"/>; with <paramref name="add"/> only the
     /// parts of that blend mode.</summary>
@@ -39,17 +63,14 @@ public sealed class NativeSweep
                 if (f >= part.Frames.Length || add is { } only && part.Add != only) continue;
                 var (xf, mul) = part.Frames[f];
                 if (mul.A <= 0) continue;
-                foreach (var q in part.Picture.Quads)
+                foreach (var q in part.At(f).Quads)
                 {
                     if (q.Tex == null) continue;
                     var to = q.Turned ? xf * q.Xf : xf;
                     if (part.Mask == null)
                     {
                         Slice();
-                        RenderingServer.CanvasItemAddSetTransform(layer.Id, new Transform2D(to.X, to.Y, to.Origin + at));
-                        q.Tex.DrawRectRegion(layer.Id, q.Dst, q.Src, mul * q.Mul);
-                        RenderingServer.CanvasItemAddSetTransform(layer.Id, Transform2D.Identity);
-                        layer.Pages.Add(q.Tex);
+                        Whole(layer, q, to, mul, at);
                         continue;
                     }
                     var corners = new[] { to * q.Dst.Position, to * new Vector2(q.Dst.End.X, q.Dst.Position.Y), to * q.Dst.End, to * new Vector2(q.Dst.Position.X, q.Dst.End.Y) };
@@ -88,10 +109,10 @@ public sealed partial class NativePictures
     {
         if (!sweeps.TryGetValue(symbol, out var s)) sweeps[symbol] = s = ReadSweep(symbol);
         if (added && s.Parts.Exists(p => !p.Add)) Fail(symbol + ": a picture that is not added");
-        if (!preparing) foreach (var p in s.Parts)
+        if (!preparing) foreach (var part in s.Parts) foreach (var p in part.Pictures)
         {
-            if (!p.Picture.Ready) p.Picture.TakeTextures(Page);
-            if (p.Picture.Left.Count > 0) Fail(symbol + ": " + p.Picture.Left[0]);
+            if (!p.Ready) p.TakeTextures(Page);
+            if (p.Left.Count > 0) Fail(symbol + ": " + p.Left[0]);
         }
         return s;
     }
@@ -106,11 +127,21 @@ public sealed partial class NativePictures
         foreach (var c in Kids(sym))
         {
             if (c.Clip >= 0) { mask = Outline(f.Scope.Symbol(c.Id), c.Xf); until = c.Clip; continue; }
-            if (c.Id < 0) { Fail(symbol + ": a part of another movie"); continue; }
-            var picture = new NativePicture();
-            // its own scale goes along for a picture with a grid, whose corners that scale leaves as they are
-            new Walker { Owner = this, To = picture }.Symbol(f.Scope, c.Id, 0, Transform2D.Identity, c.Xf, Colors.White, false, null, null, 0);
-            if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+            var (scope, id, count) = (f.Scope, c.Id, 1);
+            if (id < 0)         // a clip of the shared library, placed by its class: it has no script and plays its frames
+            {
+                if (FoundClass(c.Class) is not { } shared) { Fail(symbol + ": no class " + c.Class); continue; }
+                (scope, id) = shared;
+                count = Math.Max(1, (int?)scope.Symbol(id)?["timeline"]?["frames"] ?? 1);
+            }
+            var pictures = new NativePicture[count];
+            for (int i = 0; i < count; i++)
+            {
+                var picture = pictures[i] = new NativePicture();
+                // its own scale goes along for a picture with a grid, whose corners that scale leaves as they are
+                new Walker { Owner = this, To = picture }.Symbol(scope, id, i, Transform2D.Identity, c.Xf, Colors.White, false, null, null, 0);
+                if (picture.Left.Count > 0) Fail(symbol + ": " + picture.Left[0]);
+            }
             var frames = new (Transform2D, Color)[Math.Min(s.Frames - 1, c.Last) + 1];
             Color[] adds = null;
             var none = new Color(0, 0, 0, 0);
@@ -127,7 +158,7 @@ public sealed partial class NativePictures
                 frames[i] = (xf, i < c.First || !shown ? Colors.Transparent : col);
                 if (plus != none) (adds ??= new Color[frames.Length])[i] = plus;
             }
-            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Picture = picture, Add = c.Add, Frames = frames, Adds = adds });
+            s.Parts.Add(new NativeSweep.Part { Mask = c.Depth <= until ? mask : null, Pictures = pictures, First = c.First, Add = c.Add, Frames = frames, Adds = adds });
         }
         return s;
     }

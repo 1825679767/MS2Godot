@@ -138,7 +138,12 @@ public partial class TouchHudDriver
         {
             for (var each = TapIcon(MenuMiddle(ListEntry().Button)); each.MoveNext();) yield return each.Current;
             Check(OpenLists() == 1, $"{what}: a tap opens {OpenLists()} lists");
-            var at = Rows()[0];
+            // folded, the compact panel has its strip in place of the rows
+            var rows = Rows();
+            if (rows.Count == 0 && Guide.Part?.Strip is { } strip) rows.Add(QuestTouch(strip).GetCenter());
+            Check(rows.Count > 0, $"{what}: neither a quest nor the strip is up");
+            if (rows.Count == 0) yield break;
+            var at = rows[0];
             Check(OwnerAt(at) == TouchOwner.Ui, $"{what}: a finger on a quest is {OwnerAt(at)}");
             Finger(0, at, true);
             yield return 3;

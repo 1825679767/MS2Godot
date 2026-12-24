@@ -34,9 +34,12 @@ public abstract class NativeHudPart : IDrawn
         host.Invoke(clip, "addChild", Root);
         Listen("rollOver", () => { inside = true; Over(); });
         Listen("mouseMove", () => { inside = true; Over(); });
-        Listen("rollOut", () => { inside = false; HideTip(); });
-        Listen("click", () => { if (UnderMouse() is { } hit) Clicked(hit); });
+        Listen("rollOut", () => { inside = false; HideTip(); HoverChanged(null); });
+        Listen("click", Click);
     }
+
+    /// <summary>A click on the part; it goes to what is under the mouse.</summary>
+    protected virtual void Click() { if (UnderMouse() is { } hit) Clicked(hit); }
 
     /// <summary>Calls <paramref name="then"/> with each of the sprite's events of that name.</summary>
     protected void Listen(string type, Action then) =>
@@ -74,9 +77,6 @@ public abstract class NativeHudPart : IDrawn
     /// <summary>The mouse clicked on <paramref name="hit"/>; a part whose press can begin on something else looks at that first.</summary>
     protected virtual void Clicked(object hit) => Press(hit);
 
-    /// <summary>The mouse came onto <paramref name="hit"/>, or left all of the part's things (null), for a button that lights up.</summary>
-    protected virtual void Pointed(object hit) { }
-
     /// <summary>The tooltip the mouse shows over <paramref name="hit"/>, null for none; a view without a mouse shows it its own way.</summary>
     public abstract AsTooltip TooltipOf(object hit);
 
@@ -105,20 +105,45 @@ public abstract class NativeHudPart : IDrawn
         if (inside) Host.RT.Guard("tooltip of", GetType().Name, this, static p => p.Over());
     }
 
-    object UnderMouse()
+    protected object UnderMouse()
     {
         var (x, y) = Root.GlobalToLocal(Host.Player.MouseX, Host.Player.MouseY);
         return At(x, y);
     }
 
+    /// <summary>The mouse stands over another hit, null when it left the part.</summary>
+    protected virtual void HoverChanged(object hit) { }
+
     void Over()
     {
         var at = UnderMouse();
         if (ReferenceEquals(at, tipOf)) return;
+        if (tipOf != null && at != null && ReferenceEquals(TipOwnerOf(at), TipOwnerOf(tipOf)))
+        {
+            tipOf = at;
+            HoverChanged(at);
+            return;
+        }
         HideTip();
+        HoverChanged(at);
         if (at == null) return;
+        ShowTip(at);
+    }
+
+    /// <summary>The tooltip of what the mouse is over may be another one now.</summary>
+    protected void TipAgain()
+    {
+        if (tipOf is not { } at) return;
+        HideTip();
+        ShowTip(at);
+    }
+
+    /// <summary>Whose tooltip it is: it stays while the mouse goes from one hit to another of the same owner.</summary>
+    protected virtual object TipOwnerOf(object hit) => hit;
+
+    void ShowTip(object at)
+    {
         tipOf = at;
-        Pointed(at);
         if (TooltipOf(at) is not { } tip) return;
         var of = TooltipPlaceOf(at);
         var (gx, gy) = Root.LocalToGlobal(of.X, of.Y);
@@ -126,10 +151,13 @@ public abstract class NativeHudPart : IDrawn
             Host.Obj(("x", gx), ("y", gy), ("width", of.W), ("height", of.H)) });
     }
 
-    /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves).</summary>
+    /// <summary>The tooltip goes when it is that of <paramref name="of"/> (which leaves), and nothing counts as under the mouse until
+    /// it is looked for again.</summary>
     protected void HideTip(object of)
     {
-        if (ReferenceEquals(of, tipOf)) HideTip();
+        if (tipOf == null || !ReferenceEquals(of, TipOwnerOf(tipOf))) return;
+        HideTip();
+        HoverChanged(null);
     }
 
     /// <summary>The tooltip of <paramref name="of"/> goes, and comes back only when the mouse was elsewhere (it was pressed).</summary>
@@ -142,7 +170,6 @@ public abstract class NativeHudPart : IDrawn
     {
         if (tipOf == null) return;
         tipOf = null;
-        Pointed(null);
         Host.Player.External?.Invoke("Tooltip", new[] { "destroyTooltip", Rt.Box(TooltipId) });
     }
 }

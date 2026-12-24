@@ -183,7 +183,7 @@ public sealed class NativeBarControls : NativeHudPart
     internal string BindingOf(NativeSlot s) =>
         MainPlayerInfoController.SlotBag + "." + slots.Row.IndexOf(s).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    protected override void Pointed(object hit)
+    protected override void HoverChanged(object hit)
     {
         if (pointed is NativeSlot left) left.SetOver(false);
         if (hit is NativeSlot on) on.SetOver(true);

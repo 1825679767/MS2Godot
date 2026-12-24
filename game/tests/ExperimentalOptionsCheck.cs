@@ -84,6 +84,7 @@ public partial class ExperimentalOptionsDriver : Node
         (TouchOptions.SizeKey, 120, TouchOptions.SizeDefault),
         (TouchOptions.OpacityKey, 60, TouchOptions.OpacityDefault),
         (TouchOptions.MenuSideKey, (int)TouchOptions.MenuSide.Skills, (int)TouchOptions.MenuSide.Stick),
+        (TouchOptions.CompactKey, (int)TouchOptions.Mode.On, (int)TouchOptions.Mode.Auto),
         (TouchOptions.CompactControlsKey, (int)TouchOptions.Mode.Off, (int)TouchOptions.Mode.Auto),
         ("pad_dead_zone", 30, PadOptions.DeadZoneDefaultPercent),
         ("pad_rumble_strength", 40, PadOptions.RumbleDefaultPercent),
@@ -199,6 +200,7 @@ public partial class ExperimentalOptionsDriver : Node
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
         TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
+        TouchOptions.CompactKey => (int)Settings.TouchCompact,
         TouchOptions.CompactControlsKey => (int)Settings.TouchCompactControls,
         "pad_dead_zone" => Settings.PadDeadZone,
         "pad_rumble_strength" => Settings.PadRumbleStrength,
@@ -765,6 +767,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetValue(Control(TouchOptions.SizeKey), 120f);
         c.SetValue(Control(TouchOptions.OpacityKey), 60f);
         c.SetSelectedIndex(Control(TouchOptions.MenuSideKey), 1);
+        c.SetSelectedIndex(Control(TouchOptions.CompactKey), 1);
         c.SetSelectedIndex(Control(TouchOptions.CompactControlsKey), 2);
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
@@ -805,6 +808,7 @@ public partial class ExperimentalOptionsDriver : Node
         Eq(TouchOptions.SizeKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.SizeKey)) ?? -1f), changed ? 120 : TouchOptions.SizeDefault);
         Eq(TouchOptions.OpacityKey, (int?)System.MathF.Round(c.GetValue(Control(TouchOptions.OpacityKey)) ?? -1f), changed ? 60 : TouchOptions.OpacityDefault);
         Eq(TouchOptions.MenuSideKey, c.GetSelectedIndex(Control(TouchOptions.MenuSideKey)), changed ? 1 : 0);
+        Eq(TouchOptions.CompactKey, c.GetSelectedIndex(Control(TouchOptions.CompactKey)), changed ? 1 : 0);
         Eq(TouchOptions.CompactControlsKey, c.GetSelectedIndex(Control(TouchOptions.CompactControlsKey)), changed ? 2 : 0);
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);

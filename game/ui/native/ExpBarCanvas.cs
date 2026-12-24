@@ -120,7 +120,7 @@ public sealed partial class ExpBarCanvas : NativeWindowCanvas
                 p.Maps[i] = new ShaderMaterial { Shader = ColorMap.ShaderOf(one.Add ? 1 : 0) };
                 RenderingServer.CanvasItemSetMaterial(l.Id, p.Maps[i].GetRid());
             }
-            DrawPicture(l, one.Picture, Vector2.Zero);       // the part's own blend is its layer's
+            DrawPicture(l, one.Pictures[0], Vector2.Zero);       // the part's own blend is its layer's
             SetPulse(p, i, 0);
         }
         return p;
