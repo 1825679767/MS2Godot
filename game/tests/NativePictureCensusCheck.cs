@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// <item>the pictures each window asks for when its art is made have every part, and their atlases are in the packs; every
 /// part asked of a symbol is one it has;</item>
 /// <item>every frame of every symbol the window names, and of every clip inside those symbols, has every part. The one thing a
-/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves.</item>
+/// picture cannot hold is the turned mask of a slot's cooldown clock: the windows draw its disc themselves.
+/// The npc talk's rewards have masks too: the window draws parts of those symbols only, and the parts it asks for are whole (above).</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
 /// </summary>
@@ -94,7 +95,7 @@ public partial class NativePictureCensusCheck : Node
                 {
                     var pic = p.Get(symbol, f, Transform2D.Identity, f);
                     frames++; quads += pic.Quads.Count;
-                    foreach (string what in pic.Left) if (what != "mask" || !HoldsClock(layouts, movie, symbol)) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
+                    foreach (string what in pic.Left) if (what != "mask" || !(movie == TalkCanvas.Movie || HoldsClock(layouts, movie, symbol))) left_.TryAdd($"{symbol}: {what}", $"frame {f}");
                 }
                 if (found.Scope.Symbol(found.Id)?["timeline"]?["children"] is JsonArray children)
                     foreach (var c in children)

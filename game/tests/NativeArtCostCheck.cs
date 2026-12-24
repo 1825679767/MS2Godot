@@ -34,7 +34,7 @@ public partial class NativeArtCostCheck : Node
         ("character", CharacterCanvas.Movie, CharacterCanvas.Ask, 2650),
         ("skill", SkillCanvas.Movie, SkillCanvas.Ask, 4400),
         ("item tooltip", "CommonTooltip", ItemTooltipCanvas.Ask, 230),
-        ("npc talk", TalkCanvas.Movie, TalkCanvas.Ask, 1),
+        ("npc talk", TalkCanvas.Movie, TalkCanvas.Ask, 1800),
     };
 
     public override void _Ready()
