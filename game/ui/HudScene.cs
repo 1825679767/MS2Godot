@@ -2076,6 +2076,8 @@ public partial class HudScene : Node, IUiStageHost
             return tip;
         };
         ChatLog.FieldChatLimited = () => live.FieldHasLimitContent(0x100);     // the field data's HasLimitContent(0x100)
+        ChatLog.SurvivalField = () => live.GlobalSurvivalKind;
+        ChatLog.OutOfGame = () => live.Me.Dead || SurvivalLocalObserving();
         // ShowChatBalloon (:2940): the line over its speaker, through the live field's balloon layer
         ChatLog.ChatBalloon = (name, text, type) => Ms2Godot.World.NpcEmoticons.Live?.Speakers?.Show(name, text, type);
         ChatLog.ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();

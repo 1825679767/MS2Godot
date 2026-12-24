@@ -1048,6 +1048,10 @@ public sealed class MessengerBrowser
     public Func<(int Kind, string Remaining)?> ChatPenalty = () => null;
     /// <summary>The field data's HasLimitContent(0x100); false until the HUD wires the current field's.</summary>
     public Func<bool> FieldChatLimited = () => false;
+    /// <summary>The own field's <see cref="Skills.SurvivalFieldRules.Kind"/> (a global session's Mushking Royale field), 0 for others.</summary>
+    public Func<int> SurvivalField = () => 0;
+    /// <summary>The own player is dead or watches another: on a survival field it can only whisper.</summary>
+    public Func<bool> OutOfGame = () => false;
     /// <summary>The hooks of the slash command functions (<see cref="UserCommands.Execute"/>).</summary>
     public readonly UserCommands.Hooks CommandHooks = new();
 
@@ -1082,7 +1086,17 @@ public sealed class MessengerBrowser
             }
             return 0;
         }
-        if (GmLevel() < UserCommands.GmCommandLevel && FieldChatLimited())
+        int survival = GmLevel() < UserCommands.GmCommandLevel ? SurvivalField() : 0;
+        if (survival != 0)      // instead of the field data's flag (the global unit_141274d10_uihelpers.cpp:1102-1128)
+        {
+            if (Model?.HasLocalPlayer != true) return 0;
+            if (!Skills.SurvivalFieldRules.ChatAllowed(survival, chat.Kind, OutOfGame()))
+            {
+                AddSystemLine(t.Common("s_field_limit_content_chat"), TalkKind.PartyNotice);
+                return 0;
+            }
+        }
+        else if (GmLevel() < UserCommands.GmCommandLevel && FieldChatLimited())
         {
             AddSystemLine(t.Common("s_field_limit_content_chat"), TalkKind.SystemNotice);
             return 0;
