@@ -12,17 +12,18 @@ public static class MessageBoxQueue
     /// <summary>GetMessageBoxLayer @0x14151f890: FindMessageBox(0x4e48), the loaded layer (null without one).</summary>
     public static MessageBoxController Layer { get; set; }
 
-    /// <summary>FUN_14151f150: show <paramref name="data"/> now; the box it replaces goes back to the queue.</summary>
+    /// <summary>FUN_14151f150: show <paramref name="data"/> now; the box it replaces goes back to the queue. It comes back as the
+    /// player left it (<see cref="MessageBoxData.Left"/>): the client opens it anew, so 7 typed into "how many to drop" is the whole
+    /// stack again after a party invite, and the next Enter drops it all.</summary>
     public static void Show(MessageBoxData data)
     {
         lock (Lock)
         {
             var cur = Current();
-            if (ShowNow(data) != 0 && cur != null)
-            {
-                Queue.AddLast(cur);
-                Layer?.StartInputGrace();      // this port's input grace for the box that took over (MessageBoxController.InputGraceMs)
-            }
+            var left = Layer?.StateOfShown();
+            if (ShowNow(data) == 0 || cur == null) return;
+            cur.Left = cur.KeepsTyped ? left : null;
+            Queue.AddLast(cur);
         }
     }
 
@@ -41,7 +42,10 @@ public static class MessageBoxQueue
             {
                 if (data.IsLive)
                 {
-                    if (ShowNow(data) != 0) return;
+                    if (ShowNow(data) == 0) { data = Queue.Count == 0 ? null : RemoveTail(); continue; }
+                    Layer?.PutBack(data);
+                    Layer?.StartInputGrace();      // it moved up by itself: what the player presses now was meant for the box before
+                    return;
                 }
                 else if (data.HasTimer)
                 {
@@ -256,6 +260,7 @@ public static class MessageBoxQueue
 public sealed class MessageBoxController : UiController
 {
     public override string Movie => "uimessagebox";
+    public override bool OpensKeyboard => true;
     public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "closeCurrent";
     protected override bool IsDialog => false;
@@ -324,24 +329,26 @@ public sealed class MessageBoxController : UiController
     /// <summary>The box shown now (GetCurrentBox @0x1419f8470).</summary>
     public MessageBoxData CurrentBox => data;
 
-    /// <summary>Milliseconds a box that took over a shown one ignores Enter, Space and clicks (0: none, as the client,
-    /// whose ShowMessage replaces the shown box with no wait). An addition of this port: a party invite or a notice that
-    /// arrives while the player confirms a shop or enchant box would else take the click or Enter meant for that box.
-    /// A box the player opened (nothing replaced, or opened from the player's own key or click on the box before it)
-    /// gets none, and a box on screen longer than this is never guarded.</summary>
+    /// <summary>Milliseconds a box that the player did not open ignores Enter, Space and clicks (0: none, as the client,
+    /// whose ShowMessage replaces the shown box with no wait). An addition of this port: a party invite that arrives while
+    /// the player confirms a shop box, the box that moves up when one is answered, runs out or is taken back, and the box an
+    /// answer opens would else take the click or Enter meant for the box before it (<see cref="Unasked"/>).
+    /// A box on screen longer than this is never guarded.</summary>
     public int InputGraceMs = DefaultInputGraceMs;
     public const int DefaultInputGraceMs = 250;
     /// <summary>The clock the grace is measured on, in ms (a test sets its own).</summary>
     public Func<long> NowMs = () => Environment.TickCount64;
-    long graceFromMs;       // when the box that took over opened
-    bool graceArmed;        // the box shown now took over another
-    int playerInput;        // > 0 while the player's own key or click runs on the shown box
+    long graceFromMs;       // when the guarded box opened
+    bool graceArmed;        // the box shown now came without the player asking for it
+    int playerInput;        // > 0 while a key or click runs on the shown box
+    long? answeredMs;       // when a box was answered last
+    int? secondsLeft;       // what the shown box's countdown said last
     /// <summary>The host's word that the player's own key, click or pad button came in just now (this frame or the one
-    /// before), anywhere in the UI: a box that takes over then is the player's (a confirm from a dialog's button while an
-    /// invite is up) and gets no grace. Null: only a key or click on the box itself counts.</summary>
+    /// before), anywhere in the UI: a box that opens then is the player's (a confirm from a dialog's button while an
+    /// invite is up) and gets no grace. Null: a box that opens with none up counts as the player's.</summary>
     public Func<bool> PlayerInputNow;
 
-    /// <summary>The shown box took over another less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
+    /// <summary>The shown box opened by itself less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
     /// are dropped (<see cref="ProcessKey"/>, and the host's mouse path).</summary>
     public bool InputGuarded
     {
@@ -354,11 +361,15 @@ public sealed class MessageBoxController : UiController
         }
     }
 
-    /// <summary>The box just shown took over a shown one (<see cref="MessageBoxQueue.Show"/>, <see cref="ShowIfIdle"/>): its
-    /// grace starts, unless the player's own key or click on the old box opened it.</summary>
+    /// <summary>Whether the box that opens now is one the player did not ask for in this moment: it follows an answer (the second
+    /// press of a double click or a second Enter comes right behind the first), or nothing the player pressed brought it.</summary>
+    bool Unasked(bool tookOver) =>
+        playerInput > 0 || answeredMs is { } at && NowMs() - at < InputGraceMs || !(PlayerInputNow?.Invoke() ?? !tookOver);
+
+    /// <summary>The grace of the box just shown starts.</summary>
     internal void StartInputGrace()
     {
-        if (data == null || playerInput > 0 || PlayerInputNow?.Invoke() == true) return;
+        if (data == null) return;
         graceArmed = true;
         graceFromMs = NowMs();
     }
@@ -375,41 +386,6 @@ public sealed class MessageBoxController : UiController
     /// word-wraps, and the next line is cut off) is cut back (a button both keys answer keeps " [Enter]") or left off. An
     /// addition of this port, off by default; a box already open keeps its labels.</summary>
     public bool KeyHints;
-
-    static string Hint(int button, MessageBoxData box) =>
-        (button == box.EnterButton ? " [Enter]" : "") + (button == box.EscapeButton ? " [Esc]" : "");
-
-    static readonly string[] ButtonNames = { "m_button0", "m_button1", "m_button2" };
-    static readonly string[] BothHints = { " [Enter] [Esc]", " [Enter]" };
-
-    bool Fits(object field, string text, double lines)
-    {
-        Host.Set(field, "text", text);
-        return Avm2.Rt.ToNumber(Host.Get(field, "numLines")) <= lines;
-    }
-
-    /// <summary>After the open: each button a key answers gets its hint after the label the open drew (the box's own, or the
-    /// label the movie's symbol carries where setButton does nothing: itemlock_confirm and itemlock_notify). A hinted label
-    /// that takes more lines of the button's text field than the label alone goes to the shorter hint, then to the label.
-    /// A button with no label or not shown gets none.</summary>
-    void FitKeyHints(MessageBoxData box)
-    {
-        if (MovieBox() is not { } clip) return;
-        for (int i = 0; i < 3; i++)
-        {
-            string hint = Hint(i, box);
-            if (hint.Length == 0 || Host.Child(ButtonNames[i], clip) is not { } button
-                || !Avm2.Rt.ToBoolean(Host.Get(button, "visible"))
-                || Host.Get(button, "textField") is not Avm2.AsObject field) continue;
-            string own = Avm2.Rt.ToString(Host.Get(field, "text")) ?? "";
-            if (own.Length == 0) continue;
-            double lines = Avm2.Rt.ToNumber(Host.Get(field, "numLines"));
-            string label = Fits(field, own + hint, lines) ? own + hint
-                : hint == BothHints[0] && Fits(field, own + BothHints[1], lines) ? own + BothHints[1] : own;
-            Host.Set(field, "text", label);
-            if (label != own) Host.Set(button, "label", label);
-        }
-    }
 
     /// <summary>The longest wait for the movie's OnEndClose before <see cref="EndOverdueFade"/> hides the layer anyway.</summary>
     public const int CloseFadeLimitMs = 500;      // the longest close tween (MessageBoxAlphaTween) is 350 ms
@@ -437,8 +413,8 @@ public sealed class MessageBoxController : UiController
     void HideLayer()
     {
         if (!HasRoot) return;
-        Host.Invoke(Host.Entity, "endClosingAll");
-        Host.SetVisible(Host.Entity, false);
+        form.EndClosing();
+        form.SetVisible(false);
     }
 
     /// <summary>The fade is over: hidden (<paramref name="hide"/>) or a new box took the layer; the draw layer follows.</summary>
@@ -648,14 +624,89 @@ public sealed class MessageBoxController : UiController
 
     bool HasRoot => Host?.Entity != null;     // m_30
 
+    /// <summary>The engine's own window, null for the movie alone. A box it does not take is drawn by the movie.</summary>
+    public IMessageBoxForm Native;
+    readonly MessageBoxMovieForm movie;
+    IMessageBoxForm form;      // the one that draws the shown box, or the last one
+
+    public MessageBoxController() => form = movie = new MessageBoxMovieForm(() => Host);
+
+    /// <summary>The engine's window draws the shown box, or the one that closes.</summary>
+    public bool DrawnNative => form != movie;
+
+    /// <summary>Another form takes over: what the last one still draws goes.</summary>
+    void TakeForm(IMessageBoxForm next)
+    {
+        if (next == form) return;
+        form.EndClosing();
+        form.SetVisible(false);
+        form = next;
+    }
+
+    IMessageBoxForm FormFor(MessageBoxData box) => Native?.Takes(box) == true ? Native : movie;
+
+    /// <summary>The engine's window is given up: the movie draws from now on. A box that waits for its answer opens again there, unless
+    /// the window goes with the whole layer.</summary>
+    public void DropNative(bool openAgain = true)
+    {
+        Native = null;
+        if (DrawnNative) Redraw(movie, openAgain);
+    }
+
+    /// <summary>What decides which form draws a box was changed (an option of the player): the box that is up changes over at once.</summary>
+    public void ChooseForm()
+    {
+        if (data != null && HasRoot && FormFor(data) is var next && next != form) Redraw(next, true);
+    }
+
+    /// <summary>The shown box goes from its form to another as it is: what was typed, checked and chosen in it, and the seconds it has
+    /// left. It is the same box, so there is no answer, no sound and no change of the keys.</summary>
+    void Redraw(IMessageBoxForm next, bool openAgain)
+    {
+        var state = StateOfShown();
+        if (state != null)
+        {
+            endCloseSeen = false;
+            inCloseCall = true;
+            try { form.Close(data.Id, 1); }      // without an answer; its line gives the keys back
+            finally { inCloseCall = false; }
+        }
+        TakeForm(next);
+        if (state is not { } kept || !openAgain) return;
+        // the countdown goes on from the second it showed; the box itself keeps its times
+        var box = data;
+        var (seconds, armed) = (box.Timer.Sec, box.Timer.Armed);
+        if (secondsLeft is { } left) (box.Timer.Sec, box.Timer.Armed) = (left, -1);
+        form.Open(box, FieldsOf(box), KeyHints);
+        (box.Timer.Sec, box.Timer.Armed) = (seconds, armed);
+        if (data != box) return;        // its time was up as it opened
+        form.SetVisible(true);
+        form.Restore(form.Current, kept);
+    }
+
+    /// <summary>What the player did in the shown box so far, null without one.</summary>
+    internal BoxState? StateOfShown() => data != null && HasRoot && form.Current is { } shown ? form.StateOf(shown) : null;
+
+    /// <summary>The box that came back from the queue takes what stood in it when another one took its place.</summary>
+    internal void PutBack(MessageBoxData box)
+    {
+        var left = box.Left;
+        box.Left = null;
+        if (left is { } state && data == box && form.Current is { } shown) form.Restore(shown, state);
+    }
+
+    Dictionary<string, object> FieldsOf(MessageBoxData box) =>
+        box.FillObj(MessageBoxQueue.AllModaless(), RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
+
     /// <summary>ShowMessage @0x1419f7ff0.</summary>
     public int ShowMessage(MessageBoxData box)
     {
         if (!HasRoot) return 0;
         if (IsSameBox(box)) return 0;
         closing = false;
-        if (!IsIdle) CloseCurrent(0, replacing: true);
-        Open(box);
+        bool tookOver = !IsIdle;
+        if (tookOver) CloseCurrent(0, replacing: true);
+        Open(box, tookOver);
         return 1;
     }
 
@@ -671,7 +722,7 @@ public sealed class MessageBoxController : UiController
         if (HasRoot)
         {
             closing = true;
-            Host.Invoke(Host.Entity, "closeAll", result);
+            form.CloseAll(result);
         }
         KeyInput.MoveAndAttack(true, TypeId);      // FUN_1419f88e0(1) (uimessagebox.cpp:597), with or without the movie
     }
@@ -681,14 +732,13 @@ public sealed class MessageBoxController : UiController
     {
         if (IsIdle) return;
         CloseCurrent(0, replacing: true);
-        Open(box);
-        StartInputGrace();
+        Open(box, true);
     }
 
     /// <summary>UpdateErrorMessage @0x1419f82b0.</summary>
     public void UpdateErrorMessage(string text)
     {
-        if (HasRoot) Host.Invoke(Host.Entity, "onProcessFunction", "updateErrorMsg", text);
+        if (HasRoot) form.SetError(text);
     }
 
     /// <summary>UpdateMessage @0x1419f8370.</summary>
@@ -696,7 +746,7 @@ public sealed class MessageBoxController : UiController
     {
         if (!HasRoot) return;
         if (data != null) data.Msg = text;
-        Host.Invoke(Host.Entity, "onProcessFunction", "updateMsg", text);
+        form.SetMessage(text);
     }
 
     /// <summary>IsSameBox @0x1419f84c0: the same non-empty tag, or the same callback.</summary>
@@ -709,11 +759,13 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>FUN_1419f8ec0: the layer comes to the front, the box's sound plays, "gameexit" ref-counts the banner
     /// advertising dialog (uimessagebox.cpp:745-750), FillObj goes to the movie's open, and the layer shows.</summary>
-    void Open(MessageBoxData box)
+    void Open(MessageBoxData box, bool tookOver)
     {
         count = 1;
         data = box;
         graceArmed = false;
+        secondsLeft = null;
+        if (Unasked(tookOver)) StartInputGrace();
         EndFade(false);       // a box that opens in the fade takes the layer as it is (drawn)
         if (box.Sound.Length > 0) PlaySound(box.Sound);
         if (data == null) return;
@@ -722,10 +774,11 @@ public sealed class MessageBoxController : UiController
         bool allModaless = MessageBoxQueue.AllModaless();
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
-        var obj = data.FillObj(allModaless, RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
-        Host.Invoke(Host.Entity, "open", obj);
-        if (KeyHints) FitKeyHints(data);
+        var obj = FieldsOf(data);
+        TakeForm(FormFor(data));
+        form.Open(data, obj, KeyHints);
         SetShown(true);
+        if (graceArmed) StartInputGrace();     // from when the box stands there: a slow open would use the time up, and the presses made in it come after it
     }
 
     /// <summary>UI id 0x4e48, vfunc_48: the layer this box takes in s_keyInput.</summary>
@@ -735,7 +788,7 @@ public sealed class MessageBoxController : UiController
     void SetShown(bool visible, bool replacing = false)
     {
         KeyBlock(!visible);
-        if (visible || replacing) Host.SetVisible(Host.Entity, visible);
+        if (visible || replacing) form.SetVisible(visible);
         else HideLayer();
         MessageBoxQueue.NotifyShownChanged();
     }
@@ -802,18 +855,15 @@ public sealed class MessageBoxController : UiController
             inCloseCall = true;
             object ret;
             int movieResult = result == 0 && !CloseFade && !replacing ? 1 : result;
-            try { ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, movieResult); }
+            try { ret = form.Close(data.Id, movieResult); }
             finally { inCloseCall = false; }
-            // closeCurrent(id, 0) runs the box's close tween (closeTarget(box, true)); any other result, or a box that is
-            // not the movie's current one, closes it at once, and a box not drawn ends its close in the call (OnEndClose)
-            tweening = movieResult == 0 && ret is Avm2.AsObject && !endCloseSeen;
+            tweening = movieResult == 0 && ret != null && !endCloseSeen;
             clip = ret;
-            if (data.Modaless && ret is Avm2.AsObject boxClip)
-                MessageBoxData.SaveModalessPosition(
-                    (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "x")),
-                    (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "y")),
-                    (float)Host.Player.StageW,
-                    (float)Host.Player.StageH);
+            if (data.Modaless && ret != null)
+            {
+                var (x, y) = form.PlaceOf(ret);
+                MessageBoxData.SaveModalessPosition((float)x, (float)y, (float)Host.Player.StageW, (float)Host.Player.StageH);
+            }
         }
         ResetAfterClose(tweening, clip, replacing);
     }
@@ -840,7 +890,10 @@ public sealed class MessageBoxController : UiController
         if (string.Equals(name, "OnChangeTime", StringComparison.OrdinalIgnoreCase))
         {
             if (data != null && args.Length >= 1)
-                data.OnChangeTime(HasRoot, (int)Avm2.Rt.ToNumber(args[0]), text => Host.Invoke(Host.Entity, "onProcessFunction", "updateMsg", text));
+            {
+                secondsLeft = (int)Avm2.Rt.ToNumber(args[0]);
+                data.OnChangeTime(HasRoot, secondsLeft.Value, form.SetMessage);
+            }
             return true;
         }
         if (string.Equals(name, "onHyperLinkClick", StringComparison.OrdinalIgnoreCase))
@@ -859,7 +912,7 @@ public sealed class MessageBoxController : UiController
             // MessageBoxAlphaTween 350 ms) ends at alpha 0 and its onComplete makes the call, so a call while the
             // fading box's alpha is above 0 is not its own and is let go (CloseFadeLimitMs still ends the fade).
             if (inCloseCall) endCloseSeen = true;
-            else if (!(fading && fadeClip != null && Avm2.Rt.ToNumber(Host.Get(fadeClip, "alpha")) > 0)) EndFade(true);
+            else if (!(fading && fadeClip != null && form.AlphaOf(fadeClip) > 0)) EndFade(true);
             return true;
         }
         if (string.Equals(name, "OnPopupTimerComplete", StringComparison.OrdinalIgnoreCase))
@@ -877,6 +930,7 @@ public sealed class MessageBoxController : UiController
     public void OnClick(int button, uint id, string tag, object extra)
     {
         playerInput++;
+        if (!closing) answeredMs = NowMs();
         try { Click(button, id, tag, extra); }
         finally { playerInput--; }
     }
@@ -890,6 +944,7 @@ public sealed class MessageBoxController : UiController
         }
         bool close = closing;
         var box = data;
+        box.Answered = true;
         SyncCheckboxes(box, extra);
         if (box.HasCallback)
         {
@@ -938,19 +993,8 @@ public sealed class MessageBoxController : UiController
     static readonly string[] GroupTags = { "groupEdit", "groupList", "groupExit" };   // s_143af3c00, s_143af3c08, s_143af3c10
 
     /// <summary>ASObj::GetDropdownMenu(member) then ASDropdownMenu::GetSelectedLabel (@0x1422dfe00, asdropdownmenu.cpp:191):
-    /// the "label" of the dropdown's dataProvider row at selectedIndex, "" when the index is out of the rows or the label
-    /// is not a string; null when the box has no such dropdown.</summary>
-    public string DropdownLabel(object movieBox, string member)
-    {
-        if (movieBox == null || Avm2.Rt.IsNullish(movieBox)) return null;
-        var menu = Host.Get(movieBox, member);
-        if (Avm2.Rt.IsNullish(menu)) return null;
-        int index = Avm2.Rt.ToInt32(Host.Get(menu, "selectedIndex"));
-        var rows = Host.Get(menu, "dataProvider");
-        if (index < 0 || Avm2.Rt.IsNullish(rows) || index >= Avm2.Rt.ToInt32(Host.Get(rows, "length"))) return "";
-        var row = Host.Get(rows, index.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        return Avm2.Rt.IsNullish(row) ? "" : Host.Get(row, "label") as string ?? "";
-    }
+    /// the chosen row, "" for none; null when the box has no such list.</summary>
+    public string DropdownLabel(object movieBox, string member) => form.Choice(movieBox, member);
 
     /// <summary>HandlePlainTag @0x1419f9ba0 (uimessagebox.cpp:899-1089): every plain tag of the retail client. Tags not
     /// handled here (and carrying no "," token) raise <see cref="UnportedTag"/> unless the box has a listener (whose tags,
@@ -1093,8 +1137,6 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
-    /// <summary>HandleGuildinviteButton @0x1419fba00 (uimessagebox.cpp:1342): button 0 accepts, any other (the countdown's
-    /// too) declines; 1.</summary>
     /// <summary>UIMessageBox::HandleRecallconfirmButton @0x1419fc640 (uimessagebox.cpp:1470): SendRecallUserReply(button == 0).</summary>
     bool HandleRecallconfirmButton(int button)
     {
@@ -1117,6 +1159,8 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
+    /// <summary>HandleGuildinviteButton @0x1419fba00 (uimessagebox.cpp:1342): button 0 accepts, any other (the countdown's
+    /// too) declines; 1.</summary>
     bool HandleGuildinviteButton(int button)
     {
         AnswerGuildInvite?.Invoke(button == 0);
@@ -1249,7 +1293,6 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
-    /// <summary>HandleGameexitButton @0x1419fb480.</summary>
     /// <summary>HandleMaintenanceExitButton @0x1419fc7d0 (uimessagebox.cpp:1513-1522): button 0 sends RequestQuit and closes the
     /// socket (SendRequestQuitAndDisconnect), restores the display mode (FUN_1416a0e70) and ends the process (PostQuitMessage(0)); 1.</summary>
     bool HandleMaintenanceExitButton(int button)
@@ -1381,6 +1424,7 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
+    /// <summary>HandleGameexitButton @0x1419fb480.</summary>
     bool HandleGameexitButton(int button)
     {
         if (button == 0)
@@ -1538,55 +1582,35 @@ public sealed class MessageBoxController : UiController
         return TrainingBindPet?.Invoke(button, data.ItemUid) ?? false;
     }
 
-    /// <summary>MessageBoxFactory.getCurMsgBox: the movie's last box (m_msgBoxArray's tail), null when none.</summary>
-    public object MovieBox()
-    {
-        if (!HasRoot) return null;
-        var boxes = Host.Get(Host.Entity, "m_msgBoxArray");
-        int n = Avm2.Rt.ToInt32(Host.Get(boxes, "length"));
-        return n == 0 ? null : Host.Get(boxes, (n - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
+    /// <summary>The shown box of the form that draws it, null when none.</summary>
+    public object MovieBox() => HasRoot ? form.Current : null;
 
     /// <summary>The movie puts a box on its popup canvas (PopUpManager.showModal); its entity stays empty.</summary>
     public override Avm2.Flash.AsDisplayObject ShownPart => MovieBox() as Avm2.Flash.AsDisplayObject;
 
-    /// <summary>GetInputText @0x141a04da0: m_textInput's text in the box the callback got (m_movie); "" without it.</summary>
-    public string InputText(MessageBoxData box)
-    {
-        if (box?.MovieBox == null || Avm2.Rt.IsNullish(box.MovieBox)) return "";
-        var input = Host.Get(box.MovieBox, "m_textInput");
-        return Avm2.Rt.IsNullish(input) ? "" : Avm2.Rt.ToString(Host.Get(input, "text")) ?? "";
-    }
+    /// <summary>GetInputText @0x141a04da0: the typed text of the box the callback got; "" without an input.</summary>
+    public string InputText(MessageBoxData box) => box?.MovieBox is { } shown ? form.InputText(shown) ?? "" : "";
 
-    /// <summary>The typed text of a box's input, for a scripted run (what a player's keys leave in m_textInput); false without the input.</summary>
+    /// <summary>The typed text of a box's input, for a scripted run (what a player's keys leave in it); false without the input.</summary>
     public bool SetInputText(MessageBoxData box, string text)
     {
-        var movieBox = MovieBox();     // the box's movie is only handed to a callback (InvokeCallback), so take the movie's current box
-        if (box == null || movieBox == null || Avm2.Rt.IsNullish(movieBox)) return false;
-        var input = Host.Get(movieBox, "m_textInput");
-        if (Avm2.Rt.IsNullish(input)) return false;
-        Host.Set(input, "text", text);
+        // the box is only handed to a callback (InvokeCallback), so take the current one
+        if (box == null || MovieBox() is not { } shown || form.InputText(shown) == null) return false;
+        form.SetInputText(shown, text);
         return true;
     }
 
-    /// <summary>IsCheckbox0Checked @0x141a04aa0 / IsCheckbox1Checked @0x141a04c20: m_checkbox0/1's selected.</summary>
-    public bool CheckboxChecked(MessageBoxData box, int n)
-    {
-        if (box?.MovieBox == null || Avm2.Rt.IsNullish(box.MovieBox)) return false;
-        var check = Host.Get(box.MovieBox, n == 0 ? "m_checkbox0" : "m_checkbox1");
-        return !Avm2.Rt.IsNullish(check) && Avm2.Rt.ToBoolean(Host.Get(check, "selected"));
-    }
+    /// <summary>IsCheckbox0Checked @0x141a04aa0 / IsCheckbox1Checked @0x141a04c20: whether the check box is checked.</summary>
+    public bool CheckboxChecked(MessageBoxData box, int n) => box?.MovieBox is { } shown && form.Checked(shown, n) == true;
 
-    /// <summary>Syncs the live movie's <c>m_checkbox0</c> / <c>m_checkbox1</c> selection into <see cref="MessageBoxData"/>
-    /// before a click callback runs so readers of <see cref="MessageBoxData.Check0Selected"/> and
-    /// <see cref="MessageBoxData.Check1Selected"/> see the user's choice rather than the initial open value.</summary>
-    void SyncCheckboxes(MessageBoxData box, object movieBox)
+    /// <summary>Takes the check boxes of the shown box into <see cref="MessageBoxData"/> before a click callback runs, so readers of
+    /// <see cref="MessageBoxData.Check0Selected"/> and <see cref="MessageBoxData.Check1Selected"/> see the user's choice rather
+    /// than the initial open value.</summary>
+    void SyncCheckboxes(MessageBoxData box, object shown)
     {
-        if (box == null || !HasRoot || movieBox == null || Avm2.Rt.IsNullish(movieBox)) return;
-        var c0 = Host.Get(movieBox, "m_checkbox0");
-        if (!Avm2.Rt.IsNullish(c0)) box.Check0Selected = Avm2.Rt.ToBoolean(Host.Get(c0, "selected"));
-        var c1 = Host.Get(movieBox, "m_checkbox1");
-        if (!Avm2.Rt.IsNullish(c1)) box.Check1Selected = Avm2.Rt.ToBoolean(Host.Get(c1, "selected"));
+        if (box == null || !HasRoot || shown == null) return;
+        if (form.Checked(shown, 0) is { } first) box.Check0Selected = first;
+        if (form.Checked(shown, 1) is { } second) box.Check1Selected = second;
     }
 
     /// <summary>
@@ -1646,7 +1670,7 @@ public sealed class MessageBoxController : UiController
         if (method == "") return false;
         if (method == null) return true;
         playerInput++;
-        try { Host.Invoke(Host.Entity, "onProcessKey", method); }
+        try { form.Key(method); }
         finally { playerInput--; }
         return true;
     }

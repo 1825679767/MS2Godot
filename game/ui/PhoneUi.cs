@@ -44,9 +44,13 @@ static class PhoneUi
     static UiAssets source;
 
     /// <summary>Whether a window that opens now takes its phone layout ([touch] touch_windows), which none does with
-    /// "Original windows" on. One that is open keeps its own.</summary>
-    public static bool Chosen(Window window) =>
-        WindowFit.OwnLayout(Settings.TouchWindows, TouchDisplay.Device, TouchDisplay.Read(window).ShortSideMm, Settings.OriginalInventory);
+    /// "Original windows" on. One that is open keeps its own. The screen is measured only where that decides: on a PC the display
+    /// server gives the density after its picture is out, a whole frame of waiting at each window and message box.</summary>
+    public static bool Chosen(Window window)
+    {
+        var (mode, device) = (Settings.TouchWindows, TouchDisplay.Device);
+        return WindowFit.OwnLayout(mode, device, WindowFit.BySize(mode, device) ? TouchDisplay.Read(window).ShortSideMm : 0, Settings.OriginalInventory);
+    }
 
     /// <summary>The screen as the phone windows see it. A monitor counts as a tablet at least (<see cref="TouchLayout.ShortSideMm"/>).</summary>
     public static PhoneScreen ScreenOf(Window window)

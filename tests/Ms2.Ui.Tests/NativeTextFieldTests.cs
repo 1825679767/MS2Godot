@@ -152,8 +152,7 @@ public class NativeTextFieldTests
     public void ACharacterOfTwoHalvesIsNeverCutByTheMouse()
     {
         var (_, f) = Make();
-        f.Pens = s => { var a = Pens(s); return a; };
-        f.SetText("a\ud83d\ude00b");     // a smiling face between two letters
+        f.SetText("a\ud83d\ude00b");     // a smiling face between two letters, its halves meet at 30
         f.Update(null);
         f.Press(28, false, 1);     // nearest to the edge between the halves
         Assert.That(f.Field.caretIndex, Is.EqualTo(3));

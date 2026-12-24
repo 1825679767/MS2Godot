@@ -95,8 +95,12 @@ public partial class Player : IHitBody, IPushBody
     public StateHitData HitState => hit.Data;
 
     /// <summary>PC::vfunc_33 / vfunc_35 (pc.cpp:953-954, :1074-1075): AddColorBoost on a hit of damage or push, on the body and the
-    /// mount (<see cref="PcColorBoost"/>). <see cref="PcHitFeedback.Flashes"/> says when.</summary>
-    public void HitFlash() => flash.Hit(gameTime, Visual, Mount?.Visual);
+    /// mount (<see cref="PcColorBoost"/>). <see cref="PcHitFeedback.Flashes"/> says when; <paramref name="strength"/> is 1 but
+    /// for a dot (<see cref="PcHitFeedback.DotFlashStrength"/>), and nothing starts at 0.</summary>
+    public void HitFlash(float strength = 1f)
+    {
+        if (strength > 0f) flash.Hit(gameTime, Visual, Mount?.Visual, strength);
+    }
 
     /// <summary>PCBase::AddColorBoost (pcbase.cpp:2947-2955) for another source than a hit (the exp orb's arrival, getexp.cpp:377):
     /// the same m_colorBoost as the hit's flash, on the body and the mount.</summary>

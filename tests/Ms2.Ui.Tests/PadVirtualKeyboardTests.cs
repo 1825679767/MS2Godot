@@ -42,6 +42,15 @@ public class PadVirtualKeyboardTests
     }
 
     [Test]
+    public void AFieldForDigitsOnlyHasTheNumberKeyboardWhateverItTakes()
+    {
+        var f = Field(Movie(), "");
+        Assert.That(PadVirtualKeyboard.ForTextField(f).Numeric, Is.False);
+        f.KeyboardDigits = true;
+        Assert.That(PadVirtualKeyboard.ForTextField(f).Numeric, Is.True);
+    }
+
+    [Test]
     public void AKeyboardWithACopyOfTheTextIsShownAgainWhenTheTextChangedWithoutIt()
     {
         var shown = new List<PadVirtualKeyboard.Target>();

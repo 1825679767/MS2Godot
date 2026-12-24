@@ -35,7 +35,14 @@ public partial class MovieDialog
     internal bool IsNative => native != null;
 
     /// <summary>The window is made for a phone and finds its own place, or shows nothing: it is not drawn larger.</summary>
-    internal bool PlacesItself => native is PhoneWindowHost or PhoneWornHost or PhoneShopBagHost;
+    internal bool PlacesItself => native is PhoneWindowHost or PhoneWornHost or PhoneShopBagHost or MessageBoxWindowHost { Window.Phone: not null };
+
+    /// <summary>A question drawn for a phone that waits for its answer: everything behind it is darkened, as behind the movie's. The one
+    /// that is a scene brings its own dark, and one that does not wait leaves the game as it is.</summary>
+    internal bool AsksOverDark => native is MessageBoxWindowHost { Window: { Phone: not null, Box.Modal: true, Layout: { Staged: false } } };
+
+    /// <summary>What is shown: another box in the same movie or in the same drawn window is another window.</summary>
+    internal object Page => native is MessageBoxWindowHost box ? box.Window.Box : Host.Controller.ShownPart;
 
     /// <summary>The phone window it shows, null for any other form.</summary>
     internal PhoneWindow PhonePage => (native as PhoneWindowHost)?.Shown;

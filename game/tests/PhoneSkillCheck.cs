@@ -253,8 +253,9 @@ public partial class PhoneSkillDriver : Node
         model.Player.SubJob = subJob;
         model.Player.Level = PlayerLevel;
         ulong t = Time.GetTicksUsec();
+        var compiled = System.Runtime.JitInfo.GetCompilationTime(true);
         Call("OpenSkillBook");
-        GD.Print($"phone skills: open call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms");
+        GD.Print($"phone skills: open call {(Time.GetTicksUsec() - t) / 1000.0:F2} ms, {(System.Runtime.JitInfo.GetCompilationTime(true) - compiled).TotalMilliseconds:F2} ms of it compiling");
         await Frames(3);
         Check(Win != null, "the phone's window opens");
         var c = Book;
@@ -347,6 +348,7 @@ public partial class PhoneSkillDriver : Node
         await Tap(Win.Tree, "rank 1"); await Seconds(0.5);
         await Slots();
         await Drawn();
+        if (up >= 0) await Turned(w.Skill(up).Id);
         await Tap(Win.Bar, "close");
         await Seconds(0.6);
         Check(Movie == null, "the close button closes it");
@@ -437,6 +439,33 @@ public partial class PhoneSkillDriver : Node
         }
         for (int p = 1; p <= l.PageCount; p++) { await Tap(Win.Arc, "page " + p); await Look("page-" + p); }
         await Tap(Win.Tree, "skill " + id);
+    }
+
+    /// <summary>The screen's edges change: the window is laid out for them, with the level that is not saved yet.</summary>
+    async Task Turned(uint id)
+    {
+        await Tap(Win.Tree, "skill " + id);
+        await Tap(Win.Detail, "raise");
+        await Tap(Win.Arc, "page 2");
+        var (was, book, side) = (Win, Book, TouchDisplay.TestSafe);
+        string Level() => Enumerable.Range(0, Win.Skills.SkillCount).Select(i => Win.Skills.Skill(i)).First(s => s.Id == id).Level;
+        string level = Level();
+        Took();
+        TouchDisplay.TestSafe = side + new Vector4(side.X > 0 ? 12 : 48, 0, 0, 0);
+        await Seconds(1);
+        Check(Win != null && Win != was && Book == book && Win.M.Screen != was.M.Screen, "wider edges lay the window out again over the same skill book");
+        void Kept(string when) => Check(Level() == level && Win.Skills.CanApply && Win.Chosen == id && Win.Page == 1, $"{when} the window shows what was not saved: {Level()} of {level}, skill {Win.Chosen} of {id}, page {Win.Page}");
+        Kept("after that");
+        was = Win;
+        TouchDisplay.TestSafe = new Vector4(TouchDisplay.TestSafe.Z, 0, TouchDisplay.TestSafe.X, 0);
+        await Seconds(1);
+        Check(Win == was, "a phone turned upside down has the same edges on both sides: nothing moves");
+        Kept("and then");
+        Check(Took() == "", "none of it sends anything");
+        await Look("turned");
+        TouchDisplay.TestSafe = side;
+        await Seconds(1);
+        await Tap(Win.Detail, "lower");
     }
 
     /// <summary>An open window that nobody touches marks nothing to be drawn.</summary>

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Godot;
 using Ms2.Avm2.Flash;
 using Ms2Godot.Ui;
@@ -10,7 +9,7 @@ namespace Ms2Godot.Tests;
 /// opens character creation offline, picks the job, opens the name box as the page's Create does
 /// (UICharacterCreateDialog::OnCreate @0x1418e6210: FUN_140d73e40(10, 1, 0, ""), SetInput(2, "", 12, 0, 0)), clicks
 /// the box's name field with the window's mouse (the message box layer hands the press to the box's movie) and types
-/// letters and digits there as the window's keys. Quits with 0 when the field holds them and the box's m_textInput holds them (GetInputText, what the create callback reads), else 1.
+/// letters and digits there as the window's keys. Quits with 0 when the field holds them and the box's input text is the same (GetInputText, what the create callback reads), else 1.
 /// </summary>
 public partial class CreateNameTypingCheck : Node
 {
@@ -30,8 +29,6 @@ public partial class CreateNameTypingDriver : Node
     readonly ulong startMs = Time.GetTicksMsec();
     AsTextField field;
     string pressNote;
-
-    static object Get(object o, string name) => o?.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(o);
 
     static void Press(Key key, char ch)
     {
@@ -65,13 +62,10 @@ public partial class CreateNameTypingDriver : Node
                 return;
             case 2:     // the box's name field, pressed with the window's mouse
             {
-                if (layer?.Shown != true || MessageBoxLayer.LayerMovie is not { } m) { if (++wait > 600) Finish(false, "no name box"); return; }
+                if (layer?.Shown != true || MessageBoxLayer.LayerMovie == null) { if (++wait > 600) Finish(false, "no name box"); return; }
                 if (++wait < 30) return;
-                var h = m.Host;
-                if (h.Get(layer.Controller.MovieBox(), "m_textInput") is not { } input || h.Get(input, "textField") is not AsTextField tf) { Finish(false, "no m_textInput"); return; }
-                field = tf;
-                var b = tf.GetBounds(null);
-                var at = ((As3View)Get(m, "view")).GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
+                field = BoxEntry.Find(out var at);
+                if (field == null) { Finish(false, "the box has no line of text entry"); return; }
                 Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
                 Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
                 Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false });
@@ -81,8 +75,7 @@ public partial class CreateNameTypingDriver : Node
             case 3:
             {
                 if (++wait < 10) return;    // CLIK moves the focus to the component's textField a frame on
-                var m = MessageBoxLayer.LayerMovie;
-                var fo = m.Player.Focus as AsDisplayObject;
+                var fo = BoxEntry.Player.Focus as AsDisplayObject;
                 pressNote = ReferenceEquals(fo, field) ? "focused" : $"focus {fo?.GetType().Name} {fo?.InstanceName}";
                 foreach (var ch in Typed) Press(char.IsAsciiLetter(ch) ? (Key)char.ToUpperInvariant(ch) : (Key)ch, ch);
                 wait = 0; stage = 4;
@@ -91,7 +84,7 @@ public partial class CreateNameTypingDriver : Node
             default:
             {
                 if (++wait < 90) return;    // held, so a window run shows the typed name before the quit
-                string got = field.text, input = Ms2.Avm2.Rt.ToString(MessageBoxLayer.LayerMovie.Host.Get(layer.Controller.MovieBox(), "m_textInput") is { } ti ? MessageBoxLayer.LayerMovie.Host.Get(ti, "text") : null);
+                string got = field.text, input = BoxEntry.Text();
                 Finish(got == Typed && input == Typed, $"press on the name field: {pressNote}, typed \"{got}\", box input \"{input}\", restrict {(field.restrict == null ? "null" : "\"" + field.restrict + "\"")} (want \"{Typed}\")");
                 return;
             }
