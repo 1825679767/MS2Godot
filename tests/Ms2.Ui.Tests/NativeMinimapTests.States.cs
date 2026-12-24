@@ -236,4 +236,33 @@ public partial class HudTests
         n.RowWordsWide = s => 300;
         Assert.That(n.ListPlace.W, Is.EqualTo(367), "another measure counts at once");
     }
+
+    /// <summary>The window at the stage's left edge: the words of a mark beside it do not begin off the stage.</summary>
+    [Test, GameData]
+    public void AMarksWordsStayOnTheStageAtItsLeftEdge()
+    {
+        var r = new MapRig(true);
+        r.Drag(100, 31, -3000, 100);
+        r.Run(5);
+        var n = r.C.Native;
+        Assert.That(r.E.x, Is.EqualTo(0).Within(.01));
+        var m = MarkOf(r, 0);
+        m.UserFunction = new AsPlainFunction(r.H.RT, new NativeMethod("words", (_, _) => r.H.Obj(("text", "a long name"))));
+        var (x, y) = OnStage(r, m);
+        r.H.Player.MouseMove(x, y);
+        r.Run(2);
+        Assert.That(n.Tip, Is.SameAs(m));
+        Assert.That(n.TipPlace(400, 30).X, Is.EqualTo(0).Within(.01));
+    }
+
+    /// <summary>A ping that fails does not leave the finger's point for the next question.</summary>
+    [Test, GameData]
+    public void AFailedPingForgetsItsPoint()
+    {
+        var r = new MapRig(true);
+        r.C.Send = _ => throw new InvalidOperationException("no connection");
+        Assert.That(r.HasMouse, Is.False);
+        Assert.Throws<InvalidOperationException>(() => r.C.Native.Ping(100, 200, blue: false));
+        Assert.That(r.HasMouse, Is.False);
+    }
 }

@@ -296,8 +296,8 @@ public sealed partial class NativeMinimap
     public void Ping(double x, double y, bool blue)
     {
         touched = (x, y);
-        if (blue) owner.BluePing(); else owner.RedPing();
-        touched = null;
+        try { if (blue) owner.BluePing(); else owner.RedPing(); }
+        finally { touched = null; }
     }
 
     /// <summary>One notch of the wheel: over the players it moves their row, over the open list the list, over the map the window
@@ -378,14 +378,14 @@ public sealed partial class NativeMinimap
         }
     }
 
-    /// <summary>Where the box of a mark's tooltip stands in the window: over the mark, inside the stage at the right and under the
+    /// <summary>Where the box of a mark's tooltip stands in the window: over the mark, inside the stage at both sides and under the
     /// panel's top.</summary>
     public (double X, double Y) TipPlace(double boxWidth, double boxHeight)
     {
         if (Tip == null) return default;
         var (x, y) = PlaceIn(Tip);
-        double right = Host.Player.StageW - Root.LocalToGlobal(0, 0).X;
-        return (Math.Min(x - boxWidth / 2, right - boxWidth), PanelTop + Math.Max(0, y - TipGap - boxHeight));
+        double left = -Root.LocalToGlobal(0, 0).X, right = left + Host.Player.StageW;
+        return (Math.Max(left, Math.Min(x - boxWidth / 2, right - boxWidth)), PanelTop + Math.Max(0, y - TipGap - boxHeight));
     }
 
     const double TipGap = 6;
