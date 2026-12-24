@@ -1,0 +1,197 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+
+namespace Ms2.Ui.Hud;
+
+/// <summary>
+/// The message boxes drawn by the engine, on a stage of their own (<see cref="NativeWindowHost"/>): the box's clip in the middle of
+/// it, or where the last notice was left, and under a modal box a sheet that darkens the stage and takes the presses beside the box.
+/// The answers reach <see cref="MessageBoxController"/> as the movie's callbacks do.
+/// </summary>
+public sealed class MessageBoxWindowHost : NativeWindowHost
+{
+    /// <summary>
+    /// The controller of the drawn boxes' own stage. The movie's controller drives the movie's; this one only brings the callbacks of
+    /// the drawn box to it, and the stage's new size to the box.
+    /// </summary>
+    public sealed class Side : UiController
+    {
+        readonly MessageBoxController boxes;
+        internal MessageBoxWindowHost Shell;
+        public Side(MessageBoxController boxes) => this.boxes = boxes;
+
+        public override string Movie => boxes.Movie;
+        public override string TypeName => boxes.TypeName;
+        public override bool FullViewportOverlay => true;
+        public override bool KeysWhileTextFocused => true;
+        public override bool VisibleOnLoad => false;
+        public override int LoadLayer => boxes.LoadLayer;
+        protected override bool IsDialog => false;
+        protected override string EntityMethod => "startOpen";
+        public override AsObject FindEntity() => Shell?.Build(Host);
+        public override void Layout(double stageW, double stageH) => Shell?.StageChanged();
+
+        public override bool OnCallback(string name, object[] args)
+        {
+            // the motion's end is the window's to hear: it tells the controller itself
+            if (name.Equals("OnEndClose", StringComparison.OrdinalIgnoreCase)) { Shell?.Window.EndClose(); return true; }
+            if (name.Equals("onStartDrag", StringComparison.OrdinalIgnoreCase)) return true;
+            if (name.Equals("onStopDrag", StringComparison.OrdinalIgnoreCase)) { Shell?.Entity?.stopDrag(); return true; }
+            return boxes.OnCallback(name, args);
+        }
+        public override IDictionary<string, object> GetSlotTooltip(string name) => boxes.GetSlotTooltip(name) ?? base.GetSlotTooltip(name);
+    }
+
+    public readonly MessageBoxWindow Window;
+    /// <summary>The controller this window's stage is loaded with.</summary>
+    public readonly Side Controller;
+    readonly MessageBoxController boxes;
+    /// <summary>The sheet under a modal box.</summary>
+    public AsSprite Sheet { get; private set; }
+
+    public MessageBoxWindowHost(MessageBoxController boxes, MessageBoxWindow window) : base(boxes.Movie, window, 1280, 720)
+    {
+        this.boxes = boxes;
+        Window = window;
+        Controller = new Side(boxes) { Shell = this };
+        // straight to the boxes' controller: it may close this box and open the next one before the call returns
+        Window.Report = (name, args) => boxes.OnCallback(name, args);
+        Window.Translate = Localize;
+        Window.NewField = () => Host?.Obj();
+        Window.Stage = () => (Player.StageW, Player.StageH);
+        Window.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
+        Window.Standing = () => Entity == null ? (0, 0, 0) : (Rest.X, Rest.Y, Entity.visible ? Entity.alpha : 0);
+        Window.Opened = Opened;
+        Window.Resized = Follow;
+        Window.Leaving = Leave;
+        Window.Gone = Gone;
+        Window.Shown = Show;
+        Window.Hovered = OnHover;
+        Window.WindowDrag = StartWindowDrag;
+        Window.WindowDrop = Dropped;
+    }
+
+    public override void Release()
+    {
+        if (boxes.Native == Window) boxes.DropNative(openAgain: false);
+    }
+
+    protected override (double Width, double Height, double BarWidth, double BarHeight) Sizes => Window.Laid is { } box ? (box.Width, box.Height, 0, 0) : (1, 1, 0, 0);   // a panel made without a size could not be sized later
+    protected override bool RaisedByPress => false;
+    // the box with a picture of its own (msgbox_monologue) fades, every other one slides (measured on the movie)
+    protected override (double Open, double Close)? FadeOnly => Window.Layout?.Painted == true ? (0.8, 0.35) : null;
+
+    protected override void Built(AsMovieClip entity)
+    {
+        var root = (AsContainer)Player.Root;
+        Sheet = Box(root, "m_blackBg", 1, 1);
+        root.setChildIndex(Sheet, 0);
+        Sheet.visible = entity.visible = false;
+    }
+
+    // ---- where the box stands
+
+    /// <summary>The place was chosen, by the player's hand or as the last notice's; else the box keeps to the middle.</summary>
+    bool placed;
+    (double Width, double Height) stage;
+
+    void Opened()
+    {
+        if (Entity == null) return;
+        stage = (Player.StageW, Player.StageH);
+        placed = false;
+        double x = 0, y = 0;
+        if (Window.Box.Saved is { StageWidth: > 0, StageHeight: > 0 } last)
+            (placed, x, y) = (true, Math.Floor(last.X * stage.Width / last.StageWidth), Math.Floor(last.Y * stage.Height / last.StageHeight));
+        Entity.scaleX = Entity.scaleY = Window.Scale;
+        Resize();
+        Stand(x, y);
+        Spread();
+        Sheet.visible = Window.Box.Modal;
+        Entity.visible = true;
+        if (Moves) Player.Call(Entity, "startOpen", Array.Empty<object>());
+    }
+
+    bool Moves => Host?.Model.EffectiveWindowAnimation != WindowAnimationMode.Instant;
+
+    void Stand(double x, double y)
+    {
+        double width = Window.Laid.Width * Window.Scale, height = Window.Laid.Height * Window.Scale;
+        if (!placed) (x, y) = (Math.Floor((stage.Width - width) / 2), Math.Floor((stage.Height - height) / 2));
+        Rest = (Math.Max(0, Math.Min(x, stage.Width - width)), Math.Max(0, Math.Min(y, stage.Height - height)));
+    }
+
+    void Spread() => (Sheet.width, Sheet.height) = (stage.Width, stage.Height);
+
+    /// <summary>The box has another size.</summary>
+    void Follow()
+    {
+        if (Entity == null || Window.Laid == null) return;
+        Entity.scaleX = Entity.scaleY = Window.Scale;
+        Resize();
+        Stand(Rest.X, Rest.Y);
+    }
+
+    void StageChanged()
+    {
+        if (Entity == null) return;
+        var was = stage;
+        stage = (Player.StageW, Player.StageH);
+        Spread();
+        if (Window.Box == null || was == stage) return;
+        if (placed && was is { Width: > 0, Height: > 0 }) Rest = (Rest.X * stage.Width / was.Width, Rest.Y * stage.Height / was.Height);
+        Window.Remeasure();
+        Follow();
+    }
+
+    void Dropped()
+    {
+        StopWindowDrag();
+        placed = true;
+        if (Window.Laid != null) Stand(Rest.X, Rest.Y);
+    }
+
+    // ---- its end
+
+    void Leave()
+    {
+        HideTooltip();
+        if (Entity == null || !Moves) Window.EndClose();
+        else Player.Call(Entity, "startClose", Array.Empty<object>());
+    }
+
+    void Show(bool visible)
+    {
+        if (Entity == null) return;
+        Entity.visible = visible && Window.Box != null;
+        Sheet.visible = Entity.visible && Window.Box.Modal;
+        if (!visible) HideTooltip();
+    }
+
+    void Gone()
+    {
+        if (Entity == null) return;
+        HideTooltip();
+        Player.Call(Entity, "stopTweens", Array.Empty<object>());
+        Entity.visible = Sheet.visible = false;
+        Entity.alpha = 1;
+    }
+
+    // ---- items
+
+    readonly List<(string, object)> members = new();
+    /// <summary>Reads how the slot of a binding looks; empty for an item that could not be made.</summary>
+    public void ReadItem(string binding, BagSlotLook look)
+    {
+        members.Clear();
+        bool there = Host?.Model is { } model && binding != null && model.ItemSlots.TryGetValue(binding, out var slot) && slot.Members(members, model, model.ItemSlotSources);
+        look.Read(there ? members : null);
+    }
+
+    void OnHover(BoxHit from, BoxHit to)
+    {
+        if (!NextTooltip(from == to, 0) || Window.SlotOf(to) is not { } slot || Controller.GetSlotTooltip(slot) is not { Count: > 0 } tip) return;
+        if (Window.PlaceOf(to) is { } at) Tooltip(Host.ToAs(tip), at.X, at.Y, at.Width, at.Height);
+    }
+}

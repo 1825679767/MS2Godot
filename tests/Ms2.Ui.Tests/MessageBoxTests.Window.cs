@@ -1,0 +1,565 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The drawn message box in its window: how it moves, is dragged, follows the stage, and what a phone changes.</summary>
+public partial class MessageBoxTests
+{
+    /// <summary>A drawn box in its window beside the movie, with time and a mouse.</summary>
+    sealed class Shown
+    {
+        public MessageBoxController Boxes;
+        public UiHost Movie, Host;
+        public MessageBoxWindow Window;
+        public MessageBoxWindowHost Shell;
+        public AsMovieClip Entity => Shell.Entity;
+
+        public void Run(double seconds)
+        {
+            for (int i = (int)Math.Round(seconds * 60); i > 0; i--) { Movie.Player.Tick(); Shell.Advance(1 / 60.0); }
+        }
+
+        /// <summary>The stage's place of a point of the box.</summary>
+        public (double X, double Y) At(double x, double y) => (Entity.x + x * Window.Scale, Entity.y + y * Window.Scale);
+        public void Down(double x, double y) { Shell.Player.MouseMove(x, y); Shell.Player.MouseButton(true); }
+        public void Up(double x, double y) { Shell.Player.MouseMove(x, y); Shell.Player.MouseButton(false); }
+        public void Click(double x, double y) { Down(x, y); Up(x, y); }
+        public (double X, double Y) Middle(BoxItem item, int index = 0)
+        {
+            var p = Window.Laid.Find(item, index);
+            return At(p.X + p.Width / 2, p.Y + p.Height / 2);
+        }
+        public void Click(BoxItem item, int index = 0) { var (x, y) = Middle(item, index); Click(x, y); }
+
+        public void Resize(double width, double height)
+        {
+            Shell.Player.StageW = width; Shell.Player.StageH = height;
+            Shell.Controller.Layout(width, height);
+        }
+    }
+
+    // a Pixel 7 Pro on its side, the cut-out on the left
+    static readonly PhoneScreen Pixel = new(3120, 1440, 512, 145);
+    const double PixelUnit = 2;
+
+    static Shown Drawn(PhoneScreen? phone = null)
+    {
+        var (h, c) = Load();
+        var s = new Shown { Boxes = c, Movie = h, Window = new MessageBoxWindow() };
+        if (phone is { } screen) s.Window.Sizes = () => MessageBoxWindow.PhoneSize.For(screen, PixelUnit);
+        s.Shell = new MessageBoxWindowHost(c, s.Window);
+        s.Host = new UiHost(s.Shell.Player, s.Shell.Controller, h.Model);
+        Assert.That(s.Host.Load(), Is.True);
+        if (phone is { } p) s.Resize(p.Width / PixelUnit, p.Height / PixelUnit);
+        s.Shell.Advance(1 / 60.0);
+        c.Native = s.Window;
+        return s;
+    }
+
+    static Listener Ask(int type = 1, string msg = "Sure?", Action<MessageBoxData> more = null)
+    {
+        var l = new Listener { OnAnswer = MessageBoxQueue.Next };   // as the dialogs that ask do
+        var b = MessageBoxQueue.Create(type, msg, l, "tag");
+        more?.Invoke(b);
+        MessageBoxQueue.Show(b);
+        return l;
+    }
+
+    [Test]
+    [GameData]
+    public void ADrawnBoxSlidesInAnswersAPressOnceAndIsGone()
+    {
+        var s = Drawn();
+        var l = Ask();
+        Assert.That(s.Boxes.DrawnNative, Is.True);
+        Assert.That((s.Entity.visible, s.Shell.Sheet.visible), Is.EqualTo((true, true)));
+        s.Run(0.05);
+        Assert.That(s.Entity.alpha, Is.InRange(0.01, 0.99));
+        s.Run(0.6);
+        Assert.That(s.Entity.alpha, Is.EqualTo(1).Within(0.001));
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((Math.Floor((1280 - s.Window.Laid.Width) / 2), Math.Floor((720 - s.Window.Laid.Height) / 2))));
+        s.Click(BoxItem.Button, 1);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (1, "tag") }));
+        s.Click(640, 360);
+        s.Run(0.6);
+        Assert.That(l.Answers, Has.Count.EqualTo(1));
+        Assert.That((s.Entity.visible, s.Shell.Sheet.visible, s.Boxes.IsIdle), Is.EqualTo((false, false, true)));
+    }
+
+    [Test]
+    [GameData]
+    public void ThePaintedBoxOnlyFadesAndStaysWhereItIs()
+    {
+        var s = Drawn();
+        Ask(0x28, "A long time ago", b => { b.Title = "Name"; b.SetButtonLabels("Yes", "No", ""); });
+        var from = (s.Entity.x, s.Entity.y);
+        s.Run(0.4);
+        Assert.That(s.Entity.alpha, Is.InRange(0.3, 0.99));
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(from));
+        s.Run(0.6);
+        Assert.That(s.Entity.alpha, Is.EqualTo(1).Within(0.001));
+        var (x, y) = s.At(30, 200);
+        s.Down(x, y); s.Up(x + 100, y + 50); s.Run(0.1);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(from));
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxIsDraggedByItsPictureNotByAButtonAndStaysOnTheStage()
+    {
+        var s = Drawn();
+        var l = Ask();
+        s.Run(0.6);
+        var from = (X: s.Entity.x, Y: s.Entity.y);
+        var (x, y) = s.Middle(BoxItem.Button);
+        s.Down(x, y); s.Shell.Player.MouseMove(x + 60, y + 90); s.Run(0.1); s.Up(x + 60, y + 90);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(from));
+        Assert.That(l.Answers, Is.Empty, "let go beside the button");
+        (x, y) = s.At(12, 12);
+        s.Down(x, y); s.Shell.Player.MouseMove(x + 60, y + 90); s.Run(0.1); s.Up(x + 60, y + 90);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((from.X + 60, from.Y + 90)));
+        (x, y) = s.At(12, 12);
+        s.Down(x, y); s.Shell.Player.MouseMove(x - 2000, y - 2000); s.Run(0.1); s.Up(x - 2000, y - 2000);
+        s.Run(0.1);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((0.0, 0.0)));
+        Assert.That(s.Window.PlaceOf(s.Window.Current), Is.EqualTo((0.0, 0.0)));
+    }
+
+    [Test]
+    [GameData]
+    public void ANoticeOpensWhereTheLastOneStoodAndNeverOffTheStage()
+    {
+        var s = Drawn();
+        void Notice() => Ask(0, "Notice", b => b.Modaless = true);
+        MessageBoxData.SaveModalessPosition(101, 203, 1000, 720);
+        Notice();
+        s.Run(0.6);
+        Assert.That(s.Shell.Sheet.visible, Is.False);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((Math.Floor(101 * 1.28), 203.0)));
+        MessageBoxQueue.Clear(1);
+        MessageBoxData.SaveModalessPosition(1270, 715, 1280, 720);
+        Notice();
+        s.Run(0.6);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((1280 - s.Window.Laid.Width, 720 - s.Window.Laid.Height)));
+    }
+
+    /// <summary>A notice that comes while a question waits, and a question alone: the sheet and the place are the movie's.</summary>
+    [Test]
+    [GameData]
+    public void ANoticeOverAQuestionIsDarkenedAndPlacedAsInTheMovie()
+    {
+        var s = Drawn();
+        (double X, double Y, bool Sheet) Run(bool native, bool question, bool notice)
+        {
+            MessageBoxQueue.Clear(1);
+            s.Boxes.Native = native ? s.Window : null;
+            MessageBoxData.SaveModalessPosition(100, 200, 1280, 720);
+            if (question) Ask(1, "Question");
+            if (notice) Ask(0, "Notice", b => b.Modaless = true);
+            for (int i = 0; i < 40; i++) { s.Movie.Player.AdvanceTime(17); s.Run(1 / 60.0); }
+            if (native) return (s.Entity.x, s.Entity.y, s.Shell.Sheet.visible);
+            var box = Box(s.Movie);
+            return (Math.Floor(Rt.ToNumber(s.Movie.Get(box, "x"))), Math.Floor(Rt.ToNumber(s.Movie.Get(box, "y"))), Sheet(s.Movie.Player.Stage));
+        }
+        // the movie's sheet has no name of its own: it is the one picture as large as the stage
+        static bool Sheet(AsContainer of)
+        {
+            if (!of.visible || of.alpha <= 0) return false;
+            for (int i = 0; i < of.numChildren; i++)
+            {
+                var o = of.getChildAt(i);
+                if (o is AsContainer { numChildren: > 0 } c ? Sheet(c) : o.visible && o.alpha > 0 && o.width >= 1280 && o.height >= 720) return true;
+            }
+            return false;
+        }
+        Assert.That(Run(false, true, false).Sheet, Is.True, "the movie darkens the screen behind a question");
+        Assert.Multiple(() =>
+        {
+            foreach (var (question, notice) in new[] { (true, false), (false, true), (true, true) })
+            {
+                var theirs = Run(false, question, notice);
+                Assert.That(Run(true, question, notice), Is.EqualTo(theirs), $"question {question}, notice {notice}");
+            }
+        });
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxKeepsToTheMiddleOfAStageThatChanges()
+    {
+        var s = Drawn();
+        Ask();
+        s.Run(0.6);
+        s.Resize(1600, 900);
+        s.Run(0.1);
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo((Math.Floor((1600 - s.Window.Laid.Width) / 2), Math.Floor((900 - s.Window.Laid.Height) / 2))));
+        Assert.That((s.Shell.Sheet.width, s.Shell.Sheet.height), Is.EqualTo((1600.0, 900.0)));
+    }
+
+    /// <summary>A change of the field and the end of the connection close every box with 1, the end of the program's stage with 0.</summary>
+    [Test]
+    [GameData]
+    public void EveryAnswerComesOnceAlsoWhenTheBoxesAreClosedFromOutside([Values("yes", "no", "enter", "escape", "field", "scene", "clear", "withdraw", "replace")] string how)
+    {
+        var s = Drawn();
+        List<(int, string)> Run(bool native)
+        {
+            MessageBoxQueue.Clear(0);
+            s.Boxes.Native = native ? s.Window : null;
+            var l = Ask();
+            s.Run(0.6);
+            Assert.That(s.Boxes.DrawnNative, Is.EqualTo(native));
+            for (int twice = 0; twice < 2; twice++)
+                switch (how)
+                {
+                    case "yes" or "no":
+                        if (!native) { if (twice == 0) Click(s.Movie, how == "yes" ? "m_button0" : "m_button1"); }
+                        else if (s.Window.Laid != null) s.Click(BoxItem.Button, how == "yes" ? 0 : 1);
+                        break;
+                    case "field": SceneChange.FieldUnloaded(); break;
+                    case "scene": SceneChange.GameSceneLeft(); break;
+                    case "clear": MessageBoxQueue.Clear(0); break;
+                    case "withdraw": MessageBoxQueue.Withdraw(MessageBoxQueue.Current()); break;
+                    case "replace": if (twice == 0) MessageBoxQueue.Show(MessageBoxQueue.Create(0, "The connection was lost.", null, "lost")); else MessageBoxQueue.Clear(1); break;
+                    default: s.Boxes.ProcessKey(how); break;
+                }
+            s.Run(0.6);
+            Assert.That(s.Boxes.IsIdle, Is.True);
+            return l.Answers;
+        }
+        var theirs = Run(false);
+        Assert.That(theirs, Has.Count.LessThanOrEqualTo(1));
+        Assert.That(Run(true), Is.EqualTo(theirs));
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxTheWindowGivesUpOpensAgainInTheMovieAndStillAnswersOnce()
+    {
+        var s = Drawn();
+        var l = Ask();
+        s.Run(0.6);
+        s.Boxes.DropNative();
+        for (int i = 0; i < 20; i++) s.Movie.Player.Tick();
+        Assert.That((s.Boxes.DrawnNative, s.Boxes.IsIdle), Is.EqualTo((false, false)));
+        Assert.That(l.Answers, Is.Empty);
+        Click(s.Movie, "m_button0");
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
+        Assert.That(s.Boxes.IsIdle, Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void AKindTheWindowDoesNotDrawOpensInTheMovieAndIsToldOnce()
+    {
+        var s = Drawn();
+        var told = new List<int>();
+        s.Window.Refused = told.Add;
+        for (int i = 0; i < 2; i++)
+        {
+            Ask(5, "Name?", b => b.SetInput(0, "abc", 10, 0, 0));
+            Assert.That(s.Boxes.DrawnNative, Is.False);
+            MessageBoxQueue.Clear(0);
+        }
+        Assert.That(told, Is.EqualTo(new[] { 5 }));
+        Ask();
+        Assert.That(s.Boxes.DrawnNative, Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void TheTimeRunsDownAndAnswersNoOnce()
+    {
+        var s = Drawn();
+        var l = Ask(1, "Hurry", b => b.SetTimer(3, 0, ""));
+        s.Run(2.8);
+        Assert.That(l.Answers, Is.Empty);
+        s.Run(2);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (1, "tag") }));
+        Assert.That(s.Boxes.IsIdle, Is.True);
+    }
+
+    // ---- what a box asks for before it can be answered
+
+    [Test]
+    [GameData]
+    public void TheButtonAndTheKeyWaitForTheCheckBox([Values(0x19, 0x1f)] int type)
+    {
+        var s = Drawn();
+        var l = Ask(type, "Agree?", b => { b.SetCheckbox0("I agree", false); b.MustCheck = true; });
+        s.Run(0.6);
+        s.Click(BoxItem.Button);
+        s.Boxes.ProcessKey("enter");
+        Assert.That(l.Answers, Is.Empty);
+        s.Click(BoxItem.Check);
+        Assert.That(s.Window.Box.Checks[0].On, Is.True);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, type == 0x19 ? "tag,true" : "tag,checkbox0:true") }));
+    }
+
+    [Test]
+    [GameData]
+    public void APressBesideAnOpenListOnlyClosesIt()
+    {
+        var s = Drawn();
+        var l = Ask(0x16, "Invite", b => b.SetChoices("Bob", new[] { "New chat", "Chat 1", "Chat 2" }));
+        s.Run(0.6);
+        s.Click(BoxItem.DropDown);
+        Assert.That(s.Window.ListOpen, Is.True);
+        s.Click(5, 5);
+        Assert.That(s.Window.ListOpen, Is.False);
+        s.Click(BoxItem.DropDown);
+        var row = s.Window.RowPlace(2);
+        var (x, y) = s.At(row.X + 20, row.Y + 5);
+        s.Click(x, y);
+        Assert.That((s.Window.ListOpen, s.Window.Box.Chosen), Is.EqualTo((false, 2)));
+        Assert.That(s.Window.Choice(s.Window.Current, "m_dropdown"), Is.EqualTo("Chat 2"));
+        Assert.That(l.Answers, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void ThePackagesNameTheirTimeAndPriceAndTheTextFollowsTheChoice()
+    {
+        var s = Drawn();
+        s.Window.Translate = k => k switch
+        {
+            "$s_autoaction_package" => "{0}/{1}/{2}", "$s_autoaction_desc" => "do {0} {1} {2}", "$s_common_hour_duration_param" => "{0}h", "$s_common_min_param" => "{0}m",
+            "$s_autoaction_original_merat" => "{0} merat", "$s_autoaction_sale_merat" => "{0}>{1} merat", "$s_autoaction_original_meso" => "{0} meso", "$s_autoaction_sale_meso" => "{0}>{1} meso", _ => k,
+        };
+        Listener Extend(uint sale) => Ask(0x24, "", b =>
+        {
+            b.SetBuff(90000001, 1, "Buff", "");
+            b.SetButtonPreset(1);
+            Packages(b, (60, 100, 0), (30, 55, 0), (1445, 12345, 0), (0, 0, 1234567), (120, 10, 0), (61, 99, 0));
+            b.Values["saleRate"] = sale;
+        });
+        Extend(0);
+        Assert.That(s.Window.Box.Rows.Select(r => r.Label), Is.EqualTo(new[] { "Fishing/1h/100 merat", "Fishing/30m/55 merat", "Fishing/24h 5m/12,345 merat", "Fishing//1,234,567 meso", "Fishing/2h/10 merat", "Fishing/1h 1m/99 merat" }));
+        Assert.That(s.Window.Laid.Places.Count(p => p.Of.Item == BoxItem.Radio), Is.EqualTo(6));
+        Assert.That(s.Window.Box.Text("m_msg"), Is.EqualTo("do Fishing 1h 1m 99 merat"));
+        s.Run(0.6);
+        s.Click(BoxItem.Radio, 1);
+        Assert.That(s.Window.Box.Text("m_msg"), Is.EqualTo("do Fishing 30m 55 merat"));
+        MessageBoxQueue.Clear(0);
+        var l = Extend(3333);
+        Assert.That(s.Window.Box.Rows[0].Label, Is.EqualTo("Fishing/1h/100>66 merat"));
+        s.Run(0.6);
+        s.Click(BoxItem.Radio, 3);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "false,4") }));
+    }
+
+    // ---- the phone
+
+    [Test]
+    public void OnAPhoneAButtonIsAsHighAsAFingerNeeds()
+    {
+        var size = MessageBoxWindow.PhoneSize.For(Pixel, PixelUnit);
+        Assert.That(size.Fit * PixelUnit * MessageBoxLayout.ButtonHeight, Is.EqualTo(142).Within(1.01));
+        Assert.That(size.Finger, Is.EqualTo(MessageBoxLayout.ButtonHeight).Within(0.01));
+        Assert.That(size.Side * PixelUnit, Is.EqualTo(145).Within(0.01));
+    }
+
+    [Test]
+    [GameData]
+    public void OnAPhoneNoBoxLeavesTheScreenAndEveryPartIsWithinReach([Values(1, 4, 14)] int lines)
+    {
+        var s = Drawn(Pixel);
+        double tap = MessageBoxWindow.PhoneSize.For(Pixel, PixelUnit).Finger;
+        var off = new List<string>();
+        int seen = 0;
+        foreach (var (name, type, more) in Shapes())
+        {
+            MessageBoxQueue.Clear(0);
+            var b = Sample(type, string.Join("\n", Enumerable.Repeat("Do you want to do this?", lines)));
+            more?.Invoke(b);
+            MessageBoxQueue.Show(b);
+            Assert.That(s.Boxes.DrawnNative, Is.True, name);
+            s.Run(1);
+            seen++;
+            double w = s.Window.Laid.Width * s.Window.Scale, h = s.Window.Laid.Height * s.Window.Scale;
+            if (s.Entity.x < 72 || s.Entity.x + w > 1560 - 72 || s.Entity.y < 0 || s.Entity.y + h > 720) off.Add($"{name}: {s.Entity.x:0},{s.Entity.y:0} {w:0}x{h:0}");
+            foreach (var p in s.Window.Laid.Places)
+            {
+                if (p.X < -0.5 || p.Y < -0.5 || p.X + p.Width > s.Window.Laid.Width + 0.5 || p.Y + p.Height > s.Window.Laid.Height + 0.5) off.Add($"{name}: {p.Of.Name} leaves the box");
+                if (p.Of.Item == BoxItem.Button && s.Window.HitTest(p.X + p.Width / 2, p.Y + p.Height / 2) != new BoxHit(BoxSpot.Button, p.Of.Index)) off.Add($"{name}: {p.Of.Name} is covered");
+                if (p.Of.Item == BoxItem.Check && s.Window.HitTest(p.X + p.Width / 2, p.Y + p.Height / 2 + tap * 0.4) != new BoxHit(BoxSpot.Check, p.Of.Index)) off.Add($"{name}: {p.Of.Name} is too low for a finger");
+            }
+        }
+        foreach (var o in off) TestContext.WriteLine(o);
+        Assert.That(seen, Is.GreaterThan(30));
+        Assert.That(off, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OnAPhoneATapBesideTheBoxAnswersNothingAndTheButtonAnswersAtItsPlace()
+    {
+        var s = Drawn(Pixel);
+        var l = Ask();
+        s.Run(0.6);
+        Assert.That(s.Window.Scale, Is.GreaterThan(1.5));
+        foreach (var (x, y) in new[] { (5.0, 5.0), (1555.0, 715.0), (s.Entity.x - 3, s.Entity.y + 40), (780.0, s.Entity.y - 3) }) s.Click(x, y);
+        s.Run(0.2);
+        Assert.That(l.Answers, Is.Empty);
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
+    }
+
+    [Test]
+    [GameData]
+    public void OnAPhoneAFingerPullsALongMessage()
+    {
+        var s = Drawn(Pixel);
+        Ask(0x10, string.Join("\n", Enumerable.Range(0, 60).Select(i => "Line " + i)));
+        s.Run(0.6);
+        Assert.That(s.Window.HasScroll && s.Window.Scroll.Last > 0, Is.True);
+        var at = (s.Entity.x, s.Entity.y);
+        var m = s.Window.Laid.Message;
+        var (x, y) = s.At(m.X + 40, m.Y + m.Height - 10);
+        s.Down(x, y);
+        s.Shell.Player.MouseMove(x, y - 3 * s.Window.Laid.Line * s.Window.Scale);
+        s.Up(x, y - 3 * s.Window.Laid.Line * s.Window.Scale);
+        Assert.That(s.Window.Scroll.First, Is.EqualTo(3));
+        Assert.That((s.Entity.x, s.Entity.y), Is.EqualTo(at));
+    }
+
+    [Test]
+    [GameData]
+    public void OnAPhoneTheQuantityIsSetByItsButtons()
+    {
+        var s = Drawn(Pixel);
+        MessageBoxQueue.Show(Sample(0x29, ""));
+        s.Run(0.6);
+        var box = s.Window.Box;
+        Assert.That((box.Amount, box.Most), Is.EqualTo((3, 1234)));
+        var l = (Listener)box.Data.Listener;
+        foreach (var (step, amount) in new[] { (1, 4), (2, 14), (3, 114), (4, 1234), (2, 1234), (0, 1), (0, 1), (2, 11) })
+        {
+            s.Click(BoxItem.Step, step);
+            Assert.That(box.Amount, Is.EqualTo(amount), "button " + step);
+        }
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag,11") }));
+    }
+
+    [Test]
+    [GameData]
+    public void TheShopWritesThePriceOfTheChosenCount()
+    {
+        var s = Drawn(Pixel);
+        var asked = new List<(object Serial, long Total)>();
+        Func<object[], object> price = a =>
+        {
+            asked.Add((a[0], Convert.ToInt64(a[2])));
+            s.Host.Set(a[1], "htmlText", "<b>" + a[2] + "</b> mesos");
+            return null;
+        };
+        Ask(0x12, "Buy it?", b =>
+        {
+            var item = Potion();
+            (item.Count, item.Max, item.Price) = (1, 50, 100);
+            b.SetItem(item);
+            b.Values["shopTradeChangePriceFuntion"] = price;
+            b.Values["shopSerialID"] = 200;
+        });
+        s.Run(0.6);
+        s.Click(BoxItem.Step, 2);
+        Assert.That(s.Window.Box.Price, Is.EqualTo("<b>1100</b> mesos"));
+        Assert.That(asked[^1], Is.EqualTo(((object)200, 1100L)));
+    }
+
+    [Test]
+    [GameData]
+    public void TheClubsOwnBuffIsTheChosenRow()
+    {
+        // the original always starts on the first row, so that OK alone changed the club's buff
+        var s = Drawn();
+        foreach (int row in new[] { 0, 1, 2 })
+        {
+            var buff = tables.ClubBuffs.FindById(row + 1);
+            Assert.That(buff, Is.Not.Null);
+            var l = Ask(0x25, "Choose", b => { b.BuffId = buff.EffectId; b.BuffLevel = buff.EffectLevel; });
+            s.Run(0.6);
+            Assert.That(s.Boxes.DrawnNative, Is.True);
+            s.Boxes.ProcessKey("enter");
+            Assert.That(l.Answers, Is.EqualTo(new[] { (0, (row + 1).ToString()) }), "row " + row);
+            s.Run(0.6);
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void TheTermsPagesOpenAndTheBoxStays()
+    {
+        var s = Drawn();
+        var l = new Listener();
+        l.OnAnswer = () => { if (l.Answers[^1].Item1 < 2) MessageBoxQueue.Next(); };
+        MessageBoxQueue.Show(MessageBoxQueue.Create(0x1e, "Terms", l, "tag"));
+        s.Run(0.6);
+        int pages = 0;
+        for (int page = 0; page < 2; page++)
+        {
+            if (!s.Window.Box.HasPage(page)) continue;
+            s.Click(BoxItem.Page, page);
+            pages++;
+            Assert.That(l.Answers[^1], Is.EqualTo((2 + page, "tag")));
+            Assert.That((s.Window.Box.Open, l.Answers.Count), Is.EqualTo((true, pages)));
+        }
+        Assert.That(pages, Is.GreaterThan(0));
+        s.Click(BoxItem.Button);
+        Assert.That(l.Answers, Has.Count.EqualTo(pages + 1));
+        Assert.That(s.Boxes.IsIdle, Is.True);
+    }
+
+    [Test]
+    [GameData]
+    public void ASaleIsTakenBackOnlyWhenItMayBe([Values] bool may)
+    {
+        var s = Drawn();
+        var l = Ask(0x1d, "Fetch it?", b => { b.Extra = "pickup:101,5"; b.SetRetraction(may ? 1 : 0); b.SetItem(Potion()); });
+        s.Run(0.6);
+        s.Click(BoxItem.Retract);
+        if (may) Assert.That(l.Answers, Is.EqualTo(new[] { (0, "retraction:101,5") }));
+        else
+        {
+            Assert.That(l.Answers, Is.Empty);
+            s.Click(BoxItem.Button);
+            Assert.That(l.Answers, Is.EqualTo(new[] { (0, "pickup:101,5") }));
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void TheKeysStandBesideTheCaptionsWhenAskedFor()
+    {
+        var s = Drawn();
+        Ask();
+        Assert.That((s.Window.Box.Hint(0), s.Window.Box.Hint(1)), Is.EqualTo(("", "")));
+        MessageBoxQueue.Clear(0);
+        s.Boxes.KeyHints = true;
+        Ask();
+        Assert.That((s.Window.Box.Hint(0), s.Window.Box.Hint(1)), Is.EqualTo((" [Enter]", " [Esc]")));
+    }
+
+    [Test]
+    [GameData]
+    public void AMessageThatChangesKeepsTheBoxInTheMiddle()
+    {
+        var s = Drawn();
+        Ask();
+        s.Run(0.6);
+        double height = s.Window.Laid.Height;
+        s.Boxes.UpdateMessage(string.Join("\n", Enumerable.Repeat("One more line", 9)));
+        Assert.That(s.Window.Laid.Height, Is.GreaterThan(height));
+        Assert.That(s.Entity.y, Is.EqualTo(Math.Floor((720 - s.Window.Laid.Height) / 2)));
+        s.Boxes.UpdateMessage(string.Join("\n", Enumerable.Repeat("One more line", 90)));
+        Assert.That((s.Window.HasScroll, s.Window.Laid.Height * s.Window.Scale <= 720), Is.EqualTo((true, true)));
+        Assert.That(s.Entity.y, Is.GreaterThanOrEqualTo(0));
+    }
+}

@@ -632,12 +632,20 @@ public sealed class MessageBoxController : UiController
         form = next;
     }
 
-    /// <summary>The engine's window is given up (its pictures failed, or it is freed): the movie draws from now on.</summary>
-    public void DropNative()
+    /// <summary>The engine's window is given up: the movie draws from now on. A box that waits for its answer opens again there, unless
+    /// the window goes with the whole layer.</summary>
+    public void DropNative(bool openAgain = true)
     {
+        bool waits = DrawnNative && form.Current != null && data != null;
         if (DrawnNative) TakeForm(movie);
         Native = null;
+        if (!waits || !openAgain || !HasRoot) return;
+        form.Open(data, FieldsOf(data), KeyHints);
+        form.SetVisible(true);
     }
+
+    Dictionary<string, object> FieldsOf(MessageBoxData box) =>
+        box.FillObj(MessageBoxQueue.AllModaless(), RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
 
     /// <summary>ShowMessage @0x1419f7ff0.</summary>
     public int ShowMessage(MessageBoxData box)
@@ -713,7 +721,7 @@ public sealed class MessageBoxController : UiController
         bool allModaless = MessageBoxQueue.AllModaless();
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
-        var obj = data.FillObj(allModaless, RbMerat, Host.Model, k => Host?.Player?.Translate?.Invoke(k) ?? k, PadKind?.Invoke() ?? 0);
+        var obj = FieldsOf(data);
         TakeForm(Native?.Takes(data) == true ? Native : movie);
         form.Open(data, obj, KeyHints);
         SetShown(true);

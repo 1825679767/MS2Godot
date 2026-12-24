@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 /// box queue (needs MS2_DATA).</summary>
 [NonParallelizable]
 [DataFixture]
-public class MessageBoxTests
+public partial class MessageBoxTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
