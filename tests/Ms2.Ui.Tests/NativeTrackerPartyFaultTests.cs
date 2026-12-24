@@ -148,6 +148,20 @@ public partial class HudTests
         Assert.That(p.Now.Mission, Is.EqualTo(CompactMission.Folded));
     }
 
+    /// <summary>On a slow device the frames are long, and what shows for a while still goes after its seconds.</summary>
+    [Test, GameData]
+    public void CompactTracker_WhatShowsForAWhileGoesInTimeWithSlowFrames()
+    {
+        var (t, p) = CompactTracker();
+        t.Build(t.Mission(2), false, t.Quest(1, 10), t.Quest(2, 5));
+        t.Update(t.Quest(2, 5, goals: 2));
+        t.Frames(3);
+        for (int i = 0; i < 10; i++) t.Stall(500);
+        Assert.That((p.Now.Mission, t.C.Part.Strip?.Quest.Id), Is.EqualTo((CompactMission.Open, (uint?)1)), "after 5 seconds");
+        for (int i = 0; i < 8; i++) t.Stall(500);
+        Assert.That(p.Now.Mission, Is.EqualTo(CompactMission.Folded), "after 9 seconds");
+    }
+
     /// <summary>A member who joins without health, or is new in the frames with little of it, loses the name on the bar once well.</summary>
     [Test, GameData]
     public void CompactParty_TheNameLeavesTheBarOfAMemberWhoIsWellAgain([Values(0, 10)] int hp)
