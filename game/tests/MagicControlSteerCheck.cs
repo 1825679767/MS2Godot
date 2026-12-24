@@ -81,9 +81,9 @@ public partial class MagicControlSteerCheck : Node
         var scene = new List<MagicSceneEffect>();
         magics.SceneEffects(scene);
         Check(magics.Count == 1, $"the magic stays while its guide does ({magics.Count})");
-        // GMS2: the row's start offset from the guide, at the height it was fired at (here from the zero node)
+        // GMS2: the row's start offset, half a turn round for this shot (the turn of the fire, 0x1414609e0), from the guide, at the height it was fired at (here from the zero node)
         var row = tables.MagicPaths.Get((uint)attack.MagicPathId, 0);
-        var on = attack.Gms2Row ? new System.Numerics.Vector3(g.Position.X + row.FireOffset.X, g.Position.Y + row.FireOffset.Y, row.FireOffset.Z) : g.Position;
+        var on = attack.Gms2Row ? new System.Numerics.Vector3(g.Position.X - row.FireOffset.X, g.Position.Y - row.FireOffset.Y, row.FireOffset.Z) : g.Position;
         if (scene.Count > 0) Check(System.Numerics.Vector3.Distance(scene[0].At, on) < 1e-2f, $"the magic's effect on the guide: {scene[0].At} vs {on}");
         else Check(OwnTagMagics.MagicEffect(attack).Length == 0, "the arrow's scene effect is shown");
         player.Free();
