@@ -131,11 +131,12 @@ public class PoolThreadEngineCallTests
             "on the main thread by ReadsCache first), the queue and states under readGate; the entries are found on the main thread, " +
             "and the images and textures are made there (UiAssets.Atlas)"),
         new("video/VideoPlayerNode.cs", "Task.Run(() => Read(read, packs, archive, entry, inTurn))", null,
-            "a movie's file read: the wait for its turn (a semaphore), the archive read and XOR (PackSet) and the usm demux and decoder setup (Ms2.Video, no engine); " +
+            "a movie's file read: the wait for its turn (a semaphore), the archive read and XOR (PackSet; a tooltip's film opens as a stream its decoder thread reads on) and the usm demux and decoder setup (Ms2.Video, no engine); " +
             "the entry is found on the main thread, a failure is a faulted task the main thread reports, and the playback, " +
             "textures and sound are made there (StartLoaded)"),
-        new("video/VideoPlayerNode.cs", ".ContinueWith(static t => _ = t.Exception", null,
-            "reads the exception of a movie read the player let go (Stop while it ran), nothing else"),
+        new("video/VideoPlayerNode.cs", ".ContinueWith(static t => { if (t.IsCompletedSuccessfully) t.Result?.Dispose(); else _ = t.Exception; }", null,
+            "a movie read the player let go (Stop while it ran): closes the movie it made (UsmVideo.Dispose, the pack's stream and " +
+            "pooled buffers, Ms2.Video: no engine) or reads its exception"),
         new("ui/HudScene.CutSceneSwf.cs", "cutSceneSwfSoundReady.Enqueue(() => FinishCutSceneSwfSound(", null,
             "the swf cut scene's stream sound: SwfMovie parse and the PCM decode (no engine); the player is built on the main thread"),
         new("ui/HudScene.SceneHotkeys.cs", "Task.Run(() => SaveScreenshotOffThread(shot, img, done))", null,
