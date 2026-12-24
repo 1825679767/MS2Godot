@@ -5306,6 +5306,7 @@ public partial class LiveSession : Node
                         if (LiveCheck) GD.Print($"live: title {tc.Title} on player {tc.ObjectId}: {(tagged ? $"tag '{remote.ShownName(tc.ObjectId)}'" : "not here")}");
                     }
                     if (m is UserEnvMessage.TitleAdded ta) TitleAdded?.Invoke(ta.Id);   // mode 0: the reward notify's title toast (:4424-4433)
+                    Mastery.SeparateOtherHomes = game.Profile.IsGms2;
                     if (Mastery.Apply(m)) MasteryEnvChanged?.Invoke();
                     if (Fame.Apply(m) is var fame && fame != Ms2.Ui.FameBook.Change.None)    // modes 0xa-0xd
                     {

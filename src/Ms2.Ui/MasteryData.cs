@@ -17,6 +17,11 @@ public sealed class MasteryData
     public readonly uint[] Exp = new uint[Types];
     public readonly Dictionary<uint, byte> Received = new();
     public readonly Dictionary<int, int> Gathering = new();
+    /// <summary>Global client only (0x142042670, the second list of UserEnv mode 8): the counts gathered at cubes in other
+    /// players' homes. The Korean client has the one list.</summary>
+    public readonly Dictionary<int, int> GatheringOther = new();
+    /// <summary>The global protocol: other players' homes count in <see cref="GatheringOther"/>.</summary>
+    public bool SeparateOtherHomes;
     long lastGatherDayTime;
 
     /// <summary>The own user block's mastery list.</summary>
@@ -35,11 +40,12 @@ public sealed class MasteryData
         Array.Clear(Exp);
         Received.Clear();
         Gathering.Clear();
+        GatheringOther.Clear();
         lastGatherDayTime = 0;
     }
 
     /// <summary>FUN_140930f20 (@0x140930f20, unit_14092f420_accountsessionstate.cpp:897-909, called from
-    /// worldservice_1.cpp:9916): clears <see cref="Gathering"/> in-place when server time crosses into a new calendar
+    /// worldservice_1.cpp:9916): clears <see cref="Gathering"/> (global 0x1404e8870: both lists) in-place when server time crosses into a new calendar
     /// day (<see cref="DtEventBoard.IsEarlierDay"/> in the server time zone). Zero allocations; returns true if cleared.</summary>
     public bool CheckDailyRollover(long serverTime)
     {
@@ -50,6 +56,7 @@ public sealed class MasteryData
         lastGatherDayTime = serverTime;
         if (!crossed) return false;
         Gathering.Clear();
+        GatheringOther.Clear();
         return true;
     }
 
@@ -63,6 +70,8 @@ public sealed class MasteryData
             case UserEnvMessage.GatheringCounts g:
                 Gathering.Clear();
                 foreach (var (k, v) in g.Counts) Gathering[k] = v;
+                GatheringOther.Clear();
+                foreach (var (k, v) in g.Second) GatheringOther[k] = v;
                 return true;
             case UserEnvMessage.MasteryRewards r:
                 Received.Clear();
@@ -75,13 +84,20 @@ public sealed class MasteryData
     /// <summary>OnMastery mode 1: the reward id is marked received (DAT_143ab31a0.SetAt(id, 1)).</summary>
     public void MarkReceived(int rewardId) => Received[(uint)rewardId] = 1;
 
-    /// <summary>g_143ab3150 increment (functioncubeobject.cpp:2517-2518, interactobject.cpp:1475-1476).</summary>
-    public void AddGathering(int recipeId, int count)
+    /// <summary>g_143ab3150 increment (functioncubeobject.cpp:2517-2518, interactobject.cpp:1475-1476). The global client
+    /// counts a cube in another player's home (<paramref name="myHome"/> false) in the second list (0x1409adc2f).</summary>
+    public void AddGathering(int recipeId, int count, bool myHome = true)
     {
         if (recipeId == 0 || count <= 0) return;
-        Gathering.TryGetValue(recipeId, out int have);
-        Gathering[recipeId] = have + count;
+        var list = SeparateOtherHomes && !myHome ? GatheringOther : Gathering;
+        list.TryGetValue(recipeId, out int have);
+        list[recipeId] = have + count;
     }
+
+    /// <summary>The counts a recipe's success chance is read from: the global LimitState (0x1403ce820) takes the second list
+    /// for breeding and farming (types 5 and 6) in another player's home, else the first.</summary>
+    public Dictionary<int, int> GatheringFor(int type, bool myHome) =>
+        SeparateOtherHomes && !myHome && type is 5 or 6 ? GatheringOther : Gathering;
 
     /// <summary>OnMastery mode 0 (scenestategame.cpp:3930-3934): stores the new exp; returns the gain, the old grade and
     /// whether the grade changed. <paramref name="grade"/> is CMasteryTable::Grade.</summary>

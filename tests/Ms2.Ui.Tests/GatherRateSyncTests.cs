@@ -896,6 +896,53 @@ public class GatherRateSyncTests
     }
 
     [Test]
+    [GameData]
+    public void GlobalServersCountOtherHomesInASecondList()
+    {
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011)!;
+        int max = MasteryRecipeTable.LuaGatheringMaxCount(rice.HighPropLimit, rice.NormalPropLimit);
+        const int mine = 30000001;
+        var counts = new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [rice.Id] = max }) { Second = new Dictionary<int, int> { [mine] = 4 } };
+
+        var global = new MasteryData { SeparateOtherHomes = true };
+        Assert.That(global.Apply(counts), Is.True);
+        Assert.That(global.GatheringOther, Is.EqualTo(new Dictionary<int, int> { [mine] = 4 }), "the packet's second list");
+        global.AddGathering(rice.Id, 1, myHome: false);
+        Assert.That((global.Gathering[rice.Id], global.GatheringOther[rice.Id]), Is.EqualTo((max, 1)), "another player's home counts apart");
+        Assert.That(global.GatheringFor(6, myHome: false), Is.SameAs(global.GatheringOther));
+        Assert.That(global.GatheringFor(5, myHome: false), Is.SameAs(global.GatheringOther));
+        Assert.That(global.GatheringFor(3, myHome: false), Is.SameAs(global.Gathering), "only breeding and farming read the second list");
+        Assert.That(global.GatheringFor(6, myHome: true), Is.SameAs(global.Gathering));
+
+        bool myHome = false;
+        string State(MasteryData data)
+        {
+            var c = new MasteryObjectMarkController { Table = t.MasteryRecipes, Data = data, Gathered = () => data.Gathering, IsMyHome = () => myHome };
+            var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+            Assert.That(new UiHost(p, c, new UiModel(t) { HasLocalPlayer = true }).Load(), Is.True, string.Join("; ", rt.Errors));
+            var mark = new MasteryObjectMarkController.Mark();
+            c.UpdateRecipeMarkTexts(rice.Id, mark);
+            return mark.Prop;
+        }
+        string zero = t.Common("s_mastery_mark_success_prop_zero") ?? "";
+        Assert.That(State(global), Is.Not.EqualTo(zero), "own home used up, another home not");
+        myHome = true;
+        Assert.That(State(global), Is.EqualTo(zero));
+
+        long day = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        global.CheckDailyRollover(day);
+        Assert.That(global.CheckDailyRollover(day + 2 * 86400), Is.True);
+        Assert.That((global.Gathering.Count, global.GatheringOther.Count), Is.EqualTo((0, 0)), "a new day clears both");
+
+        var korean = new MasteryData();
+        korean.AddGathering(rice.Id, max, myHome: false);
+        Assert.That((korean.Gathering[rice.Id], korean.GatheringOther.Count), Is.EqualTo((max, 0)), "the Korean client has one list");
+        myHome = false;
+        Assert.That(State(korean), Is.EqualTo(zero));
+    }
+
+    [Test]
     public void GatheringMyHomeCountsAnUnknownOwnerAsOwn()
     {
         Assert.That(HomeOptionRows.GatheringMyHome(false, 7, 9), Is.True, "outside a house");
