@@ -590,7 +590,7 @@ public partial class HudScene
         n.Cell = TouchCell(n.Part, n.Number);
         float left = n.Cell.Position.X, bottom = n.Cell.End.Y;
         var button = new Vector2((float)n.Button.Matrix.Tx, (float)n.Button.Matrix.Ty) + new Vector2(TouchMenu.Button, TouchMenu.Button) * .5f;
-        var origin = new Vector2(Mathf.Round(left + cell * .5f) - button.X * scale * unit, Mathf.Round(bottom - touchMenuFoot * scale * unit));
+        var origin = new Vector2(TouchMenu.Middle(left, cell) - button.X * scale * unit, Mathf.Round(bottom - touchMenuFoot * scale * unit));
         n.Middle = origin + button * scale * unit;
         var home = TouchOrigin(gameMenuMovie, n) - new Vector2((float)(n.AtX - n.HomeX), (float)(n.AtY - n.HomeY)) * unit;
         // to a thousandth of a unit: the same place is the same value each time
