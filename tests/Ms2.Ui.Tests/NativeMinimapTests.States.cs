@@ -1,0 +1,78 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Model;
+using Ms2.Formats.World;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+// The native minimap when something changes under it: a list built again, a mark that walks from under the mouse, another form.
+public partial class HudTests
+{
+    static MinimapMarker MarkOf(MapRig r, int i) => (MinimapMarker)r.C.Marks[i].Clip;
+
+    static (double X, double Y) OnStage(MapRig r, MinimapMarker m)
+    {
+        var (x, y) = r.C.Native.PlaceIn(m);
+        return (r.E.x + x, r.E.y + r.C.Native.PanelTop + y);
+    }
+
+    /// <summary>An answer to the list's own opening builds its rows again: the row under the mouse stays lit, and a click that began
+    /// before it still counts.</summary>
+    [Test, GameData]
+    public void AChannelListBuiltAgainKeepsTheRowUnderTheMouseAndItsClick()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        r.Click(40, 15);
+        r.Run(30);
+        r.Move(60, 46 + 26 * 2);
+        r.Run(2);
+        Assert.That(n.Hovered, Is.SameAs(n.ChannelRows[2]));
+        r.H.Player.MouseButton(true);
+        r.C.Notify(keepListOpen: true);
+        r.Run(2);
+        Assert.That(n.Hovered, Is.SameAs(n.ChannelRows[2]), "the row of the new list under the mouse");
+        Assert.That(n.Held, Is.SameAs(n.ChannelRows[2]), "the row of the new list that is held");
+        r.Asked.Clear();
+        r.H.Player.MouseButton(false);
+        r.Run(2);
+        Assert.That(r.Asked.Count(a => a.EndsWith("OnChangeChannel")), Is.EqualTo(1));
+        Assert.That(n.Open, Is.Null);
+    }
+
+    /// <summary>The words of the channel's button, after a row was chosen and after the server's word.</summary>
+    [Test, GameData]
+    public void TheChannelButtonOfTheNativeMinimapSaysWhatTheMovieSays()
+    {
+        var both = new[] { new MapRig(false), new MapRig(true) };
+        void Same(string after) => Assert.That(both[1].Channel, Is.EqualTo(both[0].Channel), after);
+        Same("at the start");
+        foreach (var r in both) { r.Click(40, 15); r.Run(30); r.Click(60, 46 + 26 * 2); r.Run(30); }
+        Same("a chosen row");
+        foreach (var r in both) { r.H.Model.Field.Channel = 1; r.C.ApplySelectedChannel(); r.Run(5); }
+        Same("the server's channel");
+        foreach (var r in both) { r.C.Notify(); r.Run(5); }
+        Same("the list built again");
+    }
+
+    /// <summary>The words of the icon list are measured when it is built, not with every move over it.</summary>
+    [Test, GameData]
+    public void TheIconListIsMeasuredOnce()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        int measured = 0;
+        n.RowWordsWide = s => { measured++; return s.Length * 7; };
+        r.ClickFromRight(37, 15);
+        r.Run(30);
+        Assert.That(n.Open, Is.SameAs(NativeMinimap.Search));
+        Assert.That(measured, Is.GreaterThan(0));
+        measured = 0;
+        for (int i = 0; i < 20; i++) { r.Move(r.Wide - 60, 45 + 5 * i); r.Run(1); }
+        Assert.That(measured, Is.Zero);
+        n.RowWordsWide = s => 300;
+        Assert.That(n.ListPlace.W, Is.EqualTo(367), "another measure counts at once");
+    }
+}

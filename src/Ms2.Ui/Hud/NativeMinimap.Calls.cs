@@ -134,15 +134,23 @@ public sealed partial class NativeMinimap
     }
 
     void SetChannels(AsArray rows, int selected, string group)
+        // a channel keeps its row: the mouse may be on it, or have gone down on it
+        var before = ChannelRows.ToList();
     {
         ChannelRows.Clear();
         if (rows != null)
             foreach (var o in rows.Items.OfType<AsObject>())
-                ChannelRows.Add(new MinimapRow { Id = Rt.ToInt32(o.GetDynamic("id")), Index = ChannelRows.Count, Text = group + " " + Text(o, "labelDropdown"), Chosen = Text(o, "label") });
+            {
+                int id = Rt.ToInt32(o.GetDynamic("id"));
+                var row = before.Find(r => r.Id == id) ?? new MinimapRow { Id = id };
+                before.Remove(row);
+                (row.Index, row.Text, row.Chosen) = (ChannelRows.Count, group + " " + Text(o, "labelDropdown"), Text(o, "label"));
+                ChannelRows.Add(row);
+            }
         ChannelGroup = group;
         SelectedRow = selected;
         ChannelText = selected >= 0 && selected < ChannelRows.Count ? ChannelRows[selected].Chosen : "";
-        if (Open == Channel) { PlaceScroll(); HitsChanged(); }
+        if (Open == Channel) { PlaceScroll(); HitsChanged(); hoverStale = true; }
         Mark(Marks.Titles | Marks.List);
     }
 
