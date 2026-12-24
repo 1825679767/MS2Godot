@@ -14,7 +14,8 @@ namespace Ms2Godot.Tests;
 /// the movie's are run on until they stand as ours do. <c>-- --out DIR</c> gets a picture per case (the movie's, ours, the difference).
 /// Quits with 1 when more than <c>--allow N</c> pixels (60) of a case differ clearly, when an edge of what is drawn stands more than a
 /// pixel off, when a switch loses a combo or a cast or its place among the display's parts, or when a still part keeps running
-/// (<c>--only a,b</c>: cases whose name starts so).
+/// (<c>--only a,b</c>: cases whose name starts so). <c>--cost</c> compares no pictures: it writes what a fight and a rest cost the
+/// main thread in both forms, and is 1 when ours allocates at rest or costs more than the movies.
 /// </summary>
 public partial class KillCastLookCheck : Node
 {
@@ -411,10 +412,105 @@ public partial class KillCastLookDriver : Node
         if (CastDialog.View.FindChild("CastBar", true, false) is { } bar && bar.IsProcessing()) Fail("the ended cast bar runs every frame");
     }
 
+    // ---- what they cost
+
+    /// <summary>Frames of a fight (a kill every 20 frames past two grades, casts of every way, some broken off) and of a rest, timed
+    /// over the controllers, the views and our own drawing. Every round is the same frames again and a frame counts with its fastest
+    /// round, so other programs on the machine do not count.</summary>
+    async Task Cost()
+    {
+        const int rounds = 6;
+        string[] whats = { "fight", "rest" }, parts = { "controllers", "views", "canvases" };
+        var least = new Dictionary<(string, bool), double[][]>();
+        var bytes = new Dictionary<(string, bool), long[]>();
+        for (int round = -1; round < rounds; round++)
+            foreach (bool classic in new[] { true, false })
+                foreach (string what in whats)
+                {
+                    if (what == "fight")
+                    {
+                        // our canvases are made when their parts show for the first time
+                        NoCombo(classic);
+                        for (int i = 0; i < 25; i++) hud.KillCount.OnHitRecord(Self, Self, true, 10, 0, false, 20, 20);
+                        Fight(0);
+                        Step(10);
+                        await Frames(5);
+                    }
+                    hud.CastingBar.Cancel();
+                    hud.KillCount.Hide();
+                    tick += 60_000;
+                    Step(120);
+                    await Frames(5);
+                    // looked up here: the search itself allocates
+                    var (kills, cast) = (Own(KillDialog, "KillCount"), Own(CastDialog, "CastBar"));
+                    if (!classic && (kills == null || cast == null)) { Fail("our canvases are not there"); return; }
+                    if (!least.TryGetValue((what, classic), out var fast)) least[(what, classic)] = fast = parts.Select(_ => Enumerable.Repeat(1e9, 600).ToArray()).ToArray();
+                    var made = bytes[(what, classic)] = new long[3];
+                    for (int f = 0; f < 600; f++)
+                    {
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        tick += Frame;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            long b0 = GC.GetAllocatedBytesForCurrentThread(), t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                            if (k == 0)
+                            {
+                                if (what == "fight") Fight(f);
+                                hud.KillCount.Process();
+                                hud.CastingBar.Process();
+                            }
+                            else if (k == 1) { Turn(KillDialog); Turn(CastDialog); }
+                            else
+                            {
+                                if (kills != null && kills.IsProcessing()) kills._Process(Frame / 1000);
+                                if (cast != null && cast.IsProcessing()) cast._Process(Frame / 1000);
+                            }
+                            double us = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMicroseconds;
+                            made[k] += GC.GetAllocatedBytesForCurrentThread() - b0;
+                            if (round >= 0) fast[k][f] = Math.Min(fast[k][f], us);     // the first one only warms up
+                        }
+                    }
+                }
+        var mean = new Dictionary<(string, bool), double>();
+        foreach (var (key, fast) in least)
+        {
+            var whole = Enumerable.Range(0, 600).Select(f => fast[0][f] + fast[1][f] + fast[2][f]).ToArray();
+            mean[key] = whole.Average();
+            Say($"cost {key.Item1}, {(key.Item2 ? "movies" : "ours")}: {whole.Average():0.0} us a frame, worst {whole.Max():0}; "
+                + string.Join(", ", parts.Select((n, k) => $"{n} {fast[k].Average():0.0} us, worst {fast[k].Max():0}, {bytes[key][k] / 600.0:0.#} bytes a frame")));
+        }
+        var rest = bytes[("rest", false)];
+        if (rest[0] + rest[2] > 0) Fail($"at rest the controllers made {rest[0]} bytes and our canvases {rest[2]}");
+        foreach (string what in whats)
+            if (mean[(what, false)] > mean[(what, true)]) Fail($"{what}: ours costs more than the movies");
+
+        static Node Own(MovieDialog d, string canvas) => d.Host.Controller.PartHost == null ? null : d.View.FindChild(canvas, true, false);
+
+        static void Turn(MovieDialog d)
+        {
+            d.View.AutoPlay = true;
+            d.View._Process(Frame / 1000);
+            d.View.AutoPlay = false;
+        }
+        void Fight(int f)
+        {
+            if (f % 20 == 0) hud.KillCount.OnHitRecord(Self, Self, true, 10, 0, false, 20, 20);
+            int way = f / 100 % 3;
+            if (f % 100 == 0)
+                hud.CastingBar.StartCasting(null, new CastingParam
+                {
+                    Duration = 1500, ShowTime = way != 1, Text = "Fire Wave", End = "Done", N10 = way == 2 ? 1 : 0,
+                    Str18 = way switch { 1 => "showBlue", 2 => "showchargingred_start", _ => "show" }, Str20 = way switch { 1 => "blue", 2 => "red2", _ => "yellow" },
+                });
+            else if (way == 2 && f % 100 == 50) hud.CastingBar.Cancel();
+        }
+    }
+
     async Task Run()
     {
         hud.KillCount.TickMs = () => (uint)tick;
         hud.CastingBar.NowMs = () => (long)tick;
+        if (OS.GetCmdlineUserArgs().Contains("--cost")) { await Cost(); return; }
         var ground = new CanvasLayer { Layer = 9 };
         AddChild(ground);
         ground.AddChild(new ColorRect { Color = Back, Size = new Vector2(8000, 5000), MouseFilter = Control.MouseFilterEnum.Ignore });
