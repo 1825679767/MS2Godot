@@ -531,8 +531,10 @@ public sealed partial class EquipApplier
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
         ApplyUgcLooks(look);
+        SpawnCost.Enter(SpawnCost.Part.ItemEffects);
         PlayIdleEffects(visual, look, items);
         PlayEnchantGlows(visual, look, EnchantEffectShown());
+        SpawnCost.Leave();
         Ms2Godot.FieldShadows.Recast(visual);   // a body dressed again after its casters were cleared
         BoostMaterials.Swapped(visual);         // a colour boost running on the body gathers the meshes put on
     }
@@ -2267,6 +2269,7 @@ public sealed partial class EquipApplier
                 // (as ModelBuilder.SkinOf), not through the item file's node pose; by the file's name: an item holding a
                 // second copy of the skeleton (11400479_f_strikerredtop has three Bip01 trees) binds every copy to the
                 // body's bone of that name; binds only for the bones the mesh is weighted to (ModelBuilder.SkinOf)
+                SpawnCost.Enter(SpawnCost.Part.Skin);
                 skin = new Skin();
                 int binds = ModelBuilder.SkinBindCount(md, m);
                 for (int k = 0; k < binds; k++)
@@ -2275,6 +2278,7 @@ public sealed partial class EquipApplier
                     int bi = ModelBuilder.FindBone(skel, md.Bones[i].FileName ?? md.Bones[i].Name);
                     skin.AddBind(bi >= 0 ? bi : 0, ModelBuilder.BindOf(md, m, i));
                 }
+                SpawnCost.Leave();
                 skel.AddChild(mi);
                 mi.Skin = skin; mi.Skeleton = "..";
             }
