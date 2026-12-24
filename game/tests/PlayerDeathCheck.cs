@@ -21,8 +21,8 @@ namespace Ms2Godot.Tests;
 /// - the body: hidden by the normal death (PC::vfunc_23(1)), shown by the revival and the revive-in-place death;
 /// - the tomb (PlayerTombstone): MS2TombStone and MS2TombStoneDark load with their kfm; the entity add's SetState
 ///   (PC::FUN_14165c970) starts a tomb of a PC not seen dying in idle (the idle sequence, not the initial regen entry) and
-///   one of a PC seen dying in regen, whose clamped sequence's end goes to idle; a hit plays the hit sequence and gives the
-///   bar's stage, it stays while the player is dead and is gone after the revival;
+///   one of a PC seen dying in regen, whose clamped sequence's end goes to idle; it stands on the middle of the cube under the player; a hit plays the hit sequence and gives the
+///   bar's stage, it stays while the player is dead and is gone after the revival; the regen shakes the camera once;
 /// - the bar's movie (uitombgaugebar): the class tombGaugeBar builds with the labels start and hit0-hit4;
 /// - the own death effects: dead_Start_MyPC, dead_Start_MyPC_PvP and EFFECT_RESOLVE_PANELTY name effect xmls with parts.
 /// With MS2_SHOT_DIR set and a window, saves dead.png and revival.png. Quits with 0 when all hold, else 1.
@@ -36,12 +36,15 @@ public partial class PlayerDeathCheck : Node3D
     BlobShadow shadow;
     PlayerTombstone tomb;
     string tombHit;
+    int shakes;
     bool popupDone;
     int popupWait;
     ulong physicsAt;
     PackSet packs;
     ModelBuilder builder;
     MethodInfo step;
+    readonly Ms2.Ui.CubeCellMap cubes = new();
+    static readonly Vector3 CubeAt = new(1057, 900, 150);   // MS2 axes
     int frames;
     const float Dt = 1f / 60;
     static readonly string ShotDir = System.Environment.GetEnvironmentVariable("MS2_SHOT_DIR");
@@ -68,6 +71,14 @@ public partial class PlayerDeathCheck : Node3D
         pc.BoundsMin = new Vector3(-2000, -2000, -1000);
         pc.BoundsMax = new Vector3(2000, 2000, 1000);
         pc.StateSyncOut += list => { foreach (var (r, _) in list) sent.Add(r); };
+        // away from the player: a cube of the map (its cell keeps its own position, 7 off the grid) and beside it a box that is none
+        cubes.AddMapCube(CubeGrid.Key(CubeAt), new System.Numerics.Vector3(CubeAt.X, CubeAt.Y, CubeAt.Z));
+        var bodies = new FieldBodies();
+        AddChild(bodies);
+        var box = bodies.Create(1u << 9, 0, 9);
+        foreach (var (x, cube) in new[] { (CubeAt.X, true), (CubeAt.X + 150, false) })
+            bodies.Add(box, new BoxShape3D { Size = new Vector3(150, 150, 150) }, new Transform3D(Basis.Identity, new Vector3(x, CubeAt.Z + 75, -CubeAt.Y)),
+                new ShapeTag("", Cell: ShapeTag.CellOf(CubeAt.X, CubeAt.Y, CubeAt.Z), Cube: cube));
         pc.GlobalPosition = new Vector3(0, 5, 0);
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
         if (ShotDir != null)
@@ -155,6 +166,7 @@ public partial class PlayerDeathCheck : Node3D
 
     void Tomb()
     {
+        shakes = Ms2Godot.Net.CameraShakes.Played;
         // not seen dying (m_nFF4 0): SetState(2, 0) plays the idle, forced, over the initial regen entry
         var dark = PlayerTombstone.Build(this, packs, builder, pc, InDeath, true, false);
         Expect(dark != null && dark.State.State == Ms2.Ui.Hud.Tombstone.Idle && dark.State.Play == null
@@ -196,6 +208,10 @@ public partial class PlayerDeathCheck : Node3D
 
     void TombHeld()
     {
+        // the regen's text key (BackgroundEffectKey): one shake for the tomb seen dying, none for the one that stood in idle
+        // at once; no viewer here, so no view test
+        int shook = Ms2Godot.Net.CameraShakes.Played - shakes;
+        Expect(shook == 1, $"the landing tomb shook the camera {shook} times, not once");
         Expect(tomb != null && IsInstanceValid(tomb) && !tomb.IsQueuedForDeletion(), "the tomb went while the player is dead");
         if (tomb == null || !IsInstanceValid(tomb)) return;
         // the damage entry plays until it ends (EndOfSequence) or the timer runs out, whichever comes first; both run
@@ -221,6 +237,35 @@ public partial class PlayerDeathCheck : Node3D
         if (popupDone || tomb == null || !IsInstanceValid(tomb) || Engine.GetPhysicsFrames() < physicsAt + 3) return;
         popupDone = true;
         TombPopup();
+        TombOnCube();
+    }
+
+    /// <summary>The tomb takes the x and y of the cube under the player, at the player's height (FUN_1410b9150), and follows the
+    /// player onto it; it stands at the player on anything that is no cube, and where the cube is out of the ray's reach.</summary>
+    void TombOnCube()
+    {
+        float top = CubeAt.Z + 150;
+        var middle = new Vector3(CubeAt.X, top + 3, -CubeAt.Y);
+        var dead = new Node3D();
+        AddChild(dead);
+        dead.GlobalPosition = middle + new Vector3(40, 0, -55);
+        var t = PlayerTombstone.Build(this, packs, builder, dead, () => true, false, false, cubes: cubes);
+        if (t == null) { fails.Add("tomb on a cube: not built"); return; }
+        Expect(t.GlobalPosition.IsEqualApprox(middle), $"tomb of a player on a cube: at {t.GlobalPosition}, not the cube's middle {middle}");
+        foreach (var (to, want, what) in new[]
+        {
+            (middle + new Vector3(-60, 90, 20), middle + new Vector3(0, 90, 0), "in the air over the cube"),
+            (middle + new Vector3(150, 0, 20), middle + new Vector3(150, 0, 20), "on a box that is no cube"),
+            (middle + new Vector3(20, 900, 20), middle + new Vector3(20, 900, 20), "too high over the cube"),
+        })
+        {
+            dead.GlobalPosition = to;
+            t._Process(0);
+            Expect(t.GlobalPosition.IsEqualApprox(want), $"tomb of a player {what}: at {t.GlobalPosition}, not {want}");
+        }
+        GD.Print("player death: the tomb stands on the middle of the cube under the player");
+        t.QueueFree();
+        dead.QueueFree();
     }
 
     /// <summary>
