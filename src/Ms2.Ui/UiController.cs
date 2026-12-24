@@ -537,6 +537,8 @@ public abstract class UiController
 
     /// <summary>vfunc_55 (uidialog.cpp:487): closed (m_68) with the close finished (m_c0 2), not while the close tween runs.</summary>
     public bool IsClosed => closed && closeState == 2;
+    /// <summary>The close has begun and its tween still runs.</summary>
+    public bool CloseRuns => closed && closeState == 1;
 
     /// <summary>
     /// Closed by a swap the port does without unloading the movie: FUN_140ef4330 (uiugccubepalettedialog.cpp:2510) closes

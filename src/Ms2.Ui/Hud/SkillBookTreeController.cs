@@ -172,12 +172,22 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        closeSent = false;
         if (Native == null) Host.Invoke("SetMaxTabCount", 3u);
         BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
+        if (ready) { ShowAgain(); return; }
+        closeSent = false;
         if (JobChange01 && Jobs != null) JobLevel = JobTable.GetJobRank(Jobs.SubJob);
         Host.SetVisible(Host.Entity, false);
         RequestTree?.Invoke();
+    }
+
+    /// <summary>Another window takes the place of the one before while the skills are open (the screen changed): the builds, the levels
+    /// not saved yet, the shown rank and a request that is out all stay, and nothing is asked of the server again.</summary>
+    void ShowAgain()
+    {
+        if (Native == null) SelectTab(tabId);      // the movie's buttons choose the build in use
+        RefreshTabButtons(Native != null);
+        RefreshSlots(false);
     }
 
     bool closeSent;

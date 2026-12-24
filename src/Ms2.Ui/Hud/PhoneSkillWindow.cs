@@ -40,6 +40,8 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
     public Func<uint, string> SkillName = static _ => "", SkillIcon = static _ => null;
     /// <summary>The saved book has the skill, so it can go to a quick slot.</summary>
     public Func<uint, bool> InBook = static _ => true;
+    /// <summary>The server is asked and has not answered: no other build can be shown until it has.</summary>
+    public Func<bool> Asks = static () => false;
     public Func<string> PointsText = static () => null;
     /// <summary>What a quick slot holds: a skill's id, less than 0 for an item, 0 for nothing.</summary>
     public Func<int, long> QuickId = static _ => 0;
@@ -60,11 +62,14 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
     public int ChosenSlot { get; private set; } = -1;
     public int Page { get; private set; }
     uint needsOf;
+    bool needsChanged, marking;
+    readonly int perPage;      // of the arrangement it was made with: the controls' layout goes on to the next one
     bool chooseFirst = true;
 
-    public PhoneSkillWindow(PhoneKit kit, TouchLayout touch, int page = 0) : base(kit)
+    public PhoneSkillWindow(PhoneKit kit, TouchLayout touch) : base(kit)
     {
         this.touch = touch;
+        perPage = touch.PagePlaces;
         int g = M.Gap, room = Inside.W - 2 * g;
         int slots = Math.Min(SlotsWidth(), room - M.S(TreeLeast) - M.S(DetailLeast));
         int skills = Math.Clamp((int)((room - slots) * 0.54), M.S(TreeLeast), Math.Max(M.S(TreeLeast), M.S(TreeMost)));
@@ -82,7 +87,6 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
             arc = AddArea("slots", detail.Box.Right + g, slots);
         }
         PlaceSlots();
-        Page = Math.Clamp(page, 0, touch.PageCount - 1);
         var last = touch.Mirrored ? tree.Box : arc.Box;
         int close = M.S(248);
         CloseEdges = new PhoneRect(last.Right - close, last.Y, close, last.H);
@@ -93,6 +97,14 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
 
     /// <summary>The words that wait for the translator.</summary>
     public void Start() { SetTitle(T("$s_skill_title"), TitlePicture); MarkAll(); }
+
+    /// <summary>Shows what the window showed that this one replaces on a changed screen.</summary>
+    public void Follow(PhoneSkillWindow before)
+    {
+        (Chosen, ChosenSlot, chooseFirst) = (before.Chosen, before.ChosenSlot, before.chooseFirst);
+        // the pages of the other arrangement hold another number of slots
+        Page = Math.Clamp((ChosenSlot >= 0 ? ChosenSlot : before.Page * before.perPage) / perPage, 0, touch.PageCount - 1);
+    }
 
     /// <summary>The window is gone from its stage.</summary>
     public void Closed() => Rest();
@@ -107,6 +119,7 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
             if (PopupName is BuildsPopup or PointsPopup) Mark(Popup);
         }
         if (skills != 0 || (what & ~(SkillDirty.Tabs | SkillDirty.Points | SkillDirty.Motion)) != 0) { Mark(tree); Mark(detail); }
+        if (!marking && (skills != 0 || (what & SkillDirty.Tree) != 0)) needsChanged = true;
         if ((what & SkillDirty.Points) != 0) Mark(detail);      // whether a level can be raised
     }
 
@@ -118,11 +131,12 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
             chooseFirst = false;
             if (Skills.IndexOf(Chosen) < 0) Take(First(), false);
         }
-        // a tree that was filled again has lost its marks
-        if (needsOf == Chosen) return;
-        if (needsOf != 0) Skills.NeedsOf?.Invoke(needsOf, false);
-        needsOf = Chosen;
+        // a level that changed, the chosen skill's or another's, changes what is still needed
+        if (needsOf == Chosen && !needsChanged) return;
+        (needsOf, needsChanged, marking) = (Chosen, false, true);
+        Skills.ClearMarks();
         if (needsOf != 0 && Skills.IndexOf(needsOf) >= 0) Skills.NeedsOf?.Invoke(needsOf, true);
+        marking = false;
     }
 
     uint First()
@@ -155,10 +169,11 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
     void PickRank(int rank)
     {
         if (rank + 1 == Skills.Rank) return;
+        Skills.PickRank(rank);
+        if (rank + 1 != Skills.Rank) return;      // not while the server is asked
         ChosenSlot = -1;
         chooseFirst = true;
         tree.List.Scroll.Jump(0);
-        Skills.PickRank(rank);
         Mark(detail);
         Mark(arc);
     }
@@ -495,9 +510,8 @@ public sealed partial class PhoneSkillWindow : PhoneWindow
 
     void PickBuild(int tab)
     {
-        if (tab == Skills.SelectedTab) return;
+        if (tab == Skills.SelectedTab || Asks()) return;
         Skills.PickTab(tab);
-        needsOf = 0;
         Mark(detail);
     }
 }

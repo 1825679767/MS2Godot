@@ -173,6 +173,8 @@ public sealed partial class PhoneSkillWindow
 
     /// <summary>The slot whose content waits for another place, -1 while a skill comes from the tree.</summary>
     int moving = -1;
+    /// <summary>What was in it as the wait began.</summary>
+    long movingId;
 
     IReadOnlyList<PhoneKit.Cell> Feet(bool item, int index)
     {
@@ -199,10 +201,11 @@ public sealed partial class PhoneSkillWindow
     {
         int from = ChosenSlot >= 0 ? ChosenSlot : SlotOf(Chosen);
         uint skill = Chosen;
-        moving = from;
+        (moving, movingId) = (from, from >= 0 ? QuickId(from) : 0);
         StartPlacing(null, (area, p) => area == arc && p.Round && p.Slot >= 0 && p.Slot != from && QuickFree(p.Slot), (_, p) =>
         {
             int to = p.Slot;
+            if (MovingGone) return;
             if (from >= 0) MoveQuick?.Invoke(from, to);
             else PutQuick?.Invoke(skill, to);
             if (ChosenSlot >= 0) ChosenSlot = to;
@@ -210,6 +213,9 @@ public sealed partial class PhoneSkillWindow
             Mark(detail);
         });
     }
+
+    /// <summary>The slot whose content was to be moved holds something else now: the server or another window changed it.</summary>
+    bool MovingGone => moving >= 0 && QuickId(moving) != movingId;
 
     void TakeOut(int slot)
     {
@@ -247,6 +253,7 @@ public sealed partial class PhoneSkillWindow
             changed = true;
         }
         if (!changed) return;
+        if (IsPlacing && MovingGone) StopPlacing();
         if (ChosenSlot >= 0)
         {
             long id = QuickId(ChosenSlot);

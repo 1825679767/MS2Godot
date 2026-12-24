@@ -281,6 +281,13 @@ public sealed class SkillWindow : ISkillWindow, IDrawnWindow
         MarkSkill(i);
     }
 
+    /// <summary>No skill is marked as needed any more.</summary>
+    public void ClearMarks()
+    {
+        for (int i = 0; i < SkillCount; i++)
+            if (marks[i] != null) { marks[i] = null; MarkSkill(i); }
+    }
+
     // ---- the mouse
 
     public SkillWindowHit HitTest(double x, double y)

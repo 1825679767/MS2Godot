@@ -7874,7 +7874,8 @@ public partial class HudScene : Node, IUiStageHost
         // vfunc_73 (uiskillbookautodistributedialog.cpp:543-556): with SurvivalContents01 the window does not open on a survival field
         if (hudModel.IsFeatureEnabled(158) && OnGlobalSurvivalField()) return;
         if (GuideRefusesOpen(hudModel.IsFeatureEnabled(0xca) ? "SkillBookTreeDialog_jobchange01" : "SkillBookTreeDialog")) return;
-        if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }
+        if (skillBookMovie != null) skillBook.CloseAtOnce();      // its close tween may still run
+        if (skillBookMovie != null) { skillBookMovie.Host.Unload(); skillBookMovie.QueueFree(); skillBookMovie = null; }      // it never loaded
         var live = Ms2Godot.Net.LiveSession.Instance;
         var tables = hudModel.Tables.Skills;
         var book = live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10);
@@ -7943,9 +7944,13 @@ public partial class HudScene : Node, IUiStageHost
         {
             hudModel.Changed -= onStatus;
             if (live != null) { live.SkillBookTree -= onTree; live.SkillBookChanged -= onJob; live.SkillPointsChanged -= onPoints; }
-            m.Host.Unload();
-            m.QueueFree();
-            if (skillBookMovie == m) skillBookMovie = null;
+            // the dialog it has now: a changed screen gives it another one (ReplaceSkillBookView)
+            if (skillBook == c && skillBookMovie is { } shown)
+            {
+                skillBookMovie = null;
+                shown.Host.Unload();
+                shown.QueueFree();
+            }
             gameMenu?.OnDialogClosed(0x4f2d);
         };
         skillBook = c; skillBookMovie = m;

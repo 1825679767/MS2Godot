@@ -31,6 +31,7 @@ public sealed class PhoneSkillHost : PhoneWindowHost
             step > 0 ? "getTooltipFromNextLevel" : step < 0 ? "getTooltipFromPrevLevel" : "getTooltipFromSkillID", new object[] { skill }) as IReadOnlyDictionary<string, object>;
         window.PointsText = () => controller.PointTooltip()["text"] as string;
         window.InBook = skill => controller.Jobs?.IsLearned(skill) == true;
+        window.Asks = () => controller.WaitServer;
         controller.Native = skills;
     }
 

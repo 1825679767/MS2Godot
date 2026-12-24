@@ -54,8 +54,8 @@ public partial class HudScene
                 RefuseSkillArt(what);
                 if (skillBookMovie != m || !IsInsideTree()) return;
                 var place = c.RestPosition();
-                OpenSkillBook();
-                skillBook.TakePlace(place);
+                ReplaceSkillBookView();
+                c.TakePlace(place);
             }));
         return m;
     }
@@ -63,7 +63,7 @@ public partial class HudScene
     // ---- on a phone
 
     bool skillPhoneBroken;               // the player's UI packs lack a picture that it draws
-    int skillPhonePage;                  // the page of the quick slots it opens with
+    PhoneSkillWindow skillPhoneBefore;   // the one that the window being made replaces
 
     /// <summary>What the phone skill window is made of when it is the one to open now, else null. The first job's tree alone, of the
     /// oldest data, has only its movie.</summary>
@@ -77,12 +77,13 @@ public partial class HudScene
     {
         touchReader ??= new TouchReader(touchLayout);     // the controls may never have been on: the windows have an option of their own
         RefreshTouchLayout(GetViewport(), TouchAreaSeconds);
-        var win = new PhoneSkillWindow(set.Kit(), touchLayout, skillPhonePage)
+        var win = new PhoneSkillWindow(set.Kit(), touchLayout)
         {
             SkillName = id => hudModel.Tables.SkillName(id) ?? "",
             SkillIcon = id => hudModel.Tables.Skills.GetSkillData(id)?.Icon,
             ButtonWord = TouchButtonWord,
         };
+        if (skillPhoneBefore != null) win.Follow(skillPhoneBefore);
         if (playerInfo is { } keys)
         {
             win.QuickId = i => keys.ShownEntry(i) is var e && e.SkillId != 0 ? e.SkillId : e.ItemId != 0 ? -(long)e.ItemId : 0;
@@ -103,7 +104,7 @@ public partial class HudScene
         {
             GD.PushWarning($"skill book: the desktop's window opens, the UI packs lack a part of the phone's ({what})");
             skillPhoneBroken = true;
-            if (skillBookMovie == m && IsInsideTree()) OpenSkillBook();
+            if (skillBookMovie == m && IsInsideTree()) ReplaceSkillBookView();
         }));
         return m;
     }
@@ -118,12 +119,19 @@ public partial class HudScene
         _ => null,
     };
 
-    /// <summary>Lays the open window out for the screen as it is now, on the skill that it shows.</summary>
+    /// <summary>Lays the open window out for the screen as it is now, on the skill that it shows and with the levels not saved yet.</summary>
     void RelayoutPhoneSkills()
     {
         if (PhoneSkills is not { } open) return;
-        skillPhonePage = open.Page;
-        OpenSkillBook();
-        skillPhonePage = 0;
+        if (skillBook.CloseRuns) { skillBook.CloseAtOnce(); return; }
+        skillPhoneBefore = open;
+        try { ReplaceSkillBookView(); }
+        finally { skillPhoneBefore = null; }
+    }
+
+    /// <summary>The open skill book gets the view that is the one to open now; what it holds stays.</summary>
+    void ReplaceSkillBookView()
+    {
+        if (skillBook is { IsClosed: false } c && skillBookMovie is { } shown) skillBookMovie = shown.ReplacedBy(() => NewSkillBookView(c));
     }
 }

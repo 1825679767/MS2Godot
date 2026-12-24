@@ -1,3 +1,4 @@
+using Maple2.PacketLib.Tools;
 using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
@@ -35,6 +36,14 @@ public partial class SkillBookTreeTests
         public readonly List<string> Calls = new();
         public bool Closed;
         double now;
+        readonly ServerKeyTable table;
+
+        /// <summary>The server's key table: these skills are on the slots, and nothing else.</summary>
+        public void Serve(params (int Slot, uint Skill)[] on)
+        {
+            table.Apply(new ByteReader(ServerKeyTable.Write(7, false, null, 0, new IReadOnlyList<(int, QuickSlotEntry)>[] { on.Select(o => (o.Slot, new QuickSlotEntry((int)o.Skill, 0, 0))).ToArray() })));
+            Bar.OnKeyTable();
+        }
 
         public Finger(PhoneScreen? on = null, bool compact = true, bool left = false, int size = 100, int level = 20)
         {
@@ -46,24 +55,46 @@ public partial class SkillBookTreeTests
             jobs.Read(1, 50, t.Jobs.GetJobData(50).Skills.Select(r => new BookSkill((int)r.SkillId, 1, false, r.IsLearn, false)));
             C = new SkillBookTreeController { JobChange01 = true, Jobs = jobs, Send = Sink(Book) };
             C.SkillTooltip = (_, id, lv) => new AsTooltip { ["skillDescription"] = $"text of {id} at {lv}", ["statDescription"] = new Dictionary<string, object> { ["level"] = "Level " + lv, ["statSP"] = "Spirit 15" } };
-            (_, Bar, Keys, _) = QuickSlotBar(Model);
-            W = new PhoneSkillWindow(new PhoneKit(new PhoneMetrics(s, PhoneSkillWindow.LayoutWidth), new PhonePartsTests.Letters()), Controls(s, compact, left, size))
+            (_, Bar, Keys, table) = QuickSlotBar(Model);
+            Load(Window(s, Controls(s, compact, left, size)));
+            C.OnSkillBookTree(NoTabs());
+            C.Unloaded += () => Closed = true;
+            W.Settle();
+        }
+
+        PhoneSkillWindow Window(PhoneScreen s, TouchLayout touch)
+        {
+            var w = new PhoneSkillWindow(new PhoneKit(new PhoneMetrics(s, PhoneSkillWindow.LayoutWidth), new PhonePartsTests.Letters()), touch)
             {
                 Clock = () => now, SkillName = id => "skill " + id, SkillIcon = id => "icon/" + id,
                 QuickId = i => Bar.ShownEntry(i) is var e && e.SkillId != 0 ? e.SkillId : -(long)e.ItemId,
                 QuickIcon = i => "icon/slot" + i, QuickName = i => "slot " + i, QuickFree = i => !Bar.IsFixedOrBound(i),
                 MoveQuick = (from, to) => Bar.SlotDroppedOn(Slot(to), Slot(from), Bar), ClearQuick = i => Bar.RemoveSlot(i),
             };
-            W.PutQuick = (skill, to) => Bar.SlotDroppedOn(Slot(to), SkillBookTreeController.SlotName(W.Skills.Skill(W.Skills.IndexOf(skill)).Index), C);
+            w.PutQuick = (skill, to) => Bar.SlotDroppedOn(Slot(to), SkillBookTreeController.SlotName(W.Skills.Skill(W.Skills.IndexOf(skill)).Index), C);
+            return w;
+        }
+
+        void Load(PhoneSkillWindow w)
+        {
+            W = w;
             var n = Shell = new PhoneSkillHost(C, W);
             opened?.Add(n.Player.RT);
             (n.Player.StageW, n.Player.StageH) = (1280, 720);
             Host = new UiHost(n.Player, C, Model);
             Assert.That(Host.Load(), Is.True, "load: " + string.Join("; ", n.Player.RT.Errors));
-            C.OnSkillBookTree(NoTabs());
-            C.Unloaded += () => Closed = true;
             var ext = n.Player.External;
             n.Player.External = (id, args) => { if (args.Length > 0 && args[0] is string s) Calls.Add(s); return ext(id, args); };
+        }
+
+        /// <summary>The screen changes: the same controller gets a window made for the new one (MovieDialog.ReplacedBy).</summary>
+        public void Turn(PhoneScreen to, bool compact = true)
+        {
+            var (old, w) = (W, Window(to, Controls(to, compact)));
+            Host.Unload();
+            Shell.Release();
+            w.Follow(old);
+            Load(w);
             W.Settle();
         }
 
@@ -96,6 +127,104 @@ public partial class SkillBookTreeTests
         public string Called() { string s = string.Join(" ", Calls); Calls.Clear(); return s; }
         public uint Learnt => Skills().First(s => s.Learn && !s.Passive).Id;
         public IEnumerable<SkillSlotInfo> Skills() => Enumerable.Range(0, W.Skills.SkillCount).Select(i => W.Skills.Skill(i));
+    }
+
+    [Test, GameData]
+    public void OnAPhoneAChangedScreenKeepsWhatIsNotSaved()
+    {
+        var f = new Finger();
+        int asked = 0;
+        f.C.RequestTree += () => asked++;
+        var up = f.Skills().Last(s => s.CanNext);
+        int points = f.W.Skills.Remain;
+        f.Tap(f.W.Tree, "skill " + up.Id);
+        f.Tap(f.W.Detail, "raise");
+        string level = f.Skills().First(s => s.Id == up.Id).Level;
+        f.Tap(f.W.Arc, "page 3");
+        f.Book.Clear();
+        f.Turn(Small);
+        Assert.Multiple(() =>
+        {
+            Assert.That(level, Is.Not.EqualTo(up.Level), "the level was raised");
+            Assert.That(f.Skills().First(s => s.Id == up.Id).Level, Is.EqualTo(level), "and is so in the new window");
+            Assert.That((f.W.Skills.Remain, f.W.Skills.CanApply), Is.EqualTo((points - 1, true)));
+            Assert.That((f.W.Chosen, f.W.Page, f.W.Skills.TabCount), Is.EqualTo((up.Id, 2, 1)));
+            Assert.That((asked, f.Book.Count, f.Closed), Is.EqualTo((0, 0, false)), "nothing is asked of the server");
+        });
+        f.Called();
+        f.Tap(f.W.Tree, "save");
+        Assert.That((f.Called(), f.C.WaitServer), Is.EqualTo(("onApplySkill", true)));
+        f.Turn(PhonePartsTests.Phone);
+        Assert.That(f.C.WaitServer, Is.True, "the answer is still waited for");
+        // eight places on a page instead of six
+        f.Tap(f.W.Arc, "page 4");
+        f.Turn(PhonePartsTests.Phone, false);
+        Assert.That(f.W.Page, Is.EqualTo(2), "the page with slot 19");
+        f.C.Close();
+        Assert.That(f.Book.OfType<JobCloseRequest>().Count(), Is.EqualTo(1), "one close");
+    }
+
+    [Test, GameData]
+    public void OnAPhoneTheNeededSkillsAreMarkedAsTheyAreNow()
+    {
+        var f = new Finger(level: 50);
+        string[] Marked() => f.W.Tree.List.Parts.Where(p => p.Marked).Select(p => p.Name).ToArray();
+        foreach (var s in f.Skills().Where(s => !s.Learn && !s.CanNext).ToArray())
+        {
+            f.Tap(f.W.Tree, "skill " + s.Id);
+            if (Marked() is not { Length: 1 } need) continue;
+            uint id = uint.Parse(need[0]["skill ".Length..]);
+            // the levels come with the chosen skill still shown, as from a preset or the server
+            for (int i = 0; i < 20 && f.C.Simulator.CanLevelUp(id); i++) f.C.OnCallback("onSkillPointUp", new object[] { id });
+            f.W.Settle();
+            if (f.C.Simulator.CanLevelUp(s.Id)) { Assert.That((f.W.Chosen, Marked().Length), Is.EqualTo((s.Id, 0)), "nothing is needed any more"); return; }
+            f.C.Simulator.ResetRank(0);
+            f.C.RefreshSlots(true);
+        }
+        Assert.Fail("no skill of the tree needs one other");
+    }
+
+    [Test, GameData]
+    public void OnAPhoneAMoveEndsWhenItsSlotIsChangedByTheServer()
+    {
+        var f = new Finger();
+        uint a = f.Learnt, b = f.Skills().Last(s => s.Learn && !s.Passive).Id;
+        Assume.That(a, Is.Not.EqualTo(b));
+        f.Serve((2, a));
+        f.W.Watch();
+        f.Tap(f.W.Arc, "place 3");
+        f.Tap(f.W.Detail, "put");
+        Assert.That(f.W.IsPlacing, Is.True);
+        f.Serve((2, a), (4, b));
+        f.W.Watch();
+        Assert.That(f.W.IsPlacing, Is.True, "another slot's change does not matter");
+        f.Serve((2, b), (4, a));
+        f.Sent();
+        f.W.Settle();
+        f.Tap(f.W.Arc, "place 6");
+        Assert.That(f.Sent(), Is.EqualTo(""), "a tap before the window saw it moves nothing");
+        f.W.Watch();
+        Assert.That(f.W.IsPlacing, Is.False);
+    }
+
+    [Test, GameData]
+    public void OnAPhoneTheBuildStaysWhileTheServerIsAsked()
+    {
+        var f = new Finger();
+        var learnt = f.Skills().Where(s => s.Learn).Select(s => ((int)s.Id, 1)).ToList();
+        f.C.OnSkillBookTree(SkillBookTreePacket.Read(new ByteReader(SkillBookTreePacket.WriteTabs(3, 5, new[] { new SkillTreeTab(5, "one", learnt), new SkillTreeTab(6, "two", learnt) }))));
+        f.Tap(f.W.Bar, "build");
+        f.Tap(f.W.Popup, "build 2");
+        Assert.That((f.W.Skills.SelectedTab, f.C.Tabs.Count), Is.EqualTo((1, 2)), "a build is chosen");
+        f.Tap(f.W.Popup, "build 1");
+        f.C.EscapeKey();
+        f.Tap(f.W.Tree, "skill " + f.Skills().First(s => s.CanNext).Id);
+        f.Tap(f.W.Detail, "raise");
+        f.Tap(f.W.Tree, "save");
+        Assert.That(f.C.WaitServer, Is.True);
+        f.Tap(f.W.Bar, "build");
+        f.Tap(f.W.Popup, "build 2");
+        Assert.That(f.W.Skills.SelectedTab, Is.EqualTo(0), "the build whose levels are shown");
     }
 
     static string Put(uint skill, int slot) => new KeyTableSetQuickSlotRequest(0, (int)skill, 0, 0, slot).ToString();
