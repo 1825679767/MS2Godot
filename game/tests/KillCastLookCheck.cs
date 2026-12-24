@@ -1,6 +1,7 @@
 using System.Reflection;
 using Godot;
 using Ms2.Avm2.Flash;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 using Ms2Godot.World;
@@ -377,7 +378,12 @@ public partial class KillCastLookDriver : Node
         Step(80);
         await Frames(3);
         var dialogs = new Func<MovieDialog>[] { () => KillDialog, () => CastDialog };
-        var slots = dialogs.Select(d => (d().GetParent(), d().GetIndex())).ToArray();
+        // the other parts change their form too and may bring nodes of their own: what counts is which parts lie under each. The
+        // controller of a part stays the same one
+        List<UiController> Under(MovieDialog d) => d.GetParent().GetChildren().OfType<MovieDialog>().TakeWhile(m => m != d).Select(m => m.Host?.Controller).Where(c => c != null).ToList();
+        List<UiController> Over(MovieDialog d) => d.GetParent().GetChildren().OfType<MovieDialog>().SkipWhile(m => m != d).Skip(1).Select(m => m.Host?.Controller).Where(c => c != null).ToList();
+        var slots = dialogs.Select(d => (Parent: d().GetParent(), Under: Under(d()), Over: Over(d()))).ToArray();
+        if (slots.Any(s => s.Under.Count == 0 && s.Over.Count == 0)) Fail("switch: no other parts to compare the order with");
         var met = new List<string>();
         for (int turn = 0; turn < 4; turn++)
         {
@@ -387,7 +393,7 @@ public partial class KillCastLookDriver : Node
             await Frames(3);
             if (hud.KillCount.Shown != 25 || !hud.CastingBar.IsCasting) Fail($"switch {turn}: the combo or the cast is gone");
             for (int i = 0; i < 2; i++)
-                if ((dialogs[i]().GetParent(), dialogs[i]().GetIndex()) != slots[i]) Fail($"switch {turn}: {dialogs[i]().Name} stands at another place among the parts");
+                if (dialogs[i]().GetParent() != slots[i].Parent || Under(dialogs[i]()).Intersect(slots[i].Over).Any() || Over(dialogs[i]()).Intersect(slots[i].Under).Any()) Fail($"switch {turn}: {dialogs[i]().Name} stands at another place among the parts");
             string On(MovieDialog d, double x, double y)
             {
                 var e = (AsDisplayObject)d.Host.Entity;
