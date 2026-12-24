@@ -194,8 +194,8 @@ public partial class PhoneWindows
             case FingerAct.RightPress:
                 SendButton(vp, at, MouseButton.Right, true, false);
                 break;
-            case FingerAct.RightRelease:
-                SendButton(vp, at, MouseButton.Right, false, false);
+            case FingerAct.RightRelease or FingerAct.RightCancel:
+                SendButton(vp, at, MouseButton.Right, false, e.Act == FingerAct.RightCancel);
                 break;
             case FingerAct.Wheel:
                 As3View.TopAt(vp, at, Floor)?.FingerWheel(at, e.N);

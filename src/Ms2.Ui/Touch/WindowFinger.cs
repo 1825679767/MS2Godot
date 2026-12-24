@@ -27,6 +27,8 @@ public enum FingerAct : byte
     Cancel,
     RightPress,
     RightRelease,
+    /// <summary>The right button goes up and nothing is clicked.</summary>
+    RightCancel,
     /// <summary><see cref="FingerEvent.N"/> wheel steps at (X, Y), above 0 up.</summary>
     Wheel,
     /// <summary>The mouse leaves the windows: nothing stays lit and no tooltip stays.</summary>
@@ -391,11 +393,12 @@ public sealed class WindowFinger
     /// clicked. The fingers still down do nothing until they are lifted.</summary>
     public void ReleaseAll()
     {
-        bool pressed = phase == Phase.Mouse, any = first >= 0 || speed != 0f;
+        bool pressed = phase == Phase.Mouse, right = false, any = first >= 0 || speed != 0f;
         // a click that waits for its next frame is not finished either
         for (int i = head; i < queue.Count; i++)
         {
             if (queue[i].Act == FingerAct.Release) pressed = true;
+            if (queue[i].Act == FingerAct.RightRelease) right = true;
             if (queue[i].Act != FingerAct.Frame) any = true;
         }
         queue.Clear();
@@ -403,6 +406,7 @@ public sealed class WindowFinger
         (first, second, phase) = (-1, -1, Phase.Idle);
         speed = rest = pending = 0f;
         if (pressed) Send(FingerAct.Cancel, x, y);
+        if (right) Send(FingerAct.RightCancel, x, y);
         if (any) Send(FingerAct.Away);
     }
 }

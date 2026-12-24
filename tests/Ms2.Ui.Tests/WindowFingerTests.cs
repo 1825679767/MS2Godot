@@ -230,6 +230,19 @@ public class WindowFingerTests
         Assert.That((b.Count(FingerAct.Cancel), b.Count(FingerAct.Release)), Is.EqualTo((1, 0)));
     }
 
+    /// <summary>The window closes on the right button's press: the button goes up without a click and is not held for ever.</summary>
+    [Test]
+    public void AHalfRightClickIsTakenBack()
+    {
+        var b = new Bench((x, y) => Slot);
+        b.Finger.RightClick(50, 60);
+        b.Frames(1);
+        Assert.That(b.Acts[^1], Is.EqualTo(FingerAct.RightPress));
+        b.Finger.ReleaseAll();
+        b.Frames(4);
+        Assert.That((b.Count(FingerAct.RightCancel), b.Count(FingerAct.RightRelease), b.Count(FingerAct.Cancel)), Is.EqualTo((1, 0, 0)));
+    }
+
     [Test]
     public void TheMenuDoesTheDoubleClickAndTheRightButton()
     {
