@@ -299,6 +299,27 @@ public partial class PhoneChatDriver : Node
         Check(Get<MovieDialog>("globalPortalMovie") == null, "the event's end leaves its entrance");
     }
 
+    /// <summary>"Link in chat" of the phone's bag: the bag, which fills the screen behind the see-through chat, closes, and the chat is open.</summary>
+    async Task Linked()
+    {
+        Chat.Shown.InputHtml = "";
+        var windows = Settings.TouchWindows;
+        Settings.TouchWindows = TouchOptions.Mode.On;
+        typeof(HudScene).GetMethod("OpenInventory", Private)!.Invoke(hud, null);
+        await Seconds(1);
+        var bag = Get<InventoryController>("inventory");
+        Check(Get<PhoneBagWindow>("phoneBag") != null, "the phone's bag did not open");
+        var item = Enumerable.Range(0, 48).Select(bag.SlotItem).FirstOrDefault(i => i != null);
+        Check(item != null, "the bag is empty");
+        bag.LinkItem(item);
+        await Seconds(0.5);
+        Check(Chat.IsOpen && Chat.Shown.Field.Text.Length > 0, $"a linked item is not in the open chat's line: \"{Chat.Shown.Field.Text}\"");
+        Check(bag.IsClosed && Get<PhoneBagWindow>("phoneBag") == null, "the bag stays behind the chat that an item is linked into");
+        await Look("linked");
+        if (!bag.IsClosed) bag.Close();
+        Settings.TouchWindows = windows;
+    }
+
     /// <summary>A tab that is not looked at gets a new line: over a white floor and over a black one its corner shows the badge, at
     /// least as different from the tab without it as text is from its ground.</summary>
     async Task Marked()
@@ -459,6 +480,10 @@ public partial class PhoneChatDriver : Node
         string before = $"tab {chat.SelectedTab} of {chat.TabCount}, list {chat.List}";
         await Tap(chat.BubbleRect);
         Check(!chat.IsOpen, $"a tap on the button at {OnScreen(chat.BubbleRect)} did not close the chat ({before}; now tab {chat.SelectedTab}, list {chat.List}, under it {chat.HitTest(chat.BubbleRect.X + 5, chat.BubbleRect.Y + 5)})");
+        await Linked();
+        chat.Shown.InputHtml = "";
+        await Tap(chat.BubbleRect);
+        Check(!chat.IsOpen, "the chat with a linked item did not close");
     }
 
     async Task Run()
