@@ -639,10 +639,26 @@ public sealed class OwnOptionSlice
         SyncDependents(tab);
     }
 
+    /// <summary>A custom value's field shows only while its dropdown stands on the entry after the presets (Custom), and then
+    /// never empty: with no value of its own yet it starts with the one that entry would save.</summary>
+    void SyncCustomFields(IOptionTab tab)
+    {
+        for (int i = 0; i < ints.Length; i++)
+        {
+            var o = ints[i];
+            if (o.CustomControl == null || !intShown[i]) continue;
+            bool custom = tab.GetSelectedIndex(o.Control) is int idx && idx >= o.ChoiceValues.Length;
+            if (custom && string.IsNullOrEmpty(tab.GetText(o.CustomControl)))
+                tab.SetText(o.CustomControl, FrameLimiter.ForegroundFromControls(FrameLimiter.CustomPresetIndex, null, intValues[i]).ToString());
+            tab.SetClipShown(o.CustomControl, custom);
+        }
+    }
+
     /// <summary>The FSR sharpness slider only does something while FSR 1 runs: it is greyed out while the FSR dropdown shows
     /// Off (a lock on the row, such as path tracing, keeps it greyed).</summary>
     void SyncDependents(IOptionTab tab)
     {
+        SyncCustomFields(tab);
         int f = -1, sh = -1;
         for (int i = 0; i < choices.Length; i++) if (choices[i].Key == "fsr") f = i;
         for (int i = 0; i < ints.Length; i++) if (ints[i].Key == "fsr_sharpness") sh = i;
@@ -1520,7 +1536,7 @@ public static class ExperimentalOptionPage
         }),
         (OwnOptionTab.Performance, "Quality", new[]
         {
-            ChoiceOption.First("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
+            ChoiceOption.First("fsr", "m_fsr", "3D world resolution (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once.", "off"),
         }),
         (OwnOptionTab.SoundOutput, "Output", new[]
