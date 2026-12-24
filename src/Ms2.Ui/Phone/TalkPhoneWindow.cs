@@ -293,11 +293,12 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             int pitch = PhoneKit.LinePitch(size), at = first - (reward == null ? 0 : (lines.Length - 1) * pitch / 2);
             for (int i = 0; i < lines.Length; i++) Side.Parts.Add(Kit.Text("quest " + i, lines[i], size, PhoneKit.White, left, y = at + i * pitch));
         }
-        if (reward != null) BuildReward(reward, left, right);
+        if (reward != null) BuildReward(reward, left, right, name.Length > 0 || titled ? y + M.S(NameSize) / 2 : Inside.Y);
         else if (Stage.Quest is { } q) Side.Parts.Add(Kit.Text("state", StateOf(q), M.S(StateSize), ColorOf(q.State), left, y + M.S(68), width: right - left));
     }
 
-    void BuildReward(TalkPageReward reward, int left, int right)
+    /// <summary>The items, and the amounts beside them; where they would be too small to read there, over them, under <paramref name="top"/>.</summary>
+    void BuildReward(TalkPageReward reward, int left, int right, int top)
     {
         int g = M.Gap, slot = M.Foot, y = FootTop - g - slot, x = Side.Box.X + g;
         for (int i = 0; i < Stage.ItemCount; i++)
@@ -326,29 +327,38 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
             }
             if (Arranged(broken, right - x) is var b && b.Size > size) (lines, rows, size) = (broken, b.Rows, b.Size);
         }
+        int middle = y + slot / 2, high = slot;
+        if (size < M.Least)
+        {
+            var words = Stage.Values.Select((v, i) => (v.Item1, RunsOf(v.Item1, v.Item2), i)).ToList();
+            if (Arranged(words, right - left, y - g - top) is var over && over.Size > size)
+                (lines, rows, size, x, high, middle) = (words, over.Rows, over.Size, left, y - g - top, top + (y - g - top) / 2);
+        }
         n = lines.Count;
-        int used = Math.Min(n, rows), step = used == 1 ? 0 : slot / rows;
+        int used = Math.Min(n, rows), step = used == 1 ? 0 : high / rows;
         for (int from = 0; from < n; from += rows)
         {
             int to = Math.Min(n, from + rows);
-            for (int i = from; i < to; i++) Amount(lines[i], i > 0 && lines[i - 1].At == lines[i].At, size, x, y + slot / 2 + Rounded((i - from - (used - 1) / 2.0) * step));
+            for (int i = from; i < to; i++) Amount(lines[i], i > 0 && lines[i - 1].At == lines[i].At, size, x, middle + Rounded((i - from - (used - 1) / 2.0) * step));
             x += Rounded(Widest(lines, from, to, size)) + 2 * g;
         }
     }
 
-    /// <summary>The rows in which the amounts are largest, each column as wide as it needs, and their size.</summary>
-    (int Rows, int Size) Arranged(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int room)
+    /// <summary>The rows in which the amounts are largest, each column as wide as it needs, and their size. With
+    /// <paramref name="high"/> the rows have that height and may be a single one, else they have an item's.</summary>
+    (int Rows, int Size) Arranged(List<(TalkGain Gain, PhoneRun[] Runs, int At)> lines, int room, int high = 0)
     {
         int n = lines.Count;
         var (rows, size) = (1, 0);
-        foreach (var (r, most) in new[] { (2, NameSize), (3, 40), (4, 32) })
+        foreach (var (r, most) in new[] { (1, 40), (2, NameSize), (3, 40), (4, 32) })
         {
+            if (r == 1 && high == 0) continue;
             int s = M.S(most), columns = (n + r - 1) / r;
             for (; s > 8; s--)
             {
                 double all = (columns - 1) * 2 * M.Gap;
                 for (int c = 0; c < columns; c++) all += Widest(lines, c * r, Math.Min(n, (c + 1) * r), s);
-                if (all <= room) break;
+                if (all <= room && (high == 0 || r * PhoneKit.LinePitch(s) <= high)) break;
             }
             if (s > size) (rows, size) = (r, s);
             if (n <= r) break;
@@ -554,11 +564,14 @@ public sealed class TalkPhoneWindow : PhoneWindow, ITalkWindow
 
     int Add(PhonePart p, PhoneRun[] runs, int size, int x, int middle)
     {
-        double at = x;
+        double at = x, first = -1;      // where the pen is, and how far the line's first letter is from it
         foreach (var r in runs)
         {
             if (r.Text.Length == 0) continue;
-            p.Texts.Add(new PhoneText(r.Text, size, r.Color, Rounded(at), middle));
+            // a text is placed by its first letter: the space before that one is kept
+            double ink = Kit.Font.Ink(r.Text, size).Left;
+            if (first < 0) first = ink;
+            p.Texts.Add(new PhoneText(r.Text, size, r.Color, Rounded(at + ink - first), middle));
             at += Kit.Advance(r.Text, size);
         }
         return (int)Math.Ceiling(at);
