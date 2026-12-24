@@ -341,6 +341,69 @@ public class ItemRemakeScrollDialogTests
         Assert.That((one.Sent.Count, one.Boxes.Last().Msg), Is.EqualTo((0, one.T("s_itemremake_notice_disable_lock_item_option_error_count"))), "one row: no lock");
     }
 
+    static Rig WeaponRig()
+    {
+        var r = new Rig(pick: x => x.PetKind == 0 && x.Items.Length == 0 && x.Slots.Contains(0x20u) && x.Ranks.Contains(5u) && x.LockOption != 0
+            && x.LevelMin <= 50 && (x.LevelMax == 0 || x.LevelMax >= 50));
+        r.C.CountByTag = (_, _) => 1;
+        r.Model.Features.Add(0x86);
+        r.Model.Features.Add(0x89);
+        return r;
+    }
+
+    /// <summary>A scroll that rolls the main option as well (representOpValue) shows it above the rows on GMS2: it counts as a row, and a lock on it is the
+    /// request's flag, the locks below it one row less (UIItemRemakeScrollDialog::FUN_140f5e240, :1123, SendRemakeRequest, :485).</summary>
+    [GameData("gms2")]
+    [Test]
+    public void TheGms2WindowShowsAndLocksTheMainOption()
+    {
+        const int Weapon = 13200046;
+        var r = WeaponRig();
+        var it = Item.Create(r.Model.Tables.Items, Weapon, 5);
+        it.Uid = 41; it.Rarity = 5;
+        var e = new EquipItem { Id = Weapon, Uid = 41, Rarity = 5, Options = ItemOptions.ForGms2() };
+        e.Options.Stat[1][0x17] = 4;
+        e.Options.Stat[1][0x1c] = 500;
+        e.Options.Stat[2][0] = 5;
+        e.Options.Stat[2][0x17] = 3;
+        it.Record = e;
+        r.Inv[41] = it;
+
+        var tip = new ItemTooltip(r.Model, 0);
+        Assert.That(tip.RemakeMainOptionText(it), Does.StartWith(r.T("s_tooltip_itemoption_stat_row").Split('{')[0])
+            .And.Contain("500").And.Contain("462").And.Contain("593"), "not a best roll");
+        e.Options.Stat[1][0x1c] = 593;
+        Assert.That(tip.RemakeMainOptionText(it), Does.StartWith(r.T("s_tooltip_itemoption_stat_row_best").Split('{')[0]).And.Contain(r.F("s_word_stat_max", "").Trim()), "the most");
+        e.Options.Stat[1].Remove(0x1c);
+        Assert.That(tip.RemakeMainOptionText(it), Is.Empty, "no option of the main stat");
+        e.Options.Stat[1][0x1c] = 500;
+
+        r.C.DropTarget(41);
+        Assert.That((r.C.State, r.C.OptionCount), Is.EqualTo((2, 3)), "two rows and the main one");
+        r.Lock(0);
+        r.C.SendRemakeRequest(41, 0);
+        r.Lock(2);   // the movie keeps one lock: the last one
+        r.C.SendRemakeRequest(41, 0);
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[]
+        {
+            Hex(ChangeAttributesScrollRequest.Remake(ScrollUid, 41, 0, true)),
+            Hex(ChangeAttributesScrollRequest.Remake(ScrollUid, 41, 0, false, new RemakeLock(0, 0x17))),
+        }));
+    }
+
+    /// <summary>The KMS client has no main row, whatever the scroll (<see cref="TheGms2WindowShowsAndLocksTheMainOption"/> is the GMS2 one).</summary>
+    [GameData("kms")]
+    [Test]
+    public void TheKmsWindowHasNoMainRow()
+    {
+        var r = new Rig();
+        var it = r.AddGood(41);
+        it.Record.Options.Stat[1][0x14] = 7;
+        Assert.That(new ItemTooltip(r.Model, 0).RemakeMainOptionText(it), Is.Empty);
+        r.C.DropTarget(41);
+        Assert.That(r.C.OptionCount, Is.EqualTo(2));
+    }
+
     static string LockText(Rig r, int lockId, int level) => r.C.LockItemText(lockId, level);
 
     [GameData]

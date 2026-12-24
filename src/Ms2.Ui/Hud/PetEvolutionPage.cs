@@ -467,6 +467,7 @@ public sealed class PetEvolutionPage : PetSystemTab
         r.Options = ItemOptionReader.SameShape(src.Options);
         ItemOptionReader.CopyGroup(src.Options, r.Options, ItemOptionReader.Random);   // CopyGroup2From
         preview.Record = r;
+        preview.MadeFromId = true;
         if (Host.Child("m_evolutionSlot", part) is not { } evo || Host.Child("m_slot", evo) is not { } slot) return null;
         if (Model == null) return null;
         Model.UnregisterItemSlot(ResultSlot);

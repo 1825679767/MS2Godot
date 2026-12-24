@@ -149,7 +149,7 @@ public sealed class BurningLevelupEvents
     /// (SetCountClamped), the name coloured by rarity, the count and icon type 0x411; null when the item is unknown.</summary>
     public static MessageBoxItem BoxItem(GuildStorageItem it, GameTables tables)
     {
-        if (Items.Item.Create(tables.Items, it.ItemId, it.Rank) is not { } item) return null;
+        if (Items.Item.CreatePlain(tables.Items, it.ItemId, it.Rank) is not { } item) return null;
         item.SetCountClamped(it.Count);
         var e = new MessageBoxItem { Item = item, Count = (int)item.Count, IconType = 0x411 };
         e.SetName(tables.ItemName(it.ItemId) ?? "", true, item.Rarity, tables.Items.TextColor);

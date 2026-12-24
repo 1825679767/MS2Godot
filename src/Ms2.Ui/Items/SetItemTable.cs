@@ -14,7 +14,8 @@ namespace Ms2.Ui.Items;
 /// the KMS rows' thousandths: pen_rate_base 0.02 is KMS's pen 20). GMS2 CSetItemTable::LoadSetItemOption (@0x140452c30)
 /// reads all 35 stats (0..0x22, @0x140453020..0x1404530ed) and special abilities (@0x1404530f3..0x140453277), remapping
 /// sgi / sgi_boss by sgi_target / sgi_boss_target via jump table @0x4535e4 (@0x14045313b..0x140453175: 1-&gt;9 sgi,
-/// 2-&gt;10 sgi_leader, 3|7-&gt;11 sgi_elite, 4|6-&gt;12 sgi_boss, 5-&gt;unchanged).
+/// 2-&gt;10 sgi_leader, 3|7-&gt;11 sgi_elite, 4|6-&gt;12 sgi_boss, 5-&gt;unchanged). It holds a set's items by id, so they are listed in
+/// that order; the KMS client in the file's.
 /// </summary>
 public sealed class SetItemTable
 {
@@ -82,6 +83,7 @@ public sealed class SetItemTable
         {
             var s = new Set { Id = I(e, "id"), ShowEffect = Flag(e, "showEffectIfItsSetItemMotion"), DisableTooltip = Flag(e, "isDisableTooltip") };
             s.ItemIds.AddRange(Tokens(e, "itemIDs"));
+            if (options.Count > 0) s.ItemIds.Sort((a, b) => ((uint)a).CompareTo((uint)b));   // SetItemTable::LoadSets @0x140452610 keeps them in a std::set
             var partRows = e.Elements("part").ToList();
             bool fromOption = false;
             if (partRows.Count == 0 && options.TryGetValue(I(e, "optionID"), out var option))
