@@ -22,6 +22,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     protected override bool TweenEnabled => false;
 
     public override string Movie => "uigroupmessengerbrowser";
+    public override bool OpensKeyboard => true;
 
     /// <summary>UIGroupMessengerBrowser's ctor sets the flag 0 (uigroupmessenger.cpp:1439): vfunc_56, an always-on
     /// one — the group messenger browser of FUN_141adcbb0's own check, which never blocks it there.</summary>

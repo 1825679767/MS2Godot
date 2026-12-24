@@ -348,6 +348,9 @@ public sealed class MessageBoxData
     /// <summary>SetCheckbox1 @0x141a02560.</summary>
     public void SetCheckbox1(string label, bool selected) { Flags |= 8; Check1 = label ?? ""; Check1Selected = selected; }
 
+    /// <summary>The answer is refused with anything but digits, though the input takes all: <see cref="Avm2.Flash.AsTextField.KeyboardDigits"/>.</summary>
+    public bool InputDigits;
+
     /// <summary>SetInput @0x141a01d30.</summary>
     public void SetInput(int mode, string def, int max, int showLimit, int maxLine)
     {
@@ -425,6 +428,10 @@ public sealed class MessageBoxData
 
     /// <summary>What the player did in this box before another one took its place, while it waits in the queue.</summary>
     internal BoxState? Left;
+    /// <summary>A button of the box was pressed.</summary>
+    internal bool Answered;
+    /// <summary>A password the player gave as an answer does not come back with its box (an error box took its place): it is typed anew.</summary>
+    internal bool KeepsTyped => !Answered || !InputDigits && InputType != 5;
 
     /// <summary>FUN_141a03470 (unit_141a00db0.cpp:674): a box closed mid-countdown keeps its seconds left running
     /// (Start(m_nArmed * 1000)), for its return from the queue.</summary>
