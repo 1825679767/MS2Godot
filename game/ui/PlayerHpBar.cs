@@ -66,7 +66,7 @@ public sealed partial class PlayerHpBar : CanvasLayer
         Vector2? p = null;
         if (camera != null && (mount.EffectPoint("Eff_UI") ?? tag.Anchor) is { } at && !camera.IsPositionBehind(at))
             p = camera.UnprojectPosition(at) + new Vector2(0, (mount.Data.HpBarOffsetY + PcHpBarRules.SurvivalRaise + tag.HeightAdjust(at)) * u);
-        mountBar.Update(p, culled: mount.Hidden);
+        mountBar.Update(p, culled: !mount.Shown);
     }
 
     /// <summary>Optional test override for <c>GameOptions.Current.StatusOption.DisplayMyHpGauge</c>; null reads the live option.</summary>

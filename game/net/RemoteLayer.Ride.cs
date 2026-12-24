@@ -90,6 +90,7 @@ public sealed partial class RemoteLayer
         r.Pc.States.RideOn(ridee.States, r.HpCur, r.HpMax);
         if (!r.Pc.OptimalHidden) PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // vfunc_25() == 0 (pcbase.cpp:3324-3330)
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
+        if (r.Pc.IsHidden) r.Pc.HideRidee();     // a player hidden before it got on
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
         if (SurvivalKind() != 0 && m.Data.Type == Ms2.Ui.RideOff.TypeBattle)

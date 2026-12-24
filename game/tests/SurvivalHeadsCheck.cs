@@ -13,6 +13,7 @@ using Ms2.Net.Replay;
 using Ms2.Net.Wire;
 using Ms2.Ui.Skills;
 using Ms2Godot.Look;
+using Ms2Godot.Movement;
 using Ms2Godot.Net;
 using Ms2Godot.World;
 using V3 = System.Numerics.Vector3;
@@ -27,6 +28,7 @@ namespace Ms2Godot.Tests;
 /// - solo field: every other player is an enemy;
 /// - a Korean session, and data without the mode: the options and the bush decide as on every field;
 /// - a survival tail has the length and the skin the server gave;
+/// - the battle mount of an enemy in a bush is as hidden as its rider, with its shadow and its bar, whichever came first;
 /// - a frame of the tags and bars allocates no more on a survival field than on another.
 /// MS2_SHOT_DIR writes a picture of each step. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -34,7 +36,7 @@ public partial class SurvivalHeadsCheck : Node3D
 {
     const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
     const int Self = 1, Mate = 5, MateBush = 6, Enemy = 7, EnemyBush = 8;
-    const int SquadMap = 82000002, SoloMap = 82000007, Mount = 50600212, Tail = 203;
+    const int SquadMap = 82000002, SoloMap = 82000007, Tail = 203;
     static readonly string ShotDir = System.Environment.GetEnvironmentVariable("MS2_SHOT_DIR");
     readonly List<string> fails = new();
     int checks;
@@ -50,6 +52,7 @@ public partial class SurvivalHeadsCheck : Node3D
     public override async void _Ready()
     {
         var status = GameOptions.Current.StatusOption;
+        int shadows = GameOptions.Current.GraphicOption.ShadowLevel;
         var (friendly, enemy, symbol, party, monster) = (status.DisplayFriendlyName, status.DisplayEnemyName, status.DisplayPlayerSymbol,
             status.DisplayPartyHpGauge, status.DisplayMonsterHpGauge);
         try { await Run(); }
@@ -57,6 +60,7 @@ public partial class SurvivalHeadsCheck : Node3D
         status = GameOptions.Current.StatusOption;
         (status.DisplayFriendlyName, status.DisplayEnemyName, status.DisplayPlayerSymbol, status.DisplayPartyHpGauge, status.DisplayMonsterHpGauge) =
             (friendly, enemy, symbol, party, monster);
+        GameOptions.Current.GraphicOption.ShadowLevel = shadows;
         typeof(LiveSession).GetProperty("Instance")!.SetValue(null, null);
         foreach (var f in fails) GD.PrintErr("survival heads FAIL: " + f);
         GD.Print($"survival heads: {checks} checks, " + (fails.Count == 0 ? "ok" : $"{fails.Count} FAILED"));
@@ -118,6 +122,73 @@ public partial class SurvivalHeadsCheck : Node3D
         img?.SavePng(System.IO.Path.Combine(ShotDir, what.Replace(' ', '-').Replace(",", "") + ".png"));
     }
 
+    static void AddBushes(Field field)
+    {
+        foreach (int x in new[] { -450, 450 })
+            foreach (int z in new[] { 10, -160 }) field.Bushes.Add(new V3(x, 0, z), 251);
+    }
+
+    /// <summary>The first battle mount's row that hides in a bush and shows its rider.</summary>
+    static int BattleMount(PackSet packs, ModelBuilder builder)
+    {
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        {
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            Mount m;
+            try { m = Mount.Load(packs, builder, id); } catch (Exception) { continue; }
+            m.Visual.Free();
+            if (m.Data is { Type: Ms2.Ui.RideOff.TypeBattle, HideRider: false, DisableHideOnBush: false }) return id;
+        }
+        return 0;
+    }
+
+    /// <summary>Whether a player's mount, its simple shadow and its bar are all shown or all hidden as wanted.</summary>
+    async Task ExpectMount(string what, int id, bool shown, bool bar)
+    {
+        for (int i = 0; i < 3; i++) await Frame();
+        var ridee = Part(id, "Ridee") as RemotePc;
+        Check(ridee?.Mount != null, $"{what}: player {id} has no mount");
+        if (ridee?.Mount == null) return;
+        Check(ridee.Visual.IsVisibleInTree() == shown, $"{what}: player {id}'s mount is {(shown ? "hidden" : "shown")}");
+        var blob = ridee.Body.GetNodeOrNull<BlobShadow>(FieldShadows.ShadowNode);
+        Check(blob != null, $"{what}: player {id}'s mount has no simple shadow");
+        Check(blob?.Off == !shown, $"{what}: the shadow of player {id}'s mount is {(blob?.Off == true ? "off" : "on")}");
+        bool drawn = Part(id, "RideeBar") is PcHpBar b && ((Ms2Godot.Ui.HpBarClip)typeof(PcHpBar).GetField("clip", Any)!.GetValue(b)).Drawn;
+        Check(drawn == bar, $"{what}: the bar of player {id}'s mount is {(drawn ? "on" : "off")}");
+        if (string.IsNullOrEmpty(ShotDir)) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var img = GetViewport().GetTexture().GetImage();
+        img?.SavePng(System.IO.Path.Combine(ShotDir, "mount-" + what.Replace(' ', '-') + ".png"));
+    }
+
+    /// <summary>The enemies' battle mounts on the squad field, the bushes taken away and set again.</summary>
+    async Task Mounts(PackSet packs, ModelBuilder builder, bool mode, Action<bool> bushes)
+    {
+        int row = BattleMount(packs, builder);
+        Check(row != 0, "the data has no battle mount that hides in a bush");
+        if (row == 0) return;
+        void On(int id) => layer.OnRide(new ResponseRide(0, id, new RideOnAction(0, row, 5000 + id, false, 0, 0, 0, 0), null, 0, 0, 0, 0, false));
+        void Off(int id) => layer.OnRide(new ResponseRide(1, id, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        On(Enemy); On(EnemyBush);
+        await ExpectMount("in the open", Enemy, true, mode);
+        await ExpectMount("got on in a bush", EnemyBush, false, false);
+        bushes(false);
+        await ExpectMount("out of the bush", EnemyBush, true, mode);
+        bushes(true);
+        await ExpectMount("back in the bush", EnemyBush, false, false);
+        // the reason of a mount that hides its rider hides the rider alone (PCBase::vfunc_120)
+        var pc = (RemotePc)Part(Enemy, "Pc");
+        pc.SetHideReason(RemotePc.HideReasonRide, true);
+        await ExpectMount("only the rider hidden", Enemy, true, mode);
+        Check(!pc.BodyShown, "the rider of a mount that hides it is shown");
+        pc.SetHideReason(RemotePc.HideReasonRide, false);
+        Check(pc.BodyShown, "the rider is not shown again");
+        Off(Enemy); Off(EnemyBush);
+        for (int i = 0; i < 3; i++) await Frame();
+        Check(Part(Enemy, "Ridee") == null && pc.BodyShown, "the enemy got off and is not shown");
+        Check(!((RemotePc)Part(EnemyBush, "Pc")).BodyShown, "the enemy that got off in a bush is shown");
+    }
+
     /// <summary>The bytes 200 frames of the tags and bars allocate.</summary>
     long Allocated()
     {
@@ -132,6 +203,13 @@ public partial class SurvivalHeadsCheck : Node3D
         var packs = PackSet.Shared(Settings.DataDir);
         bool mode = FieldData.FindById(packs, SquadMap) is { MapType: 16 };
         GD.Print($"survival heads: the data {(mode ? "has" : "does not have")} the mode");
+        GameOptions.Current.GraphicOption.ShadowLevel = 0;   // a level with the simple shadow under a player
+        for (int level = 0; level < 6; level++)
+        {
+            FieldShadows.Begin(packs, level);
+            if (FieldShadows.SimpleShadow(Ms2.Formats.Options.GraphicOptionTable.PC)) break;
+        }
+        BlobShadow.Load(packs);
         var field = new FieldStub(packs);
         AddChild(field);
         var floor = new StaticBody3D { CollisionLayer = 1, Position = new Vector3(0, -50, 0) };
@@ -159,8 +237,7 @@ public partial class SurvivalHeadsCheck : Node3D
         tags = (LiveNameTags)typeof(RemoteLayer).GetField("tags", Any)!.GetValue(layer);
         bars = (LiveHpBars)typeof(RemoteLayer).GetField("bars", Any)!.GetValue(layer);
         layer.Tracker.Entered(Self);
-        foreach (int x in new[] { -450, 450 })
-            foreach (int z in new[] { 10, -160 }) field.Bushes.Add(new V3(x, 0, z), 251);
+        AddBushes(field);
         static PartyInfoMember Member(int id) => new(false, new PartyUser { CharacterId = 100 + id, Name = "r" + id });
         session.Party.Apply(new PartyInfo(false, 9, 100 + Self, [Member(Self), Member(Mate), Member(MateBush)], false, 0), 100 + Self, false);
 
@@ -192,6 +269,12 @@ public partial class SurvivalHeadsCheck : Node3D
         // the packet's count alone makes the tail, on any field; only the global FieldAddUser has one
         Check((set?.Own?.LinkCount ?? 0) == 4, $"the enemy's tail has {set?.Own?.LinkCount ?? 0} parts");
         Check(set?.Own?.Data.Id == Tail, $"the enemy's tail is {set?.Own?.Data.Id}");
+
+        await Mounts(packs, builder, mode, on =>
+        {
+            field.Bushes.Clear();
+            if (on) AddBushes(field); else field.Bushes.Add(new V3(6000, 0, 10), 251);   // a field without a bush skips the test
+        });
 
         Enter(ProtocolProfile.Gms2, SoloMap);
         Check(session.GlobalSurvivalKind == (mode ? SurvivalFieldRules.Solo : SurvivalFieldRules.None), $"the solo field's kind is {session.GlobalSurvivalKind}");

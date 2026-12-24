@@ -983,7 +983,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
             Observer = id => users.TryGetValue(id, out var u) && u.Pc is { } pc && pc.States.Cur == Ms2.Ui.FieldSightBand.StateObserver,
             SurvivalKind = SurvivalKind,
             AnyHidden = id => users.TryGetValue(id, out var u) && u.Pc is { IsHidden: true },
-            RideeHidden = id => users.TryGetValue(id, out var u) && u.Ridee is { } ridee && (ridee.IsHidden || ridee.Mount is { Hidden: true }),
+            RideeHidden = id => users.TryGetValue(id, out var u) && u.Ridee is { BodyShown: false },
             NpcCulled = npcs.IsHidden,
             NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
         });
