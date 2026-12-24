@@ -259,6 +259,19 @@ public class Gms2ItemOptionTests
         Assert.That(CompareRows(m, Weapon(10), bag), Is.EqualTo(new[] { m.Tables.StatName(0x1c) + " value 15 up" }));
     }
 
+    /// <summary>A pet's constant option without a value and a rate has no row, and no line of its growth.</summary>
+    [Test, GameData("gms2")]
+    public void APetsEmptyOptionHasNoRow()
+    {
+        var m = NewModel();
+        var r = Record(Pet, 3);
+        r.PetLevel = 11;
+        Stat(r, 0, 4, 0); Stat(r, 0, Str, 10);
+        var lines = Lines(Fill(m, r).Data["itemStatus"]);
+        TestContext.Out.WriteLine(string.Join(" | ", lines));
+        Assert.That(lines.Count(l => l.StartsWith("Base:", StringComparison.Ordinal)), Is.EqualTo(1));
+    }
+
     /// <summary>
     /// The top of a range, over every option of the data: a value of 7 is not the most of a range that ends at 7.04, and an option without
     /// a range has no top.

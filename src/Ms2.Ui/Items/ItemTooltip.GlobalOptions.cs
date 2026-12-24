@@ -112,17 +112,13 @@ public sealed partial class ItemTooltip
     /// down), and a second line has the base, the most and the step, for a rate as percentages.</summary>
     void PetConstantRow(StringBuilder into, Item item, int stat, int special, OptionValue v, float factor)
     {
-        string text = "", from = "", most = "", per = "";
-        if (v.IsSet)
-        {
-            int levels = (item.Record?.PetLevel ?? 0) - 1, all = (int)Tables.PetMaxLevel - 1;
-            float step = (float)Math.Floor(v.Amount * (double)factor + 0.000001), max = v.Amount + step * all, shown = v.Amount + step * levels;
-            text = OptionText(stat, special, v.HasRate ? v with { Rate = shown } : v with { Value = (int)shown }, item.Data);
-            string Number(float n) => v.HasRate ? RatePercent(n) : stat != -1 ? IntText((int)n) : ClientFormat.Format("{0:0.1f}", n);
-            (from, most, per) = (Number(v.Amount), Number(max), Number(step));
-        }
+        if (!v.IsSet) return;
+        int levels = (item.Record?.PetLevel ?? 0) - 1, all = (int)Tables.PetMaxLevel - 1;
+        float step = (float)Math.Floor(v.Amount * (double)factor + 0.000001), max = v.Amount + step * all, shown = v.Amount + step * levels;
+        string text = OptionText(stat, special, v.HasRate ? v with { Rate = shown } : v with { Value = (int)shown }, item.Data);
+        string Number(float n) => v.HasRate ? RatePercent(n) : stat != -1 ? IntText((int)n) : ClientFormat.Format("{0:0.1f}", n);
         into.Append(OptionRow(item, ItemOptionReader.Constant, stat, special, v, text));
-        into.Append(ClientFormat.Format(Common("s_tooltip_itemoption_stat_row_pet_constant_desc"), from, most, per));
+        into.Append(ClientFormat.Format(Common("s_tooltip_itemoption_stat_row_pet_constant_desc"), Number(v.Amount), Number(max), Number(step)));
     }
 
     /// <summary>What an item counts for: each stat's and each special ability's value and rate.</summary>
