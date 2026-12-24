@@ -22,7 +22,7 @@ public sealed class PhoneInk(UiAssets assets, Func<string, double> shape) : IPho
 
     readonly Dictionary<(string Text, int Size), Line> lines = new();
     readonly Dictionary<(Rid Font, long Glyph), Rect2> outlines = new();
-    double cap;
+    double cap, drop;
     int revision = -1;
 
     void Follow()
@@ -125,13 +125,28 @@ public sealed class PhoneInk(UiAssets assets, Func<string, double> shape) : IPho
 
     public double Cap(int size)
     {
-        Follow();
-        if (cap == 0)
-        {
-            foreach (var g in Of("H", Measured).Glyphs) if (g.Index != 0) cap = Outline(g.FontRid, g.Index).Size.Y / Measured;
-            if (cap <= 0) cap = 0.7;
-        }
+        Capitals();
         return cap * size;
+    }
+
+    /// <summary>How far under the line of the text its capitals reach: the game's font sets them a little below it.</summary>
+    public double Drop(int size)
+    {
+        Capitals();
+        return drop * size;
+    }
+
+    void Capitals()
+    {
+        Follow();
+        if (cap != 0) return;
+        foreach (var g in Of("H", Measured).Glyphs)
+            if (g.Index != 0)
+            {
+                var o = Outline(g.FontRid, g.Index);
+                (cap, drop) = (o.Size.Y / Measured, (g.Offset.Y + o.End.Y) / Measured);
+            }
+        if (cap <= 0) (cap, drop) = (0.7, 0);
     }
 
     public (double Left, double Right) Ink(string text, int size)
@@ -146,7 +161,7 @@ public sealed class PhoneInk(UiAssets assets, Func<string, double> shape) : IPho
     Vector2 Pen(in PhoneText t, Line l)
     {
         double ink = t.Align switch { PhoneAlign.Left => l.Left, PhoneAlign.Right => l.Right, _ => (l.Left + l.Right) / 2 };
-        return new Vector2((float)Math.Round(t.X - ink), (float)Math.Round(t.Y + Cap(t.Size) / 2));
+        return new Vector2((float)Math.Round(t.X - ink), (float)Math.Round(t.Y + Cap(t.Size) / 2 - Drop(t.Size)));
     }
 
     /// <summary>The box the ink of a text fills where it is drawn, and the middle of its capitals.</summary>
@@ -155,7 +170,7 @@ public sealed class PhoneInk(UiAssets assets, Func<string, double> shape) : IPho
         if (string.IsNullOrEmpty(t.Text)) return default;
         var l = Of(t.Text, t.Size);
         var pen = Pen(t, l);
-        return (new Rect2(pen.X + (float)l.Left, pen.Y + (float)l.Top, (float)(l.Right - l.Left), (float)(l.Bottom - l.Top)), pen.Y - Cap(t.Size) / 2);
+        return (new Rect2(pen.X + (float)l.Left, pen.Y + (float)l.Top, (float)(l.Right - l.Left), (float)(l.Bottom - l.Top)), pen.Y + Drop(t.Size) - Cap(t.Size) / 2);
     }
 
     /// <summary>Draws the text at its place moved by <paramref name="at"/>, its first letter and its line on whole pixels.</summary>

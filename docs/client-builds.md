@@ -58,6 +58,22 @@ A run that the system ends while it still draws did not crash: on Linux the end 
 Ctrl+C removes the run's mark. A run that hung for 5 seconds before that is reported. On Windows the game is not told
 about the end of the session, so a game left open at the shutdown is reported at the next start.
 
+## The What's new window
+
+`docs/whats-new.txt` holds what players read after an update. It is built into the client (`Ms2.Ui.dll`), so nothing is fetched. The
+first start after an update shows the versions the player has not seen; the options (Backup & Support, "What's new") show all
+of them. A new install shows nothing by itself. The newest version seen is `[client] news_seen` in `settings.cfg`.
+
+Before a build is published, list what has come in since the file was last changed, the same commits the release notes list:
+
+```
+git log --first-parent --format=%s "$(git log -1 --format=%H -- docs/whats-new.txt)..HEAD"
+```
+
+Write the ones a player notices as short notes under a new version at the top of the file, in English and Korean. The form is
+described in the file; `python3 -c "print(ascii('...'))"` gives the Korean letters in the form it wants. `WhatsNewTests` fails when
+a line does not fit the form. Take old versions out at the end of the file when it gets long.
+
 ## When builds are made
 
 - By hand: Actions > Client > Run workflow. `publish` is off by default. The archives then stay workflow artifacts

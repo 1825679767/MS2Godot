@@ -25,7 +25,7 @@ public static class UiCanvasOrder
     public const int Touch = 8;
     /// <summary>The screen mask (ScreenMask, 10), under the HUD's movies.</summary>
     public const int ScreenMask = 9;
-    /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35), the party frame and the popup talk line.</summary>
+    /// <summary>The HUD's stage (its dialogs from Default 0 to GuideEvent 35) and the popup talk line.</summary>
     public const int Hud = 10;
     /// <summary>Our own HUD texts that are not client movies (the first-run scale banner, the offline quest guide label): over
     /// the HUD's stage, under the talk, as HUD dialogs are.</summary>

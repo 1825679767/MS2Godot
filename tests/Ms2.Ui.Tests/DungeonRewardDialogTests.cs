@@ -125,6 +125,20 @@ public class DungeonRewardDialogTests
         Assert.That(DungeonRewardDialogController.UiId, Is.EqualTo(0x4ef9));
     }
 
+    /// <summary>The global client's result window has flag 1: Escape does not close it, its own button does. The Korean one closes.</summary>
+    [Test]
+    [GameData]
+    public void EscapeLeavesTheGlobalResultWindowOpen()
+    {
+        var result = Result(1, true, false, 5, 0, new (byte, int)[0], new (int, int, int)[0], new (byte, int)[0], new (int, int, int)[0]);
+        var korean = Open(result).C;
+        Assert.That((korean.NotClosable, korean.EscapeKey()), Is.EqualTo((false, true)));
+        var global = Open(result, setup: c => c.IsGms2 = true).C;
+        Assert.That((global.NotClosable, global.EscapeKey(), global.IsClosed, global.CloseAsked), Is.EqualTo((true, false, false, false)));
+        global.Close();
+        Assert.That(global.CloseAsked || global.IsClosed, Is.True, "the close button's way");
+    }
+
     [Test]
     [GameData]
     public void ModesZeroOneAndThreeOpenTheWindowAndModeTwoOnlyStores()

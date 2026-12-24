@@ -42,7 +42,7 @@ public class GameEventClassSetTests
         w.WriteUnicodeString("LimitedQuantity"); w.WriteInt(4); w.WriteInt(7); w.WriteInt(8);
         w.WriteInt(2); w.WriteInt(10); w.WriteInt(11); w.WriteInt(12); w.WriteInt(13);
         w.WriteUnicodeString("SurvivalHotTime"); w.WriteInt(5);
-        for (int i = 0; i < 4; i++) { w.WriteInt(i); for (int j = 0; j < i; j++) w.WriteInt(100 + j); }
+        for (int i = 0; i < 3; i++) { w.WriteInt(i); for (int j = 0; j < i; j++) w.WriteInt(100 + j); }
         w.WriteInt(9);
         w.WriteUnicodeString("SurvivalBox"); w.WriteInt(6);
         for (int i = 0; i < 4; i++) { w.WriteInt(1); w.WriteInt(200 + i); }

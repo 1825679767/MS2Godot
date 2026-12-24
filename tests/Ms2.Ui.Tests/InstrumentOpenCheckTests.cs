@@ -31,6 +31,14 @@ public class InstrumentOpenCheckTests
     }
 
     [Test]
+    public void The_shut_down_content_is_told_after_the_feature_and_before_the_player()
+    {
+        var shut = Ok() with { ShutDown = true, HasPlayer = false };
+        Assert.That(InstrumentOpenCheck.Decide(shut), Is.EqualTo(new InstrumentOpenCheck.Result(false, new CastNotice.Notice(0x2f7, null, null))));
+        Assert.That(InstrumentOpenCheck.Decide(shut with { FeatureOn = false }).Notice.Shows, Is.False);
+    }
+
+    [Test]
     public void A_state_other_than_the_move_state_is_the_invalid_state()
         => Assert.That(Key(Ok() with { StateId = 0x2f }), Is.EqualTo(InstrumentOpenCheck.InvalidState));
 

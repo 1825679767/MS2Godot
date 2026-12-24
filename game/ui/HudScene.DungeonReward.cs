@@ -44,6 +44,7 @@ public partial class HudScene
         return new DungeonRewardDialogController
         {
             PreloadTables = hudModel.Tables,
+            IsGms2 = live?.GameProfile?.IsGms2 == true,
             Records = live?.DungeonRecords ?? new DungeonRecordBook(),
             Send = p =>
             {

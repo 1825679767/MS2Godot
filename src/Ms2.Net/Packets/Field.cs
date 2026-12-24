@@ -375,6 +375,11 @@ public sealed class FieldAddUser {
     /// <summary>The wedding state i16 right after the premium time (PC::FUN_141662e30 = m_n1220, scenestategame.cpp:11291);
     /// vfunc_146 (pc.cpp:2218) takes 2, 3 and 4 as the married states a wedding-limited item needs.</summary>
     public short WeddingState;
+    /// <summary>GMS2 only: the number of parts of the survival maps' tail (CTailEffectObject of the PC).</summary>
+    public int TailParts;
+    /// <summary>GMS2 only: the skins of the survival maps the player wears (commonfiles/syncvaluemap.h), kind to value: 0 the tail effect's
+    /// id, 1 the mount's item id, 2 the glider's item id. A later entry of a kind replaces the earlier one.</summary>
+    public readonly Dictionary<int, string> SurvivalSkins = new();
     /// <summary>The four values after the ride block (CSceneStateGame, scenestategame.cpp:11217-11224): i32 PC::FUN_14165f090
     /// (m_n1038; pc.cpp:853 passes it to FUN_14165f1f0 when nothing is held), then the architect score: i64 the month it counts in (m_n1140),
     /// i32 that month's count (m_n1148), i32 the score (m_n114c).</summary>
@@ -386,8 +391,8 @@ public sealed class FieldAddUser {
 
     /// <summary>The packet for a profile. GMS2 (upstream FieldPacket.AddPlayer): the user block with locale "NA", the skill block in its per-type
     /// layout (<see cref="SkillBook.Read(ByteReader, ProtocolProfile)"/>), the ride action without the KMS flag byte, equips, badges and the pet
-    /// in the GMS2 item layout, and two more i32 before the wedding state. The rest is the same as KMS2. STILL-OPEN: what the client does with the
-    /// two extra tail values.</summary>
+    /// in the GMS2 item layout, and before the wedding state the number of tail parts and the survival skins (OnFieldAddUser @0x140c0dfd0,
+    /// @0x140427970, @0x14048e470: i32 parts, i32 count, count x (i32 kind, string value)). The rest is the same as KMS2.</summary>
     public static FieldAddUser Read(ByteReader r, string locale, ProtocolProfile profile) {
         bool gms = profile.IsGms2;
         var f = new FieldAddUser { ObjectId = r.ReadInt(), User = UserBlock.Read(r, gms ? "NA" : locale) };
@@ -438,7 +443,11 @@ public sealed class FieldAddUser {
         f.HasPet = r.ReadBool();
         if (f.HasPet) f.Pet = ItemReader.ReadPetItem(r, profile);
         f.PremiumTime = r.ReadLong(); f.StandCell = r.ReadInt(); f.Team = r.ReadByte();   // FUN_141678300, FUN_141678340 (:11288-11289)
-        if (gms) { r.ReadInt(); r.ReadInt(); }
+        if (gms) {
+            f.TailParts = r.ReadInt();
+            int skins = r.ReadInt();
+            for (int i = 0; i < skins; i++) f.SurvivalSkins[r.ReadInt()] = r.ReadString();
+        }
         f.WeddingState = r.ReadShort();
         r.ExpectEnd("FieldAddUser");
         return f;

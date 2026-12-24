@@ -74,4 +74,23 @@ public partial class MeratMarketDialogTests
         open = true;
         Assert.That(After(MeratMarketDialogController.CoinShopWaitMs), Is.Empty, "the shop is open");
     }
+
+    /// <summary>The global client's home row and its button know the payback alone (@0x140a2e190).</summary>
+    [Test, GameData]
+    public void TheGlobalHomeButtonIsThePaybacksOnly()
+    {
+        var r = LoadModelHouse();
+        r.C.Gms2 = true;
+        var asked = new List<string>();
+        (r.C.OpenCoinShop, r.C.TogglePayback, r.C.OpenWebPage) = (c => asked.Add("coin " + c), () => asked.Add("payback"), a => asked.Add(a));
+        int box = FirstItem(r, d => d.OpenGachaBoxParam0 != 0 && r.Model.Tables.GachaBoxes.Coin(d.OpenGachaBoxParam0) is { ItemId: > 0 }, "a gacha box with a coin");
+        var products = new byte[] { 0, 1, 2 }.Select(kind => Ad(61 + kind, m => { m.ItemId = box; m.Value158 = kind; m.Text160 = "https://example.invalid/"; })).ToArray();
+        r.C.Held.Apply(Answer(0x67, products));
+        foreach (var p in products) r.C.OnCallback("OnClickExtraButton", new object[] { MeratMarketRows.Key(p.Key) });
+        Assert.That(asked, Is.EqualTo(new[] { "payback" }));
+
+        var env = new MeratRowEnv { Model = r.Model, Now = Now, Gms2 = true, PaybackButton = () => "back" };
+        Assert.That(MeratMarketRows.Home(products[0], null, env).ContainsKey("showExtraButton"), Is.False);
+        Assert.That(products.Skip(1).Select(p => MeratMarketRows.Home(p, null, env)["showExtraButton"]), Is.EqualTo(new object[] { true, false }));
+    }
 }

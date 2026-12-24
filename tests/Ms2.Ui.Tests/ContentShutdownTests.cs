@@ -194,4 +194,18 @@ public class ContentShutdownTests
         Assert.That(notices, Is.EqualTo(1), "the notice of common 0x2f7");
         Assert.That(ContentShutdownState.ShutdownNotice, Is.EqualTo(0x2f7));
     }
+
+    /// <summary>The instrument, the time run board and the ride on another player's mount: 5, 0x3c and 0x57, by the global client 5, 0x3e
+    /// and 0x59.</summary>
+    [TestCase(false, 5, 0x3c, 0x57)]
+    [TestCase(true, 5, 0x3e, 0x59)]
+    public void TheAskedContentsHaveTheirNumberInEachClient(bool gms2, int instrument, int timeRun, int rideBoard)
+    {
+        foreach (var (sent, asked) in new[] { (instrument, ContentShutdownState.Instrument), (timeRun, ContentShutdownState.TimeRun), (rideBoard, ContentShutdownState.RideBoard) })
+        {
+            var s = new ContentShutdownState();
+            s.Apply(new[] { (ushort)sent }, gms2);
+            Assert.That(new[] { ContentShutdownState.Instrument, ContentShutdownState.TimeRun, ContentShutdownState.RideBoard }.Where(s.IsShutdown), Is.EqualTo(new[] { asked }));
+        }
+    }
 }

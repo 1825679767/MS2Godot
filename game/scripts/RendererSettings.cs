@@ -41,7 +41,7 @@ public static class RendererSettings
         DisplayServer.WindowSetVsyncMode(on ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
     }
 
-    static bool windowFocused = true, windowMinimized;
+    static bool windowFocused = true, windowMinimized, idle;
     static int? perfFpsOverride;
 
     /// <summary>Records the perf benchmark FPS cap (MS2_PERF_MAXFPS) so user/background caps never override perf runs.</summary>
@@ -60,12 +60,20 @@ public static class RendererSettings
         ApplyFrameLimit();
     }
 
+    /// <summary>Nobody plays (<see cref="IdleFrameCapHost"/>), or somebody does again: the idle cap goes on or off at once.</summary>
+    public static void SetIdle(bool on)
+    {
+        if (idle == on) return;
+        idle = on;
+        ApplyFrameLimit();
+    }
+
     /// <summary>Applies <see cref="FrameLimiter.EffectiveMaxFps"/> to <see cref="Engine.MaxFps"/> (zero allocation).</summary>
     public static void ApplyFrameLimit()
     {
         int target = FrameLimiter.EffectiveMaxFps(
             Settings.FrameLimit, Settings.BgFrameLimitOn, Settings.BgFrameLimit,
-            windowFocused, windowMinimized, perfFpsOverride);
+            windowFocused, windowMinimized, perfFpsOverride, idle);
         if (Engine.MaxFps != target) Engine.MaxFps = target;
     }
 
