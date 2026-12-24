@@ -468,9 +468,13 @@ public sealed partial class WorldMapCanvas : NativeWindowCanvas
     {
         var at = At(WorldMapWindow.PanelX + 10, WorldMapWindow.FilterY + p.Index * WorldMapWindow.FilterStep);
         DrawPicture(p.Layer, pics.Get(Box, p.Frame, CheckPlace), at);
+        // as far from the panel's right edge as the box is from its left one, and both lines as large as the longer one can be
         var t = Named(pics.Get(Box, p.Frame), "textField");
-        t = Beside(Within(t, t.Rect.Position.X, 0, WorldMapWindow.PanelWidth - 14 - t.Rect.Position.X), 0, 28);
-        DrawFitted(p.Layer, t, assets.Str(CheckLabels[p.Index]), at);
+        float room = (float)WorldMapWindow.PanelWidth - 24 - t.Rect.Position.X, widest = room;
+        t = t with { Rect = new Rect2(t.Rect.Position.X, 0, room + 4, 28) };
+        foreach (string label in CheckLabels) widest = Math.Max(widest, TextWidth(t, assets.Str(label)));
+        string s = assets.Str(CheckLabels[p.Index]);
+        DrawTextWithin(p.Layer, t, s, at, widest > room ? room * TextWidth(t, s) / widest : room, null, true);
     }
 
     void DrawOk(Part p)

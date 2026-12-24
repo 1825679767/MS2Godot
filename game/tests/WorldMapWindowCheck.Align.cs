@@ -44,9 +44,34 @@ public partial class WorldMapWindowDriver
             await Measure($"window-{size}", Spots().ToList(), size == 100);
             await Click(On(WorldMapSpot.Settings)); await Away(); await Seconds(0.6);
             await Measure($"options-{size}", PanelSpots().ToList(), size == 100);
+            CheckFilterTexts(size);
             await CloseWindow();
         }
         Settings.TextSize = 100;
+    }
+
+    float[] filterWidths;
+
+    /// <summary>The settings' lines end as far before the panel's right edge as their boxes stand behind its left one, and grow alike.</summary>
+    void CheckFilterTexts(int size)
+    {
+        using var all = GetViewport().GetTexture().GetImage();
+        all.Convert(Image.Format.Rgb8);
+        var ink = new DrawnInk(all);
+        const double from = WorldMapWindow.FilterX + 34, edge = WorldMapWindow.PanelX + WorldMapWindow.PanelWidth;
+        // up to the panel's rim
+        var lines = Enumerable.Range(0, WorldMapState.Filters).Select(i =>
+            ink.Box(Screen(Units(from, WorldMapWindow.FilterY + i * WorldMapWindow.FilterStep + 1, edge - 3 - from, 26)), 60) ?? default).ToList();
+        float end = At(edge - 9, 0).X;
+        for (int i = 0; i < lines.Count; i++)
+            Check(lines[i].Size.X > 0 && lines[i].End.X <= end, $"text {size}: the settings' line {i} ends at {lines[i].End.X}, not after {end}");
+        var widths = lines.Select(l => (float)l.Size.X).ToArray();
+        if (filterWidths != null)
+        {
+            var grown = widths.Zip(filterWidths, (now, then) => now / then).ToList();
+            Check(grown.Max() - grown.Min() <= .04f, $"text {size}: the settings' lines have one size, they grew {string.Join(" and ", grown.Select(g => g.ToString("F2")))} times");
+        }
+        filterWidths = widths;
     }
 
     IEnumerable<Spot> Spots()
