@@ -106,8 +106,8 @@ public static class EffectNif
     static Parts Read(NifSpec spec, string entry, NifFile nif)
     {
         ModelsRead++;
-        var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry);
-        var kf = KfAnimation.FromControllers(nif);
+        var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry, started: true);
+        var kf = KfAnimation.FromControllers(nif, started: true);
         var tags = ModelData.MeshEffLod(nif, md);
         return new Parts
         {
@@ -139,7 +139,7 @@ public static class EffectNif
         lock (model.PeriodClips)
         {
             if (!model.PeriodClips.TryGetValue(period, out var clip))
-                model.PeriodClips[period] = clip = ClipCache.Build(KfAnimation.FromControllers(nif(), period: period), model.Md);
+                model.PeriodClips[period] = clip = ClipCache.Build(KfAnimation.FromControllers(nif(), period: period, started: true), model.Md);
             return clip;
         }
     }
@@ -175,7 +175,7 @@ public static class EffectNif
         float delay, float offViewRadius)
     {
         var ps = NifCache.Model(packs, ParticlesKey(entry), NifCache.CacheClass.DependTime, null,
-            () => new ParticleScene { Scene = EffectScene.LoadParticlesOnly(nif()) }).Scene;
+            () => new ParticleScene { Scene = EffectScene.LoadParticlesOnly(nif(), started: true) }).Scene;
         if (ps == null) return;
         var fx = new Net.EffectInstance(ps, builder, 1e7f, ++particleSeed, part.UseLighting, true, part.Duration <= 0)
         {

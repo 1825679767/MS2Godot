@@ -30,6 +30,13 @@ public partial class TouchAlignCheck : Node
         new[] { TouchButton.Attack, TouchButton.Jump, TouchButton.Dash, TouchButton.Interact, TouchButton.NextTarget },
         new[] { TouchButton.Item1, TouchButton.Item2 },
     };
+    /// <summary>In the free corner the target button is the third beside the items.</summary>
+    static readonly TouchButton[][] CornerRings =
+    {
+        Rings[0], Rings[1],
+        new[] { TouchButton.Attack, TouchButton.Jump, TouchButton.Dash, TouchButton.Interact },
+        new[] { TouchButton.Item1, TouchButton.Item2, TouchButton.NextTarget },
+    };
 
     readonly List<string> fails = new();
     readonly TouchSlot[] slots = new TouchSlot[TouchLayout.Slots];
@@ -71,11 +78,12 @@ public partial class TouchAlignCheck : Node
         white.Fill(Colors.White);
         var icon = ImageTexture.CreateFromImage(white);
         foreach (var s in Screens)
-            foreach (bool mirrored in new[] { false, true })
+            foreach (var (mirrored, corner) in new[] { (false, false), (true, false), (false, true), (true, true) })
             {
-                string at = $"{s.W}x{s.H} {s.Size} %{(mirrored ? " left-handed" : "")}";
+                string at = $"{s.W}x{s.H} {s.Size} %{(mirrored ? " left-handed" : "")}{(corner ? " in the free corner" : "")}";
+                float unit = s.W == 3120 ? 1.5f : s.H < 1080 ? s.H / 1080f : 1f;
                 viewport.Size = new Vector2I(s.W, s.H);
-                layout.Resolve(s.W, s.H, s.Dpi, s.Size, mirrored, s.Left, 0f, s.Right, 0f, 108f * (s.W == 3120 ? 1.5f : s.H < 1080 ? s.H / 1080f : 1f));
+                layout.Resolve(s.W, s.H, s.Dpi, s.Size, mirrored, s.Left, 0f, s.Right, 0f, new TouchFloor(unit, corner));
                 for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++) layout.Show(b, true);
                 Places(at, s.Left, s.Right);
                 float worst = 0f;
@@ -87,7 +95,7 @@ public partial class TouchAlignCheck : Node
                     while (reader.Page != page) reader.TurnPage(1, 0);
                     yield return true;
                     var img = viewport.GetTexture().GetImage();
-                    if (page == 0) Save(img, s.W, s.H, s.Size, mirrored, "glyphs");
+                    if (page == 0) Save(img, s.W, s.H, s.Size, mirrored, corner ? "corner-glyphs" : "glyphs");
                     foreach (var b in page > 0 ? new[] { TouchButton.Page } : new[] { TouchButton.Attack, TouchButton.Jump, TouchButton.Interact, TouchButton.NextTarget, TouchButton.Page })
                         Centred(img, b, $"{at}: {b} page {page + 1}", 0.80f, ref worst);
                 }
@@ -99,7 +107,7 @@ public partial class TouchAlignCheck : Node
                     Slots(t => (t.Empty, t.Icon, t.Count, t.Cool, t.CoolTotal, t.Reason) = (false, null, -1, seconds, seconds, SlotDisableReason.Cooldown));
                     yield return true;
                     var img = viewport.GetTexture().GetImage();
-                    if (seconds == 24) Save(img, s.W, s.H, s.Size, mirrored, "cooldown");
+                    if (seconds == 24) Save(img, s.W, s.H, s.Size, mirrored, corner ? "corner-cooldown" : "cooldown");
                     foreach (var b in SlotButtons()) Centred(img, b, $"{at}: {b} cooldown {seconds}", 0.80f, ref worst);
                 }
 
@@ -173,7 +181,7 @@ public partial class TouchAlignCheck : Node
     void Places(string at, float left, float right)
     {
         var gaps = new List<float>();
-        foreach (var ring in Rings)
+        foreach (var ring in layout.MenuByStick ? CornerRings : Rings)
         {
             Check(ring.All(b => layout.Radius(b) == layout.Radius(ring[0])), $"{at}: the ring of {ring[0]} has one size");
             for (int i = 1; i < ring.Length; i++) gaps.Add(Gap(ring[i - 1], ring[i]));
@@ -182,10 +190,10 @@ public partial class TouchAlignCheck : Node
         gaps.Clear();
         gaps.Add(Gap(TouchButton.Slot2, TouchButton.Slot5));
         gaps.Add(Gap(TouchButton.Slot5, TouchButton.Attack));
-        gaps.Add(Gap(TouchButton.Slot4, TouchButton.Page));
+        gaps.Add(layout.MenuByStick ? Gap(TouchButton.Slot8, TouchButton.Page) : Gap(TouchButton.Slot4, TouchButton.Page));
         Check(most - along <= 2f, $"{at}: gaps along the rings {F(along)} to {F(most)}");
         Check(gaps.Max() - gaps.Min() <= 2f && Math.Abs(gaps.Max() - most) <= 2f, $"{at}: gaps between the rings {F(gaps.Min())} to {F(gaps.Max())}");
-        Check(layout.Y(TouchButton.Page) == layout.Y(TouchButton.Slot4) || Math.Abs(layout.Y(TouchButton.Page) - layout.Y(TouchButton.Slot4)) <= 1f, $"{at}: the page button is level with slot 4");
+        Check(layout.MenuByStick || Math.Abs(layout.Y(TouchButton.Page) - layout.Y(TouchButton.Slot4)) <= 1f, $"{at}: the page button is level with slot 4");
         float closest = float.MaxValue, lowest = float.MaxValue, edge = float.MaxValue, inset = Math.Max(left, right);
         for (var a = TouchButton.Slot1; a < TouchButton.Cancel; a++)
         {
@@ -196,6 +204,13 @@ public partial class TouchAlignCheck : Node
         Check(closest > 0f, $"{at}: two buttons touch, gap {F(closest)}");
         Check(edge >= 0f, $"{at}: a button lies {F(-edge)} px over the safe edge");
         float big = (layout.Mirrored ? layout.PivotPxX : layout.Width - layout.PivotPxX) - inset;
+        if (layout.MenuByStick)
+        {
+            // the large button's own margins: the side's and the one to the experience bars
+            float bars = 31f * (layout.Width == 3120 ? 1.5f : layout.Height < 1080 ? layout.Height / 1080f : 1f), r = layout.Radius(TouchButton.Slot1);
+            Check(layout.Height - bars - layout.Y(TouchButton.Slot1) - r >= TouchLayout.GapMm * layout.PxPerMm * layout.Scale - 1f, $"{at}: the large button lies on the experience bars");
+            GD.Print($"touch align: {at}: the large button is {F(big - r)} px from the side and {F(layout.Height - layout.Y(TouchButton.Slot1) - r)} from the bottom");
+        }
         GD.Print($"touch align: {at}: scale {layout.Scale.ToString("0.00", CultureInfo.InvariantCulture)}, gaps along {F(along)}-{F(most)}, between rings {F(gaps.Min())}-{F(gaps.Max())}, "
             + $"closest pair {F(closest)}, side margin {F(edge)}, large button's centre {F(big)} from the side, lowest edge {F(lowest)}");
     }

@@ -215,6 +215,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "view_distance" => Settings.ViewDistance,
         "tooltip_delay" => Settings.TooltipDelay,
         TouchOptions.ModeKey => (int)Settings.TouchMode,
+        TouchOptions.MenuSideKey => (int)Settings.TouchMenuSide,
         TouchOptions.WindowsKey => (int)Settings.TouchWindows,
         TouchOptions.SizeKey => Settings.TouchSize,
         TouchOptions.OpacityKey => Settings.TouchOpacity,
@@ -422,6 +423,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_pad_sensitivity": Settings.CameraPadSensitivity = value; break;
             case "cursor_size": Settings.CursorSize = value; MouseCursorLayer.Instance?.ApplyCursorSize(); break;
             case TouchOptions.ModeKey: Settings.TouchMode = (TouchOptions.Mode)value; break;   // HudScene.Touch reads them all each tick (TouchRevision)
+            case TouchOptions.MenuSideKey: Settings.TouchMenuSide = (TouchOptions.MenuSide)value; break;
             case TouchOptions.WindowsKey: Settings.TouchWindows = (TouchOptions.Mode)value; break;   // read when a window opens (PhoneUi)
             case TouchOptions.SizeKey: Settings.TouchSize = value; break;
             case TouchOptions.OpacityKey: Settings.TouchOpacity = value; break;
