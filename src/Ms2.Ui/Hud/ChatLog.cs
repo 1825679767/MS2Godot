@@ -108,7 +108,7 @@ public sealed class ChatLog
     }
 
     /// <summary>Adds lines at a text size, or shows only them (<paramref name="clear"/>). A view at the end stays there; another
-    /// one stays on its line, or on the next one that is still in the log.</summary>
+    /// one stays on its line, or on the next one that is still in the log. A line without text is none.</summary>
     public void Set(IReadOnlyList<ChatViewLine> lines, uint fontSize, bool clear)
     {
         HoldTop();
@@ -129,6 +129,7 @@ public sealed class ChatLog
 
     void Append(in ChatViewLine line)
     {
+        if (string.IsNullOrEmpty(line.Html)) return;
         if (count == entries.Length) Array.Resize(ref entries, count * 2);
         var e = entries[count++] = new Entry { Html = line.Html, Kind = line.Kind };
         if (Lay == null || unlaid == count - 1 && unlaid > 0) { (unlaid, rows) = (count, 0); if (!atEnd) fromEnd++; return; }
@@ -149,6 +150,7 @@ public sealed class ChatLog
         count = 0;
         for (int i = 0; i < lines.Count; i++)
         {
+            if (string.IsNullOrEmpty(lines[i].Html)) continue;
             int k = from;
             while (k < oldCount && (old[k].Kind != lines[i].Kind || old[k].Html != lines[i].Html)) k++;
             if (k == oldCount) { entries[count++] = new Entry { Html = lines[i].Html, Kind = lines[i].Kind }; continue; }

@@ -282,4 +282,13 @@ public class ChatLogTests
         log.Set(Lines(10, 40), 17, true);
         Assert.That((log.AtEnd, Top(log), log.FirstOffset), Is.EqualTo((false, "line10", 0d)));
     }
+
+    [Test]
+    public void ALineWithoutTextIsNoRow()
+    {
+        var log = Make();
+        log.Set([L("a"), L(""), L("b")], 17, true);
+        log.Set([L(""), L("c")], 17, false);
+        Assert.That(Enumerable.Range(0, log.Count).Select(i => log[i].Text), Is.EqualTo(new[] { "a", "b", "c" }));
+    }
 }
