@@ -188,8 +188,9 @@ public static class Settings
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
     /// <summary>
-    /// The options row "Original windows": the next open of the bag, the character window and the npc talk and the next item tooltip
-    /// run the original's movie instead of the ones drawn without it (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
+    /// The options row "Original windows": the next open of the bag, the character window, the skill book, the shop, the storage,
+    /// the quest journal and the npc talk and the next item tooltip run the original's movie instead of the ones drawn without it; the chat, the minimap, the own buffs and
+    /// the target bar change at once (<see cref="Ms2.Ui.BagUiMode"/>). Off by default; the launch argument --window-ui=classic|native,
     /// else [ui] bag_mode in res://local.cfg or user://settings.cfg, sets it.
     /// </summary>
     public static bool OriginalInventory
@@ -2902,6 +2903,32 @@ public static class Settings
     }
     static Ms2.Formats.Options.TouchOptions.MenuSide? touchMenuSide;
 
+    /// <summary>The quest tracker and the party frames as one small panel ([touch] touch_compact): 0 on a phone, 1 always, 2 never.</summary>
+    public static Ms2.Formats.Options.TouchOptions.Mode TouchCompact
+    {
+        get => touchCompact ??= (Ms2.Formats.Options.TouchOptions.Mode)TouchNumber("touch_compact", 0, 0, 2);
+        set { touchCompact = value; TouchRevision++; }
+    }
+    static Ms2.Formats.Options.TouchOptions.Mode? touchCompact;
+
+    /// <summary>What the player left open in the small panel: the quest list and a mission's goals ([touch] compact_quests_open,
+    /// compact_mission_open in user://settings.cfg).</summary>
+    public static (bool List, bool Goals) ReadCompactPanel()
+    {
+        var cfg = new ConfigFile();
+        if (!SettingsFile.Read(cfg, UserConfig)) return (false, false);
+        return (cfg.GetValue("touch", "compact_quests_open", false).AsBool(), cfg.GetValue("touch", "compact_mission_open", false).AsBool());
+    }
+
+    public static void SaveCompactPanel(bool list, bool goals)
+    {
+        var file = SettingsFile.Open();
+        file.Config.SetValue("touch", "compact_quests_open", list);
+        file.Config.SetValue("touch", "compact_mission_open", goals);
+        var err = file.Save();
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} compact panel not saved ({err})");
+    }
+
     /// <summary>The skill page stays after a cast instead of going back to the first ([touch] touch_keep_page).</summary>
     public static bool TouchKeepPage
     {
@@ -3007,6 +3034,7 @@ public static class Settings
         touchChainPlace = null;
         touchLeftHanded = null;
         touchMenuSide = null;
+        touchCompact = null;
         touchKeepPage = null;
         touchCompactControls = null;
         touchFade = null;

@@ -140,6 +140,8 @@ public class GameOptionDialogTests
         public int PadKind;
         public int GetPadKind() => PadKind;
         public Func<int, string, bool> ResetAnswer;
+        public bool PicksKeyLayout { get; set; }
+        public void OpenKeySettingSelect() => Log.Add("key layout window");
         public void ResetMessageBox(string padArg, Func<int, string, bool> callback) { Log.Add("resetbox " + padArg); ResetAnswer = callback; }
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
         public readonly List<(string Text, int Type, string Tag, OptionPage Listener)> TextBoxes = new();
@@ -2424,6 +2426,33 @@ public class GameOptionDialogTests
         Assert.That(keys.Defaults, Is.EqualTo(0));
     }
 
+    /// <summary>Global 0x1409c1670: without a pad the reset opens the key layout window and loads nothing; with a pad its file loads as before.
+    /// The slot refresh and the notify follow either way.</summary>
+    [Test]
+    public void AGlobalKeyResetWithoutAPadOpensTheKeyLayoutWindow()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        h.PicksKeyLayout = true;
+        h.Features.Add(0xb5);
+        slots.Calls = h.Log;
+        d.ResetPages(1);
+        Assert.That(h.Log, Does.Contain("resetbox 0").And.Not.Contain("key layout window"), "the question comes first");
+        h.Log.Clear();
+        h.ResetAnswer(0, "0");
+        Assert.That(h.Log.Take(3), Is.EqualTo(new[] { "key layout window", "refresh", "notify 9" }));
+        Assert.That((keys.Defaults, keys.PadLoads.Count), Is.EqualTo((0, 0)), "no file loads");
+        h.PadKind = 2;
+        h.Log.Clear();
+        h.ResetAnswer(0, "1");
+        Assert.That(h.Log, Does.Not.Contain("key layout window"));
+        Assert.That(keys.PadLoads, Is.EqualTo(new[] { 2 }));
+        h.Features.Remove(0xb5);
+        h.Log.Clear();
+        d.ResetPages(1);
+        Assert.That(h.Log, Does.Contain("key layout window"), "without the pad feature the window opens whatever the pad");
+        Assert.That(keys.Defaults, Is.EqualTo(0));
+    }
+
     [Test]
     public void InputPageResetBoxWithoutAPadAnswersWithTheKeyboardFile()
     {
@@ -3425,6 +3454,7 @@ public class GameOptionDialogTests
             ["touch_opacity"] = OwnOptionTab.Touch,
             ["touch_left_handed"] = OwnOptionTab.Touch,
             ["touch_menu_side"] = OwnOptionTab.Touch,
+            ["touch_compact"] = OwnOptionTab.Touch,
             ["touch_keep_page"] = OwnOptionTab.Touch,
             ["touch_compact_controls"] = OwnOptionTab.Touch,
             ["touch_fade"] = OwnOptionTab.Touch,

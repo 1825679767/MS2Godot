@@ -23,7 +23,7 @@ public partial class HudScene
         switch (answer.Step)
         {
             case HomeReturn.Step.Notice: SystemNoticeText(MessageBoxData.Common(answer.Notice)); break;   // FUN_141275260(id, 1, 0)
-            case HomeReturn.Step.LeaveHome: LeaveHome(); break;   // UIHomeInfoDialog::FUN_1412c7600
+            case HomeReturn.Step.LeaveHome: LeaveFromHomeInfo(); break;   // UIHomeInfoDialog::FUN_1412c7600
             case HomeReturn.Step.ToggleDesignMode: homeMenu?.ToggleDesignMode(); break;
             case HomeReturn.Step.ToggleBlueprintMode: homeMenu?.ToggleBlueprintMode(); break;
             case HomeReturn.Step.OpenModelHouse: OpenModelHouse(0); break;   // OpenDialog(0x4f3f): the dialog's plot stays 0
@@ -50,8 +50,8 @@ public partial class HudScene
         return false;
     }
 
-    /// <summary>The live run's leave home (the system menu's and the home info panel's leave button).</summary>
-    internal void LeaveHomeScripted() => LeaveHome();
+    /// <summary>The live run's leave home (the home info panel's leave button).</summary>
+    internal void LeaveHomeScripted() => LeaveFromHomeInfo();
 
     /// <summary>UISystemMenuDialog::LeaveHome (@0x141b13b30); the box answers are FUN_141b14510 (button 0: SendRequestMoveFieldMode3)
     /// and the last box's lambda (button 0: RequestMoveField u8 1).</summary>
@@ -59,13 +59,24 @@ public partial class HudScene
     {
         var live = Net.LiveSession.Instance;
         if (live == null) return;
-        var leave = HomeReturn.LeaveHome(hudModel.HasLocalPlayer, live.CubeMap.PlotMode, live.CubeMap.DesignChanged, live.HomeReturnMap);
+        AskToLeaveHome(live, HomeReturn.LeaveHome(hudModel.HasLocalPlayer, live.CubeMap.PlotMode, live.CubeMap.DesignChanged, live.HomeReturnMap));
+    }
+
+    /// <summary>UIHomeInfoDialog's leave (@0x1412c7600; global client 0x140a07cf0): <see cref="HomeReturn.LeaveFromHomeInfo"/>.</summary>
+    void LeaveFromHomeInfo()
+    {
+        var live = Net.LiveSession.Instance;
+        if (live == null) return;
+        AskToLeaveHome(live, HomeReturn.LeaveFromHomeInfo(LobbyFeatures.RegionOf(assets.Packs) == 2, hudModel.HasLocalPlayer,
+            live.CubeMap.PlotMode, live.CubeMap.DesignChanged, live.HomeReturnMap));
+    }
+
+    void AskToLeaveHome(Net.LiveSession live, HomeReturn.Leave? leave)
+    {
         if (leave is not { } l) return;
         if (Net.LiveSession.LiveCheck) GD.Print($"live: leave home: box 0x{l.TextId:x}{(l.Key != null ? " " + l.Key : "")} direct {l.Direct} sends mode {l.Send}");
         if (l.Direct) { live.SendRequestMoveFieldMode(3); return; }
-        string text = l.Key != null ? MessageBoxData.CommonByKey(l.Key) ?? ""
-            : l.PlaceMap != 0 ? ClientFormat.Format(MessageBoxData.Common(l.TextId), hudModel.Tables?.MapName(l.PlaceMap) ?? "")   // FormatStringId(0x876, map name)
-            : MessageBoxData.Common(l.TextId);   // BlockFormat(0x877)
+        string text = HomeReturn.BoxText(l, MessageBoxData.Common, MessageBoxData.CommonByKey, id => hudModel.Tables?.MapName(id));
         var box = MessageBoxQueue.Create(1, text, null, "");
         if (l.EnterOff) box.EnterAllowed = false;   // FUN_141a024a0(0)
         box.SetButtonPreset(1);

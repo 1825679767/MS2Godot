@@ -194,7 +194,7 @@ public sealed class BlueMarbleGameDialogController : UiController
     string BindRewardItem(ItemData data, int count, int rank)
     {
         string key = $"{TypeName}_{boundIds.Count}";
-        if (Item.Create(data, RankOf(data, rank)) is not { } item) return "";
+        if (Item.CreatePlain(data, RankOf(data, rank)) is not { } item) return "";
         item.SetCountClamped(count);
         Model.ItemSlots[key] = new ItemInfoSlot(key, item, 0, 0, 0);
         boundIds.Add(key);

@@ -133,6 +133,13 @@ public partial class LiveSession
         if (LogPackets) GD.Print($"live: SteamCashShop mode={m.Mode} kind={m.Kind} (base platform no-op)");
     }
 
+    /// <summary>The same packet number on a global server (GMS2 @0x1406a2dc0): the merat balance goes to the wallet.</summary>
+    void OnNexonCash(NexonCashMessage m)
+    {
+        if (m.Kind == NexonCashMessage.MeratBalance) CashBalanceReceived?.Invoke(m.Balance, m.Delta);
+        else if (LogPackets) GD.Print($"live: cash message kind={m.Kind} (web checkout, not used)");
+    }
+
     int vipClaimedReplies, vipGoodsReplies, vipPurchaseSends, vipPurchasedReplies, pcBangInfoReplies, cashBalanceReplies, cashSaleReplies, cashInvReplies, setPcBangReplies;
 
     async System.Threading.Tasks.Task CashPremiumStep(string step, Ui.HudScene hud,

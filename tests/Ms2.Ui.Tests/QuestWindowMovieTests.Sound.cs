@@ -78,7 +78,7 @@ public partial class QuestWindowMovieTests
             Action<Journal> List(int tab, int sub) => j => { j.Click(TabX(tab), 80); j.Click(75, SubY(sub)); j.Wheel(RowX, 300, 40); };
 
             // the arrow of the end the list is at takes no press; a notch brings it to where both do
-            All("in progress", List(0, 1), p => p != "Close" && p != "Settings" && p != "WebGuide");
+            All("in progress", List(0, 1), p => p is not ("Close" or "Settings" or "WebGuide") && !p.StartsWith("Search"));     // the movie has no search
             All("world", List(2, 0), p => p.StartsWith("Row"));
             Both(List(0, 0));
             Press("chosen list", 75, SubY(0));

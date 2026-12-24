@@ -28,16 +28,22 @@ public sealed class CoupleActionDialogController : UiController
     public const int CoupleActionMainType = 0xf;
     /// <summary>PadEntriesToGrid (@0x140bee040): rows of 6, at least 0x1e cells.</summary>
     public const int GridColumns = 6, GridMinimum = 0x1e;
+    /// <summary>The GMS2 client's (the list of @0x140647880): rows of 5, at least 20 cells.</summary>
+    public const int Gms2GridColumns = 5, Gms2GridMinimum = 0x14;
 
     readonly EmotionList emotions;
     readonly List<Emotion> valid = new();
     readonly SortedDictionary<uint, Emotion> listed = new();      // m_180, std::map keyed by the unsigned id
+    readonly List<Emotion> order = new();                         // the listed ones as they were learnt
     readonly List<Emotion> sorted = new();
     readonly List<object> actions = new();
     long selected;          // m_178: SetSelectedCharacter
     bool sortFlag;          // m_1a0: onSort
     bool favoriteOnly;      // m_1a1: onFavoriteSort
     string search = "";     // m_1a8
+
+    /// <summary>The GMS2 client's list (@0x140647880): the emotions in the order they were learnt.</summary>
+    public bool IsGms2;
 
     /// <summary>SkillDataTableCli::GetSkillData; null when unknown.</summary>
     public Func<uint, SkillData> Skill = _ => null;
@@ -121,6 +127,7 @@ public sealed class CoupleActionDialogController : UiController
     public void Refresh()
     {
         listed.Clear();
+        order.Clear();
         if (NoMovie || !HasPlayer()) return;
         valid.Clear();
         emotions.GetValid(Now(), valid);
@@ -130,7 +137,7 @@ public sealed class CoupleActionDialogController : UiController
             uint id = (uint)e.Id;
             var skill = Skill(id);
             if (skill == null || skill.MainType != CoupleActionMainType) continue;
-            listed.TryAdd(id, e);
+            if (listed.TryAdd(id, e)) order.Add(e);
         }
         Build(sortFlag);
     }
@@ -147,9 +154,8 @@ public sealed class CoupleActionDialogController : UiController
     void Build(bool descending)
     {
         sorted.Clear();
-        foreach (var e in listed.Values) sorted.Add(e);
-        if (descending) sorted.Sort(DynamicActionDialogController.CompareDescending);
-        else sorted.Sort(EmotionList.CompareAscending);
+        sorted.AddRange(IsGms2 ? order : listed.Values);
+        if (!IsGms2) sorted.Sort(descending ? DynamicActionDialogController.CompareDescending : EmotionList.CompareAscending);
         actions.Clear();
         uint focus = 0;
         for (int i = 0; i < sorted.Count; i++)
@@ -173,7 +179,7 @@ public sealed class CoupleActionDialogController : UiController
                 ["isFavorite"] = e.Entry.Favorite,
             });
         }
-        PadEntriesToGrid(actions);
+        PadEntriesToGrid(actions, IsGms2);
         FocusId = focus;
         Host.Invoke("buildActions", actions);
         if (focus != 0) Host.Invoke("setFocusByEmotion", focus);
@@ -199,10 +205,11 @@ public sealed class CoupleActionDialogController : UiController
     }
 
     /// <summary>PadEntriesToGrid (@0x140bee040): nulls up to max(ceil(count / 6.0f) * 6, 0x1e).</summary>
-    public static void PadEntriesToGrid(List<object> list)
+    public static void PadEntriesToGrid(List<object> list, bool gms2 = false)
     {
-        int rounded = (int)(MathF.Ceiling(list.Count / 6.0f) * 6.0f);
-        int missing = Math.Max(rounded, GridMinimum) - list.Count;
+        int columns = gms2 ? Gms2GridColumns : GridColumns;
+        int rounded = (int)(MathF.Ceiling(list.Count / (float)columns) * columns);
+        int missing = Math.Max(rounded, gms2 ? Gms2GridMinimum : GridMinimum) - list.Count;
         for (int i = 0; i < missing; i++) list.Add(null);
     }
 

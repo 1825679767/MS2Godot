@@ -17,11 +17,17 @@ public sealed class DungeonRewardWindow
     public Func<DungeonRewardDialogController, bool> Open = _ => true;
     /// <summary>The window is open (not IsClosed).</summary>
     public Func<bool> IsOpen = () => false;
+    /// <summary>The global client's OnRewardPacket (mode 0 only, GMS2 @0x14077f200) stores the state and leaves the window closed while the
+    /// closing photo of the dungeon is up or on its way (GMS2 @0x140774da0); the photo's close asks for the window
+    /// (<see cref="OnOpenRequested"/>). A round's and a minigame's result open at once in both clients, as does everything in the Korean one.</summary>
+    public Func<bool> HeldBack = () => false;
     /// <summary>Closes the open window and drops its movie.</summary>
     public Action CloseWindow = () => { };
 
     /// <summary>The controller of the window <see cref="Open"/> last showed.</summary>
     DungeonRewardDialogController shown;
+    /// <summary><see cref="Stored"/> is a result that waits for the closing photo.</summary>
+    bool waiting;
 
     /// <summary>The state the dialog object holds without a window.</summary>
     public DungeonRewardDialogController Stored { get; private set; }
@@ -31,13 +37,22 @@ public sealed class DungeonRewardWindow
         CloseWindow();
         var c = Create();
         Stored = null;
+        waiting = false;
         if (!c.OnPacket(packet))
         {
             if (packet.Mode == 2) Stored = c;
             return;
         }
-        if (!Open(c)) Stored = c;
+        waiting = packet.Mode == 0 && HeldBack();
+        if (waiting || !Open(c)) Stored = c;
         else shown = c;
+    }
+
+    /// <summary>The closing photo did not open on its field, so no close will ask for the window: a result that waits for it opens now. The
+    /// global client leaves that result closed for good; here the player still sees it. Nothing happens without a waiting result.</summary>
+    public void OnPhotoRefused()
+    {
+        if (waiting) OnOpenRequested();
     }
 
     public void OnOpenRequested()
@@ -45,6 +60,7 @@ public sealed class DungeonRewardWindow
         if (IsOpen()) return;
         var c = Stored ?? Create();
         Stored = null;
+        waiting = false;
         if (!Open(c)) Stored = c;
         else shown = c;
     }
@@ -56,6 +72,7 @@ public sealed class DungeonRewardWindow
     /// </summary>
     public void OnSceneLeft()
     {
+        waiting = false;
         if (IsOpen() && shown != null && !shown.KeptAtSceneLeave) CloseWindow();   // IsOpen is the closed test of CloseClosableDialogs (vfunc_55)
     }
 }

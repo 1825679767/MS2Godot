@@ -70,6 +70,78 @@ public class DungeonRoomTableTests
         Assert.That(korean.RoomCount, Is.EqualTo(4));
     }
 
+    /// <summary>DungeonRecordManagerCli::CanClaimHelperReward: the Korean client (@0x140b223d0) asks for the clears and the record's flag bit
+    /// 0; the global one (GMS2 @0x1405d56a0) asks for the clears, for the flag only with dungeonHelperManualChange, and takes a match room
+    /// under the constant's level for every player from that level on.</summary>
+    [Test]
+    public void TheHelperRewardRuleOfBothClients()
+    {
+        const string rows = "<dungeonRoom dungeonRoomID='1' groupType='2' limitPlayerLevel='30' dungeonHelperRequireClearCount='3'/>" +
+                            "<dungeonRoom dungeonRoomID='2' groupType='2' limitPlayerLevel='30'/>" +
+                            "<dungeonRoom dungeonRoomID='3' groupType='2' limitPlayerLevel='30' dungeonHelperRequireClearCount='3' dungeonHelperManualChange='true' isUseFindMember='1'/>" +
+                            "<dungeonRoom dungeonRoomID='4' groupType='1' limitPlayerLevel='49' dungeonHelperRequireClearCount='3' dungeonHelperManualChange='true'/>" +
+                            "<dungeonRoom dungeonRoomID='5' groupType='1' limitPlayerLevel='50' dungeonHelperRequireClearCount='3'/>";
+        DungeonRoomTable Load(bool gms2, params (string, string)[] constants) =>
+            new(f => f == "DungeonRoom.xml" ? XElement.Parse("<ms2>" + rows + "</ms2>") : null, null, null,
+                new ClientConstants(constants.Select(c => new KeyValuePair<string, string>(c.Item1, c.Item2))), null, gms2);
+        // the rooms 1..5 that say yes
+        static string Yes(DungeonRoomTable t, int clears, byte flags, int level) =>
+            string.Concat(t.RoomList.Where(r => r.CanClaimHelperReward(clears, flags, level)).Select(r => r.Id));
+
+        var korean = Load(false);
+        var global = Load(true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(korean.RoomList.Any(r => r.IsGlobal || r.DungeonHelperManualChange || r.IsUseFindMember), Is.False);
+            Assert.That(Yes(korean, 3, 1, 60), Is.EqualTo("1345"), "a room without a clear count has no helper");
+            Assert.That(Yes(korean, 3, 0xFE, 60), Is.Empty, "another bit is not bit 0");
+            Assert.That(Yes(korean, 2, 1, 60), Is.Empty, "one clear short");
+            Assert.That(Yes(korean, 0, 0, 60), Is.Empty);
+
+            Assert.That(global.RoomList.All(r => r.IsGlobal));
+            Assert.That(global.RoomList.Where(r => r.DungeonHelperManualChange).Select(r => r.Id), Is.EqualTo(new uint[] { 3, 4 }));
+            Assert.That(global.RoomList.Where(r => r.IsUseFindMember).Select(r => r.Id), Is.EqualTo(new uint[] { 3 }));
+            Assert.That(Yes(global, 0, 0, 49), Is.EqualTo("2"), "no clear count: every player");
+            Assert.That(Yes(global, 0, 0, 50), Is.EqualTo("24"), "the easy match room from level 50 on");
+            Assert.That(Yes(global, 2, 1, 49), Is.EqualTo("2"), "one clear short");
+            Assert.That(Yes(global, 3, 0, 49), Is.EqualTo("125"), "the clears alone, but for the rooms with the change button");
+            Assert.That(Yes(global, 3, 1, 49), Is.EqualTo("12345"));
+            Assert.That(Yes(Load(true, ("FindDungeonHelpEasyDungeonLevel", "49")), 0, 0, 60), Is.EqualTo("2"), "the constant is the bound");
+            Assert.That(Yes(Load(true, ("FindDungeonHelpEasyDungeonLevel", "60")), 0, 0, 60), Is.EqualTo("245"));
+        });
+    }
+
+    /// <summary>Every room of the data: a player with the clears and no flag is an expert of every global room and of no Korean one, for no
+    /// global room has dungeonHelperManualChange or isUseFindMember.</summary>
+    [Test]
+    [GameData]
+    public void EveryRoomOfTheDataFollowsItsClientsHelperRule()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var constants = Ms2.Ui.FeatureElements.Constants(packs);
+        var rooms = new DungeonRoomTable(packs, constants).RoomList;
+        int easy = constants.Int("FindDungeonHelpEasyDungeonLevel", 50), asked = 0, free = 0;
+        Assert.That(rooms, Is.Not.Empty);
+        bool global = Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
+        Assert.Multiple(() =>
+        {
+            foreach (var r in rooms)
+            {
+                int need = r.DungeonHelperRequireClearCount;
+                Assert.That(r.IsGlobal, Is.EqualTo(global), "room " + r.Id);
+                Assert.That(r.DungeonHelperManualChange || r.IsUseFindMember, Is.False, "room " + r.Id);
+                Assert.That(r.CanClaimHelperReward(need, 0, 1), Is.EqualTo(global), $"room {r.Id}: the clears without the flag");
+                Assert.That(r.CanClaimHelperReward(need, 1, 1), Is.EqualTo(global || need != 0), $"room {r.Id}: the clears and the flag");
+                bool open = r.GroupType == 1 && r.LimitPlayerLevel < easy;
+                Assert.That(r.CanClaimHelperReward(0, 0, easy), Is.EqualTo(global && (need == 0 || open)), $"room {r.Id}: no clears at level {easy}");
+                if (need > 0) asked++;
+                if (need > 0 && open) free++;
+            }
+        });
+        TestContext.Out.WriteLine($"{rooms.Count} rooms, {asked} ask for clears, {free} of them are open from level {easy}");
+        Assert.That(asked, Is.GreaterThan(0));
+    }
+
     /// <summary>A raid of the global data gives its rewards once a week and its drop boxes are the unlimited ones.</summary>
     [Test]
     [GameData("gms2")]

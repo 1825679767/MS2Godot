@@ -23,6 +23,9 @@ public sealed partial class ShopController
     /// <summary>The avatar's turn and zoom (UIAvatarBase::vfunc_27's mouse handling); null while no avatar is loaded.</summary>
     public AvatarControl Avatar { get; private set; }
 
+    /// <summary>The weapon filter of the player now (<see cref="ShopAvatarPreview.WeaponFilter"/>), for the packages the avatar tries on.</summary>
+    public Func<MeratWeaponFilter> WeaponFilter = () => default;
+
     /// <summary>UIAvatarPC::vfunc_1's CLimitCharRotate; null: no limit.</summary>
     public AvatarRotateLimit RotateLimit;
 
@@ -47,7 +50,7 @@ public sealed partial class ShopController
     {
         // the client makes the preview only while there is none (uishopdialog.cpp:888, m_spPreview == 0)
         if (Preview != null || info.ShopType != 4 || shop == null || !Model.HasLocalPlayer) return;
-        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime };
+        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime, WeaponFilter = WeaponFilter };
         Preview.Changed += OnPreviewChanged;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         Preview.CameraReset += Avatar.ResetCamera;

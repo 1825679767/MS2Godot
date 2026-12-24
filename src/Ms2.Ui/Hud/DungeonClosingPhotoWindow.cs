@@ -80,6 +80,9 @@ public sealed class DungeonClosingPhotoWindow
     public Action CloseWindowAtOnce = () => { };
     /// <summary>OpenDialog(0x4ef9): the reward window, with the state its own packet stored.</summary>
     public Action OpenReward = () => { };
+    /// <summary>The photo was to open on its field and did not (no local player, a tutorial guide, no movie): <see cref="AfterClose"/> will not
+    /// follow, so a result that waits for the photo is let go (<see cref="DungeonRewardWindow.OnPhotoRefused"/>).</summary>
+    public Action Refused = () => { };
     /// <summary>FindMassiveEvent(0x4e4c)'s panel (FUN_1419f6a70(type, text, duration)); false when the massive event pane is not up.</summary>
     public Func<int, string, int, bool> MassivePanel = (_, _, _) => false;
     /// <summary>UIAvatarPC::FUN_1418bc790(14, 85) on an entry's avatar (uiavatarbase.cpp:1354): the weapon-stance pose; the host's avatar view plays it.</summary>
@@ -112,6 +115,9 @@ public sealed class DungeonClosingPhotoWindow
     public int PacketField => fieldAtPacket;
     /// <summary>FUN_140e0ea40: the photo is waiting for its banner or is open.</summary>
     public bool OpenOrPending => openAt != 0 || IsOpen();
+    /// <summary>A result that comes now waits for the photo: it is up or on its way and its close will open the reward window. Not once the close
+    /// has begun (<see cref="IsOpen"/> stays true during the tween) and not after a field change, when the photo opens nothing any more.</summary>
+    public bool HoldsReward => OpenOrPending && fieldAtPacket != 0 && FieldId() == fieldAtPacket;
     /// <summary>The wait for the photo's close, for the log and the tests (0 = none).</summary>
     public long CloseAt => closeAt;
 
@@ -152,7 +158,13 @@ public sealed class DungeonClosingPhotoWindow
             else banner = MassivePanel(FailPanel, Common(FailKey), BannerMs);
         }
         if (banner) openAt = NowMs() + BannerMs;       // FUN_140e0fcf0
-        else if (HasLocalPlayer()) Open();             // FUN_141924680
+        else OpenNow();
+    }
+
+    /// <summary>FUN_141924680, with the refusal passed on.</summary>
+    void OpenNow()
+    {
+        if (!HasLocalPlayer() || !Open()) Refused();
     }
 
     /// <summary>vfunc_72 (@0x140e0e090, :228): every frame, whether the photo is open or not.</summary>
@@ -162,7 +174,7 @@ public sealed class DungeonClosingPhotoWindow
         if (openAt != 0 && openAt < now)
         {
             openAt = 0;
-            if (FieldId() == fieldAtPacket && HasLocalPlayer()) Open();
+            if (FieldId() == fieldAtPacket) OpenNow();
         }
         else if (closeAt != 0 && closeAt < now)
         {

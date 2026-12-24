@@ -179,24 +179,56 @@ public class PartyLinksTests
         Assert.That((rec.Boxes, rec.Notices), Is.EqualTo((new List<MessageBoxData>(), new List<string>())));
     }
 
-    /// <summary>CanClaimHelperReward (@0x140b223d0): no row or a 0 clear count is false; the clears must reach the count, then flag bit 0 decides.</summary>
+    /// <summary>The join link asks the room's own rule with the record and the level: no row or a 0 clear count is no helper of the Korean
+    /// client, the clears must reach the count, then flag bit 0 decides.</summary>
     [Test]
-    public void TheHelperRewardNeedsTheRoomsClearCountAndFlagBitZero()
+    [GameData]
+    public void TheHelperLinkNeedsTheRoomsClearCountAndFlagBitZero()
     {
-        Ms2.Formats.World.DungeonRoomData Row(int require) => new() { Id = 1, MaxUserCount = 4, DungeonHelperRequireClearCount = require };
+        bool Asks(DungeonRoomRecord record, int require, bool noRoom = false)
+        {
+            var rec = Make();
+            (rec.Record, rec.HelperRequire, rec.NoRoom) = (record, require, noRoom);
+            rec.Links.Handle("joinPartyDungeonHelper,77,Lead,20000003");
+            Assert.That(rec.Boxes.Count + rec.Notices.Count, Is.EqualTo(noRoom ? 0 : 1), "the box or the notice, nothing without a room row");
+            Assert.That(rec.Sent, Is.Empty);
+            return rec.Boxes.Count == 1;
+        }
         Assert.Multiple(() =>
         {
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(5, 1), null), Is.False, "no room row");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(5, 1), Row(0)), Is.False, "a room without a helper reward");
-            Assert.That(PartyLinks.CanClaimHelperReward(null, Row(0)), Is.False);
-            Assert.That(PartyLinks.CanClaimHelperReward(null, Row(3)), Is.False, "no record is a zeroed one: no clears");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(2, 1), Row(3)), Is.False, "one clear short");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(3, 1), Row(3)), Is.True, "exactly the count");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(9, 1), Row(3)), Is.True);
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(9, 0), Row(3)), Is.False, "the clears are there but flag bit 0 is not");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(9, 0xFE), Row(3)), Is.False, "another bit is not bit 0");
-            Assert.That(PartyLinks.CanClaimHelperReward(Record(9, 3), Row(3)), Is.True);
+            Assert.That(Asks(Record(5, 1), 3, noRoom: true), Is.False, "no room row");
+            Assert.That(Asks(Record(5, 1), 0), Is.False, "a room without a helper reward");
+            Assert.That(Asks(null, 0), Is.False);
+            Assert.That(Asks(null, 3), Is.False, "no record is a zeroed one: no clears");
+            Assert.That(Asks(Record(2, 1), 3), Is.False, "one clear short");
+            Assert.That(Asks(Record(3, 1), 3), Is.True, "exactly the count");
+            Assert.That(Asks(Record(9, 1), 3), Is.True);
+            Assert.That(Asks(Record(9, 0), 3), Is.False, "the clears are there but flag bit 0 is not");
+            Assert.That(Asks(Record(9, 0xFE), 3), Is.False, "another bit is not bit 0");
+            Assert.That(Asks(Record(9, 3), 3), Is.True);
         });
+    }
+
+    /// <summary>The join link of a global room (GMS2 @0x1405d56a0): the clears without the flag are enough, and an easy match room asks a
+    /// player of level 50 for nothing.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheHelperLinkOfAGlobalRoomAsksForNoFlag()
+    {
+        var easy = Tables().DungeonRooms.RoomList.FirstOrDefault(r => r.GroupType == 1 && r.LimitPlayerLevel < 50 && r.DungeonHelperRequireClearCount > 0);
+        var hard = Tables().DungeonRooms.RoomList.First(r => r.LimitPlayerLevel >= 50 && r.DungeonHelperRequireClearCount > 0);
+        bool Asks(Ms2.Formats.World.DungeonRoomData room, DungeonRoomRecord record, int level)
+        {
+            var rec = Make();
+            rec.Links.RoomOf = _ => room;
+            rec.Links.SelfLevel = () => level;
+            rec.Record = record;
+            rec.Links.Handle("joinPartyDungeonHelper,77,Lead," + room.Id);
+            return rec.Boxes.Count == 1;
+        }
+        int need = hard.DungeonHelperRequireClearCount;
+        Assert.That((Asks(hard, Record(need, 0), 60), Asks(hard, Record(need - 1, 1), 60)), Is.EqualTo((true, false)));
+        if (easy != null) Assert.That((Asks(easy, null, 50), Asks(easy, null, 49)), Is.EqualTo((true, false)));
     }
 
     [Test]

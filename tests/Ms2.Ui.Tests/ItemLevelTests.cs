@@ -123,6 +123,34 @@ public class ItemLevelTests
             Is.EqualTo(((uint, uint)?)(210u, 0u)), "a gap of 10 / 210 takes nothing off the better weapon");
     }
 
+    /// <summary>PC::vfunc_126 of the GMS2 client (@0x140a4ad70): no divisor, the pair's level for a one-handed weapon in slot 5 or
+    /// alone in slot 4, slot 5's own level else.</summary>
+    [Test]
+    public void TheGms2SumOfTheHandsHasNoDivisor()
+    {
+        var armor = Make(Data(1, 0x3, 20), 1);                       // 200
+        var twoHanded = Make(Data(1, 0x32, 20), 2);                  // 205
+        var oneHanded = Make(Data(1, 0x1f, 20), 3);                  // 210
+        var asked = new List<(uint, uint)>();
+        uint Sum(Item slot4, Item slot5)
+        {
+            var worn = new Dictionary<int, Item> { [8] = armor };
+            if (slot4 != null) worn[4] = slot4;
+            if (slot5 != null) worn[5] = slot5;
+            return ItemLevels.Worn(worn, 4f, "NA", _ => true, oneHanded: (lo, hi, _, _) => { asked.Add((lo, hi)); return ((int)(lo + hi), 0); }).Value.Total;
+        }
+        Assert.That(Sum(null, twoHanded), Is.EqualTo(405u));
+        Assert.That(Sum(twoHanded, null), Is.EqualTo(200u), "slot 4 alone, not one-handed: nothing");
+        Assert.That(Sum(oneHanded, twoHanded), Is.EqualTo(405u), "slot 5 is not one-handed: its own level");
+        Assert.That(asked, Is.Empty);
+        Assert.That(Sum(null, oneHanded), Is.EqualTo(410u));
+        Assert.That(Sum(oneHanded, null), Is.EqualTo(410u), "one-handed in slot 4 with slot 5 empty");
+        Assert.That(Sum(twoHanded, oneHanded), Is.EqualTo(410u), "slot 4 counts only one-handed");
+        Assert.That(asked, Is.EqualTo(new[] { (0u, 210u), (0u, 210u), (0u, 210u) }));
+        Assert.That(ItemLevels.Worn(new Dictionary<int, Item> { [8] = armor, [5] = oneHanded }, 4f, "NA", _ => true), Is.EqualTo(((uint, uint)?)(305u, 0u)),
+            "200 and the script's half of 210");
+    }
+
     [Test]
     public void ExpiredItemsCountOnlyAsPetsOrMaids()
     {

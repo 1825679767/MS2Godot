@@ -22,6 +22,7 @@ public partial class HudScene
         var t = hudModel.Tables;
         var c = coupleAction = new CoupleActionDialogController(live?.Emotions ?? offlineEmotions)
         {
+            IsGms2 = t.Locale == "NA",
             Skill = id => t.Skills.GetSkillData(id),
             ActionName = t.SkillName,
             Reserved = t.DynamicActionReserved,
