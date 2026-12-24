@@ -229,8 +229,9 @@ public sealed class MinimapIcons
     /// <summary>The model whose entities BuildTelescope walks.</summary>
     public const string TelescopeModel = "MS2Telescope";
 
-    /// <summary>A telescope's mark: its interact object id (property interactID) and the point.</summary>
-    public readonly record struct TelescopeMark(int Id, Vec3 Position);
+    /// <summary>A telescope's mark: its interact object id (property interactID) and the point. A class: a list of a
+    /// struct of ours is compiled in every field load.</summary>
+    public sealed record TelescopeMark(int Id, Vec3 Position);
 
     /// <summary>BuildTelescope (@0x141a3df40, uiminimapentity.cpp:2791): the field's MS2Telescope entities that have a mark, in the
     /// field's order.</summary>

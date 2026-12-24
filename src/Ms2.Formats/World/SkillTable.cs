@@ -336,18 +336,46 @@ public sealed class SkillLevelRow
     public (int Id, int Level)[] ActionAdditionals = Array.Empty<(int, int)>();
 }
 
+/// <summary>The reader of the skill files that fills a table by <see cref="SkillTable.Add"/>, for a table that may ask it for
+/// one skill. Every member is called from any thread.</summary>
+public interface ISkillRowSource
+{
+    /// <summary>It reads skill by skill; false: it reads every skill at once.</summary>
+    bool ById { get; }
+    /// <summary>Reads skill <paramref name="id"/> unless it is read already (a caller waits while another thread reads it);
+    /// false when the files hold no such skill.</summary>
+    bool Read(uint id);
+    /// <summary>Reads every skill not read yet.</summary>
+    void Load();
+    /// <summary>The ids of the files' skills.</summary>
+    IEnumerable<uint> Ids { get; }
+}
+
 /// <summary>Skill rows from the Xml pack (skilldata/*.xml): id -> levels -> motions. Only what the replay needs.</summary>
 public sealed class SkillTable
 {
-    readonly Dictionary<int, List<SkillLevelRow>> skills = new();
-    readonly HashSet<int> charging = new();
-    readonly HashSet<int> notKeepEffect = new();
-    readonly HashSet<int> immediateActive = new();
-    readonly HashSet<int> notBattle = new();
-    readonly Dictionary<int, SkillStateMove> stateMoves = new();
+    /// <summary>A skill's level rows and what its &lt;basic&gt; block says.</summary>
+    sealed record Skill(List<SkillLevelRow> Levels, SkillStateMove Move, bool Charging, bool NotKeepEffect, bool ImmediateActive, bool NotBattle);
+
+    // concurrent: with a source that reads skill by skill, a lookup on one thread runs beside another thread's Add
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Skill> skills = new();
+    readonly ISkillRowSource source;
     // one object per motion value (Add keeps the first): the KMS rows hold 22.8k motions, most of them a level repeating the last
     readonly Dictionary<SkillMotion, SkillMotion> motions = new(SkillMotion.SameValue.Instance);
-    public int Count => skills.Count;
+    public int Count => All().Count;
+    /// <summary>The skills it has rows of so far; <see cref="Count"/> reads the rest first.</summary>
+    internal int ReadCount => skills.Count;
+
+    /// <summary>Skill <paramref name="id"/>, read now when the <see cref="source"/> reads skill by skill and has not read it
+    /// yet; null when the files hold no such skill.</summary>
+    Skill Of(int id) => skills.TryGetValue(id, out var s) ? s
+        : source is { ById: true } && source.Read((uint)id) && skills.TryGetValue(id, out s) ? s : null;
+
+    System.Collections.Concurrent.ConcurrentDictionary<int, Skill> All()
+    {
+        if (source is { ById: true }) source.Load();
+        return skills;
+    }
 
     /// <summary>A per-skill file's text in the shape the skilldata rows have: the recorded GMS2 data holds a motion's attributes in a child
     /// &lt;motionProperty&gt; and names an attack's children rangeProperty, arrowProperty, damageProperty and pauseProperty (skilldata: attributes on
@@ -453,7 +481,13 @@ public sealed class SkillTable
 
     /// <summary>An empty table, filled by <see cref="Add"/>, whose level rows <paramref name="collect"/> picks (see
     /// <see cref="levelRows"/>).</summary>
-    public SkillTable(Func<XElement, string, string, List<XElement>> collect) => levelRows = collect;
+    /// <param name="source">The reader that calls <see cref="Add"/>, asked for a skill the table does not hold yet; null
+    /// when every skill is added before the first lookup.</param>
+    public SkillTable(Func<XElement, string, string, List<XElement>> collect, ISkillRowSource source = null)
+    {
+        levelRows = collect;
+        this.source = source;
+    }
 
     /// <summary>
     /// SkillData::Load @0x1407e9130 (skilloverlapcompare.cpp:882) takes a skill's &lt;level&gt; rows through FUN_14028faa0
@@ -500,20 +534,10 @@ public sealed class SkillTable
     /// <summary>Adds (or replaces) skill <paramref name="id"/>'s rows from its &lt;skill&gt; element, as the constructor does for each one it reads.</summary>
     public void Add(int id, XElement s)
     {
-        if (s.Element("basic")?.Element("combo") is { } combo && Flag(combo, "chargingSkill")) charging.Add(id);
-        else charging.Remove(id);
         var basic = s.Element("basic");
         var stateAttr = basic?.Element("stateAttr");
         var move = new SkillStateMove(Int(stateAttr, "moveType"), stateAttr != null && Flag(stateAttr, "movingInMovekey"),
             Int(basic?.Element("magicControl"), "enable") != 0);
-        if (move != default) stateMoves[id] = move;
-        else stateMoves.Remove(id);
-        if (stateAttr != null && Flag(stateAttr, "notKeepEffect")) notKeepEffect.Add(id);
-        else notKeepEffect.Remove(id);
-        if (stateAttr != null && !Query(stateAttr, "battle", true)) notBattle.Add(id);
-        else notBattle.Remove(id);
-        if (Int(basic?.Element("kinds"), "immediateActive") != 0) immediateActive.Add(id);
-        else immediateActive.Remove(id);
         var levels = new List<SkillLevelRow>();
         foreach (var l in levelRows != null ? levelRows(s, "level", "value") : s.Elements("level"))
         {
@@ -575,7 +599,11 @@ public sealed class SkillTable
             levels.Add(row);
         }
         levels.TrimExcess();
-        skills[id] = levels;
+        skills[id] = new Skill(levels, move,
+            Charging: basic?.Element("combo") is { } combo && Flag(combo, "chargingSkill"),
+            NotKeepEffect: stateAttr != null && Flag(stateAttr, "notKeepEffect"),
+            ImmediateActive: Int(basic?.Element("kinds"), "immediateActive") != 0,
+            NotBattle: stateAttr != null && !Query(stateAttr, "battle", true));
     }
 
     /// <summary>The motion a cast plays: the level's row (the nearest level at or below, else the first) and the motion index from the packet.</summary>
@@ -594,7 +622,7 @@ public sealed class SkillTable
     /// SkillData::GetLevelData @0x1407e90a0, skilloverlapcompare.cpp:805-810, looks the level up exactly); empty without that level.</summary>
     public (int Id, int Level)[] LevelAdditionals(int skillId, int level)
     {
-        if (skills.TryGetValue(skillId, out var levels))
+        if (Of(skillId) is { Levels: var levels })
             foreach (var r in levels)
                 if (r.Level == level) return r.ActionAdditionals;
         return Array.Empty<(int, int)>();
@@ -602,38 +630,38 @@ public sealed class SkillTable
 
     SkillLevelRow Row(int skillId, int level)
     {
-        if (!skills.TryGetValue(skillId, out var levels) || levels.Count == 0) return null;
+        if (Of(skillId) is not { Levels: { Count: > 0 } levels }) return null;
         var row = levels.Where(r => r.Level <= level).OrderByDescending(r => r.Level).FirstOrDefault() ?? levels[0];
         if (row.Motions.Count == 0) row = levels.FirstOrDefault(r => r.Motions.Count > 0);
         return row;
     }
 
-    public bool Has(int skillId) => skills.ContainsKey(skillId);
+    public bool Has(int skillId) => Of(skillId) != null;
 
     /// <summary>Every skill id the table has rows for.</summary>
-    public IReadOnlyCollection<int> Ids => skills.Keys;
+    public IReadOnlyCollection<int> Ids => (IReadOnlyCollection<int>)All().Keys;
 
     /// <summary>Skill <paramref name="skillId"/>'s level rows in file order; empty without rows.</summary>
-    public IReadOnlyList<SkillLevelRow> Levels(int skillId) => skills.TryGetValue(skillId, out var l) ? l : Array.Empty<SkillLevelRow>();
+    public IReadOnlyList<SkillLevelRow> Levels(int skillId) => Of(skillId) is { } s ? s.Levels : Array.Empty<SkillLevelRow>();
 
     /// <summary>&lt;combo chargingSkill&gt; (Unk_SkillBlockA4::Load @0x140802ef0, skillleveldata.cpp:493): SkillData +0xad,
     /// m_blockA4.m_bChargingSkill, which CStateManager::FUN_1417db550 tests for a record in StateSkill, for a cast of
     /// <paramref name="level"/>: the row <see cref="Motion"/> takes (the GMS2 per-skill files keep the block per level,
     /// <see cref="BlockParent"/>); the &lt;basic&gt; block's without a level row.</summary>
-    public bool ChargingSkill(int skillId, int level) => Row(skillId, level) is { } row ? row.ChargingSkill : charging.Contains(skillId);
+    public bool ChargingSkill(int skillId, int level) => Row(skillId, level) is { } row ? row.ChargingSkill : Of(skillId) is { Charging: true };
     /// <summary>SkillData m_bNotKeepEffect (basic/stateAttr "notKeepEffect", skilloverlapcompare.cpp:861): the cast's kept
     /// effects stop at once when its skill state ends (StateSkill::vfunc_5 :518, vfunc_7 :580).</summary>
-    public bool NotKeepEffect(int skillId) => notKeepEffect.Contains(skillId);
+    public bool NotKeepEffect(int skillId) => Of(skillId) is { NotKeepEffect: true };
     /// <summary>SkillData m_bBattle (basic/stateAttr "battle", skilloverlapcompare.cpp:855; true by default, :672): StateSkill's
     /// entry sets the caster's battle emotion (stateskill.cpp:431-432). True for a skill the table lacks, as the default.</summary>
-    public bool Battle(int skillId) => !notBattle.Contains(skillId);
+    public bool Battle(int skillId) => Of(skillId) is not { NotBattle: true };
 
     /// <summary>SkillData m_eImmediateActive (basic/kinds "immediateActive", XmlValue) is not 0: StateSkill::FUN_1417f0940 plays the
     /// motion's sequence forced from its start (stateskill.cpp:2246-2247).</summary>
-    public bool ImmediateActive(int skillId) => immediateActive.Contains(skillId);
+    public bool ImmediateActive(int skillId) => Of(skillId) is { ImmediateActive: true };
 
     /// <summary>The skill's <see cref="SkillStateMove"/>; all zero without the elements.</summary>
-    public SkillStateMove StateMove(int skillId) => stateMoves.TryGetValue(skillId, out var m) ? m : default;
+    public SkillStateMove StateMove(int skillId) => Of(skillId) is { } s ? s.Move : default;
 
     static int Int(XElement e, string name) => e != null && int.TryParse((string)e.Attribute(name), out int v) ? v : 0;
 
@@ -663,7 +691,7 @@ public sealed class SkillTable
     /// </summary>
     public SkillMotion RegionMotion(int skillId, int level)
     {
-        if (!skills.TryGetValue(skillId, out var levels)) return null;
+        if (Of(skillId) is not { Levels: var levels }) return null;
         var row = levels.FirstOrDefault(r => r.Level == level);
         return row == null || row.Motions.Count == 0 ? null : row.Motions[0];
     }
@@ -675,7 +703,7 @@ public sealed class SkillTable
     /// </summary>
     public bool IsSupportRegion(int skillId, int level)
     {
-        if (!skills.TryGetValue(skillId, out var levels)) return false;
+        if (Of(skillId) is not { Levels: var levels }) return false;
         for (int i = 0; i < levels.Count; i++)
         {
             var row = levels[i];
@@ -694,7 +722,7 @@ public sealed class SkillTable
 
     bool IsSupportSkillInternal(int skillId, int level, int depth)
     {
-        if (skillId == 0 || !skills.TryGetValue(skillId, out var levels) || levels.Count == 0) return false;
+        if (skillId == 0 || Of(skillId) is not { Levels: { Count: > 0 } levels }) return false;
         SkillLevelRow row = null;
         if (level > 0)
         {

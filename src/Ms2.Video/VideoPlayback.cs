@@ -12,8 +12,9 @@ public sealed class VideoPlayback : IDisposable
     readonly object gate = new();
     readonly Thread worker;
     readonly int depth;
+    readonly bool owns;
     volatile bool stop;
-    bool decoderDone;
+    bool decoderDone, closed;
     YuvFrame shown;
 
     /// <summary>Restart at the end instead of stopping (the client's VideoPlayer.setLoop(true)).</summary>
@@ -24,8 +25,10 @@ public sealed class VideoPlayback : IDisposable
     public int Loops { get; private set; }
     public UsmVideo Video => video;
 
-    public VideoPlayback(UsmVideo video, bool loop, int depth = 4)
+    /// <param name="owns">nobody else reads the movie: it is closed when the decoding ends, on the worker</param>
+    public VideoPlayback(UsmVideo video, bool loop, int depth = 4, bool owns = false)
     {
+        this.owns = owns;
         this.video = video ?? throw new ArgumentNullException(nameof(video));
         Loop = loop;
         this.depth = Math.Max(2, depth);
@@ -36,11 +39,11 @@ public sealed class VideoPlayback : IDisposable
     void Run()
     {
         double offset = 0, step = video.FrameRate > 0 ? 1 / video.FrameRate : 1 / 30.0;
+        YuvFrame slot = null;                   // the frame being filled: neither in the queue nor free
         try
         {
             while (!stop)
             {
-                YuvFrame slot;
                 lock (gate)
                 {
                     while (!stop && ready.Count >= depth) Monitor.Wait(gate);
@@ -53,23 +56,46 @@ public sealed class VideoPlayback : IDisposable
                     if (!Loop || video.Decoder.FramesDecoded == 0) break;
                     offset += video.Decoder.FramesDecoded * step;
                     video.Rewind();
-                    lock (gate) { if (slot != null) free.Enqueue(slot); Loops++; }
+                    lock (gate) { if (slot != null) free.Enqueue(slot); slot = null; Loops++; }
                     continue;
                 }
                 if (slot == null || slot.Y.Length != f.Y.Length || slot.Cb.Length != f.Cb.Length)
-                    slot = new YuvFrame(f.Width, f.Height, f.LumaStride, f.LumaHeight, f.ChromaStride, f.ChromaHeight);
+                    slot = owns ? FramePool.Take(f.Width, f.Height, f.LumaStride, f.LumaHeight, f.ChromaStride, f.ChromaHeight)
+                        : new YuvFrame(f.Width, f.Height, f.LumaStride, f.LumaHeight, f.ChromaStride, f.ChromaHeight);
                 Buffer.BlockCopy(f.Y, 0, slot.Y, 0, f.Y.Length);
                 Buffer.BlockCopy(f.Cb, 0, slot.Cb, 0, f.Cb.Length);
                 Buffer.BlockCopy(f.Cr, 0, slot.Cr, 0, f.Cr.Length);
                 slot.Time = offset + (video.Decoder.FramesDecoded - 1) * step;
-                lock (gate) { ready.Enqueue(slot); Monitor.PulseAll(gate); }
+                lock (gate) { ready.Enqueue(slot); slot = null; Monitor.PulseAll(gate); }
             }
         }
         catch (Exception)
         {
             // a corrupt stream ends the movie, whatever the decode throws on it: on this thread it would end the program
         }
+        finally
+        {
+            if (owns)
+            {
+                video.Dispose();
+                lock (gate)
+                {
+                    if (slot != null) free.Enqueue(slot);       // the film ended, or broke, with this one still to fill
+                    closed = true;
+                    if (stop) GiveBack();
+                }
+            }
+        }
         lock (gate) { decoderDone = true; Monitor.PulseAll(gate); }
+    }
+
+    /// <summary>The frames go back to the pool, once nobody shows them and the worker is out of its loop.</summary>
+    void GiveBack()
+    {
+        while (ready.Count > 0) FramePool.Return(ready.Dequeue());
+        while (free.Count > 0) FramePool.Return(free.Dequeue());
+        FramePool.Return(shown);
+        shown = null;
     }
 
     /// <summary>
@@ -128,11 +154,16 @@ public sealed class VideoPlayback : IDisposable
         }
     }
 
-    /// <summary>Ends the decoding without waiting for it: the worker leaves after the frame it is on. For a movie nobody else reads.</summary>
+    /// <summary>Ends the decoding without waiting for it: the worker leaves after the frame it is on. For a movie nobody else reads.
+    /// The frame <see cref="Update"/> gave last is not the caller's any more.</summary>
     public void End()
     {
-        stop = true;
-        lock (gate) Monitor.PulseAll(gate);
+        lock (gate)
+        {
+            stop = true;
+            if (closed) GiveBack();
+            Monitor.PulseAll(gate);
+        }
     }
 
     /// <summary>Ends the decoding and waits for the worker, so the movie can be read by another.</summary>

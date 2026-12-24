@@ -2,6 +2,7 @@ using System.Threading;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
+using SkillElements = Ms2.Formats.World.SkillElements;
 
 namespace Ms2.Ui.Skills;
 
@@ -806,6 +807,10 @@ public sealed class SkillData
         && a.Level == b.Level && a.Gender == b.Gender && a.Target == b.Target && a.Hp == b.Hp && a.Ep == b.Ep
         && a.Jobs.SequenceEqual(b.Jobs) && a.Items.SequenceEqual(b.Items) && a.Achieves.SequenceEqual(b.Achieves);
 
+    /// <summary>The rechargeMaxCount a &lt;skill&gt; element itself holds (basic/stateAttr); 0 without one.</summary>
+    internal static uint OwnRechargeMaxCount(XElement skill) =>
+        skill.Element("basic")?.Element("stateAttr") is { } state ? Xml.UInt(state, "rechargeMaxCount") : 0;
+
     /// <summary>
     /// SkillData::Load: id, originID; under &lt;basic&gt; mainType, &lt;ui&gt; icon / attackType / tooltip, &lt;kinds&gt; rangeType /
     /// element, &lt;condition&gt; weapons; then the levels FUN_14028faa0(skill, "level", "value") picks: a level below 1 ends the
@@ -872,7 +877,7 @@ public sealed class SkillData
         {
             s.SuperArmor = Xml.UInt(state, "superArmor");
             s.SuperArmorApplyFieldType = Xml.Int(state, "superArmorApplyFieldType");
-            s.RechargeMaxCount = Xml.UInt(state, "rechargeMaxCount");
+            s.RechargeMaxCount = OwnRechargeMaxCount(e);
             s.CooldownGroupId = Xml.UInt(state, "cooldownGroupID");
             s.RechargeShareOrigin = Xml.Bool(state, "rechargeShareOrigin");
             if (gms2Row) s.RechargeOriginSkillId = Xml.UInt(state, "rechargeOriginSkillID");
@@ -1038,9 +1043,10 @@ public sealed class SkillData
 /// <summary>
 /// SkillDataTable (skilloverlapcompare.cpp:1195): every skilldata/*.xml file (FindSkillFiles: ./Data/Xml/SkillData), each
 /// &lt;skill&gt; under &lt;ms2&gt; added by id, a later one replacing (AddSkill :1295). The client loads the files in parallel, so
-/// which of two rows with the same id stays is not fixed; here the files go in name order. Read on first use.
+/// which of two rows with the same id stays is not fixed; here the files go in name order. Read on first use: skill by skill
+/// from the saved elements (<see cref="SkillElements"/>) when there are any, else every file at the first lookup.
 /// </summary>
-public sealed class SkillDataTable
+public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
 {
     readonly Func<IEnumerable<XDocument>> files;
     readonly Func<XElement, string, string, List<XElement>> collect;
@@ -1053,9 +1059,12 @@ public sealed class SkillDataTable
     /// <param name="each">Also given each &lt;skill&gt; element as it is read, before its row is made (another table of the
     /// same files reads its own rows from it, so the files are read once); may be null.</param>
     /// <param name="gms2Rows">The files are the GMS2 per-skill files (<see cref="SkillAttackData.Gms2Row"/>).</param>
+    /// <param name="saved">The files' elements saved to be read one by one, asked for at the first lookup; null, or a null
+    /// result, for a table that reads <paramref name="files"/>.</param>
     public SkillDataTable(Func<IEnumerable<XDocument>> files, Func<XElement, string, string, List<XElement>> collect, Action<XElement> each = null,
-        bool gms2Rows = false)
+        bool gms2Rows = false, Func<SkillElements> saved = null)
     {
+        this.saved = saved;
         this.files = files;
         this.collect = collect;
         this.each = each;
@@ -1067,8 +1076,82 @@ public sealed class SkillDataTable
 
     readonly object loadLock = new();
 
-    /// <summary>Reads every skill file now (a worker thread may do it ahead of the first lookup); a lookup that comes while it reads waits for the one read.</summary>
-    public void Load() => All();
+    readonly Func<SkillElements> saved;
+    /// <summary>The rows read one by one from the saved elements, with what their reads share.</summary>
+    sealed class OneByOne(SkillElements elements)
+    {
+        public readonly SkillElements Elements = elements;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SkillData> Rows = new();
+        public readonly SkillIntern Intern = new();
+        public bool Whole;
+    }
+    OneByOne oneByOne;
+    volatile bool savedAsked;
+
+    /// <summary>The rows of a table that reads skill by skill; null for one that reads the files.</summary>
+    OneByOne Single()
+    {
+        if (savedAsked || saved == null) return oneByOne;
+        lock (loadLock)
+        {
+            if (savedAsked) return oneByOne;
+            if (saved() is { } elements) oneByOne = new OneByOne(elements);
+            savedAsked = true;
+            return oneByOne;
+        }
+    }
+
+    /// <summary>The table reads skill by skill, each at its first lookup.</summary>
+    public bool ById => Single() != null;
+
+    /// <summary>The ids of the skills the files hold.</summary>
+    public IEnumerable<uint> Ids => Single() is { } one ? Enumerable.Range(0, one.Elements.Count).Select(one.Elements.Id) : All().Keys;
+
+    /// <summary>Reads skill <paramref name="id"/> unless it is read already; false for one the files do not hold. A table that
+    /// reads whole files reads them all.</summary>
+    public bool Read(uint id) => Row(id) != null;
+
+    SkillData Row(uint id)
+    {
+        if (Single() is not { } one) return All().TryGetValue(id, out var row) ? row : null;
+        if (one.Rows.TryGetValue(id, out var s)) return s;
+        if (!one.Elements.Has(id)) return null;
+        lock (loadLock) return ReadOne(one, id);
+    }
+
+    // under the lock: one reader at a time fills this table and the ones each feeds, and the shared values
+    SkillData ReadOne(OneByOne one, uint id)
+    {
+        if (one.Rows.TryGetValue(id, out var s)) return s;
+        var e = one.Elements.Element(id);
+        s = SkillData.Load(e, collect, gms2Rows, one.Intern);
+        each?.Invoke(e);
+        if (gms2Rows && s.RechargeOriginSkillId != 0)
+        {
+            // as ShareCharges: the origin's own count, whatever origin it names itself
+            if (one.Elements.Element(s.RechargeOriginSkillId) is { } origin) s.RechargeMaxCount = SkillData.OwnRechargeMaxCount(origin);
+            else s.RechargeOriginSkillId = 0;
+        }
+        one.Rows[id] = s;       // last: a lookup without the lock finds the other tables filled too
+        return s;
+    }
+
+    /// <summary>Every row of a table that reads skill by skill.</summary>
+    ICollection<SkillData> Whole(OneByOne one)
+    {
+        if (!Volatile.Read(ref one.Whole))
+            lock (loadLock)
+            {
+                for (int i = 0; i < one.Elements.Count; i++) ReadOne(one, one.Elements.Id(i));
+                Volatile.Write(ref one.Whole, true);
+            }
+        return one.Rows.Values;
+    }
+
+    /// <summary>Reads every skill now (a worker thread may do it ahead of the first lookup); a lookup that comes while it reads waits for the one read.</summary>
+    public void Load() => Every();
+
+    ICollection<SkillData> Every() => Single() is { } one ? Whole(one) : All().Values;
 
     volatile bool failed;
     /// <summary>The last read of the files threw (a later lookup reads them again; one that succeeds clears it).</summary>
@@ -1128,13 +1211,13 @@ public sealed class SkillDataTable
     public bool IsGms2 => gms2Rows;
 
     /// <summary>Every skill read, in no order (the data sweeps).</summary>
-    public IEnumerable<SkillData> Values => All().Values;
+    public IEnumerable<SkillData> Values => Every();
 
     /// <summary>GetSkillData @0x1407ee1d0 (:1233): null for 0 or an unknown id.</summary>
-    public SkillData GetSkillData(uint id) => id != 0 && All().TryGetValue(id, out var s) ? s : null;
+    public SkillData GetSkillData(uint id) => id != 0 ? Row(id) : null;
 
     /// <summary>Every row read (SkillDataTable's map), in no order.</summary>
-    public IEnumerable<SkillData> Rows => All().Values;
+    public IEnumerable<SkillData> Rows => Every();
 
     /// <summary>GetSkillLevelData @0x1407ee2f0 (:1246).</summary>
     public SkillLevelData GetSkillLevelData(uint id, int level) => GetSkillData(id)?.GetLevelData(level);

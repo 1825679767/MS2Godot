@@ -2,7 +2,7 @@ namespace Ms2.Formats.Options;
 
 /// <summary>A row the options search found: the movie index of its tab, the page's name, its section, its label and its
 /// control's instance name; <paramref name="Client"/> = a row of the client's own tab movie, else a port-added row.</summary>
-public readonly record struct OptionSearchHit(int TabIndex, string Page, string Section, string Label, string Control,
+public sealed record OptionSearchHit(int TabIndex, string Page, string Section, string Label, string Control,
     bool Client = false);
 
 /// <summary>A row of a client tab as its movie shows it: the movie index of its tab, the page's name, the section heading
