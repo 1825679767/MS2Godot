@@ -101,6 +101,22 @@ public partial class HudTests
         Assert.That(r.Saved(), Is.EqualTo(own), "the own place again");
     }
 
+    /// <summary>A view from outside with the title keeps its height when it is folded out or the row of players goes.</summary>
+    [Test, GameData]
+    public void AViewWithTheTitleKeepsItsHeightWithAndWithoutThePlayers()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        n.SetMinimized(true);
+        n.Show(new MinimapView(100, 50, 298, 300));
+        n.SetMinimized(false);
+        Assert.That((n.RowShown, n.PanelBottom), Is.EqualTo((true, 300.0)), "folded out");
+        r.H.Invoke("visiblePlayers", false);
+        Assert.That((n.RowShown, n.PanelBottom), Is.EqualTo((false, 300.0)), "no row");
+        r.H.Invoke("visiblePlayers", true);
+        Assert.That((n.RowShown, n.PanelBottom), Is.EqualTo((true, 300.0)), "the row again");
+    }
+
     /// <summary>The stage shrinks under a view from outside: the minimap that comes back fits it.</summary>
     [Test, GameData]
     public void AMinimapBehindAViewFitsAStageThatShrank()

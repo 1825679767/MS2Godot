@@ -241,10 +241,15 @@ public sealed partial class NativeMinimap : NativeHudPart
     /// <summary>The window has another form: everything takes its place anew.</summary>
     void WindowChanged()
     {
+        // a place from outside keeps its height when the row of players comes or goes in it
+        double height = View is { Bare: false } v && !Minimized ? v.Height - PanelTop : Height;
+        bool fits = height == Height;
+        Height = height;
         ScrollPlayers(0);
         Mark(Marks.Window | Marks.Buttons | Marks.Sliders | Marks.Field | Marks.Titles | Marks.Players | Marks.List | Marks.Tip);
         hoverStale = true;
         HitsChanged();
+        if (!fits) Refit();
     }
 
     // ---- what the controller hears (the movie's callbacks)
