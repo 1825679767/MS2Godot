@@ -515,7 +515,8 @@ public partial class MinimapLookDriver : Node
                 Mark("quest", "quest_epic", "quest_epic", null, .5 + .42 * cos, .5 + .42 * sin, guide: true, words: signs[i]);
             }
         }, More: 700));   // the signs half a pixel aside
-        await Both(new("tip-quest", () => Tips($"{signs[0]} Lv. 10 {Tip}\n{signs[^2]} <FONT color='#909090'>Lv. 12 Another</FONT>", .5, .56), OverMark, More: 400));   // the letters up to half a pixel aside
+        Action quests = () => Tips($"{signs[0]} Lv. 10 {Tip}\n{signs[^2]} <FONT color='#909090'>Lv. 12 Another</FONT>", .5, .56);
+        await Both(new("tip-quest", quests, OverMark, More: 400));   // the letters up to half a pixel aside
         const string Long = "The Very Long Name Of A Field That Does Not Fit Its Place In The Title Anywhere";
         void Named(string name) { Tria(); map.Model.Field.Name = name; }
         await Both(new("name-long", () => Named(Long), More: LongName));
@@ -535,6 +536,7 @@ public partial class MinimapLookDriver : Node
         }
         Settings.TextSize = 150;
         await All("text150");
+        await Both(new("tip-quest-text150", quests, OverMark, More: 400));
         Settings.TextSize = text;
         Settings.ReadableFont = !font;
         await All("font");
