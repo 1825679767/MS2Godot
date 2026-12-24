@@ -65,7 +65,7 @@ public sealed class NativeMainBarHost : NativePartHost
         // the touch layout finds the hexagon by its name and puts it by the box its pictures fill in the movie
         infoClip.InstanceName = "m_playerInfo";
         var box = Clip(infoClip);
-        box.mouseEnabled = box.mouseChildren = false;
+        box.HitTestDisabled = true;                                             // only its size is asked for: a click beside the hexagon goes to the field
         Box(box, InfoWidth, InfoHeight);
         Slots = Clip(Entity);
         (Slots.x, Slots.y) = (slots.X, slots.Y);

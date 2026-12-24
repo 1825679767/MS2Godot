@@ -55,6 +55,51 @@ public partial class HudTests
         Same("keyboard again");
         Assert.That(native.RT.Errors, Is.Empty);
     }
+
+    /// <summary>The field gets every click the movie's bar lets through (Player.HitTestShapes, what the field asks): the boxes that only
+    /// say where a part stands keep none. Points within three units of what the movie keeps are left out.</summary>
+    [Test, GameData]
+    public void TheNativeBarKeepsNoClickTheMoviesLetsThrough([Values("rest", "mount", "pad")] string form)
+    {
+        const int Step = 3;
+        MainPlayerInfoController C() => new() { Send = _ => { } };
+        var (cm, cn, mm, mn) = (C(), C(), Model(), Model());
+        var movie = Load(cm, mm);
+        var native = LoadNativeBar(cn, mn, new MoviePlaces(Load(C(), Model())));
+        foreach (var (h, c, m) in new[] { (movie, cm, mm), (native, cn, mn) })
+        {
+            (h.Player.StageW, h.Player.StageH) = (1920, 1080);
+            c.Layout(1920, 1080);
+            if (form == "mount")
+            {
+                (m.Player.Riding, m.Player.Ridee) = (true, new RideeRow(50600171, 0, true, true, true, false, false));
+                m.Notify(StatusEvent.Riding);
+            }
+            if (form == "pad") c.SetGamePadMode(true);
+        }
+        for (int i = 0; i < 90; i++) { movie.Player.Tick(); cn.Native.Step(1000 / 60.0); }
+        Assert.That(cn.Native.Info.OnMount, Is.EqualTo(form == "mount"));
+        HashSet<(int X, int Y)> Kept(UiHost h)
+        {
+            var at = new HashSet<(int, int)>();
+            for (int x = 300; x < 1620; x += Step) for (int y = 820; y < 1080; y += Step) if (h.Player.HitTestShapes(x + .5, y + .5)) at.Add((x, y));
+            return at;
+        }
+        var (theirs, ours) = (Kept(movie), Kept(native));
+        bool Near((int X, int Y) p)
+        {
+            for (int dx = -Step; dx <= Step; dx += Step) for (int dy = -Step; dy <= Step; dy += Step) if (theirs.Contains((p.X + dx, p.Y + dy))) return true;
+            return false;
+        }
+        var more = ours.Where(p => !Near(p)).ToList();
+        Assert.That(more, Is.Empty, $"{more.Count} of {ours.Count} points kept by ours only");
+        for (int i = 0; i < MainPlayerInfoController.SlotCount; i++)
+        {
+            if ((cn.VisibleSlotMask() >> i & 1) == 0) continue;
+            var (x, y) = ((AsDisplayObject)cn.SlotObject(i)).LocalToGlobal(NativeSlot.Size / 2.0, NativeSlot.Size / 2.0);
+            Assert.That((native.Player.HitTestShapes(x, y), movie.Player.HitTestShapes(x, y)), Is.EqualTo((true, true)), $"slot {i}");
+        }
+    }
 }
 
 public partial class BuffBarGuardTests
