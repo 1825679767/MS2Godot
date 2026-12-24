@@ -27,7 +27,7 @@ public class Gms2FieldAddUserTests {
         }
     }
 
-    static byte[] Packet(bool ride, bool pet) {
+    static byte[] Packet(bool ride, bool pet, int tailParts = 0, params (int Kind, string Value)[] skins) {
         var w = new ByteWriter();
         w.WriteInt(77);
         Gms2CharacterListLayoutTests.WriteCharacter(w);
@@ -67,7 +67,9 @@ public class Gms2FieldAddUserTests {
             Gms2CharacterListLayoutTests.WriteBody(w, extra: x => { x.WriteUnicodeString("Mochi"); x.WriteLong(5); x.WriteInt(1); x.WriteInt(7); x.WriteBool(true); });
         }
         w.WriteLong(1800000000); w.WriteInt(0); w.WriteByte(0);
-        w.WriteInt(0); w.WriteInt(0); w.WriteShort(2);                      // Tail: two ints, then the wedding state
+        w.WriteInt(tailParts); w.WriteInt(skins.Length);                    // the tail parts and the survival skins, then the wedding state
+        foreach (var (kind, value) in skins) { w.WriteInt(kind); w.WriteString(value); }
+        w.WriteShort(2);
         return w.ToArray();
     }
 
@@ -82,6 +84,15 @@ public class Gms2FieldAddUserTests {
         Assert.That(f.Badges, Has.Count.EqualTo(1));
         Assert.That(f.Buffs.Single().SkillId, Is.EqualTo(70000001)); Assert.That(f.Title, Is.EqualTo(1234)); Assert.That(f.Insignia, Is.EqualTo(5));
         Assert.That(f.PremiumTime, Is.EqualTo(1800000000)); Assert.That(f.WeddingState, Is.EqualTo(2));
+    }
+
+    /// <summary>@0x14048e470: the skins of the survival maps are i32 kind and a narrow string each, between the tail parts and the wedding state.</summary>
+    [Test]
+    public void ReadsTheSurvivalSkins() {
+        var f = FieldAddUser.Read(new ByteReader(Packet(false, false, 4, (0, "105"), (1, "50600212"), (2, "40400067"))), ProtocolProfile.Gms2);
+        Assert.That(f.TailParts, Is.EqualTo(4));
+        Assert.That(f.SurvivalSkins, Is.EquivalentTo(new Dictionary<int, string> { [0] = "105", [1] = "50600212", [2] = "40400067" }));
+        Assert.That(f.WeddingState, Is.EqualTo(2));
     }
 
     [Test]

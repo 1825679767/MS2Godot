@@ -122,6 +122,39 @@ public class NurturingStateTests
             Is.EqualTo((false, 0, false, (FunctionCubes.Cube)null, 0)));
     }
 
+    /// <summary>GMS2 StateNurturing::vfunc_3 (@0x14059b490): the nests are collected again when the cast ends, so the ones in
+    /// reach then are sent, not those of the start.</summary>
+    [Test]
+    public void AGms2CastEndCollectsTheNestsAgain()
+    {
+        var cubes = new FunctionCubes();
+        var left = PlaceNest(cubes, 1, new Vector3(0, 0, 0), level: 1, maxLevel: 2, growth: 100);
+        var right = PlaceNest(cubes, 2, new Vector3(500, 0, 0), level: 1, maxLevel: 2, growth: 100);
+        var used = PlaceNest(cubes, 3, new Vector3(550, 0, 0), level: 1, maxLevel: 2, growth: 100);
+        var st = new NurturingState();
+        st.Enter(NurturingState.SubEat, new Vector3(0, 0, 0), 300f, cubes, _ => true, out _, out var atStart);
+        Assert.That(atStart, Is.EqualTo(new[] { left.Id }));
+        Assert.That(st.TryCompleteGms2(new Vector3(500, 0, 0), 300f, cubes, _ => true, out _), Is.False, "the cast still runs");
+        st.OnCastingFinished();
+        Assert.That(st.TryCompleteGms2(new Vector3(500, 0, 0), 300f, cubes, c => c != used, out var ids), Is.True);
+        Assert.That(ids, Is.EqualTo(new[] { right.Id }));
+    }
+
+    /// <summary>The GMS2 cast end (@0x14059b490) reads its own constant, not the one of the key and the cast's start.</summary>
+    [Test]
+    public void AGms2CastEndHasItsOwnReach()
+    {
+        static ClientConstants Of(params (string Key, string Value)[] rows)
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var (k, v) in rows) d[k] = v;
+            return new ClientConstants(d);
+        }
+        Assert.That(NurturingState.Gms2CastEndDistance(Of(("MasteryObjectInteractionDistance", "200"), ("NurturingInteractionDistance", "120"))), Is.EqualTo(120f));
+        Assert.That(NurturingState.Gms2CastEndDistance(Of(("MasteryObjectInteractionDistance", "200"))), Is.EqualTo(150f), "the client's own number without a row");
+        Assert.That(NurturingState.Gms2CastEndDistance(null), Is.EqualTo(150f));
+    }
+
     [Test]
     public void ActionSubAndCanUseFollowGiftEatPlayPriority()
     {

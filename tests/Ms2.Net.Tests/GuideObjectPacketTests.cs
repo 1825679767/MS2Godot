@@ -118,6 +118,21 @@ public class GuideObjectPacketTests
         Assert.That(gms.Records[1].Position, Is.EqualTo(new Vector3S(100, -200, 300)));
     }
 
+    /// <summary>GMS2 (@0x140c1ef70): the skill magic guide has an i32 start tick between the source index and the tags.</summary>
+    [Test]
+    public void TheGms2SkillMagicGuideHasAStartTick()
+    {
+        var m = (GuideObjectMessage.Create)GuideObjectMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteShort(2); w.WriteInt(55); w.WriteLong(77);
+            for (int i = 0; i < 6; i++) w.WriteFloat(i);
+            w.WriteLong(9); w.WriteInt(10500001); w.WriteShort(3); w.WriteByte(1); w.WriteByte(2); w.WriteInt(123456);
+            w.WriteByte(1); w.WriteLong(0x44); w.WriteByte(6);
+        }), ProtocolProfile.Gms2);
+        Assert.That((m.Magic.SkillId, m.Magic.Level, m.Magic.SrcLevel, m.Magic.SrcIndex), Is.EqualTo((10500001, (short)3, (byte)1, (byte)2)));
+        Assert.That(m.Magic.Tags, Is.EqualTo(new[] { (0x44L, (byte)6) }));
+    }
+
     [Test]
     public void AnUnknownModeReadsToNull()
     {

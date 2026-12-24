@@ -13,9 +13,10 @@ namespace Ms2.Ui;
 public sealed class SpecialAbilityHotTimes
 {
     readonly Func<int, bool> perMille;
-    readonly AtlUintMap<(bool PcBang, Dictionary<int, int> Rates, string Text)> events = new();   // m_38, a CAtlMap: its walks follow the bins
+    readonly AtlUintMap<(bool PcBang, Dictionary<int, int> Rates, string Text, Dictionary<int, (float Rate, float Flat)> Added)> events = new();   // m_38, a CAtlMap: its walks follow the bins
     readonly Dictionary<int, int> normal = new();    // m_b0
     readonly Dictionary<int, int> pcBang = new();    // m_c0
+    readonly Dictionary<(bool PcBang, int Type), (float Rate, float Flat)> added = new();   // GMS2: both columns of every ability
 
     /// <param name="perMille">FUN_14081dcd0 (specialability.cpp:467): whether the special ability's valueType is 2, a rate
     /// the event value gives in units (stored times 1000).</param>
@@ -33,6 +34,9 @@ public sealed class SpecialAbilityHotTimes
     /// the "," tokens, empty ones skipped, each through _wtoi) and the values (ParseFloatList, commonutil.cpp:1676: each
     /// token through _wtof as a float). Counts that differ store nothing; else per id the value times 1000 for a valueType 2
     /// ability (FUN_14081dcd0), else the value, truncated; a repeated id keeps its last value (std::map operator[]).
+    /// <para>GMS2 (@0x1402bb170): a list of rates and a list of flat values in place of the one list, and all three must
+    /// count the same. The client sums both kinds per ability (@0x140304850); the one number an ability has here takes the
+    /// column of its own kind: the rate for a valueType 2 ability, the flat value for any other.</para>
     /// </summary>
     public Dictionary<int, int> Parse(SpecialAbilityHotTimeEvent e)
     {
@@ -40,13 +44,28 @@ public sealed class SpecialAbilityHotTimes
         var ids = Tokens(e.Ids);
         var values = Tokens(e.Values);
         if (ids.Count != values.Count) return rates;
+        var flats = e.Flats == null ? values : Tokens(e.Flats);
+        if (ids.Count != flats.Count) return rates;
         for (int i = 0; i < ids.Count; i++)
         {
             int id = Ms2.Ui.Skills.Xml.Atoi(ids[i]);   // _wtoi
-            float v = (float)Ms2.Formats.Text.ArgumentFormat.Atof(values[i]);
-            rates[id] = perMille(id) ? (int)(float)(v * 1000.0f) : (int)v;
+            bool rate = perMille(id);
+            float v = (float)Ms2.Formats.Text.ArgumentFormat.Atof((rate ? values : flats)[i]);
+            rates[id] = rate ? (int)(float)(v * 1000.0f) : (int)v;
         }
         return rates;
+    }
+
+    /// <summary>Both columns of a GMS2 event (@0x1402bb170) per ability; empty for a Korean event or lists that do not count the same.</summary>
+    static Dictionary<int, (float Rate, float Flat)> ParseAdded(SpecialAbilityHotTimeEvent e)
+    {
+        var both = new Dictionary<int, (float, float)>();
+        if (e.Flats == null) return both;
+        List<string> ids = Tokens(e.Ids), rates = Tokens(e.Values), flats = Tokens(e.Flats);
+        if (ids.Count != rates.Count || ids.Count != flats.Count) return both;
+        for (int i = 0; i < ids.Count; i++)
+            both[Ms2.Ui.Skills.Xml.Atoi(ids[i])] = ((float)Ms2.Formats.Text.ArgumentFormat.Atof(rates[i]), (float)Ms2.Formats.Text.ArgumentFormat.Atof(flats[i]));
+        return both;
     }
 
     // CStringW::Tokenize(L",") until an empty token: runs of delimiters are skipped
@@ -93,10 +112,11 @@ public sealed class SpecialAbilityHotTimes
 
     /// <summary>The context OnStart makes (gameevent.cpp:715-724): the rates and the tooltip text (m_e0: m_80 with the literal
     /// "\n" turned into a line break, set by vfunc_2 only when the ids and the values count the same, :687-688).</summary>
-    (bool, Dictionary<int, int>, string) Held(SpecialAbilityHotTimeEvent e)
+    (bool, Dictionary<int, int>, string, Dictionary<int, (float Rate, float Flat)>) Held(SpecialAbilityHotTimeEvent e)
     {
-        bool counted = Tokens(e.Ids).Count == Tokens(e.Values).Count;
-        return (e.PcBang, Parse(e), counted ? (e.Text ?? "").Replace("\\n", "\n") : "");
+        int n = Tokens(e.Ids).Count;
+        bool counted = n == Tokens(e.Values).Count && (e.Flats == null || n == Tokens(e.Flats).Count);
+        return (e.PcBang, Parse(e), counted ? (e.Text ?? "").Replace("\\n", "\n") : "", ParseAdded(e));
     }
 
     /// <summary>CGameRule::HasHotTime @0x140477640 (gamerule.cpp:822): a hot time event runs (m_d0), or with
@@ -117,7 +137,7 @@ public sealed class SpecialAbilityHotTimes
         int i = 0, last = events.Count - 1;
         foreach (var kv in events.InOrder())
         {
-            var (pc, _, t) = kv.Value;
+            var (pc, _, t, _) = kv.Value;
             bool tail = i++ == last;
             if (pc && !pcBang) continue;
             if (t.Length == 0) continue;
@@ -140,12 +160,28 @@ public sealed class SpecialAbilityHotTimes
         Version = unchecked(Version + 1);
         normal.Clear();
         pcBang.Clear();
+        added.Clear();
         foreach (var kv in events.InOrder())
         {
-            var (pc, rates, _) = kv.Value;
+            var (pc, rates, _, both) = kv.Value;
             var sum = pc ? pcBang : normal;
             foreach (var (k, v) in rates) sum[k] = (sum.TryGetValue(k, out int x) ? x : 0) + v;
+            foreach (var (k, v) in both)
+            {
+                var x = added.GetValueOrDefault((pc, k));
+                added[(pc, k)] = (x.Rate + v.Rate, x.Flat + v.Flat);
+            }
         }
+    }
+
+    /// <summary>The global client's two sums of an ability, the rate (@0x1402fbb90) and the flat value (@0x1404774a0): the events for everybody,
+    /// plus the PC bang ones when <paramref name="all"/>.</summary>
+    public (float Rate, float Flat) Added(int type, bool all)
+    {
+        var n = added.GetValueOrDefault((false, type));
+        if (!all) return n;
+        var pc = added.GetValueOrDefault((true, type));
+        return (n.Rate + pc.Rate, n.Flat + pc.Flat);
     }
 
     /// <summary>CGameRule::FUN_1404774a0 @0x1404774a0 (gamerule.cpp:805): the non PC bang sum of the ability, plus the PC
