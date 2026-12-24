@@ -367,6 +367,7 @@ public partial class HudScene : Node, IUiStageHost
         Settings.PadPromptStyleChanged -= OnPadPromptStyleChanged;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        WatchPhoneMenuBoxes(false);
         if (SettingsBackupHost.OptionHost == ImportOptionHost) SettingsBackupHost.OptionHost = null;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;

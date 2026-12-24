@@ -442,6 +442,7 @@ public partial class HudScene
             var m = NewPopupMenuView(c);
             popupMenu = c; popupMovie = m;
             if (live != null) WatchFieldPopup(live);
+            WatchPhoneMenuBoxes(true);
             popupLayer.AddChild(m);
         }
         else FollowPopupMenuForm();

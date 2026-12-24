@@ -59,6 +59,26 @@ public partial class HudScene
         if (phoneMenuFor != null && popupMenu is { IsClosed: false } && phoneMenuFor != PhoneMenuNow) popupMenu.ClosePopup();
     }
 
+    MessageBoxData phoneMenuBox;        // the message box that is up
+
+    void WatchPhoneMenuBoxes(bool on)
+    {
+        MessageBoxQueue.ShownChanged -= OnBoxOverPhoneMenu;
+        if (!on) return;
+        phoneMenuBox = MessageBoxQueue.Current();
+        MessageBoxQueue.ShownChanged += OnBoxOverPhoneMenu;
+    }
+
+    /// <summary>A message box that comes up closes the menu for fingers, as every opening dialog does in the client
+    /// (UIDialog::FUN_141924680, uidialog.cpp:445): the box waits for an answer. The event comes for a box that goes too.</summary>
+    void OnBoxOverPhoneMenu()
+    {
+        var box = MessageBoxQueue.IsIdle ? null : MessageBoxQueue.Current();
+        bool came = box != null && box != phoneMenuBox;
+        phoneMenuBox = box;
+        if (came && phoneMenuFor != null && popupMenu is { IsClosed: false }) popupMenu.ClosePopup();
+    }
+
     const float OwnFigure = 150f;       // the height of one's own figure, in the field's units
     const float PlayerTapMm = 1.5f;      // so far beside a player a tap still means it
 

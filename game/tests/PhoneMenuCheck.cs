@@ -233,6 +233,23 @@ public partial class PhoneMenuDriver : Node
         await Seconds(0.6);
         Check(MessageBoxQueue.Current() == null, "the question is gone");
 
+        // a box that comes by itself, and leaving the field: the menu goes and gives the move and skill keys back
+        await OpenAt(At(0.1, 0.2), OpenMember);
+        Check(Menu.KeysHeld, "the open menu takes the keys");
+        MessageBoxQueue.Show(MessageBoxQueue.Create(0, "Hello", null, ""));
+        Check(Menu.IsClosed && !Win.Open && !Menu.KeysHeld, "a box that comes up closes the menu");
+        await OpenAt(At(0.1, 0.2), OpenMember);
+        await Frames(5);
+        Check(!Menu.IsClosed, "a box that was there already leaves a new menu open");
+        MessageBoxQueue.Next();
+        await Seconds(0.6);
+        Check(!Menu.IsClosed && MessageBoxQueue.Current() == null, "a box that goes leaves the menu open");
+        Menu.ClosePopup();
+        await OpenAt(At(0.1, 0.2), OpenMember);
+        Call("OnSceneLeft");
+        Check(Menu.IsClosed && !Win.Open && !Menu.KeysHeld, "leaving the field closes the menu");
+        await Frames(3);
+
         // a line that is switched off
         await OpenAt(At(0.1, 0.2), OpenMember);
         var lines = Win.Lines.Select((l, i) => l with { Off = i % 3 == 1 }).ToList();
