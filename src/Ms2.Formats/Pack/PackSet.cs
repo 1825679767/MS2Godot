@@ -311,13 +311,52 @@ public sealed class PackSet : IDisposable
 
     /// <summary>The entry's bytes as <see cref="Read"/> gives them, as a stream that inflates them as it is read (no array of
     /// the whole entry). A stream whose inflated length is not the entry's size throws <see cref="InvalidDataException"/>
-    /// at its end, where <see cref="Read"/> would fall back to the package's reader.</summary>
+    /// at its end, where <see cref="Read"/> would fall back to the package's reader. An entry that is only XORed (every movie)
+    /// is read from its archive as the stream is read, and the stream can seek; it ends with the set.</summary>
     public Stream OpenRead(string archive, string entry)
     {
         var e = Find(archive, entry, out var a);
+        if (((uint)e.BufferFlag & XorFlag) == XorFlag && ((uint)e.BufferFlag & ZlibFlag) != ZlibFlag)
+            return new XorStream(HandleOf(a), e.Version, (long)e.Offset, (long)e.EncodedFileSize);
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && ((uint)e.BufferFlag & ZlibFlag) == ZlibFlag && Decrypted(a, e, out int length, out bool pooled) is { } plain)
             return new InflateStream(plain, length, (long)e.FileSize, pooled);
         return new MemoryStream(Read(archive, entry), false);
+    }
+
+    /// <summary>A XORed entry read in place: positioned reads of the archive file into the caller's span, unXORed there.</summary>
+    sealed class XorStream : Stream
+    {
+        readonly SafeFileHandle handle;
+        readonly byte[] key;
+        readonly long offset, size;
+        long at;
+        public XorStream(SafeFileHandle handle, PackVersion version, long offset, long size)
+        {
+            (this.handle, this.offset, this.size) = (handle, offset, size);
+            CipherKeys.GetXorKey(version, out key);
+        }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            long left = size - at;
+            if (left <= 0 || buffer.Length == 0) return 0;
+            if (buffer.Length > left) buffer = buffer[..(int)left];
+            int n = RandomAccess.Read(handle, buffer, offset + at);
+            if (n == 0) throw new EndOfStreamException("the archive ends inside the entry");
+            XorAt(key, buffer[..n], at, size);
+            at += n;
+            return n;
+        }
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => size;
+        public override long Position { get => at; set => at = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
+        public override long Seek(long to, SeekOrigin origin) =>
+            Position = to + origin switch { SeekOrigin.Current => at, SeekOrigin.End => size, _ => 0 };
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>An entry's inflate, checked against its size: more bytes, or fewer at the end, throw.</summary>
@@ -560,18 +599,27 @@ public sealed class PackSet : IDisposable
     internal static void Xor(PackVersion version, Span<byte> data)
     {
         CipherKeys.GetXorKey(version, out byte[] key);
-        int words = data.Length & ~3;
-        for (int at = 0; at < words; at += key.Length)
+        XorAt(key, data, 0, data.Length);
+    }
+
+    /// <summary><see cref="Xor"/> of a part: <paramref name="data"/> is what stands at <paramref name="from"/> of an entry of
+    /// <paramref name="size"/> bytes.</summary>
+    internal static void XorAt(byte[] key, Span<byte> data, long from, long size)
+    {
+        int words = (int)Math.Clamp((size & ~3L) - from, 0, data.Length);     // the part of it in whole words
+        for (int at = 0; at < words;)
         {
-            var d = data[at..Math.Min(words, at + key.Length)];
-            ReadOnlySpan<byte> k = key.AsSpan(0, d.Length);
+            int inKey = (int)((from + at) % key.Length);
+            var d = data[at..Math.Min(words, at + key.Length - inKey)];
+            ReadOnlySpan<byte> k = key.AsSpan(inKey, d.Length);
+            at += d.Length;
             int i = 0;
             if (Vector.IsHardwareAccelerated)
                 for (; i <= d.Length - Vector<byte>.Count; i += Vector<byte>.Count)
                     (new Vector<byte>(d[i..]) ^ new Vector<byte>(k[i..])).CopyTo(d[i..]);
             for (; i < d.Length; i++) d[i] ^= k[i];
         }
-        for (int i = words; i < data.Length; i++) data[i] ^= key[i - words];
+        for (int i = words; i < data.Length; i++) data[i] ^= key[(int)(from + i - (size & ~3L))];
     }
 
     /// <summary>Finds an entry by file name alone (texture references carry no folder). Returns null if absent.</summary>

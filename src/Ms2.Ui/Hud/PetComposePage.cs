@@ -61,7 +61,7 @@ public sealed class PetComposePage : PetSystemTab
     uint MaxLevel => Tables?.PetMaxLevel ?? 50;
     uint BonusLimit => (uint)(Tables?.DailyPetEnchantMaxCount ?? 0);
     Item PetItem => c.FindItem(uidPet);
-    static ushort Level(Item i) => (ushort)(i.Record?.PetLevel ?? 1);
+    static ushort Level(Item i) => i.PetLevel;
     static long Exp(Item i) => i.Record?.PetExp ?? 0;
 
     // ---- the tab (vfunc_1..vfunc_6) ---------------------------------------------------------------------------------------

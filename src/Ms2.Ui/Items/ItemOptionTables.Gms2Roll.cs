@@ -6,7 +6,7 @@ namespace Ms2.Ui.Items;
 /// The GMS2 client's roll ranges (CItemVariationTable, GMS2_64 @0x1403afde0-0x1403b2a00) and what else its option files say
 /// about an item's groups. An item's randomMakeType picks the source: 1 the variation table of its slots
 /// (table/itemoptionvariation_&lt;x&gt;.xml) times the grade's multiply_factor, 0 the option row itself with the spread of
-/// table/itemoptionvariation.xml, 2 a Lua formula (STILL-OPEN: no range here, the script is not in the data).
+/// table/itemoptionvariation.xml, 2 a Lua formula (no item of the data has it, and the data's chunk has no random_ function).
 /// </summary>
 public sealed partial class ItemOptionTables
 {
@@ -36,8 +36,8 @@ public sealed partial class ItemOptionTables
         foreach (var v in grade.Values)
         {
             if (stat != -1 ? v.Stat != stat : v.Special != special) continue;
-            rate = (stat != -1 ? IsStatRate(stat) : IsSpecialRate(special)) != v.OtherKind;
-            int spread = v.HasRange ? v.Max - v.Min : Gms2Spread(stat != -1 ? StatOptionName(stat) : SpecialOption(special), v.Min, rate);
+            rate = IsRate(v);
+            int spread = SpreadOf(v, rate);
             return rate ? (v.Min * 0.1f, (v.Min + spread) * 0.1f) : (v.Min, v.Min + spread);
         }
         return (0, 0);
@@ -82,12 +82,20 @@ public sealed partial class ItemOptionTables
     double[] Gms2Row(ItemData d, int stat, int special, out bool rate)
     {
         rate = false;
-        string name = stat != -1 ? StatOptionName(stat) : SpecialOption(special);
-        if (name.Length == 0) return null;
+        if (stat != -1 ? (uint)stat >= 0x23 : (uint)special >= 0xcf) return null;
+        // the two names of each option are kept: a tooltip asks for them twice a row
+        ref var names = ref rowNames[stat != -1 ? stat : 0x23 + special];
+        if (names == null)
+        {
+            string name = stat != -1 ? StatOptionName(stat) : SpecialOption(special);
+            names = name.Length == 0 ? new[] { "", "" } : new[] { name + "Value", name + "Rate" };
+        }
+        if (names[0].Length == 0) return null;
         var rows = Gms2Variations(d.VariationTable);
-        if (rows.TryGetValue(name + "Value", out var row)) return row;
-        return (rate = rows.TryGetValue(name + "Rate", out row)) ? row : null;
+        if (rows.TryGetValue(names[0], out var row)) return row;
+        return (rate = rows.TryGetValue(names[1], out row)) ? row : null;
     }
+    readonly string[][] rowNames = new string[0x23 + 0xcf][];
 
     /// <summary>A row of the GMS2 table/itemoptionvariation.xml: the band of a value (or a rate, in thousandths) and what a roll adds to it.</summary>
     readonly record struct SpreadBand(double Min, double Max, double Spread);
@@ -154,11 +162,15 @@ public sealed partial class ItemOptionTables
     /// </summary>
     public int StaticPickCount(ItemData d, int rank)
     {
-        if (d == null || d.StaticId == 0) return 0;
+        return d == null || d.StaticId == 0 ? 0 : StaticPicksOf().GetValueOrDefault(StaticKey(d.StaticId, rank));
+    }
+
+    Dictionary<int, int> StaticPicksOf()
+    {
         var picks = Volatile.Read(ref staticPicks);
         if (picks == null)
             Volatile.Write(ref staticPicks, picks = StoreOf() is { } store ? FromStore(store, StaticPickPiece, ParseStaticPicks) : ParseStaticPicks());
-        return picks.Rows.GetValueOrDefault(StaticKey(d.StaticId, rank));
+        return picks.Rows;
     }
     StaticPicks staticPicks;
 
@@ -172,7 +184,6 @@ public sealed partial class ItemOptionTables
         var picks = new StaticPicks();
         foreach (var e in Gms2Rows("itemoption/option/static/"))
         {
-            if (!FeatureOn(e)) continue;
             var pick = ((string)e.Attribute("optionNumPick") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             picks.Rows.TryAdd(StaticKey(Int(e, "code"), Int(e, "grade")), pick.Length == 0 ? 0 : ItemData.Atoi(pick[^1]));
         }

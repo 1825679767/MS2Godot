@@ -289,6 +289,8 @@ public static class DataCache
         // the item models' heads and slots: an item's first tooltip and its worn look read them
         Table("item models", () => Ms2.Ui.Items.ItemModelTable.BuildCache(packs, s));
         Table("glide rows", () => Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s));
+        // the skills' elements, read back skill by skill: the skill tables of a session read what is cast
+        Table("skill elements", () => Ms2.Ui.Skills.SkillElementStore.BuildCache(packs, s));
         // the black market search's items on data without a table of them: read from thousands of item files
         Table("black market names", () => Ms2.Ui.BlackMarketItemIds.BuildCache(packs, s));
         progress?.Invoke(0.3);

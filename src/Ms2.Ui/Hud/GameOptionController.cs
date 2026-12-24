@@ -1568,7 +1568,8 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     enum ClientItemKind { Heading, Separator, Check, Radio, Button, Unlabelled }
 
-    struct ClientItem
+    // a class: a list of a struct of our own has no precompiled code, its sort alone is some twenty methods to compile in the window's first frame
+    sealed class ClientItem
     {
         public ClientItemKind Kind;
         public object Obj;

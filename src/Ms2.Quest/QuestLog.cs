@@ -385,7 +385,9 @@ public sealed class QuestLog
     /// </summary>
     List<int> CollectEpisodes()
     {
-        var sorted = new List<(long Key, int Chapter)>();
+        // the sorted keys beside their chapters: a list of pairs is compiled at the window's first open
+        var keys = new List<long>();
+        var sorted = new List<int>();
         foreach (int chapter in ChapterIds())
         {
             var quests = CollectQuests(chapter);
@@ -393,10 +395,11 @@ public sealed class QuestLog
             if (table.Quest(quests[0].Id)?.Type != 0) continue;
             long key = IsSubTabOne ? quests[0].StartTime : quests[^1].CompleteTime;
             int at = sorted.Count;
-            while (at > 0 && sorted[at - 1].Key > key) at--;
-            sorted.Insert(at, (key, chapter));
+            while (at > 0 && keys[at - 1] > key) at--;
+            keys.Insert(at, key);
+            sorted.Insert(at, chapter);
         }
-        return sorted.Select(s => s.Chapter).ToList();
+        return sorted;
     }
 
     /// <summary>
