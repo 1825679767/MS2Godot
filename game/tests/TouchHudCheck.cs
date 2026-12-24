@@ -26,8 +26,9 @@ namespace Ms2Godot.Tests;
 /// without the places), <c>--census on</c> only prints where the HUD movies without a place show (<c>own</c>: just those the HUD
 /// holds itself), <c>--pictures none</c> only saves a picture of each of the four layouts, and with names of parts
 /// (<c>--pictures Party,Quests</c>) without those, <c>--hide Party,Quests</c> checks the four layouts without them, <c>--part hud</c> or <c>--part layouts</c> runs only the first half or only the four
-/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts.
-/// <c>--part state</c> checks what an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
+/// layouts (<c>--part right</c>, <c>left</c>: one hand's), so that they can run side by side; <c>--part compact</c> plays the compact controls (<c>--boss NPC</c>: with that boss), <c>compact-places</c> measures them in all four layouts, <c>compact-guests</c> what a field shows for a while beside them,
+/// <c>compact-after</c> whether the chat and the tracker come back from a fight; <c>--part state</c> checks what
+/// an open menu list, a held buff and a full strip leave behind. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2 without --options-file.
 /// </summary>
 public partial class TouchHudCheck : Node
 {
@@ -484,14 +485,14 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     IEnumerator<int> Run()
     {
         layout = (TouchLayout)Get("touchLayout");
-        bool compact = Part is "compact" or "compact-places";
+        bool compact = Part is "compact" or "compact-places" or "compact-guests" or "compact-after";
         TouchControlsDriver.Seed(hud, dash: compact, compact ? TouchLayout.CompactPlaces : TouchLayout.Places);
-        Settings.TouchCompactChat = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat window has a place among the others
+        Settings.TouchCompactChat = compact && Part != "compact-after" ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;    // off: the chat windows have places among the others
         Settings.TouchCompactControls = compact ? TouchOptions.Mode.Auto : TouchOptions.Mode.Off;
         GiveParty();
         if (compact)
         {
-            for (var each = Part == "compact" ? Compact() : CompactPlaces(); each.MoveNext();) yield return each.Current;
+            for (var each = Part switch { "compact" => Compact(), "compact-guests" => CompactGuests(), "compact-after" => CompactAfter(), _ => CompactPlaces() }; each.MoveNext();) yield return each.Current;
             yield break;
         }
         Fill();
