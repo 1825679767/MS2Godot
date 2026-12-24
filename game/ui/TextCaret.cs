@@ -105,7 +105,8 @@ public partial class TextCaret : Node2D
             ul = UnderlineRect(field, node, compStart, compEnd, textLen, 1f, compLines);
             if (clauseEnd > clauseStart) cl = UnderlineRect(field, node, clauseStart, clauseEnd, textLen, 2f, compLines);
         }
-        var c = node != null && cv == 0 && node.SelectedUtf16(field.caretIndex) ? node.SelectionText : Color(field);
+        var c = node != null && cv == 0 && node.SelectedUtf16(field.caretIndex) ? node.SelectionText
+            : content is FieldNode own && cv == 0 && own.Selected(field.caretIndex) ? As3View.SelectionText : Color(field);
         bool vis = ul.HasValue || blink;
         bool drawChanged = b != box || ul != compLine || cl != clauseLine || c != color || (ul.HasValue && blink != lastBlink);
         if (drawChanged || Visible != vis)
@@ -217,13 +218,20 @@ public partial class TextCaret : Node2D
 
     /// <summary>The cursor's line and x for a field drawn from the runtime's lines (FieldNode): the measured width of the
     /// line's text before the cursor from where FieldNode puts the line.</summary>
-    static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text, string[] composedLines)
+    internal static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text, string[] composedLines)
     {
         var (fittedLines, fit) = tf.Fitted();
         IReadOnlyList<string> lines = composedLines ?? (IReadOnlyList<string>)fittedLines;
         double size = tf.FontSize * fit;
         int li = 0, start = 0;
-        for (; li < lines.Count - 1 && at > start + lines[li].Length; li++) start += lines[li].Length + (composedLines != null ? 1 : 0);
+        if (composedLines != null)
+            for (; li < lines.Count - 1 && at > start + lines[li].Length; li++) start += lines[li].Length + 1;
+        else
+        {
+            // the runtime's lines come without the break that ends them: each knows where it starts
+            while (li < lines.Count - 1 && tf.getLineOffset(li + 1) is var next && next >= 0 && next <= at) li++;
+            start = li > 0 ? tf.getLineOffset(li) : 0;
+        }
         string s = lines.Count > 0 ? lines[li] : "";
         double w = TextMeasure.Width(tf.FontClass, size, s), before = TextMeasure.Width(tf.FontClass, size, s[..Math.Clamp(at - start, 0, s.Length)]);
         double x = text.Position.X + tf.AlignOffset(w);              // the align and the format's margins, as FieldNode draws the line

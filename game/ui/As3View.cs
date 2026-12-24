@@ -45,7 +45,7 @@ public partial class As3View : Node2D
     public double FrameSpeed = 1;
     readonly TextCaret caret = new();
     AsTextField selField;                                     // the field whose selection was last shown (ShowSelection)
-    FieldText selContent;
+    Node2D selContent;
     readonly FieldText.Pool textPool = new();                 // the text nodes of fields that left the view (FieldText.Release)
     readonly List<AsDisplayObject> scaleHeld = new(4);        // HoldScale: objects whose matrix change does not walk their subtree
     readonly List<AsDisplayObject> scaleDeferred = new(4);    // the held objects a sync found marked deep (ReleaseScale marks them again)
@@ -355,7 +355,7 @@ public partial class As3View : Node2D
         var activeComp = focus != null && ReferenceEquals(focus, imeField) && imeComp.Active ? imeComp : null;
         if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
         else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
-        ShowSelection(focus, fe?.Content as FieldText);
+        ShowSelection(focus, fe?.Content);
         caret.Update(focus, Rs ? fe?.Proxy : fe?.Holder, fe?.Content, caretTime, activeComp);
         if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
             SyncImeRect(sr);
@@ -458,7 +458,7 @@ public partial class As3View : Node2D
     /// (alwaysShowSelection), else without one (Player.SetFocus dropped it). Only a selectable field shows one
     /// (EditorKit::SetSelection passes IsSelectable to DocView::SetSelection).
     /// </summary>
-    void ShowSelection(AsTextField focus, FieldText content)
+    void ShowSelection(AsTextField focus, Node2D content)
     {
         if (focus != selField)
         {
@@ -469,12 +469,15 @@ public partial class As3View : Node2D
         if (focus != null && content != null) ShowSelection(focus, content, true);
     }
 
-    static readonly Color ActiveSelectionBack = new(0, 0, 0), InactiveSelectionBack = new(0x80 / 255f, 0x80 / 255f, 0x80 / 255f), SelectionText = new(1, 1, 1);
+    static readonly Color ActiveSelectionBack = new(0, 0, 0), InactiveSelectionBack = new(0x80 / 255f, 0x80 / 255f, 0x80 / 255f);
+    internal static readonly Color SelectionText = new(1, 1, 1);
 
-    static void ShowSelection(AsTextField tf, FieldText content, bool active)
+    static void ShowSelection(AsTextField tf, Node2D content, bool active)
     {
-        if (content.Node is not TextNode node) return;
-        if (tf.selectable && tf.SelBegin != tf.SelEnd && (active || tf.alwaysShowSelection))
+        bool shown = tf.selectable && tf.SelBegin != tf.SelEnd && (active || tf.alwaysShowSelection);
+        if (content is FieldNode own) { own.SetSelection(shown ? tf.SelBegin : 0, shown ? tf.SelEnd : 0, active ? ActiveSelectionBack : InactiveSelectionBack); return; }
+        if ((content as FieldText)?.Node is not TextNode node) return;
+        if (shown)
             node.SetSelection(tf.SelBegin, tf.SelEnd, active ? ActiveSelectionBack : InactiveSelectionBack, SelectionText);
         else node.SetSelection(0, 0, default, default);
     }
@@ -2602,14 +2605,14 @@ public partial class FieldNode : Node2D
         float ascent = assets.AscentRatio(tf.FontClass) * size;
         face.DrawSetTransform(Vector2.Zero, 0, new Vector2(k, k));
         float y = textScale > 1.001f ? (float)tf.FirstLineTop(lines.Count, textScale) : (float)tf.FirstLineTop(lines.Count), width = 0;
-        bool coloured = imeComp is not { Active: true } && tf.HasColours;
+        bool coloured = imeComp is not { Active: true } && (tf.HasColours || selBegin != selEnd);
         int index = 0;
         foreach (var line in lines)
         {
             float w = TextWidths.Of(font, line, px) * k;
             width = Math.Max(width, w);
             float x = (float)(box.X + 2 + tf.AlignOffset(w));        // the align and the format's margins (AsTextField.AlignOffset)
-            if (coloured && index < tf.numLines) DrawColours(font, line, tf.getLineOffset(index), new Vector2(x, y + ascent), k, px, color);
+            if (coloured && index < tf.numLines) DrawColours(font, line, tf.getLineOffset(index), new Vector2(x, y), ascent, lineH, k, px, color);
             else face.DrawString(font, new Vector2(x, y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);
             index++;
             y += lineH;
@@ -2625,16 +2628,33 @@ public partial class FieldNode : Node2D
             Callable.From(() => { if (GodotObject.IsInstanceValid(clip)) clip.Set(on, rect); }).CallDeferred();
     }
 
-    /// <summary>A line whose characters have colours of their own (html), from its first one's place in the text.</summary>
-    void DrawColours(Font font, string line, int start, Vector2 at, float k, int px, Color plain)
+    int selBegin, selEnd;
+    Color selBack;
+
+    /// <summary>The characters shown as selected, over a box of the colour; none when both are the same.</summary>
+    internal void SetSelection(int begin, int end, Color back)
     {
+        if (begin == selBegin && end == selEnd && (begin == end || back == selBack)) return;
+        (selBegin, selEnd, selBack) = (begin, end, back);
+        face.QueueRedraw();
+    }
+
+    internal bool Selected(int index) => index >= selBegin && index < selEnd;
+
+    /// <summary>A line whose characters have colours of their own (html) or are selected, from its first one's place in the text.</summary>
+    void DrawColours(Font font, string line, int start, Vector2 at, float ascent, float height, float k, int px, Color plain)
+    {
+        float Pen(int i) => i == 0 ? 0 : TextWidths.Of(font, line[..i], px) * k;
+        int first = Math.Clamp(selBegin - start, 0, line.Length), last = Math.Clamp(selEnd - start, 0, line.Length);
+        if (first < last) face.DrawRect(new Rect2(new Vector2(at.X + Pen(first), at.Y) / k, new Vector2(Pen(last) - Pen(first), height) / k), selBack);
         for (int from = 0; from < line.Length;)
         {
             var own = tf.ColorOf(start + from);
+            bool selected = Selected(start + from);
             int to = from + 1;
-            while (to < line.Length && tf.ColorOf(start + to) == own) to++;
-            var color = own is { } c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : plain;
-            face.DrawString(font, new Vector2(at.X + (from == 0 ? 0 : TextWidths.Of(font, line[..from], px) * k), at.Y) / k, line[from..to], HorizontalAlignment.Left, -1, px, color);
+            while (to < line.Length && tf.ColorOf(start + to) == own && Selected(start + to) == selected) to++;
+            var color = selected ? As3View.SelectionText : own is { } c ? Color.Color8((byte)(c >> 16), (byte)(c >> 8), (byte)c) : plain;
+            face.DrawString(font, new Vector2(at.X + Pen(from), at.Y + ascent) / k, line[from..to], HorizontalAlignment.Left, -1, px, color);
             from = to;
         }
     }
