@@ -37,6 +37,7 @@ public sealed partial class EffectInstance : Node3D
         public ShaderMaterial Glow;                              // its glow-mask twin's material (GlowTwin), or null; per-frame parameters go to both
         public ShaderMaterial Caster;                            // its shadow twin's own material (CasterOf), or null
         public MeshInstance3D Shadow;                            // its shadow twin (CastShadows), or null
+        public bool AlphaCast, CastHeld;                         // a blended mesh's twin casts by the material's alpha now (CastByAlpha), and it is held back
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
         public bool Shown;                                       // Node.Visible as last set (Show)
@@ -257,7 +258,7 @@ public sealed partial class EffectInstance : Node3D
         float scale = fade.Scale * externalAlpha;
         if (ms.Ho != null) { HoShade(ms, t, false, true, scale); return; }
         float a = (float)ms.Def.Opacity(t, false) * scale;
-        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
+        SetAlpha(ms, a);
     }
 
     /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
@@ -1499,11 +1500,20 @@ void fragment() {
         Advance(0);
     }
 
+    /// <summary>A standard mesh's material alpha, on its glow twin and for its shadow too; nothing when it is the last one.</summary>
+    static void SetAlpha(MeshState ms, float a)
+    {
+        if (a == ms.LastAlpha) return;
+        ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a);
+        ms.Glow?.SetShaderParameter(FxParam.Alpha, a);
+        CastByAlpha(ms, a);
+    }
+
     static void RestoreAlpha(MeshState ms)
     {
         if (ms.Ho != null) { HoShade(ms, 0, false, true, 1f); return; }
         float a = (float)ms.Def.Opacity(0, false);
-        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
+        SetAlpha(ms, a);
     }
 
     /// <summary>A mesh's drawn state: its material with the shader parameters at time 0 and its MeshInstance3D (not yet in the
@@ -1599,7 +1609,7 @@ void fragment() {
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
         }
         SetupFlips(ms);
-        // No shadow of its own: a useShadow part's opaque meshes get a shadow twin (CastShadows). Without useShadow the effect's
+        // No shadow of its own: a useShadow part's meshes get a shadow twin (CastShadows). Without useShadow the effect's
         // EffectNode (nifeffectparam.cpp:680; effectservice.cpp:916) joins every shadow generator's unaffected caster and
         // receiver lists (lightunaffectednode.cpp:43-49), and SetShadowCaster(root, useShadow) clears the caster flags (:804).
         // STILL-OPEN: a field entity's EffectMesh graph is flagged a caster like any entity graph (WorldService::
@@ -1804,6 +1814,7 @@ void fragment() {
         ms.Def.HoColors(t, started, ms.Lit, ms.Amb);
         var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started) * alphaScale);
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.HoEmi, ms.LastTint = c);
+        CastByAlpha(ms, c.W);
         if (!ms.Ho.Glow) return;
         var s = new Vector3((float)ms.Amb[0], (float)ms.Amb[1], (float)ms.Amb[2]);
         if (force || s != ms.LastAmb) ms.Mat.SetShaderParameter(FxParam.HoSpec, ms.LastAmb = s);
@@ -2637,7 +2648,7 @@ void fragment() {
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);
-            if (d.Alpha != null || alphaScaled) { float a = (float)d.Opacity(t, started) * alphaScale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
+            if (d.Alpha != null || alphaScaled) SetAlpha(ms, (float)d.Opacity(t, started) * alphaScale);
         }
         if (d.Uv.Count > 0) AnimateUv(ms, t, started);
         if (ms.Morph != null) SetMorphWeights(ms, t, false);
