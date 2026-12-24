@@ -40,6 +40,10 @@ public static class CastNotice
         _ => default,
     };
 
+    /// <summary>A refusal's notice is a chat line too (the third argument of ShowSystemNotice): on the GMS2 client each one but too
+    /// little sp and ep (skillsystem_gms2.cpp:181-941), on the KMS client none (FUN_141769440, skillslot.cpp:2902-2990).</summary>
+    public static bool Logged(int why, bool gms2) => gms2 && why is not (6 or 7);
+
     /// <summary>The notice of <paramref name="why"/>, in the switch's order; <see cref="Notice.Shows"/> false for a reason the
     /// switch does not list.</summary>
     public static Notice Of(int why) => why switch

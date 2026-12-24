@@ -657,6 +657,15 @@ public class SkillCastTests
         Assert.That(SkillCast.FirstNoticeOf(c, SkillCast.Request(w, c, Req(100), _ => 100)).Shows, Is.False, "a cast that needed no default skill");
     }
 
+    /// <summary>The third argument of ShowSystemNotice: the global client logs every refusal in the chat but sp and ep
+    /// (skillsystem_gms2.cpp:181-941), the KMS client none.</summary>
+    [Test]
+    public void AGlobalRefusalIsAChatLineTooButSpAndEp()
+    {
+        Assert.That(new[] { 2, 6, 7, 15, 28, CastGate.IsDead }.Select(w => CastNotice.Logged(w, true)), Is.EqualTo(new[] { true, false, false, true, true, true }));
+        Assert.That(new[] { 2, 6, 7, 15, 28 }.Select(w => CastNotice.Logged(w, false)), Is.All.False);
+    }
+
     [Test]
     public void TheCastReuseWindowBlocksASecondInstantCast()
     {

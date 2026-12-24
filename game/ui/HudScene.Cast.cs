@@ -331,14 +331,14 @@ public partial class HudScene
 
     /// <summary>A refusal's notice: the text (and for the not-learnt skill, the sound) of <see cref="SkillCast.NoticeOf"/>.
     /// <paramref name="preGate"/>: the two FUN_141764e30 notices are ShowSystemNotice(text, 1, 1) (the warning line and its chat line),
-    /// the reason notices the center line.</summary>
+    /// the reason notices the center line, on the global client most with the chat line (<see cref="CastNotice.Logged"/>).</summary>
     void ShowCastNotice(CastNotice.Notice n, int why = 0, bool preGate = false)
     {
         if (!n.Shows) return;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: refusal notice {why} {n.Key} shown");
         // FUN_141275260 / BlockFormat: the stringcommon text of the id; 29 and 32: GetStringCommonByKey
         string text = n.Key != null ? Ms2.Ui.Hud.MessageBoxData.CommonByKey(n.Key) : Ms2.Ui.Hud.MessageBoxData.Common(n.StringId);
-        if (preGate) SystemNoticeText(text);
+        if (preGate || CastNotice.Logged(why, hudModel.Tables.Skills.Skills.IsGms2)) SystemNoticeText(text);
         else if (!string.IsNullOrEmpty(text)) ShowSystemText(text);
         if (n.Sound != null) FieldAudio.Instance?.PlayUi(n.Sound);
     }
