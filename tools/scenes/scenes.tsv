@@ -91,7 +91,7 @@ interact_log	-	MS2_LIVE_CHECK_LOG=1	--log @TMP@/godot-1.log
 screen_reader	-	MS2_TTS_LOG=@TMP@/tts.log	
 touch_controls	-		--options-file @OPTS@
 phone_windows	-		--options-file @OPTS@
-text_entry_touch	-		--options-file @OPTS@ --part login ;; --options-file @OPTS@ --part field
+text_entry_touch	-		--options-file @OPTS@ --part login ;; --options-file @OPTS@ --part field ;; --options-file @OPTS@ --part off
 tts_talk	-	MS2_TTS_LOG=@TMP@/tts.log	
 move_camera_relative	-		--field 2000393 --no-npcs
 actor_pick	-			1800

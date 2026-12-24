@@ -15,11 +15,12 @@ namespace Ms2Godot.Tests;
 /// Check (res://tests/text_entry_touch.tscn, game data) of the phone's keyboard: scripted fingers through Godot's own touch events tap a
 /// text field of every kind, and a stand-in for the system's keyboard (<see cref="SystemKeyboard.Test"/>, 45 % of the screen's height)
 /// notes what it is asked for. The login's id and password, a Godot line, a hidden line and a number box, then in the offline field a
-/// message box for a name and one for a number and the shop's search field. For each: a tap asks for the keyboard with the field's kind,
+/// message box for a name and one for a number, the shop's search field and the name in one of our small windows. For each: a tap asks for the keyboard with the field's kind,
 /// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
 /// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
 /// password sends one login. A steady frame with the keyboard up allocates nothing in the layer.
-/// <c>--part login|field</c> runs one half, <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--".
+/// <c>--part login|field</c> runs one half, <c>--part off</c> the field's half and the chat's line with the touch controls and the large
+/// windows both turned off, which leaves a phone its keyboard; <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--".
 /// Quits 0 when all hold, 1 on a failure.
 /// </summary>
 public partial class TextEntryTouchCheck : Node
@@ -44,7 +45,8 @@ public partial class TextEntryTouchCheck : Node
         TooltipLayer.Ensure(this);
         var driver = new TextEntryTouchDriver { Part = Arg("--part"), ShotDir = Arg("--shot-dir") };
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
-        if (driver.Part != "field") GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, Flow.GameFlow.LoginScene);
+        if (driver.Part == "off") Settings.TouchMode = Settings.TouchWindows = Ms2.Formats.Options.TouchOptions.Mode.Off;
+        if (driver.Part is not ("field" or "off")) GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, Flow.GameFlow.LoginScene);
     }
 }
 
@@ -75,8 +77,10 @@ public partial class TextEntryTouchDriver : Node
         var p = GetViewport().GetFinalTransform() * at;
         Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = true });
         await Seconds(0.1);     // a movie takes the press at the mouse sample
+        await Frames(4);        // the same on a slow computer
         Input.ParseInputEvent(new InputEventScreenTouch { Position = p, Pressed = false });
         await Seconds(0.15);
+        await Frames(6);
     }
 
     static void Press(Key key, char ch)
@@ -134,11 +138,11 @@ public partial class TextEntryTouchDriver : Node
         bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
         Check(bytes == 0, $"{name}: 100 steady frames with the keyboard up allocate {bytes} B");
         SystemKeyboard.CloseByPlayer();
-        await Frames(6);        // sooner than a large window takes the closed keyboard as the end of the entry
+        await Frames(3);        // sooner than a large window takes the closed keyboard as the end of the entry
         Check(Lifted == 0, $"{name}: the picture stays up by {Lifted} without the keyboard");
         n = calls.Count;
         await Tap(rect().GetCenter());
-        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap did not open the closed keyboard again");
+        Check(calls.Count > n && calls[^1].Show && KeyboardUp, $"{name}: a tap did not open the closed keyboard again ({string.Join(", ", calls.Skip(n).Select(k => k.Show ? "open" : "close"))}; the focus is on {GetViewport().GuiGetFocusOwner()?.GetPath()})");
         if (calls.Count > n) Check(calls[^1].TextLength == text().Length, $"{name}: opened again it has {calls[^1].TextLength} characters, the field {text().Length}");
         if (beside is { } at)
         {
@@ -163,7 +167,7 @@ public partial class TextEntryTouchDriver : Node
     {
         try
         {
-            if (Part != "field") await Login();
+            if (Part is not ("field" or "off")) await Login();
             if (Part != "login") await InField();
         }
         catch (Exception e) { Check(false, e.ToString()); }
@@ -236,6 +240,14 @@ public partial class TextEntryTouchDriver : Node
         HudScene hud = null;
         if (!await Until(() => (hud = GetTree().CurrentScene as HudScene) != null && Ms2Godot.Field.LoadComplete, "the field", 300)) return;
         await Seconds(1);
+        bool off = Part == "off";
+        Check(!off || !hud.TouchPlays && !PhoneWindows.Active, "the touch controls or the large windows are on");
+        if (off)
+        {
+            var chat = ((System.Collections.IList)typeof(HudScene).GetField("messengers", Private)!.GetValue(hud))![0] is System.Runtime.CompilerServices.ITuple t ? (MovieDialog)t[0] : null;
+            if (chat == null || ChatField.Of(chat) is not { } line) { Check(false, "no chat line"); return; }
+            await Field("chat line", Place(line), () => line.text, Kind.Default, line.maxChars > 0 ? line.maxChars : -1, "abc", new Vector2(640, 200));
+        }
         foreach (var (name, mode, max, kind, typed) in new[] { ("box for a name", 0, 16, Kind.Default, "imk"), ("box for a number", 1, 5, Kind.Number, "123") })
         {
             var box = MessageBoxQueue.Create(5, "text", new BoxListener(), "t");
@@ -256,6 +268,18 @@ public partial class TextEntryTouchDriver : Node
         var search = Inputs((AsDisplayObject)shop.Host.Entity).FirstOrDefault();
         if (search == null) { Check(false, "the shop has no search field"); return; }
         await Field("shop search", Place(search), () => search.text, Kind.Default, 15, "abc", new Vector2(4, 360));
+
+        // one of our small windows: it goes up by itself, the picture stays
+        var own = SettingsProfilesWindow.Open();
+        if (!await Until(() => own.Shown && own.Field.Visible, "the small window", 10)) return;
+        await Seconds(0.5);
+        await Field("small window's name", () => own.Field.GetGlobalRect(), () => own.Field.Text, Kind.Default, own.View.FieldLength, "set", new Vector2(4, 360));
+        await Tap(own.Field.GetGlobalRect().GetCenter());
+        await Seconds(0.2);
+        Check(KeyboardUp && Lifted == 0, $"the picture went up by {Lifted} behind a window that goes up itself");
+        own.Close();
+        await Seconds(0.5);
+        Check(!KeyboardUp, "the closed small window left the keyboard up");
     }
 
     static System.Collections.Generic.IEnumerable<AsTextField> Inputs(AsDisplayObject o)

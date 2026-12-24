@@ -279,7 +279,8 @@ the phone's chat is closed.
 `MS2_TOUCH_KEYBOARD` (pixels) stands for the phone's keyboard: it is that high while a text field has the focus, and the calls that show and
 hide it are noted (never the text). `res://tests/text_entry_touch.tscn` taps each kind of field with a finger and checks the kind of keyboard, the length
 limit, that the field is above the keyboard, that enter does what the original's does, and that the keyboard goes: by a tap beside the field,
-by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it.
+by closing the window, by the back key, and comes again with the next tap. `--part login` and `--part field` run half of it,
+`--part off` the fields of the game with the touch controls and the large windows both turned off.
 `res://tests/phone_chat.tscn` plays the phone's chat with a finger for both hands: the line, each list, the tabs, typing, the
 announcements that wait behind it, the group's invite dialog, and the sizes a finger needs. `--fault 5` moves one part 5 pixels and has to fail.
 The wider side inset counts on both sides, so the buttons keep their place when the phone is turned round.
