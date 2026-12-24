@@ -58,6 +58,99 @@ public partial class TouchHudDriver
     IEnumerable<string> Windows() => GetTree().Root.FindChildren("*", "", true, false).OfType<MovieDialog>()
         .Where(m => !m.Released && ViewShown(m) && TouchRoute.IsWindow(m.TouchLayer)).Select(m => $"{m.Host?.Controller?.TypeName} {m.TouchLayer}");
 
+    /// <summary>A skill goes from its window to a round button by finger: to one the window leaves free, and, with the window moved
+    /// aside by its title, to one it lay on. The original bar shows for its slots where it reaches no skill button.</summary>
+    IEnumerable<int> Assign(string hand)
+    {
+        Call("ToggleSkillBook");
+        yield return Settle(1500);
+        var info = (MainPlayerInfoController)Get("playerInfo");
+        if (Get("skillBookMovie") is not MovieDialog { Released: false } book) { Check(false, "no skill window"); yield break; }
+        var bar = (AsDisplayObject)info.SkillBar;
+        var at = OnScreen((MovieDialog)Get("playerInfoMovie"), bar);
+        var under = Skills().Where(b => Meets(at, Middle(b), layout.Radius(b))).ToList();
+        Say($"{(layout.Mirrored ? "left" : "right")}-handed: with the skill window the original bar at {at} {(bar.EffectivelyVisible ? "shows" : "stays away")}, it reaches {List(under)}");
+        Check(bar.EffectivelyVisible == (under.Count == 0), $"the original bar {(bar.EffectivelyVisible ? "shows over" : "is away and reaches")} {List(under)}");
+        foreach (var b in Skills()) Check(layout.Shown(b), $"with the skill window {b} is not there for a skill");
+        Check(Strength == 1f, $"with the skill window the skills show with {Strength:0.00}");
+
+        var covered = Skills().Where(b => Covers(book, b)).ToList();
+        var free = Skills().Except(covered).ToList();
+        Say($"the skill window lies on {List(covered)}, free are {List(free)}");
+        Check(free.Count > 0, "the skill window leaves no round button free");
+        if (free.Count > 0) foreach (int w in DropOn(book, free.Contains(TouchButton.Slot3) ? TouchButton.Slot3 : free[0], "compact-assign" + hand)) yield return w;
+
+        // the window by its title, away from the skills
+        var box = OnScreen(book, (AsDisplayObject)book.Host.Entity);
+        float away = (layout.Mirrored ? 1f : -1f) * GetViewport().GetVisibleRect().Size.X * .2f;
+        Vector2 moved = default;
+        for (float y = 12f; y <= 60f && Mathf.Abs(moved.X) < 1f; y += 8f)
+        {
+            var title = new Vector2(box.GetCenter().X, box.Position.Y + y * Scale(book));
+            if (!book.View.HitsShapesAt(title)) continue;
+            Finger(0, title, true);
+            yield return 2;
+            for (int i = 1; i <= 4; i++) { Drag(0, title + new Vector2(away * i / 4f, 0f)); yield return 2; }
+            Finger(0, title + new Vector2(away, 0f), false);
+            yield return 3;
+            moved = OnScreen(book, (AsDisplayObject)book.Host.Entity).Position - box.Position;
+        }
+        var still = Skills().Where(b => Covers(book, b)).ToList();
+        Say($"a finger on its title moves the skill window by {moved.X:0},{moved.Y:0} of {away:0}; it lies on {List(still)} then");
+        Check(moved.X / away > .5f, $"a finger on its title moves the skill window by {moved.X:0} of {away:0}");      // it stops at the screen's edge
+        Shot("compact-window-moved" + hand);
+        yield return 1;
+        foreach (var b in covered.Except(still).Take(1)) foreach (int w in DropOn(book, b, "compact-assign-moved" + hand)) yield return w;
+        if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
+        yield return Settle(300);
+        Check(!bar.EffectivelyVisible, "the original bar stays after the skill window");
+    }
+
+    static IEnumerable<TouchButton> Skills()
+    {
+        for (var b = TouchButton.Slot1; b <= TouchButton.Slot6; b++) yield return b;
+    }
+    static string List(List<TouchButton> l) => l.Count == 0 ? "no button" : string.Join(" ", l);
+    static float Scale(MovieDialog m) => m.View.GetGlobalTransformWithCanvas().Scale.Y;
+    Vector2 Middle(TouchButton b) => new(layout.X(b), layout.Y(b));
+    /// <summary>A window lies on a round button, on its middle or a part of its rim.</summary>
+    bool Covers(MovieDialog m, TouchButton b) => m.View.HitsShapesAt(Middle(b))
+        || Enumerable.Range(0, 8).Any(i => m.View.HitsShapesAt(Middle(b) + Vector2.FromAngle(Mathf.Tau * i / 8f) * layout.Radius(b)));
+
+    /// <summary>The first icon of the skill window that can be dragged goes to a round button.</summary>
+    IEnumerable<int> DropOn(MovieDialog book, TouchButton b, string shot)
+    {
+        string Dragged() => (string)typeof(UiStage).GetField("dragBindId", Private)!.GetValue(hud.UiStage);
+        var window = OnScreen(book, (AsDisplayObject)book.Host.Entity);
+        string from = null, onto = null;
+        var drop = hud.UiStage.OutsideSlot;
+        for (int i = 0; i < 160 && string.IsNullOrEmpty(from); i++)
+        {
+            var at = window.Position + window.Size * new Vector2((i % 16 + .5f) / 16f, .1f + i / 16 * .08f);
+            if (!book.View.HitsShapesAt(at) || Get("partyMovie") is MovieDialog { Released: false } party && party.View.HitsShapesAt(at)) continue;      // the party list is drawn over the windows
+            Finger(0, at, true);
+            yield return 2;
+            Drag(0, at + new Vector2(0f, 4f * layout.PxPerMm));
+            yield return 2;
+            from = Dragged();
+            if (!string.IsNullOrEmpty(from))
+            {
+                Drag(0, Middle(b));
+                yield return 3;
+                Shot(shot);
+                yield return 1;
+                hud.UiStage.OutsideSlot = () => onto = drop();
+                Finger(0, Middle(b), false);
+                yield return 3;
+                hud.UiStage.OutsideSlot = drop;
+            }
+            else Finger(0, at + new Vector2(0f, 4f * layout.PxPerMm), false);
+            yield return 1;
+        }
+        Say($"a drag of {from} to {b} ends on {onto}");
+        Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf((int)b, Reader.Page)), $"a skill dropped on {b} goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
+    }
+
     /// <summary>A flick along the arc from a place, up over the thumb.</summary>
     IEnumerable<int> TurnPage()
     {
@@ -403,47 +496,12 @@ public partial class TouchHudDriver
         ((DamageEffect)Get("damageEffect")).Hp(health, state.HpMax);
         state.HpCur = health;
 
-        // a skill goes from its window to a round button by finger; the original bar shows for its slots, clear of the buffs
-        Call("ToggleSkillBook");
-        yield return Settle(1500);
-        var book = (MovieDialog)Get("skillBookMovie");
-        var info = (MainPlayerInfoController)Get("playerInfo");
-        Check(book is { Released: false } && info.SkillBar is AsDisplayObject { EffectivelyVisible: true }, "the skill window brings no bar of slots");
-        if (book != null)
+        foreach (bool left in new[] { true, false })
         {
-            var bar = OnScreen((MovieDialog)Get("playerInfoMovie"), (AsDisplayObject)info.SkillBar);
-            for (var b = TouchButton.Slot1; b <= TouchButton.Slot6; b++)
-                Check(layout.Shown(b) && !Meets(bar, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b)), $"with the skill window {b} is not there for a skill, or under the bar");
-            string Dragged() => (string)typeof(UiStage).GetField("dragBindId", Private)!.GetValue(hud.UiStage);
-            var window = OnScreen(book, (AsDisplayObject)book.Host.Entity);
-            var to = new Vector2(layout.X(TouchButton.Slot3), layout.Y(TouchButton.Slot3));
-            string from = null, onto = null;
-            var drop = hud.UiStage.OutsideSlot;
-            for (int i = 0; i < 160 && string.IsNullOrEmpty(from); i++)
-            {
-                var at = window.Position + window.Size * new Vector2((i % 16 + .5f) / 16f, .2f + i / 16 * .07f);
-                Finger(0, at, true);
-                yield return 2;
-                Drag(0, at + new Vector2(0f, 4f * layout.PxPerMm));
-                yield return 2;
-                from = Dragged();
-                if (!string.IsNullOrEmpty(from))
-                {
-                    Drag(0, to);
-                    yield return 3;
-                    Shot("compact-assign");
-                    yield return 1;
-                    hud.UiStage.OutsideSlot = () => onto = drop();
-                    Finger(0, to, false);
-                    yield return 3;
-                    hud.UiStage.OutsideSlot = drop;
-                }
-                else Finger(0, at + new Vector2(0f, 4f * layout.PxPerMm), false);
-                yield return 1;
-            }
-            Say($"a drag of {from} ends on {onto}");
-            Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf(2, Reader.Page)), $"a skill dropped on the third button goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
-            if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
+            Settings.TouchLeftHanded = left;
+            yield return Settle();
+            foreach (int w in Assign(left ? "-left" : "")) yield return w;
+            yield return Settle(600);
         }
         yield return Settle(600);
 

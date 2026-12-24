@@ -311,4 +311,51 @@ public class TouchCompactTests
         Assert.That(TouchRoute.Of(hud, false, true, true, own: true), Is.EqualTo(TouchOwner.Controls), "a round button over one");
         Assert.That(TouchRoute.Of(CommonDepth.Dialog, false, false, true, own: true), Is.EqualTo(TouchOwner.Ui), "a window over one");
     }
+
+    /// <summary>The original bar of slots, 1030 x 159 units in the middle over the experience bars, comes with the skill window only where it
+    /// reaches no skill button: that is up to the rectangles, not to a number of the scale.</summary>
+    [TestCase(3120, 1440, 512, 1f, 0, 0, false)]
+    [TestCase(3120, 1440, 512, 1.5f, 145, 0, false)]
+    [TestCase(3120, 1440, 512, 1.5f, 0, 145, false)]
+    [TestCase(3120, 1440, 512, 2f, 145, 0, true)]
+    [TestCase(3120, 1440, 512, 2f, 0, 145, true)]
+    [TestCase(2400, 1080, 405, 1f, 100, 0, false)]
+    public void TheOriginalBarReachesTheRoundButtons(int w, int h, int dpi, float unit, int left, int right, bool reaches)
+    {
+        var (a, b) = (Bar(w, h, dpi, unit, left, right, false), Bar(w, h, dpi, unit, right, left, true));
+        Assert.That(a, Is.EqualTo(reaches));
+        Assert.That(b, Is.EqualTo(reaches), "the other hand with the camera on the other side");
+    }
+
+    /// <summary>A camera moves the buttons in, so the bar reaches them at a smaller scale than without one.</summary>
+    [Test]
+    public void ACameraMakesTheBarReachSooner([Values] bool mirrored)
+    {
+        float First(int side)
+        {
+            for (int percent = 100; percent <= 200; percent++) if (Bar(3120, 1440, 512, percent / 100f, side, side, mirrored)) return percent;
+            return 999f;
+        }
+        TestContext.Out.WriteLine($"first reached at {First(0)} % without a camera, at {First(145)} % with one");
+        Assert.That(First(145), Is.LessThan(First(0)));
+        Assert.That(First(145), Is.GreaterThan(150f).And.LessThanOrEqualTo(200f));
+    }
+
+    static bool Bar(int w, int h, int dpi, float unit, int left, int right, bool mirrored)
+    {
+        var l = new TouchLayout();
+        l.Resolve(w, h, dpi, 100, mirrored, left, 0, right, 0, new TouchFloor(unit, true, Math.Max(left, right), 268f, 210f), compact: true);
+        return l.ReachesSlots(w * .5f - 526 * unit, h - 222 * unit, 1030 * unit, 159 * unit);
+    }
+
+    /// <summary>A button a page or an item has hidden still has its place; one that is not in the layout has none.</summary>
+    [Test]
+    public void AHiddenButtonIsReachedToo()
+    {
+        var b = TouchButton.Slot3;
+        layout.Show(b, false);
+        Assert.That(layout.ReachesSlots(layout.X(b) - 1, layout.Y(b) - 1, 2, 2));
+        Assert.That(layout.ReachesSlots(0, 0, 100, 100), Is.False);
+        Assert.That(layout.ReachesSlots(layout.X(TouchButton.Dash) - 1, layout.Y(TouchButton.Dash) - 1, 2, 2), Is.False, "the dodge takes no skill");
+    }
 }

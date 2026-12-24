@@ -297,6 +297,18 @@ public sealed class TouchLayout
         return dx * dx + dy * dy <= reach * reach;
     }
 
+    /// <summary>A box reaches a round button that has a quick slot, one that is hidden for the moment too.</summary>
+    public bool ReachesSlots(float left, float top, float width, float height)
+    {
+        for (var b = TouchButton.Slot1; b <= TouchButton.Slot8; b++)
+        {
+            if (Radius(b) <= 0f) continue;      // not in this layout
+            float dx = X(b) - Math.Clamp(X(b), left, left + width), dy = Y(b) - Math.Clamp(Y(b), top, top + height);
+            if (dx * dx + dy * dy < Radius(b) * Radius(b)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The point lies in the arc's own area, so a finger there turns pages and never the camera.</summary>
     public bool InArc(float px, float py)
     {

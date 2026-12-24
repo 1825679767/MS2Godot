@@ -358,7 +358,7 @@ public partial class HudScene
         if ((TouchContextChanged(delta) || windows > touchWindows) && touchReader.AnyFinger) touchReader.ReleaseAll();
         touchWindows = windows;
 
-        touchReader.HoldPage = touchHidBar == null;     // a skill or an item may be on its way to a slot of the page that shows
+        touchReader.HoldPage = touchAssigning;     // a skill or an item may be on its way to a slot of the page that shows
         touchReader.Tick(Time.GetTicksMsec());
         while (touchReader.Next(out var e)) DoTouch(e, vp);
         touchKeys.Frame();
@@ -371,7 +371,7 @@ public partial class HudScene
         int notches = (int)(touchPinch / TouchPinchMm);
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
-        HideBarForTouch(skillBookMovie == null && !InventoryOpen);
+        HideBarForTouch(!TouchBarWanted(delta));
         TickTouchCompact(delta);
         SyncTouchView();
     }
