@@ -264,6 +264,7 @@ public static partial class LayoutCodec
             LayoutSymbol.Matrix? place = null;
             LayoutSymbol.Tint? color = null;
             bool? visible = null, grey = null;
+            int blend = -1;
             if (Open(ref p, out int n))
                 while (n-- > 0)
                     switch (Key(ref p))
@@ -274,10 +275,11 @@ public static partial class LayoutCodec
                         case "color": color = Tint(ref p); break;
                         case "visible": visible = Flag(ref p); break;
                         case "filters": grey = Greys(ref p); break;
+                        case "blend": blend = I(ref p, -1); break;
                         default: Skip(ref p); break;
                     }
             // an identity matrix is written as null
-            return new(frame, placed ? place ?? LayoutSymbol.Matrix.Identity : null, color, visible, grey);
+            return new(frame, placed ? place ?? LayoutSymbol.Matrix.Identity : null, color, visible, grey, blend < 0 ? null : blend);
         }
 
         /// <summary>Whether a colour matrix is among the filters that gives red, green and blue the same; null when there are none.</summary>
