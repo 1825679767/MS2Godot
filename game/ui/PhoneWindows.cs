@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ms2.Formats.Options;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
@@ -82,12 +83,15 @@ public partial class PhoneWindows : Node
     {
         ProcessPriority = 1000;       // after the scenes and the windows
         StartFingers();
+        // a phone's first texts are read before the first frame here
+        TouchWords.On = TouchDisplay.Device && Settings.TouchWindows != TouchOptions.Mode.Off;
         if (FrontEndPadLayer.NativeKeyboard) FrontEndPadLayer.Ensure(this);
     }
 
     public override void _ExitTree()
     {
         EndFingers();
+        FollowWords(false);
         form = WindowForm.Pc;
         UiController.PlacedBeside = null;
         UiHost.TooltipPlace = null;

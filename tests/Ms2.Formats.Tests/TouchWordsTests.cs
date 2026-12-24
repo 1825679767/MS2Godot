@@ -1,0 +1,160 @@
+using System.Text.RegularExpressions;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using NUnit.Framework;
+
+namespace Ms2.Formats.Tests;
+
+/// <summary>The words for a finger in place of the client's mouse and key words (<see cref="TouchWords"/>).</summary>
+[DataFixture]
+public class TouchWordsTests
+{
+    [TestCase("Double-click to open.", "Touch and hold to open.")]
+    [TestCase("You can right-click the item to equip it.", "You can touch and hold the item to equip it.")]
+    [TestCase("Use the mouse wheel to zoom.", "Use two fingers to zoom.")]
+    [TestCase("<font color='#ffd200'>Right-click</font> to use", "<font color='#ffd200'>Touch and hold</font> to use")]
+    [TestCase("Line one\\nLeft-click to select", "Line one\\nTap to select")]
+    [TestCase("Doppelklicke, um es zu öffnen.", "Lange tippen, um es zu öffnen.")]
+    [TestCase("Clique duas vezes para abrir.", "Mantenha o dedo para abrir.")]
+    [TestCase("ダブルクリックで開きます。", "長押しで開きます。")]
+    [TestCase("双击打开", "长按打开")]
+    public void MouseWordsBecomeAFingers(string text, string want) => Assert.That(TouchWords.Swapped(text), Is.EqualTo(want));
+
+    /// <summary>Texts without a mouse word, and those that ask for what no finger does, are the same string: never half swapped.</summary>
+    [TestCase("")]
+    [TestCase("A mouse lives in this wheel house.")]
+    [TestCase("Shift + left-click to link the item, right-click to use it.")]
+    [TestCase("Right-click on a character to trade.")]
+    public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
+
+    [TestCase("$s_tooltip_minimap_worldmap", "<FONT size='15' >World Map [M]</FONT>\\nView it.", "<FONT size='15' >World Map</FONT>\\nView it.")]
+    [TestCase("s_accept", "Accept\\n($key:57$)|Decline\\n($key:1$)", "Accept|Decline")]
+    [TestCase("s_quit", "Quit:$key:1$", "Quit")]
+    [TestCase("s_warehouse_accept", "Accept\\n(Space)|Decline\\n(ESC)", "Accept|Decline")]
+    [TestCase("s_other", "Accept\\n(Space)", "Accept\\n(Space)")]
+    [TestCase("$s_mouse_guide_left", "Left-click", "Left-click")]
+    [TestCase("$s_cameraedit_desc_char_rightclick", "Rotate with the right mouse button", "Drag to rotate.")]
+    [TestCase("$s_cameraedit_desc_char_wheel", "滚轮缩放", "用双指放大或缩小。")]
+    public void ATextKnownByItsKey(string key, string text, string want) => Assert.That(TouchWords.Swapped(key, text, "en"), Is.EqualTo(want));
+
+    /// <summary>A key's text is kept with the text it was made from: after a change of language it is made again.</summary>
+    [Test]
+    public void AKeysTextFollowsTheLanguage()
+    {
+        const string key = "$s_cameraedit_desc_custom_wheel";
+        Assert.That(TouchWords.Swapped(key, "Mouse wheel", "en"), Is.EqualTo("Use two fingers to change the size."));
+        Assert.That(TouchWords.Swapped(key, "Mausrad", "de"), Does.StartWith("Größe"));
+        Assert.That(TouchWords.Swapped(key, "Mouse wheel", "en"), Is.EqualTo("Use two fingers to change the size."));
+    }
+
+    [TestCase("Press the X key while atop your mount.", true)]
+    [TestCase("Press Tab to enlarge the minimap.", true)]
+    [TestCase("The table is stable.", false)]
+    public void ASentenceNamesAKey(string text, bool names) => Assert.That(TouchWords.NamesKey(text), Is.EqualTo(names));
+
+    // what a table's reader puts in later, and the tags: the same before and after
+    static readonly Regex Marks = new(@"\{\d+\}|\[\[[^\]]*\]\]|\$(?!key:)[A-Za-z]+(?::[^$]*)?\$|<[^<>]*>");
+    static readonly string[] Tables = { "korflash", "stringcommon", "koritemdescription", "loadingdescription", "stringguide", "stringmail", "script" };
+
+    /// <summary>Every text the rule reaches, in one language: a changed text names no mouse any more and has all its tags and marks;
+    /// one that still names the mouse is about the mouse, asks for more than a finger does, or is one of a few not known.</summary>
+    [GameData]
+    [TestCase("en")]
+    [TestCase("de")]
+    [TestCase("pt")]
+    [TestCase("jp")]
+    [TestCase("cn")]
+    [TestCase("kr")]
+    public void EveryTextOfTheData(string language)
+    {
+        var text = new GameStrings(new PackSet(DataSets.Dir()), language);
+        var seen = new HashSet<string>();
+        var bad = new List<string>();
+        var unknown = new List<string>();
+        int swapped = 0;
+        foreach (var table in Tables)
+            foreach (var row in text.Rows(table))
+            {
+                var key = ((string)row.Attribute("key") ?? (string)row.Attribute("id") ?? (string)row.Attribute("name") ?? "").TrimStart('$');
+                foreach (var a in row.Attributes())
+                {
+                    if (a.Value.Length < 4 || !seen.Add(key + "\t" + a.Value)) continue;
+                    var shown = TouchWords.Swapped(key, a.Value, language);
+                    if (ReferenceEquals(shown, a.Value) || shown == a.Value)
+                    {
+                        if (TouchWords.NamesMouse(shown) && !TouchWords.Stays(key) && !TouchWords.AsksForMore(shown)) unknown.Add($"{table} {key}: {shown}");
+                        continue;
+                    }
+                    swapped++;
+                    if (TouchWords.NamesMouse(shown)) bad.Add($"{table} {key} names the mouse: {shown}");
+                    if (shown.Contains("$key:")) bad.Add($"{table} {key} names a key: {shown}");
+                    // a sentence of ours has no colours
+                    if (!TouchWords.HasOwn(key) && !Marks.Matches(shown).Select(m => m.Value).SequenceEqual(Marks.Matches(a.Value).Select(m => m.Value)))
+                        bad.Add($"{table} {key} lost a mark: {a.Value} -> {shown}");
+                }
+            }
+        if (seen.Count == 0) Assert.Ignore($"this data set has no {language} texts");
+        TestContext.Out.WriteLine($"{language}: {seen.Count} texts, {swapped} swapped, {unknown.Count} not known");
+        foreach (var u in unknown) TestContext.Out.WriteLine("  " + u);
+        Assert.That(bad, Is.Empty);
+        Assert.That(swapped, Is.GreaterThan(20));
+        Assert.That(unknown, Is.Empty);
+    }
+}
+
+/// <summary>What the tables hand out while the last input was a finger: the switch is one for the whole process.</summary>
+[TestFixture, NonParallelizable]
+public class TouchWordsSwitchTests
+{
+    [TearDown]
+    public void Off() => TouchWords.On = false;
+
+    [Test]
+    public void OnlyWhileAFingerWasLast()
+    {
+        const string text = "Double-click to open.";
+        Assert.That(TouchWords.Shown(text), Is.SameAs(text));
+        Assert.That(TouchWords.Shown("$s_x", text, "en"), Is.SameAs(text));
+        TouchWords.On = true;
+        Assert.That(TouchWords.Shown(text), Is.EqualTo("Touch and hold to open."));
+        TouchWords.On = false;
+        Assert.That(TouchWords.Shown(text), Is.SameAs(text));
+    }
+
+    [Test]
+    public void ACommonTextDropsItsKeyForAFinger()
+    {
+        var rows = new Dictionary<string, string> { ["s_accept"] = "Accept\\n($key:57$)" };
+        var common = GameStrings.Common(rows, new Dictionary<string, string> { ["57"] = "Space" });
+        Assert.That(common("s_accept"), Is.EqualTo("Accept\n(Space)"));
+        TouchWords.On = true;
+        Assert.That(common("s_accept"), Is.EqualTo("Accept"));
+        Assert.That(rows["s_accept"], Is.EqualTo("Accept\\n($key:57$)"), "the table is as read");
+        TouchWords.On = false;
+        Assert.That(common("s_accept"), Is.EqualTo("Accept\n(Space)"));
+    }
+
+    [Test]
+    public void ATipAboutAKeyGivesWay()
+    {
+        var tips = new LoadingTipTable(new[]
+        {
+            ("0-0-0-0-0-0", "0-0-0-0-0-0", "Press the X key to jump."),
+            ("0-0-0-0-0-0", "0-0-0-0-0-0", "Right-click on a character to trade."),
+            ("0-0-0-0-0-0", "0-0-0-0-0-0", "Double-click a box to open it."),
+        });
+        HashSet<string> Picked() => Enumerable.Range(0, 60).Select(i => tips.Pick(new Random(i))).ToHashSet();
+        Assert.That(Picked(), Has.Count.EqualTo(3));
+        TouchWords.On = true;
+        Assert.That(Picked(), Is.EquivalentTo(new[] { "Touch and hold a box to open it." }));
+    }
+
+    /// <summary>With no other tip to pick the first one is shown.</summary>
+    [Test]
+    public void TheOnlyTipStays()
+    {
+        TouchWords.On = true;
+        var tips = new LoadingTipTable(new[] { ("0-0-0-0-0-0", "0-0-0-0-0-0", "Press the X key to jump.") });
+        Assert.That(tips.Pick(new Random(1)), Is.EqualTo("Press the X key to jump."));
+    }
+}

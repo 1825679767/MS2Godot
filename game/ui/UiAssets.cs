@@ -1300,7 +1300,7 @@ public sealed class UiAssets
     {
         if (string.IsNullOrEmpty(key)) return key;
         if (strings == null || stringsLanguage != Language) { strings = StringTable(Language); stringsLanguage = Language; }
-        return strings.TryGetValue(key, out var v) ? genderWords.ReplaceGenderForms(v) : key;
+        return strings.TryGetValue(key, out var v) ? Ms2.Formats.World.TouchWords.Shown(key, genderWords.ReplaceGenderForms(v), Language) : key;
     }
 
     /// <summary>The gender words of the movies' texts (the Portuguese table has some), in the local player's form.</summary>

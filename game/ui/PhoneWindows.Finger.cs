@@ -54,6 +54,7 @@ public partial class PhoneWindows
         {
             if (!fingersOn) return;
             fingersOn = byFinger = false;
+            FollowWords(false);
             LetGo();
             SetProcessInput(false);
             // the touch controls that turned it off themselves still want it off
@@ -63,7 +64,7 @@ public partial class PhoneWindows
         }
         // the touch controls turn it on again when they go
         if (Input.EmulateMouseFromTouch) { Input.EmulateMouseFromTouch = false; mouseOff = true; }
-        if (!fingersOn) { fingersOn = true; SetProcessInput(true); }
+        if (!fingersOn) { fingersOn = true; SetProcessInput(true); FollowWords(true); }
         if (!finger.Busy) return;
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());

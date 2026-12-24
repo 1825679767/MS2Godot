@@ -5,6 +5,7 @@ using System.Reflection;
 using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
@@ -184,6 +185,17 @@ public partial class PhoneWindowsDriver : Node
         var options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false }, "off, the options are not drawn as at a desktop");
         var pc = Box(options);
+        // the words of a text: the client's own but while the last input was a finger (docs/touch-controls.md, "Texts")
+        const string worded = "$s_tooltip_myinfo_tab_equip";
+        var assets = (UiAssets)typeof(HudScene).GetField("assets", Private)!.GetValue(hud);
+        var rim = new Vector2(4f, screen.Size.Y / 2);
+        string asRead = assets.Str(worded);
+        Check(TouchWords.NamesMouse(asRead), "the text for the words' check names no mouse: " + asRead);
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "off, a finger changes the words");
         Settings.TouchMode = TouchOptions.Mode.On;
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;
@@ -198,6 +210,21 @@ public partial class PhoneWindowsDriver : Node
         InArea(options, "the options", true);
         Check(Box(options).Size.Y > pc.Size.Y && options.Dimmed && PhoneWindows.Covers, "the options are not larger over a dark screen");
         Shot("options");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        string touched = assets.Str(worded);
+        Note("a text after a finger: " + touched);
+        Check(touched != asRead && !TouchWords.NamesMouse(touched), "after a finger a text still names the mouse");
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = rim, GlobalPosition = rim, Relative = Vector2.One });
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "after the mouse a text still has the words for a finger");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == touched, "a second finger does not bring its words back");
         yield return 1;
         yield return 0;
         // the idle frame
@@ -706,6 +733,7 @@ public partial class PhoneWindowsDriver : Node
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch && !windows.IsProcessingInput(), "turned off, the engine's mouse from touch is not back");
+        Check(assets.Str(worded) == asRead, "turned off, a text still has the words for a finger");
         options?.Host.Controller.Close();
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");

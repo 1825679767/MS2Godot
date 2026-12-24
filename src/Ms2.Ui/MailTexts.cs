@@ -144,7 +144,7 @@ public sealed class MailTexts
             {
                 if (m.Sender.Length == 0) m.Sender = tpl.Sender;
                 m.Title = tpl.Subject;
-                m.Content = tpl.Content;
+                m.Content = Ms2.Formats.World.TouchWords.Shown(tpl.Content);
                 m.Sender = ReplaceValueWords(m.Sender);
                 m.Title = ReplaceValueWords(m.Title);
                 m.Content = ReplaceValueWords(m.Content);

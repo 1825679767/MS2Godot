@@ -204,6 +204,22 @@ before the game: the login, the server list's windows and a new character's name
 "Phone windows" on Auto is on where the on-screen controls can show: a phone (short side under 100 mm) gets the large windows,
 a tablet the grown ones, and a PC gets neither. The option counts from the next window on.
 
+## Texts
+
+Tooltips, hints, item descriptions, guides, mails and what NPCs say name the mouse and the keys: "Double-click to open". While
+the last input was a finger and the large windows are on, such a text is shown with the words for a finger: a long touch for the
+double click and the right button, a tap for the left one, two fingers for the wheel. A key's name behind a button's words
+("Accept (Space)") is left out. After a mouse, a keyboard or a pad the next text has the client's words again; one that is on the
+screen already keeps its words until it is drawn anew.
+
+- The rules are `src/Ms2.Formats/World/TouchWords*.cs`, one list for all languages. The client's data has no text for a finger,
+  so the words are ours. The data and the tables read from it are never changed: a table hands out the swapped text.
+- A text keeps the client's words whole when a finger cannot do what it asks for: Shift with a click, the pad's mouse
+  mode, a right click on a character in the world. So does a sentence that names a key ("Press the Z key"). A loading tip of either
+  kind gives way to another tip.
+- `TouchWordsTests` goes through every text of both data sets in every language: none may be half changed, lose a colour or a
+  mark, or name the mouse in a way the rules do not know. A new wording fails there; it gets a rule in `Swaps`.
+
 ## Options (Controls > Touch)
 
 | option | settings key in `[touch]` | default |
