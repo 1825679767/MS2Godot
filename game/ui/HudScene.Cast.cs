@@ -929,7 +929,7 @@ public partial class HudScene
     HitCandidate OwnPcRelation(Net.LiveSession live) => new()
     {
         Id = live?.SelfObjectId ?? 0, Kind = HitKind.Pc, Team = live?.OwnPcTeam ?? 1, PvPPoint = live?.OwnPvp.HasPoint ?? false,
-        PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+        PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName, Survival = live?.GlobalSurvivalKind ?? 0,
         PvpOnOff = ownBuffs?.IsPvpOnOff ?? false, ForceApplyTarget = ownBuffs?.ForceApplyTarget ?? 0,
     };
 

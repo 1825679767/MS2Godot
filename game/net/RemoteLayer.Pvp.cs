@@ -192,9 +192,9 @@ public sealed partial class RemoteLayer
         if (ownOf == null || r.Pc == null) return false;
         int objectId = r.ObjectId;
         bool pk = FieldPkMode() != 0;
-        // off a pk field a PC without a point, hide-and-seek side or water gun team is never hostile (PvPPoint differs, or both teams
+        // off a pk or survival field a PC without a point, hide-and-seek side or water gun team is never hostile (PvPPoint differs, or both teams
         // are 1): the name tags ask this per player per frame, so skip building the two candidates on the fields where it cannot be true
-        if (!pk && !live.OwnPvp.HasPoint && live.WaterGunInfos.Count == 0 && !live.HasHideAndSeekRecords) return false;
+        if (!pk && live.GlobalSurvivalKind == 0 && !live.OwnPvp.HasPoint && live.WaterGunInfos.Count == 0 && !live.HasHideAndSeekRecords) return false;
         var own = ownOf();
         var other = PcCandidate(objectId, r, live.Party, live);
         return Ms2.Ui.Skills.SkillHit.PcHostile(own, other, pk);
