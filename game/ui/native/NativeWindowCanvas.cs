@@ -200,9 +200,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under)
+    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
-        var l = new DrawLayer(under.Id, layers.Count);
+        var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
         return l;
     }
@@ -345,6 +345,17 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return room <= 0 ? t : t with { Rect = new Rect2(t.Rect.Position + new Vector2(0, room / 2), t.Rect.Size) };
     }
 
+    /// <summary>An html text laid out in the format of a picture's field, in a room of <paramref name="width"/> (null: its lines are not
+    /// broken).</summary>
+    protected RichText LayOut(PictureText t, string html, float? width = null) => text.Rich(StyleOf(t), html, width ?? OneLine, static _ => default);
+
+    /// <summary>Draws a laid out text (<see cref="LayOut"/>) in <paramref name="field"/>.</summary>
+    protected void DrawText(DrawLayer l, PictureText t, RichText block, Rect2 field)
+    {
+        var style = StyleOf(t);
+        text.Draw(l.Id, style, block, field, t.Start, style.Color, l.Pages);
+    }
+
     /// <summary>A text with markup in a picture's field.</summary>
     protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null)
     {
@@ -355,6 +366,14 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
 
     /// <summary>The width a text takes in a picture's field at the text size of now.</summary>
     protected float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);
+
+    /// <summary>The width a movie reads of a text in such a field, which it sizes boxes by. It is measured apart from how the
+    /// letters are drawn at the size of now (<see cref="TextWidth"/>), so it is a little more or less.</summary>
+    protected double MovieWidth(PictureText t, string s)
+    {
+        var style = StyleOf(t);
+        return Ms2.Avm2.Flash.TextMeasure.Width(style.FontClass, style.Size * t.Scale.Y, s);
+    }
 
     /// <summary>A slot whose item takes no part of its own (the second slot of an item worn in two) keeps its colours at this
     /// brightness; measured against the original window.</summary>

@@ -180,6 +180,7 @@ public partial class HudScene : Node, IUiStageHost
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
         PrepareBuffArt();
         PrepareTargetBarArt();
+        PrepareMinimapArt();
 
         xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
@@ -2334,7 +2335,8 @@ public partial class HudScene : Node, IUiStageHost
         // the pcs already shown get their proxies with the rest (BuildEntities); later ones come through vfunc_3 / vfunc_4
         if (live != null) foreach (var pc in live.ShownPcs) c.AddOtherPlayer(MinimapPc(pc));
         else if (minimapPcsFixture) MinimapPcsFixture(c);
-        minimap = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
+        minimapModel = model;
+        minimap = NewMinimap();
         minimapSlot.AddChild(minimap);
         EventFieldMinimapLoaded();          // uiminimapentity.cpp:1119-1124: LayoutAndClear on 0x4f00, 0x4f01, 0x4f5e
     }
