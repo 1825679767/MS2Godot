@@ -2701,6 +2701,16 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(smartPushMovie);
     }
 
+    bool fieldSwapQueued;
+    /// <summary><see cref="SwapField"/> at the end of this frame, once however many moves ask for it: a second swap would take the field the
+    /// first one just made out again, and with it the move it was made for.</summary>
+    internal void QueueFieldSwap()
+    {
+        if (fieldSwapQueued) return;
+        fieldSwapQueued = true;
+        CallDeferred(MethodName.SwapField);
+    }
+
     /// <summary>The xblock of the field this scene runs: the first field's, then each move's target (<see cref="SwapField"/>), else --field.</summary>
     string xblock;
     /// <summary>That field's id (0 when the xblock has no field row): the offline field id of the quest and map windows.</summary>
@@ -2749,6 +2759,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public void SwapField()
     {
+        fieldSwapQueued = false;
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave

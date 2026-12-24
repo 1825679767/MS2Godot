@@ -70,6 +70,13 @@ public partial class FieldContents : Node3D
     /// <summary>The field build's entity count (the client's GetBlockInfo count / total), shown by the loading screen.</summary>
     public LoadCount Load;
     bool moving;
+    /// <summary>The move's field change has been asked (<see cref="ChangeField"/>, at the end of the frame): this field takes no other.</summary>
+    bool fired;
+    /// <summary>A move of this field is on its way to its field change (BeginMove): a newer one takes its place there. False again once it
+    /// was given up, so that a move after it starts its own way.</summary>
+    bool waiting;
+    /// <summary>The session goes back to the login server: no field follows this one.</summary>
+    bool leaving;
 
     NpcTalk talk;
     /// <summary>The field's npc talk (the live harness's talk step).</summary>
@@ -407,6 +414,8 @@ public partial class FieldContents : Node3D
         started = true;
         AddToGroup(Group);
         Current = this;
+        // the session went back to the login server while this field loaded: it is not entered, its screen is the return's
+        if (leaveMap != 0) { Ms2.Ui.FieldMoveCover.Raise(); CoverLeave(leaveMap); return; }
         if (shotDir != null && player != null) { if (offline) PlanShots(); else PlanLiveTalk(); }
     }
 
@@ -574,7 +583,7 @@ public partial class FieldContents : Node3D
     /// </summary>
     public static void LoadFailed()
     {
-        if (Travel.Pending != null || Covered || !Ms2.Ui.FieldMoveCover.Up) return;
+        if (Travel.Pending != null || Covered || leaveMap != 0 || !Ms2.Ui.FieldMoveCover.Up) return;
         GD.PushWarning("field load failed: the input its move held is given back");
         Ms2.Ui.FieldMoveCover.Lower();
     }
@@ -649,7 +658,7 @@ public partial class FieldContents : Node3D
     /// Something still has the loading lock to give back (<see cref="Ms2.Ui.FieldMoveCover"/>): a move, a field's load or settle, or a
     /// loading screen that has not ended its stop. False with the lock up means nobody will (<see cref="Ms2.Ui.InputHoldWatch"/>).
     /// </summary>
-    public static bool CoverDue => Travel.Pending != null || Covered || Current is not { started: true } here || here.moving
+    public static bool CoverDue => Travel.Pending != null || Covered || leaveMap != 0 || Current is not { started: true } here || here.moving
         || !here.SettleDone || here.loading is { Active: true } || Net.LiveSession.Instance is { Migrating: true };
 
     void OnLoadingClosed()
@@ -687,25 +696,48 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
-    /// The loading screen over a screenshot of this field, then <paramref name="then"/>. The client's screenshot is the scene
-    /// without the UI: UILoadingProgress::FUN_1419e07a0 (@0x1419e07a0, uiloadingprogress.cpp:304-326) copies
+    /// The loading screen over a screenshot of this field (or the picture a newer move chose meanwhile), then
+    /// <paramref name="then"/>. The client's screenshot is the scene without the UI: UILoadingProgress::FUN_1419e07a0 (@0x1419e07a0, uiloadingprogress.cpp:304-326) copies
     /// GetScreenshotBuffer(1), the pre-GFx 3D render target, into its background texture when the movie asks for
     /// img://...:screenShot, so the live UI never leaves the screen. Rendered offscreen via
     /// <see cref="CharacterListScene.CaptureField"/> without hiding any live canvas layers.
     /// </summary>
-    async void ShowLoadingOverField(string tip, Action then)
+    async void ShowLoadingOverField(Action then)
     {
+        capturing = true;
         Image image = null;
         // no picture is no reason to stay: the move goes on without one, or the field stays under its cover for good
         try { image = await CharacterListScene.CaptureField(this); }
         catch (Exception ex) { GD.PushWarning("loading screen's screenshot: " + ex.Message); }
+        capturing = false;
         // the field gone meanwhile (the session went back to the login scene) or its move given up: nothing is shown over
         // the scene that follows
         bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
-        if (gone) return;
+        if (gone) { waiting = false; return; }
         var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
-        ShowLoading(null, tip, shot);
-        then();
+        ShowLoading(coverImage, coverTip, shot);
+        then?.Invoke();
+    }
+
+    /// <summary>The picture and the tip of the last <see cref="StartScreen"/>.</summary>
+    string coverImage, coverTip;
+    /// <summary>A screenshot for the loading screen is being taken: the screen comes up with it.</summary>
+    bool capturing;
+
+    /// <summary>
+    /// UILoadingProgress::StartProgress(<paramref name="target"/>) at a move's teardown, then <paramref name="then"/>. The client runs it at
+    /// every teardown, with a screen up already or not (CUIService FUN_141adb900, uiservice.cpp:1317-1324), so the last move's map,
+    /// picture and tip are the ones shown. A server move's screen is started for its map, a field move's for 0.
+    /// </summary>
+    void StartScreen(int target, bool serverMove, Action then)
+    {
+        Travel.ProgressMap = serverMove ? target : 0;
+        // UILoadingProgress::GetLoadingImagePath: a picture of the target map, or a screenshot of this field (see PickForMove)
+        coverImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow(), serverMove);
+        coverTip = PickTip();
+        if (capturing) return;      // the screen is on its way and comes up for this move
+        if (coverImage != null) { ShowLoading(coverImage, coverTip); then?.Invoke(); }
+        else ShowLoadingOverField(then);
     }
 
     /// <summary>The viewport's last drawn frame, or null when no window can draw (headless or minimized: nothing to take).</summary>
@@ -794,30 +826,28 @@ public partial class FieldContents : Node3D
         nextMove = move;
         moveReady = ready;
         moveAbandoned = abandoned;
-        if (moving) return;
+        bool under = waiting;
+        waiting = true;
         moving = true;
         LeaveSettle();
-        Travel.ProgressMap = ready != null ? target : 0;   // a GameToGame's screen is started for its field, a field move's for 0
         Ms2.Ui.FieldMoveCover.Raise();      // the field and MyPC go at the move (FUN_141bbc580): no input reaches them from now
         talk?.End();
-        // UILoadingProgress::GetLoadingImagePath: a picture of the target map, or a screenshot of this field (see PickForMove)
-        Travel.LoadingImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow(), serverMove: ready != null);
-        Travel.LoadingTip = PickTip();
-        GD.Print($"field move -> {target}, loading picture {Travel.LoadingImage ?? "(screenshot)"}");
         // the loading screen comes up at once at 0%; the load starts once a frame with it has been drawn. The client has no
         // wait of its own here: WorldService::LoadMap (worldservice_1.cpp:3320) calls FUN_141bbc1d0, which first runs the
         // move's teardown (FUN_141bbc580, :3353; it starts the progress screen, CUIService FUN_141adb900) and goes on
         // loading in the same call (EntityWorldManager::LoadMap, :3383); the one frame is what puts the screen up before
         // the old field goes. Headless or minimized no frame is drawn, and the load starts at the next frame.
-        if (Travel.LoadingImage != null) { ShowLoading(Travel.LoadingImage, Travel.LoadingTip); Go(); }
-        else ShowLoadingOverField(Travel.LoadingTip, () => Go());
+        // A newer move while one waits (under) starts the screen again for its own map; the wait under way takes it from there.
+        StartScreen(target, ready != null, under ? null : Go);
+        (Travel.LoadingImage, Travel.LoadingTip) = (coverImage, coverTip);
+        GD.Print($"field move -> {target}, loading picture {coverImage ?? "(screenshot)"}");
 
         void Go() => DrawnFrame.After(GetTree(), _ => Fire());
         void Fire()
         {
-            if (!IsInstanceValid(this) || !IsInsideTree()) return;
+            if (!IsInstanceValid(this) || !IsInsideTree() || leaving) return;
             // a move to another server given up (the session went back to the login scene): nothing more loads here
-            if (moveAbandoned != null && moveAbandoned()) { moveReady = null; moveAbandoned = null; nextMove = null; return; }
+            if (moveAbandoned != null && moveAbandoned()) { moveReady = null; moveAbandoned = null; nextMove = null; waiting = false; return; }
             // a move to another server: the loading screen stays up until the new server's field entry came
             if (moveReady != null && !moveReady()) { TreeTimers.NextFrame(GetTree(), Fire); return; }
             moveReady = null;
@@ -835,6 +865,7 @@ public partial class FieldContents : Node3D
                 overlay.Reparent(GetTree().Root, false);
                 carried = (overlay, loading);
             }
+            fired = true;
             ChangeField(GetTree());
         }
     }
@@ -865,7 +896,7 @@ public partial class FieldContents : Node3D
     /// </summary>
     static void ChangeField(SceneTree tree)
     {
-        if (tree.CurrentScene is HudScene hud) hud.CallDeferred(HudScene.MethodName.SwapField);
+        if (tree.CurrentScene is HudScene hud) hud.QueueFieldSwap();
         else tree.ChangeSceneToFile(Flow.Session.GameScene ?? "res://field.tscn");
     }
 
@@ -875,26 +906,33 @@ public partial class FieldContents : Node3D
     /// uiservice.cpp:1317-1324): the picture of map 2 when the table has one (GetLoadingImagePath, PickForMove), else a
     /// screenshot of the field being left, at 0%, with a tip. No field is built after it: the login server's MoveResult
     /// switches the scene to character select, which frees this one. Until then the field is under the screen and takes no
-    /// input (FieldMoveCover). No field up: nothing to cover.
+    /// input (FieldMoveCover). A field that still loads goes on under its own screen and takes the return's when it is built, instead
+    /// of being entered (FinishStart), until <see cref="LeaveEnded"/>.
     /// </summary>
     public static void LeaveForLogin(SceneTree tree, int map)
     {
         Ms2.Ui.FieldMoveCover.Raise();
+        leaveMap = map;
         if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started) here.CoverLeave(map);
     }
 
+    /// <summary>The return's map while the session goes back to the login server (<see cref="LeaveForLogin"/>), 0 for none.</summary>
+    static int leaveMap;
+
+    /// <summary>The return to the login server is over: character select is there, or the return was given up.</summary>
+    public static void LeaveEnded() => leaveMap = 0;
+
     void CoverLeave(int target)
     {
-        if (moving) return;
+        leaving = true;             // a move that waited to change the field is dropped: nothing loads behind the return
+        nextMove = null;
+        moveReady = null;
+        moveAbandoned = null;
         moving = true;
         LeaveSettle();
-        Travel.ProgressMap = target;
         talk?.End();
-        string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow(), serverMove: true);
-        string tip = PickTip();
-        GD.Print($"field left for the login server, loading picture {image ?? "(screenshot)"}");
-        if (image != null) ShowLoading(image, tip);
-        else ShowLoadingOverField(tip, () => { });
+        StartScreen(target, serverMove: true, null);
+        GD.Print($"field left for the login server, loading picture {coverImage ?? "(screenshot)"}");
     }
 
     /// <summary>
@@ -909,20 +947,26 @@ public partial class FieldContents : Node3D
     /// <summary>
     /// The wait of <see cref="ServerMove"/> for the next server's field entry: each frame it asks only whether the move was given
     /// up, the entry is there, or a field came up to take the move, and runs the whole move again once one holds. One closure
-    /// for the whole wait; the move's setup (cover, packs, the move's builder) is not redone each frame.
+    /// for the whole wait; the move's setup (cover, packs, the move's builder) is not redone each frame. A move asked meanwhile ends
+    /// the wait: the last one is the one loaded.
     /// </summary>
     static void WaitForEntry(SceneTree tree, int map, Func<bool> ready, Func<bool> abandoned)
     {
         Action poll = null;
+        int serial = moveSerial;
         poll = () =>
         {
+            if (serial != moveSerial) return;               // a newer move, as when the entry named another map than the move did
             if (abandoned != null && abandoned()) return;   // the session went back to the login scene
-            if (ready() || tree.GetFirstNodeInGroup(Group) is FieldContents { started: true, player: not null } here && here.IsInsideTree())
+            if (ready() || tree.GetFirstNodeInGroup(Group) is FieldContents { started: true, fired: false, player: not null } here && here.IsInsideTree())
                 ServerMove(tree, map, ready, abandoned);
             else TreeTimers.NextFrame(tree, poll);
         };
         TreeTimers.NextFrame(tree, poll);
     }
+
+    /// <summary>The number of server moves asked: a wait of an older one ends (<see cref="WaitForEntry"/>).</summary>
+    static int moveSerial;
 
     /// <summary>
     /// The server's field entry in game (LiveSession, RequestFieldEnter error 0): the same move a portal walk takes, to the
@@ -936,6 +980,7 @@ public partial class FieldContents : Node3D
     public static void ServerMove(SceneTree tree, int map, Func<bool> ready = null, Func<bool> abandoned = null)
     {
         if (abandoned != null && abandoned()) return;   // given up while it waited: the session went back to the login scene
+        moveSerial++;
         Ms2.Ui.FieldMoveCover.Raise();
         var packs = PackSet.Shared(Settings.DataDir);
         Travel.Move Build()
@@ -944,7 +989,7 @@ public partial class FieldContents : Node3D
             if (xblock == null) GD.Print($"field move: map {map} is not in the data, the default field loads");
             return Net.LiveSession.Decorate(xblock == null ? null : new Travel.Move(map, xblock, 0, (tree.GetFirstNodeInGroup(Group) as FieldContents)?.fieldId ?? 0));
         }
-        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started && here.player != null)
+        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started && !here.fired && here.player != null)
         {
             here.BeginMove(map, Build, ready, abandoned);
             return;

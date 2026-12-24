@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// under its loading screen, in the frame its stop waits for, or in its fade. The move's own screen and its input lock
 /// (<see cref="FieldMoveCover"/>) stay up until the next field stops them, and that stop comes: the next field takes input.
 /// Before, the settle of the field being left stopped the move's screen, and the next field had none to stop: the character
-/// stood in a drawn field without keys or clicks until the move after it. Quits with 0 when every check passes, else 1.
+/// stood in a drawn field without keys or clicks until the move after it. Then the orders of two moves: a newer move and a return to the
+/// login server each leave one screen up with the lock, and no older wait goes on. Quits with 0 when every check passes, else 1.
 /// </summary>
 public partial class MoveDuringSettleCheck : Node
 {
@@ -108,6 +109,8 @@ public partial class MoveDuringSettleCheck : Node
             await Frames(3);
         }
 
+        await TwoMoves(Enter, c => (LoadingMovie)loadingField.GetValue(c));
+
         // a stop without a start still gives the lock back (StopProgress, uiloadingprogress.cpp:117)
         var idle = new LoadingMovie(FieldContents.Ui(packs), new Vector2I(1280, 720));
         AddChild(idle);
@@ -115,5 +118,82 @@ public partial class MoveDuringSettleCheck : Node
         idle.Stop(true);
         Check(!FieldMoveCover.Up, "a stop of a screen that is not up gives the lock back");
         idle.QueueFree();
+    }
+
+    async Task TwoMoves(Func<Player, Task<FieldContents>> enter, Func<FieldContents, LoadingMovie> screen)
+    {
+        var player = new Player { ProcessMode = ProcessModeEnum.Disabled };
+        AddChild(player);
+
+        // a newer move while one waits for its entry: the screen is the newer one's, the older wait is over
+        var field = await enter(player);
+        int first = 0, second = 0;
+        FieldContents.ServerMove(GetTree(), 2000062, ready: () => { first++; return false; }, abandoned: () => false);
+        await Until(() => first > 0, 5_000);
+        Check(first > 0 && Travel.ProgressMap == 2000062, "the first move waits for its entry");
+        FieldContents.ServerMove(GetTree(), 2000001, ready: () => { second++; return false; }, abandoned: () => false);
+        first = 0;
+        await Until(() => second > 5, 5_000);
+        Check(second > 5 && first == 0, "a newer move: only its entry is waited for");
+        Check(Travel.ProgressMap == 2000001, "a newer move: the screen is started for its map");
+        Check(screen(field) is { Active: true, Stopping: false } && FieldMoveCover.Up, "a newer move: one screen, input held");
+
+        // the return to the login server while that move waits: the move is dropped, the screen stays
+        FieldContents.LeaveForLogin(GetTree(), 2);
+        await Frames(3);
+        second = 0;
+        await Until(() => false, 1500);
+        Check(second == 0, "a return to the login server ends the wait of the move before it");
+        Check(Travel.ProgressMap == 2, "the return's screen is started for the login map");
+        Check(screen(field) is { Active: true, Stopping: false } && FieldMoveCover.Up, "the return's screen stays, input held");
+        FieldContents.LeaveEnded();
+        FieldMoveCover.Lower();
+        field.QueueFree();
+        await Frames(3);
+
+        // a move given up, then another one on the same field
+        field = await enter(player);
+        bool abandoned = false;
+        int polls = 0;
+        FieldContents.ServerMove(GetTree(), 2000062, ready: () => false, abandoned: () => abandoned);
+        await Until(() => false, 500);
+        abandoned = true;
+        await Until(() => false, 500);
+        FieldContents.ServerMove(GetTree(), 2000001, ready: () => { polls++; return false; }, abandoned: () => false);
+        await Until(() => polls > 5, 5_000);
+        Check(polls > 5, "a move after one that was given up goes its way");
+
+        // a move in the frame the field change of the one before is already on its way: this field takes no more moves
+        var fired = typeof(FieldContents).GetField("fired", Private);
+        fired?.SetValue(field, true);
+        polls = 0;
+        int late = 0;
+        bool lateDone = false;
+        FieldContents.ServerMove(GetTree(), 2000062, ready: () => { late++; return false; }, abandoned: () => lateDone);
+        var waits = (Func<bool>)typeof(FieldContents).GetField("moveReady", Private)!.GetValue(field);
+        int before = late;
+        waits?.Invoke();
+        Check(late == before, "a field that is being changed does not take the next move");
+        lateDone = true;
+        FieldMoveCover.Lower();
+        field.QueueFree();
+        await Frames(3);
+
+        // no field is up: the entry that names another map than the move did is the only one waited for
+        int old = 0, now = 0;
+        bool over = false;
+        FieldContents.ServerMove(GetTree(), 2000062, ready: () => { old++; return false; }, abandoned: () => over);
+        await Frames(5);
+        FieldContents.ServerMove(GetTree(), 2000001, ready: () => { now++; return false; }, abandoned: () => over);
+        await Frames(2);
+        old = now = 0;
+        await Frames(20);
+        Check(now > 0 && old == 0, "without a field up only the last move waits");
+        over = true;
+        await Frames(3);
+        FieldMoveCover.Lower();
+        Travel.Pending = null;
+        player.QueueFree();
+        await Frames(3);
     }
 }

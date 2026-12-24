@@ -84,6 +84,12 @@ public class LoadingStopInputTests
         Assert.That(end, Is.GreaterThan(0));
         Assert.That(field.IndexOf("World.FieldContents.LoadFailed();", end, StringComparison.Ordinal), Is.InRange(end, end + 200), "a failed load gives the lock back");
         var hud = Read("ui", "HudScene.cs");
+        Assert.That(Block(contents, "static void ChangeField("), Does.Contain("hud.QueueFieldSwap()"), "two moves in one frame swap the field once");
+        Assert.That(Block(hud, "internal void QueueFieldSwap()"), Does.Match(@"if \(fieldSwapQueued\) return;\s+fieldSwapQueued = true;"));
+        Assert.That(Block(hud, "public void SwapField()"), Does.Match(@"^\{\s+fieldSwapQueued = false;"), "the next move swaps again");
+        var quit = Read("net", "LiveSession.Quit.cs");
+        Assert.That(quit.IndexOf("NextMove(out var moveCt)", StringComparison.Ordinal),
+            Is.InRange(0, quit.IndexOf("FieldContents.LeaveForLogin(", StringComparison.Ordinal)), "the move under way is given up before the return's screen comes up");
         Assert.That(hud, Does.Match(@"CloseClosableDialogs\(\);\n\s+LeaveCubeBeautyScene\(\);"), "a cube's beauty scene ends with its field");
         Assert.That(Block(hud, "void TaxiKey()"), Does.Contain("if (WorldMapOpen) worldMapSide.SetTaxiMode(1)"), "a map that did not open takes no keys");
         Assert.That(Block(hud, "public override void _Process("), Does.Contain("inputHolds.Tick("));
