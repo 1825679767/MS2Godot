@@ -1720,6 +1720,44 @@ public class ShopTests
         Assert.That(sent, Is.Empty);
     }
 
+    /// <summary>The global client (0x140ad97b0) has no error 7: its 14 is the full bag, 17 the lacking item; an unknown code is
+    /// shown as it was sent.</summary>
+    [Test]
+    [GameData]
+    public void TheGlobalErrorsFromSevenAreOneLower()
+    {
+        Packs();
+        var model = NewModel();
+        var (_, c) = Load(model);
+        var sounds = new List<string>();
+        var notices = new List<string>();
+        c.Sound = sounds.Add;
+        c.SystemNotice = notices.Add;
+        string[] Show(bool gms2, int error)
+        {
+            c.IsGms2 = gms2;
+            notices.Clear(); sounds.Clear();
+            c.OnShopPacket(ShopPacket.Read(new Maple2.PacketLib.Tools.ByteReader(ShopPacket.WriteError(new ShopError(error, 9, 0)))));
+            return notices.Concat(sounds).ToArray();
+        }
+        string bag = "system_notice_error_warningBag";
+        Assert.That(Show(true, 14), Is.EqualTo(Show(false, 15)));
+        Assert.That(Show(true, 14), Does.Contain(bag));
+        Assert.That(Show(true, 15), Does.Not.Contain(bag));
+        string[] Unknown(int code) => new[] { Ms2.Quest.ClientFormat.Format(model.Tables.Common(0xcd), code) };
+        int known = 0;
+        for (int global = 1; global < 33; global++)
+        {
+            int ours = global < 7 ? global : global + 1;
+            var expected = Show(false, ours);
+            if (expected.SequenceEqual(Unknown(ours))) expected = Unknown(global);
+            else known++;
+            Assert.That(Show(true, global), Is.EqualTo(expected), $"error {global}");
+        }
+        Assert.That(known, Is.GreaterThan(20));
+        Assert.That(Show(true, 99), Is.EqualTo(Unknown(99)));
+    }
+
     [Test]
     [GameData]
     public void ResetErrorTimerRolloverAndCloseSendExpectedPackets()
