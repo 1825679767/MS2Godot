@@ -409,7 +409,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (reward == null) return;
         if (reward.Type == 1)
         {
-            var item = Items.Item.Create(Model.Tables.Items, reward.ItemId, reward.ItemRank);
+            var item = Items.Item.CreatePlain(Model.Tables.Items, reward.ItemId, reward.ItemRank);
             if (item == null) return;
             item.SetCountClamped(reward.ItemCount);
             Model.UnregisterItemSlot(TypeName);                                               // DestroyItemInfoSlot
