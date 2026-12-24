@@ -51,12 +51,14 @@ public partial class HudScene
         (EquipSlot Slot, string Mesh)? mark;
         System.WeakReference<World.FieldInteractDraws> markedIn;
 
-        public AvatarDragHost(HudScene hud, Ms2Godot.Net.LiveSession live) { this.hud = hud; this.live = live; live.OwnLookChanged += Redressed; }
+        public AvatarDragHost(HudScene hud, Ms2Godot.Net.LiveSession live) { this.hud = hud; this.live = live; live.OwnLookChanged += Redressed; live.OwnLookReshaped += Redressed; }
+
+        public Ms2Godot.Net.LiveSession Live => live;
 
         void Redressed() => looks++;
 
         /// <summary>The window closed: nothing listens any more.</summary>
-        public void Release() { HoldPose(false); Mark(0, null, ItemDragMark.None); live.OwnLookChanged -= Redressed; }
+        public void Release() { HoldPose(false); Mark(0, null, ItemDragMark.None); live.OwnLookChanged -= Redressed; live.OwnLookReshaped -= Redressed; }
 
         public ItemDragInput Input => hud.itemDragInput;
         public bool OverUi => As3View.AnyMouseOverUi(hud.GetViewport());   // CUIService::FUN_141adbd10
@@ -226,7 +228,7 @@ public partial class HudScene
     void ReleaseItemDrag()
     {
         itemDragInput.Release();
-        itemDragHost?.Release();
+        if (itemDragHost is { } host) { host.Release(); host.Live.OwnEditPageLeft(); }
         itemDragHost = null;
     }
 }

@@ -18,6 +18,9 @@ public interface IBeautyAvatar
     EquipItem Clone(EquipItem item);
     /// <summary>PC::vfunc_127(item, 1): puts the item on; an item already in its slot goes.</summary>
     void Equip(EquipItem item);
+    /// <summary>The worn item of the same uid takes <paramref name="item"/>'s appearance values (the item controllers' write, which
+    /// is no put-on: no item event goes out).</summary>
+    void Reshape(EquipItem item) => Equip(item);
     /// <summary>PC::vfunc_128(item, 1): takes the item off.</summary>
     void Unequip(EquipItem item);
     /// <summary>FUN_141421690: the item is a real (owned) one; a preview item is not.</summary>
@@ -492,7 +495,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
     /// <summary>
     /// The item controller's set on the edit item (CItemCustomizeController, Customize::FUN_140cd1a30): the controller writes the
     /// worn item's CHairExtraData / CDecalExtraData and the avatar redraws it; here the worn edit item is copied, its appearance
-    /// changed by <paramref name="edit"/> and put on, which replaces it in its slot (as <see cref="DyeWorn"/> does for a dye), so
+    /// changed by <paramref name="edit"/> and given back (<see cref="IBeautyAvatar.Reshape"/>), which replaces it in its slot, so
     /// the change shows as modified (GetModified's appearance compare) and a commit sends it.
     /// </summary>
     public bool ReshapeEditItem(Func<float[], bool> edit)
@@ -502,7 +505,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
         var c = pc.Clone(cur);
         c.Appearance = (float[])(c.Appearance ?? Array.Empty<float>()).Clone();
         if (!edit(c.Appearance)) return false;
-        pc.Equip(c);
+        pc.Reshape(c);
         return true;
     }
 

@@ -390,6 +390,8 @@ public sealed class MyCharacter {
     /// <summary>The own worn lists were replaced by <see cref="ReplaceWorn"/> (Customize::Equipment::Equip / Unequip / Restore,
     /// customize.cpp:1287,1326,522 -> PC::vfunc_127 / vfunc_128), so the live 3D body redresses for beauty/dye previews and reverts.</summary>
     public event Action PreviewWornReplaced;
+    /// <summary><see cref="ReshapeWorn"/> wrote new appearance values: only the drawn body follows.</summary>
+    public event Action WornReshaped;
     /// <summary>Customize::Equipment::HideSlot / ShowSlot (@0x140cd0980 / @0x140cd08c0, customize.cpp:1373-1399):
     /// raised when <see cref="HiddenSlots"/> changes so the live 3D body hides or restores the tagged slot.</summary>
     public event Action HiddenSlotsChanged;
@@ -778,6 +780,17 @@ public sealed class MyCharacter {
         EquipChanged?.Invoke();
         Changed?.Invoke();
         PreviewWornReplaced?.Invoke();
+    }
+
+    /// <summary>
+    /// The worn lists with the same items and another shape of one (its place, turn or size). The client's item controllers
+    /// (itemcustomizecontroller_1.cpp, _2.cpp) write the worn item's extra data and its model, and tell no item listener: no quest,
+    /// set item, window or portrait hears of it, so only <see cref="WornReshaped"/> is raised. A drag comes here every frame.
+    /// </summary>
+    public void ReshapeWorn(IReadOnlyList<EquipItem> equips, IReadOnlyList<EquipItem> outfit2)
+    {
+        Equips = equips ?? Array.Empty<EquipItem>(); Outfit2 = outfit2 ?? Array.Empty<EquipItem>();
+        WornReshaped?.Invoke();
     }
 
     /// <summary>Customize::Equipment::HideSlot / ShowSlot (@0x140cd0980 / @0x140cd08c0): marks a worn slot hidden or visible on

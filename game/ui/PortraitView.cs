@@ -198,7 +198,8 @@ public sealed partial class PortraitView : Node
     /// (vfunc_33, :184-189) and NotifyChangeActiveMyCodiTab (FUN_14169a710); OnSetCraftMode (scenestategame.cpp:7848-7850) and
     /// the beauty, dye and item edit pages' leave (uibeautyshopdialog.cpp:1797, uiitemcoloringdialog.cpp:672,
     /// uiitemeditdialog.cpp:473) call vfunc_149 directly. Here every change of the own body's items
-    /// (<see cref="Ms2Godot.Net.LiveSession.OwnLookChanged"/>) marks it.
+    /// (<see cref="Ms2Godot.Net.LiveSession.OwnLookChanged"/>) marks it, and so does the end of such a page
+    /// (<see cref="Ms2Godot.Net.LiveSession.OwnEditPageLeft"/>); a part dragged there does not until then.
     /// </summary>
     public void MarkDirty() => dirty = true;
 
