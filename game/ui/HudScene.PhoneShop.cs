@@ -19,6 +19,8 @@ public partial class HudScene
 
     MovieDialog NewPhoneShopView(ShopController c, PhoneSet set, Action again)
     {
+        // the bag is inside the shop: the one that covers the screen would only lie under it
+        if (phoneBag != null && inventory is { IsClosed: false } under) under.CloseAtOnce();
         var win = new PhoneShopWindow(set.Kit(), c);
         if (shopPhoneBefore != null) win.Follow(shopPhoneBefore);
         win.OpenBag = () => ShowShopBag(CreateShopBag(), win);
