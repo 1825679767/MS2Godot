@@ -90,6 +90,14 @@ public abstract partial class PhoneWindow : IDrawnWindow
     protected PhoneRect FootOf(PhoneArea a) => new(a.Box.X + M.Gap, FootTop, a.Box.W - 2 * M.Gap, M.Foot);
     protected PhoneRect ContentOf(PhoneArea a) => new(a.Box.X + M.Gap, ContentTop, a.Box.W - 2 * M.Gap, ContentHeight);
 
+    /// <summary>A finger that went down in an area, beside its list and its parts, moves on: whether the window goes with it
+    /// (<see cref="Dragged"/> until <see cref="DragEnded"/>).</summary>
+    protected virtual bool DragBegun(PhoneArea area, double x, double y) => false;
+    protected virtual void Dragged(double x, double y) { }
+    protected virtual void DragEnded() { }
+    /// <summary>A tap in an area where no part is.</summary>
+    protected virtual void Tapped(PhoneArea area, double x, double y) { }
+
     /// <summary>Lays out an area's parts from the window's state.</summary>
     protected abstract void Build(PhoneArea area);
 
@@ -116,7 +124,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Changed?.Invoke();
     }
 
-    public void MarkAll()
+    public virtual void MarkAll()
     {
         foreach (var a in areas) a.Stale = a.Dirty = true;
         Changed?.Invoke();
@@ -314,7 +322,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     int pressedPopup;
     PhoneRect pressedBox;
     double downX, downY, downAt, tapAt = double.NegativeInfinity;
-    bool down, swiped, stopped, acted, shown;
+    bool down, swiped, stopped, acted, shown, dragging;
 
     /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
     public (PhoneArea Area, PhonePart Part) Pressed => shown && pressedArea != null && pressedArea.Find(pressedName) is { } p ? (pressedArea, p) : default;
@@ -379,8 +387,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
             swiped = true;
             Show(false);
             if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            else if (pressedName == null && !stopped) dragging = DragBegun(pressedArea, x, y);
             return;
         }
+        if (dragging) { Dragged(x, y); return; }
         if (list != null && list.Scroll.Drag(y, Clock())) ListMoved?.Invoke(pressedArea);
     }
 
@@ -391,7 +401,9 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void MouseUp(double x, double y, bool shift)
     {
         if (!down) return;
+        if (dragging) Dragged(x, y);
         down = false;
+        EndDrag();
         var area = pressedArea;
         string name = pressedName;
         bool tap = !swiped && !stopped && !acted && Near(x, y, downX, downY, M.Swipe);
@@ -412,7 +424,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         var p = name == null ? null : area.At(downX, downY);
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
         if (placing != null && !area.Popup) { Placed(area, p); return; }
-        if (p == null || p.Slide != null) return;
+        if (p == null) { Tapped(area, x, y); return; }
+        if (p.Slide != null) return;
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
         p.Tap?.Invoke();
@@ -424,9 +437,25 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         if (!down) return;
         down = false;
+        EndDrag();
         Show(false);
         if (pressedArea?.List is { } list) { list.Scroll.Cancel(); if (list.Scroll.Running) Wake(); }
         (pressedArea, pressedName) = (null, null);
+    }
+
+    /// <summary>A finger that already lies on an area goes on dragging there; letting it go is no tap.</summary>
+    protected void Carry(PhoneArea area, double x, double y)
+    {
+        Lose();
+        (down, swiped, pressedArea, pressedName, downX, downY) = (true, true, area, null, x, y);
+        dragging = DragBegun(area, x, y);
+    }
+
+    void EndDrag()
+    {
+        if (!dragging) return;
+        dragging = false;
+        DragEnded();
     }
 
     public void MouseGone() { }
@@ -434,7 +463,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void RightUp(double x, double y) { }
     public void PressedOutside() { }
 
-    public bool Wheel(double x, double y, int notches)
+    public virtual bool Wheel(double x, double y, int notches)
     {
         Settle();
         if (AreaAt(x, y)?.List is not { } list || !list.View.Has(x, y) || list.Scroll.Max <= 0) return false;
