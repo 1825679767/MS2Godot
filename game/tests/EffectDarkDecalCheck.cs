@@ -55,15 +55,17 @@ public partial class EffectDarkDecalCheck : Node3D
             try { Check(nif); }
             catch (Exception e) { fails.Add($"{nif}: {e.GetType().Name} {e.Message}"); }
         }
-        // The inactive flipbooks of all effects (NiFlipController::Update returns on an inactive controller, FlipAnim.Frame) keep
-        // their static map through 6 s of steps; at least 5 effects with one are found.
+        // The inactive flipbooks of all effect nifs (NiFlipController::Update returns on an inactive controller, FlipAnim.Frame) keep
+        // their static map through 6 s of steps in a nif attached as it is; at least 5 with one are found. Played as an effect
+        // none is left still (TimeCtl.Runs).
         int inactiveFlips = 0, inactiveMoved = 0, inactiveEffects = 0;
         foreach (var nif in packs.List(Archive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
         {
             try
             {
                 EffectScene sc;
-                try { sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, nif))); }
+                NifFile file;
+                try { file = NifFile.Load(spec, packs.Read(Archive, nif)); sc = EffectScene.Load(file, started: false); }
                 catch (Exception) { continue; }
                 if (!sc.Meshes.Any(m => !m.Master && m.Flips.Any(f => !f.Ctl.Active)) && !sc.Systems.Any(d => d.Material?.Flips.Any(f => !f.Ctl.Active) == true)) continue;
                 var fx = new EffectInstance(sc, builder, (float)sc.Duration, 1);
@@ -74,6 +76,8 @@ public partial class EffectDarkDecalCheck : Node3D
                 inactiveFlips += n; inactiveMoved += moved;
                 if (moved > 0) fails.Add($"{nif}: {moved} inactive flipbooks stepped");
                 fx.QueueFree();
+                var run = EffectScene.Load(file);
+                if (run.Meshes.Any(m => m.Flips.Any(f => !f.Ctl.Active)) || run.Systems.Any(d => d.Material?.Flips.Any(f => !f.Ctl.Active) == true)) fails.Add($"{nif}: an effect leaves a flipbook still");
             }
             catch (Exception e) { fails.Add($"{nif}: {e.GetType().Name} {e.Message}"); }
         }

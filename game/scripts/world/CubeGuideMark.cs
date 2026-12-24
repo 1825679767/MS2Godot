@@ -62,7 +62,7 @@ public partial class CubeGuideMark : Node3D
         if (entry == null) { GD.PushWarning($"cube guide: {look} path '{path}'"); return null; }
         try
         {
-            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, CubeGuide.Archive, entry));
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, CubeGuide.Archive, entry), started: false);
             var fx = new EffectInstance(scene, builder, 1e7f, 1) { FileSpace = Transform3D.Identity, Name = look.ToString(), Visible = false };
             AddChild(fx);
             SetAlpha(fx);

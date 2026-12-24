@@ -1691,7 +1691,7 @@ void fragment() {
     }
 
     /// <summary>The flipbooks' frames at effect time t (FlipAnim.Frame: the curve's value cut to a frame index, held at the
-    /// first and last source; an inactive controller does not update unless started); a frame is set only when it changed.</summary>
+    /// first and last source; one that does not run, TimeCtl.Runs, sets none unless started); a frame is set only when it changed.</summary>
     static void StepFlips(MeshState ms, float t, bool started)
     {
         foreach (var f in ms.Flips)
@@ -1729,7 +1729,7 @@ void fragment() {
         return (res, uv);
     }
 
-    /// <summary>For checks: the drawn flipbooks whose controller is inactive (they keep the static map: FlipAnim.Frame), and how
+    /// <summary>For checks: the drawn flipbooks whose controller does not run (TimeCtl.Runs: they keep the static map, FlipAnim.Frame), and how
     /// many of those a step has set a frame on (none should have).</summary>
     public (int Inactive, int Moved) InactiveFlips()
     {
@@ -2654,13 +2654,11 @@ void fragment() {
     // standard block's normal map have nothing to move.
     // The working transform is rebuilt from the static one each frame and the running controllers replayed over it. The
     // client instead keeps whatever UpdateValue last wrote into the map's transform, so the two differ only when one of two
-    // controllers on a map stops (its range is over, or it is inactive) while the other runs: here the stopped component
+    // controllers on a map stops (its range is over, or it does not run) while the other runs: here the stopped component
     // snaps back to the static value, in the client it keeps its last value (not surveyed; expected rare).
-    // Only Active controllers run (NiTimeController::Update skips inactive ones, and CNifEffect never calls
-    // StartAnimations). The one entity path that does, FUN_141545250 (nifanimationcontroller.cpp:175-190), is called only
-    // for a trigger object's mesh (TriggerObjectMesh::SetMesh, triggeractioncli.cpp:686) and a pet drop item
-    // (dropitem.cpp:324); neither is drawn here. The alpha and colour controllers check Active as well (EffectMesh.Opacity,
-    // Shade, HoColors; FlipAnim.Frame).
+    // Which controllers run is read at load (TimeCtl.Runs): all but the manager-controlled ones of an effect, the active
+    // ones of a nif attached as it is. The alpha, colour and flipbook controllers go by it too (EffectMesh.Opacity, Shade,
+    // HoColors; FlipAnim.Frame).
     // A clone of a master particle runs them all: InitializeParticle starts the clone's controllers
     // (NiTimeController::StartAnimations(clone, 0), NiPSMeshParticleSystem.cpp:268), and starting one sets it active.
     static readonly TexTransform NoTransform = TexTransform.ControllerDefault();

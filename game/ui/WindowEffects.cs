@@ -75,7 +75,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     /// <paramref name="actor"/>'s own root, kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the
     /// instrument row's asset of StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild
     /// under the owner entity's scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no
-    /// effect xml, no lod tags; its controllers loop while it hangs.</summary>
+    /// effect xml, no lod tags; its active controllers loop while it hangs (<see cref="TimeCtl.Runs"/>).</summary>
     public int HangModel(string entry, Node3D actor) => HangModel(CombatLayer.EffectArchive, entry, actor);
 
     /// <summary>A model nif of any archive (<paramref name="archive"/>, its lower case <paramref name="entry"/>) hung on
@@ -85,7 +85,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     public int HangModel(string archive, string entry, Node3D actor)
     {
         if (string.IsNullOrEmpty(entry) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
-        var sc = string.Equals(archive, CombatLayer.EffectArchive, StringComparison.OrdinalIgnoreCase) ? Scene(entry) : ModelScene(archive, entry);
+        var sc = ModelScene(archive, entry);
         if (sc == null) return 0;
         var fx = new EffectInstance(sc, builder, 1e7f, seed++) { Name = "WindowModel_" + seed };
         actor.AddChild(fx);
@@ -187,14 +187,16 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         return nodes;
     }
 
+    // a nif attached as it is, not as an effect: its own cache key, as the effect of the same file starts every controller
     EffectScene ModelScene(string archive, string entry)
     {
+        entry = entry.Replace('\\', '/').ToLowerInvariant();
         string key = archive.ToLowerInvariant() + "/" + entry;
         if (scenes.TryGetValue(key, out var sc)) return sc;
-        return scenes[key] = NifCache.Model(packs, "scene:" + key, NifCache.CacheClass.DependTime, lease, () =>
+        return scenes[key] = NifCache.Model(packs, "plainscene:" + key, NifCache.CacheClass.DependTime, lease, () =>
         {
             if (!packs.Exists(archive, entry)) return null;
-            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry)); }
+            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry), started: false); }
             catch (Exception ex) { GD.PushWarning($"window model {archive}/{entry}: {ex.Message}"); return null; }
         });
     }
