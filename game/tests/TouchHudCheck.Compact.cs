@@ -181,6 +181,107 @@ public partial class TouchHudDriver
             }
     }
 
+    /// <summary>A fight comes and goes: the chat and the tracker are where they were before it, and never on the player's character.</summary>
+    IEnumerator<int> CompactAfter()
+    {
+        for (int i = 1; i <= 12; i++) HudScene.ChatLog.AddSystemLine($"Line {i} of the chat log, long enough to fill a row of the window", 0);
+        Settings.SaveTouchHelpRead();
+        Settings.TouchMode = TouchOptions.Mode.On;
+        yield return Settle(4500);
+        var info = (MainPlayerInfoController)Get("playerInfo");
+        var effects = info.Effects;
+        TouchHudPart[] held = { TouchHudPart.Chat, TouchHudPart.Quests, TouchHudPart.GroupChat };
+        var before = held.Select(PlaceBox).ToArray();
+        var steps = new (string Name, Action Go)[]
+        {
+            ("before", () => { }), ("buffs", () => Buffs(9, 3)), ("boss", MakeBoss), ("the stance", () => ((Player)Get("touchPlayer")).SetBattleStance(true, 9999f)), ("cast", Cast),
+            ("all buffs", () => SetOpen("Buffs")), ("few buffs", () => SetOpen("None")),
+            ("cast over", () => { if (Get("castingBar") is MovieDialog { Host.Controller: CastingBarController c }) c.RestartCasting(this, new CastingParam { Duration = 1200, ShowTime = true, Text = "Casting" }); }),
+            ("no buffs", () => effects.Clear()), ("no stance", () => ((Player)Get("touchPlayer")).SetBattleStance(false)), ("no boss", () => hud.TargetBar.Untrack(77001)),
+            ("menu", () => SetOpen("Menu")), ("no menu", () => SetOpen("None")),
+            ("skill window", () => Call("ToggleSkillBook")), ("no skill window", () => Call("ToggleSkillBook")),
+        };
+        var player = new Rect2(layout.Width * .5f - 40f, layout.Height * .5f - 60f, 80f, 120f);
+        double least = 1e9, tallest = 0, low = 1e9, high = 0;
+        foreach (var (name, go) in steps)
+        {
+            go();
+            for (int i = 0; i < 26; i++)
+            {
+                yield return Settle(100);
+                if (PartMovie(TouchHudPart.CastBar) is { Host.Entity: AsContainer e }) (least, tallest) = (Math.Min(least, e.VisibleBounds().H), Math.Max(tallest, e.VisibleBounds().H));
+                if (info.Host.Child("m_playerInfo") is AsContainer g) (low, high) = (Math.Min(low, g.VisibleBounds().H), Math.Max(high, g.VisibleBounds().H));
+            }
+            foreach (var p in held.Append(TouchHudPart.CastBar).Append(TouchHudPart.StatBar))
+                Say($"after {name}: {p} {Places.X(p):0.0} {Places.Y(p):0.0} {Places.Width(p):0.0} {Places.Height(p):0.0} place {Places.HasPlace(p)}{(ViewShown(PartMovie(p)) ? "" : " away")}");
+            foreach (var p in held)
+                Check(!ViewShown(PartMovie(p)) || !PlaceBox(p).Intersects(player), $"after {name} the {p} is on the player's character");
+        }
+        for (int i = 0; i < held.Length; i++)
+            Check(PlaceBox(held[i]).Position.DistanceTo(before[i].Position) < 2f, $"after the fight the {held[i]} is at {PlaceBox(held[i])}, before it at {before[i]}");
+        Say($"the cast bar's movie was {least:0.0} to {tallest:0.0} high, the globe {low:0.0} to {high:0.0}");
+        Shot("compact-after");
+        yield return 1;
+    }
+
+    /// <summary>What a field brings for a while, at its own place: the stance gauge, the timers, the scores, the list of kills, the dances
+    /// of the minigame and the duel's bars. None of it lies under a button or on a piece of the compact controls.</summary>
+    IEnumerator<int> CompactGuests()
+    {
+        Settings.TouchMode = TouchOptions.Mode.On;
+        Settings.SaveTouchHelpRead();
+        Buffs(9, 3);
+        yield return Settle();
+        var model = (UiModel)Get("hudModel");
+        var root = (Control)Get("uiRoot");
+        var timer = new TimerDialogController();
+        timer.SetTime(0, 90_000, 0);
+        var gauge = new TimerGaugeDialogController();
+        gauge.SetTime(0, 90_000, 0);
+        var score = new DarkStreamScoreDialogController();
+        var kills = new SurvivalKillLogDialogController(null) { MyName = () => "Player" };
+        var dance = new MicroGameCoupleDanceController();
+        var duel = new NpcDuelHpBarController();
+        var guests = new List<(string Name, MovieDialog Movie, Action Go)>
+        {
+            ("Stance", Get("stanceBar") as MovieDialog, () => hud.StanceBar?.StartStance(60_000, 60_000)),
+        };
+        foreach (var (c, go) in new (UiController, Action)[] { (timer, null), (gauge, null), (score, () => { score.SetAlign(6); score.SetCur(1200); }),
+                     (kills, () => { kills.OnGameStart(); for (int i = 0; i < 5; i++) kills.AddKill("Attacker", "Defender"); }),
+                     (dance, () => dance.Show(1, 20)), (duel, () => duel.StartDuelBar(77001, 60_000, 3)) })
+        {
+            if (((UiAssets)Get("assets")).Movies.Movie(c.Movie) == null) { Say($"no {c.Movie} in this data"); continue; }
+            var m = new MovieDialog((UiAssets)Get("assets"), c, model, ScreenMode.PixelSize(GetWindow()));
+            root.AddChild(m);
+            guests.Add((c.TypeName, m, go));
+            // these two have places, or are kept clear of
+            if (c == kills) typeof(HudScene).GetField("survivalKillLogMovie", Private)!.SetValue(hud, m);
+            if (c == duel) typeof(HudScene).GetField("duelBarMovie", Private)!.SetValue(hud, m);
+        }
+        yield return Settle(300);
+        foreach (var g in guests) g.Go?.Invoke();
+        yield return Settle(900);
+        foreach (bool left in new[] { false, true })
+        {
+            Settings.TouchLeftHanded = left;
+            yield return Settle(1700);
+            var own = new List<(string Name, Rect2 Box)> { ("the menu", MenuBox) };
+            foreach (var p in new[] { TouchHudPart.Minimap, TouchHudPart.Buffs, TouchHudPart.StatBar, TouchHudPart.Party, TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat }) if (ViewShown(PartMovie(p))) own.Add((p.ToString(), PlaceBox(p)));
+            foreach (var (name, m, _) in guests)
+            {
+                if (m == null || !ViewShown(m) || m.Host.Entity is not AsDisplayObject { EffectivelyVisible: true } e || OnScreen(m, e) is not { Size.X: > 0f } r) { Say($"guest {name} shows nothing"); continue; }
+                string on = string.Join(", ", own.Where(o => o.Box.Intersects(r)).Select(o => o.Name)
+                    .Concat(Enumerable.Range((int)TouchButton.Slot1, TouchButton.Cancel - TouchButton.Slot1).Select(b => (TouchButton)b)
+                        .Where(b => layout.Radius(b) > 0f && Meets(r, new Vector2(layout.X(b), layout.Y(b)), layout.Radius(b))).Select(b => b.ToString())));
+                // the score lies on the minimap in the original too; the dance is short, and the left-handed chat needs that much width
+                Check(on == "" || (name, on) is ("DarkStreamScoreDialog", "Minimap") or ("MicroGameCoupleDance", "Chat"), $"guest {name} {(left ? "left" : "right")} lies on {on}");
+                Say($"guest {name} {(left ? "left" : "right")} {r.Position.X:0} {r.Position.Y:0} {r.Size.X:0} {r.Size.Y:0}: {(on == "" ? "clear" : on)}");
+            }
+            Shot("guests-" + (left ? "left" : "right"));
+            yield return 1;
+        }
+    }
+
     IEnumerator<int> Compact()
     {
         Settings.TouchHelpRead = false;
@@ -253,6 +354,46 @@ public partial class TouchHudDriver
             Check(Open == "None" && !map.Large && PlaceBox(TouchHudPart.Minimap) == small, "a tap on the large map does not bring the small one back to its place");
         }
         else Say("no native map");
+        if (((MinimapController)Get("minimapSide")).Native is { } own)
+        {
+            // the large map's button closes it; a minimap the player has minimized is that again without the controls
+            Call("SetTouchOpen", Enum.Parse(Get("touchOpen").GetType(), "Map"));
+            yield return Settle(300);
+            own.Press(NativeMinimap.MinMax);
+            yield return 3;
+            Check(Open == "None" && !own.Large && !own.Minimized, $"the large map's button does not close it: {Open}");
+        }
+
+        // with one item only, the button is that item's, whichever of the two it is
+        var items = ((TouchView)Get("touchView")).ItemSlot;
+        int only = items[0], set1 = Settings.TouchItem(0);
+        Settings.SetTouchItem(0, TouchOptions.ItemOff);
+        yield return Settle(600);
+        Check(only >= 0 && items[0] == only && items[1] < 0 && layout.Shown(TouchButton.Item1), $"the first item off: the button has slots {items[0] + 1} and {items[1] + 1}, not {only + 1} alone, shown {layout.Shown(TouchButton.Item1)}");
+        Settings.SetTouchItem(0, set1);
+
+        // the controls made anew have the strength of before
+        Settings.TouchMode = TouchOptions.Mode.Off;
+        yield return Settle(600);
+        Settings.TouchMode = TouchOptions.Mode.On;
+        yield return Settle(4200);
+        for (int i = 0; i < 8 && !Mathf.IsEqualApprox(Strength, TouchFade.Least); i++) yield return Settle(1000);
+        Check(layout.IsCompact && Mathf.IsEqualApprox(Strength, TouchFade.Least), $"off and on again the skills show with {Strength:0.00}");
+        // a hit and little health bring them back without a battle stance
+        var state = ((UiModel)Get("hudModel")).Player;
+        long health = state.HpCur;
+        state.HpCur = health - 1;
+        yield return 3;
+        Check(Strength == 1f, $"after a hit the skills show with {Strength:0.00}");
+        for (int i = 0; i < 8 && !Mathf.IsEqualApprox(Strength, TouchFade.Least); i++) yield return Settle(1000);
+        Check(Mathf.IsEqualApprox(Strength, TouchFade.Least), "3 s after the hit the skills are not faint");
+        ((DamageEffect)Get("damageEffect")).Hp(state.HpMax / 10, state.HpMax);
+        yield return 3;
+        Check(Strength == 1f, $"with little health the skills show with {Strength:0.00}");
+        yield return Settle(6000);
+        Check(Strength == 1f, "with little health the skills fade");
+        ((DamageEffect)Get("damageEffect")).Hp(health, state.HpMax);
+        state.HpCur = health;
 
         // a skill goes from its window to a round button by finger; the original bar shows for its slots, clear of the buffs
         Call("ToggleSkillBook");
@@ -358,6 +499,13 @@ public partial class TouchHudDriver
         long idle = Measure(2000);
         Check(idle == 0, $"idle, 2000 ticks allocate {idle} B");
 
+        // the last buff ends while all show: nothing is open any more
+        SetOpen("Buffs");
+        yield return 3;
+        effects.Clear();
+        yield return 3;
+        Check(Open == "None", "without a buff the open buffs stay open");
+
         // the fight ends: the skills fade, a touch on a faint one counts at once
         hud.TargetBar.Untrack(77001);
         ((Player)Get("touchPlayer")).SetBattleStance(false);
@@ -376,8 +524,16 @@ public partial class TouchHudDriver
         Settings.TouchFade = true;
 
         // the full controls and back, without a restart
+        var side = (MinimapController)Get("minimapSide");
+        side.Native?.Show(null);
+        side.Native?.SetMinimized(true);
+        yield return Settle(300);
+        Check(side.Native is null or { Minimized: false } && side.Minimize == side.Native is not null, "the small map does not show a minimap the player has minimized, or changes that");
         Settings.TouchCompactControls = TouchOptions.Mode.Off;
-        yield return Settle(2500);
+        yield return Settle(300);
+        Check(side.Native is null or { Minimized: true }, "the player's minimap is not minimized any more");
+        side.Native?.SetMinimized(false);
+        yield return Settle(2200);
         Check(!layout.IsCompact && layout.Shown(TouchButton.Slot8) && InMenu().All(ViewShown), "the option off does not bring the full controls back");
         Shot("compact-off");
         yield return 1;
