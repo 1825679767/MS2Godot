@@ -127,7 +127,7 @@ public partial class TouchHudDriver
         for (int i = 0; i < 160 && string.IsNullOrEmpty(from); i++)
         {
             var at = window.Position + window.Size * new Vector2((i % 16 + .5f) / 16f, .1f + i / 16 * .08f);
-            if (!book.View.HitsShapesAt(at) || Get("partyMovie") is MovieDialog { Released: false } party && party.View.HitsShapesAt(at)) continue;      // the party list is drawn over the windows
+            if (!book.View.HitsShapesAt(at)) continue;
             Finger(0, at, true);
             yield return 2;
             Drag(0, at + new Vector2(0f, 4f * layout.PxPerMm));
