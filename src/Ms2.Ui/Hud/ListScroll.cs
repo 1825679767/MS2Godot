@@ -22,6 +22,9 @@ public sealed class ListScroll
     public int ShownRows { get; private set; } = 1;
     public int First { get; private set; }
     public int Last => Math.Max(0, Rows - ShownRows);
+    /// <summary>What an arrow, a notch or the track moves by: 1 where rows are counted, more where a "row" is one unit of a text.
+    /// The thumb goes in these steps too, and to the very end.</summary>
+    public int Unit = 1;
 
     /// <summary>The scroll speed option (<see cref="UiModel.EffectiveUiScrollSpeed"/>): rows a wheel notch, and how fast a held arrow repeats.</summary>
     public Func<int> ScrollSpeed;
@@ -100,7 +103,7 @@ public sealed class ListScroll
                 repeatIn = (Fast ? UiScrollOptions.ScrollbarRepeatDelayMs : UiScrollOptions.RetailScrollbarRepeatDelayMs) / 1000;
                 break;
             case ScrollPart.Thumb: grab = y - ThumbY; break;
-            case ScrollPart.Track: MoveTo(First + (y < ThumbY ? -1 : 1)); break;
+            case ScrollPart.Track: MoveTo(First + (y < ThumbY ? -Unit : Unit)); break;
         }
     }
 
@@ -110,12 +113,14 @@ public sealed class ListScroll
     public void Drag(double y)
     {
         double free = Track - ThumbHeight;
-        if (Dragging && free > 0) MoveTo((int)Math.Round((y - grab - Y - Arrow) / free * Last));
+        if (!Dragging || free <= 0) return;
+        double to = (y - grab - Y - Arrow) / free * Last;
+        MoveTo(to >= Last ? Last : (int)Math.Round(to / Unit) * Unit);
     }
 
-    public void Wheel(int notches) => MoveTo(First - notches * Speed);
+    public void Wheel(int notches) => MoveTo(First - notches * Speed * Unit);
 
-    void Step() => MoveTo(First + (held == ScrollPart.Up ? -1 : 1));
+    void Step() => MoveTo(First + (held == ScrollPart.Up ? -Unit : Unit));
 
     /// <summary>Lets time pass for a held arrow, which rests while the mouse is not over it.</summary>
     public void Advance(double dt, bool over)

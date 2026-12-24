@@ -73,7 +73,7 @@ public sealed class PaintStyle
 public sealed partial class TextPainter
 {
     /// <summary>A field's text starts 2 pixels inside its box on each side (the Flash text field's gutter).</summary>
-    const float Gutter = 2;
+    internal const float Gutter = 2;
     /// <summary>Shaped lines kept: a window's texts, counts and running seconds fit several times over.</summary>
     const int MaxRuns = 512;
 

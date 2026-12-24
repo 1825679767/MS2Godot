@@ -144,6 +144,32 @@ public class QuestGotoTests
         Assert.That(g.Handle("onClose", 8), Is.False);
     }
 
+    /// <summary>Two quick presses of a go-to button send one request; another button, another quest and a later press send theirs, and
+    /// a press that was refused does not hold back the next.</summary>
+    [Test]
+    public void ASecondQuickPressSendsNothing()
+    {
+        var d = new QuestData { Id = 3, GotoNpcEnable = 1, GotoNpcField = 20, CompleteNpc = 5, GotoDungeonState = 1, GotoDungeonRoom = 7, };
+        var (g, st, sent, _) = Rig(d);
+        long now = 50;
+        g.Now = () => now;
+        st.Map[3] = Rec(3, 1, false);
+        g.Handle("onGotoNpc", 3);
+        Assert.That(sent, Is.Empty, "refused");
+        st.Map[3] = Rec(3, 1, true);
+        g.Handle("onGotoNpc", 3);
+        Assert.That(sent, Has.Count.EqualTo(1));
+        now += QuestGotoRequests.RepeatMs - 1;
+        g.Handle("onGotoNpc", 3);
+        Assert.That(sent, Has.Count.EqualTo(1), "a second quick press");
+        now++;
+        g.Handle("onGotoNpc", 3);
+        Assert.That(sent, Has.Count.EqualTo(2), "the answer never came");
+        st.Map[3] = Rec(3, 1, false);
+        g.Handle("onGotoDungeon", 3);
+        Assert.That(sent, Has.Count.EqualTo(3), "another button");
+    }
+
     [Test]
     public void DispatchButtonOpensThePopupTalkForAFieldQuest()
     {
@@ -255,7 +281,11 @@ public class QuestGotoTests
         var d = new QuestData { Id = 3, GotoNpcEnable = 1, GotoNpcField = 20, CompleteNpc = 5 };
         var (g, st, sent, _) = Rig(d);
         st.Map[3] = Rec(3, 1, true);
-        Assert.That(g.Handle("ongotonpc", 3) && g.Handle("onMoveField", 3), Is.True);
+        long now = 0;
+        g.Now = () => now;
+        Assert.That(g.Handle("ongotonpc", 3), Is.True);
+        now += QuestGotoRequests.RepeatMs;
+        Assert.That(g.Handle("onMoveField", 3), Is.True);
         Assert.That(sent.Count, Is.EqualTo(2));
         foreach (var n in new[] { "onGotoDungeon", "onMoveDungeon", "onGotoReEntry", "onMoveReEntry", "onGotoDispatch", "onClickDispatch",
                      "onGotoFindParty", "onGotoFindPartyCancel" })

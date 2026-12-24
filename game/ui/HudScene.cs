@@ -3797,6 +3797,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (GuideRefusesOpen("QuestDialog")) return;
         if (questLog != null) { questLogSide?.ClearOpened(); questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
+        PrepareQuestArt();      // on a worker, while the lists are made here
         if (questLogSide == null)
         {
             if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the quest log runs interpreted");
@@ -3850,7 +3851,7 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.Detail.GuildNpcLevel = Ms2Godot.Net.LiveSession.Instance?.Guilds.NpcLevel(6) ?? 0;
         }
         var t = System.Diagnostics.Stopwatch.StartNew();
-        questLog = new MovieDialog(assets, questLogSide, hudModel, ScreenMode.PixelSize(GetWindow()));
+        questLog = OpenQuestMovie(questLogSide);
         GD.Print($"quest log: load={questLog.Loaded} in {t.ElapsedMilliseconds} ms, compiled bodies {Ms2.Avm2.GeneratedCode.Count}");
         uiRoot.AddChild(questLog);
     }
@@ -3859,6 +3860,16 @@ public partial class HudScene : Node, IUiStageHost
     void ClickQuest(int id)
     {
         if (questLog == null) return;
+        if (questLogSide?.Native is QuestWindow win)
+        {
+            int row = win.RowOf(id);
+            if (row < 0) { GD.PushWarning($"quest {id} is not in the list"); return; }
+            if (row < win.List.First || row >= win.List.First + QuestWindow.ShownRows) win.List.MoveTo(row);
+            var (px, py) = QuestPoint(questLog, QuestWindow.ListX + QuestWindow.RowWidth / 2, QuestWindow.ListY + (row - win.List.First + 0.5) * QuestWindow.RowHeight);
+            questLog.Player.Click(px, py);
+            questLog.Step(10);
+            return;
+        }
         var h = questLog.Host;
         int index = Ms2.Avm2.Rt.ToInt32(h.Invoke("getIndex", (uint)id));
         var list = h.Child("m_questList");
@@ -8633,6 +8644,12 @@ public partial class HudScene : Node, IUiStageHost
             questLog.Player.Wheel((frames / 15) % 2 == 0 ? -1 : 1);
             As3View.SpentMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         }
+        else if (frameCase == "scroll" && frames >= 380 && questLog != null && questLogSide?.Native is QuestWindow)
+        {
+            var (x, y) = QuestPoint(questLog, QuestWindow.ListX + QuestWindow.RowWidth / 2, QuestWindow.ListY + 240);
+            questLog.Player.MouseMove(x, y);
+            questLog.Player.Wheel((frames / 15) % 2 == 0 ? -1 : 1);
+        }
         if (frames > 400 && frames <= 700)
         {
             frameDelta.Add(delta * 1000);
@@ -8647,7 +8664,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             static string Stat(List<double> v) { var o = v.OrderBy(x => x).ToList(); return $"mean {v.Average():F2} ms p99 {o[(int)Math.Ceiling(o.Count * 0.99) - 1]:F2} ms"; }
             GD.Print($"FRAMETIME {frameCase} {(Ms2.Avm2.Interp.UseOracle ? "interpreter" : "compiled")} bodies={Ms2.Avm2.GeneratedCode.Count} n={frameDelta.Count} frame: {Stat(frameDelta)} | process: {Stat(frameProcess)} | movies: {Stat(frameMovie)} | of it ticks: {Stat(frameTick)} | calls compiled {Ms2.Avm2.Interp.CompiledCalls - callsAtStart} interpreted {Ms2.Avm2.Interp.InterpretedCalls - interpAtStart}"
-                + (questLog?.Host.Child("m_questList") is { } ql ? $" | list scrollPosition {questLog.Host.Get(ql, "scrollPosition")} rows {questLog.Host.Get(questLog.Host.Get(ql, "dataProvider"), "length")}" : ""));
+                + (questLog?.Host.Child("m_questList") is { } ql ? $" | list scrollPosition {questLog.Host.Get(ql, "scrollPosition")} rows {questLog.Host.Get(questLog.Host.Get(ql, "dataProvider"), "length")}" : questLogSide?.Native is QuestWindow { List: var bar } ? $" | list first row {bar.First} rows {bar.Rows}" : ""));
             GetTree().Quit();
         }
     }

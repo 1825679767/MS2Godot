@@ -225,11 +225,12 @@ public partial class HudScene
             int k = s / 100, r = s % 100;   // k = 0: the first open; 1..GateRepeats: repeats; each 100 frames: open, close at 50
             // each open starts GateQuiet frames after a collection (the previous open's kept-objects one, or the idle's):
             // the engine objects that collection's finalizers queued are freed by then, outside the window
-            if (r == 0) { gateOpen = GateMark.Now(); PerfToggle(d, true); }
+            if (r == 0) { GateDumpOpen(); gateOpen = GateMark.Now(); PerfToggle(d, true); }
             else if (r == GateOpenFrames)
             {
                 var end = GateMark.Now();
                 var o = GateDelta(gateOpen, end);
+                GateDumpOpened(o, d);
                 // the engine objects the open left alive: counted after a collection, so the wrappers a collection in
                 // the window happened to finalize (or not) do not move the count
                 GateCollect();
