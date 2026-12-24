@@ -182,6 +182,42 @@ public partial class HudTests
         }
     }
 
+    /// <summary>A name that is switched on for a mark that stands still is placed by it.</summary>
+    [Test, GameData]
+    public void ANameThatComesToAStandingMarkIsPlaced()
+    {
+        var r = new MapRig(true);
+        var n = r.C.Native;
+        n.ChangesTaken();
+        var m = MarkOf(r, 0);
+        m.TakeChanges();
+        r.H.Invoke("changeEntityData", m, r.H.Obj(("showtext", true), ("name", "Here")));
+        Assert.That(n.Labels, Does.Contain(m));
+        Assert.That(m.TakeChanges() & (MinimapMarker.Changes.Place | MinimapMarker.Changes.Text), Is.EqualTo(MinimapMarker.Changes.Place | MinimapMarker.Changes.Text));
+    }
+
+    /// <summary>changeEntityData without another picture: the marks of a layer lie on each other as the movie's do.</summary>
+    [Test, GameData]
+    public void AMarkThatGetsNewDataLiesWhereTheMovieHasIt()
+    {
+        static string Order(MapRig r, AsObject[] marks)
+        {
+            object[] all = marks[0] is MinimapMarker k ? r.C.Native.LayerMarks[k.Layer].ToArray<object>() : ((AsDisplayObject)marks[0]).Parent.Children.ToArray<object>();
+            return string.Join(" ", marks.Select((m, i) => (i, At: Array.IndexOf(all, m))).OrderBy(o => o.At).Select(o => o.i));
+        }
+        var orders = new[] { false, true }.Select(native =>
+        {
+            var r = new MapRig(native, (c, _) => { for (int i = 0; i < 2; i++) { int at = i; c.Marks.Add(new() { Entity = new MinimapIcons.Entity("portal", "", "portal", "", true, false), Position = () => new Vec3(at * 40, 90, 0), HasPortal = true, PortalId = 5 + i }); } });
+            var marks = r.C.Marks.Select(m => m.Clip).ToArray();
+            string first = Order(r, marks);
+            marks[1] = (AsObject)r.H.Invoke("changeEntityData", marks[1], r.H.Obj(("frame", "disabled")));
+            string same = Order(r, marks);
+            marks[0] = (AsObject)r.H.Invoke("changeEntityData", marks[0], r.H.Obj(("name", "x"), ("layer", "portal")));
+            return $"{first}, {same}, {Order(r, marks)}";
+        }).ToArray();
+        Assert.That(orders[1], Is.EqualTo(orders[0]));
+    }
+
     /// <summary>The words of the icon list are measured when it is built, not with every move over it.</summary>
     [Test, GameData]
     public void TheIconListIsMeasuredOnce()

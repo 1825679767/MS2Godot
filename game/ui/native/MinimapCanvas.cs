@@ -288,7 +288,7 @@ public sealed partial class MinimapCanvas : NativeWindowCanvas
     {
         var hit = HitOf(p);
         var at = At(map.PlaceOf((object)hit));
-        if (hit == NativeMinimap.Resize) at += new Vector2(4, 12 + (hit == NativeMinimap.Resize ? 1 : 0));
+        if (hit == NativeMinimap.Resize) at += new Vector2(4, 13);
         DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), at);
     }
 

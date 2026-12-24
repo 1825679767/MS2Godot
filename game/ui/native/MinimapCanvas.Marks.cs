@@ -180,7 +180,12 @@ public sealed partial class MinimapCanvas
         }
         bool all = (what & Marks.All) == Marks.All;
         if ((what & Marks.Order) != 0) OrderMarks();
-        if (all) foreach (var m in looks.Keys) DrawMark(looks[m], Changes.Place | Changes.Shown | Changes.Picture | Changes.Turn | Changes.Text);
+        if (all)
+            foreach (var (m, look) in looks)
+            {
+                m.TakeChanges();
+                DrawMark(look, Changes.Place | Changes.Shown | Changes.Picture | Changes.Turn | Changes.Text);
+            }
         else if ((what & Marks.Single) != 0)
             foreach (var m in map.ChangedMarks)
                 if (looks.TryGetValue(m, out var look)) DrawMark(look, m.TakeChanges());
