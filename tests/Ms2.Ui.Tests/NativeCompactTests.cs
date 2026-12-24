@@ -334,6 +334,33 @@ public partial class HudTests
         Assert.That(s.TitleY, Is.GreaterThanOrEqualTo(2));
     }
 
+    /// <summary>The quest that needs the most room, beside parties of every size and in the smallest place.</summary>
+    [Test, GameData]
+    public void CompactTracker_TheHighestQuestKeepsItsButtonsBesideEveryParty([Values(287, 254, 230, 129.4, 99.9)] double room, [Values(0, 1, 4, 5, 8, 10)] int members)
+    {
+        var (t, p) = CompactTracker(room, members);
+        string title = string.Concat(Enumerable.Repeat("A long title ", 9)), goal = string.Concat(Enumerable.Repeat("a longer goal ", 14)) + "(3/20)";
+        t.Build(t.Quest(1, 1, title: title, goal: goal, goals: 5, period: "12 days 23 hours", navi: true, go: new[] { "gotoDungeon", "partyFind" }), t.Quest(2, 2, title: title, goal: goal));
+        t.Trace(1, true);
+        t.Frames(300);
+        _ = t.Calls;
+        p.OpenList(true);
+        t.Frames(20);
+        var part = t.C.Part;
+        Assert.That(p.Now.List, Is.True);
+        Assert.That(Shown(t), Is.EqualTo("1"), "one quest at a time, the traced one first");
+        double foot = p.Now.QuestY + part.TopOf(part.Rows[0]) + part.Rows[0].Height;
+        if (room >= 230) Assert.That(foot, Is.LessThanOrEqualTo(room));
+        foreach (string name in new[] { "gotoDungeon", "partyFind", "trace" }) Tap(t, name);
+        string told = t.Calls;
+        foreach (string call in new[] { "onMoveDungeon", "onClickPartyFind", "onTrace" }) Assert.That(told, Does.Contain(call));
+        Tap(t, "next");
+        Assert.That(Shown(t), Is.EqualTo("2"));
+        Tap(t, "list fold");
+        Assert.That(p.Now.List, Is.False);
+        Assert.That(t.H.RT.Errors, Is.Empty);
+    }
+
     [Test, GameData]
     public void CompactTracker_TheComputersFormComesBackUnchanged()
     {
