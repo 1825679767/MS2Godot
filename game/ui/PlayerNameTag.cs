@@ -286,8 +286,9 @@ public sealed partial class PlayerNameTag : CanvasLayer
                 player.HasHideReason(Ms2.Ui.FieldSightBand.HideReason), hostile: false)
             : ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
                 && !player.HidesNameTag);         // :320-334, uihudentity.cpp:195-213
-        node.Visible = ShownByOptions(survivalSquad != null) && on;
-        if (!on) return;   // a tag the options hide keeps its place: the EP gauge stands on it
+        on &= ShownByOptions(survivalSquad != null);
+        node.Visible = on;
+        if (!on) return;   // the EP gauge takes the plain anchor then (uiepprogress.cpp:82-107)
         var p = camera.UnprojectPosition(anchor);
         // vfunc_6 works in stage units: screen point / u, then the shifts; m_f170 is the emotion states' offsetNameTag, and
         // vfunc_9 = PCBase::vfunc_89 adds the mount's default rider nameTagOffsetY (Ridee::vfunc_89, pcbase.cpp:2339-2346)
