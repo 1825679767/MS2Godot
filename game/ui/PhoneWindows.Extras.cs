@@ -3,6 +3,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
+using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
 
