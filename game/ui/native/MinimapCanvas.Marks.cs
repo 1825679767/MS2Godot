@@ -181,7 +181,7 @@ public sealed partial class MinimapCanvas
         }
         bool all = (what & Marks.All) == Marks.All;
         if ((what & Marks.Order) != 0) OrderMarks();
-        if ((what & (Marks.Order | Marks.Window)) != 0) foreach (var look in looks.Values) Reveal(look.Label, look.Mark.Visible && look.Mark.HasLabel && map.View is not { Names: false });
+        if ((what & (Marks.Order | Marks.Window)) != 0) foreach (var look in looks.Values) Reveal(look.Label, look.Mark.Visible && look.Mark.HasLabel && Names);
         if (all)
             foreach (var (m, look) in looks)
             {
@@ -201,6 +201,8 @@ public sealed partial class MinimapCanvas
         if ((what & Marks.Tip) != 0) DrawTip();
         else if (map.Tip != null && (what & (Marks.Field | Marks.Single)) != 0) PlaceTip();
     }
+
+    bool Names => map.View is not { Names: false };
 
     /// <summary>Marks came or went: each has its items in its layer, in the order the map has them.</summary>
     void OrderMarks()
@@ -272,7 +274,7 @@ public sealed partial class MinimapCanvas
         if ((what & (Changes.Shown | Changes.Text)) != 0)
         {
             Reveal(look.Root, m.Visible && look.Layer >= 0);
-            Reveal(look.Label, m.Visible && m.HasLabel && map.View is not { Names: false });
+            Reveal(look.Label, m.Visible && m.HasLabel && Names);
             float strong = m.Faded ? FadedMark : 1;
             Strength(look.Root, strong);
             Strength(look.Label, strong);
@@ -387,6 +389,7 @@ public sealed partial class MinimapCanvas
             var look = looks[m];
             var place = map.GuideOf(m, look.GuideWidth);
             Reveal(look.Guide, place != null);
+            Reveal(look.GuideText, Names);
             if (place is not { } at) continue;
             RenderingServer.CanvasItemSetTransform(look.GuideArrow.Id, new Transform2D(Mathf.DegToRad((float)at.Turn), new Vector2((float)at.X, (float)at.Y)));
             RenderingServer.CanvasItemSetTransform(look.GuideText.Id, Move(at.TextX, at.TextY));

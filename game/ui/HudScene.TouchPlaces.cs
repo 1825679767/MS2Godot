@@ -156,6 +156,7 @@ public partial class HudScene
         for (var part = TouchHudPart.BossBar; (int)part < TouchParts; part++)
         {
             if (part == TouchHudPart.Minimap && touchOpen == TouchOpen.Map && minimapSide?.Native != null) continue;     // it stays where the small one was put
+            if (part == TouchHudPart.BossBar && compact && TouchBossAway) continue;
             // these two are measured hidden too: a short cast would be over before its bar is in place, and the first kill would jump
             if (TouchPartMovie(part) is not { } m || !IsInstanceValid(m) || m.Released || m.View == null || m.Host?.Entity is not AsContainer e
                 || (part is not (TouchHudPart.CastBar or TouchHudPart.KillCount) && !(MovieDialog.IsShownOrFolded(m) && e.EffectivelyVisible))) continue;
@@ -176,11 +177,7 @@ public partial class HudScene
         if (unit <= 0f) return;
         touchPlaces.Resolve(touchLayout, unit);
         touchPlaced = true;
-        if (compact && touchPlaces.Width(TouchHudPart.Quests) > 0f && touchQuestsAway == touchPlaces.HasPlace(TouchHudPart.Quests))
-        {
-            touchQuestsAway = !touchQuestsAway;
-            FoldTouchMovies();
-        }
+        if (compact) PutTouchPartsAway();
         for (var part = TouchHudPlaces.FirstPlaced; (int)part < TouchParts; part++)
         {
             if (touchPlaces.Width(part) <= 0f) continue;    // does not show: it stays where it was put

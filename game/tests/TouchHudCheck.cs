@@ -318,10 +318,10 @@ public partial class TouchHudDriver : Node, ICastingEventListener
     /// <summary>The own player's name stands in the middle of a wide text field: beside its letters the field shows nothing.</summary>
     static bool BesideTheName(MovieDialog m, Vector2 at)
     {
-        if (!Under(m, at).EndsWith("m_tag flash.text.TextField")) return false;
-        var tag = m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") as AsTextField;
-        if (tag == null) return false;
+        if (m.Host.Get(m.Host.Child("m_playerInfo"), "m_tag") is not AsTextField tag) return false;
         var box = OnScreen(m, tag);
+        // the field's outermost pixel takes the point although its box, in whole numbers, ends before it
+        if (!Under(m, at).EndsWith("m_tag flash.text.TextField") && !(Under(m, at).IndexOf('>') < 0 && box.Grow(2f).HasPoint(at))) return false;
         float half = (float)(tag.textWidth / tag.width) * box.Size.X * .5f + 4f;
         return Mathf.Abs(at.X - box.GetCenter().X) > half;
     }

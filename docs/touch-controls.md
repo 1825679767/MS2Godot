@@ -64,7 +64,7 @@ Some parts of the original's HUD lie where the thumbs are. While the touch contr
 | the button an NPC's side talk folds into | at the left edge, on the menu icons where they have that corner |
 
 A part that is in nobody's way stays where the client puts it, and so does one with no free place; with the compact controls a
-quest tracker without a free place is put away instead, and comes back with the room. On a tablet most stay.
+quest tracker or a chat window without a free place is put away instead, and comes back with the room. On a tablet most stay.
 Parts keep a gap to each other, and the ones in a column share an edge. A part that has its place keeps it while other parts
 come and go; places are chosen again when the window, the safe area, the interface size, the hand or the field changes. Nothing
 moves while a finger is on the interface.

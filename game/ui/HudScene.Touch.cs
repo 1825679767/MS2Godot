@@ -369,7 +369,7 @@ public partial class HudScene
         if (notches != 0) { touchPinch -= notches * TouchPinchMm; Field.Active?.Wheel(notches); }
         TickTouchTarget();
         HideBarForTouch(skillBookMovie == null && !InventoryOpen);
-        TickTouchCompact(delta, windows);
+        TickTouchCompact(delta);
         SyncTouchView();
     }
 

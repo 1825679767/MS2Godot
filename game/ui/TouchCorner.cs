@@ -18,6 +18,7 @@ public sealed partial class TouchCorner : Node2D
     /// <summary>The help's lines: the size of its text, the step from one to the next and the room round them, in millimetres.</summary>
     const float HelpTextMm = 2.4f, HelpStepMm = 3.6f, HelpRoomMm = 2.2f, HelpCloseMm = 1.6f;
 
+    readonly UiAssets assets;
     readonly NativeArt art;
     readonly TextPainter text;
     readonly TouchPaint menu, help;
@@ -38,7 +39,7 @@ public sealed partial class TouchCorner : Node2D
     public TouchCorner(UiAssets assets)
     {
         Name = "TouchCorner";
-        (art, text) = (new NativeArt(assets), new TextPainter(assets));
+        (this.assets, art, text) = (assets, new NativeArt(assets), new TextPainter(assets));
         mark = art.Bake(MenuMovie, Mark);
         foreach (var p in art.Parts(MenuMovie, "UIGameMenuDialog_dropdown_menu")) if (p.Name == "m_notifyRedCircle") markAt = p.Xf.Origin;
         if (art.Bake(MenuMovie, Entry) is { } entry)
@@ -68,7 +69,9 @@ public sealed partial class TouchCorner : Node2D
         menuPages.Clear();
         icon?.Draw(menu, new Rect2(button + icon.Origin, icon.Size), Colors.White);
         text.Follow(menu);
-        if (caption != null) text.Draw(menu.GetCanvasItem(), caption, words, captionBox, FieldStart, Vector2.One, caption.Color, menuPages);
+        // the entries' captions stand at the foot of their fields
+        float down = caption == null ? 0f : Mathf.Max(0f, captionBox.Size.Y - 4f - assets.LineRatios(caption.FontClass).Height * caption.Size);
+        if (caption != null) text.Draw(menu.GetCanvasItem(), caption, words, new Rect2(captionBox.Position + new Vector2(0f, down), captionBox.Size), FieldStart, Vector2.One, caption.Color, menuPages);
         TextPainter.End();
         if (wantsLook) mark?.Draw(menu, new Rect2(button + markAt + mark.Origin, mark.Size), Colors.White);
     }
@@ -88,7 +91,7 @@ public sealed partial class TouchCorner : Node2D
         (lines, mm) = (said, pxPerMm);
         text.Follow(help);
         float wide = 0f, k = HelpScale;
-        foreach (string s in said) wide = Mathf.Max(wide, text.Width(helpStyle, s, k) * k);
+        foreach (string s in said) wide = Mathf.Max(wide, text.Width(helpStyle, s, k));
         // the closing mark has the end of the first line's height to itself
         box = new Rect2(0f, 0f, Mathf.Ceil(wide + (2f * HelpRoomMm + HelpCloseMm + HelpRoomMm) * mm), Mathf.Ceil((said.Length * HelpStepMm + 2f * HelpRoomMm) * mm));
         help.Position = new Vector2(top.X - box.Size.X * .5f, top.Y).Round();

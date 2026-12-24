@@ -25,7 +25,7 @@ public partial class TouchHudDriver
 
     public int Boss;            // the npc of the fight, 0 for a boss bar alone
     NpcLayer npcs;
-    TouchReader reader;
+    TouchReader Reader => (TouchReader)Get("touchReader");
 
     string Open => Get("touchOpen").ToString();
     Rect2 MenuBox => (Rect2)Get("touchMenuBox");
@@ -54,6 +54,10 @@ public partial class TouchHudDriver
         yield return 3;
     }
 
+    /// <summary>The movies a finger counts as windows.</summary>
+    IEnumerable<string> Windows() => GetTree().Root.FindChildren("*", "", true, false).OfType<MovieDialog>()
+        .Where(m => !m.Released && ViewShown(m) && TouchRoute.IsWindow(m.TouchLayer)).Select(m => $"{m.Host?.Controller?.TypeName} {m.TouchLayer}");
+
     /// <summary>A flick along the arc from a place, up over the thumb.</summary>
     IEnumerable<int> TurnPage()
     {
@@ -62,9 +66,7 @@ public partial class TouchHudDriver
         var along = (layout.Mirrored ? new Vector2(away.Y, -away.X) : new Vector2(-away.Y, away.X)) * 8f * layout.PxPerMm;
         Finger(0, from, true);
         yield return 1;
-        Drag(0, from + along * .5f);
-        yield return 1;
-        Drag(0, from + along);
+        Drag(0, from + along);      // within the frames that never count as a hold, however slow the run is
         Finger(0, from + along, false);
         yield return 3;
     }
@@ -181,7 +183,6 @@ public partial class TouchHudDriver
 
     IEnumerator<int> Compact()
     {
-        reader = (TouchReader)Get("touchReader");
         Settings.TouchHelpRead = false;
         for (int i = 1; i <= 12; i++) HudScene.ChatLog.AddSystemLine($"Line {i} of the chat log, long enough to fill a row of the window", 0);
         string home = HomeText();
@@ -191,7 +192,7 @@ public partial class TouchHudDriver
         if (!layout.IsCompact) yield break;
 
         // the help: until it is tapped away
-        Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, "no help the first time");
+        Check(HelpBox.Size.X > 0f && !Settings.TouchHelpRead, $"no help the first time: {string.Join(", ", Windows())} up, {Open}, read {Settings.TouchHelpRead}, stance {((Player)Get("touchPlayer")).InBattle}, box {HelpBox}");
         CheckCompact("help");
         Shot("compact-help");
         yield return 1;
@@ -291,7 +292,7 @@ public partial class TouchHudDriver
                 yield return 1;
             }
             Say($"a drag of {from} ends on {onto}");
-            Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf(2, reader.Page)), $"a skill dropped on the third button goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
+            Check(onto == MainPlayerInfoController.SlotNameOf(layout.SlotOf(2, Reader.Page)), $"a skill dropped on the third button goes to {onto ?? "no slot"}, from {from ?? "no icon"}");
             if (Get("skillBookMovie") is MovieDialog { Released: false }) Call("ToggleSkillBook");
         }
         yield return Settle(600);
@@ -313,7 +314,7 @@ public partial class TouchHudDriver
         // a skill of each page
         for (int page = 0; page < layout.PageCount; page++)
         {
-            Check(reader.Page == page, $"page {reader.Page + 1} shows, not {page + 1}");
+            Check(Reader.Page == page, $"page {Reader.Page + 1} shows, not {page + 1}");
             int place = page * 2 % layout.PagePlaces;
             while (layout.SlotOf(place, page) < 0) place--;
             var at = new Vector2(layout.X((TouchButton)place), layout.Y((TouchButton)place));
@@ -326,7 +327,7 @@ public partial class TouchHudDriver
             foreach (int w in TurnPage()) yield return w;
             yield return Settle(500);
         }
-        Check(reader.Page == 0, "the pages do not go round");
+        Check(Reader.Page == 0, "the pages do not go round");
 
         // the item button held is the second item
         Forget();

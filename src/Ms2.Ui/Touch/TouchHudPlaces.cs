@@ -467,6 +467,7 @@ public sealed class TouchHudPlaces
         if (stay && !ownPlaceY) y = was.Y + row.Y.Own * (was.H - need);
         var at = new Box { X = x, Y = y, W = p.Home.W, H = need };
         if ((row.When & TouchWhen.Held) == 0 && (!Inside(at, row, close) || !Free(at, close || (ownPlaceX && ownPlaceY) ? 0f : Gap * unit - .05f, close))) return false;
+        if (part == TouchHudPart.Portrait && layout.IsCompact && (row.When & TouchWhen.Held) == 0 && OnName(at)) return false;
         was = new Kept { Row = index + 1, X = x, Y = y, W = at.W, H = need, Close = close };
         if (p.MinH > 0f)
         {
@@ -557,6 +558,15 @@ public sealed class TouchHudPlaces
         return (AtHome(row.X) || (at.X >= s.X - slack && at.Right <= s.Right + slack))
             && (AtHome(row.Y) || (at.Y >= s.Y - slack && at.Bottom <= s.Bottom + slack));
     }
+
+    /// <summary>The line of the level and the name under the health globe is wider than the globe.</summary>
+    bool OnName(in Box at)
+    {
+        ref readonly var globe = ref box[(int)TouchHudPart.StatBar];
+        float middle = globe.X + globe.W * .5f;
+        return globe.Shown && at.X < middle + NameHalfW * unit && at.Right > middle - NameHalfW * unit && at.Bottom > globe.Bottom - 12f * unit;
+    }
+    const float NameHalfW = 125f;
 
     bool OnCamera(in Box at, float inset, float x) => inset > 0f && at.X < x + inset && at.Right > x
         && at.Y < (layout.Height + inset) * .5f && at.Bottom > (layout.Height - inset) * .5f;

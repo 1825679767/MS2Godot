@@ -45,7 +45,7 @@ public partial class HudScene
     Vector2 touchMenuAt;                    // the outermost entry's button in it, as the movie has it
     string touchMenuLayer, touchMenuWords, touchCloseWords;
     bool touchFolding;                      // some movies may be folded
-    bool touchQuestsAway;                   // no place is free for the quests, and at home they would be under the skills
+    uint touchAway;                         // a bit for each of MayGoAway that no place is free for: at home it would be under the skills
     MinimapView touchMapSmall, touchMapTitled, touchMapLarge;
     double touchMapStage;
 
@@ -106,7 +106,7 @@ public partial class HudScene
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
         if (!compact && !touchFolding) return;
-        touchQuestsAway &= compact;
+        if (!compact) touchAway = 0;
         touchFolding = compact;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
@@ -115,12 +115,32 @@ public partial class HudScene
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
         FoldTouchMovie(sidePopupMovie, map || compact && touchOpen == TouchOpen.Menu);
-        FoldTouchMovie(targetBar, map);
+        FoldTouchMovie(targetBar, map || compact && TouchBossAway);
         FoldTouchMovie(killCount, map);
         FoldTouchMovie(partyMovie, map);
-        FoldTouchMovie(questGuide, map || touchQuestsAway);
-        FoldTouchMovie(groupMessenger, map);
-        foreach (var m in messengers) FoldTouchMovie(m.Movie, map);
+        FoldTouchMovie(questGuide, map || TouchAway(TouchHudPart.Quests));
+        FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
+        foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
+    }
+
+    static readonly TouchHudPart[] MayGoAway = { TouchHudPart.Quests, TouchHudPart.Chat, TouchHudPart.GroupChat };
+    /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
+    const float BossAndMapW = 740f;
+
+    bool TouchAway(TouchHudPart part) => (touchAway & 1u << (int)part) != 0;
+
+    /// <summary>A large interface has no room for the boss bar beside what the menu shows at the minimap.</summary>
+    bool TouchBossAway => touchOpen == TouchOpen.Menu
+        && touchLayout.Width * .5f - Mathf.Max(touchLayout.InsetRight, touchLayout.HudSide) < BossAndMapW * touchFloor.Unit;
+
+    /// <summary>After the parts were placed: those without a free place are put away, and come back when there is one.</summary>
+    void PutTouchPartsAway()
+    {
+        uint away = 0;
+        foreach (var part in MayGoAway) if (touchPlaces.Width(part) > 0f ? !touchPlaces.HasPlace(part) : TouchAway(part)) away |= 1u << (int)part;
+        if (away == touchAway) return;
+        touchAway = away;
+        FoldTouchMovies();
     }
 
     static void FoldTouchMovie(MovieDialog m, bool folded)
@@ -179,13 +199,14 @@ public partial class HudScene
     }
 
     /// <summary>After the parts are placed: how strong the skills show, the menu's icon and the help.</summary>
-    void TickTouchCompact(double delta, int windows)
+    void TickTouchCompact(double delta)
     {
         bool compact = touchLayout.IsCompact;
         bool fight = touchPlayer.InBattle || TargetBar is { BossBarShown: true };
         if (touchFade.Tick(delta, compact && Settings.TouchFade, fight || touchReader.OnSkills || touchHidBar == null)) touchView.Strength = touchFade.Alpha;
         if (touchCorner == null) return;
-        touchHelpBox = compact && !fight && windows == 0 && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
+        // an open window is drawn over the help and gets its taps
+        touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? touchCorner.ShowHelp(new Vector2(touchLayout.Width * .5f, touchLayout.InsetTop + TouchHelpTop * touchFloor.Unit), touchLayout.PxPerMm, TouchHelpLines) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
         if (!compact || !touchPlaced || touchPlaces.Width(TouchHudPart.MenuRow) <= 0f || gameMenuMovie == null)
