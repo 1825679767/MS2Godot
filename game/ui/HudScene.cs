@@ -4396,8 +4396,7 @@ public partial class HudScene : Node, IUiStageHost
                 var qi = QuestInputs();
                 bool canLeave = qi.Flag1439f4a7c && qi.ServiceType == 0 && qi.LocalPlayerAlive && qi.HasFieldData;   // FUN_1409312f0
                 bool hasMission = qtable != null && qtable.MissionAttackAlliance((int)fid, id => live.Quests.Get((int)id)?.State == 1) != 0;
-                // STILL-OPEN: CContentShutdown flag 0x53 is not kept on LiveSession (passed as false)
-                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, false, reqDone, reqName,
+                WorldMapController.TrySendMissionAttack((int)fid, live.FieldId ?? 0, live.ContentShutdown.IsShutdown(0x53), reqDone, reqName,
                     canLeave, hasMission, live.Quests.RefreshCount, attackConstants.Int("FameContentsMissionAttackCount", 5),
                     hudModel.Tables.Common, hudModel.Tables.Common,
                     text => { if (!string.IsNullOrEmpty(text)) SystemNoticeText(text); },
